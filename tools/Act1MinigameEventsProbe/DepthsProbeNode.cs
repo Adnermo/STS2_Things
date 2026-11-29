@@ -37,6 +37,7 @@ using STS2_Things.Acts;
 using STS2_Things.Config;
 using STS2_Things.Events;
 using STS2_Things.Events.Minigames;
+using STS2_Things.Relics;
 
 public partial class DepthsProbeNode : Node
 {
@@ -571,7 +572,6 @@ public partial class DepthsProbeNode : Node
                 "THINGS_OVERSTUFFED_BROOD.pages.CLONE.description",
                 "THINGS_OVERSTUFFED_BROOD.pages.CLONE.loss",
                 "THINGS_OVERSTUFFED_BROOD.pages.FLEE.description",
-                "THINGS_OVERSTUFFED_BROOD.pages.FLEE.loss",
                 "THINGS_OVERSTUFFED_BROOD.pages.ABORTED.description",
             })
                 AssertTextClean(FormatEventLoc(brood, key), $"{key} ({lang})");
@@ -617,10 +617,8 @@ public partial class DepthsProbeNode : Node
                 "THINGS_WALL_CRACK_LEDGER.pages.INITIAL.options.SHOVE_BACK.title",
                 "THINGS_WALL_CRACK_LEDGER.pages.INITIAL.options.SHOVE_BACK.description",
                 "THINGS_WALL_CRACK_LEDGER.pages.SIGN_LOAN.description",
-                "THINGS_WALL_CRACK_LEDGER.pages.SIGN_LOAN.loss",
                 "THINGS_WALL_CRACK_LEDGER.pages.PAWN_RELIC.description",
                 "THINGS_WALL_CRACK_LEDGER.pages.SHOVE_BACK.description",
-                "THINGS_WALL_CRACK_LEDGER.pages.SHOVE_BACK.loss",
             })
                 AssertTextClean(FormatEventLoc(ledger, key), $"{key} ({lang})");
 
@@ -1056,17 +1054,17 @@ public partial class DepthsProbeNode : Node
                sanitized.DamageAmount == 6 && sanitized.GoldLoss == 30 && sanitized.CurseCount == 1,
             "ThingsRuneLoomResultMessage roundtrips cleanly");
 
-        // Roundtrip ThingsClamClawResultMessage
+        // Roundtrip ThingsClamClawResultMessage (up to 6 grabs / 300 gold + sanitizer clamp check)
         var clamMsg = new ThingsClamClawResultMessage
         {
             Location = new RunLocation(0, null, 2),
-            GoldAmount = 58,
-            PotionCount = 1,
-            CardCount = 1,
+            GoldAmount = 248,
+            PotionCount = 3,
+            CardCount = 2,
             CommonRelicCount = 0,
             RareRelicCount = 1,
-            GrabsUsed = 3,
-            SlippedCount = 1,
+            GrabsUsed = 6,
+            SlippedCount = 2,
         };
         var writer3 = new PacketWriter();
         clamMsg.Serialize(writer3);
@@ -1075,9 +1073,26 @@ public partial class DepthsProbeNode : Node
         var decodedClam = new ThingsClamClawResultMessage();
         decodedClam.Deserialize(reader3);
         ThingsClamClawOutcome clamOut = decodedClam.ToSanitizedOutcome();
-        Assert(clamOut.GoldAmount == 58 && clamOut.PotionCount == 1 && clamOut.CardCount == 1 &&
-               clamOut.CommonRelicCount == 0 && clamOut.RareRelicCount == 1 && clamOut.GrabsUsed == 3 && clamOut.SlippedCount == 1,
-            "ThingsClamClawResultMessage roundtrips cleanly");
+        Assert(clamOut.GoldAmount == 248 && clamOut.PotionCount == 3 && clamOut.CardCount == 2 &&
+               clamOut.CommonRelicCount == 0 && clamOut.RareRelicCount == 1 && clamOut.GrabsUsed == 6 && clamOut.SlippedCount == 2,
+            "ThingsClamClawResultMessage roundtrips cleanly up to 6 grabs");
+
+        var clamClampMsg = new ThingsClamClawResultMessage
+        {
+            Location = new RunLocation(0, null, 2),
+            GoldAmount = 999,
+            PotionCount = 12,
+            CardCount = 12,
+            CommonRelicCount = 4,
+            RareRelicCount = 4,
+            GrabsUsed = 12,
+            SlippedCount = 12,
+        };
+        ThingsClamClawOutcome clamClamped = clamClampMsg.ToSanitizedOutcome();
+        Assert(clamClamped.GoldAmount == 300 && clamClamped.PotionCount == 6 && clamClamped.CardCount == 6 &&
+               clamClamped.CommonRelicCount == 1 && clamClamped.RareRelicCount == 1 &&
+               clamClamped.GrabsUsed == 6 && clamClamped.SlippedCount == 6,
+            "ThingsClamClawResultMessage clamps bounds cleanly (300G / 6 grabs)");
 
         // Roundtrip ThingsForestPlinkoResultMessage
         var plinkoMsg = new ThingsForestPlinkoResultMessage
@@ -1259,54 +1274,70 @@ public partial class DepthsProbeNode : Node
     private async Task VerifyClamClawAsync()
     {
         using IDisposable _selector = ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0));
-        // 1. Gold tier locking thresholds (25 / 45 / 65) + Leave (zero-reward)
+        // 1. Gold tier locking thresholds (15 / 30 / 45) + Leave (zero-reward)
+        Assert(ThingsClamClaw.Tier1GoldCost == 15 && ThingsClamClaw.Tier1Grabs == 2,
+            "ClamClaw Tier 1 is 15G / 2 grabs");
+        Assert(ThingsClamClaw.Tier2GoldCost == 30 && ThingsClamClaw.Tier2Grabs == 4,
+            "ClamClaw Tier 2 is 30G / 4 grabs");
+        Assert(ThingsClamClaw.Tier3GoldCost == 45 && ThingsClamClaw.Tier3Grabs == 6,
+            "ClamClaw Tier 3 is 45G / 6 grabs");
+
         RunState runLock = SetupTestRun("clam-lock-leave");
         Player pLock = runLock.Players[0];
-        pLock.Gold = 40; // >= 25 (unlocked), < 45 & < 65 (locked!)
+        pLock.Gold = 25; // >= 15 (unlocked), < 30 & < 45 (locked!)
         var evLock = BeginEventForPlayer<ThingsClamClaw>(pLock, runLock);
         Assert(!evLock.IsDeterministic, "ThingsClamClaw is non-deterministic");
         Assert(evLock.CurrentOptions.Count == 4, "ThingsClamClaw presents 4 options (3 gold tiers + Leave)");
-        Assert(!evLock.CurrentOptions[0].IsLocked, "Tier 1 (25G) unlocked at 40G");
-        Assert(evLock.CurrentOptions[1].IsLocked, "Tier 2 (45G) locked at 40G");
-        Assert(evLock.CurrentOptions[2].IsLocked, "Tier 3 (65G) locked at 40G");
+        Assert(!evLock.CurrentOptions[0].IsLocked, "Tier 1 (15G) unlocked at 25G");
+        Assert(evLock.CurrentOptions[1].IsLocked, "Tier 2 (30G) locked at 25G");
+        Assert(evLock.CurrentOptions[2].IsLocked, "Tier 3 (45G) locked at 25G");
         Assert(!evLock.CurrentOptions[3].IsLocked, "Leave option always unlocked");
 
         await evLock.CurrentOptions[3].Chosen();
-        Assert(evLock.IsFinished && pLock.Gold == 40, "Leave finishes with 0 cost and 0 reward");
+        Assert(evLock.IsFinished && pLock.Gold == 25, "Leave finishes with 0 cost and 0 reward");
 
-        // 2. Tier 3 (65G, 3 grabs): center grab upper Gold + clear/snipe Relic + confirm rewards
+        // 2. Tier 3 (45G, 6 grabs): center grab upper loot + snipe Relic + confirm rewards
         RunState runGrab = SetupTestRun("clam-tier3-grab");
         Player pGrab = runGrab.Players[0];
         pGrab.Gold = 100;
         int relicsBefore = pGrab.Relics.Count;
         var evGrab = BeginEventForPlayer<ThingsClamClaw>(pGrab, runGrab);
-        Assert(!evGrab.CurrentOptions[2].IsLocked, "Tier 3 (65G) unlocked at 100G");
+        Assert(!evGrab.CurrentOptions[2].IsLocked, "Tier 3 (45G) unlocked at 100G");
 
         SetTestDriver<ThingsClamClaw, ClamClawMinigame>(evGrab, game =>
         {
-            Assert(game.MaxGrabs == 3 && game.GrabsRemaining == 3, "Tier 3 grants 3 grabs");
-            Assert(game.Prizes.Count == ClamClawMinigame.TotalPrizeCount, "Clam tank spawns 28 gravity-stacked prizes");
+            Assert(game.MaxGrabs == 6 && game.GrabsRemaining == 6, "Tier 3 grants 6 grabs");
+            Assert(game.Prizes.Count == ClamClawMinigame.TotalPrizeCount && ClamClawMinigame.TotalPrizeCount == 15,
+                "Clam tank spawns 15 shallow gravity-stacked prizes");
             Assert(game.Prizes.All(p => p.Y >= 340f && p.Y <= ClamClawMinigame.PileFloorY),
-                "All 28 prizes settle naturally at the bottom of the pit");
+                "All 15 prizes settle naturally at the bottom of the pit");
             Assert(game.Prizes.Count(p => p.Kind == ClamPrizeKind.CommonRelic || p.Kind == ClamPrizeKind.RareRelic) == 1,
                 "Clam tank has 1 mystery Common/Rare cardboard relic parcel");
 
-            // Grab 1: cleanly clamp a topmost reachable prize right at center
-            ClamPrize topPrize = game.Prizes.OrderBy(p => p.Y).First();
-            Assert(game.DropAtX(topPrize.X), "Drop 1 fires at topmost prize X");
-            game.StepUntilIdle();
-            Assert(game.GrabsRemaining == 2 && game.BuildOutcome().HasAnyLoot,
-                $"Center grab clamps topmost prize cleanly inside shell (gold={game.CollectedGold})");
-
-            // Grab 2 & 3: drop directly over the Mystery Relic box column (digging down through stacked cover if needed)
+            // Drop directly over the Relic column until caught (guaranteed <= 2 grabs)
             ClamPrize relic = game.Prizes.First(p => p.Kind == ClamPrizeKind.CommonRelic || p.Kind == ClamPrizeKind.RareRelic);
-            for (int tries = 0; tries < 2 && game.CanDrop(); tries++)
+            for (int tries = 0; tries < 2 && game.CanDrop() && relic.State != ClamPrizeState.Collected; tries++)
             {
-                Assert(game.DropAtX(relic.X), $"Drop over Relic column succeeds (try {tries + 1})");
+                game.SetCraneXForTest(relic.X);
+                Assert(game.TryDrop(), $"Drop over Relic column succeeds (try {tries + 1})");
                 game.StepUntilIdle();
             }
-            Assert(game.IsComplete && game.GrabsUsed == 3, "All 3 grabs complete cleanly");
-            Assert(game.BuildOutcome().HasAnyLoot, "3 center grabs collect real loot");
+            Assert(game.CollectedCommonRelics + game.CollectedRareRelics == 1,
+                "Relic box caught cleanly within <= 2 straight-down grabs");
+
+            // Use remaining grabs on topmost remaining prizes
+            while (game.CanDrop())
+            {
+                ClamPrize nextTop = game.Prizes
+                    .Where(p => p.State == ClamPrizeState.InTank)
+                    .OrderBy(p => p.Y)
+                    .First();
+                game.SetCraneXForTest(nextTop.X);
+                Assert(game.TryDrop(), $"Remaining center grab fires cleanly (used={game.GrabsUsed})");
+                game.StepUntilIdle();
+            }
+            Assert(game.IsComplete && game.GrabsUsed == 6, "All 6 grabs complete cleanly");
+            Assert(game.BuildOutcome().HasAnyLoot, "6 center grabs collect real loot");
             return Task.CompletedTask;
         });
 
@@ -1314,21 +1345,105 @@ public partial class DepthsProbeNode : Node
         Assert(evGrab.IsFinished, "ClamClaw Tier 3 finishes cleanly");
         Assert(pGrab.Gold != 100 || pGrab.Relics.Count > relicsBefore, "Gold spent and clam salvage applied");
 
-        // 3. Tier 1 (25G, 1 grab): empty-water miss yields CLAW_EMPTY cleanly
+        // 3. Tier 1 (15G, 2 grabs): empty finish spends exactly 15G cleanly
         RunState runMiss = SetupTestRun("clam-tier1-miss");
         Player pMiss = runMiss.Players[0];
         pMiss.Gold = 50;
         var evMiss = BeginEventForPlayer<ThingsClamClaw>(pMiss, runMiss);
         SetTestDriver<ThingsClamClaw, ClamClawMinigame>(evMiss, game =>
         {
-            Assert(game.MaxGrabs == 1 && game.GrabsRemaining == 1, "Tier 1 grants 1 grab");
-            // Find an x with no intersecting prize (or finish early cleanly)
+            Assert(game.MaxGrabs == 2 && game.GrabsRemaining == 2, "Tier 1 grants 2 grabs");
             game.FinishEarly();
             Assert(!game.BuildOutcome().HasAnyLoot, "Empty finish yields 0 loot");
             return Task.CompletedTask;
         });
         await evMiss.CurrentOptions[0].Chosen();
-        Assert(evMiss.IsFinished && pMiss.Gold == 25, "Tier 1 spent exactly 25G and finished cleanly");
+        Assert(evMiss.IsFinished && pMiss.Gold == 35, "Tier 1 spent exactly 15G and finished cleanly");
+
+        // 4. 30-seed reachability & skill-steering invariant test
+        int seedsCaughtRelic = 0;
+        for (int seedIdx = 0; seedIdx < 30; seedIdx++)
+        {
+            RunState seedRun = SetupTestRun($"clam-reach-seed-{seedIdx}");
+            Player seedPlayer = seedRun.Players[0];
+            var seedRng = new MegaCrit.Sts2.Core.Random.Rng(10007UL + (ulong)seedIdx * 7919UL, $"clam_seed_{seedIdx}");
+            var game = new ClamClawMinigame(seedPlayer, seedRng, ClamClawMinigame.Tier1Grabs);
+
+            Assert(game.Prizes.Count == 15 && ClamClawMinigame.TotalPrizeCount == 15,
+                $"Seed {seedIdx}: spawns exactly 15 prizes");
+
+            ClamPrize relic = game.Prizes.First(p => p.Kind == ClamPrizeKind.CommonRelic || p.Kind == ClamPrizeKind.RareRelic);
+            int directBlockers = game.Prizes.Count(b =>
+                b != relic
+                && b.State == ClamPrizeState.InTank
+                && b.Y < relic.Y - 4f
+                && MathF.Abs(b.X - relic.X) <= b.GrazeRadius);
+            Assert(directBlockers <= 1 && game.CountRelicDirectBlockers() <= 1,
+                $"Seed {seedIdx}: Relic has <= 1 direct upper blocker (actual={directBlockers})");
+
+            // Active steering + pendulum sway + PreviewDropTarget verification on seed 0
+            if (seedIdx == 0)
+            {
+                // Verify horizontal keyboard steering moves CraneX, induces subtle sway, and damps < 0.5px after 0.4s pause
+                game.SetCraneXForTest(200f);
+                game.SetHorizontalInput(1f);
+                for (int i = 0; i < 15; i++)
+                    game.Advance(1f / 60f); // 0.25s right
+                Assert(game.CraneX > 250f && game.CraneX < 270f,
+                    $"Keyboard steering moves CraneX smoothly right (~260, got {game.CraneX:F1})");
+                Assert(game.SwayOffsetX < -1.0f && MathF.Abs(game.SwayOffsetX) <= 11.01f,
+                    $"Moving right induces subtle opposite pendulum lag (got {game.SwayOffsetX:F2}px)");
+
+                game.SetHorizontalInput(0f);
+                for (int i = 0; i < 24; i++)
+                    game.Advance(1f / 60f); // 0.40s pause
+                Assert(MathF.Abs(game.SwayOffsetX) < 0.5f,
+                    $"Pendulum sway damps to < 0.5px after 0.4s pause (got {game.SwayOffsetX:F3}px)");
+
+                // Verify mouse pointer target steering moves CraneX and damps cleanly
+                game.SetPointerTargetX(420f);
+                for (int i = 0; i < 60; i++)
+                    game.Advance(1f / 60f); // 1.0s
+                Assert(MathF.Abs(game.CraneX - 420f) < 1f,
+                    $"Pointer steering moves CraneX smoothly to target (got {game.CraneX:F1})");
+                for (int i = 0; i < 24; i++)
+                    game.Advance(1f / 60f); // 0.40s settle
+                Assert(MathF.Abs(game.SwayOffsetX) < 0.5f,
+                    $"Pointer arrival sway damps to < 0.5px after pause (got {game.SwayOffsetX:F3}px)");
+
+                // Verify PreviewDropTarget predicts Core vs Edge lock accurately
+                ClamPrize top = game.Prizes
+                    .Where(p => p.State == ClamPrizeState.InTank)
+                    .OrderBy(p => p.Y)
+                    .First();
+                game.SetCraneXForTest(top.X);
+                var corePreview = game.PreviewDropTarget();
+                Assert(corePreview.Prize == top && corePreview.IsCoreLock && corePreview.Offset <= 0.1f,
+                    $"PreviewDropTarget predicts Core lock at prize center (prize={corePreview.Prize?.Id}, core={corePreview.IsCoreLock}, off={corePreview.Offset:F2})");
+
+                float edgeDir = top.X < ClamClawMinigame.TankWidth * 0.5f ? 1f : -1f;
+                float edgeX = top.X + edgeDir * (top.CoreRadius + 1.5f);
+                game.SetCraneXForTest(edgeX);
+                var edgePreview = game.PreviewDropTarget();
+                Assert(edgePreview.Prize == top && !edgePreview.IsCoreLock && edgePreview.Offset > top.CoreRadius && edgePreview.Offset <= top.GrazeRadius,
+                    $"PreviewDropTarget predicts Edge graze at outer rim (prize={edgePreview.Prize?.Id}, core={edgePreview.IsCoreLock}, off={edgePreview.Offset:F2})");
+            }
+
+            // Straight-down drops at relic.X must catch the Relic within <= 2 grabs on 100% (30/30) of seeds!
+            for (int grab = 0; grab < 2 && game.CanDrop() && relic.State != ClamPrizeState.Collected; grab++)
+            {
+                game.SetCraneXForTest(relic.X);
+                Assert(game.TryDrop(), $"Seed {seedIdx}: grab {grab + 1} fires at relic.X");
+                game.StepUntilIdle();
+            }
+
+            if (game.CollectedCommonRelics + game.CollectedRareRelics == 1)
+                seedsCaughtRelic++;
+            else
+                Assert(false, $"Seed {seedIdx}: failed to catch Relic within 2 straight-down grabs (relic.State={relic.State}, blockersNow={game.CountRelicDirectBlockers()})");
+        }
+
+        Assert(seedsCaughtRelic == 30, $"Relic caught within <= 2 grabs on 100% (30/30) of seeds (actual={seedsCaughtRelic}/30)");
     }
 
     private async Task VerifyForestPlinkoAsync()
@@ -1431,25 +1546,25 @@ public partial class DepthsProbeNode : Node
         Assert(pGive.Deck.Cards.Count == deckBefore - 1, "Deck shrunk by 1");
         Assert(pGive.Deck.Cards.Count(c => c.IsUpgraded) == upgradedBefore + 1, "GIVE upgrades exactly 1 card");
 
-        // 2. Option 2 (PULL repeatable): escalates 5 -> 8 -> 11, keeps previous card, picks a new card
+        // 2. Option 2 (PULL repeatable): escalates 2 -> 5 -> 8, keeps previous card, picks a new card
         RunState runPull = SetupTestRun("vine-pull");
         Player pPull = runPull.Players[0];
         var evPull = BeginEventForPlayer<ThingsLendingVine>(pPull, runPull);
         CardModel firstCard = evPull.GrabbedCard!;
         int hp0 = pPull.Creature.CurrentHp;
-        Assert(evPull.CurrentHpLoss == 5, "Initial pull HP loss is 5");
+        Assert(evPull.CurrentHpLoss == 2, "Initial pull HP loss is 2");
         await evPull.CurrentOptions[1].Chosen();
         Assert(!evPull.IsFinished, "PULL keeps ThingsLendingVine open for next stage");
-        Assert(pPull.Creature.CurrentHp == hp0 - 5, "First pull deals 5 unblockable damage");
+        Assert(pPull.Creature.CurrentHp == hp0 - 2, "First pull deals 2 unblockable damage");
         Assert(pPull.Deck.Cards.Contains(firstCard), "First pull preserves the grabbed card");
-        Assert(evPull.CurrentHpLoss == 8, "Second pull escalates HP loss to 8");
+        Assert(evPull.CurrentHpLoss == 5, "Second pull escalates HP loss to 5");
         CardModel secondCard = evPull.GrabbedCard!;
         Assert(secondCard != firstCard, "Second pull grabs a different card");
 
         await evPull.CurrentOptions[1].Chosen();
         Assert(!evPull.IsFinished, "Second PULL keeps event open");
-        Assert(pPull.Creature.CurrentHp == hp0 - 13, "Second pull deals 8 damage (total 13)");
-        Assert(evPull.CurrentHpLoss == 11, "Third pull escalates HP loss to 11");
+        Assert(pPull.Creature.CurrentHp == hp0 - 7, "Second pull deals 5 damage (total 7)");
+        Assert(evPull.CurrentHpLoss == 8, "Third pull escalates HP loss to 8");
 
         // 3. Option 3 with Potion: discards 1 potion, adds zero curses
         RunState runPot = SetupTestRun("vine-escape-potion");
@@ -1478,7 +1593,7 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyOverstuffedBroodAsync()
     {
-        // 1. Option 1 (REACH_CORE): 1 Rare Relic + 2 Decay curses
+        // 1. Option 1 (REACH_CORE): 1 Rare Relic + 1 Decay curse
         RunState runCore = SetupTestRun("brood-core");
         Player pCore = runCore.Players[0];
         int relicsBefore = pCore.Relics.Count;
@@ -1488,7 +1603,7 @@ public partial class DepthsProbeNode : Node
         Assert(evCore.IsFinished, "REACH_CORE finishes event");
         Assert(pCore.Relics.Count == relicsBefore + 1 && pCore.Relics[^1].Rarity == RelicRarity.Rare,
             "REACH_CORE grants 1 Rare Relic");
-        Assert(pCore.Deck.Cards.Count(c => c is Decay) == 2, "REACH_CORE adds 2 Decay curses");
+        Assert(pCore.Deck.Cards.Count(c => c is Decay) == 1, "REACH_CORE adds 1 Decay curse");
 
         // 2. Option 2 (CLONE_SAC): cancel returns safely; confirm adds 2 full-fidelity clones & loses 10 Max HP
         RunState runClone = SetupTestRun("brood-clone");
@@ -1511,14 +1626,22 @@ public partial class DepthsProbeNode : Node
         Assert(pClone.Deck.Cards.Count(c => c.Id == upgradedStrike.Id && c.IsUpgraded) >= 3,
             "CLONE_SAC preserves upgrades on both cloned copies");
 
-        // 3. Option 3 (SLASH_FLEE): deals 9 unblockable damage
+        // 2b. CLONE_SAC locks when MaxHp <= CloneMaxHpLoss
+        RunState runCloneLock = SetupTestRun("brood-clone-lock");
+        Player pCloneLock = runCloneLock.Players[0];
+        pCloneLock.Creature.SetMaxHpInternal(ThingsOverstuffedBrood.CloneMaxHpLoss);
+        var evCloneLock = BeginEventForPlayer<ThingsOverstuffedBrood>(pCloneLock, runCloneLock);
+        Assert(evCloneLock.CurrentOptions[1].IsLocked && evCloneLock.CurrentOptions[1].Title.LocEntryKey.Contains("CLONE_LOCKED"),
+            "CLONE_SAC locks when MaxHp <= 10");
+
+        // 3. Option 3 (SLASH_FLEE): leaves cleanly with 0 HP damage
         RunState runFlee = SetupTestRun("brood-flee");
         Player pFlee = runFlee.Players[0];
         int hpBefore = pFlee.Creature.CurrentHp;
         var evFlee = BeginEventForPlayer<ThingsOverstuffedBrood>(pFlee, runFlee);
         await evFlee.CurrentOptions[2].Chosen();
-        Assert(evFlee.IsFinished && pFlee.Creature.CurrentHp == hpBefore - ThingsOverstuffedBrood.FleeDamage,
-            "SLASH_FLEE deals 9 unblockable damage and finishes");
+        Assert(evFlee.IsFinished && pFlee.Creature.CurrentHp == hpBefore,
+            "SLASH_FLEE leaves cleanly with 0 HP damage and finishes");
     }
 
     private async Task VerifyScalesOfVanityAsync()
@@ -1551,18 +1674,19 @@ public partial class DepthsProbeNode : Node
         Assert(pPurse.Relics.Count == relicsBefore + 1 && pPurse.Relics[^1].Rarity == RelicRarity.Rare,
             "EMPTY_PURSE grants 1 Rare Relic");
 
-        // 2. Option 2 (BLOOD_WEIGHT): 35% current HP damage + pick 1 of 3 Upgraded class Rare cards
+        // 2. Option 2 (BLOOD_WEIGHT): 25% current HP damage + pick 1 of 3 Upgraded class Rare cards
         RunState runBlood = SetupTestRun("scales-blood");
         Player pBlood = runBlood.Players[0];
         int hpBefore = pBlood.Creature.CurrentHp;
         int expectedDmg = ThingsScalesOfVanity.ComputeBloodDamage(pBlood);
+        Assert(ThingsScalesOfVanity.BloodPercent == 25, "ScalesOfVanity BloodPercent is 25");
         int deckBloodBefore = pBlood.Deck.Cards.Count;
         var evBlood = BeginEventForPlayer<ThingsScalesOfVanity>(pBlood, runBlood);
         var selector = new ProbeCardSelector(0);
         using (ProbeRuntimeApi.UseSelector(selector))
             await evBlood.CurrentOptions[1].Chosen();
         Assert(evBlood.IsFinished, "BLOOD_WEIGHT finishes");
-        Assert(pBlood.Creature.CurrentHp == hpBefore - expectedDmg, "BLOOD_WEIGHT deals 35% current HP damage");
+        Assert(pBlood.Creature.CurrentHp == hpBefore - expectedDmg, "BLOOD_WEIGHT deals 25% current HP damage");
         Assert(selector.LastOffered.Count == 3 && selector.LastOffered.All(c => c.Rarity == CardRarity.Rare && c.IsUpgraded),
             "BLOOD_WEIGHT offers 3 Upgraded Rare cards");
         Assert(pBlood.Deck.Cards.Count == deckBloodBefore + 1 && pBlood.Deck.Cards[^1].Rarity == CardRarity.Rare && pBlood.Deck.Cards[^1].IsUpgraded,
@@ -1590,40 +1714,47 @@ public partial class DepthsProbeNode : Node
         Assert(evLock.CurrentOptions.Count == 3, "ThingsWallCrackLedger shows 3 options");
         Assert(evLock.CurrentOptions[1].IsLocked, "PAWN_RELIC locks when player has no tradable Rare/Uncommon relic");
 
-        // 2. Option 1 (SIGN_LOAN): +220 Gold, +1 Relic, -8 HP, +2 Debt curses
+        // 2. Option 1 (SIGN_LOAN): +220 Gold, +1 Relic, 0 HP damage, +1 Debt curse
         int goldBefore = pLock.Gold;
         int hpBefore = pLock.Creature.CurrentHp;
         int relicsBefore = pLock.Relics.Count;
         await evLock.CurrentOptions[0].Chosen();
         Assert(evLock.IsFinished, "SIGN_LOAN finishes");
-        Assert(pLock.Creature.CurrentHp == hpBefore - ThingsWallCrackLedger.LoanDamage, "SIGN_LOAN deals 8 damage");
+        Assert(pLock.Creature.CurrentHp == hpBefore, "SIGN_LOAN deals 0 HP damage");
         Assert(pLock.Gold == goldBefore + ThingsWallCrackLedger.LoanGold, "SIGN_LOAN grants 220 Gold");
         Assert(pLock.Relics.Count == relicsBefore + 1, "SIGN_LOAN grants 1 random Relic");
-        Assert(pLock.Deck.Cards.Count(c => c is Debt) == 2, "SIGN_LOAN adds 2 Debt curses");
+        Assert(pLock.Deck.Cards.Count(c => c is Debt) == 1, "SIGN_LOAN adds 1 Debt curse");
 
-        // 3. Option 2 (PAWN_RELIC): loses tradable Rare/Uncommon relic -> Heals to FULL HP + gains 1 Common Relic
+        // 3. Option 2 (PAWN_RELIC): loses tradable Rare/Uncommon relic -> Heals 25% Max HP + gains 1 Common Relic
         RunState runPawn = SetupTestRun("ledger-pawn");
         Player pPawn = runPawn.Players[0];
         RelicModel rareRelic = ModelDb.AllRelics.First(r => r.IsTradable && r.Rarity == RelicRarity.Rare && r.IsAllowed(runPawn)).ToMutable();
         pPawn.AddRelicInternal(rareRelic);
         pPawn.Creature.SetCurrentHpInternal(20);
+        int expectedPawnHeal = ThingsWallCrackLedger.ComputePawnHeal(pPawn);
+        int pawnMaxHpBefore = pPawn.Creature.MaxHp;
         var evPawn = BeginEventForPlayer<ThingsWallCrackLedger>(pPawn, runPawn);
         Assert(!evPawn.CurrentOptions[1].IsLocked && evPawn.PawnRelic == rareRelic,
             "PAWN_RELIC unlocks and targets owned Rare/Uncommon relic");
         await evPawn.CurrentOptions[1].Chosen();
+        int pawnMaxHpBonus = Math.Max(0, pPawn.Creature.MaxHp - pawnMaxHpBefore);
         Assert(evPawn.IsFinished, "PAWN_RELIC finishes");
         Assert(!pPawn.Relics.Contains(rareRelic), "PAWN_RELIC removes the traded Rare/Uncommon relic");
-        Assert(pPawn.Creature.CurrentHp == pPawn.Creature.MaxHp, "PAWN_RELIC heals player to FULL HP");
+        Assert(ThingsWallCrackLedger.PawnHealPercent == 25
+               && pPawn.Creature.CurrentHp == Math.Min(pPawn.Creature.MaxHp, 20 + expectedPawnHeal + pawnMaxHpBonus),
+            $"PAWN_RELIC heals 25% Max HP ({expectedPawnHeal}, actual={pPawn.Creature.CurrentHp})");
         Assert(pPawn.Relics[^1].Rarity == RelicRarity.Common, "PAWN_RELIC grants 1 Common Relic");
 
-        // 4. Option 3 (SHOVE_BACK): deals 8 unblockable damage
+        // 4. Option 3 (SHOVE_BACK): leaves cleanly with 0 HP damage (keeps 3 options even at 1 HP)
         RunState runShove = SetupTestRun("ledger-shove");
         Player pShove = runShove.Players[0];
+        pShove.Creature.SetCurrentHpInternal(1);
         int shoveHpBefore = pShove.Creature.CurrentHp;
         var evShove = BeginEventForPlayer<ThingsWallCrackLedger>(pShove, runShove);
+        Assert(evShove.CurrentOptions.Count == 3, "ThingsWallCrackLedger keeps 3 options even at 1 HP");
         await evShove.CurrentOptions[2].Chosen();
-        Assert(evShove.IsFinished && pShove.Creature.CurrentHp == shoveHpBefore - ThingsWallCrackLedger.RefuseDamage,
-            "SHOVE_BACK deals 8 damage and finishes");
+        Assert(evShove.IsFinished && pShove.Creature.CurrentHp == shoveHpBefore,
+            "SHOVE_BACK leaves cleanly with 0 HP damage and finishes");
     }
 
     private async Task VerifySpikedDoorAsync()
@@ -1725,13 +1856,13 @@ public partial class DepthsProbeNode : Node
         Assert(ModelDb.Event<ThingsScalesOfVanity>().IsAllowed(runScales),
             "ThingsScalesOfVanity allows when any living player has Gold >= 250 and >= 2 removable cards");
 
-        // 2. ThingsClamClaw: any living player with Gold >= Tier1GoldCost (25)
+        // 2. ThingsClamClaw: any living player with Gold >= Tier1GoldCost (15)
         RunState runClam = SetupTestRun("gate-clam", playerCount: 2);
         runClam.Players[0].Gold = ThingsClamClaw.Tier1GoldCost - 1;
         runClam.Players[1].Gold = 0;
-        Assert(!ModelDb.Event<ThingsClamClaw>().IsAllowed(runClam), "ThingsClamClaw blocks when all players have Gold < 25");
+        Assert(!ModelDb.Event<ThingsClamClaw>().IsAllowed(runClam), "ThingsClamClaw blocks when all players have Gold < 15");
         runClam.Players[0].Gold = ThingsClamClaw.Tier1GoldCost;
-        Assert(ModelDb.Event<ThingsClamClaw>().IsAllowed(runClam), "ThingsClamClaw allows when any living player has Gold >= 25");
+        Assert(ModelDb.Event<ThingsClamClaw>().IsAllowed(runClam), "ThingsClamClaw allows when any living player has Gold >= 15");
 
         // 3. ThingsForestPlinko: any living player with CurrentHp > Tier1HpCost (6)
         RunState runPlinko = SetupTestRun("gate-plinko", playerCount: 2);
@@ -1741,24 +1872,20 @@ public partial class DepthsProbeNode : Node
         runPlinko.Players[0].Creature.SetCurrentHpInternal(ThingsForestPlinko.Tier1HpCost + 1);
         Assert(ModelDb.Event<ThingsForestPlinko>().IsAllowed(runPlinko), "ThingsForestPlinko allows when any living player has HP > 6");
 
-        // 4. ThingsWallCrackLedger: any living player with CurrentHp > 8 || owns tradable Rare/Uncommon relic
+        // 4. ThingsWallCrackLedger: any living player (SIGN_LOAN and SHOVE_BACK deal 0 HP damage)
         RunState runLedger = SetupTestRun("gate-ledger");
-        runLedger.Players[0].Creature.SetCurrentHpInternal(8);
+        runLedger.Players[0].Creature.SetCurrentHpInternal(1);
+        Assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(runLedger),
+            "ThingsWallCrackLedger allows any living player even at 1 HP without tradable Rare/Uncommon relic");
+        runLedger.Players[0].Creature.SetCurrentHpInternal(0);
         Assert(!ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(runLedger),
-            "ThingsWallCrackLedger blocks HP <= 8 when player owns no tradable Rare/Uncommon relic");
-        runLedger.Players[0].Creature.SetCurrentHpInternal(9);
-        Assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(runLedger),
-            "ThingsWallCrackLedger allows HP > 8 even without tradable Rare/Uncommon relic (Sign Loan usable)");
-        RelicModel rareRelic = ModelDb.AllRelics.First(r => r.IsTradable && r.Rarity == RelicRarity.Rare && r.IsAllowed(runLedger)).ToMutable();
-        runLedger.Players[0].AddRelicInternal(rareRelic);
-        runLedger.Players[0].Creature.SetCurrentHpInternal(8);
-        Assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(runLedger),
-            "ThingsWallCrackLedger allows tradable Rare/Uncommon relic even when HP <= 8 (Pawn Relic usable)");
+            "ThingsWallCrackLedger blocks when all players are dead");
 
         RunState runLedgerCoop = SetupTestRun("gate-ledger-coop", playerCount: 2);
+        runLedgerCoop.Players[0].Creature.SetCurrentHpInternal(0);
         runLedgerCoop.Players[1].Creature.SetCurrentHpInternal(1);
         Assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(runLedgerCoop),
-            "ThingsWallCrackLedger allows co-op when any living teammate qualifies (1-HP partner gets safe LEAVE fallback)");
+            "ThingsWallCrackLedger allows co-op when any living teammate remains");
 
         // 5. ThingsSpikedDoor: co-op AND any living player CurrentHp > 12
         RunState runDoor = SetupTestRun("gate-door", playerCount: 2);
@@ -1777,29 +1904,29 @@ public partial class DepthsProbeNode : Node
         Assert(ModelDb.Event<ThingsCrowdedWard>().IsAllowed(runWard),
             "ThingsCrowdedWard allows when any living teammate is injured (<= 75% MaxHP)");
 
-        // 7. ThingsLendingVine: TotalFloor >= 5 && any living player CurrentHp > 5 with removable card
+        // 7. ThingsLendingVine: TotalFloor >= 5 && any living player CurrentHp > InitialHpLoss (2) with removable card
         RunState runVine = SetupTestRun("gate-vine", playerCount: 2);
         Assert(!ModelDb.Event<ThingsLendingVine>().IsAllowed(runVine),
             "ThingsLendingVine blocks early floors (< 5)");
         for (int f = 0; f < 5; f++)
             runVine.AppendToMapPointHistory(MapPointType.Monster, RoomType.Monster, null);
-        runVine.Players[0].Creature.SetCurrentHpInternal(5);
+        runVine.Players[0].Creature.SetCurrentHpInternal(ThingsLendingVine.InitialHpLoss);
         runVine.Players[1].Creature.SetCurrentHpInternal(1);
         Assert(!ModelDb.Event<ThingsLendingVine>().IsAllowed(runVine),
-            "ThingsLendingVine blocks when all players have HP <= 5 even on floor >= 5");
-        runVine.Players[0].Creature.SetCurrentHpInternal(6);
+            $"ThingsLendingVine blocks when all players have HP <= {ThingsLendingVine.InitialHpLoss} even on floor >= 5");
+        runVine.Players[0].Creature.SetCurrentHpInternal(ThingsLendingVine.InitialHpLoss + 1);
         Assert(ModelDb.Event<ThingsLendingVine>().IsAllowed(runVine),
-            "ThingsLendingVine allows floor >= 5 when any living teammate has HP > 5 and removable card");
+            $"ThingsLendingVine allows floor >= 5 when any living teammate has HP > {ThingsLendingVine.InitialHpLoss} and removable card");
 
-        // 8. ThingsOverstuffedBrood: any living player CurrentHp > 9 || MaxHp > 10
+        // 8. ThingsOverstuffedBrood: any living player (REACH_CORE and SLASH_FLEE deal 0 HP damage)
         RunState runBrood = SetupTestRun("gate-brood");
         runBrood.Players[0].Creature.SetMaxHpInternal(10);
-        runBrood.Players[0].Creature.SetCurrentHpInternal(9);
-        Assert(!ModelDb.Event<ThingsOverstuffedBrood>().IsAllowed(runBrood),
-            "ThingsOverstuffedBrood blocks when HP <= 9 AND MaxHp <= 10");
-        runBrood.Players[0].Creature.SetMaxHpInternal(11);
+        runBrood.Players[0].Creature.SetCurrentHpInternal(1);
         Assert(ModelDb.Event<ThingsOverstuffedBrood>().IsAllowed(runBrood),
-            "ThingsOverstuffedBrood allows when MaxHp > 10 (CLONE_SAC / REACH_CORE usable)");
+            "ThingsOverstuffedBrood allows any living player even when MaxHp <= 10 and HP == 1");
+        runBrood.Players[0].Creature.SetCurrentHpInternal(0);
+        Assert(!ModelDb.Event<ThingsOverstuffedBrood>().IsAllowed(runBrood),
+            "ThingsOverstuffedBrood blocks when all players are dead");
 
         // 9. ThingsRelicWorkshop, ThingsMedusa, ThingsSilveredGallery, ThingsShadowCloakroom, ThingsPotionTasting, ThingsGrudgeVendingMachine, ThingsGildedPress, ThingsReturnsCounter
         RunState runShop = SetupTestRun("gate-economy");
@@ -1807,14 +1934,14 @@ public partial class DepthsProbeNode : Node
         pe.Gold = 20;
         pe.Creature.SetMaxHpInternal(6);
         pe.Creature.SetCurrentHpInternal(6);
-        Assert(!ModelDb.Event<ThingsRelicWorkshop>().IsAllowed(runShop), "ThingsRelicWorkshop blocks when no player owns a tradable relic");
+        Assert(ModelDb.Event<ThingsRelicWorkshop>().IsAllowed(runShop), "ThingsRelicWorkshop allows with transformable starter deck even without tradable relics");
         Assert(!ModelDb.Event<ThingsMedusa>().IsAllowed(runShop), $"ThingsMedusa blocks Gold < {ThingsMedusa.GoldCost} without PetrifiedToad");
-        Assert(!ModelDb.Event<ThingsSilveredGallery>().IsAllowed(runShop), $"ThingsSilveredGallery blocks when both HP <= {ThingsSilveredGallery.DuplicateDamage} and Gold < {ThingsSilveredGallery.PawnGoldCost}");
-        Assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), $"ThingsShadowCloakroom blocks Gold < {ThingsShadowCloakroom.DepositCost}");
-        Assert(!ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), $"ThingsPotionTasting blocks HP <= {ThingsPotionTasting.SampleDamage}, Gold < {ThingsPotionTasting.PairCost}, and 0 potions");
-        Assert(!ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), $"ThingsGrudgeVendingMachine blocks when both Gold < {ThingsGrudgeVendingMachine.CoinCost} and HP <= {ThingsGrudgeVendingMachine.Kick1Damage}");
+        Assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(runShop), "ThingsSilveredGallery allows with cloneable deck (DUPLICATE costs Shame, not HP)");
+        Assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), "ThingsShadowCloakroom allows without ShadowClaimTicket when deck has eligible/swappable cards");
+        Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows any living player (SAMPLE / WATER / LEAVE have 0 HP cost)");
+        Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), "ThingsGrudgeVendingMachine allows any living player (KICK_ONCE / COIN_RETURN have 0 HP cost)");
         Assert(!ModelDb.Event<ThingsGildedPress>().IsAllowed(runShop), $"ThingsGildedPress blocks when MaxHP <= {ThingsGildedPress.SealMaxHpLoss} and Gold < {ThingsGildedPress.MoldGoldCost}");
-        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter blocks when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, HP <= {ThingsReturnsCounter.ViewfinderDamage}, and Gold < {ThingsReturnsCounter.RummageCost}");
+        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter blocks when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, Gold < {ThingsReturnsCounter.RummageCost}, and no non-Basic cards");
 
         pe.Creature.SetMaxHpInternal(80);
         pe.Creature.SetCurrentHpInternal(80);
@@ -1823,12 +1950,24 @@ public partial class DepthsProbeNode : Node
         pe.AddRelicInternal(tradable);
         Assert(ModelDb.Event<ThingsRelicWorkshop>().IsAllowed(runShop), "ThingsRelicWorkshop allows when any living player owns a tradable relic");
         Assert(ModelDb.Event<ThingsMedusa>().IsAllowed(runShop), $"ThingsMedusa allows Gold >= {ThingsMedusa.GoldCost} + Steady target");
-        Assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(runShop), $"ThingsSilveredGallery allows Gold >= {ThingsSilveredGallery.PawnGoldCost} or HP > {ThingsSilveredGallery.DuplicateDamage}");
-        Assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), $"ThingsShadowCloakroom allows Gold >= {ThingsShadowCloakroom.DepositCost} + eligible card");
-        Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), $"ThingsPotionTasting allows HP > {ThingsPotionTasting.SampleDamage} or Gold >= {ThingsPotionTasting.PairCost}");
-        Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), $"ThingsGrudgeVendingMachine allows Gold >= {ThingsGrudgeVendingMachine.CoinCost} or HP > {ThingsGrudgeVendingMachine.Kick1Damage}");
+        Assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(runShop), "ThingsSilveredGallery allows with cloneable deck or Pawn eligibility");
+        Assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), "ThingsShadowCloakroom allows without ShadowClaimTicket + eligible/swappable card");
+        Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows living player");
+        Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), "ThingsGrudgeVendingMachine allows living player");
         Assert(ModelDb.Event<ThingsGildedPress>().IsAllowed(runShop), $"ThingsGildedPress allows MaxHP > {ThingsGildedPress.SealMaxHpLoss} or Gold >= {ThingsGildedPress.MoldGoldCost}");
-        Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.RummageCost} or HP/MaxHP safe");
+        Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.RummageCost}, non-Basic returnable card, or MaxHP > {ThingsReturnsCounter.ReceiptMaxHpLoss}");
+
+        RunState runCloakOwned = SetupTestRun("gate-cloak-owned");
+        runCloakOwned.Players[0].AddRelicInternal(ModelDb.Relic<ThingsShadowClaimTicket>().ToMutable());
+        Assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runCloakOwned),
+            "ThingsShadowCloakroom blocks when all living players already own ThingsShadowClaimTicket");
+
+        RunState runRcBoth = SetupTestRun("gate-rc-both-relics");
+        runRcBoth.Players[0].Gold = 200;
+        runRcBoth.Players[0].AddRelicInternal(ModelDb.Relic<ThingsReturnReceipt>().ToMutable());
+        runRcBoth.Players[0].AddRelicInternal(ModelDb.Relic<ThingsNarrowViewfinder>().ToMutable());
+        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runRcBoth),
+            "ThingsReturnsCounter blocks when all living players already own both ReturnReceipt and NarrowViewfinder");
     }
 
     private async Task VerifyCloneEnchantmentRestSiteAsync()
@@ -1841,15 +1980,10 @@ public partial class DepthsProbeNode : Node
         Assert(initialOpts.OfType<CloneRestSiteOption>().Count() == 0,
             "Player without Clone-enchanted card or Pael's Growth should not get CloneRestSiteOption");
 
-        // Case 2: Player pays 75 Gold at ThingsGildedPress (WAX_MOLD) to enchant a card with Clone without Pael's Growth.
-        ThingsGildedPress press = BeginEventForPlayer<ThingsGildedPress>(p, run);
-        EventOption? waxMold = press.CurrentOptions.FirstOrDefault(o => o.TextKey.EndsWith(".WAX_MOLD"));
-        Assert(waxMold != null && !waxMold.IsLocked, "ThingsGildedPress WAX_MOLD option available at 120 Gold");
+        // Case 2: Player enchants a card with Clone directly without Pael's Growth.
+        CardModel targetCard = p.Deck.Cards.First(c => ModelDb.Enchantment<Clone>().CanEnchant(c));
+        CardCmd.Enchant<Clone>(targetCard, 1m);
 
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
-            await waxMold!.Chosen();
-
-        Assert(p.Gold == 120 - ThingsGildedPress.MoldGoldCost, $"ThingsGildedPress WAX_MOLD deducts {ThingsGildedPress.MoldGoldCost} Gold");
         Assert(p.Deck.Cards.Count(c => c.Enchantment is Clone) == 1, "Exactly 1 card receives Clone enchantment");
         Assert(!p.Relics.OfType<PaelsGrowth>().Any(), "Test player does not own Pael's Growth");
 

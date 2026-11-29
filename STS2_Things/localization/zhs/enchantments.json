@@ -7,5 +7,7 @@
   "THINGS_OVERCLOCKED.description": "这张牌的耗能减少[blue]1[/blue]点。每次打出时失去[blue]{HpLoss}[/blue]点生命。",
   "THINGS_OVERCLOCKED.extraCardText": "失去{HpLoss}点生命。",
   "THINGS_WEIGHTED.title": "配重",
-  "THINGS_WEIGHTED.description": "这张牌的耗能增加[blue]1[/blue]点。这张牌的攻击伤害和获得的[gold]格挡[/gold]翻倍。"
+  "THINGS_WEIGHTED.description": "这张牌的耗能增加[blue]1[/blue]点。这张牌的攻击伤害和获得的[gold]格挡[/gold]翻倍。",
+  "THINGS_COUNTERFEIT_APPROVAL.title": "伪劣认证",
+  "THINGS_COUNTERFEIT_APPROVAL.description": "在每场战斗中第一次被打出前，这张牌拥有[gold]固有[/gold]和[gold]保留[/gold]。"
 }

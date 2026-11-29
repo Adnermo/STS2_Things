@@ -12,17 +12,20 @@ using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Core.Models;
+using STS2_Things.Enchantments;
 
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Depths event offering vanilla late-game card enchantments (Royally Approved or Clone)
-/// in exchange for Max HP or Gold, or leaving.
+/// Depths event offering Royally Approved (7 Max HP + 100 Gold) or Counterfeit Approval (55 Gold),
+/// plus a small thematic Gold fallback.
 /// </summary>
 public sealed class ThingsGildedPress : ThingsEventModel
 {
-    public const int SealMaxHpLoss = 8;
-    public const int MoldGoldCost = 75;
+    public const int SealMaxHpLoss = 7;
+    public const int SealGoldCost = 100;
+    public const int MoldGoldCost = 55;
+    public const int ScrapeGold = 30;
 
     private bool _settling;
 
@@ -35,23 +38,26 @@ public sealed class ThingsGildedPress : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new MaxHpVar(SealMaxHpLoss),
+        new GoldVar("SealGold", SealGoldCost),
         new GoldVar(MoldGoldCost),
+        new GoldVar("ScrapeGold", ScrapeGold),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
             !player.Creature.IsDead
             && ((player.Creature.MaxHp > SealMaxHpLoss
+                    && player.Gold >= SealGoldCost
                     && player.Deck.Cards.Any(CanApplyEnchantment<RoyallyApproved>))
                 || (player.Gold >= MoldGoldCost
-                    && player.Deck.Cards.Any(CanApplyEnchantment<Clone>))));
+                    && player.Deck.Cards.Any(CanApplyEnchantment<ThingsCounterfeitApproval>))));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SEAL", "WAX_MOLD", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "SEAL", "WAX_MOLD", "SCRAPE_GOLD");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
-            .Concat([ModelDb.Enchantment<RoyallyApproved>().IconPath, ModelDb.Enchantment<Clone>().IconPath])
+            .Concat([ModelDb.Enchantment<RoyallyApproved>().IconPath, ModelDb.Enchantment<ThingsCounterfeitApproval>().IconPath])
             .Distinct();
 
     private static bool CanApplyEnchantment<TEnchantment>(CardModel? card) where TEnchantment : EnchantmentModel =>
@@ -60,18 +66,24 @@ public sealed class ThingsGildedPress : ThingsEventModel
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
         bool lowMaxHp = EventOwner.Creature.MaxHp <= SealMaxHpLoss;
+        bool lowSealGold = EventOwner.Gold < SealGoldCost;
         bool hasSealCard = EventOwner.Deck.Cards.Any(CanApplyEnchantment<RoyallyApproved>);
-        EventOption sealOption = (lowMaxHp, hasSealCard) switch
+        EventOption sealOption = (lowMaxHp, !hasSealCard, lowSealGold) switch
         {
-            (true, _) => new EventOption(
+            (true, _, _) => new EventOption(
                 this,
                 null,
                 InitialOptionKey("SEAL_LOW_HP"),
                 HoverTipFactory.FromEnchantment<RoyallyApproved>()),
-            (false, false) => new EventOption(
+            (false, true, _) => new EventOption(
                 this,
                 null,
                 InitialOptionKey("SEAL_NO_CARD"),
+                HoverTipFactory.FromEnchantment<RoyallyApproved>()),
+            (false, false, true) => new EventOption(
+                this,
+                null,
+                InitialOptionKey("SEAL_NO_GOLD"),
                 HoverTipFactory.FromEnchantment<RoyallyApproved>()),
             _ => new EventOption(
                 this,
@@ -81,32 +93,32 @@ public sealed class ThingsGildedPress : ThingsEventModel
                 .ThatDecreasesMaxHp(SealMaxHpLoss),
         };
 
-        bool hasCloneCard = EventOwner.Deck.Cards.Any(CanApplyEnchantment<Clone>);
+        bool hasMoldCard = EventOwner.Deck.Cards.Any(CanApplyEnchantment<ThingsCounterfeitApproval>);
         bool hasGold = EventOwner.Gold >= MoldGoldCost;
-        EventOption moldOption = (!hasCloneCard, !hasGold) switch
+        EventOption moldOption = (!hasMoldCard, !hasGold) switch
         {
             (true, _) => new EventOption(
                 this,
                 null,
                 InitialOptionKey("WAX_MOLD_NO_CARD"),
-                HoverTipFactory.FromEnchantment<Clone>()),
+                HoverTipFactory.FromEnchantment<ThingsCounterfeitApproval>()),
             (false, true) => new EventOption(
                 this,
                 null,
                 InitialOptionKey("WAX_MOLD_NO_GOLD"),
-                HoverTipFactory.FromEnchantment<Clone>()),
+                HoverTipFactory.FromEnchantment<ThingsCounterfeitApproval>()),
             _ => new EventOption(
                 this,
                 ApplyWaxMold,
                 InitialOptionKey("WAX_MOLD"),
-                HoverTipFactory.FromEnchantment<Clone>()),
+                HoverTipFactory.FromEnchantment<ThingsCounterfeitApproval>()),
         };
 
         return
         [
             sealOption,
             moldOption,
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, ScrapeGoldDust, InitialOptionKey("SCRAPE_GOLD")),
         ];
     }
 
@@ -173,23 +185,27 @@ public sealed class ThingsGildedPress : ThingsEventModel
     private Task ApplySeal() => ApplyEnchantmentOption<RoyallyApproved>(
         "sealPrompt",
         "SEAL",
-        static player => player.Creature.MaxHp > SealMaxHpLoss,
-        player => LoseEventOwnerMaxHpAsync(new ThrowingPlayerChoiceContext(), SealMaxHpLoss),
+        static player => player.Creature.MaxHp > SealMaxHpLoss && player.Gold >= SealGoldCost,
+        async player =>
+        {
+            await PlayerCmd.LoseGold(SealGoldCost, player, GoldLossType.Spent);
+            await LoseEventOwnerMaxHpAsync(new ThrowingPlayerChoiceContext(), SealMaxHpLoss);
+        },
         canKill: true);
 
-    private Task ApplyWaxMold() => ApplyEnchantmentOption<Clone>(
+    private Task ApplyWaxMold() => ApplyEnchantmentOption<ThingsCounterfeitApproval>(
         "moldPrompt",
         "WAX_MOLD",
         static player => player.Gold >= MoldGoldCost,
         static player => PlayerCmd.LoseGold(MoldGoldCost, player, GoldLossType.Spent),
         canKill: false);
 
-    private Task Leave()
+    private async Task ScrapeGoldDust()
     {
         if (!BeginSettlement())
-            return Task.CompletedTask;
-        Finish("LEAVE.description");
-        return Task.CompletedTask;
+            return;
+        await PlayerCmd.GainGold(ScrapeGold, EventOwner);
+        Finish("SCRAPE_GOLD.description");
     }
 
     private void Finish(string pageSuffix)

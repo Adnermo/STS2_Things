@@ -14,20 +14,20 @@ using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
+using STS2_Things.Enchantments;
 
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Depths event offering Tezcatara's Ember (0 cost + Eternal + +3 Attack damage) for 10 Max HP + Eternal Burn,
-/// 9-HP Removal that grants a Common Relic if the burned card was Rare, or leaving.
+/// Depths event offering Tezcatara's Ember (0 cost + Eternal + +3 Attack damage) for 8 Max HP + Eternal Burn,
+/// Removal (+ Common Relic if Rare) paired with a Disperse-enchanted Burn, or a 10-HP Heal.
 /// </summary>
 public sealed class ThingsCrackedBrazier : ThingsEventModel
 {
-    public const int TemperMaxHpLoss = 10;
-    public const int BurnDamage = 9;
+    public const int TemperMaxHpLoss = 8;
+    public const int WarmHeal = 10;
     internal const string EternalKeywordSavedPropertyName = nameof(ThingsEternalKeyword);
 
     private bool _settling;
@@ -51,7 +51,7 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new MaxHpVar(TemperMaxHpLoss),
-        new DamageVar("BurnDamage", BurnDamage, ValueProp.Unblockable | ValueProp.Unpowered),
+        new HealVar("WarmHeal", WarmHeal),
         new LocalizedStringVar("Burn", static _ => new LocString("cards", "BURN.title").GetFormattedText()),
     ];
 
@@ -59,14 +59,14 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
         runState.Players.Any(player =>
             !player.Creature.IsDead
             && ((player.Creature.MaxHp > TemperMaxHpLoss && player.Deck.Cards.Any(CanTemper))
-                || (player.Creature.CurrentHp > BurnDamage && player.Deck.Cards.Any(card => card.IsRemovable))));
+                || player.Deck.Cards.Any(card => card.IsRemovable)));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "TEMPER", "BURN_CARD", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "TEMPER", "BURN_CARD", "WARM_HANDS");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
-            .Concat([ModelDb.Enchantment<TezcatarasEmber>().IconPath])
+            .Concat([ModelDb.Enchantment<TezcatarasEmber>().IconPath, ModelDb.Enchantment<ThingsDisperse>().IconPath])
             .Concat(ModelDb.Card<Burn>().AllPortraitPaths)
             .Distinct();
 
@@ -79,6 +79,13 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
     {
         CardModel preview = ModelDb.Card<Burn>().ToMutable();
         preview.AddKeyword(CardKeyword.Eternal);
+        return preview;
+    }
+
+    private static CardModel CreateDispersedBurnPreview()
+    {
+        CardModel preview = ModelDb.Card<Burn>().ToMutable();
+        CardCmd.Enchant<ThingsDisperse>(preview, 1m);
         return preview;
     }
 
@@ -112,16 +119,28 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
         };
 
         bool hasRemovable = EventOwner.Deck.Cards.Any(card => card.IsRemovable);
+        CardModel previewDispersedBurn = CreateDispersedBurnPreview();
+        IEnumerable<IHoverTip> burnHoverTips = IHoverTip.RemoveDupes(
+            HoverTipFactory.FromEnchantment<ThingsDisperse>()
+                .Append(HoverTipFactory.FromCard(previewDispersedBurn))
+                .Concat(previewDispersedBurn.HoverTips));
         EventOption burnOption = hasRemovable
-            ? new EventOption(this, BurnCard, InitialOptionKey("BURN_CARD"))
-                .ThatDoesDamage(BurnDamage)
-            : new EventOption(this, null, InitialOptionKey("BURN_NO_CARD"));
+            ? new EventOption(
+                this,
+                BurnCard,
+                InitialOptionKey("BURN_CARD"),
+                burnHoverTips)
+            : new EventOption(
+                this,
+                null,
+                InitialOptionKey("BURN_NO_CARD"),
+                burnHoverTips);
 
         return
         [
             temperOption,
             burnOption,
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, WarmHands, InitialOptionKey("WARM_HANDS")),
         ];
     }
 
@@ -204,14 +223,11 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
         }
 
         bool wasRare = selected.Rarity == CardRarity.Rare;
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, BurnDamage);
-        if (player.Creature.IsDead)
-        {
-            Finish("BURN_CARD.loss");
-            return;
-        }
-
         await CardPileCmd.RemoveFromDeck([selected]);
+        CardModel dispersedBurn = player.RunState.CreateCard<Burn>(player);
+        CardCmd.Enchant<ThingsDisperse>(dispersedBurn, 1m);
+        CardPileAddResult burnResult = await CardPileCmd.Add(dispersedBurn, PileType.Deck);
+        CardCmd.PreviewCardPileAdd([burnResult], 1.8f, CardPreviewStyle.EventLayout);
         if (wasRare && ThingsEventHelpers.HasGrabBagRelic(player, RelicRarity.Common))
         {
             await ThingsEventHelpers.ObtainGrabBagRelicAsync(player, RelicRarity.Common);
@@ -222,12 +238,12 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
         Finish("BURN_CARD.description");
     }
 
-    private Task Leave()
+    private async Task WarmHands()
     {
         if (!BeginSettlement())
-            return Task.CompletedTask;
-        Finish("LEAVE.description");
-        return Task.CompletedTask;
+            return;
+        await CreatureCmd.Heal(EventOwner.Creature, WarmHeal);
+        Finish("WARM_HANDS.description");
     }
 
     private void Finish(string pageSuffix)

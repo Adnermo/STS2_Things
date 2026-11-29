@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Audio;
@@ -25,17 +26,34 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 ///     放缩巨甲虫 — Overgrowth Boss
-///     开局: 重构化（玩家 ScaleDown×1 + 自身 ScaleUp×1）+ 常驻 ThingsScaleBeetlePower
-///     循环: 撕咬 → 触角鞭打 → 蜕壳 → 循环
-///     ThingsScaleBeetlePower: 对玩家造成未被抵挡的伤害时，该玩家获得5层缩小
+///     开局: 重构（全员 15 层缩小 + 自身 15 层放大）+ 常驻 ThingsScaleBeetlePower
+///     循环: 撕咬 → 触角鞭打 → 汲缩（全员固定 -10 层缩小，自身固定 +2 力量）→ 撕咬 → 触角鞭打 → 蜕壳（14 格挡 + 15 层放大 + 全员 10 层缩小）→ 循环
+///     ThingsScaleBeetlePower: 对玩家造成未被抵挡的伤害时，该玩家获得 5 层缩小
 /// </summary>
 public sealed class ThingsScaleBeetle : ThingsSpineMonster
 {
     private const int MoltBlock = 14;
+    private const decimal MoltScaleUpAmount = 15m;
+    private const decimal MoltScaleDownAmount = 10m;
+    private const decimal SiphonShrinkAmount = 10m;
+    private const decimal SiphonStrengthAmount = 2m;
     public const float BiteContact = 0.68f;
     public const float ReconstructRelease = 0.76f;
     public const float MoltRelease = 0.80f;
+    public const float SiphonRelease = 1.12f;
     public static readonly float[] WhipContacts = [0.60f, 1.12f, 1.68f];
+
+    private bool _nextUtilityIsSiphon = true;
+
+    private bool NextUtilityIsSiphon
+    {
+        get => _nextUtilityIsSiphon;
+        set
+        {
+            AssertMutable();
+            _nextUtilityIsSiphon = value;
+        }
+    }
 
     // Match the creature's beetle body and scale-changing cast to its vanilla kin.
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/shrinker_beetle/shrinker_beetle_attack";
@@ -74,11 +92,18 @@ public sealed class ThingsScaleBeetle : ThingsSpineMonster
         await WaitForPose(animation, end, 0f);
     }
 
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        _nextUtilityIsSiphon = true;
+    }
+
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
         ModelDb.Power<ThingsScaleBeetlePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsScaleUpPower>().ResolvedBigIconPath,
-        ModelDb.Power<ThingsScaleDownPower>().ResolvedBigIconPath
+        ModelDb.Power<ThingsScaleDownPower>().ResolvedBigIconPath,
+        ModelDb.Power<StrengthPower>().ResolvedBigIconPath
     ]).Distinct();
 
     public override async Task AfterAddedToRoom()
@@ -109,7 +134,7 @@ public sealed class ThingsScaleBeetle : ThingsSpineMonster
     {
         List<MonsterState> list = new();
 
-        // 重构化: 开局仅一次
+        // 重构: 开局仅一次
         var reconstructMove = new MoveState("RECONSTRUCT_MOVE", ReconstructMove,
             new DebuffIntent(), new BuffIntent());
 
@@ -121,19 +146,30 @@ public sealed class ThingsScaleBeetle : ThingsSpineMonster
         var whipMove = new MoveState("WHIP_MOVE", WhipMove,
             new MultiAttackIntent(WhipDamage, 3));
 
-        // 蜕壳: 14 防御 + ScaleUp 再叠 15 层
-        var moltMove = new MoveState("MOLT_MOVE", MoltMove,
-            new DefendIntent(), new BuffIntent());
+        // 汲缩: 全员固定 -10% 缩小，自身固定 +2 力量
+        var siphonMove = new MoveState("SIPHON_MOVE", SiphonMove,
+            new BuffIntent());
 
-        // 连线: 重构化(仅一次) → 撕咬 → 鞭打 → 蜕壳 → 撕咬...
+        // 蜕壳: 14 防御 + 15 层放大 + 全员 10 层缩小
+        var moltMove = new MoveState("MOLT_MOVE", MoltMove,
+            new DefendIntent(), new BuffIntent(), new DebuffIntent());
+
+        var utilityBranch = new ConditionalBranchState("UTILITY_BRANCH");
+        utilityBranch.AddState(siphonMove, () => NextUtilityIsSiphon);
+        utilityBranch.AddState(moltMove, () => !NextUtilityIsSiphon);
+
+        // 连线: 重构(仅一次) → 撕咬 → 鞭打 → 汲缩 → 撕咬 → 鞭打 → 蜕壳 → 撕咬...
         reconstructMove.FollowUpState = biteMove;
         biteMove.FollowUpState = whipMove;
-        whipMove.FollowUpState = moltMove;
+        whipMove.FollowUpState = utilityBranch;
+        siphonMove.FollowUpState = biteMove;
         moltMove.FollowUpState = biteMove;
 
         list.Add(reconstructMove);
         list.Add(biteMove);
         list.Add(whipMove);
+        list.Add(utilityBranch);
+        list.Add(siphonMove);
         list.Add(moltMove);
 
         return new MonsterMoveStateMachine(list, reconstructMove);
@@ -201,14 +237,40 @@ public sealed class ThingsScaleBeetle : ThingsSpineMonster
         await FinishMotion("whip");
     }
 
+    private async Task SiphonMove(IReadOnlyList<Creature> targets)
+    {
+        NextUtilityIsSiphon = false;
+        SfxCmd.Play(CastSfx);
+        await BeginMotion(CreatureAnimator.powerUpTrigger, "power_up", SiphonRelease);
+
+        var choiceContext = new ThrowingPlayerChoiceContext();
+        foreach (Creature target in targets)
+        {
+            if (!target.IsAlive)
+                continue;
+
+            ThingsScaleDownPower? scaleDown = target.GetPower<ThingsScaleDownPower>();
+            if (scaleDown == null || scaleDown.Amount <= 0)
+                continue;
+
+            decimal reduction = Math.Min(scaleDown.Amount, SiphonShrinkAmount);
+            await PowerCmd.ModifyAmount(choiceContext, scaleDown, -reduction, Creature, null);
+        }
+
+        await PowerCmd.Apply<StrengthPower>(choiceContext, Creature, SiphonStrengthAmount, Creature, null);
+        await FinishMotion("power_up");
+    }
+
     private async Task MoltMove(IReadOnlyList<Creature> targets)
     {
+        NextUtilityIsSiphon = true;
         SfxCmd.Play(CastSfx);
         await BeginMotion("Molt", "molt", MoltRelease);
 
+        var choiceContext = new ThrowingPlayerChoiceContext();
         await CreatureCmd.GainBlock(Creature, MoltBlock, ValueProp.Move, null);
-        await PowerCmd.Apply<ThingsScaleUpPower>(new ThrowingPlayerChoiceContext(),
-            Creature, 15m, Creature, null);
+        await PowerCmd.Apply<ThingsScaleUpPower>(choiceContext, Creature, MoltScaleUpAmount, Creature, null);
+        await PowerCmd.Apply<ThingsScaleDownPower>(choiceContext, targets, MoltScaleDownAmount, Creature, null);
         await FinishMotion("molt");
     }
 }

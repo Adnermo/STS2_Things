@@ -27,7 +27,7 @@ namespace STS2_Things.Events;
 public sealed class ThingsBackrooms : ThingsEventModel
 {
     public const int FirstSearchDamage = 2;
-    public const int RestMaxHpLoss = 5;
+    public const int RestMaxHpLoss = 2;
 
     // 搜索伤害/概率统一以 DynamicVars 为唯一数据源，避免与实例字段不同步
     private int SearchDamage => (int)DynamicVars.HpLoss.BaseValue;

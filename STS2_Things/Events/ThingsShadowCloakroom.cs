@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.CardPools;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Core.Models;
@@ -16,11 +17,12 @@ using STS2_Things.Relics;
 
 namespace STS2_Things.Events;
 
-/// <summary>A per-player deposit and coat swap cloakroom.</summary>
+/// <summary>A per-player deposit, coat swap, and unclaimed colorless pocket item.</summary>
 public sealed class ThingsShadowCloakroom : ThingsEventModel
 {
-    public const int DepositCost = 45;
-    public const int SwapCost = 70;
+    public const int DepositCost = 25;
+    public const int SwapCost = 45;
+    public const int FallbackHeal = 8;
     private bool _settling;
 
     protected override void AfterCloned()
@@ -33,7 +35,7 @@ public sealed class ThingsShadowCloakroom : ThingsEventModel
         [new GoldVar(DepositCost), new GoldVar("SwapGold", SwapCost), new CardsVar(1)];
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "DEPOSIT", "SWAP_COAT", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "DEPOSIT", "SWAP_COAT", "CLAIM_LOST");
 
     private static bool CanDeposit(CardModel card) => card.IsRemovable && card.IsUpgradable &&
         card.Type is CardType.Attack or CardType.Skill or CardType.Power;
@@ -49,8 +51,7 @@ public sealed class ThingsShadowCloakroom : ThingsEventModel
         runState.Players.Any(player =>
             !player.Creature.IsDead
             && player.GetRelic<ThingsShadowClaimTicket>() == null
-            && ((player.Gold >= DepositCost && HasEligibleCard(player))
-                || (player.Gold >= SwapCost && HasSwappableCard(player))));
+            && (HasEligibleCard(player) || HasSwappableCard(player)));
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
@@ -65,7 +66,7 @@ public sealed class ThingsShadowCloakroom : ThingsEventModel
                 ModelDb.Relic<ThingsShadowClaimTicket>().HoverTips),
             new EventOption(this, swapKey == "SWAP_COAT" ? SwapCoat : null, InitialOptionKey(swapKey),
                 HoverTipFactory.Static(StaticHoverTip.Transform)),
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, ClaimLost, InitialOptionKey("CLAIM_LOST")),
         ];
     }
 
@@ -124,12 +125,25 @@ public sealed class ThingsShadowCloakroom : ThingsEventModel
         Finish("SWAP_COAT");
     }
 
-    private Task Leave()
+    private async Task ClaimLost()
     {
-        if (IsFinished || _settling) return Task.CompletedTask;
+        if (IsFinished || _settling) return;
         _settling = true;
-        Finish("LEAVE");
-        return Task.CompletedTask;
+        CardCreationOptions options = CardCreationOptions
+            .ForNonCombatWithDefaultOdds([ModelDb.CardPool<ColorlessCardPool>()])
+            .WithFlags(CardCreationFlags.NoUpgradeRoll | CardCreationFlags.NoCardPoolModifications)
+            .WithRngOverride(Rng);
+        CardCreationResult? pick = CardFactory.CreateForReward(EventOwner, 1, options).FirstOrDefault();
+        if (pick != null)
+        {
+            CardPileAddResult added = await CardPileCmd.Add(pick.Card, PileType.Deck);
+            CardCmd.PreviewCardPileAdd(added, 1.2f, CardPreviewStyle.EventLayout);
+        }
+        else
+        {
+            await CreatureCmd.Heal(EventOwner.Creature, FallbackHeal);
+        }
+        Finish("CLAIM_LOST");
     }
 
     private void Finish(string page)

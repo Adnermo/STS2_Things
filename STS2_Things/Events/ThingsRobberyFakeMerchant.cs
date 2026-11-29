@@ -2,7 +2,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Commands;
-using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Extensions;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
@@ -11,7 +10,6 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
 using STS2_Things.Encounters;
 
@@ -19,10 +17,8 @@ namespace STS2_Things.Events;
 
 public sealed class ThingsRobberyFakeMerchant : ThingsEventModel
 {
-    public const int StealDamage = 7;
-    public const int GoldsCount = 45;
+    public const int GoldsCount = 60;
     public const int FakeRelicsCount = 2;
-    public const int TrueRelicsCount = 1;
 
     private bool _settling;
 
@@ -46,20 +42,6 @@ public sealed class ThingsRobberyFakeMerchant : ThingsEventModel
         ModelDb.Relic<FakeVenerableTeaSet>()
     };
 
-    private static RelicModel[]? _trueRelicPool;
-    private static RelicModel[] TrueRelicPool => _trueRelicPool ??= new RelicModel[] //所有真遗物
-    {
-        ModelDb.Relic<Anchor>(),
-        ModelDb.Relic<BloodVial>(),
-        ModelDb.Relic<HappyFlower>(),
-        ModelDb.Relic<LeesWaffle>(),
-        ModelDb.Relic<Mango>(),
-        ModelDb.Relic<Orichalcum>(),
-        ModelDb.Relic<SneckoEye>(),
-        ModelDb.Relic<StrikeDummy>(),
-        ModelDb.Relic<VenerableTeaSet>()
-    };
-
     public override EventLayoutType LayoutType => EventLayoutType.Combat;
 
     public override EncounterModel CanonicalEncounter => ModelDb.Encounter<ThingsRobberyFakeMerchantEncounter>();
@@ -73,8 +55,6 @@ public sealed class ThingsRobberyFakeMerchant : ThingsEventModel
     [
         new IntVar("GoldsCount", GoldsCount),
         new IntVar("FakeRelicsCount", FakeRelicsCount),
-        new IntVar("TrueRelicsCount", TrueRelicsCount),
-        new DamageVar("StealDamage", StealDamage, ValueProp.Unblockable | ValueProp.Unpowered)
     ];
 
     private Rng CreatePlayerEventRng(ulong salt)
@@ -120,12 +100,8 @@ public sealed class ThingsRobberyFakeMerchant : ThingsEventModel
     {
         return
         [
-            new EventOption(this, TakeRelics, InitialOptionKey("TAKERELICS"))
-                .ThatDoesDamage(StealDamage),
-            new EventOption(this, TakeGolds, InitialOptionKey("TAKEGOLDS"))
-                .ThatDoesDamage(StealDamage),
             new EventOption(this, BeginFight, InitialOptionKey("BEGINFIGHT")),
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, TakeGolds, InitialOptionKey("TAKEGOLDS")),
         ];
     }
 
@@ -133,47 +109,8 @@ public sealed class ThingsRobberyFakeMerchant : ThingsEventModel
     {
         if (IsFinished || _settling) return;
         _settling = true;
-        Player player = EventOwner;
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, StealDamage);
-        if (player.Creature.IsDead)
-        {
-            SetEventFinished(L10NLookup("THINGS_ROBBERY_FAKE_MERCHANT.pages.STEAL.loss"));
-            return;
-        }
-
-        await PlayerCmd.GainGold((int)DynamicVars["GoldsCount"].BaseValue, player);
+        await PlayerCmd.GainGold((int)DynamicVars["GoldsCount"].BaseValue, EventOwner);
         SetEventFinished(L10NLookup("THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description"));
-    }
-
-    private async Task TakeRelics()
-    {
-        if (IsFinished || _settling) return;
-        _settling = true;
-        Player player = EventOwner;
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, StealDamage);
-        if (player.Creature.IsDead)
-        {
-            SetEventFinished(L10NLookup("THINGS_ROBBERY_FAKE_MERCHANT.pages.STEAL.loss"));
-            return;
-        }
-
-        var relics = RollUnownedRelics(
-            FakeRelicPool,
-            (int)DynamicVars["FakeRelicsCount"].BaseValue,
-            CreatePlayerEventRng(0xFA4E5EED01UL));
-
-        foreach (var relic in relics)
-            await RelicCmd.Obtain(relic.ToMutable(), player);
-
-        SetEventFinished(L10NLookup("THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKERELICS.description"));
-    }
-
-    private Task Leave()
-    {
-        if (IsFinished || _settling) return Task.CompletedTask;
-        _settling = true;
-        SetEventFinished(L10NLookup("THINGS_ROBBERY_FAKE_MERCHANT.pages.LEAVE.description"));
-        return Task.CompletedTask;
     }
 
     private Task BeginFight()
@@ -193,9 +130,9 @@ public sealed class ThingsRobberyFakeMerchant : ThingsEventModel
         await ((ThingsRobberyFakeMerchantEncounter)combatState.Encounter!).PrepareForFight(combatState);
 
         var chosenRelics = RollUnownedRelics(
-            TrueRelicPool,
-            (int)DynamicVars["TrueRelicsCount"].BaseValue,
-            CreatePlayerEventRng(0x720E5EED02UL));
+            FakeRelicPool,
+            (int)DynamicVars["FakeRelicsCount"].BaseValue,
+            CreatePlayerEventRng(0xFA4E5EED01UL));
         foreach (var relic in chosenRelics)
         {
             EventOwner.RelicGrabBag.Remove(relic);

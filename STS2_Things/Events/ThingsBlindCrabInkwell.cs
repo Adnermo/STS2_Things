@@ -20,12 +20,12 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Act 1 (Overgrowth / Underdocks) event: apply vanilla Inky enchantment to an enemy-targeting Attack or Skill
-/// for 10 HP damage, transform 1 non-Curse card into a random Colorless card for 7 HP damage, or leave.
+/// for 6 HP damage, transform 1 non-Curse card into a random Colorless card for free, or heal 8 HP.
 /// </summary>
 public sealed class ThingsBlindCrabInkwell : ThingsEventModel
 {
-    public const int PinchDamage = 10;
-    public const int RewriteDamage = 7;
+    public const int PinchDamage = 6;
+    public const int RinseHeal = 8;
     public const int InkyWeakAmount = 1;
 
     private bool _settling;
@@ -39,17 +39,17 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new DamageVar("PinchDamage", PinchDamage, ValueProp.Unblockable | ValueProp.Unpowered),
-        new DamageVar("RewriteDamage", RewriteDamage, ValueProp.Unblockable | ValueProp.Unpowered),
+        new HealVar("RinseHeal", RinseHeal),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
             !player.Creature.IsDead
             && ((player.Creature.CurrentHp > PinchDamage && player.Deck.Cards.Any(IsInkyCandidate))
-                || (player.Creature.CurrentHp > RewriteDamage && player.Deck.Cards.Any(card => CanRewrite(player, card)))));
+                || player.Deck.Cards.Any(card => CanRewrite(player, card))));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SOAK", "REWRITE", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "SOAK", "REWRITE", "RINSE");
 
     // Inky reads cardPlay.Target unless TargetType == AllEnemies, so exclude RandomEnemy/Self/Ally cards.
     private static bool IsInkyCandidate(CardModel? card) =>
@@ -89,14 +89,13 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
         bool canRewrite = EventOwner.Deck.Cards.Any(card => CanRewrite(EventOwner, card));
         EventOption rewriteOption = canRewrite
             ? new EventOption(this, RewriteCard, InitialOptionKey("REWRITE"))
-                .ThatDoesDamage(RewriteDamage)
             : new EventOption(this, null, InitialOptionKey("REWRITE_NO_CARD"));
 
         return
         [
             soakOption,
             rewriteOption,
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, RinseHands, InitialOptionKey("RINSE")),
         ];
     }
 
@@ -190,13 +189,6 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
             return;
         }
 
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, RewriteDamage);
-        if (player.Creature.IsDead)
-        {
-            Finish("REWRITE.loss");
-            return;
-        }
-
         CardModel replacement = CardFactory.CreateRandomCardForTransform(
             selected,
             GetColorlessTransformPool(player, selected),
@@ -206,12 +198,12 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
         Finish("REWRITE.description");
     }
 
-    private Task Leave()
+    private async Task RinseHands()
     {
         if (!BeginSettlement())
-            return Task.CompletedTask;
-        Finish("LEAVE.description");
-        return Task.CompletedTask;
+            return;
+        await CreatureCmd.Heal(EventOwner.Creature, RinseHeal);
+        Finish("RINSE.description");
     }
 
     private void Finish(string pageSuffix)

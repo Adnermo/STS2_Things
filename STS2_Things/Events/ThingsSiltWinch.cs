@@ -1,5 +1,6 @@
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Factories;
@@ -19,18 +20,19 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Depths push-your-luck event featuring a hand-cranked silt winch over a flooded pit:
-/// Haul 1 (-8 HP -> 3-choice Upgraded Common/Uncommon card reward),
-/// Haul 2 (-12 HP -> random Potion or +25 Gold + 45 Gold),
-/// Haul 3 (-10 Max HP + Decay -> Uncommon/Rare Relic),
-/// or leaving.
+/// Haul 1 (pay 30G to oil gears or -5 HP fallback -> 3-choice Upgraded Common/Uncommon card reward),
+/// Haul 2 (Clumsy curse -> +55 Gold + random Potion, or +75 Gold if potion belt full),
+/// Haul 3 (-8 Max HP + Decay -> Uncommon/Rare Relic),
+/// or cut the loose pouch for a lossless 25 Gold.
 /// </summary>
 public sealed class ThingsSiltWinch : ThingsEventModel
 {
-    public const int Pull1Damage = 8;
-    public const int Pull2Damage = 12;
-    public const int Pull2Gold = 45;
-    public const int Pull2PotionFallbackGold = 25;
-    public const int Pull3MaxHpLoss = 10;
+    public const int Pull1GoldCost = 30;
+    public const int Pull1FallbackDamage = 5;
+    public const int Pull2Gold = 55;
+    public const int Pull2PotionFallbackGold = 20;
+    public const int Pull3MaxHpLoss = 8;
+    public const int PouchGold = 25;
 
     private PotionModel? _mudPotion;
     private bool _settling;
@@ -44,21 +46,24 @@ public sealed class ThingsSiltWinch : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new DamageVar("Pull1Damage", Pull1Damage, ValueProp.Unblockable | ValueProp.Unpowered),
-        new DamageVar("Pull2Damage", Pull2Damage, ValueProp.Unblockable | ValueProp.Unpowered),
+        new GoldVar("Pull1Gold", Pull1GoldCost),
+        new DamageVar("Pull1Damage", Pull1FallbackDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new GoldVar("Pull2Gold", Pull2Gold),
         new GoldVar("Pull2TotalGold", Pull2Gold + Pull2PotionFallbackGold),
         new MaxHpVar("Pull3MaxHp", Pull3MaxHpLoss),
+        new GoldVar("PouchGold", PouchGold),
+        new LocalizedStringVar("ClumsyCurse", static _ => new LocString("cards", "CLUMSY.title").GetFormattedText()),
         new LocalizedStringVar("Curse", static _ => new LocString("cards", "DECAY.title").GetFormattedText()),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
             !player.Creature.IsDead
-            && player.Creature.CurrentHp > Pull1Damage);
+            && (player.Gold >= Pull1GoldCost
+                || player.Creature.CurrentHp > Pull1FallbackDamage));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "HAUL_1", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "HAUL_1_GOLD", "CUT_POUCH");
 
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
@@ -67,12 +72,20 @@ public sealed class ThingsSiltWinch : ThingsEventModel
         return Task.CompletedTask;
     }
 
-    protected override IReadOnlyList<EventOption> GenerateInitialOptions() =>
-    [
-        new EventOption(this, HaulDepth1, InitialOptionKey("HAUL_1"))
-            .ThatDoesDamage(Pull1Damage),
-        new EventOption(this, Leave, InitialOptionKey("LEAVE")),
-    ];
+    protected override IReadOnlyList<EventOption> GenerateInitialOptions()
+    {
+        bool canPayGold = EventOwner.Gold >= Pull1GoldCost;
+        EventOption haul1Option = canPayGold
+            ? new EventOption(this, () => HaulDepth1(useGold: true), InitialOptionKey("HAUL_1_GOLD"))
+            : new EventOption(this, () => HaulDepth1(useGold: false), InitialOptionKey("HAUL_1"))
+                .ThatDoesDamage(Pull1FallbackDamage);
+
+        return
+        [
+            haul1Option,
+            new EventOption(this, CutLoosePouch, InitialOptionKey("CUT_POUCH")),
+        ];
+    }
 
     private bool BeginSettlement()
     {
@@ -82,16 +95,23 @@ public sealed class ThingsSiltWinch : ThingsEventModel
         return true;
     }
 
-    private async Task HaulDepth1()
+    private async Task HaulDepth1(bool useGold)
     {
         if (!BeginSettlement())
             return;
 
-        await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, Pull1Damage);
-        if (EventOwner.Creature.IsDead)
+        if (useGold && EventOwner.Gold >= Pull1GoldCost)
         {
-            Finish("HAUL_1.loss");
-            return;
+            await PlayerCmd.LoseGold(Pull1GoldCost, EventOwner, GoldLossType.Spent);
+        }
+        else
+        {
+            await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, Pull1FallbackDamage);
+            if (EventOwner.Creature.IsDead)
+            {
+                Finish("HAUL_1.loss");
+                return;
+            }
         }
 
         CardCreationOptions options = CardCreationOptions
@@ -120,7 +140,7 @@ public sealed class ThingsSiltWinch : ThingsEventModel
 
         SetEventState(L10NLookup("THINGS_SILT_WINCH.pages.DEPTH_2.description"),
         [
-            new EventOption(this, HaulDepth2, haul2Key).ThatDoesDamage(Pull2Damage),
+            new EventOption(this, HaulDepth2, haul2Key, HoverTipFactory.FromCardWithCardHoverTips<Clumsy>()),
             new EventOption(this, () => StopWinch("STOP_1.description"), "THINGS_SILT_WINCH.pages.DEPTH_2.options.STOP_1"),
         ]);
     }
@@ -130,13 +150,7 @@ public sealed class ThingsSiltWinch : ThingsEventModel
         if (!BeginSettlement())
             return;
 
-        await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, Pull2Damage);
-        if (EventOwner.Creature.IsDead)
-        {
-            Finish("HAUL_2.loss");
-            return;
-        }
-
+        await CardPileCmd.AddCurseToDeck<Clumsy>(EventOwner);
         await PlayerCmd.GainGold(Pull2Gold, EventOwner);
         if (ThingsEventHelpers.CanReceivePotion(EventOwner, _mudPotion))
             await PotionCmd.TryToProcure(_mudPotion!.ToMutable(), EventOwner);
@@ -224,12 +238,12 @@ public sealed class ThingsSiltWinch : ThingsEventModel
         return Task.CompletedTask;
     }
 
-    private Task Leave()
+    private async Task CutLoosePouch()
     {
         if (!BeginSettlement())
-            return Task.CompletedTask;
-        Finish("LEAVE.description");
-        return Task.CompletedTask;
+            return;
+        await PlayerCmd.GainGold(PouchGold, EventOwner);
+        Finish("CUT_POUCH.description");
     }
 
     private void Finish(string pageSuffix)

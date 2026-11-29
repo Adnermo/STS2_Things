@@ -20,7 +20,8 @@ namespace STS2_Things.Events;
 
 public sealed class ThingsEchoingWell : ThingsEventModel
 {
-    public const int SpiralCost = 60;
+    public const int SpiralCost = 45;
+    public const int ListenHeal = 10;
     private bool _settling;
 
     protected override void AfterCloned()
@@ -30,10 +31,10 @@ public sealed class ThingsEchoingWell : ThingsEventModel
     }
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
-        [new IntVar("Combats", 3), new GoldVar("SpiralGold", SpiralCost)];
+        [new IntVar("Combats", 3), new GoldVar("SpiralGold", SpiralCost), new HealVar(ListenHeal)];
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "RECORD", "SPIRAL", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "RECORD", "SPIRAL", "LISTEN");
 
     // Native free-cost modifiers do not turn either kind of X cost into zero.
     private static bool CanRecord(CardModel card) => card.IsRemovable &&
@@ -67,7 +68,7 @@ public sealed class ThingsEchoingWell : ThingsEventModel
             new EventOption(this, spiralKey == "SPIRAL" ? CarveSpiral : null,
                 InitialOptionKey(spiralKey),
                 HoverTipFactory.FromEnchantment<Spiral>()),
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, Listen, InitialOptionKey("LISTEN")),
         ];
     }
 
@@ -115,12 +116,12 @@ public sealed class ThingsEchoingWell : ThingsEventModel
         Finish("SPIRAL");
     }
 
-    private Task Leave()
+    private async Task Listen()
     {
-        if (IsFinished || _settling) return Task.CompletedTask;
+        if (IsFinished || _settling) return;
         _settling = true;
-        Finish("LEAVE");
-        return Task.CompletedTask;
+        await CreatureCmd.Heal(EventOwner.Creature, DynamicVars.Heal.BaseValue);
+        Finish("LISTEN");
     }
 
     private void Finish(string page)

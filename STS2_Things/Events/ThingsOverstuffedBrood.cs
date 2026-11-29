@@ -15,23 +15,21 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
 
 /// <summary>
 /// Hive (Act 2) high-risk greed event ("过饱育婴室 / Overstuffed Brood").
-/// - Reach for the Core: gain 1 random Rare Relic + 2 Decay curses.
+/// - Reach for the Core: gain 1 random Rare Relic + 1 Decay curse.
 /// - Incubate a Card: choose 1 deck card to add 2 full-fidelity clones, lose 10 Max HP.
-/// - Slash &amp; Bolt: flee immediately, but bursting acid deals 9 unblockable damage.
+/// - Slip Out: leave cleanly with no damage.
 /// </summary>
 public sealed class ThingsOverstuffedBrood : ThingsEventModel
 {
-    public const int CurseCount = 2;
+    public const int CurseCount = 1;
     public const int CloneCopies = 2;
     public const int CloneMaxHpLoss = 10;
-    public const int FleeDamage = 9;
     public const int RareRelicFallbackGold = 150;
 
     private bool _settling;
@@ -45,17 +43,13 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new MaxHpVar(CloneMaxHpLoss),
-        new DamageVar("FleeDamage", FleeDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new CardsVar("CloneCopies", CloneCopies),
         new CardsVar("CurseCount", CurseCount),
         new GoldVar("FallbackGold", RareRelicFallbackGold),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(player =>
-            !player.Creature.IsDead
-            && (player.Creature.CurrentHp > FleeDamage
-                || player.Creature.MaxHp > CloneMaxHpLoss));
+        runState.Players.Any(player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "REACH_CORE", "CLONE_SAC", "SLASH_FLEE");
@@ -75,13 +69,13 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
             && EventOwner.Deck.Cards.Any(IsCloneable);
         EventOption cloneOption = canClone
             ? new EventOption(this, CloneCardAsync, InitialOptionKey("CLONE_SAC"))
+                .ThatDecreasesMaxHp(CloneMaxHpLoss)
             : new EventOption(this, null, InitialOptionKey("CLONE_LOCKED"));
 
-        EventOption fleeOption = new EventOption(
-                this,
-                SlashFleeAsync,
-                InitialOptionKey("SLASH_FLEE"))
-            .ThatDoesDamage(FleeDamage);
+        EventOption fleeOption = new(
+            this,
+            SlashFleeAsync,
+            InitialOptionKey("SLASH_FLEE"));
 
         return [reachOption, cloneOption, fleeOption];
     }
@@ -114,9 +108,7 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
         else
             await PlayerCmd.GainGold(RareRelicFallbackGold, player);
 
-        await CardPileCmd.AddCursesToDeck(
-            [ModelDb.Card<Decay>(), ModelDb.Card<Decay>()],
-            player);
+        await CardPileCmd.AddCurseToDeck<Decay>(player);
 
         Finish("REACH_CORE.description");
     }
@@ -142,7 +134,8 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
             },
             IsCloneable)).FirstOrDefault();
 
-        if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected) || !IsCloneable(selected))
+        if (selected == null || player.Creature.IsDead || player.Creature.MaxHp <= CloneMaxHpLoss ||
+            !player.Deck.Cards.Contains(selected) || !IsCloneable(selected))
         {
             CancelToInitial();
             return;
@@ -166,20 +159,13 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
         Finish("CLONE.description");
     }
 
-    private async Task SlashFleeAsync()
+    private Task SlashFleeAsync()
     {
         if (!BeginSettlement())
-            return;
-
-        Player player = EventOwner;
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, FleeDamage);
-        if (player.Creature.IsDead)
-        {
-            Finish("FLEE.loss");
-            return;
-        }
+            return Task.CompletedTask;
 
         Finish("FLEE.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

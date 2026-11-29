@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Rooms;
@@ -46,7 +47,7 @@ public partial class CaveGodProbeNode
     }
     private static void RecordBeetlePower(PowerModel __instance)
     {
-        if(__instance is ThingsScaleDownPower or ThingsScaleUpPower)BeetleMoment(__instance.GetType().Name);
+        if(__instance is ThingsScaleDownPower or ThingsScaleUpPower or StrengthPower)BeetleMoment(__instance.GetType().Name);
     }
     private static void RecordBeetleBlock(Creature creature,decimal amount)
     {
@@ -171,17 +172,23 @@ public partial class CaveGodProbeNode
                         $"{method}/{mode}: move finished before the return steps");
                     results.Add(new {count,mode=mode.ToString(),method,hits=BeetleHits.ToArray()});
                 }
-                foreach(var (method,clip,moment) in new[]{("ReconstructMove","cast",.76f),("MoltMove","molt",.80f)})
+                foreach(var (method,clip,moment) in new[]{("ReconstructMove","cast",.76f),("SiphonMove","power_up",1.12f),("MoltMove","molt",.80f)})
                 {
                     animator.SetTrigger("Idle");AdvanceAction(.3);
                     ActionClock=0;BeetleReleases.Clear();BeetleBlockInput=0;
                     await (Task)typeof(ThingsScaleBeetle).GetMethod(method,BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(boss,[state.PlayerCreatures.ToArray()])!;
-                    string cue=clip=="cast"?nameof(ThingsScaleDownPower):"block";
+                    string cue=clip switch { "cast" => nameof(ThingsScaleDownPower), "power_up" => nameof(ThingsScaleDownPower), _ => "block" };
                     var release=BeetleReleases.First(r=>r.kind==cue);
                     Assert(release.clip==clip&&Math.Abs(release.time-moment)<.025,$"{method}/{mode}: release was {release.clip}@{release.time}");
-                    int expectedScale=clip=="cast"?15:30;
-                    Assert(boss.Creature.GetPowerAmount<ThingsScaleUpPower>()==expectedScale,"ScaleUp stacks changed");
-                    foreach(var player in state.PlayerCreatures)Assert(player.GetPowerAmount<ThingsScaleDownPower>()==35,"Player ScaleDown stacks changed (passive hits plus reconstruct)");
+                    int expectedScale=clip=="molt"?30:15;
+                    Assert(boss.Creature.GetPowerAmount<ThingsScaleUpPower>()==expectedScale,$"{method}: ScaleUp stacks changed");
+                    int expectedDown=clip switch { "cast" => 35, "power_up" => 25, _ => 35 };
+                    foreach(var player in state.PlayerCreatures)
+                        Assert(player.GetPowerAmount<ThingsScaleDownPower>()==expectedDown,$"{method}: expected player ScaleDown {expectedDown}, got {player.GetPowerAmount<ThingsScaleDownPower>()}");
+                    if(clip=="power_up")
+                    {
+                        Assert(boss.Creature.GetPowerAmount<StrengthPower>()==2,$"{method}/{count}P: expected fixed +2 Strength, got {boss.Creature.GetPowerAmount<StrengthPower>()}");
+                    }
                     if(clip=="molt")
                     {
                         decimal factor=count<=2?count:count*ProbeRuntimeApi.MultiplayerScaling(state.Encounter,state.RunState.CurrentActIndex);
@@ -189,8 +196,38 @@ public partial class CaveGodProbeNode
                     }
                     using var finished=new MegaSprite(sprite).GetAnimationState().GetCurrent(0);
                     Assert(finished==null||finished.GetAnimationName()=="idle_loop"||
-                        (finished.GetAnimationName()==clip&&finished.GetTrackTime()>=finished.GetAnimationEnd()-.001f),"Cast/molt recovery was cut off");
-                    results.Add(new {count,mode=mode.ToString(),method,releases=BeetleReleases.Select(r=>new{r.kind,r.clip,r.time}).ToArray(),scale=expectedScale,block=boss.Creature.Block});
+                        (finished.GetAnimationName()==clip&&finished.GetTrackTime()>=finished.GetAnimationEnd()-.001f),"Cast/siphon/molt recovery was cut off");
+                    results.Add(new {count,mode=mode.ToString(),method,releases=BeetleReleases.Select(r=>new{r.kind,r.clip,r.time}).ToArray(),scale=expectedScale,strength=boss.Creature.GetPowerAmount<StrengthPower>(),block=boss.Creature.Block});
+                }
+                // Verify SiphonMove cleanly removes ScaleDown when player has < 10 stacks (e.g. 6 -> removed, 0 stacks) and still grants fixed +2 Strength
+                foreach(var player in state.PlayerCreatures)
+                {
+                    var curDown=player.GetPower<ThingsScaleDownPower>();
+                    if(curDown!=null) await PowerCmd.Remove(curDown);
+                    await PowerCmd.Apply<ThingsScaleDownPower>(new ThrowingPlayerChoiceContext(),player,6m,boss.Creature,null,silent:true);
+                }
+                animator.SetTrigger("Idle");AdvanceAction(.3);
+                await (Task)typeof(ThingsScaleBeetle).GetMethod("SiphonMove",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(boss,[state.PlayerCreatures.ToArray()])!;
+                foreach(var player in state.PlayerCreatures)
+                    Assert(!player.HasPower<ThingsScaleDownPower>()&&player.GetPowerAmount<ThingsScaleDownPower>()==0,"SiphonMove must remove ScaleDown cleanly when <= 10 stacks");
+                Assert(boss.Creature.GetPowerAmount<StrengthPower>()==4,"Second SiphonMove must grant another fixed +2 Strength (total 4)");
+
+                // Verify full 6-turn alternating state-machine cycle: Reconstruct -> Bite -> Whip -> Siphon -> Bite -> Whip -> Molt -> Bite
+                var cycleBoss=(ThingsScaleBeetle)ModelDb.Monster<ThingsScaleBeetle>().ToMutable();
+                state.CreateCreature(cycleBoss,CombatSide.Enemy,"scale-beetle-cycle");
+                cycleBoss.SetUpForCombat();
+                string[] expectedCycle=["RECONSTRUCT_MOVE","BITE_MOVE","WHIP_MOVE","SIPHON_MOVE","BITE_MOVE","WHIP_MOVE","MOLT_MOVE","BITE_MOVE"];
+                var sm=cycleBoss.MoveStateMachine!;
+                for(int step=0;step<expectedCycle.Length;step++)
+                {
+                    cycleBoss.RollMove(state.PlayerCreatures);
+                    string actual=cycleBoss.NextMove.Id;
+                    Assert(actual==expectedCycle[step],$"Cycle step {step}: expected {expectedCycle[step]}, got {actual}");
+                    if(actual=="SIPHON_MOVE")
+                        typeof(ThingsScaleBeetle).GetProperty("NextUtilityIsSiphon",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(cycleBoss,false);
+                    else if(actual=="MOLT_MOVE")
+                        typeof(ThingsScaleBeetle).GetProperty("NextUtilityIsSiphon",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(cycleBoss,true);
+                    sm.OnMovePerformed(cycleBoss.NextMove);
                 }
                 var motion=sprite.GetNode<NThingsScaleBeetleMotion>("MotionTiming");
                 animator.SetTrigger("Whip");motion.AllowBeat(1);AdvanceAction(1.2);
@@ -212,7 +249,7 @@ public partial class CaveGodProbeNode
             harmony.UnpatchAll(harmony.Id);ActionRoom=null;ActionSprites=[];room.QueueFree();
         }
         File.WriteAllText(Path.Combine(output,"measurements.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));
-        GD.Print("ThingsScaleBeetle action regression: PASS (36 move/mode/player scenarios)");
+        GD.Print("ThingsScaleBeetle action regression: PASS (45 move/mode/player scenarios + 9 clamp/cycle checks)");
     }
 
 }

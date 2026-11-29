@@ -21,13 +21,13 @@ namespace STS2_Things.Events;
 /// Overgrowth (Act 1A) malicious escalating-torment event ("借牌老藤 / The Lending Vine").
 /// Grabs 1 random removable card from the player's deck:
 /// - Give it up: remove that card and immediately randomly upgrade 1 other card.
-/// - Yank it back (repeatable): take escalating unblockable damage (5 -> 8 -> 11 -> ...)
+/// - Yank it back (repeatable): take escalating unblockable damage (2 -> 5 -> 8 -> ...)
 ///   to keep that card, while the vine mocks you and grabs a different removable card.
 /// - Escape: discard 1 random Potion; if the player owns no Potions, gain Clumsy instead.
 /// </summary>
 public sealed class ThingsLendingVine : ThingsEventModel
 {
-    public const int InitialHpLoss = 5;
+    public const int InitialHpLoss = 2;
     public const int HpLossStep = 3;
 
     private int _pullCount;

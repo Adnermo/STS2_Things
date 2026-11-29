@@ -22,7 +22,7 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Underdocks (Act 1B) Sewer Clam Claw Machine event ("蚌口夹珍 / Clam Claw Crane").
-/// Offers three Gold-priced tiers for 1, 2, or 3 grabs plus a clean zero-reward Leave option.
+/// Offers three Gold-priced tiers for 2, 4, or 6 grabs (15 / 30 / 45 Gold) plus a clean zero-reward Leave option.
 /// Uses an animated Underdocks Sewer Clam whose upper and lower shells clamp prizes inside its shell cavity.
 /// </summary>
 public sealed class ThingsClamClaw : ThingsEventModel

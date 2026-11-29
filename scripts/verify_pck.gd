@@ -73,6 +73,10 @@ func _initialize() -> void:
 		"res://images/enchantments/things_split.png",
 		Vector2i(64, 64),
 	)
+	_verify_texture(
+		"res://images/enchantments/things_counterfeit_approval.png",
+		Vector2i(64, 64),
+	)
 	_verify_event_localization("eng")
 	_verify_event_localization("zhs")
 	_verify_texture(
@@ -229,7 +233,7 @@ func _verify_event_localization(language: String) -> void:
 
 	var table := parsed as Dictionary
 	var expected_prefix_counts := {
-		"THINGS_ROBBERY_FAKE_MERCHANT.": 18,
+		"THINGS_ROBBERY_FAKE_MERCHANT.": 14,
 		"THINGS_BACKROOMS.": 30,
 		"THINGS_MEDUSA.": 18,
 		"THINGS_CUTTING_IT_CLOSE.": 18,
@@ -254,14 +258,14 @@ func _verify_event_localization(language: String) -> void:
 			"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.description": "Guaranteed genuine!",
 			"THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description": "genuine gold",
 			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "This place is learning you.",
-			"THINGS_MEDUSA.pages.GREET.description": "unpetrified",
+			"THINGS_MEDUSA.pages.GREET.description": "made of stone",
 		}
 	else:
 		required_fragments = {
 			"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.description": "如假包换！",
 			"THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description": "真金子",
 			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "这里正一点点记住你。",
-			"THINGS_MEDUSA.pages.GREET.description": "完好无损地离开",
+			"THINGS_MEDUSA.pages.GREET.description": "都是石头",
 		}
 	for key in required_fragments:
 		if not table.has(key) or not str(table[key]).contains(required_fragments[key]):
@@ -270,9 +274,8 @@ func _verify_event_localization(language: String) -> void:
 	_verify_event_narrative_wraps(table, path)
 
 	var required_placeholders := {
-		"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.TAKERELICS.description": ["{StealDamage}", "{FakeRelicsCount}"],
-		"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.TAKEGOLDS.description": ["{StealDamage}", "{GoldsCount}"],
-		"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.BEGINFIGHT.description": ["{TrueRelicsCount}"],
+		"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.TAKEGOLDS.description": ["{GoldsCount}"],
+		"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.BEGINFIGHT.description": ["{FakeRelicsCount}"],
 		"THINGS_BACKROOMS.pages.INITIAL.options.SEARCH_EXIT.description": ["{HpLoss}", "{SearchChance}"],
 		"THINGS_BACKROOMS.pages.INITIAL.options.REST.description": ["{MaxHpLoss}", "{Heal}"],
 		"THINGS_BACKROOMS.pages.SEARCH_FAIL.options.SEARCH_EXIT.description": ["{HpLoss}", "{SearchChance}"],

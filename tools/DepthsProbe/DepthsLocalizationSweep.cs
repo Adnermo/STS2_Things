@@ -87,7 +87,7 @@ public partial class DepthsProbeNode
                     .Where(t => t.Assembly == modAsm && typeof(EnchantmentModel).IsAssignableFrom(t) && !t.IsAbstract)
                     .Select(t => ModelDb.GetById<EnchantmentModel>(ModelDb.GetId(t)))
                     .ToArray();
-                Assert(enchantments.Length == 4, $"Expected 4 mod enchantments ({lang}), got {enchantments.Length}.");
+                Assert(enchantments.Length == 5, $"Expected 5 mod enchantments ({lang}), got {enchantments.Length}.");
                 foreach (var ench in enchantments)
                 {
                     AssertLocClean(ench.Title.GetFormattedText(), $"Enchantment.Title:{ench.Id.Entry} ({lang})");

@@ -1,6 +1,7 @@
 using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -20,10 +21,11 @@ namespace STS2_Things.Events;
 /// <summary>Per-player choices about repetition, returning home, and an endless road.</summary>
 public sealed class ThingsRealityAlignedHouses : ThingsEventModel
 {
-    public const int MergeDamage = 10;
-    public const int AddressMaxHpLoss = 7;
-    public const int InitialRoadHpLoss = 6;
-    public const int InitialRoadGold = 50;
+    public const int MergeGoldCost = 45;
+    public const int AddressMaxHpLoss = 5;
+    public const int InitialRoadHpLoss = 4;
+    public const int InitialRoadGold = 55;
+    public const int BlueHeal = 10;
     private const int MaximumLaps = 3;
     private int _completedLaps;
 
@@ -35,20 +37,18 @@ public sealed class ThingsRealityAlignedHouses : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new DamageVar("MergeDamage", MergeDamage, ValueProp.Unblockable | ValueProp.Unpowered),
+        new GoldVar("MergeGold", MergeGoldCost),
         new IntVar("AddressMaxHpLoss", AddressMaxHpLoss),
         new HpLossVar("RoadHpLoss", InitialRoadHpLoss),
         new GoldVar(InitialRoadGold),
         new IntVar("MaximumLaps", MaximumLaps),
         new IntVar("NextLap", 1),
         new LocalizedStringVar("Enchantment", static _ => ModelDb.Enchantment<PerfectFit>().Title.GetFormattedText()),
+        new HealVar(BlueHeal),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(p =>
-            !p.Creature.IsDead
-            && (p.Creature.CurrentHp > InitialRoadHpLoss
-                || p.Creature.MaxHp > AddressMaxHpLoss));
+        runState.Players.Any(p => !p.Creature.IsDead);
 
     // Keep 1.19.0 localization keys available to old run histories, but publish
     // only the new options in the native game-information catalogue.
@@ -90,14 +90,12 @@ public sealed class ThingsRealityAlignedHouses : ThingsEventModel
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
-        bool merge = MergeCandidates().Count > 0;
+        bool merge = MergeCandidates().Count > 0 && EventOwner.Gold >= MergeGoldCost;
         bool address = EventOwner.Creature.MaxHp > AddressMaxHpLoss && EventOwner.Deck.Cards.Any(IsAddressCard);
-        EventOption mergeOption = new(this, merge ? MergeHouses : null,
-            InitialOptionKey(merge ? "MERGE" : "MERGE_LOCKED"));
-        if (merge) mergeOption.ThatDoesDamage(MergeDamage);
         return
         [
-            mergeOption,
+            new EventOption(this, merge ? MergeHouses : null,
+                InitialOptionKey(merge ? "MERGE" : "MERGE_LOCKED")),
             address
                 ? new EventOption(this, LeaveAnAddress, InitialOptionKey("ADDRESS"),
                     HoverTipFactory.FromEnchantment<PerfectFit>())
@@ -111,6 +109,7 @@ public sealed class ThingsRealityAlignedHouses : ThingsEventModel
 
     private async Task MergeHouses()
     {
+        if (EventOwner.Gold < MergeGoldCost) { FinishWithoutSelection(); return; }
         var candidates = MergeCandidates().ToHashSet();
         var keeper = (await CardSelectCmd.FromDeckGeneric(EventOwner,
             new CardSelectorPrefs(L10NLookup("THINGS_REALITY_ALIGNED_HOUSES.pages.MERGE.keepPrompt"), 1),
@@ -122,11 +121,11 @@ public sealed class ThingsRealityAlignedHouses : ThingsEventModel
         var other = (await CardSelectCmd.FromDeckForRemoval(EventOwner,
             new CardSelectorPrefs(L10NLookup("THINGS_REALITY_ALIGNED_HOUSES.pages.MERGE.foldPrompt"), 1),
             card => card != keeper && card.Id == keeper.Id && IsMergeCard(card))).FirstOrDefault();
-        if (other == null || EventOwner.Creature.IsDead ||
+        if (other == null || EventOwner.Creature.IsDead || EventOwner.Gold < MergeGoldCost ||
             !EventOwner.Deck.Cards.Contains(keeper) || !IsMergeCard(keeper))
         { FinishWithoutSelection(); return; }
 
-        await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, MergeDamage);
+        await PlayerCmd.LoseGold(MergeGoldCost, EventOwner, GoldLossType.Spent);
         if (EventOwner.Creature.IsDead) { Finish("DEATH"); return; }
 
         await CardPileCmd.RemoveFromDeck(other);
@@ -178,11 +177,11 @@ public sealed class ThingsRealityAlignedHouses : ThingsEventModel
     }
 
     private Task LeaveRoad() { Finish("ROAD_STOP"); return Task.CompletedTask; }
-    private Task FollowBlueHouse()
+    private async Task FollowBlueHouse()
     {
-        if (IsFinished) return Task.CompletedTask;
+        if (IsFinished) return;
+        await CreatureCmd.Heal(EventOwner.Creature, DynamicVars.Heal.BaseValue);
         Finish("BLUE");
-        return Task.CompletedTask;
     }
     private void FinishWithoutSelection() => Finish(EventOwner.Creature.IsDead ? "DEATH" : "ABORTED");
     private void Finish(string page)

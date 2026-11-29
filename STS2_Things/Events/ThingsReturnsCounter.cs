@@ -1,6 +1,8 @@
+using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Gold;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Extensions;
 using MegaCrit.Sts2.Core.Factories;
@@ -11,7 +13,6 @@ using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
 using STS2_Things.Relics;
 
@@ -20,7 +21,7 @@ namespace STS2_Things.Events;
 public sealed class ThingsReturnsCounter : ThingsEventModel
 {
     public const int ReceiptMaxHpLoss = 6;
-    public const int ViewfinderDamage = 10;
+    public const int ViewfinderFallbackGold = 45;
     public const int RummageCost = 40;
     public const int RummageChoiceCount = 3;
 
@@ -55,21 +56,39 @@ public sealed class ThingsReturnsCounter : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new MaxHpVar(ReceiptMaxHpLoss),
-        new DamageVar(ViewfinderDamage, ValueProp.Unblockable | ValueProp.Unpowered),
+        new GoldVar("ViewfinderGold", ViewfinderFallbackGold),
         new GoldVar(RummageCost),
         new CardsVar(RummageChoiceCount),
         new IntVar("ReceiptGold", ThingsReturnReceipt.RewardGold),
         new HealVar("ReceiptHeal", ThingsReturnReceipt.RewardHeal),
     ];
 
+    private static bool IsReturnableNonBasicCard(CardModel card) =>
+        card.IsRemovable
+        && card.Rarity is not CardRarity.Basic
+            and not CardRarity.Curse
+            and not CardRarity.Status
+            and not CardRarity.Quest
+        && card.Type is not CardType.Curse
+            and not CardType.Status
+            and not CardType.Quest;
+
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
-            !player.Creature.IsDead
-            && ((player.GetRelic<ThingsReturnReceipt>() == null
-                    && player.Creature.MaxHp > ReceiptMaxHpLoss)
-                || (player.GetRelic<ThingsNarrowViewfinder>() == null
-                    && player.Creature.CurrentHp > ViewfinderDamage)
-                || player.Gold >= RummageCost));
+        {
+            if (player.Creature.IsDead)
+                return false;
+            bool ownsReceipt = player.GetRelic<ThingsReturnReceipt>() != null;
+            bool ownsViewfinder = player.GetRelic<ThingsNarrowViewfinder>() != null;
+            if (ownsReceipt && ownsViewfinder)
+                return false;
+            bool canReceipt = !ownsReceipt && player.Creature.MaxHp > ReceiptMaxHpLoss;
+            bool canViewfinder = !ownsViewfinder
+                && (player.Deck.Cards.Any(IsReturnableNonBasicCard)
+                    || player.Gold >= ViewfinderFallbackGold);
+            bool canRummage = player.Gold >= RummageCost;
+            return canReceipt || canViewfinder || canRummage;
+        });
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "RECEIPT", "VIEWFINDER", "RUMMAGE", "LEAVE");
@@ -136,11 +155,19 @@ public sealed class ThingsReturnsCounter : ThingsEventModel
         };
 
         bool ownsViewfinder = EventOwner.GetRelic<ThingsNarrowViewfinder>() != null;
-        EventOption viewfinderOption = ownsViewfinder
-            ? new EventOption(this, null, InitialOptionKey("VIEWFINDER_OWNED"),
-                HoverTipFactory.FromRelic<ThingsNarrowViewfinder>())
-            : new EventOption(this, TakeViewfinder, InitialOptionKey("VIEWFINDER"),
-                HoverTipFactory.FromRelic<ThingsNarrowViewfinder>()).ThatDoesDamage(ViewfinderDamage);
+        bool hasReturnableCard = EventOwner.Deck.Cards.Any(IsReturnableNonBasicCard);
+        bool canAffordViewfinderGold = EventOwner.Gold >= ViewfinderFallbackGold;
+        EventOption viewfinderOption = (ownsViewfinder, hasReturnableCard, canAffordViewfinderGold) switch
+        {
+            (true, _, _) => new EventOption(this, null, InitialOptionKey("VIEWFINDER_OWNED"),
+                HoverTipFactory.FromRelic<ThingsNarrowViewfinder>()),
+            (false, true, _) => new EventOption(this, TakeViewfinderByCard, InitialOptionKey("VIEWFINDER"),
+                HoverTipFactory.FromRelic<ThingsNarrowViewfinder>()),
+            (false, false, true) => new EventOption(this, TakeViewfinderByGold, InitialOptionKey("VIEWFINDER_GOLD"),
+                HoverTipFactory.FromRelic<ThingsNarrowViewfinder>()),
+            _ => new EventOption(this, null, InitialOptionKey("VIEWFINDER_NO_GOLD"),
+                HoverTipFactory.FromRelic<ThingsNarrowViewfinder>()),
+        };
 
         bool canRummage = EventOwner.Gold >= RummageCost && Candidates.Length > 0;
         EventOption rummageOption = canRummage
@@ -170,20 +197,61 @@ public sealed class ThingsReturnsCounter : ThingsEventModel
         Finish(EventOwner.Creature.IsDead ? "RECEIPT.loss" : "RECEIPT.description");
     }
 
-    private async Task TakeViewfinder()
+    private async Task TakeViewfinderByCard()
     {
         if (!BeginSettlement())
             return;
-        await CreatureCmd.Damage(
-            new ThrowingPlayerChoiceContext(),
-            EventOwner.Creature,
-            ViewfinderDamage,
-            ValueProp.Unblockable | ValueProp.Unpowered,
-            null,
-            null);
-        if (!EventOwner.Creature.IsDead)
-            await RelicCmd.Obtain(ModelDb.Relic<ThingsNarrowViewfinder>().ToMutable(), EventOwner);
-        Finish(EventOwner.Creature.IsDead ? "VIEWFINDER.loss" : "VIEWFINDER.description");
+        Player player = EventOwner;
+        if (player.GetRelic<ThingsNarrowViewfinder>() != null
+            || !player.Deck.Cards.Any(IsReturnableNonBasicCard))
+        {
+            _settling = false;
+            SetEventState(InitialDescription, GenerateInitialOptions());
+            return;
+        }
+
+        CardModel? selected = (await CardSelectCmd.FromDeckForRemoval(
+            player,
+            new CardSelectorPrefs(L10NLookup("THINGS_RETURNS_COUNTER.viewfinderPrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            IsReturnableNonBasicCard)).FirstOrDefault();
+
+        if (selected == null
+            || IsFinished
+            || player.Creature.IsDead
+            || player.GetRelic<ThingsNarrowViewfinder>() != null
+            || !player.Deck.Cards.Contains(selected)
+            || !IsReturnableNonBasicCard(selected))
+        {
+            _settling = false;
+            SetEventState(InitialDescription, GenerateInitialOptions());
+            return;
+        }
+
+        await CardPileCmd.RemoveFromDeck(selected);
+        await RelicCmd.Obtain(ModelDb.Relic<ThingsNarrowViewfinder>().ToMutable(), player);
+        Finish("VIEWFINDER.description");
+    }
+
+    private async Task TakeViewfinderByGold()
+    {
+        if (!BeginSettlement())
+            return;
+        Player player = EventOwner;
+        if (player.GetRelic<ThingsNarrowViewfinder>() != null
+            || player.Gold < ViewfinderFallbackGold)
+        {
+            _settling = false;
+            SetEventState(InitialDescription, GenerateInitialOptions());
+            return;
+        }
+
+        await PlayerCmd.LoseGold(ViewfinderFallbackGold, player, GoldLossType.Spent);
+        await RelicCmd.Obtain(ModelDb.Relic<ThingsNarrowViewfinder>().ToMutable(), player);
+        Finish("VIEWFINDER_GOLD.description");
     }
 
     private async Task Rummage()

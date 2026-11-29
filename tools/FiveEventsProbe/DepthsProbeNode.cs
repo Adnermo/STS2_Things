@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Enchantments;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.Entities.Relics;
@@ -267,6 +268,7 @@ public partial class DepthsProbeNode : Node
                 ("res://images/events/things_grudge_vending_machine.png", new Vector2I(3440, 1616)),
                 ("res://images/events/things_blind_crab_inkwell.png", new Vector2I(3440, 1616)),
                 ("res://images/enchantments/things_weighted.png", new Vector2I(64, 64)),
+                ("res://images/enchantments/things_counterfeit_approval.png", new Vector2I(64, 64)),
             })
             {
                 Texture2D? tex = ResourceLoader.Load<Texture2D>(path);
@@ -304,49 +306,60 @@ public partial class DepthsProbeNode : Node
             var gp = BeginEventForPlayer<ThingsGildedPress>(p, run);
             AssertTextClean(gp.Title.GetFormattedText(), $"GP Title ({lang})");
             AssertTextClean(gp.Description!.GetFormattedText(), $"GP Init ({lang})");
-            foreach (string opt in new[] { "SEAL", "SEAL_LOW_HP", "SEAL_NO_CARD", "WAX_MOLD", "WAX_MOLD_NO_CARD", "WAX_MOLD_NO_GOLD", "LEAVE" })
+            foreach (string opt in new[] { "SEAL", "SEAL_LOW_HP", "SEAL_NO_CARD", "SEAL_NO_GOLD", "WAX_MOLD", "WAX_MOLD_NO_CARD", "WAX_MOLD_NO_GOLD", "SCRAPE_GOLD" })
                 AssertTextClean(FormatEventLoc(gp, $"THINGS_GILDED_PRESS.pages.INITIAL.options.{opt}.description"), $"GP opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(gp, "THINGS_GILDED_PRESS.pages.INITIAL.options.LEAVE.title"), $"GP opt LEAVE title ({lang})");
-            AssertTextClean(FormatEventLoc(gp, "THINGS_GILDED_PRESS.pages.LEAVE.description"), $"GP page LEAVE ({lang})");
+            AssertTextClean(FormatEventLoc(gp, "THINGS_GILDED_PRESS.pages.INITIAL.options.SCRAPE_GOLD.title"), $"GP opt SCRAPE_GOLD title ({lang})");
+            foreach (string page in new[] { "SEAL.description", "SEAL.loss", "WAX_MOLD.description", "SCRAPE_GOLD.description" })
+                AssertTextClean(FormatEventLoc(gp, $"THINGS_GILDED_PRESS.pages.{page}"), $"GP page {page} ({lang})");
 
             var cc = BeginEventForPlayer<ThingsCrookedCounterweight>(p, run);
             AssertTextClean(cc.Title.GetFormattedText(), $"CC Title ({lang})");
             AssertTextClean(cc.Description!.GetFormattedText(), $"CC Init ({lang})");
-            foreach (string opt in new[] { "WEIGHT", "WEIGHT_NO_CARD", "WATCH", "WATCH_LOW_HP", "WATCH_NO_CARD", "LEAVE" })
+            foreach (string opt in new[] { "WEIGHT", "WEIGHT_CURSE", "WEIGHT_NO_CARD", "WATCH", "WATCH_LOW_HP", "WATCH_NO_CARD", "SHIM_UPGRADE", "SHIM_HEAL" })
                 AssertTextClean(FormatEventLoc(cc, $"THINGS_CROOKED_COUNTERWEIGHT.pages.INITIAL.options.{opt}.description"), $"CC opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(cc, "THINGS_CROOKED_COUNTERWEIGHT.pages.INITIAL.options.LEAVE.title"), $"CC opt LEAVE title ({lang})");
-            AssertTextClean(FormatEventLoc(cc, "THINGS_CROOKED_COUNTERWEIGHT.pages.LEAVE.description"), $"CC page LEAVE ({lang})");
+            foreach (string titleKey in new[] { "WEIGHT_CURSE", "SHIM_UPGRADE", "SHIM_HEAL" })
+                AssertTextClean(FormatEventLoc(cc, $"THINGS_CROOKED_COUNTERWEIGHT.pages.INITIAL.options.{titleKey}.title"), $"CC opt {titleKey} title ({lang})");
+            foreach (string page in new[] { "WEIGHT.description", "WEIGHT_CURSE.description", "WATCH.description", "WATCH.loss", "SHIM_UPGRADE.description", "SHIM_HEAL.description" })
+                AssertTextClean(FormatEventLoc(cc, $"THINGS_CROOKED_COUNTERWEIGHT.pages.{page}"), $"CC page {page} ({lang})");
 
             var ast = BeginEventForPlayer<ThingsAntSortingTable>(p, run);
             AssertTextClean(ast.Title.GetFormattedText(), $"AST Title ({lang})");
             AssertTextClean(ast.Description!.GetFormattedText(), $"AST Init ({lang})");
-            foreach (string opt in new[] { "CULL", "CULL_NO_PAIRS", "GLUE", "GLUE_NO_CARD", "GLUE_NO_GOLD", "LEAVE" })
+            foreach (string opt in new[] { "CULL", "CULL_NO_PAIRS", "GLUE", "GLUE_NO_CARD", "GLUE_NO_GOLD", "POWDER" })
                 AssertTextClean(FormatEventLoc(ast, $"THINGS_ANT_SORTING_TABLE.pages.INITIAL.options.{opt}.description"), $"AST opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(ast, "THINGS_ANT_SORTING_TABLE.pages.INITIAL.options.LEAVE.title"), $"AST opt LEAVE title ({lang})");
-            AssertTextClean(FormatEventLoc(ast, "THINGS_ANT_SORTING_TABLE.pages.LEAVE.description"), $"AST page LEAVE ({lang})");
+            AssertTextClean(FormatEventLoc(ast, "THINGS_ANT_SORTING_TABLE.pages.INITIAL.options.POWDER.title"), $"AST opt POWDER title ({lang})");
+            foreach (string page in new[] { "CULL.description", "GLUE.description", "POWDER.description" })
+                AssertTextClean(FormatEventLoc(ast, $"THINGS_ANT_SORTING_TABLE.pages.{page}"), $"AST page {page} ({lang})");
 
             var gvm = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p, run);
             AssertTextClean(gvm.Title.GetFormattedText(), $"GVM Title ({lang})");
             AssertTextClean(gvm.Description!.GetFormattedText(), $"GVM Init ({lang})");
-            foreach (string opt in new[] { "INSERT_COIN", "COIN_FULL", "COIN_NO_GOLD", "KICK_ONCE", "LEAVE" })
+            foreach (string opt in new[] { "INSERT_COIN", "COIN_FULL", "COIN_NO_GOLD", "KICK_ONCE", "COIN_RETURN" })
                 AssertTextClean(FormatEventLoc(gvm, $"THINGS_GRUDGE_VENDING_MACHINE.pages.INITIAL.options.{opt}.description"), $"GVM opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(gvm, "THINGS_GRUDGE_VENDING_MACHINE.pages.INITIAL.options.LEAVE.title"), $"GVM opt LEAVE title ({lang})");
-            AssertTextClean(FormatEventLoc(gvm, "THINGS_GRUDGE_VENDING_MACHINE.pages.LEAVE.description"), $"GVM page LEAVE ({lang})");
-            AssertTextClean(FormatEventLoc(gvm, "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_1.loss"), $"GVM Kick1 loss ({lang})");
-            AssertTextClean(FormatEventLoc(gvm, "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_2.options.KICK_THRICE.description"), $"GVM Kick3 ({lang})");
+            AssertTextClean(FormatEventLoc(gvm, "THINGS_GRUDGE_VENDING_MACHINE.pages.INITIAL.options.COIN_RETURN.title"), $"GVM opt COIN_RETURN title ({lang})");
+            foreach (string sub in new[]
+            {
+                "COIN_RETURN.description", "KICK_1.description", "KICK_1.options.KICK_TWICE_POTION.description", "KICK_1.options.KICK_TWICE_DEBT.description",
+                "KICK_2_POTION.description", "KICK_2_DEBT.description", "KICK_2.options.KICK_THRICE.description", "KICK_3.description"
+            })
+                AssertTextClean(FormatEventLoc(gvm, $"THINGS_GRUDGE_VENDING_MACHINE.pages.{sub}"), $"GVM sub {sub} ({lang})");
 
             var bci = BeginEventForPlayer<ThingsBlindCrabInkwell>(p, run);
             AssertTextClean(bci.Title.GetFormattedText(), $"BCI Title ({lang})");
             AssertTextClean(bci.Description!.GetFormattedText(), $"BCI Init ({lang})");
-            foreach (string opt in new[] { "SOAK", "SOAK_NO_CARD", "REWRITE", "REWRITE_NO_CARD", "LEAVE" })
+            foreach (string opt in new[] { "SOAK", "SOAK_NO_CARD", "REWRITE", "REWRITE_NO_CARD", "RINSE" })
                 AssertTextClean(FormatEventLoc(bci, $"THINGS_BLIND_CRAB_INKWELL.pages.INITIAL.options.{opt}.description"), $"BCI opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(bci, "THINGS_BLIND_CRAB_INKWELL.pages.INITIAL.options.LEAVE.title"), $"BCI opt LEAVE title ({lang})");
-            AssertTextClean(FormatEventLoc(bci, "THINGS_BLIND_CRAB_INKWELL.pages.LEAVE.description"), $"BCI page LEAVE ({lang})");
-            AssertTextClean(FormatEventLoc(bci, "THINGS_BLIND_CRAB_INKWELL.pages.REWRITE.loss"), $"BCI Rewrite loss ({lang})");
+            AssertTextClean(FormatEventLoc(bci, "THINGS_BLIND_CRAB_INKWELL.pages.INITIAL.options.RINSE.title"), $"BCI opt RINSE title ({lang})");
+            foreach (string page in new[] { "SOAK.description", "SOAK.loss", "REWRITE.description", "RINSE.description" })
+                AssertTextClean(FormatEventLoc(bci, $"THINGS_BLIND_CRAB_INKWELL.pages.{page}"), $"BCI page {page} ({lang})");
 
             EnchantmentModel w = ModelDb.Enchantment<ThingsWeighted>().ToMutable();
             AssertTextClean(w.Title.GetFormattedText(), $"Weighted Title ({lang})");
             AssertTextClean(w.DynamicDescription.GetFormattedText(), $"Weighted Desc ({lang})");
+
+            EnchantmentModel ca = ModelDb.Enchantment<ThingsCounterfeitApproval>().ToMutable();
+            AssertTextClean(ca.Title.GetFormattedText(), $"CounterfeitApproval Title ({lang})");
+            AssertTextClean(ca.DynamicDescription.GetFormattedText(), $"CounterfeitApproval Desc ({lang})");
         }
         SaveManager.Instance.SettingsSave.Language = "zhs";
         LocManager.Initialize();
@@ -354,79 +367,173 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyGildedPressAsync()
     {
+        // Option 1 (SEAL): requires MaxHP > 7 AND Gold >= 100
+        RunState runSealGoldLock = SetupTestRun("gp-seal-no-gold");
+        Player pSealNoGold = runSealGoldLock.Players[0];
+        pSealNoGold.Gold = ThingsGildedPress.SealGoldCost - 1;
+        var evSealNoGold = BeginEventForPlayer<ThingsGildedPress>(pSealNoGold, runSealGoldLock);
+        Assert(evSealNoGold.CurrentOptions[0].IsLocked
+               && evSealNoGold.CurrentOptions[0].TextKey.EndsWith(".SEAL_NO_GOLD", StringComparison.Ordinal)
+               && !evSealNoGold.CurrentOptions[1].IsLocked,
+            "SEAL locks with SEAL_NO_GOLD when Gold < 100 while WAX_MOLD remains unlocked at 99 Gold");
+
         RunState run = SetupTestRun("gp-seal");
         Player p = run.Players[0];
-        p.Gold = 100;
-        CardModel inflame = run.CreateCard<Inflame>(p); // Power -> RoyallyApproved rejects Powers, accepts Clone
+        p.Gold = 120;
+        CardModel inflame = run.CreateCard<Inflame>(p); // Power -> both RoyallyApproved & CounterfeitApproval reject Powers
         await CardPileCmd.Add(inflame, PileType.Deck);
         CardModel strike = p.Deck.Cards.First(c => c is StrikeIronclad);
         var ev1 = BeginEventForPlayer<ThingsGildedPress>(p, run);
-        Assert(ev1.CurrentOptions.Count == 3 && !ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked,
-            "GildedPress unlocks all 3 initial options");
+        Assert(ev1.CurrentOptions.Count == 3 && !ev1.CurrentOptions[0].IsLocked && !ev1.CurrentOptions[1].IsLocked
+               && ev1.CurrentOptions[0].WillKillPlayer != null,
+            "GildedPress unlocks all 3 initial options with Max HP warning on SEAL");
 
         int maxHpBefore = p.Creature.MaxHp;
+        int goldBeforeSeal = p.Gold;
         var cancelSel = new ProbeCardSelector(-1);
         using (ProbeRuntimeApi.UseSelector(cancelSel))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(!ev1.IsFinished && p.Creature.MaxHp == maxHpBefore, "Canceling SEAL keeps event open");
+        Assert(!ev1.IsFinished && p.Creature.MaxHp == maxHpBefore && p.Gold == goldBeforeSeal,
+            "Canceling SEAL keeps event open and preserves Max HP and Gold");
         Assert(!cancelSel.LastOffered.Contains(inflame) && cancelSel.LastOffered.Contains(strike),
             "RoyallyApproved excludes Power Inflame and includes Attack Strike");
 
         var pickStrike = new ProbeCardSelector(targetPredicate: c => c == strike);
         using (ProbeRuntimeApi.UseSelector(pickStrike))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && ThingsGildedPress.SealMaxHpLoss == 8
-               && p.Creature.MaxHp == maxHpBefore - ThingsGildedPress.SealMaxHpLoss,
-            "SEAL deducts 8 Max HP and finishes");
+        Assert(ev1.IsFinished && ThingsGildedPress.SealMaxHpLoss == 7 && ThingsGildedPress.SealGoldCost == 100
+               && p.Creature.MaxHp == maxHpBefore - ThingsGildedPress.SealMaxHpLoss
+               && p.Gold == goldBeforeSeal - ThingsGildedPress.SealGoldCost,
+            "SEAL deducts 7 Max HP and 100 Gold and finishes");
         Assert(strike.Enchantment is RoyallyApproved
                && strike.Keywords.Contains(CardKeyword.Innate)
                && strike.Keywords.Contains(CardKeyword.Retain),
             "SEAL grants RoyallyApproved + Innate + Retain");
 
-        // Wax Mold (Clone enchantment + CloneRestSiteOption actually duplicates at rest site)
-        RunState run2 = SetupTestRun("gp-clone");
+        // Option 2: Wax Mold (ThingsCounterfeitApproval for 55 Gold, Attack/Skill only)
+        RunState run2 = SetupTestRun("gp-counterfeit");
         Player p2 = run2.Players[0];
         p2.Gold = 100;
+        CardModel inflame2 = run2.CreateCard<Inflame>(p2);
+        await CardPileCmd.Add(inflame2, PileType.Deck);
         CardModel bash = p2.Deck.Cards.First(c => c is Bash);
-        int bashCountBefore = p2.Deck.Cards.Count(c => c.Id == bash.Id);
         var ev2 = BeginEventForPlayer<ThingsGildedPress>(p2, run2);
+        var cancelMold = new ProbeCardSelector(-1);
+        using (ProbeRuntimeApi.UseSelector(cancelMold))
+            await ev2.CurrentOptions[1].Chosen();
+        Assert(!ev2.IsFinished && p2.Gold == 100
+               && !cancelMold.LastOffered.Contains(inflame2) && cancelMold.LastOffered.Contains(bash),
+            "CounterfeitApproval excludes Power Inflame, includes Attack Bash, and cancel keeps Gold");
+
         var pickBash = new ProbeCardSelector(targetPredicate: c => c == bash);
         using (ProbeRuntimeApi.UseSelector(pickBash))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && ThingsGildedPress.MoldGoldCost == 75
-               && p2.Gold == 100 - ThingsGildedPress.MoldGoldCost && bash.Enchantment is Clone,
-            "Wax Mold deducts 75 Gold and grants Clone");
+        Assert(ev2.IsFinished && ThingsGildedPress.MoldGoldCost == 55
+               && p2.Gold == 100 - ThingsGildedPress.MoldGoldCost
+               && bash.Enchantment is ThingsCounterfeitApproval,
+            "Wax Mold deducts 55 Gold and grants ThingsCounterfeitApproval");
 
-        var cloneOption = new CloneRestSiteOption(p2);
-        bool cloneOk = await cloneOption.OnSelect();
-        Assert(cloneOk && p2.Deck.Cards.Count(c => c.Id == bash.Id) == bashCountBefore + 1,
-            "Clone enchantment allows duplicating the cloned card at RestSite");
+        // Verify CounterfeitApproval combat lifecycle: Innate + Retain until first play, preserves native keywords, resets next combat
+        CardModel nativeRetainCard = run2.CreateCard<DefendIronclad>(p2);
+        nativeRetainCard.AddKeyword(CardKeyword.Retain);
+        CardCmd.Enchant<ThingsCounterfeitApproval>(nativeRetainCard, 1m);
+        await CardPileCmd.Add(nativeRetainCard, PileType.Deck);
 
-        // Leave option (pure leave, 0 gold gained)
-        RunState run3 = SetupTestRun("gp-leave");
+        CardModel restoredBash = CardModel.FromSerializable(bash.ToSerializable());
+        Assert(restoredBash.Enchantment is ThingsCounterfeitApproval,
+            "ThingsCounterfeitApproval survives SerializableCard roundtrip");
+
+        CombatRoom room = CreateCombatRoom(ModelDb.Encounter<ThingsLanternFishWeak>().ToMutable(), run2);
+        try
+        {
+            p2.PopulateCombatState(run2.Rng.Shuffle, room.CombatState);
+            CardModel combatBash = p2.PlayerCombatState!.AllCards.First(c => c.Id == bash.Id && c.Enchantment is ThingsCounterfeitApproval);
+            CardModel combatRetainDefend = p2.PlayerCombatState.AllCards.First(c => c.Enchantment is ThingsCounterfeitApproval && c.Id == nativeRetainCard.Id);
+
+            Assert(combatBash.Enchantment!.Status == EnchantmentStatus.Normal
+                   && combatBash.Keywords.Contains(CardKeyword.Innate)
+                   && combatBash.Keywords.Contains(CardKeyword.Retain)
+                   && combatBash.ShouldRetainThisTurn,
+                "Before first play, CounterfeitApproval grants Innate and Retain in combat");
+
+            // Simulate first play of combatBash -> triggers AfterCardPlayed hook
+            CardPlay bashPlay = new()
+            {
+                Card = combatBash,
+                Player = p2,
+                Target = room.CombatState.Enemies[0],
+                ResultPile = PileType.Discard,
+                Resources = new ResourceInfo { EnergySpent = 2, EnergyValue = 2, StarsSpent = 0, StarValue = 0 },
+                IsAutoPlay = false,
+                PlayIndex = 0,
+                PlayCount = 1,
+            };
+            await Hook.AfterCardPlayed(room.CombatState, new ThrowingPlayerChoiceContext(), bashPlay);
+
+            Assert(combatBash.Enchantment.Status == EnchantmentStatus.Disabled
+                   && !combatBash.Keywords.Contains(CardKeyword.Innate)
+                   && !combatBash.Keywords.Contains(CardKeyword.Retain)
+                   && !combatBash.ShouldRetainThisTurn,
+                "After first play, CounterfeitApproval disables and removes its Innate and Retain");
+            Assert(combatRetainDefend.Enchantment!.Status == EnchantmentStatus.Normal
+                   && combatRetainDefend.Keywords.Contains(CardKeyword.Innate),
+                "Playing one CounterfeitApproval card does not disable another CounterfeitApproval card");
+
+            CardPlay defendPlay = new()
+            {
+                Card = combatRetainDefend,
+                Player = p2,
+                Target = null,
+                ResultPile = PileType.Discard,
+                Resources = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
+                IsAutoPlay = false,
+                PlayIndex = 0,
+                PlayCount = 1,
+            };
+            await Hook.AfterCardPlayed(room.CombatState, new ThrowingPlayerChoiceContext(), defendPlay);
+            Assert(combatRetainDefend.Enchantment.Status == EnchantmentStatus.Disabled
+                   && !combatRetainDefend.Keywords.Contains(CardKeyword.Innate)
+                   && combatRetainDefend.Keywords.Contains(CardKeyword.Retain)
+                   && combatRetainDefend.ShouldRetainThisTurn,
+                "After first play, CounterfeitApproval strips its Innate while preserving native Retain");
+
+            Assert(bash.Enchantment!.Status == EnchantmentStatus.Normal,
+                "Deck copy remains Normal so next combat starts fresh with Innate + Retain");
+        }
+        finally
+        {
+            DetachPlayers(room, run2);
+        }
+
+        // Option 3: Scrape Gold Dust (+30 Gold)
+        RunState run3 = SetupTestRun("gp-scrape");
         Player p3 = run3.Players[0];
         int gBefore = p3.Gold;
         var ev3 = BeginEventForPlayer<ThingsGildedPress>(p3, run3);
-        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "GildedPress option 3 is pure LEAVE");
+        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("SCRAPE_GOLD", StringComparison.Ordinal),
+            "GildedPress option 3 is SCRAPE_GOLD");
         await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Gold == gBefore,
-            "Leave finishes cleanly with 0 gold gained");
+        Assert(ev3.IsFinished && ThingsGildedPress.ScrapeGold == 30
+               && p3.Gold == gBefore + ThingsGildedPress.ScrapeGold,
+            "SCRAPE_GOLD finishes cleanly and grants 30 Gold");
 
-        // Low gold & low max HP locks
+        // Low gold & low max HP locks + IsAllowed gate
         RunState runLocked = SetupTestRun("gp-locks");
         Player pLocked = runLocked.Players[0];
         pLocked.Creature.SetMaxHpInternal(ThingsGildedPress.SealMaxHpLoss);
         pLocked.Gold = ThingsGildedPress.MoldGoldCost - 1;
+        Assert(!ModelDb.Event<ThingsGildedPress>().IsAllowed(runLocked),
+            "GildedPress IsAllowed false when Max HP <= 7 and Gold < 55");
         var evLocked = BeginEventForPlayer<ThingsGildedPress>(pLocked, runLocked);
         Assert(evLocked.CurrentOptions[0].IsLocked && evLocked.CurrentOptions[1].IsLocked
-               && !evLocked.CurrentOptions[2].IsLocked && evLocked.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "Low Max HP + low Gold locks Options 0 & 1 while leaving LEAVE open");
+               && !evLocked.CurrentOptions[2].IsLocked && evLocked.CurrentOptions[2].TextKey.Contains("SCRAPE_GOLD", StringComparison.Ordinal),
+            "Low Max HP + low Gold locks Options 0 & 1 while leaving SCRAPE_GOLD open");
     }
 
     private async Task VerifyCrookedCounterweightAsync()
     {
-        RunState run = SetupTestRun("cc-weight");
+        // Option 1a: WEIGHT_CURSE (no upgraded cards in deck -> add 1 Clumsy + apply Weighted, 0 HP loss)
+        RunState run = SetupTestRun("cc-weight-curse");
         Player p = run.Players[0];
         CardModel strike = p.Deck.Cards.First(c => c is StrikeIronclad);
         CardModel defend = p.Deck.Cards.First(c => c is DefendIronclad);
@@ -435,21 +542,24 @@ public partial class DepthsProbeNode : Node
         await CardPileCmd.Add([utility, whirlwind], PileType.Deck);
 
         var ev1 = BeginEventForPlayer<ThingsCrookedCounterweight>(p, run);
+        Assert(ev1.CurrentOptions[0].TextKey.Contains("WEIGHT_CURSE", StringComparison.Ordinal)
+               && ev1.CurrentOptions[0].WillKillPlayer == null,
+            "Starter deck without upgraded cards exposes WEIGHT_CURSE with 0 HP damage");
         var cancelSel = new ProbeCardSelector(-1);
         using (ProbeRuntimeApi.UseSelector(cancelSel))
             await ev1.CurrentOptions[0].Chosen();
         Assert(!ev1.IsFinished && !cancelSel.LastOffered.Contains(utility) && !cancelSel.LastOffered.Contains(whirlwind)
-               && cancelSel.LastOffered.Contains(strike) && cancelSel.LastOffered.Contains(defend),
-            "Weighted filters out non-dmg/block Skills and X-cost cards while keeping Attacks & Defends");
+               && cancelSel.LastOffered.Contains(strike) && cancelSel.LastOffered.Contains(defend)
+               && !p.Deck.Cards.Any(c => c is Clumsy),
+            "Weighted filters out non-dmg/block Skills and X-cost cards while keeping Attacks & Defends, and cancel adds no Clumsy");
 
-        // Apply Weighted to Strike
+        // Apply Weighted to Strike via WEIGHT_CURSE
         int hpBefore = p.Creature.CurrentHp;
         int strikeCostBefore = strike.EnergyCost.GetWithModifiers(CostModifiers.None);
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == strike)))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && ThingsCrookedCounterweight.WeightDamage == 11
-               && p.Creature.CurrentHp == hpBefore - ThingsCrookedCounterweight.WeightDamage,
-            "Weight deals 11 HP damage and finishes");
+        Assert(ev1.IsFinished && p.Creature.CurrentHp == hpBefore && p.Deck.Cards.Count(c => c is Clumsy) == 1,
+            "WEIGHT_CURSE deals 0 HP damage, adds 1 Clumsy, and finishes");
         Assert(strike.Enchantment is ThingsWeighted
                && strike.EnergyCost.GetWithModifiers(CostModifiers.None) == strikeCostBefore + 1,
             "ThingsWeighted permanently increases cost by +1");
@@ -489,38 +599,77 @@ public partial class DepthsProbeNode : Node
             DetachPlayers(room, run);
         }
 
-        // Option 2: Watch (SlumberingEssence)
+        // Option 1b: WEIGHT (downgrade 1 upgraded card -> apply Weighted, 0 HP loss, 0 Clumsy)
+        RunState runDown = SetupTestRun("cc-weight-downgrade");
+        Player pDown = runDown.Players[0];
+        CardModel bashUp = pDown.Deck.Cards.First(c => c is Bash);
+        CardCmd.Upgrade(bashUp);
+        CardModel strikeDown = pDown.Deck.Cards.First(c => c is StrikeIronclad);
+        int hpDown = pDown.Creature.CurrentHp;
+        var evDown = BeginEventForPlayer<ThingsCrookedCounterweight>(pDown, runDown);
+        Assert(evDown.CurrentOptions[0].TextKey.EndsWith(".WEIGHT", StringComparison.Ordinal)
+               && evDown.CurrentOptions[0].WillKillPlayer == null,
+            "Deck with an upgraded card exposes WEIGHT downgrade path");
+
+        // Cancel on 2nd pick preserves upgrade and adds no Weighted
+        using (ProbeRuntimeApi.UseSelector(new SequentialCardSelector([bashUp, null])))
+            await evDown.CurrentOptions[0].Chosen();
+        Assert(!evDown.IsFinished && bashUp.IsUpgraded && strikeDown.Enchantment == null,
+            "Canceling 2nd pick on WEIGHT preserves upgrade and enchantment");
+
+        using (ProbeRuntimeApi.UseSelector(new SequentialCardSelector([bashUp, strikeDown])))
+            await evDown.CurrentOptions[0].Chosen();
+        Assert(evDown.IsFinished && !bashUp.IsUpgraded && strikeDown.Enchantment is ThingsWeighted
+               && pDown.Creature.CurrentHp == hpDown && !pDown.Deck.Cards.Any(c => c is Clumsy),
+            "WEIGHT downgrades chosen upgraded card and enchants target with Weighted at 0 HP loss and 0 Clumsy");
+
+        // Option 2: Watch (SlumberingEssence for 5 Max HP)
         RunState run2 = SetupTestRun("cc-watch");
         Player p2 = run2.Players[0];
         CardModel bludgeon = run2.CreateCard<Bludgeon>(p2);
         await CardPileCmd.Add(bludgeon, PileType.Deck);
         int maxHp2 = p2.Creature.MaxHp;
         var ev2 = BeginEventForPlayer<ThingsCrookedCounterweight>(p2, run2);
+        Assert(ev2.CurrentOptions[1].WillKillPlayer != null, "Watch advertises Max HP loss");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == bludgeon)))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && ThingsCrookedCounterweight.WatchMaxHpLoss == 7
+        Assert(ev2.IsFinished && ThingsCrookedCounterweight.WatchMaxHpLoss == 5
                && p2.Creature.MaxHp == maxHp2 - ThingsCrookedCounterweight.WatchMaxHpLoss
                && bludgeon.Enchantment is SlumberingEssence,
-            "Watch deducts 7 Max HP and grants SlumberingEssence");
+            "Watch deducts 5 Max HP and grants SlumberingEssence");
 
-        // Option 3: Leave (pure leave, 0 upgrades and 0 healing)
-        RunState run3 = SetupTestRun("cc-leave");
+        // Option 3a: Shim Upgrade (random Basic/Common upgrade)
+        RunState run3 = SetupTestRun("cc-shim-upgrade");
         Player p3 = run3.Players[0];
         p3.Creature.SetCurrentHpInternal(40);
         int hp3 = p3.Creature.CurrentHp;
         int upgradedBefore = p3.Deck.Cards.Count(c => c.IsUpgraded);
         var ev3 = BeginEventForPlayer<ThingsCrookedCounterweight>(p3, run3);
-        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "CrookedCounterweight option 3 is pure LEAVE");
+        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("SHIM_UPGRADE", StringComparison.Ordinal),
+            "CrookedCounterweight option 3 is SHIM_UPGRADE when Basic/Common upgradables exist");
         await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Deck.Cards.Count(c => c.IsUpgraded) == upgradedBefore
+        Assert(ev3.IsFinished && p3.Deck.Cards.Count(c => c.IsUpgraded) == upgradedBefore + 1
                && p3.Creature.CurrentHp == hp3,
-            "Leave finishes cleanly with 0 upgrades and 0 healing");
+            "SHIM_UPGRADE upgrades 1 random Basic/Common card with HP unchanged");
+
+        // Option 3b: Shim Heal fallback (+8 HP when all Basic/Common cards are already upgraded)
+        RunState runShimHeal = SetupTestRun("cc-shim-heal");
+        Player pShimHeal = runShimHeal.Players[0];
+        foreach (CardModel c in pShimHeal.Deck.Cards.Where(c => c.IsUpgradable && c.Rarity is CardRarity.Basic or CardRarity.Common).ToList())
+            CardCmd.Upgrade(c);
+        pShimHeal.Creature.SetCurrentHpInternal(40);
+        var evShimHeal = BeginEventForPlayer<ThingsCrookedCounterweight>(pShimHeal, runShimHeal);
+        Assert(!evShimHeal.CurrentOptions[2].IsLocked && evShimHeal.CurrentOptions[2].TextKey.Contains("SHIM_HEAL", StringComparison.Ordinal),
+            "CrookedCounterweight option 3 switches to SHIM_HEAL when no Basic/Common upgradables remain");
+        await evShimHeal.CurrentOptions[2].Chosen();
+        Assert(evShimHeal.IsFinished && ThingsCrookedCounterweight.ShimFallbackHeal == 8
+               && pShimHeal.Creature.CurrentHp == 40 + ThingsCrookedCounterweight.ShimFallbackHeal,
+            "SHIM_HEAL heals 8 HP");
     }
 
     private async Task VerifyAntSortingTableAsync()
     {
-        // Case 1: Cull Duplicate Pair deals 18 HP damage & removes BOTH matching copies
+        // Case 1: Cull Duplicate Pair removes BOTH matching copies and adds 1 Doubt curse (0 HP damage)
         RunState run1 = SetupTestRun("ast-cull");
         Player p1 = run1.Players[0];
         CardModel strike1 = p1.Deck.Cards.First(c => c is StrikeIronclad);
@@ -530,37 +679,40 @@ public partial class DepthsProbeNode : Node
         int hpBefore = p1.Creature.CurrentHp;
 
         var ev1 = BeginEventForPlayer<ThingsAntSortingTable>(p1, run1);
-        Assert(!ev1.CurrentOptions[0].IsLocked, "Cull unlocked with duplicate Strikes");
+        Assert(!ev1.CurrentOptions[0].IsLocked && ev1.CurrentOptions[0].WillKillPlayer == null,
+            "Cull unlocked with duplicate Strikes and has no HP damage");
 
-        // Cancel on 2nd pick preserves HP and cards
+        // Cancel on 2nd pick preserves HP, cards, and adds 0 Doubt
         using (ProbeRuntimeApi.UseSelector(new SequentialCardSelector([strike1, null])))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(!ev1.IsFinished && p1.Creature.CurrentHp == hpBefore && p1.Deck.Cards.Count == deckBefore,
-            "Canceling 2nd duplicate card aborts cleanly without damage or removal");
+        Assert(!ev1.IsFinished && p1.Creature.CurrentHp == hpBefore && p1.Deck.Cards.Count == deckBefore
+               && !p1.Deck.Cards.Any(c => c is Doubt),
+            "Canceling 2nd duplicate card aborts cleanly without removal or Doubt");
 
         using (ProbeRuntimeApi.UseSelector(new SequentialCardSelector([strike1, strike2])))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && p1.Creature.CurrentHp == hpBefore - ThingsAntSortingTable.CullDamage
-               && ThingsAntSortingTable.CullDamage == 18,
-            "Cull deals exactly 18 HP damage");
-        Assert(p1.Deck.Cards.Count == deckBefore - 2
-               && p1.Deck.Cards.Count(c => c is StrikeIronclad) == strikeCountBefore - 2,
-            "Cull removes 2 matching Strike copies simultaneously");
+        Assert(ev1.IsFinished && p1.Creature.CurrentHp == hpBefore,
+            "Cull deals 0 HP damage");
+        Assert(p1.Deck.Cards.Count == deckBefore - 1
+               && p1.Deck.Cards.Count(c => c is StrikeIronclad) == strikeCountBefore - 2
+               && p1.Deck.Cards.Count(c => c is Doubt) == 1,
+            "Cull removes 2 matching Strike copies and adds 1 Doubt curse");
 
-        // Lethal 18 damage check on 18 HP player
-        RunState runLethal = SetupTestRun("ast-cull-lethal");
-        Player pLethal = runLethal.Players[0];
-        pLethal.Creature.SetCurrentHpInternal(18);
-        CardModel ls1 = pLethal.Deck.Cards.First(c => c is StrikeIronclad);
-        CardModel ls2 = pLethal.Deck.Cards.Skip(1).First(c => c is StrikeIronclad);
-        var evLethal = BeginEventForPlayer<ThingsAntSortingTable>(pLethal, runLethal);
+        // 1 HP survival check on Cull
+        RunState runLowHp = SetupTestRun("ast-cull-1hp");
+        Player pLowHp = runLowHp.Players[0];
+        pLowHp.Creature.SetCurrentHpInternal(1);
+        CardModel ls1 = pLowHp.Deck.Cards.First(c => c is StrikeIronclad);
+        CardModel ls2 = pLowHp.Deck.Cards.Skip(1).First(c => c is StrikeIronclad);
+        var evLowHp = BeginEventForPlayer<ThingsAntSortingTable>(pLowHp, runLowHp);
         using (ProbeRuntimeApi.UseSelector(new SequentialCardSelector([ls1, ls2])))
-            await evLethal.CurrentOptions[0].Chosen();
-        Assert(evLethal.IsFinished && pLethal.Creature.IsDead,
-            "18 HP damage kills 18 HP player cleanly on Cull");
+            await evLowHp.CurrentOptions[0].Chosen();
+        Assert(evLowHp.IsFinished && !pLowHp.Creature.IsDead && pLowHp.Creature.CurrentHp == 1
+               && pLowHp.Deck.Cards.Count(c => c is Doubt) == 1,
+            "1 HP player survives Cull cleanly and takes 1 Doubt");
 
-        // Lock when no duplicate removable cards remain + Glue (Goopy) + pure LEAVE
-        RunState run2 = SetupTestRun("ast-glue-leave");
+        // Lock when no duplicate removable cards remain + Glue (Goopy for 45G) + POWDER (+2 Max HP)
+        RunState run2 = SetupTestRun("ast-glue-powder");
         Player p2 = run2.Players[0];
         p2.Gold = 100;
         HashSet<ModelId> seen = [];
@@ -576,28 +728,29 @@ public partial class DepthsProbeNode : Node
 
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == defend)))
             await evNoPairs.CurrentOptions[1].Chosen();
-        Assert(evNoPairs.IsFinished && ThingsAntSortingTable.GlueGoldCost == 60
+        Assert(evNoPairs.IsFinished && ThingsAntSortingTable.GlueGoldCost == 45
                && p2.Gold == 100 - ThingsAntSortingTable.GlueGoldCost
                && defend.Enchantment is Goopy && defend.Keywords.Contains(CardKeyword.Exhaust),
-            "Glue deducts 60 Gold and grants Goopy + Exhaust to Defend");
+            "Glue deducts 45 Gold and grants Goopy + Exhaust to Defend");
 
         int maxHp2Before = p2.Creature.MaxHp;
-        var evLeave = BeginEventForPlayer<ThingsAntSortingTable>(p2, run2);
-        Assert(!evLeave.CurrentOptions[2].IsLocked && evLeave.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "AntSortingTable option 3 is pure LEAVE");
-        await evLeave.CurrentOptions[2].Chosen();
-        Assert(evLeave.IsFinished && p2.Creature.MaxHp == maxHp2Before,
-            "Leave finishes cleanly with 0 Max HP gained");
+        var evPowder = BeginEventForPlayer<ThingsAntSortingTable>(p2, run2);
+        Assert(!evPowder.CurrentOptions[2].IsLocked && evPowder.CurrentOptions[2].TextKey.Contains("POWDER", StringComparison.Ordinal),
+            "AntSortingTable option 3 is POWDER");
+        await evPowder.CurrentOptions[2].Chosen();
+        Assert(evPowder.IsFinished && ThingsAntSortingTable.ChitinMaxHpGain == 2
+               && p2.Creature.MaxHp == maxHp2Before + ThingsAntSortingTable.ChitinMaxHpGain,
+            "POWDER finishes cleanly and grants +2 Max HP");
     }
 
     private async Task VerifyGrudgeVendingMachineAsync()
     {
-        // Case 1: Buy Potion via TRAY sub-page & pure LEAVE
+        // Case 1: Buy Potion via TRAY sub-page (40 Gold) & COIN_RETURN (+18 Gold)
         RunState run1 = SetupTestRun("gvm-buy");
         Player p1 = run1.Players[0];
         p1.Gold = 100;
         var ev1 = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p1, run1);
-        Assert(!ev1.CurrentOptions[0].IsLocked, "Insert Coin unlocked when gold >= 55 and open potion slots");
+        Assert(!ev1.CurrentOptions[0].IsLocked, "Insert Coin unlocked when gold >= 40 and open potion slots");
         await ev1.CurrentOptions[0].Chosen();
         Assert(!ev1.IsFinished && ev1.CurrentOptions.Count >= 2,
             "Insert Coin opens potion tray sub-page with potion choices + BACK");
@@ -607,64 +760,86 @@ public partial class DepthsProbeNode : Node
 
         await ev1.CurrentOptions[0].Chosen();
         await ev1.CurrentOptions[0].Chosen(); // Pick 1st offered potion
-        Assert(ev1.IsFinished && ThingsGrudgeVendingMachine.CoinCost == 55
+        Assert(ev1.IsFinished && ThingsGrudgeVendingMachine.CoinCost == 40
                && p1.Gold == 100 - ThingsGrudgeVendingMachine.CoinCost
                && p1.Potions.Any(),
-            "Buying potion deducts 55 Gold and adds 1 chosen Potion");
+            "Buying potion deducts 40 Gold and adds 1 chosen Potion");
 
-        // Full potion belt locks INSERT_COIN with COIN_FULL, while LEAVE finishes with 0 gold gained
+        // Full potion belt locks INSERT_COIN with COIN_FULL, while COIN_RETURN grants 18 Gold
         while (p1.HasOpenPotionSlots)
             await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), p1);
         var evFull = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p1, run1);
         Assert(evFull.CurrentOptions[0].IsLocked && evFull.CurrentOptions[0].Title.LocEntryKey.Contains("COIN_FULL"),
             "Full potion belt locks Option 0 with COIN_FULL");
-        Assert(!evFull.CurrentOptions[2].IsLocked && evFull.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "GrudgeVendingMachine option 3 is pure LEAVE");
-        int gBeforeLeave = p1.Gold;
+        Assert(!evFull.CurrentOptions[2].IsLocked && evFull.CurrentOptions[2].TextKey.Contains("COIN_RETURN", StringComparison.Ordinal),
+            "GrudgeVendingMachine option 3 is COIN_RETURN");
+        int gBeforeReturn = p1.Gold;
         await evFull.CurrentOptions[2].Chosen();
-        Assert(evFull.IsFinished && p1.Gold == gBeforeLeave,
-            "Leave finishes cleanly with 0 gold gained");
+        Assert(evFull.IsFinished && ThingsGrudgeVendingMachine.ReturnSlotGold == 18
+               && p1.Gold == gBeforeReturn + ThingsGrudgeVendingMachine.ReturnSlotGold,
+            "COIN_RETURN finishes cleanly and grants 18 Gold");
 
-        // Case 2: 3-Kick progression (-6 HP + 35 Gold -> -12 HP + Common Relic -> -18 HP + Rare Relic + 1 Shame curse)
-        RunState runKick = SetupTestRun("gvm-kick3");
+        // Case 2a: 3-Kick progression without potions (free +40G -> Debt + Common Relic -> -50% Gold + Shame + Rare Relic, 0 HP damage)
+        RunState runKick = SetupTestRun("gvm-kick3-debt");
         Player pK = runKick.Players[0];
-        int gKick0 = pK.Gold;
+        pK.Gold = 100;
         int relic0 = pK.Relics.Count;
         int hp0 = pK.Creature.CurrentHp;
         var evKick = BeginEventForPlayer<ThingsGrudgeVendingMachine>(pK, runKick);
+        Assert(evKick.CurrentOptions[1].WillKillPlayer == null, "KICK_ONCE deals 0 HP damage");
         await evKick.CurrentOptions[1].Chosen(); // KICK_ONCE
         Assert(!evKick.IsFinished
-               && ThingsGrudgeVendingMachine.Kick1Damage == 6
-               && ThingsGrudgeVendingMachine.Kick1Gold == 35
-               && pK.Creature.CurrentHp == hp0 - ThingsGrudgeVendingMachine.Kick1Damage
-               && pK.Gold == gKick0 + ThingsGrudgeVendingMachine.Kick1Gold
-               && evKick.CurrentOptions.Count == 2,
-            "Kick 1 deals 6 HP damage, grants 35 Gold, and reveals KICK_TWICE / STOP");
+               && ThingsGrudgeVendingMachine.Kick1Gold == 40
+               && pK.Creature.CurrentHp == hp0
+               && pK.Gold == 100 + ThingsGrudgeVendingMachine.Kick1Gold
+               && evKick.CurrentOptions.Count == 2
+               && evKick.CurrentOptions[0].TextKey.Contains("KICK_TWICE_DEBT", StringComparison.Ordinal)
+               && evKick.CurrentOptions[0].WillKillPlayer == null,
+            "Kick 1 grants 40 Gold with 0 HP damage and reveals KICK_TWICE_DEBT / STOP when holding no potions");
 
         int maxHpBeforeKick2 = pK.Creature.MaxHp;
-        await evKick.CurrentOptions[0].Chosen(); // KICK_TWICE
+        await evKick.CurrentOptions[0].Chosen(); // KICK_TWICE_DEBT
         int maxHpGainKick2 = Math.Max(0, pK.Creature.MaxHp - maxHpBeforeKick2);
         Assert(!evKick.IsFinished
-               && ThingsGrudgeVendingMachine.Kick2Damage == 12
-               && pK.Creature.CurrentHp == hp0 - ThingsGrudgeVendingMachine.Kick1Damage - ThingsGrudgeVendingMachine.Kick2Damage + maxHpGainKick2
-               && pK.Relics.Count == relic0 + 1,
-            "Kick 2 deals 12 HP damage, grants Common relic, and opens KICK_THRICE / STOP");
-        Assert(pK.Relics[^1].Rarity == RelicRarity.Common, "Kick 2 relic has Common rarity");
+               && pK.Creature.CurrentHp == hp0 + maxHpGainKick2
+               && pK.Deck.Cards.Count(c => c is Debt) == 1
+               && pK.Relics.Count == relic0 + 1
+               && pK.Relics[^1].Rarity == RelicRarity.Common
+               && evKick.CurrentOptions[0].WillKillPlayer == null,
+            "Kick 2 (Debt path) adds 1 Debt, grants Common relic with 0 HP damage, and opens KICK_THRICE / STOP");
 
+        int goldBeforeKick3 = pK.Gold;
         int hpAfterKick2 = pK.Creature.CurrentHp;
         int maxHpBeforeKick3 = pK.Creature.MaxHp;
         await evKick.CurrentOptions[0].Chosen(); // KICK_THRICE
         int maxHpGainKick3 = Math.Max(0, pK.Creature.MaxHp - maxHpBeforeKick3);
+        int expectedGoldAfterKick3 = goldBeforeKick3 - (goldBeforeKick3 / 2) + (pK.Relics[^1].Id.Entry == "OLD_COIN" ? 300 : 0);
         Assert(evKick.IsFinished
-               && ThingsGrudgeVendingMachine.Kick3Damage == 18
-               && pK.Creature.CurrentHp == hpAfterKick2 - ThingsGrudgeVendingMachine.Kick3Damage + maxHpGainKick3,
-            "Kick 3 deals 18 HP damage and finishes event");
+               && pK.Creature.CurrentHp == hpAfterKick2 + maxHpGainKick3
+               && pK.Gold == expectedGoldAfterKick3,
+            "Kick 3 steals 50% Gold with 0 HP damage and finishes event");
         Assert(pK.Relics.Count == relic0 + 2 && pK.Relics[^1].Rarity == RelicRarity.Rare,
             "Kick 3 grants Rare relic");
         Assert(pK.Deck.Cards.Count(c => c is Shame) == 1,
             "Kick 3 adds exactly 1 Shame curse to Deck");
 
-        // Early stop on Kick 1 & lethal Kick 1 / Kick 3 checks
+        // Case 2b: Kick 2 Potion confiscation path (holding 1 Potion -> KICK_TWICE_POTION discards potion, 0 Debt, Common Relic)
+        RunState runKickPot = SetupTestRun("gvm-kick2-potion");
+        Player pPot = runKickPot.Players[0];
+        await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), pPot);
+        int potRelic0 = pPot.Relics.Count;
+        var evKickPot = BeginEventForPlayer<ThingsGrudgeVendingMachine>(pPot, runKickPot);
+        await evKickPot.CurrentOptions[1].Chosen(); // KICK_ONCE
+        Assert(evKickPot.CurrentOptions[0].TextKey.Contains("KICK_TWICE_POTION", StringComparison.Ordinal),
+            "Potion holder sees KICK_TWICE_POTION after Kick 1");
+        await evKickPot.CurrentOptions[0].Chosen(); // KICK_TWICE_POTION
+        Assert(!evKickPot.IsFinished && !pPot.Potions.Any() && !pPot.Deck.Cards.Any(c => c is Debt)
+               && pPot.Relics.Count == potRelic0 + 1 && pPot.Relics[^1].Rarity == RelicRarity.Common,
+            "KICK_TWICE_POTION confiscates held potion for Common relic without adding Debt");
+        await evKickPot.CurrentOptions[1].Chosen(); // STOP
+        Assert(evKickPot.IsFinished, "STOP after Kick 2 finishes cleanly");
+
+        // Early stop on Kick 1 & 1 HP survival across all 3 kicks
         RunState runStop = SetupTestRun("gvm-kick-stop");
         Player pStop = runStop.Players[0];
         var evStop = BeginEventForPlayer<ThingsGrudgeVendingMachine>(pStop, runStop);
@@ -672,30 +847,20 @@ public partial class DepthsProbeNode : Node
         await evStop.CurrentOptions[1].Chosen(); // STOP
         Assert(evStop.IsFinished, "STOP after Kick 1 finishes cleanly");
 
-        RunState runDead1 = SetupTestRun("gvm-kick1-lethal");
-        Player pDead1 = runDead1.Players[0];
-        pDead1.Creature.SetCurrentHpInternal(ThingsGrudgeVendingMachine.Kick1Damage);
-        int goldBeforeDeath1 = pDead1.Gold;
-        var evDead1 = BeginEventForPlayer<ThingsGrudgeVendingMachine>(pDead1, runDead1);
-        await evDead1.CurrentOptions[1].Chosen();
-        Assert(pDead1.Creature.IsDead && evDead1.IsFinished && pDead1.Gold == goldBeforeDeath1,
-            "Lethal Kick 1 kills player without granting Kick1Gold post-mortem");
-
-        RunState runDead = SetupTestRun("gvm-kick3-lethal");
-        Player pDead = runDead.Players[0];
-        var evDead = BeginEventForPlayer<ThingsGrudgeVendingMachine>(pDead, runDead);
-        await evDead.CurrentOptions[1].Chosen();
-        await evDead.CurrentOptions[0].Chosen();
-        pDead.Creature.SetCurrentHpInternal(ThingsGrudgeVendingMachine.Kick3Damage);
-        int relicsBeforeDeath = pDead.Relics.Count;
-        await evDead.CurrentOptions[0].Chosen();
-        Assert(pDead.Creature.IsDead && evDead.IsFinished && pDead.Relics.Count == relicsBeforeDeath && !pDead.Deck.Cards.Any(c => c is Shame),
-            "Lethal Kick 3 kills player without adding Rare relic or Shame post-mortem");
+        RunState run1Hp = SetupTestRun("gvm-kick-1hp");
+        Player p1Hp = run1Hp.Players[0];
+        p1Hp.Creature.SetCurrentHpInternal(1);
+        var ev1Hp = BeginEventForPlayer<ThingsGrudgeVendingMachine>(p1Hp, run1Hp);
+        await ev1Hp.CurrentOptions[1].Chosen();
+        await ev1Hp.CurrentOptions[0].Chosen();
+        await ev1Hp.CurrentOptions[0].Chosen();
+        Assert(ev1Hp.IsFinished && !p1Hp.Creature.IsDead && p1Hp.Creature.CurrentHp >= 1,
+            "1 HP player survives full 3-kick escalation cleanly");
     }
 
     private async Task VerifyBlindCrabInkwellAsync()
     {
-        // Case 1: Soak Attack / enemy-targeting Skill with Inky (-10 HP) + verify target filtering + verify combat Weak application!
+        // Case 1: Soak Attack / enemy-targeting Skill with Inky (-6 HP) + verify target filtering + verify combat Weak application!
         RunState run1 = SetupTestRun("bci-inky");
         Player p1 = run1.Players[0];
         CardModel strike = p1.Deck.Cards.First(c => c is StrikeIronclad);
@@ -708,6 +873,7 @@ public partial class DepthsProbeNode : Node
         await CardPileCmd.Add(shockwave, PileType.Deck);
 
         var ev1 = BeginEventForPlayer<ThingsBlindCrabInkwell>(p1, run1);
+        Assert(ev1.CurrentOptions[0].WillKillPlayer != null, "SOAK advertises HP damage");
         var cancelSel = new ProbeCardSelector(-1);
         using (ProbeRuntimeApi.UseSelector(cancelSel))
             await ev1.CurrentOptions[0].Chosen();
@@ -719,10 +885,10 @@ public partial class DepthsProbeNode : Node
         int hpBefore = p1.Creature.CurrentHp;
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == strike)))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && ThingsBlindCrabInkwell.PinchDamage == 10
+        Assert(ev1.IsFinished && ThingsBlindCrabInkwell.PinchDamage == 6
                && p1.Creature.CurrentHp == hpBefore - ThingsBlindCrabInkwell.PinchDamage
                && strike.Enchantment is Inky,
-            "Soak deals 10 HP damage and grants Inky to Strike");
+            "Soak deals 6 HP damage and grants Inky to Strike");
 
         // Verify Inky applies WeakPower in combat cleanly
         EncounterModel enc = ModelDb.Encounter<ThingsLanternFishWeak>().ToMutable();
@@ -804,7 +970,19 @@ public partial class DepthsProbeNode : Node
             DetachPlayers(roomSkill, run1Skill);
         }
 
-        // Case 2: Rewrite 1 non-Curse card -> 1 Colorless card (-7 HP; cancel preserves HP)
+        // Case 1c: Lethal Soak at 6 HP kills cleanly without enchanting post-mortem
+        RunState run1Lethal = SetupTestRun("bci-soak-lethal");
+        Player p1Lethal = run1Lethal.Players[0];
+        p1Lethal.Creature.SetCurrentHpInternal(ThingsBlindCrabInkwell.PinchDamage);
+        CardModel strikeLethal = p1Lethal.Deck.Cards.First(c => c is StrikeIronclad);
+        var ev1Lethal = BeginEventForPlayer<ThingsBlindCrabInkwell>(p1Lethal, run1Lethal);
+        Assert(ev1Lethal.CurrentOptions[0].WillKillPlayer!(p1Lethal), "Lethal SOAK warns player");
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == strikeLethal)))
+            await ev1Lethal.CurrentOptions[0].Chosen();
+        Assert(p1Lethal.Creature.IsDead && ev1Lethal.IsFinished && strikeLethal.Enchantment == null,
+            "Lethal Soak kills player without enchanting post-mortem");
+
+        // Case 2: Rewrite 1 non-Curse card -> 1 Colorless card (free, 0 HP damage; cancel preserves deck)
         RunState run2 = SetupTestRun("bci-rewrite");
         Player p2 = run2.Players[0];
         CardModel injury = run2.CreateCard<Injury>(p2);
@@ -814,43 +992,33 @@ public partial class DepthsProbeNode : Node
         int hp2Before = p2.Creature.CurrentHp;
 
         var ev2 = BeginEventForPlayer<ThingsBlindCrabInkwell>(p2, run2);
+        Assert(ev2.CurrentOptions[1].WillKillPlayer == null, "REWRITE deals 0 HP damage");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(-1)))
             await ev2.CurrentOptions[1].Chosen();
         Assert(!ev2.IsFinished && p2.Creature.CurrentHp == hp2Before && p2.Deck.Cards.Contains(strike2),
-            "Canceling Rewrite keeps event open and preserves HP");
+            "Canceling Rewrite keeps event open and preserves deck");
 
         var rewriteSelector = new ProbeCardSelector(targetPredicate: c => c == strike2);
         using (ProbeRuntimeApi.UseSelector(rewriteSelector))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && ThingsBlindCrabInkwell.RewriteDamage == 7
-               && p2.Creature.CurrentHp == hp2Before - ThingsBlindCrabInkwell.RewriteDamage
-               && p2.Deck.Cards.Count == deckCount2,
-            "Rewrite deals 7 HP damage and transforms 1 card without changing total deck size");
+        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hp2Before && p2.Deck.Cards.Count == deckCount2,
+            "Rewrite transforms 1 card with 0 HP damage without changing total deck size");
         Assert(!rewriteSelector.LastOffered.Contains(injury),
             "Rewrite excludes Curse cards");
         Assert(!p2.Deck.Cards.Contains(strike2) && p2.Deck.Cards.Any(c => c.Pool is ColorlessCardPool),
             "Rewrite transforms chosen Strike into 1 random Colorless card");
 
-        RunState run2Lethal = SetupTestRun("bci-rewrite-lethal");
-        Player p2Lethal = run2Lethal.Players[0];
-        p2Lethal.Creature.SetCurrentHpInternal(ThingsBlindCrabInkwell.RewriteDamage);
-        CardModel strikeLethal = p2Lethal.Deck.Cards.First(c => c is StrikeIronclad);
-        var ev2Lethal = BeginEventForPlayer<ThingsBlindCrabInkwell>(p2Lethal, run2Lethal);
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == strikeLethal)))
-            await ev2Lethal.CurrentOptions[1].Chosen();
-        Assert(p2Lethal.Creature.IsDead && ev2Lethal.IsFinished && p2Lethal.Deck.Cards.Contains(strikeLethal),
-            "Lethal Rewrite kills player without transforming card post-mortem");
-
-        // Case 3: Leave (pure leave, 0 healing)
-        RunState run3 = SetupTestRun("bci-leave");
+        // Case 3: Rinse Hands (+8 HP heal)
+        RunState run3 = SetupTestRun("bci-rinse");
         Player p3 = run3.Players[0];
         p3.Creature.SetCurrentHpInternal(40);
         var ev3 = BeginEventForPlayer<ThingsBlindCrabInkwell>(p3, run3);
-        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "BlindCrabInkwell option 3 is pure LEAVE");
+        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("RINSE", StringComparison.Ordinal),
+            "BlindCrabInkwell option 3 is RINSE");
         await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Creature.CurrentHp == 40,
-            "Leave finishes cleanly with 0 healing");
+        Assert(ev3.IsFinished && ThingsBlindCrabInkwell.RinseHeal == 8
+               && p3.Creature.CurrentHp == 40 + ThingsBlindCrabInkwell.RinseHeal,
+            "RINSE heals 8 HP");
     }
 
     private async Task RenderLiveUiAsync()

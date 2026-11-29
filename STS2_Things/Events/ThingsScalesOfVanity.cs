@@ -26,14 +26,14 @@ namespace STS2_Things.Events;
 /// <summary>
 /// Glory (Act 3) vanity-punishing choice event ("虚荣天平 / Scales of Vanity").
 /// - Empty Your Purse: lose ALL Gold (requires >= 250 Gold) -> gain 1 Rare Relic + remove up to 2 cards.
-/// - Weigh Your Blood: lose 35% of current HP -> choose 1 of 3 Upgraded class Rare cards.
+/// - Weigh Your Blood: lose 25% of current HP -> choose 1 of 3 Upgraded class Rare cards.
 /// - Duck Under the Scale: randomly Transform 1 non-basic card (fallback: any transformable card).
 /// </summary>
 public sealed class ThingsScalesOfVanity : ThingsEventModel
 {
     public const int MinGoldRequired = 250;
     public const int RemoveCardCount = 2;
-    public const int BloodPercent = 35;
+    public const int BloodPercent = 25;
     public const int RareOfferCount = 3;
     public const int RareRelicFallbackGold = 150;
 

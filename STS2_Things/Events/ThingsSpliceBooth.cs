@@ -8,9 +8,9 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
 using STS2_Things.Enchantments;
 
@@ -18,12 +18,11 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Depths event offering an Overclocked (-1 cost, 3 HP loss on play) enchantment,
-/// same-class same-rarity upgraded pair re-forging, or random card downgrade for gold.
+/// same-class same-rarity upgraded pair re-forging for a Clumsy curse, or random card downgrade for gold.
 /// </summary>
 public sealed class ThingsSpliceBooth : ThingsEventModel
 {
     public const int OverclockMaxHpLoss = 8;
-    public const int RewireDamage = 8;
     public const int RewireCardCount = 2;
     public const int DowngradeGold = 85;
 
@@ -38,7 +37,6 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new MaxHpVar(OverclockMaxHpLoss),
-        new DamageVar("RewireDamage", RewireDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new CardsVar("RewireCards", RewireCardCount),
         new GoldVar("SalvageGold", DowngradeGold),
     ];
@@ -47,8 +45,8 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
         runState.Players.Any(player =>
             !player.Creature.IsDead
             && ((player.Creature.MaxHp > OverclockMaxHpLoss && player.Deck.Cards.Any(CanOverclock))
-                || (player.Creature.CurrentHp > RewireDamage
-                    && player.Deck.Cards.Count(card => CanRewire(player, card)) >= RewireCardCount)));
+                || player.Deck.Cards.Count(card => CanRewire(player, card)) >= RewireCardCount
+                || GetUpgradedCards(player).Count > 0));
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "OVERCLOCK", "REWIRE", "SALVAGE", "LEAVE");
@@ -103,7 +101,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
 
         bool canRewire = EventOwner.Deck.Cards.Count(card => CanRewire(EventOwner, card)) >= RewireCardCount;
         EventOption rewireOption = canRewire
-            ? new EventOption(this, RewirePair, InitialOptionKey("REWIRE")).ThatDoesDamage(RewireDamage)
+            ? new EventOption(this, RewirePair, InitialOptionKey("REWIRE"), HoverTipFactory.FromCard<Clumsy>())
             : new EventOption(this, null, InitialOptionKey("REWIRE_NO_CARDS"));
 
         bool hasUpgraded = GetUpgradedCards(EventOwner).Count > 0;
@@ -196,20 +194,6 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
             return;
         }
 
-        await CreatureCmd.Damage(
-            new ThrowingPlayerChoiceContext(),
-            player.Creature,
-            RewireDamage,
-            ValueProp.Unblockable | ValueProp.Unpowered,
-            null,
-            null);
-
-        if (player.Creature.IsDead)
-        {
-            Finish("REWIRE.loss");
-            return;
-        }
-
         List<CardTransformation> transformations = new(selected.Count);
         foreach (CardModel original in selected)
         {
@@ -223,6 +207,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
         }
 
         await CardCmd.Transform(transformations, null, CardPreviewStyle.EventLayout);
+        await CardPileCmd.AddCurseToDeck<Clumsy>(player);
         Finish("REWIRE.description");
     }
 

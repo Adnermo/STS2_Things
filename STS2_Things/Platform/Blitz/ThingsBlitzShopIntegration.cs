@@ -31,6 +31,7 @@ public static class ThingsBlitzShopIntegration
             (ModelDb.Enchantment<ThingsDisperse>(), 1),
             (ModelDb.Enchantment<ThingsOverclocked>(), 1),
             (ModelDb.Enchantment<ThingsWeighted>(), 1),
+            (ModelDb.Enchantment<ThingsCounterfeitApproval>(), 1),
         ];
 
         foreach ((EnchantmentModel enchantment, int amount) in additions)

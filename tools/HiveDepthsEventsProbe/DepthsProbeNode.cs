@@ -332,7 +332,7 @@ public partial class DepthsProbeNode : Node
                 AssertTextClean(FormatEventLoc(cell, $"THINGS_WARM_ROYAL_CELL.pages.INITIAL.options.{optKey}.title"), $"WRC {optKey}.title ({lang})");
                 AssertTextClean(FormatEventLoc(cell, $"THINGS_WARM_ROYAL_CELL.pages.INITIAL.options.{optKey}.description"), $"WRC {optKey}.desc ({lang})");
             }
-            foreach (string pageKey in new[] { "EAT_JELLY.description", "REFORGE.description", "REFORGE.loss", "TAKE_CORE.description" })
+            foreach (string pageKey in new[] { "EAT_JELLY.description", "REFORGE.description", "TAKE_CORE.description" })
             {
                 AssertTextClean(FormatEventLoc(cell, $"THINGS_WARM_ROYAL_CELL.pages.{pageKey}"), $"WRC page {pageKey} ({lang})");
             }
@@ -345,7 +345,7 @@ public partial class DepthsProbeNode : Node
                 AssertTextClean(FormatEventLoc(booth, $"THINGS_SPLICE_BOOTH.pages.INITIAL.options.{optKey}.title"), $"SB {optKey}.title ({lang})");
                 AssertTextClean(FormatEventLoc(booth, $"THINGS_SPLICE_BOOTH.pages.INITIAL.options.{optKey}.description"), $"SB {optKey}.desc ({lang})");
             }
-            foreach (string pageKey in new[] { "OVERCLOCK.description", "OVERCLOCK.loss", "REWIRE.description", "REWIRE.loss", "SALVAGE.description", "LEAVE.description", "ABORTED.description" })
+            foreach (string pageKey in new[] { "OVERCLOCK.description", "OVERCLOCK.loss", "REWIRE.description", "SALVAGE.description", "LEAVE.description", "ABORTED.description" })
             {
                 AssertTextClean(FormatEventLoc(booth, $"THINGS_SPLICE_BOOTH.pages.{pageKey}"), $"SB page {pageKey} ({lang})");
             }
@@ -392,7 +392,7 @@ public partial class DepthsProbeNode : Node
         Assert(p1.Deck.Cards.Single(c => c is ThingsStickyBeeswax).IsRemovable,
             "StickyBeeswax in Deck can be removed later");
 
-        // Option 2: Reforge Basics (-6 HP, up to 2 Basic Strike/Defend -> unupgraded Common character cards)
+        // Option 2: Reforge Basics (0 HP cost, up to 2 Basic Strike/Defend -> unupgraded Common character cards)
         RunState run2 = SetupTestRun("wrc-reforge");
         Player p2 = run2.Players[0];
         int hpBefore2 = p2.Creature.CurrentHp;
@@ -401,13 +401,13 @@ public partial class DepthsProbeNode : Node
         var ev2 = BeginEventForPlayer<ThingsWarmRoyalCell>(p2, run2);
         await ev2.CurrentOptions[1].Chosen();
         Assert(ev2.IsFinished, "Reforge Basics finishes event");
-        Assert(p2.Creature.CurrentHp == hpBefore2 - ThingsWarmRoyalCell.ReforgeDamage, "Reforge deals 6 HP damage");
+        Assert(p2.Creature.CurrentHp == hpBefore2, "Reforge deals 0 HP damage");
         Assert(p2.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic) == basicBefore2 - 2,
             "Reforge replaces 2 Basic cards");
         Assert(p2.Deck.Cards.Count(c => c.Rarity == CardRarity.Common && !c.IsUpgraded) == commonBefore2 + 2,
             "Reforge transforms into 2 unupgraded Common cards");
 
-        // Option 2 edge cases: 1 Basic left, 0 Basics left (locked), lethal 6 damage
+        // Option 2 edge cases: 1 Basic left, 0 Basics left (locked), safe at 1 HP (0 HP cost)
         RunState run2One = SetupTestRun("wrc-reforge-one");
         Player p2One = run2One.Players[0];
         foreach (CardModel c in p2One.Deck.Cards.Where(c => c.Rarity == CardRarity.Basic && (c.Tags.Contains(CardTag.Strike) || c.Tags.Contains(CardTag.Defend))).Skip(1).ToList())
@@ -422,15 +422,16 @@ public partial class DepthsProbeNode : Node
         Assert(ev2Locked.CurrentOptions[1].IsLocked && ev2Locked.CurrentOptions[1].Title.LocEntryKey.Contains("REFORGE_NO_CARD"),
             "0 Basic Strike/Defends locks Reforge");
 
-        RunState run2Lethal = SetupTestRun("wrc-reforge-lethal");
-        Player p2Lethal = run2Lethal.Players[0];
-        p2Lethal.Creature.SetCurrentHpInternal(5);
-        int basicsLethalBefore = p2Lethal.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic);
-        var ev2Lethal = BeginEventForPlayer<ThingsWarmRoyalCell>(p2Lethal, run2Lethal);
-        await ev2Lethal.CurrentOptions[1].Chosen();
-        Assert(p2Lethal.Creature.IsDead && ev2Lethal.IsFinished, "Lethal 6 dmg kills 5 HP player cleanly");
-        Assert(p2Lethal.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic) == basicsLethalBefore,
-            "Lethal Reforge does not transform after death");
+        RunState run2LowHp = SetupTestRun("wrc-reforge-lowhp");
+        Player p2LowHp = run2LowHp.Players[0];
+        p2LowHp.Creature.SetCurrentHpInternal(1);
+        int basicsLowHpBefore = p2LowHp.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic);
+        var ev2LowHp = BeginEventForPlayer<ThingsWarmRoyalCell>(p2LowHp, run2LowHp);
+        await ev2LowHp.CurrentOptions[1].Chosen();
+        Assert(!p2LowHp.Creature.IsDead && p2LowHp.Creature.CurrentHp == 1 && ev2LowHp.IsFinished,
+            "Reforge at 1 HP deals 0 damage and finishes cleanly");
+        Assert(p2LowHp.Deck.Cards.Count(c => c.Rarity == CardRarity.Basic) == basicsLowHpBefore - 2,
+            "Reforge at 1 HP transforms 2 Basic cards cleanly");
 
         // Option 3: Take Comb Core + 2 StickyBeeswax, and CORE_OWNED lock in co-op
         RunState coop = SetupTestRun("wrc-core-coop", playerCount: 2);
@@ -675,7 +676,7 @@ public partial class DepthsProbeNode : Node
         Assert(evNoHigh.CurrentOptions[0].IsLocked && evNoHigh.CurrentOptions[0].Title.LocEntryKey.Contains("OVERCLOCK_NO_CARD"),
             "Deck with no >=2 cost cards locks Overclock with OVERCLOCK_NO_CARD");
 
-        // Case 2: Rewire Pair (-8 HP, pick 2 non-curse -> same class, same rarity, upgraded)
+        // Case 2: Rewire Pair (0 HP, +1 Clumsy curse, pick 2 non-curse -> same class, same rarity, upgraded)
         RunState run2 = SetupTestRun("sb-rewire");
         Player p2 = run2.Players[0];
         CardModel commonCard = run2.CreateCard<PommelStrike>(p2);
@@ -684,15 +685,16 @@ public partial class DepthsProbeNode : Node
         CardModel wax2 = run2.CreateCard<ThingsStickyBeeswax>(p2);
         await CardPileCmd.Add([commonCard, rareCard, curse2, wax2], PileType.Deck);
         int hpBefore2 = p2.Creature.CurrentHp;
+        int clumsyBefore2 = p2.Deck.Cards.Count(c => c is Clumsy);
         var ev2 = BeginEventForPlayer<ThingsSpliceBooth>(p2, run2);
 
-        // Cancel preserves HP
+        // Cancel preserves HP and adds no Clumsy curse
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(-1)))
         {
             await ev2.CurrentOptions[1].Chosen();
         }
-        Assert(!ev2.IsFinished && p2.Creature.CurrentHp == hpBefore2,
-            "Canceling Rewire preserves HP and keeps event open");
+        Assert(!ev2.IsFinished && p2.Creature.CurrentHp == hpBefore2 && p2.Deck.Cards.Count(c => c is Clumsy) == clumsyBefore2,
+            "Canceling Rewire preserves HP, adds no Clumsy, and keeps event open");
 
         // Select exact PommelStrike (Common) + DemonForm (Rare); verify Curse/Status excluded from selector list
         var rewireSelector = new ProbeMultiCardSelector([commonCard, rareCard]);
@@ -702,8 +704,10 @@ public partial class DepthsProbeNode : Node
         }
         Assert(!rewireSelector.LastOffered.Contains(curse2) && !rewireSelector.LastOffered.Contains(wax2),
             "Rewire excludes Curse and Status cards without class pool replacements");
-        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hpBefore2 - ThingsSpliceBooth.RewireDamage,
-            "Rewire deals 8 HP damage and finishes event");
+        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hpBefore2,
+            "Rewire deals 0 HP damage and finishes event");
+        Assert(p2.Deck.Cards.Count(c => c is Clumsy) == clumsyBefore2 + 1,
+            "Rewire adds 1 Clumsy curse to Deck");
         Assert(!p2.Deck.Cards.Contains(commonCard) && !p2.Deck.Cards.Contains(rareCard),
             "Original Common and Rare cards removed by Transform");
         // Last two added cards (transformed replacements sit in Deck)
@@ -713,11 +717,14 @@ public partial class DepthsProbeNode : Node
         Assert(p2.Deck.Cards.Any(c => c.Rarity == CardRarity.Common && c.Pool == p2.Character.CardPool && c.Id != commonCard.Id && c.IsUpgraded),
             "Common Rewire replacement is different same-class Upgraded Common card");
 
-        // Lethal 8 damage & <2 eligible cards lock
+        // <2 eligible cards locks Rewire with REWIRE_NO_CARDS and blocks IsAllowed when no other option applies
         RunState run2Thin = SetupTestRun("sb-thin");
         Player p2Thin = run2Thin.Players[0];
-        foreach (CardModel c in p2Thin.Deck.Cards.Skip(1).ToList())
+        CardModel keepStrike = p2Thin.Deck.Cards.First(c => c is StrikeIronclad);
+        foreach (CardModel c in p2Thin.Deck.Cards.Where(c => c != keepStrike).ToList())
             await CardPileCmd.RemoveFromDeck(c);
+        Assert(!ModelDb.Event<ThingsSpliceBooth>().IsAllowed(run2Thin),
+            "SpliceBooth IsAllowed blocks deck with <2 rewireable cards, no >=2 cost card, and no upgraded card");
         var ev2Thin = BeginEventForPlayer<ThingsSpliceBooth>(p2Thin, run2Thin);
         Assert(ev2Thin.CurrentOptions[1].IsLocked && ev2Thin.CurrentOptions[1].Title.LocEntryKey.Contains("REWIRE_NO_CARDS"),
             "<2 eligible cards locks Rewire with REWIRE_NO_CARDS");

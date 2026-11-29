@@ -3,7 +3,6 @@ using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Factories;
-using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
@@ -11,7 +10,6 @@ using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 
@@ -19,16 +17,14 @@ namespace STS2_Things.Events;
 
 /// <summary>
 /// Depths event featuring a spiteful vending cabinet: buy 1 of 3 shown potions,
-/// escalate up to 3 kicks (Gold for 6 HP -> Common Relic for 12 HP -> Rare Relic + Shame for 18 HP),
-/// or leave.
+/// escalate up to 3 kicks (free +40G bait -> confiscate 1 random Potion or Debt for Common Relic
+/// -> Shame + lose 50% current Gold for Rare Relic), or take jammed loose change from the return slot.
 /// </summary>
 public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
 {
-    public const int CoinCost = 55;
-    public const int Kick1Damage = 6;
-    public const int Kick1Gold = 35;
-    public const int Kick2Damage = 12;
-    public const int Kick3Damage = 18;
+    public const int CoinCost = 40;
+    public const int Kick1Gold = 40;
+    public const int ReturnSlotGold = 18;
 
     private PotionModel[]? _vendingPotions;
     private bool _previousPotionPermission;
@@ -47,21 +43,18 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new GoldVar(CoinCost),
-        new DamageVar("Kick1Damage", Kick1Damage, ValueProp.Unblockable | ValueProp.Unpowered),
         new GoldVar("Kick1Gold", Kick1Gold),
-        new DamageVar("Kick2Damage", Kick2Damage, ValueProp.Unblockable | ValueProp.Unpowered),
-        new DamageVar("Kick3Damage", Kick3Damage, ValueProp.Unblockable | ValueProp.Unpowered),
+        new GoldVar("Kick3GoldLoss", 0),
+        new GoldVar("ReturnGold", ReturnSlotGold),
+        new LocalizedStringVar("DebtCurse", static _ => new LocString("cards", "DEBT.title").GetFormattedText()),
         new LocalizedStringVar("Curse", static _ => new LocString("cards", "SHAME.title").GetFormattedText()),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(player =>
-            !player.Creature.IsDead
-            && (player.Gold >= CoinCost
-                || player.Creature.CurrentHp > Kick1Damage));
+        runState.Players.Any(player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "INSERT_COIN", "KICK_ONCE", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "INSERT_COIN", "KICK_ONCE", "COIN_RETURN");
 
     private bool CanReceive(PotionModel potion) =>
         EventOwner.HasOpenPotionSlots
@@ -72,6 +65,8 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         && relic.IsAllowed(EventOwner.RunState)
         && EventOwner.RelicGrabBag.Contains(relic)
         && EventOwner.Relics.All(owned => owned.Id != relic.Id));
+
+    private int ComputeKick3GoldLoss() => Math.Max(0, EventOwner.Gold / 2);
 
     protected override Task BeforeEventStarted(bool isPreFinished)
     {
@@ -113,9 +108,8 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         return
         [
             coinOption,
-            new EventOption(this, KickOnce, InitialOptionKey("KICK_ONCE"))
-                .ThatDoesDamage(Kick1Damage),
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, KickOnce, InitialOptionKey("KICK_ONCE")),
+            new EventOption(this, TakeReturnCoin, InitialOptionKey("COIN_RETURN")),
         ];
     }
 
@@ -188,26 +182,27 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
     {
         if (!BeginSettlement())
             return;
-        await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, Kick1Damage);
-        if (EventOwner.Creature.IsDead)
-        {
-            Finish("KICK_1.loss");
-            return;
-        }
-
         await PlayerCmd.GainGold(Kick1Gold, EventOwner);
         _settling = false;
 
-        EventOption kickAgain = HasRelic(RelicRarity.Common)
-            ? new EventOption(
-                this,
-                KickTwice,
-                "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_1.options.KICK_TWICE")
-                .ThatDoesDamage(Kick2Damage)
-            : new EventOption(
+        bool hasCommon = HasRelic(RelicRarity.Common);
+        bool hasPotion = EventOwner.Potions.Any();
+        EventOption kickAgain = (!hasCommon, hasPotion) switch
+        {
+            (true, _) => new EventOption(
                 this,
                 null,
-                "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_1.options.EMPTY");
+                "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_1.options.EMPTY"),
+            (false, true) => new EventOption(
+                this,
+                () => KickTwice(confiscatePotion: true),
+                "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_1.options.KICK_TWICE_POTION"),
+            (false, false) => new EventOption(
+                this,
+                () => KickTwice(confiscatePotion: false),
+                "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_1.options.KICK_TWICE_DEBT",
+                HoverTipFactory.FromCardWithCardHoverTips<Debt>()),
+        };
 
         SetEventState(L10NLookup("THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_1.description"),
         [
@@ -219,28 +214,30 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         ]);
     }
 
-    private async Task KickTwice()
+    private async Task KickTwice(bool confiscatePotion)
     {
-        if (IsFinished || _settling || EventOwner.Creature.IsDead)
+        if (!BeginSettlement())
             return;
-        _settling = true;
-        await CreatureCmd.Damage(
-            new ThrowingPlayerChoiceContext(),
-            EventOwner.Creature,
-            Kick2Damage,
-            ValueProp.Unblockable | ValueProp.Unpowered,
-            null,
-            null);
 
-        if (EventOwner.Creature.IsDead)
+        bool tookPotion = false;
+        if (confiscatePotion && EventOwner.Potions.Any())
         {
-            Finish("KICK_2.loss");
-            return;
+            List<PotionModel> held = EventOwner.Potions.ToList();
+            if (Rng.NextItem(held) is { } victim)
+            {
+                await PotionCmd.Discard(victim);
+                tookPotion = true;
+            }
         }
+
+        if (!tookPotion)
+            await CardPileCmd.AddCurseToDeck<Debt>(EventOwner);
 
         if (HasRelic(RelicRarity.Common))
             await ObtainRelic(RelicRarity.Common);
+
         _settling = false;
+        DynamicVars["Kick3GoldLoss"].BaseValue = ComputeKick3GoldLoss();
 
         EventOption kickFinal = HasRelic(RelicRarity.Rare)
             ? new EventOption(
@@ -248,13 +245,16 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
                 KickThrice,
                 "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_2.options.KICK_THRICE",
                 HoverTipFactory.FromCardWithCardHoverTips<Shame>())
-                .ThatDoesDamage(Kick3Damage)
             : new EventOption(
                 this,
                 null,
                 "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_2.options.EMPTY");
 
-        SetEventState(L10NLookup("THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_2.description"),
+        string kick2DescKey = tookPotion
+            ? "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_2_POTION.description"
+            : "THINGS_GRUDGE_VENDING_MACHINE.pages.KICK_2_DEBT.description";
+
+        SetEventState(L10NLookup(kick2DescKey),
         [
             kickFinal,
             new EventOption(
@@ -266,26 +266,18 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
 
     private async Task KickThrice()
     {
-        if (IsFinished || _settling || EventOwner.Creature.IsDead)
+        if (!BeginSettlement())
             return;
-        _settling = true;
-        await CreatureCmd.Damage(
-            new ThrowingPlayerChoiceContext(),
-            EventOwner.Creature,
-            Kick3Damage,
-            ValueProp.Unblockable | ValueProp.Unpowered,
-            null,
-            null);
 
-        if (EventOwner.Creature.IsDead)
-        {
-            Finish("KICK_3.loss");
-            return;
-        }
+        int goldLoss = Math.Min(EventOwner.Gold, (int)DynamicVars["Kick3GoldLoss"].BaseValue);
+        if (goldLoss > 0)
+            await PlayerCmd.LoseGold(goldLoss, EventOwner, GoldLossType.Stolen);
+
+        await CardPileCmd.AddCurseToDeck<Shame>(EventOwner);
 
         if (HasRelic(RelicRarity.Rare))
             await ObtainRelic(RelicRarity.Rare);
-        await CardPileCmd.AddCurseToDeck<Shame>(EventOwner);
+
         Finish("KICK_3.description");
     }
 
@@ -299,12 +291,12 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         return Task.CompletedTask;
     }
 
-    private Task Leave()
+    private async Task TakeReturnCoin()
     {
         if (!BeginSettlement())
-            return Task.CompletedTask;
-        Finish("LEAVE.description");
-        return Task.CompletedTask;
+            return;
+        await PlayerCmd.GainGold(ReturnSlotGold, EventOwner);
+        Finish("COIN_RETURN.description");
     }
 
     private async Task ObtainRelic(RelicRarity rarity)

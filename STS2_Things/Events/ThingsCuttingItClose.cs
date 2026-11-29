@@ -19,12 +19,10 @@ namespace STS2_Things.Events;
 
 public sealed class ThingsCuttingItClose : ThingsEventModel
 {
-    public const int ImproviseDamage = 8;
-    public const int ThrowDamage = 6;
+    public const int ThrowDamage = 5;
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new DamageVar("ImproviseDamage", ImproviseDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new DamageVar("ThrowDamage", ThrowDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new LocalizedStringVar("Enchantment", static _ => ModelDb.Enchantment<ThingsSplit>().Title.GetFormattedText())
     ];
@@ -34,7 +32,6 @@ public sealed class ThingsCuttingItClose : ThingsEventModel
         var split = ModelDb.Enchantment<ThingsSplit>();
         return runState.Players.Any(player =>
             !player.Creature.IsDead
-            && player.Creature.CurrentHp > ImproviseDamage
             && player.Deck.Cards.Any(card => IsSplitCandidate(split, card)));
     }
 
@@ -48,10 +45,6 @@ public sealed class ThingsCuttingItClose : ThingsEventModel
             canSplit ? Improvise : null,
             InitialOptionKey(canSplit ? "IMPROVISE" : "IMPROVISE_LOCKED"),
             HoverTipFactory.FromEnchantment<ThingsSplit>());
-        if (canSplit)
-        {
-            improviseOption.ThatDoesDamage(ImproviseDamage);
-        }
 
         EventOption throwOption = new(
             this,
@@ -67,10 +60,8 @@ public sealed class ThingsCuttingItClose : ThingsEventModel
             improviseOption,
             throwOption
         };
-        bool hasNonLethalChoice =
-            (canSplit && EventOwner.Creature.CurrentHp > ImproviseDamage)
-            || (canThrow && EventOwner.Creature.CurrentHp > ThrowDamage);
-        if (!hasNonLethalChoice)
+        bool hasSafeChoice = canSplit || (canThrow && EventOwner.Creature.CurrentHp > ThrowDamage);
+        if (!hasSafeChoice)
         {
             options.Add(new EventOption(this, Leave, "THINGS_POLITE_MAW.pages.INITIAL.options.LEAVE"));
         }
@@ -98,13 +89,6 @@ public sealed class ThingsCuttingItClose : ThingsEventModel
         if (selected is null)
         {
             FinishWithoutCard();
-            return;
-        }
-
-        await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, ImproviseDamage);
-        if (EventOwner.Creature.IsDead)
-        {
-            SetEventFinished(L10NLookup("THINGS_CUTTING_IT_CLOSE.pages.IMPROVISE.loss"));
             return;
         }
 

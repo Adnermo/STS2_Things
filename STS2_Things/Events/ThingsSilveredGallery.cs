@@ -5,24 +5,27 @@ using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
 
 /// <summary>
 /// Glory (Act 3) event offering full-fidelity duplication of a Rare card (or any card fallback)
-/// for 16 HP, trading 95 Gold + 1 Upgraded card for a Rare Relic, or leaving.
+/// for a Shame curse, trading 75 Gold + 1 Upgraded card for a Rare Relic,
+/// or a free random Upgrade (fallback +10 HP heal).
 /// </summary>
 public sealed class ThingsSilveredGallery : ThingsEventModel
 {
-    public const int DuplicateDamage = 16;
-    public const int PawnGoldCost = 95;
+    public const int PawnGoldCost = 75;
+    public const int PolishFallbackHeal = 10;
 
     private bool _settling;
 
@@ -34,21 +37,22 @@ public sealed class ThingsSilveredGallery : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new DamageVar("TwinDamage", DuplicateDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new GoldVar(PawnGoldCost),
+        new HealVar("FallbackHeal", PolishFallbackHeal),
+        new LocalizedStringVar("Curse", static _ => new LocString("cards", "SHAME.title").GetFormattedText()),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
             !player.Creature.IsDead
-            && ((player.Creature.CurrentHp > DuplicateDamage && player.Deck.Cards.Any(IsCloneable))
+            && (player.Deck.Cards.Any(IsCloneable)
                 || (player.Gold >= PawnGoldCost
                     && player.Deck.Cards.Any(IsPawnCandidate)
                     && (!player.RelicGrabBag.IsPopulated
                         || ThingsEventHelpers.HasGrabBagRelic(player, RelicRarity.Rare)))));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "DUPLICATE_RARE", "PAWN", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "DUPLICATE_RARE", "PAWN", "POLISH_UPGRADE");
 
     private static bool IsCloneable(CardModel card) => card.Type != CardType.Quest;
 
@@ -78,8 +82,8 @@ public sealed class ThingsSilveredGallery : ThingsEventModel
             : new EventOption(
                 this,
                 DuplicateCard,
-                InitialOptionKey(rareOnly ? "DUPLICATE_RARE" : "DUPLICATE_ANY"))
-                .ThatDoesDamage(DuplicateDamage);
+                InitialOptionKey(rareOnly ? "DUPLICATE_RARE" : "DUPLICATE_ANY"),
+                HoverTipFactory.FromCardWithCardHoverTips<Shame>());
 
         bool hasRelic = ThingsEventHelpers.HasGrabBagRelic(EventOwner, RelicRarity.Rare);
         bool hasUpgraded = EventOwner.Deck.Cards.Any(IsPawnCandidate);
@@ -92,12 +96,12 @@ public sealed class ThingsSilveredGallery : ThingsEventModel
             _ => new EventOption(this, PawnForRareRelic, InitialOptionKey("PAWN")),
         };
 
-        return
-        [
-            dupOption,
-            pawnOption,
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
-        ];
+        bool hasUpgradable = EventOwner.Deck.Cards.Any(card => card.IsUpgradable);
+        EventOption polishOption = hasUpgradable
+            ? new EventOption(this, PolishUpgrade, InitialOptionKey("POLISH_UPGRADE"))
+            : new EventOption(this, PolishHeal, InitialOptionKey("POLISH_HEAL"));
+
+        return [dupOption, pawnOption, polishOption];
     }
 
     private bool BeginSettlement()
@@ -141,16 +145,10 @@ public sealed class ThingsSilveredGallery : ThingsEventModel
             return;
         }
 
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, DuplicateDamage);
-        if (player.Creature.IsDead)
-        {
-            Finish("DUPLICATE.loss");
-            return;
-        }
-
         CardModel copy = player.RunState.CloneCard(selected);
         var added = await CardPileCmd.Add(copy, PileType.Deck);
         CardCmd.PreviewCardPileAdd(added, 1.4f, CardPreviewStyle.EventLayout);
+        await CardPileCmd.AddCurseToDeck<Shame>(player);
         Finish("DUPLICATE.description");
     }
 
@@ -184,12 +182,28 @@ public sealed class ThingsSilveredGallery : ThingsEventModel
         Finish("PAWN.description");
     }
 
-    private Task Leave()
+    private Task PolishUpgrade()
     {
         if (!BeginSettlement())
             return Task.CompletedTask;
-        Finish("LEAVE.description");
+        List<CardModel> upgradable = EventOwner.Deck.Cards.Where(card => card.IsUpgradable).ToList();
+        if (upgradable.Count == 0 || Rng.NextItem(upgradable) is not { } picked)
+        {
+            CancelToInitial();
+            return Task.CompletedTask;
+        }
+
+        CardCmd.Upgrade(picked, CardPreviewStyle.EventLayout);
+        Finish("POLISH_UPGRADE.description");
         return Task.CompletedTask;
+    }
+
+    private async Task PolishHeal()
+    {
+        if (!BeginSettlement())
+            return;
+        await CreatureCmd.Heal(EventOwner.Creature, PolishFallbackHeal);
+        Finish("POLISH_HEAL.description");
     }
 
     private void Finish(string pageSuffix)

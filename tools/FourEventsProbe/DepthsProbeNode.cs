@@ -34,6 +34,7 @@ using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.Unlocks;
 using STS2_Things.Acts;
 using STS2_Things.Config;
+using STS2_Things.Enchantments;
 using STS2_Things.Events;
 
 public partial class DepthsProbeNode : Node
@@ -249,41 +250,44 @@ public partial class DepthsProbeNode : Node
             var cr = BeginEventForPlayer<ThingsChronometerRig>(p, run);
             AssertTextClean(cr.Title.GetFormattedText(), $"CR Title ({lang})");
             AssertTextClean(cr.Description!.GetFormattedText(), $"CR Init ({lang})");
-            foreach (string opt in new[] { "GEAR", "GEAR_NO_CARD", "GEAR_NO_GOLD", "PIN", "PIN_LOW_HP", "PIN_NO_CARD", "LEAVE" })
+            foreach (string opt in new[] { "GEAR", "GEAR_NO_CARD", "GEAR_NO_GOLD", "PIN", "PIN_LOW_HP", "PIN_NO_CARD", "OIL_POTION", "OIL_GOLD" })
                 AssertTextClean(FormatEventLoc(cr, $"THINGS_CHRONOMETER_RIG.pages.INITIAL.options.{opt}.description"), $"CR opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(cr, "THINGS_CHRONOMETER_RIG.pages.INITIAL.options.LEAVE.title"), $"CR opt LEAVE title ({lang})");
-            foreach (string page in new[] { "GEAR.description", "PIN.description", "PIN.loss", "LEAVE.description", "ABORTED.description" })
+            foreach (string titleKey in new[] { "OIL_POTION", "OIL_GOLD" })
+                AssertTextClean(FormatEventLoc(cr, $"THINGS_CHRONOMETER_RIG.pages.INITIAL.options.{titleKey}.title"), $"CR opt {titleKey} title ({lang})");
+            foreach (string page in new[] { "GEAR.description", "PIN.description", "PIN.loss", "OIL_POTION.description", "OIL_GOLD.description", "ABORTED.description" })
                 AssertTextClean(FormatEventLoc(cr, $"THINGS_CHRONOMETER_RIG.pages.{page}"), $"CR page {page} ({lang})");
 
             var sg = BeginEventForPlayer<ThingsSilveredGallery>(p, run);
             AssertTextClean(sg.Title.GetFormattedText(), $"SG Title ({lang})");
             AssertTextClean(sg.Description!.GetFormattedText(), $"SG Init ({lang})");
-            foreach (string opt in new[] { "DUPLICATE_RARE", "DUPLICATE_ANY", "DUPLICATE_LOCKED", "PAWN", "PAWN_NO_RELIC", "PAWN_NO_CARD", "PAWN_NO_GOLD", "LEAVE" })
+            foreach (string opt in new[] { "DUPLICATE_RARE", "DUPLICATE_ANY", "DUPLICATE_LOCKED", "PAWN", "PAWN_NO_RELIC", "PAWN_NO_CARD", "PAWN_NO_GOLD", "POLISH_UPGRADE", "POLISH_HEAL" })
                 AssertTextClean(FormatEventLoc(sg, $"THINGS_SILVERED_GALLERY.pages.INITIAL.options.{opt}.description"), $"SG opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(sg, "THINGS_SILVERED_GALLERY.pages.INITIAL.options.LEAVE.title"), $"SG opt LEAVE title ({lang})");
-            foreach (string page in new[] { "DUPLICATE.description", "DUPLICATE.loss", "PAWN.description", "LEAVE.description", "ABORTED.description" })
+            foreach (string titleKey in new[] { "POLISH_UPGRADE", "POLISH_HEAL" })
+                AssertTextClean(FormatEventLoc(sg, $"THINGS_SILVERED_GALLERY.pages.INITIAL.options.{titleKey}.title"), $"SG opt {titleKey} title ({lang})");
+            foreach (string page in new[] { "DUPLICATE.description", "PAWN.description", "POLISH_UPGRADE.description", "POLISH_HEAL.description", "ABORTED.description" })
                 AssertTextClean(FormatEventLoc(sg, $"THINGS_SILVERED_GALLERY.pages.{page}"), $"SG page {page} ({lang})");
 
             var cb = BeginEventForPlayer<ThingsCrackedBrazier>(p, run);
             AssertTextClean(cb.Title.GetFormattedText(), $"CB Title ({lang})");
             AssertTextClean(cb.Description!.GetFormattedText(), $"CB Init ({lang})");
-            foreach (string opt in new[] { "TEMPER", "TEMPER_LOW_HP", "TEMPER_NO_CARD", "BURN_CARD", "BURN_NO_CARD", "LEAVE" })
+            foreach (string opt in new[] { "TEMPER", "TEMPER_LOW_HP", "TEMPER_NO_CARD", "BURN_CARD", "BURN_NO_CARD", "WARM_HANDS" })
                 AssertTextClean(FormatEventLoc(cb, $"THINGS_CRACKED_BRAZIER.pages.INITIAL.options.{opt}.description"), $"CB opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(cb, "THINGS_CRACKED_BRAZIER.pages.INITIAL.options.LEAVE.title"), $"CB opt LEAVE title ({lang})");
-            foreach (string page in new[] { "TEMPER.description", "TEMPER.loss", "BURN_CARD.description", "BURN_CARD.loss", "BURN_RARE.description", "LEAVE.description", "ABORTED.description" })
+            AssertTextClean(FormatEventLoc(cb, "THINGS_CRACKED_BRAZIER.pages.INITIAL.options.WARM_HANDS.title"), $"CB opt WARM_HANDS title ({lang})");
+            foreach (string page in new[] { "TEMPER.description", "TEMPER.loss", "BURN_CARD.description", "BURN_RARE.description", "WARM_HANDS.description", "ABORTED.description" })
                 AssertTextClean(FormatEventLoc(cb, $"THINGS_CRACKED_BRAZIER.pages.{page}"), $"CB page {page} ({lang})");
 
             var sw = BeginEventForPlayer<ThingsSiltWinch>(p, run);
             AssertTextClean(sw.Title.GetFormattedText(), $"SW Title ({lang})");
             AssertTextClean(sw.Description!.GetFormattedText(), $"SW Init ({lang})");
-            foreach (string opt in new[] { "HAUL_1", "LEAVE" })
+            foreach (string opt in new[] { "HAUL_1_GOLD", "HAUL_1", "CUT_POUCH" })
                 AssertTextClean(FormatEventLoc(sw, $"THINGS_SILT_WINCH.pages.INITIAL.options.{opt}.description"), $"SW opt {opt} ({lang})");
-            AssertTextClean(FormatEventLoc(sw, "THINGS_SILT_WINCH.pages.INITIAL.options.LEAVE.title"), $"SW opt LEAVE title ({lang})");
+            foreach (string titleKey in new[] { "HAUL_1_GOLD", "CUT_POUCH" })
+                AssertTextClean(FormatEventLoc(sw, $"THINGS_SILT_WINCH.pages.INITIAL.options.{titleKey}.title"), $"SW opt {titleKey} title ({lang})");
             foreach (string sub in new[]
             {
                 "DEPTH_2.description", "DEPTH_2.options.HAUL_2_POTION.description", "DEPTH_2.options.HAUL_2_GOLD.description", "DEPTH_2.options.STOP_1.description",
                 "DEPTH_3.description", "DEPTH_3.options.HAUL_3.description", "DEPTH_3.options.HAUL_3_LOW_HP.description", "DEPTH_3.options.HAUL_3_EMPTY.description", "DEPTH_3.options.STOP_2.description",
-                "HAUL_1.loss", "HAUL_2.loss", "HAUL_3.description", "HAUL_3.loss", "STOP_1.description", "STOP_2.description", "LEAVE.description"
+                "HAUL_1.loss", "HAUL_3.description", "HAUL_3.loss", "STOP_1.description", "STOP_2.description", "CUT_POUCH.description"
             })
                 AssertTextClean(FormatEventLoc(sw, $"THINGS_SILT_WINCH.pages.{sub}"), $"SW sub {sub} ({lang})");
         }
@@ -291,7 +295,7 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyChronometerRigAsync()
     {
-        // Option 1: Gear (Imbued on Skill for 95 Gold) + cancel before spending Gold
+        // Option 1: Gear (Imbued on Skill for 75 Gold) + cancel before spending Gold
         RunState run1 = SetupTestRun("cr-gear");
         Player p1 = run1.Players[0];
         p1.Gold = 100;
@@ -309,52 +313,69 @@ public partial class DepthsProbeNode : Node
         var pickDefend = new ProbeCardSelector(targetPredicate: c => c == defend);
         using (ProbeRuntimeApi.UseSelector(pickDefend))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && ThingsChronometerRig.GearGoldCost == 95
+        Assert(ev1.IsFinished && ThingsChronometerRig.GearGoldCost == 75
                && p1.Gold == 100 - ThingsChronometerRig.GearGoldCost && defend.Enchantment is Imbued,
-            "Gear deducts 95 Gold and enchants Defend with Imbued");
+            "Gear deducts 75 Gold and enchants Defend with Imbued");
 
-        // Option 2: Pin (PerfectFit for 8 Max HP) + cancel before Max HP loss
+        // Option 2: Pin (PerfectFit for 7 Max HP) + cancel before Max HP loss
         RunState run2 = SetupTestRun("cr-pin");
         Player p2 = run2.Players[0];
         int maxHpBefore = p2.Creature.MaxHp;
         CardModel bash = p2.Deck.Cards.First(c => c is Bash);
         var ev2 = BeginEventForPlayer<ThingsChronometerRig>(p2, run2);
+        Assert(ev2.CurrentOptions[1].WillKillPlayer != null, "Pin advertises Max HP loss");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(-1)))
             await ev2.CurrentOptions[1].Chosen();
         Assert(!ev2.IsFinished && p2.Creature.MaxHp == maxHpBefore, "Canceling Pin preserves Max HP");
 
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == bash)))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && ThingsChronometerRig.PinMaxHpLoss == 8
+        Assert(ev2.IsFinished && ThingsChronometerRig.PinMaxHpLoss == 7
                && p2.Creature.MaxHp == maxHpBefore - ThingsChronometerRig.PinMaxHpLoss && bash.Enchantment is PerfectFit,
-            "Pin deducts 8 Max HP and enchants Bash with PerfectFit");
+            "Pin deducts 7 Max HP and enchants Bash with PerfectFit");
 
-        // Option 3: Leave (pure leave, 0 potions added and 0 gold gained)
-        RunState run3 = SetupTestRun("cr-leave");
+        // Option 3a: Oil Potion (free random Potion when potion slots open)
+        RunState run3 = SetupTestRun("cr-oil-potion");
         Player p3 = run3.Players[0];
         int potsBefore = p3.Potions.Count();
         int gBefore = p3.Gold;
         var ev3 = BeginEventForPlayer<ThingsChronometerRig>(p3, run3);
-        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "ChronometerRig option 3 is pure LEAVE");
+        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("OIL_POTION", StringComparison.Ordinal),
+            "ChronometerRig option 3 is OIL_POTION when potion slots open");
         await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Potions.Count() == potsBefore && p3.Gold == gBefore,
-            "Leave finishes cleanly with 0 potions added and 0 gold gained");
+        Assert(ev3.IsFinished && p3.Potions.Count() == potsBefore + 1 && p3.Gold == gBefore,
+            "OIL_POTION grants 1 free Potion with Gold unchanged");
 
-        // Locks check: low gold & low max HP
+        // Option 3b: Oil Gold fallback (+35 Gold when potion belt is full)
+        RunState runOilGold = SetupTestRun("cr-oil-gold");
+        Player pOilGold = runOilGold.Players[0];
+        while (pOilGold.HasOpenPotionSlots)
+            await PotionCmd.TryToProcure(ModelDb.Potion<BlockPotion>().ToMutable(), pOilGold);
+        int gFullBefore = pOilGold.Gold;
+        var evOilGold = BeginEventForPlayer<ThingsChronometerRig>(pOilGold, runOilGold);
+        Assert(!evOilGold.CurrentOptions[2].IsLocked && evOilGold.CurrentOptions[2].TextKey.Contains("OIL_GOLD", StringComparison.Ordinal),
+            "ChronometerRig option 3 switches to OIL_GOLD when potion belt is full");
+        await evOilGold.CurrentOptions[2].Chosen();
+        Assert(evOilGold.IsFinished && ThingsChronometerRig.OilFallbackGold == 35
+               && pOilGold.Gold == gFullBefore + ThingsChronometerRig.OilFallbackGold,
+            "OIL_GOLD fallback grants 35 Gold");
+
+        // Locks & IsAllowed check: low gold & low max HP
         RunState runLocks = SetupTestRun("cr-locks");
         Player pLocks = runLocks.Players[0];
         pLocks.Gold = ThingsChronometerRig.GearGoldCost - 1;
         pLocks.Creature.SetMaxHpInternal(ThingsChronometerRig.PinMaxHpLoss);
+        Assert(!ModelDb.Event<ThingsChronometerRig>().IsAllowed(runLocks),
+            "ChronometerRig IsAllowed false when Gold < 75 and Max HP <= 7");
         var evLocks = BeginEventForPlayer<ThingsChronometerRig>(pLocks, runLocks);
         Assert(evLocks.CurrentOptions[0].IsLocked && evLocks.CurrentOptions[1].IsLocked
-               && !evLocks.CurrentOptions[2].IsLocked && evLocks.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "Low gold & low Max HP lock options 0 and 1 cleanly while leaving LEAVE unlocked");
+               && !evLocks.CurrentOptions[2].IsLocked && evLocks.CurrentOptions[2].TextKey.Contains("OIL_POTION", StringComparison.Ordinal),
+            "Low gold & low Max HP lock options 0 and 1 cleanly while leaving OIL_POTION unlocked");
     }
 
     private async Task VerifySilveredGalleryAsync()
     {
-        // Option 1: Duplicate Rare (preserves Upgrade + Enchantment!)
+        // Option 1: Duplicate Rare (preserves Upgrade + Enchantment, adds 1 Shame curse, 0 HP loss!)
         RunState run1 = SetupTestRun("sg-rare");
         Player p1 = run1.Players[0];
         CardModel rareCard = run1.CreateCard<Feed>(p1);
@@ -365,21 +386,24 @@ public partial class DepthsProbeNode : Node
         int deckBefore = p1.Deck.Cards.Count;
 
         var ev1 = BeginEventForPlayer<ThingsSilveredGallery>(p1, run1);
+        Assert(ev1.CurrentOptions[0].WillKillPlayer == null, "Duplicate has no HP loss");
         var cancelDup = new ProbeCardSelector(-1);
         using (ProbeRuntimeApi.UseSelector(cancelDup))
             await ev1.CurrentOptions[0].Chosen();
-        Assert(!ev1.IsFinished && p1.Creature.CurrentHp == hp1 && cancelDup.LastOffered.All(c => c.Rarity == CardRarity.Rare),
-            "Duplicate only offers Rare cards when Rare exists, and cancel preserves HP");
+        Assert(!ev1.IsFinished && p1.Creature.CurrentHp == hp1 && !p1.Deck.Cards.Any(c => c is Shame)
+               && cancelDup.LastOffered.All(c => c.Rarity == CardRarity.Rare),
+            "Duplicate only offers Rare cards when Rare exists, and cancel preserves HP without adding Shame");
 
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == rareCard)))
             await ev1.CurrentOptions[0].Chosen();
         List<CardModel> clones = p1.Deck.Cards.Where(c => c.Id == rareCard.Id).ToList();
-        Assert(ev1.IsFinished && p1.Creature.CurrentHp == hp1 - ThingsSilveredGallery.DuplicateDamage
-               && p1.Deck.Cards.Count == deckBefore + 1 && clones.Count == 2
-               && clones.All(c => c.IsUpgraded && c.Enchantment is Sharp),
-            "Duplicate deals 16 HP and clones Rare card preserving Upgrade & Enchantment");
+        Assert(ev1.IsFinished && p1.Creature.CurrentHp == hp1
+               && p1.Deck.Cards.Count == deckBefore + 2 && clones.Count == 2
+               && clones.All(c => c.IsUpgraded && c.Enchantment is Sharp)
+               && p1.Deck.Cards.Count(c => c is Shame) == 1,
+            "Duplicate clones Rare card preserving Upgrade & Enchantment and adds 1 Shame with 0 HP loss");
 
-        // Fallback duplicate when NO Rare card in deck -> any card offered
+        // Fallback duplicate when NO Rare card in deck -> any card offered + 1 Shame
         RunState runNoRare = SetupTestRun("sg-norare");
         Player pNoRare = runNoRare.Players[0];
         CardModel bashNoRare = pNoRare.Deck.Cards.First(c => c is Bash);
@@ -388,10 +412,11 @@ public partial class DepthsProbeNode : Node
             "Without Rare cards, Duplicate smoothly falls back to DUPLICATE_ANY");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == bashNoRare)))
             await evNoRare.CurrentOptions[0].Chosen();
-        Assert(evNoRare.IsFinished && pNoRare.Deck.Cards.Count(c => c.Id == bashNoRare.Id) == 2,
-            "Fallback duplicate clones chosen non-Rare card");
+        Assert(evNoRare.IsFinished && pNoRare.Deck.Cards.Count(c => c.Id == bashNoRare.Id) == 2
+               && pNoRare.Deck.Cards.Count(c => c is Shame) == 1,
+            "Fallback duplicate clones chosen non-Rare card and adds 1 Shame");
 
-        // Option 2: Pawn 95 Gold + Upgraded card -> Rare Relic (cancel returns cleanly)
+        // Option 2: Pawn 75 Gold + Upgraded card -> Rare Relic (cancel returns cleanly)
         RunState run2 = SetupTestRun("sg-pawn");
         Player p2 = run2.Players[0];
         p2.Gold = 120;
@@ -407,28 +432,43 @@ public partial class DepthsProbeNode : Node
 
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == upgradedStrike)))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && p2.Gold == 120 - ThingsSilveredGallery.PawnGoldCost
+        Assert(ev2.IsFinished && ThingsSilveredGallery.PawnGoldCost == 75
+               && p2.Gold == 120 - ThingsSilveredGallery.PawnGoldCost
                && !p2.Deck.Cards.Contains(upgradedStrike) && p2.Relics.Count == relicsBefore + 1
                && p2.Relics[^1].Rarity == RelicRarity.Rare,
-            "Pawn spends 95 Gold, removes upgraded Strike, and grants 1 Rare Relic");
+            "Pawn spends 75 Gold, removes upgraded Strike, and grants 1 Rare Relic");
 
-        // Option 3: Leave (pure leave, 0 upgrades and 0 healing)
-        RunState run3 = SetupTestRun("sg-leave");
+        // Option 3a: Polish Upgrade (free random Upgrade when upgradable cards exist)
+        RunState run3 = SetupTestRun("sg-polish-upgrade");
         Player p3 = run3.Players[0];
         p3.Creature.SetCurrentHpInternal(40);
         int upgradedCountBefore = p3.Deck.Cards.Count(c => c.IsUpgraded);
         var ev3 = BeginEventForPlayer<ThingsSilveredGallery>(p3, run3);
-        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "SilveredGallery option 3 is pure LEAVE");
+        Assert(!ev3.CurrentOptions[2].IsLocked && ev3.CurrentOptions[2].TextKey.Contains("POLISH_UPGRADE", StringComparison.Ordinal),
+            "SilveredGallery option 3 is POLISH_UPGRADE when upgradable cards exist");
         await ev3.CurrentOptions[2].Chosen();
-        Assert(ev3.IsFinished && p3.Deck.Cards.Count(c => c.IsUpgraded) == upgradedCountBefore
+        Assert(ev3.IsFinished && p3.Deck.Cards.Count(c => c.IsUpgraded) == upgradedCountBefore + 1
                && p3.Creature.CurrentHp == 40,
-            "Leave finishes cleanly with 0 upgrades and 0 healing");
+            "POLISH_UPGRADE upgrades 1 random card with HP unchanged");
+
+        // Option 3b: Polish Heal fallback (+10 HP when all cards are already upgraded)
+        RunState runHeal = SetupTestRun("sg-polish-heal");
+        Player pHeal = runHeal.Players[0];
+        foreach (CardModel c in pHeal.Deck.Cards.Where(c => c.IsUpgradable).ToList())
+            CardCmd.Upgrade(c);
+        pHeal.Creature.SetCurrentHpInternal(40);
+        var evHeal = BeginEventForPlayer<ThingsSilveredGallery>(pHeal, runHeal);
+        Assert(!evHeal.CurrentOptions[2].IsLocked && evHeal.CurrentOptions[2].TextKey.Contains("POLISH_HEAL", StringComparison.Ordinal),
+            "SilveredGallery option 3 switches to POLISH_HEAL when no upgradable cards remain");
+        await evHeal.CurrentOptions[2].Chosen();
+        Assert(evHeal.IsFinished && ThingsSilveredGallery.PolishFallbackHeal == 10
+               && pHeal.Creature.CurrentHp == 40 + ThingsSilveredGallery.PolishFallbackHeal,
+            "POLISH_HEAL heals 10 HP");
     }
 
     private async Task VerifyCrackedBrazierAsync()
     {
-        // Option 1: Temper -> Tezcatara's Ember (0 cost + Eternal + non-X filter)
+        // Option 1: Temper -> Tezcatara's Ember (0 cost + Eternal + non-X filter) for 8 Max HP + Eternal Burn
         RunState run1 = SetupTestRun("cb-temper");
         Player p1 = run1.Players[0];
         CardModel bash = p1.Deck.Cards.First(c => c is Bash);
@@ -437,6 +477,7 @@ public partial class DepthsProbeNode : Node
         int maxHpBefore = p1.Creature.MaxHp;
 
         var ev1 = BeginEventForPlayer<ThingsCrackedBrazier>(p1, run1);
+        Assert(ev1.CurrentOptions[0].WillKillPlayer != null, "Temper advertises Max HP loss");
         CardHoverTip? burnTip = ev1.CurrentOptions[0].HoverTips.OfType<CardHoverTip>().FirstOrDefault(tip => tip.Card is Burn);
         Assert(burnTip != null && burnTip.Card.Type == CardType.Status && burnTip.Card.Keywords.Contains(CardKeyword.Eternal) && !burnTip.Card.IsRemovable,
             "Temper option hover tips preview Burn status card with Eternal keyword attached");
@@ -451,7 +492,8 @@ public partial class DepthsProbeNode : Node
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == bash)))
             await ev1.CurrentOptions[0].Chosen();
         CardModel? burn = p1.Deck.Cards.FirstOrDefault(c => c is Burn);
-        Assert(ev1.IsFinished && p1.Creature.MaxHp == maxHpBefore - ThingsCrackedBrazier.TemperMaxHpLoss
+        Assert(ev1.IsFinished && ThingsCrackedBrazier.TemperMaxHpLoss == 8
+               && p1.Creature.MaxHp == maxHpBefore - ThingsCrackedBrazier.TemperMaxHpLoss
                && bash.Enchantment is TezcatarasEmber
                && bash.EnergyCost.GetWithModifiers(CostModifiers.None) == 0
                && bash.Keywords.Contains(CardKeyword.Eternal)
@@ -460,7 +502,7 @@ public partial class DepthsProbeNode : Node
                && !burn.CanonicalKeywords.Contains(CardKeyword.Eternal)
                && burn.Keywords.Contains(CardKeyword.Eternal)
                && !burn.IsRemovable,
-            "Temper deducts 10 Max HP, adds non-canonical Eternal Burn status card, drops cost to 0, and grants Eternal via Tezcatara's Ember");
+            "Temper deducts 8 Max HP, adds non-canonical Eternal Burn status card, drops cost to 0, and grants Eternal via Tezcatara's Ember");
 
         CardModel clonedBurn = (CardModel)burn!.MutableClone();
         Assert(clonedBurn.Keywords.Contains(CardKeyword.Eternal) && !clonedBurn.IsRemovable,
@@ -491,24 +533,38 @@ public partial class DepthsProbeNode : Node
         Assert(plainBurn.ToSerializable().Props == null && bash.ToSerializable().Props == null,
             "Plain Burn and Tezcatara's Ember cards do not emit extra ThingsEternalKeyword props");
 
-        // Option 2a: Burn Common card -> 9 HP damage, remove, NO Common Relic
+        // Option 2a: Burn Common card -> 0 HP loss, remove, adds 1 Disperse-enchanted Burn, NO Common Relic
         RunState run2 = SetupTestRun("cb-burn-common");
         Player p2 = run2.Players[0];
         CardModel strike = p2.Deck.Cards.First(c => c is StrikeIronclad);
         int hp2 = p2.Creature.CurrentHp;
         int relics2 = p2.Relics.Count;
         var ev2 = BeginEventForPlayer<ThingsCrackedBrazier>(p2, run2);
+        Assert(ev2.CurrentOptions[1].WillKillPlayer == null, "BURN_CARD has no HP damage");
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(-1)))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(!ev2.IsFinished && p2.Creature.CurrentHp == hp2, "Cancel burn preserves HP");
+        Assert(!ev2.IsFinished && p2.Creature.CurrentHp == hp2 && !p2.Deck.Cards.Any(c => c is Burn),
+            "Cancel burn preserves HP and adds no Burn");
 
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == strike)))
             await ev2.CurrentOptions[1].Chosen();
-        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hp2 - ThingsCrackedBrazier.BurnDamage
-               && !p2.Deck.Cards.Contains(strike) && p2.Relics.Count == relics2,
-            "Burning non-Rare removes card for 9 HP without extra relic");
+        CardModel? dispersedBurn2 = p2.Deck.Cards.FirstOrDefault(c => c is Burn);
+        Assert(ev2.IsFinished && p2.Creature.CurrentHp == hp2
+               && !p2.Deck.Cards.Contains(strike)
+               && !p2.Deck.Cards.Any(c => c is Guilty)
+               && dispersedBurn2 != null
+               && dispersedBurn2.Enchantment is ThingsDisperse
+               && dispersedBurn2.Keywords.Contains(CardKeyword.Ethereal)
+               && p2.Relics.Count == relics2,
+            "Burning non-Rare removes card, adds 1 Disperse-enchanted Burn with Ethereal and 0 HP loss");
 
-        // Option 2b: Burn Rare card -> 9 HP damage, remove, AND grants 1 Common Relic!
+        CardModel restoredDispersedBurn = CardModel.FromSerializable(dispersedBurn2!.ToSerializable());
+        Assert(restoredDispersedBurn is Burn
+               && restoredDispersedBurn.Enchantment is ThingsDisperse
+               && restoredDispersedBurn.Keywords.Contains(CardKeyword.Ethereal),
+            "Disperse-enchanted Burn survives SerializableCard roundtrip");
+
+        // Option 2b: Burn Rare card -> 0 HP loss, remove, adds 1 Disperse-enchanted Burn, AND grants 1 Common Relic!
         RunState run3 = SetupTestRun("cb-burn-rare");
         Player p3 = run3.Players[0];
         CardModel rareBurn = run3.CreateCard<Feed>(p3);
@@ -520,26 +576,33 @@ public partial class DepthsProbeNode : Node
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == rareBurn)))
             await ev3.CurrentOptions[1].Chosen();
         int maxHpGain3 = Math.Max(0, p3.Creature.MaxHp - maxHp3);
-        Assert(ev3.IsFinished && p3.Creature.CurrentHp == hp3 - ThingsCrackedBrazier.BurnDamage + maxHpGain3
-               && !p3.Deck.Cards.Contains(rareBurn) && p3.Relics.Count == relics3 + 1
+        CardModel? dispersedBurn3 = p3.Deck.Cards.FirstOrDefault(c => c is Burn);
+        Assert(ev3.IsFinished && p3.Creature.CurrentHp == hp3 + maxHpGain3
+               && !p3.Deck.Cards.Contains(rareBurn)
+               && !p3.Deck.Cards.Any(c => c is Guilty)
+               && dispersedBurn3 != null
+               && dispersedBurn3.Enchantment is ThingsDisperse
+               && dispersedBurn3.Keywords.Contains(CardKeyword.Ethereal)
+               && p3.Relics.Count == relics3 + 1
                && p3.Relics[^1].Rarity == RelicRarity.Common,
-            $"Burning Rare card grants 1 bonus Common Relic (hp={p3.Creature.CurrentHp}, expected={hp3 - ThingsCrackedBrazier.BurnDamage + maxHpGain3}, relic={p3.Relics[^1].Id.Entry})");
+            $"Burning Rare card grants 1 bonus Common Relic + 1 Disperse Burn (hp={p3.Creature.CurrentHp}, expected={hp3 + maxHpGain3}, relic={p3.Relics[^1].Id.Entry})");
 
-        // Option 3: Leave (pure leave, 0 healing)
-        RunState run4 = SetupTestRun("cb-leave");
+        // Option 3: Warm Hands (+10 HP heal)
+        RunState run4 = SetupTestRun("cb-warm");
         Player p4 = run4.Players[0];
         p4.Creature.SetCurrentHpInternal(40);
         var ev4 = BeginEventForPlayer<ThingsCrackedBrazier>(p4, run4);
-        Assert(!ev4.CurrentOptions[2].IsLocked && ev4.CurrentOptions[2].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "CrackedBrazier option 3 is pure LEAVE");
+        Assert(!ev4.CurrentOptions[2].IsLocked && ev4.CurrentOptions[2].TextKey.Contains("WARM_HANDS", StringComparison.Ordinal),
+            "CrackedBrazier option 3 is WARM_HANDS");
         await ev4.CurrentOptions[2].Chosen();
-        Assert(ev4.IsFinished && p4.Creature.CurrentHp == 40,
-            "Leave finishes cleanly with 0 healing");
+        Assert(ev4.IsFinished && ThingsCrackedBrazier.WarmHeal == 10
+               && p4.Creature.CurrentHp == 40 + ThingsCrackedBrazier.WarmHeal,
+            "WARM_HANDS heals 10 HP");
     }
 
     private async Task VerifySiltWinchAsync()
     {
-        // Full 3-stage escalation: Haul 1 (8 dmg + 3 upgraded Common/Uncommon card choices) -> Haul 2 (12 dmg + 45G + Potion) -> Haul 3 (10 Max HP + Uncommon/Rare Relic + Decay)
+        // Full 3-stage escalation (Gold path): Haul 1 (-30G -> 3 upgraded Common/Uncommon card choices) -> Haul 2 (Clumsy + 55G + Potion) -> Haul 3 (-8 Max HP + Uncommon/Rare Relic + Decay)
         RunState run1 = SetupTestRun("sw-deep");
         Player p1 = run1.Players[0];
         p1.Gold = 50;
@@ -550,36 +613,73 @@ public partial class DepthsProbeNode : Node
         int relicsBefore = p1.Relics.Count;
 
         var ev1 = BeginEventForPlayer<ThingsSiltWinch>(p1, run1);
-        Assert(ev1.CurrentOptions.Count == 2, "SiltWinch shows 2 initial options");
+        Assert(ev1.CurrentOptions.Count == 2
+               && ev1.CurrentOptions[0].TextKey.Contains("HAUL_1_GOLD", StringComparison.Ordinal)
+               && ev1.CurrentOptions[0].WillKillPlayer == null,
+            "SiltWinch shows HAUL_1_GOLD when Gold >= 30");
         var rewardSel = new ProbeCardSelector();
         using (ProbeRuntimeApi.UseSelector(rewardSel))
             await ev1.CurrentOptions[0].Chosen();
 
-        Assert(!ev1.IsFinished && ThingsSiltWinch.Pull1Damage == 8
-               && p1.Creature.CurrentHp == hp0 - ThingsSiltWinch.Pull1Damage,
-            "Haul 1 deals 8 HP damage and keeps event open on DEPTH_2");
+        Assert(!ev1.IsFinished && ThingsSiltWinch.Pull1GoldCost == 30
+               && p1.Gold == 50 - ThingsSiltWinch.Pull1GoldCost
+               && p1.Creature.CurrentHp == hp0,
+            "Haul 1 Gold path spends 30G with 0 HP damage and keeps event open on DEPTH_2");
         Assert(rewardSel.LastRewardCards.Count == 3
                && rewardSel.LastRewardCards.All(c => c.Rarity is CardRarity.Common or CardRarity.Uncommon && (!c.IsUpgradable || c.IsUpgraded)),
             "Haul 1 offers 3 upgraded Common/Uncommon card choices");
         Assert(p1.Deck.Cards.Count == deckBefore + 1, "Haul 1 card reward adds selected upgraded card to deck");
-        Assert(ev1.CurrentOptions.Count == 2 && ev1.CurrentOptions[0].TextKey.Contains("HAUL_2_POTION", StringComparison.Ordinal),
-            "DEPTH_2 offers HAUL_2_POTION and STOP_1");
+        Assert(ev1.CurrentOptions.Count == 2
+               && ev1.CurrentOptions[0].TextKey.Contains("HAUL_2_POTION", StringComparison.Ordinal)
+               && ev1.CurrentOptions[0].WillKillPlayer == null,
+            "DEPTH_2 offers HAUL_2_POTION (no HP damage) and STOP_1");
 
         await ev1.CurrentOptions[0].Chosen();
-        Assert(!ev1.IsFinished && ThingsSiltWinch.Pull2Damage == 12
-               && p1.Creature.CurrentHp == hp0 - ThingsSiltWinch.Pull1Damage - ThingsSiltWinch.Pull2Damage
-               && p1.Gold == 50 + ThingsSiltWinch.Pull2Gold && p1.Potions.Count() == potsBefore + 1,
-            "Haul 2 deals 12 HP damage, grants 45 Gold + 1 Potion, and transitions to DEPTH_3");
-        Assert(ev1.CurrentOptions.Count == 2, "DEPTH_3 offers HAUL_3 and STOP_2");
+        Assert(!ev1.IsFinished && ThingsSiltWinch.Pull2Gold == 55
+               && p1.Creature.CurrentHp == hp0
+               && p1.Gold == 50 - ThingsSiltWinch.Pull1GoldCost + ThingsSiltWinch.Pull2Gold
+               && p1.Potions.Count() == potsBefore + 1
+               && p1.Deck.Cards.OfType<Clumsy>().Count() == 1,
+            "Haul 2 adds 1 Clumsy, grants 55 Gold + 1 Potion with 0 HP loss, and transitions to DEPTH_3");
+        Assert(ev1.CurrentOptions.Count == 2 && ev1.CurrentOptions[0].WillKillPlayer != null,
+            "DEPTH_3 offers HAUL_3 (Max HP warning) and STOP_2");
 
         await ev1.CurrentOptions[0].Chosen();
-        Assert(ev1.IsFinished && p1.Creature.MaxHp == maxHp0 - ThingsSiltWinch.Pull3MaxHpLoss
+        int haul3RelicMaxHpBonus = p1.Relics[^1].Id.Entry switch { "PEAR" => 10, "MANGO" => 14, _ => 0 };
+        Assert(ev1.IsFinished && ThingsSiltWinch.Pull3MaxHpLoss == 8
+               && p1.Creature.MaxHp == maxHp0 - ThingsSiltWinch.Pull3MaxHpLoss + haul3RelicMaxHpBonus
                && p1.Relics.Count == relicsBefore + 1
                && p1.Relics[^1].Rarity is RelicRarity.Uncommon or RelicRarity.Rare
                && p1.Deck.Cards.OfType<Decay>().Count() == 1,
-            "Haul 3 deducts 10 Max HP, grants Uncommon/Rare Relic, and adds 1 Decay");
+            "Haul 3 deducts 8 Max HP, grants Uncommon/Rare Relic, and adds 1 Decay");
 
-        // Haul 2 full-potion fallback grants +25 extra Gold (total +70 Gold), and Stop works cleanly
+        // Haul 1 low-gold HP fallback (-5 HP) + lethal check
+        RunState runLowGold = SetupTestRun("sw-low-gold");
+        Player pLow = runLowGold.Players[0];
+        pLow.Gold = 0;
+        int hpLow = pLow.Creature.CurrentHp;
+        var evLow = BeginEventForPlayer<ThingsSiltWinch>(pLow, runLowGold);
+        Assert(evLow.CurrentOptions[0].TextKey.EndsWith(".HAUL_1", StringComparison.Ordinal)
+               && evLow.CurrentOptions[0].WillKillPlayer != null,
+            "Low gold switches Haul 1 to HAUL_1 HP fallback with damage warning");
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector()))
+            await evLow.CurrentOptions[0].Chosen();
+        Assert(!evLow.IsFinished && ThingsSiltWinch.Pull1FallbackDamage == 5
+               && pLow.Creature.CurrentHp == hpLow - ThingsSiltWinch.Pull1FallbackDamage && pLow.Gold == 0,
+            "Haul 1 HP fallback deals 5 HP damage and reaches DEPTH_2");
+
+        RunState runLethal = SetupTestRun("sw-haul1-lethal");
+        Player pLethal = runLethal.Players[0];
+        pLethal.Gold = 0;
+        pLethal.Creature.SetCurrentHpInternal(ThingsSiltWinch.Pull1FallbackDamage);
+        Assert(!ModelDb.Event<ThingsSiltWinch>().IsAllowed(runLethal),
+            "SiltWinch IsAllowed false at 0 Gold and <=5 HP");
+        var evLethal = BeginEventForPlayer<ThingsSiltWinch>(pLethal, runLethal);
+        Assert(evLethal.CurrentOptions[0].WillKillPlayer!(pLethal), "Lethal Haul 1 fallback warns player");
+        await evLethal.CurrentOptions[0].Chosen();
+        Assert(evLethal.IsFinished && pLethal.Creature.IsDead, "Lethal Haul 1 fallback kills cleanly");
+
+        // Haul 2 full-potion fallback grants +20 extra Gold (total +75 Gold), and Stop works cleanly
         RunState runFull = SetupTestRun("sw-full-pot");
         Player pFull = runFull.Players[0];
         while (pFull.HasOpenPotionSlots)
@@ -591,12 +691,14 @@ public partial class DepthsProbeNode : Node
         Assert(evFull.CurrentOptions[0].TextKey.Contains("HAUL_2_GOLD", StringComparison.Ordinal),
             "Full potion slots shows HAUL_2_GOLD upfront");
         await evFull.CurrentOptions[0].Chosen();
-        Assert(!evFull.IsFinished && pFull.Gold == 50 + ThingsSiltWinch.Pull2Gold + ThingsSiltWinch.Pull2PotionFallbackGold,
-            "Haul 2 full-potion fallback grants 70 Gold total");
+        Assert(!evFull.IsFinished && ThingsSiltWinch.Pull2PotionFallbackGold == 20
+               && pFull.Gold == 50 - ThingsSiltWinch.Pull1GoldCost + ThingsSiltWinch.Pull2Gold + ThingsSiltWinch.Pull2PotionFallbackGold
+               && pFull.Deck.Cards.OfType<Clumsy>().Count() == 1,
+            "Haul 2 full-potion fallback grants 75 Gold total + 1 Clumsy");
         await evFull.CurrentOptions[1].Chosen();
         Assert(evFull.IsFinished, "STOP_2 finishes event cleanly");
 
-        // Early STOP_1 works + pure LEAVE grants 0 Gold
+        // Early STOP_1 works + CUT_POUCH grants 25 Gold
         RunState runStop1 = SetupTestRun("sw-stop1");
         Player pStop1 = runStop1.Players[0];
         var evStop1 = BeginEventForPlayer<ThingsSiltWinch>(pStop1, runStop1);
@@ -605,16 +707,17 @@ public partial class DepthsProbeNode : Node
         await evStop1.CurrentOptions[1].Chosen();
         Assert(evStop1.IsFinished, "STOP_1 finishes cleanly after Haul 1");
 
-        RunState runLeave = SetupTestRun("sw-leave");
-        Player pLeave = runLeave.Players[0];
-        int gBefore = pLeave.Gold;
-        var evLeave = BeginEventForPlayer<ThingsSiltWinch>(pLeave, runLeave);
-        Assert(evLeave.CurrentOptions.Count == 2 && !evLeave.CurrentOptions[1].IsLocked
-               && evLeave.CurrentOptions[1].TextKey.Contains("LEAVE", StringComparison.Ordinal),
-            "SiltWinch option 2 is pure LEAVE");
-        await evLeave.CurrentOptions[1].Chosen();
-        Assert(evLeave.IsFinished && pLeave.Gold == gBefore,
-            "Leave finishes cleanly with 0 gold gained");
+        RunState runPouch = SetupTestRun("sw-pouch");
+        Player pPouch = runPouch.Players[0];
+        int gBefore = pPouch.Gold;
+        var evPouch = BeginEventForPlayer<ThingsSiltWinch>(pPouch, runPouch);
+        Assert(evPouch.CurrentOptions.Count == 2 && !evPouch.CurrentOptions[1].IsLocked
+               && evPouch.CurrentOptions[1].TextKey.Contains("CUT_POUCH", StringComparison.Ordinal),
+            "SiltWinch option 2 is CUT_POUCH");
+        await evPouch.CurrentOptions[1].Chosen();
+        Assert(evPouch.IsFinished && ThingsSiltWinch.PouchGold == 25
+               && pPouch.Gold == gBefore + ThingsSiltWinch.PouchGold,
+            "CUT_POUCH finishes cleanly and grants 25 Gold");
     }
 
     private async Task RenderLiveUiAsync()

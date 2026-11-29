@@ -3,14 +3,12 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Extensions;
-using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 using STS2_Things.Relics;
@@ -18,7 +16,7 @@ using STS2_Things.Relics;
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Hive event offering royal jelly sustain, basic Strike/Defend re-forging into Common cards,
+/// Hive event offering royal jelly sustain, free basic Strike/Defend re-forging into Common cards,
 /// or the Amber Comb Core relic paired with Sticky Beeswax status clutter.
 /// </summary>
 public sealed class ThingsWarmRoyalCell : ThingsEventModel
@@ -26,7 +24,6 @@ public sealed class ThingsWarmRoyalCell : ThingsEventModel
     public const int JellyHeal = 22;
     public const int JellyMaxHp = 6;
     public const int JellyBeeswaxCount = 1;
-    public const int ReforgeDamage = 6;
     public const int ReforgeCount = 2;
     public const int CoreBeeswaxCount = 2;
 
@@ -43,7 +40,6 @@ public sealed class ThingsWarmRoyalCell : ThingsEventModel
         new HealVar("JellyHeal", JellyHeal),
         new MaxHpVar(JellyMaxHp),
         new IntVar("JellyBeeswax", JellyBeeswaxCount),
-        new DamageVar("ReforgeDamage", ReforgeDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new CardsVar("ReforgeCards", ReforgeCount),
         new IntVar("CoreBeeswax", CoreBeeswaxCount),
     ];
@@ -106,7 +102,7 @@ public sealed class ThingsWarmRoyalCell : ThingsEventModel
             HoverTipFactory.FromCardWithCardHoverTips<ThingsStickyBeeswax>());
 
         EventOption reforgeOption = canReforge
-            ? new EventOption(this, ReforgeBasics, InitialOptionKey("REFORGE")).ThatDoesDamage(ReforgeDamage)
+            ? new EventOption(this, ReforgeBasics, InitialOptionKey("REFORGE"))
             : new EventOption(this, null, InitialOptionKey("REFORGE_NO_CARD"));
 
         EventOption coreOption = ownsCore
@@ -161,20 +157,6 @@ public sealed class ThingsWarmRoyalCell : ThingsEventModel
         {
             _settling = false;
             SetEventState(InitialDescription, GenerateInitialOptions());
-            return;
-        }
-
-        await CreatureCmd.Damage(
-            new ThrowingPlayerChoiceContext(),
-            EventOwner.Creature,
-            ReforgeDamage,
-            ValueProp.Unblockable | ValueProp.Unpowered,
-            null,
-            null);
-
-        if (EventOwner.Creature.IsDead)
-        {
-            Finish("REFORGE.loss");
             return;
         }
 

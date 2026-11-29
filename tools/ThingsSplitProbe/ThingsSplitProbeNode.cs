@@ -842,14 +842,17 @@ public partial class ThingsSplitProbeNode : Node
         Assert(eventModel.IsAllowed(mixedRun),
             "Cutting It Close allows multiplayer when at least one living partner has Attack split candidates.");
 
+        Assert(ThingsCuttingItClose.ThrowDamage == 5,
+            $"Cutting It Close ThrowDamage is {ThingsCuttingItClose.ThrowDamage}, expected 5.");
+
         Player lowHp = CreateIroncladPlayer(110UL);
         RunState lowHpRun = RunState.CreateForTest([lowHp], seed: "THINGS_SPLIT_EVENT_LOW_HP");
-        lowHp.Creature.SetCurrentHpInternal(ThingsCuttingItClose.ImproviseDamage);
-        Assert(!eventModel.IsAllowed(lowHpRun),
-            $"Cutting It Close accepted a player with HP <= {ThingsCuttingItClose.ImproviseDamage}.");
-        lowHp.Creature.SetCurrentHpInternal(ThingsCuttingItClose.ImproviseDamage + 1);
+        lowHp.Creature.SetCurrentHpInternal(1m);
         Assert(eventModel.IsAllowed(lowHpRun),
-            $"Cutting It Close rejected a player with HP > {ThingsCuttingItClose.ImproviseDamage}.");
+            "Cutting It Close rejected a 1-HP player with Attack split candidates (IMPROVISE deals 0 HP damage).");
+        lowHp.Creature.SetCurrentHpInternal(0m);
+        Assert(!eventModel.IsAllowed(lowHpRun),
+            "Cutting It Close accepted a run where all players are dead.");
     }
 
     private static async Task VerifyImproviseSelectionFilter()
@@ -912,9 +915,9 @@ public partial class ThingsSplitProbeNode : Node
             .Where(card => deckBefore.All(previous => !ReferenceEquals(previous, card)))
             .ToArray();
 
-        Assert(player.Creature.CurrentHp == hpBefore - ThingsCuttingItClose.ImproviseDamage,
+        Assert(player.Creature.CurrentHp == hpBefore,
             $"Improvise changed HP from {hpBefore} to {player.Creature.CurrentHp}, " +
-            $"expected {hpBefore - ThingsCuttingItClose.ImproviseDamage}.");
+            $"expected {hpBefore} (0 HP cost).");
         Assert(deckAfter.Length == deckBefore.Length + 1,
             "Improvise did not increase the deck size by exactly one.");
         Assert(deckAfter.All(card => !ReferenceEquals(card, original)),
@@ -997,9 +1000,9 @@ public partial class ThingsSplitProbeNode : Node
             await eventModel.CurrentOptions[0].Chosen();
         }
 
-        Assert(player.Creature.CurrentHp == hpBefore - ThingsCuttingItClose.ImproviseDamage,
+        Assert(player.Creature.CurrentHp == hpBefore,
             $"Molten Egg Improvise changed HP from {hpBefore} to {player.Creature.CurrentHp}, " +
-            $"expected {hpBefore - ThingsCuttingItClose.ImproviseDamage}.");
+            $"expected {hpBefore} (0 HP cost).");
         CardModel[] addedCards = player.Deck.Cards
             .Where(card => deckBefore.All(previous => !ReferenceEquals(previous, card)))
             .ToArray();
@@ -1136,8 +1139,8 @@ public partial class ThingsSplitProbeNode : Node
 
         Assert(improviseEvent.IsFinished && throwEvent.IsFinished,
             "Two multiplayer Cutting It Close instances did not both finish.");
-        Assert(improvisingPlayer.Creature.CurrentHp == improviseHpBefore - ThingsCuttingItClose.ImproviseDamage,
-            "The multiplayer Improvise owner did not take ImproviseDamage.");
+        Assert(improvisingPlayer.Creature.CurrentHp == improviseHpBefore,
+            $"The multiplayer Improvise owner lost HP ({improviseHpBefore} -> {improvisingPlayer.Creature.CurrentHp}); expected 0 HP cost.");
         Assert(throwingPlayer.Creature.CurrentHp == throwHpBefore - ThingsCuttingItClose.ThrowDamage,
             "The multiplayer Throw owner did not take ThrowDamage.");
         Assert(improvisingDeckAfter.Length == improviseDeckBefore.Length + 1 &&

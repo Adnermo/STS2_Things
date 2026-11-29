@@ -7,5 +7,7 @@
   "THINGS_OVERCLOCKED.description": "Reduce this card's cost by [blue]1[/blue]. Lose [blue]{HpLoss}[/blue] HP whenever you play it.",
   "THINGS_OVERCLOCKED.extraCardText": "Lose {HpLoss} HP.",
   "THINGS_WEIGHTED.title": "Weighted",
-  "THINGS_WEIGHTED.description": "Increase this card's cost by [blue]1[/blue]. This card's attack damage and [gold]Block[/gold] are doubled."
+  "THINGS_WEIGHTED.description": "Increase this card's cost by [blue]1[/blue]. This card's attack damage and [gold]Block[/gold] are doubled.",
+  "THINGS_COUNTERFEIT_APPROVAL.title": "Counterfeit Approval",
+  "THINGS_COUNTERFEIT_APPROVAL.description": "Until played for the first time each combat, this card has [gold]Innate[/gold] and [gold]Retain[/gold]."
 }

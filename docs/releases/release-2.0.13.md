@@ -1,0 +1,47 @@
+# 尖塔：琐事 2.0.13 / STS2 Things 2.0.13
+
+- **新附魔「伪劣认证」(`Counterfeit Approval`) 与原版画风图标**：
+  - 新增第 5 种模组卡牌附魔「**伪劣认证**」（仅限攻击/技能牌）：在每场战斗中第一次被打出前，该牌拥有**固有**与**保留**；首次打出后附魔失效，且不会清除卡牌自身或升级自带的固有/保留词条，下一场战斗自动重新生效。
+  - 配套绘制 64×64 原版赛璐珞风格破损漏墨蜡印图标，并同步加入急速模式（Blitz）商店附魔池。
+- **全事件平衡重构与 10 项重点事件精调**：
+  - 全面梳理并重调 30+ 个跨章节事件的代价曲线与低血体验，降低硬扣血惩罚占比，将多处高危选项改为更贴近原版策略博弈的诅咒、金币、药水与小额福利分支，并同步更新中英双语原版风格文案。
+  - 重点事件调整：
+    - **跌倒**：靠墙休息最大生命扣除 `-5` → **`-2`**。
+    - **诡谲之店**：合并原选项 1 与选项 3，调整为「硬抢赝品」（迎战两名假商人，胜后获得 **2 件随机赝品遗物**）与「摸走钱袋」（+60 金币）。
+    - **借牌老藤**：硬拽起算伤害 `5` → **`2`**（按 `2 → 5 → 8 → ...` 递增）。
+    - **过饱育婴室**：掏出核心改为获得 **1 张「腐朽」**。
+    - **会咬人的宝箱**：伸手改为两段抉择——首探 50% 获稀有遗物 / 50% 先 `-16` 生命（不给受伤），随后可选直接离开或再次伸手（75% 获稀有遗物 / 25% 仅获 1 张「受伤」，不再扣血）。
+    - **满员的病房**：局部麻醉遗物「麻醉记录」首回合少抽牌 `2` → **`1`** 张。
+    - **漏墨的镀金印台**：选项 1「王室认证」追加 **`-100` 金币**条件（金币不足时锁定）；选项 2 保持 55 金币，改为附魔新附魔「**伪劣认证**」。
+    - **裂纹琉璃火盆**：选项 2 改为移除 1 张牌并加入 **1 张附魔「消散」（虚无）的「灼伤」**（移除稀有牌额外获得 1 件普通遗物的条款保持不变）。
+    - **墙缝账房**：选项 1 改为加入 **1 张「债务」**；选项 2 典当遗物回血调整为 **`25%` 最大生命值**。
+    - **虚荣天平**：选项 2 以血代砝码伤害调整为 **`25%` 当前生命值**。
+- **「蚌口夹珍」小游戏操控与物理重做**：
+  - 改为玩家直接左右操控爪机（附轻度弹簧阻尼微摆），奖品精简为 15 件浅两层堆叠并保证遗物可抓取，三档价格与抓取次数下调为 `15G / 2 抓`、`30G / 4 抓`、`45G / 6 抓`。
+- **第一幕 Boss「放缩巨甲虫」机制重做 & Boss 美术重绘**：
+  - **放缩巨甲虫**新增招式「**汲缩**」（全员固定 `-10` 层缩小、自身 `+2` 力量），与「蜕壳」（`14` 格挡 + `15` 层放大 + 全员 `10` 层缩小）在「撕咬 → 触角鞭打」循环中交替触发，提升节奏博弈感。
+  - 重绘**放缩巨甲虫**与**墓潮蛞蝓**战斗背景及**墓潮蛞蝓**本体贴图，进一步贴合原版 2D 哑光手绘质感。
+
+---
+
+- **New Enchantment: *Counterfeit Approval* & Vanilla-Style 64×64 Icon**:
+  - Added the 5th custom card enchantment, **Counterfeit Approval** (Attacks & Skills only): grants **Innate** and **Retain** until played for the first time each combat, then disables cleanly without ever stripping native or upgraded Innate/Retain keywords, resetting automatically next combat.
+  - Created a matching 64×64 flat cel-shaded cracked ink-leaking wax seal icon and registered it in the Blitz mode shop enchantment pool.
+- **Broad Event Balance Overhaul & 10 Targeted Event Updates**:
+  - Rebalanced 30+ events across Acts 1–3 to rely less on harsh flat HP drains and more on tactical Curse, Gold, Potion, and low-HP-safe choices, with synced vanilla-style bilingual (`zhs` & `eng`) copy.
+  - Highlighted event changes:
+    - **Stumble**: Rest Max HP cost reduced from `-5` to **`-2`**.
+    - **Shifty Shop**: Merged taking relics and fighting into 2 clean options — fight 2 Fake Merchants for **2 random Counterfeit Relics**, or swipe **60 Gold**.
+    - **The Lending Vine**: Yank HP loss now starts at **`2`** (`2 → 5 → 8 → ...`).
+    - **Overstuffed Brood**: Reaching for the Core now adds **1 Decay** instead of 2.
+    - **Biting Chest**: Reworked Reach Inside into a two-stage gamble — Stage 1 is 50% Rare Relic / 50% `-16` HP (no Injury yet), opening Stage 2 to either Leave or Reach In Again (75% Rare Relic / 25% **Injury** only, no extra HP damage).
+    - **Crowded Ward**: *Anesthetic Chart* Turn-1 draw penalty reduced from `2` to **`1`** card.
+    - **The Gilded Press**: *Royally Approved* now also costs **`100` Gold** (with lock state); Option 2 (55 Gold) now enchants with **Counterfeit Approval**.
+    - **Cracked Brazier**: Option 2 now removes 1 card and adds a **Disperse-enchanted Burn** (Ethereal), keeping the Rare-card bonus Common Relic.
+    - **The Wall-Crack Ledger**: Sign the Ledger now adds **1 Debt**; Pawn Relic now heals **`25%` Max HP**.
+    - **Scales of Vanity**: Weigh Your Blood now costs **`25%` current HP**.
+- **Clam Claw Crane Minigame Controls & Physics Rework**:
+  - Replaced auto-sweep timing with direct player horizontal steering (plus subtle spring-damped sway), tuned the prize mound to 15 reachable 2-layer prizes, and lowered tiers to `15G / 2 grabs`, `30G / 4 grabs`, and `45G / 6 grabs`.
+- **Act 1 Boss *Scale Beetle* Rework & Boss Art Refresh**:
+  - Added **Shrink Siphon** (`-10` Shrink on all players, `+2` Strength) alternating with **Molt** (`14` Block + `15` Scale Up + `10` Shrink on players) after Bite → Antenna Whip.
+  - Repainted the **Scale Beetle** and **Gravetide Slug** combat backgrounds plus the **Gravetide Slug** sprite texture to better match STS2's matte 2D gouache aesthetic.

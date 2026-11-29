@@ -15,6 +15,14 @@ namespace STS2_Things.Events;
 
 public sealed class ThingsMycelialBank : ThingsEventModel
 {
+    private bool _settling;
+
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        _settling = false;
+    }
+
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new HpLossVar(ThingsMycelialDeposit.ShortPrincipal), new HealVar(ThingsMycelialDeposit.ShortRepayment),
@@ -42,28 +50,53 @@ public sealed class ThingsMycelialBank : ThingsEventModel
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "SHORT", "LONG", "LEAVE");
 
-    protected override IReadOnlyList<EventOption> GenerateInitialOptions() =>
-    [
-        new EventOption(this, CanShort ? DepositShort : null, InitialOptionKey(CanShort ? "SHORT" : "SHORT_LOCKED"), Terms(false)),
-        new EventOption(this, CanLong ? DepositLong : null, InitialOptionKey(CanLong ? "LONG" : "LONG_LOCKED"), Terms(true)),
-        new EventOption(this, Leave, InitialOptionKey("LEAVE")),
-    ];
+    protected override IReadOnlyList<EventOption> GenerateInitialOptions()
+    {
+        EventOption shortOption = CanShort
+            ? new EventOption(this, DepositShort, InitialOptionKey("SHORT"), Terms(false))
+                .ThatDoesDamage(ThingsMycelialDeposit.ShortPrincipal)
+            : new EventOption(this, null, InitialOptionKey("SHORT_LOCKED"), Terms(false));
+
+        EventOption longOption = CanLong
+            ? new EventOption(this, DepositLong, InitialOptionKey("LONG"), Terms(true))
+                .ThatDecreasesMaxHp(ThingsMycelialDeposit.LongPrincipal)
+            : new EventOption(this, null, InitialOptionKey("LONG_LOCKED"), Terms(true));
+
+        return
+        [
+            shortOption,
+            longOption,
+            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+        ];
+    }
 
     private async Task DepositShort()
     {
-        if (IsFinished || !CanShort) return;
-        await OpenAccount(false);
+        if (IsFinished || _settling || !CanShort) return;
+        _settling = true;
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), EventOwner.Creature,
             ThingsMycelialDeposit.ShortPrincipal, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
-        Finish(EventOwner.Creature.IsDead ? "DEATH" : "SHORT");
+        if (EventOwner.Creature.IsDead)
+        {
+            Finish("DEATH");
+            return;
+        }
+        await OpenAccount(false);
+        Finish("SHORT");
     }
 
     private async Task DepositLong()
     {
-        if (IsFinished || !CanLong) return;
-        await OpenAccount(true);
+        if (IsFinished || _settling || !CanLong) return;
+        _settling = true;
         await LoseEventOwnerMaxHpAsync(new ThrowingPlayerChoiceContext(), ThingsMycelialDeposit.LongPrincipal);
-        Finish(EventOwner.Creature.IsDead ? "DEATH" : "LONG");
+        if (EventOwner.Creature.IsDead)
+        {
+            Finish("DEATH");
+            return;
+        }
+        await OpenAccount(true);
+        Finish("LONG");
     }
 
     private async Task OpenAccount(bool longTerm)
@@ -75,7 +108,8 @@ public sealed class ThingsMycelialBank : ThingsEventModel
 
     private Task Leave()
     {
-        if (IsFinished) return Task.CompletedTask;
+        if (IsFinished || _settling) return Task.CompletedTask;
+        _settling = true;
         Finish("LEAVE");
         return Task.CompletedTask;
     }

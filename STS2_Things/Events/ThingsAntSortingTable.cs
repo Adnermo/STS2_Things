@@ -3,27 +3,27 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
-using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Hive event offering batch duplicate removal (two matching cards for 18 HP damage),
-/// Goopy enchantment on a Defend card for Gold, or leaving.
+/// Hive event offering batch duplicate removal (two matching cards + Doubt curse),
+/// Goopy enchantment on a Defend card for Gold, or a small Max HP gain.
 /// </summary>
 public sealed class ThingsAntSortingTable : ThingsEventModel
 {
-    public const int CullDamage = 18;
-    public const int GlueGoldCost = 60;
+    public const int GlueGoldCost = 45;
+    public const int ChitinMaxHpGain = 2;
 
     private bool _settling;
 
@@ -35,18 +35,19 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new DamageVar("CullDamage", CullDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new GoldVar(GlueGoldCost),
+        new MaxHpVar("ChitinMaxHp", ChitinMaxHpGain),
+        new LocalizedStringVar("Curse", static _ => new LocString("cards", "DOUBT.title").GetFormattedText()),
     ];
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
             !player.Creature.IsDead
-            && ((player.Creature.CurrentHp > CullDamage && DuplicateRemovableCandidates(player).Count >= 2)
+            && (DuplicateRemovableCandidates(player).Count >= 2
                 || (player.Gold >= GlueGoldCost && player.Deck.Cards.Any(CanApplyGoopy))));
 
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "CULL", "GLUE", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "CULL", "GLUE", "POWDER");
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
@@ -71,9 +72,16 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
     {
         bool canCull = DuplicateRemovableCandidates(EventOwner).Count >= 2;
         EventOption cullOption = canCull
-            ? new EventOption(this, CullDuplicates, InitialOptionKey("CULL"))
-                .ThatDoesDamage(CullDamage)
-            : new EventOption(this, null, InitialOptionKey("CULL_NO_PAIRS"));
+            ? new EventOption(
+                this,
+                CullDuplicates,
+                InitialOptionKey("CULL"),
+                HoverTipFactory.FromCardWithCardHoverTips<Doubt>())
+            : new EventOption(
+                this,
+                null,
+                InitialOptionKey("CULL_NO_PAIRS"),
+                HoverTipFactory.FromCardWithCardHoverTips<Doubt>());
 
         bool hasGoopyCard = EventOwner.Deck.Cards.Any(CanApplyGoopy);
         bool hasGold = EventOwner.Gold >= GlueGoldCost;
@@ -100,7 +108,7 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
         [
             cullOption,
             glueOption,
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
+            new EventOption(this, TakeChitinPowder, InitialOptionKey("POWDER")),
         ];
     }
 
@@ -166,21 +174,8 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
             return;
         }
 
-        await CreatureCmd.Damage(
-            new ThrowingPlayerChoiceContext(),
-            player.Creature,
-            CullDamage,
-            ValueProp.Unblockable | ValueProp.Unpowered,
-            null,
-            null);
-
-        if (player.Creature.IsDead)
-        {
-            Finish("CULL.loss");
-            return;
-        }
-
         await CardPileCmd.RemoveFromDeck([first, second]);
+        await CardPileCmd.AddCurseToDeck<Doubt>(player);
         Finish("CULL.description");
     }
 
@@ -217,12 +212,12 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
         Finish("GLUE.description");
     }
 
-    private Task Leave()
+    private async Task TakeChitinPowder()
     {
         if (!BeginSettlement())
-            return Task.CompletedTask;
-        Finish("LEAVE.description");
-        return Task.CompletedTask;
+            return;
+        await CreatureCmd.GainMaxHp(EventOwner.Creature, ChitinMaxHpGain);
+        Finish("POWDER.description");
     }
 
     private void Finish(string pageSuffix)

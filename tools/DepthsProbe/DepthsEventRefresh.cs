@@ -1,7 +1,9 @@
 using System.Security.Cryptography;
 using Godot;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Saves;
 using STS2_Things.Events;
 
@@ -9,6 +11,8 @@ public partial class DepthsProbeNode
 {
     private async Task VerifyEventRefresh()
     {
+        Assert(ThingsMedusa.GoldCost == 75, "Medusa OFFER_GOLD costs 75 Gold");
+        Assert(ThingsCuttingItClose.ThrowDamage == 5, "Cutting It Close THROW deals 5 damage");
         foreach (var (path, size) in new[] {
             ("images/events/things_medusa.png", new Vector2I(3440,1616)),
             ("images/events/things_cutting_it_close.png", new Vector2I(3440,1616)),
@@ -50,6 +54,22 @@ public partial class DepthsProbeNode
                     Assert(!string.IsNullOrWhiteSpace(option.Title.GetFormattedText()), "Native option title formats");
                     string text=option.Description.GetFormattedText();
                     Assert(!text.Contains('{') && !text.Contains('}'), "Native option variables resolve");
+                }
+                if (model is ThingsMedusa)
+                {
+                    Assert(model.CurrentOptions.Any(o => o.TextKey == "THINGS_MEDUSA.pages.INITIAL.options.OFFER_GOLD"),
+                        "Medusa OFFER_GOLD unlocks at >= 75 Gold");
+                    var greet = model.CurrentOptions.Single(o => o.TextKey == "THINGS_MEDUSA.pages.INITIAL.options.GREET");
+                    var rockTip = HoverTipFactory.FromPotion<PotionShapedRock>();
+                    Assert(greet.HoverTips.Any(t => t.Id == rockTip.Id),
+                        "Medusa GREET option carries PotionShapedRock hover tip");
+                }
+                else if (model is ThingsCuttingItClose)
+                {
+                    Assert(model.CurrentOptions.Count == 2
+                        && model.CurrentOptions[0].TextKey == "THINGS_CUTTING_IT_CLOSE.pages.INITIAL.options.IMPROVISE"
+                        && model.CurrentOptions[1].TextKey == "THINGS_CUTTING_IT_CLOSE.pages.INITIAL.options.THROW",
+                        "Cutting It Close exposes IMPROVISE and THROW options");
                 }
                 GD.Print($"EVENT TEXT {lang} {model.Id.Entry}: {model.CurrentOptions.Count} native options");
             }

@@ -12,7 +12,7 @@ namespace STS2_Things.Relics;
 public sealed class ThingsAnestheticChart : ThingsRelicModel
 {
     public const int Duration = 2;
-    public const int DrawPenalty = 2;
+    public const int DrawPenalty = 1;
     private int _remainingCombats = Duration;
     private bool _appliedThisCombat;
 

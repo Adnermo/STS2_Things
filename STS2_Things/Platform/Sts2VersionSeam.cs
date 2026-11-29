@@ -366,6 +366,15 @@ public static class Sts2VersionSeam
         NCard.FindOnTable(card)?.PlayRandomizeCostAnim();
     }
 
+    public static void InvokeCardKeywordsChanged(CardModel card)
+    {
+#if STS2_V114_0
+        card.InvokeKeywordsChanged();
+#else
+        _ = card;
+#endif
+    }
+
     private static readonly Func<CardModel, string?>? CardPortraitPngPathGetter =
         CreateCardPortraitPngPathGetter();
 

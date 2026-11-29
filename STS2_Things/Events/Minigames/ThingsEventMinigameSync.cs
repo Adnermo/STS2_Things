@@ -198,13 +198,13 @@ public struct ThingsClamClawResultMessage : INetMessage, IRunLocationTargetedMes
     }
 
     public ThingsClamClawOutcome ToSanitizedOutcome() => new(
-        Math.Clamp(GoldAmount, 0, 200),
-        Math.Clamp(PotionCount, 0, 3),
-        Math.Clamp(CardCount, 0, 3),
+        Math.Clamp(GoldAmount, 0, 300),
+        Math.Clamp(PotionCount, 0, 6),
+        Math.Clamp(CardCount, 0, 6),
         Math.Clamp(CommonRelicCount, 0, 1),
         Math.Clamp(RareRelicCount, 0, 1),
-        Math.Clamp(GrabsUsed, 0, 3),
-        Math.Clamp(SlippedCount, 0, 3));
+        Math.Clamp(GrabsUsed, 0, 6),
+        Math.Clamp(SlippedCount, 0, 6));
 }
 
 /// <summary>

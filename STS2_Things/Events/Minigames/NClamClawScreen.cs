@@ -10,9 +10,10 @@ namespace STS2_Things.Events.Minigames;
 
 /// <summary>
 /// Underdocks (Act 1B) Sewer Clam Claw Machine overlay screen modeled after vanilla CrystalSphere:
-/// full-bleed hand-painted canal hoist backdrop, 20 hand-painted Mega Crit treasure sprites piled naturally
-/// under 2D gravity (zero floating text tags cluttering the pit!), animated Underdocks Sewer Clam,
-/// single bold bottom-left counter, narrow right drop control + clean rules plaque, and native ProceedButton.
+/// full-bleed hand-painted canal hoist backdrop, 15 hand-painted Mega Crit treasure sprites piled naturally
+/// under 2D gravity (zero floating text tags cluttering the pit!), active player-steered Underdocks Sewer Clam
+/// with 2-tier aim telegraph, single bold bottom-left counter, narrow right drop control + clean rules plaque,
+/// and native ProceedButton.
 /// </summary>
 public partial class NClamClawScreen : Control, IOverlayScreen
 {
@@ -48,7 +49,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             float w = Size.X;
             float h = Size.Y;
 
-            // 1. Soft submerged floor shadow bed under the gravity-stacked 20-prize claw heap
+            // 1. Soft submerged floor shadow bed under the gravity-stacked 15-prize claw heap
             DrawRect(new Rect2(14f, 558f, w - 28f, h - 564f), new Color(0.01f, 0.05f, 0.08f, 0.36f));
 
             // 2. Overhead rusted iron crane gantry rail
@@ -58,42 +59,86 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             for (float rx = 38f; rx <= w - 38f; rx += 64f)
                 DrawCircle(new Vector2(rx, 19.5f), 3.2f, new Color("#b59858"));
 
-            // 3. Aiming plumb-line while sweeping
-            ClamPrize? aligned = Minigame.Phase == ClamCranePhase.Aiming ? Minigame.PeekAlignedPrize() : null;
+            // 3. 2-tier aim telegraph emanating from the true jaw center (EffectiveDropX)
+            float cx = Minigame.CraneX;
+            float dropX = Minigame.EffectiveDropX;
+            float cy = Minigame.CraneY;
+            (ClamPrize? previewPrize, bool isCoreLock, _) =
+                (Minigame.Phase == ClamCranePhase.Aiming && !Minigame.IsComplete)
+                    ? Minigame.PreviewDropTarget()
+                    : (null, false, float.PositiveInfinity);
+
             if (Minigame.Phase == ClamCranePhase.Aiming && !Minigame.IsComplete)
             {
-                float beamEndY = aligned != null ? aligned.Y - 28f : ClamClawMinigame.FloorCraneY;
-                Color beamColor = aligned != null
-                    ? new Color(0.98f, 0.85f, 0.38f, 0.46f)
-                    : new Color(0.55f, 0.85f, 0.92f, 0.20f);
-                for (float dy = Minigame.CraneY + 46f; dy < beamEndY; dy += 15f)
+                float beamStartY = cy + 46f;
+                float beamEndY = previewPrize != null
+                    ? previewPrize.Y - GetPrizeBaseDim(previewPrize.Kind) * 0.44f
+                    : ClamClawMinigame.FloorCraneY;
+
+                if (beamEndY > beamStartY)
                 {
-                    float segEnd = MathF.Min(dy + 8f, beamEndY);
-                    DrawLine(new Vector2(Minigame.CraneX, dy), new Vector2(Minigame.CraneX, segEnd), beamColor, 2.5f, true);
+                    if (previewPrize != null && isCoreLock)
+                    {
+                        // Solid emerald-gold lock beam (100% hold guarantee)
+                        DrawLine(new Vector2(dropX, beamStartY), new Vector2(dropX, beamEndY),
+                            new Color(0.30f, 0.94f, 0.66f, 0.28f), 8.0f, true);
+                        DrawLine(new Vector2(dropX, beamStartY), new Vector2(dropX, beamEndY),
+                            new Color(0.84f, 0.99f, 0.54f, 0.88f), 3.0f, true);
+                        DrawCircle(new Vector2(dropX, beamStartY), 4.0f, new Color(0.92f, 1.0f, 0.66f, 0.92f));
+                        DrawCircle(new Vector2(dropX, beamEndY), 4.5f, new Color(0.50f, 0.98f, 0.72f, 0.95f));
+                    }
+                    else if (previewPrize != null)
+                    {
+                        // Amber dashed warning beam (edge graze — can slip)
+                        for (float dy = beamStartY; dy < beamEndY; dy += 16f)
+                        {
+                            float segEnd = MathF.Min(dy + 9f, beamEndY);
+                            DrawLine(new Vector2(dropX, dy), new Vector2(dropX, segEnd),
+                                new Color(1.0f, 0.56f, 0.14f, 0.24f), 6.0f, true);
+                            DrawLine(new Vector2(dropX, dy), new Vector2(dropX, segEnd),
+                                new Color(1.0f, 0.72f, 0.24f, 0.80f), 2.6f, true);
+                        }
+                    }
+                    else
+                    {
+                        // Subtle empty-water plumb line
+                        for (float dy = beamStartY; dy < beamEndY; dy += 16f)
+                        {
+                            float segEnd = MathF.Min(dy + 8f, beamEndY);
+                            DrawLine(new Vector2(dropX, dy), new Vector2(dropX, segEnd),
+                                new Color(0.55f, 0.85f, 0.92f, 0.22f), 2.2f, true);
+                        }
+                    }
                 }
             }
 
             // 4. Draw all prizes piled naturally at the bottom (ZERO permanent text labels stamped over the mound!)
+            // Sort descending by Y so bottom-row prizes render FIRST and upper-layer blockers render LAST (in front).
             List<ClamPrize> visiblePrizes = Minigame.Prizes
                 .Where(p => p.State == ClamPrizeState.InTank || p.State == ClamPrizeState.FallingSlip)
-                .OrderBy(p => p.Y)
+                .OrderByDescending(p => p.Y)
                 .ThenBy(p => p.Id)
                 .ToList();
 
             foreach (ClamPrize p in visiblePrizes)
             {
-                if (p == aligned)
-                    continue;
-                DrawPrizeItem(p, new Vector2(p.X, p.Y), p.TiltAngle, scale: 1.0f, highlighted: false);
-            }
-            if (aligned != null)
-            {
-                DrawPrizeItem(aligned, new Vector2(aligned.X, aligned.Y), aligned.TiltAngle, scale: 1.08f, highlighted: true);
+                bool isPreview = p == previewPrize;
+                DrawPrizeItem(
+                    p,
+                    new Vector2(p.X, p.Y),
+                    p.TiltAngle,
+                    scale: isPreview ? 1.06f : 1.0f,
+                    highlighted: isPreview,
+                    isCoreLock: isPreview && isCoreLock);
             }
 
-            // 5. Hoist carriage & linked iron chain descending to the Sewer Clam hinge
-            float cx = Minigame.CraneX;
-            float cy = Minigame.CraneY;
+            // Draw crisp 2-tier aim target ring above the pile so it is never occluded by adjacent sprites
+            if (previewPrize != null)
+            {
+                DrawAimTargetRing(previewPrize, isCoreLock);
+            }
+
+            // 5. Hoist carriage at CraneX & linked iron chain angling smoothly to hanging clam at EffectiveDropX
             DrawRect(new Rect2(cx - 26f, 6f, 52f, 28f), new Color("#283a40"));
             DrawRect(new Rect2(cx - 22f, 9f, 44f, 8f), new Color("#84a3a4"));
             DrawCircle(new Vector2(cx - 14f, 20f), 5.5f, new Color("#d4a852"));
@@ -101,18 +146,58 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
             float chainTop = 30f;
             float chainBot = cy - 64f;
+            float chainSpan = MathF.Max(1f, chainBot - chainTop);
             int linkIdx = 0;
             for (float y = chainTop; y < chainBot; y += 13f)
             {
                 float segH = MathF.Min(11f, chainBot - y);
+                float frac = Math.Clamp((y - chainTop) / chainSpan, 0f, 1f);
+                float linkX = Mathf.Lerp(cx, dropX, frac);
                 float halfW = (linkIdx++ % 2 == 0) ? 5.5f : 3.2f;
-                DrawRect(new Rect2(cx - halfW - 1f, y, halfW * 2f + 2f, segH + 1f), new Color("#10181c"));
-                DrawRect(new Rect2(cx - halfW, y + 1f, halfW * 2f, MathF.Max(2f, segH - 2f)), new Color("#887462"));
-                DrawRect(new Rect2(cx - halfW + 1f, y + 1f, MathF.Max(1.5f, halfW), MathF.Max(1.5f, segH - 4f)), new Color("#c8b08e"));
+                DrawRect(new Rect2(linkX - halfW - 1f, y, halfW * 2f + 2f, segH + 1f), new Color("#10181c"));
+                DrawRect(new Rect2(linkX - halfW, y + 1f, halfW * 2f, MathF.Max(2f, segH - 2f)), new Color("#887462"));
+                DrawRect(new Rect2(linkX - halfW + 1f, y + 1f, MathF.Max(1.5f, halfW), MathF.Max(1.5f, segH - 4f)), new Color("#c8b08e"));
             }
 
-            // 6. Sculpted 4-part Sewer Clam Claw
-            DrawSewerClamClaw(new Vector2(cx, cy));
+            // 6. Sculpted 4-part Sewer Clam Claw positioned at true hanging jaw center (EffectiveDropX)
+            DrawSewerClamClaw(new Vector2(dropX, cy));
+        }
+
+        private void DrawAimTargetRing(ClamPrize prize, bool isCoreLock)
+        {
+            Vector2 pos = new(prize.X, prize.Y);
+            float ringR = GetPrizeBaseDim(prize.Kind) * 0.56f;
+
+            if (isCoreLock)
+            {
+                // Solid bright emerald-gold lock ring + subtle cardinal ticks
+                DrawArc(pos, ringR + 2.5f, 0f, MathF.Tau, 36, new Color(0.28f, 0.94f, 0.64f, 0.34f), 6.0f, true);
+                DrawArc(pos, ringR, 0f, MathF.Tau, 36, new Color(0.56f, 0.99f, 0.72f, 0.95f), 2.8f, true);
+                DrawArc(pos, ringR - 3.2f, 0f, MathF.Tau, 36, new Color(1.0f, 0.92f, 0.44f, 0.82f), 1.5f, true);
+
+                Color tickCol = new(0.92f, 1.0f, 0.62f, 0.92f);
+                float inner = ringR - 5f;
+                float outer = ringR + 6f;
+                DrawLine(pos + new Vector2(0f, -outer), pos + new Vector2(0f, -inner), tickCol, 2.4f, true);
+                DrawLine(pos + new Vector2(0f, inner), pos + new Vector2(0f, outer), tickCol, 2.4f, true);
+                DrawLine(pos + new Vector2(-outer, 0f), pos + new Vector2(-inner, 0f), tickCol, 2.4f, true);
+                DrawLine(pos + new Vector2(inner, 0f), pos + new Vector2(outer, 0f), tickCol, 2.4f, true);
+            }
+            else
+            {
+                // Dashed amber warning ring for edge graze
+                const int dashCount = 12;
+                float step = MathF.Tau / dashCount;
+                Color glowCol = new(1.0f, 0.58f, 0.16f, 0.28f);
+                Color dashCol = new(1.0f, 0.72f, 0.24f, 0.92f);
+                for (int i = 0; i < dashCount; i++)
+                {
+                    float a0 = i * step + 0.06f;
+                    float a1 = a0 + step * 0.54f;
+                    DrawArc(pos, ringR, a0, a1, 5, glowCol, 5.2f, true);
+                    DrawArc(pos, ringR, a0, a1, 5, dashCol, 2.6f, true);
+                }
+            }
         }
 
         private void DrawSewerClamClaw(Vector2 center)
@@ -121,7 +206,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
                 return;
 
             float open = Minigame.ShellOpenAmount;
-            float sway = Minigame.ClamSwayAngle;
+            float sway = Minigame.SwayAngle;
             Vector2 hinge = center + new Vector2(0f, -24f);
 
             DrawSetTransform(hinge, sway, Vector2.One);
@@ -194,7 +279,14 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             _ => 62f,
         };
 
-        private void DrawPrizeItem(ClamPrize p, Vector2 pos, float tilt, float scale, bool highlighted, bool drawShadow = true)
+        private void DrawPrizeItem(
+            ClamPrize p,
+            Vector2 pos,
+            float tilt,
+            float scale,
+            bool highlighted,
+            bool drawShadow = true,
+            bool isCoreLock = false)
         {
             float dim = GetPrizeBaseDim(p.Kind) * scale;
 
@@ -205,18 +297,23 @@ public partial class NClamClawScreen : Control, IOverlayScreen
                 DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
             }
 
-            // Subtle warm aura ONLY on the Rare Cardboard Box or currently aimed prize
+            // Subtle warm aura on the Rare Cardboard Box, plus soft back-glow under currently aimed prize
             bool isRareBox = p.Kind == ClamPrizeKind.RareRelic;
             if (highlighted || isRareBox)
             {
                 float haloR = dim * 0.54f;
-                Color glowCol = isRareBox
-                    ? new Color(1.0f, 0.84f, 0.24f, highlighted ? 0.38f : 0.26f)
-                    : new Color(1.0f, 0.86f, 0.36f, 0.28f);
+                Color glowCol = highlighted
+                    ? (isCoreLock
+                        ? new Color(0.36f, 0.96f, 0.68f, 0.30f)
+                        : new Color(1.0f, 0.68f, 0.22f, 0.26f))
+                    : new Color(1.0f, 0.84f, 0.24f, 0.26f);
                 DrawCircle(pos, haloR, glowCol);
-                DrawArc(pos, haloR + 1.5f, 0f, MathF.Tau, 28,
-                    isRareBox ? new Color(1f, 0.88f, 0.42f, 0.72f) : new Color(1f, 0.90f, 0.52f, 0.65f),
-                    highlighted ? 2.4f : 1.8f, true);
+                if (isRareBox && !highlighted)
+                {
+                    DrawArc(pos, haloR + 1.5f, 0f, MathF.Tau, 28,
+                        new Color(1f, 0.88f, 0.42f, 0.72f),
+                        1.8f, true);
+                }
             }
 
             Texture2D? icon = ResolvePrizeTexture(p);
@@ -278,10 +375,26 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
     }
 
+    private static float ReadKeyboardHorizontalAxis()
+    {
+        bool left = Input.IsKeyPressed(Key.A)
+            || Input.IsKeyPressed(Key.Left)
+            || (InputMap.HasAction("ui_left") && Input.IsActionPressed("ui_left"));
+        bool right = Input.IsKeyPressed(Key.D)
+            || Input.IsKeyPressed(Key.Right)
+            || (InputMap.HasAction("ui_right") && Input.IsActionPressed("ui_right"));
+        if (left && !right)
+            return -1f;
+        if (right && !left)
+            return 1f;
+        return 0f;
+    }
+
     public override void _Process(double delta)
     {
         if (!Visible || _minigame == null)
             return;
+        _minigame.SetHorizontalInput(ReadKeyboardHorizontalAxis());
         _minigame.Advance((float)delta);
         _tankCanvas.QueueRedraw();
     }
@@ -290,17 +403,24 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     {
         if (!Visible || _minigame == null)
             return;
-        if (ev is InputEventKey key && key.Pressed && !key.Echo &&
-            (key.Keycode == Key.Space || key.Keycode == Key.Enter))
+        if (ev is InputEventKey key && key.Pressed)
         {
-            if (_minigame.CanDrop())
+            if (!key.Echo && (key.Keycode == Key.Space || key.Keycode == Key.Enter || key.Keycode == Key.KpEnter))
             {
-                _minigame.TryDropClaw();
-                GetViewport().SetInputAsHandled();
+                if (_minigame.CanDrop())
+                {
+                    _minigame.TryDrop();
+                    GetViewport().SetInputAsHandled();
+                }
+                else if (_minigame.IsComplete)
+                {
+                    _minigame.ConfirmExit();
+                    GetViewport().SetInputAsHandled();
+                }
             }
-            else if (_minigame.IsComplete)
+            else if (!_minigame.IsComplete &&
+                (key.Keycode == Key.A || key.Keycode == Key.D || key.Keycode == Key.Left || key.Keycode == Key.Right))
             {
-                _minigame.ConfirmExit();
                 GetViewport().SetInputAsHandled();
             }
         }
@@ -419,12 +539,18 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
         playfield.GuiInput += ev =>
         {
-            if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left && _minigame.CanDrop())
+            if (ev is InputEventMouseMotion mm)
             {
-                _minigame.TryDropClaw();
+                if (MathF.Abs(ReadKeyboardHorizontalAxis()) < 0.01f)
+                    _minigame.SetPointerTargetX(mm.Position.X);
+            }
+            else if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left && _minigame.CanDrop())
+            {
+                _minigame.TryDrop();
                 AcceptEvent();
             }
         };
+        playfield.MouseExited += () => _minigame.SetPointerTargetX(null);
 
         Shader? waterShader = ThingsMinigameUiTheme.TryLoadShader(WaterShaderPath);
         if (waterShader != null)
@@ -533,7 +659,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             font: _titleFont,
             fontSize: 23,
             textColor: new Color("#fff4cf"));
-        _dropButton.Pressed += () => _minigame.TryDropClaw();
+        _dropButton.Pressed += () => _minigame.TryDrop();
         rightCenter.AddChild(_dropButton);
 
         // Clean narrow Crystal-Sphere plaque (ZERO dividers, ZERO 0-value table, ZERO log)
@@ -548,7 +674,8 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         plaque.AddChild(plaqueBox);
 
         plaqueBox.AddChild(ThingsMinigameUiTheme.MakeVanillaPlaqueBody(
-            ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.rules"),
+            $"{ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.rules")}\n\n" +
+            $"[color=#f2da8a]{ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.controlsHint")}[/color]",
             _bodyFont,
             fontSize: 18));
 
@@ -614,7 +741,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         if (string.IsNullOrEmpty(key) || key.EndsWith("Ready") || key.EndsWith("Dropping") || key.EndsWith("Finished"))
             return;
 
-        Vector2 pos = new(Math.Clamp(_minigame.CraneX, 110f, 520f), Math.Clamp(_minigame.CraneY - 30f, 110f, 440f));
+        Vector2 pos = new(Math.Clamp(_minigame.EffectiveDropX, 110f, 520f), Math.Clamp(_minigame.CraneY - 30f, 110f, 440f));
         Color col = key.Contains("Slipped") || key.Contains("Miss")
             ? new Color("#ff9c94")
             : (key.Contains("Rare") ? new Color("#ffe568") : new Color("#f6e4a8"));

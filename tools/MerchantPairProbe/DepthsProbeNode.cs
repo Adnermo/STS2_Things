@@ -104,8 +104,10 @@ public partial class DepthsProbeNode : Node
             Assert(ModelDb.Event<ThingsRobberyFakeMerchant>().IsShared && ModelDb.Event<ThingsRobberyFakeMerchant>().LayoutType==EventLayoutType.Combat,
                 "Native shared combat event layout retained");
             Assert(ModelDb.Event<ThingsRobberyFakeMerchant>().CanonicalEncounter is ThingsRobberyFakeMerchantEncounter, "Event points to pair encounter");
-            Assert(ThingsRobberyFakeMerchant.StealDamage == 7 && ThingsRobberyFakeMerchant.GoldsCount == 45 && ThingsRobberyFakeMerchant.TrueRelicsCount == 1,
-                "Shifty Shop constants reflect 7 steal damage, 45 gold, and 1 true relic");
+            Assert(ThingsRobberyFakeMerchant.FakeRelicsCount == 2 && ThingsRobberyFakeMerchant.GoldsCount == 60,
+                "Shifty Shop constants reflect 2 fake relics and 60 gold");
+            Assert(!ModelDb.Event<ThingsRobberyFakeMerchant>().DynamicVars.ContainsKey("StealDamage"),
+                "Shifty Shop no longer declares StealDamage");
             System.Reflection.MethodInfo generateInitialOptions = typeof(EventModel).GetMethod("GenerateInitialOptions", BindingFlags.Instance | BindingFlags.NonPublic)!;
             foreach(string lang in new[]{"zhs","eng"})
             {
@@ -114,18 +116,45 @@ public partial class DepthsProbeNode : Node
                 Assert(model.InitialDescription.GetFormattedText().Contains(lang=="zhs"?"两名":"Two merchants"), "Pair introductory text");
                 var mutableEvent = (ThingsRobberyFakeMerchant)model.ToMutable();
                 var initialOptions = (IReadOnlyList<EventOption>)generateInitialOptions.Invoke(mutableEvent, null)!;
-                Assert(initialOptions.Count == 4 && initialOptions.Select(o => o.TextKey).SequenceEqual(new[]
+                Assert(initialOptions.Count == 2 && initialOptions.Select(o => o.TextKey).SequenceEqual(new[]
                 {
-                    "THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.TAKERELICS",
-                    "THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.TAKEGOLDS",
                     "THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.BEGINFIGHT",
-                    "THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.LEAVE",
-                }), $"Shifty Shop exposes 4 options ({lang})");
+                    "THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.TAKEGOLDS",
+                }), $"Shifty Shop exposes 2 merged options (BEGINFIGHT, TAKEGOLDS) ({lang})");
                 var desc=new LocString("events","THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.options.BEGINFIGHT.description");
                 model.DynamicVars.AddTo(desc);
-                Assert(desc.GetFormattedText().Contains(lang=="zhs"?"两名":"2 Fake Merchants"), "Battle option advertises both enemies");
+                string formattedDesc = desc.GetFormattedText();
+                Assert(formattedDesc.Contains(lang=="zhs"?"两名":"2 Fake Merchants") && formattedDesc.Contains("2"),
+                    "Battle option advertises both enemies and 2 counterfeit relics");
                 var split=new LocString("events","THINGS_CUTTING_IT_CLOSE.pages.IMPROVISE.selectionScreenPrompt").GetFormattedText();
                 Assert(!split.Contains(lang=="zhs"?"技能":"Skill"), "Attack-only selection text");
+            }
+            {
+                var settleParty = new List<Player> { Player.CreateForNewRun<Ironclad>(UnlockState.all, 1UL) };
+                var settleRun = ProbeRuntimeApi.CreateForNewRun(settleParty, ActModel.GetDefaultList().Select(a => a.ToMutable()).ToList(), [], GameMode.Standard, 0, "merchant-settle");
+                typeof(RunManager).GetProperty("State", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(RunManager.Instance, settleRun);
+                typeof(RunManager).GetProperty("NetService")!.SetValue(RunManager.Instance, new NetSingleplayerGameService());
+                typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(0));
+                LocalContext.NetId = settleParty[0].NetId;
+                Player p = settleParty[0];
+                p.Creature.SetCurrentHpInternal(1m);
+                int gold0 = p.Gold;
+                System.Reflection.PropertyInfo ownerProp = typeof(EventModel).GetProperty("Owner", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+
+                var takeGoldEvent = (ThingsRobberyFakeMerchant)ModelDb.Event<ThingsRobberyFakeMerchant>().ToMutable();
+                ownerProp.SetValue(takeGoldEvent, p);
+                var goldOptions = (IReadOnlyList<EventOption>)generateInitialOptions.Invoke(takeGoldEvent, null)!;
+                await goldOptions[1].Chosen();
+                Assert(takeGoldEvent.IsFinished && !p.Creature.IsDead && p.Creature.CurrentHp == 1 && p.Gold == gold0 + ThingsRobberyFakeMerchant.GoldsCount,
+                    "TAKEGOLDS grants +60 Gold with 0 HP damage");
+
+                var fightStageEvent = (ThingsRobberyFakeMerchant)ModelDb.Event<ThingsRobberyFakeMerchant>().ToMutable();
+                ownerProp.SetValue(fightStageEvent, p);
+                var fightOptions = (IReadOnlyList<EventOption>)generateInitialOptions.Invoke(fightStageEvent, null)!;
+                await fightOptions[0].Chosen();
+                Assert(!fightStageEvent.IsFinished && fightStageEvent.CurrentOptions.Count == 1
+                    && fightStageEvent.CurrentOptions[0].TextKey == "THE_LANTERN_KEY.pages.KEEP_THE_KEY.options.FIGHT",
+                    "BEGINFIGHT transitions to native Lantern Key FIGHT confirmation option");
             }
             var output=System.Environment.GetEnvironmentVariable("THINGS_PROBE_OUTPUT")!;
             File.WriteAllText(Path.Combine(output,"report.json"),JsonSerializer.Serialize(new

@@ -9,15 +9,13 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
 
 public sealed class ThingsNarrowGate : ThingsEventModel
 {
-    public const int SqueezeDamage = 7;
-    public const int RerollCost = 35;
+    public const int RerollCost = 25;
     public const int CandidateCount = 3;
     private CardModel[]? _candidates;
     private HashSet<CardModel> _seenCandidates = [];
@@ -41,15 +39,13 @@ public sealed class ThingsNarrowGate : ThingsEventModel
     }
     private CardModel[] Removable => EventOwner.Deck.Cards.Count > 1
         ? EventOwner.Deck.Cards.Where(card => card.IsRemovable).ToArray() : Array.Empty<CardModel>();
-    private bool CanRemove => Candidates.Any(card => Removable.Contains(card));
     private bool HasAlternatives => Removable.Any(card => !_seenCandidates.Contains(card));
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
-        [new GoldVar(RerollCost), new DamageVar("SqueezeDamage", SqueezeDamage, ValueProp.Unblockable | ValueProp.Unpowered), new DynamicVar("Candidates", CandidateCount)];
+        [new GoldVar(RerollCost), new DynamicVar("Candidates", CandidateCount)];
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
             !player.Creature.IsDead
-            && player.Creature.CurrentHp > SqueezeDamage
             && player.Deck.Cards.Count > 1
             && player.Deck.Cards.Any(card => card.IsRemovable));
     public override IEnumerable<LocString> GameInfoOptions
@@ -97,21 +93,13 @@ public sealed class ThingsNarrowGate : ThingsEventModel
                 title.Add("Card", card.Title);
                 description.Add("Card", card.Title);
                 options.Add(new EventOption(this, () => RemoveCard(card), title, description, key,
-                    [HoverTipFactory.FromCard(card)]).ThatDoesDamage(SqueezeDamage).ThatHasDynamicTitle());
-            }
-            else if (i == 0 && !CanRemove)
-            {
-                // An empty/one-card deck must still have a way to finish.
-                options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+                    [HoverTipFactory.FromCard(card)]).ThatHasDynamicTitle());
             }
             else options.Add(new EventOption(this, null, InitialOptionKey("REMOVE_LOCKED")));
         }
         // Retain this position even when fewer than three cards are eligible.
         options.Add(new EventOption(this, reroll == "REROLL" ? Reroll : null, InitialOptionKey(reroll)));
-        if (CanRemove && EventOwner.Creature.CurrentHp <= SqueezeDamage)
-        {
-            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
-        }
+        options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
         return options;
     }
 
@@ -124,12 +112,6 @@ public sealed class ThingsNarrowGate : ThingsEventModel
             return;
         }
         _settling = true;
-        await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, SqueezeDamage);
-        if (EventOwner.Creature.IsDead)
-        {
-            SetEventFinished(L10NLookup("THINGS_NARROW_GATE.pages.REMOVED.loss"));
-            return;
-        }
         await CardPileCmd.RemoveFromDeck(card);
         SetEventFinished(L10NLookup("THINGS_NARROW_GATE.pages.REMOVED.description"));
     }

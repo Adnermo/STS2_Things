@@ -21,6 +21,7 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Models.Relics;
@@ -291,12 +292,24 @@ public partial class DepthsProbeNode : Node
                 AssertTextClean(opt.Title.GetFormattedText(), $"RC opt title {opt.Title.LocEntryKey} ({lang})");
                 AssertTextClean(opt.Description.GetFormattedText(), $"RC opt desc {opt.Description.LocEntryKey} ({lang})");
             }
-            foreach (string optKey in new[] { "RECEIPT_OWNED", "RECEIPT_LOW_HP", "VIEWFINDER_OWNED", "RUMMAGE_LOCKED" })
+            AssertTextClean(FormatEventLoc(counter, "THINGS_RETURNS_COUNTER.viewfinderPrompt"),
+                $"RC viewfinderPrompt ({lang})");
+            foreach (string optKey in new[]
+            {
+                "RECEIPT", "RECEIPT_OWNED", "RECEIPT_LOW_HP",
+                "VIEWFINDER", "VIEWFINDER_GOLD", "VIEWFINDER_NO_GOLD", "VIEWFINDER_OWNED",
+                "RUMMAGE", "RUMMAGE_LOCKED", "LEAVE",
+            })
             {
                 AssertTextClean(FormatEventLoc(counter, $"THINGS_RETURNS_COUNTER.pages.INITIAL.options.{optKey}.title"), $"RC {optKey}.title ({lang})");
                 AssertTextClean(FormatEventLoc(counter, $"THINGS_RETURNS_COUNTER.pages.INITIAL.options.{optKey}.description"), $"RC {optKey}.desc ({lang})");
             }
-            foreach (string pageKey in new[] { "RECEIPT.description", "RECEIPT.loss", "VIEWFINDER.description", "VIEWFINDER.loss", "RUMMAGE.description", "LEAVE.description" })
+            foreach (string pageKey in new[]
+            {
+                "RECEIPT.description", "RECEIPT.loss",
+                "VIEWFINDER.description", "VIEWFINDER_GOLD.description",
+                "RUMMAGE.description", "LEAVE.description",
+            })
             {
                 AssertTextClean(FormatEventLoc(counter, $"THINGS_RETURNS_COUNTER.pages.{pageKey}"), $"RC page {pageKey} ({lang})");
             }
@@ -376,27 +389,89 @@ public partial class DepthsProbeNode : Node
         Assert(evLow.CurrentOptions[0].IsLocked && evLow.CurrentOptions[0].Title.LocEntryKey.Contains("RECEIPT_LOW_HP"),
             "MaxHp <= 6 locks ReturnReceipt option 0");
 
-        // Case 3: Take Viewfinder (damage + relic), plus lethal Viewfinder (.loss, no relic)
-        RunState runVf = SetupTestRun("rc-viewfinder");
-        Player pVf = runVf.Players[0];
+        // Case 3a: Take Viewfinder by returning 1 non-Basic card (cancelable, excludes Basic/Curse, 0 HP & 0 Gold cost)
+        RunState runVfCard = SetupTestRun("rc-viewfinder-card");
+        Player pVf = runVfCard.Players[0];
+        pVf.Gold = 10; // < ViewfinderFallbackGold, yet returnable non-Basic card unlocks VIEWFINDER
+        CardModel nonBasic = runVfCard.CreateCard<PommelStrike>(pVf);
+        CardModel curseCard = runVfCard.CreateCard<Injury>(pVf);
+        await CardPileCmd.Add([nonBasic, curseCard], PileType.Deck);
         int hpBeforeVf = pVf.Creature.CurrentHp;
-        var evVf = BeginEventForPlayer<ThingsReturnsCounter>(pVf, runVf);
-        await evVf.CurrentOptions[1].Chosen();
-        Assert(pVf.Creature.CurrentHp == hpBeforeVf - ThingsReturnsCounter.ViewfinderDamage, "Viewfinder deals 10 dmg");
-        Assert(pVf.GetRelic<ThingsNarrowViewfinder>() != null, "Obtained ThingsNarrowViewfinder");
+        int goldBeforeVf = pVf.Gold;
+        var evVf = BeginEventForPlayer<ThingsReturnsCounter>(pVf, runVfCard);
+        Assert(!evVf.CurrentOptions[1].IsLocked
+               && evVf.CurrentOptions[1].Title.LocEntryKey.EndsWith(".VIEWFINDER.title"),
+            "Non-Basic returnable card unlocks VIEWFINDER option even with < 45 Gold");
 
-        var evVfOwned = BeginEventForPlayer<ThingsReturnsCounter>(pVf, runVf);
+        var vfCancelSelector = new ProbeCardSelector(pickIndex: -1);
+        using (ProbeRuntimeApi.UseSelector(vfCancelSelector))
+        {
+            await evVf.CurrentOptions[1].Chosen();
+        }
+        Assert(!evVf.IsFinished && pVf.Deck.Cards.Contains(nonBasic) && pVf.GetRelic<ThingsNarrowViewfinder>() == null,
+            "Canceling VIEWFINDER returns to INITIAL without removing card or granting relic");
+        Assert(vfCancelSelector.LastOffered.Contains(nonBasic)
+               && vfCancelSelector.LastOffered.All(c =>
+                   c.Rarity != CardRarity.Basic
+                   && c.Type != CardType.Curse
+                   && c.Type != CardType.Status
+                   && c.Type != CardType.Quest),
+            "VIEWFINDER selector offers returnable non-Basic cards and excludes Basic/Curse/Status/Quest");
+
+        var vfPickSelector = new ProbeCardSelector(pickIndex: 0);
+        using (ProbeRuntimeApi.UseSelector(vfPickSelector))
+        {
+            await evVf.CurrentOptions[1].Chosen();
+        }
+        Assert(evVf.IsFinished, "VIEWFINDER card return finishes event");
+        Assert(!pVf.Deck.Cards.Contains(nonBasic), "VIEWFINDER removes chosen non-Basic card from Deck");
+        Assert(pVf.Creature.CurrentHp == hpBeforeVf && pVf.Gold == goldBeforeVf,
+            "VIEWFINDER card return costs 0 HP and 0 Gold");
+        Assert(pVf.GetRelic<ThingsNarrowViewfinder>() != null, "Obtained ThingsNarrowViewfinder via card return");
+
+        var evVfOwned = BeginEventForPlayer<ThingsReturnsCounter>(pVf, runVfCard);
         Assert(evVfOwned.CurrentOptions[1].IsLocked && evVfOwned.CurrentOptions[1].Title.LocEntryKey.Contains("VIEWFINDER_OWNED"),
             "Owning NarrowViewfinder locks option 1");
 
-        RunState runLethal = SetupTestRun("rc-viewfinder-lethal");
-        Player pLethal = runLethal.Players[0];
-        pLethal.Creature.SetCurrentHpInternal(8);
-        var evLethal = BeginEventForPlayer<ThingsReturnsCounter>(pLethal, runLethal);
-        await evLethal.CurrentOptions[1].Chosen();
-        Assert(pLethal.Creature.IsDead, "10 dmg kills 8 HP owner");
-        Assert(pLethal.GetRelic<ThingsNarrowViewfinder>() == null, "Lethal Viewfinder does not grant relic");
-        Assert(evLethal.IsFinished, "Lethal Viewfinder finishes with loss page");
+        // Case 3b: Viewfinder fallback when deck has only Basic cards (VIEWFINDER_NO_GOLD < 45G, VIEWFINDER_GOLD >= 45G)
+        RunState runVfGold = SetupTestRun("rc-viewfinder-gold");
+        Player pVfGold = runVfGold.Players[0];
+        pVfGold.Gold = ThingsReturnsCounter.ViewfinderFallbackGold - 1;
+        var evVfNoGold = BeginEventForPlayer<ThingsReturnsCounter>(pVfGold, runVfGold);
+        Assert(evVfNoGold.CurrentOptions[1].IsLocked && evVfNoGold.CurrentOptions[1].Title.LocEntryKey.Contains("VIEWFINDER_NO_GOLD"),
+            $"Starter Basic-only deck with Gold < {ThingsReturnsCounter.ViewfinderFallbackGold} locks option 1 with VIEWFINDER_NO_GOLD");
+
+        pVfGold.Gold = 60;
+        pVfGold.Creature.SetCurrentHpInternal(1);
+        var evVfGold = BeginEventForPlayer<ThingsReturnsCounter>(pVfGold, runVfGold);
+        Assert(!evVfGold.CurrentOptions[1].IsLocked && evVfGold.CurrentOptions[1].Title.LocEntryKey.Contains("VIEWFINDER_GOLD"),
+            $"Starter Basic-only deck with Gold >= {ThingsReturnsCounter.ViewfinderFallbackGold} shows VIEWFINDER_GOLD");
+        await evVfGold.CurrentOptions[1].Chosen();
+        Assert(evVfGold.IsFinished, "VIEWFINDER_GOLD finishes event");
+        Assert(pVfGold.Gold == 60 - ThingsReturnsCounter.ViewfinderFallbackGold,
+            $"VIEWFINDER_GOLD spends {ThingsReturnsCounter.ViewfinderFallbackGold} Gold");
+        Assert(!pVfGold.Creature.IsDead && pVfGold.Creature.CurrentHp == 1,
+            "VIEWFINDER_GOLD deals 0 HP damage (safe at 1 HP)");
+        Assert(pVfGold.GetRelic<ThingsNarrowViewfinder>() != null,
+            "Obtained ThingsNarrowViewfinder via VIEWFINDER_GOLD fallback");
+
+        // Case 3c: IsAllowed gates (low MaxHP/Gold/Basic-only blocked, non-Basic unlocks, owning both relics blocks)
+        RunState runGate = SetupTestRun("rc-isallowed");
+        Player pGate = runGate.Players[0];
+        pGate.Creature.SetMaxHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
+        pGate.Creature.SetCurrentHpInternal(1);
+        pGate.Gold = ThingsReturnsCounter.RummageCost - 1;
+        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
+            "ReturnsCounter IsAllowed blocks when MaxHP <= 6, Gold < 40, and no non-Basic returnable card");
+        CardModel gateCard = runGate.CreateCard<PommelStrike>(pGate);
+        await CardPileCmd.Add(gateCard, PileType.Deck);
+        Assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
+            "ReturnsCounter IsAllowed allows when player has a returnable non-Basic card even at low MaxHP and low Gold");
+        ObtainRelicSync(ModelDb.Relic<ThingsReturnReceipt>(), pGate);
+        ObtainRelicSync(ModelDb.Relic<ThingsNarrowViewfinder>(), pGate);
+        pGate.Gold = 200;
+        Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runGate),
+            "ReturnsCounter IsAllowed blocks when player already owns both ReturnReceipt and NarrowViewfinder");
 
         // Case 4: Rummage locked under 40G, Skip preserves gold & candidates, Choose deducts 40G and adds Upgraded+Enchanted card
         RunState runRum = SetupTestRun("rc-rummage");

@@ -13,7 +13,6 @@ using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 
@@ -22,9 +21,8 @@ namespace STS2_Things.Events;
 /// <summary>A personal, previewed Uncommon exchange, sale, or card reforge using native rules.</summary>
 public sealed class ThingsRelicWorkshop : ThingsEventModel
 {
-    public const int TradeCost = 65;
-    public const int SaleGold = 150;
-    public const int ReforgeDamage = 8;
+    public const int TradeCost = 50;
+    public const int SaleGold = 180;
     private const int PageSize = 3;
     private RelicModel? _offer;
     private bool _settling;
@@ -43,7 +41,6 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new GoldVar(TradeCost), new IntVar("SaleGold", SaleGold),
-        new DamageVar("ReforgeDamage", ReforgeDamage, ValueProp.Unblockable | ValueProp.Unpowered),
         new LocalizedStringVar("Offer", static owner =>
             owner is ThingsRelicWorkshop { _offer: { } r }
                 ? r.Title.GetFormattedText()
@@ -53,9 +50,10 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(player =>
             !player.Creature.IsDead
-            && player.Relics.Any(relic => relic.IsTradable));
+            && (player.Relics.Any(relic => relic.IsTradable)
+                || player.Deck.Cards.Any(CanTransform)));
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "TRADE", "SELL", "REFORGE");
+        DepthsEventDefaults.DescribeOptions(this, "TRADE", "SELL", "REFORGE", "LEAVE");
 
     public override void OnRoomEnter()
     {
@@ -106,16 +104,13 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
         {
             tradeOption,
             sellOption,
-            HasTransformableCard
-                ? new EventOption(this, ReforgeCard, InitialOptionKey("REFORGE"),
-                    HoverTipFactory.Static(StaticHoverTip.Transform))
-                    .ThatDoesDamage(ReforgeDamage)
-                : new EventOption(this, Leave, InitialOptionKey("LEAVE")),
         };
-        if (!canSell && HasTransformableCard && EventOwner.Creature.CurrentHp <= ReforgeDamage)
+        if (HasTransformableCard)
         {
-            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+            options.Add(new EventOption(this, ReforgeCard, InitialOptionKey("REFORGE"),
+                HoverTipFactory.Static(StaticHoverTip.Transform)));
         }
+        options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
         return options;
     }
 
@@ -190,12 +185,6 @@ public sealed class ThingsRelicWorkshop : ThingsEventModel
         {
             _settling = false;
             await Back();
-            return;
-        }
-        await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, ReforgeDamage);
-        if (EventOwner.Creature.IsDead)
-        {
-            SetEventFinished(L10NLookup("THINGS_RELIC_WORKSHOP.pages.REFORGE.loss"));
             return;
         }
         await CardCmd.TransformToRandom(selected, Rng, CardPreviewStyle.EventLayout);

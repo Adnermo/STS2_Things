@@ -6,7 +6,7 @@
 
 原创第二章「深处」 · 8 位专属 Boss · 38 个跨章节事件与 5 款联机小游戏 · 单包双版本零依赖运行
 
-[![Version](https://img.shields.io/badge/Version-v2.0.12-2e7d32?style=flat-square)](https://github.com/adnermo/STS2_Things/releases)
+[![Version](https://img.shields.io/badge/Version-v2.0.13-2e7d32?style=flat-square)](https://github.com/adnermo/STS2_Things/releases)
 [![STS2 Support](https://img.shields.io/badge/STS2-v0.111.0%20%7C%20v0.111.1%20%7C%20v0.114.0%20Beta-1565c0?style=flat-square)](docs/DUAL_VERSION_SUPPORT.md)
 [![Steam Workshop](https://img.shields.io/badge/Steam-Workshop-1b2838?style=flat-square&logo=steam)](https://steamcommunity.com/sharedfiles/filedetails/?id=3747607944)
 [![Direct Mirror](https://img.shields.io/badge/国内直链-网盘下载-00838f?style=flat-square)](https://pan.adnermo.online/STS2_Things/latest)
@@ -102,7 +102,7 @@ mods/
 | **跨章节事件** | **38 个** | 包含 **5 款联机同步小游戏**（古藤刻痕盘、古林落籽盘、暗渠货栅、蚌口夹珍、铜鼎争宝）及 33 个覆盖一至三章的策略事件（如对齐之屋、影子寄存处、收音井、礼貌的洞胃、菌根借贷所、还没烧起来的火、过载接线亭、记仇的贩卖机等） |
 | **扩展卡牌** | **12 张** | 包含 **5 张可独立开关的自制职业牌**（对撞、再利用、异鱼症、追忆、整顿）与 7 张遭遇/事件衍生卡牌 |
 | **专属遗物** | **15 件** | 包含事件专属遗物、涅奥起始遗物与急速模式「琐事遗物」专属货架 |
-| **卡牌附魔** | **4 种** | **消散**（获得虚无）、**分裂**（费用与数值减半）、**过载**（耗能 -1，打出失血）、**配重**（耗能 +1，攻防翻倍） |
+| **卡牌附魔** | **5 种** | **消散**（获得虚无）、**分裂**（费用与数值减半）、**过载**（耗能 -1，打出失血）、**配重**（耗能 +1，攻防翻倍）、**伪劣认证**（每场战斗首次打出前拥有固有与保留） |
 | **地图与商店** | **2 项** | **地图横路**（每幕最多 3 条，第一至三幕 50 / 100 / 150 金币，多人每人支付、全队共享）与 **商人猜拳砍价** |
 
 ---

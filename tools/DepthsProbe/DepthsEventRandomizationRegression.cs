@@ -3,7 +3,6 @@ using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
@@ -317,21 +316,21 @@ internal static class DepthsEventRandomizationRegression
 
             // 4) Mid-act temporary IsAllowed dip -> fallback -> recovery -> exhaustion without repeating fallback.
             SetOnlyDepthsEventsEnabled(
-                ThingsModConfig.EventShadowCloakroomEnabled,
-                ThingsModConfig.EventWallCrackLedgerEnabled);
+                ThingsModConfig.EventBitingChestEnabled,
+                ThingsModConfig.EventSiltWinchEnabled);
             RunState dipRun = CreateRun("depths-dip-recover");
             Player dipPlayer = dipRun.Players[0];
             ThingsDepths dipDepths = (ThingsDepths)dipRun.Act;
             dipDepths.GenerateRooms(dipRun.Rng.UpFront, UnlockState.all, isMultiplayer: false);
 
             dipPlayer.Gold = 0;
-            dipPlayer.Creature.SetCurrentHpInternal(5m);
+            dipPlayer.Creature.SetCurrentHpInternal(ThingsSiltWinch.Pull1FallbackDamage);
             EventModel dipFallback1 = dipDepths.PullNextEvent(dipRun);
             dipDepths.MarkRoomVisited(RoomType.Event);
             assert(IsBaseGameEvent(dipFallback1),
                 $"When all Depths mod events are temporarily disallowed, PullNextEvent falls back to vanilla (got {dipFallback1.Id.Entry}).");
 
-            dipPlayer.Gold = ThingsShadowCloakroom.DepositCost;
+            dipPlayer.Gold = ThingsBitingChest.WedgeGoldCost;
             dipPlayer.Creature.SetCurrentHpInternal(dipPlayer.Creature.MaxHp);
             EventModel recovered1 = dipDepths.PullNextEvent(dipRun);
             dipDepths.MarkRoomVisited(RoomType.Event);
@@ -339,8 +338,8 @@ internal static class DepthsEventRandomizationRegression
             dipDepths.MarkRoomVisited(RoomType.Event);
             HashSet<ModelId> dipModIds =
             [
-                ModelDb.Event<ThingsShadowCloakroom>().Id,
-                ModelDb.Event<ThingsWallCrackLedger>().Id,
+                ModelDb.Event<ThingsBitingChest>().Id,
+                ModelDb.Event<ThingsSiltWinch>().Id,
             ];
             assert(dipModIds.SetEquals([recovered1.Id, recovered2.Id]),
                 "Once mod events become allowed again, Depths prioritizes unvisited mod events over fallback events.");
@@ -357,101 +356,101 @@ internal static class DepthsEventRandomizationRegression
 
     private static void VerifyRelaxedIsAllowedGates(Action<bool, string> assert)
     {
-        // 1) ThingsWallCrackLedger: qualifies if CurrentHp > LoanDamage (8) OR owns tradable Uncommon/Rare relic.
+        // 1) ThingsWallCrackLedger: any living player qualifies (SIGN_LOAN and SHOVE_BACK deal 0 damage).
         RunState ledgerRun = CreateRun("gate-ledger-relaxed");
         Player ledgerPlayer = ledgerRun.Players[0];
         assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(ledgerRun),
             "ThingsWallCrackLedger allows full-HP player without Uncommon/Rare relic (SIGN_LOAN works).");
-        ledgerPlayer.Creature.SetCurrentHpInternal(ThingsWallCrackLedger.LoanDamage);
-        assert(!ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(ledgerRun),
-            "ThingsWallCrackLedger rejects HP <= 8 when player has no pawnable relic (would force death).");
-        RelicModel pawnRelic = ModelDb.AllRelics
-            .First(r => r.IsTradable && r.Rarity == RelicRarity.Rare && r.IsAllowed(ledgerRun))
-            .ToMutable();
-        ledgerPlayer.AddRelicInternal(pawnRelic);
+        ledgerPlayer.Creature.SetCurrentHpInternal(1m);
         assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(ledgerRun),
-            "ThingsWallCrackLedger allows low-HP player holding a tradable Rare/Uncommon relic (PAWN_RELIC heals to full).");
+            "ThingsWallCrackLedger allows 1-HP player without pawnable relic (SIGN_LOAN and SHOVE_BACK deal 0 damage).");
+        ledgerPlayer.Creature.SetCurrentHpInternal(0m);
+        assert(!ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(ledgerRun),
+            "ThingsWallCrackLedger rejects when all players are dead.");
 
-        // 2) ThingsReturnsCounter: any of RECEIPT, VIEWFINDER, or RUMMAGE qualifies.
+        // 2) ThingsReturnsCounter: any of RECEIPT (MaxHP > 6), VIEWFINDER (non-Basic removable card or Gold >= 45), or RUMMAGE (Gold >= 40) qualifies unless both relics are owned.
         RunState returnsRun = CreateRun("gate-returns-relaxed");
         Player returnsPlayer = returnsRun.Players[0];
         returnsPlayer.Gold = 0;
         assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRun),
-            "ThingsReturnsCounter allows 0 Gold with full HP/MaxHP (RECEIPT/VIEWFINDER work).");
+            "ThingsReturnsCounter allows 0 Gold with full MaxHP (RECEIPT works).");
         returnsPlayer.Creature.SetMaxHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
         returnsPlayer.Creature.SetCurrentHpInternal(ThingsReturnsCounter.ReceiptMaxHpLoss);
         returnsPlayer.Gold = ThingsReturnsCounter.RummageCost - 1;
         assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRun),
-            "ThingsReturnsCounter rejects when MaxHP <= 6, HP <= 10, and Gold < 40.");
+            $"ThingsReturnsCounter rejects when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, deck has only Basic cards, and Gold < {ThingsReturnsCounter.RummageCost}.");
         returnsPlayer.Gold = ThingsReturnsCounter.RummageCost;
         assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRun),
-            "ThingsReturnsCounter allows Gold >= 40 even when HP/MaxHP are too low for relic branches (RUMMAGE works).");
+            $"ThingsReturnsCounter allows Gold >= {ThingsReturnsCounter.RummageCost} even when MaxHP is too low for RECEIPT (RUMMAGE works).");
+        returnsPlayer.Gold = 0;
+        returnsPlayer.Deck.AddInternal(returnsRun.CreateCard<Feed>(returnsPlayer));
+        assert(ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsRun),
+            "ThingsReturnsCounter allows 0 Gold and low MaxHP when deck holds a non-Basic removable card (VIEWFINDER works).");
 
         RunState returnsOwnedRun = CreateRun("gate-returns-owned");
         Player returnsOwnedPlayer = returnsOwnedRun.Players[0];
-        returnsOwnedPlayer.Gold = 0;
+        returnsOwnedPlayer.Gold = ThingsReturnsCounter.RummageCost;
         returnsOwnedPlayer.AddRelicInternal(ModelDb.Relic<ThingsReturnReceipt>().ToMutable());
         returnsOwnedPlayer.AddRelicInternal(ModelDb.Relic<ThingsNarrowViewfinder>().ToMutable());
         assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(returnsOwnedRun),
-            "ThingsReturnsCounter rejects player owning both relics with Gold < 40.");
+            "ThingsReturnsCounter rejects player who already owns both signature relics.");
 
-        // 3) ThingsGildedPress: (MaxHp > SealMaxHpLoss (8) && RoyallyApproved target) || (Gold >= MoldGoldCost (75) && Clone target).
+        // 3) ThingsGildedPress: (MaxHp > SealMaxHpLoss (7) && Gold >= SealGoldCost (100) && RoyallyApproved target) || (Gold >= MoldGoldCost (55) && CounterfeitApproval target).
         RunState pressRun = CreateRun("gate-press-relaxed");
         Player pressPlayer = pressRun.Players[0];
-        pressPlayer.Gold = 0;
-        assert(ModelDb.Event<ThingsGildedPress>().IsAllowed(pressRun),
-            $"ThingsGildedPress allows 0 Gold when MaxHP > {ThingsGildedPress.SealMaxHpLoss} with a RoyallyApproved target (SEAL works).");
-        pressPlayer.Creature.SetMaxHpInternal(ThingsGildedPress.SealMaxHpLoss);
-        pressPlayer.Creature.SetCurrentHpInternal(ThingsGildedPress.SealMaxHpLoss);
         pressPlayer.Gold = ThingsGildedPress.MoldGoldCost - 1;
         assert(!ModelDb.Event<ThingsGildedPress>().IsAllowed(pressRun),
-            $"ThingsGildedPress rejects when MaxHP <= {ThingsGildedPress.SealMaxHpLoss} and Gold < {ThingsGildedPress.MoldGoldCost}.");
+            $"ThingsGildedPress rejects when Gold < {ThingsGildedPress.MoldGoldCost} (neither SEAL nor WAX_MOLD affordable).");
+        pressPlayer.Creature.SetMaxHpInternal(ThingsGildedPress.SealMaxHpLoss);
+        pressPlayer.Creature.SetCurrentHpInternal(ThingsGildedPress.SealMaxHpLoss);
         pressPlayer.Gold = ThingsGildedPress.MoldGoldCost;
         assert(ModelDb.Event<ThingsGildedPress>().IsAllowed(pressRun),
-            $"ThingsGildedPress allows Gold >= {ThingsGildedPress.MoldGoldCost} with a Clone target even when MaxHP <= {ThingsGildedPress.SealMaxHpLoss} (WAX_MOLD works).");
+            $"ThingsGildedPress allows Gold >= {ThingsGildedPress.MoldGoldCost} with a CounterfeitApproval target even when MaxHP <= {ThingsGildedPress.SealMaxHpLoss} (WAX_MOLD works).");
 
-        // 4) ThingsSilveredGallery: (CurrentHp > 16 && cloneable) || (Gold >= 95 && upgraded removable && rare relic).
+        // 4) ThingsSilveredGallery: cloneable card (DUPLICATE costs Shame, 0 HP) || (Gold >= PawnGoldCost (75) && upgraded removable && rare relic).
         RunState galleryRun = CreateRun("gate-gallery-relaxed");
         Player galleryPlayer = galleryRun.Players[0];
         galleryPlayer.Gold = 0;
         galleryPlayer.Deck.AddInternal(galleryRun.CreateCard<Feed>(galleryPlayer));
-        galleryPlayer.Creature.SetCurrentHpInternal(ThingsSilveredGallery.DuplicateDamage + 1);
+        galleryPlayer.Creature.SetCurrentHpInternal(1m);
         assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(galleryRun),
-            "ThingsSilveredGallery allows 0 Gold when HP > 16 with cloneable Rare card (DUPLICATE works).");
-        galleryPlayer.Creature.SetCurrentHpInternal(ThingsSilveredGallery.DuplicateDamage);
-        assert(!ModelDb.Event<ThingsSilveredGallery>().IsAllowed(galleryRun),
-            "ThingsSilveredGallery rejects 0 Gold with HP <= 16.");
+            "ThingsSilveredGallery allows 0 Gold and 1 HP with a cloneable card (DUPLICATE costs Shame, 0 HP).");
+        galleryPlayer.Deck.Clear(silent: true);
         galleryPlayer.Gold = ThingsSilveredGallery.PawnGoldCost;
         assert(!ModelDb.Event<ThingsSilveredGallery>().IsAllowed(galleryRun),
-            "ThingsSilveredGallery rejects Gold >= 95 with HP <= 16 when no upgraded removable card exists.");
-        CardCmd.Upgrade(galleryPlayer.Deck.Cards.First(c => c.IsUpgradable && c.IsRemovable));
-        assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(galleryRun),
-            "ThingsSilveredGallery allows Gold >= 95 + upgraded removable card even when HP <= 16 (PAWN works).");
+            "ThingsSilveredGallery rejects empty deck with no cloneable or pawnable cards.");
 
-        // 5) ThingsGrudgeVendingMachine: Gold >= CoinCost (55) || CurrentHp > Kick1Damage (6).
+        // 5) ThingsGrudgeVendingMachine (any living player; 0 HP kicks) & ThingsSiltWinch (Gold >= 30 || CurrentHp > 5).
         RunState vendingRun = CreateRun("gate-vending-relaxed");
         Player vendingPlayer = vendingRun.Players[0];
         vendingPlayer.Gold = 0;
-        vendingPlayer.Creature.SetCurrentHpInternal(ThingsGrudgeVendingMachine.Kick1Damage + 1);
+        vendingPlayer.Creature.SetCurrentHpInternal(1m);
         assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(vendingRun),
-            $"ThingsGrudgeVendingMachine allows 0 Gold with HP > {ThingsGrudgeVendingMachine.Kick1Damage} (kick escalation works).");
-        vendingPlayer.Creature.SetCurrentHpInternal(ThingsGrudgeVendingMachine.Kick1Damage);
-        vendingPlayer.Gold = ThingsGrudgeVendingMachine.CoinCost - 1;
+            "ThingsGrudgeVendingMachine allows 0 Gold and 1 HP (Kick 1 and Coin Return deal 0 damage).");
+        vendingPlayer.Creature.SetCurrentHpInternal(0m);
         assert(!ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(vendingRun),
-            $"ThingsGrudgeVendingMachine rejects Gold < {ThingsGrudgeVendingMachine.CoinCost} and HP <= {ThingsGrudgeVendingMachine.Kick1Damage}.");
-        vendingPlayer.Gold = ThingsGrudgeVendingMachine.CoinCost;
-        assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(vendingRun),
-            $"ThingsGrudgeVendingMachine allows Gold >= {ThingsGrudgeVendingMachine.CoinCost} even when HP <= {ThingsGrudgeVendingMachine.Kick1Damage} (INSERT_COIN works).");
+            "ThingsGrudgeVendingMachine rejects when all players are dead.");
 
-        // 6) ThingsShadowCloakroom: no ticket && ((Gold >= DepositCost (45) && depositable) || (Gold >= SwapCost (70) && swappable)).
+        RunState winchRun = CreateRun("gate-winch-relaxed");
+        Player winchPlayer = winchRun.Players[0];
+        winchPlayer.Gold = 0;
+        winchPlayer.Creature.SetCurrentHpInternal(ThingsSiltWinch.Pull1FallbackDamage + 1);
+        assert(ModelDb.Event<ThingsSiltWinch>().IsAllowed(winchRun),
+            $"ThingsSiltWinch allows 0 Gold with HP > {ThingsSiltWinch.Pull1FallbackDamage} (HP fallback haul works).");
+        winchPlayer.Creature.SetCurrentHpInternal(ThingsSiltWinch.Pull1FallbackDamage);
+        winchPlayer.Gold = ThingsSiltWinch.Pull1GoldCost - 1;
+        assert(!ModelDb.Event<ThingsSiltWinch>().IsAllowed(winchRun),
+            $"ThingsSiltWinch rejects Gold < {ThingsSiltWinch.Pull1GoldCost} and HP <= {ThingsSiltWinch.Pull1FallbackDamage}.");
+        winchPlayer.Gold = ThingsSiltWinch.Pull1GoldCost;
+        assert(ModelDb.Event<ThingsSiltWinch>().IsAllowed(winchRun),
+            $"ThingsSiltWinch allows Gold >= {ThingsSiltWinch.Pull1GoldCost} even when HP <= {ThingsSiltWinch.Pull1FallbackDamage} (HAUL_1_GOLD works).");
+
+        // 6) ThingsShadowCloakroom: no ticket && (depositable || swappable); CLAIM_LOST makes 0 Gold allowed.
         RunState cloakRun = CreateRun("gate-cloakroom-relaxed");
         Player cloakPlayer = cloakRun.Players[0];
-        cloakPlayer.Gold = ThingsShadowCloakroom.DepositCost;
+        cloakPlayer.Gold = 0;
         assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
-            $"ThingsShadowCloakroom allows {ThingsShadowCloakroom.DepositCost} Gold with depositable card (DEPOSIT works).");
-        cloakPlayer.Gold = ThingsShadowCloakroom.DepositCost - 1;
-        assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
-            $"ThingsShadowCloakroom rejects Gold < {ThingsShadowCloakroom.DepositCost}.");
+            "ThingsShadowCloakroom allows 0 Gold when player lacks ticket and has a depositable/swappable card.");
         foreach (CardModel card in cloakPlayer.Deck.Cards)
         {
             if (card.IsUpgradable)
@@ -459,63 +458,68 @@ internal static class DepthsEventRandomizationRegression
                 CardCmd.Upgrade(card);
             }
         }
-        cloakPlayer.Gold = ThingsShadowCloakroom.DepositCost;
-        assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
-            $"ThingsShadowCloakroom rejects {ThingsShadowCloakroom.DepositCost} Gold when all cards are upgraded (no depositable card and Gold < {ThingsShadowCloakroom.SwapCost}).");
-        cloakPlayer.Gold = ThingsShadowCloakroom.SwapCost;
         assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
-            $"ThingsShadowCloakroom allows {ThingsShadowCloakroom.SwapCost} Gold when all cards are upgraded (SWAP_COAT works).");
+            "ThingsShadowCloakroom remains allowed when all cards are upgraded (swappable cards still qualify).");
+        cloakPlayer.Deck.Clear(silent: true);
+        assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
+            "ThingsShadowCloakroom rejects empty deck with no depositable or swappable cards.");
+        cloakPlayer.Deck.AddInternal(cloakRun.CreateCard<Feed>(cloakPlayer));
         cloakPlayer.AddRelicInternal(ModelDb.Relic<ThingsShadowClaimTicket>().ToMutable());
         assert(!ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(cloakRun),
             "ThingsShadowCloakroom rejects player who already holds ThingsShadowClaimTicket.");
+
         // 7) Multiplayer Players.Any relaxation: one eligible teammate allows event even when partner is 1 HP / 0 Gold / dead.
         RunState coopAnyRun = CreateRun("gate-coop-any", playerCount: 2);
-        coopAnyRun.Players[0].Gold = ThingsShadowCloakroom.DepositCost;
+        coopAnyRun.Players[0].Gold = ThingsSiltWinch.Pull1GoldCost;
         coopAnyRun.Players[1].Gold = 0;
         coopAnyRun.Players[1].Creature.SetCurrentHpInternal(1m);
-        assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(coopAnyRun),
-            "ThingsWallCrackLedger allows co-op party when one teammate has HP > 8 even if partner is at 1 HP.");
-        assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(coopAnyRun),
-            "ThingsShadowCloakroom allows co-op party when one teammate has >= 45 Gold even if partner has 0 Gold.");
+        assert(ModelDb.Event<ThingsSiltWinch>().IsAllowed(coopAnyRun),
+            "ThingsSiltWinch allows co-op party when one teammate qualifies even if partner has 0 Gold and 1 HP.");
+        assert(ModelDb.Event<ThingsBitingChest>().IsAllowed(coopAnyRun),
+            "ThingsBitingChest allows co-op party when one teammate qualifies even if partner has 0 Gold and 1 HP.");
         assert(ModelDb.Event<ThingsCrowdedWard>().IsAllowed(coopAnyRun),
             "ThingsCrowdedWard allows co-op party when one teammate is <= 75% HP even if partner is at full HP.");
+        coopAnyRun.Players[1].AddRelicInternal(ModelDb.Relic<ThingsShadowClaimTicket>().ToMutable());
+        assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(coopAnyRun),
+            "ThingsShadowCloakroom allows co-op party when one teammate lacks ThingsShadowClaimTicket even if partner holds one.");
         coopAnyRun.Players[1].Creature.SetCurrentHpInternal(0m);
-        assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(coopAnyRun),
-            "ThingsWallCrackLedger does not block living teammates when a partner is dead.");
-        coopAnyRun.Players[0].Creature.SetCurrentHpInternal(ThingsWallCrackLedger.LoanDamage);
-        assert(!ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(coopAnyRun),
-            "ThingsWallCrackLedger rejects co-op party when NO living teammate qualifies.");
+        assert(ModelDb.Event<ThingsSiltWinch>().IsAllowed(coopAnyRun),
+            "ThingsSiltWinch does not block living teammates when a partner is dead.");
+        coopAnyRun.Players[0].Gold = 0;
+        coopAnyRun.Players[0].Creature.SetCurrentHpInternal(ThingsSiltWinch.Pull1FallbackDamage);
+        assert(!ModelDb.Event<ThingsSiltWinch>().IsAllowed(coopAnyRun),
+            "ThingsSiltWinch rejects co-op party when NO living teammate qualifies.");
     }
 
     private static void VerifyThingsBackroomsAndUnlitFireGates(Action<bool, string> assert)
     {
-        // 1) ThingsBackrooms: solo rejects lethal 1-HP / 5-MaxHP (and 2-HP / 5-MaxHP); co-op uses Players.Any.
+        // 1) ThingsBackrooms: solo rejects lethal 1-HP / 2-MaxHP (and 2-HP / 2-MaxHP); co-op uses Players.Any.
         RunState lethalRun = CreateRun("gate-things-backrooms-lethal");
         Player lethalPlayer = lethalRun.Players[0];
         lethalPlayer.Creature.SetMaxHpInternal(ThingsBackrooms.RestMaxHpLoss);
         lethalPlayer.Creature.SetCurrentHpInternal(1m);
         assert(!ModelDb.Event<ThingsBackrooms>().IsAllowed(lethalRun),
-            "ThingsBackrooms rejects lethal 1-HP / 5-MaxHP solo player.");
+            $"ThingsBackrooms rejects lethal 1-HP / {ThingsBackrooms.RestMaxHpLoss}-MaxHP solo player.");
         lethalPlayer.Creature.SetCurrentHpInternal(ThingsBackrooms.FirstSearchDamage);
         assert(!ModelDb.Event<ThingsBackrooms>().IsAllowed(lethalRun),
-            "ThingsBackrooms rejects lethal 2-HP / 5-MaxHP solo player.");
+            $"ThingsBackrooms rejects lethal {ThingsBackrooms.FirstSearchDamage}-HP / {ThingsBackrooms.RestMaxHpLoss}-MaxHP solo player.");
+        lethalPlayer.Creature.SetMaxHpInternal(ThingsBackrooms.RestMaxHpLoss + 1);
         lethalPlayer.Creature.SetCurrentHpInternal(ThingsBackrooms.FirstSearchDamage + 1);
         assert(ModelDb.Event<ThingsBackrooms>().IsAllowed(lethalRun),
-            "ThingsBackrooms allows 3-HP / 5-MaxHP player (can survive first search).");
-        lethalPlayer.Creature.SetMaxHpInternal(ThingsBackrooms.RestMaxHpLoss + 1);
+            $"ThingsBackrooms allows {ThingsBackrooms.FirstSearchDamage + 1}-HP / {ThingsBackrooms.RestMaxHpLoss + 1}-MaxHP player (can survive first search).");
         lethalPlayer.Creature.SetCurrentHpInternal(1m);
         assert(ModelDb.Event<ThingsBackrooms>().IsAllowed(lethalRun),
-            "ThingsBackrooms allows 1-HP / 6-MaxHP player (REST is unlocked and non-lethal).");
+            $"ThingsBackrooms allows 1-HP / {ThingsBackrooms.RestMaxHpLoss + 1}-MaxHP player (REST is unlocked and non-lethal).");
 
         RunState coopLethalRun = CreateRun("gate-things-backrooms-coop", playerCount: 2);
         coopLethalRun.Players[1].Creature.SetMaxHpInternal(ThingsBackrooms.RestMaxHpLoss);
         coopLethalRun.Players[1].Creature.SetCurrentHpInternal(1m);
         assert(ModelDb.Event<ThingsBackrooms>().IsAllowed(coopLethalRun),
-            "ThingsBackrooms allows co-op party when one teammate qualifies (1-HP/5-MaxHP partner gets safe LEAVE fallback).");
+            $"ThingsBackrooms allows co-op party when one teammate qualifies (1-HP/{ThingsBackrooms.RestMaxHpLoss}-MaxHP partner gets safe LEAVE fallback).");
         coopLethalRun.Players[0].Creature.SetMaxHpInternal(ThingsBackrooms.RestMaxHpLoss);
         coopLethalRun.Players[0].Creature.SetCurrentHpInternal(1m);
         assert(!ModelDb.Event<ThingsBackrooms>().IsAllowed(coopLethalRun),
-            "ThingsBackrooms rejects co-op party when ALL players are at lethal 1-HP / 5-MaxHP.");
+            $"ThingsBackrooms rejects co-op party when ALL players are at lethal 1-HP / {ThingsBackrooms.RestMaxHpLoss}-MaxHP.");
 
         // 2) ThingsUnlitFire: uses Players.Any so one teammate holding ThingsBorrowedEmber or being dead does not block others.
         RunState unlitRun = CreateRun("gate-unlit-fire-coop", playerCount: 2);
