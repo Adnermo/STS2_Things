@@ -16,19 +16,19 @@ namespace STS2_Things.Monsters;
 /// </summary>
 public sealed class ThingsChromaticSlimeSmallAmber : ThingsChromaticSlimeSmallBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 25, 20);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 30, 24);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 8);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 10, 9);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Amber;
 
-    internal override int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 5);
+    internal override int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 5, 3);
     protected override string? PreferredSkinName => "amber";
     protected override float? VariantBoundsTop => -126f;
     protected override Vector2? VariantCenterPos => new(-2f, -60f);
     protected override Vector2? VariantIntentPos => new(-3f, -156f);
     protected override string? PreferredAttackAnimation => "attack_amber";
     private int TackleDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 5);
-    private int TackleBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 6, 4);
+    private int TackleBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 5, 3);
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {

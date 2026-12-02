@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Runs;
@@ -111,12 +112,16 @@ public partial class NCrossroadLayer : Node2D
             // Native map points can be re-anchored by the real map Control after
             // SetMap returns. Create the road here and follow the *live* point
             // transforms below, rather than freezing its icon over a room.
+            // Keep ZIndex at 0 so the lock button strictly respects NMapScreen's
+            // scene-tree layering behind NCapstoneContainer (Deck View / Pause /
+            // Settings), NOverlayStack, and NTopBar. Road dots are moved to child
+            // index 0 below so they still render beneath the lock button.
             var button = new NCrossroadButton
             {
                 Name = $"Road_{road.Row}_{road.Left}_{road.Right}", Size = new Vector2(58, 58),
                 FocusMode = Control.FocusModeEnum.All, MouseFilter = Control.MouseFilterEnum.Stop,
                 IsOpenRoad = road.IsOpen, RegionKey = regionKey, MapBgColor = mapBgColor,
-                ZIndex = 1, Activate = () => Activate(road),
+                Activate = () => Activate(road),
             };
             AddChild(button);
             _buttons.Add(button, road);
@@ -181,6 +186,7 @@ public partial class NCrossroadLayer : Node2D
                 MouseFilter = Control.MouseFilterEnum.Ignore,
             };
             AddChild(dot);
+            MoveChild(dot, 0);
             visuals.Dots.Add(dot);
         }
         for (int i = 0; i < visuals.Dots.Count; i++)
@@ -196,6 +202,7 @@ public partial class NCrossroadLayer : Node2D
 
     private bool CanInteract(CrossroadRecord road) =>
         _screen.IsOpen && _screen.IsTravelEnabled && !_screen.IsTraveling &&
+        !(NCapstoneContainer.Instance?.InUse ?? false) &&
         _run.CurrentMapCoord is { } current && road.Touches(current) &&
         !_run.VisitedMapCoords.Contains(road.Other(current)) && (!road.IsOpen || road.From == current) &&
         _screen.Drawings.GetLocalDrawingMode() == DrawingMode.None;

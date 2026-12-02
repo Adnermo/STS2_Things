@@ -16,12 +16,12 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// Medium Azure Chromatic Slime. Disrupts decks and tempo with Slimed and Weak, splitting upon death
-/// into 2 Small Azure slimes each with half of its Max HP.
+/// into 2 Small Azure slimes each with one-third of its Max HP.
 /// </summary>
 public sealed class ThingsChromaticSlimeMediumAzure : ThingsChromaticSlimeMediumBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 55, 44);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 62, 50);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 24, 21);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 27, 24);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Azure;
 

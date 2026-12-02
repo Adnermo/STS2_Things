@@ -252,15 +252,15 @@ public partial class ChromaticSlimeProbeNode : Node
 
         // Check both languages on canonical preview + live Large & live Medium hover tips
         var sLive = await Scenario();
-        int largeSplitHp = Math.Max(1, sLive.Large.Creature.MaxHp / 2);
+        int largeSplitHp = Math.Max(1, sLive.Large.Creature.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
         var largeFission = sLive.Large.Creature.GetPower<ThingsChromaticFissionPower>()!;
 
         // Spawn a live Medium Crimson via lethal overkill attack to verify live medium hover tip too
         var sMed = await Scenario();
-        int medExpectedHp = Math.Max(1, sMed.Large.Creature.MaxHp / 2);
+        int medExpectedHp = Math.Max(1, sMed.Large.Creature.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
         await AttackCardHit(MakeOwnedAttack(sMed.Player), sMed.Large.Creature, sMed.Large.Creature.CurrentHp + 10);
         Creature liveMedCrimson = sMed.Room.CombatState.Enemies.Single(c => c.IsAlive && c.Monster is ThingsChromaticSlimeMediumCrimson);
-        int smallExpectedHp = Math.Max(1, medExpectedHp / 2);
+        int smallExpectedHp = Math.Max(1, medExpectedHp / ThingsChromaticFissionPower.SplitHpDivisor);
         var medFission = liveMedCrimson.GetPower<ThingsChromaticFissionPower>()!;
 
         foreach (string lang in new[] { "eng", "zhs" })
@@ -346,16 +346,17 @@ public partial class ChromaticSlimeProbeNode : Node
 
     private static async Task VerifyLargeStatsMovesAndNoHalfHpSplit()
     {
-        // 1P A0 base stats unchanged + original 3-move prismatic cycle
+        // 1P A0 base stats + original 3-move prismatic cycle
         var s = await Scenario(players: 1, ascension: 0);
-        Assert(s.Large.MinInitialHp == 112 && s.Large.MaxInitialHp == 120,
-            $"Large A0 HP unchanged at 112..120 (got {s.Large.MinInitialHp}..{s.Large.MaxInitialHp}).");
+        Assert(s.Large.MinInitialHp == 64 && s.Large.MaxInitialHp == 70,
+            $"Large A0 HP updated to 64..70 (got {s.Large.MinInitialHp}..{s.Large.MaxInitialHp}).");
         Assert(s.Large.Creature.HasPower<ThingsChromaticFissionPower>(), "Large starts combat with Chromatic Fission.");
         var fission = s.Large.Creature.GetPower<ThingsChromaticFissionPower>()!;
-        Assert(fission.Amount == s.Large.Creature.MaxHp / 2,
-            $"Chromatic Fission Amount equals MaxHp / 2 ({s.Large.Creature.MaxHp / 2}, got {fission.Amount}).");
-        Assert(fission.DisplayAmount == s.Large.Creature.MaxHp / 2,
-            $"DisplayAmount equals MaxHp / 2 ({s.Large.Creature.MaxHp / 2}, got {fission.DisplayAmount}).");
+        int expectedLargeSplit = Math.Max(1, s.Large.Creature.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
+        Assert(fission.Amount == expectedLargeSplit,
+            $"Chromatic Fission Amount equals MaxHp / 3 ({expectedLargeSplit}, got {fission.Amount}).");
+        Assert(fission.DisplayAmount == expectedLargeSplit,
+            $"DisplayAmount equals MaxHp / 3 ({expectedLargeSplit}, got {fission.DisplayAmount}).");
         Assert(s.Large.Creature.SlotName == "large", "Large occupies 'large' slot.");
 
         string[] cycle = ["PRISM_SPLASH_MOVE", "REFRACTIVE_GEL_MOVE", "CHROMATIC_SLAM_MOVE"];
@@ -397,7 +398,7 @@ public partial class ChromaticSlimeProbeNode : Node
             "Dropping to 20% HP NEVER interrupts Large intent.");
         await RunEnemyTurnAndPrepareNextPlayerTurn(sExec);
         Assert(large.IsAlive && sExec.Room.CombatState.Enemies.Count(c => c.IsAlive) == 1, "Enemy Turn at 20% HP does NOT split.");
-        Assert(large.Block == 12, $"REFRACTIVE_GEL_MOVE grants 12 Block at A0 (got {large.Block}).");
+        Assert(large.Block == 9, $"REFRACTIVE_GEL_MOVE grants 9 Block at A0 (got {large.Block}).");
         Assert(large.GetPowerAmount<StrengthPower>() == 2,
             $"REFRACTIVE_GEL_MOVE grants +2 Strength at A0 (got {large.GetPowerAmount<StrengthPower>()}).");
         Assert(sExec.Large.NextMove.Id == "CHROMATIC_SLAM_MOVE", "T3 rolls CHROMATIC_SLAM_MOVE.");
@@ -415,22 +416,22 @@ public partial class ChromaticSlimeProbeNode : Node
         // Dynamic MaxHp change updates DisplayAmount + tooltip live
         await CreatureCmd.SetMaxHp(large, 100);
         var liveFission = large.GetPower<ThingsChromaticFissionPower>()!;
-        Assert(liveFission.DisplayAmount == 50, $"DisplayAmount tracks live MaxHp/2 (expected 50, got {liveFission.DisplayAmount}).");
+        Assert(liveFission.DisplayAmount == 33, $"DisplayAmount tracks live MaxHp/3 (expected 33, got {liveFission.DisplayAmount}).");
         string updatedTip = liveFission.HoverTips.OfType<HoverTip>().First().Description;
-        Assert(updatedTip.Contains("[blue]50[/blue]"), $"Tooltip updates live when MaxHp changes: {updatedTip}");
+        Assert(updatedTip.Contains("[blue]33[/blue]"), $"Tooltip updates live when MaxHp changes: {updatedTip}");
 
         // Half-HP and 1-HP NEVER split on Medium either!
         await AttackCardHit(MakeOwnedAttack(sExec.Player), large, 20);
         var meds = sExec.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
-        Assert(meds.Count == 2 && meds.All(m => m.MaxHp == 50 && m.CurrentHp == 50),
-            "Killing 100-MaxHp Large spawns 2 Mediums at 50/50 HP.");
+        Assert(meds.Count == 2 && meds.All(m => m.MaxHp == 33 && m.CurrentHp == 33),
+            "Killing 100-MaxHp Large spawns 2 Mediums at 33/33 HP.");
         Creature medA = meds[0];
         Creature medB = meds[1];
         string medAIntent = medA.Monster!.NextMove.Id;
         string medBIntent = medB.Monster!.NextMove.Id;
-        await AttackCardHit(MakeOwnedAttack(sExec.Player), medA, medA.CurrentHp - 20); // 40% HP
+        await AttackCardHit(MakeOwnedAttack(sExec.Player), medA, medA.CurrentHp - 13); // ~39% HP
         await AttackCardHit(MakeOwnedAttack(sExec.Player), medB, medB.CurrentHp - 1);  // 1 HP
-        Assert(medA.CurrentHp == 20 && medA.Monster.NextMove.Id == medAIntent, "Medium at 40% HP never changes intent or splits.");
+        Assert(medA.CurrentHp == 13 && medA.Monster.NextMove.Id == medAIntent, "Medium at ~39% HP never changes intent or splits.");
         Assert(medB.CurrentHp == 1 && medB.Monster.NextMove.Id == medBIntent, "Medium at 1 HP never changes intent or splits.");
         await RunEnemyTurnAndPrepareNextPlayerTurn(sExec);
         Assert(sExec.Room.CombatState.Enemies.Count(c => c.IsAlive) == 2 && medA.IsAlive && medB.IsAlive,
@@ -445,7 +446,7 @@ public partial class ChromaticSlimeProbeNode : Node
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedAttack(s.Player), large, large.CurrentHp - 10);
             Assert(large.IsAlive && large.CurrentHp == 10, "Chipped Large to 10 HP without splitting.");
 
@@ -460,22 +461,22 @@ public partial class ChromaticSlimeProbeNode : Node
             Assert(left.Monster is ThingsChromaticSlimeMediumCrimson, "Overkill == 5 spawns Crimson in med_1.");
             Assert(right.Monster is ThingsChromaticSlimeMediumAzure, "Overkill == 5 spawns Azure in med_2.");
             Assert(left.MaxHp == expectedSplitHp && left.CurrentHp == expectedSplitHp,
-                $"Left Medium has exact Large.MaxHp / 2 ({expectedSplitHp}, got {left.CurrentHp}/{left.MaxHp}).");
+                $"Left Medium has exact Large.MaxHp / 3 ({expectedSplitHp}, got {left.CurrentHp}/{left.MaxHp}).");
             Assert(right.MaxHp == expectedSplitHp && right.CurrentHp == expectedSplitHp,
-                $"Right Medium has exact Large.MaxHp / 2 ({expectedSplitHp}, got {right.CurrentHp}/{right.MaxHp}).");
-            Assert(left.GetPower<ThingsChromaticFissionPower>()?.DisplayAmount == Math.Max(1, expectedSplitHp / 2),
-                "Medium Crimson receives Chromatic Fission with DisplayAmount == Medium.MaxHp / 2.");
-            Assert(right.GetPower<ThingsChromaticFissionPower>()?.DisplayAmount == Math.Max(1, expectedSplitHp / 2),
-                "Medium Azure receives Chromatic Fission with DisplayAmount == Medium.MaxHp / 2.");
+                $"Right Medium has exact Large.MaxHp / 3 ({expectedSplitHp}, got {right.CurrentHp}/{right.MaxHp}).");
+            Assert(left.GetPower<ThingsChromaticFissionPower>()?.DisplayAmount == Math.Max(1, expectedSplitHp / ThingsChromaticFissionPower.SplitHpDivisor),
+                "Medium Crimson receives Chromatic Fission with DisplayAmount == Medium.MaxHp / 3.");
+            Assert(right.GetPower<ThingsChromaticFissionPower>()?.DisplayAmount == Math.Max(1, expectedSplitHp / ThingsChromaticFissionPower.SplitHpDivisor),
+                "Medium Azure receives Chromatic Fission with DisplayAmount == Medium.MaxHp / 3.");
             Assert(left.Monster!.NextMove.Id == "CRIMSON_REND_MOVE" && right.Monster!.NextMove.Id == "TIDE_MIST_MOVE",
                 "Spawned Mediums roll staggered opening moves immediately on Player Turn.");
         }
 
-        // Case A2: 1-shot burst kill from full HP with Overkill > 5 -> STILL splits into Crimson + Azure at Large.MaxHp / 2!
+        // Case A2: 1-shot burst kill from full HP with Overkill > 5 -> STILL splits into Crimson + Azure at Large.MaxHp / 3!
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedAttack(s.Player), large, large.CurrentHp + 20);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
             Assert(meds.Count == 2, "1-shot lethal Attack from full HP splits on death (2 Mediums).");
@@ -484,88 +485,88 @@ public partial class ChromaticSlimeProbeNode : Node
             Assert(meds.Single(c => c.SlotName == "med_2").Monster is ThingsChromaticSlimeMediumAzure,
                 "1-shot Overkill > 5 spawns Azure.");
             Assert(meds.All(m => m.MaxHp == expectedSplitHp && m.CurrentHp == expectedSplitHp),
-                "1-shot split Mediums get exact Large.MaxHp / 2.");
+                "1-shot split Mediums get exact Large.MaxHp / 3.");
         }
 
         // Case B1: Powered Attack kill with OverkillDamage == 4 -> Amber + Crimson (Amber gets OpeningBlock)
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedAttack(s.Player), large, large.CurrentHp + 4);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
             Assert(meds.Count == 2, "Overkill == 4 spawns 2 Mediums.");
             Creature med1 = meds.Single(c => c.SlotName == "med_1");
             Creature med2 = meds.Single(c => c.SlotName == "med_2");
             Assert(med1.Monster is ThingsChromaticSlimeMediumAmber, "Overkill == 4 spawns Amber in med_1.");
-            Assert(med1.Block == 8, $"Medium Amber gains 8 OpeningBlock at A0 (got {med1.Block}).");
+            Assert(med1.Block == 6, $"Medium Amber gains 6 OpeningBlock at A0 (got {med1.Block}).");
             Assert(med2.Monster is ThingsChromaticSlimeMediumCrimson, "Overkill == 4 spawns Crimson in med_2.");
             Assert(meds.All(m => m.MaxHp == expectedSplitHp && m.CurrentHp == expectedSplitHp),
-                "Overkill == 4 Mediums get exact Large.MaxHp / 2.");
+                "Overkill == 4 Mediums get exact Large.MaxHp / 3.");
         }
 
         // Case B2: Powered Attack exact lethal (OverkillDamage == 0) -> Amber + Crimson
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedAttack(s.Player), large, large.CurrentHp);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
             Assert(meds.Count == 2
                 && meds.Single(c => c.SlotName == "med_1").Monster is ThingsChromaticSlimeMediumAmber
                 && meds.Single(c => c.SlotName == "med_2").Monster is ThingsChromaticSlimeMediumCrimson
                 && meds.All(m => m.MaxHp == expectedSplitHp && m.CurrentHp == expectedSplitHp),
-                "Exact lethal Powered Attack (Overkill == 0) spawns Amber + Crimson at Large.MaxHp / 2.");
+                "Exact lethal Powered Attack (Overkill == 0) spawns Amber + Crimson at Large.MaxHp / 3.");
         }
 
         // Case C1: Skill card kill (even with Overkill == 30) -> Azure + Amber
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedSkill(s.Player), large, large.CurrentHp + 30);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
             Assert(meds.Count == 2
                 && meds.Single(c => c.SlotName == "med_1").Monster is ThingsChromaticSlimeMediumAzure
                 && meds.Single(c => c.SlotName == "med_2").Monster is ThingsChromaticSlimeMediumAmber
-                && meds.Single(c => c.SlotName == "med_2").Block == 8
+                && meds.Single(c => c.SlotName == "med_2").Block == 6
                 && meds.All(m => m.MaxHp == expectedSplitHp && m.CurrentHp == expectedSplitHp),
-                "Skill card kill spawns Azure + Amber (with OpeningBlock) at Large.MaxHp / 2.");
+                "Skill card kill spawns Azure + Amber (with OpeningBlock) at Large.MaxHp / 3.");
         }
 
         // Case C2: Power card kill -> Azure + Amber
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedPower(s.Player), large, large.CurrentHp + 20);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
             Assert(meds.Count == 2
                 && meds.Single(c => c.SlotName == "med_1").Monster is ThingsChromaticSlimeMediumAzure
                 && meds.Single(c => c.SlotName == "med_2").Monster is ThingsChromaticSlimeMediumAmber
                 && meds.All(m => m.MaxHp == expectedSplitHp && m.CurrentHp == expectedSplitHp),
-                "Power card kill spawns Azure + Amber at Large.MaxHp / 2.");
+                "Power card kill spawns Azure + Amber at Large.MaxHp / 3.");
         }
 
         // Case C3: Unpowered / Thorns damage kill -> Azure + Amber
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await CreatureCmd.Damage(Choice, large, large.CurrentHp + 25, ValueProp.Unpowered, s.Player.Creature);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
             Assert(meds.Count == 2
                 && meds.Single(c => c.SlotName == "med_1").Monster is ThingsChromaticSlimeMediumAzure
                 && meds.Single(c => c.SlotName == "med_2").Monster is ThingsChromaticSlimeMediumAmber
                 && meds.All(m => m.MaxHp == expectedSplitHp && m.CurrentHp == expectedSplitHp),
-                "Unpowered damage kill spawns Azure + Amber at Large.MaxHp / 2.");
+                "Unpowered damage kill spawns Azure + Amber at Large.MaxHp / 3.");
         }
 
         // Case C4: Non-lethal Attack chip followed by direct CreatureCmd.Kill (Doom-style) -> Azure + Amber
         {
             var s = await Scenario();
             Creature large = s.Large.Creature;
-            int expectedSplitHp = Math.Max(1, large.MaxHp / 2);
+            int expectedSplitHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedAttack(s.Player), large, 20);
             await CreatureCmd.Kill(large);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
@@ -576,7 +577,7 @@ public partial class ChromaticSlimeProbeNode : Node
                 "Direct Doom-style CreatureCmd.Kill after Attack chip does NOT leak stale Attack info; spawns Azure + Amber.");
         }
 
-        GD.Print("PASS all Large death-split strain rules (Overkill >= 5, Overkill < 5, Skill/Power/Unpowered/Kill) and exact Large.MaxHp/2 HP.");
+        GD.Print("PASS all Large death-split strain rules (Overkill >= 5, Overkill < 5, Skill/Power/Unpowered/Kill) and exact Large.MaxHp/3 HP.");
     }
 
     private static async Task VerifyMediumDeathSplitsSimultaneousAoEAndWinCondition()
@@ -589,8 +590,8 @@ public partial class ChromaticSlimeProbeNode : Node
             Assert(!CombatManager.Instance.IsEnding && Hook.ShouldStopCombatFromEnding(s.Room.CombatState),
                 "Combat does not end while Large carries Chromatic Fission.");
 
-            int medHp = Math.Max(1, large.MaxHp / 2);
-            int smallHp = Math.Max(1, medHp / 2);
+            int medHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
+            int smallHp = Math.Max(1, medHp / ThingsChromaticFissionPower.SplitHpDivisor);
 
             await AttackCardHit(MakeOwnedAttack(s.Player), large, large.CurrentHp + 10);
             Assert(!CombatManager.Instance.IsEnding, "Killing Large does NOT end combat.");
@@ -635,11 +636,11 @@ public partial class ChromaticSlimeProbeNode : Node
             Assert(CombatManager.Instance.IsEnding, "CombatManager.Instance.IsEnding becomes true cleanly after final Small dies.");
         }
 
-        // 2. Medium Amber death splits into 2x Small Amber with OpeningBlock == 5 (A0)
+        // 2. Medium Amber death splits into 2x Small Amber with OpeningBlock == 3 (A0)
         {
             var s = await Scenario(players: 1, ascension: 0);
-            int medHp = Math.Max(1, s.Large.Creature.MaxHp / 2);
-            int smallHp = Math.Max(1, medHp / 2);
+            int medHp = Math.Max(1, s.Large.Creature.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
+            int smallHp = Math.Max(1, medHp / ThingsChromaticFissionPower.SplitHpDivisor);
             await AttackCardHit(MakeOwnedAttack(s.Player), s.Large.Creature, s.Large.Creature.CurrentHp); // Amber + Crimson
             Creature medAmber = s.Room.CombatState.Enemies.Single(c => c.IsAlive && c.Monster is ThingsChromaticSlimeMediumAmber);
             await CreatureCmd.Damage(Choice, medAmber, medAmber.Block + medAmber.CurrentHp + 10, ValueProp.Unpowered, s.Player.Creature);
@@ -647,9 +648,9 @@ public partial class ChromaticSlimeProbeNode : Node
             var smallAmbers = s.Room.CombatState.Enemies.Where(c => c.IsAlive && c.Monster is ThingsChromaticSlimeSmallAmber).ToList();
             Assert(smallAmbers.Count == 2, $"Medium Amber death spawns 2x Small Amber (got {smallAmbers.Count}).");
             Assert(smallAmbers.All(c => c.MaxHp == smallHp && c.CurrentHp == smallHp),
-                $"Small Ambers get exact Medium.MaxHp/2 ({smallHp}).");
-            Assert(smallAmbers.All(c => c.Block == 5),
-                $"Small Ambers enter with 5 OpeningBlock at A0 (got {string.Join(",", smallAmbers.Select(c => c.Block))}).");
+                $"Small Ambers get exact Medium.MaxHp/3 ({smallHp}).");
+            Assert(smallAmbers.All(c => c.Block == 3),
+                $"Small Ambers enter with 3 OpeningBlock at A0 (got {string.Join(",", smallAmbers.Select(c => c.Block))}).");
             Assert(smallAmbers.All(c => !c.HasPower<ThingsChromaticFissionPower>()), "Small Ambers have no fission power.");
         }
 
@@ -682,37 +683,43 @@ public partial class ChromaticSlimeProbeNode : Node
             Creature large = s.Large.Creature;
             if (players == 1 && ascension == 20)
             {
-                Assert(s.Large.MinInitialHp == 138 && s.Large.MaxInitialHp == 147, "Large A20 HP updated to 138..147.");
+                Assert(s.Large.MinInitialHp == 72 && s.Large.MaxInitialHp == 78, "Large A20 HP updated to 72..78.");
                 await s.Large.PerformMove(); // PRISM_SPLASH_MOVE
                 Assert(s.Player.PlayerCombatState!.DrawPile.Cards.Count(c => c is Slimed) == 1 &&
                        s.Player.PlayerCombatState.DiscardPile.Cards.Count(c => c is Slimed) == 1,
                     "A9+ PRISM_SPLASH_MOVE splits Slimed into 1 Draw + 1 Discard.");
             }
 
-            int expectedMedHp = Math.Max(1, large.MaxHp / 2);
-            int expectedSmallHp = Math.Max(1, expectedMedHp / 2);
+            int expectedMedHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
+            int expectedSmallHp = Math.Max(1, expectedMedHp / ThingsChromaticFissionPower.SplitHpDivisor);
+            int totalEffectiveHp = large.MaxHp + 2 * expectedMedHp + 4 * expectedSmallHp;
+            if (players == 4 && ascension == 20)
+            {
+                Assert(totalEffectiveHp is >= 650 and <= 800,
+                    $"4P A20 total effective HP must stay within 650..800 (got {totalEffectiveHp} from L={large.MaxHp}, M={expectedMedHp}, S={expectedSmallHp}).");
+            }
 
             var largeFission = large.GetPower<ThingsChromaticFissionPower>()!;
             Assert(largeFission.Amount == expectedMedHp && largeFission.DisplayAmount == expectedMedHp,
-                $"{players}P A{ascension} Large fission matches Large.MaxHp/2 ({expectedMedHp}, got {largeFission.Amount}/{largeFission.DisplayAmount}).");
+                $"{players}P A{ascension} Large fission matches Large.MaxHp/3 ({expectedMedHp}, got {largeFission.Amount}/{largeFission.DisplayAmount}).");
 
             // Exact lethal attack -> Amber + Crimson so we also verify A20 OpeningBlock scaling
             await AttackCardHit(MakeOwnedAttack(s.Player), large, large.CurrentHp);
             var meds = s.Room.CombatState.Enemies.Where(c => c.IsAlive).ToList();
             Assert(meds.Count == 2 && meds.All(m => m.MaxHp == expectedMedHp && m.CurrentHp == expectedMedHp),
-                $"{players}P A{ascension} Mediums get exact Large.MaxHp/2 ({expectedMedHp}, no double-scaling; got {string.Join(",", meds.Select(m => m.MaxHp))}).");
+                $"{players}P A{ascension} Mediums get exact Large.MaxHp/3 ({expectedMedHp}, no double-scaling; got {string.Join(",", meds.Select(m => m.MaxHp))}).");
 
             decimal blockMult = players <= 2
                 ? players
                 : players * ProbeRuntimeApi.MultiplayerScaling(s.Encounter, s.Run.CurrentActIndex);
-            int baseMedBlock = ascension >= (int)AscensionLevel.ToughEnemies ? 10 : 8;
+            int baseMedBlock = ascension >= (int)AscensionLevel.ToughEnemies ? 8 : 6;
             int expectedMedBlock = (int)(baseMedBlock * blockMult);
             Creature medAmber = meds.Single(m => m.Monster is ThingsChromaticSlimeMediumAmber);
             Assert(medAmber.Block == expectedMedBlock,
                 $"{players}P A{ascension} Medium Amber OpeningBlock == {expectedMedBlock} (got {medAmber.Block}).");
             var medFission = medAmber.GetPower<ThingsChromaticFissionPower>()!;
             Assert(medFission.Amount == expectedSmallHp && medFission.DisplayAmount == expectedSmallHp,
-                $"{players}P A{ascension} Medium fission matches Medium.MaxHp/2 ({expectedSmallHp}, got {medFission.Amount}/{medFission.DisplayAmount}).");
+                $"{players}P A{ascension} Medium fission matches Medium.MaxHp/3 ({expectedSmallHp}, got {medFission.Amount}/{medFission.DisplayAmount}).");
 
             if (players == 1 && ascension == 20)
             {
@@ -723,10 +730,10 @@ public partial class ChromaticSlimeProbeNode : Node
 
             await CreatureCmd.Damage(Choice, medAmber, medAmber.Block + medAmber.CurrentHp + 10, ValueProp.Unpowered, s.Player.Creature);
             var smalls = s.Room.CombatState.Enemies.Where(c => c.IsAlive && c.Monster is ThingsChromaticSlimeSmallAmber).ToList();
-            int baseSmallBlock = ascension >= (int)AscensionLevel.ToughEnemies ? 7 : 5;
+            int baseSmallBlock = ascension >= (int)AscensionLevel.ToughEnemies ? 5 : 3;
             int expectedSmallBlock = (int)(baseSmallBlock * blockMult);
             Assert(smalls.Count == 2 && smalls.All(sm => sm.MaxHp == expectedSmallHp && sm.CurrentHp == expectedSmallHp),
-                $"{players}P A{ascension} Smalls get exact Medium.MaxHp/2 ({expectedSmallHp}, no double-scaling).");
+                $"{players}P A{ascension} Smalls get exact Medium.MaxHp/3 ({expectedSmallHp}, no double-scaling).");
             Assert(smalls.All(sm => sm.Block == expectedSmallBlock),
                 $"{players}P A{ascension} Small Amber OpeningBlock == {expectedSmallBlock} (got {string.Join(",", smalls.Select(sm => sm.Block))}).");
         }
@@ -747,7 +754,7 @@ public partial class ChromaticSlimeProbeNode : Node
             Assert(sAz.Player.Creature.GetPowerAmount<WeakPower>() == 2, "A9+ Small Azure Acid Drop applies 2 Weak.");
         }
 
-        GD.Print("PASS 1P/2P/4P and A0/A20 exact half-MaxHp death-split chain and A9+ Chromatic Slime upgrades.");
+        GD.Print("PASS 1P/2P/4P and A0/A20 exact one-third-MaxHp death-split chain and A9+ Chromatic Slime upgrades.");
     }
 
     private static async Task VerifyEnemyTurnPoisonDeath()
@@ -756,8 +763,8 @@ public partial class ChromaticSlimeProbeNode : Node
         await CreatureCmd.SetMaxHp(s.Player.Creature, 200);
         await CreatureCmd.Heal(s.Player.Creature, 200);
         Creature large = s.Large.Creature;
-        int expectedMedHp = Math.Max(1, large.MaxHp / 2);
-        int expectedSmallHp = Math.Max(1, expectedMedHp / 2);
+        int expectedMedHp = Math.Max(1, large.MaxHp / ThingsChromaticFissionPower.SplitHpDivisor);
+        int expectedSmallHp = Math.Max(1, expectedMedHp / ThingsChromaticFissionPower.SplitHpDivisor);
 
         // Apply lethal Poison to Large, then enter Enemy Turn start
         await PowerCmd.Apply<PoisonPower>(Choice, large, large.CurrentHp + 10, s.Player.Creature, null);

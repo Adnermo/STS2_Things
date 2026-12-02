@@ -12,16 +12,16 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// Medium Amber Chromatic Slime. Enters combat armored with mineral Block and reinforces itself
-/// while trading blows, splitting upon death into 2 Small Amber slimes each with half of its Max HP.
+/// while trading blows, splitting upon death into 2 Small Amber slimes each with one-third of its Max HP.
 /// </summary>
 public sealed class ThingsChromaticSlimeMediumAmber : ThingsChromaticSlimeMediumBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 58, 46);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 64, 52);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 25, 22);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 28, 25);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Amber;
 
-    internal override int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 10, 8);
+    internal override int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6);
     protected override string? PreferredSkinName => "amber";
     protected override float? VariantBoundsTop => -178f;
     protected override Vector2? VariantCenterPos => new(0f, -88f);
@@ -29,9 +29,9 @@ public sealed class ThingsChromaticSlimeMediumAmber : ThingsChromaticSlimeMedium
     protected override string? PreferredAttackAnimation => "attack_amber";
     protected override string? PreferredPowerUpAnimation => "power_amber";
     private int BashDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 7);
-    private int BashBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 5);
+    private int BashBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 6, 4);
     private int ShellDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 8, 6);
-    private int ShellBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 10, 8);
+    private int ShellBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6);
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {

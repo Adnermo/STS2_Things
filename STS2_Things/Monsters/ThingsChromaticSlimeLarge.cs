@@ -19,16 +19,16 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// Large Prismatic Slime (Act 2 Regular pool anchor). Cycles an original 3-move prismatic rhythm
 /// (<c>PRISM_SPLASH</c> -&gt; <c>REFRACTIVE_GEL</c> -&gt; <c>CHROMATIC_SLAM</c>) and upon death splits into
-/// an asymmetric pair of Medium Chromatic Slimes, each with half of its Max HP.
+/// an asymmetric pair of Medium Chromatic Slimes, each with one-third of its Max HP.
 /// </summary>
 public sealed class ThingsChromaticSlimeLarge : ThingsChromaticSlimeBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 138, 112);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 147, 120);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 72, 64);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 78, 70);
 
     private int PrismSplashDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 9);
     private const int PrismSplashSlimedCount = 2;
-    private int RefractiveBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 16, 12);
+    private int RefractiveBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 9);
     private int RefractiveStrength => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2);
     private int ChromaticSlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 31, 24);
     private const int ChromaticSlamSlimedCount = 1;

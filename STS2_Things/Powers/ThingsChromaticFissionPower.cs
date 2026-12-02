@@ -34,8 +34,8 @@ public enum ChromaticStrain
 /// Death-triggered fission for Large and Medium Chromatic Slimes.
 /// <para>
 /// Reaching half HP never interrupts intent or triggers a split. Splitting occurs exclusively on death,
-/// spawning 2 smaller Chromatic Slimes whose Max HP and Current HP are fixed to half of the dying parent's
-/// Max HP (<c>Math.Max(1, Owner.MaxHp / 2)</c>):
+/// spawning 2 smaller Chromatic Slimes whose Max HP and Current HP are fixed to one-third of the dying parent's
+/// Max HP (<c>Math.Max(1, Owner.MaxHp / 3)</c>):
 /// </para>
 /// <list type="bullet">
 ///   <item><description>Large killed by Powered Attack with <c>OverkillDamage &gt;= 5</c> -&gt; Crimson + Azure</description></item>
@@ -47,6 +47,7 @@ public enum ChromaticStrain
 public sealed class ThingsChromaticFissionPower : ThingsPowerModel
 {
     public const int OverkillThreshold = 5;
+    public const int SplitHpDivisor = 3;
 
     private static readonly string[] MediumSlotOrder = ["med_1", "med_2", "small_1", "small_2", "small_3", "small_4"];
     private static readonly string[] LeftSmallSlotOrder = ["small_1", "small_2", "small_3", "small_4"];
@@ -65,13 +66,13 @@ public sealed class ThingsChromaticFissionPower : ThingsPowerModel
     public override PowerStackType StackType => PowerStackType.Counter;
 
     /// <summary>
-    /// Displays <c>Math.Max(1, Owner.MaxHp / 2)</c>, which is already derived from multiplayer-scaled Max HP.
+    /// Displays <c>Math.Max(1, Owner.MaxHp / 3)</c>, which is already derived from multiplayer-scaled Max HP.
     /// Must never scale a second time.
     /// </summary>
     public override bool ShouldScaleInMultiplayer => false;
 
     /// <summary>
-    /// Tracks the live HP each split child will spawn with (<c>Math.Max(1, Owner.MaxHp / 2)</c>).
+    /// Tracks the live HP each split child will spawn with (<c>Math.Max(1, Owner.MaxHp / 3)</c>).
     /// </summary>
     public override int DisplayAmount =>
         IsMutable && Owner != null
@@ -82,7 +83,7 @@ public sealed class ThingsChromaticFissionPower : ThingsPowerModel
     internal bool IsSplitExecuted => _splitExecuted;
     internal bool IsSplitCompleted => _splitCompleted;
 
-    internal static int ComputeSplitHp(int maxHp) => Math.Max(1, maxHp / 2);
+    internal static int ComputeSplitHp(int maxHp) => Math.Max(1, maxHp / SplitHpDivisor);
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [

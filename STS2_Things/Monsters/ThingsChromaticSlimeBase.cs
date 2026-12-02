@@ -55,7 +55,7 @@ public abstract class ThingsChromaticSlimeBase : ThingsSpineMonster
             Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
     }
 
-    /// <summary>Applies <see cref="ThingsChromaticFissionPower"/> idempotently with half of this slime's Max HP.</summary>
+    /// <summary>Applies <see cref="ThingsChromaticFissionPower"/> idempotently with one-third of this slime's Max HP.</summary>
     internal async Task EnsureChromaticFissionPowerAsync(PlayerChoiceContext? choiceContext = null, bool silent = false)
     {
         if (!Creature.IsAlive || Creature.HasPower<ThingsChromaticFissionPower>())

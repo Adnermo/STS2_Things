@@ -104,17 +104,25 @@ public partial class CaveGodProbeNode
         }
         void AssertAligned()
         {
+            var layer=screen.GetNode<NCrossroadLayer>("TheMap/Points/ThingsCrossroads");
+            Assert(layer.ZIndex==0&&layer.ZAsRelative,$"Crossroad layer must stay at relative ZIndex 0 (got {layer.ZIndex}, ZAsRelative={layer.ZAsRelative})");
             var nodes=screen.GetNode<Control>("TheMap/Points").GetChildren().OfType<NMapPoint>().ToDictionary(p=>p.Point.coord);
             var segments=plan.Roads.Select(r=>(Start:nodes[r.A].GetGlobalRect().GetCenter(),End:nodes[r.B].GetGlobalRect().GetCenter())).ToArray();
+            int minButtonIndex=int.MaxValue;
             foreach(var candidate in plan.Roads)
             {
+                var btn=Button(candidate);
+                Assert(btn.ZIndex==0&&btn.ZAsRelative,$"Crossroad lock button must stay at relative ZIndex 0 so it never bleeds over Deck View / Capstone screens (got ZIndex={btn.ZIndex}, ZAsRelative={btn.ZAsRelative})");
+                minButtonIndex=Math.Min(minButtonIndex,btn.GetIndex());
                 Vector2 expected=(nodes[candidate.A].GetGlobalRect().GetCenter()+nodes[candidate.B].GetGlobalRect().GetCenter())/2;
-                Assert(Button(candidate).GetGlobalRect().GetCenter().DistanceTo(expected)<0.5f,"Lock misses node centers after map scaling/scrolling");
+                Assert(btn.GetGlobalRect().GetCenter().DistanceTo(expected)<0.5f,"Lock misses node centers after map scaling/scrolling");
             }
-            var visibleDots=screen.GetNode<NCrossroadLayer>("TheMap/Points/ThingsCrossroads").GetChildren().OfType<TextureRect>().Where(dot=>dot.Visible).ToArray();
+            var visibleDots=layer.GetChildren().OfType<TextureRect>().Where(dot=>dot.Visible).ToArray();
             Assert(visibleDots.Length>0,"Crossroad layer must render visible path dots");
             foreach(var dot in visibleDots)
             {
+                Assert(dot.ZIndex==0&&dot.ZAsRelative,$"Crossroad dot must stay at relative ZIndex 0 (got {dot.ZIndex})");
+                Assert(dot.GetIndex()<minButtonIndex,$"Crossroad dot (child {dot.GetIndex()}) must stay behind lock buttons (min button child {minButtonIndex})");
                 Assert(dot.Texture!=null&&!dot.Texture.ResourcePath.Contains("missing_",StringComparison.OrdinalIgnoreCase)&&dot.Texture.GetWidth()<=64,
                     $"Crossroad dot loaded missing/fallback texture: {dot.Texture?.ResourcePath} ({dot.Texture?.GetWidth()}x{dot.Texture?.GetHeight()})");
                 Vector2 center=dot.GetGlobalTransform()*(dot.Size/2);
@@ -140,6 +148,40 @@ public partial class CaveGodProbeNode
             }
             await Capture("map-redrawn-same-frame");
             AssertAligned();
+            // Verify a sibling Capstone-like screen rendered after NMapScreen at ZIndex 0
+            // completely occludes every Crossroad lock button (zero bleed-through over Deck View).
+            {
+                Color coverColor = new(0.18f, 0.08f, 0.22f, 1f);
+                var capstoneCover = new ColorRect
+                {
+                    Name = "MockCapstoneOverlay",
+                    Size = new Vector2(1400, 1000),
+                    Color = coverColor,
+                    ZIndex = 0,
+                    MouseFilter = Control.MouseFilterEnum.Ignore,
+                };
+                viewport.AddChild(capstoneCover);
+                for (int frame = 0; frame < 4; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using var coveredImage = viewport.GetTexture().GetImage();
+                foreach (var candidate in plan.Roads)
+                {
+                    Rect2 rect = Button(candidate).GetGlobalRect();
+                    for (int dy = -20; dy <= 20; dy += 10)
+                    for (int dx = -20; dx <= 20; dx += 10)
+                    {
+                        int px = Math.Clamp((int)MathF.Round(rect.GetCenter().X) + dx, 0, coveredImage.GetWidth() - 1);
+                        int py = Math.Clamp((int)MathF.Round(rect.GetCenter().Y) + dy, 0, coveredImage.GetHeight() - 1);
+                        Color sample = coveredImage.GetPixel(px, py);
+                        float diff = MathF.Max(MathF.Abs(sample.R - coverColor.R),
+                            MathF.Max(MathF.Abs(sample.G - coverColor.G), MathF.Abs(sample.B - coverColor.B)));
+                        Assert(diff < 0.02f,
+                            $"Crossroad lock bled through ZIndex-0 sibling overlay at ({px},{py}): sample={sample}, expected={coverColor}");
+                    }
+                }
+                viewport.RemoveChild(capstoneCover);
+                capstoneCover.Free();
+            }
             // The real native map points can shift when their center anchors or
             // viewport layout settle after SetMap. Locks and dotted routes must
             // follow the live room positions, not their initial screen coords.

@@ -13,12 +13,12 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// Medium Crimson Chromatic Slime. Aggressive glass-cannon that multi-strikes and escalates Strength,
-/// splitting upon death into 2 Small Crimson slimes each with half of its Max HP.
+/// splitting upon death into 2 Small Crimson slimes each with one-third of its Max HP.
 /// </summary>
 public sealed class ThingsChromaticSlimeMediumCrimson : ThingsChromaticSlimeMediumBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 53, 42);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 60, 48);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 23, 20);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 26, 23);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Crimson;
 
