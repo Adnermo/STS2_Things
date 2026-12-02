@@ -145,6 +145,9 @@ public sealed class BronzeCauldronMinigame
     public Task UiDismissedTask => _uiDismissed.Task;
 
     public event Action? StateChanged;
+    public event Action<int>? CountdownTicked;
+    public event Action<CauldronPhase>? PhaseChanged;
+    public event Action<ulong, int, bool>? GrabApplied;
     public event Action<ulong, float, float, byte[], int>? HostGrabResolved;
     public event Action<IReadOnlyList<ThingsBronzeCauldronPlayerOutcome>>? HostFinalizedOutcomes;
 
@@ -642,6 +645,9 @@ public sealed class BronzeCauldronMinigame
             LastFeedbackValue = 0;
         }
 
+        bool claimedRelic = topItem != null &&
+            topItem.Kind is CauldronTreasureKind.CommonRelic or CauldronTreasureKind.UncommonRelic or CauldronTreasureKind.RareRelic;
+        GrabApplied?.Invoke(playerNetId, newlyClaimed, claimedRelic);
         StateChanged?.Invoke();
     }
 
@@ -703,10 +709,12 @@ public sealed class BronzeCauldronMinigame
             {
                 Phase = CauldronPhase.Scramble;
                 LastFeedbackKey = "THINGS_BRONZE_CAULDRON.ui.statusGo";
+                PhaseChanged?.Invoke(CauldronPhase.Scramble);
                 StateChanged?.Invoke();
             }
             else if (curSec != prevSec)
             {
+                CountdownTicked?.Invoke(curSec);
                 StateChanged?.Invoke();
             }
             return;
@@ -723,6 +731,8 @@ public sealed class BronzeCauldronMinigame
             }
             else if (curSec != prevSec)
             {
+                if (curSec is >= 1 and <= 3)
+                    CountdownTicked?.Invoke(curSec);
                 StateChanged?.Invoke();
             }
         }
@@ -773,6 +783,7 @@ public sealed class BronzeCauldronMinigame
                 tcs.TrySetResult(ThingsEventMinigameSync.SanitizeCauldronOutcome(BuildPlayerOutcome(hand.Player.NetId)));
         }
 
+        PhaseChanged?.Invoke(CauldronPhase.Complete);
         StateChanged?.Invoke();
     }
 

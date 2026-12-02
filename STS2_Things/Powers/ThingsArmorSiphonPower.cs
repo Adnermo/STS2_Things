@@ -1,8 +1,10 @@
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -21,6 +23,11 @@ public sealed class ThingsArmorSiphonPower : ThingsPowerModel
 {
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.Single;
+
+    protected override string SmartDescriptionLocKey =>
+        IsMutable && AscensionHelper.HasAscension(AscensionLevel.ToughEnemies)
+            ? "THINGS_ARMOR_SIPHON_POWER.toughSmartDescription"
+            : base.SmartDescriptionLocKey;
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips
     {

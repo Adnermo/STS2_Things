@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Audio;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 
@@ -56,6 +57,9 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "INSERT_COIN", "KICK_ONCE", "COIN_RETURN");
 
+    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
+        base.GetAssetPaths(runState).Concat(ThingsSfx.GrudgeVendingMachineAssetPaths).Distinct();
+
     private bool CanReceive(PotionModel potion) =>
         EventOwner.HasOpenPotionSlots
         && Hook.ShouldProcurePotion(EventOwner.RunState, EventOwner.Creature.CombatState, potion.ToMutable(), EventOwner);
@@ -73,9 +77,13 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         if (isPreFinished)
             return Task.CompletedTask;
 
-        var modOnly = GetPlayerPotionOptions()
-            .Where(potion => potion.GetType().Assembly != typeof(PotionModel).Assembly);
-        _vendingPotions ??= PotionFactory.CreateRandomPotionsOutOfCombat(EventOwner, 3, Rng, modOnly)
+        var foreignModPotions = GetPlayerPotionOptions()
+            .Where(potion =>
+            {
+                var assembly = potion.GetType().Assembly;
+                return assembly != typeof(PotionModel).Assembly && assembly != typeof(STS2_ThingsInit).Assembly;
+            });
+        _vendingPotions ??= PotionFactory.CreateRandomPotionsOutOfCombat(EventOwner, 3, Rng, foreignModPotions)
             .Where(potion => potion != null)
             .ToArray();
 
@@ -171,6 +179,7 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         }
 
         _settling = true;
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventVendingDispense);
         await PlayerCmd.LoseGold(CoinCost, EventOwner, GoldLossType.Spent);
         if (_permissionCaptured)
             PlayerCanModifyPotions = _previousPotionPermission;
@@ -182,6 +191,7 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
     {
         if (!BeginSettlement())
             return;
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventVendingKick);
         await PlayerCmd.GainGold(Kick1Gold, EventOwner);
         _settling = false;
 
@@ -219,6 +229,7 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         if (!BeginSettlement())
             return;
 
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventVendingKick);
         bool tookPotion = false;
         if (confiscatePotion && EventOwner.Potions.Any())
         {
@@ -269,6 +280,7 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
         if (!BeginSettlement())
             return;
 
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventVendingKick);
         int goldLoss = Math.Min(EventOwner.Gold, (int)DynamicVars["Kick3GoldLoss"].BaseValue);
         if (goldLoss > 0)
             await PlayerCmd.LoseGold(goldLoss, EventOwner, GoldLossType.Stolen);
@@ -295,6 +307,7 @@ public sealed class ThingsGrudgeVendingMachine : ThingsEventModel
     {
         if (!BeginSettlement())
             return;
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventVendingDispense);
         await PlayerCmd.GainGold(ReturnSlotGold, EventOwner);
         Finish("COIN_RETURN.description");
     }

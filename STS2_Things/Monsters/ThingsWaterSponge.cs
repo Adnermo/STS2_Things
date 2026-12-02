@@ -38,13 +38,14 @@ public sealed class ThingsWaterSponge : ThingsSpineMonster
     public int DamagePerWater => Math.Max(1, (int)Math.Ceiling(Creature.MaxHp * .10m));
     public int StoredDamage => Creature.GetPower<ThingsSpongeDamageProgressPower>()?.Damage ?? 0;
     public float VisibleWater => Math.Min(WaterCapacity, Water + StoredDamage / (float)DamagePerWater);
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 39, 35);
-    public override int MaxInitialHp => MinInitialHp + 4;
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 45, 35);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 49, 39);
     public override float HpBarSizeReduction => 130f;
-    private int AttackDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 13);
-    private int SprayDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 22, 19);
+    private int AttackDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 13);
+    private int SprayDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 25, 19);
     private int SprayHealing => Math.Max(1, (int)Math.Ceiling(Creature.MaxHp * .10m));
-    private int SoakBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6);
+    private int SoakBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 6);
+    private int SoakWaterGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_devour";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_die";
@@ -124,8 +125,7 @@ public sealed class ThingsWaterSponge : ThingsSpineMonster
         SfxCmd.Play(CastSfx);
         await BeginPose("Soak", "soak", SoakContact);
         await CreatureCmd.GainBlock(Creature, SoakBlock, ValueProp.Move, null);
-        if (Water < WaterCapacity)
-            await PowerCmd.Apply<ThingsSpongeReservoirPower>(new ThrowingPlayerChoiceContext(), Creature, 1, Creature, null);
+        await AbsorbWater(new ThrowingPlayerChoiceContext(), SoakWaterGain);
         await WaitForPose("soak", 1.35f, 0);
     }
 

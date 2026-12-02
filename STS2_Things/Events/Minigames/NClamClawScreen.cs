@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using STS2_Things.Audio;
+using STS2_Things.Config;
 
 namespace STS2_Things.Events.Minigames;
 
@@ -331,7 +334,11 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     private ThingsMinigameUiTheme.FloatingPopLayer _popLayer = null!;
 
     private RichTextLabel _bottomStatusRtl = null!;
+    private RichTextLabel _plaqueBodyRtl = null!;
     private ThingsMinigameUiTheme.CompactLootStrip _lootStrip = null!;
+    private HBoxContainer _mobileSteerRow = null!;
+    private ThingsMinigameUiTheme.PaintedActionButton _leftSteerButton = null!;
+    private ThingsMinigameUiTheme.PaintedActionButton _rightSteerButton = null!;
     private ThingsMinigameUiTheme.PaintedActionButton _dropButton = null!;
     private ThingsMinigameUiTheme.NativeProceedButton _finishButton = null!;
 
@@ -345,12 +352,21 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     private Texture2D? _relicRareIcon;
     private Texture2D? _scrapIcon;
 
+    private const long LockTickDebounceMs = 60;
+
     private Font? _titleFont;
     private Font? _bodyFont;
     private Font? _numberFont;
     private bool _hasOpened;
+    private bool _configSubscribed;
+    private bool _touchSteerLeft;
+    private bool _touchSteerRight;
+    private bool _pitTouchDragging;
     private string _lastFeedbackKey = string.Empty;
     private int _lastFeedbackValue;
+    private int _lastLockedPrizeId = -1;
+    private bool _lastLockedIsCore;
+    private long _lastLockTickMs = -LockTickDebounceMs;
 
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
@@ -373,9 +389,15 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (!_configSubscribed)
+        {
+            _configSubscribed = true;
+            ThingsModConfig.Changed += OnConfigChanged;
+        }
+        ApplyMobileModeUi();
     }
 
-    private static float ReadKeyboardHorizontalAxis()
+    private float ReadHorizontalAxis()
     {
         bool left = Input.IsKeyPressed(Key.A)
             || Input.IsKeyPressed(Key.Left)
@@ -383,6 +405,11 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         bool right = Input.IsKeyPressed(Key.D)
             || Input.IsKeyPressed(Key.Right)
             || (InputMap.HasAction("ui_right") && Input.IsActionPressed("ui_right"));
+        if (ThingsModConfig.IsMobileModeEnabled)
+        {
+            left |= _touchSteerLeft;
+            right |= _touchSteerRight;
+        }
         if (left && !right)
             return -1f;
         if (right && !left)
@@ -394,8 +421,9 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     {
         if (!Visible || _minigame == null)
             return;
-        _minigame.SetHorizontalInput(ReadKeyboardHorizontalAxis());
+        _minigame.SetHorizontalInput(ReadHorizontalAxis());
         _minigame.Advance((float)delta);
+        UpdateAimLockAudio();
         _tankCanvas.QueueRedraw();
     }
 
@@ -432,7 +460,15 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         {
             _lastFeedbackKey = _minigame.LastFeedbackKey;
             _lastFeedbackValue = _minigame.LastFeedbackValue;
+            (ClamPrize? initialPrize, bool initialCore, _) = _minigame.PreviewDropTarget();
+            _lastLockedPrizeId = initialPrize?.Id ?? -1;
+            _lastLockedIsCore = initialCore;
             _minigame.StateChanged += RefreshStatus;
+            _minigame.ClawDropped += OnClawDropped;
+            _minigame.ClawClamped += OnClawClamped;
+            _minigame.ClawAscendStarted += OnClawAscendStarted;
+            _minigame.PrizeSlipped += OnPrizeSlipped;
+            _minigame.PrizeCollected += OnPrizeCollected;
         }
         _hasOpened = true;
         RefreshStatus();
@@ -440,8 +476,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
     public void AfterOverlayClosed()
     {
-        if (_minigame != null)
-            _minigame.StateChanged -= RefreshStatus;
+        UnsubscribeMinigameEvents();
         this.QueueFreeSafely();
     }
 
@@ -453,15 +488,138 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
     public void AfterOverlayHidden()
     {
+        ResetTouchAndInputState();
         Visible = false;
     }
 
     public override void _ExitTree()
     {
+        ResetTouchAndInputState();
         if (_minigame != null)
         {
-            _minigame.StateChanged -= RefreshStatus;
+            UnsubscribeMinigameEvents();
             _minigame.ForceEnd();
+        }
+    }
+
+    private void ResetTouchAndInputState()
+    {
+        _touchSteerLeft = false;
+        _touchSteerRight = false;
+        _pitTouchDragging = false;
+        if (_leftSteerButton != null && GodotObject.IsInstanceValid(_leftSteerButton))
+        {
+            _leftSteerButton.ResetInteractionState();
+            _leftSteerButton.Active = false;
+        }
+        if (_rightSteerButton != null && GodotObject.IsInstanceValid(_rightSteerButton))
+        {
+            _rightSteerButton.ResetInteractionState();
+            _rightSteerButton.Active = false;
+        }
+        if (_dropButton != null && GodotObject.IsInstanceValid(_dropButton))
+            _dropButton.ResetInteractionState();
+        if (_finishButton != null && GodotObject.IsInstanceValid(_finishButton))
+            _finishButton.ResetInteractionState();
+        _minigame?.SetHorizontalInput(0f);
+        _minigame?.SetPointerTargetX(null);
+    }
+
+    private void UnsubscribeMinigameEvents()
+    {
+        ResetTouchAndInputState();
+        if (_configSubscribed)
+        {
+            _configSubscribed = false;
+            ThingsModConfig.Changed -= OnConfigChanged;
+        }
+        if (_minigame == null)
+            return;
+        _minigame.StateChanged -= RefreshStatus;
+        _minigame.ClawDropped -= OnClawDropped;
+        _minigame.ClawClamped -= OnClawClamped;
+        _minigame.ClawAscendStarted -= OnClawAscendStarted;
+        _minigame.PrizeSlipped -= OnPrizeSlipped;
+        _minigame.PrizeCollected -= OnPrizeCollected;
+    }
+
+    private void OnConfigChanged()
+    {
+        if (!ThingsModConfig.IsMobileModeEnabled)
+        {
+            _touchSteerLeft = false;
+            _touchSteerRight = false;
+            _pitTouchDragging = false;
+        }
+        ApplyMobileModeUi();
+        RefreshStatus();
+    }
+
+    private void UpdateAimLockAudio()
+    {
+        if (!_hasOpened)
+            return;
+        if (_minigame.Phase != ClamCranePhase.Aiming || _minigame.IsComplete)
+        {
+            _lastLockedPrizeId = -1;
+            _lastLockedIsCore = false;
+            return;
+        }
+
+        (ClamPrize? prize, bool isCore, _) = _minigame.PreviewDropTarget();
+        int curId = prize?.Id ?? -1;
+        if (curId == _lastLockedPrizeId && isCore == _lastLockedIsCore)
+            return;
+
+        _lastLockedPrizeId = curId;
+        _lastLockedIsCore = isCore;
+        if (curId == -1)
+            return;
+
+        long now = System.Environment.TickCount64;
+        if (now - _lastLockTickMs < LockTickDebounceMs)
+            return;
+        _lastLockTickMs = now;
+        ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 2.5f);
+    }
+
+    private void OnClawDropped()
+    {
+        ThingsSfx.PlayUi(ThingsSfx.ClamDrop, 5f);
+    }
+
+    private void OnClawClamped(bool caughtPrize)
+    {
+        ThingsSfx.PlayUi(caughtPrize ? ThingsSfx.ClamClamp : ThingsSfx.ClamSlip, caughtPrize ? 5f : 4.5f);
+    }
+
+    private void OnClawAscendStarted()
+    {
+        ThingsSfx.PlayUi(ThingsSfx.ClamWinch, 4f);
+    }
+
+    private void OnPrizeSlipped()
+    {
+        ThingsSfx.PlayUi(ThingsSfx.ClamSlip, 4.5f);
+    }
+
+    private void OnPrizeCollected(ClamPrizeKind kind)
+    {
+        switch (kind)
+        {
+            case ClamPrizeKind.RareRelic:
+            case ClamPrizeKind.CommonRelic:
+            case ClamPrizeKind.GoldBig:
+            case ClamPrizeKind.Potion:
+            case ClamPrizeKind.Card:
+                SfxCmd.Play("event:/sfx/ui/enchant_shimmer");
+                break;
+            case ClamPrizeKind.GoldSmall:
+                SfxCmd.Play("event:/sfx/ui/relic_activate_general");
+                break;
+            default:
+                ThingsSfx.PlayUi(ThingsSfx.ClamClamp, 3.5f);
+                break;
         }
     }
 
@@ -539,18 +697,46 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
         playfield.GuiInput += ev =>
         {
-            if (ev is InputEventMouseMotion mm)
+            if (ThingsModConfig.IsMobileModeEnabled)
             {
-                if (MathF.Abs(ReadKeyboardHorizontalAxis()) < 0.01f)
-                    _minigame.SetPointerTargetX(mm.Position.X);
+                if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+                {
+                    if (mb.Pressed)
+                    {
+                        _pitTouchDragging = true;
+                        if (MathF.Abs(ReadHorizontalAxis()) < 0.01f)
+                            _minigame.SetPointerTargetX(mb.Position.X);
+                    }
+                    else
+                    {
+                        _pitTouchDragging = false;
+                    }
+                    AcceptEvent();
+                }
+                else if (ev is InputEventMouseMotion mm && (_pitTouchDragging || (mm.ButtonMask & MouseButtonMask.Left) != 0))
+                {
+                    if (MathF.Abs(ReadHorizontalAxis()) < 0.01f)
+                        _minigame.SetPointerTargetX(mm.Position.X);
+                }
+                return;
             }
-            else if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left && _minigame.CanDrop())
+
+            if (ev is InputEventMouseMotion mmPc)
+            {
+                if (MathF.Abs(ReadHorizontalAxis()) < 0.01f)
+                    _minigame.SetPointerTargetX(mmPc.Position.X);
+            }
+            else if (ev is InputEventMouseButton mbPc && mbPc.Pressed && mbPc.ButtonIndex == MouseButton.Left && _minigame.CanDrop())
             {
                 _minigame.TryDrop();
                 AcceptEvent();
             }
         };
-        playfield.MouseExited += () => _minigame.SetPointerTargetX(null);
+        playfield.MouseExited += () =>
+        {
+            if (!ThingsModConfig.IsMobileModeEnabled)
+                _minigame.SetPointerTargetX(null);
+        };
 
         Shader? waterShader = ThingsMinigameUiTheme.TryLoadShader(WaterShaderPath);
         if (waterShader != null)
@@ -649,6 +835,56 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         rightAnchor.AddChild(rightCenter);
         rightCenter.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
+        // Mobile hold-to-steer buttons right above Drop Clam (hidden in PC mode so PC layout is 100% untouched)
+        _mobileSteerRow = new HBoxContainer
+        {
+            Name = "MobileSteerRow",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = ThingsModConfig.IsMobileModeEnabled,
+        };
+        _mobileSteerRow.AddThemeConstantOverride("separation", 12);
+        rightCenter.AddChild(_mobileSteerRow);
+
+        _leftSteerButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
+            ThingsMinigameUiTheme.TrOrFallback("THINGS_CLAM_CLAW.ui.btnLeftMobile", "◀ 左移", "◀ Left"),
+            new Vector2(178f, 72f),
+            baseTint: new Color("#557884"),
+            activeTint: new Color("#79a9ba"),
+            outlineColor: ThingsMinigameUiTheme.VanillaWarmOutline,
+            font: _titleFont,
+            fontSize: 21,
+            textColor: new Color("#fff4cf"));
+        _leftSteerButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _leftSteerButton.PlayDefaultClickSfx = false;
+        _leftSteerButton.HoldStateChanged += held =>
+        {
+            _touchSteerLeft = held;
+            _leftSteerButton.Active = held && !_leftSteerButton.Disabled;
+            if (held)
+                _minigame.SetPointerTargetX(null);
+        };
+        _mobileSteerRow.AddChild(_leftSteerButton);
+
+        _rightSteerButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
+            ThingsMinigameUiTheme.TrOrFallback("THINGS_CLAM_CLAW.ui.btnRightMobile", "右移 ▶", "Right ▶"),
+            new Vector2(178f, 72f),
+            baseTint: new Color("#557884"),
+            activeTint: new Color("#79a9ba"),
+            outlineColor: ThingsMinigameUiTheme.VanillaWarmOutline,
+            font: _titleFont,
+            fontSize: 21,
+            textColor: new Color("#fff4cf"));
+        _rightSteerButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _rightSteerButton.PlayDefaultClickSfx = false;
+        _rightSteerButton.HoldStateChanged += held =>
+        {
+            _touchSteerRight = held;
+            _rightSteerButton.Active = held && !_rightSteerButton.Disabled;
+            if (held)
+                _minigame.SetPointerTargetX(null);
+        };
+        _mobileSteerRow.AddChild(_rightSteerButton);
+
         // Chunky hand-painted Drop Clam tool button
         _dropButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
             ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.btnDrop"),
@@ -659,6 +895,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             font: _titleFont,
             fontSize: 23,
             textColor: new Color("#fff4cf"));
+        _dropButton.PlayDefaultClickSfx = false;
         _dropButton.Pressed += () => _minigame.TryDrop();
         rightCenter.AddChild(_dropButton);
 
@@ -673,11 +910,8 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         plaqueBox.AddThemeConstantOverride("separation", 14);
         plaque.AddChild(plaqueBox);
 
-        plaqueBox.AddChild(ThingsMinigameUiTheme.MakeVanillaPlaqueBody(
-            $"{ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.rules")}\n\n" +
-            $"[color=#f2da8a]{ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.controlsHint")}[/color]",
-            _bodyFont,
-            fontSize: 18));
+        _plaqueBodyRtl = ThingsMinigameUiTheme.MakeVanillaPlaqueBody(string.Empty, _bodyFont, fontSize: 18);
+        plaqueBox.AddChild(_plaqueBodyRtl);
 
         _lootStrip = ThingsMinigameUiTheme.CompactLootStrip.Create(_numberFont);
         plaqueBox.AddChild(_lootStrip);
@@ -687,6 +921,42 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         _finishButton.AnchorBottomRight(rightInset: 54f, bottomInset: 48f);
         _finishButton.Pressed += () => _minigame.ConfirmExit();
         hud.AddChild(_finishButton);
+
+        ApplyMobileModeUi();
+    }
+
+    private void ApplyMobileModeUi()
+    {
+        if (_dropButton == null || _plaqueBodyRtl == null)
+            return;
+
+        bool isMobile = ThingsModConfig.IsMobileModeEnabled;
+        _mobileSteerRow.Visible = isMobile;
+        if (isMobile)
+        {
+            _leftSteerButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_CLAM_CLAW.ui.btnLeftMobile", "◀ 左移", "◀ Left");
+            _rightSteerButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_CLAM_CLAW.ui.btnRightMobile", "右移 ▶", "Right ▶");
+            _dropButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_CLAM_CLAW.ui.btnDropMobile", "下抓", "Drop");
+            string hint = (_minigame.GrabsUsed == 0 && _minigame.CanDrop())
+                ? ThingsMinigameUiTheme.TrOrFallback(
+                    "THINGS_CLAM_CLAW.ui.statusReadyMobile",
+                    "点/拖货坑或用左右按钮移动抓手，瞄准后点击「下抓」。",
+                    "Tap/drag the pit or use Left/Right to position the claw, then tap Drop.")
+                : ThingsMinigameUiTheme.TrOrFallback(
+                    "THINGS_CLAM_CLAW.ui.controlsHintMobile",
+                    "点/拖货坑或按住「左移 / 右移」瞄准，再点「下抓」",
+                    "Tap/drag the pit or hold Left/Right to aim, then tap Drop");
+            _plaqueBodyRtl.Text =
+                $"{ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.rules")}\n\n" +
+                $"[color=#f2da8a]{hint}[/color]";
+        }
+        else
+        {
+            _dropButton.Text = ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.btnDrop");
+            _plaqueBodyRtl.Text =
+                $"{ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.rules")}\n\n" +
+                $"[color=#f2da8a]{ThingsMinigameUiTheme.Tr("THINGS_CLAM_CLAW.ui.controlsHint")}[/color]";
+        }
     }
 
     private void RefreshStatus()
@@ -716,6 +986,19 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         bool canDrop = _minigame.CanDrop();
         _dropButton.Disabled = !canDrop;
         _dropButton.Active = canDrop;
+
+        _leftSteerButton.Disabled = !canDrop;
+        _rightSteerButton.Disabled = !canDrop;
+        if (!canDrop)
+        {
+            _touchSteerLeft = false;
+            _touchSteerRight = false;
+        }
+        _leftSteerButton.Active = canDrop && _touchSteerLeft;
+        _rightSteerButton.Active = canDrop && _touchSteerRight;
+
+        if (ThingsModConfig.IsMobileModeEnabled)
+            ApplyMobileModeUi();
 
         bool hasLoot = _minigame.BuildOutcome().HasAnyLoot;
         if (_minigame.IsComplete)

@@ -82,9 +82,71 @@ def fail(errors: list[str], message: str) -> None:
     errors.append(message)
 
 
-# 可配置项（ThingsModConfig 键常量）与 BaseLib 桥属性/RitsuLib schema/本地化键的
-# 一致性合同。键常量表是单一来源：桥属性名、互操作 schema 与 settings_ui 标签
-# 都必须与它逐字一致，防止三套入口悄悄分叉。
+REQUIRED_THINGS_CFG_KEYS = (
+    "THINGS_CFG_ENTRY_TITLE",
+    "THINGS_CFG_ENTRY_BUTTON",
+    "THINGS_CFG_ENTRY_DESC",
+    "THINGS_CFG_LAUNCHER_TITLE",
+    "THINGS_CFG_LAUNCHER_DESC",
+    "THINGS_CFG_LAUNCHER_BUTTON",
+    "THINGS_CFG_PAGE_TITLE",
+    "THINGS_CFG_TAB_GENERAL",
+    "THINGS_CFG_TAB_ENCOUNTERS",
+    "THINGS_CFG_TAB_ITEMS",
+    "THINGS_CFG_TAB_EVENTS",
+    "THINGS_CFG_HINT_ENCOUNTERS",
+    "THINGS_CFG_HINT_ITEMS",
+    "THINGS_CFG_HINT_EVENTS",
+    "THINGS_CFG_MP_CLIENT_READONLY",
+    "THINGS_CFG_MP_HOST_LOCKED",
+    "THINGS_CFG_MP_HOST_LOBBY",
+    "THINGS_CFG_SEC_SYSTEM",
+    "THINGS_CFG_SEC_CARDS",
+    "THINGS_CFG_SEC_BOSSES",
+    "THINGS_CFG_SEC_VANILLA_ENCOUNTERS",
+    "THINGS_CFG_SEC_DEPTHS_WEAK",
+    "THINGS_CFG_SEC_DEPTHS_REGULAR",
+    "THINGS_CFG_SEC_DEPTHS_ELITE",
+    "THINGS_CFG_SEC_RELICS",
+    "THINGS_CFG_SEC_POTIONS",
+    "THINGS_CFG_ACT_ACT1_SHARED",
+    "THINGS_CFG_ACT_OVERGROWTH",
+    "THINGS_CFG_ACT_UNDERDOCKS",
+    "THINGS_CFG_ACT_HIVE",
+    "THINGS_CFG_ACT_DEPTHS",
+    "THINGS_CFG_ACT_GLORY",
+    "THINGS_CFG_ACT_COOP_SHARED",
+    "THINGS_CFG_ROLE_WEAK",
+    "THINGS_CFG_ROLE_REGULAR",
+    "THINGS_CFG_ROLE_ELITE",
+    "THINGS_CFG_TAG_MINIGAME",
+    "THINGS_CFG_TAG_COOP",
+    "THINGS_CFG_TAG_NEOW",
+    "THINGS_CFG_STATE_OFF",
+    "THINGS_CFG_BADGE_FORCED",
+    "THINGS_CFG_BADGE_WEIGHT",
+    "THINGS_CFG_BADGE_STAT",
+    "THINGS_CFG_EVENT_WEIGHT_SUB",
+    "THINGS_CFG_POPUP_WEIGHT",
+    "THINGS_CFG_POPUP_WEIGHT_DESC",
+    "THINGS_CFG_POPUP_STAT",
+    "THINGS_CFG_POPUP_STAT_DESC",
+    "THINGS_CFG_POPUP_FORCED",
+    "THINGS_CFG_POPUP_FORCED_CONFLICT",
+    "THINGS_CFG_POPUP_EVENT_SHARE",
+    "THINGS_CFG_POPUP_RESET_ITEM",
+    "THINGS_CFG_POPUP_CLOSE",
+    "THINGS_CFG_RESET_ALL",
+    "THINGS_CFG_RESET_CONFIRM_TITLE",
+    "THINGS_CFG_RESET_CONFIRM_BODY",
+    "THINGS_CFG_RESET_YES",
+    "THINGS_CFG_RESET_NO",
+    "THINGS_CFG_STAT_SCALING_POLICY",
+)
+
+
+# 可配置项（ThingsModConfig 键常量）与统一可视化配置入口（BaseLib 启动器桥、
+# RitsuLib 启动器互操作、settings_ui 本地化与零依赖边界）的一致性合同。
 def verify_config_contract(errors: list[str]) -> None:
     config_path = SOURCE / "Config" / "ThingsModConfig.cs"
     provider_path = SOURCE / "Config" / "RitsuLibInteropProvider.cs"
@@ -97,58 +159,86 @@ def verify_config_contract(errors: list[str]) -> None:
         if not path.is_file():
             fail(errors, f"config contract: {label} source is missing: {path.relative_to(ROOT)}")
 
-    config_text = config_path.read_text(encoding="utf-8")
-    # 键常量表 = Entries 列表中引用的常量名（不含 SchemaVersion/槽位等辅助常量）。
-    entries_region = config_text[config_text.index("public static readonly IReadOnlyList<Entry> Entries"):]
-    entries_region = entries_region[: entries_region.index("];")]
-    key_names = set(re.findall(r"new\((\w+),", entries_region))
-    # 键名与其字符串值必须一致（桥属性名 = JSON 键 = 常量名）。
-    for name in key_names:
-        if not re.search(rf'public const string {re.escape(name)} = "{re.escape(name)}";', config_text):
-            fail(errors, f"config contract: key constant {name} must equal its JSON key string")
+    if config_path.is_file():
+        config_text = config_path.read_text(encoding="utf-8")
+        # 键常量表 = Entries 列表中引用的常量名（不含 SchemaVersion/槽位等辅助常量）。
+        entries_region = config_text[config_text.index("public static readonly IReadOnlyList<Entry> Entries"):]
+        entries_region = entries_region[: entries_region.index("];")]
+        key_names = set(re.findall(r"new(?:\s+Entry)?\(\s*(\w+)\s*,", entries_region))
+        if not key_names:
+            fail(errors, "config contract: ThingsModConfig.Entries parsed zero keys")
+        # 键名与其字符串值必须一致（JSON 键 = 常量名）。
+        for name in sorted(key_names):
+            if not re.search(rf'public const string {re.escape(name)} = "{re.escape(name)}";', config_text):
+                fail(errors, f"config contract: key constant {name} must equal its JSON key string")
 
-    # 1) BaseLib 桥属性名必须与键常量完全一致（且不允许缺失/多余）。
-    bridge_path = ROOT / "bridges" / "STS2_Things.BaseLibBridge" / "ThingsBaseLibConfig.cs"
-    if bridge_path.is_file():
-        bridge_text = bridge_path.read_text(encoding="utf-8")
-        bridge_props = set(re.findall(
-            r"public static (?:bool|int) (\w+) \{[^}]*\}",
-            bridge_text,
-        ))
-        if bridge_props != key_names:
+    # 1) BaseLib 启动器桥：ThingsBaseLibConfig 直接继承 ModConfig（0 静态配置属性，不重复持久化），
+    #    BridgeEntry.cs 存在并经反射接入 ThingsSettingsNavigator.OpenActive。
+    bridge_dir = ROOT / "bridges" / "STS2_Things.BaseLibBridge"
+    bridge_config_path = bridge_dir / "ThingsBaseLibConfig.cs"
+    bridge_entry_path = bridge_dir / "BridgeEntry.cs"
+    if bridge_config_path.is_file():
+        bridge_text = bridge_config_path.read_text(encoding="utf-8")
+        if re.search(r"\bclass\s+ThingsBaseLibConfig\s*:\s*ModConfig\b", bridge_text) is None:
+            fail(errors, "config contract: ThingsBaseLibConfig must inherit directly from ModConfig (launcher mode)")
+        if "SimpleModConfig" in bridge_text:
+            fail(errors, "config contract: ThingsBaseLibConfig must not inherit or reference SimpleModConfig")
+        duplicated_props = re.findall(r"public\s+static\s+(?:bool|int)\s+(\w+)\s*\{", bridge_text)
+        if duplicated_props:
             fail(
                 errors,
-                "config contract: BaseLib bridge properties differ from ThingsModConfig keys: "
-                + ", ".join(sorted(bridge_props ^ key_names)),
+                "config contract: BaseLib launcher config must not duplicate static config properties: "
+                + ", ".join(sorted(duplicated_props)),
             )
     else:
-        fail(errors, "config contract: BaseLib bridge source is missing")
+        fail(errors, "config contract: BaseLib bridge ThingsBaseLibConfig.cs is missing")
 
-    # 2) RitsuLib 互操作提供器必须引用全部键常量（门控一致性）。
-    provider_text = provider_path.read_text(encoding="utf-8") if provider_path.is_file() else ""
-    missing_in_provider = key_names - set(re.findall(r"ThingsModConfig\.(\w+)", provider_text))
-    if missing_in_provider:
-        fail(errors, "config contract: RitsuLib provider misses keys: " + ", ".join(sorted(missing_in_provider)))
-    # RitsuLib 文本映射必须用游戏语言码（zhs/zht/en），禁用旧的 zh-CN 键（不匹配会退回英文）。
-    if '"zh-CN"' in provider_text:
-        fail(errors, "config contract: RitsuLib provider must use game language codes, not zh-CN")
+    if bridge_entry_path.is_file():
+        entry_text = bridge_entry_path.read_text(encoding="utf-8")
+        if "ThingsSettingsNavigator" not in entry_text or "OpenActive" not in entry_text:
+            fail(errors, "config contract: BridgeEntry.cs must wire ThingsSettingsNavigator.OpenActive")
+    else:
+        fail(errors, "config contract: BaseLib bridge BridgeEntry.cs is missing")
 
-    # 3) BaseLib 标签本地化：每个键与区段标题都必须在 settings_ui 表中给出
-    #    STS2_THINGS-<SLUG>.title（eng 与 zhs）。
-    section_names = {
-        "Audio",
-        "Acts",
-        "Bosses",
-        "Other Encounters",
-        "Events",
-        "Cards",
-        "Merchant Bargain",
-        "Neow Starting Relics",
-        "Stability",
+    # 2) RitsuLib 启动器互操作提供器：声明双去重 AssemblyMetadata、提供 InvokeRitsuLibSettingAction、
+    #    调用 ThingsSettingsNavigator.OpenActive，且禁用旧 zh-CN 语言码。
+    if provider_path.is_file():
+        provider_text = provider_path.read_text(encoding="utf-8")
+        if (
+            '"RitsuLib.ModSettingsMirror.Mod.STS2_Things.DisableSources"' not in provider_text
+            or '"baselib"' not in provider_text
+        ):
+            fail(
+                errors,
+                'config contract: RitsuLib provider must declare AssemblyMetadata '
+                'RitsuLib.ModSettingsMirror.Mod.STS2_Things.DisableSources = "baselib"',
+            )
+        if (
+            '"RitsuLib.BaseLibShortcut.Mod.STS2_Things.Enabled"' not in provider_text
+            or '"false"' not in provider_text
+        ):
+            fail(
+                errors,
+                'config contract: RitsuLib provider must declare AssemblyMetadata '
+                'RitsuLib.BaseLibShortcut.Mod.STS2_Things.Enabled = "false"',
+            )
+        if re.search(r"public\s+static\s+void\s+InvokeRitsuLibSettingAction\s*\(\s*string\s+\w+\s*\)", provider_text) is None:
+            fail(errors, "config contract: RitsuLib provider must expose public static void InvokeRitsuLibSettingAction(string)")
+        if "ThingsSettingsNavigator.OpenActive" not in provider_text:
+            fail(errors, "config contract: RitsuLib provider must call ThingsSettingsNavigator.OpenActive")
+        # RitsuLib 文本映射必须用游戏语言码（zhs/zht/en），禁用旧的 zh-CN 键（不匹配会退回英文）。
+        if '"zh-CN"' in provider_text:
+            fail(errors, "config contract: RitsuLib provider must use game language codes, not zh-CN")
+
+    # 3) 可视化配置与启动器本地化：eng 与 zhs 的 settings_ui.json 均为合法 JSON，
+    #    包含 STS2_THINGS.mod_title、STS2_THINGS-MULTIPLAYER_POLICY 与全部必填 THINGS_CFG_* 键，
+    #    且两语言的 THINGS_CFG_* 键集完全对齐。
+    required_labels = {
+        "STS2_THINGS.mod_title",
+        "STS2_THINGS-MULTIPLAYER_POLICY",
+        *REQUIRED_THINGS_CFG_KEYS,
     }
-    label_names = key_names | section_names
-    label_keys = {"STS2_THINGS-" + slugify_class_name(name) + ".title" for name in label_names}
-    label_keys.add("STS2_THINGS.mod_title")  # BaseLib 配置列表标题（GetModTitle）
+    cfg_keys_by_lang: dict[str, set[str]] = {}
     for language in ("eng", "zhs"):
         loc_path = SOURCE / "localization" / language / "settings_ui.json"
         if not loc_path.is_file():
@@ -159,12 +249,24 @@ def verify_config_contract(errors: list[str]) -> None:
         except json.JSONDecodeError as exception:
             fail(errors, f"config contract: {language} settings_ui is invalid JSON: {exception}")
             continue
-        missing_labels = label_keys - set(loc)
+        missing_labels = sorted(
+            key for key in required_labels if not isinstance(loc.get(key), str) or not loc[key].strip()
+        )
         if missing_labels:
             fail(
                 errors,
-                f"config contract: {language} settings_ui misses labels: "
-                + ", ".join(sorted(missing_labels)),
+                f"config contract: {language} settings_ui misses required non-empty labels: "
+                + ", ".join(missing_labels),
+            )
+        cfg_keys_by_lang[language] = {key for key in loc if key.startswith("THINGS_CFG_")}
+
+    if "eng" in cfg_keys_by_lang and "zhs" in cfg_keys_by_lang:
+        parity_diff = sorted(cfg_keys_by_lang["eng"] ^ cfg_keys_by_lang["zhs"])
+        if parity_diff:
+            fail(
+                errors,
+                "config contract: THINGS_CFG_* key parity mismatch between eng and zhs settings_ui.json: "
+                + ", ".join(parity_diff),
             )
 
     # 4) 主 csproj 必须排除桥目录；PCK 导出必须排除 bridges/**。
@@ -487,6 +589,7 @@ def verify_v2_architectural_invariants(errors: list[str]) -> None:
         "Events",
         "Modifiers",
         "Monsters",
+        "Potions",
         "Powers",
         "Relics",
     )
@@ -3048,6 +3151,28 @@ def main() -> int:
                 f"Gravetide SFX variant count for {prefix} is {actual_count}, "
                 f"expected {expected_count}",
             )
+
+    things_sfx_cs = SOURCE / "Audio" / "ThingsSfx.cs"
+    if not things_sfx_cs.is_file():
+        fail(errors, "ThingsSfx.cs centralized SFX catalog is missing")
+    else:
+        sfx_text = things_sfx_cs.read_text(encoding="utf-8")
+        for res_path in sorted(set(re.findall(r'"(res://sfx/[^"]+)"', sfx_text))):
+            rel = res_path.removeprefix("res://")
+            if rel.endswith((".wav", ".mp3", ".ogg")):
+                target = ROOT / rel
+                if not target.is_file():
+                    fail(errors, f"ThingsSfx references missing audio file: {res_path}")
+                elif not Path(str(target) + ".import").is_file():
+                    fail(errors, f"ThingsSfx audio file missing Godot .import sidecar: {res_path}")
+            else:
+                stem_path = ROOT / rel
+                variants = sorted(stem_path.parent.glob(f"{stem_path.name}-*.wav"))
+                if not variants:
+                    fail(errors, f"ThingsSfx stem has no -NN.wav variants on disk: {res_path}")
+                for var in variants:
+                    if not Path(str(var) + ".import").is_file():
+                        fail(errors, f"ThingsSfx variant missing .wav.import: {var.relative_to(ROOT).as_posix()}")
 
     # Wrapped backgrounds set ordering in _Ready. The Scale Beetle remake uses
     # NCombatBackground directly and declares its reviewed layer ordering here.

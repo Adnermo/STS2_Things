@@ -147,7 +147,7 @@ public partial class ChromaticSlimeProbeNode
             DeactivateSyntheticCombat();
         }
 
-        // 2) Stage 2: Showcase all 3 Medium skins (Crimson, Amber w/ Block, Azure) with realistic inherited HP + half-HP fission badge
+        // 2) Stage 2: Showcase all 3 Medium skins (Crimson, Amber w/ Block, Azure) with realistic half-MaxHp + death-fission badge
         {
             var s = await Scenario();
             var bg = NCombatBackground.Create(new BackgroundAssets(s.Encounter.Id.Entry.ToLowerInvariant(), new Rng()));

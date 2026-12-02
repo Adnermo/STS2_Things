@@ -1,10 +1,13 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using STS2_Things.Audio;
+using STS2_Things.Config;
 
 namespace STS2_Things.Events.Minigames;
 
@@ -48,6 +51,12 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                 .SetTrans(Tween.TransitionType.Cubic)
                 .SetEase(Tween.EaseType.Out);
         }
+
+        public void ResetScaleImmediate()
+        {
+            _scaleTween?.Kill();
+            Scale = Vector2.One;
+        }
     }
 
     private BilgeSweepMinigame _minigame = null!;
@@ -55,6 +64,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     private readonly List<BilgeCellNode> _cellNodes = new(BilgeSweepMinigame.GridWidth * BilgeSweepMinigame.GridHeight);
 
     private RichTextLabel _bottomStatusRtl = null!;
+    private RichTextLabel _plaqueBodyRtl = null!;
     private ThingsMinigameUiTheme.CompactLootStrip _lootStrip = null!;
     private ThingsMinigameUiTheme.FloatingPopLayer _popLayer = null!;
     private ThingsMinigameUiTheme.PaintedActionButton _probeModeButton = null!;
@@ -71,9 +81,23 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     private Texture2D? _relicIcon;
     private Texture2D? _mineIcon;
 
+    private const long HoverTickDebounceMs = 40;
+    private const float MobileLongPressThresholdSec = 0.38f;
+    private const float MobileLongPressMoveCancelPx = 20f;
+
     private Font? _titleFont;
     private Font? _bodyFont;
     private Font? _numberFont;
+    private long _lastHoverTickMs = -HoverTickDebounceMs;
+    private bool _configSubscribed;
+    private BilgeCellNode? _pinnedTipNode;
+    private BilgeCellNode? _touchPressedNode;
+    private int _touchPressedX;
+    private int _touchPressedY;
+    private Vector2 _touchPressStartPos;
+    private float _touchPressElapsed;
+    private bool _longPressFlagTriggered;
+    private bool _longPressCancelledByDrag;
 
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
@@ -96,19 +120,48 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (!_configSubscribed)
+        {
+            _configSubscribed = true;
+            ThingsModConfig.Changed += OnConfigChanged;
+        }
+        ApplyMobileModeUi();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!Visible || _touchPressedNode == null || _longPressFlagTriggered || _longPressCancelledByDrag)
+            return;
+        if (!ThingsModConfig.IsMobileModeEnabled || _minigame.IsComplete || _flagMode || _touchPressedNode.Cell.IsRevealed)
+            return;
+
+        _touchPressElapsed += (float)delta;
+        if (_touchPressElapsed >= MobileLongPressThresholdSec)
+        {
+            _longPressFlagTriggered = true;
+            ClearPinnedCellHoverTip();
+            BilgeCellNode target = _touchPressedNode;
+            _minigame.ToggleFlag(_touchPressedX, _touchPressedY);
+            target.IsHovered = false;
+            target.AnimateScale(1.0f);
+            RefreshCellVisual(target);
+        }
     }
 
     public void AfterOverlayOpened()
     {
         if (_minigame != null)
+        {
             _minigame.StateChanged += RefreshAll;
+            _minigame.CellFlagToggled += OnCellFlagToggled;
+            _minigame.CellProbed += OnCellProbed;
+        }
         RefreshAll();
     }
 
     public void AfterOverlayClosed()
     {
-        if (_minigame != null)
-            _minigame.StateChanged -= RefreshAll;
+        UnsubscribeMinigameEvents();
         this.QueueFreeSafely();
     }
 
@@ -120,16 +173,105 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     public void AfterOverlayHidden()
     {
+        ResetInteractionState();
         Visible = false;
     }
 
     public override void _ExitTree()
     {
+        ResetInteractionState();
         if (_minigame != null)
         {
-            _minigame.StateChanged -= RefreshAll;
+            UnsubscribeMinigameEvents();
             _minigame.ForceEnd();
         }
+    }
+
+    private void ResetInteractionState()
+    {
+        ResetTouchPress();
+        ClearPinnedCellHoverTip();
+        foreach (BilgeCellNode node in _cellNodes)
+        {
+            if (!GodotObject.IsInstanceValid(node))
+                continue;
+            node.IsHovered = false;
+            node.ResetScaleImmediate();
+            ThingsMinigameUiTheme.HideHoverTip(node);
+            if (_minigame != null && node.IsInsideTree())
+                RefreshCellVisual(node);
+        }
+        if (_probeModeButton != null && GodotObject.IsInstanceValid(_probeModeButton))
+            _probeModeButton.ResetInteractionState();
+        if (_flagModeButton != null && GodotObject.IsInstanceValid(_flagModeButton))
+            _flagModeButton.ResetInteractionState();
+        if (_primaryActionButton != null && GodotObject.IsInstanceValid(_primaryActionButton))
+            _primaryActionButton.ResetInteractionState();
+    }
+
+    private void UnsubscribeMinigameEvents()
+    {
+        ResetInteractionState();
+        if (_configSubscribed)
+        {
+            _configSubscribed = false;
+            ThingsModConfig.Changed -= OnConfigChanged;
+        }
+        if (_minigame == null)
+            return;
+        _minigame.StateChanged -= RefreshAll;
+        _minigame.CellFlagToggled -= OnCellFlagToggled;
+        _minigame.CellProbed -= OnCellProbed;
+    }
+
+    private void OnConfigChanged()
+    {
+        ResetTouchPress();
+        ClearPinnedCellHoverTip();
+        ApplyMobileModeUi();
+        RefreshAll();
+    }
+
+    private void ResetTouchPress()
+    {
+        _touchPressedNode = null;
+        _touchPressElapsed = 0f;
+        _longPressFlagTriggered = false;
+        _longPressCancelledByDrag = false;
+    }
+
+    private void ClearPinnedCellHoverTip()
+    {
+        if (_pinnedTipNode != null)
+        {
+            ThingsMinigameUiTheme.HideHoverTip(_pinnedTipNode);
+            _pinnedTipNode = null;
+        }
+    }
+
+    private static bool HasCellHoverTip(BilgeCell cell) =>
+        cell.IsRevealed && (cell.IsMine || cell.LootKind != BilgeLootKind.None);
+
+    private void OnCellFlagToggled(bool _)
+    {
+        ThingsSfx.PlayUi(ThingsSfx.BilgeFlag, 3.5f);
+    }
+
+    private void OnCellProbed(BilgeProbeResult result)
+    {
+        if (result.HitMine)
+        {
+            ThingsSfx.PlayUi(ThingsSfx.BilgeMine, 6f);
+            return;
+        }
+
+        if (result.FloodCleared)
+            ThingsSfx.PlayUi(ThingsSfx.BilgeFlood, 5f);
+        else if (!result.FoundLoot && !result.AllLootFound)
+            ThingsSfx.PlayUi(ThingsSfx.BilgeProbe, 4.5f);
+
+        if (result.FoundLoot || result.AllLootFound)
+            SfxCmd.Play("event:/sfx/ui/enchant_shimmer");
     }
 
     private void BuildUi()
@@ -159,6 +301,11 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
         };
         AddChild(outerFill);
         outerFill.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        outerFill.GuiInput += ev =>
+        {
+            if (ThingsModConfig.IsMobileModeEnabled && ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
+                ClearPinnedCellHoverTip();
+        };
 
         // 2. Centered 1920x1080 artwork stage with pixel-locked pit playfield
         var stage = new Control
@@ -343,14 +490,33 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                 node.GuiInput += ev => OnCellGuiInput(ev, node, cx, cy);
                 node.MouseEntered += () =>
                 {
+                    if (ThingsModConfig.IsMobileModeEnabled)
+                        return;
                     node.IsHovered = true;
                     if (!node.Cell.IsRevealed && !_minigame.IsComplete)
+                    {
                         node.AnimateScale(1.04f);
+                        long now = System.Environment.TickCount64;
+                        if (now - _lastHoverTickMs >= HoverTickDebounceMs)
+                        {
+                            _lastHoverTickMs = now;
+                            ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 1.5f);
+                        }
+                    }
                     RefreshCellVisual(node);
                     ShowCellHoverTip(node);
                 };
                 node.MouseExited += () =>
                 {
+                    if (ThingsModConfig.IsMobileModeEnabled)
+                    {
+                        node.IsHovered = false;
+                        node.AnimateScale(1.0f);
+                        RefreshCellVisual(node);
+                        if (_touchPressedNode == node && !_longPressFlagTriggered)
+                            _longPressCancelledByDrag = true;
+                        return;
+                    }
                     node.IsHovered = false;
                     node.AnimateScale(1.0f);
                     RefreshCellVisual(node);
@@ -434,6 +600,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
             fontSize: 22,
             icon: _probeTex,
             textColor: new Color("#f6e095"));
+        _probeModeButton.PlayDefaultClickSfx = false;
         _probeModeButton.Pressed += () => SetFlagMode(false);
         rightCenter.AddChild(_probeModeButton);
 
@@ -447,6 +614,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
             fontSize: 22,
             icon: _flagTex,
             textColor: new Color("#fbeae3"));
+        _flagModeButton.PlayDefaultClickSfx = false;
         _flagModeButton.Pressed += () => SetFlagMode(true);
         rightCenter.AddChild(_flagModeButton);
 
@@ -461,11 +629,8 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
         plaqueBox.AddThemeConstantOverride("separation", 14);
         plaque.AddChild(plaqueBox);
 
-        plaqueBox.AddChild(ThingsMinigameUiTheme.MakeVanillaPlaqueBody(
-            $"{ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.rules", ("MineDamage", BilgeSweepMinigame.MineBurstDamage))}\n\n" +
-            $"[color=#f2da8a]{ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.legendGlint")}[/color]",
-            _bodyFont,
-            fontSize: 18));
+        _plaqueBodyRtl = ThingsMinigameUiTheme.MakeVanillaPlaqueBody(string.Empty, _bodyFont, fontSize: 18);
+        plaqueBox.AddChild(_plaqueBodyRtl);
 
         _lootStrip = ThingsMinigameUiTheme.CompactLootStrip.Create(_numberFont);
         plaqueBox.AddChild(_lootStrip);
@@ -475,6 +640,42 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
         _primaryActionButton.AnchorBottomRight(rightInset: 54f, bottomInset: 48f);
         _primaryActionButton.Pressed += OnPrimaryActionPressed;
         hud.AddChild(_primaryActionButton);
+
+        ApplyMobileModeUi();
+    }
+
+    private void ApplyMobileModeUi()
+    {
+        if (_probeModeButton == null || _flagModeButton == null || _plaqueBodyRtl == null)
+            return;
+
+        bool isMobile = ThingsModConfig.IsMobileModeEnabled;
+        if (isMobile)
+        {
+            _probeModeButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_BILGE_MINES.ui.btnModeProbeMobile", "探测", "Probe");
+            _flagModeButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_BILGE_MINES.ui.btnModeFlagMobile", "标记", "Flag");
+            string mobileHint = (_minigame.ProbesUsed == 0 && !_minigame.IsComplete)
+                ? ThingsMinigameUiTheme.TrOrFallback(
+                    "THINGS_BILGE_MINES.ui.statusReadyMobile",
+                    "点按暗格进行探测，或切换「标记」/ 长按暗格标记毒囊。",
+                    "Tap hidden grates to probe, or switch to Flag / long-press to mark venom sacs.")
+                : ThingsMinigameUiTheme.TrOrFallback(
+                    "THINGS_BILGE_MINES.ui.controlsHintMobile",
+                    "切换「探测 / 标记」点按格子；探测模式下长按隐藏格可快捷插旗",
+                    "Switch between Probe / Flag and tap tiles; long-press a hidden tile in Probe mode to quick-flag");
+            _plaqueBodyRtl.Text =
+                $"{ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.rules", ("MineDamage", BilgeSweepMinigame.MineBurstDamage))}\n\n" +
+                $"[color=#f2da8a]{ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.legendGlint")}[/color]\n\n" +
+                $"[color=#9fdcf0]{mobileHint}[/color]";
+        }
+        else
+        {
+            _probeModeButton.Text = ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.modeProbe");
+            _flagModeButton.Text = ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.modeFlag");
+            _plaqueBodyRtl.Text =
+                $"{ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.rules", ("MineDamage", BilgeSweepMinigame.MineBurstDamage))}\n\n" +
+                $"[color=#f2da8a]{ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.legendGlint")}[/color]";
+        }
     }
 
     private void ShowCellHoverTip(BilgeCellNode node)
@@ -534,6 +735,116 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     private void OnCellGuiInput(InputEvent ev, BilgeCellNode node, int x, int y)
     {
+        if (ThingsModConfig.IsMobileModeEnabled)
+        {
+            if (ev is InputEventMouseMotion mm &&
+                _touchPressedNode == node &&
+                !_longPressFlagTriggered &&
+                !_longPressCancelledByDrag &&
+                mm.Position.DistanceTo(_touchPressStartPos) > MobileLongPressMoveCancelPx)
+            {
+                _longPressCancelledByDrag = true;
+                return;
+            }
+
+            if (ev is not InputEventMouseButton mbMobile)
+                return;
+
+            if (mbMobile.Pressed && mbMobile.ButtonIndex == MouseButton.Right && !_minigame.IsComplete)
+            {
+                ClearPinnedCellHoverTip();
+                _minigame.ToggleFlag(x, y);
+                AcceptEvent();
+                return;
+            }
+
+            if (mbMobile.ButtonIndex != MouseButton.Left)
+                return;
+
+            if (mbMobile.Pressed)
+            {
+                if (node.Cell.IsRevealed)
+                {
+                    _touchPressedNode = node;
+                    _touchPressedX = x;
+                    _touchPressedY = y;
+                    _touchPressStartPos = mbMobile.Position;
+                    _touchPressElapsed = 0f;
+                    _longPressFlagTriggered = false;
+                    _longPressCancelledByDrag = false;
+                }
+                else if (!_minigame.IsComplete)
+                {
+                    _touchPressedNode = node;
+                    _touchPressedX = x;
+                    _touchPressedY = y;
+                    _touchPressStartPos = mbMobile.Position;
+                    _touchPressElapsed = 0f;
+                    _longPressFlagTriggered = false;
+                    _longPressCancelledByDrag = false;
+                    node.AnimateScale(0.96f);
+                }
+                else
+                {
+                    ClearPinnedCellHoverTip();
+                }
+                AcceptEvent();
+                return;
+            }
+
+            bool wasThisNode = _touchPressedNode == node;
+            bool wasLongPress = _longPressFlagTriggered;
+            bool inside = wasThisNode && new Rect2(Vector2.Zero, node.Size).HasPoint(mbMobile.Position);
+            ResetTouchPress();
+            node.IsHovered = false;
+            node.AnimateScale(1.0f);
+            RefreshCellVisual(node);
+
+            if (!wasThisNode)
+                return;
+
+            if (!wasLongPress && inside)
+            {
+                if (node.Cell.IsRevealed)
+                {
+                    if (HasCellHoverTip(node.Cell))
+                    {
+                        if (_pinnedTipNode == node)
+                        {
+                            ClearPinnedCellHoverTip();
+                        }
+                        else
+                        {
+                            ClearPinnedCellHoverTip();
+                            ShowCellHoverTip(node);
+                            _pinnedTipNode = node;
+                        }
+                    }
+                    else
+                    {
+                        ClearPinnedCellHoverTip();
+                    }
+                }
+                else if (!_minigame.IsComplete)
+                {
+                    ClearPinnedCellHoverTip();
+                    if (_flagMode)
+                    {
+                        _minigame.ToggleFlag(x, y);
+                    }
+                    else
+                    {
+                        bool wasRevealed = node.Cell.IsRevealed;
+                        _minigame.ProbeCell(x, y);
+                        if (!wasRevealed && node.Cell.IsRevealed)
+                            PopCellFeedback(node);
+                    }
+                }
+            }
+            AcceptEvent();
+            return;
+        }
+
         if (ev is not InputEventMouseButton mb || !mb.Pressed)
             return;
         if (_minigame.IsComplete)
@@ -591,12 +902,17 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     private void SetFlagMode(bool flagMode)
     {
+        if (_flagMode == flagMode)
+            return;
+        ClearPinnedCellHoverTip();
         _flagMode = flagMode;
+        ThingsSfx.PlayUi(ThingsSfx.BilgeFlag, 3.5f);
         RefreshModeButtons();
     }
 
     private void OnPrimaryActionPressed()
     {
+        ClearPinnedCellHoverTip();
         if (_minigame.IsComplete)
             _minigame.ConfirmExit();
         else
@@ -659,6 +975,9 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                 hasLoot ? "THINGS_BILGE_MINES.ui.btnCashOut" : "THINGS_BILGE_MINES.ui.btnLeaveEmpty");
             _primaryActionButton.Active = hasLoot;
         }
+
+        if (ThingsModConfig.IsMobileModeEnabled)
+            ApplyMobileModeUi();
     }
 
     private void RefreshCells()

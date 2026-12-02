@@ -170,6 +170,17 @@ public partial class NAbyssalInkmawBossBackground : Node2D
     public bool LeftIsFloorBreach => _leftFloorBreach;
     public bool RightIsFloorBreach => _rightFloorBreach;
 
+    internal Node2D? BodySpineNode => _bodyNode;
+    internal Node2D? OuterLeftSmallTentacleNode => _outerLeftSmallNode;
+    internal Node2D? OuterRightSmallTentacleNode => _outerRightSmallNode;
+
+    internal Node2D? GetActiveMajorTentacleNode(bool isLeft)
+    {
+        return isLeft
+            ? (_leftFloorBreach ? _leftFloorNode : _leftWaterNode)
+            : (_rightFloorBreach ? _rightFloorNode : _rightWaterNode);
+    }
+
     public override void _Ready()
     {
         _activeInstance = this;
@@ -965,11 +976,45 @@ public partial class NAbyssalInkmawBossBackground : Node2D
         {
             SetSpineNodeActive(_leftWaterNode, _leftAlive && !_leftFloorBreach, _leftWaterReady);
             SetSpineNodeActive(_leftFloorNode, _leftAlive && _leftFloorBreach, _leftFloorReady);
+            if (_leftAlive)
+            {
+                MigrateImpaledArrowSlotNodes(
+                    fromNode: _leftFloorBreach ? _leftWaterNode : _leftFloorNode,
+                    toNode: _leftFloorBreach ? _leftFloorNode : _leftWaterNode);
+            }
         }
         else
         {
             SetSpineNodeActive(_rightWaterNode, _rightAlive && !_rightFloorBreach, _rightWaterReady);
             SetSpineNodeActive(_rightFloorNode, _rightAlive && _rightFloorBreach, _rightFloorReady);
+            if (_rightAlive)
+            {
+                MigrateImpaledArrowSlotNodes(
+                    fromNode: _rightFloorBreach ? _rightWaterNode : _rightFloorNode,
+                    toNode: _rightFloorBreach ? _rightFloorNode : _rightWaterNode);
+            }
+        }
+    }
+
+    private static void MigrateImpaledArrowSlotNodes(Node2D? fromNode, Node2D? toNode)
+    {
+        if (fromNode == null || toNode == null ||
+            !GodotObject.IsInstanceValid(fromNode) || !GodotObject.IsInstanceValid(toNode) ||
+            !fromNode.IsInsideTree() || !toNode.IsInsideTree())
+        {
+            return;
+        }
+
+        foreach (Node child in fromNode.GetChildren())
+        {
+            if (child is not Node2D slotNode || !GodotObject.IsInstanceValid(slotNode))
+                continue;
+            if (!slotNode.HasMeta("things_arrow_slot"))
+                continue;
+
+            Variant slotName = slotNode.Get("slot_name");
+            slotNode.Reparent(toNode, keepGlobalTransform: false);
+            slotNode.Set("slot_name", slotName);
         }
     }
 

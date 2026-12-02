@@ -155,13 +155,14 @@ public sealed class ThingsGildedPress : ThingsEventModel
             return;
         }
 
-        CardModel? selected = (await CardSelectCmd.FromDeckForEnchantment(
+        CardModel? selected = await ThingsEventHelpers.SelectCardForEnchantmentAsync<TEnchantment>(
             player,
-            ModelDb.Enchantment<TEnchantment>(),
-            1,
-            CanApplyEnchantment<TEnchantment>,
-            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.{promptKey}"), 0, 1) { Cancelable = true }))
-            .FirstOrDefault();
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.{promptKey}"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            CanApplyEnchantment<TEnchantment>);
 
         if (selected == null || player.Creature.IsDead || !precheck(player) ||
             !player.Deck.Cards.Contains(selected) || !CanApplyEnchantment<TEnchantment>(selected))

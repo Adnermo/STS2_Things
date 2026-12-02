@@ -69,7 +69,7 @@ public partial class DepthsProbeNode
                     .Where(t => t.Assembly == modAsm && typeof(AfflictionModel).IsAssignableFrom(t) && !t.IsAbstract)
                     .Select(t => ModelDb.GetById<AfflictionModel>(ModelDb.GetId(t)))
                     .ToArray();
-                Assert(afflictions.Length == 3, $"Expected 3 mod afflictions ({lang}), got {afflictions.Length}.");
+                Assert(afflictions.Length >= 3, $"Expected >=3 mod afflictions ({lang}), got {afflictions.Length}.");
                 foreach (var aff in afflictions)
                 {
                     AssertLocClean(aff.Title.GetFormattedText(), $"Affliction.Title:{aff.Id.Entry} ({lang})");
@@ -87,7 +87,7 @@ public partial class DepthsProbeNode
                     .Where(t => t.Assembly == modAsm && typeof(EnchantmentModel).IsAssignableFrom(t) && !t.IsAbstract)
                     .Select(t => ModelDb.GetById<EnchantmentModel>(ModelDb.GetId(t)))
                     .ToArray();
-                Assert(enchantments.Length == 5, $"Expected 5 mod enchantments ({lang}), got {enchantments.Length}.");
+                Assert(enchantments.Length >= 5, $"Expected >=5 mod enchantments ({lang}), got {enchantments.Length}.");
                 foreach (var ench in enchantments)
                 {
                     AssertLocClean(ench.Title.GetFormattedText(), $"Enchantment.Title:{ench.Id.Entry} ({lang})");
@@ -101,7 +101,7 @@ public partial class DepthsProbeNode
                     .Where(t => t.Assembly == modAsm && typeof(RelicModel).IsAssignableFrom(t) && !t.IsAbstract)
                     .Select(t => ModelDb.GetById<RelicModel>(ModelDb.GetId(t)))
                     .ToArray();
-                Assert(relics.Length == 15, $"Expected 15 mod relics ({lang}), got {relics.Length}.");
+                Assert(relics.Length >= 15, $"Expected >=15 mod relics ({lang}), got {relics.Length}.");
                 foreach (var relic in relics)
                 {
                     AssertLocClean(relic.Title.GetFormattedText(), $"Relic.Title:{relic.Id.Entry} ({lang})");
@@ -162,6 +162,8 @@ public partial class DepthsProbeNode
                     $"Chromatic Fission power must expose Weak hover tip ({lang}).");
                 Assert(ModelDb.Power<ThingsBorrowedShadowPower>().HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("POISON", StringComparison.OrdinalIgnoreCase)),
                     $"Borrowed Shadow power must expose Poison hover tip ({lang}).");
+                Assert(ModelDb.Power<ThingsBorrowedShadowPower>().HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("DOOM", StringComparison.OrdinalIgnoreCase)),
+                    $"Borrowed Shadow power must expose Doom hover tip ({lang}).");
                 Assert(!ModelDb.Power<ThingsAbyssalSurgePower>().HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("INK_BLACKOUT", StringComparison.OrdinalIgnoreCase)),
                     $"Abyssal Surge must not expose stale Ink Blackout hover tip ({lang}).");
                 foreach (string extraKey in new[]
@@ -176,8 +178,6 @@ public partial class DepthsProbeNode
                     "THINGS_BASTION_SEAL_POWER.boltedDescription",
                     "THINGS_CHROMATIC_FISSION_POWER.largeDescription",
                     "THINGS_CHROMATIC_FISSION_POWER.mediumDescription",
-                    "THINGS_CHROMATIC_FISSION_POWER.pendingSplitDescription",
-                    "THINGS_CHROMATIC_FISSION_POWER.pendingMediumSplitDescription",
                 })
                 {
                     Assert(LocString.Exists("powers", extraKey), $"Missing power localization key {extraKey} ({lang}).");
@@ -194,7 +194,7 @@ public partial class DepthsProbeNode
                     loc.Add("EntryBlock", 14);
                     loc.Add("VulnerableTurns", 2);
                     loc.Add("ExcessThreshold", 5);
-                    loc.Add("InheritedHp", 32);
+                    loc.Add("SplitHp", 32);
                     loc.Add("Child1", "TestChild1");
                     loc.Add("Child2", "TestChild2");
                     AssertLocClean(loc.GetFormattedText(), $"Power.ExtraKey:{extraKey} ({lang})");

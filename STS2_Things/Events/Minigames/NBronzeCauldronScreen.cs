@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using STS2_Things.Audio;
+using STS2_Things.Config;
 using STS2_Things.Platform;
 
 namespace STS2_Things.Events.Minigames;
@@ -32,6 +35,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         public Texture2D? UpgradeIcon { get; set; }
         public Texture2D? MaxHpIcon { get; set; }
         public Font? NumberFont { get; set; }
+        public bool SuppressLocalCoverHighlight { get; set; }
 
         public override void _Draw()
         {
@@ -66,7 +70,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
             CauldronHandState? localHand = Minigame.LocalHand;
             HashSet<int> coveredByLocal = [];
-            if (localHand != null && Minigame.Phase == CauldronPhase.Scramble && localHand.GrabsRemaining > 0)
+            if (!SuppressLocalCoverHighlight && localHand != null && Minigame.Phase == CauldronPhase.Scramble && localHand.GrabsRemaining > 0)
             {
                 foreach (CauldronTreasureItem cov in Minigame.GetItemsCoveredByPalm(localHand.X, localHand.Y))
                     coveredByLocal.Add(cov.Index);
@@ -192,6 +196,8 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         public Dictionary<ulong, (Texture2D? Paper, Texture2D? Rock)> HandTextures { get; } = [];
         public Font? TitleFont { get; set; }
         public Font? BodyFont { get; set; }
+        public bool MobileAimingActive { get; set; }
+        public bool MobileAimCancelZone { get; set; }
 
         public override void _Draw()
         {
@@ -239,15 +245,28 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
             Color seatCol = MultiplayerCompat.GetSeatColor(hand.SlotIndex);
             bool isLive = Minigame?.Phase == CauldronPhase.Scramble;
 
+            bool mobileAimingLocal = isLocal && ThingsModConfig.IsMobileModeEnabled && MobileAimingActive;
+            bool mobileCancelLocal = mobileAimingLocal && MobileAimCancelZone;
+
             if (!extendedParty)
             {
                 // Preserve 100% identical 1–4 player arm visuals, angles, and badges.
                 int slot = hand.SlotIndex % 4;
-                Color ringCol = new(seatCol.R, seatCol.G, seatCol.B, isLocal ? (isLive ? 0.80f : 0.38f) : 0.42f);
-                Color fillCol = new(seatCol.R, seatCol.G, seatCol.B, isLocal ? (isLive ? 0.12f : 0.04f) : 0.06f);
-
-                DrawCircle(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, fillCol);
-                DrawArc(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, 0f, MathF.Tau, 40, ringCol, isLocal ? 3.0f : 2.0f, true);
+                if (mobileCancelLocal)
+                {
+                    DrawMobileCancelRing(screenPos);
+                }
+                else
+                {
+                    Color ringCol = mobileAimingLocal
+                        ? new Color(1.0f, 0.88f, 0.34f, 0.94f)
+                        : new Color(seatCol.R, seatCol.G, seatCol.B, isLocal ? (isLive ? 0.80f : 0.38f) : 0.42f);
+                    Color fillCol = mobileAimingLocal
+                        ? new Color(1.0f, 0.86f, 0.32f, 0.16f)
+                        : new Color(seatCol.R, seatCol.G, seatCol.B, isLocal ? (isLive ? 0.12f : 0.04f) : 0.06f);
+                    DrawCircle(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, fillCol);
+                    DrawArc(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, 0f, MathF.Tau, 40, ringCol, mobileAimingLocal ? 4.0f : (isLocal ? 3.0f : 2.0f), true);
+                }
 
                 HandTextures.TryGetValue(hand.Player.NetId, out var texPair);
                 Texture2D? tex = hand.IsClenched ? (texPair.Rock ?? texPair.Paper) : (texPair.Paper ?? texPair.Rock);
@@ -273,7 +292,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
                     float armW = VanillaArmWidth * slamScale;
                     float armH = VanillaArmHeight * slamScale;
                     Color mod = isLocal
-                        ? new Color(1f, 1f, 1f, hand.IsClenched ? 0.96f : 0.84f)
+                        ? new Color(1f, 1f, 1f, mobileCancelLocal ? 0.42f : (hand.IsClenched ? 0.96f : 0.84f))
                         : new Color(0.86f, 0.88f, 0.92f, hand.IsClenched ? 0.82f : 0.62f);
 
                     DrawSetTransform(screenPos, baseRot + shoulderTilt, Vector2.One);
@@ -320,8 +339,20 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
                 ? 3.2f
                 : (totalPlayers >= 17 && hand.IsClenched ? 3.0f : 1.8f);
 
-            DrawCircle(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, new Color(seatCol.R, seatCol.G, seatCol.B, fillAlpha));
-            DrawArc(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, 0f, MathF.Tau, 36, new Color(seatCol.R, seatCol.G, seatCol.B, ringAlpha), ringWidth, true);
+            if (mobileCancelLocal)
+            {
+                DrawMobileCancelRing(screenPos);
+            }
+            else if (mobileAimingLocal)
+            {
+                DrawCircle(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, new Color(1.0f, 0.86f, 0.32f, 0.16f));
+                DrawArc(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, 0f, MathF.Tau, 36, new Color(1.0f, 0.88f, 0.34f, 0.94f), 4.0f, true);
+            }
+            else
+            {
+                DrawCircle(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, new Color(seatCol.R, seatCol.G, seatCol.B, fillAlpha));
+                DrawArc(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, 0f, MathF.Tau, 36, new Color(seatCol.R, seatCol.G, seatCol.B, ringAlpha), ringWidth, true);
+            }
 
             if (!isLocal && !drawRemoteArm)
             {
@@ -353,7 +384,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
                     float armW = VanillaArmWidth * slamScale;
                     float armH = VanillaArmHeight * slamScale;
                     float armAlpha = isLocal
-                        ? (hand.IsClenched ? 0.96f : 0.84f)
+                        ? (mobileCancelLocal ? 0.42f : (hand.IsClenched ? 0.96f : 0.84f))
                         : (totalPlayers <= 8
                             ? (hand.IsClenched ? 0.60f : 0.38f)
                             : (hand.IsClenched ? 0.46f : 0.24f));
@@ -404,6 +435,20 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
                 DrawString(BodyFont, new Vector2(labelX, labelY), badge, HorizontalAlignment.Center, badgeWidth, badgeFontSize, seatCol);
             }
         }
+
+        private void DrawMobileCancelRing(Vector2 screenPos)
+        {
+            const int dashCount = 12;
+            float step = MathF.Tau / dashCount;
+            DrawCircle(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, new Color(1.0f, 0.36f, 0.34f, 0.08f));
+            Color dashCol = new(1.0f, 0.42f, 0.38f, 0.82f);
+            for (int i = 0; i < dashCount; i++)
+            {
+                float a0 = i * step + 0.06f;
+                float a1 = a0 + step * 0.54f;
+                DrawArc(screenPos, BronzeCauldronMinigame.PalmCaptureRadius, a0, a1, 5, dashCol, 3.0f, true);
+            }
+        }
     }
 
     private BronzeCauldronMinigame _minigame = null!;
@@ -413,7 +458,15 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     private RichTextLabel _bottomStatusRtl = null!;
     private RichTextLabel _standingsRtl = null!;
+    private RichTextLabel _mobilePhaseHintRtl = null!;
+    private RichTextLabel _rulesRtl = null!;
     private ThingsMinigameUiTheme.NativeProceedButton _finishButton = null!;
+
+    private const long RemoteGrabSfxCooldownMs = 150;
+    private const float MobileEffectiveBasinRadius =
+        BronzeCauldronMinigame.CauldronInnerRadius + BronzeCauldronMinigame.PalmCaptureRadius + 24f;
+    private const float MobileCancelDragRadius =
+        BronzeCauldronMinigame.CauldronInnerRadius + BronzeCauldronMinigame.PalmCaptureRadius + 96f;
 
     private Font? _titleFont;
     private Font? _bodyFont;
@@ -424,9 +477,14 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     private float _lastSentHandY = float.NaN;
     private bool _lastSentClenched;
     private bool _hasOpened;
+    private bool _configSubscribed;
+    private bool _mobileAiming;
+    private bool _mobileCountdownDragging;
+    private bool _mobileDragOutOfBounds;
     private string _lastFeedbackKey = string.Empty;
     private string _lastFeedbackActor = string.Empty;
     private int _lastFeedbackValue;
+    private long _lastRemoteGrabSfxMs = -RemoteGrabSfxCooldownMs;
 
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
@@ -449,6 +507,12 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (!_configSubscribed)
+        {
+            _configSubscribed = true;
+            ThingsModConfig.Changed += OnConfigChanged;
+        }
+        ApplyMobileModeUi();
     }
 
     private float GetHandSyncInterval()
@@ -465,10 +529,20 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     public override void _Process(double delta)
     {
-        if (!Visible || _minigame == null)
+        if (_minigame == null)
             return;
+
+        // Keep host-authoritative countdown, treasure orbit, and timeout finalization running even
+        // while the host peeks at Map/Deck/Pause so remote multiplayer peers never stall.
+        bool advanceWhileHidden = !Visible && _minigame.IsHostAuthority && !_minigame.IsComplete;
+        if (!Visible && !advanceWhileHidden)
+            return;
+
         float dt = (float)delta;
         _minigame.Advance(dt);
+
+        if (!Visible)
+            return;
 
         _handSyncTimer += dt;
         _handHeartbeatTimer += dt;
@@ -525,6 +599,11 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
             _lastFeedbackActor = _minigame.LastFeedbackActor;
             _lastFeedbackValue = _minigame.LastFeedbackValue;
             _minigame.StateChanged += RefreshStatus;
+            _minigame.CountdownTicked += OnCountdownTicked;
+            _minigame.PhaseChanged += OnPhaseChanged;
+            _minigame.GrabApplied += OnGrabApplied;
+            if (_minigame.Phase == CauldronPhase.Countdown)
+                ThingsSfx.PlayUi(ThingsSfx.CauldronCountdown, 4.5f);
         }
         _hasOpened = true;
         RefreshStatus();
@@ -532,8 +611,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     public void AfterOverlayClosed()
     {
-        if (_minigame != null)
-            _minigame.StateChanged -= RefreshStatus;
+        UnsubscribeMinigameEvents();
         this.QueueFreeSafely();
     }
 
@@ -541,19 +619,141 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     {
         Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
+        _arenaCanvas?.QueueRedraw();
+        _handsCanvas?.QueueRedraw();
     }
 
     public void AfterOverlayHidden()
     {
+        ResetInteractionState();
         Visible = false;
     }
 
     public override void _ExitTree()
     {
+        ResetInteractionState();
         if (_minigame != null)
         {
-            _minigame.StateChanged -= RefreshStatus;
+            UnsubscribeMinigameEvents();
             _minigame.ForceEnd();
+        }
+    }
+
+    private void ResetInteractionState()
+    {
+        ClearMobileAimState();
+        if (_finishButton != null && GodotObject.IsInstanceValid(_finishButton))
+            _finishButton.ResetInteractionState();
+    }
+
+    private void UnsubscribeMinigameEvents()
+    {
+        ResetInteractionState();
+        if (_configSubscribed)
+        {
+            _configSubscribed = false;
+            ThingsModConfig.Changed -= OnConfigChanged;
+        }
+        if (_minigame == null)
+            return;
+        _minigame.StateChanged -= RefreshStatus;
+        _minigame.CountdownTicked -= OnCountdownTicked;
+        _minigame.PhaseChanged -= OnPhaseChanged;
+        _minigame.GrabApplied -= OnGrabApplied;
+    }
+
+    private void OnConfigChanged()
+    {
+        ClearMobileAimState();
+        ApplyMobileModeUi();
+        RefreshStatus();
+    }
+
+    private static Vector2 StageToArena(Vector2 stagePos) =>
+        new(stagePos.X - BronzeCauldronMinigame.StageOriginX, stagePos.Y - BronzeCauldronMinigame.StageOriginY);
+
+    private static float DistanceFromCauldronCenter(Vector2 arenaPos)
+    {
+        float dx = arenaPos.X - BronzeCauldronMinigame.Center;
+        float dy = arenaPos.Y - BronzeCauldronMinigame.Center;
+        return MathF.Sqrt(dx * dx + dy * dy);
+    }
+
+    private void ClearMobileAimState()
+    {
+        _mobileAiming = false;
+        _mobileCountdownDragging = false;
+        _mobileDragOutOfBounds = false;
+        SyncMobileAimCanvasState();
+    }
+
+    private void SyncMobileAimCanvasState()
+    {
+        if (_arenaCanvas != null)
+            _arenaCanvas.SuppressLocalCoverHighlight = ThingsModConfig.IsMobileModeEnabled && _mobileDragOutOfBounds;
+        if (_handsCanvas != null)
+        {
+            _handsCanvas.MobileAimingActive = ThingsModConfig.IsMobileModeEnabled && _mobileAiming;
+            _handsCanvas.MobileAimCancelZone = ThingsModConfig.IsMobileModeEnabled && _mobileAiming && _mobileDragOutOfBounds;
+        }
+    }
+
+    private void OnCountdownTicked(int _)
+    {
+        ThingsSfx.PlayUi(ThingsSfx.CauldronCountdown, 4.5f);
+    }
+
+    private void OnPhaseChanged(CauldronPhase phase)
+    {
+        if (ThingsModConfig.IsMobileModeEnabled)
+        {
+            if (phase == CauldronPhase.Scramble && _mobileCountdownDragging)
+            {
+                _mobileCountdownDragging = false;
+                CauldronHandState? local = _minigame.LocalHand;
+                if (local != null && local.GrabsRemaining > 0)
+                {
+                    _mobileAiming = true;
+                    _mobileDragOutOfBounds =
+                        DistanceFromCauldronCenter(new Vector2(local.X, local.Y)) > MobileEffectiveBasinRadius;
+                }
+            }
+            else if (phase == CauldronPhase.Complete)
+            {
+                ClearMobileAimState();
+            }
+            SyncMobileAimCanvasState();
+        }
+        if (phase is CauldronPhase.Scramble or CauldronPhase.Complete)
+            ThingsSfx.PlayUi(ThingsSfx.CauldronGong, 5.5f);
+    }
+
+    private void OnGrabApplied(ulong playerNetId, int newlyClaimed, bool claimedRelic)
+    {
+        if (playerNetId == _minigame.LocalPlayerNetId)
+        {
+            if (claimedRelic)
+                SfxCmd.Play("event:/sfx/ui/enchant_shimmer");
+            else if (newlyClaimed > 0)
+                ThingsSfx.PlayUi(ThingsSfx.CauldronGrab, 4.5f);
+            else
+                ThingsSfx.PlayUi(ThingsSfx.CauldronMiss, 4.5f);
+            return;
+        }
+
+        // Throttle remote player grabs in multiplayer lobbies so 32-player lobbies never clip.
+        long now = System.Environment.TickCount64;
+        if (now - _lastRemoteGrabSfxMs < RemoteGrabSfxCooldownMs)
+            return;
+        _lastRemoteGrabSfxMs = now;
+
+        if (claimedRelic)
+        {
+            SfxCmd.Play("event:/sfx/ui/enchant_shimmer", 0.6f);
+        }
+        else
+        {
+            ThingsSfx.PlayUi(newlyClaimed > 0 ? ThingsSfx.CauldronGrab : ThingsSfx.CauldronMiss, 1.5f);
         }
     }
 
@@ -608,6 +808,77 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         stageInput.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         stageInput.GuiInput += ev =>
         {
+            if (ThingsModConfig.IsMobileModeEnabled)
+            {
+                if (_minigame.IsComplete)
+                {
+                    if (_mobileAiming || _mobileCountdownDragging)
+                        ClearMobileAimState();
+                    return;
+                }
+
+                if (ev is InputEventMouseButton mbMobile && mbMobile.ButtonIndex == MouseButton.Left)
+                {
+                    Vector2 arenaPos = StageToArena(mbMobile.Position);
+                    float dist = DistanceFromCauldronCenter(arenaPos);
+
+                    if (mbMobile.Pressed)
+                    {
+                        if (dist > MobileEffectiveBasinRadius)
+                        {
+                            AcceptEvent();
+                            return;
+                        }
+
+                        _minigame.UpdateLocalHandPosition(arenaPos.X, arenaPos.Y);
+                        _mobileDragOutOfBounds = false;
+                        if (_minigame.Phase == CauldronPhase.Scramble)
+                        {
+                            if ((_minigame.LocalHand?.GrabsRemaining ?? 0) > 0)
+                                _mobileAiming = true;
+                        }
+                        else if (_minigame.Phase == CauldronPhase.Countdown)
+                        {
+                            _mobileCountdownDragging = true;
+                        }
+                        SyncMobileAimCanvasState();
+                        AcceptEvent();
+                    }
+                    else if (_mobileAiming)
+                    {
+                        ClearMobileAimState();
+                        if (_minigame.Phase == CauldronPhase.Scramble && dist <= MobileEffectiveBasinRadius)
+                        {
+                            _minigame.UpdateLocalHandPosition(arenaPos.X, arenaPos.Y);
+                            TriggerLocalGrab();
+                        }
+                        AcceptEvent();
+                    }
+                    else if (_mobileCountdownDragging)
+                    {
+                        ClearMobileAimState();
+                        AcceptEvent();
+                    }
+                }
+                else if (ev is InputEventMouseMotion mmMobile && (_mobileAiming || _mobileCountdownDragging))
+                {
+                    Vector2 arenaPos = StageToArena(mmMobile.Position);
+                    float dist = DistanceFromCauldronCenter(arenaPos);
+                    _mobileDragOutOfBounds = _mobileAiming && dist > MobileEffectiveBasinRadius;
+
+                    if (dist > MobileCancelDragRadius && dist > 0.001f)
+                    {
+                        float scale = MobileCancelDragRadius / dist;
+                        arenaPos = new Vector2(
+                            BronzeCauldronMinigame.Center + (arenaPos.X - BronzeCauldronMinigame.Center) * scale,
+                            BronzeCauldronMinigame.Center + (arenaPos.Y - BronzeCauldronMinigame.Center) * scale);
+                    }
+                    _minigame.UpdateLocalHandPosition(arenaPos.X, arenaPos.Y);
+                    SyncMobileAimCanvasState();
+                }
+                return;
+            }
+
             if (ev is InputEventMouseMotion mm && !_minigame.IsComplete)
             {
                 _minigame.UpdateLocalHandPosition(
@@ -778,10 +1049,12 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         _standingsRtl.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         standingsScroll.AddChild(_standingsRtl);
 
-        plaqueBox.AddChild(ThingsMinigameUiTheme.MakeVanillaPlaqueBody(
-            $"[color=#c8d6e4]{ThingsMinigameUiTheme.Tr("THINGS_BRONZE_CAULDRON.ui.rules", ("Grabs", BronzeCauldronMinigame.GrabsPerPlayer))}[/color]",
-            _bodyFont,
-            fontSize: 17));
+        _mobilePhaseHintRtl = ThingsMinigameUiTheme.MakeVanillaPlaqueBody(string.Empty, _bodyFont, fontSize: 17);
+        _mobilePhaseHintRtl.Visible = ThingsModConfig.IsMobileModeEnabled;
+        plaqueBox.AddChild(_mobilePhaseHintRtl);
+
+        _rulesRtl = ThingsMinigameUiTheme.MakeVanillaPlaqueBody(string.Empty, _bodyFont, fontSize: 17);
+        plaqueBox.AddChild(_rulesRtl);
 
         // Authentic bottom-right vanilla STS2 ProceedButton
         _finishButton = ThingsMinigameUiTheme.NativeProceedButton.Create(
@@ -791,12 +1064,48 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         _finishButton.AnchorBottomRight(rightInset: 54f, bottomInset: 48f);
         _finishButton.Pressed += () => _minigame.ConfirmUiExit();
         hud.AddChild(_finishButton);
+
+        ApplyMobileModeUi();
+    }
+
+    private void ApplyMobileModeUi()
+    {
+        if (_rulesRtl == null || _mobilePhaseHintRtl == null)
+            return;
+
+        bool isMobile = ThingsModConfig.IsMobileModeEnabled;
+        if (!isMobile)
+        {
+            _mobilePhaseHintRtl.Visible = false;
+            _rulesRtl.Text = $"[color=#c8d6e4]{ThingsMinigameUiTheme.Tr("THINGS_BRONZE_CAULDRON.ui.rules", ("Grabs", BronzeCauldronMinigame.GrabsPerPlayer))}[/color]";
+            return;
+        }
+
+        _rulesRtl.Text = $"[color=#c8d6e4]{ThingsMinigameUiTheme.TrOrFallback("THINGS_BRONZE_CAULDRON.ui.controlsHintMobile", "开抢后在铜鼎内按住手指移动瞄准，松手瞬间抓取（鼎外点击不扣次数）", "Hold inside the cauldron to aim the capture ring, release to grab (taps outside never waste grabs)")}[/color]";
+
+        int myGrabs = _minigame.LocalHand?.GrabsRemaining ?? 0;
+        if (_minigame.Phase == CauldronPhase.Countdown)
+        {
+            _mobilePhaseHintRtl.Visible = true;
+            _mobilePhaseHintRtl.Text = $"[color=#ffe37d]{ThingsMinigameUiTheme.TrOrFallback("THINGS_BRONZE_CAULDRON.ui.statusReadyMobile", "倒计时结束后，在铜鼎内按住瞄准掌心圈、松手即可抓取宝物！", "When the countdown ends, hold inside the cauldron to aim the capture ring and release to snatch!")}[/color]";
+        }
+        else if (_minigame.Phase == CauldronPhase.Scramble)
+        {
+            _mobilePhaseHintRtl.Visible = true;
+            _mobilePhaseHintRtl.Text = $"[color=#96e6a8]{ThingsMinigameUiTheme.TrFormatOrFallback("THINGS_BRONZE_CAULDRON.ui.statusScrambleMobile", "铜鼎内按住瞄准、松手抓取（剩 {0} 次）", "Hold inside cauldron to aim, release to grab! Grabs left: {0}", myGrabs)}[/color]";
+        }
+        else
+        {
+            _mobilePhaseHintRtl.Visible = false;
+        }
     }
 
     private void TriggerLocalGrab()
     {
         if (_minigame.TryLocalGrab(out float gx, out float gy, out bool sendToHost) && sendToHost)
+        {
             ThingsEventMinigameSync.SendCauldronGrabRequest(gx, gy);
+        }
     }
 
     private void RefreshStatus()
@@ -862,13 +1171,19 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
             _lastFeedbackKey = _minigame.LastFeedbackKey;
             _lastFeedbackActor = _minigame.LastFeedbackActor;
             _lastFeedbackValue = _minigame.LastFeedbackValue;
-            PopCauldronFeedback(_lastFeedbackKey, _lastFeedbackActor, _lastFeedbackValue);
+            if (Visible)
+                PopCauldronFeedback(_lastFeedbackKey, _lastFeedbackActor, _lastFeedbackValue);
         }
 
         _finishButton.Disabled = !_minigame.IsComplete;
         _finishButton.Active = _minigame.IsComplete;
-        _arenaCanvas.QueueRedraw();
-        _handsCanvas.QueueRedraw();
+        if (ThingsModConfig.IsMobileModeEnabled)
+            ApplyMobileModeUi();
+        if (Visible)
+        {
+            _arenaCanvas.QueueRedraw();
+            _handsCanvas.QueueRedraw();
+        }
     }
 
     private void PopCauldronFeedback(string key, string actor, int val)

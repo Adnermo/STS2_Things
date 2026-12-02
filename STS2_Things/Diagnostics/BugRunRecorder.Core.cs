@@ -360,15 +360,7 @@ internal static class BugRunRecorder
     {
         var faultsSnapshot = BugRuntimeFaults.Snapshot(resolveHarmonyOwners: resolveHarmonyOwners);
         var errorsAlias = new JsonArray(faultsSnapshot.Select(n => n?.DeepClone()).ToArray());
-        var configObj = BugSnapshot.Object(new
-        {
-            session_active = Config.MultiplayerConfig.IsActive,
-            session_locked = Config.MultiplayerConfig.IsLocked,
-            local = Config.ThingsModConfig.Entries.ToDictionary(e => e.Key, e => Config.ThingsModConfig.GetLocalValue(e.Key)),
-            effective = Config.ThingsModConfig.Entries.ToDictionary(
-                e => e.Key,
-                e => Config.MultiplayerConfig.GetOverride(e.Key) ?? Config.ThingsModConfig.GetLocalValue(e.Key)),
-        });
+        var configObj = BuildBoundedConfigSnapshot();
 
         var metadata = BugSnapshot.Object(new
         {
@@ -424,6 +416,121 @@ internal static class BugRunRecorder
         }
 
         return metadata;
+    }
+
+    private static JsonObject BuildBoundedConfigSnapshot()
+    {
+        const int MaxKeysPerObject = 100;
+
+        static JsonNode? ToConfigJsonValue(object? value) => value switch
+        {
+            null => null,
+            bool b => JsonValue.Create(b),
+            int i => JsonValue.Create(i),
+            long l => JsonValue.Create(l),
+            double d when double.IsFinite(d) => JsonValue.Create(d),
+            float f when float.IsFinite(f) => JsonValue.Create(f),
+            string s => JsonValue.Create(s),
+            _ => JsonValue.Create(value.ToString()),
+        };
+
+        static JsonObject BuildBoundedKeyValueObject(List<(string Key, object? Value)> items)
+        {
+            var result = new JsonObject();
+            if (items.Count <= MaxKeysPerObject)
+            {
+                foreach ((string key, object? value) in items)
+                    result[key] = ToConfigJsonValue(value);
+                return result;
+            }
+
+            int chunkIndex = 1;
+            for (int offset = 0; offset < items.Count; offset += MaxKeysPerObject)
+            {
+                var chunk = new JsonObject();
+                int end = Math.Min(offset + MaxKeysPerObject, items.Count);
+                for (int i = offset; i < end; i++)
+                    chunk[items[i].Key] = ToConfigJsonValue(items[i].Value);
+                result[$"part_{chunkIndex++}"] = chunk;
+            }
+            return result;
+        }
+
+        static JsonObject BuildBoundedCategoryMap(Dictionary<string, List<(string Key, object? Value)>> groups)
+        {
+            var result = new JsonObject();
+            foreach ((string category, List<(string Key, object? Value)> items) in groups)
+            {
+                if (items.Count <= MaxKeysPerObject)
+                {
+                    var catObj = new JsonObject();
+                    foreach ((string key, object? value) in items)
+                        catObj[key] = ToConfigJsonValue(value);
+                    result[category] = catObj;
+                }
+                else
+                {
+                    int part = 1;
+                    for (int offset = 0; offset < items.Count; offset += MaxKeysPerObject)
+                    {
+                        var catObj = new JsonObject();
+                        int end = Math.Min(offset + MaxKeysPerObject, items.Count);
+                        for (int i = offset; i < end; i++)
+                            catObj[items[i].Key] = ToConfigJsonValue(items[i].Value);
+                        result[part == 1 ? category : $"{category}_{part}"] = catObj;
+                        part++;
+                    }
+                }
+            }
+            return result;
+        }
+
+        var nonDefaultLocal = new List<(string Key, object? Value)>();
+        var nonDefaultEffective = new List<(string Key, object? Value)>();
+        var overrides = new List<(string Key, object? Value)>();
+        var localByCategory = new Dictionary<string, List<(string Key, object? Value)>>(StringComparer.Ordinal);
+        var effectiveByCategory = new Dictionary<string, List<(string Key, object? Value)>>(StringComparer.Ordinal);
+
+        foreach (Config.ThingsModConfig.Entry entry in Config.ThingsModConfig.Entries)
+        {
+            string categoryName = entry.Category.ToString();
+            object? localValue = Config.ThingsModConfig.GetLocalValue(entry.Key);
+            object? overrideValue = entry.LocalOnly ? null : Config.MultiplayerConfig.GetOverride(entry.Key);
+            object? effectiveValue = overrideValue ?? localValue;
+
+            if (!localByCategory.TryGetValue(categoryName, out var localList))
+            {
+                localList = [];
+                localByCategory[categoryName] = localList;
+            }
+            localList.Add((entry.Key, localValue));
+
+            if (!effectiveByCategory.TryGetValue(categoryName, out var effectiveList))
+            {
+                effectiveList = [];
+                effectiveByCategory[categoryName] = effectiveList;
+            }
+            effectiveList.Add((entry.Key, effectiveValue));
+
+            if (!Equals(localValue, entry.Default))
+                nonDefaultLocal.Add((entry.Key, localValue));
+            if (!Equals(effectiveValue, entry.Default))
+                nonDefaultEffective.Add((entry.Key, effectiveValue));
+            if (overrideValue is not null)
+                overrides.Add((entry.Key, overrideValue));
+        }
+
+        return new JsonObject
+        {
+            ["session_active"] = Config.MultiplayerConfig.IsActive,
+            ["session_locked"] = Config.MultiplayerConfig.IsLocked,
+            ["total_entries"] = Config.ThingsModConfig.Entries.Count,
+            ["non_default_local"] = BuildBoundedKeyValueObject(nonDefaultLocal),
+            ["non_default_effective"] = BuildBoundedKeyValueObject(nonDefaultEffective),
+            ["overrides"] = BuildBoundedKeyValueObject(overrides),
+            ["local_by_category"] = BuildBoundedCategoryMap(localByCategory),
+            ["effective_by_category"] = BuildBoundedCategoryMap(effectiveByCategory),
+        };
     }
 
     private static List<string> ExtractFaultFrames(JsonArray faults)

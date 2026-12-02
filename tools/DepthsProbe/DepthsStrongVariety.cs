@@ -215,7 +215,7 @@ public partial class DepthsProbeNode
         }
         Assert(b.Enemies.Length == 0, "All enemies, including column reserves and chromatic slime splits, can be defeated.");
         if (b.Encounter is ThingsChromaticSlimeWeak)
-            Assert(kills == 1, $"99999 burst kill from full HP bypasses half-HP Chromatic Slime split cleanly (1 kill), got {kills}.");
+            Assert(kills == 7, $"Death-split Chromatic Slime chain requires 7 kills (1 Large -> 2 Medium -> 4 Small), got {kills}.");
         DeactivateSyntheticCombat();
         return new { encounter = b.Encounter.Id.Entry, players = b.Players.Count, ascension, seed, turns = 8, kills,
             moves = moves.ToDictionary(kv => kv.Key, kv => kv.Value.Order().ToArray()) };
@@ -283,7 +283,19 @@ public partial class DepthsProbeNode
                     "Each player receives exactly one crystal chip.");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS snail repair, live intent refresh, exact shell breaks, per-player rewards and crawl delay.");
+        {
+            // Verify A9+ Snail upgrades: Rock Snail starts at CRAWL_1_MOVE (1 crawl -> Crush) and Slime Snail applies 2 Weak.
+            var bHigh = await StrongBattle(ModelDb.Encounter<ThingsSnailTrioWeak>(), 1, ascension: 20);
+            var rockHigh = bHigh.Monster<ThingsRockSnail>();
+            var slimeHigh = bHigh.Monster<ThingsSlimeSnail>();
+            Assert(rockHigh.CrawlsRemaining == 1 && rockHigh.NextMove.Id == "CRAWL_1_MOVE",
+                "A9+ Rock Snail starts at 1 crawl remaining (CRAWL_1_MOVE).");
+            await slimeHigh.PerformMove(); // SPIT_MOVE
+            Assert(bHigh.Players[0].Creature.GetPowerAmount<WeakPower>() == 2,
+                "A9+ Slime Snail Spit applies 2 Weak.");
+            DeactivateSyntheticCombat();
+        }
+        GD.Print("PASS snail repair, live intent refresh, exact shell breaks, per-player rewards, crawl delay, and A9+ upgrades.");
     }
 
     private static async Task VerifyMawInteractions()
@@ -295,41 +307,47 @@ public partial class DepthsProbeNode
             var b = await StrongBattle(canonical, players, ascension);
             foreach (var player in b.Players) { player.Creature.SetMaxHpInternal(1000); player.Creature.SetCurrentHpInternal(1000); }
             var maw = b.Monster<ThingsCaveMaw>();
-            Assert(maw.MinInitialHp == (ascension == 0 ? 64 : 70) && maw.MaxInitialHp == (ascension == 0 ? 70 : 76),
-                "Cave Maw uses updated 64-70 (A0) / 70-76 (A8+) HP band.");
-            Assert(ThingsCaveMaw.BlockPerCard == 10 && ThingsCaveMaw.StrengthPerMeal == 3 &&
-                   maw.Creature.GetPower<ThingsCaveMawAppetitePower>()?.DynamicVars["BlockPerCard"].IntValue == 10,
-                "Cave Maw exposes BlockPerCard=10 and StrengthPerMeal=3.");
+            int expectedDebris = ascension == 0 ? 2 : 3;
+            int expectedBlockPerCard = ascension == 0 ? 10 : 12;
+            int expectedStrengthCap = ascension == 0 ? 3 : 4;
+            Assert(maw.MinInitialHp == (ascension == 0 ? 64 : 81) && maw.MaxInitialHp == (ascension == 0 ? 70 : 87),
+                "Cave Maw uses updated 64-70 (A0) / 81-87 (A8+) HP band.");
+            Assert(ThingsCaveMaw.BlockPerCard == expectedBlockPerCard && ThingsCaveMaw.StrengthPerMeal == expectedStrengthCap &&
+                   maw.Creature.GetPower<ThingsCaveMawAppetitePower>()?.DynamicVars["BlockPerCard"].IntValue == expectedBlockPerCard &&
+                   maw.Creature.GetPower<ThingsCaveMawAppetitePower>()?.DynamicVars["StrengthCap"].IntValue == expectedStrengthCap,
+                $"Cave Maw exposes BlockPerCard={expectedBlockPerCard} and StrengthPerMeal={expectedStrengthCap}.");
             await maw.PerformMove();
             foreach (var player in b.Players)
             {
                 var debris = player.PlayerCombatState!.Hand.Cards.OfType<Debris>().ToArray();
-                Assert(debris.Length == 2 && debris.All(c => c.Keywords.Contains(CardKeyword.Retain)), "Maw offers two retained vanilla Debris to each player.");
+                Assert(debris.Length == expectedDebris && debris.All(c => c.Keywords.Contains(CardKeyword.Retain)),
+                    $"Maw offers {expectedDebris} retained vanilla Debris to each player.");
                 await EndPlayer(b, player);
             }
             maw.RollMove(b.Players.Select(p => p.Creature));
             Assert(maw.NextMove.Id == "DEVOUR_MOVE", "Offer transitions to Devour.");
-            int expectedDevourDamage = ascension == 0 ? 9 : 11;
+            int expectedDevourDamage = ascension == 0 ? 9 : 13;
             Assert(maw.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage([b.Players[0].Creature], maw.Creature) == expectedDevourDamage &&
                    maw.NextMove.Intents.OfType<BuffIntent>().Count() == 1 &&
                    maw.NextMove.Intents.OfType<DefendIntent>().Count() == 1,
-                "Devour advertises SingleAttackIntent(9/11) + BuffIntent + DefendIntent.");
+                "Devour advertises SingleAttackIntent(9/13) + BuffIntent + DefendIntent.");
             await maw.Creature.AfterTurnStart(CombatSide.Enemy);
             int playerHpBefore = b.Players[0].Creature.CurrentHp;
             await maw.PerformMove();
             Assert(playerHpBefore - b.Players[0].Creature.CurrentHp == expectedDevourDamage,
-                "Devour lands its 9/11 light attack before consuming Status cards.");
-            int consumed = players * 2;
-            decimal expectedMealBlock = consumed * 10;
+                "Devour lands its 9/13 light attack before consuming Status cards.");
+            int consumed = players * expectedDebris;
+            decimal expectedMealBlock = consumed * expectedBlockPerCard;
             Assert(maw.Creature.Block == expectedMealBlock,
-                $"Devour grants 10 Block per consumed Status card linearly via ValueProp.Unpowered ({maw.Creature.Block} vs {expectedMealBlock}).");
+                $"Devour grants {expectedBlockPerCard} Block per consumed Status card linearly via ValueProp.Unpowered ({maw.Creature.Block} vs {expectedMealBlock}).");
             foreach (var player in b.Players)
-                Assert(player.PlayerCombatState!.ExhaustPile.Cards.OfType<Debris>().Count() == 2, "Devour exhausts retained Debris for every player.");
-            Assert(maw.Creature.GetPower<StrengthPower>()?.Amount == Math.Min(consumed, 3), "Maw receives native Strength capped at 3 after the meal.");
+                Assert(player.PlayerCombatState!.ExhaustPile.Cards.OfType<Debris>().Count() == expectedDebris, "Devour exhausts retained Debris for every player.");
+            Assert(maw.Creature.GetPower<StrengthPower>()?.Amount == Math.Min(consumed, expectedStrengthCap),
+                $"Maw receives native Strength capped at {expectedStrengthCap} after the meal.");
             DeactivateSyntheticCombat();
         }
         Assert(!ModelDb.Card<Debris>().Keywords.Contains(CardKeyword.Retain), "Canonical Debris remains unchanged.");
-        GD.Print("PASS both maw encounters, 64-70/70-76 HP, 9/11 Devour attack, 10 Block per Status card, multiplayer consumption and canonical-card isolation.");
+        GD.Print("PASS both maw encounters, 64-70/81-87 HP, 9/13 Devour attack, 10/12 Block per Status card, 2/3 Debris, 3/4 Strength cap and canonical-card isolation.");
     }
 
     private static async Task VerifyEliteMechanics()

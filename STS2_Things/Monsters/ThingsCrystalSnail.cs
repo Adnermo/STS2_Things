@@ -1,5 +1,6 @@
 using System.Linq;
 using Godot;
+using MegaCrit.Sts2.Core.Audio;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
@@ -27,11 +28,12 @@ public sealed class ThingsCrystalSnail : DepthsSnail
         base.AfterCloned();
         _bareBump = null;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 25, 22);
-    public override int MaxInitialHp => MinInitialHp + 3;
-    private int BumpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
-    private int OpeningShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 5);
-    private int RetreatShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 5);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 29, 22);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 32, 25);
+    private int BumpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 11);
+    private int OpeningShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 5);
+    private int RetreatShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 5);
+    public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([ModelDb.Card<ThingsSnailCrystalChip>().PortraitPath]);
 
     public override Task BeforeCombatStart() => GrowShell(new ThrowingPlayerChoiceContext(), OpeningShell, initial: true);

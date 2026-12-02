@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Encounters;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
+using STS2_Things.Hooks;
 using STS2_Things.Monsters;
 
 namespace STS2_Things.Encounters;
@@ -38,6 +39,7 @@ public sealed class ThingsGravetideSlugBossEncounter : ModBossEncounter
         "res://music/gravetide_slug/gravetide_slug_boss_theme.wav",
         "res://images/ui/run_history/things_gravetide_slug_boss_encounter.png",
         "res://images/ui/run_history/things_gravetide_slug_boss_encounter_outline.png",
+        ..SfxHooks.GetMonsterSoundAssetPaths("gravetide_slug"),
     ];
 
     public override IReadOnlyList<string> Slots =>

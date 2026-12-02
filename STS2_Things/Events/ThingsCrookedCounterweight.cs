@@ -165,13 +165,14 @@ public sealed class ThingsCrookedCounterweight : ThingsEventModel
             return;
         }
 
-        CardModel? toEnchant = (await CardSelectCmd.FromDeckForEnchantment(
+        CardModel? toEnchant = await ThingsEventHelpers.SelectCardForEnchantmentAsync<ThingsWeighted>(
             player,
-            ModelDb.Enchantment<ThingsWeighted>(),
-            1,
-            CanEnchant<ThingsWeighted>,
-            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.weightPrompt"), 0, 1) { Cancelable = true }))
-            .FirstOrDefault();
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.weightPrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            CanEnchant<ThingsWeighted>);
 
         if (toEnchant == null || player.Creature.IsDead ||
             !player.Deck.Cards.Contains(toDowngrade) || !toDowngrade.IsUpgraded ||
@@ -200,13 +201,14 @@ public sealed class ThingsCrookedCounterweight : ThingsEventModel
             return;
         }
 
-        CardModel? selected = (await CardSelectCmd.FromDeckForEnchantment(
+        CardModel? selected = await ThingsEventHelpers.SelectCardForEnchantmentAsync<ThingsWeighted>(
             player,
-            ModelDb.Enchantment<ThingsWeighted>(),
-            1,
-            CanEnchant<ThingsWeighted>,
-            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.weightPrompt"), 0, 1) { Cancelable = true }))
-            .FirstOrDefault();
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.weightPrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            CanEnchant<ThingsWeighted>);
 
         if (selected == null || player.Creature.IsDead ||
             !player.Deck.Cards.Contains(selected) || !CanEnchant<ThingsWeighted>(selected))
@@ -232,13 +234,14 @@ public sealed class ThingsCrookedCounterweight : ThingsEventModel
             return;
         }
 
-        CardModel? selected = (await CardSelectCmd.FromDeckForEnchantment(
+        CardModel? selected = await ThingsEventHelpers.SelectCardForEnchantmentAsync<SlumberingEssence>(
             player,
-            ModelDb.Enchantment<SlumberingEssence>(),
-            1,
-            CanEnchant<SlumberingEssence>,
-            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.watchPrompt"), 0, 1) { Cancelable = true }))
-            .FirstOrDefault();
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.watchPrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            CanEnchant<SlumberingEssence>);
 
         if (selected == null || player.Creature.IsDead || player.Creature.MaxHp <= WatchMaxHpLoss ||
             !player.Deck.Cards.Contains(selected) || !CanEnchant<SlumberingEssence>(selected))

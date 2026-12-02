@@ -1,10 +1,13 @@
+using System.Collections;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
-using System.Collections;
+using MegaCrit.Sts2.Core.Saves;
 
 public partial class BaseLibBridgeProbeNode : Node
 {
@@ -51,9 +54,10 @@ public partial class BaseLibBridgeProbeNode : Node
             }
             catch (TargetInvocationException exception) when (
                 exception.InnerException is FileNotFoundException fileNotFound &&
-                fileNotFound.Message.Contains("BaseLib", StringComparison.Ordinal))
+                (fileNotFound.Message.Contains("BaseLib", StringComparison.Ordinal) ||
+                 fileNotFound.Message.Contains("0Harmony", StringComparison.Ordinal)))
             {
-                // 预期失败：桥在默认上下文解析不到 BaseLib。
+                // 预期失败：桥在默认上下文解析不到游戏 ALC 中的 BaseLib / 0Harmony。
             }
 
             // ---- 端到端：走主模组 LibraryIntegration 的真实代码路径 ----
@@ -66,18 +70,33 @@ public partial class BaseLibBridgeProbeNode : Node
             Type thingsConfig = implementation.GetType("STS2_Things.Config.ThingsModConfig", true)!;
             string sharedPath = (string)thingsConfig.GetProperty("ConfigPath")!.GetValue(null)!;
             Directory.CreateDirectory(Path.GetDirectoryName(sharedPath)!);
+
             // Simulate an older v1 config containing legacy alias keys and JSON primitives.
-            // Main startup must migrate it to SchemaVersion=3 before BaseLib's Dictionary<string,string> reader.
-            File.WriteAllText(sharedPath, """{"SchemaVersion":"1","CustomBgmEnabled":"False","MerchantBargainEnabled":"False","BossScaleBeetleWeightPercent":240}""");
+            // Main startup must migrate it cleanly to SchemaVersion=4 with all registered entries.
+            File.WriteAllText(sharedPath,
+                """{"SchemaVersion":"1","CustomBgmEnabled":"False","MerchantBargainEnabled":"False","BossScaleBeetleWeightPercent":240}""");
             thingsConfig.GetMethod("Load")!.Invoke(null, null);
+            object[] entries = ((IEnumerable)thingsConfig.GetField("Entries")!.GetValue(null)!).Cast<object>().ToArray();
+            Assert(entries.Length >= 204, $"Expected at least 204 ThingsModConfig entries, got {entries.Length}.");
             using (JsonDocument migratedDoc = JsonDocument.Parse(File.ReadAllText(sharedPath)))
             {
-                Assert(migratedDoc.RootElement.GetProperty("SchemaVersion").GetString() == "3",
-                    "ThingsModConfig.Load did not migrate SchemaVersion to 3.");
+                Assert(migratedDoc.RootElement.GetProperty("SchemaVersion").GetString() == "4",
+                    "ThingsModConfig.Load did not migrate SchemaVersion to 4.");
                 Assert(migratedDoc.RootElement.GetProperty("FeatureCustomBgmEnabled").GetString() == "False" &&
-                       migratedDoc.RootElement.GetProperty("FeatureMerchantBargainEnabled").GetString() == "False",
-                    "ThingsModConfig.Load did not migrate legacy alias keys to canonical keys.");
+                       migratedDoc.RootElement.GetProperty("FeatureMerchantBargainEnabled").GetString() == "False" &&
+                       migratedDoc.RootElement.GetProperty("BossScaleBeetleWeightPercent").GetString() == "240",
+                    "ThingsModConfig.Load did not migrate legacy alias keys or preserve numeric values.");
+                Assert(!migratedDoc.RootElement.TryGetProperty("CustomBgmEnabled", out _) &&
+                       !migratedDoc.RootElement.TryGetProperty("MerchantBargainEnabled", out _),
+                    "ThingsModConfig.Load left legacy v1 alias keys on disk.");
+                Assert(migratedDoc.RootElement.GetProperty("BossScaleBeetleStatPercent").GetString() == "100" &&
+                       migratedDoc.RootElement.GetProperty("EncounterLanternFishWeakEnabled").GetString() == "True" &&
+                       migratedDoc.RootElement.GetProperty("EventBackroomsWeightPercent").GetString() == "100" &&
+                       migratedDoc.RootElement.EnumerateObject().Count() == entries.Length + 1 &&
+                       migratedDoc.RootElement.EnumerateObject().All(property => property.Value.ValueKind == JsonValueKind.String),
+                    $"Migrated v4 config did not persist all {entries.Length} string entries + SchemaVersion.");
             }
+
             string modDir = Path.GetDirectoryName(implementationPath)!;
             string stagedBridgePath = Path.Combine(modDir, "STS2_Things.BaseLibBridge.dll");
             if (!string.Equals(stagedBridgePath, bridgePath, StringComparison.OrdinalIgnoreCase))
@@ -116,141 +135,216 @@ public partial class BaseLibBridgeProbeNode : Node
                 throw new InvalidOperationException(
                     "BaseLib bridge probe: Bridge was not loaded into the game ALC.");
 
-            // 桥属性默认值（与 ThingsModConfig 默认一致）。
-            Assert(!GetBridgeBool(bridge, "FeatureGuaranteedDepthsEnabled"),
-                "Bridge FeatureGuaranteedDepthsEnabled default is true.");
-            Assert(GetBridgeBool(bridge, "BossOriginFogmogEnabled"),
-                "Bridge BossOriginFogmogEnabled default is false.");
-            Assert(!GetBridgeBool(bridge, "BossOriginFogmogForced"),
-                "Bridge BossOriginFogmogForced default is true.");
-            Assert(GetBridgeBool(bridge, "FeatureDefensiveEngineGuardsEnabled"),
-                "Bridge FeatureDefensiveEngineGuardsEnabled default is false.");
-            Assert(GetBridgeBool(bridge, "CardsEnabled") &&
-                   GetBridgeBool(bridge, "CardCollisionEnabled") &&
-                   GetBridgeBool(bridge, "AreCustomCardsEnabled"),
-                "Bridge custom card toggles default is false.");
-            SetBridgeBool(bridge, "CardsEnabled", false);
-            Assert(!GetBridgeBool(bridge, "AreCustomCardsEnabled"),
-                "AreCustomCardsEnabled must hide individual card toggles when CardsEnabled is false.");
-            SetBridgeBool(bridge, "CardsEnabled", true);
-            Assert(GetBridgeBool(bridge, "AreCustomCardsEnabled"),
-                "AreCustomCardsEnabled did not restore when CardsEnabled returned to true.");
-            Assert(!GetBridgeBool(bridge, "FeatureCustomBgmEnabled") &&
-                   !GetBridgeBool(bridge, "FeatureMerchantBargainEnabled") &&
-                   (int)GetBridgeValue(bridge, "BossScaleBeetleWeightPercent") == 240,
-                "BaseLib lost migrated boolean/numeric preferences during construction.");
-            SetBridgeBool(bridge, "FeatureMerchantBargainEnabled", true);
-            Assert((int)config!.GetType().GetMethod("GetDefaultValue")!.MakeGenericMethod(typeof(int))
-                       .Invoke(config, ["BossScaleBeetleWeightPercent"])! == 100,
-                "BaseLib captured the persisted weight as its reset default.");
+            // ---- 验证 0 属性启动器配置契约（ThingsBaseLibConfig : ModConfig）----
+            Type modConfigType = baseLib.GetType("BaseLib.Config.ModConfig", throwOnError: true)!;
+            Type? simpleModConfigType = baseLib.GetType("BaseLib.Config.SimpleModConfig", throwOnError: false);
+            Type configType = config!.GetType();
+            Assert(configType.Assembly == bridge &&
+                   configType.FullName == "STS2_Things.BaseLibBridge.ThingsBaseLibConfig",
+                $"Expected ThingsBaseLibConfig from game-ALC bridge, got {configType.FullName}.");
+            Assert(modConfigType.IsAssignableFrom(configType),
+                "ThingsBaseLibConfig must subclass BaseLib.Config.ModConfig.");
+            Assert(simpleModConfigType is null || !simpleModConfigType.IsAssignableFrom(configType),
+                "ThingsBaseLibConfig must not subclass SimpleModConfig.");
+            Assert((bool)configType.GetMethod("VisibleInModList")!.Invoke(config, null)!,
+                "ThingsBaseLibConfig.VisibleInModList() must return true.");
 
-            // 强制冲突可见规则（与主模组规则一致）。
-            Assert(GetBridgeBool(bridge, "CanForceScaleBeetle"),
-                "CanForceScaleBeetle must be true while nothing is forced.");
-            SetBridgeBool(bridge, "BossOriginFogmogForced", true);
-            Assert(!GetBridgeBool(bridge, "CanForceScaleBeetle"),
-                "CanForceScaleBeetle must hide once Origin Fogmog is forced.");
-            SetBridgeBool(bridge, "BossOriginFogmogForced", false);
+            PropertyInfo[] staticConfigProps = configType.GetProperties(
+                BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
+            Assert(staticConfigProps.Length == 0,
+                $"ThingsBaseLibConfig must declare 0 static config properties so RitsuLib never mirrors it (found {staticConfigProps.Length}).");
+            PropertyInfo? discoveredPropsInfo = modConfigType.GetProperty(
+                "ConfigProperties", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance);
+            if (discoveredPropsInfo is not null)
+            {
+                int discoveredCount = ((IEnumerable)discoveredPropsInfo.GetValue(config)!).Cast<object>().Count();
+                Assert(discoveredCount == 0,
+                    $"BaseLib discovered {discoveredCount} ConfigProperties on ThingsBaseLibConfig; expected 0.");
+            }
 
-            // Real controls call Changed BEFORE Save. The live model must receive
-            // the new properties immediately instead of reloading stale disk state.
-            SetBridgeValue(bridge, "BossScaleBeetleWeightPercent", 370);
-            SetBridgeBool(bridge, "FeatureCustomBgmEnabled", true);
-            SetBridgeBool(bridge, "FeatureGuaranteedDepthsEnabled", true);
-            SetBridgeBool(bridge, "BossOnlyModBosses", true);
-            SetBridgeBool(bridge, "CardCollisionEnabled", false);
-            InvokeBridge(config!, "Changed");
-            Assert((int)thingsConfig.GetMethod("GetInt")!.Invoke(null, ["BossScaleBeetleWeightPercent"])! == 370,
-                "Slider change did not reach the live model before Save.");
-            Assert((bool)thingsConfig.GetMethod("GetBool")!.Invoke(null, ["FeatureCustomBgmEnabled"])! &&
-                   (bool)thingsConfig.GetMethod("GetBool")!.Invoke(null, ["FeatureGuaranteedDepthsEnabled"])! &&
-                   (bool)thingsConfig.GetMethod("GetBool")!.Invoke(null, ["BossOnlyModBosses"])! &&
-                   !(bool)thingsConfig.GetMethod("GetBool")!.Invoke(null, ["CardCollisionEnabled"])!,
-                "New toggle changes did not reach the live model before Save.");
-            SetBridgeBool(bridge, "CardCollisionEnabled", true);
-            SetBridgeBool(bridge, "FeatureGuaranteedDepthsEnabled", false);
-            InvokeBridge(config!, "Changed");
-            // RitsuLib/main writes must also update the mirror before a delayed
-            // BaseLib save, or switching pages would silently discard the edit.
-            thingsConfig.GetMethod("SetValue")!.Invoke(null, ["BossScaleBeetleWeightPercent", 620]);
-            Assert((int)GetBridgeValue(bridge, "BossScaleBeetleWeightPercent") == 620,
-                "Main-to-BaseLib numeric synchronization failed.");
-            InvokeBridge(config!, "Save");
-            thingsConfig.GetMethod("Load")!.Invoke(null, null);
-            Assert((int)thingsConfig.GetMethod("GetInt")!.Invoke(null, ["BossScaleBeetleWeightPercent"])! == 620,
-                "Delayed BaseLib save overwrote another settings page's change.");
-            using (JsonDocument saved = JsonDocument.Parse(File.ReadAllText(sharedPath)))
-                Assert(saved.RootElement.EnumerateObject().All(property => property.Value.ValueKind == JsonValueKind.String),
-                    "Shared settings cannot be read by BaseLib's string dictionary.");
+            // ---- 验证 Harmony 补丁：显式点击跳转 + 文件 I/O 抑制 ----
+            Type submenuType = baseLib.GetType("BaseLib.Config.UI.NModConfigSubmenu", throwOnError: true)!;
+            Type modListButtonType = baseLib.GetType("BaseLib.Config.UI.NModListButton", throwOnError: true)!;
+            MethodInfo? modButtonClicked = submenuType.GetMethod(
+                "ModButtonClicked",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                binder: null,
+                types: [modListButtonType, modConfigType],
+                modifiers: null);
+            Assert(modButtonClicked is not null, "BaseLib NModConfigSubmenu.ModButtonClicked was not found.");
+            Patches? redirectPatches = Harmony.GetPatchInfo(modButtonClicked!);
+            Assert(redirectPatches is not null && redirectPatches.Postfixes.Any(patch =>
+                       patch.owner == "Adnermo.STS2_Things.BaseLibConfigRedirect" &&
+                       patch.PatchMethod.DeclaringType?.FullName == "STS2_Things.BaseLibBridge.BridgeEntry" &&
+                       patch.PatchMethod.Name == "OnModButtonClicked"),
+                "NModConfigSubmenu.ModButtonClicked is missing the BridgeEntry.OnModButtonClicked redirect postfix.");
 
-            // 桥保存后：配置文件存在且主模组可重载同一份值。
-            PropertyInfo? configPath = thingsConfig.GetProperty(
-                "ConfigPath", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            Assert(configPath is not null, "ThingsModConfig.ConfigPath was not found.");
-            MethodInfo? load = thingsConfig.GetMethod(
-                "Load", BindingFlags.Public | BindingFlags.Static);
-            MethodInfo? isForced = thingsConfig.GetMethod(
-                "IsForced", BindingFlags.Public | BindingFlags.Static);
-            Assert(load is not null && isForced is not null,
-                "ThingsModConfig.Load/IsForced were not found.");
-            SetBridgeBool(bridge, "BossScaleBeetleForced", true);
-            SetBridgeBool(bridge, "BossScaleBeetleEnabled", false);
-            SetBridgeValue(bridge, "BossScaleBeetleWeightPercent", 0);
-            InvokeBridge(config!, "Changed");
-            Assert(GetBridgeBool(bridge, "BossScaleBeetleEnabled"),
-                "Forced implies enabled was not reflected back to BaseLib.");
-            InvokeBridge(config!, "Save");
-            Assert(File.Exists((string)configPath!.GetValue(null)!),
-                $"Bridge did not create the shared config file at {configPath}.");
-            load!.Invoke(null, null);
-            Assert((bool)isForced!.Invoke(null, ["BossScaleBeetleForced"])!,
-                "Main mod did not reload the bridge-written forced flag.");
-            SetBridgeBool(bridge, "BossScaleBeetleForced", false);
-            SetBridgeBool(bridge, "BossOnlyModBosses", false);
-            SetBridgeValue(bridge, "BossScaleBeetleWeightPercent", 100);
-            InvokeBridge(config!, "Changed");
-            InvokeBridge(config!, "Save");
+            MethodInfo? saveInternal = modConfigType.GetMethod("SaveInternal", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo? loadInternal = modConfigType.GetMethod("LoadInternal", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(saveInternal is not null && loadInternal is not null,
+                "BaseLib ModConfig.SaveInternal / LoadInternal were not found.");
+            Assert(Harmony.GetPatchInfo(saveInternal!)?.Prefixes.Any(patch =>
+                       patch.owner == "Adnermo.STS2_Things.BaseLibConfigSave" &&
+                       patch.PatchMethod.Name == "SuppressBaseLibFileIo") == true &&
+                   Harmony.GetPatchInfo(loadInternal!)?.Prefixes.Any(patch =>
+                       patch.owner == "Adnermo.STS2_Things.BaseLibConfigSave" &&
+                       patch.PatchMethod.Name == "SuppressBaseLibFileIo") == true,
+                "ModConfig.SaveInternal/LoadInternal are missing the SuppressBaseLibFileIo prefix.");
 
-            // A client's UI shows the host snapshot, but neither normal nor
-            // debounced BaseLib saves may write it into the client's preferences.
+            // ---- 验证 BridgeEntry.GetSummaryText() 与 SetupConfigUI(container) 启动器卡片 ----
+            MountProbeAssetsAndLocalization(gameContext, baseLibPath, baseLib);
+
+            Type bridgeEntryType = bridge.GetType("STS2_Things.BaseLibBridge.BridgeEntry", throwOnError: true)!;
+            MethodInfo getSummaryText = bridgeEntryType.GetMethod("GetSummaryText", BindingFlags.Public | BindingFlags.Static)!;
+            MethodInfo openVisualConfig = bridgeEntryType.GetMethod("OpenVisualConfig", BindingFlags.Public | BindingFlags.Static)!;
+
+            Type catalogType = implementation.GetType("STS2_Things.Config.ThingsSettingsCatalog", throwOnError: true)!;
+            object potionsVal = catalogType.GetProperty("Potions", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                ?? catalogType.GetField("Potions", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                ?? throw new InvalidOperationException("ThingsSettingsCatalog.Potions member was not found.");
+            int potionCount = ((IEnumerable)potionsVal).Cast<object>().Count();
+            Assert(potionCount >= 15, $"Expected at least 15 cataloged potions, got {potionCount}.");
+            string summaryText = (string)getSummaryText.Invoke(null, null)!;
+            Assert(!string.IsNullOrWhiteSpace(summaryText),
+                "BridgeEntry.GetSummaryText() returned empty text.");
+            foreach (string expectedCount in new[] { "8/8", "22/22", $"{potionCount}/{potionCount}", "3/3", "38/38", "5/5" })
+            {
+                Assert(summaryText.Contains(expectedCount, StringComparison.Ordinal),
+                    $"BridgeEntry.GetSummaryText() is missing expected default count '{expectedCount}': {summaryText}");
+            }
+
+            // Headless probe has no active main-menu/in-run submenu stack; OpenVisualConfig must safely return false without throwing.
+            Assert(openVisualConfig.Invoke(null, null) is false,
+                "BridgeEntry.OpenVisualConfig() should return false cleanly when no submenu stack is active.");
+
+            var container = new VBoxContainer { Name = "ProbeOptionContainer" };
+            try
+            {
+                MethodInfo setupConfigUi = configType.GetMethod(
+                    "SetupConfigUI", BindingFlags.Public | BindingFlags.Instance, [typeof(Control)])!;
+                setupConfigUi.Invoke(config, [container]);
+
+                PanelContainer? card = container.GetNodeOrNull<PanelContainer>("ThingsVisualConfigLauncherCard");
+                Assert(card is not null, "SetupConfigUI did not create ThingsVisualConfigLauncherCard.");
+                VBoxContainer? layout = card!.GetNodeOrNull<VBoxContainer>("LauncherLayout");
+                Assert(layout is not null, "SetupConfigUI did not create LauncherLayout.");
+
+                RichTextLabel[] directLabels = layout!.GetChildren().OfType<RichTextLabel>().ToArray();
+                Assert(directLabels.Length == 3,
+                    $"Expected 3 direct RichTextLabel children (title, description, multiplayer policy), got {directLabels.Length}.");
+                Assert(!string.IsNullOrWhiteSpace(directLabels[0].Text), "Launcher title label is empty.");
+                Assert(!string.IsNullOrWhiteSpace(directLabels[1].Text), "Launcher description label is empty.");
+                Assert(!string.IsNullOrWhiteSpace(directLabels[2].Text), "Launcher multiplayer policy label is empty.");
+                Assert(directLabels[0].Text != directLabels[1].Text && directLabels[1].Text != directLabels[2].Text,
+                    "Launcher title, description, and multiplayer policy labels must carry distinct copy.");
+
+                PanelContainer? summaryPanel = layout.GetNodeOrNull<PanelContainer>("SummaryPanel");
+                Assert(summaryPanel is not null, "SetupConfigUI did not create SummaryPanel.");
+                RichTextLabel? summaryLabel = summaryPanel!.GetChildren().OfType<RichTextLabel>().FirstOrDefault();
+                Assert(summaryLabel is not null && summaryLabel.Text == summaryText,
+                    $"SummaryPanel label mismatch: expected '{summaryText}', got '{summaryLabel?.Text}'.");
+
+                MarginContainer? buttonHolder = layout.GetNodeOrNull<MarginContainer>("LaunchButtonHolder");
+                Assert(buttonHolder is not null, "SetupConfigUI did not create LaunchButtonHolder.");
+                Control? launchButton = buttonHolder!.GetNodeOrNull<Control>("OpenVisualConfigButton");
+                Assert(launchButton is not null &&
+                       launchButton.GetType().FullName == "BaseLib.Config.UI.NConfigButton",
+                    $"SetupConfigUI did not create BaseLib NConfigButton 'OpenVisualConfigButton' (got {launchButton?.GetType().FullName}).");
+                Label? buttonLabel = launchButton!.GetNodeOrNull<Label>("Label");
+                Assert(buttonLabel is not null && !string.IsNullOrWhiteSpace(buttonLabel.Text),
+                    "OpenVisualConfigButton is missing a non-empty Label.");
+            }
+            finally
+            {
+                container.Free();
+            }
+
+            // Summary text reflects live ThingsModConfig changes.
+            MethodInfo setValue = thingsConfig.GetMethod("SetValue")!;
+            MethodInfo getInt = thingsConfig.GetMethod("GetInt")!;
+            MethodInfo getBool = thingsConfig.GetMethod("GetBool")!;
+            setValue.Invoke(null, ["BossOriginFogmogEnabled", false]);
+            string reducedSummary = (string)getSummaryText.Invoke(null, null)!;
+            Assert(reducedSummary.Contains("7/8", StringComparison.Ordinal),
+                $"BridgeEntry.GetSummaryText() did not reflect disabled boss (expected 7/8): {reducedSummary}");
+            setValue.Invoke(null, ["BossOriginFogmogEnabled", true]);
+
+            // ---- 验证 BaseLib Save() / Load() / SaveDebounced(0) 永不覆写 STS2_Things.cfg ----
+            setValue.Invoke(null, ["BossScaleBeetleWeightPercent", 370]);
+            setValue.Invoke(null, ["BossScaleBeetleStatPercent", 150]);
+            setValue.Invoke(null, ["FeatureCustomBgmEnabled", true]);
             thingsConfig.GetMethod("Save")!.Invoke(null, null);
             string personalFile = File.ReadAllText(sharedPath);
+
+            InvokeBridge(config, "Save");
+            InvokeBridge(config, "Load");
+            configType.GetMethod("SaveDebounced", BindingFlags.Public | BindingFlags.Instance, [typeof(int)])!
+                .Invoke(config, [0]);
+            System.Threading.Thread.Sleep(150);
+            Assert(File.ReadAllText(sharedPath) == personalFile,
+                "BaseLib Save()/Load()/SaveDebounced(0) modified user://mod_configs/STS2_Things.cfg in standalone mode.");
+            Assert((int)getInt.Invoke(null, ["BossScaleBeetleWeightPercent"])! == 370 &&
+                   (int)getInt.Invoke(null, ["BossScaleBeetleStatPercent"])! == 150,
+                "BaseLib file I/O altered live ThingsModConfig values.");
+
+            // Even when MultiplayerConfig is active with a Protocol=3 host snapshot, BaseLib I/O must never overwrite local preferences.
             Type multiplayer = implementation.GetType("STS2_Things.Config.MultiplayerConfig", true)!;
             var (client, wire) = ConfigNetworkFake.Peer();
             multiplayer.GetMethod("Bind")!.Invoke(null, [client, false]);
-            object[] settings = ((IEnumerable)thingsConfig.GetField("Entries")!.GetValue(null)!).Cast<object>().ToArray();
-            string Key(object entry) => (string)entry.GetType().GetProperty("Key")!.GetValue(entry)!;
-            int[] values = settings.Select(entry => Convert.ToInt32(thingsConfig.GetMethod("GetValue")!.Invoke(null, [Key(entry)]))).ToArray();
-            values[Array.FindIndex(settings, entry => Key(entry) == "BossScaleBeetleWeightPercent")] = 900;
-            values[Array.FindIndex(settings, entry => Key(entry) == "FeatureCustomBgmEnabled")] = 0;
-            values[Array.FindIndex(settings, entry => Key(entry) == "FeatureGuaranteedDepthsEnabled")] = 1;
-            Type messageType = implementation.GetType("STS2_Things.Config.ThingsConfigSnapshotMessage", true)!;
-            int protocolVersion = (int)messageType.GetField("Protocol")!.GetValue(null)!;
-            Assert(protocolVersion == 2, $"Expected ThingsConfigSnapshotMessage.Protocol=2, got {protocolVersion}.");
-            object snapshot = Activator.CreateInstance(messageType)!;
-            foreach (var pair in new Dictionary<string, object>
-                     { ["Version"] = protocolVersion, ["SchemaHash"] = messageType.GetField("Schema")!.GetValue(null)!,
-                       ["Revision"] = 1u, ["Locked"] = true, ["Values"] = values })
-                messageType.GetField(pair.Key)!.SetValue(snapshot, pair.Value);
-            wire.Deliver((INetMessage)snapshot);
-            Assert((int)GetBridgeValue(bridge, "BossScaleBeetleWeightPercent") == 900 &&
-                   GetBridgeBool(bridge, "FeatureGuaranteedDepthsEnabled"),
-                "BaseLib did not display the host snapshot.");
-            SetBridgeValue(bridge, "BossScaleBeetleWeightPercent", 0);
-            SetBridgeBool(bridge, "FeatureGuaranteedDepthsEnabled", false);
-            InvokeBridge(config!, "Changed");
-            Assert((int)GetBridgeValue(bridge, "BossScaleBeetleWeightPercent") == 900 &&
-                   GetBridgeBool(bridge, "FeatureGuaranteedDepthsEnabled"),
-                "Client BaseLib edit overrode the host.");
-            InvokeBridge(config!, "Save");
-            config!.GetType().GetMethod("SaveDebounced", BindingFlags.Public | BindingFlags.Instance, [typeof(int)])!
-                .Invoke(config, [0]);
-            Assert(File.ReadAllText(sharedPath) == personalFile, "BaseLib persisted the host's temporary values.");
-            multiplayer.GetMethod("Clear")!.Invoke(null, null);
-            Assert((int)GetBridgeValue(bridge, "BossScaleBeetleWeightPercent") == 100 &&
-                   !GetBridgeBool(bridge, "FeatureGuaranteedDepthsEnabled"),
-                "BaseLib did not restore personal values after leaving.");
+            try
+            {
+                object[] syncedEntries = ((IEnumerable)thingsConfig.GetProperty("SyncedEntries")!.GetValue(null)!).Cast<object>().ToArray();
+                string Key(object entry) => (string)entry.GetType().GetProperty("Key")!.GetValue(entry)!;
+                int[] values = syncedEntries.Select(entry => Convert.ToInt32(thingsConfig.GetMethod("GetValue")!.Invoke(null, [Key(entry)]))).ToArray();
+                values[Array.FindIndex(syncedEntries, entry => Key(entry) == "BossScaleBeetleWeightPercent")] = 900;
+                values[Array.FindIndex(syncedEntries, entry => Key(entry) == "BossScaleBeetleStatPercent")] = 200;
+                values[Array.FindIndex(syncedEntries, entry => Key(entry) == "BossOriginFogmogEnabled")] = 0;
+                values[Array.FindIndex(syncedEntries, entry => Key(entry) == "FeatureCustomBgmEnabled")] = 0;
+                values[Array.FindIndex(syncedEntries, entry => Key(entry) == "FeatureGuaranteedDepthsEnabled")] = 1;
 
+                Type messageType = implementation.GetType("STS2_Things.Config.ThingsConfigSnapshotMessage", true)!;
+                int protocolVersion = (int)messageType.GetField("Protocol")!.GetValue(null)!;
+                Assert(protocolVersion == 3, $"Expected ThingsConfigSnapshotMessage.Protocol=3, got {protocolVersion}.");
+                object snapshot = Activator.CreateInstance(messageType)!;
+                foreach (var pair in new Dictionary<string, object>
+                {
+                    ["Version"] = protocolVersion,
+                    ["SchemaHash"] = messageType.GetField("Schema")!.GetValue(null)!,
+                    ["Revision"] = 1u,
+                    ["Locked"] = true,
+                    ["Values"] = values,
+                })
+                {
+                    messageType.GetField(pair.Key)!.SetValue(snapshot, pair.Value);
+                }
+
+                wire.Deliver((INetMessage)snapshot);
+                Assert((int)getInt.Invoke(null, ["BossScaleBeetleWeightPercent"])! == 900 &&
+                       (int)getInt.Invoke(null, ["BossScaleBeetleStatPercent"])! == 200 &&
+                       (bool)getBool.Invoke(null, ["FeatureGuaranteedDepthsEnabled"])!,
+                    "Host Protocol=3 snapshot did not take effect on ThingsModConfig.");
+                Assert(((string)getSummaryText.Invoke(null, null)!).Contains("7/8", StringComparison.Ordinal),
+                    "BridgeEntry.GetSummaryText() did not reflect active MP host snapshot.");
+
+                InvokeBridge(config, "Save");
+                InvokeBridge(config, "Load");
+                configType.GetMethod("SaveDebounced", BindingFlags.Public | BindingFlags.Instance, [typeof(int)])!
+                    .Invoke(config, [0]);
+                System.Threading.Thread.Sleep(150);
+                Assert(File.ReadAllText(sharedPath) == personalFile,
+                    "BaseLib Save()/Load()/SaveDebounced(0) overwrote STS2_Things.cfg while MP host snapshot was active.");
+            }
+            finally
+            {
+                multiplayer.GetMethod("Clear")!.Invoke(null, null);
+            }
+
+            Assert((int)getInt.Invoke(null, ["BossScaleBeetleWeightPercent"])! == 370 &&
+                   (int)getInt.Invoke(null, ["BossScaleBeetleStatPercent"])! == 150 &&
+                   !(bool)getBool.Invoke(null, ["FeatureGuaranteedDepthsEnabled"])!,
+                "Leaving multiplayer did not restore personal preferences.");
+
+            thingsConfig.GetMethod("ResetAllToDefaults")!.Invoke(null, null);
             GD.Print("BaseLib bridge probe: PASS");
             GetTree().Quit(0);
         }
@@ -261,38 +355,90 @@ public partial class BaseLibBridgeProbeNode : Node
         }
     }
 
-    private static bool GetBridgeBool(Assembly bridge, string member)
+    private static void MountProbeAssetsAndLocalization(AssemblyLoadContext gameContext, string baseLibPath, Assembly baseLib)
     {
-        Type? type = bridge.GetType("STS2_Things.BaseLibBridge.ThingsBaseLibConfig", throwOnError: true);
-        PropertyInfo? property = type?.GetProperty(member, BindingFlags.Public | BindingFlags.Static);
-        if (property is not null)
-            return (bool)property.GetValue(null)!;
-        MethodInfo? method = type?.GetMethod(member, BindingFlags.Public | BindingFlags.Static);
-        Assert(method is not null, $"Bridge member {member} was not found.");
-        return (bool)method!.Invoke(null, null)!;
+        gameContext.Resolving += ResolveProbeRuntimeDependency;
+        if (!ReferenceEquals(gameContext, AssemblyLoadContext.Default))
+            AssemblyLoadContext.Default.Resolving += ResolveProbeRuntimeDependency;
+        EnsureProbeRuntimeDependency(gameContext, "Sentry");
+        EnsureProbeRuntimeDependency(gameContext, "Sentry.Godot");
+        EnsureProbeRuntimeDependency(gameContext, "SmartFormat");
+        EnsureProbeRuntimeDependency(gameContext, "SmartFormat.ZString");
+
+        string? gamePck = System.Environment.GetEnvironmentVariable("THINGS_PROBE_GAME_PCK");
+        if (!string.IsNullOrWhiteSpace(gamePck) && File.Exists(gamePck))
+        {
+            Assert(ProjectSettings.LoadResourcePack(gamePck, replaceFiles: false),
+                $"Could not mount game PCK: {gamePck}");
+        }
+
+        string baseLibPck = Path.Combine(Path.GetDirectoryName(baseLibPath)!, "BaseLib.pck");
+        if (File.Exists(baseLibPck))
+        {
+            Assert(ProjectSettings.LoadResourcePack(baseLibPck, replaceFiles: false),
+                $"Could not mount BaseLib PCK: {baseLibPck}");
+        }
+
+        string? modPck = System.Environment.GetEnvironmentVariable("THINGS_PROBE_PCK");
+        if (!string.IsNullOrWhiteSpace(modPck) && File.Exists(modPck))
+        {
+            Assert(ProjectSettings.LoadResourcePack(modPck, replaceFiles: true),
+                $"Could not mount mod PCK: {modPck}");
+        }
+
+        try { Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(typeof(ModelDb).Assembly); } catch (ArgumentException) { }
+        try { Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(baseLib); } catch (ArgumentException) { }
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "eng";
+        LocManager.Initialize();
     }
 
-    private static void SetBridgeBool(Assembly bridge, string property, bool value)
-        => SetBridgeValue(bridge, property, value);
-
-    private static object GetBridgeValue(Assembly bridge, string property)
-        => bridge.GetType("STS2_Things.BaseLibBridge.ThingsBaseLibConfig", true)!
-            .GetProperty(property, BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
-
-    private static void SetBridgeValue(Assembly bridge, string property, object value)
+    private static void EnsureProbeRuntimeDependency(AssemblyLoadContext context, string assemblyName)
     {
-        Type? type = bridge.GetType("STS2_Things.BaseLibBridge.ThingsBaseLibConfig", throwOnError: true);
-        PropertyInfo? propertyInfo = type?.GetProperty(property, BindingFlags.Public | BindingFlags.Static);
-        Assert(propertyInfo is not null, $"Bridge property {property} was not found.");
-        propertyInfo!.SetValue(null, value);
+        if (AppDomain.CurrentDomain.GetAssemblies().Any(
+                assembly => string.Equals(assembly.GetName().Name, assemblyName, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        string? path = FindProbeRuntimeDependencyPath(assemblyName);
+        if (path is not null)
+            context.LoadFromAssemblyPath(path);
+    }
+
+    private static Assembly? ResolveProbeRuntimeDependency(AssemblyLoadContext context, AssemblyName assemblyName)
+    {
+        if (string.IsNullOrWhiteSpace(assemblyName.Name) ||
+            string.Equals(assemblyName.Name, "BaseLib", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        string? path = FindProbeRuntimeDependencyPath(assemblyName.Name);
+        return path is null ? null : context.LoadFromAssemblyPath(path);
+    }
+
+    private static string? FindProbeRuntimeDependencyPath(string assemblyName)
+    {
+        string projectRoot = ProjectSettings.GlobalizePath("res://");
+        string? assemblyDirectory = Path.GetDirectoryName(typeof(BaseLibBridgeProbeNode).Assembly.Location);
+        string[] candidates =
+        [
+            Path.Combine(projectRoot, ".godot", "mono", "temp", "bin", "Debug", $"{assemblyName}.dll"),
+            Path.Combine(projectRoot, ".godot", "mono", "temp", "bin", "Release", $"{assemblyName}.dll"),
+            Path.Combine(assemblyDirectory ?? string.Empty, $"{assemblyName}.dll"),
+        ];
+        return candidates.FirstOrDefault(File.Exists);
     }
 
     private static void InvokeBridge(object config, string method)
     {
-        MethodInfo? save = config.GetType().GetMethod(
-            method, BindingFlags.Public | BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert(save is not null, $"Bridge config {method}() was not found.");
-        save!.Invoke(config, null);
+        MethodInfo? target = config.GetType().GetMethod(
+            method, BindingFlags.Public | BindingFlags.Instance | BindingFlags.NonPublic, Type.EmptyTypes);
+        Assert(target is not null, $"Bridge config {method}() was not found.");
+        target!.Invoke(config, null);
     }
 
     private static void Assert(bool condition, string message)

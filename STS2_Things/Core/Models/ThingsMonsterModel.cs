@@ -180,18 +180,18 @@ public abstract class ThingsMonsterModel : MonsterModel
         {
             int refund = temporary.Amount;
             temporary.SetAmount(0, silent: true);
-            if (refund != 0 && target.GetPower<StrengthPower>() is { } strength)
+            if (target.Powers.Contains(temporary))
+                await PowerCmd.Remove(temporary);
+            if (refund != 0)
             {
-                await PowerCmd.ModifyAmount(
+                await PowerCmd.Apply<StrengthPower>(
                     new ThrowingPlayerChoiceContext(),
-                    strength,
+                    target,
                     refund,
                     target,
                     null,
                     silent: true);
             }
-            if (target.Powers.Contains(temporary))
-                await PowerCmd.Remove(temporary);
         }
 
         foreach (PowerModel debuff in target.Powers

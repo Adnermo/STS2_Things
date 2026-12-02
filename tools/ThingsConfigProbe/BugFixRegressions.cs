@@ -1,10 +1,13 @@
 using System.Reflection;
+using System.Reflection.Emit;
 using Godot;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Modifiers;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
@@ -14,6 +17,8 @@ using STS2_Things.Audio;
 using STS2_Things.Cards;
 using STS2_Things.Config;
 using STS2_Things.Encounters;
+using STS2_Things.Events;
+using STS2_Things.Hooks;
 using STS2_Things.Monsters;
 using STS2_Things.Modifiers;
 using STS2_Things.Powers;
@@ -33,7 +38,8 @@ internal static class BugFixRegressions
         VerifyDailySaveCrossroadExtraction();
         VerifySnailChipRunAssetRetention();
         VerifyBossStateDisplayEffectiveZAndPckGuard(host);
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=9");
+        VerifyGenerateRoomsTranspilerFallbacks();
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=10");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -397,6 +403,151 @@ internal static class BugFixRegressions
             }
             Require(!STS2_Things.Platform.PckIntegrityGuard.IsPinned,
                 "PckIntegrityGuard.ReleaseForTest did not release the pinned handle.");
+        }
+    }
+
+    private static void VerifyGenerateRoomsTranspilerFallbacks()
+    {
+        // Regression (F2 61b4dac6): Encounter/Event transpilers on ActModel.GenerateRooms must never
+        // hard-throw when another mod rewrites the IL, and postfix fallback helpers must enforce
+        // Things boss/event config deterministically without mutating caller RNG.
+        Assembly asm = typeof(STS2_ThingsInit).Assembly;
+        Type encounterPatch = asm.GetType("STS2_Things.Hooks.ConfiguredEncounterDrawPatch", throwOnError: true)!;
+        Type eventPatch = asm.GetType("STS2_Things.Hooks.ConfiguredEventShufflePatch", throwOnError: true)!;
+
+        PropertyInfo bossMatchedProp = encounterPatch.GetProperty("IsActGenerateRoomsBossTranspilerMatched", NonPublicStatic)!;
+        PropertyInfo bagsMatchedProp = encounterPatch.GetProperty("IsActGenerateRoomsBagsTranspilerMatched", NonPublicStatic)!;
+        PropertyInfo validateMatchedProp = encounterPatch.GetProperty("IsValidateRoomsBossTranspilerMatched", NonPublicStatic)!;
+        PropertyInfo runSecondMatchedProp = encounterPatch.GetProperty("IsRunGenerateRoomsSecondBossTranspilerMatched", NonPublicStatic)!;
+        PropertyInfo eventMatchedProp = eventPatch.GetProperty("IsEventShuffleTranspilerMatched", NonPublicStatic)!;
+
+        bool prevBossMatched = (bool)bossMatchedProp.GetValue(null)!;
+        bool prevBagsMatched = (bool)bagsMatchedProp.GetValue(null)!;
+        bool prevEventMatched = (bool)eventMatchedProp.GetValue(null)!;
+
+        Require(prevBossMatched && prevBagsMatched
+                && (bool)validateMatchedProp.GetValue(null)!
+                && (bool)runSecondMatchedProp.GetValue(null)!
+                && prevEventMatched,
+            "All GenerateRooms/ValidateRooms encounter & event transpilers should match on clean game assembly.");
+
+#if STS2_V113_1
+        MethodInfo generateRooms = AccessTools.Method(typeof(ActModel), nameof(ActModel.GenerateRooms),
+            [typeof(Rng), typeof(UnlockState), typeof(bool), typeof(bool)]);
+#else
+        MethodInfo generateRooms = AccessTools.Method(typeof(ActModel), nameof(ActModel.GenerateRooms),
+            [typeof(Rng), typeof(UnlockState), typeof(bool)]);
+#endif
+        MethodInfo encounterTranspiler = encounterPatch.GetMethod("Transpiler", NonPublicStatic)!;
+        MethodInfo eventTranspiler = eventPatch.GetMethod("Transpiler", NonPublicStatic)!;
+
+        try
+        {
+            var alteredIl = new List<CodeInstruction> { new(OpCodes.Nop), new(OpCodes.Ret) };
+            var encResult = ((IEnumerable<CodeInstruction>)encounterTranspiler.Invoke(null, [alteredIl, generateRooms])!).ToList();
+            Require(encResult.Count == 2
+                    && !(bool)bossMatchedProp.GetValue(null)!
+                    && !(bool)bagsMatchedProp.GetValue(null)!,
+                "ConfiguredEncounterDrawPatch.Transpiler must keep altered IL untouched and flip match flags without throwing.");
+
+            var evResult = ((IEnumerable<CodeInstruction>)eventTranspiler.Invoke(null, [alteredIl])!).ToList();
+            Require(evResult.Count == 2 && !(bool)eventMatchedProp.GetValue(null)!,
+                "ConfiguredEventShufflePatch.Transpiler must keep altered IL untouched and flip match flag without throwing.");
+        }
+        finally
+        {
+            bossMatchedProp.SetValue(null, prevBossMatched);
+            bagsMatchedProp.SetValue(null, prevBagsMatched);
+            eventMatchedProp.SetValue(null, prevEventMatched);
+        }
+
+        FieldInfo roomsField = AccessTools.Field(typeof(ActModel), "_rooms");
+        try
+        {
+            // 1) Disabled boss replaced cleanly without mutating caller RNG.
+            ThingsModConfig.SetValue(ThingsModConfig.BossScaleBeetleEnabled, false);
+            var actDisabled = (Overgrowth)ModelDb.Act<Overgrowth>().ToMutable();
+            actDisabled.GenerateRooms(new Rng(101), UnlockState.all);
+            actDisabled.SetBossEncounter(ModelDb.Encounter<ThingsScaleBeetleBossEncounter>());
+            var rngA = new Rng(202);
+            var rngBaseline = new Rng(202);
+            EncounterSelectionPolicy.ApplyFallbackBossSelection(actDisabled, rngA);
+            Require(actDisabled.BossEncounter is not ThingsScaleBeetleBossEncounter,
+                "ApplyFallbackBossSelection did not replace a disabled boss.");
+            Require(rngA.NextInt() == rngBaseline.NextInt(),
+                "ApplyFallbackBossSelection must not mutate the caller's RNG.");
+
+            // 2) SecondBoss fallback replaces disabled/duplicate second boss.
+            EncounterModel validFirst = actDisabled.BossEncounter;
+            actDisabled.SetSecondBossEncounter(ModelDb.Encounter<ThingsScaleBeetleBossEncounter>());
+            EncounterSelectionPolicy.ApplyFallbackSecondBossSelection(actDisabled, new Rng(303));
+            Require(actDisabled.SecondBossEncounter is not null
+                    && actDisabled.SecondBossEncounter is not ThingsScaleBeetleBossEncounter
+                    && actDisabled.SecondBossEncounter.Id != validFirst.Id,
+                "ApplyFallbackSecondBossSelection did not replace a disabled second boss with a distinct valid boss.");
+
+            // 3) Forced boss overrides vanilla boss.
+            ThingsModConfig.SetValue(ThingsModConfig.BossScaleBeetleEnabled, true);
+            EncounterModel vanillaBoss = ModelDb.Act<Overgrowth>().AllBossEncounters.First(
+                e => !EncounterSelectionPolicy.IsOwnedBoss(e));
+            ThingsModConfig.SetValue(ThingsModConfig.BossOriginFogmogForced, true);
+            var actForced = (Overgrowth)ModelDb.Act<Overgrowth>().ToMutable();
+            actForced.GenerateRooms(new Rng(404), UnlockState.all);
+            actForced.SetBossEncounter(vanillaBoss);
+            EncounterSelectionPolicy.ApplyFallbackBossSelection(actForced, new Rng(405));
+            Require(actForced.BossEncounter is ThingsOriginFogmogBossEncounter,
+                "ApplyFallbackBossSelection did not enforce forced boss selection.");
+
+            // 4) Default config leaves an existing valid boss untouched (respects other mods).
+            ThingsModConfig.SetValue(ThingsModConfig.BossOriginFogmogForced, false);
+            var actDefault = (Overgrowth)ModelDb.Act<Overgrowth>().ToMutable();
+            actDefault.GenerateRooms(new Rng(505), UnlockState.all);
+            actDefault.SetBossEncounter(vanillaBoss);
+            EncounterSelectionPolicy.ApplyFallbackBossSelection(actDefault, new Rng(506));
+            Require(actDefault.BossEncounter.Id == vanillaBoss.Id,
+                "ApplyFallbackBossSelection unexpectedly overwrote a valid boss under default config.");
+
+            // 5) Event fallback removes disabled events and applies deterministic weighted shuffle without mutating caller RNG.
+            ThingsModConfig.SetValue(ThingsModConfig.EventBackroomsEnabled, false);
+            var actEvents = (Overgrowth)ModelDb.Act<Overgrowth>().ToMutable();
+            actEvents.GenerateRooms(new Rng(606), UnlockState.all);
+            var rooms = (RoomSet)roomsField.GetValue(actEvents)!;
+            rooms.events.Insert(0, ModelDb.Event<ThingsBackrooms>());
+            EventSelectionPolicy.ApplyFallbackEventSelection(actEvents, new Rng(607));
+            Require(rooms.events.Count > 0 && rooms.events.All(e => e is not ThingsBackrooms),
+                "ApplyFallbackEventSelection did not strip a disabled event from RoomSet.events.");
+
+            // Safety guard: never empty RoomSet.events if every event in the list is disabled.
+            rooms.events.Clear();
+            rooms.events.Add(ModelDb.Event<ThingsBackrooms>());
+            EventSelectionPolicy.ApplyFallbackEventSelection(actEvents, new Rng(608));
+            Require(rooms.events.Count == 1,
+                "ApplyFallbackEventSelection emptied RoomSet.events when all remaining events were disabled.");
+
+            ThingsModConfig.SetValue(ThingsModConfig.EventBackroomsEnabled, true);
+            ThingsModConfig.SetValue(ThingsModConfig.EventEchoingWellWeightPercent, 1000);
+            var depthsA = (ThingsDepths)ModelDb.Act<ThingsDepths>().ToMutable();
+            var depthsB = (ThingsDepths)ModelDb.Act<ThingsDepths>().ToMutable();
+            depthsA.GenerateRooms(new Rng(707), UnlockState.all);
+            depthsB.GenerateRooms(new Rng(707), UnlockState.all);
+            var evRngA = new Rng(808);
+            var evRngB = new Rng(808);
+            var evRngBaseline = new Rng(808);
+            EventSelectionPolicy.ApplyFallbackEventSelection(depthsA, evRngA);
+            EventSelectionPolicy.ApplyFallbackEventSelection(depthsB, evRngB);
+            var roomsA = (RoomSet)roomsField.GetValue(depthsA)!;
+            var roomsB = (RoomSet)roomsField.GetValue(depthsB)!;
+            Require(roomsA.events.Select(e => e.Id).SequenceEqual(roomsB.events.Select(e => e.Id)),
+                "ApplyFallbackEventSelection must be deterministic across identical seeds.");
+            Require(evRngA.NextInt() == evRngBaseline.NextInt(),
+                "ApplyFallbackEventSelection must not mutate the caller's RNG.");
+        }
+        finally
+        {
+            ThingsModConfig.SetValue(ThingsModConfig.BossScaleBeetleEnabled, true);
+            ThingsModConfig.SetValue(ThingsModConfig.BossOriginFogmogForced, false);
+            ThingsModConfig.SetValue(ThingsModConfig.EventBackroomsEnabled, true);
+            ThingsModConfig.SetValue(ThingsModConfig.EventEchoingWellWeightPercent, 100);
         }
     }
 

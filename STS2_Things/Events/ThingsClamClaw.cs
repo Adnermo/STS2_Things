@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 using STS2_Things.Events.Minigames;
 
@@ -100,6 +101,7 @@ public sealed class ThingsClamClaw : ThingsEventModel
             ThingsMinigameUiTheme.DivineButtonPath,
             ThingsMinigameUiTheme.DivineButtonOutlinePath,
             ThingsMinigameUiTheme.TinyNinePatchPath,
+            ..ThingsSfx.ClamClawAssetPaths,
         ]).Distinct();
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -264,7 +266,7 @@ public sealed class ThingsClamClaw : ThingsEventModel
     {
         List<Reward> rewards = BuildRewards(player, outcome);
         if (rewards.Count > 0)
-            await RewardsCmd.OfferCustom(player, rewards);
+            await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
 
         Finish(outcome.HasAnyLoot ? "CLAW_HAUL.description" : "CLAW_EMPTY.description");
     }

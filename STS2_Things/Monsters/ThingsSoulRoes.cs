@@ -287,6 +287,7 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
             await WaitForPose("power_up", 0.52f, 0.32f);
             if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
                 return;
+            SfxCmd.Play("event:/sfx/enemy/enemy_attacks/soul_fysh/soul_fysh_intangible");
             await PowerCmd.Apply<IntangiblePower>(new ThrowingPlayerChoiceContext(),
                 Creature, 2m, Creature, null);
             await FinishMotion("power_up");
@@ -296,6 +297,7 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
             await WaitForPose("multi_bite_4_intangible", Multi4IntangiblePeak, Multi4IntangiblePeak - Multi4Contacts[^1]);
             if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
                 return;
+            SfxCmd.Play("event:/sfx/enemy/enemy_attacks/soul_fysh/soul_fysh_intangible");
             await PowerCmd.Apply<IntangiblePower>(new ThrowingPlayerChoiceContext(),
                 Creature, 2m, Creature, null);
             await FinishMotion("multi_bite_4_intangible");

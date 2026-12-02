@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 using STS2_Things.Events.Minigames;
 
@@ -126,6 +127,7 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
             paths.Add($"res://images/ui/hands/multiplayer_hand_{slug}_paper.png");
             paths.Add($"res://images/ui/hands/multiplayer_hand_{slug}_rock.png");
         }
+        paths.AddRange(ThingsSfx.BronzeCauldronAssetPaths);
         return base.GetAssetPaths(runState).Concat(paths).Distinct();
     }
 
@@ -161,7 +163,7 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
 
         rewards.Add(new GoldReward(goldTotal, goldTotal, player));
 
-        await RewardsCmd.OfferCustom(player, rewards);
+        await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
         Finish("SHARE.description");
     }
 
@@ -336,7 +338,7 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
         }
 
         if (rewards.Count > 0)
-            await RewardsCmd.OfferCustom(player, rewards);
+            await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
 
         Finish(outcome.HasAnyLoot ? "SCRAMBLE_WIN.description" : "SCRAMBLE_EMPTY.description");
     }

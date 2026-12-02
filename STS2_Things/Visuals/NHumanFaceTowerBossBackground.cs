@@ -75,6 +75,8 @@ public partial class NHumanFaceTowerBossBackground : Node2D
             ? _activeInstance
             : null;
 
+    internal Node2D? TowerWallSpineNode => _spineNode;
+
     public override void _Ready()
     {
         _activeInstance = this;

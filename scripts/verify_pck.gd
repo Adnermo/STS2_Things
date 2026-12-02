@@ -33,9 +33,11 @@ func _initialize() -> void:
 	_verify_texture("res://images/powers/things_quirk_power_packed.png", Vector2i(64, 64))
 	_verify_texture("res://images/powers/things_quirky_flutter_power.png", Vector2i(256, 256))
 	_verify_texture("res://images/powers/things_quirky_flutter_power_packed.png", Vector2i(64, 64))
-	for power in ["things_absorbent_sponge_power", "things_sponge_reservoir_power", "things_sponge_rinse_power", "things_lantern_blindness_power", "things_leech_infestation_power"]:
+	for power in ["things_absorbent_sponge_power", "things_sponge_reservoir_power", "things_sponge_rinse_power", "things_lantern_blindness_power", "things_leech_infestation_power", "things_quicksilver_drop_power", "things_shared_kettle_power"]:
 		_verify_texture("res://images/powers/%s.png" % power, Vector2i(256, 256))
 		_verify_texture("res://images/powers/%s_packed.png" % power, Vector2i(64, 64))
+	_verify_texture("res://images/atlases/power_atlas.sprites/things_quicksilver_drop_power.tres", Vector2i(64, 64))
+	_verify_texture("res://images/atlases/power_atlas.sprites/things_shared_kettle_power.tres", Vector2i(64, 64))
 	_verify_absent("res://images/powers/sponge_rinse_intent.png")
 	_verify_absent("res://STS2_Things/Monsters/SpongeRinseIntent.cs")
 	_verify_absent("res://STS2_Things/Compatibility/SpongeIntentRegistration.cs")
@@ -65,6 +67,37 @@ func _initialize() -> void:
 	_verify_absent(
 		"res://images/atlases/relic_outline_atlas.sprites/energy_bottle.tres"
 	)
+	for relic_slug in [
+		"things_almond_water",
+		"things_amber_comb_core",
+		"things_anesthetic_chart",
+		"things_borrowed_ember",
+		"things_bottled_echo",
+		"things_chilled_wax_parcel",
+		"things_curse_remover",
+		"things_hot_wax_parcel",
+		"things_magic_glove",
+		"things_medusa_hair",
+		"things_mycelial_deposit",
+		"things_narrow_viewfinder",
+		"things_return_receipt",
+		"things_shadow_claim_ticket",
+		"things_white_flag",
+	]:
+		_verify_texture("res://images/relics/%s.png" % relic_slug, Vector2i(256, 256))
+		_verify_texture("res://images/relics/%s_packed.png" % relic_slug, Vector2i(85, 85))
+		_verify_texture(
+			"res://images/atlases/relic_outline_atlas.sprites/%s_outline.png" % relic_slug,
+			Vector2i(85, 85),
+		)
+		_verify_texture(
+			"res://images/atlases/relic_atlas.sprites/%s.tres" % relic_slug,
+			Vector2i(85, 85),
+		)
+		_verify_texture(
+			"res://images/atlases/relic_outline_atlas.sprites/%s.tres" % relic_slug,
+			Vector2i(85, 85),
+		)
 	_verify_texture(
 		"res://images/events/things_cutting_it_close.png",
 		Vector2i(3440, 1616),
@@ -77,6 +110,45 @@ func _initialize() -> void:
 		"res://images/enchantments/things_counterfeit_approval.png",
 		Vector2i(64, 64),
 	)
+	for potion_slug in [
+		"things_sealing_wax",
+		"things_scalding_draught",
+		"things_slick_oil",
+		"things_vitreous_serum",
+		"things_knell_oil",
+		"things_sovereign_polish",
+		"things_porcelain_seal",
+		"things_prism_phial",
+		"things_hearthside_brew",
+		"things_cinder_jar",
+		"things_sifting_tonic",
+		"things_quicksilver_drop",
+		"things_supercoolant",
+		"things_toll_ash",
+		"things_starlight_quench",
+		"things_lancet_vinegar",
+		"things_starforge_grit",
+		"things_miasma_sac",
+		"things_sleight_ink",
+		"things_shared_kettle",
+		"things_negentropy",
+	]:
+		_verify_texture("res://images/potions/large/%s.png" % potion_slug, Vector2i(256, 256))
+		_verify_texture("res://images/potions/%s_packed.png" % potion_slug, Vector2i(80, 80))
+		_verify_texture(
+			"res://images/atlases/potion_outline_atlas.sprites/%s_outline.png" % potion_slug,
+			Vector2i(80, 80),
+		)
+		_verify_texture(
+			"res://images/atlases/potion_atlas.sprites/%s.tres" % potion_slug,
+			Vector2i(80, 80),
+		)
+		_verify_texture(
+			"res://images/atlases/potion_outline_atlas.sprites/%s.tres" % potion_slug,
+			Vector2i(80, 80),
+		)
+	_verify_potion_localization("eng")
+	_verify_potion_localization("zhs")
 	_verify_event_localization("eng")
 	_verify_event_localization("zhs")
 	_verify_texture(
@@ -119,6 +191,110 @@ func _initialize() -> void:
 	_verify_wav_loop("res://music/depths/depths_a1_explore.wav", 2000000)
 	_verify_wav_loop("res://music/depths/depths_a2_combat.wav", 4000000)
 	_verify_wav_loop("res://music/depths/depths_a2_explore.wav", 1000000)
+	for region in ["overgrowth", "underdocks", "hive", "things_depths", "glory"]:
+		for state in ["locked", "unlocked"]:
+			_verify_texture(
+				"res://images/packed/map/crossroad_locks/crossroad_lock_%s_%s.png" % [region, state],
+				Vector2i(128, 128),
+			)
+			_verify_texture(
+				"res://images/packed/map/crossroad_locks/crossroad_lock_%s_%s_outline.png" % [region, state],
+				Vector2i(128, 128),
+			)
+	for sfx_path in [
+		"res://sfx/abyssal_inkmaw/inkmaw_ink_drench-01.wav",
+		"res://sfx/abyssal_inkmaw/inkmaw_ink_wash-01.wav",
+		"res://sfx/abyssal_inkmaw/inkmaw_ink_wash-02.wav",
+		"res://sfx/bosses/gravetide_goop-01.wav",
+		"res://sfx/bosses/gravetide_goop-02.wav",
+		"res://sfx/cave_god/cave_god_hurt-01.wav",
+		"res://sfx/cave_god/cave_god_hurt-02.wav",
+		"res://sfx/cave_god/cave_god_hurt-03.wav",
+		"res://sfx/cave_god/cave_god_hurt-04.wav",
+		"res://sfx/cave_god/cave_god_hurt-05.wav",
+		"res://sfx/events/event_coin_scale-01.wav",
+		"res://sfx/events/event_coin_scale-02.wav",
+		"res://sfx/events/event_electric_zap-01.wav",
+		"res://sfx/events/event_electric_zap-02.wav",
+		"res://sfx/events/event_scissors_snip-01.wav",
+		"res://sfx/events/event_scissors_snip-02.wav",
+		"res://sfx/events/event_stone_door-01.wav",
+		"res://sfx/events/event_vending_clunk-01.wav",
+		"res://sfx/events/event_vending_clunk-02.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_attack-01.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_attack-02.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_attack_light-01.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_attack_light-02.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_attack_light-03.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_devour-01.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_devour-02.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_devour_end-01.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_devour_end-02.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_die-01.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_die-02.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_hurt-01.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_hurt-02.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_hurt-03.wav",
+		"res://sfx/gravetide_slug/gravetide_slug_hurt-04.wav",
+		"res://sfx/minigames/bilge_flag-01.wav",
+		"res://sfx/minigames/bilge_flag-02.wav",
+		"res://sfx/minigames/bilge_flood-01.wav",
+		"res://sfx/minigames/bilge_mine-01.wav",
+		"res://sfx/minigames/bilge_probe-01.wav",
+		"res://sfx/minigames/bilge_probe-02.wav",
+		"res://sfx/minigames/cauldron_countdown-01.wav",
+		"res://sfx/minigames/cauldron_gong-01.wav",
+		"res://sfx/minigames/cauldron_grab-01.wav",
+		"res://sfx/minigames/cauldron_grab-02.wav",
+		"res://sfx/minigames/cauldron_miss-01.wav",
+		"res://sfx/minigames/clam_clamp-01.wav",
+		"res://sfx/minigames/clam_clamp-02.wav",
+		"res://sfx/minigames/clam_drop-01.wav",
+		"res://sfx/minigames/clam_slip-01.wav",
+		"res://sfx/minigames/clam_winch-01.wav",
+		"res://sfx/minigames/loom_rune_step-01.wav",
+		"res://sfx/minigames/loom_rune_step-02.wav",
+		"res://sfx/minigames/loom_rune_step-03.wav",
+		"res://sfx/minigames/loom_rune_step-04.wav",
+		"res://sfx/minigames/loom_undo-01.wav",
+		"res://sfx/minigames/loom_weave-01.wav",
+		"res://sfx/minigames/minigame_lose-01.wav",
+		"res://sfx/minigames/plinko_bumper-01.wav",
+		"res://sfx/minigames/plinko_bumper-02.wav",
+		"res://sfx/minigames/plinko_drop-01.wav",
+		"res://sfx/minigames/plinko_peg-01.wav",
+		"res://sfx/minigames/plinko_peg-02.wav",
+		"res://sfx/minigames/plinko_peg-03.wav",
+		"res://sfx/minigames/plinko_tick-01.wav",
+		"res://sfx/minigames/plinko_tick-02.wav",
+		"res://sfx/minigames/rps_pump-01.wav",
+		"res://sfx/minigames/rps_pump-02.wav",
+		"res://sfx/minigames/rps_reveal-01.wav",
+		"res://sfx/minigames/ui_click-01.wav",
+		"res://sfx/minigames/ui_click-02.wav",
+		"res://sfx/monsters/myco_pulse-01.wav",
+		"res://sfx/monsters/myco_pulse-02.wav",
+		"res://sfx/monsters/stone_crumble-01.wav",
+		"res://sfx/monsters/stone_crumble-02.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_attack-01.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_attack-02.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_attack-03.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_die-01.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_die-02.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_die-03.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_hurt-01.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_hurt-02.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_hurt-03.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_hurt-04.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_hurt-05.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_hurt-06.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_summon-01.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_summon-02.wav",
+		"res://sfx/origin_fogmog/origin_fogmog_summon-03.wav",
+		"res://sfx/vfx/card_ink_wash-01.wav",
+		"res://sfx/vfx/card_ink_wash-02.wav",
+	]:
+		_verify_wav_oneshot(sfx_path)
 	if _verify_csharp_placeholder_tree("res://STS2_Things") == 0:
 		_fail("PCK exposes no C# script placeholders under res://STS2_Things")
 
@@ -216,6 +392,77 @@ func _verify_absent(path: String) -> void:
 		_fail("unpublished asset is present in PCK: %s" % path)
 
 
+func _verify_potion_localization(language: String) -> void:
+	var path := "res://STS2_Things/localization/%s/potions.json" % language
+	if not FileAccess.file_exists(path):
+		_fail("missing potion localization table in PCK: %s" % path)
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		_fail("could not open potion localization table in PCK: %s" % path)
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	if not parsed is Dictionary:
+		_fail("potion localization table is not valid JSON: %s" % path)
+		return
+	var table := parsed as Dictionary
+	var required_potion_keys := [
+		"THINGS_SEALING_WAX.title",
+		"THINGS_SEALING_WAX.description",
+		"THINGS_SCALDING_DRAUGHT.title",
+		"THINGS_SCALDING_DRAUGHT.description",
+		"THINGS_SLICK_OIL.title",
+		"THINGS_SLICK_OIL.description",
+		"THINGS_SLICK_OIL.selectionScreenPrompt",
+		"THINGS_SLICK_OIL.discardSelectionPrompt",
+		"THINGS_VITREOUS_SERUM.title",
+		"THINGS_VITREOUS_SERUM.description",
+		"THINGS_KNELL_OIL.title",
+		"THINGS_KNELL_OIL.description",
+		"THINGS_SOVEREIGN_POLISH.title",
+		"THINGS_SOVEREIGN_POLISH.description",
+		"THINGS_PORCELAIN_SEAL.title",
+		"THINGS_PORCELAIN_SEAL.description",
+		"THINGS_PRISM_PHIAL.title",
+		"THINGS_PRISM_PHIAL.description",
+		"THINGS_PRISM_PHIAL.selectionScreenPrompt",
+		"THINGS_HEARTHSIDE_BREW.title",
+		"THINGS_HEARTHSIDE_BREW.description",
+		"THINGS_CINDER_JAR.title",
+		"THINGS_CINDER_JAR.description",
+		"THINGS_CINDER_JAR.selectionScreenPrompt",
+		"THINGS_SIFTING_TONIC.title",
+		"THINGS_SIFTING_TONIC.description",
+		"THINGS_SIFTING_TONIC.selectionScreenPrompt",
+		"THINGS_QUICKSILVER_DROP.title",
+		"THINGS_QUICKSILVER_DROP.description",
+		"THINGS_SUPERCOOLANT.title",
+		"THINGS_SUPERCOOLANT.description",
+		"THINGS_TOLL_ASH.title",
+		"THINGS_TOLL_ASH.description",
+		"THINGS_STARLIGHT_QUENCH.title",
+		"THINGS_STARLIGHT_QUENCH.description",
+		"THINGS_LANCET_VINEGAR.title",
+		"THINGS_LANCET_VINEGAR.description",
+		"THINGS_STARFORGE_GRIT.title",
+		"THINGS_STARFORGE_GRIT.description",
+		"THINGS_MIASMA_SAC.title",
+		"THINGS_MIASMA_SAC.description",
+		"THINGS_SLEIGHT_INK.title",
+		"THINGS_SLEIGHT_INK.description",
+		"THINGS_SLEIGHT_INK.selectionScreenPrompt",
+		"THINGS_SHARED_KETTLE.title",
+		"THINGS_SHARED_KETTLE.description",
+		"THINGS_NEGENTROPY.title",
+		"THINGS_NEGENTROPY.description",
+	]
+	for key in required_potion_keys:
+		if not table.has(key) or not table[key] is String or (table[key] as String).strip_edges().is_empty():
+			_fail("missing or empty potion localization key %s in %s" % [key, path])
+	if table.has("THINGS_SEALING_WAX.description") and not str(table["THINGS_SEALING_WAX.description"]).contains("{Block}"):
+		_fail("THINGS_SEALING_WAX.description missing {Block} placeholder in %s" % path)
+
+
 func _verify_event_localization(language: String) -> void:
 	var path := "res://STS2_Things/localization/%s/events.json" % language
 	if not FileAccess.file_exists(path):
@@ -255,17 +502,17 @@ func _verify_event_localization(language: String) -> void:
 	var required_fragments := {}
 	if language == "eng":
 		required_fragments = {
-			"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.description": "Guaranteed genuine!",
-			"THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description": "genuine gold",
-			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "This place is learning you.",
-			"THINGS_MEDUSA.pages.GREET.description": "made of stone",
+			"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.description": "100% genuine!",
+			"THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description": "genuine [gold]Gold[/gold]",
+			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "This place is learning you...",
+			"THINGS_MEDUSA.pages.GREET.description": "solid [aqua]rock[/aqua]",
 		}
 	else:
 		required_fragments = {
 			"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.description": "如假包换！",
-			"THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description": "真金子",
-			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "这里正一点点记住你。",
-			"THINGS_MEDUSA.pages.GREET.description": "都是石头",
+			"THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description": "货真价实的[gold]金币[/gold]",
+			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "这地方正在记住你……",
+			"THINGS_MEDUSA.pages.GREET.description": "实心[aqua]石头[/aqua]",
 		}
 	for key in required_fragments:
 		if not table.has(key) or not str(table[key]).contains(required_fragments[key]):
@@ -346,6 +593,15 @@ func _verify_wav_loop(path: String, min_loop_end: int) -> void:
 		return
 	if stream.loop_mode != AudioStreamWAV.LOOP_FORWARD or stream.loop_end < min_loop_end:
 		_fail("AudioStreamWAV loop contract failed (mode=%d, end=%d): %s" % [stream.loop_mode, stream.loop_end, path])
+
+
+func _verify_wav_oneshot(path: String) -> void:
+	var stream := ResourceLoader.load(path, "AudioStreamWAV") as AudioStreamWAV
+	if stream == null:
+		_fail("One-shot SFX AudioStreamWAV is not loadable from PCK: %s" % path)
+		return
+	if stream.loop_mode != AudioStreamWAV.LOOP_DISABLED or stream.get_length() <= 0.04:
+		_fail("One-shot SFX contract failed (mode=%d, len=%.3fs): %s" % [stream.loop_mode, stream.get_length(), path])
 
 
 func _verify_csharp_script_placeholder(path: String) -> void:

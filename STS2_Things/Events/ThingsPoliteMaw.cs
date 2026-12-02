@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 using STS2_Things.Encounters;
+using STS2_Things.Events.Minigames;
 
 namespace STS2_Things.Events;
 
@@ -130,7 +131,7 @@ public sealed class ThingsPoliteMaw : ThingsEventModel
         if (!await TakeFood(CardType.Attack)) { Finish("ABORTED"); return; }
         Finish("ATTACK");
         // Native reward screen lets the player discard an old potion if full.
-        await RewardsCmd.OfferCustom(EventOwner,
+        await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(EventOwner,
             [new PotionReward(ModelDb.Potion<AttackPotion>().ToMutable(), EventOwner)]);
     }
 

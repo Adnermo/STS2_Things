@@ -97,13 +97,13 @@ public partial class CaveGodProbeNode
     {
         Assert(CrossroadPlan.PriceForAct(-1) == 50, "Negative act index must clamp to 50 Gold");
         Assert(CrossroadPlan.PriceForAct(0) == 50, "Act 1 crossroad price must be 50 Gold");
-        Assert(CrossroadPlan.PriceForAct(1) == 100, "Act 2 crossroad price must be 100 Gold");
-        Assert(CrossroadPlan.PriceForAct(2) == 150, "Act 3 crossroad price must be 150 Gold");
-        Assert(CrossroadPlan.PriceForAct(3) == 150, "Act 4 crossroad price must cap at 150 Gold");
-        Assert(CrossroadPlan.PriceForAct(4) == 150, "Act 5+ crossroad price must cap at 150 Gold");
+        Assert(CrossroadPlan.PriceForAct(1) == 75, "Act 2 crossroad price must be 75 Gold");
+        Assert(CrossroadPlan.PriceForAct(2) == 100, "Act 3 crossroad price must be 100 Gold");
+        Assert(CrossroadPlan.PriceForAct(3) == 100, "Act 4 crossroad price must cap at 100 Gold");
+        Assert(CrossroadPlan.PriceForAct(4) == 100, "Act 5+ crossroad price must cap at 100 Gold");
 
         var defaultActs = ActModel.GetDefaultList();
-        var expectedByAct = new (int Act, int Price)[] { (0, 50), (1, 100), (2, 150), (3, 150) };
+        var expectedByAct = new (int Act, int Price)[] { (0, 50), (1, 75), (2, 100), (3, 100) };
         foreach (var (act, expectedPrice) in expectedByAct)
         {
             var p1 = Player.CreateForNewRun<Ironclad>(UnlockState.all, 1);
@@ -432,7 +432,7 @@ public partial class CaveGodProbeNode
             }
             File.WriteAllText(Path.Combine(output,"generation.json"),JsonSerializer.Serialize(generated,new JsonSerializerOptions{WriteIndented=true}));
             File.WriteAllText(Path.Combine(output,"transactions.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));
-            GD.Print($"CROSSROADS_RULES_PASS maps={generated.Count} transactions={results.Count}; different-room routes only, six same-type save migrations/paid-edge preservation, act 1/2/3/4 pricing (50/100/150/150), all-players gold deduction, open-edge invariance, JSON ledger roundtrip, unknown-room history & floor numbers, save/network roundtrip, no cycles/revisits");
+            GD.Print($"CROSSROADS_RULES_PASS maps={generated.Count} transactions={results.Count}; different-room routes only, six same-type save migrations/paid-edge preservation, act 1/2/3/4 pricing (50/75/100/100), all-players gold deduction, open-edge invariance, JSON ledger roundtrip, unknown-room history & floor numbers, save/network roundtrip, no cycles/revisits");
         }
         finally{harmony.UnpatchAll(harmony.Id);}
     }

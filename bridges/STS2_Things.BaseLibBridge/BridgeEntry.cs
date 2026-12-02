@@ -1,108 +1,167 @@
 using System.Reflection;
 using BaseLib;
 using BaseLib.Config;
+using BaseLib.Config.UI;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Localization;
 
 namespace STS2_Things.BaseLibBridge;
 
 /// <summary>
-/// 桥注册入口：由主模组（STS2_Things.Config.LibraryIntegration）在检测到 BaseLib
-/// 后经反射调用。界面修改先同步到主模组，规范化后再保存共享文件；
-/// 主模组/RitsuLib 的修改也会同步回桥属性，避免延迟保存覆盖新值。
+/// BaseLib 桥接注册入口：由主模组（<c>STS2_Things.Config.LibraryIntegration</c>）在检测到 BaseLib
+/// 后经反射调用。本桥仅提供 BaseLib 侧的启动器页与显式点击跳转，不持有任何配置持久化职责
+/// （主模组 <c>ThingsModConfig</c> 独占 <c>user://mod_configs/STS2_Things.cfg</c>）。
 /// </summary>
 public static class BridgeEntry
 {
     private const string ModId = "STS2_Things";
-    private static bool _synchronizing;
-    private static Type? _mainConfig;
-    private static ThingsBaseLibConfig? _config;
-    private static readonly PropertyInfo[] Settings = typeof(ThingsBaseLibConfig)
-        .GetProperties(BindingFlags.Public | BindingFlags.Static)
-        .Where(property => property.CanRead && property.CanWrite &&
-                           (property.PropertyType == typeof(bool) || property.PropertyType == typeof(int))).ToArray();
+    private const string MainAssemblyName = "STS2_Things";
+    private const string NavigatorTypeName = "STS2_Things.UI.Config.ThingsSettingsNavigator";
+    private const string CatalogTypeName = "STS2_Things.Config.ThingsSettingsCatalog";
+    private const string SaveHarmonyId = "Adnermo.STS2_Things.BaseLibConfigSave";
+    private const string RedirectHarmonyId = "Adnermo.STS2_Things.BaseLibConfigRedirect";
+
+    private static bool _registered;
+    private static Type? _navigatorType;
+    private static Type? _catalogType;
 
     public static void Register()
     {
-        _mainConfig = FindMainConfig();
-        // BaseLib's delayed save reads UI properties, which display the host's
-        // values. During a session only the main store may persist preferences.
-        new Harmony("Adnermo.STS2_Things.BaseLibConfigSave").Patch(
-            AccessTools.Method(typeof(ModConfig), "SaveInternal"),
-            prefix: new HarmonyMethod(typeof(BridgeEntry), nameof(SaveLocalPreferences)));
-        var config = new ThingsBaseLibConfig();
-        _config = config;
-        config.ConfigChanged += (_, _) => SynchronizeToMain();
-        config.OnConfigReloaded += SynchronizeToMain;
-        ModConfigRegistry.Register(ModId, config);
-        _mainConfig?.GetEvent("Changed", BindingFlags.Public | BindingFlags.Static)
-            ?.AddEventHandler(null, (Action)SynchronizeFromMain);
-        SynchronizeToMain();
-    }
-
-    public static bool CanEdit(string key) =>
-        (bool?)_mainConfig?.GetMethod("CanEdit")?.Invoke(null, [key]) ?? true;
-
-    private static bool SaveLocalPreferences(ModConfig __instance)
-    {
-        if (__instance is not ThingsBaseLibConfig ||
-            _mainConfig?.GetProperty("IsUsingSession")?.GetValue(null) is not true) return true;
-        _mainConfig.GetMethod("Save")!.Invoke(null, null);
-        return false;
-    }
-
-    private static Type? FindMainConfig()
-    {
-        return AppDomain.CurrentDomain.GetAssemblies()
-            .Where(assembly => assembly.GetName().Name == "STS2_Things")
-            .Select(assembly => assembly.GetType("STS2_Things.Config.ThingsModConfig", throwOnError: false))
-            .FirstOrDefault(type => type is not null);
-    }
-
-    private static void SynchronizeToMain()
-    {
-        if (_synchronizing)
+        if (_registered)
             return;
+        _registered = true;
+
+        // 1) 在构造 ThingsBaseLibConfig 之前拦截 BaseLib 的本地文件读写，确保 BaseLib
+        //    永远不会用 0 属性空对象覆盖或移动主模组独占的 user://mod_configs/STS2_Things.cfg。
+        var saveHarmony = new Harmony(SaveHarmonyId);
+        HarmonyMethod suppressPrefix = new(typeof(BridgeEntry), nameof(SuppressBaseLibFileIo));
+
+        MethodInfo? saveInternal = AccessTools.Method(typeof(ModConfig), "SaveInternal");
+        if (saveInternal is not null)
+            saveHarmony.Patch(saveInternal, prefix: suppressPrefix);
+        else
+            BaseLibMain.Logger.Warn("STS2_Things.BaseLibBridge: ModConfig.SaveInternal was not found.");
+
+        MethodInfo? loadInternal = AccessTools.Method(typeof(ModConfig), "LoadInternal");
+        if (loadInternal is not null)
+            saveHarmony.Patch(loadInternal, prefix: suppressPrefix);
+
+        // 2) 仅拦截 BaseLib 左侧模组列表的显式点击（ModButtonClicked），不拦截 OnSubmenuShown 的
+        //    自动恢复逻辑，从而点击即跳转可视化配置页，按返回键时可自然停留在启动器回退卡片。
+        MethodInfo? modButtonClicked = AccessTools.Method(
+            typeof(NModConfigSubmenu),
+            "ModButtonClicked",
+            [typeof(NModListButton), typeof(ModConfig)]);
+        if (modButtonClicked is not null)
+        {
+            new Harmony(RedirectHarmonyId).Patch(
+                modButtonClicked,
+                postfix: new HarmonyMethod(typeof(BridgeEntry), nameof(OnModButtonClicked)));
+        }
+        else
+        {
+            BaseLibMain.Logger.Warn(
+                "STS2_Things.BaseLibBridge: NModConfigSubmenu.ModButtonClicked was not found; " +
+                "users can still open the visual config via the launcher button.");
+        }
+
+        // 3) 注册 0 属性的启动器配置对象。
+        var config = new ThingsBaseLibConfig();
+        ModConfigRegistry.Register(ModId, config);
+    }
+
+    /// <summary>
+    /// 经反射调用主模组 <c>STS2_Things.UI.Config.ThingsSettingsNavigator.OpenActive()</c>，
+    /// 在当前活跃的主菜单或局内 <c>NSubmenuStack</c> 中打开统一可视化配置页。
+    /// </summary>
+    public static bool OpenVisualConfig()
+    {
         try
         {
-            _mainConfig ??= FindMainConfig();
-            if (_mainConfig is null)
-                return;
-            _synchronizing = true;
-            var changes = Settings.ToDictionary(property => property.Name, property => property.GetValue(null));
-            _mainConfig.GetMethod("SetValues", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [changes]);
-            CopyNormalizedValues();
-            _config?.RefreshSessionAccess();
-            _mainConfig.GetMethod("Save", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, null);
+            _navigatorType ??= FindMainType(NavigatorTypeName);
+            MethodInfo? openActive = _navigatorType?.GetMethod(
+                "OpenActive",
+                BindingFlags.Public | BindingFlags.Static,
+                binder: null,
+                types: Type.EmptyTypes,
+                modifiers: null);
+            if (openActive is null)
+            {
+                BaseLibMain.Logger.Warn(
+                    $"STS2_Things.BaseLibBridge: {NavigatorTypeName}.OpenActive() is unavailable.");
+                return false;
+            }
+
+            return openActive.Invoke(null, null) is true;
         }
         catch (Exception exception)
         {
+            Exception root = exception is TargetInvocationException { InnerException: { } inner }
+                ? inner
+                : exception;
             BaseLibMain.Logger.Warn(
-                $"STS2_Things.BaseLibBridge could not synchronize settings: {exception.Message}");
+                $"STS2_Things.BaseLibBridge: failed to open visual config screen: {root.Message}");
+            return false;
         }
-        finally { _synchronizing = false; }
     }
 
-    private static void SynchronizeFromMain()
+    /// <summary>
+    /// 经反射调用主模组 <c>STS2_Things.Config.ThingsSettingsCatalog.BuildSummaryText(bool chinese)</c>，
+    /// 返回实时配置计数摘要用于启动器卡片展示。
+    /// </summary>
+    public static string GetSummaryText()
     {
-        if (_synchronizing) return;
         try
         {
-            _synchronizing = true;
-            CopyNormalizedValues();
-            _config?.ConfigReloaded();
-            Callable.From(() => _config?.RefreshSessionAccess()).CallDeferred();
+            _catalogType ??= FindMainType(CatalogTypeName);
+            MethodInfo? buildSummary = _catalogType?.GetMethod(
+                "BuildSummaryText",
+                BindingFlags.Public | BindingFlags.Static,
+                binder: null,
+                types: [typeof(bool)],
+                modifiers: null);
+            if (buildSummary is null)
+                return string.Empty;
+
+            string? language = LocManager.Instance?.Language;
+            bool chinese = string.Equals(language, "zhs", StringComparison.OrdinalIgnoreCase) ||
+                           string.Equals(language, "zht", StringComparison.OrdinalIgnoreCase);
+            return buildSummary.Invoke(null, [chinese]) as string ?? string.Empty;
         }
-        finally { _synchronizing = false; }
+        catch (Exception exception)
+        {
+            Exception root = exception is TargetInvocationException { InnerException: { } inner }
+                ? inner
+                : exception;
+            BaseLibMain.Logger.Warn(
+                $"STS2_Things.BaseLibBridge: failed to build config summary text: {root.Message}");
+            return string.Empty;
+        }
     }
 
-    private static void CopyNormalizedValues()
+    private static bool SuppressBaseLibFileIo(ModConfig __instance)
     {
-        MethodInfo? get = _mainConfig?.GetMethod("GetValue", BindingFlags.Public | BindingFlags.Static);
-        if (get is null)
+        return __instance is not ThingsBaseLibConfig;
+    }
+
+    // Parameter 1 of NModConfigSubmenu.ModButtonClicked(NModListButton button, ModConfig modConfig)
+    private static void OnModButtonClicked(ModConfig __1)
+    {
+        if (__1 is not ThingsBaseLibConfig)
             return;
-        foreach (PropertyInfo property in Settings)
-            if (get.Invoke(null, [property.Name]) is { } value)
-                property.SetValue(null, value);
+
+        Callable.From(() =>
+        {
+            OpenVisualConfig();
+        }).CallDeferred();
+    }
+
+    private static Type? FindMainType(string fullName)
+    {
+        return AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name == MainAssemblyName)
+            .Select(assembly => assembly.GetType(fullName, throwOnError: false))
+            .FirstOrDefault(type => type is not null);
     }
 }

@@ -103,6 +103,8 @@ public partial class NCrossroadLayer : Node2D
     {
         Crossroads.Changed += OnChanged;
         _roadDot = LoadNativeMapDotTexture(_screen);
+        string regionKey = CrossroadLockTheme.ResolveRegion(_run.Act, _run.CurrentActIndex);
+        Color mapBgColor = _run.Act.MapBgColor;
         foreach (CrossroadRecord road in _plan.Roads)
         {
             if (!_points.TryGetValue(road.A, out var a) || !_points.TryGetValue(road.B, out var b)) continue;
@@ -113,7 +115,8 @@ public partial class NCrossroadLayer : Node2D
             {
                 Name = $"Road_{road.Row}_{road.Left}_{road.Right}", Size = new Vector2(58, 58),
                 FocusMode = Control.FocusModeEnum.All, MouseFilter = Control.MouseFilterEnum.Stop,
-                IsOpenRoad = road.IsOpen, Activate = () => Activate(road),
+                IsOpenRoad = road.IsOpen, RegionKey = regionKey, MapBgColor = mapBgColor,
+                ZIndex = 1, Activate = () => Activate(road),
             };
             AddChild(button);
             _buttons.Add(button, road);
@@ -205,6 +208,7 @@ public partial class NCrossroadLayer : Node2D
             if (button.IsEnabled != enabled)
             {
                 if (enabled) button.Enable(); else button.Disable();
+                button.RefreshVisualState();
                 refreshNavigation = true;
             }
             // Disabled locks must also let map scrolling/drawing pass through.

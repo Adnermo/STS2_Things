@@ -428,7 +428,7 @@ public partial class DepthsProbeNode
                 col.BeforeAnimPlayedInCompendium("idle_loop");
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-                // Instantiate live NImpaledArrowVfx and verify AfterImpaledArrowReady attaches NThingsArrowBoneAnchor.
+                // Instantiate live NImpaledArrowVfx and verify native ARROW_HIT SpineSlotNodes + isotropic scale on HumanFaceColumn!
                 var vfx = GD.Load<PackedScene>("res://scenes/vfx/impaled_arrow_vfx.tscn").Instantiate<MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx>();
                 typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx).GetField("_creature", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(vfx, col.Creature);
                 typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx).GetField("_arrowSlot", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(vfx, arrowSlot);
@@ -437,13 +437,22 @@ public partial class DepthsProbeNode
 
                 GodotObject? frontSlot = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._frontSlotNode).AsGodotObject();
                 GodotObject? backSlot = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._backSlotNode).AsGodotObject();
-                Assert(frontSlot is STS2_Things.Visuals.NThingsArrowBoneAnchor && backSlot is STS2_Things.Visuals.NThingsArrowBoneAnchor,
-                    $"Expected NImpaledArrowVfx to attach NThingsArrowBoneAnchor on custom Spine monster, got front={frontSlot?.GetType().Name}, back={backSlot?.GetType().Name}.");
+                Assert(frontSlot is Node2D frontSlotNode && backSlot is Node2D backSlotNode &&
+                       frontSlotNode.GetClass() == "SpineSlotNode" && backSlotNode.GetClass() == "SpineSlotNode",
+                    $"Expected NImpaledArrowVfx to attach native SpineSlotNode on HumanFaceColumn, got front={frontSlot?.GetClass()}, back={backSlot?.GetClass()}.");
+
+                Node2D? frontArrowVis = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._frontArrowVisual).As<Node2D>();
+                Assert(frontArrowVis != null, "Missing _frontArrowVisual on HumanFaceColumn.");
+                Vector2 worldScale = frontArrowVis!.GlobalScale;
+                float aspectRatio = MathF.Max(MathF.Abs(worldScale.X), MathF.Abs(worldScale.Y)) /
+                                    MathF.Max(0.001f, MathF.Min(MathF.Abs(worldScale.X), MathF.Abs(worldScale.Y)));
+                Assert(aspectRatio < 1.05f,
+                    $"HumanFaceColumn impaled arrow must have isotropic world scale despite non-uniform Body.Scale (0.41, 1.04), got worldScale={worldScale}.");
 
                 // Trigger native arrow retrieval and verify RetrieveAndFree reparents cleanly with zero errors.
                 await ArrowCmd.DislodgeArrow(col.Creature, fool, Choice, null);
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                Assert(ArrowCmd.PlayerHasAnyArrows(fool), "Arrow retrieved cleanly from NThingsArrowBoneAnchor.");
+                Assert(ArrowCmd.PlayerHasAnyArrows(fool), "Arrow retrieved cleanly from native HumanFaceColumn SpineSlotNode.");
             }
             finally
             {
@@ -453,6 +462,103 @@ public partial class DepthsProbeNode
                     colNode.Free();
                 if (GodotObject.IsInstanceValid(dummyRoom))
                     dummyRoom.Free();
+            }
+        });
+
+        // 10) Verify sibling depth-sandwich anchor on binary .spskel (QuirkyHopper) & external-shell snail (CrystalSnail).
+        await RunCase("BinarySkeletonSiblingSandwichAndSnailShellElevation", async () =>
+        {
+            var extStatus = GDExtensionManager.LoadExtension(Path.Combine(_root, "addons/spine/spine_godot_extension.gdextension"));
+            Assert(extStatus is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine extension loaded.");
+
+            var b = await CreateFoolBattle(ModelDb.Encounter<ThingsSnailTrioWeak>(), "fool-snail-hopper");
+            Player fool = b.Players[0];
+            var snail = b.Monster<ThingsCrystalSnail>();
+
+            // Also spawn a QuirkyHopper creature into combat state to test binary .spskel fallback!
+            var hopperModel = (ThingsQuirkyHopper)ModelDb.Monster<ThingsQuirkyHopper>().ToMutable();
+            Creature hopperCreature = b.State.CreateCreature(hopperModel, CombatSide.Enemy, "hopper_test");
+            b.State.AddCreature(hopperCreature);
+            hopperModel.SetUpForCombat();
+            ArrowCmd.GainArrowSlot(fool);
+
+            var roomHarmony = new Harmony($"DepthsProbe.SiblingArrow.{Guid.NewGuid():N}");
+            roomHarmony.Patch(
+                AccessTools.Method(typeof(CombatStateTracker), "NotifyCombatStateChanged"),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(SkipTestUiGuard)));
+            roomHarmony.Patch(
+                AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation"),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(SkipTestUiGuard)));
+            roomHarmony.Patch(
+                AccessTools.Method(typeof(NPowerContainer), "Add"),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(SkipTestUiGuard)));
+
+            var dummyRoom = new NCombatRoom();
+            var snailNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+            typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(snailNode, snail.Creature);
+            typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(snailNode, snail.CreateVisuals());
+            AddChild(snailNode);
+
+            var hopperNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+            typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(hopperNode, hopperCreature);
+            typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(hopperNode, hopperModel.CreateVisuals());
+            AddChild(hopperNode);
+
+            for (int i = 0; i < 3; i++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var nodesList = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(dummyRoom)!;
+            nodesList.Add(snailNode);
+            nodesList.Add(hopperNode);
+            _foolArrowProbeRoom = dummyRoom;
+            roomHarmony.Patch(
+                AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(FoolArrowRoomGetter)));
+
+            try
+            {
+                // A) CrystalSnail: back is native SpineSlotNode (behind body & shell), front is sibling anchor AFTER Visuals (above Shell Sprite2D)!
+                var snailVfx = GD.Load<PackedScene>("res://scenes/vfx/impaled_arrow_vfx.tscn").Instantiate<MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx>();
+                typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx).GetField("_creature", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(snailVfx, snail.Creature);
+                typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx).GetField("_arrowSlot", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(snailVfx, fool.PlayerCombatState!.Arrows[0]);
+                snailNode.Visuals.AddChild(snailVfx);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                Node2D? snailFront = snailVfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._frontSlotNode).As<Node2D>();
+                Node2D? snailBack = snailVfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._backSlotNode).As<Node2D>();
+                Assert(snailBack != null && snailBack.GetClass() == "SpineSlotNode",
+                    $"CrystalSnail back slot must be native SpineSlotNode, got {snailBack?.GetClass()}.");
+                Assert(snailFront is STS2_Things.Visuals.NThingsArrowBoneAnchor &&
+                       snailFront.GetParent() == snailNode.Visuals &&
+                       snailFront.GetIndex() > snailNode.Visuals.Body.GetIndex(),
+                    $"CrystalSnail front anchor must sit on NCreatureVisuals AFTER Visuals/ShellSocket so ArrowFg renders above Shell Sprite2D.");
+
+                // B) QuirkyHopper (binary .spskel): backAnchor must be sibling BEFORE Visuals (strictly behind all SpineMesh2D), frontAnchor AFTER Visuals!
+                var hopperVfx = GD.Load<PackedScene>("res://scenes/vfx/impaled_arrow_vfx.tscn").Instantiate<MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx>();
+                typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx).GetField("_creature", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(hopperVfx, hopperCreature);
+                typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx).GetField("_arrowSlot", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(hopperVfx, fool.PlayerCombatState.Arrows[1]);
+                hopperNode.Visuals.AddChild(hopperVfx);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                Node2D? hopperFront = hopperVfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._frontSlotNode).As<Node2D>();
+                Node2D? hopperBack = hopperVfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._backSlotNode).As<Node2D>();
+                int bodyIdx = hopperNode.Visuals.Body.GetIndex();
+                Assert(hopperBack is STS2_Things.Visuals.NThingsArrowBoneAnchor &&
+                       hopperBack.GetParent() == hopperNode.Visuals &&
+                       hopperBack.GetIndex() < bodyIdx,
+                    $"QuirkyHopper backAnchor must sit as sibling of Visuals BEFORE bodyIdx={bodyIdx}, got parent={hopperBack?.GetParent()?.Name}, idx={hopperBack?.GetIndex()}.");
+                Assert(hopperFront is STS2_Things.Visuals.NThingsArrowBoneAnchor &&
+                       hopperFront.GetParent() == hopperNode.Visuals &&
+                       hopperFront.GetIndex() > bodyIdx,
+                    $"QuirkyHopper frontAnchor must sit as sibling of Visuals AFTER bodyIdx={bodyIdx}, got idx={hopperFront?.GetIndex()}.");
+            }
+            finally
+            {
+                _foolArrowProbeRoom = null;
+                roomHarmony.UnpatchAll(roomHarmony.Id);
+                if (GodotObject.IsInstanceValid(snailNode)) snailNode.Free();
+                if (GodotObject.IsInstanceValid(hopperNode)) hopperNode.Free();
+                if (GodotObject.IsInstanceValid(dummyRoom)) dummyRoom.Free();
             }
         });
 

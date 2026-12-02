@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
@@ -65,6 +66,9 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "PUSH_TOGETHER", "DRAW_LOTS", "SQUEEZE_PAST");
+
+    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
+        base.GetAssetPaths(runState).Concat(ThingsSfx.SpikedDoorAssetPaths).Distinct();
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
@@ -120,6 +124,7 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
             return;
 
         Player player = EventOwner;
+        ThingsSfx.PlayForLocal(player, ThingsSfx.EventStoneDoor);
         await ThingsEventHelpers.DealUnblockableDamageAsync(player, PushAllDamage);
         if (player.Creature.IsDead)
         {
@@ -138,6 +143,7 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
             return;
 
         Player player = EventOwner;
+        ThingsSfx.PlayForLocal(player, ThingsSfx.EventStoneDoor);
         ulong scapegoatNetId = PickDeterministicScapegoatNetId(player.RunState);
         if (player.NetId == scapegoatNetId)
         {
@@ -181,11 +187,13 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
 
         if (upgraded.Count > 0 && Rng.NextItem(upgraded) is { } victim)
         {
+            ThingsSfx.PlayForLocal(player, ThingsSfx.StoneCrumble);
             CardCmd.Downgrade(victim);
             Finish("SQUEEZE_DOWNGRADE.description");
             return;
         }
 
+        ThingsSfx.PlayForLocal(player, ThingsSfx.EventCoinScale);
         int goldLoss = Math.Min(DetourFallbackGold, player.Gold);
         if (goldLoss > 0)
             await PlayerCmd.LoseGold(goldLoss, player, GoldLossType.Stolen);

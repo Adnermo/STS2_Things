@@ -15,13 +15,13 @@ using STS2_Things.Powers;
 namespace STS2_Things.Monsters;
 
 /// <summary>
-/// Medium Azure Chromatic Slime. Disrupts decks and tempo with Slimed and Weak, interrupting into
-/// a half-HP split into 2 Small Azure slimes inheriting its remaining HP.
+/// Medium Azure Chromatic Slime. Disrupts decks and tempo with Slimed and Weak, splitting upon death
+/// into 2 Small Azure slimes each with half of its Max HP.
 /// </summary>
 public sealed class ThingsChromaticSlimeMediumAzure : ThingsChromaticSlimeMediumBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 48, 44);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 54, 50);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 55, 44);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 62, 50);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Azure;
 
@@ -33,8 +33,9 @@ public sealed class ThingsChromaticSlimeMediumAzure : ThingsChromaticSlimeMedium
     protected override string? PreferredAttackAnimation => "attack_azure";
     protected override string? PreferredCastAnimation => "cast_azure";
 
-    private int DrizzleDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 8, 7);
-    private int TideDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 8, 7);
+    private int DrizzleDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 7);
+    private int TideDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 7);
+    private int TideWeakAmount => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {
@@ -48,12 +49,11 @@ public sealed class ThingsChromaticSlimeMediumAzure : ThingsChromaticSlimeMedium
             TideMistMove,
             new SingleAttackIntent(TideDamage),
             new DebuffIntent());
-        MoveState splitState = CreateSplitMoveState();
 
         causticDrizzle.FollowUpState = tideMist;
         tideMist.FollowUpState = causticDrizzle;
         var initial = StartMovePhase % 2 == 0 ? causticDrizzle : tideMist;
-        return new MonsterMoveStateMachine([causticDrizzle, tideMist, splitState], initial);
+        return new MonsterMoveStateMachine([causticDrizzle, tideMist], initial);
     }
 
     private async Task CausticDrizzleMove(IReadOnlyList<Creature> targets)
@@ -83,6 +83,6 @@ public sealed class ThingsChromaticSlimeMediumAzure : ThingsChromaticSlimeMedium
         if (!CanAct)
             return;
 
-        await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), targets, 1m, Creature, null);
+        await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), targets, TideWeakAmount, Creature, null);
     }
 }

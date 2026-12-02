@@ -169,7 +169,8 @@ internal static class ThingsEventCatalog
         EventModel[] sourceSnapshot = source as EventModel[] ?? source.ToArray();
         EventModel[] result = DeterministicContentOrder.SortBaseThenMods(
             sourceSnapshot.Concat(candidates
-                    .Where(candidate => ThingsModConfig.IsEnabled(candidate.EnabledKey))
+                    .Where(candidate => ThingsModConfig.IsEnabled(candidate.EnabledKey) &&
+                                        EventSelectionPolicy.GetWeight(candidate.Event) > 0)
                     .Select(candidate => candidate.Event))
                 .Distinct()).ToArray();
 

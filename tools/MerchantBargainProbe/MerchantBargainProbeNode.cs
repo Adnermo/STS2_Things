@@ -180,9 +180,15 @@ public partial class MerchantBargainProbeNode : Node
             "The merchant hand set is incomplete.");
         Assert(MerchantBargainAssets.PlayerHandPaths.Count == 15,
             "The five-character hand set is incomplete.");
-        Assert(MerchantBargainAssets.PreloadPaths.Count == 18 &&
-               MerchantBargainAssets.PreloadPaths.Distinct(StringComparer.Ordinal).Count() == 18,
+        int expectedPreloadCount = 18 + STS2_Things.Audio.ThingsSfx.MerchantRpsAssetPaths.Length;
+        Assert(MerchantBargainAssets.PreloadPaths.Count == expectedPreloadCount &&
+               MerchantBargainAssets.PreloadPaths.Distinct(StringComparer.Ordinal).Count() == expectedPreloadCount,
             "The merchant bargain preload set is incomplete or duplicated.");
+        foreach (string sfx in STS2_Things.Audio.ThingsSfx.MerchantRpsAssetPaths)
+        {
+            Assert(MerchantBargainAssets.PreloadPaths.Contains(sfx),
+                $"Missing preloaded merchant RPS SFX: {sfx}");
+        }
 
         string[] characters = ["ironclad", "silent", "defect", "necrobinder", "regent"];
         string[] moves = ["rock", "paper", "scissors"];

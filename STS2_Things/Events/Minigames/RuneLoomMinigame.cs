@@ -125,6 +125,10 @@ public sealed class RuneLoomMinigame
     public Task<ThingsRuneLoomOutcome> CompletionTask => _completion.Task;
 
     public event Action? StateChanged;
+    public event Action<int>? PathStepAdded;
+    public event Action? PathTrimmedOrUndone;
+    public event Action<RuneClickRejection>? TileRejected;
+    public event Action? PathConfirmed;
 
     public RuneLoomMinigame(Player owner, CardModel selectedCard, int deckCardIndex, Rng rng)
     {
@@ -374,6 +378,7 @@ public sealed class RuneLoomMinigame
                 RuneClickRejection.NotEnoughMaxHp => "THINGS_MOSS_RUNE_LOOM.ui.rejectNoMaxHp",
                 _ => "THINGS_MOSS_RUNE_LOOM.ui.statusReady",
             };
+            TileRejected?.Invoke(rejection);
             StateChanged?.Invoke();
             return false;
         }
@@ -390,6 +395,7 @@ public sealed class RuneLoomMinigame
             LastFeedbackKey = _path.Count == 0
                 ? "THINGS_MOSS_RUNE_LOOM.ui.statusReady"
                 : "THINGS_MOSS_RUNE_LOOM.ui.statusTrimmed";
+            PathTrimmedOrUndone?.Invoke();
             StateChanged?.Invoke();
             return true;
         }
@@ -398,6 +404,7 @@ public sealed class RuneLoomMinigame
         LastFeedbackKey = _path.Count >= MaxPathLength
             ? "THINGS_MOSS_RUNE_LOOM.ui.statusFullPath"
             : "THINGS_MOSS_RUNE_LOOM.ui.statusExtended";
+        PathStepAdded?.Invoke(_path.Count);
         StateChanged?.Invoke();
         return true;
     }
@@ -410,6 +417,7 @@ public sealed class RuneLoomMinigame
         LastFeedbackKey = _path.Count == 0
             ? "THINGS_MOSS_RUNE_LOOM.ui.statusReady"
             : "THINGS_MOSS_RUNE_LOOM.ui.statusTrimmed";
+        PathTrimmedOrUndone?.Invoke();
         StateChanged?.Invoke();
         return true;
     }
@@ -420,6 +428,7 @@ public sealed class RuneLoomMinigame
             return;
         _path.Clear();
         LastFeedbackKey = "THINGS_MOSS_RUNE_LOOM.ui.statusReady";
+        PathTrimmedOrUndone?.Invoke();
         StateChanged?.Invoke();
     }
 
@@ -437,6 +446,7 @@ public sealed class RuneLoomMinigame
     {
         if (!CanConfirm())
             return false;
+        PathConfirmed?.Invoke();
         _completion.TrySetResult(BuildOutcome(cancelled: false));
         return true;
     }

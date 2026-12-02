@@ -130,7 +130,7 @@ public partial class SanguineLeechProbeNode : Node
             }
         }
         var high=Scenario(ascension:20);
-        Assert(high.Leeches.All(l=>l.MinInitialHp==27 && l.MaxInitialHp==31),"Tough-enemy HP range.");
+        Assert(high.Leeches.All(l=>l.MinInitialHp==31 && l.MaxInitialHp==36),"Tough-enemy HP range (31..36).");
         GD.Print("PASS pools, counts, HP and staggered move state machines.");
     }
 
@@ -263,15 +263,15 @@ public partial class SanguineLeechProbeNode : Node
             var s=Scenario(ascension:ascension);var l=s.Leeches[0];var enemy=l.Creature;
             enemy.SetCurrentHpInternal(enemy.MaxHp-12);int playerHp=s.Player.Creature.CurrentHp;
             await ((MoveState)l.MoveStateMachine!.States["SIP_MOVE"]).PerformMove([s.Player.Creature]);
-            int damage=ascension==0?9:10;
-            Assert(s.Player.Creature.CurrentHp==playerHp-damage,"Native siphon damage and ascension.");
+            int damage=ascension==0?9:12;
+            Assert(s.Player.Creature.CurrentHp==playerHp-damage,"Native siphon damage and ascension (9 A0 / 12 A9+).");
             Assert(enemy.CurrentHp==enemy.MaxHp-12+damage,"Siphon heals actual life damage.");
             await CreatureCmd.GainBlock(s.Player.Creature,50,ValueProp.Unpowered,null);
             int hp=enemy.CurrentHp;playerHp=s.Player.Creature.CurrentHp;
             await ((MoveState)l.MoveStateMachine.States["SIP_MOVE"]).PerformMove([s.Player.Creature]);
             Assert(enemy.CurrentHp==hp && s.Player.Creature.CurrentHp==playerHp,"Full block prevents both damage and lifesteal.");
             await ((MoveState)l.MoveStateMachine.States["CURL_MOVE"]).PerformMove([s.Player.Creature]);
-            Assert(enemy.Block==5,"Curl grants five block.");
+            Assert(enemy.Block==(ascension==0?5:6),"Curl grants 5 (A0) / 6 (A8+) block.");
             int parasites=s.Player.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().Count();
             await ((MoveState)l.MoveStateMachine.States["INFEST_MOVE"]).PerformMove([s.Player.Creature]);
             var handParasites=s.Player.PlayerCombatState.Hand.Cards.OfType<ThingsLeechParasite>().ToArray();

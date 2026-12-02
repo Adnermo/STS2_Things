@@ -44,12 +44,15 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
         _isAwake = false;
         _hasSummonedBrood = false;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 70, 66);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 81, 66);
     public override int MaxInitialHp => MinInitialHp;
     public override float HpBarSizeReduction => 80;
-    private int Plating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 10, 8);
-    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12);
-    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 16);
+    private int Plating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 8);
+    private int SlumberTurns => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 2, 3);
+    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 12);
+    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 21, 16);
+    private int CrushBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 6);
+    private int RestBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 8);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/egg_layer/egg_layer_lay";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_die";
@@ -65,7 +68,7 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
     {
         await base.AfterAddedToRoom();
         await PowerCmd.Apply<PlatingPower>(new ThrowingPlayerChoiceContext(), Creature, Plating, Creature, null);
-        await PowerCmd.Apply<ThingsLeechMotherSlumberPower>(new ThrowingPlayerChoiceContext(), Creature, 3, Creature, null);
+        await PowerCmd.Apply<ThingsLeechMotherSlumberPower>(new ThrowingPlayerChoiceContext(), Creature, SlumberTurns, Creature, null);
         SfxCmd.PlayLoop(Creature, SleepLoopSfx);
         var marker = Creature.GetCreatureNode()?.GetSpecialNode<Marker2D>("%SleepVfxPos");
         if (marker != null)
@@ -249,12 +252,12 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
     {
         await DamageCmd.Attack(CrushDamage).FromMonster(this).WithAttackerAnim("Crush", .66f)
             .WithAttackerFx(null, AttackSfx).WithHitFx("vfx/vfx_attack_blunt").Execute(null);
-        if (Creature.IsAlive) await CreatureCmd.GainBlock(Creature, 6, ValueProp.Move, null);
+        if (Creature.IsAlive) await CreatureCmd.GainBlock(Creature, CrushBlock, ValueProp.Move, null);
     }
     private async Task Rest(IReadOnlyList<Creature> targets)
     {
         await CreatureCmd.TriggerAnim(Creature, "Curl", .48f);
-        await CreatureCmd.GainBlock(Creature, 8, ValueProp.Move, null);
+        await CreatureCmd.GainBlock(Creature, RestBlock, ValueProp.Move, null);
         if (Creature.IsAlive) await CreatureCmd.Heal(Creature, 4);
     }
 

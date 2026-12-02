@@ -273,6 +273,7 @@ public sealed partial class NBestiaryLayoutHumanFaceTower : NBestiaryLayout
         int nextSlot = (slot + 1) % 4;
         string stoneAttackSfx = face.StoneAttackSfx;
         string stoneRoarSfx = face.StoneRoarSfx;
+        string hurtSfx = face.TakeDamageSfx;
         string deathSfx = face.DeathSfx;
 
         return
@@ -294,7 +295,7 @@ public sealed partial class NBestiaryLayoutHumanFaceTower : NBestiaryLayout
                 isBastion ? () => PlayBastionUnboltMove(stoneRoarSfx) : () => PlayFaceActionMove($"face_stun_{slot}", stoneRoarSfx)),
             BestiaryMonsterMove.FromAction(
                 new LocString("bestiary", "ACTION_NAME.hurt"),
-                () => PlayFaceActionMove($"face_hurt_{slot}", null)),
+                () => PlayFaceActionMove($"face_hurt_{slot}", hurtSfx)),
             BestiaryMonsterMove.FromAction(
                 new LocString("bestiary", "ACTION_NAME.die"),
                 () => PlayFaceShatterMove(slot, deathSfx)),

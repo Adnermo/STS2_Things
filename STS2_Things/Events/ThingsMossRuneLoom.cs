@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Audio;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 using STS2_Things.Events.Minigames;
@@ -103,6 +104,7 @@ public sealed class ThingsMossRuneLoom : ThingsEventModel
             ModelDb.Enchantment<Swift>().IconPath,
             ModelDb.Enchantment<Clone>().IconPath,
             ModelDb.Enchantment<Sown>().IconPath,
+            ..ThingsSfx.RuneLoomAssetPaths,
         ]).Distinct();
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()

@@ -25,9 +25,12 @@ public static class MultiplayerConfigChecks
         ThingsModConfig.SetValue(ThingsModConfig.FeatureGuaranteedDepthsEnabled, true);
         ThingsModConfig.SetValue(ThingsModConfig.BossOnlyModBosses, true);
         ThingsModConfig.SetValue(ThingsModConfig.BossOriginFogmogWeightPercent, 900);
+        ThingsModConfig.SetValue(ThingsModConfig.BossScaleBeetleStatPercent, 150);
         ThingsModConfig.SetValue(ThingsModConfig.EncounterSoulRoesWeightPercent, 10);
         ThingsModConfig.SetValue(ThingsModConfig.EncounterQuirkyHopperEnabled, false);
+        ThingsModConfig.SetValue(ThingsModConfig.EncounterLanternFishWeakEnabled, false);
         ThingsModConfig.SetValue(ThingsModConfig.EventBackroomsEnabled, false);
+        ThingsModConfig.SetValue(ThingsModConfig.EventCuttingItCloseWeightPercent, 600);
         ThingsModConfig.SetValue(ThingsModConfig.CardCollisionEnabled, false);
         ThingsModConfig.SetValue(ThingsModConfig.NeowRelicWhiteFlagEnabled, false);
         var (host, hostWire) = ConfigNetworkFake.Host();
@@ -43,12 +46,27 @@ public static class MultiplayerConfigChecks
         Assert(MultiplayerConfig.IsHost && !MultiplayerConfig.IsLocked, "Host lobby was not attached by its constructor.");
         ThingsModConfig.SetValue(ThingsModConfig.FeatureCustomBgmEnabled, false);
         var preview = (ThingsConfigSnapshotMessage)hostWire.Sent.Last();
+        int sentBeforeLobbyMobileToggle = hostWire.Sent.Count;
+        ThingsModConfig.SetValue(ThingsModConfig.FeatureMobileModeEnabled, true);
+        Assert(ThingsModConfig.IsMobileModeEnabled && hostWire.Sent.Count == sentBeforeLobbyMobileToggle,
+            "Host toggling LocalOnly FeatureMobileModeEnabled in lobby must stay local without broadcasting.");
         Assert(MultiplayerConfig.PrepareRun(host), "Host could not prepare run.");
         var final = (ThingsConfigSnapshotMessage)hostWire.Sent.Last();
         Assert(final.Locked && final.IsValid(), "Host did not send a final valid snapshot.");
+        Assert(final.Version == ThingsConfigSnapshotMessage.Protocol && final.Version == 3 &&
+               final.Values.Length == ThingsModConfig.SyncedEntries.Count && final.Values.Length >= 204 &&
+               ThingsModConfig.IsLocalOnly(ThingsModConfig.FeatureMobileModeEnabled) &&
+               ThingsModConfig.SyncedEntries.All(entry => entry.Key != ThingsModConfig.FeatureMobileModeEnabled),
+            $"Expected Protocol=3 with {ThingsModConfig.SyncedEntries.Count} synced values (excluding LocalOnly), got v{final.Version} len={final.Values.Length}.");
         string hostRooms = Rooms();
         ThingsModConfig.SetValue(ThingsModConfig.BossOnlyModBosses, false);
         Assert(ThingsModConfig.GetBool(ThingsModConfig.BossOnlyModBosses), "Host changed gameplay after start.");
+        int sentBeforeLockedMobileToggle = hostWire.Sent.Count;
+        Assert(ThingsModConfig.CanEdit(ThingsModConfig.FeatureMobileModeEnabled),
+            "Locked host must still be able to edit LocalOnly FeatureMobileModeEnabled.");
+        ThingsModConfig.SetValue(ThingsModConfig.FeatureMobileModeEnabled, false);
+        Assert(!ThingsModConfig.IsMobileModeEnabled && hostWire.Sent.Count == sentBeforeLockedMobileToggle,
+            "Locked host toggling LocalOnly FeatureMobileModeEnabled must not broadcast or alter snapshot.");
         ThingsModConfig.SetValue(ThingsModConfig.FeatureCustomBgmEnabled, true);
         var music = (ThingsConfigSnapshotMessage)hostWire.Sent.Last();
         Assert(music.Revision > final.Revision, "Host music change was not published.");
@@ -72,12 +90,27 @@ public static class MultiplayerConfigChecks
         clientWire.Deliver(RoundTrip(final));
         Assert(MultiplayerConfig.PrepareRun(client), "Client did not accept the final host snapshot.");
         Assert(hostRooms == Rooms(), "Host and client generated different bosses, elites, events or RNG states.");
+        Assert(ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleStatPercent) == 150 &&
+               ThingsModConfig.HasAnyMonsterStatOverride &&
+               !ThingsModConfig.IsEnabled(ThingsModConfig.EncounterLanternFishWeakEnabled) &&
+               ThingsModConfig.GetInt(ThingsModConfig.EventCuttingItCloseWeightPercent) == 600,
+            "Client did not apply v4 stat scaling, Depths encounter, or event weight snapshot values.");
         ThingsModConfig.SetValue(ThingsModConfig.BossOnlyModBosses, false);
         ThingsModConfig.SetValue(ThingsModConfig.FeatureGuaranteedDepthsEnabled, false);
+        ThingsModConfig.SetValue(ThingsModConfig.BossScaleBeetleStatPercent, 100);
         ThingsModConfig.SetValue(ThingsModConfig.FeatureCustomBgmEnabled, true);
         Assert(ThingsModConfig.GetBool(ThingsModConfig.BossOnlyModBosses) &&
                ThingsModConfig.GuaranteedDepthsEnabled &&
+               ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleStatPercent) == 150 &&
                !ThingsModConfig.GetBool(ThingsModConfig.FeatureCustomBgmEnabled), "Client overrode host settings.");
+        Assert(ThingsModConfig.CanEdit(ThingsModConfig.FeatureMobileModeEnabled),
+            "MP client must be able to edit LocalOnly FeatureMobileModeEnabled.");
+        ThingsModConfig.SetValue(ThingsModConfig.FeatureMobileModeEnabled, true);
+        Assert(ThingsModConfig.IsMobileModeEnabled &&
+               ThingsModConfig.GetBool(ThingsModConfig.FeatureMobileModeEnabled) &&
+               Equals(ThingsModConfig.GetValue(ThingsModConfig.FeatureMobileModeEnabled), true),
+            "MP client local write to FeatureMobileModeEnabled did not take effect.");
+        ThingsModConfig.SetValue(ThingsModConfig.FeatureMobileModeEnabled, false);
         ThingsModConfig.Save();
         ThingsModConfig.Load();
         Assert(File.ReadAllText(ThingsModConfig.ConfigPath) == localFile && hostRooms == Rooms(),
@@ -96,7 +129,7 @@ public static class MultiplayerConfigChecks
         rejoinWire.Deliver(RoundTrip(music));
         Assert(MultiplayerConfig.PrepareRun(rejoin) && Rooms() == hostRooms, "Rejoin did not restore the active host configuration.");
         var illegal = music with { Revision = music.Revision + 1, Values = (int[])music.Values.Clone() };
-        int guaranteedIndex = ThingsModConfig.Entries.ToList()
+        int guaranteedIndex = ThingsModConfig.SyncedEntries.ToList()
             .FindIndex(entry => entry.Key == ThingsModConfig.FeatureGuaranteedDepthsEnabled);
         illegal.Values[guaranteedIndex] = 0;
         rejoinWire.Deliver(RoundTrip(illegal));
@@ -112,6 +145,14 @@ public static class MultiplayerConfigChecks
         Assert(invalidWire.DisconnectReason == NetError.ModMismatch, "Incompatible protocol was accepted.");
         Assert(!(music with { SchemaHash = 0 }).IsValid(), "Incompatible schema was accepted.");
         Assert(!(music with { Values = [] }).IsValid(), "Truncated snapshot was accepted.");
+        int statIndex = ThingsModConfig.SyncedEntries.ToList()
+            .FindIndex(entry => entry.Key == ThingsModConfig.BossScaleBeetleStatPercent);
+        int[] outOfRangeStatLow = (int[])music.Values.Clone();
+        outOfRangeStatLow[statIndex] = 40;
+        Assert(!(music with { Values = outOfRangeStatLow }).IsValid(), "Sub-50 stat percent snapshot was accepted.");
+        int[] outOfRangeStatHigh = (int[])music.Values.Clone();
+        outOfRangeStatHigh[statIndex] = 350;
+        Assert(!(music with { Values = outOfRangeStatHigh }).IsValid(), "Above-300 stat percent snapshot was accepted.");
         MultiplayerConfig.Clear();
         var (loadedHost, _) = ConfigNetworkFake.Host();
         MultiplayerConfig.Bind(loadedHost);

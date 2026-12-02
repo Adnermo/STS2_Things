@@ -135,7 +135,7 @@ public partial class LanternFishProbeNode : Node
         GD.Print($"Encounter ID: {s.Encounter.Id.Entry}; monster ID: {fish[0].Id.Entry}; power ID: {ModelDb.Power<ThingsLanternBlindnessPower>().Id.Entry}");
         DeactivateSyntheticCombat();
         var high = Scenario(ascension: 20);
-        Assert(high.Encounter.MonstersWithSlots.All(x => x.Item1.MinInitialHp == 36 && x.Item1.MaxInitialHp == 40), "High ascension HP.");
+        Assert(high.Encounter.MonstersWithSlots.All(x => x.Item1.MinInitialHp == 41 && x.Item1.MaxInitialHp == 46), "High ascension HP (41..46).");
         DeactivateSyntheticCombat();
     }
 
@@ -315,16 +315,16 @@ public partial class LanternFishProbeNode : Node
             await ((MoveState)moves["FLASH_MOVE"]).PerformMove([s.Player.Creature]);
             Assert(s.Player.Creature.GetPower<ThingsLanternBlindnessPower>()?.Amount == 2, "Native flash applies two charges.");
             await ((MoveState)moves["GUARD_MOVE"]).PerformMove([s.Player.Creature]);
-            Assert(fish.Creature.Block == 8, "Native guard grants eight block.");
+            Assert(fish.Creature.Block == (ascension == 0 ? 8 : 9), "Native guard grants 8 (A0) / 9 (A8+) block.");
             int hp = s.Player.Creature.CurrentHp;
             await ((MoveState)moves["BITE_MOVE"]).PerformMove([s.Player.Creature]);
-            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 14 : 16), "Native bite damage (14 A0 / 16 A20).");
+            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 14 : 18), "Native bite damage (14 A0 / 18 A9+).");
             hp = s.Player.Creature.CurrentHp;
             await ((MoveState)moves["TAIL_MOVE"]).PerformMove([s.Player.Creature]);
-            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 12 : 14), "Native two-hit tail damage (6x2 A0 / 7x2 A20).");
+            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 12 : 18), "Native tail damage (6x2 A0 / 6x3 A9+).");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS native flash, guard, bite (14/16) and double tail swipe (6x2/7x2) commands.");
+        GD.Print("PASS native flash, guard (8/9), bite (14/18) and tail swipe (6x2/6x3) commands.");
     }
 
     private static void Assert(bool ok, string message) { if (!ok) throw new Exception(message); _assertions++; }

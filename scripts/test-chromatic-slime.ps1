@@ -108,15 +108,17 @@ else {
 }
 
 $taskProcess = Start-Process -FilePath $GodotExe -ArgumentList $taskArgs -WindowStyle Hidden -PassThru -RedirectStandardOutput $taskStdout -RedirectStandardError $taskStderr
+[void]$taskProcess.Handle
 try {
     $taskStarted = Get-Date
     while (-not $taskProcess.WaitForExit(30000)) {
         Write-Host 'Chromatic Slime native checks are running...'
         if (((Get-Date) - $taskStarted).TotalSeconds -gt 240) { throw 'Chromatic Slime probe timed out' }
     }
+    $taskProcess.WaitForExit()
     if ($taskProcess.ExitCode -ne 0) {
         Get-Content -LiteralPath $taskStderr -Tail 25
-        throw "Chromatic Slime probe failed: $taskStderr"
+        throw "Chromatic Slime probe failed (exit=$($taskProcess.ExitCode)): $taskStderr"
     }
 }
 finally {

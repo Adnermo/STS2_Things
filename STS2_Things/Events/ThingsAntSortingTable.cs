@@ -190,13 +190,14 @@ public sealed class ThingsAntSortingTable : ThingsEventModel
             return;
         }
 
-        CardModel? selected = (await CardSelectCmd.FromDeckForEnchantment(
+        CardModel? selected = await ThingsEventHelpers.SelectCardForEnchantmentAsync<Goopy>(
             player,
-            ModelDb.Enchantment<Goopy>(),
-            1,
-            CanApplyGoopy,
-            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.gluePrompt"), 0, 1) { Cancelable = true }))
-            .FirstOrDefault();
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.gluePrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            CanApplyGoopy);
 
         if (selected == null || player.Creature.IsDead || player.Gold < GlueGoldCost ||
             !player.Deck.Cards.Contains(selected) || !CanApplyGoopy(selected))

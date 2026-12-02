@@ -1,7 +1,11 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
+using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Helpers;
@@ -12,6 +16,7 @@ using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Multiplayer.Messages.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Multiplayer.Transport;
+using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Platform;
 
@@ -582,6 +587,79 @@ public static class ThingsEventMinigameSync
     internal static bool IsRunActive =>
         RunManager.Instance is { IsInProgress: true, IsCleaningUp: false };
 
+    private static readonly AccessTools.FieldRef<RewardsSetSynchronizer, IPlayerCollection?>? RewardsSyncPlayersRef =
+        AccessTools.Field(typeof(RewardsSetSynchronizer), "_playerCollection") is { } playersField &&
+        playersField.FieldType == typeof(IPlayerCollection)
+            ? AccessTools.FieldRefAccess<RewardsSetSynchronizer, IPlayerCollection?>("_playerCollection")
+            : null;
+
+    private static readonly FieldInfo? RewardsSyncStatesField =
+        AccessTools.Field(typeof(RewardsSetSynchronizer), "_rewardStates");
+
+    /// <summary>
+    /// Verifies that <paramref name="player"/> still belongs to the active run's
+    /// <see cref="RewardsSetSynchronizer"/> with a valid non-negative slot index so calling
+    /// <see cref="RewardsCmd.OfferCustom"/> after an async minigame or selection screen cannot
+    /// crash with <see cref="ArgumentOutOfRangeException"/>.
+    /// </summary>
+    public static bool CanOfferRewardsSafely(Player? player)
+    {
+        if (player is null || !IsRunActive)
+            return false;
+
+        RunManager? runManager = RunManager.Instance;
+        RewardsSetSynchronizer? rewardsSync = runManager?.RewardsSetSynchronizer;
+        if (runManager is null || rewardsSync is null)
+            return false;
+
+        IPlayerCollection? playerCollection = RewardsSyncPlayersRef is not null
+            ? RewardsSyncPlayersRef(rewardsSync)
+            : runManager.DebugOnlyGetState();
+        if (playerCollection is null)
+            return false;
+
+        int slotIndex = playerCollection.GetPlayerSlotIndex(player);
+        if (slotIndex < 0)
+            return false;
+
+        if (RewardsSyncStatesField?.GetValue(rewardsSync) is ICollection rewardStates &&
+            slotIndex >= rewardStates.Count)
+        {
+            return false;
+        }
+
+        if (runManager.DebugOnlyGetState() is { } activeState &&
+            !ReferenceEquals(activeState, playerCollection) &&
+            activeState.GetPlayerSlotIndex(player) < 0)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Safely invokes <see cref="RewardsCmd.OfferCustom"/> only when <paramref name="player"/>
+    /// is still registered in the active <see cref="RewardsSetSynchronizer"/>.
+    /// Returns <see langword="false"/> without throwing if the run ended, restarted, or detached the player.
+    /// </summary>
+    public static async Task<bool> TryOfferCustomRewardsAsync(Player? player, List<Reward>? rewards)
+    {
+        if (player is null || rewards is null || rewards.Count == 0)
+            return false;
+
+        if (!CanOfferRewardsSafely(player))
+        {
+            Log.Warn(
+                $"STS2_Things: Skipped RewardsCmd.OfferCustom for stale/detached player {player.NetId} " +
+                $"(isRunActive={IsRunActive}, rewardCount={rewards.Count}).");
+            return false;
+        }
+
+        await RewardsCmd.OfferCustom(player, rewards);
+        return true;
+    }
+
     private sealed class State(
         RunLocationTargetedMessageBuffer buffer,
         INetGameService gameService,
@@ -606,9 +684,15 @@ public static class ThingsEventMinigameSync
             if (lobby == null || ReferenceEquals(SubscribedRunLobby, lobby))
                 return;
             if (SubscribedRunLobby != null)
+            {
                 SubscribedRunLobby.RemotePlayerDisconnected -= HandlePeerDisconnected;
+                SubscribedRunLobby.PlayerRejoined -= HandlePlayerRejoined;
+            }
             SubscribedRunLobby = lobby;
             lobby.RemotePlayerDisconnected += HandlePeerDisconnected;
+            lobby.PlayerRejoined += HandlePlayerRejoined;
+            foreach (RunLobbyPlayer connected in lobby.Players)
+                DisconnectedPeers.Remove(connected.id);
         }
 
         public void HandleLocalDisconnected(NetErrorInfo _)
@@ -617,9 +701,24 @@ public static class ThingsEventMinigameSync
             CancelAllWaiters();
         }
 
+        public void HandleClientConnected(ulong peerId)
+        {
+            HandlePeerReconnected(peerId);
+        }
+
         public void HandleClientDisconnected(ulong peerId, NetErrorInfo _)
         {
             HandlePeerDisconnected(peerId);
+        }
+
+        public void HandlePlayerRejoined(RunLobbyPlayer player)
+        {
+            HandlePeerReconnected(player.id);
+        }
+
+        public void HandlePeerReconnected(ulong peerId)
+        {
+            DisconnectedPeers.Remove(peerId);
         }
 
         public void HandlePeerDisconnected(ulong peerId)
@@ -671,12 +770,17 @@ public static class ThingsEventMinigameSync
             LocalDisconnected = true;
             GameService.Disconnected -= HandleLocalDisconnected;
             if (GameService is INetHostGameService hostService)
+            {
+                hostService.ClientConnected -= HandleClientConnected;
                 hostService.ClientDisconnected -= HandleClientDisconnected;
+            }
             if (SubscribedRunLobby != null)
             {
                 SubscribedRunLobby.RemotePlayerDisconnected -= HandlePeerDisconnected;
+                SubscribedRunLobby.PlayerRejoined -= HandlePlayerRejoined;
                 SubscribedRunLobby = null;
             }
+            DisconnectedPeers.Clear();
             CancelAllWaiters();
         }
 
@@ -791,7 +895,11 @@ public static class ThingsEventMinigameSync
         buffer.RegisterMessageHandler<ThingsCauldronFinalOutcomeMessage>(state.HandleCauldronFinal);
         gameService.Disconnected += state.HandleLocalDisconnected;
         if (gameService is INetHostGameService hostService)
+        {
+            hostService.ClientConnected += state.HandleClientConnected;
             hostService.ClientDisconnected += state.HandleClientDisconnected;
+        }
+        state.EnsureRunLobbySubscribed();
     }
 
     internal static void Unbind(OneOffSynchronizer synchronizer)

@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.TestSupport;
+using STS2_Things.Config;
 
 namespace STS2_Things.Diagnostics;
 
@@ -196,7 +197,7 @@ public partial class NThingsStartupNotice : Node
         try
         {
             await popup.WaitForConfirmation(
-                new LocString("settings_ui", "THINGS_STARTUP_NOTICE.body"),
+                ResolveBodyLocString(),
                 new LocString("settings_ui", "THINGS_STARTUP_NOTICE.title"),
                 null,
                 new LocString("settings_ui", "THINGS_STARTUP_NOTICE.confirm"));
@@ -206,6 +207,28 @@ public partial class NThingsStartupNotice : Node
         {
             // Popup dismissal or scene teardown must never surface unhandled task exceptions.
         }
+    }
+
+    private static LocString ResolveBodyLocString()
+    {
+        if (ThingsModConfig.IsMobileModeEnabled)
+        {
+            try
+            {
+                if (LocString.Exists("settings_ui", "THINGS_STARTUP_NOTICE.body_mobile"))
+                {
+                    LocString mobileBody = new("settings_ui", "THINGS_STARTUP_NOTICE.body_mobile");
+                    if (!string.IsNullOrWhiteSpace(mobileBody.GetFormattedText()))
+                        return mobileBody;
+                }
+            }
+            catch (Exception)
+            {
+                // Fall back to standard notice copy when mobile localization is unavailable.
+            }
+        }
+
+        return new LocString("settings_ui", "THINGS_STARTUP_NOTICE.body");
     }
 }
 

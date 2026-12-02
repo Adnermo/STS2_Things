@@ -207,8 +207,9 @@ public partial class ScalePeelerProbeNode : Node
             "Strong encounter places Slime Snail in slime slot.");
 
         var a20 = await Scenario(weak: true, ascension: 20);
-        Assert(a20.Peeler.MinInitialHp == 52 && a20.Peeler.MaxInitialHp == 56, "A20 HP range is 52..56.");
-        Assert(a20.Peeler.OpeningBlock == 8 && a20.Peeler.Creature.Block == 8, "A20 opening Block is 8.");
+        Assert(a20.Peeler.MinInitialHp == 60 && a20.Peeler.MaxInitialHp == 64, "A20 HP range is 60..64.");
+        Assert(a20.Peeler.OpeningBlock == 9 && a20.Peeler.Creature.Block == 9, "A20 opening Block is 9.");
+        Assert(a20.Peeler.SlamBlockLossDivisor == 3, "A8+ Plated Slam loses only 1/3 Block.");
         GD.Print("PASS A0/A20 opening HP/Block, innate power, trio composition, and 3-move cycle.");
     }
 
@@ -312,14 +313,18 @@ public partial class ScalePeelerProbeNode : Node
         Assert(coop.Peeler.Creature.Block == expectedPostLose && coop.Peeler.PlatedSlamDamage == expectedSlam,
             $"2P co-op scales Plated Slam as 8 + Ceil({expectedPostLose}/2) = {expectedSlam}.");
 
-        // A20 Burrow Scrape numbers.
+        // A20 Burrow Scrape + Plated Slam 1/3 recoil numbers.
         var a20 = await Scenario(weak: true, players: 1, ascension: 20);
         startHp = a20.Player.Creature.CurrentHp;
         await ((MoveState)a20.Peeler.MoveStateMachine!.States["BURROW_SCRAPE_MOVE"]).PerformMove([a20.Player.Creature]);
-        Assert(a20.Player.Creature.CurrentHp == startHp - 12 && a20.Peeler.Creature.Block == 16,
-            "A20 Burrow Scrape deals 6x2=12 and grants +8 Block (8 -> 16).");
+        Assert(a20.Player.Creature.CurrentHp == startHp - 14 && a20.Peeler.Creature.Block == 18,
+            "A20 Burrow Scrape deals 7x2=14 and grants +9 Block (9 -> 18).");
+        startHp = a20.Player.Creature.CurrentHp;
+        await ((MoveState)a20.Peeler.MoveStateMachine.States["PLATED_SLAM_MOVE"]).PerformMove([a20.Player.Creature]);
+        Assert(a20.Player.Creature.CurrentHp == startHp - 28 && a20.Peeler.Creature.Block == 12,
+            "A20 Plated Slam deals 10+18=28 and loses Floor(18/3)=6 leaving 12 Block.");
 
-        GD.Print("PASS Plated Slam 1P/2P scaling, odd/even Block recoil, Burrow Scrape A0/A20, and co-op siphon.");
+        GD.Print("PASS Plated Slam 1P/2P scaling, odd/even Block recoil (1/2 A0 / 1/3 A8+), Burrow Scrape A0/A20, and co-op siphon.");
     }
 
     private static void Assert(bool condition, string message)

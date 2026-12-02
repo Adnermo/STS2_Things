@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Audio;
 using STS2_Things.Core.Localization;
 using STS2_Things.Core.Models;
 using STS2_Things.Enchantments;
@@ -34,6 +35,9 @@ public sealed class ThingsCuttingItClose : ThingsEventModel
             !player.Creature.IsDead
             && player.Deck.Cards.Any(card => IsSplitCandidate(split, card)));
     }
+
+    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
+        base.GetAssetPaths(runState).Concat(ThingsSfx.CuttingItCloseAssetPaths).Distinct();
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
@@ -92,6 +96,7 @@ public sealed class ThingsCuttingItClose : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventScissorsSnip);
         CardModel[] copies =
         [
             EventOwner.RunState.CloneCard(selected),
@@ -123,6 +128,7 @@ public sealed class ThingsCuttingItClose : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventScissorsSnip);
         await ThingsEventHelpers.DealUnblockableDamageAsync(EventOwner, ThrowDamage);
         if (EventOwner.Creature.IsDead)
         {

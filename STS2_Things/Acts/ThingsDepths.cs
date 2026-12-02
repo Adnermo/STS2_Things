@@ -68,8 +68,6 @@ public sealed class ThingsDepths : ActModel
                 : inkmawForced
                     ? ModelDb.Encounter<ThingsAbyssalInkmawBossEncounter>()
                     : null;
-            if (depthsForced != null && caveGodForced)
-                return [depthsForced, ModelDb.Encounter<ThingsCaveGodBossEncounter>()];
             if (depthsForced != null)
                 return [depthsForced];
             if (caveGodForced)
@@ -82,40 +80,88 @@ public sealed class ThingsDepths : ActModel
         }
     }
 
+    private static EncounterModel[]? _weakEncounters;
+    private static EncounterModel[]? _regularEncounters;
+    private static EncounterModel[]? _eliteEncounters;
+
+    private static IEnumerable<EncounterModel> YieldBucket(EncounterModel[] bucket, bool unfiltered)
+    {
+        if (unfiltered)
+        {
+            foreach (EncounterModel encounter in bucket)
+                yield return encounter;
+            yield break;
+        }
+
+        bool yieldedAny = false;
+        foreach (EncounterModel encounter in bucket)
+        {
+            if (EncounterSelectionPolicy.IsAvailable(encounter))
+            {
+                yieldedAny = true;
+                yield return encounter;
+            }
+        }
+
+        // Critical fallback: never leave a RoomSet encounter bucket empty.
+        if (!yieldedAny)
+        {
+            foreach (EncounterModel encounter in bucket)
+                yield return encounter;
+        }
+    }
+
     public override IEnumerable<EncounterModel> GenerateAllEncounters()
     {
+        bool unfiltered = MonsterEncounterCatalog.IsUnfilteredCatalogScope;
+
         // 6 pure Weak encounters
-        yield return ModelDb.Encounter<ThingsLanternFishWeak>();
-        yield return ModelDb.Encounter<ThingsSanguineLeechWeak>();
-        yield return ModelDb.Encounter<ThingsCaveMawWeak>();
-        yield return ModelDb.Encounter<ThingsFleetingEchoWeak>();
-        yield return ModelDb.Encounter<ThingsSnailTrioWeak>();
-        yield return ModelDb.Encounter<ThingsScalePeelerWeak>();
+        _weakEncounters ??=
+        [
+            ModelDb.Encounter<ThingsLanternFishWeak>(),
+            ModelDb.Encounter<ThingsSanguineLeechWeak>(),
+            ModelDb.Encounter<ThingsCaveMawWeak>(),
+            ModelDb.Encounter<ThingsFleetingEchoWeak>(),
+            ModelDb.Encounter<ThingsSnailTrioWeak>(),
+            ModelDb.Encounter<ThingsScalePeelerWeak>(),
+        ];
+        foreach (EncounterModel encounter in YieldBucket(_weakEncounters, unfiltered))
+            yield return encounter;
 
         // 10 Regular encounters: 5 pure + 5 <=2-species complementary pairings
-        yield return ModelDb.Encounter<ThingsLanternFishEncounter>();
-        yield return ModelDb.Encounter<ThingsSanguineLeechEncounter>();
-        yield return ModelDb.Encounter<ThingsLeechMotherEncounter>();
-        yield return ModelDb.Encounter<ThingsSilkMothTrio>();
-        yield return ModelDb.Encounter<ThingsChromaticSlimeWeak>();
-        yield return ModelDb.Encounter<ThingsSpongeLeechEncounter>();
-        yield return ModelDb.Encounter<ThingsLanternSpongeEncounter>();
-        yield return ModelDb.Encounter<ThingsSilkSnailEncounter>();
-        yield return ModelDb.Encounter<ThingsScalePeelerEncounter>();
-        yield return ModelDb.Encounter<ThingsCaveMawLanternEncounter>();
+        _regularEncounters ??=
+        [
+            ModelDb.Encounter<ThingsLanternFishEncounter>(),
+            ModelDb.Encounter<ThingsSanguineLeechEncounter>(),
+            ModelDb.Encounter<ThingsLeechMotherEncounter>(),
+            ModelDb.Encounter<ThingsSilkMothTrio>(),
+            ModelDb.Encounter<ThingsChromaticSlimeWeak>(),
+            ModelDb.Encounter<ThingsSpongeLeechEncounter>(),
+            ModelDb.Encounter<ThingsLanternSpongeEncounter>(),
+            ModelDb.Encounter<ThingsSilkSnailEncounter>(),
+            ModelDb.Encounter<ThingsScalePeelerEncounter>(),
+            ModelDb.Encounter<ThingsCaveMawLanternEncounter>(),
+        ];
+        foreach (EncounterModel encounter in YieldBucket(_regularEncounters, unfiltered))
+            yield return encounter;
 
         // 4 custom Depths Elites
-        yield return ModelDb.Encounter<ThingsMycorrhizalTwinsElite>();
-        yield return ModelDb.Encounter<ThingsReverseSalamanderElite>();
-        yield return ModelDb.Encounter<ThingsRadioJellyfishElite>();
-        yield return ModelDb.Encounter<ThingsHumanFaceColumnEncounter>();
+        _eliteEncounters ??=
+        [
+            ModelDb.Encounter<ThingsMycorrhizalTwinsElite>(),
+            ModelDb.Encounter<ThingsReverseSalamanderElite>(),
+            ModelDb.Encounter<ThingsRadioJellyfishElite>(),
+            ModelDb.Encounter<ThingsHumanFaceColumnEncounter>(),
+        ];
+        foreach (EncounterModel encounter in YieldBucket(_eliteEncounters, unfiltered))
+            yield return encounter;
 
         // Cave God shares Hive/Depths settings; Human-Faced Tower and Abyssal Inkmaw are exclusive to Depths.
         // Fall back to Kaiser Crab only when all Depths bosses are disabled/unavailable.
         EncounterModel caveGod = ModelDb.Encounter<ThingsCaveGodBossEncounter>();
         EncounterModel humanFaceTower = ModelDb.Encounter<ThingsHumanFaceTowerBossEncounter>();
         EncounterModel abyssalInkmaw = ModelDb.Encounter<ThingsAbyssalInkmawBossEncounter>();
-        if (MonsterEncounterCatalog.IsUnfilteredCatalogScope)
+        if (unfiltered)
         {
             yield return caveGod;
             yield return humanFaceTower;
@@ -126,12 +172,6 @@ public sealed class ThingsDepths : ActModel
         bool inkmawForced = ThingsModConfig.IsForced(ThingsModConfig.BossAbyssalInkmawForced);
         bool caveGodForced = ThingsModConfig.IsForced(ThingsModConfig.BossCaveGodForced);
         EncounterModel? depthsForced = towerForced ? humanFaceTower : inkmawForced ? abyssalInkmaw : null;
-        if (depthsForced != null && caveGodForced)
-        {
-            yield return depthsForced;
-            yield return caveGod;
-            yield break;
-        }
         if (depthsForced != null)
         {
             yield return depthsForced;

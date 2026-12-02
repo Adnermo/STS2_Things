@@ -19,8 +19,8 @@ namespace STS2_Things.Monsters;
 /// </summary>
 public sealed class ThingsChromaticSlimeSmallAzure : ThingsChromaticSlimeSmallBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 20, 18);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 24, 22);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 23, 18);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 28, 22);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Azure;
 
@@ -32,8 +32,9 @@ public sealed class ThingsChromaticSlimeSmallAzure : ThingsChromaticSlimeSmallBa
     protected override string? PreferredAttackAnimation => "attack_azure";
     protected override string? PreferredCastAnimation => "cast_azure";
 
-    private int SpitDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
-    private int DropDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
+    private int SpitDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 5);
+    private int DropDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 5);
+    private int AcidWeakAmount => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {
@@ -81,6 +82,6 @@ public sealed class ThingsChromaticSlimeSmallAzure : ThingsChromaticSlimeSmallBa
         if (!CanAct)
             return;
 
-        await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), targets, 1m, Creature, null);
+        await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), targets, AcidWeakAmount, Creature, null);
     }
 }

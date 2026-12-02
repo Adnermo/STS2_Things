@@ -16,10 +16,13 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 #if STS2_V113_1
 using MegaCrit.Sts2.Core.Entities.FoolArrows;
 using MegaCrit.Sts2.Core.Helpers;
+#else
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 #endif
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 #if STS2_V113_1
@@ -121,6 +124,61 @@ public static class Sts2VersionSeam
 #else
         return CreatureCmd.LoseMaxHp(context, creature, amount, isFromCard: false);
 #endif
+    }
+
+    public static decimal GetEffectiveDamageHittingBlock(
+        IRunState runState,
+        ICombatState? combatState,
+        Creature target,
+        decimal modifiedAmount,
+        ValueProp props,
+        Creature? dealer,
+        CardModel? cardSource)
+    {
+#if STS2_V114_0
+        if (combatState != null)
+        {
+            Creature? preBlockTarget = Hook.ModifyPreBlockDamageTarget(combatState, target, modifiedAmount, props, dealer);
+            if (preBlockTarget != null)
+            {
+                decimal wuppyDamage = Hook.ModifyHpLost(
+                    runState,
+                    combatState,
+                    target,
+                    modifiedAmount,
+                    props,
+                    dealer,
+                    cardSource,
+                    HpLossHookPhase.BeforeWuppy,
+                    out _);
+                return preBlockTarget.LoseHpInternal(wuppyDamage, dryRun: true).overkillAmount;
+            }
+        }
+#else
+        _ = runState;
+        _ = combatState;
+        _ = target;
+        _ = props;
+        _ = dealer;
+        _ = cardSource;
+#endif
+        return modifiedAmount;
+    }
+
+    public static Task DrawWithoutBlockingOnOtherPlayers(
+        PlayerChoiceContext choiceContext,
+        decimal count,
+        Player player,
+        AbstractModel source)
+    {
+        ulong localNetId = LocalContext.NetId ?? player.NetId;
+#if STS2_V113_1
+        var branching = new BranchingPlayerChoiceContext(source, localNetId, choiceContext);
+#else
+        var branching = new BranchingPlayerChoiceContext(source, localNetId, GameActionType.Combat, choiceContext);
+#endif
+        Task<IEnumerable<CardModel>> task = CardPileCmd.Draw(branching, count, player);
+        return branching.AssignTaskAndWaitForPauseOrCompletion(task);
     }
 
     public static NCreature? GetCreatureNode(Creature creature)

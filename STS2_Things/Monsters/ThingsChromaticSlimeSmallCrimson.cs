@@ -17,8 +17,8 @@ namespace STS2_Things.Monsters;
 /// </summary>
 public sealed class ThingsChromaticSlimeSmallCrimson : ThingsChromaticSlimeSmallBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 20, 18);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 24, 22);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 23, 18);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 28, 22);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Crimson;
 
@@ -29,7 +29,7 @@ public sealed class ThingsChromaticSlimeSmallCrimson : ThingsChromaticSlimeSmall
 
     protected override string? PreferredAttackAnimation => "attack_crimson";
 
-    private int PrickDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
+    private int PrickDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 5);
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {

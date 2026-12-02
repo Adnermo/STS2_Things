@@ -13,12 +13,12 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// Medium Crimson Chromatic Slime. Aggressive glass-cannon that multi-strikes and escalates Strength,
-/// interrupting into a half-HP split into 2 Small Crimson slimes inheriting its remaining HP.
+/// splitting upon death into 2 Small Crimson slimes each with half of its Max HP.
 /// </summary>
 public sealed class ThingsChromaticSlimeMediumCrimson : ThingsChromaticSlimeMediumBase
 {
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 46, 42);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 52, 48);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 53, 42);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 60, 48);
 
     public override ChromaticStrain? OwnStrain => ChromaticStrain.Crimson;
 
@@ -30,8 +30,9 @@ public sealed class ThingsChromaticSlimeMediumCrimson : ThingsChromaticSlimeMedi
     protected override string? PreferredAttackAnimation => "attack_crimson";
     protected override string? PreferredPowerUpAnimation => "power_crimson";
 
-    private int RendDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
+    private int RendDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 5);
     private const int RendHits = 2;
+    private int SurgeStrength => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2);
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {
@@ -43,12 +44,11 @@ public sealed class ThingsChromaticSlimeMediumCrimson : ThingsChromaticSlimeMedi
             "CRYSTAL_SURGE_MOVE",
             CrystalSurgeMove,
             new BuffIntent());
-        MoveState splitState = CreateSplitMoveState();
 
         crimsonRend.FollowUpState = crystalSurge;
         crystalSurge.FollowUpState = crimsonRend;
         var initial = StartMovePhase % 2 == 0 ? crimsonRend : crystalSurge;
-        return new MonsterMoveStateMachine([crimsonRend, crystalSurge, splitState], initial);
+        return new MonsterMoveStateMachine([crimsonRend, crystalSurge], initial);
     }
 
     private async Task CrimsonRendMove(IReadOnlyList<Creature> targets)
@@ -70,6 +70,6 @@ public sealed class ThingsChromaticSlimeMediumCrimson : ThingsChromaticSlimeMedi
         if (!CanAct)
             return;
 
-        await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), Creature, 2m, Creature, null);
+        await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), Creature, SurgeStrength, Creature, null);
     }
 }

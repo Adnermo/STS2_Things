@@ -180,7 +180,7 @@ public sealed class ThingsSoulRoe : ThingsSpineMonster
     // ========== Intangible: 珠光点亮自身 +1 无实体 ==========
     private async Task IntangibleMove(IReadOnlyList<Creature> targets)
     {
-        SfxCmd.Play(CastSfx);
+        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/soul_fysh/soul_fysh_intangible");
         await BeginMotion("PowerUp", "power_up", IntangibleBrightPeak);
         await PowerCmd.Apply<IntangiblePower>(new ThrowingPlayerChoiceContext(),
             Creature, 2m, Creature, null);

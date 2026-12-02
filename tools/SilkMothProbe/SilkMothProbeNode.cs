@@ -148,7 +148,7 @@ public partial class SilkMothProbeNode : Node
             hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();Assert(s.Player.Creature.CurrentHp==hp-8,"Two flutter hits.");
             s.Moth.RollMove(s.Players.Select(p=>p.Creature));Assert(s.Moth.NextMove.Id=="WEAVE_MOVE","Repeating cycle.");
         }
-        var tough=await Scenario(ascension:20);Assert(tough.Moth.MinInitialHp==33 && tough.Moth.MaxInitialHp==37,"Ascension HP.");
+        var tough=await Scenario(ascension:20);Assert(tough.Moth.MinInitialHp==38 && tough.Moth.MaxInitialHp==43,"Ascension HP (38..43).");
         GD.Print("PASS strong moth pools, multiplayer targets, native intents, damage and cycle.");
     }
 

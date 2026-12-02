@@ -3,11 +3,13 @@ using System.Threading.Tasks;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.TreasureRelicPicking;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+using STS2_Things.Audio;
 
 namespace STS2_Things.Features.MerchantBargain;
 
@@ -97,12 +99,14 @@ internal partial class NMerchantBargainRps : Control
             _playerHand,
             0f,
             -1f,
-            GetPlayerTexture(playerMove));
+            GetPlayerTexture(playerMove),
+            playAudio: true);
         Tween merchantTween = AnimateThrow(
             _merchantHand,
             Mathf.Pi,
             1f,
-            GetMerchantTexture(merchantMove));
+            GetMerchantTexture(merchantMove),
+            playAudio: false);
         bool[] results = await Task.WhenAll(
             AwaitTweenFinished(playerTween),
             AwaitTweenFinished(merchantTween));
@@ -114,6 +118,7 @@ internal partial class NMerchantBargainRps : Control
         if (!IsAliveInTree())
             return false;
 
+        ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
         Color dimmed = new Color(0.7f, 0.7f, 0.7f, 0.75f);
         Tween dimTween = CreateTween().SetParallel();
         dimTween.TweenProperty(_playerHand, "modulate", dimmed, 0.15f);
@@ -132,6 +137,10 @@ internal partial class NMerchantBargainRps : Control
         if (!IsAliveInTree())
             return false;
 
+        if (playerWon)
+            SfxCmd.Play("event:/sfx/ui/enchant_shimmer");
+        else
+            ThingsSfx.PlayUi(ThingsSfx.MinigameLose, 5f);
         TextureRect loser = playerWon ? _merchantHand : _playerHand;
         Vector2 restingPosition = loser.Position;
 
@@ -262,7 +271,8 @@ internal partial class NMerchantBargainRps : Control
         TextureRect hand,
         float restingRotation,
         float direction,
-        Texture2D finalTexture)
+        Texture2D finalTexture,
+        bool playAudio)
     {
         hand.Rotation = restingRotation;
         float windUpDuration = 0.666f * FightDuration / 3f;
@@ -278,6 +288,10 @@ internal partial class NMerchantBargainRps : Control
                     windUpDuration)
                 .SetTrans(Tween.TransitionType.Linear)
                 .SetEase(Tween.EaseType.In);
+            if (playAudio)
+            {
+                tween.TweenCallback(Callable.From(() => ThingsSfx.PlayUi(ThingsSfx.RpsPump, 4.5f)));
+            }
             tween.TweenProperty(hand, "rotation", restingRotation, returnDuration)
                 .SetTrans(Tween.TransitionType.Expo)
                 .SetEase(Tween.EaseType.In);
@@ -286,6 +300,8 @@ internal partial class NMerchantBargainRps : Control
         {
             if (GodotObject.IsInstanceValid(hand))
                 hand.Texture = finalTexture;
+            if (playAudio)
+                ThingsSfx.PlayUi(ThingsSfx.RpsReveal, 5.5f);
         }));
         return tween;
     }

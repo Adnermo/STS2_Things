@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Models.PotionPools;
 using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Rooms;
 using STS2_Things.Audio;
@@ -16,16 +17,18 @@ using STS2_Things.Diagnostics;
 using STS2_Things.Hooks;
 using STS2_Things.Modifiers;
 using STS2_Things.Platform;
+using STS2_Things.Potions;
 using STS2_Things.Relics;
 
 [ModInitializer(nameof(Initialize))]
 public static class STS2_ThingsInit
 {
     public const string HarmonyId = "Adnermo.STS2_Things";
-    public const string ModVersion = "2.0.13";
+    public const string ModVersion = "2.1.0";
     private static bool _initialized;
     private static AbstractModel[]? _quirkyHopperPolicy;
     private static AbstractModel[]? _spentEmberPolicy;
+    private static AbstractModel[]? _monsterStatScalingPolicy;
 
     public static void Initialize()
     {
@@ -79,6 +82,29 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<EventRelicPool, ThingsChilledWaxParcel>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsAmberCombCore>();
 
+            // ---- Potion Pool Registration ----
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsSealingWax>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsPorcelainSeal>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsPrismPhial>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsHearthsideBrew>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsCinderJar>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsSiftingTonic>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsQuicksilverDrop>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsSharedKettle>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsNegentropy>();
+            ModHelper.AddModelToPool<IroncladPotionPool, ThingsScaldingDraught>();
+            ModHelper.AddModelToPool<IroncladPotionPool, ThingsLancetVinegar>();
+            ModHelper.AddModelToPool<SilentPotionPool, ThingsSlickOil>();
+            ModHelper.AddModelToPool<SilentPotionPool, ThingsMiasmaSac>();
+            ModHelper.AddModelToPool<SilentPotionPool, ThingsSleightInk>();
+            ModHelper.AddModelToPool<DefectPotionPool, ThingsVitreousSerum>();
+            ModHelper.AddModelToPool<DefectPotionPool, ThingsSupercoolant>();
+            ModHelper.AddModelToPool<NecrobinderPotionPool, ThingsKnellOil>();
+            ModHelper.AddModelToPool<NecrobinderPotionPool, ThingsTollAsh>();
+            ModHelper.AddModelToPool<RegentPotionPool, ThingsSovereignPolish>();
+            ModHelper.AddModelToPool<RegentPotionPool, ThingsStarlightQuench>();
+            ModHelper.AddModelToPool<RegentPotionPool, ThingsStarforgeGrit>();
+
             // ---- Deterministic RunState Hook Policies ----
             ModHelper.SubscribeForRunStateHooks(
                 "Adnermo.STS2_Things.QuirkyHopperRewardPolicy",
@@ -91,6 +117,13 @@ public static class STS2_ThingsInit
                     ? _spentEmberPolicy ??= [ModelDb.Modifier<ThingsSpentEmberRestPolicy>()]
                     : Array.Empty<AbstractModel>());
             ThingsMerchantBargainPricePolicy.EnsureSubscribed();
+
+            // ---- Deterministic CombatState Hook Policies ----
+            ModHelper.SubscribeForCombatStateHooks(
+                "Adnermo.STS2_Things.MonsterStatScaling",
+                static combatState => MonsterStatScalingHooks.GetCombatStatMultiplier(combatState) != 1m
+                    ? _monsterStatScalingPolicy ??= [ModelDb.Modifier<ThingsMonsterStatScalingPolicy>()]
+                    : Array.Empty<AbstractModel>());
 
             // ---- Harmony Patch Installation & Legacy ID Migration ----
             var harmony = new Harmony(HarmonyId);

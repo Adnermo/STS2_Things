@@ -1,4 +1,5 @@
 using Godot;
+using STS2_Things.Audio;
 
 namespace STS2_Things.Features.MerchantBargain;
 
@@ -53,7 +54,8 @@ public static class MerchantBargainAssets
     public static IReadOnlyList<string> PreloadPaths { get; } =
     [
         .. MerchantHandPaths,
-        .. PlayerHandPaths
+        .. PlayerHandPaths,
+        .. ThingsSfx.MerchantRpsAssetPaths
     ];
 
     public static MerchantBargainHandLayout CalculateLayout(Vector2 viewportSize)

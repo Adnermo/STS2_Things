@@ -136,13 +136,12 @@ public sealed class ThingsMedusa : ThingsEventModel
             return;
         }
 
-        var prefs = new CardSelectorPrefs(CardSelectorPrefs.EnchantSelectionPrompt, 0, 1)
+        var prefs = new CardSelectorPrefs(CardSelectorPrefs.EnchantSelectionPrompt, 1)
         {
-            Cancelable = true
+            Cancelable = true,
+            RequireManualConfirmation = true,
         };
-        var enchantment = ModelDb.Enchantment<Steady>();
-        var card = (await CardSelectCmd.FromDeckForEnchantment(owner, enchantment, 1, CanSteady, prefs))
-            .FirstOrDefault();
+        var card = await ThingsEventHelpers.SelectCardForEnchantmentAsync<Steady>(owner, prefs, CanSteady);
 
         if (card == null || owner.Creature.IsDead || owner.Gold < GoldCost ||
             !owner.Deck.Cards.Contains(card) || !CanSteady(card))

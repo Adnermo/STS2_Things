@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 using STS2_Things.Enchantments;
 
@@ -54,6 +55,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
     public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
         base.GetAssetPaths(runState)
             .Concat([ModelDb.Enchantment<ThingsOverclocked>().IconPath])
+            .Concat(ThingsSfx.SpliceBoothAssetPaths)
             .Distinct();
 
     private static bool CanOverclock(CardModel? card) =>
@@ -140,13 +142,14 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
             return;
         }
 
-        CardModel? selected = (await CardSelectCmd.FromDeckForEnchantment(
+        CardModel? selected = await ThingsEventHelpers.SelectCardForEnchantmentAsync<ThingsOverclocked>(
             player,
-            ModelDb.Enchantment<ThingsOverclocked>(),
-            1,
-            CanOverclock,
-            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.overclockPrompt"), 0, 1) { Cancelable = true }))
-            .FirstOrDefault();
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.overclockPrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            CanOverclock);
 
         if (selected == null || player.Creature.IsDead || player.Creature.MaxHp <= OverclockMaxHpLoss ||
             !player.Deck.Cards.Contains(selected) || !CanOverclock(selected))
@@ -155,6 +158,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(player, ThingsSfx.EventElectricZap);
         await LoseEventOwnerMaxHpAsync(new ThrowingPlayerChoiceContext(), OverclockMaxHpLoss);
         if (player.Creature.IsDead)
         {
@@ -194,6 +198,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(player, ThingsSfx.EventElectricZap);
         List<CardTransformation> transformations = new(selected.Count);
         foreach (CardModel original in selected)
         {
@@ -223,6 +228,7 @@ public sealed class ThingsSpliceBooth : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.EventScissorsSnip);
         CardCmd.Downgrade(target);
         CardCmd.Preview(target, 1.2f, CardPreviewStyle.EventLayout);
         await PlayerCmd.GainGold(DowngradeGold, EventOwner);

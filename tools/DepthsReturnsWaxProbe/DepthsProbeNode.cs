@@ -570,6 +570,67 @@ public partial class DepthsProbeNode : Node
         await alts[0].OnSelect();
         Assert(owner.Creature.CurrentHp == owner.Creature.MaxHp, "ReturnReceipt heal caps at MaxHp");
 
+        // Regression (F2 1418f24e): Driftwood rerollable and post-reroll CardRewards must NOT get
+        // THINGS_RETURN injected, avoiding index mismatch against CardReward.OnSelect()'s cached options.
+        FieldInfo? hasBeenRerolledField = typeof(CardReward).GetField(
+            "_hasBeenRerolled", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert(hasBeenRerolledField != null && hasBeenRerolledField.FieldType == typeof(bool),
+            "CardReward._hasBeenRerolled field exists");
+
+        CardReward rerollableReward = new(CardCreationOptions.ForRoom(owner, RoomType.Monster), 3, owner)
+        {
+            CanReroll = true,
+        };
+        List<CardRewardAlternative> rerollableAlts =
+        [
+            new("REROLL", () => Task.CompletedTask, PostAlternateCardRewardAction.DoNothing),
+        ];
+        Assert(!receipt.TryModifyCardRewardAlternatives(owner, rerollableReward, rerollableAlts)
+            && rerollableAlts.Count == 1
+            && rerollableAlts.All(a => a.OptionId != ThingsReturnReceipt.ReturnOptionId),
+            "ReturnReceipt backs off when CardReward.CanReroll is true");
+        IReadOnlyList<CardRewardAlternative> generatedRerollable = CardRewardAlternative.Generate(rerollableReward);
+        Assert(generatedRerollable.All(a => a.OptionId != ThingsReturnReceipt.ReturnOptionId),
+            "CardRewardAlternative.Generate excludes THINGS_RETURN for rerollable CardReward");
+        rerollableReward.OnSkipped();
+
+        CardReward postRerollReward = new(CardCreationOptions.ForRoom(owner, RoomType.Monster), 3, owner)
+        {
+            CanReroll = false,
+        };
+        hasBeenRerolledField!.SetValue(postRerollReward, true);
+        List<CardRewardAlternative> postRerollAlts =
+        [
+            new("Skip", PostAlternateCardRewardAction.EndSelectionAndDoNotCompleteReward),
+        ];
+        Assert(!receipt.TryModifyCardRewardAlternatives(owner, postRerollReward, postRerollAlts)
+            && postRerollAlts.Count == 1
+            && postRerollAlts.All(a => a.OptionId != ThingsReturnReceipt.ReturnOptionId),
+            "ReturnReceipt backs off after Driftwood reroll (_hasBeenRerolled == true) even with 1 alternative");
+        IReadOnlyList<CardRewardAlternative> generatedPostReroll = CardRewardAlternative.Generate(postRerollReward);
+        Assert(generatedPostReroll.Count == 1 && generatedPostReroll[0].OptionId == "Skip",
+            "CardRewardAlternative.Generate keeps only Skip after reroll (no stale-index THINGS_RETURN)");
+        postRerollReward.OnSkipped();
+
+        CardReward normalReward = new(CardCreationOptions.ForRoom(owner, RoomType.Monster), 3, owner)
+        {
+            CanReroll = false,
+        };
+        List<CardRewardAlternative> normalAlts =
+        [
+            new("Skip", PostAlternateCardRewardAction.EndSelectionAndDoNotCompleteReward),
+        ];
+        Assert(receipt.TryModifyCardRewardAlternatives(owner, normalReward, normalAlts)
+            && normalAlts.Count == 2
+            && normalAlts[1].OptionId == ThingsReturnReceipt.ReturnOptionId,
+            "ReturnReceipt still injects THINGS_RETURN on normal non-rerollable CardReward");
+        IReadOnlyList<CardRewardAlternative> generatedNormal = CardRewardAlternative.Generate(normalReward);
+        Assert(generatedNormal.Count == 2
+            && generatedNormal[0].OptionId == "Skip"
+            && generatedNormal[1].OptionId == ThingsReturnReceipt.ReturnOptionId,
+            "CardRewardAlternative.Generate includes THINGS_RETURN on normal non-rerollable CardReward");
+        normalReward.OnSkipped();
+
         ObtainRelicSync(ModelDb.Relic<PaelsWing>(), owner);
         List<CardRewardAlternative> wingAlts = [];
         Assert(!receipt.TryModifyCardRewardAlternatives(owner, null!, wingAlts),

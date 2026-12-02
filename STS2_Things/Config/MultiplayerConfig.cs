@@ -14,9 +14,9 @@ public static class MultiplayerConfig
     private static ThingsDepthsPityMessage? _depthsPity;
     private static GameMode _boundGameMode = GameMode.None;
     private static bool _initialized;
-    private static readonly Dictionary<string, int> Indices = ThingsModConfig.Entries
+    private static readonly Dictionary<string, int> Indices = ThingsModConfig.SyncedEntries
         .Select((entry, index) => (entry.Key, index)).ToDictionary(pair => pair.Key, pair => pair.index);
-    private static readonly bool[] IsBoolEntry = ThingsModConfig.Entries
+    private static readonly bool[] IsBoolEntry = ThingsModConfig.SyncedEntries
         .Select(entry => entry.Default is bool).ToArray();
 
     public static bool IsActive => _service is not null;
@@ -33,7 +33,7 @@ public static class MultiplayerConfig
         ThingsModConfig.LocalChanged += OnLocalChanged;
     }
 
-    public static bool CanEdit(string key) => !IsActive ||
+    public static bool CanEdit(string key) => ThingsModConfig.IsLocalOnly(key) || !IsActive ||
         IsHost && (!IsLocked || key == ThingsModConfig.FeatureCustomBgmEnabled);
 
     public static bool TryGetBoolOverride(string key, out bool value)
@@ -176,16 +176,26 @@ public static class MultiplayerConfig
         if (ReferenceEquals(service, _service)) Clear();
     }
 
+    private static int[] CaptureSyncedHostValues(bool preserveLockedGameplay)
+    {
+        int[] values = preserveLockedGameplay && _snapshot is { Locked: true } old
+            ? (int[])old.Values.Clone()
+            : ThingsModConfig.SyncedEntries
+                .Select(entry => Convert.ToInt32(ThingsModConfig.GetLocalValue(entry.Key)))
+                .ToArray();
+        values[Indices[ThingsModConfig.FeatureCustomBgmEnabled]] =
+            Convert.ToInt32(ThingsModConfig.GetLocalValue(ThingsModConfig.FeatureCustomBgmEnabled));
+        return values;
+    }
+
     private static void CaptureHost(
         bool locked,
         GameMode gameMode = GameMode.None,
-        bool disableDepthsPity = false)
+        bool disableDepthsPity = false,
+        int[]? precomputedValues = null)
     {
         bool wasLocked = _snapshot is { Locked: true };
-        int[] values = _snapshot is { Locked: true } old ? (int[])old.Values.Clone() :
-            ThingsModConfig.Entries.Select(entry => Convert.ToInt32(ThingsModConfig.GetLocalValue(entry.Key))).ToArray();
-        values[Indices[ThingsModConfig.FeatureCustomBgmEnabled]] =
-            Convert.ToInt32(ThingsModConfig.GetLocalValue(ThingsModConfig.FeatureCustomBgmEnabled));
+        int[] values = precomputedValues ?? CaptureSyncedHostValues(preserveLockedGameplay: wasLocked);
         uint revision = (_snapshot?.Revision ?? 0) + 1;
         if (!wasLocked)
         {
@@ -210,7 +220,10 @@ public static class MultiplayerConfig
     {
         if (!IsHost) return;
         bool wasLocked = IsLocked;
-        CaptureHost(wasLocked, _boundGameMode);
+        int[] nextValues = CaptureSyncedHostValues(preserveLockedGameplay: wasLocked);
+        if (_snapshot is { Values: { } currentValues } && currentValues.AsSpan().SequenceEqual(nextValues))
+            return;
+        CaptureHost(wasLocked, _boundGameMode, precomputedValues: nextValues);
         Broadcast(includeDepthsPity: !wasLocked);
     }
 

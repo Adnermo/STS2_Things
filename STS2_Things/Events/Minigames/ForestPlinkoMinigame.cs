@@ -110,6 +110,7 @@ public sealed class ForestPlinkoMinigame
     private float _accumulator;
     private float _dropElapsed;
     private bool _relicAwarded;
+    private bool _isFastForwarding;
 
     public Player Owner { get; }
     public int MaxDrops { get; }
@@ -139,6 +140,11 @@ public sealed class ForestPlinkoMinigame
     public Task<ThingsForestPlinkoOutcome> CompletionTask => _completion.Task;
 
     public event Action? StateChanged;
+    public event Action<int>? SlotSelected;
+    public event Action? SeedDropped;
+    public event Action? WallOrRibHit;
+    public event Action<bool>? PegHit;
+    public event Action<PlinkoBinKind>? BinLanded;
 
     public ForestPlinkoMinigame(Player owner, Rng rng, int maxDrops)
     {
@@ -197,6 +203,7 @@ public sealed class ForestPlinkoMinigame
         if (SelectedSlot == clamped)
             return;
         SelectedSlot = clamped;
+        SlotSelected?.Invoke(SelectedSlot);
         StateChanged?.Invoke();
     }
 
@@ -226,6 +233,7 @@ public sealed class ForestPlinkoMinigame
 
         LastFeedbackKey = "THINGS_FOREST_PLINKO.ui.statusDropping";
         LastFeedbackValue = 0;
+        SeedDropped?.Invoke();
         StateChanged?.Invoke();
         return true;
     }
@@ -244,11 +252,19 @@ public sealed class ForestPlinkoMinigame
 
     public void StepUntilBallLands(int maxTicks = 900)
     {
-        for (int i = 0; i < maxTicks; i++)
+        _isFastForwarding = true;
+        try
         {
-            StepFixed(FixedStepDt);
-            if (!ActiveBall.Active)
-                break;
+            for (int i = 0; i < maxTicks; i++)
+            {
+                StepFixed(FixedStepDt);
+                if (!ActiveBall.Active)
+                    break;
+            }
+        }
+        finally
+        {
+            _isFastForwarding = false;
         }
     }
 
@@ -286,11 +302,15 @@ public sealed class ForestPlinkoMinigame
             {
                 ActiveBall.X = BallRadius + 8f;
                 ActiveBall.Vx = MathF.Abs(ActiveBall.Vx) * 0.65f + 24f;
+                if (!_isFastForwarding)
+                    WallOrRibHit?.Invoke();
             }
             else if (ActiveBall.X > BoardWidth - BallRadius - 8f)
             {
                 ActiveBall.X = BoardWidth - BallRadius - 8f;
                 ActiveBall.Vx = -MathF.Abs(ActiveBall.Vx) * 0.65f - 24f;
+                if (!_isFastForwarding)
+                    WallOrRibHit?.Invoke();
             }
 
             // Peg & bonus glow-shroom bumper circle collisions
@@ -340,6 +360,8 @@ public sealed class ForestPlinkoMinigame
                 }
 
                 peg.Flash = 1.0f;
+                if (!_isFastForwarding)
+                    PegHit?.Invoke(peg.IsBumper);
                 if (peg.IsBumper && !ActiveBall.HitBumperThisDrop)
                 {
                     ActiveBall.HitBumperThisDrop = true;
@@ -363,6 +385,8 @@ public sealed class ForestPlinkoMinigame
                         float sign = distX >= 0f ? 1f : -1f;
                         ActiveBall.X = divX + sign * (BallRadius + 3.2f);
                         ActiveBall.Vx = sign * MathF.Max(18f, MathF.Abs(ActiveBall.Vx) * 0.45f);
+                        if (!_isFastForwarding)
+                            WallOrRibHit?.Invoke();
                     }
                 }
             }
@@ -390,8 +414,9 @@ public sealed class ForestPlinkoMinigame
 
     private void ResolveBinLanding(PlinkoBin bin)
     {
+        PlinkoBinKind awardedKind = bin.Kind;
         bin.Flash = 1.0f;
-        switch (bin.Kind)
+        switch (awardedKind)
         {
             case PlinkoBinKind.CommonRelic:
                 CollectedCommonRelics++;
@@ -461,6 +486,8 @@ public sealed class ForestPlinkoMinigame
         if (DropsRemaining <= 0)
             IsComplete = true;
 
+        if (!_isFastForwarding)
+            BinLanded?.Invoke(awardedKind);
         StateChanged?.Invoke();
     }
 

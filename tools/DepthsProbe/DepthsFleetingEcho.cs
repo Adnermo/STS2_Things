@@ -18,6 +18,7 @@ public partial class DepthsProbeNode
     private async Task VerifyFleetingEcho(bool render = true)
     {
         await VerifyFleetingEchoIndirectDamage();
+        await VerifyFleetingEchoDoom();
         foreach (int count in new[] { 1, 4 })
         foreach (int asc in new[] { 0, 20 })
         {
@@ -63,7 +64,7 @@ public partial class DepthsProbeNode
             b = await StrongBattle(ModelDb.Encounter<ThingsFleetingEchoWeak>(), count, asc, "echo-timer-"+count+"-"+asc);
             echo = b.Monster<ThingsFleetingEcho>();target = echo.Creature;
             foreach (var p in b.Players) { p.Creature.SetMaxHpInternal(10000); p.Creature.SetCurrentHpInternal(10000); }
-            int[] expected = asc == 0 ? [22,25,29,32,36] : [25,29,32,36,40];
+            int[] expected = asc == 0 ? [22,25,29,32,36] : [29,33,37,41,46];
             for (int phase = 0; phase < 5; phase++)
             {
                 int hp = b.Players[0].Creature.CurrentHp;
@@ -189,6 +190,63 @@ public partial class DepthsProbeNode
         Assert(echo.IsDead && poisonOwner.Block == 0, "Native Block gain still stops when the last enemy dies.");
         DeactivateSyntheticCombat();
         GD.Print("PASS Fleeting Echo indirect damage: Lightning passive/evoke, native Poison ticks, separate appliers, Thorns, overkill.");
+    }
+
+    private async Task VerifyFleetingEchoDoom()
+    {
+        var battle = await StrongBattle(ModelDb.Encounter<ThingsFleetingEchoWeak>(), 4, seed: "echo-doom");
+        var echo = battle.Monster<ThingsFleetingEcho>().Creature;
+        var p1 = battle.Players[0].Creature;
+        var p2 = battle.Players[1].Creature;
+        var bystander1 = battle.Players[2].Creature;
+        var bystander2 = battle.Players[3].Creature;
+
+        await PowerCmd.Apply<DoomPower>(Choice, echo, 13, p1, null);
+        Assert(echo.GetPowerAmount<DoomPower>() == 13 && p1.Block == 13 && p2.Block == 0 && bystander1.Block == 0 && bystander2.Block == 0,
+            $"First Doom application must grant equal Block only to applier. p1={p1.Block}, p2={p2.Block}, doom={echo.GetPowerAmount<DoomPower>()}");
+
+        await PowerCmd.Apply<DoomPower>(Choice, echo, 7, p2, null);
+        Assert(echo.GetPowerAmount<DoomPower>() == 20 && p1.Block == 13 && p2.Block == 7 && bystander1.Block == 0 && bystander2.Block == 0,
+            $"Stacking Doom must grant equal Block only to second applier. p1={p1.Block}, p2={p2.Block}, doom={echo.GetPowerAmount<DoomPower>()}");
+
+        await PowerCmd.Apply<DexterityPower>(Choice, p1, 10, p1, null);
+        await PowerCmd.Apply<DoomPower>(Choice, echo, 5, p1, null);
+        Assert(echo.GetPowerAmount<DoomPower>() == 25 && p1.Block == 18,
+            $"Doom Block conversion must ignore Dexterity. p1={p1.Block}");
+        await PowerCmd.Remove<DexterityPower>(p1);
+
+        await PowerCmd.Apply<ArtifactPower>(Choice, echo, 1, echo, null);
+        int artifactBefore = echo.GetPowerAmount<ArtifactPower>();
+        Assert(artifactBefore > 0, "Artifact must be applied to Fleeting Echo before testing Doom negation.");
+        await PowerCmd.Apply<DoomPower>(Choice, echo, 12, p2, null);
+        Assert(echo.GetPowerAmount<DoomPower>() == 25 && echo.GetPowerAmount<ArtifactPower>() == artifactBefore - 1 && p2.Block == 7,
+            $"Doom negated by Artifact must grant no Block. p2={p2.Block}, doom={echo.GetPowerAmount<DoomPower>()}, artifact={echo.GetPowerAmount<ArtifactPower>()}");
+        await PowerCmd.Remove<ArtifactPower>(echo);
+
+        var pet = battle.State.CreateCreature(ModelDb.Monster<MegaCrit.Sts2.Core.Models.Monsters.Osty>().ToMutable(), CombatSide.Player, null);
+        pet.PetOwner = battle.Players[0];
+        battle.State.AddCreature(pet);
+        await PowerCmd.Apply<DoomPower>(Choice, echo, 6, pet, null);
+        Assert(echo.GetPowerAmount<DoomPower>() == 31 && p1.Block == 24 && pet.Block == 0,
+            $"Doom applied by a pet must grant Block to its owning player. p1={p1.Block}, pet={pet.Block}");
+
+        await PowerCmd.Apply<DoomPower>(Choice, echo, 4, null, null);
+        Assert(echo.GetPowerAmount<DoomPower>() == 35 && p1.Block == 24 && p2.Block == 7 && bystander1.Block == 0 && bystander2.Block == 0,
+            "Unattributed Doom must grant no Block.");
+
+        var doom = echo.GetPower<DoomPower>()!;
+        await PowerCmd.ModifyAmount(Choice, doom, -3, p1, null);
+        Assert(echo.GetPowerAmount<DoomPower>() == 32 && p1.Block == 24,
+            "Reducing Doom stacks must grant no Block.");
+
+        var sentinel = battle.State.CreateCreature(ModelDb.Monster<ThingsCrystalSnail>().ToMutable(), CombatSide.Enemy, "sentinel");
+        battle.State.AddCreature(sentinel);
+        await PowerCmd.Apply<DoomPower>(Choice, sentinel, 9, bystander1, null);
+        Assert(sentinel.GetPowerAmount<DoomPower>() == 9 && bystander1.Block == 0,
+            "Doom applied to another enemy must not trigger Fleeting Echo's Borrowed Shadow.");
+
+        DeactivateSyntheticCombat();
+        GD.Print("PASS Fleeting Echo Doom: initial/stacking Doom, per-player Block, unpowered (no Dexterity), Artifact negation, pet owner, unattributed/negative/other-enemy isolation.");
     }
 
     private async Task RenderFleetingEcho()

@@ -1,3 +1,4 @@
+using System.Reflection;
 using BaseLib.Config;
 using BaseLib.Config.UI;
 using Godot;
@@ -6,358 +7,265 @@ using MegaCrit.Sts2.Core.Localization;
 namespace STS2_Things.BaseLibBridge;
 
 /// <summary>
-/// BaseLib 配置页（可选集成，非前置依赖）。
+/// BaseLib 左侧模组列表中的《尖塔：琐事》启动器页（可选集成，非前置依赖）。
 ///
-/// 约束（BaseLib SimpleModConfig）：仅 static 属性；bool -> 复选框；文件为
-/// <c>user://mod_configs/STS2_Things.cfg</c>（根命名空间推导）——与本模组独立模式、
-/// RitsuLib 互操作入口共用同一份配置。
-///
-/// 键名必须与 <c>STS2_Things.Config.ThingsModConfig</c> 的键常量逐字一致
-/// （verify_project.py 校验）。强制冲突：同一 ACT Boss 槽位最多一个强制项，
-/// 本类用 [ConfigVisibleIf] 隐藏已被占用的强制开关；权威裁决仍在主模组
-/// ThingsModConfig.Load/SetValue 中执行（先到先得 + 降级 + 警告）。
+/// 直接继承 <see cref="ModConfig"/> 且不声明任何 static 配置属性：
+///   - BaseLib 不持有重复配置字段，也不会覆盖写入 <c>user://mod_configs/STS2_Things.cfg</c>；
+///   - RitsuLib 的 BaseLibMirrorSource 因 0 属性（外加主模组 DisableSources 元数据）自动跳过镜像；
+///   - 在 BaseLib 左侧列表显式点击本项时，由 <see cref="BridgeEntry"/> 的 Harmony Postfix 直接跳转到
+///     主模组统一可视化配置页；此处的原生启动卡片用于返回回退与状态概览展示。
 /// </summary>
-public sealed class ThingsBaseLibConfig : SimpleModConfig
+public sealed class ThingsBaseLibConfig : ModConfig
 {
-    private readonly List<(Control Control, string Key, Control.MouseFilterEnum Mouse, Control.FocusModeEnum Focus)> _access = [];
+    private const string Table = "settings_ui";
+    private const string MainAssemblyName = "STS2_Things";
+    private const string ConfigTypeName = "STS2_Things.Config.ThingsModConfig";
+    private const string HoverTipTexPath = "res://images/ui/hover_tip.png";
+    private const string TinyNinePatchTexPath = "res://images/ui/tiny_nine_patch.png";
+
+    private static EventInfo? _configChangedEvent;
+    private static bool _configChangedEventResolved;
+
+    public override bool VisibleInModList() => true;
 
     public override void SetupConfigUI(Control optionContainer)
     {
-        _access.Clear();
-        optionContainer.AddChild(new Label
+        var card = new PanelContainer
         {
-            Text = new LocString("settings_ui", "STS2_THINGS-MULTIPLAYER_POLICY").GetFormattedText(),
-            AutowrapMode = TextServer.AutowrapMode.WordSmart,
-        });
-        base.SetupConfigUI(optionContainer);
-        void Remember(Node node, string key)
+            Name = "ThingsVisualConfigLauncherCard",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Pass,
+        };
+        card.AddThemeStyleboxOverride("panel", CreateHoverTipPanelStyle(padH: 32f, padV: 26f));
+
+        var layout = new VBoxContainer
         {
-            if (node is Control control) _access.Add((control, key, control.MouseFilter, control.FocusMode));
-            foreach (Node child in node.GetChildren()) Remember(child, key);
+            Name = "LauncherLayout",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Pass,
+        };
+        layout.AddThemeConstantOverride("separation", 16);
+        card.AddChild(layout);
+
+        RichTextLabel titleLabel = CreatePlainLabel(
+            Localize("THINGS_CFG_LAUNCHER_TITLE", "STS2 Things Visual Config"),
+            fontSize: 32,
+            color: new Color(0.96f, 0.86f, 0.56f, 1f),
+            bold: true);
+        layout.AddChild(titleLabel);
+
+        layout.AddChild(CreateDividerControl());
+
+        RichTextLabel descLabel = CreatePlainLabel(
+            Localize(
+                "THINGS_CFG_LAUNCHER_DESC",
+                "All STS2 Things toggles, boss map icon grid, encounter spawn-weight & stat tuning, relic/potion toggles, and event art probability bars live in the dedicated visual config screen."),
+            fontSize: 22,
+            color: new Color(0.92f, 0.89f, 0.82f, 1f),
+            bold: false);
+        layout.AddChild(descLabel);
+
+        string summaryText = BridgeEntry.GetSummaryText();
+        var summaryBox = new PanelContainer
+        {
+            Name = "SummaryPanel",
+            Visible = !string.IsNullOrWhiteSpace(summaryText),
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        summaryBox.AddThemeStyleboxOverride("panel", CreateTinyNinePatchStyle(
+            tint: new Color(0.08f, 0.14f, 0.18f, 0.90f),
+            padH: 18f,
+            padV: 10f,
+            margin: 12f));
+
+        RichTextLabel summaryLabel = CreatePlainLabel(
+            summaryText,
+            fontSize: 20,
+            color: new Color(0.76f, 0.90f, 0.92f, 1f),
+            bold: false);
+        summaryBox.AddChild(summaryLabel);
+        layout.AddChild(summaryBox);
+
+        void RefreshSummary()
+        {
+            if (!GodotObject.IsInstanceValid(summaryBox) || !GodotObject.IsInstanceValid(summaryLabel))
+                return;
+
+            string latest = BridgeEntry.GetSummaryText();
+            summaryBox.Visible = !string.IsNullOrWhiteSpace(latest);
+            if (summaryBox.Visible)
+                summaryLabel.Text = latest;
         }
-        void Visit(Node node)
+
+        card.VisibilityChanged += () =>
         {
-            if (node is NConfigOptionRow row) Remember(row.SettingControl, row.Name.ToString());
-            else if (node.Name == "ResetDefaultsButton") Remember(node, nameof(BossOnlyModBosses));
-            else foreach (Node child in node.GetChildren()) Visit(child);
+            if (GodotObject.IsInstanceValid(card) && card.IsVisibleInTree())
+                RefreshSummary();
+        };
+
+        EventInfo? changedEvent = ResolveConfigChangedEvent();
+        Action? onConfigChanged = null;
+        if (changedEvent is not null)
+        {
+            onConfigChanged = () =>
+            {
+                if (GodotObject.IsInstanceValid(card) && card.IsInsideTree())
+                    Callable.From(RefreshSummary).CallDeferred();
+            };
+            try
+            {
+                changedEvent.AddEventHandler(null, onConfigChanged);
+            }
+            catch (Exception)
+            {
+                onConfigChanged = null;
+            }
         }
-        Visit(optionContainer);
-        RefreshSessionAccess();
+
+        card.TreeExiting += () =>
+        {
+            if (changedEvent is not null && onConfigChanged is not null)
+            {
+                try
+                {
+                    changedEvent.RemoveEventHandler(null, onConfigChanged);
+                }
+                catch (Exception)
+                {
+                    // Ignore teardown errors cleanly.
+                }
+                onConfigChanged = null;
+            }
+        };
+
+        var buttonHolder = new MarginContainer
+        {
+            Name = "LaunchButtonHolder",
+            SizeFlagsHorizontal = Control.SizeFlags.ExpandFill,
+            MouseFilter = Control.MouseFilterEnum.Pass,
+        };
+        buttonHolder.AddThemeConstantOverride("margin_top", 8);
+        buttonHolder.AddThemeConstantOverride("margin_bottom", 8);
+
+        NConfigButton launchButton = CreateRawButtonControl(
+            Localize("THINGS_CFG_LAUNCHER_BUTTON", "Open STS2 Things Config"),
+            () => BridgeEntry.OpenVisualConfig());
+        launchButton.Name = "OpenVisualConfigButton";
+        launchButton.CustomMinimumSize = new Vector2(420f, 68f);
+        launchButton.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
+        buttonHolder.AddChild(launchButton);
+        layout.AddChild(buttonHolder);
+
+        layout.AddChild(CreateDividerControl());
+
+        RichTextLabel policyLabel = CreatePlainLabel(
+            Localize(
+                "STS2_THINGS-MULTIPLAYER_POLICY",
+                "Multiplayer settings follow the host. Gameplay locks when the run starts; the host can still change music. Leaving restores your preferences."),
+            fontSize: 19,
+            color: new Color(0.84f, 0.80f, 0.72f, 0.90f),
+            bold: false);
+        layout.AddChild(policyLabel);
+
+        optionContainer.AddChild(card);
     }
 
-    public void RefreshSessionAccess()
+    private static RichTextLabel CreatePlainLabel(string text, int fontSize, Color color, bool bold)
     {
-        foreach (var (control, key, mouse, focus) in _access)
+        RichTextLabel label = CreateRawLabelControl(text, fontSize);
+        label.BbcodeEnabled = false;
+        label.FitContent = true;
+        label.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        label.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        label.AddThemeColorOverride("default_color", color);
+        if (bold)
         {
-            if (!GodotObject.IsInstanceValid(control)) continue;
-            bool editable = BridgeEntry.CanEdit(key);
-            control.MouseFilter = editable ? mouse : Control.MouseFilterEnum.Ignore;
-            control.FocusMode = editable ? focus : Control.FocusModeEnum.None;
-            control.ProcessMode = editable ? Node.ProcessModeEnum.Inherit : Node.ProcessModeEnum.Disabled;
-            control.SelfModulate = editable ? Colors.White : new Color(1, 1, 1, 0.45f);
+            Font? boldFont = label.GetThemeFont("bold_font");
+            if (boldFont is not null)
+                label.AddThemeFontOverride("normal_font", boldFont);
         }
+
+        return label;
     }
 
-    [ConfigSection("Audio")]
-    [ConfigHoverTip]
-    public static bool FeatureCustomBgmEnabled { get; set; } = true;
-
-    [ConfigSection("Acts")]
-    [ConfigHoverTip]
-    public static bool FeatureGuaranteedDepthsEnabled { get; set; }
-
-    // ---- 遭遇战：Boss ----
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    public static bool BossOnlyModBosses { get; set; }
-
-    [ConfigSection("Bosses")]
-    public static bool BossOriginFogmogEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceOriginFogmog))]
-    public static bool BossOriginFogmogForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossOriginFogmogWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Bosses")]
-    public static bool BossScaleBeetleEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceScaleBeetle))]
-    public static bool BossScaleBeetleForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossScaleBeetleWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Bosses")]
-    public static bool BossGravetideSlugEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceGravetideSlug))]
-    public static bool BossGravetideSlugForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossGravetideSlugWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Bosses")]
-    public static bool BossTheLegacyEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceTheLegacy))]
-    public static bool BossTheLegacyForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossTheLegacyWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Bosses")]
-    public static bool BossBowlbugProgenitorEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceBowlbugProgenitor))]
-    public static bool BossBowlbugProgenitorForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossBowlbugProgenitorWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Bosses")]
-    public static bool BossCaveGodEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceCaveGod))]
-    public static bool BossCaveGodForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossCaveGodWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Bosses")]
-    public static bool BossHumanFaceTowerEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceHumanFaceTower))]
-    public static bool BossHumanFaceTowerForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossHumanFaceTowerWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Bosses")]
-    public static bool BossAbyssalInkmawEnabled { get; set; } = true;
-
-    [ConfigSection("Bosses")]
-    [ConfigVisibleIf(nameof(CanForceAbyssalInkmaw))]
-    public static bool BossAbyssalInkmawForced { get; set; }
-
-    [ConfigSection("Bosses")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int BossAbyssalInkmawWeightPercent { get; set; } = 100;
-
-    // ---- 遭遇战：其他 ----
-
-    [ConfigSection("Other Encounters")]
-    public static bool EncounterSoulRoesEnabled { get; set; } = true;
-
-    [ConfigSection("Other Encounters")]
-    [ConfigHoverTip]
-    [ConfigSlider(0, 1000, 10, Format = "{0}%")]
-    public static int EncounterSoulRoesWeightPercent { get; set; } = 100;
-
-    [ConfigSection("Other Encounters")]
-    public static bool EncounterQuirkyHopperEnabled { get; set; } = true;
-
-    // ---- 事件 ----
-
-    [ConfigSection("Events")]
-    public static bool EventRobberyFakeMerchantEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventBackroomsEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventMedusaEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventCuttingItCloseEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventRealityAlignedHousesEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventShadowCloakroomEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventEchoingWellEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventPoliteMawEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventMycelialBankEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventUnlitFireEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventRelicWorkshopEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventPotionTastingEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventNarrowGateEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventBitingChestEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventCrowdedWardEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventReturnsCounterEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventHotWaxBoxEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventWarmRoyalCellEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventSpliceBoothEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventGildedPressEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventCrookedCounterweightEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventAntSortingTableEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventGrudgeVendingMachineEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventBlindCrabInkwellEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventChronometerRigEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventSilveredGalleryEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventCrackedBrazierEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventSiltWinchEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventBilgeMinesEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventMossRuneLoomEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventClamClawEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventForestPlinkoEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventBronzeCauldronEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventLendingVineEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventOverstuffedBroodEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventScalesOfVanityEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventWallCrackLedgerEnabled { get; set; } = true;
-
-    [ConfigSection("Events")]
-    public static bool EventSpikedDoorEnabled { get; set; } = true;
-
-    // ---- 卡牌 ----
-
-    [ConfigSection("Cards")]
-    [ConfigHoverTip]
-    public static bool CardsEnabled { get; set; } = true;
-
-    [ConfigSection("Cards")]
-    [ConfigVisibleIf(nameof(AreCustomCardsEnabled))]
-    public static bool CardCollisionEnabled { get; set; } = true;
-
-    [ConfigSection("Cards")]
-    [ConfigVisibleIf(nameof(AreCustomCardsEnabled))]
-    public static bool CardReuseEnabled { get; set; } = true;
-
-    [ConfigSection("Cards")]
-    [ConfigVisibleIf(nameof(AreCustomCardsEnabled))]
-    public static bool CardSoulfyshDiseaseEnabled { get; set; } = true;
-
-    [ConfigSection("Cards")]
-    [ConfigVisibleIf(nameof(AreCustomCardsEnabled))]
-    public static bool CardRecallEnabled { get; set; } = true;
-
-    [ConfigSection("Cards")]
-    [ConfigVisibleIf(nameof(AreCustomCardsEnabled))]
-    public static bool CardPackUpEnabled { get; set; } = true;
-
-    // ---- 商人猜拳 ----
-
-    [ConfigSection("Merchant Bargain")]
-    public static bool FeatureMerchantBargainEnabled { get; set; } = true;
-
-    // ---- 涅奥起始遗物 ----
-
-    [ConfigSection("Neow Starting Relics")]
-    public static bool NeowRelicCurseRemoverEnabled { get; set; } = true;
-
-    [ConfigSection("Neow Starting Relics")]
-    public static bool NeowRelicWhiteFlagEnabled { get; set; } = true;
-
-    [ConfigSection("Neow Starting Relics")]
-    public static bool NeowRelicMagicGloveEnabled { get; set; } = true;
-
-    [ConfigSection("Stability")]
-    [ConfigHoverTip]
-    public static bool FeatureDefensiveEngineGuardsEnabled { get; set; } = true;
-
-    public static bool AreCustomCardsEnabled() => CardsEnabled;
-
-    public static bool CanForceOriginFogmog() => !BossScaleBeetleForced;
-
-    public static bool CanForceScaleBeetle() => !BossOriginFogmogForced;
-
-    public static bool CanForceGravetideSlug() => !BossTheLegacyForced;
-
-    public static bool CanForceTheLegacy() => !BossGravetideSlugForced;
-
-    public static bool CanForceBowlbugProgenitor() => !BossCaveGodForced;
-
-    public static bool CanForceCaveGod() => !BossBowlbugProgenitorForced;
-
-    public static bool CanForceHumanFaceTower() => !BossAbyssalInkmawForced;
-
-    public static bool CanForceAbyssalInkmaw() => !BossHumanFaceTowerForced;
+    private static StyleBoxTexture CreateHoverTipPanelStyle(float padH, float padV)
+    {
+        return new StyleBoxTexture
+        {
+            Texture = TryLoadTexture(HoverTipTexPath),
+            TextureMarginLeft = 48f,
+            TextureMarginTop = 36f,
+            TextureMarginRight = 64f,
+            TextureMarginBottom = 28f,
+            AxisStretchHorizontal = StyleBoxTexture.AxisStretchMode.Tile,
+            AxisStretchVertical = StyleBoxTexture.AxisStretchMode.Tile,
+            ContentMarginLeft = padH,
+            ContentMarginRight = padH,
+            ContentMarginTop = padV,
+            ContentMarginBottom = padV,
+            ModulateColor = Colors.White,
+        };
+    }
+
+    private static StyleBoxTexture CreateTinyNinePatchStyle(Color tint, float padH, float padV, float margin)
+    {
+        return new StyleBoxTexture
+        {
+            Texture = TryLoadTexture(TinyNinePatchTexPath),
+            TextureMarginLeft = margin,
+            TextureMarginTop = margin,
+            TextureMarginRight = margin,
+            TextureMarginBottom = margin,
+            ContentMarginLeft = padH,
+            ContentMarginRight = padH,
+            ContentMarginTop = padV,
+            ContentMarginBottom = padV,
+            ModulateColor = tint,
+        };
+    }
+
+    private static Texture2D? TryLoadTexture(string path)
+    {
+        try
+        {
+            if (ResourceLoader.Exists(path))
+                return ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse);
+        }
+        catch (Exception)
+        {
+            // Ignore missing resources cleanly.
+        }
+
+        return null;
+    }
+
+    private static EventInfo? ResolveConfigChangedEvent()
+    {
+        if (_configChangedEventResolved)
+            return _configChangedEvent;
+
+        try
+        {
+            Type? configType = AppDomain.CurrentDomain.GetAssemblies()
+                .Where(assembly => assembly.GetName().Name == MainAssemblyName)
+                .Select(assembly => assembly.GetType(ConfigTypeName, throwOnError: false))
+                .FirstOrDefault(type => type is not null);
+            _configChangedEvent = configType?.GetEvent("Changed", BindingFlags.Public | BindingFlags.Static);
+            if (_configChangedEvent is not null)
+                _configChangedEventResolved = true;
+        }
+        catch (Exception)
+        {
+            // Best-effort reflection subscription; VisibilityChanged refresh still runs.
+        }
+
+        return _configChangedEvent;
+    }
+
+    private static string Localize(string key, string fallback)
+    {
+        LocString? loc = LocString.GetIfExists(Table, key);
+        return loc?.GetFormattedText() ?? fallback;
+    }
 }

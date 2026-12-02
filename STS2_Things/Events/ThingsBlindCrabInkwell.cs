@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Models.Enchantments;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
@@ -50,6 +51,9 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "SOAK", "REWRITE", "RINSE");
+
+    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
+        base.GetAssetPaths(runState).Concat(ThingsSfx.BlindCrabInkwellAssetPaths).Distinct();
 
     // Inky reads cardPlay.Target unless TargetType == AllEnemies, so exclude RandomEnemy/Self/Ally cards.
     private static bool IsInkyCandidate(CardModel? card) =>
@@ -127,13 +131,15 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
             return;
         }
 
-        CardModel? selected = (await CardSelectCmd.FromDeckForEnchantment(
+        CardModel? selected = await ThingsEventHelpers.SelectCardForEnchantmentAsync<Inky>(
             player,
-            ModelDb.Enchantment<Inky>(),
-            1,
+            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.soakPrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
             IsInkyCandidate,
-            new CardSelectorPrefs(L10NLookup($"{Id.Entry}.soakPrompt"), 0, 1) { Cancelable = true }))
-            .FirstOrDefault();
+            InkyWeakAmount);
 
         if (selected == null || player.Creature.IsDead ||
             !player.Deck.Cards.Contains(selected) || !IsInkyCandidate(selected))
@@ -142,6 +148,7 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(player, ThingsSfx.InkmawInkDrench);
         await CreatureCmd.Damage(
             new ThrowingPlayerChoiceContext(),
             player.Creature,
@@ -189,6 +196,7 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(player, ThingsSfx.CardInkWash);
         CardModel replacement = CardFactory.CreateRandomCardForTransform(
             selected,
             GetColorlessTransformPool(player, selected),
@@ -202,6 +210,7 @@ public sealed class ThingsBlindCrabInkwell : ThingsEventModel
     {
         if (!BeginSettlement())
             return;
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.InkmawInkWash);
         await CreatureCmd.Heal(EventOwner.Creature, RinseHeal);
         Finish("RINSE.description");
     }

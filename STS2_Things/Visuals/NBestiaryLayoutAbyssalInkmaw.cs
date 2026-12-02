@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Nodes.Screens.Bestiary;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
+using STS2_Things.Audio;
 using STS2_Things.Monsters;
 using static STS2_Things.Platform.Sts2VersionSeam;
 
@@ -518,7 +519,17 @@ public sealed partial class NBestiaryLayoutAbyssalInkmaw : NBestiaryLayout
         {
             SetTrackImmediate(state, "die", loop: false, ActionTrack, mix: 0.08f);
         }
-        PlayFmodSfx(_activeModel?.DeathSfx);
+        string? deathSfx = _activeModel?.DeathSfx;
+        if (!string.IsNullOrEmpty(deathSfx) &&
+            deathSfx.Contains("gravetide_slug", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!TestMode.IsOn)
+                NativeSfxPlayer.Play("res://sfx/gravetide_slug/gravetide_slug_die", volumeDb: 6f, allowCombatEnding: true);
+        }
+        else
+        {
+            PlayFmodSfx(deathSfx);
+        }
         return Task.CompletedTask;
     }
 

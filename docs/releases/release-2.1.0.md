@@ -1,0 +1,54 @@
+# 尖塔：琐事 2.1.0 / STS2 Things 2.1.0
+
+- **新增 21 瓶原创自制药水（9 通用 + 12 职业专属）**：
+  - 新增 9 瓶通用药水（封蜡、瓷封、棱镜药瓶、炉边酿、余烬罐、筛滤补剂、水银滴、共鸣茶壶、负熵剂）以及铁甲战士、静默猎手、故障机器人、亡灵契约师、储君 5 大职业共 12 瓶专属药水。
+  - 全套绘制原版风格药水图标与描边，接入原版药水池、药水实验室图鉴、「药水试饮会」与「记仇的贩卖机」事件；配套「瓷封」破盾瞬间触发格挡承伤补丁、「水银滴」与「共鸣茶壶」专属能力，并支持全局与单瓶独立开关。
+- **全新零依赖原生可视化模组配置页 & 怪物数值倍率调参**：
+  - 在游戏原生设置界面直接内置「尖塔：琐事（模组配置）」可视化配置页（BaseLib / RitsuLib 桥接统一升级为快捷入口，彻底消除多库镜像与配置覆盖冲突）。
+  - 支持 Boss 地图图标网格、全部 8 位 Boss 与 22 组遭遇（含深处全 20 遭遇与怪癖草蜢）的独立开关、权重（`0%–1000%`）及 **综合数值倍率（`50%–300%`，同步缩放生命、伤害与格挡，多人联机确定性同步）**。
+  - 支持全部 38 个事件独立开关、权重调整与各幕实时出现率预估；多人配置同步协议升级至 v3，支持本地独占配置项与一键重置默认。
+- **移动端 / 触屏模式 & 暂停菜单一键反馈**：
+  - 新增本地独占开关「**移动端模式**」，优化长按调参、固定悬停说明与防滚动误触。
+  - 全部 5 款联机小游戏（古林落籽盘、蚌口夹珍、暗渠货栅、古藤刻痕盘、铜鼎争宝）完整适配触屏操控界面与专属引导文案。
+  - 暂停菜单新增「**琐事·反馈 Bug / 重试反馈**」按钮，自动预选模组反馈分类，并升级诊断记录为分块有界快照。
+- **38 个跨章节事件全量文案重修 & 交互软锁修复**：
+  - 对照原版 `v0.114.0` 事件叙事风格全量重修全部 38 个事件的中英剧情描述与战败文案，去除生硬书面腔与多余旁白吐槽，保持原版干练克制的叙事质感。
+  - 修复 7 个附魔事件（镀金印台、兵蚁分拣台、打翻的盲蟹墨缸、歪掉的砝码秤、回声井、美杜莎、过载接线亭）在单合法目标时跳过预览及取消后确认 0 张牌的软锁问题，并明确「漏墨的镀金印台」附魔仅限攻击牌或技能牌。
+  - 加固小游戏与事件发奖前的活跃奖励槽位校验（防止中途退出导致越界崩溃），支持联机断线重连后清除断线标记。
+- **虹彩史莱姆死亡分裂重做 & 深处高进阶数值强化**：
+  - **虹彩史莱姆重做**：移除 50% 生命打断分裂，改为**死亡时触发分裂**（按死亡父体最大生命的一半生成两只子史莱姆，且不再因末日提前消失）。
+  - 上调深处 15+ 种怪物的高进阶（Tough/Deadly）数值与动态文案；修复「借影」能力使其正确响应末日（Doom）并为施加者提供格挡。
+- **美术、地图与音效全面打磨**：
+  - 全部 15 件旧事件遗物按原版无黑线手绘风格重绘；更新 3 张职业卡面（碰撞、复用、召回）及墓潮蛞蝓、放缩巨甲虫 Boss 地图图标。
+  - 为密林、暗港、巢穴、深处、荣耀 5 个章节启用分章节手绘干笔风「岔路锁」节点图标与白边遮罩；调整横路费用为 **`50 / 75 / 100` 金币**，修复已相邻节点重复生成多余横路的问题。
+  - 为 5 款小游戏、商人猜拳及 7 个事件接入全套自定义音效与预加载，补全多只怪物受击/死亡及图鉴音效，修复高音量设置下的音频增益截断问题；修复渊墨巨蛸战斗背景水体竖直接缝。
+- **愚人箭全怪物适配 & 关键跨 Mod 兼容性修复**：
+  - 为 35 套现有怪物 `.spjson` 补全原生 `ARROW_HIT` 骨骼锚点，修复非等比缩放/翻转剪切、水晶/岩壳蜗牛壳体遮挡、以及活体巨岩、渊墨巨蛸（含破地触手迁移）与人面塔四面插箭定位。
+  - **跨 Mod 启动兼容修复**：修复 BaseLib 或第三方角色模组提前访问 `ModelDb.Acts` / `ModelDb.ActsByIndex` 缓存导致的启动崩溃；为 `ActModel.GenerateRooms` 选池与事件洗牌补齐 IL 被外部 Mod 修改时的 Postfix 无损回退。
+  - **稳定性修复**：修复「退货小票」在可重随卡牌奖励中触发无限重随循环；修复卡牌回池时残留特效子节点未清理；修复 `ThingsMonsterModel` 临时力量清除顺序。
+
+---
+
+- **21 New Custom Potions (9 Shared + 12 Class-Specific)**:
+  - Added 9 Shared potions (Sealing Wax, Porcelain Seal, Prism Phial, Hearthside Brew, Cinder Jar, Sifting Tonic, Quicksilver Drop, Shared Kettle, Negentropy) and 12 class-specific potions across Ironclad, Silent, Defect, Necrobinder, and Regent.
+  - Complete vanilla-style potion art & outlines, full Potion Lab & potion pool registration, integration into *Potion Tasting* and *Grudge Vending Machine*, *Porcelain Seal* lethal-break Block absorption patch, *Quicksilver Drop* / *Shared Kettle* powers, and global + per-potion config toggles.
+- **Native In-Game Visual Settings UI & Per-Monster Stat Scaling**:
+  - Added a zero-dependency native **"STS2_Things"** visual configuration submenu directly inside the game's Settings menu (BaseLib and RitsuLib bridges are now clean launchers, eliminating cross-library config conflicts).
+  - Added Boss icon grids, per-encounter toggles & weights (`0%–1000%`), **per-Boss & per-encounter stat multipliers (`50%–300%` scaling HP, damage, and Block deterministically in multiplayer)** across all 8 Bosses and 22 encounters (including all 20 Depths encounters + Quirky Hopper), plus per-event weights with live per-act probability estimates and Multiplayer Config Sync Protocol v3.
+- **Mobile / Touch Mode & Pause Menu Bug Report Button**:
+  - Added local-only **Mobile Mode** toggle with touch-friendly tuning controls, pinned hover tooltips, and scroll-drag protection.
+  - Full touch controls & mobile UI hints for all 5 multiplayer minigame events (*Forest Plinko*, *Clam Claw*, *Bilge Mines*, *Moss Rune Loom*, *Bronze Cauldron*).
+  - Added a direct **Things: Report Bug / Retry** button to the Pause Menu with chunked bounded diagnostic snapshots.
+- **Full Vanilla-Style Rewrite of All 38 Events & Softlock Fixes**:
+  - Rewrote all 38 cross-act event narratives and defeat lines in both `zhs` and `eng` to match authentic STS2 `v0.114.0` restrained, grounded storytelling.
+  - Fixed empty-confirm (`0`-card) and single-candidate preview-skip softlocks across 7 enchantment events, clarified *The Gilded Press* enchantment target type (Attacks & Skills only), and hardened minigame reward synchronization & multiplayer reconnect recovery.
+- **Chromatic Slime Death-Split Rework & High-Ascension Depths Tuning**:
+  - **Chromatic Slime** now splits **on death** into two child slimes at half parent Max HP instead of interrupting at 50% HP (preventing premature Doom erasure).
+  - Tuned Tough/Deadly Ascension stats across 15+ Depths monsters and fixed *Borrowed Shadow* to respond properly to Doom.
+- **Art, Map & Custom Audio Polish**:
+  - Repainted all 15 existing event relics in lineless STS2 style; refreshed 3 class card portraits (*Collision*, *Reuse*, *Recall*) and Act 1 boss map icons (*Gravetide Slug*, *Scale Beetle*).
+  - Added hand-drawn region-themed **Crossroad Lock** icons for all 5 acts, lowered Crossroad tolls to **`50 / 75 / 100` Gold**, and prevented redundant adjacent-node locks.
+  - Added custom SFX libraries for all 5 minigames, Merchant Bargain RPS, and 7 events; fixed high-volume gain clipping in `NativeSfxPlayer`; fixed the vertical water seam on *Abyssal Inkmaw*'s combat background.
+- **Fool Arrow Full-Roster Anchor Fixes & Third-Party Mod Compatibility**:
+  - Added native `ARROW_HIT` bones to 35 existing monster `.spjson` skeletons and fixed arrow depth/skew across snails, non-uniformly scaled/flipped monsters, *Cave God*, *Abyssal Inkmaw*, and *Human Face Tower*.
+  - Fixed startup crashes caused by BaseLib or third-party character mods reading `ModelDb.Acts` early before late mod registration, added safe Postfix fallbacks when external mods patch `ActModel.GenerateRooms`, fixed *Return Receipt* infinite reroll loop on rerollable card rewards, and hardened pooled card overlay cleanup.

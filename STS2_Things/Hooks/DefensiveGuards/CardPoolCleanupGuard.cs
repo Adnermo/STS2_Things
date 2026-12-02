@@ -7,8 +7,9 @@ using STS2_Things.Platform;
 namespace STS2_Things.Hooks.DefensiveGuards;
 
 /// <summary>
-/// Clears <c>_ancientPortrait</c> and <c>_enchantmentIcon</c> when an <see cref="NCard"/> returns to the node pool
-/// so disposed external textures can never linger on pooled cards.
+/// Clears <c>_ancientPortrait</c>, <c>_enchantmentIcon</c>, and lingering transient VFX children in
+/// <see cref="NCard.OverlayContainer"/> when an <see cref="NCard"/> returns to the node pool so
+/// disposed textures or transient visuals can never leak onto pooled cards.
 /// </summary>
 internal static class CardPoolCleanupGuard
 {
@@ -17,12 +18,33 @@ internal static class CardPoolCleanupGuard
     {
         private static void Postfix(NCard __instance)
         {
-            if (!ThingsModConfig.IsEnabled(ThingsModConfig.FeatureDefensiveEngineGuardsEnabled))
-                return;
             if (!GodotObject.IsInstanceValid(__instance))
                 return;
 
+            CleanupTransientOverlays(__instance);
+
+            if (!ThingsModConfig.IsEnabled(ThingsModConfig.FeatureDefensiveEngineGuardsEnabled))
+                return;
+
             EngineAccess.ClearPooledCardExtraTextures(__instance);
+        }
+
+        private static void CleanupTransientOverlays(NCard card)
+        {
+            // Vanilla OnFreedToPool already called _cardOverlay?.QueueFreeSafely() and cleared _cardOverlay.
+            // Any remaining non-queued child in OverlayContainer is a lingering transient VFX node.
+            if (card.OverlayContainer is { } overlayContainer && GodotObject.IsInstanceValid(overlayContainer))
+            {
+                for (int i = overlayContainer.GetChildCount() - 1; i >= 0; i--)
+                {
+                    Node child = overlayContainer.GetChild(i);
+                    if (!GodotObject.IsInstanceValid(child) || child.IsQueuedForDeletion())
+                        continue;
+
+                    overlayContainer.RemoveChild(child);
+                    child.QueueFree();
+                }
+            }
         }
     }
 }

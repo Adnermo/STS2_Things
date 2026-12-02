@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
+using STS2_Things.Hooks;
 using STS2_Things.Monsters;
 using STS2_Things.Powers;
 
@@ -94,7 +95,8 @@ public sealed class ThingsAbyssalInkmawBossEncounter : ModBossEncounter
         ..ModelDb.Monster<ThingsAbyssalInkTentacle>().AssetPaths,
         ..ModelDb.Monster<ThingsAbyssalSpikeTentacle>().AssetPaths,
         ..ModelDb.Monster<ThingsAbyssalShellTentacle>().AssetPaths,
-        ..ModelDb.Monster<ThingsAbyssalGlandTentacle>().AssetPaths
+        ..ModelDb.Monster<ThingsAbyssalGlandTentacle>().AssetPaths,
+        ..SfxHooks.GetMonsterSoundAssetPaths("gravetide_slug")
     ];
 
     protected override IReadOnlyList<(MonsterModel, string?)> GenerateMonsters()

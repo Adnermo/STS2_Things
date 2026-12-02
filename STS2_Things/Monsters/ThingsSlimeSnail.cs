@@ -26,11 +26,13 @@ public sealed class ThingsSlimeSnail : DepthsSnail
         _bite = null;
         _repairChoice = null;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 19, 17);
-    public override int MaxInitialHp => MinInitialHp + 3;
-    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 9);
-    private int RepairShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 5);
-    protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/workbug_goop/workbug_goop_spit";
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 22, 17);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 25, 20);
+    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 9);
+    private int RepairShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 5);
+    private int SpitWeakAmount => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
+    public override DamageSfxType TakeDamageSfxType => DamageSfxType.Slime;
+    protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_attack";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/workbug_goop/workbug_goop_die";
 
     private DepthsSnail? RepairTarget => CombatState.Enemies.Select(c => c.Monster).OfType<DepthsSnail>()
@@ -77,9 +79,9 @@ public sealed class ThingsSlimeSnail : DepthsSnail
     {
         await BeginPose("Cast", "cast", .58f);
         if (!CanAct) return;
-        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/workbug_silk/workbug_silk_spit");
+        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/workbug_goop/workbug_goop_spit");
         foreach (var target in targets.Where(c => c.IsAlive)) NSnailSupportVfx.Play(Creature, target, repair: false);
-        await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), targets.Where(c => c.IsAlive), 1, Creature, null);
+        await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), targets.Where(c => c.IsAlive), SpitWeakAmount, Creature, null);
         await WaitForPose("cast", 1.35f, 0);
     }
 

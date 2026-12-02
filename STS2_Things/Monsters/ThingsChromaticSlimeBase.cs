@@ -3,27 +3,31 @@ using MegaCrit.Sts2.Core.Animation;
 using MegaCrit.Sts2.Core.Audio;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.MonsterMoves.Intents;
-using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using STS2_Things.Core.Models;
+using STS2_Things.Platform;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
 
 namespace STS2_Things.Monsters;
 
 /// <summary>
-/// Shared Spine animator, slime SFX damage typing, half-HP split state support, and split phase tracking
+/// Shared Spine animator, slime SFX damage typing, fission power setup, and split phase tracking
 /// for all Chromatic Slime tiers.
 /// </summary>
 public abstract class ThingsChromaticSlimeBase : ThingsSpineMonster
 {
-    public const string SplitMoveId = "SPLIT_MOVE";
-
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Slime;
+
+    /// <summary>
+    /// Large and Medium Chromatic Slimes split on death via <see cref="ThingsChromaticFissionPower"/>
+    /// and must not vanish early under Doom; terminal Smalls override back to <c>true</c>.
+    /// </summary>
+    public override bool ShouldDisappearFromDoom => false;
 
     /// <summary>True while this slime is alive and combat is still running.</summary>
     protected bool CanAct => Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding;
@@ -31,47 +35,40 @@ public abstract class ThingsChromaticSlimeBase : ThingsSpineMonster
     /// <summary>Determines staggered move cycle offset for pairs spawned from a split.</summary>
     public int StartMovePhase { get; set; }
 
+    /// <summary>When true, hides the freshly created visual node immediately in <see cref="AfterAddedToRoom"/> until the parent's death-split reveal plays.</summary>
+    internal bool StartHiddenUntilReveal { get; set; }
+
     /// <summary>Color strain of this slime (null on Large Prismatic Slime; Crimson/Amber/Azure on Medium &amp; Small).</summary>
     public virtual ChromaticStrain? OwnStrain => null;
-
-    /// <summary>Registered <c>SPLIT_MOVE</c> interrupt state for splittable tiers (Large and Medium).</summary>
-    internal MoveState? SplitState { get; private set; }
 
     protected override void AfterCloned()
     {
         base.AfterCloned();
         StartMovePhase = 0;
-        SplitState = null;
+        StartHiddenUntilReveal = false;
     }
 
-    /// <summary>Creates and registers the uninterruptible half-HP <c>SPLIT_MOVE</c> state for Large &amp; Medium slimes.</summary>
-    protected MoveState CreateSplitMoveState()
+    public override async Task AfterAddedToRoom()
     {
-        var split = new MoveState(SplitMoveId, SplitMove, new SummonIntent())
-        {
-            MustPerformOnceBeforeTransitioning = true,
-        };
-        split.FollowUpState = split;
-        SplitState = split;
-        return split;
+        await base.AfterAddedToRoom();
+        if (StartHiddenUntilReveal)
+            Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
     }
 
-    /// <summary>Immediately interrupts the current intent and locks this slime into <c>SPLIT_MOVE</c>.</summary>
-    internal void TriggerSplitIntent()
+    /// <summary>Applies <see cref="ThingsChromaticFissionPower"/> idempotently with half of this slime's Max HP.</summary>
+    internal async Task EnsureChromaticFissionPowerAsync(PlayerChoiceContext? choiceContext = null, bool silent = false)
     {
-        if (SplitState == null || !Creature.IsAlive || NextMove == SplitState)
+        if (!Creature.IsAlive || Creature.HasPower<ThingsChromaticFissionPower>())
             return;
 
-        SetMoveImmediate(SplitState, forceTransition: true);
-    }
-
-    private async Task SplitMove(IReadOnlyList<Creature> targets)
-    {
-        if (!CanAct)
-            return;
-
-        if (Creature.GetPower<ThingsChromaticFissionPower>() is { } fission)
-            await fission.ExecuteSplitAsync(new ThrowingPlayerChoiceContext());
+        int splitHp = ThingsChromaticFissionPower.ComputeSplitHp(Creature.MaxHp);
+        await PowerCmd.Apply<ThingsChromaticFissionPower>(
+            choiceContext ?? new ThrowingPlayerChoiceContext(),
+            Creature,
+            splitHp,
+            Creature,
+            null,
+            silent);
     }
 
     /// <summary>Optional initial Block granted immediately when spawned (used by Amber strains).</summary>
@@ -154,7 +151,6 @@ public abstract class ThingsChromaticSlimeMediumBase : ThingsChromaticSlimeBase
 
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/leaf_slime_m/leaf_slime_m_attack";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/leaf_slime_m/leaf_slime_m_cast";
-    public override string HurtSfx => "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_slime";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/leaf_slime_m/leaf_slime_m_die";
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths
@@ -163,15 +159,22 @@ public abstract class ThingsChromaticSlimeMediumBase : ThingsChromaticSlimeBase
         .Concat(ModelDb.Monster<ThingsChromaticSlimeSmallAzure>().AssetPaths)
         .Append(ModelDb.Power<ThingsChromaticFissionPower>().ResolvedBigIconPath)
         .Distinct();
+
+    public override async Task AfterAddedToRoom()
+    {
+        await base.AfterAddedToRoom();
+        await EnsureChromaticFissionPowerAsync(silent: true);
+    }
 }
 
 /// <summary>Shared base for the three terminal Small Chromatic Slimelets.</summary>
 public abstract class ThingsChromaticSlimeSmallBase : ThingsChromaticSlimeBase
 {
+    public override bool ShouldDisappearFromDoom => true;
+
     protected override string VisualsPath => SceneHelper.GetScenePath("creature_visuals/chromatic_slime_small");
 
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/leaf_slime_s/leaf_slime_s_attack";
-    protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/twig_slime_s/twig_slime_s_cast";
-    public override string HurtSfx => "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_slime";
+    protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/twig_slime_m/twig_slime_m_cast";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/leaf_slime_s/leaf_slime_s_die";
 }

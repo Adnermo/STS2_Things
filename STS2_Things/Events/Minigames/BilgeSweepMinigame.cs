@@ -17,6 +17,12 @@ public enum BilgeLootKind : byte
     CommonRelic = 5,
 }
 
+public readonly record struct BilgeProbeResult(
+    bool HitMine,
+    bool FloodCleared,
+    bool FoundLoot,
+    bool AllLootFound);
+
 public sealed record ThingsBilgeSweepOutcome(
     bool HitMine,
     int GoldAmount,
@@ -100,6 +106,8 @@ public sealed class BilgeSweepMinigame
 
     public event Action? StateChanged;
     public event Action? BoardCompleted;
+    public event Action<BilgeProbeResult>? CellProbed;
+    public event Action<bool>? CellFlagToggled;
 
     public BilgeSweepMinigame(Player owner, Rng rng, int probes)
     {
@@ -266,6 +274,7 @@ public sealed class BilgeSweepMinigame
             ? "THINGS_BILGE_MINES.ui.statusFlagged"
             : "THINGS_BILGE_MINES.ui.statusUnflagged";
         LastFeedbackValue = 0;
+        CellFlagToggled?.Invoke(cell.IsFlagged);
         StateChanged?.Invoke();
         return true;
     }
@@ -290,6 +299,7 @@ public sealed class BilgeSweepMinigame
             RevealRemainingMines();
             LastFeedbackKey = "THINGS_BILGE_MINES.ui.statusBurst";
             LastFeedbackValue = MineBurstDamage;
+            CellProbed?.Invoke(new BilgeProbeResult(HitMine: true, FloodCleared: false, FoundLoot: false, AllLootFound: false));
             StateChanged?.Invoke();
             NotifyBoardCompleted();
             return true;
@@ -299,9 +309,12 @@ public sealed class BilgeSweepMinigame
         BilgeLootKind latestLoot = BilgeLootKind.None;
         int latestGold = 0;
 
-        RevealSafeWithFlood(cell, ref latestLoot, ref latestGold);
+        int revealedCount = RevealSafeWithFlood(cell, ref latestLoot, ref latestGold);
+        bool foundLoot = LootFoundCount > lootBefore;
+        bool floodCleared = cell.AdjacentMines == 0 || revealedCount > 1;
+        bool allLootFound = LootFoundCount >= TotalLootCount;
 
-        if (LootFoundCount > lootBefore)
+        if (foundLoot)
         {
             LastFeedbackKey = latestLoot switch
             {
@@ -321,25 +334,28 @@ public sealed class BilgeSweepMinigame
             LastFeedbackValue = cell.AdjacentMines;
         }
 
-        if (ProbesRemaining <= 0 || LootFoundCount >= TotalLootCount)
+        if (ProbesRemaining <= 0 || allLootFound)
         {
             IsComplete = true;
             RevealRemainingMines();
-            if (LootFoundCount >= TotalLootCount)
+            if (allLootFound)
                 LastFeedbackKey = "THINGS_BILGE_MINES.ui.statusAllFound";
             else
                 LastFeedbackKey = "THINGS_BILGE_MINES.ui.statusOutOfProbes";
+            CellProbed?.Invoke(new BilgeProbeResult(HitMine: false, FloodCleared: floodCleared, FoundLoot: foundLoot, AllLootFound: allLootFound));
             StateChanged?.Invoke();
             NotifyBoardCompleted();
             return true;
         }
 
+        CellProbed?.Invoke(new BilgeProbeResult(HitMine: false, FloodCleared: floodCleared, FoundLoot: foundLoot, AllLootFound: false));
         StateChanged?.Invoke();
         return true;
     }
 
-    private void RevealSafeWithFlood(BilgeCell start, ref BilgeLootKind latestLoot, ref int latestGold)
+    private int RevealSafeWithFlood(BilgeCell start, ref BilgeLootKind latestLoot, ref int latestGold)
     {
+        int revealedCount = 0;
         var queue = new Queue<BilgeCell>();
         queue.Enqueue(start);
 
@@ -356,6 +372,7 @@ public sealed class BilgeSweepMinigame
             }
 
             current.IsRevealed = true;
+            revealedCount++;
             if (current.LootKind != BilgeLootKind.None && !current.LootCollected)
             {
                 current.LootCollected = true;
@@ -390,6 +407,8 @@ public sealed class BilgeSweepMinigame
                     queue.Enqueue(next);
             }
         }
+
+        return revealedCount;
     }
 
     public void CashOutAndFinish()

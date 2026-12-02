@@ -31,22 +31,23 @@ public sealed class ThingsScalePeeler : ThingsSpineMonster
     private const float SiphonPeakMoment = 0.72f;
     private const string StoneImpactSfx = "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_stone";
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 52, 48);
-    public override int MaxInitialHp => MinInitialHp + 4;
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 60, 48);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 64, 52);
 
-    public int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6);
-    private int ChiselDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
-    private int ChiselBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6);
-    private int SlamBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 8);
+    public int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 6);
+    private int ChiselDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 11);
+    private int ChiselBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 6);
+    private int SlamBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 8);
+    public int SlamBlockLossDivisor => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 3, 2);
 
     public int PlatedSlamBonus => (int)Math.Ceiling(
         (decimal)Creature.Block / MultiplayerCompat.GetEffectivePlayerCount(CombatState));
 
     public int PlatedSlamDamage => SlamBaseDamage + PlatedSlamBonus;
 
-    private int ScrapeDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
+    private int ScrapeDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 5);
     private int ScrapeHits => 2;
-    private int ScrapeBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6);
+    private int ScrapeBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 6);
 
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/burrowing_bug/burrowing_bug_attack";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/burrowing_bug/burrowing_bug_burrow";
@@ -129,7 +130,7 @@ public sealed class ThingsScalePeeler : ThingsSpineMonster
         SfxCmd.Play(StoneImpactSfx);
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding && Creature.Block > 0)
         {
-            int recoilLoss = Creature.Block / 2;
+            int recoilLoss = Creature.Block / SlamBlockLossDivisor;
             if (recoilLoss > 0)
             {
                 await Sts2VersionSeam.LoseBlock(new ThrowingPlayerChoiceContext(), Creature, recoilLoss, Creature);

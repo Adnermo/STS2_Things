@@ -17,7 +17,7 @@ public sealed class ThingsBorrowedShadowPower : ThingsPowerModel
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.None;
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        [HoverTipFactory.Static(StaticHoverTip.Block), HoverTipFactory.FromPower<PoisonPower>()];
+        [HoverTipFactory.Static(StaticHoverTip.Block), HoverTipFactory.FromPower<PoisonPower>(), HoverTipFactory.FromPower<DoomPower>()];
     protected override object InitInternalData() => new PoisonSources();
 
     public override async Task AfterDamageGiven(PlayerChoiceContext choiceContext, Creature? dealer,
@@ -30,12 +30,20 @@ public sealed class ThingsBorrowedShadowPower : ThingsPowerModel
             await GiveBlock(recipient, result.UnblockedDamage, combat);
     }
 
-    public override Task AfterPowerAmountChanged(PlayerChoiceContext choiceContext, PowerModel power,
+    public override async Task AfterPowerAmountChanged(PlayerChoiceContext choiceContext, PowerModel power,
         decimal amount, Creature? applier, CardModel? cardSource)
     {
         if (power is PoisonPower poison && poison.Owner == Owner)
+        {
             GetInternalData<PoisonSources>().Update(poison, (int)amount, PlayerCreature(applier));
-        return Task.CompletedTask;
+            return;
+        }
+
+        if (power is DoomPower && power.Owner == Owner && (int)amount is > 0 and var doomGained
+            && Owner.CombatState is { } combat && PlayerCreature(applier ?? cardSource?.Owner?.Creature) is { } recipient)
+        {
+            await GiveBlock(recipient, doomGained, combat);
+        }
     }
 
     internal async Task AfterPoisonDamage(PoisonPower poison, int hpLost, ICombatState combat)

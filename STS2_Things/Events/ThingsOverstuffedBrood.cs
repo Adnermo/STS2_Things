@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
@@ -53,6 +54,9 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "REACH_CORE", "CLONE_SAC", "SLASH_FLEE");
+
+    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
+        base.GetAssetPaths(runState).Concat(ThingsSfx.OverstuffedBroodAssetPaths).Distinct();
 
     private static bool IsCloneable(CardModel card) => card.Type != CardType.Quest;
 
@@ -103,6 +107,7 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
             return;
 
         Player player = EventOwner;
+        ThingsSfx.PlayForLocal(player, ThingsSfx.GravetideGoop);
         if (ThingsEventHelpers.HasGrabBagRelic(player, RelicRarity.Rare))
             await ThingsEventHelpers.ObtainGrabBagRelicAsync(player, RelicRarity.Rare);
         else
@@ -141,6 +146,7 @@ public sealed class ThingsOverstuffedBrood : ThingsEventModel
             return;
         }
 
+        ThingsSfx.PlayForLocal(player, ThingsSfx.GravetideGoop);
         await LoseEventOwnerMaxHpAsync(new ThrowingPlayerChoiceContext(), CloneMaxHpLoss);
         if (player.Creature.IsDead)
         {

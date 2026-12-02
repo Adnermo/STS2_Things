@@ -21,7 +21,7 @@ public sealed class ThingsLanternFish : ThingsSpineMonster
     public const float FlashRelease = 0.72f;
     public const float GuardRelease = 0.42f;
     public const int BlindCharges = 2;
-    public const int GuardBlock = 8;
+    public static int GuardBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 8);
     private int _openingPhase;
     public int OpeningPhase => _openingPhase;
     public void SetOpeningPhase(int phase) { AssertMutable(); _openingPhase = Math.Clamp(phase, 0, 3); }
@@ -32,11 +32,12 @@ public sealed class ThingsLanternFish : ThingsSpineMonster
         _openingPhase = 0;
     }
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 36, 32);
-    public override int MaxInitialHp => MinInitialHp + 4;
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 41, 32);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 46, 36);
     public override float HpBarSizeReduction => 145f;
-    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 14);
-    private int TailDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 6);
+    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 14);
+    private int TailDamage => 6;
+    private int TailHits => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/thieving_hopper/thieving_hopper_attack";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/soul_fysh/soul_fysh_beckon";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/soul_fysh/soul_fysh_intangible";
@@ -57,7 +58,7 @@ public sealed class ThingsLanternFish : ThingsSpineMonster
         MoveState[] moves = [
             new("BITE_MOVE", Bite, new SingleAttackIntent(BiteDamage)),
             new("FLASH_MOVE", FlashLantern, new DebuffIntent()),
-            new("TAIL_MOVE", TailSwipe, new MultiAttackIntent(TailDamage, 2)),
+            new("TAIL_MOVE", TailSwipe, new MultiAttackIntent(TailDamage, TailHits)),
             new("GUARD_MOVE", Guard, new DefendIntent())];
         for (int i = 0; i < moves.Length; i++) moves[i].FollowUpState = moves[(i + 1) % moves.Length];
         return new MonsterMoveStateMachine(moves, moves[_openingPhase]);
@@ -85,7 +86,7 @@ public sealed class ThingsLanternFish : ThingsSpineMonster
     private async Task TailSwipe(IReadOnlyList<Creature> targets)
     {
         // Each hit has its own windup/contact/recovery: slow hooks cannot outrun the next tail swipe.
-        await DamageCmd.Attack(TailDamage).FromMonster(this).WithHitCount(2).WithNoAttackerAnim()
+        await DamageCmd.Attack(TailDamage).FromMonster(this).WithHitCount(TailHits).WithNoAttackerAnim()
             .AfterAttackerAnim(async () => {
                 await Finish("tail_swipe", 0.95f);
                 await Begin("TailSwipe", "tail_swipe", 0.36f);

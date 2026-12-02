@@ -307,6 +307,10 @@ public sealed class ThingsOriginFogmog : ThingsSpineMonster
                     SfxCmd.Play(AttackSfx);
                     await CreatureCmd.TriggerAnim(Creature, "Triple", 0f);
                 }
+                else
+                {
+                    SfxCmd.Play(AttackSfx);
+                }
                 float previous = beat == 0 ? 0 : TripleContacts[beat - 1];
                 await WaitForStrike("triple_attack", TripleContacts[beat], TripleContacts[beat] - previous);
             })

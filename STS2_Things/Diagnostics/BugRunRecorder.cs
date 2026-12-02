@@ -15,10 +15,10 @@ namespace STS2_Things.Diagnostics;
 [HarmonyPatch(typeof(NFeedbackCategoryDropdown), "PopulateOptions")]
 internal static class ThingsFeedbackCategoryPatch
 {
-    private static readonly FieldInfo? CategoriesField = AccessTools.Field(typeof(NFeedbackCategoryDropdown), "_categories");
+    internal static readonly FieldInfo? CategoriesField = AccessTools.Field(typeof(NFeedbackCategoryDropdown), "_categories");
     private static readonly FieldInfo? CategoryLocField = AccessTools.Field(typeof(NFeedbackCategoryDropdown), "_categoryLoc");
     private static readonly FieldInfo? DropdownItemSceneField = AccessTools.Field(typeof(NFeedbackCategoryDropdown), "_dropdownItemScene");
-    private static readonly MethodInfo? OnDropdownItemSelectedMethod = AccessTools.Method(typeof(NFeedbackCategoryDropdown), "OnDropdownItemSelected");
+    internal static readonly MethodInfo? OnDropdownItemSelectedMethod = AccessTools.Method(typeof(NFeedbackCategoryDropdown), "OnDropdownItemSelected");
 
     internal static readonly string[] Entries = ["things_bug", "things_bug_retry"];
 
@@ -72,10 +72,12 @@ internal static class ThingsFeedbackSelectionPatch
         return raw is Node node ? node.GetNodeOrNull<TextEdit>("TextEdit") : null;
     }
 
-    private static void Postfix(NFeedbackCategoryDropdown __instance)
+    private static void Postfix(NFeedbackCategoryDropdown __instance) => ApplySelection(__instance);
+
+    internal static void ApplySelection(NFeedbackCategoryDropdown dropdown)
     {
-        bool ours = ThingsFeedbackCategoryPatch.Entries.Contains(__instance.CurrentCategory);
-        for (Node? parent = __instance.GetParent(); parent is not null; parent = parent.GetParent())
+        bool ours = ThingsFeedbackCategoryPatch.Entries.Contains(dropdown.CurrentCategory);
+        for (Node? parent = dropdown.GetParent(); parent is not null; parent = parent.GetParent())
         {
             if (parent is NSendFeedbackScreen screen)
             {
@@ -93,12 +95,12 @@ internal static class ThingsFeedbackSelectionPatch
         }
 
         if (!ours) return;
-        var label = CurrentOptionLabelField?.GetValue(__instance) as MegaCrit.Sts2.addons.mega_text.MegaLabel;
-        label?.SetTextAutoSize(ThingsFeedbackCategoryPatch.Title(__instance.CurrentCategory));
+        var label = CurrentOptionLabelField?.GetValue(dropdown) as MegaCrit.Sts2.addons.mega_text.MegaLabel;
+        label?.SetTextAutoSize(ThingsFeedbackCategoryPatch.Title(dropdown.CurrentCategory));
 
-        if (__instance.CurrentCategory == "things_bug_retry")
+        if (dropdown.CurrentCategory == "things_bug_retry")
         {
-            for (Node? parent = __instance.GetParent(); parent is not null; parent = parent.GetParent())
+            for (Node? parent = dropdown.GetParent(); parent is not null; parent = parent.GetParent())
             {
                 if (parent is NSendFeedbackScreen screen)
                 {
@@ -121,39 +123,43 @@ internal static class ThingsFeedbackSendPatch
 #if STS2_V113_1
     private static bool Prefix(
         FeedbackData data,
-        byte[] screenshotBytes,
-        MegaCrit.Sts2.Core.DevConsole.ConsoleCommands.FeedbackLogFiles logFiles,
+        byte[]? screenshotBytes,
+        MegaCrit.Sts2.Core.DevConsole.ConsoleCommands.FeedbackLogFiles? logFiles,
         ref Task<bool> __result)
     {
         if (!ThingsFeedbackCategoryPatch.Entries.Contains(data.category)) return true;
         bool retry = data.category == "things_bug_retry";
-        System.Text.Json.Nodes.JsonObject? screenshot;
+        System.Text.Json.Nodes.JsonObject? screenshot = null;
         try
         {
-            using var stream = new MemoryStream(screenshotBytes, writable: false);
-            screenshot = retry ? null : BugScreenshotCapture.Capture(stream);
+            if (!retry && screenshotBytes is { Length: > 0 })
+            {
+                using var stream = new MemoryStream(screenshotBytes, writable: false);
+                screenshot = BugScreenshotCapture.Capture(stream);
+            }
         }
         finally
         {
-            logFiles.Dispose();
+            logFiles?.Dispose();
         }
         __result = BugRunRecorder.SubmitAsync(data.description ?? string.Empty, retry, screenshot);
         return false;
     }
 #else
-    private static bool Prefix(FeedbackData data, Stream screenshotStream, Stream logsMemoryStream, ref Task<bool> __result)
+    private static bool Prefix(FeedbackData data, Stream? screenshotStream, Stream? logsMemoryStream, ref Task<bool> __result)
     {
         if (!ThingsFeedbackCategoryPatch.Entries.Contains(data.category)) return true;
         bool retry = data.category == "things_bug_retry";
-        System.Text.Json.Nodes.JsonObject? screenshot;
+        System.Text.Json.Nodes.JsonObject? screenshot = null;
         try
         {
-            screenshot = retry ? null : BugScreenshotCapture.Capture(screenshotStream);
+            if (!retry && screenshotStream is not null)
+                screenshot = BugScreenshotCapture.Capture(screenshotStream);
         }
         finally
         {
-            screenshotStream.Dispose();
-            logsMemoryStream.Dispose();
+            screenshotStream?.Dispose();
+            logsMemoryStream?.Dispose();
         }
         __result = BugRunRecorder.SubmitAsync(data.description ?? string.Empty, retry, screenshot);
         return false;
@@ -172,6 +178,7 @@ internal static class ThingsFeedbackReceiptPatch
 
     internal static void SetLabel(NSendFeedbackScreen screen, string field, bool success)
     {
+        ThingsFeedbackMobileHelper.InvalidatePendingCache();
         if (CategoryDropdownField?.GetValue(screen) is not NFeedbackCategoryDropdown dropdown) return;
         if (!ThingsFeedbackCategoryPatch.Entries.Contains(dropdown.CurrentCategory)) return;
 
@@ -245,6 +252,92 @@ internal static class ThingsFeedbackFailurePatch
             && SendButtonField?.GetValue(screen) is NButton sendButton)
         {
             sendButton.Enable();
+        }
+    }
+}
+
+/// <summary>Helpers for selecting Things bug-report categories and probing pending outbox entries without per-frame disk I/O.</summary>
+internal static class ThingsFeedbackMobileHelper
+{
+    private static readonly FieldInfo? CurrentCategoryIndexField =
+        AccessTools.Field(typeof(NFeedbackCategoryDropdown), "_currentCategoryIndex");
+
+    private const long PendingCacheTtlMs = 1000;
+    private static long _lastPendingProbeTickMs = long.MinValue;
+    private static bool _cachedHasPending;
+
+    internal static void InvalidatePendingCache()
+    {
+        _lastPendingProbeTickMs = long.MinValue;
+    }
+
+    internal static bool HasPendingOutboxEntries()
+    {
+        long now = System.Environment.TickCount64;
+        if (_lastPendingProbeTickMs != long.MinValue && now - _lastPendingProbeTickMs < PendingCacheTtlMs)
+        {
+            return _cachedHasPending;
+        }
+
+        bool hasPending = ProbePendingOutboxDirectory();
+        _cachedHasPending = hasPending;
+        _lastPendingProbeTickMs = now;
+        return hasPending;
+    }
+
+    internal static void TrySelectThingsBugCategory(NSendFeedbackScreen screen)
+    {
+        if (!GodotObject.IsInstanceValid(screen))
+            return;
+
+        NFeedbackCategoryDropdown? dropdown =
+            ThingsFeedbackReceiptPatch.CategoryDropdownField?.GetValue(screen) as NFeedbackCategoryDropdown
+            ?? screen.GetNodeOrNull<NFeedbackCategoryDropdown>("%CategoryDropdown");
+        if (dropdown is null || !GodotObject.IsInstanceValid(dropdown))
+            return;
+
+        if (ThingsFeedbackCategoryPatch.CategoriesField?.GetValue(dropdown) is not string[] categories)
+            return;
+
+        string targetCategory = HasPendingOutboxEntries() ? "things_bug_retry" : "things_bug";
+        int targetIndex = Array.IndexOf(categories, targetCategory);
+        if (targetIndex < 0)
+            return;
+
+        Control? itemsContainer = dropdown.GetNodeOrNull<Control>("DropdownContainer/VBoxContainer");
+        NFeedbackCategoryDropdownItem? targetItem = null;
+        if (itemsContainer is not null && GodotObject.IsInstanceValid(itemsContainer))
+        {
+            foreach (Node child in itemsContainer.GetChildren())
+            {
+                if (child is NFeedbackCategoryDropdownItem item && item.CategoryIndex == targetIndex)
+                {
+                    targetItem = item;
+                    break;
+                }
+            }
+        }
+
+        if (targetItem is not null && ThingsFeedbackCategoryPatch.OnDropdownItemSelectedMethod is not null)
+        {
+            ThingsFeedbackCategoryPatch.OnDropdownItemSelectedMethod.Invoke(dropdown, [targetItem]);
+            return;
+        }
+
+        CurrentCategoryIndexField?.SetValue(dropdown, targetIndex);
+        ThingsFeedbackSelectionPatch.ApplySelection(dropdown);
+    }
+
+    private static bool ProbePendingOutboxDirectory()
+    {
+        try
+        {
+            string pendingDir = Path.Combine(OS.GetUserDataDir(), "mod_data", "STS2_Things", "bug_reports", "pending");
+            return Directory.Exists(pendingDir) && Directory.EnumerateFiles(pendingDir, "*.json").Any();
+        }
+        catch (Exception)
+        {
+            return BugRunRecorder.LastSubmission?.Pending > 0;
         }
     }
 }

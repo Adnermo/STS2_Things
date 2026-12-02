@@ -132,6 +132,7 @@ public sealed class ThingsHumanFaceColumn : ThingsSpineMonster
                 : "KNOCK_MOVE";
             await CreatureCmd.Stun(Creature, Recover, followUpStateId);
         }
+        SfxCmd.Play("event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_stun");
         await CreatureCmd.TriggerAnim(Creature, "Fall", 0);
     }
 

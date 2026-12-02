@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 using STS2_Things.Events.Minigames;
 
@@ -101,6 +102,7 @@ public sealed class ThingsForestPlinko : ThingsEventModel
             ThingsMinigameUiTheme.DivineButtonPath,
             ThingsMinigameUiTheme.DivineButtonOutlinePath,
             ThingsMinigameUiTheme.TinyNinePatchPath,
+            ..ThingsSfx.PlinkoAssetPaths,
         ]).Distinct();
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -286,7 +288,7 @@ public sealed class ThingsForestPlinko : ThingsEventModel
 
         List<Reward> rewards = BuildRewards(player, outcome, fallbackGold);
         if (rewards.Count > 0)
-            await RewardsCmd.OfferCustom(player, rewards);
+            await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
 
         Finish(outcome.HasAnyLoot ? "PLINKO_HAUL.description" : "PLINKO_EMPTY.description");
     }

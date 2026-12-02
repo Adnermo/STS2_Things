@@ -156,7 +156,9 @@ public partial class WaterSpongeProbeNode : Node
             Assert(lantern.Sponge.Creature.GetPower<ThingsAbsorbentSpongePower>() != null && lantern.Sponge.Water == 0, "Lantern-sponge starts with empty reservoir and passive.");
         }
         var high = await Scenario(ascension: 20);
-        Assert(high.Sponge.MinInitialHp == 39 && high.Sponge.MaxInitialHp == 43, "Tough-enemy sponge HP.");
+        Assert(high.Sponge.MinInitialHp == 45 && high.Sponge.MaxInitialHp == 49, "Tough-enemy sponge HP (45..49).");
+        await high.Sponge.PerformMove(); // SOAK_MOVE at A9+: +9 Block and +2 Water!
+        Assert(high.Sponge.Creature.Block == 9 && high.Sponge.Water == 2, "A9+ Soak grants 9 Block and 2 Stored Water.");
         GD.Print("PASS regular sponge pools, lantern-sponge roster, opening parasites, multiplayer ownership and HP.");
     }
 
@@ -270,7 +272,7 @@ public partial class WaterSpongeProbeNode : Node
             for (int index = 0; index < s.Players.Count; index++)
             {
                 var player = s.Players[index];
-                Assert(player.Creature.CurrentHp == hp[index] - (ascension == 0 ? 19 : 22), "Spray damage and ascension apply to each player.");
+                Assert(player.Creature.CurrentHp == hp[index] - (ascension == 0 ? 19 : 25), "Spray damage (19 A0 / 25 A9+) and ascension apply to each player.");
                 Assert(player.Creature.GetPower<ThingsSpongeRinsePower>()?.Amount == 1, "Each player gains one independent Rinsed charge.");
                 var normal = await AddToDraw<StrikeIronclad>(s, player);
                 await CardPileCmd.Draw(Choice, 1, player);

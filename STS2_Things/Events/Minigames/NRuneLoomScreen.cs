@@ -7,6 +7,8 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using STS2_Things.Audio;
+using STS2_Things.Config;
 
 namespace STS2_Things.Events.Minigames;
 
@@ -118,6 +120,12 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
                 .SetTrans(Tween.TransitionType.Cubic)
                 .SetEase(Tween.EaseType.Out);
         }
+
+        public void ResetScaleImmediate()
+        {
+            _scaleTween?.Kill();
+            Scale = Vector2.One;
+        }
     }
 
     private RuneLoomMinigame _minigame = null!;
@@ -132,15 +140,30 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
     private RichTextLabel _gainsBodyRtl = null!;
     private VBoxContainer _costsSection = null!;
     private RichTextLabel _costsBodyRtl = null!;
+    private ThingsMinigameUiTheme.PaintedActionButton _modeToggleButton = null!;
     private ThingsMinigameUiTheme.PaintedActionButton _undoButton = null!;
     private ThingsMinigameUiTheme.PaintedActionButton _resetButton = null!;
     private ThingsMinigameUiTheme.PaintedActionButton _cancelButton = null!;
     private ThingsMinigameUiTheme.NativeProceedButton _confirmButton = null!;
 
+    private const long HoverTickDebounceMs = 40;
+    private const float MobileLongPressThresholdSec = 0.35f;
+    private const float MobileLongPressMoveCancelPx = 22f;
+
     private Texture2D? _stoneTex;
     private Font? _titleFont;
     private Font? _bodyFont;
     private Font? _numberFont;
+    private long _lastHoverTickMs = -HoverTickDebounceMs;
+    private bool _configSubscribed;
+    private bool _inspectMode;
+    private (int X, int Y)? _pinnedTipTile;
+    private RuneTileNode? _pinnedTipNode;
+    private RuneTileNode? _touchPressedNode;
+    private Vector2 _touchPressStartPos;
+    private float _longPressElapsed;
+    private bool _longPressTriggered;
+    private bool _longPressCancelledByDrag;
 
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
@@ -163,19 +186,50 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (!_configSubscribed)
+        {
+            _configSubscribed = true;
+            ThingsModConfig.Changed += OnConfigChanged;
+        }
+        ApplyMobileModeUi();
+    }
+
+    public override void _Process(double delta)
+    {
+        if (!Visible || _touchPressedNode == null || _longPressTriggered || _longPressCancelledByDrag)
+            return;
+        if (!ThingsModConfig.IsMobileModeEnabled || _inspectMode)
+        {
+            CancelLongPress();
+            return;
+        }
+
+        _longPressElapsed += (float)delta;
+        if (_longPressElapsed >= MobileLongPressThresholdSec)
+        {
+            _longPressTriggered = true;
+            RuneTileNode target = _touchPressedNode;
+            PinTileHoverTip(target);
+            ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 2.5f);
+        }
     }
 
     public void AfterOverlayOpened()
     {
         if (_minigame != null)
+        {
             _minigame.StateChanged += RefreshAll;
+            _minigame.PathStepAdded += OnPathStepAdded;
+            _minigame.PathTrimmedOrUndone += OnPathTrimmedOrUndone;
+            _minigame.TileRejected += OnTileRejected;
+            _minigame.PathConfirmed += OnPathConfirmed;
+        }
         RefreshAll();
     }
 
     public void AfterOverlayClosed()
     {
-        if (_minigame != null)
-            _minigame.StateChanged -= RefreshAll;
+        UnsubscribeMinigameEvents();
         this.QueueFreeSafely();
     }
 
@@ -187,16 +241,131 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
 
     public void AfterOverlayHidden()
     {
+        ResetInteractionState();
         Visible = false;
     }
 
     public override void _ExitTree()
     {
+        ResetInteractionState();
         if (_minigame != null)
         {
-            _minigame.StateChanged -= RefreshAll;
+            UnsubscribeMinigameEvents();
             _minigame.ForceEnd();
         }
+    }
+
+    private void ResetInteractionState()
+    {
+        CancelLongPress();
+        ClearPinnedTileHoverTip();
+        foreach (RuneTileNode node in _tileNodes)
+        {
+            if (!GodotObject.IsInstanceValid(node))
+                continue;
+            node.IsHovered = false;
+            node.ResetScaleImmediate();
+            ThingsMinigameUiTheme.HideHoverTip(node);
+            if (_minigame != null && node.IsInsideTree())
+                RefreshTileVisual(node);
+        }
+        if (_modeToggleButton != null && GodotObject.IsInstanceValid(_modeToggleButton))
+            _modeToggleButton.ResetInteractionState();
+        if (_undoButton != null && GodotObject.IsInstanceValid(_undoButton))
+            _undoButton.ResetInteractionState();
+        if (_resetButton != null && GodotObject.IsInstanceValid(_resetButton))
+            _resetButton.ResetInteractionState();
+        if (_cancelButton != null && GodotObject.IsInstanceValid(_cancelButton))
+            _cancelButton.ResetInteractionState();
+        if (_confirmButton != null && GodotObject.IsInstanceValid(_confirmButton))
+            _confirmButton.ResetInteractionState();
+    }
+
+    private void UnsubscribeMinigameEvents()
+    {
+        ResetInteractionState();
+        if (_configSubscribed)
+        {
+            _configSubscribed = false;
+            ThingsModConfig.Changed -= OnConfigChanged;
+        }
+        if (_minigame == null)
+            return;
+        _minigame.StateChanged -= RefreshAll;
+        _minigame.PathStepAdded -= OnPathStepAdded;
+        _minigame.PathTrimmedOrUndone -= OnPathTrimmedOrUndone;
+        _minigame.TileRejected -= OnTileRejected;
+        _minigame.PathConfirmed -= OnPathConfirmed;
+    }
+
+    private void OnConfigChanged()
+    {
+        CancelLongPress();
+        ClearPinnedTileHoverTip();
+        if (!ThingsModConfig.IsMobileModeEnabled)
+            _inspectMode = false;
+        ApplyMobileModeUi();
+        RefreshAll();
+    }
+
+    private void CancelLongPress()
+    {
+        _touchPressedNode = null;
+        _longPressElapsed = 0f;
+        _longPressTriggered = false;
+        _longPressCancelledByDrag = false;
+    }
+
+    private void ClearPinnedTileHoverTip()
+    {
+        RuneTileNode? previous = _pinnedTipNode;
+        _pinnedTipNode = null;
+        _pinnedTipTile = null;
+        if (previous != null)
+        {
+            ThingsMinigameUiTheme.HideHoverTip(previous);
+            RefreshTileVisual(previous);
+        }
+    }
+
+    private void PinTileHoverTip(RuneTileNode node)
+    {
+        if (_pinnedTipNode != null && _pinnedTipNode != node)
+            ClearPinnedTileHoverTip();
+        _pinnedTipNode = node;
+        _pinnedTipTile = (node.Tile.X, node.Tile.Y);
+        ShowTileHoverTip(node);
+        RefreshTileVisual(node);
+    }
+
+    private void ToggleInspectMode()
+    {
+        _inspectMode = !_inspectMode;
+        CancelLongPress();
+        if (!_inspectMode)
+            ClearPinnedTileHoverTip();
+        RefreshModeToggleButton();
+        RefreshTiles();
+    }
+
+    private void OnPathStepAdded(int pathCount)
+    {
+        ThingsSfx.PlayUi(ThingsSfx.GetLoomRuneStepPath(pathCount), 4.5f);
+    }
+
+    private void OnPathTrimmedOrUndone()
+    {
+        ThingsSfx.PlayUi(ThingsSfx.LoomUndo, 4f);
+    }
+
+    private void OnTileRejected(RuneClickRejection _)
+    {
+        ThingsSfx.PlayUi(ThingsSfx.LoomUndo, 4f);
+    }
+
+    private void OnPathConfirmed()
+    {
+        ThingsSfx.PlayUi(ThingsSfx.LoomWeave, 5.5f);
     }
 
     private void BuildUi()
@@ -214,6 +383,11 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
         };
         AddChild(outerFill);
         outerFill.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        outerFill.GuiInput += ev =>
+        {
+            if (ThingsModConfig.IsMobileModeEnabled && ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
+                ClearPinnedTileHoverTip();
+        };
 
         // 2. Centered 1920x1080 artwork stage with pixel-locked carved altar cavity
         var stage = new Control
@@ -407,6 +581,77 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
 
                 node.GuiInput += ev =>
                 {
+                    if (ThingsModConfig.IsMobileModeEnabled)
+                    {
+                        if (ev is InputEventMouseMotion mm &&
+                            _touchPressedNode == node &&
+                            !_longPressTriggered &&
+                            !_longPressCancelledByDrag &&
+                            mm.Position.DistanceTo(_touchPressStartPos) > MobileLongPressMoveCancelPx)
+                        {
+                            _longPressCancelledByDrag = true;
+                        }
+                        else if (ev is InputEventMouseButton mbMobile && mbMobile.ButtonIndex == MouseButton.Left)
+                        {
+                            if (mbMobile.Pressed)
+                            {
+                                _touchPressedNode = node;
+                                _touchPressStartPos = mbMobile.Position;
+                                _longPressElapsed = 0f;
+                                _longPressTriggered = false;
+                                _longPressCancelledByDrag = false;
+                                node.AnimateScale(0.97f);
+                                AcceptEvent();
+                            }
+                            else
+                            {
+                                bool wasThisNode = _touchPressedNode == node;
+                                bool wasLongPress = _longPressTriggered;
+                                bool inside = wasThisNode && new Rect2(Vector2.Zero, node.Size).HasPoint(mbMobile.Position);
+                                CancelLongPress();
+                                node.IsHovered = false;
+                                node.AnimateScale(1.0f);
+                                RefreshTileVisual(node);
+
+                                if (wasThisNode && !wasLongPress && inside)
+                                {
+                                    if (_inspectMode)
+                                    {
+                                        if (_pinnedTipTile == (tx, ty))
+                                            ClearPinnedTileHoverTip();
+                                        else
+                                            PinTileHoverTip(node);
+                                    }
+                                    else
+                                    {
+                                        bool inPath = _minigame.GetPathIndex(node.Tile) >= 0;
+                                        bool isNonAdjacentUnvisited = _minigame.Path.Count > 0
+                                            && !inPath
+                                            && (Math.Abs(_minigame.Path[^1].X - tx) + Math.Abs(_minigame.Path[^1].Y - ty) != 1);
+                                        if (isNonAdjacentUnvisited)
+                                        {
+                                            if (_pinnedTipTile == (tx, ty))
+                                                ClearPinnedTileHoverTip();
+                                            else
+                                                PinTileHoverTip(node);
+                                        }
+                                        else
+                                        {
+                                            ClearPinnedTileHoverTip();
+                                            if (!_minigame.ClickTile(tx, ty, out RuneClickRejection rejection) && rejection != RuneClickRejection.None)
+                                            {
+                                                Vector2 popPos = new Vector2(14f, 14f) + node.Position + node.Size * 0.5f;
+                                                _popLayer.Pop(popPos, ThingsMinigameUiTheme.Tr(_minigame.LastFeedbackKey), new Color("#ff9d96"), 20);
+                                            }
+                                        }
+                                    }
+                                }
+                                AcceptEvent();
+                            }
+                        }
+                        return;
+                    }
+
                     if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
                     {
                         if (!_minigame.ClickTile(tx, ty, out RuneClickRejection rejection) && rejection != RuneClickRejection.None)
@@ -419,14 +664,33 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
                 };
                 node.MouseEntered += () =>
                 {
+                    if (ThingsModConfig.IsMobileModeEnabled)
+                        return;
                     node.IsHovered = true;
                     if (_minigame.CanAddTile(tx, ty, out _) || _minigame.GetPathIndex(tile) >= 0)
+                    {
                         node.AnimateScale(1.04f);
+                        long now = System.Environment.TickCount64;
+                        if (now - _lastHoverTickMs >= HoverTickDebounceMs)
+                        {
+                            _lastHoverTickMs = now;
+                            ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 1.5f);
+                        }
+                    }
                     RefreshTileVisual(node);
                     ShowTileHoverTip(node);
                 };
                 node.MouseExited += () =>
                 {
+                    if (ThingsModConfig.IsMobileModeEnabled)
+                    {
+                        node.IsHovered = false;
+                        node.AnimateScale(1.0f);
+                        RefreshTileVisual(node);
+                        if (_touchPressedNode == node && !_longPressTriggered)
+                            _longPressCancelledByDrag = true;
+                        return;
+                    }
                     node.IsHovered = false;
                     node.AnimateScale(1.0f);
                     RefreshTileVisual(node);
@@ -500,6 +764,20 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
         rightAnchor.AddChild(rightCenter);
         rightCenter.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
+        // Mobile Trace / Inspect toggle button (hidden in PC mode so PC layout is 100% untouched)
+        _modeToggleButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
+            ThingsMinigameUiTheme.TrOrFallback("THINGS_MOSS_RUNE_LOOM.ui.btnModeTraceMobile", "模式：连线", "Mode: Trace"),
+            new Vector2(372f, 64f),
+            baseTint: new Color("#59996b"),
+            activeTint: new Color("#6eb883"),
+            outlineColor: ThingsMinigameUiTheme.VanillaWarmOutline,
+            font: _titleFont,
+            fontSize: 21,
+            textColor: new Color("#fff6d4"));
+        _modeToggleButton.Visible = ThingsModConfig.IsMobileModeEnabled;
+        _modeToggleButton.Pressed += ToggleInspectMode;
+        rightCenter.AddChild(_modeToggleButton);
+
         // Single clean translucent Overgrowth plaque (NO horizontal dividers, NO console log!)
         PanelContainer plaque = ThingsMinigameUiTheme.CreateCrystalPlaquePanel(
             new Color(0.02f, 0.11f, 0.06f, 0.86f),
@@ -511,10 +789,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
         plaqueBox.AddThemeConstantOverride("separation", 14);
         plaque.AddChild(plaqueBox);
 
-        _rulesBodyRtl = ThingsMinigameUiTheme.MakeVanillaPlaqueBody(
-            ThingsMinigameUiTheme.Tr("THINGS_MOSS_RUNE_LOOM.ui.rules", ("MaxSteps", RuneLoomMinigame.MaxPathLength)),
-            _bodyFont,
-            fontSize: 18);
+        _rulesBodyRtl = ThingsMinigameUiTheme.MakeVanillaPlaqueBody(string.Empty, _bodyFont, fontSize: 18);
         plaqueBox.AddChild(_rulesBodyRtl);
 
         _previewSection = new VBoxContainer
@@ -568,7 +843,12 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             fontSize: 19,
             textColor: ThingsMinigameUiTheme.VanillaCream);
         _undoButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _undoButton.Pressed += () => _minigame.UndoLast();
+        _undoButton.PlayDefaultClickSfx = false;
+        _undoButton.Pressed += () =>
+        {
+            ClearPinnedTileHoverTip();
+            _minigame.UndoLast();
+        };
         editRow.AddChild(_undoButton);
 
         _resetButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
@@ -581,7 +861,12 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             fontSize: 19,
             textColor: ThingsMinigameUiTheme.VanillaCream);
         _resetButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
-        _resetButton.Pressed += () => _minigame.ResetPath();
+        _resetButton.PlayDefaultClickSfx = false;
+        _resetButton.Pressed += () =>
+        {
+            ClearPinnedTileHoverTip();
+            _minigame.ResetPath();
+        };
         editRow.AddChild(_resetButton);
 
         _cancelButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
@@ -593,7 +878,11 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             font: _bodyFont,
             fontSize: 19,
             textColor: new Color("#f2e6df"));
-        _cancelButton.Pressed += () => _minigame.Cancel();
+        _cancelButton.Pressed += () =>
+        {
+            ClearPinnedTileHoverTip();
+            _minigame.Cancel();
+        };
         rightCenter.AddChild(_cancelButton);
 
         // Authentic bottom-right vanilla STS2 ProceedButton for Confirm!
@@ -602,8 +891,62 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             _titleFont,
             fontSize: 28);
         _confirmButton.AnchorBottomRight(rightInset: 54f, bottomInset: 48f);
-        _confirmButton.Pressed += () => _minigame.ConfirmPath();
+        _confirmButton.PlayDefaultClickSfx = false;
+        _confirmButton.Pressed += () =>
+        {
+            ClearPinnedTileHoverTip();
+            _minigame.ConfirmPath();
+        };
         hud.AddChild(_confirmButton);
+
+        ApplyMobileModeUi();
+    }
+
+    private void ApplyMobileModeUi()
+    {
+        if (_modeToggleButton == null || _rulesBodyRtl == null)
+            return;
+
+        bool isMobile = ThingsModConfig.IsMobileModeEnabled;
+        _modeToggleButton.Visible = isMobile;
+        RefreshModeToggleButton();
+        _rulesBodyRtl.Text = isMobile
+            ? ThingsMinigameUiTheme.TrOrFallback(
+                "THINGS_MOSS_RUNE_LOOM.ui.rulesMobile",
+                "依次点击相邻石格连线；切换「看详情」或长按任意石格可查看附魔与石格效果。",
+                "Tap adjacent stones to trace a path. Switch to Inspect mode or long-press any stone to view its full effect.")
+            : ThingsMinigameUiTheme.Tr("THINGS_MOSS_RUNE_LOOM.ui.rules", ("MaxSteps", RuneLoomMinigame.MaxPathLength));
+    }
+
+    private void RefreshModeToggleButton()
+    {
+        if (_modeToggleButton == null)
+            return;
+
+        if (_inspectMode)
+        {
+            _modeToggleButton.Text = ThingsMinigameUiTheme.TrOrFallback(
+                "THINGS_MOSS_RUNE_LOOM.ui.btnModeInspectMobile",
+                "模式：看详情",
+                "Mode: Inspect");
+            _modeToggleButton.SetColors(
+                baseTint: new Color("#4d7c8a"),
+                activeTint: new Color("#6ea8ba"),
+                outlineColor: new Color(0.54f, 0.90f, 0.98f, 0.85f));
+            _modeToggleButton.Active = true;
+        }
+        else
+        {
+            _modeToggleButton.Text = ThingsMinigameUiTheme.TrOrFallback(
+                "THINGS_MOSS_RUNE_LOOM.ui.btnModeTraceMobile",
+                "模式：连线",
+                "Mode: Trace");
+            _modeToggleButton.SetColors(
+                baseTint: new Color("#59996b"),
+                activeTint: new Color("#6eb883"),
+                outlineColor: ThingsMinigameUiTheme.VanillaWarmOutline);
+            _modeToggleButton.Active = true;
+        }
     }
 
     private void ShowTileHoverTip(RuneTileNode node)
@@ -750,6 +1093,13 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             node.GlowOutline.Visible = false;
             node.Modulate = new Color(0.78f, 0.82f, 0.79f, 0.92f);
             node.MouseDefaultCursorShape = CursorShape.Arrow;
+        }
+
+        if (ThingsModConfig.IsMobileModeEnabled && _pinnedTipNode == node)
+        {
+            node.GlowOutline.Visible = true;
+            node.GlowOutline.Modulate = new Color(0.54f, 0.90f, 0.98f, 0.85f);
+            node.Modulate = Colors.White;
         }
     }
 

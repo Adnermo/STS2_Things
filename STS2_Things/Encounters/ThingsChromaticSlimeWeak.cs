@@ -6,8 +6,9 @@ using STS2_Things.Monsters;
 namespace STS2_Things.Encounters;
 
 /// <summary>
-/// Depths Act 2 Regular Encounter: opens with one Large Prismatic Slime that interrupts into a half-HP
-/// inherited-HP split (Large -&gt; 2 asymmetric Mediums -&gt; up to 4 same-color Smalls).
+/// Depths Act 2 Regular Encounter: opens with one Large Prismatic Slime that splits upon death
+/// into two smaller slimes each with half of the dying parent's Max HP
+/// (Large -&gt; 2 asymmetric Mediums -&gt; up to 4 same-color Smalls).
 /// </summary>
 public sealed class ThingsChromaticSlimeWeak : EncounterModel
 {

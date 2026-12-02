@@ -1,0 +1,198 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Assets;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.PotionPools;
+using MegaCrit.Sts2.Core.Nodes.Screens.PotionLab;
+using MegaCrit.Sts2.Core.Unlocks;
+using STS2_Things.Config;
+using STS2_Things.Potions;
+
+namespace STS2_Things.Hooks;
+
+/// <summary>
+/// 模组自制药水的可配置门控与职业药水池解锁补丁。
+///
+/// 设计约束：
+///   - 保持 <see cref="PotionPoolModel.AllPotions"/> 与 <see cref="ModelDb.AllPotions"/> 完整，
+///     避免影响已有存档加载、<c>ModelIdSerializationCache</c>、确定性排序与药水图鉴条目；
+///   - 在共享池 <see cref="SharedPotionPool.GetUnlockedPotions"/> 过滤已禁用的自制药水；
+///   - 原版 5 个职业药水池的 <c>GetUnlockedPotions</c> 直接返回 <c>GenerateAllPotions()</c>、
+///     绕过了 <see cref="PotionPoolModel.AllPotions"/> 中的 Mod 注入项，因此通过窄 Postfix
+///     将已启用的本模组职业药水补回（并在图鉴加载期间无条件放行）；
+///   - 在药水实验室图鉴 <see cref="NPotionLab"/> 加载期间放行，使禁用药水在图鉴中仍保持已解锁可见。
+/// </summary>
+public static class CustomPotionPoolPolicy
+{
+    [ThreadStatic]
+    private static int _unfilteredCatalogDepth;
+
+    private static readonly Assembly ModAssembly = typeof(STS2_ThingsInit).Assembly;
+
+    private static readonly IReadOnlyDictionary<Type, string> ConfigurablePotionKeys =
+        new Dictionary<Type, string>
+        {
+            [typeof(ThingsSealingWax)] = ThingsModConfig.PotionSealingWaxEnabled,
+            [typeof(ThingsPorcelainSeal)] = ThingsModConfig.PotionPorcelainSealEnabled,
+            [typeof(ThingsPrismPhial)] = ThingsModConfig.PotionPrismPhialEnabled,
+            [typeof(ThingsHearthsideBrew)] = ThingsModConfig.PotionHearthsideBrewEnabled,
+            [typeof(ThingsCinderJar)] = ThingsModConfig.PotionCinderJarEnabled,
+            [typeof(ThingsSiftingTonic)] = ThingsModConfig.PotionSiftingTonicEnabled,
+            [typeof(ThingsQuicksilverDrop)] = ThingsModConfig.PotionQuicksilverDropEnabled,
+            [typeof(ThingsSharedKettle)] = ThingsModConfig.PotionSharedKettleEnabled,
+            [typeof(ThingsNegentropy)] = ThingsModConfig.PotionNegentropyEnabled,
+            [typeof(ThingsScaldingDraught)] = ThingsModConfig.PotionScaldingDraughtEnabled,
+            [typeof(ThingsLancetVinegar)] = ThingsModConfig.PotionLancetVinegarEnabled,
+            [typeof(ThingsSlickOil)] = ThingsModConfig.PotionSlickOilEnabled,
+            [typeof(ThingsMiasmaSac)] = ThingsModConfig.PotionMiasmaSacEnabled,
+            [typeof(ThingsSleightInk)] = ThingsModConfig.PotionSleightInkEnabled,
+            [typeof(ThingsVitreousSerum)] = ThingsModConfig.PotionVitreousSerumEnabled,
+            [typeof(ThingsSupercoolant)] = ThingsModConfig.PotionSupercoolantEnabled,
+            [typeof(ThingsKnellOil)] = ThingsModConfig.PotionKnellOilEnabled,
+            [typeof(ThingsTollAsh)] = ThingsModConfig.PotionTollAshEnabled,
+            [typeof(ThingsSovereignPolish)] = ThingsModConfig.PotionSovereignPolishEnabled,
+            [typeof(ThingsStarlightQuench)] = ThingsModConfig.PotionStarlightQuenchEnabled,
+            [typeof(ThingsStarforgeGrit)] = ThingsModConfig.PotionStarforgeGritEnabled,
+        };
+
+    internal static bool IsUnfilteredCatalogScope => _unfilteredCatalogDepth > 0;
+
+    internal static void EnterUnfilteredCatalogScope() => _unfilteredCatalogDepth++;
+
+    internal static void ExitUnfilteredCatalogScope()
+    {
+        _unfilteredCatalogDepth--;
+        if (_unfilteredCatalogDepth < 0)
+            _unfilteredCatalogDepth = 0;
+    }
+
+    public static bool AreAllConfigurablePotionsEnabled() => ThingsModConfig.AllCustomPotionsEnabled;
+
+    public static bool IsPotionAllowed(PotionModel? potion)
+    {
+        if (potion is null)
+            return true;
+        return !ConfigurablePotionKeys.TryGetValue(potion.GetType(), out string? configKey) ||
+               ThingsModConfig.IsCustomPotionEnabled(configKey);
+    }
+
+    public static IEnumerable<PotionModel> FilterUnlockedPotions(IEnumerable<PotionModel> source)
+    {
+        if (source is null || IsUnfilteredCatalogScope || ThingsModConfig.AllCustomPotionsEnabled)
+            return source!;
+        return source.Where(IsPotionAllowed).ToList();
+    }
+
+    internal static IEnumerable<PotionModel> SyncCharacterPoolModPotions(
+        PotionPoolModel pool,
+        IEnumerable<PotionModel> source)
+    {
+        bool unfiltered = IsUnfilteredCatalogScope;
+        List<PotionModel> list = source is null
+            ? []
+            : (unfiltered || ThingsModConfig.AllCustomPotionsEnabled
+                ? source.ToList()
+                : source.Where(IsPotionAllowed).ToList());
+
+        HashSet<ModelId>? existingIds = null;
+        foreach (PotionModel potion in pool.AllPotions)
+        {
+            if (potion.GetType().Assembly != ModAssembly)
+                continue;
+            if (!unfiltered && !IsPotionAllowed(potion))
+                continue;
+            existingIds ??= list.Select(item => item.Id).ToHashSet();
+            if (existingIds.Add(potion.Id))
+                list.Add(potion);
+        }
+
+        return list;
+    }
+}
+
+[HarmonyPatch(
+    typeof(SharedPotionPool),
+    nameof(SharedPotionPool.GetUnlockedPotions),
+    typeof(UnlockState))]
+internal static class SharedPotionPoolUnlockedPotionsPatch
+{
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(ref IEnumerable<PotionModel> __result)
+    {
+        if (ThingsModConfig.AllCustomPotionsEnabled || CustomPotionPoolPolicy.IsUnfilteredCatalogScope)
+            return;
+        __result = CustomPotionPoolPolicy.FilterUnlockedPotions(__result);
+    }
+}
+
+[HarmonyPatch]
+internal static class CharacterPotionPoolUnlockedPotionsPatches
+{
+    private static IEnumerable<MethodBase> TargetMethods()
+    {
+        Type[] poolTypes =
+        [
+            typeof(IroncladPotionPool),
+            typeof(SilentPotionPool),
+            typeof(DefectPotionPool),
+            typeof(NecrobinderPotionPool),
+            typeof(RegentPotionPool),
+        ];
+        foreach (Type poolType in poolTypes)
+        {
+            MethodInfo? method = poolType.GetMethod(
+                nameof(PotionPoolModel.GetUnlockedPotions),
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly,
+                binder: null,
+                types: [typeof(UnlockState)],
+                modifiers: null);
+            if (method is not null)
+                yield return method;
+        }
+    }
+
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(PotionPoolModel __instance, ref IEnumerable<PotionModel> __result)
+    {
+        __result = CustomPotionPoolPolicy.SyncCharacterPoolModPotions(__instance, __result);
+    }
+}
+
+[HarmonyPatch]
+internal static class UnfilteredPotionLabScopePatches
+{
+    [HarmonyPatch(typeof(NPotionLab), "LoadPotions")]
+    [HarmonyPrefix]
+    private static void BeforeLoadPotions() => CustomPotionPoolPolicy.EnterUnfilteredCatalogScope();
+
+    [HarmonyPatch(typeof(NPotionLab), "LoadPotions")]
+    [HarmonyFinalizer]
+    private static void AfterLoadPotions() => CustomPotionPoolPolicy.ExitUnfilteredCatalogScope();
+}
+
+/// <summary>
+/// Vanilla <see cref="AtlasResourceLoader.GetFallbackPath"/> omits <c>potion_outline_atlas</c> on v114.0
+/// (returning the "NO ART" <c>missing_potion.png</c> fallback for mod potions) and returns the full-color
+/// large bottle image on v111.1. Route <c>things_*</c> potion outlines to their packed white silhouette PNGs.
+/// </summary>
+[HarmonyPatch(typeof(AtlasResourceLoader), "GetFallbackPath", typeof(string), typeof(string))]
+internal static class PotionOutlineAtlasFallbackPatch
+{
+    private static void Postfix(string atlasName, string spriteName, ref string? __result)
+    {
+        if (!string.Equals(atlasName, "potion_outline_atlas", StringComparison.Ordinal) ||
+            string.IsNullOrEmpty(spriteName) ||
+            !spriteName.StartsWith("things_", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string outlinePng = $"res://images/atlases/potion_outline_atlas.sprites/{spriteName}_outline.png";
+        if (ResourceLoader.Exists(outlinePng))
+            __result = outlinePng;
+    }
+}

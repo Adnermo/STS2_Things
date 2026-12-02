@@ -1,11 +1,14 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using Godot;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
+using STS2_Things.Audio;
+using STS2_Things.Config;
 
 namespace STS2_Things.Events.Minigames;
 
@@ -118,6 +121,91 @@ internal static partial class ThingsMinigameUiTheme
             }
         }
         return loc.GetFormattedText();
+    }
+
+    public static bool IsChineseLocale()
+    {
+        string lang = LocManager.Instance?.Language ?? "eng";
+        return lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string TrOrFallback(string key, string fallbackZhs, string fallbackEng, params (string Name, object Value)[] vars)
+    {
+        try
+        {
+            if (LocManager.Instance != null && LocString.Exists("events", key))
+            {
+                var loc = new LocString("events", key);
+                if (vars.Length == 0)
+                {
+                    string raw = loc.GetRawText();
+                    if (!string.IsNullOrEmpty(raw))
+                        return raw.Contains('{') ? loc.GetFormattedText() : raw;
+                }
+                else
+                {
+                    foreach (var (name, value) in vars)
+                    {
+                        switch (value)
+                        {
+                            case int i:
+                                loc.Add(name, i);
+                                break;
+                            case decimal d:
+                                loc.Add(name, d);
+                                break;
+                            case bool b:
+                                loc.Add(name, b);
+                                break;
+                            default:
+                                loc.Add(name, value?.ToString() ?? string.Empty);
+                                break;
+                        }
+                    }
+                    string formatted = loc.GetFormattedText();
+                    if (!string.IsNullOrEmpty(formatted))
+                        return formatted;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Safe fallback for standalone/headless previews without full LocManager tables.
+        }
+
+        string fallback = IsChineseLocale() ? fallbackZhs : fallbackEng;
+        foreach (var (name, value) in vars)
+            fallback = fallback.Replace($"{{{name}}}", value?.ToString() ?? string.Empty, StringComparison.Ordinal);
+        return fallback;
+    }
+
+    public static string TrFormatOrFallback(string key, string fallbackZhs, string fallbackEng, params object[] args)
+    {
+        string template = IsChineseLocale() ? fallbackZhs : fallbackEng;
+        try
+        {
+            if (LocManager.Instance != null && LocString.Exists("events", key))
+            {
+                string raw = new LocString("events", key).GetRawText();
+                if (!string.IsNullOrEmpty(raw))
+                    template = raw;
+            }
+        }
+        catch (Exception)
+        {
+            // Keep inline fallback template.
+        }
+
+        if (args.Length == 0)
+            return template;
+        try
+        {
+            return string.Format(CultureInfo.InvariantCulture, template, args);
+        }
+        catch (FormatException)
+        {
+            return template;
+        }
     }
 
     public static void ShowHoverTip(Control owner, IHoverTip tip, HoverTipAlignment alignment = HoverTipAlignment.Right)
@@ -493,10 +581,13 @@ internal static partial class ThingsMinigameUiTheme
         private bool _isDisabled;
         private bool _isActive;
         private bool _isHovered;
+        private bool _isPressedDown;
         private Tween? _scaleTween;
         private Tween? _pulseTween;
 
         public event Action? Pressed;
+
+        public bool PlayDefaultClickSfx { get; set; } = true;
 
         public string Text
         {
@@ -516,6 +607,12 @@ internal static partial class ThingsMinigameUiTheme
                 if (_isDisabled == value)
                     return;
                 _isDisabled = value;
+                if (value && _isPressedDown)
+                {
+                    _isPressedDown = false;
+                    _isHovered = false;
+                    AnimateScale(1.0f);
+                }
                 MouseDefaultCursorShape = value ? CursorShape.Arrow : CursorShape.PointingHand;
                 RefreshVisual();
             }
@@ -615,7 +712,7 @@ internal static partial class ThingsMinigameUiTheme
                 btn._isHovered = true;
                 btn.RefreshVisual();
                 if (!btn._isDisabled)
-                    btn.AnimateScale(1.05f);
+                    btn.AnimateScale(btn._isPressedDown ? 0.95f : 1.05f);
             };
             btn.MouseExited += () =>
             {
@@ -624,6 +721,13 @@ internal static partial class ThingsMinigameUiTheme
                 btn.AnimateScale(1.0f);
             };
             btn.Resized += () => btn.PivotOffset = btn.Size * 0.5f;
+            btn.VisibilityChanged += () =>
+            {
+                if (!btn.IsVisibleInTree())
+                    btn.ResetInteractionState();
+                else
+                    btn.RefreshVisual();
+            };
 
             btn.RefreshVisual();
             return btn;
@@ -632,6 +736,25 @@ internal static partial class ThingsMinigameUiTheme
         public override void _Ready()
         {
             RefreshVisual();
+        }
+
+        public override void _ExitTree()
+        {
+            _isPressedDown = false;
+            _isHovered = false;
+            _scaleTween?.Kill();
+            _pulseTween?.Kill();
+        }
+
+        public void ResetInteractionState()
+        {
+            _isPressedDown = false;
+            _isHovered = false;
+            _scaleTween?.Kill();
+            _pulseTween?.Kill();
+            Scale = Vector2.One;
+            if (_image != null && GodotObject.IsInstanceValid(_image))
+                RefreshVisual();
         }
 
         private void FitLabelFontSize(string text)
@@ -662,11 +785,50 @@ internal static partial class ThingsMinigameUiTheme
         public override void _GuiInput(InputEvent ev)
         {
             if (_isDisabled)
+            {
+                if (_isPressedDown)
+                {
+                    _isPressedDown = false;
+                    _isHovered = false;
+                    RefreshVisual();
+                    AnimateScale(1.0f);
+                }
                 return;
+            }
             if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
             {
+                if (ThingsModConfig.IsMobileModeEnabled)
+                {
+                    if (mb.Pressed)
+                    {
+                        _isPressedDown = true;
+                        AnimateScale(0.95f);
+                        AcceptEvent();
+                    }
+                    else
+                    {
+                        bool wasPressed = _isPressedDown;
+                        bool inside = wasPressed && new Rect2(Vector2.Zero, Size).HasPoint(mb.Position);
+                        _isPressedDown = false;
+                        _isHovered = false;
+                        RefreshVisual();
+                        AnimateScale(1.0f);
+                        if (inside)
+                        {
+                            if (PlayDefaultClickSfx)
+                                ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
+                            Pressed?.Invoke();
+                        }
+                        if (wasPressed)
+                            AcceptEvent();
+                    }
+                    return;
+                }
+
                 if (mb.Pressed)
                 {
+                    if (PlayDefaultClickSfx)
+                        ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
                     AnimateScale(0.95f);
                     Pressed?.Invoke();
                     AcceptEvent();
@@ -710,7 +872,7 @@ internal static partial class ThingsMinigameUiTheme
             else if (_isActive)
             {
                 _outline.SelfModulate = new Color(1f, 0.80f, 0f, 0.55f);
-                if (IsInsideTree())
+                if (IsInsideTree() && IsVisibleInTree())
                 {
                     _pulseTween = CreateTween().SetLoops();
                     _pulseTween.TweenProperty(_outline, "self_modulate:a", 0.22f, 0.55f);
@@ -741,9 +903,16 @@ internal static partial class ThingsMinigameUiTheme
         private bool _isActive;
         private bool _isDisabled;
         private bool _isHovered;
+        private bool _isPressedDown;
+        private bool _isHeldDown;
         private Tween? _scaleTween;
 
         public event Action? Pressed;
+        public event Action<bool>? HoldStateChanged;
+
+        public bool IsHeldDown => _isHeldDown;
+
+        public bool PlayDefaultClickSfx { get; set; } = true;
 
         public string Text
         {
@@ -757,6 +926,16 @@ internal static partial class ThingsMinigameUiTheme
             set
             {
                 _isDisabled = value;
+                if (value)
+                {
+                    _isPressedDown = false;
+                    SetHeldDown(false);
+                    if (ThingsModConfig.IsMobileModeEnabled)
+                    {
+                        _isHovered = false;
+                        AnimateScale(1.0f);
+                    }
+                }
                 MouseDefaultCursorShape = value ? CursorShape.Arrow : CursorShape.PointingHand;
                 RefreshVisual();
             }
@@ -877,18 +1056,51 @@ internal static partial class ThingsMinigameUiTheme
                 btn._isHovered = true;
                 btn.RefreshVisual();
                 if (!btn._isDisabled)
-                    btn.AnimateScale(1.035f);
+                    btn.AnimateScale(btn._isPressedDown ? 0.97f : 1.035f);
             };
             btn.MouseExited += () =>
             {
                 btn._isHovered = false;
+                btn.SetHeldDown(false);
                 btn.RefreshVisual();
                 btn.AnimateScale(1.0f);
             };
             btn.Resized += () => btn.PivotOffset = btn.Size * 0.5f;
+            btn.VisibilityChanged += () =>
+            {
+                if (!btn.IsVisibleInTree())
+                    btn.ResetInteractionState();
+            };
 
             btn.RefreshVisual();
             return btn;
+        }
+
+        public override void _ExitTree()
+        {
+            _isPressedDown = false;
+            _isHovered = false;
+            SetHeldDown(false);
+            _scaleTween?.Kill();
+        }
+
+        public void ResetInteractionState()
+        {
+            _isPressedDown = false;
+            _isHovered = false;
+            SetHeldDown(false);
+            _scaleTween?.Kill();
+            Scale = Vector2.One;
+            if (_bg != null && GodotObject.IsInstanceValid(_bg))
+                RefreshVisual();
+        }
+
+        private void SetHeldDown(bool held)
+        {
+            if (_isHeldDown == held)
+                return;
+            _isHeldDown = held;
+            HoldStateChanged?.Invoke(held);
         }
 
         public void SetColors(Color baseTint, Color activeTint, Color outlineColor)
@@ -902,17 +1114,64 @@ internal static partial class ThingsMinigameUiTheme
         public override void _GuiInput(InputEvent ev)
         {
             if (_isDisabled)
+            {
+                if (_isPressedDown || _isHeldDown)
+                {
+                    _isPressedDown = false;
+                    SetHeldDown(false);
+                    if (ThingsModConfig.IsMobileModeEnabled)
+                    {
+                        _isHovered = false;
+                        RefreshVisual();
+                        AnimateScale(1.0f);
+                    }
+                }
                 return;
+            }
             if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
             {
+                if (ThingsModConfig.IsMobileModeEnabled)
+                {
+                    if (mb.Pressed)
+                    {
+                        _isPressedDown = true;
+                        SetHeldDown(true);
+                        AnimateScale(0.97f);
+                        AcceptEvent();
+                    }
+                    else
+                    {
+                        bool wasPressed = _isPressedDown;
+                        bool inside = wasPressed && new Rect2(Vector2.Zero, Size).HasPoint(mb.Position);
+                        _isPressedDown = false;
+                        SetHeldDown(false);
+                        _isHovered = false;
+                        RefreshVisual();
+                        AnimateScale(1.0f);
+                        if (inside)
+                        {
+                            if (PlayDefaultClickSfx)
+                                ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
+                            Pressed?.Invoke();
+                        }
+                        if (wasPressed)
+                            AcceptEvent();
+                    }
+                    return;
+                }
+
                 if (mb.Pressed)
                 {
+                    SetHeldDown(true);
+                    if (PlayDefaultClickSfx)
+                        ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
                     AnimateScale(0.97f);
                     Pressed?.Invoke();
                     AcceptEvent();
                 }
                 else
                 {
+                    SetHeldDown(false);
                     AnimateScale(_isHovered ? 1.035f : 1.0f);
                 }
             }

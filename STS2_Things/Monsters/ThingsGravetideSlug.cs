@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Encounters;
+using STS2_Things.Hooks;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
 
@@ -61,6 +62,7 @@ public sealed class ThingsGravetideSlug : GravetideSlugBase
     public override IEnumerable<string> AssetPaths => base.AssetPaths
         .Concat(ModelDb.Monster<ThingsGravetideCorpseSlug>().AssetPaths)
         .Concat(ModelDb.Monster<ThingsGravetideSlugCorpse>().AssetPaths)
+        .Concat(SfxHooks.GetMonsterSoundAssetPaths("gravetide_slug"))
         .Append(ModelDb.Power<ThingsGravetideDigestionPower>().ResolvedBigIconPath)
         .Append(ModelDb.Power<RavenousPower>().ResolvedBigIconPath)
         .Append(ModelDb.Power<StrengthPower>().ResolvedBigIconPath)

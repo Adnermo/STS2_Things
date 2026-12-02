@@ -1,9 +1,13 @@
 using System;
+using System.Collections.Generic;
 using Godot;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using STS2_Things.Audio;
+using STS2_Things.Config;
 
 namespace STS2_Things.Events.Minigames;
 
@@ -242,9 +246,15 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     private ThingsMinigameUiTheme.FloatingPopLayer _popLayer = null!;
 
     private RichTextLabel _bottomStatusRtl = null!;
+    private RichTextLabel _plaqueBodyRtl = null!;
     private ThingsMinigameUiTheme.CompactLootStrip _lootStrip = null!;
+    private HBoxContainer _mobileSlotRow = null!;
+    private ThingsMinigameUiTheme.PaintedActionButton _prevSlotButton = null!;
+    private ThingsMinigameUiTheme.PaintedActionButton _nextSlotButton = null!;
     private ThingsMinigameUiTheme.PaintedActionButton _dropButton = null!;
     private ThingsMinigameUiTheme.NativeProceedButton _finishButton = null!;
+    private readonly List<Control> _hoverHitboxes = [];
+    private Control? _pinnedTipOwner;
 
     private Texture2D? _relicCommonIcon;
     private Texture2D? _relicRareIcon;
@@ -256,12 +266,21 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     private Texture2D? _upgradeIcon;
     private Texture2D? _shroomTex;
 
+    private const long WallTickDebounceMs = 50;
+    private const long PegDebounceMs = 35;
+    private const long BumperDebounceMs = 50;
+
     private Font? _titleFont;
     private Font? _bodyFont;
     private Font? _numberFont;
     private bool _hasOpened;
+    private bool _configSubscribed;
+    private bool _boardTouchAiming;
     private string _lastFeedbackKey = string.Empty;
     private int _lastFeedbackValue;
+    private long _lastWallTickMs = -WallTickDebounceMs;
+    private long _lastPegTickMs = -PegDebounceMs;
+    private long _lastBumperTickMs = -BumperDebounceMs;
 
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
@@ -284,6 +303,12 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     public override void _Ready()
     {
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        if (!_configSubscribed)
+        {
+            _configSubscribed = true;
+            ThingsModConfig.Changed += OnConfigChanged;
+        }
+        ApplyMobileModeUi();
     }
 
     public override void _Process(double delta)
@@ -333,6 +358,11 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             _lastFeedbackKey = _minigame.LastFeedbackKey;
             _lastFeedbackValue = _minigame.LastFeedbackValue;
             _minigame.StateChanged += RefreshStatus;
+            _minigame.SlotSelected += OnSlotSelected;
+            _minigame.SeedDropped += OnSeedDropped;
+            _minigame.WallOrRibHit += OnWallOrRibHit;
+            _minigame.PegHit += OnPegHit;
+            _minigame.BinLanded += OnBinLanded;
         }
         _hasOpened = true;
         RefreshStatus();
@@ -340,8 +370,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
     public void AfterOverlayClosed()
     {
-        if (_minigame != null)
-            _minigame.StateChanged -= RefreshStatus;
+        UnsubscribeMinigameEvents();
         this.QueueFreeSafely();
     }
 
@@ -353,16 +382,129 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
     public void AfterOverlayHidden()
     {
+        ResetInteractionState();
         Visible = false;
     }
 
     public override void _ExitTree()
     {
+        ResetInteractionState();
         if (_minigame != null)
         {
-            _minigame.StateChanged -= RefreshStatus;
+            UnsubscribeMinigameEvents();
             _minigame.ForceEnd();
         }
+    }
+
+    private void ResetInteractionState()
+    {
+        _boardTouchAiming = false;
+        ClearAllHoverTips();
+        if (_prevSlotButton != null && GodotObject.IsInstanceValid(_prevSlotButton))
+            _prevSlotButton.ResetInteractionState();
+        if (_nextSlotButton != null && GodotObject.IsInstanceValid(_nextSlotButton))
+            _nextSlotButton.ResetInteractionState();
+        if (_dropButton != null && GodotObject.IsInstanceValid(_dropButton))
+            _dropButton.ResetInteractionState();
+        if (_finishButton != null && GodotObject.IsInstanceValid(_finishButton))
+            _finishButton.ResetInteractionState();
+    }
+
+    private void ClearAllHoverTips()
+    {
+        ClearPinnedHoverTip();
+        foreach (Control hit in _hoverHitboxes)
+        {
+            if (GodotObject.IsInstanceValid(hit))
+                ThingsMinigameUiTheme.HideHoverTip(hit);
+        }
+    }
+
+    private void UnsubscribeMinigameEvents()
+    {
+        ResetInteractionState();
+        if (_configSubscribed)
+        {
+            _configSubscribed = false;
+            ThingsModConfig.Changed -= OnConfigChanged;
+        }
+        if (_minigame == null)
+            return;
+        _minigame.StateChanged -= RefreshStatus;
+        _minigame.SlotSelected -= OnSlotSelected;
+        _minigame.SeedDropped -= OnSeedDropped;
+        _minigame.WallOrRibHit -= OnWallOrRibHit;
+        _minigame.PegHit -= OnPegHit;
+        _minigame.BinLanded -= OnBinLanded;
+    }
+
+    private void OnConfigChanged()
+    {
+        ClearPinnedHoverTip();
+        _boardTouchAiming = false;
+        ApplyMobileModeUi();
+        RefreshStatus();
+    }
+
+    private void ClearPinnedHoverTip()
+    {
+        if (_pinnedTipOwner != null)
+        {
+            ThingsMinigameUiTheme.HideHoverTip(_pinnedTipOwner);
+            _pinnedTipOwner = null;
+        }
+    }
+
+    private void OnSlotSelected(int _)
+    {
+        ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 2.5f);
+    }
+
+    private void OnSeedDropped()
+    {
+        ClearPinnedHoverTip();
+        ThingsSfx.PlayUi(ThingsSfx.PlinkoDrop, 4.5f);
+    }
+
+    private void OnWallOrRibHit()
+    {
+        long now = System.Environment.TickCount64;
+        if (now - _lastWallTickMs < WallTickDebounceMs)
+            return;
+        _lastWallTickMs = now;
+        ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 3f);
+    }
+
+    private void OnPegHit(bool isBumper)
+    {
+        long now = System.Environment.TickCount64;
+        if (isBumper)
+        {
+            if (now - _lastBumperTickMs < BumperDebounceMs)
+                return;
+            _lastBumperTickMs = now;
+            ThingsSfx.PlayUi(ThingsSfx.PlinkoBumper, 5f);
+            return;
+        }
+
+        if (now - _lastPegTickMs < PegDebounceMs)
+            return;
+        _lastPegTickMs = now;
+        ThingsSfx.PlayUi(ThingsSfx.PlinkoPeg, 4f);
+    }
+
+    private void OnBinLanded(PlinkoBinKind binKind)
+    {
+        bool isHighReward = binKind is PlinkoBinKind.RareRelic
+            or PlinkoBinKind.CommonRelic
+            or PlinkoBinKind.UpgradeCard
+            or PlinkoBinKind.GoldBig
+            or PlinkoBinKind.Potion
+            or PlinkoBinKind.CardReward;
+        if (isHighReward)
+            SfxCmd.Play("event:/sfx/ui/enchant_shimmer");
+        else
+            ThingsSfx.PlayUi(ThingsSfx.PlinkoBumper, 4f);
     }
 
     private void BuildUi()
@@ -392,6 +534,11 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
         };
         AddChild(outerFill);
         outerFill.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        outerFill.GuiInput += ev =>
+        {
+            if (ThingsModConfig.IsMobileModeEnabled && ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left)
+                ClearPinnedHoverTip();
+        };
 
         // 2. Centered 1920x1080 artwork stage
         var stage = new Control
@@ -436,14 +583,46 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
         playfield.GuiInput += ev =>
         {
-            if (ev is InputEventMouseMotion mm && !_minigame.IsComplete)
+            if (ThingsModConfig.IsMobileModeEnabled)
             {
-                int nearest = FindNearestSlot(mm.Position.X);
+                if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+                {
+                    if (mb.Pressed)
+                    {
+                        ClearPinnedHoverTip();
+                        if (mb.Position.Y >= ForestPlinkoMinigame.BinTopY)
+                        {
+                            AcceptEvent();
+                            return;
+                        }
+                        _boardTouchAiming = true;
+                        if (!_minigame.IsComplete)
+                            _minigame.SelectSlot(FindNearestSlot(mb.Position.X));
+                    }
+                    else
+                    {
+                        _boardTouchAiming = false;
+                    }
+                    AcceptEvent();
+                }
+                else if (ev is InputEventMouseMotion mm &&
+                    (_boardTouchAiming || (mm.ButtonMask & MouseButtonMask.Left) != 0) &&
+                    !_minigame.IsComplete &&
+                    mm.Position.Y < ForestPlinkoMinigame.BinTopY)
+                {
+                    _minigame.SelectSlot(FindNearestSlot(mm.Position.X));
+                }
+                return;
+            }
+
+            if (ev is InputEventMouseMotion mmPc && !_minigame.IsComplete)
+            {
+                int nearest = FindNearestSlot(mmPc.Position.X);
                 _minigame.SelectSlot(nearest);
             }
-            else if (ev is InputEventMouseButton mb && mb.Pressed && mb.ButtonIndex == MouseButton.Left && _minigame.CanDrop())
+            else if (ev is InputEventMouseButton mbPc && mbPc.Pressed && mbPc.ButtonIndex == MouseButton.Left && _minigame.CanDrop())
             {
-                int nearest = FindNearestSlot(mb.Position.X);
+                int nearest = FindNearestSlot(mbPc.Position.X);
                 _minigame.TryDropSeed(nearest);
                 AcceptEvent();
             }
@@ -549,6 +728,52 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
         rightAnchor.AddChild(rightCenter);
         rightCenter.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
+        // Mobile Previous/Next Slot stepper buttons right above Drop Seed (hidden in PC mode so PC layout is 100% untouched)
+        _mobileSlotRow = new HBoxContainer
+        {
+            Name = "MobileSlotRow",
+            MouseFilter = MouseFilterEnum.Ignore,
+            Visible = ThingsModConfig.IsMobileModeEnabled,
+        };
+        _mobileSlotRow.AddThemeConstantOverride("separation", 12);
+        rightCenter.AddChild(_mobileSlotRow);
+
+        _prevSlotButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
+            ThingsMinigameUiTheme.TrOrFallback("THINGS_FOREST_PLINKO.ui.btnPrevSlotMobile", "◀ 上一槽", "◀ Prev"),
+            new Vector2(178f, 72f),
+            baseTint: new Color("#4c7d5a"),
+            activeTint: new Color("#65a376"),
+            outlineColor: ThingsMinigameUiTheme.VanillaWarmOutline,
+            font: _titleFont,
+            fontSize: 21,
+            textColor: new Color("#fff6d4"));
+        _prevSlotButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _prevSlotButton.PlayDefaultClickSfx = false;
+        _prevSlotButton.Pressed += () =>
+        {
+            ClearPinnedHoverTip();
+            _minigame.SelectSlot(Math.Clamp(_minigame.SelectedSlot - 1, 0, ForestPlinkoMinigame.DropSlotCount - 1));
+        };
+        _mobileSlotRow.AddChild(_prevSlotButton);
+
+        _nextSlotButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
+            ThingsMinigameUiTheme.TrOrFallback("THINGS_FOREST_PLINKO.ui.btnNextSlotMobile", "下一槽 ▶", "Next ▶"),
+            new Vector2(178f, 72f),
+            baseTint: new Color("#4c7d5a"),
+            activeTint: new Color("#65a376"),
+            outlineColor: ThingsMinigameUiTheme.VanillaWarmOutline,
+            font: _titleFont,
+            fontSize: 21,
+            textColor: new Color("#fff6d4"));
+        _nextSlotButton.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        _nextSlotButton.PlayDefaultClickSfx = false;
+        _nextSlotButton.Pressed += () =>
+        {
+            ClearPinnedHoverTip();
+            _minigame.SelectSlot(Math.Clamp(_minigame.SelectedSlot + 1, 0, ForestPlinkoMinigame.DropSlotCount - 1));
+        };
+        _mobileSlotRow.AddChild(_nextSlotButton);
+
         // Primary Drop Seed Button
         _dropButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
             ThingsMinigameUiTheme.Tr("THINGS_FOREST_PLINKO.ui.btnDrop"),
@@ -559,7 +784,12 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             font: _titleFont,
             fontSize: 23,
             textColor: new Color("#fff6d4"));
-        _dropButton.Pressed += () => _minigame.TryDropSeed();
+        _dropButton.PlayDefaultClickSfx = false;
+        _dropButton.Pressed += () =>
+        {
+            ClearPinnedHoverTip();
+            _minigame.TryDropSeed();
+        };
         rightCenter.AddChild(_dropButton);
 
         // Single clean narrow Overgrowth plaque (ZERO dividers, ZERO bullet wall, ZERO log!)
@@ -573,10 +803,8 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
         plaqueBox.AddThemeConstantOverride("separation", 14);
         plaque.AddChild(plaqueBox);
 
-        plaqueBox.AddChild(ThingsMinigameUiTheme.MakeVanillaPlaqueBody(
-            ThingsMinigameUiTheme.Tr("THINGS_FOREST_PLINKO.ui.rules", ("BumperGold", ForestPlinkoMinigame.BumperBonusGold)),
-            _bodyFont,
-            fontSize: 18));
+        _plaqueBodyRtl = ThingsMinigameUiTheme.MakeVanillaPlaqueBody(string.Empty, _bodyFont, fontSize: 18);
+        plaqueBox.AddChild(_plaqueBodyRtl);
 
         _lootStrip = ThingsMinigameUiTheme.CompactLootStrip.Create(_numberFont);
         plaqueBox.AddChild(_lootStrip);
@@ -584,14 +812,62 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
         // Authentic bottom-right vanilla STS2 ProceedButton
         _finishButton = ThingsMinigameUiTheme.NativeProceedButton.Create(string.Empty, _titleFont, fontSize: 28);
         _finishButton.AnchorBottomRight(rightInset: 54f, bottomInset: 48f);
-        _finishButton.Pressed += () => _minigame.ConfirmExit();
+        _finishButton.Pressed += () =>
+        {
+            ClearPinnedHoverTip();
+            _minigame.ConfirmExit();
+        };
         hud.AddChild(_finishButton);
+
+        ApplyMobileModeUi();
+    }
+
+    private void ApplyMobileModeUi()
+    {
+        if (_dropButton == null || _plaqueBodyRtl == null)
+            return;
+
+        bool isMobile = ThingsModConfig.IsMobileModeEnabled;
+        _mobileSlotRow.Visible = isMobile;
+        MouseFilterEnum hitboxFilter = isMobile ? MouseFilterEnum.Stop : MouseFilterEnum.Pass;
+        foreach (Control hit in _hoverHitboxes)
+            hit.MouseFilter = hitboxFilter;
+
+        if (isMobile)
+        {
+            _prevSlotButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_FOREST_PLINKO.ui.btnPrevSlotMobile", "◀ 上一槽", "◀ Prev");
+            _nextSlotButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_FOREST_PLINKO.ui.btnNextSlotMobile", "下一槽 ▶", "Next ▶");
+            _dropButton.Text = ThingsMinigameUiTheme.TrOrFallback("THINGS_FOREST_PLINKO.ui.btnDropMobile", "投下琥珀籽", "Drop Seed");
+            string rules = ThingsMinigameUiTheme.TrOrFallback(
+                "THINGS_FOREST_PLINKO.ui.rulesMobile",
+                "每次落籽消耗生命，选定上方 7 个落槽之一后点击「投下琥珀籽」。点击下方木碗或发光蘑菇可查看奖励，不会误投。",
+                "Each drop costs HP. Aim at one of the 7 top notches, then tap Drop Seed. Tap any bottom bowl or glowing mushroom to inspect rewards safely.");
+            string hint = (_minigame.DropsUsed == 0 && _minigame.CanDrop())
+                ? ThingsMinigameUiTheme.TrOrFallback(
+                    "THINGS_FOREST_PLINKO.ui.statusReadyMobile",
+                    "点棋盘或左右按钮选择落槽，确认瞄准线后点击「投下琥珀籽」。",
+                    "Select a drop notch on the board or with Prev/Next, then tap Drop Seed.")
+                : ThingsMinigameUiTheme.TrOrFallback(
+                    "THINGS_FOREST_PLINKO.ui.controlsHintMobile",
+                    "点棋盘或「上一槽/下一槽」选落点，点「投下琥珀籽」确认；点底部木碗可看奖励",
+                    "Tap board or Prev/Next to aim, then tap Drop Seed; tap bottom bowls to inspect rewards");
+            _plaqueBodyRtl.Text = $"{rules}\n\n[color=#f2da8a]{hint}[/color]";
+        }
+        else
+        {
+            _dropButton.Text = ThingsMinigameUiTheme.Tr("THINGS_FOREST_PLINKO.ui.btnDrop");
+            _plaqueBodyRtl.Text = ThingsMinigameUiTheme.Tr(
+                "THINGS_FOREST_PLINKO.ui.rules",
+                ("BumperGold", ForestPlinkoMinigame.BumperBonusGold));
+        }
     }
 
     private void AttachBoardHoverHitboxes(Control playfield)
     {
         float binY = ForestPlinkoMinigame.BinTopY;
         float binH = 630f - binY;
+        MouseFilterEnum initialFilter = ThingsModConfig.IsMobileModeEnabled ? MouseFilterEnum.Stop : MouseFilterEnum.Pass;
+
         for (int i = 0; i < _minigame.Bins.Count; i++)
         {
             int idx = i;
@@ -599,12 +875,43 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             {
                 Position = new Vector2(i * ForestPlinkoMinigame.BinWidth, binY),
                 Size = new Vector2(ForestPlinkoMinigame.BinWidth, binH),
-                MouseFilter = MouseFilterEnum.Pass,
+                MouseFilter = initialFilter,
                 MouseDefaultCursorShape = CursorShape.PointingHand,
             };
-            hit.MouseEntered += () => ShowBinHoverTip(hit, _minigame.Bins[idx]);
-            hit.MouseExited += () => ThingsMinigameUiTheme.HideHoverTip(hit);
+            hit.MouseEntered += () =>
+            {
+                if (!ThingsModConfig.IsMobileModeEnabled)
+                    ShowBinHoverTip(hit, _minigame.Bins[idx]);
+            };
+            hit.MouseExited += () =>
+            {
+                if (!ThingsModConfig.IsMobileModeEnabled)
+                    ThingsMinigameUiTheme.HideHoverTip(hit);
+            };
+            hit.GuiInput += ev =>
+            {
+                if (!ThingsModConfig.IsMobileModeEnabled)
+                    return;
+                if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+                {
+                    if (mb.Pressed)
+                    {
+                        if (_pinnedTipOwner == hit)
+                        {
+                            ClearPinnedHoverTip();
+                        }
+                        else
+                        {
+                            ClearPinnedHoverTip();
+                            ShowBinHoverTip(hit, _minigame.Bins[idx]);
+                            _pinnedTipOwner = hit;
+                        }
+                    }
+                    AcceptEvent();
+                }
+            };
             playfield.AddChild(hit);
+            _hoverHitboxes.Add(hit);
         }
 
         foreach (PlinkoPeg peg in _minigame.Pegs)
@@ -615,18 +922,54 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             {
                 Position = new Vector2(peg.X - 24f, peg.Y - 24f),
                 Size = new Vector2(48f, 48f),
-                MouseFilter = MouseFilterEnum.Pass,
+                MouseFilter = initialFilter,
                 MouseDefaultCursorShape = CursorShape.PointingHand,
             };
-            hit.MouseEntered += () => ThingsMinigameUiTheme.ShowLocalizedHoverTip(
-                hit,
-                "THINGS_FOREST_PLINKO.ui.haulTitle",
-                ThingsMinigameUiTheme.Tr("THINGS_FOREST_PLINKO.ui.statusHitBumper", ("Value", ForestPlinkoMinigame.BumperBonusGold)),
-                _shroomTex,
-                HoverTipAlignment.Right);
-            hit.MouseExited += () => ThingsMinigameUiTheme.HideHoverTip(hit);
+            hit.MouseEntered += () =>
+            {
+                if (!ThingsModConfig.IsMobileModeEnabled)
+                    ShowShroomHoverTip(hit);
+            };
+            hit.MouseExited += () =>
+            {
+                if (!ThingsModConfig.IsMobileModeEnabled)
+                    ThingsMinigameUiTheme.HideHoverTip(hit);
+            };
+            hit.GuiInput += ev =>
+            {
+                if (!ThingsModConfig.IsMobileModeEnabled)
+                    return;
+                if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
+                {
+                    if (mb.Pressed)
+                    {
+                        if (_pinnedTipOwner == hit)
+                        {
+                            ClearPinnedHoverTip();
+                        }
+                        else
+                        {
+                            ClearPinnedHoverTip();
+                            ShowShroomHoverTip(hit);
+                            _pinnedTipOwner = hit;
+                        }
+                    }
+                    AcceptEvent();
+                }
+            };
             playfield.AddChild(hit);
+            _hoverHitboxes.Add(hit);
         }
+    }
+
+    private void ShowShroomHoverTip(Control owner)
+    {
+        ThingsMinigameUiTheme.ShowLocalizedHoverTip(
+            owner,
+            "THINGS_FOREST_PLINKO.ui.haulTitle",
+            ThingsMinigameUiTheme.Tr("THINGS_FOREST_PLINKO.ui.statusHitBumper", ("Value", ForestPlinkoMinigame.BumperBonusGold)),
+            _shroomTex,
+            HoverTipAlignment.Right);
     }
 
     private void ShowBinHoverTip(Control owner, PlinkoBin bin)
@@ -705,6 +1048,12 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
         bool canDrop = _minigame.CanDrop();
         _dropButton.Disabled = !canDrop;
         _dropButton.Active = canDrop;
+
+        _prevSlotButton.Disabled = !canDrop || _minigame.SelectedSlot <= 0;
+        _nextSlotButton.Disabled = !canDrop || _minigame.SelectedSlot >= ForestPlinkoMinigame.DropSlotCount - 1;
+
+        if (ThingsModConfig.IsMobileModeEnabled)
+            ApplyMobileModeUi();
 
         bool hasLoot = _minigame.BuildOutcome().HasAnyLoot;
         if (_minigame.IsComplete)

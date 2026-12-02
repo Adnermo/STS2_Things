@@ -24,16 +24,19 @@ namespace STS2_Things.Monsters;
 /// <summary>A low-damage tank: retained native Debris offers the next meal.</summary>
 public sealed class ThingsCaveMaw : ThingsSpineMonster
 {
-    public const int DebrisCount = 2;
-    public const int BlockPerCard = 10;
-    public const int StrengthPerMeal = 3;
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 70, 64);
-    public override int MaxInitialHp => MinInitialHp + 6;
+    public const int BaseDebrisCount = 2;
+    public const int BaseBlockPerCard = 10;
+    public const int BaseStrengthPerMeal = 3;
+    public static int DebrisCount => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, BaseDebrisCount);
+    public static int BlockPerCard => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, BaseBlockPerCard);
+    public static int StrengthPerMeal => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 4, BaseStrengthPerMeal);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 81, 64);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 87, 70);
     public override float HpBarSizeReduction => 60f;
-    private int InitialPlating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 10, 8);
-    private int DevourDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 9);
-    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 15);
-    private int PressDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 8, 7);
+    private int InitialPlating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 8);
+    private int DevourDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 9);
+    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 20, 15);
+    private int PressDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 7);
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Magic;
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_devour";

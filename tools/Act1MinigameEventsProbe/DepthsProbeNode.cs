@@ -27,6 +27,7 @@ using MegaCrit.Sts2.Core.Multiplayer.Messages.Game.Sync;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes.Events;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
+using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -756,6 +757,46 @@ public partial class DepthsProbeNode : Node
         await evEdge.CurrentOptions[2].Chosen();
         Assert(evEdge.IsFinished && pEdge.Gold == edgeGoldBefore + ThingsBilgeMines.EdgeSkimGold,
             "Skim Edge grants 20 Gold safely");
+
+        // 5. Regression (F2 d57daf83): Stale/detached Player after async minigame must not crash
+        // RewardsSetSynchronizer with ArgumentOutOfRangeException when offering custom rewards.
+        RunState runStaleOld = SetupTestRun("bilge-stale-old");
+        Player stalePlayer = runStaleOld.Players[0];
+        var staleEv = BeginEventForPlayer<ThingsBilgeMines>(stalePlayer, runStaleOld);
+        RunState runStaleNew = SetupTestRun("bilge-stale-new");
+        Player activePlayer = runStaleNew.Players[0];
+        Assert(ThingsEventMinigameSync.CanOfferRewardsSafely(activePlayer),
+            "Active run player passes CanOfferRewardsSafely");
+        Assert(!ThingsEventMinigameSync.CanOfferRewardsSafely(stalePlayer),
+            "Detached player from previous run fails CanOfferRewardsSafely");
+        bool staleOffered = await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(
+            stalePlayer,
+            [new GoldReward(25, 25, stalePlayer)]);
+        Assert(!staleOffered,
+            "TryOfferCustomRewardsAsync safely returns false for detached/stale player without throwing");
+
+        System.Reflection.MethodInfo bilgeApply = typeof(ThingsBilgeMines).GetMethod(
+            "ApplyOutcomeAsync", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Missing ApplyOutcomeAsync on ThingsBilgeMines");
+        await (Task)bilgeApply.Invoke(staleEv, [stalePlayer, new ThingsBilgeSweepOutcome(
+            HitMine: false,
+            GoldAmount: 25,
+            PotionCount: 0,
+            CardCount: 0,
+            CommonRelicCount: 0,
+            ProbesUsed: 1,
+            CashedOut: true)])!;
+        Assert(staleEv.IsFinished,
+            "ThingsBilgeMines.ApplyOutcomeAsync finishes cleanly without throwing when player is detached");
+
+        ClearRunState();
+        Assert(!ThingsEventMinigameSync.CanOfferRewardsSafely(activePlayer),
+            "Player fails CanOfferRewardsSafely when no run is active");
+        bool inactiveOffered = await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(
+            activePlayer,
+            [new GoldReward(10, 10, activePlayer)]);
+        Assert(!inactiveOffered,
+            "TryOfferCustomRewardsAsync safely returns false when no run is active");
     }
 
     private async Task VerifyMossRuneLoomAsync()

@@ -120,6 +120,7 @@ public sealed class ClamClawMinigame
     private bool _willSlip;
     private float _slipTriggerY;
     private float _accumulator;
+    private bool _isFastForwarding;
 
     public Player Owner { get; }
     public int MaxGrabs { get; }
@@ -173,6 +174,11 @@ public sealed class ClamClawMinigame
     public Task<ThingsClamClawOutcome> CompletionTask => _completion.Task;
 
     public event Action? StateChanged;
+    public event Action? ClawDropped;
+    public event Action<bool>? ClawClamped;
+    public event Action? ClawAscendStarted;
+    public event Action? PrizeSlipped;
+    public event Action<ClamPrizeKind>? PrizeCollected;
 
     public ClamClawMinigame(Player owner, Rng rng, int maxGrabs)
     {
@@ -648,6 +654,7 @@ public sealed class ClamClawMinigame
         _targetDescendY = FloorCraneY;
         LastFeedbackKey = "THINGS_CLAM_CLAW.ui.statusDropping";
         LastFeedbackValue = 0;
+        ClawDropped?.Invoke();
         StateChanged?.Invoke();
         return true;
     }
@@ -682,12 +689,20 @@ public sealed class ClamClawMinigame
     /// </summary>
     public void StepUntilIdle(int maxTicks = 1200)
     {
-        for (int i = 0; i < maxTicks; i++)
+        _isFastForwarding = true;
+        try
         {
-            StepFixed(FixedStepDt);
-            bool anyFalling = _prizes.Any(p => p.State == ClamPrizeState.FallingSlip);
-            if ((Phase == ClamCranePhase.Aiming || Phase == ClamCranePhase.Done) && !anyFalling)
-                break;
+            for (int i = 0; i < maxTicks; i++)
+            {
+                StepFixed(FixedStepDt);
+                bool anyFalling = _prizes.Any(p => p.State == ClamPrizeState.FallingSlip);
+                if ((Phase == ClamCranePhase.Aiming || Phase == ClamCranePhase.Done) && !anyFalling)
+                    break;
+            }
+        }
+        finally
+        {
+            _isFastForwarding = false;
         }
     }
 
@@ -812,6 +827,8 @@ public sealed class ClamClawMinigame
                         _willSlip = false;
                         LastFeedbackKey = "THINGS_CLAM_CLAW.ui.statusMiss";
                     }
+                    if (!_isFastForwarding)
+                        ClawClamped?.Invoke(contact != null);
                     StateChanged?.Invoke();
                 }
                 break;
@@ -834,6 +851,8 @@ public sealed class ClamClawMinigame
                 {
                     Phase = ClamCranePhase.Ascending;
                     _phaseTimer = 0f;
+                    if (!_isFastForwarding)
+                        ClawAscendStarted?.Invoke();
                     StateChanged?.Invoke();
                 }
                 break;
@@ -864,6 +883,8 @@ public sealed class ClamClawMinigame
                         ShellOpenAmount = 0.42f;
                         LastFeedbackKey = "THINGS_CLAM_CLAW.ui.statusSlipped";
                         LastFeedbackValue = 0;
+                        if (!_isFastForwarding)
+                            PrizeSlipped?.Invoke();
                         StateChanged?.Invoke();
                     }
                 }
@@ -962,6 +983,8 @@ public sealed class ClamClawMinigame
                 LastFeedbackValue = 0;
                 break;
         }
+        if (!_isFastForwarding)
+            PrizeCollected?.Invoke(prize.Kind);
     }
 
     public void FinishEarly()

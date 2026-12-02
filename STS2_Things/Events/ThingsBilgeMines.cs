@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 using STS2_Things.Events.Minigames;
 
@@ -93,6 +94,7 @@ public sealed class ThingsBilgeMines : ThingsEventModel
             "res://images/events/crystal_sphere/crystal_sphere_common_card_reward.png",
             "res://images/events/crystal_sphere/crystal_sphere_relic.png",
             "res://images/powers/poison_power.png",
+            ..ThingsSfx.BilgeSweepAssetPaths,
         ]).Distinct();
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -264,7 +266,7 @@ public sealed class ThingsBilgeMines : ThingsEventModel
 
         List<Reward> rewards = BuildRewards(player, outcome);
         if (rewards.Count > 0)
-            await RewardsCmd.OfferCustom(player, rewards);
+            await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
 
         if (outcome.HitMine)
             Finish(outcome.HasAnyLoot ? "SWEEP_BURST_LOOT.description" : "SWEEP_BURST_EMPTY.description");

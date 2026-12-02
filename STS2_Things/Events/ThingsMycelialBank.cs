@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
 using STS2_Things.Relics;
 
@@ -50,6 +51,9 @@ public sealed class ThingsMycelialBank : ThingsEventModel
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "SHORT", "LONG", "LEAVE");
 
+    public override IEnumerable<string> GetAssetPaths(IRunState runState) =>
+        base.GetAssetPaths(runState).Concat(ThingsSfx.MycelialBankAssetPaths).Distinct();
+
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
         EventOption shortOption = CanShort
@@ -74,6 +78,7 @@ public sealed class ThingsMycelialBank : ThingsEventModel
     {
         if (IsFinished || _settling || !CanShort) return;
         _settling = true;
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.MycoPulse);
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), EventOwner.Creature,
             ThingsMycelialDeposit.ShortPrincipal, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
         if (EventOwner.Creature.IsDead)
@@ -89,6 +94,7 @@ public sealed class ThingsMycelialBank : ThingsEventModel
     {
         if (IsFinished || _settling || !CanLong) return;
         _settling = true;
+        ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.MycoPulse);
         await LoseEventOwnerMaxHpAsync(new ThrowingPlayerChoiceContext(), ThingsMycelialDeposit.LongPrincipal);
         if (EventOwner.Creature.IsDead)
         {

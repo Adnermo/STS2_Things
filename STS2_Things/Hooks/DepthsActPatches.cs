@@ -50,10 +50,38 @@ internal static class DepthsActCatalogPatch
         }
     }
 
-    internal static ActModel[] BuildDeterministicCatalog(IEnumerable<ActModel> source)
+    internal static void InvalidateCachesAfterActRegistration()
     {
-        return source
-            .Append(ModelDb.Act<ThingsDepths>())
+        _cachedSourceSnapshot = null;
+        _cachedResult = null;
+        InvalidateActsByIndexCache();
+    }
+
+    private static bool TryGetRegisteredAct<TAct>(out TAct? act) where TAct : ActModel
+    {
+        if (ModelDb.Contains(typeof(TAct)))
+        {
+            act = ModelDb.Act<TAct>();
+            return true;
+        }
+
+        act = null;
+        return false;
+    }
+
+    internal static ActModel[] BuildDeterministicCatalog(IEnumerable<ActModel> source) =>
+        BuildDeterministicCatalogCore(source, out _);
+
+    private static ActModel[] BuildDeterministicCatalogCore(IEnumerable<ActModel> source, out bool includesAllModActs)
+    {
+        bool hasDepths = TryGetRegisteredAct(out ThingsDepths? depths);
+        includesAllModActs = hasDepths;
+
+        IEnumerable<ActModel> combined = source;
+        if (depths is not null)
+            combined = combined.Append(depths);
+
+        return combined
             .Distinct()
             .OrderBy(act => act.Index)
             .ThenBy(act => act.IsDefault ? 0 : 1)
@@ -84,14 +112,17 @@ internal static class DepthsActCatalogPatch
             for (int i = 0; i < list.Count; i++)
                 snapshot[i] = list[i];
 
-            ActModel[] result = BuildDeterministicCatalog(snapshot);
-            _cachedSourceSnapshot = snapshot;
-            _cachedResult = result;
+            ActModel[] result = BuildDeterministicCatalogCore(snapshot, out bool includesAllModActs);
+            if (includesAllModActs)
+            {
+                _cachedSourceSnapshot = snapshot;
+                _cachedResult = result;
+            }
             __result = result;
             return;
         }
 
-        __result = BuildDeterministicCatalog(source);
+        __result = BuildDeterministicCatalogCore(source, out _);
     }
 
     private static bool MatchesSnapshot(IReadOnlyList<ActModel> list, ActModel[] snapshot)
@@ -139,7 +170,7 @@ internal static class DepthsGuaranteedActPatch
 
     private static void ForceDepthsInActList(ref IEnumerable<ActModel> acts)
     {
-        if (acts is null)
+        if (acts is null || !ModelDb.Contains(typeof(ThingsDepths)))
             return;
 
         List<ActModel> list = acts.ToList();
@@ -156,6 +187,19 @@ internal static class DepthsGuaranteedActPatch
         }
 
         acts = list;
+    }
+}
+
+// If another mod (e.g. third-party CustomEventModel constructors) accessed ModelDb.Acts or
+// ModelDb.ActsByIndex mid-ModelDb.Init before our act was injected, invalidate stale caches
+// as soon as ThingsDepths finishes registering.
+[HarmonyPatch(typeof(ModelDb), nameof(ModelDb.Inject), typeof(Type))]
+internal static class DepthsActLateRegistrationInvalidationPatch
+{
+    private static void Postfix(Type type)
+    {
+        if (type == typeof(ThingsDepths))
+            DepthsActCatalogPatch.InvalidateCachesAfterActRegistration();
     }
 }
 

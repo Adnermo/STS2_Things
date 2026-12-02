@@ -345,9 +345,9 @@ public partial class DepthsProbeNode : Node
         ThingsModConfig.SetValue(ThingsModConfig.BossHumanFaceTowerForced,true);
         Assert(ThingsModConfig.IsForced(ThingsModConfig.BossHumanFaceTowerForced) &&
                ThingsModConfig.IsForced(ThingsModConfig.BossCaveGodForced),"Depths and Hive boss force slots can both be active.");
-        Assert(act.AllBossEncounters.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter),typeof(ThingsCaveGodBossEncounter)]) &&
-               act.BossDiscoveryOrder.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter),typeof(ThingsCaveGodBossEncounter)]),
-            "Dual-forced Depths + Hive bosses keep both Human-Faced Tower and Cave God in Depths pool and discovery order.");
+        Assert(act.AllBossEncounters.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter)]) &&
+               act.BossDiscoveryOrder.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter)]),
+            "Dual-forced Depths + Hive bosses prioritize the forced Depths-exclusive boss in Depths pool and discovery order.");
         ResetSettings();ThingsModConfig.SetValue(ThingsModConfig.BossBowlbugProgenitorForced,true);
         Assert(act.AllBossEncounters.Select(e=>e.GetType()).ToHashSet().SetEquals([typeof(ThingsCaveGodBossEncounter),typeof(ThingsHumanFaceTowerBossEncounter),typeof(ThingsAbyssalInkmawBossEncounter)]),"Hive-only force does not replace Depths bosses.");
         ResetSettings();

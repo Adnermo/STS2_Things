@@ -685,8 +685,10 @@ public static class NativeSfxPlayer
         float gain = Math.Clamp(settings.VolumeMaster, 0f, 1f) * Math.Clamp(settings.VolumeSfx, 0f, 1f);
         if (gain <= 0.0001f)
             return null;
-        // SettingsSave defaults to 0.5 Master * 0.5 SFX = 0.25 -> 0 dB offset; cap upward gain to prevent clipping.
-        return Math.Min(Math.Max(0f, baseVolumeDb), baseVolumeDb + Mathf.LinearToDb(gain / 0.25f));
+        // SettingsSave defaults to 0.5 Master * 0.5 SFX = 0.25 -> 0 dB offset; scale upward up to +12 dB (100%x100%) with a sane cap.
+        float scaledDb = baseVolumeDb + Mathf.LinearToDb(gain / 0.25f);
+        float maxDb = Math.Max(-80f, Math.Min(18f, baseVolumeDb + 12f));
+        return Math.Clamp(scaledDb, -80f, maxDb);
     }
 
     private static void PlayExact(string resPath, string bus, float volumeDb, bool allowCombatEnding = false)
@@ -817,26 +819,42 @@ public static class NativeSfxPlayer
         }
 
         var overflow = new AudioStreamPlayer();
+        overflow.Finished += () => OnOverflowPlayerFinished(overflow);
+        overflow.TreeExiting += () => OnOverflowPlayerTreeExiting(overflow);
         root.AddChild(overflow);
         lock (_activePlayersLock)
         {
             _overflowPlayers.Add(overflow);
         }
-        overflow.Finished += () =>
-        {
-            if (GodotObject.IsInstanceValid(overflow))
-            {
-                overflow.Stream = null;
-                if (overflow.IsInsideTree())
-                    overflow.QueueFree();
-            }
-            lock (_activePlayersLock)
-            {
-                _overflowPlayers.Remove(overflow);
-            }
-        };
         isPooled = false;
         return overflow;
+    }
+
+    private static void OnOverflowPlayerFinished(AudioStreamPlayer player)
+    {
+        if (GodotObject.IsInstanceValid(player))
+        {
+            player.Stream = null;
+            if (player.IsInsideTree())
+                player.QueueFree();
+        }
+        lock (_activePlayersLock)
+        {
+            _overflowPlayers.Remove(player);
+        }
+    }
+
+    private static void OnOverflowPlayerTreeExiting(AudioStreamPlayer player)
+    {
+        if (GodotObject.IsInstanceValid(player))
+        {
+            if (player.Playing) player.Stop();
+            player.Stream = null;
+        }
+        lock (_activePlayersLock)
+        {
+            _overflowPlayers.Remove(player);
+        }
     }
 
     private static void OnPooledPlayerFinished(AudioStreamPlayer player)
@@ -988,6 +1006,7 @@ public static class NativeSfxPlayer
         }
 
         var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
         DirAccess? da = DirAccess.Open(dir);
         if (da != null)
         {
@@ -997,15 +1016,22 @@ public static class NativeSfxPlayer
             {
                 if (!da.CurrentIsDir())
                 {
-                    var actualName = fileName.EndsWith(".import") ? fileName[..^".import".Length] : fileName;
+                    var actualName = fileName.EndsWith(".import", StringComparison.OrdinalIgnoreCase)
+                        ? fileName[..^".import".Length]
+                        : fileName;
                     if (IsAudioFile(actualName) &&
                         actualName.StartsWith(filePrefix, StringComparison.OrdinalIgnoreCase))
                     {
                         var nameNoExt = actualName[..actualName.LastIndexOf('.')];
                         if (nameNoExt.Equals(filePrefix, StringComparison.OrdinalIgnoreCase)
-                            || (nameNoExt.StartsWith(filePrefix + "-") && nameNoExt.Length > filePrefix.Length + 1 &&
+                            || (nameNoExt.StartsWith(filePrefix + "-", StringComparison.OrdinalIgnoreCase) &&
+                                nameNoExt.Length > filePrefix.Length + 1 &&
                                 char.IsDigit(nameNoExt[filePrefix.Length + 1])))
-                            list.Add(dir + "/" + actualName);
+                        {
+                            var candidatePath = dir + "/" + actualName;
+                            if (seen.Add(candidatePath))
+                                list.Add(candidatePath);
+                        }
                     }
                 }
 
@@ -1023,17 +1049,25 @@ public static class NativeSfxPlayer
                 {
                     var nameNoExt = Path.GetFileNameWithoutExtension(filePath);
                     if ((nameNoExt.Equals(filePrefix, StringComparison.OrdinalIgnoreCase)
-                         || (nameNoExt.StartsWith(filePrefix + "-") && nameNoExt.Length > filePrefix.Length + 1 &&
+                         || (nameNoExt.StartsWith(filePrefix + "-", StringComparison.OrdinalIgnoreCase) &&
+                             nameNoExt.Length > filePrefix.Length + 1 &&
                              char.IsDigit(nameNoExt[filePrefix.Length + 1])))
                         && IsAudioFile(Path.GetExtension(filePath)))
-                        list.Add(dir + "/" + Path.GetFileName(filePath));
+                    {
+                        var candidatePath = dir + "/" + Path.GetFileName(filePath);
+                        if (seen.Add(candidatePath))
+                            list.Add(candidatePath);
+                    }
                 }
         }
 
         var candidates = list.ToArray();
-        lock (_variantCacheLock)
+        if (candidates.Length > 0)
         {
-            _variantCache[cacheKey] = candidates;
+            lock (_variantCacheLock)
+            {
+                _variantCache[cacheKey] = candidates;
+            }
         }
 
         return PickVariant(candidates, filePrefix);

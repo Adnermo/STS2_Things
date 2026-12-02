@@ -71,11 +71,15 @@ public partial class DepthsProbeNode
                 }
                 if (creature.Monster is ThingsCaveMaw maw && creature.GetPower<ThingsCaveMawAppetitePower>() is { } appetite)
                 {
-                    Assert(maw.MinInitialHp == (ascension == 0 ? 64 : 70) &&
-                           maw.MaxInitialHp == (ascension == 0 ? 70 : 76) &&
-                           ThingsCaveMaw.BlockPerCard == 10 &&
-                           appetite.DynamicVars["BlockPerCard"].IntValue == 10,
-                        "Cave Maw balance contract reflects 64-70/70-76 HP and 10 Block per consumed Status card.");
+                    int expectedBlockPerCard = ascension == 0 ? 10 : 12;
+                    int expectedStrengthCap = ascension == 0 ? 3 : 4;
+                    Assert(maw.MinInitialHp == (ascension == 0 ? 64 : 81) &&
+                           maw.MaxInitialHp == (ascension == 0 ? 70 : 87) &&
+                           ThingsCaveMaw.BlockPerCard == expectedBlockPerCard &&
+                           appetite.DynamicVars["BlockPerCard"].IntValue == expectedBlockPerCard &&
+                           ThingsCaveMaw.StrengthPerMeal == expectedStrengthCap &&
+                           appetite.DynamicVars["StrengthCap"].IntValue == expectedStrengthCap,
+                        "Cave Maw balance contract reflects 64-70/81-87 HP, 10/12 Block per Status card, and 3/4 Strength cap.");
                 }
             }
             var roster = b.Enemies.Select(c => new { monster = c.Monster!.Id.Entry, hp = c.MaxHp,
@@ -87,6 +91,8 @@ public partial class DepthsProbeNode
         }
         File.WriteAllText(Path.Combine(_output, "balance-trajectories.json"), JsonSerializer.Serialize(records, new JsonSerializerOptions { WriteIndented = true }));
         Godot.GD.Print($"PASS {records.Count} native balance trajectories: A0/A20, 1/4 players; eight unmitigated turns, not win rates.");
+        await VerifySnailInteractions();
+        await VerifyMawInteractions();
         await VerifyEliteMechanics();
         await VerifyBowlbugProgenitorMechanics();
         await SampleAct1EliteReference();

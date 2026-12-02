@@ -212,7 +212,7 @@ public partial class CaveGodProbeNode
             for(int frame=0;frame<2;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             await AssertUnavailable("at the visited destination of an open road");
 
-            // Act 2 pricing (100 Gold) UI verification.
+            // Act 2 pricing (75 Gold) UI verification.
             run.CurrentActIndex=1;
             var act2Map=new CrossroadFixtureMap();
             run.Map=act2Map;screen.ActMap=act2Map;
@@ -220,23 +220,23 @@ public partial class CaveGodProbeNode
             var act2Road=act2Plan.Roads[0];
             screen.SetMap(act2Map,run.Rng.Seed,false);
             await SetCurrent(act2Road.A);
-            player.Gold=99;
+            player.Gold=74;
             pending=Button(act2Road).Activate!();
             for(int frame=0;frame<2;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             controls=((NGenericPopup)modal.OpenModal!).GetNode<NVerticalPopup>("VerticalPopup");
-            Assert(!controls.YesButton.IsEnabled,"Act 2 confirm must be disabled below 100 Gold");
-            Assert(controls.GetNode<RichTextLabel>("Description").Text.Contains("100",StringComparison.Ordinal),
-                "Act 2 popup description did not show 100 Gold price");
+            Assert(!controls.YesButton.IsEnabled,"Act 2 confirm must be disabled below 75 Gold");
+            Assert(controls.GetNode<RichTextLabel>("Description").Text.Contains("75",StringComparison.Ordinal),
+                "Act 2 popup description did not show 75 Gold price");
             controls.NoButton.EmitSignal(NClickableControl.SignalName.Released,controls.NoButton);await pending;
-            player.Gold=100;
+            player.Gold=75;
             pending=Button(act2Road).Activate!();
             for(int frame=0;frame<2;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
             controls=((NGenericPopup)modal.OpenModal!).GetNode<NVerticalPopup>("VerticalPopup");
-            Assert(controls.YesButton.IsEnabled,"Act 2 confirm must be enabled at 100 Gold");
+            Assert(controls.YesButton.IsEnabled,"Act 2 confirm must be enabled at 75 Gold");
             controls.YesButton.EmitSignal(NClickableControl.SignalName.Released,controls.YesButton);await pending;
             await executor.FinishedExecutingActions();
             for(int frame=0;frame<2;frame++)await ToSignal(GetTree(),SceneTree.SignalName.ProcessFrame);
-            Assert(player.Gold==0&&act2Road.IsOpen,"Act 2 confirm did not deduct 100 Gold and open the road");
+            Assert(player.Gold==0&&act2Road.IsOpen,"Act 2 confirm did not deduct 75 Gold and open the road");
 
             // Multiplayer (2 players) strict all-must-afford UI & dual-deduction verification.
             var mpP1=Player.CreateForNewRun<Ironclad>(UnlockState.all,1);

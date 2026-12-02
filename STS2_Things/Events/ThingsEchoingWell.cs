@@ -98,10 +98,14 @@ public sealed class ThingsEchoingWell : ThingsEventModel
         if (IsFinished || _settling) return;
         _settling = true;
         Player player = EventOwner;
-        CardModel? card = (await CardSelectCmd.FromDeckForEnchantment(player,
-            ModelDb.Enchantment<Spiral>(), 1, CanSpiral,
-            new CardSelectorPrefs(L10NLookup("THINGS_ECHOING_WELL.spiralPrompt"), 0, 1)
-                { Cancelable = true })).FirstOrDefault();
+        CardModel? card = await ThingsEventHelpers.SelectCardForEnchantmentAsync<Spiral>(
+            player,
+            new CardSelectorPrefs(L10NLookup("THINGS_ECHOING_WELL.spiralPrompt"), 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            },
+            CanSpiral);
         if (card == null || player.Creature.IsDead || !player.Deck.Cards.Contains(card) ||
             !CanSpiral(card) || player.Gold < SpiralCost)
         {

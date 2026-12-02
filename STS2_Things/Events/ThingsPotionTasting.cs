@@ -59,10 +59,14 @@ public sealed class ThingsPotionTasting : ThingsEventModel
         if (isPreFinished) return Task.CompletedTask;
         // The native factory respects character pools, unlocks and rarity odds.
         var options = GetPlayerPotionOptions();
-        var nonVanilla = options.Where(potion => potion.GetType().Assembly != typeof(PotionModel).Assembly);
+        var foreignModPotions = options.Where(potion =>
+        {
+            var assembly = potion.GetType().Assembly;
+            return assembly != typeof(PotionModel).Assembly && assembly != typeof(STS2_ThingsInit).Assembly;
+        });
         // Roll once and keep results hidden until the native reward screen.
         // Returning from the payment menu cannot reroll the reward.
-        _rolledPotions ??= PotionFactory.CreateRandomPotionsOutOfCombat(EventOwner, 2, Rng, nonVanilla).ToArray();
+        _rolledPotions ??= PotionFactory.CreateRandomPotionsOutOfCombat(EventOwner, 2, Rng, foreignModPotions).ToArray();
         _previousPotionPermission = PlayerCanModifyPotions;
         _permissionCaptured = true;
         PlayerCanModifyPotions = false;
