@@ -280,13 +280,15 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             padV: 3);
 
         BuildBackdrop();
-        BuildHeader();
-        BuildTabBar();
+        // Match vanilla settings_screen.tscn sibling order: ScrollContainer (FullRect, MouseFilter.Pass)
+        // must sit behind HeaderBar and TabBar so it never steals hover/click events from ThingsTab0..3.
         BuildScrollArea();
         BuildTab0General();
         BuildTab1Encounters();
         BuildTab2Items();
         BuildTab3Events();
+        BuildHeader();
+        BuildTabBar();
         BuildBackButton();
         BuildTuningPopup();
 
@@ -659,6 +661,13 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             tab.CustomMinimumSize = new Vector2(256f, 88f);
             tab.PivotOffset = new Vector2(128f, 44f);
             tab.FocusMode = FocusModeEnum.All;
+            tab.MouseFilter = MouseFilterEnum.Stop;
+            if (tab.GetNodeOrNull<Control>("Outline") is { } tabOutline)
+                tabOutline.MouseFilter = MouseFilterEnum.Ignore;
+            if (tab.GetNodeOrNull<Control>("TabImage") is { } tabImg)
+                tabImg.MouseFilter = MouseFilterEnum.Ignore;
+            if (tab.GetNodeOrNull<Control>("Label") is { } tabLbl)
+                tabLbl.MouseFilter = MouseFilterEnum.Ignore;
             tabBar.AddChild(tab);
             tab.SetLabel(labelText);
             tab.Connect(NClickableControl.SignalName.Released, Callable.From<NClickableControl>(_ => SwitchTab(tabIndex)));

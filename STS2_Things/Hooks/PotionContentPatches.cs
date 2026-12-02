@@ -175,24 +175,40 @@ internal static class UnfilteredPotionLabScopePatches
 }
 
 /// <summary>
-/// Vanilla <see cref="AtlasResourceLoader.GetFallbackPath"/> omits <c>potion_outline_atlas</c> on v114.0
-/// (returning the "NO ART" <c>missing_potion.png</c> fallback for mod potions) and returns the full-color
-/// large bottle image on v111.1. Route <c>things_*</c> potion outlines to their packed white silhouette PNGs.
+/// Vanilla <see cref="AtlasResourceLoader"/> is registered <c>atFront: true</c> and intercepts all
+/// <c>res://images/atlases/*.sprites/*.tres</c> loads before Godot reads mod <c>.tres</c> files:
+/// <list type="bullet">
+///   <item><description>On <c>v111.1</c>, <see cref="AtlasResourceLoader.GetFallbackPath"/> probes
+///   <c>res://images/potions/&lt;slug&gt;.png</c> for both <c>potion_atlas</c> and <c>potion_outline_atlas</c>;
+///   since mod potions ship <c>_packed.png</c> and <c>large/&lt;slug&gt;.png</c>, unpatched <c>potion_atlas</c>
+///   lookups miss and render the red <c>missing_potion.png</c> ("NO PE") placeholder.</description></item>
+///   <item><description>On <c>v114.0</c>, <see cref="AtlasResourceLoader.GetFallbackPath"/> resolves
+///   <c>potion_atlas</c> to the 256x256 pre-stroked <c>large/&lt;slug&gt;.png</c> (causing double outlines and
+///   obscured Potion Lab class glows) and omits <c>potion_outline_atlas</c> altogether.</description></item>
+/// </list>
+/// Route <c>things_*</c> sprites in <c>potion_atlas</c> to their lineless 80x80 <c>_packed.png</c> textures
+/// and in <c>potion_outline_atlas</c> to their 80x80 white silhouette <c>_outline.png</c> textures.
 /// </summary>
 [HarmonyPatch(typeof(AtlasResourceLoader), "GetFallbackPath", typeof(string), typeof(string))]
-internal static class PotionOutlineAtlasFallbackPatch
+internal static class PotionAtlasFallbackPatch
 {
+    [HarmonyPriority(Priority.Last)]
     private static void Postfix(string atlasName, string spriteName, ref string? __result)
     {
-        if (!string.Equals(atlasName, "potion_outline_atlas", StringComparison.Ordinal) ||
-            string.IsNullOrEmpty(spriteName) ||
+        if (string.IsNullOrEmpty(spriteName) ||
             !spriteName.StartsWith("things_", StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
 
-        string outlinePng = $"res://images/atlases/potion_outline_atlas.sprites/{spriteName}_outline.png";
-        if (ResourceLoader.Exists(outlinePng))
-            __result = outlinePng;
+        string? resolvedPath = atlasName switch
+        {
+            "potion_atlas" => $"res://images/potions/{spriteName}_packed.png",
+            "potion_outline_atlas" => $"res://images/atlases/potion_outline_atlas.sprites/{spriteName}_outline.png",
+            _ => null,
+        };
+
+        if (resolvedPath != null && ResourceLoader.Exists(resolvedPath))
+            __result = resolvedPath;
     }
 }

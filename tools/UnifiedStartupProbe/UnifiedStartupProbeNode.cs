@@ -1,14 +1,22 @@
 using System.Reflection;
 using System.Runtime.Loader;
 using Godot;
+using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Debug;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.UI;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Events;
+using MegaCrit.Sts2.Core.Models.Potions;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Potions;
+using MegaCrit.Sts2.Core.Nodes.Screens.PotionLab;
+using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.TestSupport;
@@ -60,8 +68,8 @@ public partial class UnifiedStartupProbeNode : Node
             Type[] modTypes = ReflectionHelper.ModTypes;
             Require(modTypes.Any(t => t.FullName == "STS2_Things.Acts.ThingsDepths"), "ThingsDepths was not discovered.");
             Type initType = modTypes.Single(t => t.FullName == "STS2_ThingsInit");
-            Require((string?)initType.GetField("ModVersion")?.GetValue(null) == "2.1.0",
-                "STS2_ThingsInit.ModVersion is not 2.1.0.");
+            Require((string?)initType.GetField("ModVersion")?.GetValue(null) == "2.1.1",
+                "STS2_ThingsInit.ModVersion is not 2.1.1.");
             Type? assemblyInfo = typeof(ModelDb).Assembly.GetType("MegaCrit.Sts2.Core.Modding.AssemblyInfo");
             assemblyInfo?.GetMethod("Init")?.Invoke(null, null);
             MethodInfo init = typeof(ModelDb).GetMethods().Single(m => m.Name == "Init");
@@ -165,6 +173,12 @@ public partial class UnifiedStartupProbeNode : Node
                         $"Neow recovery bypassed the {guard} guard.");
                 }
                 GD.Print("UNIFIED_STARTUP_NEOW_GUARDS_PASS cases=4");
+
+                // Real AtlasResourceLoader (atFront: true) + AtlasManager verification for all 21 mod potions
+                // and real Godot Viewport mouse-click regression for NThingsSettingsSubmenu tabs.
+                string? captureDir = args.FirstOrDefault(a => a.StartsWith("--capture-dir=", StringComparison.Ordinal))
+                    ?.Substring("--capture-dir=".Length);
+                await VerifyPotionAtlasAndSettingsTabsAsync(modTypes, args[2], captureDir);
             }
             GD.Print("Unified startup probe: PASS");
             GetTree().Quit();
@@ -176,10 +190,366 @@ public partial class UnifiedStartupProbeNode : Node
         }
     }
 
+    private static AtlasResourceLoader? _atlasLoader;
+
+    private async Task VerifyPotionAtlasAndSettingsTabsAsync(Type[] modTypes, string targetVersion, string? captureDir)
+    {
+        try { Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(typeof(ModelDb).Assembly); } catch (ArgumentException) { }
+        if (_atlasLoader is null)
+        {
+            _atlasLoader = new AtlasResourceLoader();
+            ResourceLoader.AddResourceFormatLoader(_atlasLoader, atFront: true);
+        }
+        AtlasManager.LoadAllAtlases();
+
+        var modPotions = ModelDb.AllPotions
+            .Where(p => string.Equals(p.GetType().Namespace, "STS2_Things.Potions", StringComparison.Ordinal))
+            .OrderBy(p => p.Id.Entry, StringComparer.Ordinal)
+            .ToList();
+        Require(modPotions.Count == 21, $"Expected 21 STS2_Things potions, found {modPotions.Count}.");
+
+        foreach (PotionModel potion in modPotions)
+        {
+            string slug = potion.Id.Entry.ToLowerInvariant();
+            string expectedPacked = $"res://images/potions/{slug}_packed.png";
+            string expectedOutline = $"res://images/atlases/potion_outline_atlas.sprites/{slug}_outline.png";
+            string expectedLarge = $"res://images/potions/large/{slug}.png";
+
+            Require(ResourceLoader.Exists(potion.ImagePath),
+                $"AtlasResourceLoader._Exists returned false for {potion.ImagePath}.");
+            Texture2D img = potion.Image;
+            Texture2D directPacked = ResourceLoader.Load<Texture2D>(expectedPacked, null, ResourceLoader.CacheMode.Ignore);
+            Require(img is CompressedTexture2D && img.GetWidth() == 80 && img.GetHeight() == 80 &&
+                    PixelsEqual(img, directPacked),
+                $"Potion {slug} Image resolved to {img?.GetType().Name} ({img?.GetSize()}) whose pixels did not match '{expectedPacked}' (80x80).");
+
+            Require(potion.OutlinePath != null && ResourceLoader.Exists(potion.OutlinePath),
+                $"AtlasResourceLoader._Exists returned false for {potion.OutlinePath ?? "<null>"}.");
+            Texture2D? outline = potion.Outline;
+            Texture2D directOutline = ResourceLoader.Load<Texture2D>(expectedOutline, null, ResourceLoader.CacheMode.Ignore);
+            Require(outline is CompressedTexture2D && outline.GetWidth() == 80 && outline.GetHeight() == 80 &&
+                    PixelsEqual(outline, directOutline),
+                $"Potion {slug} Outline resolved to {outline?.GetType().Name} ({outline?.GetSize()}) whose pixels did not match '{expectedOutline}' (80x80).");
+
+            Texture2D large = potion.LargeImage;
+            Texture2D directLarge = ResourceLoader.Load<Texture2D>(expectedLarge, null, ResourceLoader.CacheMode.Ignore);
+            Require(large is CompressedTexture2D && large.GetWidth() == 256 && large.GetHeight() == 256 &&
+                    PixelsEqual(large, directLarge),
+                $"Potion {slug} LargeImage resolved to {large?.GetType().Name} ({large?.GetSize()}) whose pixels did not match '{expectedLarge}' (256x256).");
+        }
+        GD.Print($"UNIFIED_STARTUP_POTION_ATLAS_PASS count={modPotions.Count} target={targetVersion}");
+
+        bool prevTestMode = TestMode.IsOn;
+        TestMode.IsOn = false;
+        try
+        {
+            // Verify real NPotion instances bind the exact 80x80 packed Image and 80x80 white Outline.
+            var sampleHost = new Control { Size = new Vector2(1920, 1080) };
+            AddChild(sampleHost);
+            try
+            {
+                var samplePotions = new List<PotionModel>
+                {
+                    ModelDb.Potion<FirePotion>(),
+                    ModelDb.Potion<BlockPotion>(),
+                    ModelDb.Potion<StrengthPotion>(),
+                };
+                samplePotions.AddRange(modPotions);
+                foreach (PotionModel canonical in samplePotions)
+                {
+                    NPotion? node = NPotion.Create(canonical.ToMutable());
+                    Require(node != null, $"NPotion.Create returned null for {canonical.Id.Entry}.");
+                    sampleHost.AddChild(node!);
+                    Require(node!.Image.Texture != null && node.Outline.Texture != null,
+                        $"NPotion {canonical.Id.Entry} missing Image or Outline texture.");
+                    if (canonical.GetType().Namespace == "STS2_Things.Potions")
+                    {
+                        string slug = canonical.Id.Entry.ToLowerInvariant();
+                        Require(node.Image.Texture!.GetRid() == canonical.Image.GetRid() &&
+                                node.Image.Texture.GetSize() == new Vector2(80, 80),
+                            $"NPotion {slug} bound wrong Image texture rid={node.Image.Texture.GetRid()} (expected {canonical.Image.GetRid()}).");
+                        Require(node.Outline.Texture!.GetRid() == canonical.Outline!.GetRid() &&
+                                node.Outline.Texture.GetSize() == new Vector2(80, 80),
+                            $"NPotion {slug} bound wrong Outline texture rid={node.Outline.Texture.GetRid()} (expected {canonical.Outline!.GetRid()}).");
+                    }
+                }
+            }
+            finally
+            {
+                sampleHost.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+
+            // Optional visual render capture comparing vanilla vs mod potions (top-bar, Lab class outline, NotSeen).
+            if (!string.IsNullOrWhiteSpace(captureDir))
+            {
+                Directory.CreateDirectory(captureDir);
+                await CapturePotionComparisonBoardAsync(modPotions, targetVersion, captureDir);
+            }
+
+            // Provide lightweight NGame singleton wiring (HotkeyManager + InputManager + ControllerManager)
+            // without running full NGame._Ready(), so vanilla NBackButton / NScrollableContainer work cleanly.
+            NGame? syntheticGame = null;
+            NInputManager? syntheticInput = null;
+            NControllerManager? syntheticController = null;
+            NHotkeyManager? syntheticHotkey = null;
+            if (NGame.Instance is null)
+            {
+                syntheticGame = new NGame();
+                syntheticInput = new NInputManager();
+                syntheticController = new NControllerManager();
+                syntheticHotkey = new NHotkeyManager();
+                typeof(NInputManager).GetProperty(nameof(NInputManager.ControllerManager))!
+                    .SetValue(syntheticInput, syntheticController);
+                typeof(NGame).GetProperty(nameof(NGame.InputManager))!
+                    .SetValue(syntheticGame, syntheticInput);
+                typeof(NGame).GetProperty(nameof(NGame.HotkeyManager))!
+                    .SetValue(syntheticGame, syntheticHotkey);
+                typeof(NGame).GetProperty(nameof(NGame.Instance))!
+                    .SetValue(null, syntheticGame);
+            }
+
+            // Real Godot Viewport mouse-click regression for NThingsSettingsSubmenu (all 4 tabs).
+            Window rootWindow = GetTree().Root;
+            rootWindow.Size = new Vector2I(1920, 1080);
+
+            Type submenuType = modTypes.Single(t => t.FullName == "STS2_Things.UI.Config.NThingsSettingsSubmenu");
+            var submenu = (Control)Activator.CreateInstance(submenuType)!;
+            AddChild(submenu);
+            try
+            {
+                submenuType.GetMethod("OnSubmenuOpened", BindingFlags.Public | BindingFlags.Instance)!.Invoke(submenu, null);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                FieldInfo tabsField = submenuType.GetField("_tabs", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                FieldInfo panelsField = submenuType.GetField("_tabPanels", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                FieldInfo activeIndexField = submenuType.GetField("_activeTabIndex", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+                var tabs = ((System.Collections.IEnumerable)tabsField.GetValue(submenu)!).Cast<NSettingsTab>().ToList();
+                var panels = ((System.Collections.IEnumerable)panelsField.GetValue(submenu)!).Cast<VBoxContainer>().ToList();
+                Require(tabs.Count == 4 && panels.Count == 4,
+                    $"Expected 4 tabs and 4 tab panels, got {tabs.Count}/{panels.Count}.");
+
+                Node scrollNode = submenu.GetNode("ScrollContainer");
+                Node tabBarNode = submenu.GetNode("TabBar");
+                Require(tabBarNode.GetIndex() > scrollNode.GetIndex(),
+                    $"TabBar (idx={tabBarNode.GetIndex()}) must sit after ScrollContainer (idx={scrollNode.GetIndex()}).");
+
+                Require((int)activeIndexField.GetValue(submenu)! == 0 && panels[0].Visible,
+                    "Settings submenu did not initialize on Tab 0.");
+
+                // Suppress SfxCmd audio playback during synthetic mouse clicks (no NAudioManager in headless probe).
+                TestMode.IsOn = true;
+                foreach (int targetTab in new[] { 1, 2, 3, 0, 2 })
+                {
+                    NSettingsTab tab = tabs[targetTab];
+                    Vector2 clickPos = tab.GetGlobalRect().GetCenter();
+                    Require(clickPos.X > 0 && clickPos.Y > 0,
+                        $"Tab {targetTab} has degenerate GlobalRect: {tab.GetGlobalRect()}.");
+
+                    var motion = new InputEventMouseMotion
+                    {
+                        Position = clickPos,
+                        GlobalPosition = clickPos,
+                    };
+                    rootWindow.PushInput(motion);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                    Control? hovered = rootWindow.GuiGetHoveredControl();
+                    Require(hovered != null && (hovered == tab || tab.IsAncestorOf(hovered)),
+                        $"Mouse over Tab {targetTab} at {clickPos} was stolen by '{hovered?.Name ?? "<null>"}' ({hovered?.GetType().Name ?? "none"}).");
+
+                    var press = new InputEventMouseButton
+                    {
+                        ButtonIndex = MouseButton.Left,
+                        Pressed = true,
+                        Position = clickPos,
+                        GlobalPosition = clickPos,
+                    };
+                    rootWindow.PushInput(press);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                    var release = new InputEventMouseButton
+                    {
+                        ButtonIndex = MouseButton.Left,
+                        Pressed = false,
+                        Position = clickPos,
+                        GlobalPosition = clickPos,
+                    };
+                    rootWindow.PushInput(release);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                    int active = (int)activeIndexField.GetValue(submenu)!;
+                    Require(active == targetTab && panels[targetTab].Visible,
+                        $"Real mouse click on Tab {targetTab} failed to switch tab (active={active}, visible={panels[targetTab].Visible}).");
+                    for (int p = 0; p < panels.Count; p++)
+                    {
+                        Require(panels[p].Visible == (p == targetTab),
+                            $"Panel {p} visibility mismatch after switching to Tab {targetTab}.");
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(captureDir))
+                {
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    Image img = rootWindow.GetTexture().GetImage();
+                    string outPath = Path.Combine(captureDir, $"settings_tab2_{targetVersion}.png");
+                    img.SavePng(outPath);
+                    GD.Print($"CAPTURED_SETTINGS_UI={outPath}");
+                }
+
+                GD.Print($"UNIFIED_STARTUP_SETTINGS_TABS_PASS clicked=1,2,3,0,2 target={targetVersion}");
+            }
+            finally
+            {
+                submenu.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                if (syntheticGame is not null)
+                {
+                    typeof(NGame).GetProperty(nameof(NGame.Instance))!.SetValue(null, null);
+                    syntheticHotkey?.Free();
+                    syntheticController?.Free();
+                    syntheticInput?.Free();
+                    syntheticGame.Free();
+                }
+            }
+        }
+        finally
+        {
+            TestMode.IsOn = prevTestMode;
+            AtlasManager.Clear();
+            PreloadManager.Cache.UnloadMissedCacheAssets();
+            if (_atlasLoader is not null)
+            {
+                ResourceLoader.RemoveResourceFormatLoader(_atlasLoader);
+                _atlasLoader.Dispose();
+                _atlasLoader = null;
+            }
+        }
+    }
+
+    private async Task CapturePotionComparisonBoardAsync(List<PotionModel> modPotions, string targetVersion, string captureDir)
+    {
+        Window rootWindow = GetTree().Root;
+        rootWindow.Size = new Vector2I(1920, 1080);
+
+        var board = new ColorRect
+        {
+            Color = new Color(0.11f, 0.14f, 0.18f, 1f),
+            Size = new Vector2(1920, 1080),
+        };
+        AddChild(board);
+        try
+        {
+            var title = new Label
+            {
+                Text = $"STS2_Things v2.1.1 Real NPotion & NLabPotionHolder Render ({targetVersion}) - Top: Vanilla + 21 Mod (TopBar 60x60) | Mid: Lab Visible (Class Glow) | Bot: Lab NotSeen",
+                Position = new Vector2(36, 20),
+            };
+            board.AddChild(title);
+
+            var allRow = new List<PotionModel>
+            {
+                ModelDb.Potion<FirePotion>(),
+                ModelDb.Potion<BlockPotion>(),
+                ModelDb.Potion<StrengthPotion>(),
+            };
+            allRow.AddRange(modPotions);
+
+            // Section 1: Real NPotion at 1.0x (60x60) with default dark top-bar outline (2 rows x 12 cols)
+            for (int i = 0; i < allRow.Count; i++)
+            {
+                int col = i % 12;
+                int row = i / 12;
+                var cell = new Control
+                {
+                    Position = new Vector2(44 + col * 152, 70 + row * 126),
+                    CustomMinimumSize = new Vector2(140, 112),
+                };
+                board.AddChild(cell);
+
+                NPotion np = NPotion.Create(allRow[i].ToMutable())!;
+                np.Position = new Vector2(40, 8);
+                np.Scale = Vector2.One * 1.15f;
+                cell.AddChild(np);
+
+                var lbl = new Label
+                {
+                    Text = allRow[i].Id.Entry.Replace("THINGS_", "").ToLowerInvariant(),
+                    Position = new Vector2(0, 84),
+                    CustomMinimumSize = new Vector2(140, 24),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                };
+                lbl.AddThemeFontSizeOverride("font_size", 11);
+                cell.AddChild(lbl);
+            }
+
+            // Section 2: Real NLabPotionHolder (Visible with Character LabOutlineColor)
+            var labTitle = new Label
+            {
+                Text = "Real NLabPotionHolder (ModelVisibility.Visible - Vanilla + Class & Shared Mod Potions):",
+                Position = new Vector2(36, 355),
+            };
+            board.AddChild(labTitle);
+
+            for (int i = 0; i < allRow.Count; i++)
+            {
+                int col = i % 12;
+                int row = i / 12;
+                NLabPotionHolder holder = NLabPotionHolder.Create(allRow[i].ToMutable(), ModelVisibility.Visible);
+                holder.Position = new Vector2(68 + col * 152, 405 + row * 116);
+                holder.Scale = Vector2.One * 1.25f;
+                board.AddChild(holder);
+            }
+
+            // Section 3: Real NLabPotionHolder (NotSeen silhouette check)
+            var unseenTitle = new Label
+            {
+                Text = "Real NLabPotionHolder (ModelVisibility.NotSeen - Dark Bottle + Half-Transparent White Outline):",
+                Position = new Vector2(36, 665),
+            };
+            board.AddChild(unseenTitle);
+
+            for (int i = 0; i < allRow.Count; i++)
+            {
+                int col = i % 12;
+                int row = i / 12;
+                NLabPotionHolder holder = NLabPotionHolder.Create(allRow[i].ToMutable(), ModelVisibility.NotSeen);
+                holder.Position = new Vector2(68 + col * 152, 715 + row * 116);
+                holder.Scale = Vector2.One * 1.25f;
+                board.AddChild(holder);
+            }
+
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Image img = rootWindow.GetTexture().GetImage();
+            string outPath = Path.Combine(captureDir, $"potions_compare_{targetVersion}.png");
+            img.SavePng(outPath);
+            GD.Print($"CAPTURED_POTION_BOARD={outPath}");
+        }
+        finally
+        {
+            board.Free();
+        }
+    }
+
     private static Assembly? ResolveDependency(AssemblyLoadContext context, AssemblyName name)
     {
         string candidate = Path.Combine(ProjectSettings.GlobalizePath("res://"), ".godot", "mono", "temp", "bin", "Debug", name.Name + ".dll");
         return File.Exists(candidate) ? context.LoadFromAssemblyPath(candidate) : null;
+    }
+
+    private static bool PixelsEqual(Texture2D a, Texture2D b)
+    {
+        using Image? ia = a.GetImage();
+        using Image? ib = b.GetImage();
+        if (ia == null || ib == null) return false;
+        if (ia.GetSize() != ib.GetSize() || ia.GetFormat() != ib.GetFormat()) return false;
+        return ia.GetData().AsSpan().SequenceEqual(ib.GetData());
     }
 
     private static void Require(bool condition, string message)

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Modifiers;
@@ -39,7 +40,8 @@ internal static class BugFixRegressions
         VerifySnailChipRunAssetRetention();
         VerifyBossStateDisplayEffectiveZAndPckGuard(host);
         VerifyGenerateRoomsTranspilerFallbacks();
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=10");
+        VerifyPotionAtlasAndSettingsTabLayering(host);
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=11");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -548,6 +550,78 @@ internal static class BugFixRegressions
             ThingsModConfig.SetValue(ThingsModConfig.BossOriginFogmogForced, false);
             ThingsModConfig.SetValue(ThingsModConfig.EventBackroomsEnabled, true);
             ThingsModConfig.SetValue(ThingsModConfig.EventEchoingWellWeightPercent, 100);
+        }
+    }
+
+    private static void VerifyPotionAtlasAndSettingsTabLayering(Node host)
+    {
+        VerifyPotionAtlasCore();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        _ = host;
+    }
+
+    private static void VerifyPotionAtlasCore()
+    {
+        // Regression (v2.1.1):
+        // AtlasResourceLoader is registered atFront: true in real game startup and intercepts
+        // potion_atlas.sprites/*.tres & potion_outline_atlas.sprites/*.tres. All 21 mod potions must
+        // resolve to their 80x80 lineless *_packed.png and 80x80 white *_outline.png on both v111.1 and v114.0.
+        try { Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(typeof(ModelDb).Assembly); } catch (ArgumentException) { }
+        var atlasLoader = new AtlasResourceLoader();
+        ResourceLoader.AddResourceFormatLoader(atlasLoader, atFront: true);
+        try
+        {
+            AtlasManager.LoadAtlas("potion_atlas");
+            AtlasManager.LoadAtlas("potion_outline_atlas");
+
+            var modPotions = ModelDb.AllPotions
+                .Where(p => string.Equals(p.GetType().Namespace, "STS2_Things.Potions", StringComparison.Ordinal))
+                .ToList();
+            Require(modPotions.Count == 21, $"Expected 21 mod potions, found {modPotions.Count}.");
+
+            MethodInfo? getFallback = typeof(AtlasResourceLoader).GetMethod(
+                "GetFallbackPath",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public,
+                null,
+                [typeof(string), typeof(string)],
+                null);
+            Require(getFallback != null, "AtlasResourceLoader.GetFallbackPath(string, string) not found.");
+
+            foreach (PotionModel potion in modPotions)
+            {
+                string slug = potion.Id.Entry.ToLowerInvariant();
+                string expectedPacked = $"res://images/potions/{slug}_packed.png";
+                string expectedOutline = $"res://images/atlases/potion_outline_atlas.sprites/{slug}_outline.png";
+
+                string? fbImage = (string?)getFallback!.Invoke(null, ["potion_atlas", slug]);
+                string? fbOutline = (string?)getFallback.Invoke(null, ["potion_outline_atlas", slug]);
+                Require(fbImage == expectedPacked,
+                    $"AtlasResourceLoader.GetFallbackPath('potion_atlas', '{slug}') returned '{fbImage ?? "<null>"}', expected '{expectedPacked}'.");
+                Require(fbOutline == expectedOutline,
+                    $"AtlasResourceLoader.GetFallbackPath('potion_outline_atlas', '{slug}') returned '{fbOutline ?? "<null>"}', expected '{expectedOutline}'.");
+
+                Require(atlasLoader._Exists(potion.ImagePath),
+                    $"AtlasResourceLoader._Exists failed for {potion.ImagePath}.");
+                Texture2D? img = atlasLoader._Load(potion.ImagePath, potion.ImagePath, false, (int)ResourceLoader.CacheMode.Reuse).AsGodotObject() as Texture2D;
+                Require(img is CompressedTexture2D && img.ResourcePath == expectedPacked &&
+                        img.GetWidth() == 80 && img.GetHeight() == 80,
+                    $"Potion {slug} Image resolved to {img?.GetType().Name} '{img?.ResourcePath}' ({img?.GetSize()}), expected '{expectedPacked}' (80x80).");
+
+                Require(potion.OutlinePath != null && atlasLoader._Exists(potion.OutlinePath),
+                    $"AtlasResourceLoader._Exists failed for {potion.OutlinePath ?? "<null>"}.");
+                Texture2D? outline = atlasLoader._Load(potion.OutlinePath!, potion.OutlinePath!, false, (int)ResourceLoader.CacheMode.Reuse).AsGodotObject() as Texture2D;
+                Require(outline is CompressedTexture2D && outline.ResourcePath == expectedOutline &&
+                        outline.GetWidth() == 80 && outline.GetHeight() == 80,
+                    $"Potion {slug} Outline resolved to {outline?.GetType().Name} '{outline?.ResourcePath}' ({outline?.GetSize()}), expected '{expectedOutline}' (80x80).");
+            }
+        }
+        finally
+        {
+            AtlasManager.Clear();
+            ResourceLoader.RemoveResourceFormatLoader(atlasLoader);
+            atlasLoader.Dispose();
         }
     }
 
