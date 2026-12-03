@@ -1,0 +1,77 @@
+{
+  "format": "Ogg Vorbis quality 9, 48000 Hz stereo; no gain/trim/resample",
+  "assets": {
+    "explore": {
+      "path": "res://music/depths/release02/explore.ogg",
+      "master_sha256": "4cfb47831da6842699ef61998ac17e0ad7cf8d307b2317e696aa3d45396b18e2",
+      "runtime_sha256": "8a3f05c9167500b191207a225becbba089d02985dfd205b14588d793c1d4185c",
+      "frames": 12068571,
+      "sample_rate": 48000,
+      "loop": true,
+      "bytes": 8104620
+    },
+    "combat": {
+      "path": "res://music/depths/release02/combat.ogg",
+      "master_sha256": "f108bbe31d55e8c45bb354af42470a6a9c489e07b7442c549b71b418b8f97b0d",
+      "runtime_sha256": "46b11e3351bd568d1f3129f32011d41968b50422e0297956079a6509cea6919d",
+      "frames": 12068571,
+      "sample_rate": 48000,
+      "loop": true,
+      "bytes": 8984339
+    },
+    "event": {
+      "path": "res://music/depths/release02/event.ogg",
+      "master_sha256": "dcdd6a09c5af867a348f026facfd7ad26463f9fa05f1811488da462b5143bd4f",
+      "runtime_sha256": "53a08af782dfe2b7bb4e6301e3fdcfb22d7f373dec3cfc29d69d081dc2788c9d",
+      "frames": 12068571,
+      "sample_rate": 48000,
+      "loop": true,
+      "bytes": 8505799
+    },
+    "intro": {
+      "path": "res://music/depths/release02/intro.ogg",
+      "master_sha256": "47ec03ffaba3f741d6166cf4560753181454ccbdeac1e3bf6a6874c146ed063d",
+      "runtime_sha256": "d6700647f3dcc9e306265b42ca785cdc6a125bd4d7758a54045efd6a7de98938",
+      "frames": 1289143,
+      "sample_rate": 48000,
+      "loop": false,
+      "bytes": 863844
+    },
+    "elite_phase1": {
+      "path": "res://music/depths/release02/elite_phase1.ogg",
+      "master_sha256": "be24715176cda1237baa0d77fd1fb56fcab6f2b5a34b1afdb491b0afacb6695f",
+      "runtime_sha256": "ae845766a7eaa5fc69a339b11c28f32eab13a803c6f1c4b4059b16df60ddb4c2",
+      "frames": 5561379,
+      "sample_rate": 48000,
+      "loop": true,
+      "bytes": 4241213
+    },
+    "elite_phase2": {
+      "path": "res://music/depths/release02/elite_phase2.ogg",
+      "master_sha256": "d108769146dd1bd4d90c3e8120b048add69966a32b278af23dc5f461a672d6a5",
+      "runtime_sha256": "1ac40ddace80dc742495564f28aab807125c7dcf5973d14b7b467a35c6e86132",
+      "frames": 3177931,
+      "sample_rate": 48000,
+      "loop": true,
+      "bytes": 2444676
+    },
+    "elite_entry": {
+      "path": "res://music/depths/release02/elite_entry.ogg",
+      "master_sha256": "0c83202a6d8b28d1cd2455e8277d7bc4864c0c7408d99cb50c4d6b1f06f9bf4e",
+      "runtime_sha256": "3d7e3fc2847b1d9ffb1ccc8f4a63ec05317c46951f4ce3bc3fef9bbb6620ea44",
+      "frames": 291310,
+      "sample_rate": 48000,
+      "loop": false,
+      "bytes": 206368
+    },
+    "elite_bridge": {
+      "path": "res://music/depths/release02/elite_bridge.ogg",
+      "master_sha256": "e289cb58752e83b40e77f75d1d0b152e2f4b68cb74fd36fe34f2faf6c6c023fc",
+      "runtime_sha256": "77c8b28867b6d36a4dde5de075d893f89b438441f772bd0ce386138929cadea6",
+      "frames": 390621,
+      "sample_rate": 48000,
+      "loop": false,
+      "bytes": 282263
+    }
+  }
+}

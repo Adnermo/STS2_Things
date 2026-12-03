@@ -805,27 +805,17 @@ public partial class DepthsProbeNode
         Assert(customSnapshot.ContainsKey("is_custom_game") && customSnapshot["is_custom_game"]?.GetValue<bool>() == true,
             "BugSnapshot.Capture must record is_custom_game=true on custom runs.");
 
-        // 2. Verify DepthsActMusicController evolves suite by Floor 4 in Blitz (differs from Floor 1).
+        // 2. Verify Blitz floors retain the same synchronized chapter resource.
         await VerifyBlitzDepthsMusicEvolution(blitzA0ForMusic!);
 
         // 3. Verify Blitz Shop enchantments (idempotency) + ThingsBlitzTriviaRelicEntry organic roll, localization, and history packet round-trip.
         VerifyBlitzShopIntegration();
 
-        GD.Print("PASS Blitz mode suite: A0/A5 rooms (1 weak + 13 regular), 8-floor BlitzActMap, Crossroads exclusion, Floor-4 Depths music evolution, Blitz shop enchantments & Trivia Relic entry, and BugSnapshot capture.");
+        GD.Print("PASS Blitz mode suite: A0/A5 rooms (1 weak + 13 regular), 8-floor BlitzActMap, Crossroads exclusion, continuous Depths music across Blitz floors, Blitz shop enchantments & Trivia Relic entry, and BugSnapshot capture.");
     }
 
     private async Task VerifyBlitzDepthsMusicEvolution(RunState blitzRun)
     {
-        for (ulong s = 0; s < 16; s++)
-        {
-            ulong seed = s * 0x123456789ABCDEFUL + s;
-            int f1 = DepthsActMusicController.ResolveTargetSuiteIndex(seed, 1, 4);
-            int f3 = DepthsActMusicController.ResolveTargetSuiteIndex(seed, 3, 4);
-            int f4 = DepthsActMusicController.ResolveTargetSuiteIndex(seed, 4, 4);
-            Assert(f1 is 0 or 1 && f3 == f1 && f4 == 1 - f1,
-                $"Blitz ResolveTargetSuiteIndex(threshold=4) must keep suite on Floors 1..3 and flip at Floor 4 (f1={f1}, f3={f3}, f4={f4}).");
-        }
-
         var proxyScript = new GDScript
         {
             SourceCode = """
@@ -856,58 +846,30 @@ public partial class DepthsProbeNode
         AddChild(musicController);
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-        MethodInfo syncMain = typeof(DepthsActMusicController).GetMethod("SyncOnMainThread", MusicPrivateStatic)
-            ?? throw new MissingMethodException(nameof(DepthsActMusicController), "SyncOnMainThread");
-        MethodInfo ensureInst = typeof(DepthsActMusicController).GetMethod("EnsureInstance", MusicPrivateStatic)!;
-        MethodInfo stopAll = typeof(DepthsActMusicController).GetMethod("StopAllImmediate", MusicPrivateInstance)!;
-
+        MethodInfo syncMain = typeof(DepthsActMusicController).GetMethod("Sync", MusicPrivateStatic)!;
+        FieldInfo instanceField = typeof(DepthsActMusicController).GetField("_instance", MusicPrivateStatic)!;
+        MethodInfo stopAll = typeof(DepthsActMusicController).GetMethod("Release", MusicPrivateInstance)!;
         BindRunManager(blitzRun);
-        blitzRun.CurrentActIndex = 1; // ThingsDepths
-
+        blitzRun.CurrentActIndex = 1;
         try
         {
-            while (blitzRun.CurrentRoom != null)
-                blitzRun.PopCurrentRoom();
-
-            // Floor 1: ExploreInit -> initial suite.
+            while (blitzRun.CurrentRoom != null) blitzRun.PopCurrentRoom();
             blitzRun.ActFloor = 1;
             syncMain.Invoke(null, [musicController]);
-            int floor1Suite = DepthsActMusicController.ActiveExploreSuite;
-            Assert(DepthsActMusicController.CurrentStage == DepthsActMusicController.Stage.ExploreInit &&
-                   floor1Suite is 0 or 1,
-                $"Blitz Floor 1 Depths music must enter ExploreInit with suite 0 or 1 (stage={DepthsActMusicController.CurrentStage}, suite={floor1Suite}).");
-
-            var inst = (DepthsActMusicController?)ensureInst.Invoke(null, null);
-            Assert(inst != null, "DepthsActMusicController instance exists for Blitz run.");
-
-            // Floor 3: still initial suite.
-            stopAll.Invoke(inst, null);
-            blitzRun.ActFloor = 3;
-            blitzRun.PushRoom(new TreasureRoom(1));
-            syncMain.Invoke(null, [musicController]);
-            Assert(DepthsActMusicController.ActiveExploreSuite == floor1Suite,
-                $"Blitz Floor 3 Depths music must remain on initial suite {floor1Suite}, got {DepthsActMusicController.ActiveExploreSuite}.");
-
-            // Floor 4: evolves to companion suite!
-            stopAll.Invoke(inst, null);
-            blitzRun.PopCurrentRoom();
-            blitzRun.ActFloor = 4;
-            blitzRun.PushRoom(new TreasureRoom(1));
-            syncMain.Invoke(null, [musicController]);
-            int floor4Suite = DepthsActMusicController.ActiveExploreSuite;
-            Assert(floor4Suite == 1 - floor1Suite && floor4Suite != floor1Suite,
-                $"Blitz Floor 4 Depths music must evolve to companion suite {1 - floor1Suite}, got {floor4Suite}.");
+            var inst = (DepthsActMusicController)instanceField.GetValue(null)!;
+            AudioStream chapter = inst.GetNode<AudioStreamPlayer>("DepthsChapter").Stream;
+            foreach (int floor in new[] { 3, 4, 8 })
+            {
+                blitzRun.ActFloor = floor;
+                syncMain.Invoke(null, [musicController]);
+                Assert(ReferenceEquals(chapter, inst.GetNode<AudioStreamPlayer>("DepthsChapter").Stream),
+                    $"Blitz floor {floor} must retain the same synchronized chapter.");
+            }
         }
         finally
         {
-            while (blitzRun.CurrentRoom != null)
-                blitzRun.PopCurrentRoom();
-            var inst = (DepthsActMusicController?)ensureInst.Invoke(null, null);
-            if (inst != null)
-            {
-                stopAll.Invoke(inst, null);
-                inst.Free();
-            }
+            while (blitzRun.CurrentRoom != null) blitzRun.PopCurrentRoom();
+            if (instanceField.GetValue(null) is DepthsActMusicController inst) { stopAll.Invoke(inst, null); inst.Free(); }
             musicController.Free();
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
