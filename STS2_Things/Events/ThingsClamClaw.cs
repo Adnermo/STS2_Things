@@ -122,10 +122,22 @@ public sealed class ThingsClamClaw : ThingsEventModel
 
     private bool BeginSettlement()
     {
-        if (IsFinished || _settling || EventOwner.Creature.IsDead)
+        if (IsFinished || _settling)
             return false;
         _settling = true;
         return true;
+    }
+
+    private void RecoverFromCancellation()
+    {
+        _settling = false;
+        CancelPendingRemoteWaiter();
+        if (!ThingsEventMinigameSync.IsRunActive || IsFinished)
+            return;
+        if (EventOwner.Creature.IsDead)
+            SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+        else
+            SetEventState(InitialDescription, GenerateInitialOptions());
     }
 
     internal void ReceiveRemoteOutcome(ThingsClamClawOutcome outcome)
@@ -158,73 +170,98 @@ public sealed class ThingsClamClaw : ThingsEventModel
         if (!BeginSettlement())
             return;
 
-        Player player = EventOwner;
-        if (player.Gold < goldCost)
+        try
         {
-            _settling = false;
-            SetEventState(InitialDescription, GenerateInitialOptions());
-            return;
+            Player player = EventOwner;
+            if (player.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
+
+            if (player.Gold < goldCost)
+            {
+                _settling = false;
+                SetEventState(InitialDescription, GenerateInitialOptions());
+                return;
+            }
+
+            ThingsClamClawOutcome outcome;
+            if (LocalContext.IsMe(player))
+            {
+                // Use an isolated derived RNG for local-only claw physics/slip rolls so EventModel.Rng
+                // is never mutated out of sync with remote peers.
+                var minigame = new ClamClawMinigame(player, CreateLocalMinigameRng(player, grabs), grabs);
+                NClamClawScreen? screen = null;
+                try
+                {
+                    if (MinigameTestDriver != null)
+                    {
+                        await MinigameTestDriver(minigame);
+                        minigame.ConfirmExit();
+                        outcome = await minigame.CompletionTask;
+                    }
+                    else if (NOverlayStack.Instance != null)
+                    {
+                        screen = NClamClawScreen.Create(minigame);
+                        NOverlayStack.Instance.Push(screen);
+                        outcome = await minigame.CompletionTask;
+                    }
+                    else
+                    {
+                        outcome = minigame.BuildOutcome();
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    RecoverFromCancellation();
+                    return;
+                }
+                finally
+                {
+                    if (screen != null && NOverlayStack.Instance != null)
+                        NOverlayStack.Instance.Remove(screen);
+                }
+
+                if (!ThingsEventMinigameSync.IsRunActive)
+                    return;
+
+                ThingsEventMinigameSync.SendClamClawResult(outcome);
+            }
+            else
+            {
+                try
+                {
+                    outcome = await WaitForRemoteOutcomeAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    RecoverFromCancellation();
+                    return;
+                }
+
+                if (!ThingsEventMinigameSync.IsRunActive)
+                    return;
+            }
+
+            if (player.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
+
+            // Deduct gold after outcome arrives so remote disconnect cancellation never charges without settling.
+            int actualGoldCost = Math.Min(goldCost, player.Gold);
+            if (actualGoldCost > 0)
+                await PlayerCmd.LoseGold(actualGoldCost, player, GoldLossType.Spent);
+
+            await ApplyOutcomeAsync(player, outcome);
         }
-
-        await PlayerCmd.LoseGold(goldCost, player, GoldLossType.Spent);
-
-        ThingsClamClawOutcome outcome;
-        if (LocalContext.IsMe(player))
+        finally
         {
-            // Use an isolated derived RNG for local-only claw physics/slip rolls so EventModel.Rng
-            // is never mutated out of sync with remote peers.
-            var minigame = new ClamClawMinigame(player, CreateLocalMinigameRng(player, grabs), grabs);
-            NClamClawScreen? screen = null;
-            try
-            {
-                if (MinigameTestDriver != null)
-                {
-                    await MinigameTestDriver(minigame);
-                    minigame.ConfirmExit();
-                    outcome = await minigame.CompletionTask;
-                }
-                else if (NOverlayStack.Instance != null)
-                {
-                    screen = NClamClawScreen.Create(minigame);
-                    NOverlayStack.Instance.Push(screen);
-                    outcome = await minigame.CompletionTask;
-                }
-                else
-                {
-                    outcome = minigame.BuildOutcome();
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-            finally
-            {
-                if (screen != null && NOverlayStack.Instance != null)
-                    NOverlayStack.Instance.Remove(screen);
-            }
-
-            if (!ThingsEventMinigameSync.IsRunActive)
-                return;
-
-            ThingsEventMinigameSync.SendClamClawResult(outcome);
+            if (!IsFinished)
+                _settling = false;
         }
-        else
-        {
-            try
-            {
-                outcome = await WaitForRemoteOutcomeAsync();
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            if (!ThingsEventMinigameSync.IsRunActive)
-                return;
-        }
-
-        await ApplyOutcomeAsync(player, outcome);
     }
 
     private async Task<ThingsClamClawOutcome> WaitForRemoteOutcomeAsync()

@@ -142,10 +142,29 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
 
     private bool BeginSettlement()
     {
-        if (IsFinished || _settling || EventOwner.Creature.IsDead)
+        if (IsFinished || _settling)
             return false;
         _settling = true;
         return true;
+    }
+
+    private void RecoverFromCancellation(IRunState runState, BronzeCauldronMinigame session, bool resetOverlayFlag)
+    {
+        _settling = false;
+        if (RoomSessions.TryGetValue(runState, out RoomSessionHolder? holder) && ReferenceEquals(holder.Session, session))
+        {
+            if (resetOverlayFlag && !session.HasFinalizedOutcomes)
+                holder.OverlayLaunched = false;
+            if (!ThingsEventMinigameSync.IsRunActive)
+                holder.Session = null;
+        }
+
+        if (!ThingsEventMinigameSync.IsRunActive || IsFinished)
+            return;
+        if (EventOwner.Creature.IsDead)
+            SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+        else
+            SetEventState(InitialDescription, GenerateInitialOptions());
     }
 
     private async Task ShareEquallyAsync()
@@ -153,18 +172,30 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
         if (!BeginSettlement())
             return;
 
-        Player player = EventOwner;
-        var rewards = new List<Reward>();
-        int goldTotal = ShareGoldAmount;
-        if (ThingsEventHelpers.HasGrabBagRelic(player, RelicRarity.Common))
-            rewards.Add(new RelicReward(RelicRarity.Common, player));
-        else
-            goldTotal += BronzeCauldronMinigame.ShareCommonRelicFallbackGold;
+        try
+        {
+            Player player = EventOwner;
+            if (!player.Creature.IsDead)
+            {
+                var rewards = new List<Reward>();
+                int goldTotal = ShareGoldAmount;
+                if (ThingsEventHelpers.HasGrabBagRelic(player, RelicRarity.Common))
+                    rewards.Add(new RelicReward(RelicRarity.Common, player));
+                else
+                    goldTotal += BronzeCauldronMinigame.ShareCommonRelicFallbackGold;
 
-        rewards.Add(new GoldReward(goldTotal, goldTotal, player));
+                rewards.Add(new GoldReward(goldTotal, goldTotal, player));
 
-        await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
-        Finish("SHARE.description");
+                await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
+            }
+
+            Finish("SHARE.description");
+        }
+        finally
+        {
+            if (!IsFinished)
+                _settling = false;
+        }
     }
 
     private async Task ScrambleAsync()
@@ -172,57 +203,79 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
         if (!BeginSettlement())
             return;
 
-        Player player = EventOwner;
-        IRunState runState = player.RunState;
-        (BronzeCauldronMinigame session, bool launchUiHere) = AcquireSharedSession(runState);
-        _activeSession = session;
-
-        if (launchUiHere)
+        try
         {
-            NBronzeCauldronScreen? screen = null;
+            Player player = EventOwner;
+            if (player.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
+
+            IRunState runState = player.RunState;
+            (BronzeCauldronMinigame session, bool launchUiHere) = AcquireSharedSession(runState);
+            _activeSession = session;
+
+            if (launchUiHere)
+            {
+                NBronzeCauldronScreen? screen = null;
+                try
+                {
+                    if (MinigameTestDriver != null)
+                    {
+                        await MinigameTestDriver(session);
+                        session.ConfirmUiExit();
+                    }
+                    else if (NOverlayStack.Instance != null)
+                    {
+                        screen = NBronzeCauldronScreen.Create(session);
+                        NOverlayStack.Instance.Push(screen);
+                        await session.UiDismissedTask;
+                    }
+                    else
+                    {
+                        session.ConfirmUiExit();
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    RecoverFromCancellation(runState, session, resetOverlayFlag: true);
+                    return;
+                }
+                finally
+                {
+                    if (screen != null && NOverlayStack.Instance != null)
+                        NOverlayStack.Instance.Remove(screen);
+                }
+            }
+
+            ThingsBronzeCauldronPlayerOutcome outcome;
             try
             {
-                if (MinigameTestDriver != null)
-                {
-                    await MinigameTestDriver(session);
-                    session.ConfirmUiExit();
-                }
-                else if (NOverlayStack.Instance != null)
-                {
-                    screen = NBronzeCauldronScreen.Create(session);
-                    NOverlayStack.Instance.Push(screen);
-                    await session.UiDismissedTask;
-                }
-                else
-                {
-                    session.ConfirmUiExit();
-                }
+                outcome = await session.WaitForPlayerOutcomeAsync(player.NetId);
             }
             catch (OperationCanceledException)
             {
+                RecoverFromCancellation(runState, session, resetOverlayFlag: false);
                 return;
             }
-            finally
+
+            if (!ThingsEventMinigameSync.IsRunActive)
+                return;
+
+            if (player.Creature.IsDead)
             {
-                if (screen != null && NOverlayStack.Instance != null)
-                    NOverlayStack.Instance.Remove(screen);
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
             }
-        }
 
-        ThingsBronzeCauldronPlayerOutcome outcome;
-        try
+            await ApplyScrambleOutcomeAsync(player, outcome);
+        }
+        finally
         {
-            outcome = await session.WaitForPlayerOutcomeAsync(player.NetId);
+            if (!IsFinished)
+                _settling = false;
         }
-        catch (OperationCanceledException)
-        {
-            return;
-        }
-
-        if (!ThingsEventMinigameSync.IsRunActive)
-            return;
-
-        await ApplyScrambleOutcomeAsync(player, outcome);
     }
 
     private (BronzeCauldronMinigame Session, bool LaunchUiHere) AcquireSharedSession(IRunState runState)

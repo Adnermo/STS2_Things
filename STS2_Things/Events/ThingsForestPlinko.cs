@@ -121,10 +121,22 @@ public sealed class ThingsForestPlinko : ThingsEventModel
 
     private bool BeginSettlement()
     {
-        if (IsFinished || _settling || EventOwner.Creature.IsDead)
+        if (IsFinished || _settling)
             return false;
         _settling = true;
         return true;
+    }
+
+    private void RecoverFromCancellation()
+    {
+        _settling = false;
+        CancelPendingRemoteWaiter();
+        if (!ThingsEventMinigameSync.IsRunActive || IsFinished)
+            return;
+        if (EventOwner.Creature.IsDead)
+            SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+        else
+            SetEventState(InitialDescription, GenerateInitialOptions());
     }
 
     internal void ReceiveRemoteOutcome(ThingsForestPlinkoOutcome outcome)
@@ -157,71 +169,93 @@ public sealed class ThingsForestPlinko : ThingsEventModel
         if (!BeginSettlement())
             return;
 
-        Player player = EventOwner;
-        await ThingsEventHelpers.DealUnblockableDamageAsync(player, hpCost);
-        if (player.Creature.IsDead)
+        try
         {
-            Finish("DROP.loss");
-            return;
-        }
+            Player player = EventOwner;
+            if (player.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
 
-        ThingsForestPlinkoOutcome outcome;
-        if (LocalContext.IsMe(player))
+            await ThingsEventHelpers.DealUnblockableDamageAsync(player, hpCost);
+            if (player.Creature.IsDead)
+            {
+                Finish("DROP.loss");
+                return;
+            }
+
+            ThingsForestPlinkoOutcome outcome;
+            if (LocalContext.IsMe(player))
+            {
+                // Use an isolated derived RNG for local-only board/drop rolls so EventModel.Rng
+                // stays bit-for-bit synchronized with remote peers for ApplyOutcomeAsync card upgrades.
+                var minigame = new ForestPlinkoMinigame(player, CreateLocalMinigameRng(player, drops), drops);
+                NForestPlinkoScreen? screen = null;
+                try
+                {
+                    if (MinigameTestDriver != null)
+                    {
+                        await MinigameTestDriver(minigame);
+                        minigame.ConfirmExit();
+                        outcome = await minigame.CompletionTask;
+                    }
+                    else if (NOverlayStack.Instance != null)
+                    {
+                        screen = NForestPlinkoScreen.Create(minigame);
+                        NOverlayStack.Instance.Push(screen);
+                        outcome = await minigame.CompletionTask;
+                    }
+                    else
+                    {
+                        outcome = minigame.BuildOutcome();
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    RecoverFromCancellation();
+                    return;
+                }
+                finally
+                {
+                    if (screen != null && NOverlayStack.Instance != null)
+                        NOverlayStack.Instance.Remove(screen);
+                }
+
+                if (!ThingsEventMinigameSync.IsRunActive)
+                    return;
+
+                ThingsEventMinigameSync.SendForestPlinkoResult(outcome);
+            }
+            else
+            {
+                try
+                {
+                    outcome = await WaitForRemoteOutcomeAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    RecoverFromCancellation();
+                    return;
+                }
+
+                if (!ThingsEventMinigameSync.IsRunActive)
+                    return;
+            }
+
+            if (player.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
+
+            await ApplyOutcomeAsync(player, outcome);
+        }
+        finally
         {
-            // Use an isolated derived RNG for local-only board/drop rolls so EventModel.Rng
-            // stays bit-for-bit synchronized with remote peers for ApplyOutcomeAsync card upgrades.
-            var minigame = new ForestPlinkoMinigame(player, CreateLocalMinigameRng(player, drops), drops);
-            NForestPlinkoScreen? screen = null;
-            try
-            {
-                if (MinigameTestDriver != null)
-                {
-                    await MinigameTestDriver(minigame);
-                    minigame.ConfirmExit();
-                    outcome = await minigame.CompletionTask;
-                }
-                else if (NOverlayStack.Instance != null)
-                {
-                    screen = NForestPlinkoScreen.Create(minigame);
-                    NOverlayStack.Instance.Push(screen);
-                    outcome = await minigame.CompletionTask;
-                }
-                else
-                {
-                    outcome = minigame.BuildOutcome();
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-            finally
-            {
-                if (screen != null && NOverlayStack.Instance != null)
-                    NOverlayStack.Instance.Remove(screen);
-            }
-
-            if (!ThingsEventMinigameSync.IsRunActive)
-                return;
-
-            ThingsEventMinigameSync.SendForestPlinkoResult(outcome);
+            if (!IsFinished)
+                _settling = false;
         }
-        else
-        {
-            try
-            {
-                outcome = await WaitForRemoteOutcomeAsync();
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            if (!ThingsEventMinigameSync.IsRunActive)
-                return;
-        }
-
-        await ApplyOutcomeAsync(player, outcome);
     }
 
     private async Task<ThingsForestPlinkoOutcome> WaitForRemoteOutcomeAsync()

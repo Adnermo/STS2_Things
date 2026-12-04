@@ -79,6 +79,7 @@ internal static class JourneyBigGameHunterPatch
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.GenerateRooms))]
 internal static class JourneyGenerateRoomsPatch
 {
+    [HarmonyPriority(Priority.Low)]
     private static void Postfix(RunManager __instance)
     {
         RunState? state = __instance.DebugOnlyGetState();
@@ -89,7 +90,7 @@ internal static class JourneyGenerateRoomsPatch
         {
             if (act is ThingsJourney journey)
             {
-                journey.EnsureDualBossesAssigned(state.Rng.UpFront);
+                journey.ReassignDualBosses(state.Rng.UpFront);
             }
         }
     }

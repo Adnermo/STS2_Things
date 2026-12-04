@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
@@ -18,6 +19,7 @@ using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 using STS2_Things.Core.Models;
+using STS2_Things.Map;
 
 namespace STS2_Things.Events;
 
@@ -204,11 +206,20 @@ public sealed class ThingsTidalSmugglerTunnel : ThingsEventModel
 
     private static void RebuildLiveMapPaths(IRunState runState)
     {
-        if (!TestMode.IsOff || runState.Map == null || NMapScreen.Instance == null)
+        if (runState is RunState concrete && concrete.Map != null)
+            Crossroads.Ledger(concrete)?.EnsurePlan(concrete, concrete.Map, concrete.CurrentActIndex);
+
+        if (!TestMode.IsOff || runState.Map == null || NMapScreen.Instance is not { } screen || !GodotObject.IsInstanceValid(screen))
             return;
 
-        NMapScreen.Instance.SetMap(runState.Map, runState.Rng.Seed, clearDrawings: false);
-        NMapScreen.Instance.RefreshAllPointVisuals();
+        screen.SetMap(runState.Map, runState.Rng.Seed, clearDrawings: false);
+        if (runState.CurrentMapCoord is { } coord &&
+            screen.GetNodeOrNull<Node>("TheMap/MapMarker") != null &&
+            runState.Map.GetPoint(coord) != null)
+        {
+            screen.InitMarker(coord);
+        }
+        screen.RefreshAllPointVisuals();
     }
 
     private async Task OpenAllNextAsync()

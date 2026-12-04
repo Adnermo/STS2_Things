@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Godot;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Map;
@@ -239,15 +240,34 @@ public sealed class ThingsJourney : ActModel
     private static bool IsBossForced(EncounterModel encounter) =>
         EncounterSelectionPolicy.ForcedKey(encounter) is { } forcedKey && ThingsModConfig.IsForced(forcedKey);
 
+    private static readonly AccessTools.FieldRef<RoomSet, EncounterModel?> RoomSetBossRef =
+        AccessTools.FieldRefAccess<RoomSet, EncounterModel?>("_boss");
+
+    private static bool HasPopulatedDualBosses(RoomSet rooms) =>
+        RoomSetBossRef(rooms) is not null and not DeprecatedEncounter
+        && rooms.SecondBoss is not null and not DeprecatedEncounter;
+
     /// <summary>
     /// Ensures both Journey terminal bosses are assigned cleanly on a mutable <see cref="ThingsJourney"/>:
     /// <see cref="RoomSet.Boss"/> receives the Corridor Boss and <see cref="RoomSet.SecondBoss"/> receives
     /// the Rail Boss, respecting <see cref="EncounterSelectionPolicy"/> availability, weights, and forced rules.
+    /// Idempotent once both slots hold non-deprecated encounters (skips re-rolling and RNG consumption on
+    /// repeated <c>CreateMap</c> / <c>GoldenCompass</c> / save-load calls).
     /// </summary>
-    internal void EnsureDualBossesAssigned(Rng rng)
+    internal void EnsureDualBossesAssigned(Rng rng) => AssignDualBossesCore(rng, forceReassign: false);
+
+    /// <summary>
+    /// Unconditionally normalizes both Journey terminal bosses right after <c>RunManager.GenerateRooms</c>
+    /// so vanilla A0-A9 single-boss or A10+ swapped double-boss picks are corrected once per run.
+    /// </summary>
+    internal void ReassignDualBosses(Rng rng) => AssignDualBossesCore(rng, forceReassign: true);
+
+    private void AssignDualBossesCore(Rng rng, bool forceReassign)
     {
         AssertMutable();
         if (_rooms is null)
+            return;
+        if (!forceReassign && HasPopulatedDualBosses(_rooms))
             return;
 
         Rng drawRng = rng ?? new Rng(1337UL);

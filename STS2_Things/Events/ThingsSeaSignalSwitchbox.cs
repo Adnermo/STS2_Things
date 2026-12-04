@@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 using STS2_Things.Acts;
 using STS2_Things.Core.Models;
+using STS2_Things.Map;
 using STS2_Things.Potions;
 using STS2_Things.Relics;
 
@@ -138,13 +139,34 @@ public sealed class ThingsSeaSignalSwitchbox : ThingsEventModel
     private LocString PageDescription(string page) =>
         L10NLookup($"{Id.Entry}.pages.{page}.description");
 
-    private bool IsPrimarySharedActor =>
-        EventOwner.RunState.Players.Count == 0 || ReferenceEquals(EventOwner, EventOwner.RunState.Players[0]);
-
-    private static void RefreshLiveMapVisuals()
+    private bool IsPrimarySharedActor
     {
-        if (TestMode.IsOff)
-            NMapScreen.Instance?.RefreshAllPointVisuals();
+        get
+        {
+            IReadOnlyList<Player> players = EventOwner.RunState.Players;
+            if (players.Count == 0)
+                return true;
+            Player primary = players.FirstOrDefault(static p => !p.Creature.IsDead) ?? players[0];
+            return ReferenceEquals(EventOwner, primary);
+        }
+    }
+
+    private static void RefreshLiveMapVisuals(IRunState runState)
+    {
+        if (runState is RunState concrete && concrete.Map != null)
+            Crossroads.Ledger(concrete)?.EnsurePlan(concrete, concrete.Map, concrete.CurrentActIndex);
+
+        if (!TestMode.IsOff || runState.Map == null || NMapScreen.Instance is not { } screen || !GodotObject.IsInstanceValid(screen))
+            return;
+
+        screen.SetMap(runState.Map, runState.Rng.Seed, clearDrawings: false);
+        if (runState.CurrentMapCoord is { } coord &&
+            screen.GetNodeOrNull<Node>("TheMap/MapMarker") != null &&
+            runState.Map.GetPoint(coord) != null)
+        {
+            screen.InitMarker(coord);
+        }
+        screen.RefreshAllPointVisuals();
     }
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -207,7 +229,7 @@ public sealed class ThingsSeaSignalSwitchbox : ThingsEventModel
                     picked[1].PointType = MapPointType.Treasure;
 
                 if (picked.Count > 0)
-                    RefreshLiveMapVisuals();
+                    RefreshLiveMapVisuals(EventOwner.RunState);
             }
 
             if (!EventOwner.Creature.IsDead)
@@ -242,7 +264,7 @@ public sealed class ThingsSeaSignalSwitchbox : ThingsEventModel
                 {
                     MapPoint targetElite = Rng.NextItem(elites)!;
                     targetElite.PointType = MapPointType.Treasure;
-                    RefreshLiveMapVisuals();
+                    RefreshLiveMapVisuals(EventOwner.RunState);
                 }
             }
 

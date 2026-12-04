@@ -124,7 +124,7 @@ public sealed class ThingsMossRuneLoom : ThingsEventModel
 
     private bool BeginSettlement()
     {
-        if (IsFinished || _settling || EventOwner.Creature.IsDead)
+        if (IsFinished || _settling)
             return false;
         _settling = true;
         return true;
@@ -134,6 +134,8 @@ public sealed class ThingsMossRuneLoom : ThingsEventModel
     {
         _settling = false;
         CancelPendingRemoteWaiter();
+        if (!ThingsEventMinigameSync.IsRunActive || IsFinished)
+            return;
         if (EventOwner.Creature.IsDead)
             Finish("ABORTED.description");
         else
@@ -166,95 +168,126 @@ public sealed class ThingsMossRuneLoom : ThingsEventModel
         if (!BeginSettlement())
             return;
 
-        Player player = EventOwner;
-        if (!player.Deck.Cards.Any(RuneLoomMinigame.IsEligibleCard))
+        try
         {
-            CancelToInitial();
-            return;
-        }
+            Player player = EventOwner;
+            if (player.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
 
-        CardSelectorPrefs prefs = new(L10NLookup($"{Id.Entry}.selectPrompt"), 0, 1)
-        {
-            Cancelable = true,
-            RequireManualConfirmation = true,
-        };
-        CardModel? selected = (await CardSelectCmd.FromDeckGeneric(
-            player,
-            prefs,
-            RuneLoomMinigame.IsEligibleCard)).FirstOrDefault();
+            if (!player.Deck.Cards.Any(RuneLoomMinigame.IsEligibleCard))
+            {
+                CancelToInitial();
+                return;
+            }
 
-        if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected))
-        {
-            CancelToInitial();
-            return;
-        }
-
-        int deckIndex = player.Deck.Cards.ToList().IndexOf(selected);
-        ThingsRuneLoomOutcome outcome;
-
-        if (LocalContext.IsMe(player))
-        {
-            // Use an isolated derived RNG for local-only loom generation so EventModel.Rng
-            // is never mutated out of sync with remote peers.
-            var minigame = new RuneLoomMinigame(player, selected, deckIndex, CreateLocalMinigameRng(player, deckIndex));
-            NRuneLoomScreen? screen = null;
+            CardSelectorPrefs prefs = new(L10NLookup($"{Id.Entry}.selectPrompt"), 0, 1)
+            {
+                Cancelable = true,
+                RequireManualConfirmation = true,
+            };
+            CardModel? selected;
             try
             {
-                if (MinigameTestDriver != null)
-                {
-                    await MinigameTestDriver(minigame);
-                    if (!minigame.CompletionTask.IsCompleted)
-                        minigame.Cancel();
-                    outcome = await minigame.CompletionTask;
-                }
-                else if (NOverlayStack.Instance != null)
-                {
-                    screen = NRuneLoomScreen.Create(minigame);
-                    NOverlayStack.Instance.Push(screen);
-                    outcome = await minigame.CompletionTask;
-                }
-                else
-                {
-                    outcome = minigame.BuildOutcome(cancelled: true);
-                }
+                selected = (await CardSelectCmd.FromDeckGeneric(
+                    player,
+                    prefs,
+                    RuneLoomMinigame.IsEligibleCard)).FirstOrDefault();
             }
             catch (OperationCanceledException)
             {
+                CancelToInitial();
                 return;
             }
-            finally
+
+            if (selected == null || player.Creature.IsDead || !player.Deck.Cards.Contains(selected))
             {
-                if (screen != null && NOverlayStack.Instance != null)
-                    NOverlayStack.Instance.Remove(screen);
+                CancelToInitial();
+                return;
             }
 
-            if (!ThingsEventMinigameSync.IsRunActive)
-                return;
+            int deckIndex = player.Deck.Cards.ToList().IndexOf(selected);
+            ThingsRuneLoomOutcome outcome;
 
-            ThingsEventMinigameSync.SendRuneLoomResult(outcome);
+            if (LocalContext.IsMe(player))
+            {
+                // Use an isolated derived RNG for local-only loom generation so EventModel.Rng
+                // is never mutated out of sync with remote peers.
+                var minigame = new RuneLoomMinigame(player, selected, deckIndex, CreateLocalMinigameRng(player, deckIndex));
+                NRuneLoomScreen? screen = null;
+                try
+                {
+                    if (MinigameTestDriver != null)
+                    {
+                        await MinigameTestDriver(minigame);
+                        if (!minigame.CompletionTask.IsCompleted)
+                            minigame.Cancel();
+                        outcome = await minigame.CompletionTask;
+                    }
+                    else if (NOverlayStack.Instance != null)
+                    {
+                        screen = NRuneLoomScreen.Create(minigame);
+                        NOverlayStack.Instance.Push(screen);
+                        outcome = await minigame.CompletionTask;
+                    }
+                    else
+                    {
+                        outcome = minigame.BuildOutcome(cancelled: true);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    CancelToInitial();
+                    return;
+                }
+                finally
+                {
+                    if (screen != null && NOverlayStack.Instance != null)
+                        NOverlayStack.Instance.Remove(screen);
+                }
+
+                if (!ThingsEventMinigameSync.IsRunActive)
+                    return;
+
+                ThingsEventMinigameSync.SendRuneLoomResult(outcome);
+            }
+            else
+            {
+                try
+                {
+                    outcome = await WaitForRemoteOutcomeAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    CancelToInitial();
+                    return;
+                }
+
+                if (!ThingsEventMinigameSync.IsRunActive)
+                    return;
+            }
+
+            if (outcome.Cancelled)
+            {
+                CancelToInitial();
+                return;
+            }
+
+            if (player.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
+
+            await ApplyOutcomeAsync(player, selected, outcome);
         }
-        else
+        finally
         {
-            try
-            {
-                outcome = await WaitForRemoteOutcomeAsync();
-            }
-            catch (OperationCanceledException)
-            {
-                return;
-            }
-
-            if (!ThingsEventMinigameSync.IsRunActive)
-                return;
+            if (!IsFinished)
+                _settling = false;
         }
-
-        if (outcome.Cancelled)
-        {
-            CancelToInitial();
-            return;
-        }
-
-        await ApplyOutcomeAsync(player, selected, outcome);
     }
 
     private async Task<ThingsRuneLoomOutcome> WaitForRemoteOutcomeAsync()
@@ -403,8 +436,23 @@ public sealed class ThingsMossRuneLoom : ThingsEventModel
     {
         if (!BeginSettlement())
             return;
-        await CreatureCmd.Heal(EventOwner.Creature, GatherSapHeal);
-        Finish("GATHER_SAP.description");
+
+        try
+        {
+            if (EventOwner.Creature.IsDead)
+            {
+                SetEventFinished(L10NLookup("GENERIC.youAreDead.description"));
+                return;
+            }
+
+            await CreatureCmd.Heal(EventOwner.Creature, GatherSapHeal);
+            Finish("GATHER_SAP.description");
+        }
+        finally
+        {
+            if (!IsFinished)
+                _settling = false;
+        }
     }
 
     private static Rng CreateLocalMinigameRng(Player player, int deckIndex)

@@ -81,9 +81,33 @@ public sealed class ThingsCrossroads : ModifierModel
         }
         else if (plan.Fingerprint != fingerprint)
         {
-            var paid = plan.Roads.Where(r => r.IsOpen && ValidPair(map, r)).ToList();
-            var generated = CrossroadPlan.Generate(map, run.Rng.Seed, act);
-            plan.Roads = paid.Concat(generated.Where(r => paid.All(p => p.Row != r.Row))).Take(CrossroadPlan.MaxRoads).OrderBy(r => r.Row).ToList();
+            var kept = new List<CrossroadRecord>(CrossroadPlan.MaxRoads);
+            foreach (CrossroadRecord road in plan.Roads)
+            {
+                if (road.IsOpen && ValidPair(map, road))
+                    kept.Add(road);
+            }
+            // Preserve still-valid unopened roads across incremental map mutations
+            // (e.g. Switchbox / SmugglerTunnel) instead of teleporting the entire act's locks.
+            foreach (CrossroadRecord road in plan.Roads)
+            {
+                if (kept.Count >= CrossroadPlan.MaxRoads)
+                    break;
+                if (!road.IsOpen && ValidUnopenedPair(map, road) && kept.All(k => k.Row != road.Row))
+                    kept.Add(road);
+            }
+            if (kept.Count < CrossroadPlan.MaxRoads)
+            {
+                var generated = CrossroadPlan.Generate(map, run.Rng.Seed, act);
+                foreach (CrossroadRecord road in generated)
+                {
+                    if (kept.Count >= CrossroadPlan.MaxRoads)
+                        break;
+                    if (kept.All(k => Math.Abs(k.Row - road.Row) >= 2))
+                        kept.Add(road);
+                }
+            }
+            plan.Roads = kept.Take(CrossroadPlan.MaxRoads).OrderBy(r => r.Row).ThenBy(r => r.Left).ToList();
             plan.Fingerprint = fingerprint;
             Commit();
         }
@@ -152,4 +176,14 @@ public sealed class ThingsCrossroads : ModifierModel
     private static bool ValidPair(ActMap map, CrossroadRecord road) =>
         road.Left >= 0 && road.Right > road.Left && road.Right - road.Left <= 3 && road.Row >= 2 &&
         map.GetPoint(road.A) is { } a && map.GetPoint(road.B) is { } b && CrossroadPlan.Suitable(a) && CrossroadPlan.Suitable(b);
+
+    private static bool ValidUnopenedPair(ActMap map, CrossroadRecord road) =>
+        ValidPair(map, road) &&
+        road.Row < map.GetRowCount() - 2 &&
+        map.GetPoint(road.A) is { } a &&
+        map.GetPoint(road.B) is { } b &&
+        a.PointType != b.PointType &&
+        !a.Children.Contains(b) &&
+        !b.Children.Contains(a) &&
+        !map.GetPointsInRow(road.Row).Any(p => p.coord.col > road.Left && p.coord.col < road.Right);
 }
