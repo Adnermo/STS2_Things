@@ -194,7 +194,11 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
             (firstPass || normalMat.Shader?.ResourcePath?.Contains("hsv", StringComparison.OrdinalIgnoreCase) == true) &&
             normalMat.Shader?.ResourcePath?.Contains("liquid_overlay", StringComparison.OrdinalIgnoreCase) != true)
         {
-            SpineBody.SetNormalMaterial(null!);
+            // HumanFaceColumnScaleAndHueGuardPatch prevents hsv.tres from ever being attached
+            // during duplicate-monster randomization. If an external mod still attaches an HSV
+            // material, neutralize its hue parameter in place rather than passing null to
+            // spine-godot's C++ set_normal_material binding.
+            normalMat.SetShaderParameter("h", 0f);
         }
         if (firstPass || !Mathf.IsEqualApprox(DefaultScale, 1f) || !Scale.IsEqualApprox(Vector2.One))
         {
@@ -213,21 +217,31 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
         {
             int lastIdx = _reserveSprites.Count - 1;
             var last = _reserveSprites[lastIdx];
-            last.Visible = false;
-            last.QueueFree();
+            if (GodotObject.IsInstanceValid(last))
+            {
+                last.Visible = false;
+                last.ProcessMode = ProcessModeEnum.Disabled;
+                last.QueueFree();
+            }
             _reserveSprites.RemoveAt(lastIdx);
             _reserveSettleFrames.RemoveAt(lastIdx);
         }
         while (_reserveSprites.Count < count && _sprite != null)
         {
             int i = _reserveSprites.Count;
-            var copy = (Node2D)_sprite.Duplicate();
+            Node2D? copy = CreateFreshReserveSprite();
+            if (copy == null)
+                break;
             copy.Name = "ReserveDisc" + i;
             copy.Position = Vector2.Up * ThingsHumanFaceColumn.LayerSpacing * (i + 1);
             copy.Modulate = ReserveTint(i);
             copy.ZIndex = 5 + i;
             copy.ProcessMode = ProcessModeEnum.Inherit;
             AddChild(copy);
+            // Register immediately after attaching to the scene tree so a throwing Spine call
+            // below can never leave an untracked orphan ReserveDisc child on subsequent frames.
+            _reserveSprites.Add(copy);
+            _reserveSettleFrames.Add(2);
             using Variant stateValue = copy.Call("get_animation_state");
             GodotObject? rawState = stateValue.VariantType == Variant.Type.Object ? stateValue.AsGodotObject() : null;
             if (rawState != null)
@@ -247,9 +261,7 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
                     }
                 }
             }
-            copy.Call("update_skeleton", 0f);
-            _reserveSprites.Add(copy);
-            _reserveSettleFrames.Add(2);
+            using Variant updateIgnored = copy.Call("update_skeleton", 0f);
         }
 
         if (_reserveSprites.Count == 0)
@@ -283,6 +295,31 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
         }
     }
 
+    private Node2D? CreateFreshReserveSprite()
+    {
+        if (_sprite == null || !GodotObject.IsInstanceValid(_sprite))
+            return null;
+
+        // Instantiate a fresh native SpineSprite sharing the read-only SpineSkeletonDataResource
+        // rather than calling _sprite.Duplicate(), which clones internal SpineMesh2D children and
+        // breaks spine-godot native ownership on Android / STS2Mobile when freed or re-spawned.
+        if (!ClassDB.ClassExists("SpineSprite"))
+            return null;
+
+        using Variant skelData = _sprite.Get("skeleton_data_res");
+        if (skelData.VariantType != Variant.Type.Object || skelData.AsGodotObject() == null)
+            return null;
+
+        using Variant created = ClassDB.Instantiate("SpineSprite");
+        if (created.VariantType != Variant.Type.Object || created.AsGodotObject() is not Node2D fresh)
+            return null;
+
+        using Variant ignored = fresh.Call("set_skeleton_data_res", skelData);
+        fresh.Scale = _sprite.Scale;
+        fresh.Visible = _sprite.Visible;
+        return fresh;
+    }
+
     private static Color ReserveTint(int index)
     {
         // These are solid stone reserves. Darken RGB, never their opacity.
@@ -292,7 +329,14 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
 
     private void ClearReserves()
     {
-        foreach (var node in _reserveSprites) { node.Visible = false; node.QueueFree(); }
+        foreach (var node in _reserveSprites)
+        {
+            if (!GodotObject.IsInstanceValid(node))
+                continue;
+            node.Visible = false;
+            node.ProcessMode = ProcessModeEnum.Disabled;
+            node.QueueFree();
+        }
         _reserveSprites.Clear();
         _reserveSettleFrames.Clear();
     }
@@ -390,6 +434,8 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
     {
         if (GodotObject.IsInstanceValid(_intents)) _intents!.Resized -= AlignIntents;
         _dropTween?.Kill();
+        _reserveSprites.Clear();
+        _reserveSettleFrames.Clear();
         base._ExitTree();
     }
 }

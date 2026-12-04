@@ -1,0 +1,564 @@
+using System;
+using System.Text;
+using Godot;
+using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using STS2_Things.Monsters;
+using STS2_Things.Monsters.ImaginationForms;
+using STS2_Things.Platform;
+
+namespace STS2_Things.Visuals;
+
+/// <summary>
+/// Five-phase glitch-typewriter transition state for <see cref="NImaginationNameplateController"/>.
+/// </summary>
+public enum NameplateMorphPhase
+{
+    Hold = 0,
+    ScrambleOld = 1,
+    BackspaceDelete = 2,
+    TypeNewGlitch = 3,
+    ResolveNewName = 4,
+}
+
+/// <summary>
+/// Always-visible nameplate controller mounted on <see cref="NCreatureStateDisplay"/> strictly for
+/// <see cref="ThingsImaginationBeast"/> (想象之兽).
+///
+/// Behavior:
+/// - Keeps <c>%NameplateContainer</c> permanently visible cleanly ABOVE <c>%HealthBar</c> (so it
+///   never covers <c>%PowerContainer</c> icons or the HP bar text).
+/// - On every form switch (and periodically cycling between the base title <c>想象之兽</c> and the
+///   active style name <c>星夜之兽 / 拼贴之兽 / 立体之兽 / 水墨之兽 / 千禧之兽 / 极繁之兽 / 字符之兽</c>),
+///   plays the exact 4-beat glitch-typewriter loop:
+///     1. <see cref="NameplateMorphPhase.ScrambleOld"/>     — current name mutates into rapid flickering gibberish
+///     2. <see cref="NameplateMorphPhase.BackspaceDelete"/> — deletes gibberish right-to-left like Backspace with cursor <c>_</c>
+///     3. <see cref="NameplateMorphPhase.TypeNewGlitch"/>   — types new flickering gibberish left-to-right with cursor <c>_</c>
+///     4. <see cref="NameplateMorphPhase.ResolveNewName"/>  — decodes left-to-right into the target style name, then holds &amp; loops!
+/// </summary>
+[GlobalClass]
+public partial class NImaginationNameplateController : Node
+{
+    public const string NodeName = "ThingsImaginationNameplateController";
+
+    // Guaranteed universal glyph pool present in both Kreon (eng) and ZHS/CJK fonts (zero tofu boxes!).
+    private const string GlitchGlyphPool = "!@#%&*?$+=<>~^0123456789/\\:;[]{}";
+
+    public const float ScrambleOldDuration = 0.44f;
+    public const float BackspaceDeleteDuration = 0.38f;
+    public const float TypeNewGlitchDuration = 0.40f;
+    public const float ResolveNewNameDuration = 0.50f;
+    public const float TotalMorphDuration =
+        ScrambleOldDuration + BackspaceDeleteDuration + TypeNewGlitchDuration + ResolveNewNameDuration;
+
+    public const float HoldStyleDuration = 3.20f;
+    public const float HoldBaseDuration = 2.40f;
+
+    // Position nameplate cleanly ABOVE %HealthBar (default vanilla offset_top = 24 covered %PowerContainer!).
+    private const float AboveHpOffsetTop = -40f;
+    private const float AboveHpOffsetBottom = -12f;
+
+    private static readonly Color BaseNameColor = new(1.00f, 0.965f, 0.886f, 1.0f);
+    private static readonly Color GlitchTintA = new(0.16f, 0.94f, 1.00f, 1.0f);
+    private static readonly Color GlitchTintB = new(1.00f, 0.38f, 0.84f, 1.0f);
+    private static readonly Color DefaultOutlineColor = new(0.03f, 0.04f, 0.09f, 0.94f);
+
+    private NCreatureStateDisplay? _stateDisplay;
+    private Control? _nameplateContainer;
+    private TextureRect? _nameplateBg;
+    private MegaLabel? _nameplateLabel;
+    private Control? _powerContainer;
+    private Creature? _creature;
+
+    private string _baseName = "想象之兽";
+    private string _activeFormId = StarryNightImaginationForm.StarryNightFormId;
+    private string _activeStyleName = "想象之兽";
+    private bool _hasEnteredStyledForm;
+
+    private string _fromName = "想象之兽";
+    private string _toName = "想象之兽";
+    private bool _targetIsStyleName;
+    private NameplateMorphPhase _phase = NameplateMorphPhase.Hold;
+    private float _phaseTimer;
+    private float _elapsed;
+    private bool _deterministicMode;
+
+    private string _lastRenderedText = string.Empty;
+    private float _baseLabelOffsetLeft = -5f;
+    private float _baseLabelOffsetRight = 5f;
+    private bool _capturedLabelOffsets;
+
+    public NameplateMorphPhase CurrentPhase => _phase;
+    public string CurrentRenderedText => _lastRenderedText;
+    public string ActiveFormId => _activeFormId;
+    public string TargetName => _toName;
+    public bool TargetIsStyleName => _targetIsStyleName;
+
+    public static NImaginationNameplateController? Find(NCreatureStateDisplay? stateDisplay)
+    {
+        if (stateDisplay == null || !GodotObject.IsInstanceValid(stateDisplay))
+            return null;
+
+        return stateDisplay.GetNodeOrNull<NImaginationNameplateController>(NodeName);
+    }
+
+    public static NImaginationNameplateController? FindOnCreature(Creature? creature)
+    {
+        if (creature == null)
+            return null;
+
+        NCreature? node = Sts2VersionSeam.GetCreatureNode(creature) ?? creature.GetCreatureNode();
+        if (node == null || !GodotObject.IsInstanceValid(node))
+            return null;
+
+        NCreatureStateDisplay? display = node.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
+        return Find(display);
+    }
+
+    public static NImaginationNameplateController? EnsureAttached(
+        NCreatureStateDisplay stateDisplay,
+        Creature creature)
+    {
+        if (creature.Monster is not ThingsImaginationBeast boss)
+            return null;
+
+        NImaginationNameplateController? existing = Find(stateDisplay);
+        if (existing != null && GodotObject.IsInstanceValid(existing))
+        {
+            existing.Bind(stateDisplay, creature, boss);
+            return existing;
+        }
+
+        var controller = new NImaginationNameplateController
+        {
+            Name = NodeName,
+        };
+        stateDisplay.AddChild(controller);
+        controller.Bind(stateDisplay, creature, boss);
+        return controller;
+    }
+
+    public static void NotifyBossFormChanged(Creature? creature, string formId, bool forceStyled = true)
+    {
+        if (creature?.Monster is not ThingsImaginationBeast boss)
+            return;
+
+        NImaginationNameplateController? ctrl = FindOnCreature(creature);
+        if (ctrl != null && GodotObject.IsInstanceValid(ctrl))
+        {
+            ctrl.TriggerFormSwitch(formId, boss.GetFormDisplayName(formId), forceStyled);
+        }
+    }
+
+    internal void Bind(NCreatureStateDisplay stateDisplay, Creature creature, ThingsImaginationBeast boss)
+    {
+        _stateDisplay = stateDisplay;
+        _creature = creature;
+        _nameplateContainer = stateDisplay.GetNodeOrNull<Control>("%NameplateContainer");
+        _nameplateLabel = stateDisplay.GetNodeOrNull<MegaLabel>("%NameplateLabel");
+        _powerContainer = stateDisplay.GetNodeOrNull<Control>("%PowerContainer");
+        _nameplateBg = _nameplateContainer?.GetNodeOrNull<TextureRect>("Background");
+
+        if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel) && !_capturedLabelOffsets)
+        {
+            _baseLabelOffsetLeft = _nameplateLabel.OffsetLeft;
+            _baseLabelOffsetRight = _nameplateLabel.OffsetRight;
+            _capturedLabelOffsets = true;
+        }
+
+        _baseName = boss.GetBaseDisplayName();
+        _activeFormId = boss.ActiveFormId;
+        bool alreadyStyled = boss.IsStyleNameActive;
+        _hasEnteredStyledForm = alreadyStyled;
+        _activeStyleName = alreadyStyled
+            ? boss.GetFormDisplayName(_activeFormId)
+            : _baseName;
+
+        _fromName = _baseName;
+        _toName = _activeStyleName;
+        _targetIsStyleName = alreadyStyled && !string.Equals(_activeStyleName, _baseName, StringComparison.Ordinal);
+        _phase = NameplateMorphPhase.Hold;
+        _phaseTimer = 0f;
+
+        ApplyPersistentLayout();
+        RenderCurrentFrame(forceUpdate: true);
+    }
+
+    internal void ApplyPersistentLayout()
+    {
+        if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
+        {
+            _nameplateContainer.Visible = true;
+            _nameplateContainer.Modulate = Colors.White;
+            _nameplateContainer.OffsetTop = AboveHpOffsetTop;
+            _nameplateContainer.OffsetBottom = AboveHpOffsetBottom;
+            _nameplateContainer.MouseFilter = Control.MouseFilterEnum.Ignore;
+        }
+
+        if (_nameplateBg != null && GodotObject.IsInstanceValid(_nameplateBg))
+        {
+            _nameplateBg.Modulate = new Color(0.02f, 0.03f, 0.07f, 0.76f);
+        }
+
+        if (_powerContainer != null && GodotObject.IsInstanceValid(_powerContainer))
+        {
+            Color pm = _powerContainer.Modulate;
+            if (pm.A < 0.99f)
+            {
+                _powerContainer.Modulate = new Color(pm.R, pm.G, pm.B, 1.0f);
+            }
+        }
+
+        if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel))
+        {
+            _nameplateLabel.AddThemeConstantOverride("outline_size", 4);
+            _nameplateLabel.AddThemeColorOverride("font_outline_color", DefaultOutlineColor);
+            _nameplateLabel.AddThemeConstantOverride("shadow_offset_x", 2);
+            _nameplateLabel.AddThemeConstantOverride("shadow_offset_y", 2);
+        }
+    }
+
+    public void TriggerFormSwitch(string formId, string styleDisplayName, bool forceStyled = true)
+    {
+        _activeFormId = string.IsNullOrWhiteSpace(formId)
+            ? StarryNightImaginationForm.StarryNightFormId
+            : formId;
+        _activeStyleName = string.IsNullOrWhiteSpace(styleDisplayName)
+            ? _baseName
+            : styleDisplayName;
+        _hasEnteredStyledForm = forceStyled || !string.Equals(_activeStyleName, _baseName, StringComparison.Ordinal);
+
+        string currentVisible = _phase == NameplateMorphPhase.Hold
+            ? _toName
+            : (!string.IsNullOrWhiteSpace(_fromName) ? _fromName : _baseName);
+        StartMorph(currentVisible, _activeStyleName, targetIsStyleName: _hasEnteredStyledForm);
+    }
+
+    public void StartMorph(string fromName, string toName, bool targetIsStyleName)
+    {
+        _fromName = string.IsNullOrWhiteSpace(fromName) ? _baseName : fromName;
+        _toName = string.IsNullOrWhiteSpace(toName) ? _baseName : toName;
+        _targetIsStyleName = targetIsStyleName;
+        _phase = NameplateMorphPhase.ScrambleOld;
+        _phaseTimer = 0f;
+        ApplyPersistentLayout();
+        RenderCurrentFrame(forceUpdate: true);
+    }
+
+    /// <summary>
+    /// Deterministic evaluation helper for headless showcase renders &amp; automated regression tests.
+    /// Evaluates the exact 4-phase morph (<c>progress01 in [0, 1]</c>) from <paramref name="fromName"/>
+    /// to <paramref name="toName"/> cleanly without relying on wall-clock delta ticks.
+    /// </summary>
+    public void SetDeterministicMorphProgress(
+        string formId,
+        string fromName,
+        string toName,
+        float elapsedInMorphSeconds,
+        bool targetIsStyleName = true)
+    {
+        _deterministicMode = true;
+        _activeFormId = formId;
+        _fromName = fromName;
+        _toName = toName;
+        _activeStyleName = targetIsStyleName ? toName : _activeStyleName;
+        _hasEnteredStyledForm = true;
+        _targetIsStyleName = targetIsStyleName;
+
+        float t = MathF.Max(0f, elapsedInMorphSeconds);
+        _elapsed = t;
+
+        if (t < ScrambleOldDuration)
+        {
+            _phase = NameplateMorphPhase.ScrambleOld;
+            _phaseTimer = t;
+        }
+        else if (t < ScrambleOldDuration + BackspaceDeleteDuration)
+        {
+            _phase = NameplateMorphPhase.BackspaceDelete;
+            _phaseTimer = t - ScrambleOldDuration;
+        }
+        else if (t < ScrambleOldDuration + BackspaceDeleteDuration + TypeNewGlitchDuration)
+        {
+            _phase = NameplateMorphPhase.TypeNewGlitch;
+            _phaseTimer = t - ScrambleOldDuration - BackspaceDeleteDuration;
+        }
+        else if (t < TotalMorphDuration)
+        {
+            _phase = NameplateMorphPhase.ResolveNewName;
+            _phaseTimer = t - ScrambleOldDuration - BackspaceDeleteDuration - TypeNewGlitchDuration;
+        }
+        else
+        {
+            _phase = NameplateMorphPhase.Hold;
+            _phaseTimer = t - TotalMorphDuration;
+        }
+
+        ApplyPersistentLayout();
+        RenderCurrentFrame(forceUpdate: true);
+    }
+
+    public void ClearDeterministicMode() => _deterministicMode = false;
+
+    public override void _Process(double delta)
+    {
+        if (_deterministicMode)
+            return;
+
+        if (_creature is { IsAlive: false })
+            return;
+
+        Advance((float)delta);
+    }
+
+    /// <summary>
+    /// Advances the live state machine by <paramref name="dt"/> seconds. Public for deterministic tests.
+    /// </summary>
+    public void Advance(float dt)
+    {
+        if (dt <= 0f)
+            return;
+
+        _elapsed += dt;
+        _phaseTimer += dt;
+
+        switch (_phase)
+        {
+            case NameplateMorphPhase.Hold:
+                if (_hasEnteredStyledForm &&
+                    !string.Equals(_activeStyleName, _baseName, StringComparison.Ordinal))
+                {
+                    float holdLimit = _targetIsStyleName ? HoldStyleDuration : HoldBaseDuration;
+                    if (_phaseTimer >= holdLimit)
+                    {
+                        bool nextIsStyle = !_targetIsStyleName;
+                        string nextTarget = nextIsStyle ? _activeStyleName : _baseName;
+                        StartMorph(_toName, nextTarget, nextIsStyle);
+                        return;
+                    }
+                }
+                break;
+
+            case NameplateMorphPhase.ScrambleOld:
+                if (_phaseTimer >= ScrambleOldDuration)
+                {
+                    _phase = NameplateMorphPhase.BackspaceDelete;
+                    _phaseTimer -= ScrambleOldDuration;
+                }
+                break;
+
+            case NameplateMorphPhase.BackspaceDelete:
+                if (_phaseTimer >= BackspaceDeleteDuration)
+                {
+                    _phase = NameplateMorphPhase.TypeNewGlitch;
+                    _phaseTimer -= BackspaceDeleteDuration;
+                }
+                break;
+
+            case NameplateMorphPhase.TypeNewGlitch:
+                if (_phaseTimer >= TypeNewGlitchDuration)
+                {
+                    _phase = NameplateMorphPhase.ResolveNewName;
+                    _phaseTimer -= TypeNewGlitchDuration;
+                }
+                break;
+
+            case NameplateMorphPhase.ResolveNewName:
+                if (_phaseTimer >= ResolveNewNameDuration)
+                {
+                    _phase = NameplateMorphPhase.Hold;
+                    _phaseTimer = 0f;
+                }
+                break;
+        }
+
+        RenderCurrentFrame(forceUpdate: false);
+    }
+
+    /// <summary>
+    /// Pure text synthesizer for all 5 phases so both Godot runtime and unit tests share identical output.
+    /// </summary>
+    public static string ComputeMorphText(
+        NameplateMorphPhase phase,
+        float phaseTimer,
+        float elapsed,
+        string fromName,
+        string toName)
+    {
+        int tick = (int)MathF.Floor(elapsed * 20.0f);
+        int fromLen = Math.Max(1, fromName.Length);
+        int toLen = Math.Max(1, toName.Length);
+
+        switch (phase)
+        {
+            case NameplateMorphPhase.Hold:
+                return toName;
+
+            case NameplateMorphPhase.ScrambleOld:
+            {
+                float u = Mathf.Clamp(phaseTimer / ScrambleOldDuration, 0f, 1f);
+                // First 28% progressively corrupts characters of old name; remaining 72% churns full gibberish.
+                int corruptedCount = u < 0.28f
+                    ? Math.Max(1, (int)MathF.Ceiling((u / 0.28f) * fromLen))
+                    : fromLen;
+                var sb = new StringBuilder(fromLen);
+                for (int i = 0; i < fromLen; i++)
+                {
+                    if (fromName[i] == ' ')
+                    {
+                        sb.Append(' ');
+                        continue;
+                    }
+
+                    bool corrupt = i >= fromLen - corruptedCount || u >= 0.28f;
+                    sb.Append(corrupt ? PickGlitchChar(tick, i, 17) : fromName[i]);
+                }
+                return sb.ToString();
+            }
+
+            case NameplateMorphPhase.BackspaceDelete:
+            {
+                float u = Mathf.Clamp(phaseTimer / BackspaceDeleteDuration, 0f, 1f);
+                int remaining = Math.Max(0, fromLen - (int)MathF.Floor(u * (fromLen + 0.85f)));
+                var sb = new StringBuilder(remaining + 1);
+                for (int i = 0; i < remaining; i++)
+                {
+                    sb.Append(fromName[i] == ' ' ? ' ' : PickGlitchChar(tick, i, 31));
+                }
+                sb.Append((tick % 2 == 0) ? '_' : '|');
+                return sb.ToString();
+            }
+
+            case NameplateMorphPhase.TypeNewGlitch:
+            {
+                float u = Mathf.Clamp(phaseTimer / TypeNewGlitchDuration, 0f, 1f);
+                int typed = Math.Clamp((int)MathF.Ceiling(u * toLen), 1, toLen);
+                var sb = new StringBuilder(typed + 1);
+                for (int i = 0; i < typed; i++)
+                {
+                    sb.Append(toName[i] == ' ' ? ' ' : PickGlitchChar(tick, i, 53));
+                }
+                sb.Append((tick % 2 == 0) ? '_' : '|');
+                return sb.ToString();
+            }
+
+            case NameplateMorphPhase.ResolveNewName:
+            {
+                float u = Mathf.Clamp(phaseTimer / ResolveNewNameDuration, 0f, 1f);
+                int resolved = Math.Clamp((int)MathF.Floor(u * (toLen + 0.35f)), 0, toLen);
+                var sb = new StringBuilder(toLen);
+                for (int i = 0; i < toLen; i++)
+                {
+                    if (i < resolved || toName[i] == ' ')
+                    {
+                        sb.Append(toName[i]);
+                    }
+                    else
+                    {
+                        sb.Append(PickGlitchChar(tick, i, 79));
+                    }
+                }
+                return sb.ToString();
+            }
+
+            default:
+                return toName;
+        }
+    }
+
+    private static char PickGlitchChar(int tick, int slot, int salt)
+    {
+        unchecked
+        {
+            uint h = (uint)(tick * 2654435761L ^ (slot + 1) * 2246822519L ^ salt * 3266489917L);
+            h ^= h >> 15;
+            h *= 2246822519U;
+            h ^= h >> 13;
+            return GlitchGlyphPool[(int)(h % (uint)GlitchGlyphPool.Length)];
+        }
+    }
+
+    private void RenderCurrentFrame(bool forceUpdate)
+    {
+        string text = ComputeMorphText(_phase, _phaseTimer, _elapsed, _fromName, _toName);
+
+        if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
+        {
+            if (_nameplateContainer.Modulate.A < 0.99f)
+                _nameplateContainer.Modulate = Colors.White;
+            if (MathF.Abs(_nameplateContainer.OffsetTop - AboveHpOffsetTop) > 0.5f)
+            {
+                _nameplateContainer.OffsetTop = AboveHpOffsetTop;
+                _nameplateContainer.OffsetBottom = AboveHpOffsetBottom;
+            }
+        }
+
+        if (_nameplateLabel == null || !GodotObject.IsInstanceValid(_nameplateLabel))
+        {
+            _lastRenderedText = text;
+            return;
+        }
+
+        if (forceUpdate || !string.Equals(_lastRenderedText, text, StringComparison.Ordinal))
+        {
+            _lastRenderedText = text;
+            _nameplateLabel.SetTextAutoSize(text);
+        }
+
+        Color targetAccent = _targetIsStyleName ? GetStyleAccentColor(_activeFormId) : BaseNameColor;
+        Color outlineCol = _targetIsStyleName ? GetStyleOutlineColor(_activeFormId) : DefaultOutlineColor;
+        Color textColor;
+        float jitterX = 0f;
+
+        if (_phase == NameplateMorphPhase.Hold)
+        {
+            float settleFlash = _phaseTimer < 0.25f ? (1f - _phaseTimer / 0.25f) : 0f;
+            textColor = targetAccent.Lerp(Colors.White, settleFlash * 0.65f);
+        }
+        else if (_phase == NameplateMorphPhase.ResolveNewName)
+        {
+            float u = Mathf.Clamp(_phaseTimer / ResolveNewNameDuration, 0f, 1f);
+            Color glitchCol = ((int)MathF.Floor(_elapsed * 18f) % 2 == 0) ? GlitchTintA : GlitchTintB;
+            textColor = glitchCol.Lerp(targetAccent, u);
+            jitterX = MathF.Sin(MathF.Floor(_elapsed * 24f) * 13.7f) * (1.8f * (1f - u));
+        }
+        else
+        {
+            int step = (int)MathF.Floor(_elapsed * 20f);
+            Color glitchCol = (step % 3 == 0)
+                ? GlitchTintB
+                : (step % 3 == 1 ? GlitchTintA : targetAccent.Lerp(Colors.White, 0.45f));
+            textColor = glitchCol;
+            jitterX = MathF.Sin(step * 17.31f) * 2.2f;
+        }
+
+        _nameplateLabel.AddThemeColorOverride("font_color", textColor);
+        _nameplateLabel.AddThemeColorOverride("font_outline_color", outlineCol);
+        if (_capturedLabelOffsets)
+        {
+            _nameplateLabel.OffsetLeft = _baseLabelOffsetLeft + jitterX;
+            _nameplateLabel.OffsetRight = _baseLabelOffsetRight + jitterX;
+        }
+    }
+
+    public static Color GetStyleAccentColor(string formId) => formId switch
+    {
+        StarryNightImaginationForm.StarryNightFormId => new Color(0.62f, 0.84f, 1.00f, 1.0f),
+        CollageImaginationForm.CollageFormId => new Color(0.96f, 0.82f, 0.56f, 1.0f),
+        PicassoImaginationForm.PicassoFormId => new Color(1.00f, 0.60f, 0.42f, 1.0f),
+        InkWashImaginationForm.InkWashFormId => new Color(0.96f, 0.93f, 0.87f, 1.0f),
+        AeroImaginationForm.AeroFormId => new Color(0.56f, 0.98f, 0.95f, 1.0f),
+        MaximalistImaginationForm.MaximalistFormId => new Color(1.00f, 0.88f, 0.44f, 1.0f),
+        AsciiImaginationForm.AsciiFormId => new Color(0.24f, 0.98f, 0.72f, 1.0f),
+        _ => BaseNameColor,
+    };
+
+    private static Color GetStyleOutlineColor(string formId) => formId switch
+    {
+        InkWashImaginationForm.InkWashFormId => new Color(0.42f, 0.08f, 0.07f, 0.95f),
+        AeroImaginationForm.AeroFormId => new Color(0.02f, 0.24f, 0.34f, 0.95f),
+        AsciiImaginationForm.AsciiFormId => new Color(0.01f, 0.08f, 0.14f, 0.96f),
+        _ => DefaultOutlineColor,
+    };
+}

@@ -21,25 +21,25 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 人面塔 Slot 1 — 悲叹面 (Lament Visage).
 /// Status erosion &amp; Weak control: inflicts 2 <see cref="ThingsLamentTear"/> (哀泪) into Draw pile
-/// and 2 directly into Hand, punishing unplayed Tears at Turn End with permanent <see cref="ThingsLamentSorrowPower"/> stacks.
+/// and 1 directly into Hand, punishing unplayed Tears at Turn End with permanent <see cref="ThingsLamentSorrowPower"/> stacks.
 /// </summary>
 public sealed class ThingsHumanFaceTowerLament : ThingsHumanFaceTowerFace
 {
     public const int TearDrawCount = 2;
-    public const int TearHandCount = 2;
+    public const int TearHandCount = 1;
 
     public override int FaceSlotIndex => 1;
     public override string IdleAnimationName => "lament_idle";
     public override string StarterAttackAnimName => "lament_cast_wail";
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 113, 104) + (Sts2VersionSeam.IsDread() ? 14 : 0);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 106, 98) + (Sts2VersionSeam.IsDread() ? 12 : 0);
     public override int MaxInitialHp => MinInitialHp;
 
     public int WeatheredWailDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 9) + (Sts2VersionSeam.IsDread() ? 2 : 0);
     public int WeatheredWailWeak => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
     public int BloodRainDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
-    public override int ComboStarterDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 9) + (Sts2VersionSeam.IsDread() ? 2 : 0);
-    public override int ComboFollowUpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 10) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public override int ComboStarterDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 8) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public override int ComboFollowUpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 9) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
         ModelDb.Card<ThingsLamentTear>().PortraitPath,
@@ -86,8 +86,11 @@ public sealed class ThingsHumanFaceTowerLament : ThingsHumanFaceTowerFace
 
     internal override async Task ExecuteComboFollowUpAsync(IReadOnlyList<Creature> targets)
     {
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         await ExecuteStoneSingleAttackAsync("lament_cast_wail", 0.42f, ComboFollowUpDamage);
-        if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        if (IsActiveFace && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             Creature[] aliveTargets = targets.Where(c => c.IsAlive).ToArray();
             if (aliveTargets.Length > 0)
@@ -104,8 +107,11 @@ public sealed class ThingsHumanFaceTowerLament : ThingsHumanFaceTowerFace
 
     private async Task WeatheredWailMoveAsync(IReadOnlyList<Creature> targets)
     {
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         await ExecuteStoneSingleAttackAsync("lament_cast_wail", 0.46f, WeatheredWailDamage);
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
         Creature[] aliveTargets = targets.Where(c => c.IsAlive).ToArray();

@@ -48,6 +48,7 @@ internal static class CombatBackgroundFramingPatch
         if (scenePath.Contains("/things_cave_god_boss_encounter/", StringComparison.OrdinalIgnoreCase) ||
             scenePath.Contains("/things_human_face_tower_boss_encounter/", StringComparison.OrdinalIgnoreCase) ||
             scenePath.Contains("/things_abyssal_inkmaw_boss_encounter/", StringComparison.OrdinalIgnoreCase) ||
+            scenePath.Contains("/things_sun_and_moon_boss_encounter/", StringComparison.OrdinalIgnoreCase) ||
             scenePath.Contains("/things_robbery_fake_merchant_encounter/", StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -71,7 +72,11 @@ internal static class CombatBackgroundFramingPatch
         if (scenePath.StartsWith("res://scenes/backgrounds/things_", StringComparison.OrdinalIgnoreCase) ||
             scenePath.StartsWith("res://scenes/backgrounds/cave_", StringComparison.OrdinalIgnoreCase) ||
             scenePath.StartsWith("res://scenes/backgrounds/hollow_grotto", StringComparison.OrdinalIgnoreCase) ||
-            scenePath.StartsWith("res://scenes/backgrounds/sunken_bell_vault/", StringComparison.OrdinalIgnoreCase))
+            scenePath.StartsWith("res://scenes/backgrounds/sunken_bell_vault/", StringComparison.OrdinalIgnoreCase) ||
+            scenePath.StartsWith("res://scenes/backgrounds/journey_corridor", StringComparison.OrdinalIgnoreCase) ||
+            scenePath.StartsWith("res://scenes/backgrounds/journey_architect_gate", StringComparison.OrdinalIgnoreCase) ||
+            scenePath.StartsWith("res://scenes/backgrounds/journey_infinite_library", StringComparison.OrdinalIgnoreCase) ||
+            scenePath.StartsWith("res://scenes/backgrounds/journey_train", StringComparison.OrdinalIgnoreCase))
         {
             nominalSpan = DepthsCaveSpan;
             return true;

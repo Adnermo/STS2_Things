@@ -1,0 +1,13 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/cards/melting_paper_burn.gdshader" id="1_shader"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("1_shader")
+shader_parameter/burn_center = Vector2(0.72, 0.34)
+shader_parameter/burn_radius = 0.078
+shader_parameter/ember_heat = 1.0
+shader_parameter/burn_seed = 1.73
+shader_parameter/time_sec = -1.0
+shader_parameter/aspect_ratio = 0.76

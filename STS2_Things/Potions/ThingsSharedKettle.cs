@@ -27,6 +27,8 @@ public sealed class ThingsSharedKettle : ThingsPotionModel
 
     public override TargetType TargetType => TargetType.AnyPlayer;
 
+    public override bool IsMultiplayerOnly => true;
+
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new PowerVar<ThingsSharedKettlePower>(3m),

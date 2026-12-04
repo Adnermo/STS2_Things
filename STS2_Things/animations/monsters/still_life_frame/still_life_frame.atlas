@@ -1,0 +1,131 @@
+still_life_frame.png
+size: 2048,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+frame_rim_front
+  rotate: false
+  xy: 4, 4
+  size: 708, 741
+  orig: 708, 741
+  offset: 0, 0
+  index: -1
+frame_canvas_bg
+  rotate: false
+  xy: 720, 4
+  size: 581, 563
+  orig: 581, 563
+  offset: 0, 0
+  index: -1
+glaze_stream
+  rotate: false
+  xy: 1309, 4
+  size: 125, 407
+  orig: 125, 407
+  offset: 0, 0
+  index: -1
+pitcher
+  rotate: false
+  xy: 1442, 4
+  size: 314, 381
+  orig: 314, 381
+  offset: 0, 0
+  index: -1
+pigment_spit
+  rotate: false
+  xy: 1764, 4
+  size: 229, 285
+  orig: 229, 285
+  offset: 0, 0
+  index: -1
+skull_cranium
+  rotate: false
+  xy: 4, 753
+  size: 259, 260
+  orig: 259, 260
+  offset: 0, 0
+  index: -1
+candle_body
+  rotate: false
+  xy: 271, 753
+  size: 107, 218
+  orig: 107, 218
+  offset: 0, 0
+  index: -1
+candle_smoke
+  rotate: false
+  xy: 386, 753
+  size: 88, 204
+  orig: 88, 204
+  offset: 0, 0
+  index: -1
+fruit_right
+  rotate: false
+  xy: 482, 753
+  size: 156, 182
+  orig: 156, 182
+  offset: 0, 0
+  index: -1
+pear
+  rotate: false
+  xy: 646, 753
+  size: 139, 178
+  orig: 139, 178
+  offset: 0, 0
+  index: -1
+flame_glow
+  rotate: false
+  xy: 793, 753
+  size: 171, 177
+  orig: 171, 177
+  offset: 0, 0
+  index: -1
+paint_drip_plum
+  rotate: false
+  xy: 972, 753
+  size: 83, 158
+  orig: 83, 158
+  offset: 0, 0
+  index: -1
+paint_drip_gold
+  rotate: false
+  xy: 1063, 753
+  size: 81, 152
+  orig: 81, 152
+  offset: 0, 0
+  index: -1
+fruit_left
+  rotate: false
+  xy: 1152, 753
+  size: 142, 138
+  orig: 142, 138
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 1302, 753
+  size: 469, 123
+  orig: 469, 123
+  offset: 0, 0
+  index: -1
+candle_flame
+  rotate: false
+  xy: 1779, 753
+  size: 41, 75
+  orig: 41, 75
+  offset: 0, 0
+  index: -1
+eye_glow
+  rotate: false
+  xy: 1828, 753
+  size: 153, 72
+  orig: 153, 72
+  offset: 0, 0
+  index: -1
+skull_eyes
+  rotate: false
+  xy: 4, 1021
+  size: 110, 29
+  orig: 110, 29
+  offset: 0, 0
+  index: -1

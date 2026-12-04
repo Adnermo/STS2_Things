@@ -1,0 +1,50 @@
+[
+  {
+    "slug": "things_collision",
+    "title": "对撞 (Collision)",
+    "category": "Ironclad Uncommon Attack",
+    "pipeline": "image-generator (1-shot clean first-hand references: ref_ironclad_board + vanilla headbutt + mod origin_fogmog) + generate_card_art.py",
+    "master": "source_assets/card_portraits_firsthand_20261201/masters/things_collision-raw.jpg",
+    "prompt": "source_assets/card_portraits_firsthand_20261201/prompts/things_collision.txt",
+    "target": "images/packed/card_portraits/ironclad/things_collision.png",
+    "size": [
+      1000,
+      760
+    ],
+    "mode": "RGBA",
+    "sha256": "ce7c2fe26edcf88a06d9ada976bfd86bda883af1b86ac5760bd08cb7effc4b6b",
+    "status": "installed_firsthand_cd_1shot"
+  },
+  {
+    "slug": "things_recall",
+    "title": "追忆 (Recall)",
+    "category": "Silent Rare Skill",
+    "pipeline": "image-generator (1-shot clean first-hand references: recall_silent_beak_board + ref_silent_board) + generate_card_art.py",
+    "master": "source_assets/card_portraits_firsthand_20261201/masters/things_recall-raw.jpg",
+    "prompt": "source_assets/card_portraits_firsthand_20261201/prompts/things_recall.txt",
+    "target": "images/packed/card_portraits/silent/things_recall.png",
+    "size": [
+      1000,
+      760
+    ],
+    "mode": "RGBA",
+    "sha256": "3d659ab48ebce87bf1b67e2685e5eb341b12da8e990eae1fab078685dab4211c",
+    "status": "installed_firsthand_cd_1shot"
+  },
+  {
+    "slug": "things_reuse",
+    "title": "再利用 (Reuse)",
+    "category": "Defect Rare Power",
+    "pipeline": "image-generator (Smokestack-aligned furnace barrel + isolated dim & hand removal) + generate_card_art.py",
+    "master": "source_assets/card_portraits_firsthand_20261201/masters/things_reuse-raw.jpg",
+    "prompt": "source_assets/card_portraits_firsthand_20261201/prompts/things_reuse.txt",
+    "target": "images/packed/card_portraits/defect/things_reuse.png",
+    "size": [
+      1000,
+      760
+    ],
+    "mode": "RGBA",
+    "sha256": "57175cb49638094e44a6f56e3a8e9124999c4d006c0d9ce04d09d472a53fa3d7",
+    "status": "installed_firsthand_cd_surgical"
+  }
+]

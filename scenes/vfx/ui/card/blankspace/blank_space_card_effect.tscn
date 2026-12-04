@@ -1,0 +1,152 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_mask.png" id="1_mask"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_vignette.png" id="2_vig"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/blankspace/blankspace_wash_panel.png" id="3_wash"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/blankspace/blankspace_seal_zhs.png" id="4_seal"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/blankspace/blankspace_ink_wisp.png" id="5_wisp"]
+
+[node name="BlankSpaceCardEffect" type="Control"]
+layout_mode = 3
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -211.0
+offset_right = 150.0
+offset_bottom = 211.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="card_mask" type="TextureRect" parent="."]
+clip_children = 1
+custom_minimum_size = Vector2(300, 422)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("1_mask")
+expand_mode = 1
+stretch_mode = 4
+
+[node name="mist_vignette" type="TextureRect" parent="card_mask"]
+self_modulate = Color(0.95, 0.91, 0.82, 0.42)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -54.0
+offset_right = 54.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_vig")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="WashPanelRoot" type="Control" parent="."]
+z_index = 4
+layout_mode = 0
+offset_left = 4.0
+offset_top = 236.0
+offset_right = 296.0
+offset_bottom = 398.0
+pivot_offset = Vector2(146, 81)
+mouse_filter = 2
+
+[node name="WashBg" type="TextureRect" parent="WashPanelRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("3_wash")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="BlankText" type="RichTextLabel" parent="WashPanelRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 26.0
+offset_top = 20.0
+offset_right = -28.0
+offset_bottom = -22.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/default_color = Color(0.11, 0.12, 0.14, 1)
+theme_override_font_sizes/normal_font_size = 23
+theme_override_font_sizes/bold_font_size = 24
+bbcode_enabled = true
+scroll_active = false
+autowrap_mode = 3
+vertical_alignment = 1
+text = ""
+
+[node name="ChopSeal" type="TextureRect" parent="WashPanelRoot"]
+z_index = 6
+layout_mode = 1
+anchors_preset = 3
+anchor_left = 1.0
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -64.0
+offset_top = -62.0
+offset_right = -14.0
+offset_bottom = -12.0
+grow_horizontal = 0
+grow_vertical = 0
+rotation = -0.07
+pivot_offset = Vector2(25, 25)
+mouse_filter = 2
+texture = ExtResource("4_seal")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="FloatingWisps" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="WispLeft" type="TextureRect" parent="FloatingWisps"]
+z_index = 5
+modulate = Color(0.95, 0.92, 0.85, 0.56)
+layout_mode = 0
+offset_left = -36.0
+offset_top = 212.0
+offset_right = 46.0
+offset_bottom = 294.0
+pivot_offset = Vector2(41, 41)
+mouse_filter = 2
+texture = ExtResource("5_wisp")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="WispRight" type="TextureRect" parent="FloatingWisps"]
+z_index = 5
+modulate = Color(0.95, 0.92, 0.85, 0.52)
+layout_mode = 0
+offset_left = 252.0
+offset_top = 312.0
+offset_right = 330.0
+offset_bottom = 390.0
+pivot_offset = Vector2(39, 39)
+mouse_filter = 2
+texture = ExtResource("5_wisp")
+expand_mode = 1
+stretch_mode = 5

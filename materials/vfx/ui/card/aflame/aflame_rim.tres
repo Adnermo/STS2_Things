@@ -1,0 +1,16 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/cards/aflame_rim.gdshader" id="1"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/aflame/aflame_noise.png" id="2"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("1")
+shader_parameter/flow_noise = ExtResource("2")
+shader_parameter/effect_amount = 1.0
+shader_parameter/dissolve_mode = 0.0
+shader_parameter/flame_energy = 1.18
+shader_parameter/burn_flash = 0.0
+shader_parameter/urgency = 0.0
+shader_parameter/phase_offset = 0.0
+shader_parameter/time_sec = -1.0

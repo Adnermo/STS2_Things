@@ -36,7 +36,8 @@ internal static class DepthsSavedEventsPatch
 
 internal static class DepthsEventPool
 {
-    private const string FallbackRngStream = "things_depths_event_fallback";
+    private const string DepthsFallbackRngStream = "things_depths_event_fallback";
+    private const string JourneyFallbackRngStream = "things_journey_event_fallback";
 
     private static bool IsBaseGameEvent(EventModel model) =>
         model.GetType().Assembly == typeof(ActModel).Assembly;
@@ -68,10 +69,13 @@ internal static class DepthsEventPool
             pool.RemoveAll(e => Event3Epoch.Events.Any(ev => ev.Id == e.Id));
     }
 
-    private static List<EventModel> BuildShuffledFallbackEvents(RunState runState)
+    private static List<EventModel> BuildShuffledFallbackEvents(
+        RunState runState,
+        ActModel fallbackBaseAct,
+        string fallbackRngStream)
     {
         List<EventModel> fallbackPool = ModelDb.AllSharedEvents
-            .Concat(ModelDb.Act<Hive>().AllEvents.Where(IsBaseGameEvent))
+            .Concat(fallbackBaseAct.AllEvents.Where(IsBaseGameEvent))
             .Distinct()
             .OrderBy(e => e.Id.Entry, StringComparer.Ordinal)
             .ToList();
@@ -79,7 +83,7 @@ internal static class DepthsEventPool
         // Derive a dedicated stream from runState.Rng.Seed so fallback order is
         // uniformly randomized per run, identical across multiplayer peers, and
         // consumes zero draws from any vanilla RNG stream.
-        Rng fallbackRng = new(runState.Rng.Seed, FallbackRngStream);
+        Rng fallbackRng = new(runState.Rng.Seed, fallbackRngStream);
         fallbackPool.UnstableShuffle(fallbackRng);
         return fallbackPool;
     }
@@ -104,13 +108,31 @@ internal static class DepthsEventPool
 
     internal static void RemoveNativeEvents(ActModel act, RunState? runState = null, bool? isMultiplayer = null)
     {
-        if (act is not ThingsDepths depths) return;
-        RoomSet rooms = depths.Rooms;
+        RoomSet rooms;
+        ActModel fallbackBaseAct;
+        string fallbackRngStream;
+        if (act is ThingsDepths depths)
+        {
+            rooms = depths.Rooms;
+            fallbackBaseAct = ModelDb.Act<Hive>();
+            fallbackRngStream = DepthsFallbackRngStream;
+        }
+        else if (act is ThingsJourney journey)
+        {
+            rooms = journey.Rooms;
+            fallbackBaseAct = ModelDb.Act<Glory>();
+            fallbackRngStream = JourneyFallbackRngStream;
+        }
+        else
+        {
+            return;
+        }
+
         List<EventModel> events = rooms.events;
 
         if (events.Count == 0)
         {
-            List<EventModel> seedPool = depths.AllEvents
+            List<EventModel> seedPool = act.AllEvents
                 .Concat(ModelDb.AllSharedEvents)
                 .Distinct()
                 .ToList();
@@ -118,7 +140,7 @@ internal static class DepthsEventPool
             {
                 seedPool.Sort((a, b) => string.CompareOrdinal(a.Id.Entry, b.Id.Entry));
                 RemoveLockedEpochEvents(seedPool, runState.UnlockState);
-                seedPool.UnstableShuffle(new Rng(runState.Rng.Seed, FallbackRngStream));
+                seedPool.UnstableShuffle(new Rng(runState.Rng.Seed, fallbackRngStream));
             }
             events.AddRange(seedPool);
             rooms.eventsVisited = 0;
@@ -150,7 +172,7 @@ internal static class DepthsEventPool
         // never shifts eventsVisited % events.Count into a skewed offset.
         rooms.eventsVisited = NormalizeIndex(rooms.eventsVisited, events.Count);
         HashSet<ModelId> existingIds = events.Select(e => e.Id).ToHashSet();
-        foreach (EventModel fallback in BuildShuffledFallbackEvents(runState))
+        foreach (EventModel fallback in BuildShuffledFallbackEvents(runState, fallbackBaseAct, fallbackRngStream))
         {
             if (existingIds.Add(fallback.Id))
             {

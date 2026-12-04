@@ -1,0 +1,86 @@
+{
+  "concept": "Plan C - The Broken Sky-Bridge Overlook (Act 3 Journey Corridor Rest Site)",
+  "style_reference": "Direct Godot 4.5.1 renders of official vanilla SlayTheSpire2.pck *_rest_site.tscn sprites (ZERO card-art boards)",
+  "plate": {
+    "file": "journey_corridor_rest_site_bg.png",
+    "size": [
+      2520,
+      960
+    ],
+    "aspect": "21:8 (2.625:1 isotropic)",
+    "sources": [
+      "bg_corridor_skybridge_raw.png (untouched center 1376x768)",
+      "bg_corridor_outpaint_left_raw.png (320px left white-band outpaint, 40px cosine feather)",
+      "bg_corridor_outpaint_right_raw.png (320px right white-band outpaint, 40px cosine feather)"
+    ]
+  },
+  "sky_mask": {
+    "file": "journey_corridor_rest_site_sky_mask.png",
+    "size": [
+      2520,
+      960
+    ],
+    "channels": {
+      "R": "open_sky",
+      "G": "rolling_cloud_sea",
+      "B": "stained_glass_lancet_windows"
+    }
+  },
+  "sprites": {
+    "corridor_hearth": {
+      "file": "corridor_hearth.png",
+      "size": [
+        528,
+        360
+      ]
+    },
+    "char_ironclad": {
+      "file": "char_ironclad.png",
+      "size": [
+        500,
+        560
+      ]
+    },
+    "char_silent": {
+      "file": "char_silent.png",
+      "size": [
+        218,
+        620
+      ]
+    },
+    "char_defect": {
+      "file": "char_defect.png",
+      "size": [
+        684,
+        610
+      ]
+    },
+    "char_necrobinder": {
+      "file": "char_necrobinder.png",
+      "size": [
+        295,
+        600
+      ]
+    },
+    "char_osty": {
+      "file": "char_osty.png",
+      "size": [
+        340,
+        295
+      ]
+    },
+    "char_regent": {
+      "file": "char_regent.png",
+      "size": [
+        386,
+        655
+      ]
+    }
+  },
+  "derived_overlays": {
+    "corridor_hearth_lit_glow": [
+      528,
+      360
+    ]
+  }
+}

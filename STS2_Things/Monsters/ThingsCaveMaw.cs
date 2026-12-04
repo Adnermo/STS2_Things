@@ -139,16 +139,23 @@ public sealed class ThingsCaveMaw : ThingsSpineMonster
         if (consumed > 0)
         {
             Creature.GetPower<ThingsCaveMawAppetitePower>()?.ShowMeal();
+            int rawPlayers = Math.Max(1, MultiplayerCompat.GetRawPlayerCount(CombatState));
             int effectiveConsumed = consumed;
             if (MultiplayerCompat.IsExtendedParty(CombatState))
             {
-                int rawPlayers = MultiplayerCompat.GetRawPlayerCount(CombatState);
                 int effectivePlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
                 int scaledConsumed = Math.Max(1, (consumed * effectivePlayers + rawPlayers - 1) / rawPlayers);
                 effectiveConsumed = Math.Min(scaledConsumed, effectivePlayers * DebrisCount);
             }
+            else if (rawPlayers > 1)
+            {
+                effectiveConsumed = Math.Min(consumed, rawPlayers * DebrisCount);
+            }
+            int strengthConsumed = rawPlayers > 1
+                ? (consumed + rawPlayers - 1) / rawPlayers
+                : consumed;
             await CreatureCmd.GainBlock(Creature, effectiveConsumed * BlockPerCard, ValueProp.Unpowered, null);
-            await PowerCmd.Apply<StrengthPower>(context, Creature, Math.Min(consumed, StrengthPerMeal), Creature, null);
+            await PowerCmd.Apply<StrengthPower>(context, Creature, Math.Min(strengthConsumed, StrengthPerMeal), Creature, null);
         }
         await WaitForPose("devour", 2.10f, 0);
     }

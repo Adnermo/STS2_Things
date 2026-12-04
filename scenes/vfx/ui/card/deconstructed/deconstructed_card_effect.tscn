@@ -1,0 +1,231 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_mask.png" id="1_mask"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_vignette.png" id="2_vig"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/deconstructed/deconstructed_desc_void.png" id="3_desc_void"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/deconstructed/deconstructed_portrait_void.png" id="4_port_void"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/deconstructed/deconstructed_cost_badge.png" id="5_cost"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/deconstructed/deconstructed_corner_shard.png" id="6_corner"]
+[ext_resource type="Texture2D" path="res://images/vfx/imagination_beast/picasso/picasso_prism_shard.png" id="7_mote_a"]
+[ext_resource type="Texture2D" path="res://images/vfx/imagination_beast/picasso/picasso_cleave_blade.png" id="8_mote_b"]
+
+[node name="DeconstructedCardEffect" type="Control"]
+layout_mode = 3
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -211.0
+offset_right = 150.0
+offset_bottom = 211.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="card_mask" type="TextureRect" parent="."]
+clip_children = 1
+custom_minimum_size = Vector2(300, 422)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("1_mask")
+expand_mode = 1
+stretch_mode = 4
+
+[node name="cubist_vignette" type="TextureRect" parent="card_mask"]
+self_modulate = Color(0.18, 0.24, 0.38, 0.28)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -54.0
+offset_right = 54.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_vig")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="CornerShard" type="TextureRect" parent="."]
+z_index = 4
+layout_mode = 0
+offset_left = 222.0
+offset_top = -12.0
+offset_right = 308.0
+offset_bottom = 74.0
+pivot_offset = Vector2(43, 43)
+mouse_filter = 2
+texture = ExtResource("6_corner")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="DescVoidRoot" type="Control" parent="."]
+z_index = 4
+layout_mode = 0
+offset_left = 6.0
+offset_top = 236.0
+offset_right = 294.0
+offset_bottom = 394.0
+pivot_offset = Vector2(144, 79)
+mouse_filter = 2
+
+[node name="DescVoidBg" type="TextureRect" parent="DescVoidRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("3_desc_void")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="VoidBadge" type="Label" parent="DescVoidRoot"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -46.0
+offset_right = -24.0
+offset_bottom = -18.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.10, 0.11, 0.14, 1)
+theme_override_colors/font_outline_color = Color(0.95, 0.91, 0.80, 0.92)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "保留 · 卡面片"
+
+[node name="PortraitVoidRoot" type="Control" parent="."]
+visible = false
+z_index = 4
+layout_mode = 0
+offset_left = 26.0
+offset_top = 74.0
+offset_right = 274.0
+offset_bottom = 222.0
+pivot_offset = Vector2(124, 74)
+mouse_filter = 2
+
+[node name="PortraitVoidBg" type="TextureRect" parent="PortraitVoidRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("4_port_void")
+expand_mode = 1
+stretch_mode = 0
+
+[node name="VoidBadge" type="Label" parent="PortraitVoidRoot"]
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -32.0
+offset_right = -24.0
+offset_bottom = -6.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.96, 0.92, 0.82, 1)
+theme_override_colors/font_outline_color = Color(0.08, 0.09, 0.12, 0.96)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "解构 · 描述片"
+
+[node name="CostBadgeRoot" type="Control" parent="."]
+z_index = 6
+layout_mode = 0
+offset_left = -26.0
+offset_top = -26.0
+offset_right = 70.0
+offset_bottom = 70.0
+pivot_offset = Vector2(48, 48)
+mouse_filter = 2
+
+[node name="CostCubeBg" type="TextureRect" parent="CostBadgeRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("5_cost")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CostText" type="Label" parent="CostBadgeRoot"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 10.0
+offset_top = 18.0
+offset_right = -4.0
+offset_bottom = -8.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.09, 0.10, 0.13, 1)
+theme_override_colors/font_outline_color = Color(0.98, 0.94, 0.84, 0.92)
+theme_override_constants/outline_size = 4
+theme_override_font_sizes/font_size = 42
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "1"
+
+[node name="FloatingShards" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="MoteTopLeft" type="TextureRect" parent="FloatingShards"]
+z_index = 5
+layout_mode = 0
+offset_left = -34.0
+offset_top = 140.0
+offset_right = 18.0
+offset_bottom = 194.0
+pivot_offset = Vector2(26, 27)
+mouse_filter = 2
+texture = ExtResource("7_mote_a")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="MoteBottomRight" type="TextureRect" parent="FloatingShards"]
+z_index = 5
+layout_mode = 0
+offset_left = 266.0
+offset_top = 356.0
+offset_right = 316.0
+offset_bottom = 412.0
+pivot_offset = Vector2(25, 28)
+mouse_filter = 2
+texture = ExtResource("8_mote_b")
+expand_mode = 1
+stretch_mode = 5

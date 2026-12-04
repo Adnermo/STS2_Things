@@ -1,0 +1,159 @@
+dining_car_waiter.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+torso
+  rotate: false
+  xy: 2, 2
+  size: 387, 465
+  orig: 387, 465
+  offset: 0, 0
+  index: -1
+leg_r
+  rotate: false
+  xy: 393, 2
+  size: 187, 432
+  orig: 187, 432
+  offset: 0, 0
+  index: -1
+leg_l
+  rotate: false
+  xy: 584, 2
+  size: 204, 394
+  orig: 204, 394
+  offset: 0, 0
+  index: -1
+platter_slash
+  rotate: false
+  xy: 792, 2
+  size: 115, 348
+  orig: 115, 348
+  offset: 0, 0
+  index: -1
+arm_r_forearm
+  rotate: false
+  xy: 911, 2
+  size: 99, 270
+  orig: 99, 270
+  offset: 0, 0
+  index: -1
+coattails
+  rotate: false
+  xy: 1014, 2
+  size: 221, 247
+  orig: 221, 247
+  offset: 0, 0
+  index: -1
+teapot
+  rotate: false
+  xy: 1239, 2
+  size: 188, 245
+  orig: 188, 245
+  offset: 0, 0
+  index: -1
+napkin
+  rotate: false
+  xy: 1431, 2
+  size: 148, 234
+  orig: 148, 234
+  offset: 0, 0
+  index: -1
+arm_l_upper
+  rotate: false
+  xy: 1583, 2
+  size: 108, 222
+  orig: 108, 222
+  offset: 0, 0
+  index: -1
+head
+  rotate: false
+  xy: 1695, 2
+  size: 210, 197
+  orig: 210, 197
+  offset: 0, 0
+  index: -1
+tea_splash
+  rotate: false
+  xy: 2, 471
+  size: 357, 195
+  orig: 357, 195
+  offset: 0, 0
+  index: -1
+steam_puff
+  rotate: false
+  xy: 363, 471
+  size: 185, 181
+  orig: 185, 181
+  offset: 0, 0
+  index: -1
+neck
+  rotate: false
+  xy: 552, 471
+  size: 165, 171
+  orig: 165, 171
+  offset: 0, 0
+  index: -1
+arm_r_upper
+  rotate: false
+  xy: 721, 471
+  size: 201, 169
+  orig: 201, 169
+  offset: 0, 0
+  index: -1
+head_cloche
+  rotate: false
+  xy: 926, 471
+  size: 252, 160
+  orig: 252, 160
+  offset: 0, 0
+  index: -1
+tray_cloche
+  rotate: false
+  xy: 1182, 471
+  size: 250, 150
+  orig: 250, 150
+  offset: 0, 0
+  index: -1
+eyes_glow
+  rotate: false
+  xy: 1436, 471
+  size: 151, 97
+  orig: 151, 97
+  offset: 0, 0
+  index: -1
+dial_glow
+  rotate: false
+  xy: 1591, 471
+  size: 97, 97
+  orig: 97, 97
+  offset: 0, 0
+  index: -1
+hand_l
+  rotate: false
+  xy: 1692, 471
+  size: 168, 94
+  orig: 168, 94
+  offset: 0, 0
+  index: -1
+arm_l_forearm
+  rotate: false
+  xy: 2, 670
+  size: 198, 94
+  orig: 198, 94
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 204, 670
+  size: 583, 85
+  orig: 583, 85
+  offset: 0, 0
+  index: -1
+platter
+  rotate: false
+  xy: 791, 670
+  size: 304, 67
+  orig: 304, 67
+  offset: 0, 0
+  index: -1

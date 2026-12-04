@@ -41,10 +41,15 @@ public static class ExternalCombatSimulationGuard
         "netstandard",
         "mscorlib",
         "Godot",
+        "GodotSharp",
         "sts2",
         "0Harmony",
+        "HarmonyLib",
         "STS2_Things",
+        "STS2Mobile",
+        "Sts2Mobile",
         "DepthsProbe",
+        "Mono",
         "MonoMod",
         "Sentry",
         "Vortice",
@@ -141,6 +146,14 @@ public static class ExternalCombatSimulationGuard
             if (_probesInitialized)
                 return;
 
+            // Android (.NET 9 Mono interpreter / STS2Mobile) relies on zero-reflection Signal A
+            // (IsPresentationGateActive) to avoid native Mono aborts during broad reflection scans.
+            if (ShouldDisableReflectionScan())
+            {
+                _probesInitialized = true;
+                return;
+            }
+
             try
             {
                 AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoaded;
@@ -155,6 +168,9 @@ public static class ExternalCombatSimulationGuard
             _probesInitialized = true;
         }
     }
+
+    internal static bool ShouldDisableReflectionScan(bool? isAndroidOverride = null) =>
+        isAndroidOverride ?? OperatingSystem.IsAndroid();
 
     private static void OnAssemblyLoaded(object? sender, AssemblyLoadEventArgs args)
     {
@@ -179,11 +195,10 @@ public static class ExternalCombatSimulationGuard
         if (!ScannedAssemblies.Add(assembly))
             return;
 
-        string? assemblyName = assembly.GetName().Name;
-        if (string.IsNullOrEmpty(assemblyName) || ShouldIgnoreAssembly(assemblyName))
+        if (ShouldSkipAssemblyForScan(assembly, out string? assemblyName))
             return;
 
-        bool matchesPreviewAssembly = IsDamagePreviewAssemblyName(assemblyName);
+        bool matchesPreviewAssembly = IsDamagePreviewAssemblyName(assemblyName!);
         Type?[] types;
         try
         {
@@ -211,7 +226,38 @@ public static class ExternalCombatSimulationGuard
             _externalFlagProbes = ProbeList.ToArray();
     }
 
-    private static bool ShouldIgnoreAssembly(string assemblyName)
+    internal static bool ShouldSkipAssemblyForScan(Assembly assembly, out string? assemblyName)
+    {
+        try
+        {
+            if (assembly.IsDynamic)
+            {
+                assemblyName = null;
+                return true;
+            }
+
+            assemblyName = assembly.GetName().Name;
+            return ShouldSkipAssemblyName(assemblyName);
+        }
+        catch (Exception)
+        {
+            assemblyName = null;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Restricts Signal B's <see cref="Assembly.GetTypes"/> fallback strictly to assemblies whose
+    /// name identifies a <c>DamagePreview</c> simulator, preventing unnecessary reflection over
+    /// unrelated or version-mismatched third-party mod DLLs (Signal A remains generic and
+    /// zero-reflection).
+    /// </summary>
+    internal static bool ShouldSkipAssemblyName(string? assemblyName) =>
+        string.IsNullOrEmpty(assemblyName) ||
+        ShouldIgnoreAssembly(assemblyName) ||
+        !IsDamagePreviewAssemblyName(assemblyName);
+
+    internal static bool ShouldIgnoreAssembly(string assemblyName)
     {
         for (int i = 0; i < IgnoredAssemblyPrefixes.Length; i++)
         {
@@ -226,7 +272,7 @@ public static class ExternalCombatSimulationGuard
         return false;
     }
 
-    private static bool IsDamagePreviewAssemblyName(string assemblyName) =>
+    internal static bool IsDamagePreviewAssemblyName(string assemblyName) =>
         assemblyName.Contains("DamagePreview", StringComparison.OrdinalIgnoreCase) ||
         assemblyName.Contains("damage-preview", StringComparison.OrdinalIgnoreCase) ||
         assemblyName.Contains("damage_preview", StringComparison.OrdinalIgnoreCase);

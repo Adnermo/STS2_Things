@@ -10,6 +10,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using STS2_Things.Core.Models;
+using STS2_Things.Monsters;
 
 namespace STS2_Things.Cards;
 
@@ -76,6 +77,12 @@ public sealed class ThingsSurrender : ThingsCardModel
 
     private static string? ResolveOriginalStateId(MonsterModel monster, MonsterMoveStateMachine moveStateMachine)
     {
+        if (monster is ThingsHumanFaceTowerFace &&
+            moveStateMachine.States.ContainsKey(ThingsHumanFaceTowerFace.MoveRouterId))
+        {
+            return ThingsHumanFaceTowerFace.MoveRouterId;
+        }
+
         if (monster.NextMove is { } liveMove)
         {
             if (!string.IsNullOrEmpty(liveMove.StateId) && moveStateMachine.States.ContainsKey(liveMove.StateId))

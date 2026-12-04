@@ -1,0 +1,138 @@
+soot_seagull.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+wing_near_out
+  rotate: false
+  xy: 2, 2
+  size: 395, 514
+  orig: 395, 514
+  offset: 0, 0
+  index: -1
+wing_near_in
+  rotate: false
+  xy: 401, 2
+  size: 292, 391
+  orig: 292, 391
+  offset: 0, 0
+  index: -1
+wing_far_in
+  rotate: false
+  xy: 697, 2
+  size: 286, 369
+  orig: 286, 369
+  offset: 0, 0
+  index: -1
+torso
+  rotate: false
+  xy: 987, 2
+  size: 456, 347
+  orig: 456, 347
+  offset: 0, 0
+  index: -1
+leg_r
+  rotate: false
+  xy: 1447, 2
+  size: 102, 318
+  orig: 102, 318
+  offset: 0, 0
+  index: -1
+leg_l
+  rotate: false
+  xy: 1553, 2
+  size: 97, 274
+  orig: 97, 274
+  offset: 0, 0
+  index: -1
+swoop_smear
+  rotate: false
+  xy: 1654, 2
+  size: 107, 269
+  orig: 107, 269
+  offset: 0, 0
+  index: -1
+wing_far_out
+  rotate: false
+  xy: 1765, 2
+  size: 256, 240
+  orig: 256, 240
+  offset: 0, 0
+  index: -1
+head
+  rotate: false
+  xy: 2, 520
+  size: 338, 232
+  orig: 338, 232
+  offset: 0, 0
+  index: -1
+tail
+  rotate: false
+  xy: 344, 520
+  size: 382, 214
+  orig: 382, 214
+  offset: 0, 0
+  index: -1
+neck
+  rotate: false
+  xy: 730, 520
+  size: 193, 185
+  orig: 193, 185
+  offset: 0, 0
+  index: -1
+soot_puff_1
+  rotate: false
+  xy: 927, 520
+  size: 276, 145
+  orig: 276, 145
+  offset: 0, 0
+  index: -1
+soot_puff_2
+  rotate: false
+  xy: 1207, 520
+  size: 262, 140
+  orig: 262, 140
+  offset: 0, 0
+  index: -1
+jaw_lower
+  rotate: false
+  xy: 1473, 520
+  size: 195, 107
+  orig: 195, 107
+  offset: 0, 0
+  index: -1
+tag_1
+  rotate: false
+  xy: 1672, 520
+  size: 102, 93
+  orig: 102, 93
+  offset: 0, 0
+  index: -1
+feather_3
+  rotate: false
+  xy: 1778, 520
+  size: 70, 93
+  orig: 70, 93
+  offset: 0, 0
+  index: -1
+feather_1
+  rotate: false
+  xy: 1852, 520
+  size: 106, 67
+  orig: 106, 67
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 2, 756
+  size: 487, 61
+  orig: 487, 61
+  offset: 0, 0
+  index: -1
+feather_2
+  rotate: false
+  xy: 493, 756
+  size: 100, 50
+  orig: 100, 50
+  offset: 0, 0
+  index: -1

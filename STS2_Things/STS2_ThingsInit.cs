@@ -24,7 +24,7 @@ using STS2_Things.Relics;
 public static class STS2_ThingsInit
 {
     public const string HarmonyId = "Adnermo.STS2_Things";
-    public const string ModVersion = "2.1.2";
+    public const string ModVersion = "2.0.13";
     private static bool _initialized;
     private static AbstractModel[]? _quirkyHopperPolicy;
     private static AbstractModel[]? _spentEmberPolicy;
@@ -56,15 +56,65 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<IroncladCardPool, ThingsCollision>();
             ModHelper.AddModelToPool<DefectCardPool, ThingsReuse>();
             ModHelper.AddModelToPool<EventCardPool, ThingsSurrender>();
+            ModHelper.AddModelToPool<EventCardPool, ThingsDaylight>();
+            ModHelper.AddModelToPool<EventCardPool, ThingsNightfall>();
+            ModHelper.AddModelToPool<EventCardPool, ThingsBoundFolio>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsSoulfyshDisease>();
-            ModHelper.AddModelToPool<SilentCardPool, ThingsRecall>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsPackUp>();
+            ModHelper.AddModelToPool<SilentCardPool, ThingsDestroyEvidence>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsLeechParasite>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsSnailCrystalChip>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsCaveGodBrokenBladeTrial>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsCaveGodShatteredShieldTrial>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsStickyBeeswax>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsScrapTicket>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsSlagCoal>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsSeaSaltBisque>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsExpressVintage>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsCaramelCustard>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsCoalFiredSkewer>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsEspressoShot>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsIcedCitrusFizz>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsCoastalOysters>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsFlambeCrepe>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsConductorsBento>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsLamentTear>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsDoodleCard>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsTidalDrenchCard>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsSunstrokeCard>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuCasualSwipe>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuCardFlurry>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuGuardedStrike>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuDeckSlam>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuStackedWall>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuDrawPower>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuDemonWhisper>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuSlipBurns>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuCardStorm>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuSiphonVitality>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuThornedDeck>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuSealedWard>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuGildedBinding>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuForbiddenRitual>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuInkMire>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuDazeCascade>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuThrottleFlow>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuSlackGrip>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuExposeFlaw>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuFeedVakuu>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuFoldedBulwark>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuIronboundStack>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuScorchedSurge>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuBrittleBastion>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuOverdrawSurge>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuCoiledRestraint>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuShatteredPact>();
+            ModHelper.AddModelToPool<TokenCardPool, ThingsVakuuLendEnergy>();
+            ModHelper.AddModelToPool<QuestCardPool, ThingsBountyNotice>();
+            ModHelper.AddModelToPool<QuestCardPool, ThingsExpressMail>();
+            ModHelper.AddModelToPool<QuestCardPool, ThingsStarBlankQuest>();
+            ModHelper.AddModelToPool<QuestCardPool, ThingsBrokenFinchQuest>();
+            ModHelper.AddModelToPool<QuestCardPool, ThingsStampBookQuest>();
 
             ModHelper.AddModelToPool<EventRelicPool, ThingsWhiteFlag>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsCurseRemover>();
@@ -81,6 +131,28 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<EventRelicPool, ThingsHotWaxParcel>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsChilledWaxParcel>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsAmberCombCore>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsEccentricRing>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsWetOilPaint>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsEmberLampOil>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsEverlitWick>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsEclipseGnomon>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsBlurSundial>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsSolarMark>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsLunarMark>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsFullMoonDial>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsSilverCloche>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsStuffedStomach>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsBallastSleeper>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsWhistleBrass>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsOneWayTicket>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsStarBlade>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsStarAegis>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsStarMirror>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsClockworkFinch>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsClockworkFinchOverclocked>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsGildedPass>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsOverrunTicket>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsStarRailTimetable>();
 
             // ---- Potion Pool Registration ----
             ModHelper.AddModelToPool<SharedPotionPool, ThingsSealingWax>();
@@ -92,18 +164,35 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<SharedPotionPool, ThingsQuicksilverDrop>();
             ModHelper.AddModelToPool<SharedPotionPool, ThingsSharedKettle>();
             ModHelper.AddModelToPool<SharedPotionPool, ThingsNegentropy>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsClarifyingTonic>();
+            ModHelper.AddModelToPool<SharedPotionPool, ThingsMerchantsRebate>();
             ModHelper.AddModelToPool<IroncladPotionPool, ThingsScaldingDraught>();
             ModHelper.AddModelToPool<IroncladPotionPool, ThingsLancetVinegar>();
             ModHelper.AddModelToPool<SilentPotionPool, ThingsSlickOil>();
             ModHelper.AddModelToPool<SilentPotionPool, ThingsMiasmaSac>();
             ModHelper.AddModelToPool<SilentPotionPool, ThingsSleightInk>();
+            ModHelper.AddModelToPool<SilentPotionPool, ThingsVenomCatalyst>();
             ModHelper.AddModelToPool<DefectPotionPool, ThingsVitreousSerum>();
             ModHelper.AddModelToPool<DefectPotionPool, ThingsSupercoolant>();
+            ModHelper.AddModelToPool<DefectPotionPool, ThingsTetraCorePlasma>();
             ModHelper.AddModelToPool<NecrobinderPotionPool, ThingsKnellOil>();
             ModHelper.AddModelToPool<NecrobinderPotionPool, ThingsTollAsh>();
             ModHelper.AddModelToPool<RegentPotionPool, ThingsSovereignPolish>();
             ModHelper.AddModelToPool<RegentPotionPool, ThingsStarlightQuench>();
             ModHelper.AddModelToPool<RegentPotionPool, ThingsStarforgeGrit>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsSignalSmokePotion>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailRumChili>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailRumIce>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailRumSugar>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailRumHoney>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailGinChili>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailGinIce>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailGinSugar>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailGinHoney>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailAbsintheChili>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailAbsintheIce>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailAbsintheSugar>();
+            ModHelper.AddModelToPool<EventPotionPool, ThingsCocktailAbsintheHoney>();
 
             // ---- Deterministic RunState Hook Policies ----
             ModHelper.SubscribeForRunStateHooks(
@@ -117,6 +206,7 @@ public static class STS2_ThingsInit
                     ? _spentEmberPolicy ??= [ModelDb.Modifier<ThingsSpentEmberRestPolicy>()]
                     : Array.Empty<AbstractModel>());
             ThingsMerchantBargainPricePolicy.EnsureSubscribed();
+            ThingsMerchantRebatePricePolicy.EnsureSubscribed();
 
             // ---- Deterministic CombatState Hook Policies ----
             ModHelper.SubscribeForCombatStateHooks(

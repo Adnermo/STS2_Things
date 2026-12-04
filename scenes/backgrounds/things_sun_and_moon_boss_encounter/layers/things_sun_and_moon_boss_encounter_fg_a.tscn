@@ -1,0 +1,15 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_ruined_fg.png" id="1_fg"]
+
+[node name="SunAndMoonFg" type="Control"]
+mouse_filter = 2
+
+[node name="BottomShadowLip" type="TextureRect" parent="."]
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+texture = ExtResource("1_fg")
+expand_mode = 1

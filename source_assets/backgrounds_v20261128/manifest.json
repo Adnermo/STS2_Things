@@ -1,0 +1,23 @@
+{
+  "date": "2026-11-28",
+  "generator": "Antigravity image-generator subagent",
+  "gravetide_slug": {
+    "raw": "gravetide_v3_a_raw.jpg",
+    "outputs": [
+      "images/backgrounds/gravetide_slug/gravetide_slug_far.png",
+      "images/backgrounds/gravetide_slug/gravetide_slug_water.png"
+    ],
+    "crop": "2768x1296 isotropic centering=(0.5, 0.68)",
+    "tone": "gamma=1.16 scale=0.88"
+  },
+  "scale_beetle": {
+    "raw": "scale_beetle_v2_a_raw.jpg",
+    "outputs": [
+      "images/backgrounds/scale_beetle_remake/backdrop.png",
+      "images/backgrounds/scale_beetle_remake/floor.png",
+      "images/backgrounds/scale_beetle_remake/foreground.png"
+    ],
+    "crop": "1672x941 isotropic centering=(0.5, 0.50)",
+    "tone": "gamma=1.07 scale=0.94"
+  }
+}

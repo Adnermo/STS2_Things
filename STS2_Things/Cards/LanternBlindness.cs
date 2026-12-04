@@ -231,7 +231,7 @@ public static class LanternBlindness
     }
 }
 
-// Scope genuine CardPileCmd.Draw calls (including DrawFromDiscardPatch) so tutoring cards
+// Scope genuine CardPileCmd.Draw calls so tutoring cards
 // that call CardPileCmd.Add(card, PileType.Hand) directly (Wish, Tutor, SecretTechnique, etc.)
 // never prime a false Lantern Blindness veil.
 [HarmonyPatch(typeof(CardPileCmd), nameof(CardPileCmd.Draw),

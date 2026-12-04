@@ -1,0 +1,9 @@
+Pipeline: image-generator (Smokestack-derived Defect reactor furnace + isolated dimming + isolated bottom-right hand removal) -> generate_card_art.py (--char defect 1000x760 RGBA)
+First-hand References:
+- C:\Users\adner\.gemini\antigravity\brain\82dc8e21-2041-4246-bd0e-c2413a5c3a28\scratch\clean_refs\reuse_furnace_board.png (foreground furnace/smokestack style + canonical normal Defect crown)
+- d:\Things\Things-Workspace\STS2-V111\images\packed\card_portraits\defect\smokestack.png
+
+Prompt History:
+1. Initial furnace barrel shot (r2_reuse_smokestack_v2): diagonal bolted alloy & sandstone forearm reactor barrel enclosing glowing cracked cyan core igniting dark soot chunks into cyan-amber fuel flames and jagged exhaust smoke, with canonical normal Defect head receding in background cloak.
+2. Surgical dim (r2_reuse_smokestack_fixed): deeply dimmed Defect's normal 3-lobed sandstone crown and stacked eyes into dark olive-slate shadow matching vanilla smokestack.png so top card banner never slices a bright focal eye.
+3. Surgical hand removal (r2_reuse_nohand): removed the extra bottom-right sandstone claw-hand and loose coal pile, closing the lower riveted barrel casing rim cleanly over dark slate-teal shadow folds.

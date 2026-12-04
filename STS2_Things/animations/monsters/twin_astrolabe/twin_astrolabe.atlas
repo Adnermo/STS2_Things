@@ -1,0 +1,180 @@
+twin_astrolabe.png
+size: 2048,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+moon_ring_front
+  rotate: false
+  xy: 2, 2
+  size: 838, 766
+  orig: 838, 766
+  offset: 0, 0
+  index: -1
+sun_ring_front
+  rotate: false
+  xy: 844, 2
+  size: 854, 699
+  orig: 854, 699
+  offset: 0, 0
+  index: -1
+sun_planet_sphere
+  rotate: false
+  xy: 2, 772
+  size: 688, 695
+  orig: 688, 695
+  offset: 0, 0
+  index: -1
+moon_planet_sphere
+  rotate: false
+  xy: 694, 772
+  size: 682, 678
+  orig: 682, 678
+  offset: 0, 0
+  index: -1
+lunar_ring_fx
+  rotate: false
+  xy: 1380, 772
+  size: 420, 416
+  orig: 420, 416
+  offset: 0, 0
+  index: -1
+moon_ring_back_ll
+  rotate: false
+  xy: 1804, 772
+  size: 169, 360
+  orig: 169, 360
+  offset: 0, 0
+  index: -1
+sun_ring_back_ll
+  rotate: false
+  xy: 2, 1471
+  size: 175, 344
+  orig: 175, 344
+  offset: 0, 0
+  index: -1
+terminator_sweep
+  rotate: false
+  xy: 181, 1471
+  size: 354, 324
+  orig: 354, 324
+  offset: 0, 0
+  index: -1
+sun_halo_glow
+  rotate: false
+  xy: 539, 1471
+  size: 292, 286
+  orig: 292, 286
+  offset: 0, 0
+  index: -1
+moon_halo_glow
+  rotate: false
+  xy: 835, 1471
+  size: 292, 286
+  orig: 292, 286
+  offset: 0, 0
+  index: -1
+meridian_glow
+  rotate: false
+  xy: 1131, 1471
+  size: 64, 256
+  orig: 64, 256
+  offset: 0, 0
+  index: -1
+solar_arc_fx
+  rotate: false
+  xy: 1199, 1471
+  size: 142, 252
+  orig: 142, 252
+  offset: 0, 0
+  index: -1
+sun_fissure_glow
+  rotate: false
+  xy: 1345, 1471
+  size: 269, 250
+  orig: 269, 250
+  offset: 0, 0
+  index: -1
+moon_fissure_glow
+  rotate: false
+  xy: 1618, 1471
+  size: 206, 238
+  orig: 206, 238
+  offset: 0, 0
+  index: -1
+moon_ring_back_ur
+  rotate: false
+  xy: 2, 1819
+  size: 373, 148
+  orig: 373, 148
+  offset: 0, 0
+  index: -1
+moon_finial
+  rotate: false
+  xy: 379, 1819
+  size: 135, 141
+  orig: 135, 141
+  offset: 0, 0
+  index: -1
+sun_sat_lr
+  rotate: false
+  xy: 518, 1819
+  size: 138, 139
+  orig: 138, 139
+  offset: 0, 0
+  index: -1
+sun_sat_ul
+  rotate: false
+  xy: 660, 1819
+  size: 130, 138
+  orig: 130, 138
+  offset: 0, 0
+  index: -1
+moon_sat_ul
+  rotate: false
+  xy: 794, 1819
+  size: 130, 137
+  orig: 130, 137
+  offset: 0, 0
+  index: -1
+moon_sat_lr
+  rotate: false
+  xy: 928, 1819
+  size: 134, 135
+  orig: 134, 135
+  offset: 0, 0
+  index: -1
+sun_ring_back_ur
+  rotate: false
+  xy: 1066, 1819
+  size: 369, 130
+  orig: 369, 130
+  offset: 0, 0
+  index: -1
+sun_finial
+  rotate: false
+  xy: 1439, 1819
+  size: 62, 125
+  orig: 62, 125
+  offset: 0, 0
+  index: -1
+sun_ring_ribbon
+  rotate: false
+  xy: 1505, 1819
+  size: 512, 64
+  orig: 512, 64
+  offset: 0, 0
+  index: -1
+moon_ring_ribbon
+  rotate: false
+  xy: 2, 1971
+  size: 512, 64
+  orig: 512, 64
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 518, 1971
+  size: 459, 54
+  orig: 459, 54
+  offset: 0, 0
+  index: -1

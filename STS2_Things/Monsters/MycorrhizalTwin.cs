@@ -108,7 +108,19 @@ public abstract class MycorrhizalTwin : ThingsSpineMonster
         foreach (var ally in solo ? new[] { Creature } : LivingTwins)
         {
             if (!ally.IsAlive) continue;
-            await PowerCmd.Apply<PlatingPower>(new ThrowingPlayerChoiceContext(), ally, plating, Creature, null);
+            decimal applyAmount = plating;
+            // Native PlatingPower multiplies first application by (2P - 1) (7x in 4P, ~11x cumulative Block).
+            // Recalibrate fresh multiplayer applications to match the native Act Block factor (P * M, e.g. 4.8x in 4P).
+            if (ally.GetPower<PlatingPower>() == null && CombatState.Players.Count > 1)
+            {
+                decimal desired = Math.Floor(ModelDb.Power<RegenPower>().GetScaledAmountForMultiplayer(
+                    CombatState, Creature, plating, ally, null));
+                decimal nativeScale = ModelDb.Power<PlatingPower>().GetScaledAmountForMultiplayer(
+                    CombatState, Creature, 1m, ally, null);
+                if (desired > 0m && nativeScale > 0m)
+                    applyAmount = decimal.Ceiling(desired / nativeScale * 1_000_000m) / 1_000_000m;
+            }
+            await PowerCmd.Apply<PlatingPower>(new ThrowingPlayerChoiceContext(), ally, applyAmount, Creature, null);
             if (solo && ally.IsAlive) await CreatureCmd.GainBlock(ally, Guard, ValueProp.Move, null);
         }
     }

@@ -1,0 +1,14 @@
+Pipeline: image-generator (1-shot clean first-hand references, ZERO synthetic intermediates) -> generate_card_art.py (--char ironclad 1000x760 RGBA)
+First-hand References:
+- C:\Users\adner\.gemini\config\skills\sts2-card-art\resources\ref_ironclad_board.png
+- d:\Things\Things-Workspace\STS2-V111\images\packed\card_portraits\ironclad\headbutt.png
+- d:\Things\Things-Workspace\STS2_Things\images\monsters\origin_fogmog.png
+
+Prompt:
+Generate a single clean, 1-shot Slay the Spire 2 card portrait illustration (aspect ratio 4:3) for the Ironclad Attack card Collision / 对撞 ("Deal damage. You and the enemy each lose Strength.").
+- Composition (tight close-up clash, safe vertical zone y = 14%..86%):
+  - LEFT: Ironclad lunging forward rightwards (chest-up close-up), wearing his layered gold V-beak closed helmet with glowing red visor slit, loose ash-grey hair tufts behind the nape, olive-grey lower jaw/ears, dark tunic with leather cross-strap & conical gold-brass pauldrons/vambraces, slamming his helmet forehead HARD directly against Origin Fogmog.
+  - RIGHT: Origin Fogmog matching mod_origin_fogmog.png faithfully (STRICTLY NOT a green goblin, NO jaw/teeth): huge broad rusty-crimson mushroom cap studded with bright neon-green glowing spore pustules and small tan conical spikes, striated beige-tan gills underneath leading into a thick pale beige trunk body featuring the signature tall vertical black oval slit mouth flanked by two black-rimmed eyes with glowing neon-green oval pupils and stubby three-clawed mushroom arms jolting backward from the blow.
+  - SINGLE DOMINANT FOCAL IMPACT: One intense bright cream-gold polygonal starburst and crisp jagged shockwave ring erupting directly at the forehead/mushroom-cap collision seam, casting bright hard-edged rim-light slivers onto both combatants while shadows drop sharply into #08060c.
+  - QUIET BACKDROP: Deep dark burgundy-crimson monochrome angular background vignette (delta V <= 10%), no UI frames, no text, no watermarks.
+- Pure Mega Crit c/d Style: Straight-clicked polygonal-lasso flat matte facets (2-4 opaque color planes per surface), bold pitch-black #08060c geometric shadow wedges, sharp directional rim-light slivers. STRICTLY ZERO uniform thin black comic ink outlines around interior forms, zero airbrush gradients, zero 3D plastic shine.

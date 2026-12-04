@@ -40,8 +40,22 @@ public sealed class ThingsScalePeeler : ThingsSpineMonster
     private int SlamBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 8);
     public int SlamBlockLossDivisor => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 3, 2);
 
-    public int PlatedSlamBonus => (int)Math.Ceiling(
-        (decimal)Creature.Block / MultiplayerCompat.GetEffectivePlayerCount(CombatState));
+    private decimal PlatedSlamDivisor
+    {
+        get
+        {
+            int effPlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
+            if (effPlayers <= 2 || CombatState == null)
+                return effPlayers;
+            int rawPlayers = Math.Max(1, MultiplayerCompat.GetRawPlayerCount(CombatState));
+            decimal rawScale = ModelDb.Power<MegaCrit.Sts2.Core.Models.Powers.RegenPower>()
+                .GetScaledAmountForMultiplayer(CombatState, Creature, 1m, Creature, null);
+            decimal actFactor = rawScale > 0m ? rawScale / rawPlayers : 1.2m;
+            return effPlayers * Math.Max(1m, actFactor);
+        }
+    }
+
+    public int PlatedSlamBonus => (int)Math.Ceiling((decimal)Creature.Block / PlatedSlamDivisor);
 
     public int PlatedSlamDamage => SlamBaseDamage + PlatedSlamBonus;
 

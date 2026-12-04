@@ -9,5 +9,11 @@
   "THINGS_WEIGHTED.title": "配重",
   "THINGS_WEIGHTED.description": "这张牌的耗能增加[blue]1[/blue]点。这张牌的攻击伤害和获得的[gold]格挡[/gold]翻倍。",
   "THINGS_COUNTERFEIT_APPROVAL.title": "伪劣认证",
-  "THINGS_COUNTERFEIT_APPROVAL.description": "在每场战斗中第一次被打出前，这张牌拥有[gold]固有[/gold]和[gold]保留[/gold]。"
+  "THINGS_COUNTERFEIT_APPROVAL.description": "在每场战斗中第一次被打出前，这张牌拥有[gold]固有[/gold]和[gold]保留[/gold]。",
+  "THINGS_PERMAFROST.title": "冻结",
+  "THINGS_PERMAFROST.description": "每当这张牌进入你的[gold]手牌[/gold]时，获得[gold]冻结[/gold]：无法打出并在回合结束时[gold]保留[/gold]，再打出[blue]{ThawPlays}[/blue]张其他牌后解冻。",
+  "THINGS_PERMAFROST.extraCardText": "进入手牌时冻结（再打出{ThawPlays}张其他牌解冻）。",
+  "THINGS_SUNSCORCHED.title": "日炙",
+  "THINGS_SUNSCORCHED.description": "这张牌的耗能减少[blue]{CostReduction}[/blue]点。每当这张牌进入你的[gold]手牌[/gold]时，陷入[gold]着火[/gold]：回合结束时[gold]保留[/gold]，再打出[blue]{Ticks}[/blue]张其他牌后仍在[gold]手牌[/gold]中则会被[gold]消耗[/gold]。",
+  "THINGS_SUNSCORCHED.extraCardText": "进入手牌时着火（再打出{Ticks}张其他牌后消耗）。"
 }

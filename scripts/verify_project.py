@@ -27,7 +27,6 @@ CONFIG_PATHS = {p.resolve() for p in CONFIG_DIR.rglob("*.cs")} if CONFIG_DIR.is_
 # ModelDb derives IDs from the concrete class name, not the namespace, assembly,
 # or manifest. Keep this table explicit so generic names cannot quietly return.
 MODEL_ID_NAMESPACE_EXPECTATIONS = (
-    ("Cards/ThingsRecall.cs", "ThingsRecall", "CardModel", "CARD", "RECALL", "THINGS_RECALL", "cards", "title"),
     ("Cards/ThingsReuse.cs", "ThingsReuse", "CardModel", "CARD", "REUSE", "THINGS_REUSE", "cards", "title"),
     ("Cards/ThingsSurrender.cs", "ThingsSurrender", "CardModel", "CARD", "SURRENDER", "THINGS_SURRENDER", "cards", "title"),
     ("Cards/ThingsPackUp.cs", "ThingsPackUp", "CardModel", "CARD", "PACK_UP", "THINGS_PACK_UP", "cards", "title"),
@@ -42,7 +41,6 @@ MODEL_ID_NAMESPACE_EXPECTATIONS = (
     ("Powers/ThingsDazedPower.cs", "ThingsDazedPower", "PowerModel", "POWER", "DAZED_POWER", "THINGS_DAZED_POWER", "powers", "title"),
     ("Powers/ThingsOriginPower.cs", "ThingsOriginPower", "PowerModel", "POWER", "ORIGIN_POWER", "THINGS_ORIGIN_POWER", "powers", "title"),
     ("Powers/ThingsQuirkPower.cs", "ThingsQuirkPower", "PowerModel", "POWER", "QUIRK_POWER", "THINGS_QUIRK_POWER", "powers", "title"),
-    ("Powers/ThingsRecallPower.cs", "ThingsRecallPower", "PowerModel", "POWER", "RECALL_POWER", "THINGS_RECALL_POWER", "powers", "title"),
     ("Powers/ThingsReusePower.cs", "ThingsReusePower", "PowerModel", "POWER", "REUSE_POWER", "THINGS_REUSE_POWER", "powers", "title"),
     ("Powers/ThingsScaleBeetlePower.cs", "ThingsScaleBeetlePower", "PowerModel", "POWER", "SCALE_BEETLE_POWER", "THINGS_SCALE_BEETLE_POWER", "powers", "title"),
     ("Powers/ThingsScaleDownPower.cs", "ThingsScaleDownPower", "PowerModel", "POWER", "SCALE_DOWN_POWER", "THINGS_SCALE_DOWN_POWER", "powers", "title"),
@@ -55,7 +53,6 @@ MODEL_RESOURCE_RENAMES = (
     ("images/packed/card_portraits/defect/reuse.png", "images/packed/card_portraits/defect/things_reuse.png"),
     ("images/packed/card_portraits/event/surrender.png", "images/packed/card_portraits/event/things_surrender.png"),
     ("images/packed/card_portraits/silent/pack_up.png", "images/packed/card_portraits/silent/things_pack_up.png"),
-    ("images/packed/card_portraits/silent/recall.png", "images/packed/card_portraits/silent/things_recall.png"),
     ("images/atlases/card_atlas.sprites/event/surrender.tres", "images/atlases/card_atlas.sprites/event/things_surrender.tres"),
     ("images/enchantments/disperse.png", "images/enchantments/things_disperse.png"),
     ("images/events/backrooms.png", "images/events/things_backrooms.png"),
@@ -68,7 +65,6 @@ MODEL_RESOURCE_RENAMES = (
     ("images/powers/dazed_power.png", "images/powers/things_dazed_power.png"),
     ("images/powers/origin_power.png", "images/powers/things_origin_power.png"),
     ("images/powers/quirk_power.png", "images/powers/things_quirk_power.png"),
-    ("images/powers/recall_power.png", "images/powers/things_recall_power.png"),
     ("images/powers/reuse_power.png", "images/powers/things_reuse_power.png"),
     ("images/powers/scale_beetle_power.png", "images/powers/things_scale_beetle_power.png"),
     ("images/powers/scale_down_power.png", "images/powers/things_scale_down_power.png"),
@@ -640,10 +636,14 @@ def verify_v2_architectural_invariants(errors: list[str]) -> None:
         SOURCE / "Cards" / "CaveGodMartialTrial.cs",
         SOURCE / "Cards" / "CaveGodArcaneTrial.cs",
         SOURCE / "Cards" / "ThingsCaveGodCrystalShard.cs",
+        SOURCE / "Cards" / "ThingsRecall.cs",
         SOURCE / "Powers" / "CaveGodMartialPower.cs",
         SOURCE / "Powers" / "CaveGodArcanePower.cs",
         SOURCE / "Powers" / "ThingsCaveGodCrystalVeinPower.cs",
         SOURCE / "Powers" / "ThingsCaveGodFissurePower.cs",
+        SOURCE / "Powers" / "ThingsRecallPower.cs",
+        SOURCE / "Powers" / "ThingsSoulfyshDiseasePower.cs",
+        SOURCE / "Hooks" / "DrawFromDiscardPatch.cs",
         SOURCE / "Visuals" / "NThingsCreatureVisuals.cs",
         SOURCE / "Visuals" / "GeneratedCutoutRigData.cs",
     )
@@ -657,13 +657,13 @@ def verify_v2_architectural_invariants(errors: list[str]) -> None:
     else:
         migrator_text = migrator_path.read_text(encoding="utf-8")
         entries = re.findall(
-            r'new\(\s*"[A-Z_]+"\s*,\s*"[A-Z0-9_]+"\s*,\s*"THINGS_[A-Z0-9_]+"\s*,\s*(?:true|false)\s*\)',
+            r'new\(\s*"[A-Z_]+"\s*,\s*"[A-Z0-9_]+"\s*,\s*"[A-Z0-9_]+"\s*,\s*(?:true|false)\s*\)',
             migrator_text,
         )
-        if len(entries) != 136:
+        if len(entries) != 139:
             fail(
                 errors,
-                f"v2 invariant: LegacyIdMigrator declares {len(entries)} mappings, expected 136",
+                f"v2 invariant: LegacyIdMigrator declares {len(entries)} mappings, expected 139",
             )
 
 
@@ -1128,9 +1128,8 @@ def main() -> int:
             "new DamageVar(10m, ValueProp.Move)",
             "new DynamicVar(StrengthLossKey, 2m)",
             "AttackFromCard(DynamicVars.Damage.BaseValue, cardPlay)",
-            "Owner.Creature, -strengthLoss",
             "cardPlay.Target, -strengthLoss",
-            "DynamicVars.Damage.UpgradeValueBy(4m)",
+            "DynamicVars[StrengthLossKey].UpgradeValueBy(1m)",
         ],
         "Things Collision gameplay and dual-version contract",
     )
@@ -1139,7 +1138,7 @@ def main() -> int:
         "ThingsReuse": ROOT / "images/packed/card_portraits/defect/things_reuse.png",
         "Things Collision": ROOT / "images/packed/card_portraits/ironclad/things_collision.png",
         "ThingsPackUp": ROOT / "images/packed/card_portraits/silent/things_pack_up.png",
-        "ThingsRecall": ROOT / "images/packed/card_portraits/silent/things_recall.png",
+        "ThingsDestroyEvidence": ROOT / "images/packed/card_portraits/silent/things_destroy_evidence.png",
         "Soulfysh Disease": ROOT / "images/packed/card_portraits/silent/things_soulfysh_disease.png",
     }
     for card_name, portrait_path in card_portraits.items():
@@ -1153,13 +1152,50 @@ def main() -> int:
                     f"{card_name} portrait must be RGB/RGBA 1000x760, "
                     f"got {image.mode} {image.size}",
                 )
+    if "ModHelper.AddModelToPool<SilentCardPool, ThingsDestroyEvidence>();" not in source_text(
+        "STS2_ThingsInit.cs"
+    ):
+        fail(errors, "ThingsDestroyEvidence is not registered in the Silent card pool")
+    for suffix, size in (("", (256, 256)), ("_packed", (64, 64))):
+        icon = ROOT / "images" / "powers" / f"things_destroy_evidence_power{suffix}.png"
+        if not icon.is_file():
+            fail(errors, f"Destroy Evidence missing power icon {icon.relative_to(ROOT)}")
+        else:
+            with Image.open(icon) as image:
+                if image.mode != "RGBA" or image.size != size:
+                    fail(
+                        errors,
+                        f"Destroy Evidence {icon.relative_to(ROOT)} must be RGBA {size}, got {image.mode} {image.size}",
+                    )
+    destroy_power_atlas = ROOT / "images/atlases/power_atlas.sprites/things_destroy_evidence_power.tres"
+    if (
+        not destroy_power_atlas.is_file()
+        or "res://images/powers/things_destroy_evidence_power_packed.png"
+        not in destroy_power_atlas.read_text(encoding="utf-8")
+    ):
+        fail(errors, "Destroy Evidence power atlas entry missing or not pointing at packed icon")
     for language in ("eng", "zhs"):
         cards_table = json.loads(
             (localization / language / "cards.json").read_text(encoding="utf-8")
         )
-        for key in ("THINGS_COLLISION.title", "THINGS_COLLISION.description"):
+        for key in (
+            "THINGS_COLLISION.title",
+            "THINGS_COLLISION.description",
+            "THINGS_DESTROY_EVIDENCE.title",
+            "THINGS_DESTROY_EVIDENCE.description",
+        ):
             if not cards_table.get(key):
                 fail(errors, f"{language}/cards.json missing {key}")
+        powers_table = json.loads(
+            (localization / language / "powers.json").read_text(encoding="utf-8")
+        )
+        for key in (
+            "THINGS_DESTROY_EVIDENCE_POWER.title",
+            "THINGS_DESTROY_EVIDENCE_POWER.description",
+            "THINGS_DESTROY_EVIDENCE_POWER.smartDescription",
+        ):
+            if not powers_table.get(key):
+                fail(errors, f"{language}/powers.json missing {key}")
 
     require_snippets(
         "Events/ThingsCuttingItClose.cs",
@@ -4178,6 +4214,31 @@ def main() -> int:
                 fail(
                     errors,
                     f"{bg_scene.relative_to(ROOT)} must not reference layer PackedScene {dep} via ext_resource (causes threaded loader deadlock)",
+                )
+
+    # 3) ARROW_HIT* anchor bones in Spine skeletons must keep unit setup scale (1.0, 1.0) so
+    #    animation scale tracks on parent bones (e.g. Human Face Tower hold_slot_1..3) never
+    #    multiply with a baked setup-pose scaleX/scaleY override and stretch Fool arrows.
+    for spjson_path in sorted(ROOT.rglob("*.spjson")):
+        if "build" in spjson_path.parts or ".tmp" in spjson_path.parts:
+            continue
+        try:
+            sp_data = json.loads(spjson_path.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        for bone in sp_data.get("bones", []):
+            if not isinstance(bone, dict):
+                continue
+            bname = str(bone.get("name", ""))
+            if not bname.startswith("ARROW_HIT"):
+                continue
+            sx = float(bone.get("scaleX", 1.0))
+            sy = float(bone.get("scaleY", 1.0))
+            if abs(sx - 1.0) > 1e-3 or abs(sy - 1.0) > 1e-3:
+                fail(
+                    errors,
+                    f"{spjson_path.relative_to(ROOT)} bone {bname!r} has non-unit setup scale ({sx}, {sy}); "
+                    "ARROW_HIT* bones must omit scaleX/scaleY overrides so Fool arrows stay isotropic",
                 )
 
     stale_paths = [

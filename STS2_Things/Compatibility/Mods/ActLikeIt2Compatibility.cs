@@ -18,15 +18,19 @@ using STS2_Things.Platform;
 namespace STS2_Things.Compatibility.Mods;
 
 /// <summary>
-/// Optional interoperability with ActLikeIt2 (verified against v0.2.6 for STS2 v0.111.x and v0.113.x).
-/// Registers <see cref="ThingsDepths"/> into ActLikeIt2's Act 2 slot, preserves explicit
-/// <see cref="ThingsModConfig.FeatureGuaranteedDepthsEnabled"/> opt-in behavior, and restores
-/// Blitz room generation when ActLikeIt2 swaps in <see cref="ThingsDepths"/>.
+/// Optional interoperability with ActLikeIt2 (verified against v0.2.6 for STS2 v0.111.x and v0.113.x+).
+/// Registers <see cref="ThingsDepths"/> into ActLikeIt2's Act 2 slot and <see cref="ThingsJourney"/>
+/// into ActLikeIt2's Act 3 slot, preserves explicit guaranteed-act opt-in behavior
+/// (<see cref="ThingsModConfig.FeatureGuaranteedDepthsEnabled"/> and
+/// <see cref="ThingsModConfig.FeatureGuaranteedJourneyEnabled"/>), and restores Blitz room generation
+/// when ActLikeIt2 swaps in custom acts.
 /// </summary>
 internal static class ActLikeIt2Compatibility
 {
     private const int DepthsActNumber = 2;
     private const int DepthsActIndex = 1;
+    private const int JourneyActNumber = 3;
+    private const int JourneyActIndex = 2;
     private const string ActLikeIt2HarmonyId = "ActLikeIt2";
 
     internal static bool IsInstalled { get; private set; }
@@ -66,27 +70,52 @@ internal static class ActLikeIt2Compatibility
             throw new NotSupportedException("ActLikeIt2 ActRegistry registration API differs from the verified contract.");
         }
 
-        object options = Activator.CreateInstance(optionsType)
-            ?? throw new NotSupportedException("Failed to construct ActLikeIt2.ActRegistrationOptions.");
-        actNumberProperty.SetValue(options, DepthsActNumber);
-        optionDescriptionProperty.SetValue(options, new LocString("acts", "THINGS_DEPTHS.fork_description"));
+        RegisterAct<ThingsDepths>(
+            registerGeneric,
+            optionsType,
+            actNumberProperty,
+            optionDescriptionProperty,
+            DepthsActNumber,
+            "THINGS_DEPTHS.fork_description");
 
-        registerGeneric.MakeGenericMethod(typeof(ThingsDepths)).Invoke(null, [options]);
+        RegisterAct<ThingsJourney>(
+            registerGeneric,
+            optionsType,
+            actNumberProperty,
+            optionDescriptionProperty,
+            JourneyActNumber,
+            "THINGS_JOURNEY.fork_description");
 
         // If ModelDb.InitIds() has already completed (for example in late-load harnesses),
         // force ActRegistry to resolve pending type registrations immediately.
+        MethodInfo? getForSlot = registryType.GetMethod(
+            "GetRegistrationsForSlot",
+            BindingFlags.Public | BindingFlags.Static,
+            [typeof(int)]);
         if (ModelDb.GetByIdOrNull<ActModel>(ModelDb.GetId<ThingsDepths>()) is { Id.Entry.Length: > 0 })
-        {
-            MethodInfo? getForSlot = registryType.GetMethod(
-                "GetRegistrationsForSlot",
-                BindingFlags.Public | BindingFlags.Static,
-                [typeof(int)]);
             getForSlot?.Invoke(null, [DepthsActNumber]);
-        }
+        if (ModelDb.GetByIdOrNull<ActModel>(ModelDb.GetId<ThingsJourney>()) is { Id.Entry.Length: > 0 })
+            getForSlot?.Invoke(null, [JourneyActNumber]);
 
         InstallGuaranteedDepthsInterop(assembly, harmony);
         InstallBlitzGenerationGuard(harmony);
         IsInstalled = true;
+    }
+
+    private static void RegisterAct<TAct>(
+        MethodInfo registerGeneric,
+        Type optionsType,
+        PropertyInfo actNumberProperty,
+        PropertyInfo optionDescriptionProperty,
+        int actNumber,
+        string forkDescriptionKey)
+        where TAct : ActModel
+    {
+        object options = Activator.CreateInstance(optionsType)
+            ?? throw new NotSupportedException("Failed to construct ActLikeIt2.ActRegistrationOptions.");
+        actNumberProperty.SetValue(options, actNumber);
+        optionDescriptionProperty.SetValue(options, new LocString("acts", forkDescriptionKey));
+        registerGeneric.MakeGenericMethod(typeof(TAct)).Invoke(null, [options]);
     }
 
     private static void InstallGuaranteedDepthsInterop(Assembly assembly, Harmony harmony)
@@ -104,7 +133,7 @@ internal static class ActLikeIt2Compatibility
 
         if (getRandomList is null || !validForkPrefix)
         {
-            Log.Warn("STS2_Things: ActLikeIt2 EnterActForkPatch signature differs from verified contract; ThingsDepths is registered for Fork selection, but Guaranteed Depths fork-skip was skipped.");
+            Log.Warn("STS2_Things: ActLikeIt2 EnterActForkPatch signature differs from verified contract; ThingsDepths and ThingsJourney are registered for Fork selection, but guaranteed-act fork-skip was skipped.");
             return;
         }
 
@@ -122,7 +151,7 @@ internal static class ActLikeIt2Compatibility
     private static void InstallBlitzGenerationGuard(Harmony harmony)
     {
         // On STS2 v0.113.1+, ActLikeIt2 v0.2.6's RunStateActUtil.RegenerateActRooms passes
-        // isBlitz: false when regenerating a swapped act. Preserve true Blitz generation for ThingsDepths.
+        // isBlitz: false when regenerating a swapped act. Preserve true Blitz generation for custom acts.
         MethodInfo? generateRooms4Arg = AccessTools.Method(
             typeof(ActModel),
             nameof(ActModel.GenerateRooms),
@@ -140,29 +169,45 @@ internal static class ActLikeIt2Compatibility
         if (__exception is not null)
             return __exception;
 
-        DepthsGuaranteedActPatch.ApplyExplicitGuaranteedDepths(ref __result);
+        DepthsGuaranteedActPatch.ApplyExplicitGuaranteedActs(ref __result);
         return null;
     }
 
     private static bool BeforeEnterActForkPrefix(int __0, ref bool __result)
     {
-        if (__0 != DepthsActIndex || !ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedDepthsEnabled))
-            return true;
-
         RunState? state = RunManager.Instance?.DebugOnlyGetState();
-        if (state is null || state.Acts.Count <= DepthsActIndex || state.Acts[DepthsActIndex] is not ThingsDepths)
+        if (state is null)
             return true;
 
-        // Honor explicit "Guaranteed Depths" opt-in by bypassing only the Act 2 Fork screen
-        // when this run already rolled ThingsDepths into Act 2 at run creation.
-        __result = true;
-        return false;
+        if (__0 == DepthsActIndex &&
+            ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedDepthsEnabled) &&
+            state.Acts.Count > DepthsActIndex &&
+            state.Acts[DepthsActIndex] is ThingsDepths)
+        {
+            // Honor explicit "Guaranteed Depths" opt-in by bypassing only the Act 2 Fork screen
+            // when this run already rolled ThingsDepths into Act 2 at run creation.
+            __result = true;
+            return false;
+        }
+
+        if (__0 == JourneyActIndex &&
+            ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedJourneyEnabled) &&
+            state.Acts.Count > JourneyActIndex &&
+            state.Acts[JourneyActIndex] is ThingsJourney)
+        {
+            // Honor explicit "Guaranteed Journey" opt-in by bypassing only the Act 3 Fork screen
+            // when this run already rolled ThingsJourney into Act 3 at run creation.
+            __result = true;
+            return false;
+        }
+
+        return true;
     }
 
     private static void PreserveBlitzDepthsGeneration(ActModel __instance, ref bool isBlitz)
     {
         if (!isBlitz &&
-            __instance is ThingsDepths &&
+            __instance is ThingsDepths or ThingsJourney &&
             Sts2VersionSeam.IsBlitz(RunManager.Instance?.DebugOnlyGetState()))
         {
             isBlitz = true;

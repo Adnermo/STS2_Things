@@ -1,0 +1,96 @@
+timewarp_pocketwatch.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+watch_case
+  rotate: false
+  xy: 2, 2
+  size: 519, 513
+  orig: 519, 513
+  offset: 0, 0
+  index: -1
+fx_time_slash
+  rotate: false
+  xy: 525, 2
+  size: 433, 489
+  orig: 433, 489
+  offset: 0, 0
+  index: -1
+watch_lid_outer
+  rotate: false
+  xy: 962, 2
+  size: 471, 478
+  orig: 471, 478
+  offset: 0, 0
+  index: -1
+fx_clock_ripple
+  rotate: false
+  xy: 1437, 2
+  size: 471, 470
+  orig: 471, 470
+  offset: 0, 0
+  index: -1
+watch_lid
+  rotate: false
+  xy: 2, 519
+  size: 389, 453
+  orig: 389, 453
+  offset: 0, 0
+  index: -1
+gear_right
+  rotate: false
+  xy: 395, 519
+  size: 379, 379
+  orig: 379, 379
+  offset: 0, 0
+  index: -1
+pendulum
+  rotate: false
+  xy: 778, 519
+  size: 138, 314
+  orig: 138, 314
+  offset: 0, 0
+  index: -1
+gear_left
+  rotate: false
+  xy: 920, 519
+  size: 293, 293
+  orig: 293, 293
+  offset: 0, 0
+  index: -1
+chain
+  rotate: false
+  xy: 1217, 519
+  size: 301, 271
+  orig: 301, 271
+  offset: 0, 0
+  index: -1
+winding_crown
+  rotate: false
+  xy: 1522, 519
+  size: 213, 245
+  orig: 213, 245
+  offset: 0, 0
+  index: -1
+second_hand
+  rotate: false
+  xy: 1739, 519
+  size: 72, 189
+  orig: 72, 189
+  offset: 0, 0
+  index: -1
+minute_hand
+  rotate: false
+  xy: 1815, 519
+  size: 62, 155
+  orig: 62, 155
+  offset: 0, 0
+  index: -1
+hour_hand
+  rotate: false
+  xy: 1881, 519
+  size: 58, 120
+  orig: 58, 120
+  offset: 0, 0
+  index: -1

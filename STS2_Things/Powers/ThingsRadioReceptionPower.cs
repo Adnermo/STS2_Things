@@ -52,7 +52,8 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
         [new IntVar("EchoDamage", ThingsRadioJellyfish.BaseEchoDamage + BonusPerStack),
          new IntVar("ShieldPerSkill", ThingsRadioJellyfish.BaseSkillBlock + BonusPerStack),
-         new IntVar("BonusPerStack", BonusPerStack), new IntVar("ReplayBonus", BonusPerStack)];
+         new IntVar("BonusPerStack", BonusPerStack), new IntVar("ReplayBonus", BonusPerStack),
+         new IntVar("AttackThreshold", 1)];
     protected override IEnumerable<IHoverTip> ExtraHoverTips
     {
         get
@@ -84,8 +85,8 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
             if (records.Count > 1) { if (records[1] == CardType.Attack) a1++; else s1++; }
         }
         int attackThreshold = MultiplayerCompat.IsExtendedParty(combatState)
-            ? Math.Max(1, (alivePlayers + 3) / 4)
-            : 1;
+            ? Math.Max(2, (alivePlayers + 3) / 4)
+            : alivePlayers >= 3 ? 2 : 1;
         return new(new(a0, s0, attackThreshold), new(a1, s1, attackThreshold));
     }
 
@@ -226,6 +227,7 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
             DynamicVars["ShieldPerSkill"].BaseValue = owner.ShieldPerSkill;
         }
         var program = VisibleProgram;
+        DynamicVars["AttackThreshold"].BaseValue = program.First.EffectiveAttackThreshold;
         var data = GetInternalData<Data>();
         IEnumerable<int> Codes()
         {

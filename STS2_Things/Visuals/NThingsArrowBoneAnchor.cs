@@ -6,10 +6,10 @@ using MegaCrit.Sts2.Core.Helpers;
 namespace STS2_Things.Visuals;
 
 /// <summary>
-/// Read-only <see cref="Node2D"/> follower that keeps impaled Fool arrows anchored to an animated
+/// Read-only <see cref="Node2D"/> follower that keeps impaled Fool arrows anchored to either an animated
 /// Spine bone (mounted as a sibling of <c>Visuals</c> so <c>ArrowBg</c> renders strictly behind all
-/// <c>SpineMesh2D</c> children and in front of <c>ContactShadow</c>) via
-/// <see cref="MegaSprite.GetGlobalBoneTransform"/> without mutating the skeleton.
+/// <c>SpineMesh2D</c> children and in front of <c>ContactShadow</c>) or a dynamic world-position provider
+/// (such as procedural shader bosses like <see cref="NSunAndMoonBossBackground"/>).
 /// </summary>
 [GlobalClass]
 public partial class NThingsArrowBoneAnchor : Node2D
@@ -20,6 +20,7 @@ public partial class NThingsArrowBoneAnchor : Node2D
     private Vector2 _localOffset;
     private float _initialBoneAngle;
     private bool _matchBoneRotationDirectly;
+    private Func<Vector2?>? _dynamicGlobalPositionProvider;
 
     /// <summary>
     /// Creates a bone-tracking anchor mounted directly on <paramref name="hostParent"/> (typically
@@ -75,6 +76,41 @@ public partial class NThingsArrowBoneAnchor : Node2D
     }
 
     /// <summary>
+    /// Creates a dynamic anchor mounted on <paramref name="hostParent"/> at <paramref name="insertIndex"/>
+    /// whose world position is driven by <paramref name="globalPositionProvider"/> each frame.
+    /// </summary>
+    public static NThingsArrowBoneAnchor? CreateDynamic(
+        Node hostParent,
+        int insertIndex,
+        Func<Vector2?> globalPositionProvider,
+        bool isBackAnchor)
+    {
+        if (!GodotObject.IsInstanceValid(hostParent) || !hostParent.IsInsideTree())
+            return null;
+
+        if (!globalPositionProvider().HasValue)
+            return null;
+
+        var anchor = new NThingsArrowBoneAnchor
+        {
+            Name = isBackAnchor ? "ThingsArrowDynamicBackAnchor" : "ThingsArrowDynamicFrontAnchor",
+            ShowBehindParent = false,
+            ProcessPriority = 50,
+            _dynamicGlobalPositionProvider = globalPositionProvider,
+        };
+
+        hostParent.AddChildSafely(anchor);
+        if (insertIndex >= 0)
+        {
+            int clamped = Math.Clamp(insertIndex, 0, Math.Max(0, hostParent.GetChildCount() - 1));
+            hostParent.MoveChild(anchor, clamped);
+        }
+
+        anchor.SyncNow();
+        return anchor;
+    }
+
+    /// <summary>
     /// Backwards-compatible factory that mounts the anchor as a sibling of <paramref name="spineNode"/>
     /// rather than inside it (avoiding the <c>SpineMesh2D</c> <c>show_behind_parent</c> draw-order trap).
     /// </summary>
@@ -102,6 +138,17 @@ public partial class NThingsArrowBoneAnchor : Node2D
 
     public void SyncNow()
     {
+        if (_dynamicGlobalPositionProvider != null)
+        {
+            Vector2? pos = _dynamicGlobalPositionProvider();
+            if (pos.HasValue)
+            {
+                GlobalPosition = pos.Value;
+                GlobalRotation = 0f;
+            }
+            return;
+        }
+
         if (_spineNode == null || !GodotObject.IsInstanceValid(_spineNode) || !_spineNode.IsInsideTree())
             return;
         if (_megaSprite == null || !GodotObject.IsInstanceValid(_megaSprite.BoundObject))
@@ -124,6 +171,7 @@ public partial class NThingsArrowBoneAnchor : Node2D
 
     public override void _ExitTree()
     {
+        _dynamicGlobalPositionProvider = null;
         _megaSprite = null;
         _spineNode = null;
         base._ExitTree();

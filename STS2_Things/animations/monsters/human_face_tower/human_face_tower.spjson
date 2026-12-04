@@ -5417,18 +5417,15 @@
     },
     {
       "name": "ARROW_HIT_F1",
-      "parent": "f1_lat_4_2",
-      "scaleX": 4.1667
+      "parent": "f1_lat_4_2"
     },
     {
       "name": "ARROW_HIT_F2",
-      "parent": "f2_lat_4_2",
-      "scaleX": 4.1667
+      "parent": "f2_lat_4_2"
     },
     {
       "name": "ARROW_HIT_F3",
-      "parent": "f3_lat_4_2",
-      "scaleX": 4.1667
+      "parent": "f3_lat_4_2"
     }
   ],
   "slots": [

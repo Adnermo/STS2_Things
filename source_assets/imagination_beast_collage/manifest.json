@@ -1,0 +1,34 @@
+{
+  "style": "collage",
+  "theme": "Dark Vintage Scrapbook Collage / Gekidan Inu Curry Living Stop-Motion Paper-Theatre",
+  "generator": "image-generator (Antigravity built-in) + build_collage_assets.py",
+  "assets": {
+    "corridor": "images/rooms/imagination_beast/collage_corridor.png",
+    "corridor_flow": "images/rooms/imagination_beast/collage_corridor_flow.png",
+    "sky": "images/rooms/imagination_beast/collage_sky_panorama.png",
+    "sky_flow": "images/rooms/imagination_beast/collage_sky_flow.png",
+    "spine_skin": "STS2_Things/animations/monsters/imagination_beast/imagination_beast_collage.png",
+    "card_patches": [
+      "images/vfx/ui/card/collaged/collage_desc_patch_a.png",
+      "images/vfx/ui/card/collaged/collage_desc_patch_b.png",
+      "images/vfx/ui/card/collaged/collage_cost_patch.png",
+      "images/vfx/ui/card/collaged/collage_corner_scrap.png"
+    ],
+    "theatre_motion_props": [
+      "images/vfx/imagination_beast/collage/collage_gear_large.png",
+      "images/vfx/imagination_beast/collage/collage_gear_small.png",
+      "images/vfx/imagination_beast/collage/collage_armillary_ring.png",
+      "images/vfx/imagination_beast/collage/collage_pendulum_charm.png",
+      "images/vfx/imagination_beast/collage/collage_pendulum_moth.png",
+      "images/vfx/imagination_beast/collage/collage_lantern_halo.png",
+      "images/vfx/imagination_beast/collage/collage_cloud_strip.png",
+      "images/vfx/imagination_beast/collage/collage_flutter_scrap_a.png",
+      "images/vfx/imagination_beast/collage/collage_flutter_scrap_b.png",
+      "images/vfx/imagination_beast/collage/collage_flutter_scrap_c.png",
+      "images/vfx/imagination_beast/collage/collage_moth_cutout.png",
+      "images/vfx/imagination_beast/collage/collage_stamp_cutout.png",
+      "images/vfx/imagination_beast/collage/collage_tape_strip.png",
+      "images/vfx/imagination_beast/collage/collage_scissor_blade.png"
+    ]
+  }
+}

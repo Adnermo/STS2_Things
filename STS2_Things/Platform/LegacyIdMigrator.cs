@@ -8,7 +8,7 @@ using MegaCrit.Sts2.Core.Models;
 namespace STS2_Things.Platform;
 
 /// <summary>
-/// Seamlessly migrates legacy STS2_Things ModelIds (114 renamed + 22 retired models = 136 entries)
+/// Seamlessly migrates legacy STS2_Things ModelIds (113 renamed + 26 retired models = 139 entries)
 /// to current v2.0.0 THINGS_* ModelIds across progress.save, current_run.save, and run_history/*.run.
 /// Inactive during ModelDb discovery and automatically prunes any key registered by vanilla or another mod.
 /// </summary>
@@ -132,7 +132,7 @@ public static class LegacyIdMigrator
         new("ENCOUNTER", "SOUL_ROES_ENCOUNTER", "THINGS_SOUL_ROES_ENCOUNTER", false),
         new("POWER", "SOUL_ROES_POWER", "THINGS_SOUL_ROES_POWER", false),
         new("CARD", "SOULFYSH_DISEASE", "THINGS_SOULFYSH_DISEASE", false),
-        new("POWER", "SOULFYSH_DISEASE_POWER", "THINGS_SOULFYSH_DISEASE_POWER", false),
+        new("POWER", "SOULFYSH_DISEASE_POWER", "INTANGIBLE_POWER", true),
         new("MODIFIER", "SPENT_EMBER_REST_POLICY", "THINGS_SPENT_EMBER_REST_POLICY", false),
         new("POWER", "SPONGE_DAMAGE_PROGRESS_POWER", "THINGS_SPONGE_DAMAGE_PROGRESS_POWER", false),
         new("ENCOUNTER", "SPONGE_LEECH_ENCOUNTER", "THINGS_SPONGE_LEECH_ENCOUNTER", false),
@@ -147,8 +147,11 @@ public static class LegacyIdMigrator
         new("ENCOUNTER", "THINGS_CAVE_MAW_ENCOUNTER", "THINGS_CAVE_MAW_LANTERN_ENCOUNTER", true),
         new("ENCOUNTER", "THINGS_CAVE_MAW_SNAIL_ENCOUNTER", "THINGS_CAVE_MAW_LANTERN_ENCOUNTER", true),
         new("ENCOUNTER", "THINGS_LANTERN_MOTH_ENCOUNTER", "THINGS_LANTERN_SPONGE_ENCOUNTER", true),
+        new("CARD", "THINGS_RECALL", "THINGS_PACK_UP", true),
+        new("POWER", "THINGS_RECALL_POWER", "BLUR_POWER", true),
         new("ENCOUNTER", "THINGS_SILK_MOTH_ENCOUNTER", "THINGS_SILK_MOTH_TRIO", true),
         new("ENCOUNTER", "THINGS_SILK_MOTH_WEAK", "THINGS_SNAIL_TRIO_WEAK", true),
+        new("POWER", "THINGS_SOULFYSH_DISEASE_POWER", "INTANGIBLE_POWER", true),
         new("ENCOUNTER", "THINGS_SPONGE_LEECH_WEAK", "THINGS_SANGUINE_LEECH_WEAK", true),
         new("ENCOUNTER", "THINGS_SPONGE_SNAIL_ENCOUNTER", "THINGS_SPONGE_LEECH_ENCOUNTER", true),
         new("EVENT", "UNLIT_FIRE", "THINGS_UNLIT_FIRE", false),

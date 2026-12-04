@@ -1,4 +1,10 @@
 {
   "OPTION_THINGS_SPENT_EMBER.name": "余烬已尽",
-  "OPTION_THINGS_SPENT_EMBER.description": "这处火堆的机会已经提前用掉了。收拾行囊，继续前进。"
+  "OPTION_THINGS_SPENT_EMBER.description": "这处火堆的机会已经提前用掉了。收拾行囊，继续前进。",
+  "OPTION_THINGS_FORGE_STAR.name": "铸星",
+  "OPTION_THINGS_FORGE_STAR.description": "将[gold]未冷的星坯[/gold]铸造成[blue]3[/blue]件星坯遗物之一。",
+  "OPTION_THINGS_WIND_FINCH.name": "组装上弦",
+  "OPTION_THINGS_WIND_FINCH.description": "为[gold]停摆的机械雀[/gold]上紧发条，获得[gold]发条机械雀[/gold]。",
+  "OPTION_THINGS_OVERCLOCK_FINCH.name": "超频改弦",
+  "OPTION_THINGS_OVERCLOCK_FINCH.description": "将[gold]发条机械雀[/gold]改装升级为[gold]超频机械雀[/gold]。"
 }

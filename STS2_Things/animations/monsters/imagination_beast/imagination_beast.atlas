@@ -1,0 +1,629 @@
+imagination_beast.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1
+
+imagination_beast_collage.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+collage/torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+collage/fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+collage/jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+collage/mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+collage/fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+collage/ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+collage/ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+collage/ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+collage/doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+collage/doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+collage/doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+collage/eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1
+
+imagination_beast_picasso.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+picasso/torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+picasso/fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+picasso/jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+picasso/mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+picasso/fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+picasso/ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+picasso/ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+picasso/ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+picasso/doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+picasso/doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+picasso/doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+picasso/eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1
+
+imagination_beast_inkwash.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+inkwash/torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+inkwash/fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+inkwash/jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+inkwash/mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+inkwash/fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+inkwash/ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+inkwash/ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+inkwash/ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+inkwash/doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+inkwash/doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+inkwash/doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+inkwash/eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1
+
+imagination_beast_aero.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+aero/torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+aero/fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+aero/jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+aero/mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+aero/fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+aero/ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+aero/ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+aero/ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+aero/doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+aero/doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+aero/doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+aero/eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1
+
+imagination_beast_maximalist.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+maximalist/torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+maximalist/fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+maximalist/jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+maximalist/mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+maximalist/fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+maximalist/ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+maximalist/ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+maximalist/ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+maximalist/doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+maximalist/doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+maximalist/doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+maximalist/eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1
+
+imagination_beast_ascii.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+ascii/torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+ascii/fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+ascii/jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+ascii/mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+ascii/fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+ascii/ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+ascii/ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+ascii/ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+ascii/doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+ascii/doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+ascii/doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+ascii/eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1

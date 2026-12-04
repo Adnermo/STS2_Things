@@ -1,0 +1,124 @@
+misprint_type_imp.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+head
+  rotate: false
+  xy: 4, 4
+  size: 489, 498
+  orig: 489, 498
+  offset: 0, 0
+  index: -1
+arm_stamp
+  rotate: false
+  xy: 501, 4
+  size: 240, 324
+  orig: 240, 324
+  offset: 0, 0
+  index: -1
+ink_splash_blade
+  rotate: false
+  xy: 749, 4
+  size: 311, 323
+  orig: 311, 323
+  offset: 0, 0
+  index: -1
+ink_splash_shield
+  rotate: false
+  xy: 1068, 4
+  size: 340, 310
+  orig: 340, 310
+  offset: 0, 0
+  index: -1
+torso
+  rotate: false
+  xy: 1416, 4
+  size: 409, 281
+  orig: 409, 281
+  offset: 0, 0
+  index: -1
+leg_near
+  rotate: false
+  xy: 1833, 4
+  size: 138, 265
+  orig: 138, 265
+  offset: 0, 0
+  index: -1
+leg_far
+  rotate: false
+  xy: 4, 510
+  size: 145, 257
+  orig: 145, 257
+  offset: 0, 0
+  index: -1
+arm_roller
+  rotate: false
+  xy: 157, 510
+  size: 254, 249
+  orig: 254, 249
+  offset: 0, 0
+  index: -1
+roller_drum
+  rotate: false
+  xy: 419, 510
+  size: 233, 226
+  orig: 233, 226
+  offset: 0, 0
+  index: -1
+stamp_blade
+  rotate: false
+  xy: 660, 510
+  size: 164, 203
+  orig: 164, 203
+  offset: 0, 0
+  index: -1
+stamp_shield
+  rotate: false
+  xy: 832, 510
+  size: 164, 203
+  orig: 164, 203
+  offset: 0, 0
+  index: -1
+neck_collar
+  rotate: false
+  xy: 1004, 510
+  size: 249, 165
+  orig: 249, 165
+  offset: 0, 0
+  index: -1
+optic_glow
+  rotate: false
+  xy: 1261, 510
+  size: 168, 162
+  orig: 168, 162
+  offset: 0, 0
+  index: -1
+core_glow
+  rotate: false
+  xy: 1437, 510
+  size: 159, 157
+  orig: 159, 157
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 4, 775
+  size: 481, 125
+  orig: 481, 125
+  offset: 0, 0
+  index: -1
+optic_eye
+  rotate: false
+  xy: 493, 775
+  size: 95, 94
+  orig: 95, 94
+  offset: 0, 0
+  index: -1
+chest_core
+  rotate: false
+  xy: 596, 775
+  size: 90, 90
+  orig: 90, 90
+  offset: 0, 0
+  index: -1

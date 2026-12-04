@@ -1,0 +1,103 @@
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Powers;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
+using STS2_Things.Core.Models;
+using STS2_Things.Monsters;
+
+namespace STS2_Things.Powers;
+
+/// <summary>
+/// 几何重构 (Geometric Refold) — Innate one-time revival power on 失败作#C1001 四体 (Failed Subject #C1001: Tetra).
+/// Mirrors vanilla <c>AdaptablePower</c> with a full buff/debuff purge on collapse:
+/// on first defeat, keeps the construct in combat in a collapsed state, removes all other powers and Block,
+/// queues <c>REFOLD_MOVE</c> for the enemy turn, and unfolds into 失败作#C1000 六体 (Failed Subject #C1000: Hexa).
+/// </summary>
+public sealed class ThingsTetraRefoldPower : ThingsPowerModel
+{
+    private bool _isReviving;
+
+    public override PowerType Type => PowerType.Buff;
+
+    public override PowerStackType StackType => PowerStackType.Single;
+
+    public override bool ShouldScaleInMultiplayer => false;
+
+    public bool IsReviving => _isReviving;
+
+    protected override IEnumerable<DynamicVar> CanonicalVars =>
+    [
+        new IntVar("DazedCount", ThingsTetraConstruct.HexaDazedCount),
+    ];
+
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
+    [
+        HoverTipFactory.FromCard<Dazed>(),
+    ];
+
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        _isReviving = false;
+    }
+
+    public override Task AfterApplied(Creature? applier, CardModel? cardSource)
+    {
+        _isReviving = false;
+        DynamicVars["DazedCount"].BaseValue = ThingsTetraConstruct.HexaDazedCount;
+        return Task.CompletedTask;
+    }
+
+    public void CompleteRevive()
+    {
+        AssertMutable();
+        _isReviving = false;
+    }
+
+    public new void Flash()
+    {
+        base.Flash();
+    }
+
+    protected override async Task OnCreatureDeathAsync(
+        PlayerChoiceContext choiceContext,
+        Creature creature,
+        CardModel? source,
+        bool wasRemovalPrevented,
+        float deathAnimLength)
+    {
+        if (wasRemovalPrevented || creature != Owner)
+            return;
+        if (creature.Monster is not ThingsTetraConstruct construct || construct.IsHexaForm)
+            return;
+
+        AssertMutable();
+        _isReviving = true;
+        await construct.TriggerCollapsedStateAsync(this);
+    }
+
+    public override bool ShouldAllowHitting(Creature creature)
+    {
+        if (creature != Owner)
+            return true;
+        return !_isReviving;
+    }
+
+    public override bool ShouldStopCombatFromEnding() => true;
+
+    public override bool ShouldCreatureBeRemovedFromCombatAfterDeath(Creature creature)
+    {
+        if (creature != Owner)
+            return true;
+        return false;
+    }
+
+    public override bool ShouldPowerBeRemovedAfterOwnerDeath() => false;
+
+    public override bool ShouldOwnerDeathTriggerFatal() => false;
+}

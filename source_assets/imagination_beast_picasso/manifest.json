@@ -1,0 +1,26 @@
+{
+  "style": "picasso",
+  "theme": "Pablo Picasso Synthetic Cubism (The Weeping Woman / Three Musicians) \u2014 High-Contrast Geometric Planes & Split-Perspective Deconstruction",
+  "generator": "image-generator (Antigravity built-in) + build_picasso_assets.py",
+  "assets": {
+    "corridor": "images/rooms/imagination_beast/picasso_corridor.png",
+    "corridor_flow": "images/rooms/imagination_beast/picasso_corridor_flow.png",
+    "sky": "images/rooms/imagination_beast/picasso_sky_panorama.png",
+    "sky_flow": "images/rooms/imagination_beast/picasso_sky_flow.png",
+    "spine_skin": "STS2_Things/animations/monsters/imagination_beast/imagination_beast_picasso.png",
+    "theatre_motion_props": [
+      "images/vfx/imagination_beast/picasso/picasso_sun_moon_medallion.png",
+      "images/vfx/imagination_beast/picasso/picasso_guitar_cutout.png",
+      "images/vfx/imagination_beast/picasso/picasso_halo_ring.png",
+      "images/vfx/imagination_beast/picasso/picasso_prism_shard.png",
+      "images/vfx/imagination_beast/picasso/picasso_dove_wing.png",
+      "images/vfx/imagination_beast/picasso/picasso_cleave_blade.png"
+    ],
+    "card_patches": [
+      "images/vfx/ui/card/deconstructed/deconstructed_desc_void.png",
+      "images/vfx/ui/card/deconstructed/deconstructed_portrait_void.png",
+      "images/vfx/ui/card/deconstructed/deconstructed_cost_badge.png",
+      "images/vfx/ui/card/deconstructed/deconstructed_corner_shard.png"
+    ]
+  }
+}

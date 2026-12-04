@@ -324,7 +324,14 @@ public partial class ScalePeelerProbeNode : Node
         Assert(a20.Player.Creature.CurrentHp == startHp - 28 && a20.Peeler.Creature.Block == 12,
             "A20 Plated Slam deals 10+18=28 and loses Floor(18/3)=6 leaving 12 Block.");
 
-        GD.Print("PASS Plated Slam 1P/2P scaling, odd/even Block recoil (1/2 A0 / 1/3 A8+), Burrow Scrape A0/A20, and co-op siphon.");
+        // 4P A20 self-block scaling: Opening(9) + Scrape(9) scaled by 4.8x = 43 + 43 = 86; divided by 4.8 -> Ceil(17.92) = 18 (exact 1P parity, no +4 drift!).
+        var coop4 = await Scenario(weak: true, players: 4, ascension: 20);
+        Assert(coop4.Peeler.Creature.Block == 43, $"4P A20 OpeningBlock expected 43 (9 * 4.8), got {coop4.Peeler.Creature.Block}.");
+        await ((MoveState)coop4.Peeler.MoveStateMachine!.States["BURROW_SCRAPE_MOVE"]).PerformMove(coop4.Players.Select(p => p.Creature));
+        Assert(coop4.Peeler.Creature.Block == 86 && coop4.Peeler.PlatedSlamBonus == 18 && coop4.Peeler.PlatedSlamDamage == 28,
+            $"4P A20 self-block Plated Slam must match 1P (10 + 18 = 28, got bonus={coop4.Peeler.PlatedSlamBonus}, block={coop4.Peeler.Creature.Block}).");
+
+        GD.Print("PASS Plated Slam 1P/2P/4P scaling, odd/even Block recoil (1/2 A0 / 1/3 A8+), Burrow Scrape A0/A20, and co-op siphon.");
     }
 
     private static void Assert(bool condition, string message)

@@ -14,7 +14,7 @@ namespace STS2_Things.Powers;
 
 /// <summary>
 /// 缄默面 passive: 【石栓合缝】.
-/// Gains 14(18) Block upon rotating into center and retains Block while bolted &amp; active.
+/// Gains 12(15) Block upon rotating into center and retains Block while bolted &amp; active.
 /// Breaking its Block while bolted triggers 破栓 (Unbolted): suffers 2 Vulnerable and weakens its
 /// heavy slam until re-bolted by 镇岳蓄压 or its next rotation into center.
 /// </summary>
@@ -30,7 +30,7 @@ public sealed class ThingsBastionSealPower : ThingsPowerModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new IntVar("EntryBlock", 14),
+        new IntVar("EntryBlock", 12),
         new IntVar("VulnerableTurns", UnboltVulnerableTurns)
     ];
 

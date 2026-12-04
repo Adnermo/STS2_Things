@@ -27,6 +27,10 @@ internal static class BestiaryBossLayoutPatch
         entry.encounterModel is ThingsHumanFaceTowerBossEncounter
         || entry.monsterModel is ThingsHumanFaceTowerFace;
 
+    private static bool IsSunAndMoonEntry(BestiaryEntry entry) =>
+        entry.encounterModel is ThingsSunAndMoonBossEncounter
+        || entry.monsterModel is ThingsMoonCelestial or ThingsSunCelestial or ThingsEclipseCelestial;
+
     [HarmonyPatch(nameof(BestiaryEntry.CanReuseLayout))]
     [HarmonyPrefix]
     private static bool CanReuseLayoutPrefix(BestiaryEntry __instance, NBestiaryLayout? layout, ref bool __result)
@@ -46,6 +50,12 @@ internal static class BestiaryBossLayoutPatch
         if (IsHumanFaceTowerEntry(__instance))
         {
             __result = layout is NBestiaryLayoutHumanFaceTower;
+            return false;
+        }
+
+        if (IsSunAndMoonEntry(__instance))
+        {
+            __result = layout is NBestiaryLayoutSunAndMoon;
             return false;
         }
 
@@ -71,6 +81,12 @@ internal static class BestiaryBossLayoutPatch
         if (IsHumanFaceTowerEntry(__instance))
         {
             __result = NBestiaryLayoutHumanFaceTower.Create();
+            return false;
+        }
+
+        if (IsSunAndMoonEntry(__instance))
+        {
+            __result = NBestiaryLayoutSunAndMoon.Create();
             return false;
         }
 

@@ -1,0 +1,7669 @@
+// Headless gameplay, progressive Van Gogh Starry Night sky shader (0% -> 33% -> 66% -> 100%),
+// ThingsScribbled cost scramble & turn-end harvest (1P/2P/4P),
+// ThingsDoodleCard whimsical play upside & unplayed turn-end spread, Act 3 A0/A7/A9/Dread scaling,
+// bilingual localization, Spine clip/event timing, and live Godot 4.5.1 preview GIF renderer
+// for 想象之兽 (ThingsImaginationBeast).
+using System.Reflection;
+using System.Text.Json;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Animation;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Commands.Builders;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
+using MegaCrit.Sts2.Core.Unlocks;
+using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Afflictions;
+using STS2_Things.Cards;
+using STS2_Things.Encounters;
+using STS2_Things.Hooks;
+using STS2_Things.Monsters;
+using STS2_Things.Monsters.ImaginationForms;
+using STS2_Things.Powers;
+using STS2_Things.Visuals;
+
+public partial class CaveGodProbeNode
+{
+    private static string ImaginationBeastOutput(string root, string subdir)
+    {
+        var args = OS.GetCmdlineUserArgs();
+        int index = Array.IndexOf(args, "--imagination-beast-output");
+        return index >= 0 && index + 1 < args.Length
+            ? args[index + 1]
+            : Path.Combine(root, "build/imagination-beast-actions", subdir);
+    }
+
+    private static readonly List<object> ImaginationHits = [];
+    private static readonly List<float> ImaginationHitTimes = [];
+    private static readonly List<string> ImaginationHitClips = [];
+    private static int ImaginationAttackCommands;
+
+    private static bool ImaginationBeastCreatureNode(Creature __instance, ref NCreature? __result)
+    {
+        if (__instance.Monster is not ThingsImaginationBeast)
+            return true;
+        __result = ActionRoom?.GetCreatureNode(__instance);
+        return false;
+    }
+
+    private static void RecordImaginationBeastAttack(AttackCommand __instance)
+    {
+        if (__instance.Attacker?.Monster is not ThingsImaginationBeast)
+            return;
+        ImaginationAttackCommands++;
+        __instance.BeforeDamage(() =>
+        {
+            if (ActionSprites.Length == 0)
+                return Task.CompletedTask;
+            var state = new MegaSprite(ActionSprites[0]).GetAnimationState();
+            using var track = state.GetCurrent(0);
+            if (track == null)
+                return Task.CompletedTask;
+            float time = track.GetTrackTime();
+            string clip = track.GetAnimationName();
+            ImaginationHitTimes.Add(time);
+            ImaginationHitClips.Add(clip);
+            ImaginationHits.Add(new { clock = ActionClock, time, clip });
+            return Task.CompletedTask;
+        });
+    }
+
+    private static void PatchScribbledCardHooks(Harmony harmony)
+    {
+        string[] patchNames =
+        [
+            "STS2_Things.Hooks.ScribbledDamageHookPatch",
+            "STS2_Things.Hooks.ScribbledBlockHookPatch",
+            "STS2_Things.Hooks.ScribbledPowerAmountHookPatch",
+            "STS2_Things.Hooks.ScribbledCardPreviewPatch",
+            "STS2_Things.Hooks.ScribbledCardDescriptionScopePatch",
+            "STS2_Things.Hooks.ScribbledDynamicVarHighlightedPatch",
+            "STS2_Things.Hooks.ScribbledDynamicVarToStringPatch",
+            "STS2_Things.Hooks.ScribbledCardVisualsPatch",
+            "STS2_Things.Hooks.CollagedCardOnPlayPatch",
+            "STS2_Things.Hooks.CollagedCardTargetTypePatch",
+            "STS2_Things.Hooks.DeconstructedCardPlayablePatch",
+            "STS2_Things.Hooks.CollagedCardDescriptionPatch",
+            "STS2_Things.Hooks.CollagedCardVisualsPatch",
+            "STS2_Things.Hooks.PurityBeforeSideTurnEndScopePatch",
+            "STS2_Things.Hooks.PurityAfterSideTurnEndScopePatch",
+            "STS2_Things.Hooks.CollagedCardUpgradePreviewPatch",
+            "STS2_Things.Hooks.CollagedCardDowngradePreviewPatch",
+            "STS2_Things.Hooks.AsciiCardOnPlaySnapshotPatch",
+            "STS2_Things.Hooks.AsciiDamageHookPatch",
+            "STS2_Things.Hooks.AsciiBlockHookPatch",
+            "STS2_Things.Hooks.AsciiPowerAmountHookPatch",
+            "STS2_Things.Hooks.AsciiCardPreviewPatch",
+            "STS2_Things.Hooks.AsciiCardUpgradePreviewPatch",
+            "STS2_Things.Hooks.AsciiCardDowngradePreviewPatch",
+            "STS2_Things.Hooks.AsciiCardVisualsPatch",
+            "STS2_Things.Hooks.ImaginationNameplateSetCreaturePatch",
+            "STS2_Things.Hooks.ImaginationNameplateBoundsPatch",
+            "STS2_Things.Hooks.ImaginationNameplateRefreshValuesPatch",
+            "STS2_Things.Hooks.ImaginationNameplateShowPatch",
+            "STS2_Things.Hooks.ImaginationNameplateHidePatch",
+        ];
+
+        foreach (string name in patchNames)
+        {
+            Type t = ImplementationAssembly.GetType(name, throwOnError: true)!;
+            harmony.CreateClassProcessor(t).Patch();
+        }
+    }
+
+    private static (CombatState state, ThingsImaginationBeast beast) ImaginationBeastScenario(
+        int count,
+        int ascension = 0,
+        string seed = "imagination-beast-actions")
+    {
+        var players = Enumerable.Range(1, count)
+            .Select(i => Player.CreateForNewRun<Ironclad>(UnlockState.all, (ulong)i))
+            .ToArray();
+        var run = RunState.CreateForTest(players, seed: seed, ascensionLevel: ascension);
+        typeof(RunManager).GetProperty("State", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(RunManager.Instance, run);
+        typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(ascension));
+        ProbeRuntimeApi.PrepareSelectors(run);
+        var room = new CombatRoom(ModelDb.Encounter<ThingsImaginationBeastBossEncounter>().ToMutable(), run);
+        run.PushRoom(room);
+        foreach (var player in players)
+        {
+            player.ResetCombatState();
+            room.CombatState.AddPlayer(player);
+            player.PopulateCombatState(player.RunState.Rng.Shuffle, room.CombatState);
+            player.Creature.SetMaxHpInternal(10000);
+            player.Creature.SetCurrentHpInternal(10000);
+        }
+
+        var beast = Add<ThingsImaginationBeast>(room.CombatState, "imagination_beast");
+        ActivateSyntheticCombat(room.CombatState);
+        return (room.CombatState, beast);
+    }
+
+    private static void AssertVanGoghShaderState(
+        NJourneyCorridorBackground bg,
+        bool expectedActive,
+        float expectedProgress,
+        string context)
+    {
+        Assert(bg.VanGoghSkyActive == expectedActive,
+            $"{context}: expected bg.VanGoghSkyActive=={expectedActive}, got {bg.VanGoghSkyActive}");
+        Assert(MathF.Abs(bg.VanGoghSkyProgress - expectedProgress) < 0.01f,
+            $"{context}: expected bg.VanGoghSkyProgress=={expectedProgress:F2}, got {bg.VanGoghSkyProgress:F3}");
+
+        ShaderMaterial skyMat = GetCorridorSkyMaterial(bg, context);
+        float activeParam = skyMat.GetShaderParameter("van_gogh_active").AsSingle();
+        float expectedActiveFloat = expectedActive ? 1.0f : 0.0f;
+        Assert(MathF.Abs(activeParam - expectedActiveFloat) < 0.01f,
+            $"{context}: expected shader van_gogh_active=={expectedActiveFloat:F2}, got {activeParam:F3}");
+    }
+
+    private sealed class SyntheticProbeForm : ImaginationBeastFormBase
+    {
+        private readonly string[] _cycleMoveIds;
+        private readonly List<string>? _eventLog;
+
+        public override string FormId { get; }
+        public override ImaginationCorridorStyleSpec CorridorStyle { get; }
+
+        public SyntheticProbeForm(
+            string formId,
+            string[] cycleMoveIds,
+            ImaginationCorridorStyleSpec style,
+            List<string>? eventLog = null)
+        {
+            FormId = formId;
+            _cycleMoveIds = cycleMoveIds;
+            CorridorStyle = style;
+            _eventLog = eventLog;
+        }
+
+        public override ImaginationFormMoveSet BuildMoveSet(ThingsImaginationBeast boss)
+        {
+            var moves = new MoveState[_cycleMoveIds.Length];
+            for (int i = 0; i < _cycleMoveIds.Length; i++)
+            {
+                bool isLast = i == _cycleMoveIds.Length - 1;
+                string moveId = _cycleMoveIds[i];
+                moves[i] = new MoveState(
+                    moveId,
+                    async _ =>
+                    {
+                        _eventLog?.Add($"move:{FormId}:{moveId}");
+                        if (isLast)
+                        {
+                            await boss.CompleteCurrentFormCycleAsync(singleFormSurge: 0.72f, waveDurationSeconds: 1.2f);
+                        }
+                    },
+                    isLast ? new BuffIntent() : new SingleAttackIntent(12));
+            }
+
+            return new ImaginationFormMoveSet(FormId, cycleMoves: moves);
+        }
+
+        public override Task OnEnterFormAsync(ImaginationFormTransitionContext context)
+        {
+            _eventLog?.Add($"enter:{FormId}");
+            return Task.CompletedTask;
+        }
+
+        public override Task OnExitFormAsync(ImaginationFormTransitionContext context)
+        {
+            _eventLog?.Add($"exit:{FormId}");
+            return Task.CompletedTask;
+        }
+
+        public override void OnEnterFormSync(ThingsImaginationBeast boss, ThingsFlowingScribblesPower? scribblesPower)
+        {
+            _eventLog?.Add($"sync_enter:{FormId}");
+        }
+    }
+
+    private sealed class LoggingStarryNightWrapper : ImaginationBeastFormBase
+    {
+        private readonly StarryNightImaginationForm _inner = new();
+        private readonly List<string> _eventLog;
+
+        public LoggingStarryNightWrapper(List<string> eventLog) => _eventLog = eventLog;
+
+        public override string FormId => _inner.FormId;
+        public override string DisplayKey => _inner.DisplayKey;
+        public override bool IsOpeningForm => true;
+        public override ImaginationCorridorStyleSpec CorridorStyle => _inner.CorridorStyle;
+
+        public override ImaginationFormMoveSet BuildMoveSet(ThingsImaginationBeast boss) => _inner.BuildMoveSet(boss);
+
+        public override Task OnEnterFormAsync(ImaginationFormTransitionContext context)
+        {
+            _eventLog.Add($"enter:{FormId}");
+            return Task.CompletedTask;
+        }
+
+        public override Task OnExitFormAsync(ImaginationFormTransitionContext context)
+        {
+            _eventLog.Add($"exit:{FormId}");
+            return Task.CompletedTask;
+        }
+    }
+
+    private static ShaderMaterial GetCorridorInteriorMaterial(NJourneyCorridorBackground bg, string context)
+    {
+        var layer00 = bg.GetNodeOrNull<Control>("Layer_00");
+        Assert(layer00 != null, $"{context}: missing Layer_00");
+        TextureRect? interior = null;
+        void Walk(Node n)
+        {
+            if (interior != null)
+                return;
+            if (n is TextureRect tr && tr.Name == "CorridorInterior")
+            {
+                interior = tr;
+                return;
+            }
+            for (int i = 0; i < n.GetChildCount(); i++)
+                Walk(n.GetChild(i));
+        }
+        Walk(layer00!);
+        Assert(interior?.Material is ShaderMaterial, $"{context}: missing CorridorInterior ShaderMaterial");
+        return (ShaderMaterial)interior!.Material!;
+    }
+
+    private async Task VerifyImaginationBeastActions()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "actions");
+        Directory.CreateDirectory(output);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        // 1. ModelDb registration, Boss map icons, Power icon, Status Card portrait, Affliction overlay, Custom Doodle Shader!
+        {
+            var encounter = ModelDb.Encounter<ThingsImaginationBeastBossEncounter>();
+            var beast = ModelDb.Monster<ThingsImaginationBeast>();
+            var power = ModelDb.Power<ThingsFlowingScribblesPower>();
+            var affliction = ModelDb.Affliction<ThingsScribbled>();
+            var collagedAffliction = ModelDb.Affliction<ThingsCollaged>();
+            var doodle = ModelDb.Card<ThingsDoodleCard>();
+
+            Assert(encounter.RoomType == RoomType.Boss, "ThingsImaginationBeastBossEncounter must be RoomType.Boss");
+            Assert(encounter.BossNodePath == "res://images/map/imagination_beast_boss_icon",
+                $"Unexpected BossNodePath: {encounter.BossNodePath}");
+            Assert(ResourceLoader.Exists("res://images/map/imagination_beast_boss_icon.png"), "Missing Boss map icon");
+            Assert(ResourceLoader.Exists("res://images/map/imagination_beast_boss_icon_outline.png"), "Missing Boss map outline");
+            Assert(ResourceLoader.Exists("res://images/ui/run_history/things_imagination_beast_boss_encounter.png"), "Missing run_history icon");
+            Assert(ResourceLoader.Exists("res://images/ui/run_history/things_imagination_beast_boss_encounter_outline.png"), "Missing run_history outline");
+            Assert(ResourceLoader.Exists(power.ResolvedBigIconPath), $"Missing power big icon: {power.ResolvedBigIconPath}");
+            Assert(ResourceLoader.Exists(doodle.PortraitPath), $"Missing doodle card portrait: {doodle.PortraitPath}");
+            Assert(ResourceLoader.Exists(affliction.OverlayPath), $"Missing ThingsScribbled overlay: {affliction.OverlayPath}");
+            Assert(ResourceLoader.Exists(NScribbledCardOverlay.EffectScenePath), $"Missing NScribbledCardOverlay effect: {NScribbledCardOverlay.EffectScenePath}");
+            Assert(ResourceLoader.Exists(collagedAffliction.OverlayPath), $"Missing ThingsCollaged overlay: {collagedAffliction.OverlayPath}");
+            Assert(ResourceLoader.Exists(NCollagedCardOverlay.EffectScenePath), $"Missing NCollagedCardOverlay effect: {NCollagedCardOverlay.EffectScenePath}");
+            Assert(ResourceLoader.Exists(ImaginationCorridorStyleSpec.Collage.CorridorTexPath), "Missing collage_corridor.png");
+            Assert(ResourceLoader.Exists(ImaginationCorridorStyleSpec.Collage.SkyPanoramaTexPath), "Missing collage_sky_panorama.png");
+            Assert(ResourceLoader.Exists(ImaginationCorridorStyleSpec.StarryNight.SpineSkinTexPath!), "Missing StarryNight Spine skin atlas page");
+            Assert(ResourceLoader.Exists(ImaginationCorridorStyleSpec.Collage.SpineSkinTexPath!), "Missing Collage Spine skin atlas page");
+            foreach (string theatreAsset in NCollageTheatreStage.AllTheatreAssetPaths)
+                Assert(ResourceLoader.Exists(theatreAsset), $"Missing Collage theatre cutout asset: {theatreAsset}");
+            Assert(ResourceLoader.Exists("res://shaders/monsters/imagination_beast_doodle.gdshader"), "Missing whale doodle shader");
+            Assert(ResourceLoader.Exists("res://materials/monsters/imagination_beast_doodle.tres"), "Missing whale doodle material");
+            Assert(ResourceLoader.Exists("res://scenes/creature_visuals/imagination_beast.tscn"), "Missing imagination_beast.tscn");
+
+            // Confirm standalone Boss encounter does NOT contaminate vanilla Glory pool
+            var gloryAct = ModelDb.Act<MegaCrit.Sts2.Core.Models.Acts.Glory>();
+            Assert(!gloryAct.AllEncounters.Any(e => e is ThingsImaginationBeastBossEncounter),
+                "ThingsImaginationBeastBossEncounter must remain standalone and not mutate vanilla Glory pool!");
+        }
+
+        // 2. Standalone NJourneyCorridorBackground.SetVanGoghSky(0 / 0.33 / 0.66 / 1.0) shader verification!
+        {
+            const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+            var bgAssets = new BackgroundAssets("things_imagination_beast_boss_encounter", new Rng(1u));
+            var standaloneRoom = new CaveGodProbeRoom();
+            AddChild(standaloneRoom);
+            var standaloneBg = MountEclipseDevourerCorridor(standaloneRoom, bgPath, bgAssets);
+            try
+            {
+                foreach (float p in new[] { 0.0f, 0.33f, 0.66f, 1.0f })
+                {
+                    standaloneBg.SetVanGoghSky(p > 0f, p, surge: p >= 1.0f ? 0.9f : 0f, instant: true, fadeSeconds: 0f);
+                    AssertVanGoghShaderState(standaloneBg, p > 0f, p, $"StandaloneVanGogh({p:F2})");
+                }
+                standaloneBg.SetVanGoghSky(false, 0.0f, surge: 0f, instant: true, fadeSeconds: 0f);
+                standaloneBg.SetVanGoghSky(true, 1.0f, surge: 1.0f, instant: false, fadeSeconds: 1.8f);
+                standaloneBg._Process(0.9);
+                Assert(standaloneBg.VanGoghSkyCurrentProgress > 0.35f && standaloneBg.VanGoghSkyCurrentProgress < 0.99f,
+                    $"Smooth SetVanGoghSky fade did not interpolate cleanly: {standaloneBg.VanGoghSkyCurrentProgress:F3}");
+            }
+            finally
+            {
+                standaloneRoom.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+        }
+
+        var room = new CaveGodProbeRoom();
+        AddChild(room);
+        ActionRoom = room;
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+        const string bossBgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bossBgAssets = new BackgroundAssets("things_imagination_beast_boss_encounter", new Rng(7u));
+        var bg = MountEclipseDevourerCorridor(room, bossBgPath, bossBgAssets);
+
+        var harmony = new Harmony("ThingsImaginationBeast.ActionRegression");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        harmony.Patch(AccessTools.Method(typeof(Cmd), nameof(Cmd.Wait), [typeof(float), typeof(CancellationToken), typeof(bool)]),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionWait)));
+        harmony.Patch(AccessTools.Method(typeof(Cmd), nameof(Cmd.CustomScaledWait)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionScaledWait)));
+        harmony.Patch(AccessTools.Method(typeof(AttackCommand), nameof(AttackCommand.Execute)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(RecordImaginationBeastAttack)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetterReg)
+            harmony.Patch(spGetterReg, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        var results = new List<object>();
+        try
+        {
+            // 3. Full Move Cycle + Spine Event Timing + Progressive Van Gogh Sky (0% -> 33% -> 66% -> 100%) across 1P & 4P!
+            foreach (int count in new[] { 1, 4 })
+            {
+                var (state, beast) = ImaginationBeastScenario(count, ascension: 0, seed: $"imagination-p{count}");
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+                var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                ActionRoom = null;
+                nodes.Add(node);
+                room.AddChild(node);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                var sprite = visuals.GetNode<Node2D>("Visuals");
+                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                ActionSprites = [sprite];
+                var animator = beast.GenerateAnimator(new MegaSprite(sprite));
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+
+                // Verify custom flowing-doodle shader is intact (NOT overwritten by NJourneyCorridorBackground!)
+                bg.RefreshBindingsAndApply();
+                var normalMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                Assert(normalMat != null && normalMat.Shader?.ResourcePath?.EndsWith("imagination_beast_doodle.gdshader") == true,
+                    $"Whale custom doodle shader missing or overwritten! Got: {normalMat?.Shader?.ResourcePath}");
+
+                await beast.BeforeCombatStart();
+                var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>();
+                Assert(scribbles != null && scribbles.PaintStage == 0 && !scribbles.IsStarryMaelstrom,
+                    "Boss must start combat with ThingsFlowingScribblesPower at stage 0 (0%)");
+                AssertVanGoghShaderState(bg, false, 0f, $"Init/{count}P");
+
+                // T1: BRUSH_SWEEP_MOVE -> 0% -> 33%, 2 Sloppy Doodles in Draw, 2 queued Scribbled per player!
+                {
+                    ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("BrushSweepMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
+
+                    Assert(ImaginationAttackCommands == 1 && ImaginationHitTimes.Count == 1, $"BrushSweep/{count}P expected 1 hit");
+                    Assert(ImaginationHitClips[0] == "brush_sweep" && Math.Abs(ImaginationHitTimes[0] - ThingsImaginationBeast.BrushSweepContact) < 0.04,
+                        $"BrushSweep/{count}P hit at {ImaginationHitClips[0]}@{ImaginationHitTimes[0]:F3}; expected brush_sweep@{ThingsImaginationBeast.BrushSweepContact:F3}");
+                    Assert(scribbles!.PaintStage == 1 && MathF.Abs(scribbles.CurrentVanGoghProgress - 0.33f) < 0.01f,
+                        $"BrushSweep/{count}P expected stage 1 (33%), got {scribbles.PaintStage}");
+                    AssertVanGoghShaderState(bg, true, 0.33f, $"T1/{count}P");
+                    foreach (var p in state.Players)
+                    {
+                        int doodles = p.PlayerCombatState!.DrawPile.Cards.Count(c => c is ThingsDoodleCard);
+                        Assert(doodles == 2, $"T1/{count}P expected 2 Sloppy Doodles in Draw Pile, got {doodles}");
+                        Assert(scribbles.GetPendingScribbles(p) == 2, $"T1/{count}P expected 2 pending Scribbles, got {scribbles.GetPendingScribbles(p)}");
+                    }
+                    results.Add(new { count, move = "BrushSweep", stage = scribbles.PaintStage, hit = ImaginationHitTimes.ToArray() });
+                }
+
+                // Player Turn Start: apply ThingsScribbled + scramble cost to 0..2, play 1 scribbled card (washes off!),
+                // leave remaining scribbled card(s) unplayed -> BeforeFlush grants Boss Block per card & Strength once/round!
+                {
+                    await scribbles!.BeforeSideTurnStart(Choice, CombatSide.Player, state.PlayerCreatures, state);
+                    int blockBefore = beast.Creature.Block;
+                    int strBefore = beast.Creature.GetPowerAmount<StrengthPower>();
+                    int totalUnplayedExpected = 0;
+
+                    foreach (var p in state.Players)
+                    {
+                        await CardPileCmd.Draw(Choice, 5, p);
+                        await scribbles.AfterPlayerTurnStartLate(Choice, p);
+                        var afflicted = p.PlayerCombatState!.Hand.Cards.Where(c => c.Affliction is ThingsScribbled).ToList();
+                        Assert(afflicted.Count == 2, $"Player turn start/{count}P expected 2 Scribbled cards, got {afflicted.Count}");
+                        foreach (var c in afflicted)
+                        {
+                            int cost = c.EnergyCost.GetAmountToSpend();
+                            Assert(cost is >= ThingsScribbled.MinScrambledCost and <= ThingsScribbled.MaxScrambledCostInclusive,
+                                $"Scribbled cost out of [1..3]: {cost} on {c.Id}");
+                        }
+
+                        // Simulate playing the first scribbled card -> must wash off ThingsScribbled cleanly!
+                        var played = afflicted[0];
+                        int playedCost = played.EnergyCost.GetAmountToSpend();
+                        var fakePlay = new CardPlay
+                        {
+                            Card = played,
+                            Player = p,
+                            Target = beast.Creature,
+                            ResultPile = PileType.Discard,
+                            Resources = new ResourceInfo { EnergySpent = playedCost, EnergyValue = playedCost, StarsSpent = 0, StarValue = 0 },
+                            IsAutoPlay = false,
+                            PlayIndex = 0,
+                            PlayCount = 1,
+                        };
+                        await scribbles.AfterCardPlayed(Choice, fakePlay);
+                        Assert(played.Affliction == null, "Playing a Scribbled card must wash off ThingsScribbled!");
+
+                        // Leave the 2nd scribbled card unplayed -> BeforeFlush harvests it!
+                        totalUnplayedExpected += 1;
+                        await scribbles.BeforeFlush(Choice, p);
+                        Assert(!p.PlayerCombatState.Hand.Cards.Any(c => c.Affliction is ThingsScribbled),
+                            "BeforeFlush must clear all remaining ThingsScribbled afflictions from Hand!");
+                    }
+
+                    int expectedBlockDelta = totalUnplayedExpected * ThingsFlowingScribblesPower.HarvestBlockPerCard;
+                    Assert(beast.Creature.Block == blockBefore + expectedBlockDelta,
+                        $"BeforeFlush/{count}P expected +{expectedBlockDelta} Block, got +{beast.Creature.Block - blockBefore}");
+                    Assert(beast.Creature.GetPowerAmount<StrengthPower>() == strBefore + ThingsFlowingScribblesPower.HarvestStrengthGain,
+                        $"BeforeFlush/{count}P expected +{ThingsFlowingScribblesPower.HarvestStrengthGain} Strength (capped once/round even in 4P!), got +{beast.Creature.GetPowerAmount<StrengthPower>() - strBefore}");
+                }
+
+                // T2: REWRITE_SURGE_MOVE -> 33% -> 66%, Block + Strength + 2 pending Scribbled
+                {
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("RewriteSurgeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
+                    Assert(scribbles!.PaintStage == 2 && MathF.Abs(scribbles.CurrentVanGoghProgress - 0.66f) < 0.01f,
+                        $"RewriteSurge/{count}P expected stage 2 (66%), got {scribbles.PaintStage}");
+                    AssertVanGoghShaderState(bg, true, 0.66f, $"T2/{count}P");
+                }
+
+                // T3: STAR_TAIL_SLAM_MOVE -> 66% -> 100% boiling Starry Night, 2 hits, 2 Sloppy Doodles in Discard
+                {
+                    ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("StarTailSlamMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
+                    Assert(ImaginationHitTimes.Count == 2, $"StarTailSlam/{count}P expected 2 hits, got {ImaginationHitTimes.Count}");
+                    Assert(scribbles!.PaintStage == 3 && scribbles.IsStarryMaelstrom,
+                        $"StarTailSlam/{count}P expected stage 3 (100% Starry Maelstrom), got {scribbles.PaintStage}");
+                    AssertVanGoghShaderState(bg, true, 1.00f, $"T3/{count}P");
+                }
+
+                // Phase 2 moves: STARRY_DELUGE (1 hit), IMPASTO_TIDE (3 hits + Block), MANIC_DRAFT (Block + Str + Scribbles)
+                {
+                    ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("StarryDelugeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
+                    Assert(ImaginationHitTimes.Count == 1 && ImaginationHitClips[0] == "starry_deluge" &&
+                           Math.Abs(ImaginationHitTimes[0] - ThingsImaginationBeast.StarryDelugeContact) < 0.04,
+                        $"StarryDeluge/{count}P timing mismatch: {string.Join(",", ImaginationHitClips)}@{string.Join(",", ImaginationHitTimes)}");
+
+                    ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("ImpastoTideMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
+                    Assert(ImaginationHitTimes.Count == 3 && ImaginationHitClips.All(c => c == "impasto_tide"),
+                        $"ImpastoTide/{count}P expected 3 impasto_tide hits, got {ImaginationHitTimes.Count}");
+
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("ManicDraftMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
+                    results.Add(new { count, phase2 = "OK", impellerHits = ImaginationHitTimes.ToArray() });
+                }
+
+                // Boss death must restore sky to calm Journey Daylight (VanGoghSkyActive == false, 0%)!
+                ActionRoom = null;
+                nodes.Clear();
+                node.QueueFree();
+                ActionSprites = [];
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                await CreatureCmd.Damage(Choice, beast.Creature, 100000m,
+                    ValueProp.Unpowered | ValueProp.Unblockable, state.Players[0].Creature);
+                Assert(beast.Creature.IsDead, $"Killing Beast of Imagination failed ({count}P)");
+                Assert(!bg.VanGoghSkyActive && MathF.Abs(bg.VanGoghSkyProgress) < 0.01f,
+                    $"Boss death must dissolve Van Gogh sky back to 0%, got active={bg.VanGoghSkyActive} prog={bg.VanGoghSkyProgress:F2}");
+
+                DeactivateSyntheticCombat();
+            }
+
+            // 4. Act 3 A0/A8+/Dread HP Scaling, No Half-HP Surge Buff, Full 3-Turn Opening -> 7-Form Deterministic Sequence & ThingsDoodleCard Checks!
+            {
+                var (state0, beast0) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-a0-hp");
+                await beast0.BeforeCombatStart();
+                Assert(beast0.Creature.MaxHp == 600, $"A0 HP must be 600, got {beast0.Creature.MaxHp}");
+                DeactivateSyntheticCombat();
+
+#if STS2_V114_0
+                {
+                    ActModel[] dreadActs =
+                    [
+                        ModelDb.Act<MegaCrit.Sts2.Core.Models.Acts.Overgrowth>().ToMutable(),
+                        ModelDb.Act<STS2_Things.Acts.ThingsDepths>().ToMutable(),
+                        ModelDb.Act<MegaCrit.Sts2.Core.Models.Acts.Glory>().ToMutable(),
+                    ];
+                    foreach (var (asc, expectedHp) in new[] { (0, 635), (9, 675) })
+                    {
+                        var dPlayers = new List<Player> { Player.CreateForNewRun<Ironclad>(UnlockState.all, 1) };
+                        var dRun = RunState.CreateForNewRun(dPlayers, dreadActs.Select(a => (ActModel)a.MutableClone()).ToList(), Array.Empty<ModifierModel>(), GameMode.Dread, false, asc, $"imagination-dread-a{asc}");
+                        typeof(RunManager).GetProperty("State", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(RunManager.Instance, dRun);
+                        typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(asc));
+                        ProbeRuntimeApi.PrepareSelectors(dRun);
+                        var dRoom = new CombatRoom(ModelDb.Encounter<ThingsImaginationBeastBossEncounter>().ToMutable(), dRun);
+                        dRun.PushRoom(dRoom);
+                        foreach (var pl in dPlayers)
+                        {
+                            pl.ResetCombatState();
+                            dRoom.CombatState.AddPlayer(pl);
+                            pl.PopulateCombatState(pl.RunState.Rng.Shuffle, dRoom.CombatState);
+                        }
+                        var dBeast = Add<ThingsImaginationBeast>(dRoom.CombatState, "imagination_beast");
+                        ActivateSyntheticCombat(dRoom.CombatState);
+                        await dBeast.BeforeCombatStart();
+                        Assert(dBeast.Creature.MaxHp == expectedHp, $"Dread A{asc} HP must be {expectedHp}, got {dBeast.Creature.MaxHp}");
+                        DeactivateSyntheticCombat();
+                    }
+                }
+#endif
+
+                var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 9, seed: "imagination-a9-seq");
+                await beast.BeforeCombatStart();
+                Assert(beast.Creature.MaxHp == 640, $"A8+/A9 HP must be 640, got {beast.Creature.MaxHp}");
+
+                var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                Assert(scribbles.PaintStage == 0, "Starts at stage 0");
+
+                // Deal >50% damage on Turn 1 -> half-HP surge buff is REMOVED, so PaintStage stays 0 and Block stays 0!
+                await CreatureCmd.Damage(Choice, beast.Creature, 340m,
+                    ValueProp.Unpowered | ValueProp.Unblockable, state.Players[0].Creature);
+                Assert(scribbles.PaintStage == 0 && !scribbles.IsStarryMaelstrom,
+                    $"Half-HP damage must not trigger premature paint surge, got stage={scribbles.PaintStage}");
+                Assert(beast.Creature.Block == 0, $"Half-HP damage must not grant surge Block, got {beast.Creature.Block}");
+
+                // Verify clean deterministic 7-form Act 3 cadence:
+                // T1-T3 Starry Night Opening -> immediately enters Round 1 visiting the 6 remaining forms (in GrabBag order) -> Round 2 includes StarryNight cycle [StarryDeluge -> ImpastoTide -> ManicDraft]!
+                var sm = beast.MoveStateMachine!;
+                string[] openingMoves =
+                [
+                    ThingsImaginationBeast.BrushSweepMoveId,
+                    ThingsImaginationBeast.RewriteSurgeMoveId,
+                    ThingsImaginationBeast.StarTailSlamMoveId,
+                ];
+                for (int i = 0; i < openingMoves.Length; i++)
+                {
+                    Assert(beast.NextMove.Id == openingMoves[i],
+                        $"Opening step {i} expected {openingMoves[i]}, got {beast.NextMove.Id}");
+                    sm.OnMovePerformed(beast.NextMove);
+                    beast.RollMove(state.PlayerCreatures);
+                }
+
+                string[] collageMoves = [CollageImaginationForm.ScissorSnipMoveId, CollageImaginationForm.ScrapPatchworkMoveId, CollageImaginationForm.CutoutRebindMoveId];
+                string[] picassoMoves = [PicassoImaginationForm.CubistFacetMoveId, PicassoImaginationForm.PerspectiveCleaveMoveId, PicassoImaginationForm.PrismRefractMoveId];
+                string[] inkwashMoves = [InkWashImaginationForm.InkCalligraphyMoveId, InkWashImaginationForm.WaterfallInkMoveId, InkWashImaginationForm.CloudBlankMoveId];
+                string[] aeroMoves = [AeroImaginationForm.AquaRippleMoveId, AeroImaginationForm.GlassAuroraMoveId, AeroImaginationForm.BubbleCascadeMoveId];
+                string[] maximalistMoves = [MaximalistImaginationForm.GildedMenagerieMoveId, MaximalistImaginationForm.WunderkammerHoardMoveId, MaximalistImaginationForm.KaleidoscopeFinaleMoveId];
+                string[] asciiMoves = [AsciiImaginationForm.AsciiPulseMoveId, AsciiImaginationForm.SyntaxCompileMoveId, AsciiImaginationForm.TerminalOverflowMoveId];
+                string[] starryCycleMoves = [ThingsImaginationBeast.StarryDelugeMoveId, ThingsImaginationBeast.ImpastoTideMoveId, ThingsImaginationBeast.ManicDraftMoveId];
+
+                var seenSecondTierForms = new HashSet<string>();
+                for (int cycle = 0; cycle < 6; cycle++)
+                {
+                    string formId = beast.ActiveFormId;
+                    Assert(formId is CollageImaginationForm.CollageFormId or PicassoImaginationForm.PicassoFormId or InkWashImaginationForm.InkWashFormId or AeroImaginationForm.AeroFormId or MaximalistImaginationForm.MaximalistFormId or AsciiImaginationForm.AsciiFormId,
+                        $"Cycle {cycle + 1} expected Collage, Picasso, InkWash, Aero, Maximalist, or Ascii (not opening replay!), got {formId}");
+                    Assert(seenSecondTierForms.Add(formId), $"7-form GrabBag Round 1 must visit each of the 6 non-opening forms once before refill (duplicate {formId})!");
+                    string[] cycleExpected = formId switch
+                    {
+                        CollageImaginationForm.CollageFormId => collageMoves,
+                        PicassoImaginationForm.PicassoFormId => picassoMoves,
+                        InkWashImaginationForm.InkWashFormId => inkwashMoves,
+                        AeroImaginationForm.AeroFormId => aeroMoves,
+                        MaximalistImaginationForm.MaximalistFormId => maximalistMoves,
+                        _ => asciiMoves,
+                    };
+                    for (int m = 0; m < cycleExpected.Length; m++)
+                    {
+                        Assert(beast.NextMove.Id == cycleExpected[m],
+                            $"Form {formId} move[{m}] expected {cycleExpected[m]}, got {beast.NextMove.Id}");
+                        sm.OnMovePerformed(beast.NextMove);
+                        beast.RollMove(state.PlayerCreatures);
+                    }
+                }
+                Assert(seenSecondTierForms.Count == 6, "Round 1 right after T1-T3 must visit all 6 non-opening forms!");
+
+                // Round 2 (cycles 7..13) refills all 7 forms including starry_night (using its Cycle moves StarryDeluge -> ImpastoTide -> ManicDraft)!
+                bool sawStarryCycleInRound2 = false;
+                for (int cycle = 0; cycle < 7; cycle++)
+                {
+                    string formId = beast.ActiveFormId;
+                    string[] cycleExpected = formId switch
+                    {
+                        StarryNightImaginationForm.StarryNightFormId => starryCycleMoves,
+                        CollageImaginationForm.CollageFormId => collageMoves,
+                        PicassoImaginationForm.PicassoFormId => picassoMoves,
+                        InkWashImaginationForm.InkWashFormId => inkwashMoves,
+                        AeroImaginationForm.AeroFormId => aeroMoves,
+                        MaximalistImaginationForm.MaximalistFormId => maximalistMoves,
+                        _ => asciiMoves,
+                    };
+                    if (formId == StarryNightImaginationForm.StarryNightFormId)
+                        sawStarryCycleInRound2 = true;
+                    for (int m = 0; m < cycleExpected.Length; m++)
+                    {
+                        Assert(beast.NextMove.Id == cycleExpected[m],
+                            $"Round 2 Form {formId} move[{m}] expected {cycleExpected[m]}, got {beast.NextMove.Id}");
+                        sm.OnMovePerformed(beast.NextMove);
+                        beast.RollMove(state.PlayerCreatures);
+                    }
+                }
+                Assert(sawStarryCycleInRound2, "Round 2 GrabBag must revisit starry_night using [StarryDeluge, ImpastoTide, ManicDraft]!");
+
+                // Test ThingsDoodleCard unplayed turn-end spread + whimsical play upside!
+                scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+                Player p1 = state.Players[0];
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>([p1.Creature], PileType.Hand, 1, null);
+                var doodle = p1.PlayerCombatState!.Hand.Cards.OfType<ThingsDoodleCard>().First();
+                int pendingBefore = scribbles.GetPendingScribbles(p1);
+                await (Task)typeof(ThingsDoodleCard).GetMethod("OnTurnEndInHand", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(doodle, [Choice])!;
+                Assert(scribbles.GetPendingScribbles(p1) == pendingBefore + 1,
+                    "Leaving Sloppy Doodle in Hand at Turn End must queue +1 extra Scribbled card next turn!");
+
+                int pBlock0 = p1.Creature.Block;
+                int pHand0 = p1.PlayerCombatState.Hand.Cards.Count;
+                int bHp0 = beast.Creature.CurrentHp;
+                int bBlk0 = beast.Creature.Block;
+                var playArgs = new CardPlay
+                {
+                    Card = doodle,
+                    Player = p1,
+                    Target = null,
+                    ResultPile = PileType.Exhaust,
+                    Resources = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
+                    IsAutoPlay = false,
+                    PlayIndex = 0,
+                    PlayCount = 1,
+                };
+                await (Task)typeof(ThingsDoodleCard).GetMethod("OnPlay", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(doodle, [Choice, playArgs])!;
+                bool anyWhimsicalEffect =
+                    p1.Creature.Block > pBlock0 ||
+                    p1.PlayerCombatState.Hand.Cards.Count > pHand0 ||
+                    beast.Creature.CurrentHp < bHp0 ||
+                    beast.Creature.Block < bBlk0;
+                Assert(anyWhimsicalEffect, "Playing ThingsDoodleCard must trigger one of its 3 whimsical outcomes (Block / Draw / Damage)!");
+
+                DeactivateSyntheticCombat();
+            }
+
+            // 6. Comprehensive ThingsScribbled numeric slash & post-modifier final-value reduction verification!
+            {
+                var (state, beast) = ImaginationBeastScenario(1, ascension: 0, seed: "imagination-scribble-math");
+                await beast.AfterAddedToRoom();
+                var p1 = state.Players[0];
+                var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var pcs = p1.PlayerCombatState!;
+
+                // 6a. Priority selection: cards with >1 positive values must be chosen before 1-only cards!
+                foreach (var existing in pcs.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(existing, PileType.Discard);
+
+                var oneDmgCard = state.CreateCard<StrikeIronclad>(p1);
+                oneDmgCard.DynamicVars.Damage.BaseValue = 1m;
+                var strikeCard = state.CreateCard<StrikeIronclad>(p1);
+                var bashCard = state.CreateCard<Bash>(p1);
+                await CardPileCmd.Add(oneDmgCard, PileType.Hand);
+                await CardPileCmd.Add(strikeCard, PileType.Hand);
+                await CardPileCmd.Add(bashCard, PileType.Hand);
+
+                scribbles.QueuePendingScribbles(p1, 2);
+                await scribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(strikeCard.Affliction is ThingsScribbled && bashCard.Affliction is ThingsScribbled,
+                    "Priority scribble selection must pick >1 numeric cards before 1-only cards!");
+                Assert(oneDmgCard.Affliction == null,
+                    "1-only card should not be picked ahead of >1 numeric cards when pendingCount == 2!");
+
+                // 6b. Post-Strength + Vulnerable final-value damage reduction & exact preview/execution parity!
+                await PowerCmd.Apply<StrengthPower>(Choice, p1.Creature, 4m, p1.Creature, null, silent: true);
+                await PowerCmd.Apply<VulnerablePower>(Choice, beast.Creature, 2m, p1.Creature, null, silent: true);
+                strikeCard.DynamicVars.ClearPreview();
+                strikeCard.UpdateDynamicVarPreview(CardPreviewMode.Normal, beast.Creature, strikeCard.DynamicVars);
+
+                var strikeScribble = (ThingsScribbled)strikeCard.Affliction!;
+                Assert(strikeScribble.TryGetDisplayPair("Damage", out int sOrig, out int sPost),
+                    "Scribbled Strike must expose a (orig, post) display pair for Damage!");
+                Assert(sOrig == 15, $"Strike (+4 Str, Vuln) pre-scribble damage should be 15, got {sOrig}");
+                Assert(sPost is >= 9 and <= 11 && sPost < sOrig,
+                    $"Scribbled Strike post-modifier damage must be ~60%-70% of 15 ([9..11]), got {sPost}");
+                string strikeDesc = strikeCard.GetDescriptionForPile(PileType.Hand, beast.Creature);
+                Assert(strikeDesc.Contains($"[things_sc_old slot=0]{sOrig}[/things_sc_old]") &&
+                       strikeDesc.Contains($"[things_sc_new slot=0]{sPost}[/things_sc_new]"),
+                    $"Scribbled Strike description missing slash BBCode: {strikeDesc}");
+
+                int hpBeforeStrike = beast.Creature.CurrentHp;
+                var strikePlay = new CardPlay
+                {
+                    Card = strikeCard,
+                    Player = p1,
+                    Target = beast.Creature,
+                    ResultPile = PileType.Discard,
+                    Resources = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
+                    IsAutoPlay = false,
+                    PlayIndex = 0,
+                    PlayCount = 1,
+                };
+                await DamageCmd.Attack(strikeCard.DynamicVars.Damage.BaseValue)
+                    .FromCard(strikeCard, strikePlay)
+                    .Targeting(beast.Creature)
+                    .Execute(Choice);
+                int dealt = hpBeforeStrike - beast.Creature.CurrentHp;
+                Assert(dealt == sPost,
+                    $"Actual scribbled Strike damage ({dealt}) must exactly match displayed post-modifier value ({sPost})!");
+
+                // 6c. PowerVar reduction (Bash Vulnerable 2 -> 1) + actual PowerCmd execution!
+                var bashScribble = (ThingsScribbled)bashCard.Affliction!;
+                bashCard.DynamicVars.ClearPreview();
+                bashCard.UpdateDynamicVarPreview(CardPreviewMode.Normal, beast.Creature, bashCard.DynamicVars);
+                Assert(bashScribble.TryGetDisplayPair("VulnerablePower", out int vOrig, out int vPost) &&
+                       vOrig == 2 && vPost == 1,
+                    $"Scribbled Bash Vulnerable must be 2 -> 1, got {vOrig} -> {vPost}");
+                int vulnBefore = beast.Creature.GetPowerAmount<VulnerablePower>();
+                await PowerCmd.Apply<VulnerablePower>(Choice, beast.Creature, bashCard.DynamicVars.Vulnerable.BaseValue, p1.Creature, bashCard, silent: true);
+                Assert(beast.Creature.GetPowerAmount<VulnerablePower>() == vulnBefore + 1,
+                    $"Scribbled Bash must apply exactly 1 Vulnerable (reduced from 2), got +{beast.Creature.GetPowerAmount<VulnerablePower>() - vulnBefore}");
+
+                // 6d. Post-Dexterity final-value Block reduction (Defend 5 + 3 Dex = 8 -> 5..6)!
+                await PowerCmd.Apply<DexterityPower>(Choice, p1.Creature, 3m, p1.Creature, null, silent: true);
+                var defendCard = state.CreateCard<DefendIronclad>(p1);
+                await CardPileCmd.Add(defendCard, PileType.Hand);
+                await CardCmd.AfflictAndPreview<ThingsScribbled>([defendCard], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+                var defendScribble = (ThingsScribbled)defendCard.Affliction!;
+                defendScribble.InitializeScribbledNumbers(defendCard, p1.RunState.Rng.CombatCardSelection);
+                defendCard.DynamicVars.ClearPreview();
+                defendCard.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, defendCard.DynamicVars);
+                Assert(defendScribble.TryGetDisplayPair("Block", out int bOrig, out int bPost) &&
+                       bOrig == 8 && bPost is >= 5 and <= 6,
+                    $"Scribbled Defend (+3 Dex) must be 8 -> 5..6, got {bOrig} -> {bPost}");
+                int pBlkBefore = p1.Creature.Block;
+                var defendPlay = new CardPlay
+                {
+                    Card = defendCard,
+                    Player = p1,
+                    Target = null,
+                    ResultPile = PileType.Discard,
+                    Resources = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
+                    IsAutoPlay = false,
+                    PlayIndex = 0,
+                    PlayCount = 1,
+                };
+                await CreatureCmd.GainBlock(p1.Creature, defendCard.DynamicVars.Block, defendPlay, fast: true);
+                Assert(p1.Creature.Block == pBlkBefore + bPost,
+                    $"Actual scribbled Defend Block (+{p1.Creature.Block - pBlkBefore}) must match displayed {bPost}!");
+
+                // 6e. DirectVar (BattleTrance Cards=3 -> 2) reduction + clean restore on ClearAffliction,
+                //     1-value untouched (PommelStrike Cards=1), and HpLossVar exclusion (Hemokinesis HpLoss=2)!
+                var pommel = state.CreateCard<PommelStrike>(p1);
+                var trance = state.CreateCard<BattleTrance>(p1);
+                var hemo = state.CreateCard<Hemokinesis>(p1);
+                await CardPileCmd.Add(pommel, PileType.Hand);
+                await CardPileCmd.Add(trance, PileType.Hand);
+                await CardPileCmd.Add(hemo, PileType.Hand);
+                await CardCmd.AfflictAndPreview<ThingsScribbled>([pommel, trance, hemo], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+
+                var pommelScribble = (ThingsScribbled)pommel.Affliction!;
+                var tranceScribble = (ThingsScribbled)trance.Affliction!;
+                var hemoScribble = (ThingsScribbled)hemo.Affliction!;
+                pommelScribble.InitializeScribbledNumbers(pommel, p1.RunState.Rng.CombatCardSelection);
+                tranceScribble.InitializeScribbledNumbers(trance, p1.RunState.Rng.CombatCardSelection);
+                hemoScribble.InitializeScribbledNumbers(hemo, p1.RunState.Rng.CombatCardSelection);
+
+                Assert(pommel.DynamicVars.Cards.IntValue == 1 && !pommelScribble.TryGetDisplayPair("Cards", out _, out _),
+                    "PommelStrike Cards=1 must remain 1 and must NOT be slashed!");
+                Assert(pommelScribble.TryGetDisplayPair("Damage", out int pOrig, out int pPost) && pOrig == 13 && pPost < pOrig,
+                    $"PommelStrike (+4 Str) Damage must be slashed from 13, got {pOrig} -> {pPost}");
+
+                bool hasTrancePair = tranceScribble.TryGetDisplayPair("Cards", out int tOrig, out int tPost);
+                Assert(trance.DynamicVars.Cards.IntValue == 2 && hasTrancePair && tOrig == 3 && tPost == 2,
+                    $"BattleTrance Cards=3 must be scribbled to 2, got Base={trance.DynamicVars.Cards.IntValue}, pair={tOrig}->{tPost}");
+                CardCmd.ClearAffliction(trance);
+                Assert(trance.DynamicVars.Cards.IntValue == 3,
+                    $"Clearing ThingsScribbled must restore BattleTrance Cards back to 3, got {trance.DynamicVars.Cards.IntValue}");
+
+                Assert(hemo.DynamicVars.HpLoss.IntValue == 2 && !hemoScribble.TryGetDisplayPair("HpLoss", out _, out _),
+                    "Hemokinesis HpLossVar (negative self-cost) must NOT be reduced or slashed!");
+                Assert(hemoScribble.TryGetDisplayPair("Damage", out int hOrig, out int hPost) && hOrig == 19 && hPost is >= 11 and <= 13,
+                    $"Hemokinesis (+4 Str) Damage must be slashed from 19 -> 11..13, got {hOrig} -> {hPost}");
+
+                // 6f. Exhaustive formula boundary check for ComputeScribbledValue across N = 1..50 and ratios 0.60..0.70!
+                for (int n = 1; n <= 50; n++)
+                {
+                    for (int step = 0; step <= 10; step++)
+                    {
+                        decimal ratio = 0.60m + step * 0.01m;
+                        int val = ThingsScribbled.ComputeScribbledValue(n, ratio);
+                        if (n == 1)
+                            Assert(val == 1, $"N=1 must stay 1, got {val}");
+                        else
+                            Assert(val >= 1 && val <= n - 1, $"N={n} ratio={ratio} out of [1..{n - 1}]: {val}");
+                    }
+                }
+
+                DeactivateSyntheticCombat();
+            }
+
+            // 7. Multi-Form State Machine Architecture, Deterministic Non-Repeating GrabBag & Beast-Centered Radial Wave Scene Swap!
+            {
+                // 7a. Default canonical prototype stays immutable (7 live forms: starry_night + collage + picasso + inkwash + aero + maximalist + ascii) and routers stay out of StateLog/Bestiary
+                var canonicalBeast = ModelDb.Monster<ThingsImaginationBeast>();
+                Assert(canonicalBeast.RegisteredForms.Count == 7 &&
+                       canonicalBeast.RegisteredForms[0].FormId == StarryNightImaginationForm.StarryNightFormId &&
+                       canonicalBeast.RegisteredForms[1].FormId == CollageImaginationForm.CollageFormId &&
+                       canonicalBeast.RegisteredForms[2].FormId == PicassoImaginationForm.PicassoFormId &&
+                       canonicalBeast.RegisteredForms[3].FormId == InkWashImaginationForm.InkWashFormId &&
+                       canonicalBeast.RegisteredForms[4].FormId == AeroImaginationForm.AeroFormId &&
+                       canonicalBeast.RegisteredForms[5].FormId == MaximalistImaginationForm.MaximalistFormId &&
+                       canonicalBeast.RegisteredForms[6].FormId == AsciiImaginationForm.AsciiFormId,
+                    $"Canonical ThingsImaginationBeast must default to 7 forms (starry_night + collage + picasso + inkwash + aero + maximalist + ascii), got {canonicalBeast.RegisteredForms.Count}");
+
+                ImaginationCorridorStyleSpec inkStyle = ImaginationCorridorStyleSpec.StarryNight with
+                {
+                    StyleId = "test_ink_wash",
+                    CorridorTint = new Color(0.92f, 0.90f, 0.84f, 1.0f),
+                    SkyTint = new Color(0.88f, 0.90f, 0.92f, 1.0f),
+                    WaveCrestColor = new Color(0.92f, 0.24f, 0.18f, 1.0f),
+                    WaveGlowColor = new Color(0.18f, 0.20f, 0.24f, 1.0f),
+                    MonsterStyleTint = new Color(0.88f, 0.88f, 0.86f, 1.0f),
+                    FlowSpeedScale = 0.72f,
+                };
+                ImaginationCorridorStyleSpec crayonStyle = ImaginationCorridorStyleSpec.StarryNight with
+                {
+                    StyleId = "test_crayon_sketch",
+                    CorridorTint = new Color(1.06f, 0.92f, 0.82f, 1.0f),
+                    SkyTint = new Color(1.05f, 0.88f, 0.74f, 1.0f),
+                    WaveCrestColor = new Color(1.00f, 0.62f, 0.24f, 1.0f),
+                    WaveGlowColor = new Color(0.32f, 0.82f, 0.96f, 1.0f),
+                    MonsterStyleTint = new Color(1.04f, 0.96f, 0.88f, 1.0f),
+                    FlowSpeedScale = 1.35f,
+                };
+
+                List<string> RunHeadlessMultiFormTrace(string seed, out List<string> formTrace)
+                {
+                    var (mState, mBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: seed);
+                    var forms = new IImaginationBeastForm[]
+                    {
+                        new StarryNightImaginationForm(),
+                        new SyntheticProbeForm("test_ink_wash", ["INK_SLASH_MOVE", "INK_BLOOM_MOVE"], inkStyle),
+                        new SyntheticProbeForm("test_crayon_sketch", ["CRAYON_SCRATCH_MOVE", "CRAYON_DOODLE_MOVE", "CRAYON_ERASE_MOVE"], crayonStyle),
+                    };
+                    mBeast.ConfigureFormsForTest(forms);
+
+                    Assert(mBeast.OpeningFormId == StarryNightImaginationForm.StarryNightFormId,
+                        "Opening form must remain fixed to StarryNight");
+                    Assert(mBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId,
+                        "Initial active form must be StarryNight");
+                    Assert(mBeast.Phase == ImaginationBeastPhase.OpeningPaintOver,
+                        "Must begin in OpeningPaintOver phase");
+
+                    var sm = mBeast.MoveStateMachine!;
+                    Assert(sm.States.ContainsKey(ThingsImaginationBeast.OpeningCompleteRouterId) &&
+                           sm.States.ContainsKey(ThingsImaginationBeast.FormSwitchRouterId),
+                        "Multi-form state machine must register both native router states");
+                    Assert(!sm.States[ThingsImaginationBeast.OpeningCompleteRouterId].ShouldAppearInLogs &&
+                           !sm.States[ThingsImaginationBeast.FormSwitchRouterId].ShouldAppearInLogs,
+                        "Router states must stay hidden from StateLog");
+
+                    var moveSeq = new List<string>();
+                    formTrace = [mBeast.ActiveFormId];
+                    string lastForm = mBeast.ActiveFormId;
+
+                    // Step 32 turns: T1-T3 StarryNight opening (switches out at end of T3!) + Round 1 (other 2 forms) + Rounds 2+ (all 3 forms)!
+                    for (int step = 0; step < 32; step++)
+                    {
+                        moveSeq.Add(mBeast.NextMove.Id);
+                        sm.OnMovePerformed(mBeast.NextMove);
+                        mBeast.RollMove(mState.PlayerCreatures);
+                        if (mBeast.ActiveFormId != lastForm)
+                        {
+                            Assert(mBeast.ActiveFormId != lastForm, "GrabBag must never repeat the same form back-to-back!");
+                            formTrace.Add(mBeast.ActiveFormId);
+                            lastForm = mBeast.ActiveFormId;
+                        }
+                    }
+
+                    // Validate Opening T1-T3 -> switches directly into another registered form on step 3!
+                    string[] expectedPrefix =
+                    [
+                        ThingsImaginationBeast.BrushSweepMoveId,
+                        ThingsImaginationBeast.RewriteSurgeMoveId,
+                        ThingsImaginationBeast.StarTailSlamMoveId,
+                    ];
+                    for (int i = 0; i < expectedPrefix.Length; i++)
+                    {
+                        Assert(moveSeq[i] == expectedPrefix[i],
+                            $"Multi-form prefix[{i}] expected {expectedPrefix[i]}, got {moveSeq[i]}");
+                    }
+
+                    // Validate opening never replays after T1-T3!
+                    for (int i = 3; i < moveSeq.Count; i++)
+                    {
+                        Assert(moveSeq[i] != ThingsImaginationBeast.BrushSweepMoveId &&
+                               moveSeq[i] != ThingsImaginationBeast.RewriteSurgeMoveId &&
+                               moveSeq[i] != ThingsImaginationBeast.StarTailSlamMoveId,
+                            $"Opening move {moveSeq[i]} must never replay after entering FormCycle (step {i})!");
+                    }
+
+                    // Validate fair GrabBag rounds:
+                    // index 0 is opening starry_night; indices [1..2] cover both remaining test forms;
+                    // every subsequent 3-form round [3 + r*3 .. 5 + r*3] visits all 3 forms once with zero back-to-back repeats!
+                    Assert(formTrace.Count >= 9, $"Expected at least 9 visited forms across 32 turns, got {formTrace.Count}");
+                    Assert(formTrace[0] == StarryNightImaginationForm.StarryNightFormId,
+                        $"Initial form must be starry_night, got {formTrace[0]}");
+                    Assert(new HashSet<string>(formTrace.Skip(1).Take(2)).Count == 2 &&
+                           !formTrace.Skip(1).Take(2).Contains(StarryNightImaginationForm.StarryNightFormId),
+                        $"Round 1 right after opening must visit both remaining test forms, got [{string.Join(", ", formTrace.Skip(1).Take(2))}]");
+                    for (int i = 1; i < formTrace.Count; i++)
+                    {
+                        Assert(formTrace[i] != formTrace[i - 1],
+                            $"Back-to-back form repeat at switch {i}: {formTrace[i]}");
+                    }
+                    for (int round = 0; round < 2; round++)
+                    {
+                        var roundForms = new HashSet<string>(formTrace.Skip(3 + round * 3).Take(3));
+                        Assert(roundForms.Count == 3,
+                            $"Shuffle round {round + 2} must visit all 3 distinct forms once, got [{string.Join(", ", formTrace.Skip(3 + round * 3).Take(3))}]");
+                    }
+
+                    DeactivateSyntheticCombat();
+                    return moveSeq;
+                }
+
+                List<string> traceA1 = RunHeadlessMultiFormTrace("imagination-multiform-seed-a", out List<string> formsA1);
+                List<string> traceA2 = RunHeadlessMultiFormTrace("imagination-multiform-seed-a", out List<string> formsA2);
+                Assert(traceA1.SequenceEqual(traceA2) && formsA1.SequenceEqual(formsA2),
+                    "Identical seed must produce 100% deterministic identical multi-form & move sequences!");
+
+                // 7b. Live async move execution + Exit/Enter hook order + Beast-centered radial wave scene replacement!
+                {
+                    var (wState, wBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-wave-live");
+                    var hookLog = new List<string>();
+                    var waveForms = new IImaginationBeastForm[]
+                    {
+                        new LoggingStarryNightWrapper(hookLog),
+                        new SyntheticProbeForm("test_ink_wash", ["INK_SLASH_MOVE", "INK_BLOOM_MOVE"], inkStyle, hookLog),
+                        new SyntheticProbeForm("test_crayon_sketch", ["CRAYON_SCRATCH_MOVE", "CRAYON_DOODLE_MOVE"], crayonStyle, hookLog),
+                    };
+
+                    var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                    typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, wBeast.Creature);
+                    var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                    typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                    node.Position = new Vector2(1290f, 770f);
+                    ActionRoom = null;
+                    nodes.Add(node);
+                    room.AddChild(node);
+                    for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    ActionRoom = room;
+
+                    var sprite = visuals.GetNode<Node2D>("Visuals");
+                    sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                    ActionSprites = [sprite];
+                    var animator = wBeast.GenerateAnimator(new MegaSprite(sprite));
+                    typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+
+                    bg.RefreshBindingsAndApply();
+                    wBeast.ConfigureFormsForTest(waveForms);
+                    await wBeast.BeforeCombatStart();
+
+                    var wScribbles = wBeast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                    var wSm = wBeast.MoveStateMachine!;
+                    var targets = wState.PlayerCreatures.ToArray();
+
+                    // Execute T1-T3 opening -> reaches 100% Starry Night on T3 and immediately triggers 1st radial wave switch out of starry_night!
+                    for (int turn = 0; turn < 2; turn++)
+                    {
+                        ActionClock = 0;
+                        await wBeast.NextMove.PerformMove(targets);
+                        wSm.OnMovePerformed(wBeast.NextMove);
+                        wBeast.RollMove(targets);
+                    }
+                    Assert(!bg.StyleWaveActive && wBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId,
+                        "T1-T2 opening must use progressive paint-over inside starry_night, not radial style wave");
+
+                    ActionClock = 0;
+                    await wBeast.NextMove.PerformMove(targets);
+                    wSm.OnMovePerformed(wBeast.NextMove);
+                    wBeast.RollMove(targets);
+
+                    Assert(wScribbles.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage,
+                        "Opening T1-T3 must reach 100% Starry Night before first form transition");
+                    Assert(wBeast.Phase == ImaginationBeastPhase.FormCycle,
+                        $"After T3 StarTailSlam expected FormCycle phase, got {wBeast.Phase}");
+
+                    string switchedForm = wBeast.ActiveFormId;
+                    Assert(switchedForm is "test_ink_wash" or "test_crayon_sketch",
+                        $"Expected immediate switch out of starry_night right after T3 StarTailSlam, got {switchedForm}");
+                    Assert(wBeast.FormSwitchCount == 1,
+                        $"Expected exactly 1 form switch (no double-draw on RollMove!), got {wBeast.FormSwitchCount}");
+                    Assert(wScribbles.ActiveFormId == switchedForm && wScribbles.FormSwitchCount == 1,
+                        $"FlowingScribblesPower must stay synced to {switchedForm}, got {wScribbles.ActiveFormId} (count={wScribbles.FormSwitchCount})");
+                    Assert(hookLog.Count >= 2 &&
+                           hookLog[0] == "exit:starry_night" &&
+                           hookLog[1] == $"enter:{switchedForm}",
+                        $"Expected exact lifecycle hook order [exit:starry_night, enter:{switchedForm}], got [{string.Join(", ", hookLog)}]");
+
+                    string expectedNextMove = switchedForm == "test_ink_wash" ? "INK_SLASH_MOVE" : "CRAYON_SCRATCH_MOVE";
+                    Assert(wBeast.NextMove.Id == expectedNextMove,
+                        $"RollMove after T3 StarTailSlam must immediately preview {expectedNextMove}, got {wBeast.NextMove.Id}");
+
+                    // Verify one-shot radial wave is active on BOTH corridor and sky shaders, radiating from Beast's center!
+                    ShaderMaterial skyMat = GetCorridorSkyMaterial(bg, "MultiFormWave");
+                    ShaderMaterial corridorMat = GetCorridorInteriorMaterial(bg, "MultiFormWave");
+                    Assert(bg.StyleWaveActive &&
+                           bg.ActiveImaginationStyleId == switchedForm &&
+                           bg.PreviousImaginationStyleId == StarryNightImaginationForm.StarryNightFormId,
+                        $"Expected active radial wave starry_night -> {switchedForm}, got active={bg.StyleWaveActive}, {bg.PreviousImaginationStyleId} -> {bg.ActiveImaginationStyleId}");
+                    Assert(MathF.Abs(corridorMat.GetShaderParameter("style_wave_active").AsSingle() - 1.0f) < 0.01f &&
+                           MathF.Abs(skyMat.GetShaderParameter("style_wave_active").AsSingle() - 1.0f) < 0.01f,
+                        "Both corridor and sky shaders must enable style_wave_active during form switch!");
+                    Assert(bg.StyleWaveOrigin.X > 0.05f && bg.StyleWaveOrigin.X < 0.95f &&
+                           bg.StyleWaveOrigin.Y > 0.08f && bg.StyleWaveOrigin.Y < 0.92f,
+                        $"Invalid radial wave origin UV: {bg.StyleWaveOrigin}");
+
+                    // Advance mid-wave -> progress interpolates smoothly (0.30..0.98)
+                    bg._Process(0.60);
+                    Assert(bg.StyleWaveActive && bg.StyleWaveProgress > 0.30f && bg.StyleWaveProgress < 0.98f,
+                        $"Expected smooth mid-wave progress, got active={bg.StyleWaveActive}, prog={bg.StyleWaveProgress:F3}");
+
+                    // Advance past wave duration -> settles cleanly with style_wave_active == 0 (zero steady-state overhead!)
+                    bg._Process(1.20);
+                    Assert(!bg.StyleWaveActive && MathF.Abs(bg.StyleWaveProgress - 1.0f) < 0.01f &&
+                           bg.PreviousImaginationStyleId == switchedForm,
+                        $"Radial wave must settle cleanly at 1.0, got active={bg.StyleWaveActive}, prog={bg.StyleWaveProgress:F3}");
+                    Assert(corridorMat.GetShaderParameter("style_wave_active").AsSingle() < 0.01f &&
+                           skyMat.GetShaderParameter("style_wave_active").AsSingle() < 0.01f,
+                        "Both corridor and sky shaders must disable style_wave_active once the radial wave completes!");
+
+                    // Verify explicit SwitchToFormAsync channel back to StarryNight (must jump to STARRY_DELUGE, never replay opening!)
+                    bool forcedOk = await wBeast.SwitchToFormAsync(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        triggerRadialWave: true,
+                        forceImmediateMove: true,
+                        waveDurationSeconds: 1.0f);
+                    Assert(forcedOk &&
+                           wBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId &&
+                           wBeast.NextMove.Id == ThingsImaginationBeast.StarryDelugeMoveId &&
+                           bg.StyleWaveActive &&
+                           bg.PreviousImaginationStyleId == switchedForm &&
+                           bg.ActiveImaginationStyleId == StarryNightImaginationForm.StarryNightFormId,
+                        "Explicit SwitchToFormAsync must fire radial wave and jump directly to StarryNight's cycle move!");
+
+                    // Complete StarryNight's 3-move cycle (StarryDeluge -> ImpastoTide -> ManicDraft) -> cleanly switches back out!
+                    bg._Process(1.20);
+                    int switchesBeforeCycle = wBeast.FormSwitchCount;
+                    string[] starryCycleSeq =
+                    [
+                        ThingsImaginationBeast.StarryDelugeMoveId,
+                        ThingsImaginationBeast.ImpastoTideMoveId,
+                        ThingsImaginationBeast.ManicDraftMoveId,
+                    ];
+                    foreach (string expectedMoveId in starryCycleSeq)
+                    {
+                        Assert(wBeast.NextMove.Id == expectedMoveId,
+                            $"StarryNight Round 2+ cycle expected {expectedMoveId}, got {wBeast.NextMove.Id}");
+                        ActionClock = 0;
+                        await wBeast.NextMove.PerformMove(targets);
+                        wSm.OnMovePerformed(wBeast.NextMove);
+                        wBeast.RollMove(targets);
+                    }
+                    Assert(wBeast.FormSwitchCount == switchesBeforeCycle + 1 &&
+                           wBeast.ActiveFormId != StarryNightImaginationForm.StarryNightFormId &&
+                           bg.StyleWaveActive,
+                        $"Completing StarryNight's [StarryDeluge -> ImpastoTide -> ManicDraft] cycle must switch out cleanly, got form={wBeast.ActiveFormId}");
+
+                    // Cleanup live node
+                    ActionRoom = null;
+                    nodes.Clear();
+                    node.QueueFree();
+                    ActionSprites = [];
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    ActionRoom = room;
+                    DeactivateSyntheticCombat();
+                }
+
+                // Confirm canonical prototype remained 100% untouched after test channel usage
+                Assert(canonicalBeast.RegisteredForms.Count == 7,
+                    "ConfigureFormsForTest must never mutate canonical ModelDb prototype!");
+
+                results.Add(new { multiForm = "PASS", formsA1 });
+            }
+
+            // 8. Collage Form (【拼贴形态】) End-to-End Gameplay, Spine Skin, Animated Theatre Stage, & ThingsCollaged Card Overwrite Suite!
+            {
+                var (cState, cBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-collage-e2e");
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, cBeast.Creature);
+                var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                node.Position = new Vector2(1290f, 770f);
+                ActionRoom = null;
+                nodes.Add(node);
+                room.AddChild(node);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                var sprite = visuals.GetNode<Node2D>("Visuals");
+                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                ActionSprites = [sprite];
+                var animator = cBeast.GenerateAnimator(new MegaSprite(sprite));
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+
+                bg.RefreshBindingsAndApply();
+                await cBeast.BeforeCombatStart();
+                var cScribbles = cBeast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var p1 = cState.Players[0];
+                var pcs = p1.PlayerCombatState!;
+
+                // Switch live Boss directly into Collage Form with radial wave -> verify skin, motion_mode, and live theatre stage!
+                bool switched = await cBeast.SwitchToFormAsync(
+                    CollageImaginationForm.CollageFormId,
+                    triggerRadialWave: true,
+                    forceImmediateMove: true,
+                    waveDurationSeconds: 1.0f);
+                Assert(switched && cBeast.ActiveFormId == CollageImaginationForm.CollageFormId,
+                    $"SwitchToFormAsync(collage) failed! Active={cBeast.ActiveFormId}");
+                Assert(cBeast.NextMove.Id == CollageImaginationForm.ScissorSnipMoveId,
+                    $"Collage form first move must be SCISSOR_SNIP_MOVE, got {cBeast.NextMove.Id}");
+                Assert(bg.CollageTheatreStage.IsMounted && bg.CollageTheatreStage.ActivePropCount >= 18,
+                    $"CollageTheatreStage must mount >= 18 animated cutout props, got mounted={bg.CollageTheatreStage.IsMounted}, count={bg.CollageTheatreStage.ActivePropCount}");
+                Assert(node.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName) is { IsCollageAuraActive: true },
+                    "Collage form must mount active NCollageBeastTheatreProps on Boss NCreature!");
+
+                var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                Assert(whaleMat != null && whaleMat.GetShaderParameter("style_motion_mode").AsSingle() > 0.5f,
+                    "Collage form must set style_motion_mode == 1.0 on whale shader!");
+                var bodyMorph = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                Assert(bodyMorph != null && bodyMorph.IsMorphActive,
+                    "Radial form switch to Collage must start inside-out NImaginationBeastFormMorph on Boss!");
+                Assert(whaleMat!.GetShaderParameter("morph_active").AsSingle() > 0.5f &&
+                       whaleMat.GetShaderParameter("prev_skin_has_tex").AsSingle() > 0.5f &&
+                       whaleMat.GetShaderParameter("prev_motion_mode").AsSingle() < 0.5f,
+                    "Entering Collage morph must bind StarryNight previous skin texture and activate inside-out morph!");
+                bodyMorph!.SetProcess(false);
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds * 0.45f);
+                Assert(bodyMorph.IsMorphActive && bodyMorph.MorphProgress > 0.25f && bodyMorph.MorphProgress < 0.75f,
+                    $"Mid-morph expected active progress in (0.25..0.75), got active={bodyMorph.IsMorphActive}, p={bodyMorph.MorphProgress:F3}");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(!bodyMorph.IsMorphActive && whaleMat.GetShaderParameter("morph_active").AsSingle() < 0.01f,
+                    "Completed inside-out body morph must cleanly turn off morph_active!");
+                var corridorMat = GetCorridorInteriorMaterial(bg, "CollageForm");
+                Assert(corridorMat.GetShaderParameter("style_motion_mode").AsSingle() > 0.5f,
+                    "Collage form must set style_motion_mode == 1.0 on corridor shader!");
+
+                // Verify native Spine 4.2 'collage' skin is active on skeleton!
+                var rawSkel = sprite.Call("get_skeleton").AsGodotObject();
+                var rawSkin = rawSkel?.Call("get_skin").AsGodotObject();
+                string activeSkinName = rawSkin?.Call("get_name").AsString() ?? string.Empty;
+                Assert(activeSkinName == "collage",
+                    $"Expected active Spine skin 'collage', got '{activeSkinName}'");
+
+                // Execute Collage Form 3-move cycle: SCISSOR_SNIP -> SCRAP_PATCHWORK -> CUTOUT_REBIND!
+                var cSm = cBeast.MoveStateMachine!;
+                var cTargets = cState.PlayerCreatures.ToArray();
+
+                // Move 1: SCISSOR_SNIP (2 hits + 2 pending Collages)
+                ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                ActionClock = 0;
+                await cBeast.NextMove.PerformMove(cTargets);
+                cSm.OnMovePerformed(cBeast.NextMove);
+                cBeast.RollMove(cTargets);
+                Assert(ImaginationHitTimes.Count == 2, $"SCISSOR_SNIP expected 2 hits, got {ImaginationHitTimes.Count}");
+                Assert(cScribbles.GetPendingCollages(p1) == 2, $"SCISSOR_SNIP expected 2 pending Collages, got {cScribbles.GetPendingCollages(p1)}");
+                Assert(cBeast.NextMove.Id == CollageImaginationForm.ScrapPatchworkMoveId,
+                    $"Expected SCRAP_PATCHWORK_MOVE after SCISSOR_SNIP, got {cBeast.NextMove.Id}");
+
+                // Move 2: SCRAP_PATCHWORK (Block + Strength + 1 Doodle + HeavyScribbleCount pending Collages)
+                int blkBefore = cBeast.Creature.Block;
+                int strBefore = cBeast.Creature.GetPowerAmount<StrengthPower>();
+                int pendingBefore = cScribbles.GetPendingCollages(p1);
+                ActionClock = 0;
+                await cBeast.NextMove.PerformMove(cTargets);
+                cSm.OnMovePerformed(cBeast.NextMove);
+                cBeast.RollMove(cTargets);
+                Assert(cBeast.Creature.Block > blkBefore && cBeast.Creature.GetPowerAmount<StrengthPower>() > strBefore,
+                    "SCRAP_PATCHWORK must grant Boss Block & Strength!");
+                Assert(cScribbles.GetPendingCollages(p1) == pendingBefore + 2,
+                    "SCRAP_PATCHWORK must queue 2 pending Collages at A0!");
+                Assert(cBeast.NextMove.Id == CollageImaginationForm.CutoutRebindMoveId,
+                    $"Expected CUTOUT_REBIND_MOVE after SCRAP_PATCHWORK, got {cBeast.NextMove.Id}");
+
+                // Player turn: apply ThingsCollaged, test cost [0..2], TargetType override, live Dex/Str preview & execution parity,
+                // Power card Discard redirect, and unplayed Turn-End harvest!
+                foreach (var ex in pcs.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(ex, PileType.Discard);
+
+                var strikeForBlock = cState.CreateCard<StrikeIronclad>(p1);
+                var defendForDmg = cState.CreateCard<DefendIronclad>(p1);
+                var inflamePower = cState.CreateCard<Inflame>(p1);
+                var unplayedStrike = cState.CreateCard<StrikeIronclad>(p1);
+                await CardPileCmd.Add(strikeForBlock, PileType.Hand);
+                await CardPileCmd.Add(defendForDmg, PileType.Hand);
+                await CardPileCmd.Add(inflamePower, PileType.Hand);
+                await CardPileCmd.Add(unplayedStrike, PileType.Hand);
+
+                await cScribbles.BeforeSideTurnStart(Choice, CombatSide.Player, cState.PlayerCreatures, cState);
+                await cScribbles.AfterPlayerTurnStartLate(Choice, p1);
+
+                var collagedHand = pcs.Hand.Cards.Where(c => c.Affliction is ThingsCollaged).ToList();
+                Assert(collagedHand.Count == 4, $"Expected 4 Collaged cards in Hand, got {collagedHand.Count}");
+                var firstHandKinds = new HashSet<CollageScrapKind>();
+                foreach (var cc in collagedHand)
+                {
+                    int cost = cc.EnergyCost.GetAmountToSpend();
+                    Assert(cost is >= ThingsCollaged.MinCollageCost and <= ThingsCollaged.MaxCollageCostInclusive,
+                        $"Collaged cost out of [0..2]: {cost} on {cc.Id}");
+                    firstHandKinds.Add(((ThingsCollaged)cc.Affliction!).ScrapKind);
+                }
+                Assert(firstHandKinds.Count == 4,
+                    $"Same-turn Collaged cards must never duplicate scrap kinds! Got {firstHandKinds.Count} distinct out of 4.");
+
+                // Force deterministic scrap kinds on 3 test cards to test exact preview + OnPlayWrapper execution + Power card safety!
+                await PowerCmd.Apply<DexterityPower>(Choice, p1.Creature, 3m, p1.Creature, null, silent: true);
+                await PowerCmd.Apply<StrengthPower>(Choice, p1.Creature, 4m, p1.Creature, null, silent: true);
+
+                CardCmd.ClearAffliction(strikeForBlock);
+                CardCmd.ClearAffliction(defendForDmg);
+                CardCmd.ClearAffliction(inflamePower);
+                await CardCmd.AfflictAndPreview<ThingsCollaged>([strikeForBlock, defendForDmg, inflamePower], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+                strikeForBlock.EnergyCost.SetThisTurnOrUntilPlayed(0);
+                ((ThingsCollaged)strikeForBlock.Affliction!).InitializeCollage(strikeForBlock, new Rng(101u), CollageScrapKind.Block6);
+                defendForDmg.EnergyCost.SetThisTurnOrUntilPlayed(1);
+                ((ThingsCollaged)defendForDmg.Affliction!).InitializeCollage(defendForDmg, new Rng(102u), CollageScrapKind.RandomDamage8);
+                inflamePower.EnergyCost.SetThisTurnOrUntilPlayed(0);
+                ((ThingsCollaged)inflamePower.Affliction!).InitializeCollage(inflamePower, new Rng(103u), CollageScrapKind.Block6);
+
+                // TargetType & Description overrides!
+                Assert(strikeForBlock.TargetType == TargetType.Self,
+                    $"Strike pasted with Block6 must have TargetType.Self, got {strikeForBlock.TargetType}");
+                Assert(defendForDmg.TargetType == TargetType.RandomEnemy,
+                    $"Defend pasted with RandomDamage8 must have TargetType.RandomEnemy, got {defendForDmg.TargetType}");
+                string sBlkDesc = strikeForBlock.GetDescriptionForPile(PileType.Hand);
+                Assert(sBlkDesc.Contains("9"), $"Block6 (+3 Dex) description must preview 9 Block, got: {sBlkDesc}");
+                string dDmgDesc = defendForDmg.GetDescriptionForPile(PileType.Hand);
+                Assert(dDmgDesc.Contains("12"), $"RandomDamage8 (+4 Str) description must preview 12 Damage, got: {dDmgDesc}");
+
+                // Play Strike pasted with Block6 via FULL native CardModel.OnPlayWrapper -> Boss takes 0 dmg, Player gains +9 Block, scrap peels off!
+                int bossHp0 = cBeast.Creature.CurrentHp;
+                int bossBlk0 = cBeast.Creature.Block;
+                int playerBlk0 = p1.Creature.Block;
+                await strikeForBlock.OnPlayWrapper(Choice, null, isAutoPlay: false,
+                    new ResourceInfo { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 },
+                    skipCardPileVisuals: true);
+                Assert(cBeast.Creature.CurrentHp == bossHp0 && cBeast.Creature.Block == bossBlk0,
+                    "Playing a Strike overwritten with Block6 must NOT deal Strike damage!");
+                Assert(p1.Creature.Block == playerBlk0 + 9,
+                    $"Playing Strike overwritten with Block6 (+3 Dex) must grant +9 Block, got +{p1.Creature.Block - playerBlk0}");
+                Assert(strikeForBlock.Affliction == null && strikeForBlock.TargetType == TargetType.AnyEnemy,
+                    "After play, ThingsCollaged must peel off and restore Strike's original TargetType.AnyEnemy!");
+                Assert(strikeForBlock.EnergyCost.GetAmountToSpend() == 1,
+                    $"After peel-off, Strike cost must restore to 1, got {strikeForBlock.EnergyCost.GetAmountToSpend()}");
+
+                // Play Defend pasted with RandomDamage8 via FULL native CardModel.OnPlayWrapper -> Boss loses 12 Block/HP, Player gains 0 Block!
+                int bossTotal0 = cBeast.Creature.CurrentHp + cBeast.Creature.Block;
+                int playerBlk1 = p1.Creature.Block;
+                await defendForDmg.OnPlayWrapper(Choice, null, isAutoPlay: false,
+                    new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
+                    skipCardPileVisuals: true);
+                Assert(p1.Creature.Block == playerBlk1, "Playing Defend overwritten with RandomDamage8 must NOT grant Defend Block!");
+                Assert(bossTotal0 - (cBeast.Creature.CurrentHp + cBeast.Creature.Block) == 12,
+                    $"Playing Defend overwritten with RandomDamage8 (+4 Str) must deal 12 damage, got {bossTotal0 - (cBeast.Creature.CurrentHp + cBeast.Creature.Block)}");
+                Assert(defendForDmg.Affliction == null, "Defend must clear ThingsCollaged after play!");
+
+                // Play Inflame (Power card!) pasted with Block6 -> MUST redirect to Discard Pile (NOT removed from combat!), must NOT grant Inflame Strength!
+                int pStrBeforeInflame = p1.Creature.GetPowerAmount<StrengthPower>();
+                int pBlkBeforeInflame = p1.Creature.Block;
+                await inflamePower.OnPlayWrapper(Choice, null, isAutoPlay: false,
+                    new ResourceInfo { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 },
+                    skipCardPileVisuals: true);
+                Assert(p1.Creature.GetPowerAmount<StrengthPower>() == pStrBeforeInflame,
+                    "Collaged Inflame must NOT execute Inflame's Strength gain!");
+                Assert(p1.Creature.Block == pBlkBeforeInflame + 9,
+                    $"Collaged Inflame (Block6 + 3 Dex) must grant +9 Block, got +{p1.Creature.Block - pBlkBeforeInflame}");
+                Assert(inflamePower.Pile?.Type == PileType.Discard,
+                    $"Collaged Power card must redirect to Discard Pile (never lost from combat!), got pile={inflamePower.Pile?.Type}");
+                Assert(inflamePower.Affliction == null && inflamePower.EnergyCost.GetAmountToSpend() == 1,
+                    "Collaged Power card must peel off cleanly and restore original cost in Discard!");
+
+                // Leave unplayedStrike in Hand -> BeforeFlush harvests Block & Strength and clears ThingsCollaged!
+                int bBlkHarvest0 = cBeast.Creature.Block;
+                int bStrHarvest0 = cBeast.Creature.GetPowerAmount<StrengthPower>();
+                await cScribbles.BeforeFlush(Choice, p1);
+                Assert(unplayedStrike.Affliction == null, "BeforeFlush must clear unplayed ThingsCollaged cards!");
+                Assert(cBeast.Creature.Block == bBlkHarvest0 + ThingsFlowingScribblesPower.HarvestBlockPerCard &&
+                       cBeast.Creature.GetPowerAmount<StrengthPower>() == bStrHarvest0 + ThingsFlowingScribblesPower.HarvestStrengthGain,
+                    "Unplayed ThingsCollaged card at Turn End must feed Beast Block & Strength!");
+
+                // 8b. Anti-Repetition Shuffle Bag Verification:
+                // Full cycle across consecutive turns must visit all 24 distinct CollageScrapKind values before repeating,
+                // never duplicate within the same Hand (including Retained Collaged cards), and avoid refill boundary repeats!
+                {
+                    // Drain the rest of the initial bag (20 remaining after the 4 drawn in firstHandKinds) across 5 turns x 4 cards
+                    var cycleSeen = new HashSet<CollageScrapKind>(firstHandKinds);
+                    CollageScrapKind lastInCycle = default;
+                    for (int turnIdx = 0; turnIdx < 5; turnIdx++)
+                    {
+                        foreach (var ex in pcs.Hand.Cards.ToArray())
+                            await CardPileCmd.Add(ex, PileType.Discard);
+
+                        var batch = new List<CardModel>();
+                        for (int k = 0; k < 4; k++)
+                        {
+                            var card = cState.CreateCard<StrikeIronclad>(p1);
+                            batch.Add(card);
+                            await CardPileCmd.Add(card, PileType.Hand);
+                        }
+
+                        cScribbles.QueuePendingCollages(p1, 4);
+                        await cScribbles.BeforeSideTurnStart(Choice, CombatSide.Player, cState.PlayerCreatures, cState);
+                        await cScribbles.AfterPlayerTurnStartLate(Choice, p1);
+
+                        var turnKinds = new HashSet<CollageScrapKind>();
+                        foreach (var card in batch)
+                        {
+                            Assert(card.Affliction is ThingsCollaged { IsInitialized: true },
+                                $"Shuffle bag turn {turnIdx} card missing initialized ThingsCollaged!");
+                            CollageScrapKind kind = ((ThingsCollaged)card.Affliction!).ScrapKind;
+                            Assert(turnKinds.Add(kind), $"Duplicate CollageScrapKind {kind} in same Hand on turn {turnIdx}!");
+                            Assert(cycleSeen.Add(kind), $"CollageScrapKind {kind} repeated before completing full {ThingsCollaged.ScrapKindCount}-card bag cycle!");
+                            lastInCycle = kind;
+                        }
+                    }
+
+                    Assert(cycleSeen.Count == ThingsCollaged.ScrapKindCount,
+                        $"Full Shuffle Bag cycle must cover all {ThingsCollaged.ScrapKindCount} unique scraps, got {cycleSeen.Count}!");
+
+                    // Retain 2 existing Collaged cards in Hand and add 3 new Collaged cards on the refill turn:
+                    // must produce 5 distinct scrap kinds in Hand AND the first newly refilled draw must not repeat lastInCycle!
+                    var keptTwo = pcs.Hand.Cards.Take(2).ToList();
+                    foreach (var ex in pcs.Hand.Cards.Skip(2).ToArray())
+                        await CardPileCmd.Add(ex, PileType.Discard);
+
+                    var addedThree = new List<CardModel>();
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var card = cState.CreateCard<DefendIronclad>(p1);
+                        addedThree.Add(card);
+                        await CardPileCmd.Add(card, PileType.Hand);
+                    }
+
+                    cScribbles.QueuePendingCollages(p1, 3);
+                    await cScribbles.BeforeSideTurnStart(Choice, CombatSide.Player, cState.PlayerCreatures, cState);
+                    await cScribbles.AfterPlayerTurnStartLate(Choice, p1);
+
+                    var combinedKinds = new HashSet<CollageScrapKind>();
+                    foreach (var hc in pcs.Hand.Cards)
+                    {
+                        if (hc.Affliction is ThingsCollaged { IsInitialized: true } hcCol)
+                        {
+                            Assert(combinedKinds.Add(hcCol.ScrapKind),
+                                $"Refill + Retained Hand produced duplicate CollageScrapKind {hcCol.ScrapKind}!");
+                        }
+                    }
+                    Assert(combinedKinds.Count == 5,
+                        $"Expected 5 distinct CollageScrapKinds across 2 retained + 3 newly pasted cards, got {combinedKinds.Count}");
+
+                    CollageScrapKind firstAfterRefill = ((ThingsCollaged)addedThree[0].Affliction!).ScrapKind;
+                    Assert(firstAfterRefill != lastInCycle,
+                        $"Shuffle Bag refill boundary repeated previous scrap {lastInCycle}!");
+
+                    foreach (var ex in pcs.Hand.Cards.ToArray())
+                        await CardPileCmd.Add(ex, PileType.Discard);
+                }
+
+                // 8c. All 24 CollageScrapKind Live Execution, Formatting, HoverTips, & Target Preview Suite!
+                {
+                    await CreatureCmd.Heal(cBeast.Creature, 400m);
+                    for (int d = 0; d < 12; d++)
+                        await CardPileCmd.Add(cState.CreateCard<StrikeIronclad>(p1), PileType.Draw);
+
+                    for (int k = 0; k < ThingsCollaged.ScrapKindCount; k++)
+                    {
+                        CollageScrapKind kind = (CollageScrapKind)k;
+                        var testCard = cState.CreateCard<StrikeIronclad>(p1);
+                        await CardPileCmd.Add(testCard, PileType.Hand);
+                        await CardCmd.AfflictAndPreview<ThingsCollaged>([testCard], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+                        testCard.EnergyCost.SetThisTurnOrUntilPlayed(0);
+                        var col = (ThingsCollaged)testCard.Affliction!;
+                        col.InitializeCollage(testCard, new Rng((uint)(500 + k)), forcedKind: kind);
+
+                        string plainText = col.GetFormattedScrapDescription(testCard, darkInkStyle: false);
+                        string inkText = col.GetFormattedScrapDescription(testCard, darkInkStyle: true);
+                        Assert(!string.IsNullOrWhiteSpace(plainText) && !plainText.Contains('{') && !plainText.Contains('}'),
+                            $"Scrap {kind} has empty or unresolved placeholder in plain text: '{plainText}'");
+                        Assert(!string.IsNullOrWhiteSpace(inkText) && !inkText.Contains('{') && !inkText.Contains('}'),
+                            $"Scrap {kind} has empty or unresolved placeholder in ink text: '{inkText}'");
+                        Assert(col.HoverTips.Any(), $"Scrap {kind} returned empty HoverTips!");
+
+                        Creature? playTarget = testCard.TargetType == TargetType.AnyEnemy ? cBeast.Creature : null;
+                        int energyBefore = pcs.Energy;
+                        int poisonBefore = cBeast.Creature.GetPowerAmount<PoisonPower>();
+                        int vulnBefore = cBeast.Creature.GetPowerAmount<VulnerablePower>();
+                        int blurBefore = p1.Creature.GetPowerAmount<BlurPower>();
+                        int platingBefore = p1.Creature.GetPowerAmount<PlatingPower>();
+                        int vigorBefore = p1.Creature.GetPowerAmount<VigorPower>();
+                        int thornsBefore = p1.Creature.GetPowerAmount<ThornsPower>();
+                        int artifactBefore = p1.Creature.GetPowerAmount<ArtifactPower>();
+                        int regenBefore = p1.Creature.GetPowerAmount<RegenPower>();
+                        int nextBlkBefore = p1.Creature.GetPowerAmount<BlockNextTurnPower>();
+                        int nextEnergyBefore = p1.Creature.GetPowerAmount<EnergyNextTurnPower>();
+                        int nextDrawBefore = p1.Creature.GetPowerAmount<DrawCardsNextTurnPower>();
+
+                        await testCard.OnPlayWrapper(Choice, playTarget, isAutoPlay: false,
+                            new ResourceInfo { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 },
+                            skipCardPileVisuals: true);
+
+                        Assert(testCard.Affliction == null, $"Scrap {kind} failed to peel off after OnPlayWrapper!");
+
+                        switch (kind)
+                        {
+                            case CollageScrapKind.Damage6Vuln1:
+                                Assert(cBeast.Creature.GetPowerAmount<VulnerablePower>() == vulnBefore + 1, "Damage6Vuln1 must apply 1 Vulnerable!");
+                                break;
+                            case CollageScrapKind.Poison5:
+                                Assert(cBeast.Creature.GetPowerAmount<PoisonPower>() == poisonBefore + 5, "Poison5 must apply 5 Poison!");
+                                break;
+                            case CollageScrapKind.Block5Blur1:
+                                Assert(p1.Creature.GetPowerAmount<BlurPower>() == blurBefore + 1, "Block5Blur1 must apply 1 Blur!");
+                                break;
+                            case CollageScrapKind.Block4NextTurn4:
+                                Assert(p1.Creature.GetPowerAmount<BlockNextTurnPower>() == nextBlkBefore + 4, "Block4NextTurn4 must apply 4 BlockNextTurn!");
+                                break;
+                            case CollageScrapKind.Plating3:
+                                Assert(p1.Creature.GetPowerAmount<PlatingPower>() == platingBefore + 3, "Plating3 must apply 3 Plating!");
+                                break;
+                            case CollageScrapKind.Block3Vigor5:
+                                Assert(p1.Creature.GetPowerAmount<VigorPower>() == vigorBefore + 5, "Block3Vigor5 must apply 5 Vigor!");
+                                break;
+                            case CollageScrapKind.Block4Thorns2:
+                                Assert(p1.Creature.GetPowerAmount<ThornsPower>() == thornsBefore + 2, "Block4Thorns2 must apply 2 Thorns!");
+                                break;
+                            case CollageScrapKind.Block4NextTurnEnergy1:
+                                Assert(p1.Creature.GetPowerAmount<EnergyNextTurnPower>() == nextEnergyBefore + 1, "Block4NextTurnEnergy1 must apply 1 EnergyNextTurn!");
+                                break;
+                            case CollageScrapKind.Energy1NextTurnDraw1:
+                                Assert(pcs.Energy == energyBefore + 1 && p1.Creature.GetPowerAmount<DrawCardsNextTurnPower>() == nextDrawBefore + 1,
+                                    "Energy1NextTurnDraw1 must grant +1 Energy and 1 DrawCardsNextTurn!");
+                                break;
+                            case CollageScrapKind.Artifact1Draw1:
+                                Assert(p1.Creature.GetPowerAmount<ArtifactPower>() == artifactBefore + 1, "Artifact1Draw1 must apply 1 Artifact!");
+                                break;
+                            case CollageScrapKind.Block3Regen2:
+                                Assert(p1.Creature.GetPowerAmount<RegenPower>() == regenBefore + 2, "Block3Regen2 must apply 2 Regen!");
+                                break;
+                        }
+                    }
+
+                    // Verify AnyEnemy target-specific live preview (Vulnerable target scales Damage6Vuln1 preview!)
+                    if (cBeast.Creature.GetPowerAmount<VulnerablePower>() <= 0)
+                        await PowerCmd.Apply<VulnerablePower>(Choice, cBeast.Creature, 1m, p1.Creature, null, silent: true);
+                    var previewCard = cState.CreateCard<DefendIronclad>(p1);
+                    await CardPileCmd.Add(previewCard, PileType.Hand);
+                    await CardCmd.AfflictAndPreview<ThingsCollaged>([previewCard], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+                    ((ThingsCollaged)previewCard.Affliction!).InitializeCollage(previewCard, new Rng(999u), CollageScrapKind.Damage6Vuln1);
+                    string noTargetDesc = previewCard.GetDescriptionForPile(PileType.Hand, null);
+                    string vulnTargetDesc = previewCard.GetDescriptionForPile(PileType.Hand, cBeast.Creature);
+                    Assert(noTargetDesc != vulnTargetDesc,
+                        $"AnyEnemy Collage scrap must live-scale preview against Vulnerable target! noTarget='{noTargetDesc}', vulnTarget='{vulnTargetDesc}'");
+                    CardCmd.ClearAffliction(previewCard);
+                }
+
+                // Move 3: CUTOUT_REBIND -> heavy damage + Block BEFORE radial wave switches out of Collage!
+                if (p1.Creature.Block > 0)
+                    await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
+                if (cBeast.Creature.HasPower<WeakPower>())
+                    await PowerCmd.Remove<WeakPower>(cBeast.Creature);
+                int hpBeforeC3 = p1.Creature.CurrentHp;
+                int blkBeforeC3 = cBeast.Creature.Block;
+                int strBeforeC3 = cBeast.Creature.GetPowerAmount<StrengthPower>();
+                ActionClock = 0;
+                await cBeast.NextMove.PerformMove(cTargets);
+                cSm.OnMovePerformed(cBeast.NextMove);
+                cBeast.RollMove(cTargets);
+                Assert(hpBeforeC3 - p1.Creature.CurrentHp == CollageImaginationForm.CutoutRebindDamage + strBeforeC3,
+                    $"CUTOUT_REBIND must land {CollageImaginationForm.CutoutRebindDamage + strBeforeC3} dmg before morphing out, dealt {hpBeforeC3 - p1.Creature.CurrentHp}");
+                Assert(cBeast.Creature.Block - blkBeforeC3 == CollageImaginationForm.CutoutRebindBlock,
+                    $"CUTOUT_REBIND must grant +{CollageImaginationForm.CutoutRebindBlock} Block before morphing out, gained {cBeast.Creature.Block - blkBeforeC3}");
+                bool switchedToStarry = cBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId &&
+                    cBeast.NextMove.Id == ThingsImaginationBeast.StarryDelugeMoveId;
+                bool switchedToPicasso = cBeast.ActiveFormId == PicassoImaginationForm.PicassoFormId &&
+                    cBeast.NextMove.Id == PicassoImaginationForm.CubistFacetMoveId;
+                bool switchedToInkWash = cBeast.ActiveFormId == InkWashImaginationForm.InkWashFormId &&
+                    cBeast.NextMove.Id == InkWashImaginationForm.InkCalligraphyMoveId;
+                bool switchedToAero = cBeast.ActiveFormId == AeroImaginationForm.AeroFormId &&
+                    cBeast.NextMove.Id == AeroImaginationForm.AquaRippleMoveId;
+                bool switchedToMaximalist = cBeast.ActiveFormId == MaximalistImaginationForm.MaximalistFormId &&
+                    cBeast.NextMove.Id == MaximalistImaginationForm.GildedMenagerieMoveId;
+                bool switchedToAscii = cBeast.ActiveFormId == AsciiImaginationForm.AsciiFormId &&
+                    cBeast.NextMove.Id == AsciiImaginationForm.AsciiPulseMoveId;
+                Assert(switchedToStarry || switchedToPicasso || switchedToInkWash || switchedToAero || switchedToMaximalist || switchedToAscii,
+                    $"CUTOUT_REBIND must switch cleanly out of Collage to StarryNight, Picasso, InkWash, Aero, Maximalist, or Ascii, got form={cBeast.ActiveFormId}, next={cBeast.NextMove.Id}");
+                Assert(bg.StyleWaveActive && bg.ActiveImaginationStyleId == cBeast.ActiveFormId,
+                    "CUTOUT_REBIND must fire radial wave transitioning out of Collage!");
+                Assert(bodyMorph != null && bodyMorph.IsMorphActive &&
+                       whaleMat!.GetShaderParameter("morph_active").AsSingle() > 0.5f &&
+                       ImaginationCorridorStyleSpec.IsCollageMotionMode(whaleMat.GetShaderParameter("prev_motion_mode").AsSingle()) &&
+                       !ImaginationCorridorStyleSpec.IsCollageMotionMode(whaleMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "CUTOUT_REBIND must trigger reverse inside-out body morph out of Collage!");
+                bodyMorph!.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(!bodyMorph.IsMorphActive && whaleMat.GetShaderParameter("morph_active").AsSingle() < 0.01f,
+                    "Reverse inside-out body morph must cleanly complete!");
+
+                ActionRoom = null;
+                nodes.Clear();
+                node.QueueFree();
+                ActionSprites = [];
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+                DeactivateSyntheticCombat();
+                results.Add(new { collageForm = "PASS" });
+            }
+
+            // 9. Picasso Cubism Form (【立体主义形态】) End-to-End Gameplay, Spine Skin, Animated Stage & ThingsDeconstructed Split-Card Suite!
+            {
+                var (pState, pBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-picasso-e2e");
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, pBeast.Creature);
+                var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                node.Position = new Vector2(1290f, 770f);
+                ActionRoom = null;
+                nodes.Add(node);
+                room.AddChild(node);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                var sprite = visuals.GetNode<Node2D>("Visuals");
+                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                ActionSprites = [sprite];
+                var animator = pBeast.GenerateAnimator(new MegaSprite(sprite));
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+
+                bg.RefreshBindingsAndApply();
+                await pBeast.BeforeCombatStart();
+                var pScribbles = pBeast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var pSm = pBeast.MoveStateMachine!;
+                var p1 = pState.Players[0];
+                var pTargets = pState.PlayerCreatures.ToArray();
+
+                // Switch Starry Night -> Picasso Cubism Form with inside-out morph & prismatic wave!
+                bool swPicasso = await pBeast.SwitchToFormAsync(
+                    PicassoImaginationForm.PicassoFormId,
+                    triggerRadialWave: true,
+                    forceImmediateMove: true,
+                    waveDurationSeconds: 1.0f);
+                Assert(swPicasso &&
+                       pBeast.ActiveFormId == PicassoImaginationForm.PicassoFormId &&
+                       pBeast.NextMove.Id == PicassoImaginationForm.CubistFacetMoveId,
+                    $"Expected immediate switch into PicassoForm/CUBIST_FACET, got form={pBeast.ActiveFormId}, next={pBeast.NextMove.Id}");
+
+                var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+                string skinName = skeleton.Call("get_skin").AsGodotObject()!.Call("get_name").AsString();
+                Assert(skinName == "picasso", $"Expected native Spine 'picasso' skin, got '{skinName}'");
+
+                var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                Assert(whaleMat != null && ImaginationCorridorStyleSpec.IsPicassoMotionMode(whaleMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "PicassoForm must set whale shader style_motion_mode == 2.0!");
+
+                var bodyMorph = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                Assert(bodyMorph != null && bodyMorph.IsMorphActive &&
+                       whaleMat!.GetShaderParameter("morph_active").AsSingle() > 0.5f &&
+                       whaleMat.GetShaderParameter("prev_skin_has_tex").AsSingle() > 0.5f &&
+                       whaleMat.GetShaderParameter("prev_motion_mode").AsSingle() < 0.5f,
+                    "Starry Night -> Picasso switch must drive inside-out body morph!");
+                bodyMorph!.StepDeterministic(bodyMorph.DurationSeconds * 0.5f);
+                Assert(bodyMorph.IsMorphActive && bodyMorph.MorphProgress > 0.25f && bodyMorph.MorphProgress < 0.85f,
+                    $"Expected mid-morph progress, got {bodyMorph.MorphProgress:F3}");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(!bodyMorph.IsMorphActive && whaleMat!.GetShaderParameter("morph_active").AsSingle() < 0.01f,
+                    "Picasso inside-out body morph must settle cleanly!");
+
+                bg._Process(1.2);
+                Assert(bg.PicassoTheatreStage.IsMounted && bg.PicassoTheatreStage.ActivePropCount >= 12 && bg.PicassoTheatreStage.WaveRiderCount >= 16,
+                    $"Picasso theatre stage must mount props & prismatic wave riders, got props={bg.PicassoTheatreStage.ActivePropCount}, riders={bg.PicassoTheatreStage.WaveRiderCount}");
+                var bossPicassoProps = node.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName);
+                Assert(bossPicassoProps != null && bossPicassoProps.IsPicassoAuraActive,
+                    "Boss must mount active NPicassoBeastTheatreProps while in Picasso Form!");
+                var bossStarryAura = node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName);
+                Assert(bossStarryAura == null || !bossStarryAura.IsStarryAuraActive,
+                    "NStarryBeastAuraProps must deactivate while in Picasso Form!");
+
+                // Verify style-matched hurt splash runs cleanly without altering PaintStage or Block
+                int stageBeforeHurt = pScribbles.PaintStage;
+                int blockBeforeHurt = pBeast.Creature.Block;
+                await pBeast.AfterCurrentHpChanged(pBeast.Creature, -12m);
+                Assert(pScribbles.PaintStage == stageBeforeHurt && pBeast.Creature.Block == blockBeforeHurt,
+                    "AfterCurrentHpChanged hurt VFX must never mutate PaintStage or Block!");
+
+                // Move 1: CUBIST_FACET -> Block + Strength + 1 Doodle + queues CubistFacetDeconstructCount Deconstruction -> transitions to PERSPECTIVE_CLEAVE!
+                int blockBefore1 = pBeast.Creature.Block;
+                int strBefore1 = pBeast.Creature.GetPowerAmount<StrengthPower>();
+                ActionClock = 0;
+                await pBeast.NextMove.PerformMove(pTargets);
+                pSm.OnMovePerformed(pBeast.NextMove);
+                pBeast.RollMove(pTargets);
+                Assert(pBeast.Creature.Block == blockBefore1 + PicassoImaginationForm.CubistFacetBlock &&
+                       pBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore1 + PicassoImaginationForm.CubistFacetStrength &&
+                       pScribbles.GetPendingDeconstructions(p1) == PicassoImaginationForm.CubistFacetDeconstructCount &&
+                       pBeast.NextMove.Id == PicassoImaginationForm.PerspectiveCleaveMoveId,
+                    $"CUBIST_FACET expected +{PicassoImaginationForm.CubistFacetBlock} Blk, +{PicassoImaginationForm.CubistFacetStrength} Str, pending={PicassoImaginationForm.CubistFacetDeconstructCount}, next=PERSPECTIVE_CLEAVE; got blk={pBeast.Creature.Block - blockBefore1}, str={pBeast.Creature.GetPowerAmount<StrengthPower>() - strBefore1}, pending={pScribbles.GetPendingDeconstructions(p1)}, next={pBeast.NextMove.Id}");
+
+                // Clear Boss Block before 9a so restored original Bash+ damages Boss HP directly for HP assertion.
+                if (pBeast.Creature.Block > 0)
+                    await CreatureCmd.LoseBlock(Choice, pBeast.Creature, pBeast.Creature.Block, null);
+
+                // 9a. Full ThingsDeconstructed split -> Retain -> zero-effect play -> exact original Bash+ restored to Hand!
+                var pcs = p1.PlayerCombatState!;
+                foreach (var hc in pcs.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(hc, PileType.Discard);
+                int exhaustBefore = pcs.ExhaustPile.Cards.Count;
+
+                var originalBash = pState.CreateCard<Bash>(p1);
+                CardCmd.Upgrade(originalBash);
+                Assert(originalBash.IsUpgraded, "Test Bash must start upgraded!");
+                await CardPileCmd.Add(originalBash, PileType.Hand);
+
+                await pScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(pcs.ExhaustPile.Cards.Count == exhaustBefore,
+                    "Splitting a card via ThingsDeconstructed must NEVER trigger Exhaust!");
+                Assert(!pcs.Hand.Cards.Contains(originalBash),
+                    "Original Bash+ must be temporarily removed from Hand while split!");
+                Assert(pcs.Hand.Cards.Count == 2 && pScribbles.ActiveDeconstructedPairs.Count == 1,
+                    $"Expected exactly 2 paired fragments in Hand, got hand={pcs.Hand.Cards.Count}, pairs={pScribbles.ActiveDeconstructedPairs.Count}");
+
+                var portraitHalf = pcs.Hand.Cards.Single(c => c.Affliction is ThingsDeconstructed { FragmentKind: DeconstructedFragmentKind.Portrait });
+                var descHalf = pcs.Hand.Cards.Single(c => c.Affliction is ThingsDeconstructed { FragmentKind: DeconstructedFragmentKind.Description });
+
+                Assert(portraitHalf.EnergyCost.GetWithModifiers(CostModifiers.All) == 1 &&
+                       descHalf.EnergyCost.GetWithModifiers(CostModifiers.All) == 1,
+                    "Both Deconstructed fragments must cost 1 Energy!");
+                Assert(portraitHalf.Keywords.Contains(CardKeyword.Retain) && descHalf.Keywords.Contains(CardKeyword.Retain),
+                    "Both Deconstructed fragments must carry native CardKeyword.Retain!");
+                Assert(portraitHalf.TargetType == TargetType.Self && descHalf.TargetType == TargetType.Self,
+                    "Both Deconstructed fragments must override TargetType to Self!");
+
+                // Play Portrait Half -> ZERO damage, ZERO Vulnerable, vanishes cleanly to PileType.None (NOT Exhaust!), original NOT yet back!
+                pcs.Energy = 6;
+                var oneEnergyRes = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 };
+                var twoEnergyRes = new ResourceInfo { EnergySpent = 2, EnergyValue = 2, StarsSpent = 0, StarValue = 0 };
+                int bossHpBeforeHalf1 = pBeast.Creature.CurrentHp;
+                await portraitHalf.OnPlayWrapper(Choice, pBeast.Creature, isAutoPlay: false, oneEnergyRes, skipCardPileVisuals: true);
+                Assert(pBeast.Creature.CurrentHp == bossHpBeforeHalf1 && pBeast.Creature.GetPower<VulnerablePower>() == null,
+                    "Playing Portrait Half must produce ZERO damage and ZERO Vulnerable!");
+                Assert(portraitHalf.Pile == null && pcs.ExhaustPile.Cards.Count == exhaustBefore,
+                    "Played Portrait Half must vanish cleanly without entering Discard or Exhaust!");
+                Assert(!pcs.Hand.Cards.Contains(originalBash) && pcs.Hand.Cards.Contains(descHalf),
+                    "Original Bash+ must NOT restore until BOTH halves are played!");
+
+                // Turn End (BeforeFlush) must NOT strip or harvest ThingsDeconstructed on the retained Description Half!
+                int bossBlockBeforeFlush = pBeast.Creature.Block;
+                await pScribbles.BeforeFlush(Choice, p1);
+                Assert(pBeast.Creature.Block == bossBlockBeforeFlush &&
+                       descHalf.Affliction is ThingsDeconstructed { IsInitialized: true } &&
+                       pcs.Hand.Cards.Contains(descHalf),
+                    "Turn End must NOT harvest or clear ThingsDeconstructed from retained fragments!");
+
+                // Play Description Half -> ZERO effect, AND exact original Bash+ snaps back into Hand!
+                await descHalf.OnPlayWrapper(Choice, pBeast.Creature, isAutoPlay: false, oneEnergyRes, skipCardPileVisuals: true);
+                Assert(pBeast.Creature.CurrentHp == bossHpBeforeHalf1 && pBeast.Creature.GetPower<VulnerablePower>() == null,
+                    "Playing Description Half must produce ZERO damage and ZERO Vulnerable!");
+                Assert(descHalf.Pile == null && pcs.ExhaustPile.Cards.Count == exhaustBefore,
+                    "Played Description Half must vanish cleanly without entering Discard or Exhaust!");
+                Assert(pcs.Hand.Cards.Contains(originalBash) && originalBash.IsUpgraded && !originalBash.HasBeenRemovedFromState &&
+                       pScribbles.ActiveDeconstructedPairs.Count == 0,
+                    "After BOTH halves are played, the EXACT original upgraded Bash+ must immediately restore to Hand!");
+
+                // Playing restored original Bash+ works 100% natively (deals upgraded Bash+ damage + applies Vulnerable)!
+                await originalBash.OnPlayWrapper(Choice, pBeast.Creature, isAutoPlay: false, twoEnergyRes, skipCardPileVisuals: true);
+                Assert(pBeast.Creature.CurrentHp < bossHpBeforeHalf1 && pBeast.Creature.GetPower<VulnerablePower>() != null,
+                    "Restored original Bash+ must deal full damage and apply Vulnerable when played!");
+
+                // 9b. Conditional-playability card (Clash) + Exhaust-rescue safety check!
+                var clashCard = pState.CreateCard<Clash>(p1);
+                var defendCard = pState.CreateCard<DefendIronclad>(p1);
+                await CardPileCmd.Add(clashCard, PileType.Hand);
+                await CardPileCmd.Add(defendCard, PileType.Hand);
+                var clashPair = await pScribbles.DeconstructCardInHandAsync(p1, clashCard);
+                Assert(clashPair != null && clashPair.PortraitHalf.CanPlay(out _, out _) && clashPair.DescriptionHalf.CanPlay(out _, out _),
+                    "Deconstructed fragments of Clash must remain playable even while a Skill (Defend) is in Hand!");
+                // Exhausting 1 fragment must rescue original Clash to Discard & silently clean up its sibling!
+                await CardCmd.Exhaust(Choice, clashPair!.PortraitHalf, causedByEthereal: false, skipVisuals: true);
+                Assert(pcs.DiscardPile.Cards.Contains(clashCard) && clashPair.DescriptionHalf.Pile == null && pScribbles.ActiveDeconstructedPairs.Count == 0,
+                    "Exhausting a Deconstructed fragment must cleanly rescue the original card to Discard and remove its sibling!");
+
+                // Move 2: PERSPECTIVE_CLEAVE -> 3-hit attack (impasto_tide) + queues 1 Deconstruction -> transitions to PRISM_REFRACT!
+                ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                int hpBefore2 = p1.Creature.CurrentHp;
+                int strBefore2 = pBeast.Creature.GetPowerAmount<StrengthPower>();
+                int pendingBefore2 = pScribbles.GetPendingDeconstructions(p1);
+                ActionClock = 0;
+                await pBeast.NextMove.PerformMove(pTargets);
+                pSm.OnMovePerformed(pBeast.NextMove);
+                pBeast.RollMove(pTargets);
+                int cleaveHits = ThingsImaginationBeast.ImpastoTideContacts.Length;
+                int expectedCleaveDmg = (PicassoImaginationForm.PerspectiveCleaveDamage + strBefore2) * cleaveHits;
+                Assert(ImaginationHitTimes.Count == cleaveHits && ImaginationHitClips.All(c => c == "impasto_tide"),
+                    $"PERSPECTIVE_CLEAVE expected {cleaveHits} impasto_tide hits, got {ImaginationHitTimes.Count} ({string.Join(",", ImaginationHitClips)})");
+                Assert(p1.Creature.CurrentHp == hpBefore2 - expectedCleaveDmg,
+                    $"PERSPECTIVE_CLEAVE expected {expectedCleaveDmg} dmg, took {hpBefore2 - p1.Creature.CurrentHp}");
+                Assert(pScribbles.GetPendingDeconstructions(p1) == pendingBefore2 + 1 &&
+                       pBeast.NextMove.Id == PicassoImaginationForm.PrismRefractMoveId,
+                    $"PERSPECTIVE_CLEAVE must queue +1 Deconstruction and transition to PRISM_REFRACT (got next={pBeast.NextMove.Id})!");
+
+                // Move 3: PRISM_REFRACT -> heavy hit + Block MUST land BEFORE inside-out prismatic morph out of Picasso!
+                int hpBefore3 = p1.Creature.CurrentHp;
+                int blkBefore3 = pBeast.Creature.Block;
+                int strBefore3 = pBeast.Creature.GetPowerAmount<StrengthPower>();
+                ActionClock = 0;
+                await pBeast.NextMove.PerformMove(pTargets);
+                pSm.OnMovePerformed(pBeast.NextMove);
+                pBeast.RollMove(pTargets);
+                Assert(hpBefore3 - p1.Creature.CurrentHp == PicassoImaginationForm.PrismRefractDamage + strBefore3,
+                    $"PRISM_REFRACT must land {PicassoImaginationForm.PrismRefractDamage + strBefore3} dmg before morphing out, dealt {hpBefore3 - p1.Creature.CurrentHp}");
+                Assert(pBeast.Creature.Block - blkBefore3 == PicassoImaginationForm.PrismRefractBlock,
+                    $"PRISM_REFRACT must grant +{PicassoImaginationForm.PrismRefractBlock} Block before morphing out, gained {pBeast.Creature.Block - blkBefore3}");
+                Assert(pBeast.ActiveFormId != PicassoImaginationForm.PicassoFormId &&
+                       bg.StyleWaveActive && bg.ActiveImaginationStyleId == pBeast.ActiveFormId,
+                    $"PRISM_REFRACT must switch out of Picasso via radial wave, got form={pBeast.ActiveFormId}");
+                Assert(bodyMorph.IsMorphActive &&
+                       ImaginationCorridorStyleSpec.IsPicassoMotionMode(whaleMat!.GetShaderParameter("prev_motion_mode").AsSingle()) &&
+                       !ImaginationCorridorStyleSpec.IsPicassoMotionMode(whaleMat!.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "PRISM_REFRACT must drive reverse inside-out body morph out of Picasso!");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+
+                // 9c. Boss death safety: with another enemy keeping combat live, killing Boss cleanly removes surviving fragments & restores original card to Hand!
+                var bystander = pState.CreateCreature(ModelDb.Monster<ThingsLanternFish>().ToMutable(), CombatSide.Enemy, null);
+                pState.AddCreature(bystander);
+                var inflameCard = pState.CreateCard<Inflame>(p1);
+                await CardPileCmd.Add(inflameCard, PileType.Hand);
+                var deathPair = await pScribbles.DeconstructCardInHandAsync(p1, inflameCard);
+                Assert(deathPair != null && !pcs.Hand.Cards.Contains(inflameCard), "Inflame should be split before Boss death test");
+                await CreatureCmd.Kill(pBeast.Creature);
+                Assert(pcs.Hand.Cards.Contains(inflameCard) &&
+                       deathPair!.PortraitHalf.Pile == null &&
+                       deathPair.DescriptionHalf.Pile == null &&
+                       pScribbles.ActiveDeconstructedPairs.Count == 0,
+                    "Killing Beast of Imagination must remove all surviving Deconstructed fragments and restore the original card!");
+
+                ActionRoom = null;
+                nodes.Clear();
+                node.QueueFree();
+                ActionSprites = [];
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+                DeactivateSyntheticCombat();
+                results.Add(new { picassoForm = "PASS" });
+            }
+
+            // 10. Song-Yuan Splash-Ink Form (【水墨写意形态】) End-to-End Gameplay, Spine Skin, Animated Stage & ThingsBlankSpace (【留白】) Suite!
+            {
+                var (iState, iBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-inkwash-e2e");
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, iBeast.Creature);
+                var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                node.Position = new Vector2(1290f, 770f);
+                ActionRoom = null;
+                nodes.Add(node);
+                room.AddChild(node);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                var sprite = visuals.GetNode<Node2D>("Visuals");
+                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                ActionSprites = [sprite];
+                var animator = iBeast.GenerateAnimator(new MegaSprite(sprite));
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+
+                bg.RefreshBindingsAndApply();
+                await iBeast.BeforeCombatStart();
+                var iScribbles = iBeast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var iSm = iBeast.MoveStateMachine!;
+                var p1 = iState.Players[0];
+                var iTargets = iState.PlayerCreatures.ToArray();
+
+                // Switch Starry Night -> Song-Yuan InkWash Form with inside-out capillary morph & wave!
+                bool swInk = await iBeast.SwitchToFormAsync(
+                    InkWashImaginationForm.InkWashFormId,
+                    triggerRadialWave: true,
+                    forceImmediateMove: true,
+                    waveDurationSeconds: 1.0f);
+                Assert(swInk &&
+                       iBeast.ActiveFormId == InkWashImaginationForm.InkWashFormId &&
+                       iBeast.NextMove.Id == InkWashImaginationForm.InkCalligraphyMoveId,
+                    $"Expected immediate switch into InkWashForm/INK_CALLIGRAPHY, got form={iBeast.ActiveFormId}, next={iBeast.NextMove.Id}");
+
+                var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+                string skinName = skeleton.Call("get_skin").AsGodotObject()!.Call("get_name").AsString();
+                Assert(skinName == "inkwash", $"Expected native Spine 'inkwash' skin, got '{skinName}'");
+
+                var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                Assert(whaleMat != null && ImaginationCorridorStyleSpec.IsInkWashMotionMode(whaleMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "InkWashForm must set whale shader style_motion_mode == 3.0!");
+
+                var bodyMorph = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                Assert(bodyMorph != null && bodyMorph.IsMorphActive &&
+                       whaleMat!.GetShaderParameter("morph_active").AsSingle() > 0.5f &&
+                       whaleMat.GetShaderParameter("prev_skin_has_tex").AsSingle() > 0.5f &&
+                       whaleMat.GetShaderParameter("prev_motion_mode").AsSingle() < 0.5f,
+                    "Starry Night -> InkWash switch must drive inside-out body morph!");
+                bodyMorph!.StepDeterministic(bodyMorph.DurationSeconds * 0.5f);
+                Assert(bodyMorph.IsMorphActive && bodyMorph.MorphProgress > 0.25f && bodyMorph.MorphProgress < 0.85f,
+                    $"Expected mid-morph progress, got {bodyMorph.MorphProgress:F3}");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(!bodyMorph.IsMorphActive && whaleMat!.GetShaderParameter("morph_active").AsSingle() < 0.01f,
+                    "InkWash inside-out body morph must settle cleanly!");
+
+                bg._Process(1.2);
+                Assert(bg.InkWashTheatreStage.IsMounted && bg.InkWashTheatreStage.ActivePropCount >= 12 && bg.InkWashTheatreStage.WaveRiderCount >= 16,
+                    $"InkWash theatre stage must mount props & wave riders, got props={bg.InkWashTheatreStage.ActivePropCount}, riders={bg.InkWashTheatreStage.WaveRiderCount}");
+                var bossInkProps = node.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName);
+                Assert(bossInkProps != null && bossInkProps.IsInkWashAuraActive,
+                    "Boss must mount active NInkWashBeastTheatreProps while in InkWash Form!");
+                var bossStarryAura = node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName);
+                Assert(bossStarryAura == null || !bossStarryAura.IsStarryAuraActive,
+                    "NStarryBeastAuraProps must deactivate while in InkWash Form!");
+
+                // Verify style-matched wet-ink hurt splash runs safely without altering PaintStage or Block
+                int stageBeforeHurt = iScribbles.PaintStage;
+                int blockBeforeHurt = iBeast.Creature.Block;
+                await iBeast.AfterCurrentHpChanged(iBeast.Creature, -12m);
+                Assert(iScribbles.PaintStage == stageBeforeHurt && iBeast.Creature.Block == blockBeforeHurt,
+                    "AfterCurrentHpChanged InkWash hurt VFX must never mutate PaintStage or Block!");
+
+                // Move 1: INK_CALLIGRAPHY -> heavy 1-hit brush sweep + queues 2 BlankSpace -> transitions to WATERFALL_INK!
+                ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                int hpBefore = p1.Creature.CurrentHp;
+                ActionClock = 0;
+                await iBeast.NextMove.PerformMove(iTargets);
+                iSm.OnMovePerformed(iBeast.NextMove);
+                iBeast.RollMove(iTargets);
+                Assert(ImaginationHitTimes.Count == 1 && ImaginationHitClips[0] == "brush_sweep",
+                    $"INK_CALLIGRAPHY expected 1 brush_sweep hit, got {ImaginationHitTimes.Count} ({string.Join(",", ImaginationHitClips)})");
+                Assert(p1.Creature.CurrentHp == hpBefore - InkWashImaginationForm.InkCalligraphyDamage,
+                    $"INK_CALLIGRAPHY expected {InkWashImaginationForm.InkCalligraphyDamage} dmg, took {hpBefore - p1.Creature.CurrentHp}");
+                Assert(iScribbles.GetPendingBlankSpaces(p1) == InkWashImaginationForm.InkCalligraphyBlankCount &&
+                       iBeast.NextMove.Id == InkWashImaginationForm.WaterfallInkMoveId,
+                    $"Expected {InkWashImaginationForm.InkCalligraphyBlankCount} pending BlankSpaces and next=WATERFALL_INK, got pending={iScribbles.GetPendingBlankSpaces(p1)}, next={iBeast.NextMove.Id}");
+
+                // 10a. ThingsBlankSpace eligibility: skips plain Strikes/Defends/Bludgeon/Leap/Inflame, afflicts Bash+/ShrugItOff/IronWave/Impervious!
+                var blankModel = ModelDb.Affliction<ThingsBlankSpace>();
+                var plainStrike = iState.CreateCard<StrikeIronclad>(p1);
+                var plainDefend = iState.CreateCard<DefendIronclad>(p1);
+                var plainBludgeon = iState.CreateCard<Bludgeon>(p1);
+                var plainLeap = iState.CreateCard<Leap>(p1);
+                var nonStatInflame = iState.CreateCard<Inflame>(p1);
+                Assert(!blankModel.CanAfflict(plainStrike), "ThingsBlankSpace must skip starter Strike!");
+                Assert(!blankModel.CanAfflict(plainDefend), "ThingsBlankSpace must skip starter Defend!");
+                Assert(!blankModel.CanAfflict(plainBludgeon), "ThingsBlankSpace must skip plain-damage-only Bludgeon!");
+                Assert(!blankModel.CanAfflict(plainLeap), "ThingsBlankSpace must skip plain-block-only Leap!");
+                Assert(!blankModel.CanAfflict(nonStatInflame), "ThingsBlankSpace must skip non-damage/non-block Power Inflame!");
+
+                var pcs = p1.PlayerCombatState!;
+                foreach (var hc in pcs.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(hc, PileType.Discard);
+
+                var bashCard = iState.CreateCard<Bash>(p1);
+                CardCmd.Upgrade(bashCard); // Bash+ deals 10 dmg + 3 Vulnerable
+                var shrugCard = iState.CreateCard<ShrugItOff>(p1); // 8 Block + Draw 1
+                var ironWaveCard = iState.CreateCard<IronWave>(p1); // 5 Dmg + 5 Block -> Attack priority!
+                var imperviousCard = iState.CreateCard<Impervious>(p1); // 30 Block + Exhaust!
+                var clashCard = iState.CreateCard<Clash>(p1);
+                Assert(blankModel.CanAfflict(bashCard) && blankModel.CanAfflict(shrugCard) &&
+                       blankModel.CanAfflict(ironWaveCard) && blankModel.CanAfflict(imperviousCard) &&
+                       blankModel.CanAfflict(clashCard),
+                    "ThingsBlankSpace must accept Attack/Defense cards with secondary effects!");
+
+                // Put plainStrike, plainDefend, bashCard, shrugCard in Hand; pending BlankSpace = 2 -> ONLY bashCard & shrugCard get afflicted!
+                await CardPileCmd.Add([plainStrike, plainDefend, bashCard, shrugCard], pcs.Hand, CardPilePosition.Bottom, null, true, true);
+                await iScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(plainStrike.Affliction == null && plainDefend.Affliction == null,
+                    "Turn-start BlankSpace must skip plain Strike & Defend in Hand!");
+                Assert(bashCard.Affliction is ThingsBlankSpace { IsInitialized: true, Mode: BlankSpaceMode.PureAttack } &&
+                       shrugCard.Affliction is ThingsBlankSpace { IsInitialized: true, Mode: BlankSpaceMode.PureDefense },
+                    "Turn-start BlankSpace must afflict Bash+ (PureAttack) & ShrugItOff (PureDefense)!");
+
+                // Live scaling check: +3 Strength must raise Bash+'s BlankSpace description 10 -> 13!
+                await PowerCmd.Apply<StrengthPower>(Choice, p1.Creature, 3m, p1.Creature, null, silent: true);
+                string bashDesc = bashCard.GetDescriptionForPile(PileType.Hand, iBeast.Creature);
+                Assert(bashDesc.Contains("13"), $"Expected live Strength-scaled BlankSpace Bash+ desc to contain '13', got '{bashDesc}'");
+
+                // Persistence across Turn End (BeforeFlush) and Hand -> Discard -> Hand!
+                int bossBlockBeforeFlush = iBeast.Creature.Block;
+                await iScribbles.BeforeFlush(Choice, p1);
+                Assert(iBeast.Creature.Block == bossBlockBeforeFlush &&
+                       bashCard.Affliction is ThingsBlankSpace { IsInitialized: true } &&
+                       shrugCard.Affliction is ThingsBlankSpace { IsInitialized: true },
+                    "Turn End must NOT harvest or clear ThingsBlankSpace!");
+                await CardPileCmd.Add(shrugCard, PileType.Discard);
+                Assert(shrugCard.Affliction is ThingsBlankSpace { IsInitialized: true },
+                    "Discarding a Blank-Spaced card must preserve ThingsBlankSpace across turns until played once!");
+                await CardPileCmd.Add(shrugCard, PileType.Hand);
+
+                // Play Blank-Spaced Bash+: deals exact 13 pure damage, ZERO Vulnerable, AND clears ThingsBlankSpace!
+                pcs.Energy = 10;
+                var res2 = new ResourceInfo { EnergySpent = 2, EnergyValue = 2, StarsSpent = 0, StarValue = 0 };
+                var res1 = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 };
+                int bossHp0 = iBeast.Creature.CurrentHp;
+                await bashCard.OnPlayWrapper(Choice, iBeast.Creature, isAutoPlay: false, res2, skipCardPileVisuals: true);
+                Assert(bossHp0 - iBeast.Creature.CurrentHp == 13 && iBeast.Creature.GetPower<VulnerablePower>() == null,
+                    $"Blank-Spaced Bash+ must deal exact 13 dmg with ZERO Vulnerable, got dmg={bossHp0 - iBeast.Creature.CurrentHp}, vuln={iBeast.Creature.GetPowerAmount<VulnerablePower>()}");
+                Assert(bashCard.Affliction == null, "Playing a Blank-Spaced card once must immediately clear ThingsBlankSpace!");
+
+                // Playing restored Bash+ a 2nd time restores native Vulnerable!
+                await CardPileCmd.Add(bashCard, PileType.Hand);
+                await bashCard.OnPlayWrapper(Choice, iBeast.Creature, isAutoPlay: false, res2, skipCardPileVisuals: true);
+                Assert(iBeast.Creature.GetPowerAmount<VulnerablePower>() >= 2,
+                    $"Restored Bash+ on 2nd play must apply Vulnerable again, got {iBeast.Creature.GetPowerAmount<VulnerablePower>()}");
+
+                // Play Blank-Spaced ShrugItOff: grants exact 8 Block, ZERO draw, and clears ThingsBlankSpace!
+                await CardPileCmd.Add(iState.CreateCard<StrikeIronclad>(p1), PileType.Draw);
+                int pBlock0 = p1.Creature.Block;
+                int handCountBeforeShrug = pcs.Hand.Cards.Count;
+                await shrugCard.OnPlayWrapper(Choice, null, isAutoPlay: false, res1, skipCardPileVisuals: true);
+                Assert(p1.Creature.Block == pBlock0 + 8 && pcs.Hand.Cards.Count == handCountBeforeShrug - 1 && shrugCard.Affliction == null,
+                    $"Blank-Spaced ShrugItOff must grant pure 8 Block with ZERO draw & clear affliction (blockDelta={p1.Creature.Block - pBlock0}, handDelta={pcs.Hand.Cards.Count - handCountBeforeShrug})");
+
+                // Hybrid IronWave -> PureAttack ONLY (deals damage, ZERO Block!)
+                await CardPileCmd.Add(ironWaveCard, PileType.Hand);
+                var iwAff = (await CardCmd.Afflict<ThingsBlankSpace>(ironWaveCard, 1m))!;
+                iwAff.InitializeBlankSpace(ironWaveCard);
+                Assert(iwAff.Mode == BlankSpaceMode.PureAttack, "Hybrid IronWave must map to PureAttack!");
+                int pBlockIw0 = p1.Creature.Block;
+                int bossHpIw0 = iBeast.Creature.CurrentHp;
+                await ironWaveCard.OnPlayWrapper(Choice, iBeast.Creature, isAutoPlay: false, res1, skipCardPileVisuals: true);
+                Assert(iBeast.Creature.CurrentHp < bossHpIw0 && p1.Creature.Block == pBlockIw0 && ironWaveCard.Affliction == null,
+                    "Blank-Spaced IronWave must deal pure damage with ZERO Block and clear itself!");
+
+                // Exhaust Suppression on Impervious: suppresses CardKeyword.Exhaust while afflicted, goes to Discard on play, restores Exhaust after!
+                await CardPileCmd.Add(imperviousCard, PileType.Hand);
+                Assert(imperviousCard.Keywords.Contains(CardKeyword.Exhaust), "Impervious must start with Exhaust keyword!");
+                var impAff = (await CardCmd.Afflict<ThingsBlankSpace>(imperviousCard, 1m))!;
+                impAff.InitializeBlankSpace(imperviousCard);
+                Assert(!imperviousCard.Keywords.Contains(CardKeyword.Exhaust),
+                    "ThingsBlankSpace must suppress CardKeyword.Exhaust dynamically while afflicted!");
+                int exhaustImpBefore = pcs.ExhaustPile.Cards.Count;
+                int pBlockImp0 = p1.Creature.Block;
+                await imperviousCard.OnPlayWrapper(Choice, null, isAutoPlay: false, res2, skipCardPileVisuals: true);
+                Assert(p1.Creature.Block == pBlockImp0 + 30 &&
+                       pcs.ExhaustPile.Cards.Count == exhaustImpBefore &&
+                       pcs.DiscardPile.Cards.Contains(imperviousCard) &&
+                       imperviousCard.Affliction == null &&
+                       imperviousCard.Keywords.Contains(CardKeyword.Exhaust),
+                    "Blank-Spaced Impervious must grant 30 Block, go to Discard (NOT Exhaust!), clear affliction, and restore Exhaust!");
+
+                // Conditional playability card (Clash with Defend in Hand) stays playable while Blank-Spaced!
+                await CardPileCmd.Add(clashCard, PileType.Hand);
+                var clashBlank = (await CardCmd.Afflict<ThingsBlankSpace>(clashCard, 1m))!;
+                clashBlank.InitializeBlankSpace(clashCard);
+                Assert(clashCard.CanPlay(out _, out _), "Blank-Spaced Clash must be playable even with Skill (Defend) in Hand!");
+
+                // Move 2: WATERFALL_INK -> heavy waterfall attack + Block + BlankSpace -> transitions to CLOUD_BLANK!
+                if (p1.Creature.Block > 0)
+                    await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
+                int hpBefore2 = p1.Creature.CurrentHp;
+                int blockBefore2 = iBeast.Creature.Block;
+                int strBefore2 = iBeast.Creature.GetPowerAmount<StrengthPower>();
+                int pendingBefore2 = iScribbles.GetPendingBlankSpaces(p1);
+                ActionClock = 0;
+                await iBeast.NextMove.PerformMove(iTargets);
+                iSm.OnMovePerformed(iBeast.NextMove);
+                iBeast.RollMove(iTargets);
+                Assert(hpBefore2 - p1.Creature.CurrentHp == InkWashImaginationForm.WaterfallInkDamage + strBefore2 &&
+                       iBeast.Creature.Block == blockBefore2 + InkWashImaginationForm.WaterfallInkBlock &&
+                       iScribbles.GetPendingBlankSpaces(p1) == pendingBefore2 + InkWashImaginationForm.CloudBlankBlankCount &&
+                       iBeast.ActiveFormId == InkWashImaginationForm.InkWashFormId &&
+                       iBeast.NextMove.Id == InkWashImaginationForm.CloudBlankMoveId,
+                    $"WATERFALL_INK expected {InkWashImaginationForm.WaterfallInkDamage + strBefore2} dmg + {InkWashImaginationForm.WaterfallInkBlock} Blk + {InkWashImaginationForm.CloudBlankBlankCount} BlankSpace and next=CLOUD_BLANK, got dmg={hpBefore2 - p1.Creature.CurrentHp}, blk={iBeast.Creature.Block - blockBefore2}, pending={iScribbles.GetPendingBlankSpaces(p1)}, next={iBeast.NextMove.Id}");
+
+                // Move 3: CLOUD_BLANK -> Block + Strength + 1 Doodle MUST execute BEFORE capillary morph out of InkWash (which cleanly hands off departing BlankSpace queues)!
+                int blockBefore3 = iBeast.Creature.Block;
+                int strBefore3 = iBeast.Creature.GetPowerAmount<StrengthPower>();
+                int doodlesBefore3 = p1.PlayerCombatState!.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count();
+                ActionClock = 0;
+                await iBeast.NextMove.PerformMove(iTargets);
+                iSm.OnMovePerformed(iBeast.NextMove);
+                iBeast.RollMove(iTargets);
+                Assert(iBeast.Creature.Block == blockBefore3 + InkWashImaginationForm.CloudBlankBlock &&
+                       iBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore3 + InkWashImaginationForm.CloudBlankStrength &&
+                       p1.PlayerCombatState!.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count() == doodlesBefore3 + 1 &&
+                       iScribbles.GetPendingBlankSpaces(p1) == 0,
+                    $"CLOUD_BLANK must grant +{InkWashImaginationForm.CloudBlankBlock} Blk, +{InkWashImaginationForm.CloudBlankStrength} Str, +1 Doodle, and hand off BlankSpace queues on morph out!");
+                Assert(iBeast.ActiveFormId != InkWashImaginationForm.InkWashFormId &&
+                       bg.StyleWaveActive && bg.ActiveImaginationStyleId == iBeast.ActiveFormId,
+                    $"CLOUD_BLANK must switch out of InkWash via radial wave after buffs land, got form={iBeast.ActiveFormId}");
+                Assert(bodyMorph.IsMorphActive &&
+                       ImaginationCorridorStyleSpec.IsInkWashMotionMode(whaleMat!.GetShaderParameter("prev_motion_mode").AsSingle()) &&
+                       !ImaginationCorridorStyleSpec.IsInkWashMotionMode(whaleMat!.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "CLOUD_BLANK must drive reverse inside-out body morph out of InkWash!");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(clashCard.Affliction == null,
+                    "Form-switch handoff out of InkWash must gently clear surviving ThingsBlankSpace on Clash!");
+
+                // 10b. Boss death safety: clears surviving ThingsBlankSpace on Clash!
+                var bystander = iState.CreateCreature(ModelDb.Monster<ThingsLanternFish>().ToMutable(), CombatSide.Enemy, null);
+                iState.AddCreature(bystander);
+                var deathBlank = (await CardCmd.Afflict<ThingsBlankSpace>(clashCard, 1m))!;
+                deathBlank.InitializeBlankSpace(clashCard);
+                Assert(clashCard.Affliction is ThingsBlankSpace, "Clash should hold ThingsBlankSpace before Boss death");
+                await CreatureCmd.Kill(iBeast.Creature);
+                Assert(clashCard.Affliction == null, "Killing Beast of Imagination must clear all surviving ThingsBlankSpace cards!");
+
+                ActionRoom = null;
+                nodes.Clear();
+                node.QueueFree();
+                ActionSprites = [];
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+                DeactivateSyntheticCombat();
+                results.Add(new { inkWashForm = "PASS" });
+            }
+
+            // 11. Frutiger Aero Form (【Frutiger Aero 生态水光形态】) End-to-End Gameplay, Native 'aero' Spine Skin, Living Glass Stage, ThingsPurityPower (-1 -> -3 Turn End) & Conditional Form Rotation Suite!
+            {
+                var (aState, aBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-aero-e2e");
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, aBeast.Creature);
+                var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                node.Position = new Vector2(1290f, 770f);
+                ActionRoom = null;
+                nodes.Add(node);
+                room.AddChild(node);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                var sprite = visuals.GetNode<Node2D>("Visuals");
+                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                ActionSprites = [sprite];
+                var animator = aBeast.GenerateAnimator(new MegaSprite(sprite));
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+
+                bg.RefreshBindingsAndApply();
+                await aBeast.BeforeCombatStart();
+                var aScribbles = aBeast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var p1 = aState.Players[0];
+                var aSm = aBeast.MoveStateMachine!;
+                var aTargets = aState.PlayerCreatures.ToArray();
+                var aeroForm = aBeast.RegisteredForms.First(f => f.FormId == AeroImaginationForm.AeroFormId);
+                Assert(aeroForm.CanEnterForm(aBeast), "Aero form must be eligible before Boss obtains ThingsPurityPower!");
+
+                // Switch live Boss directly into Frutiger Aero Form with radial bubble-refraction wave!
+                bool switched = await aBeast.SwitchToFormAsync(
+                    AeroImaginationForm.AeroFormId,
+                    triggerRadialWave: true,
+                    forceImmediateMove: true,
+                    waveDurationSeconds: 1.0f);
+                Assert(switched &&
+                       aBeast.ActiveFormId == AeroImaginationForm.AeroFormId &&
+                       aBeast.NextMove.Id == AeroImaginationForm.AquaRippleMoveId,
+                    $"SwitchToFormAsync(aero) failed! Active={aBeast.ActiveFormId}, Next={aBeast.NextMove.Id}");
+
+                var rawSkel = sprite.Call("get_skeleton").AsGodotObject();
+                var rawSkin = rawSkel?.Call("get_skin").AsGodotObject();
+                string activeSkinName = rawSkin?.Call("get_name").AsString() ?? string.Empty;
+                Assert(activeSkinName == "aero",
+                    $"Expected native Spine skin 'aero', got '{activeSkinName}'");
+
+                var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                Assert(whaleMat != null && ImaginationCorridorStyleSpec.IsAeroMotionMode(whaleMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    $"Expected style_motion_mode == 4.0 on whale shader, got {whaleMat?.GetShaderParameter("style_motion_mode").AsSingle()}");
+                var corridorMat = GetCorridorInteriorMaterial(bg, "AeroForm");
+                Assert(ImaginationCorridorStyleSpec.IsAeroMotionMode(corridorMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    $"Expected style_motion_mode == 4.0 on corridor shader, got {corridorMat.GetShaderParameter("style_motion_mode").AsSingle()}");
+
+                var bodyMorph = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                Assert(bodyMorph != null && bodyMorph.IsMorphActive,
+                    "Radial form switch to Aero must start inside-out NImaginationBeastFormMorph!");
+                bodyMorph!.SetProcess(false);
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds * 0.45f);
+                Assert(bodyMorph.IsMorphActive && bodyMorph.MorphProgress > 0.25f && bodyMorph.MorphProgress < 0.75f,
+                    $"Expected mid-morph progress for Aero, got {bodyMorph.MorphProgress:F3}");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(!bodyMorph.IsMorphActive && whaleMat!.GetShaderParameter("morph_active").AsSingle() < 0.01f,
+                    "Aero inside-out body morph must settle cleanly!");
+
+                bg._Process(1.2);
+                Assert(bg.AeroTheatreStage.IsMounted && bg.AeroTheatreStage.ActivePropCount >= 12 && bg.AeroTheatreStage.WaveRiderCount >= 16,
+                    $"AeroTheatreStage must mount props & wave riders, got props={bg.AeroTheatreStage.ActivePropCount}, riders={bg.AeroTheatreStage.WaveRiderCount}");
+                var bossAeroProps = node.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName);
+                Assert(bossAeroProps != null && bossAeroProps.IsAeroAuraActive,
+                    "Boss must mount active NAeroBeastTheatreProps while in Aero Form!");
+                var bossStarryAura = node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName);
+                Assert(bossStarryAura == null || !bossStarryAura.IsStarryAuraActive,
+                    "NStarryBeastAuraProps must deactivate while in Aero Form!");
+
+                // Verify Aero hurt bubble splash runs safely without altering PaintStage or Block
+                int stageBeforeHurt = aScribbles.PaintStage;
+                int blockBeforeHurt = aBeast.Creature.Block;
+                await aBeast.AfterCurrentHpChanged(aBeast.Creature, -14m);
+                Assert(aScribbles.PaintStage == stageBeforeHurt && aBeast.Creature.Block == blockBeforeHurt,
+                    "AfterCurrentHpChanged Aero hurt VFX must never mutate PaintStage or Block!");
+
+                // Move 1: AQUA_RIPPLE -> 3-hit attack (impasto_tide) + grants permanent ThingsPurityPower + zero hand afflictions!
+                var pcs = p1.PlayerCombatState!;
+                foreach (var hc in pcs.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(hc, PileType.Discard);
+                var cleanStrike = aState.CreateCard<StrikeIronclad>(p1);
+                var cleanDefend = aState.CreateCard<DefendIronclad>(p1);
+                await CardPileCmd.Add([cleanStrike, cleanDefend], pcs.Hand, CardPilePosition.Bottom, null, true, true);
+
+                ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                int hpBefore = p1.Creature.CurrentHp;
+                ActionClock = 0;
+                await aBeast.NextMove.PerformMove(aTargets);
+                aSm.OnMovePerformed(aBeast.NextMove);
+                aBeast.RollMove(aTargets);
+                int aquaHits = ThingsImaginationBeast.ImpastoTideContacts.Length;
+                Assert(ImaginationHitTimes.Count == aquaHits && ImaginationHitClips.All(c => c == "impasto_tide"),
+                    $"AQUA_RIPPLE expected {aquaHits} impasto_tide hits, got {ImaginationHitTimes.Count} ({string.Join(",", ImaginationHitClips)})");
+                Assert(p1.Creature.CurrentHp == hpBefore - AeroImaginationForm.AquaRippleDamage * aquaHits,
+                    $"AQUA_RIPPLE expected {AeroImaginationForm.AquaRippleDamage * aquaHits} dmg, took {hpBefore - p1.Creature.CurrentHp}");
+                Assert(aBeast.Creature.HasPower<ThingsPurityPower>(),
+                    "AQUA_RIPPLE must bestow permanent ThingsPurityPower onto the Boss!");
+                Assert(aeroForm.CanEnterForm(aBeast),
+                    "Aero form CanEnterForm must REMAIN true on revisits even while Boss holds ThingsPurityPower!");
+                Assert(aBeast.NextMove.Id == AeroImaginationForm.GlassAuroraMoveId,
+                    $"Expected next move GLASS_AURORA, got {aBeast.NextMove.Id}");
+                await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
+                    "Frutiger Aero form must NOT afflict player hand cards!");
+
+                // 11a. ThingsPurityPower strict turn-end -1 -> -3 acceleration suite!
+                await PowerCmd.Apply<VulnerablePower>(Choice, aBeast.Creature, 5m, p1.Creature, null, silent: true);
+                await PowerCmd.Apply<WeakPower>(Choice, aBeast.Creature, 2m, p1.Creature, null, silent: true);
+                await PowerCmd.Apply<DebilitatePower>(Choice, aBeast.Creature, 4m, p1.Creature, null, silent: true);
+                await PowerCmd.Apply<IntangiblePower>(Choice, aBeast.Creature, 4m, aBeast.Creature, null, silent: true);
+                await PowerCmd.Apply<PoisonPower>(Choice, aBeast.Creature, 6m, p1.Creature, null, silent: true);
+                await PowerCmd.Apply<ArtifactPower>(Choice, aBeast.Creature, 3m, aBeast.Creature, null, silent: true);
+
+                // Ensure duration powers tick on this Enemy Turn End
+                aBeast.Creature.GetPower<VulnerablePower>()!.SkipNextDurationTick = false;
+                aBeast.Creature.GetPower<WeakPower>()!.SkipNextDurationTick = false;
+
+                // Poison ticks at Enemy Turn Start (AfterSideTurnStart), NOT Turn End -> MUST remain strictly -1 (6 -> 5)!
+                await aBeast.Creature.GetPower<PoisonPower>()!.AfterSideTurnStart(CombatSide.Enemy, [aBeast.Creature], aState);
+                Assert(aBeast.Creature.GetPowerAmount<PoisonPower>() == 5,
+                    $"Poison ticks at turn start and must NOT be accelerated by ThingsPurityPower (expected 5, got {aBeast.Creature.GetPowerAmount<PoisonPower>()})!");
+
+                // Mid-turn Artifact consumption (outside Turn End) -> MUST remain strictly -1 (3 -> 2)!
+                await PowerCmd.Apply<FrailPower>(Choice, aBeast.Creature, 2m, p1.Creature, null, silent: true);
+                Assert(aBeast.Creature.GetPowerAmount<ArtifactPower>() == 2 && !aBeast.Creature.HasPower<FrailPower>(),
+                    $"Mid-turn Artifact consumption must remain strictly -1 (expected 2, got {aBeast.Creature.GetPowerAmount<ArtifactPower>()})!");
+                await PowerCmd.Remove<ArtifactPower>(aBeast.Creature);
+
+                // Player-sourced -1 Strength reduction mid-turn (applier != null, outside turn end) -> stays strictly -1!
+                await PowerCmd.Apply<StrengthPower>(Choice, aBeast.Creature, 4m, aBeast.Creature, null, silent: true);
+                await PowerCmd.Apply<StrengthPower>(Choice, aBeast.Creature, -1m, p1.Creature, null, silent: true);
+                Assert(aBeast.Creature.GetPowerAmount<StrengthPower>() == 3,
+                    $"Player-sourced -1 Strength must stay strictly -1 (expected 3, got {aBeast.Creature.GetPowerAmount<StrengthPower>()})!");
+
+                // Fire genuine Enemy Turn End hooks (BeforeSideTurnEnd + AfterSideTurnEnd) -> all turn-end -1 powers tick by -3!
+                await MegaCrit.Sts2.Core.Hooks.Hook.BeforeSideTurnEnd(aState, CombatSide.Enemy, [aBeast.Creature]);
+                await MegaCrit.Sts2.Core.Hooks.Hook.AfterSideTurnEnd(aState, CombatSide.Enemy, [aBeast.Creature]);
+                Assert(!ThingsPurityPower.IsInTurnEndHook,
+                    "Turn-end scope depth must cleanly return to 0 after AfterSideTurnEnd completes!");
+                Assert(aBeast.Creature.GetPowerAmount<VulnerablePower>() == 2,
+                    $"Vulnerable(5) must tick down by -3 -> 2 under ThingsPurityPower, got {aBeast.Creature.GetPowerAmount<VulnerablePower>()}!");
+                Assert(!aBeast.Creature.HasPower<WeakPower>(),
+                    $"Weak(2) must clamp to 0 and cleanly remove under ThingsPurityPower, got {aBeast.Creature.GetPowerAmount<WeakPower>()}!");
+                Assert(aBeast.Creature.GetPowerAmount<DebilitatePower>() == 1,
+                    $"Debilitate(4) must tick down by -3 -> 1 under ThingsPurityPower, got {aBeast.Creature.GetPowerAmount<DebilitatePower>()}!");
+                Assert(aBeast.Creature.GetPowerAmount<IntangiblePower>() == 1,
+                    $"Intangible(4) turn-end buff must also tick down by -3 -> 1 under ThingsPurityPower, got {aBeast.Creature.GetPowerAmount<IntangiblePower>()}!");
+                Assert(aBeast.Creature.GetPowerAmount<PoisonPower>() == 5,
+                    $"Poison(5) must remain untouched at turn end (expected 5, got {aBeast.Creature.GetPowerAmount<PoisonPower>()})!");
+                Assert(aBeast.Creature.HasPower<ThingsPurityPower>(),
+                    "ThingsPurityPower is permanent and must NOT tick down or remove itself at turn end!");
+
+                // Move 2: GLASS_AURORA -> Block + Strength + 1 Doodle + zero hand afflictions!
+                int blockBefore2 = aBeast.Creature.Block;
+                int strBefore2 = aBeast.Creature.GetPowerAmount<StrengthPower>();
+                ActionClock = 0;
+                await aBeast.NextMove.PerformMove(aTargets);
+                aSm.OnMovePerformed(aBeast.NextMove);
+                aBeast.RollMove(aTargets);
+                Assert(aBeast.Creature.Block == blockBefore2 + AeroImaginationForm.GlassAuroraBlock &&
+                       aBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore2 + AeroImaginationForm.GlassAuroraStrength &&
+                       aBeast.NextMove.Id == AeroImaginationForm.BubbleCascadeMoveId,
+                    "GLASS_AURORA must grant Block + Strength and transition to BUBBLE_CASCADE!");
+                await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
+                    "GLASS_AURORA must NOT afflict player hand cards!");
+
+                // Verify ThingsDoodleCard held at Turn End during Aero grants Boss +DoodleSelfBlock in AfterPlayerTurnStartLate (NO ThingsScribbled leak!).
+                var aeroDoodle = aState.CreateCard<ThingsDoodleCard>(p1);
+                await CardPileCmd.Add(aeroDoodle, PileType.Hand);
+                int pendingScribbleBeforeAeroDoodle = aScribbles.GetPendingScribbles(p1);
+                await (Task)typeof(ThingsDoodleCard).GetMethod("OnTurnEndInHand", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(aeroDoodle, [Choice])!;
+                Assert(aScribbles.GetPendingScribbles(p1) == pendingScribbleBeforeAeroDoodle,
+                    "ThingsDoodleCard held during Aero must NEVER queue ThingsScribbled!");
+                int bossBlkBeforeAeroDoodle = aBeast.Creature.Block;
+                await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(aBeast.Creature.Block == bossBlkBeforeAeroDoodle + ThingsFlowingScribblesPower.DoodleSelfBlock,
+                    $"Aero Doodle turn-end must grant Boss +{ThingsFlowingScribblesPower.DoodleSelfBlock} Block at turn start, got +{aBeast.Creature.Block - bossBlkBeforeAeroDoodle}");
+                await CardPileCmd.Add(aeroDoodle, PileType.Discard);
+
+                // Move 3: BUBBLE_CASCADE -> heavy single hit + Block MUST land BEFORE radial wave switches out of Aero!
+                int hpBeforeA3 = p1.Creature.CurrentHp;
+                int blkBeforeA3 = aBeast.Creature.Block;
+                int strBeforeA3 = aBeast.Creature.GetPowerAmount<StrengthPower>();
+                ActionClock = 0;
+                await aBeast.NextMove.PerformMove(aTargets);
+                aSm.OnMovePerformed(aBeast.NextMove);
+                aBeast.RollMove(aTargets);
+                Assert(hpBeforeA3 - p1.Creature.CurrentHp == AeroImaginationForm.BubbleCascadeDamage + strBeforeA3,
+                    $"BUBBLE_CASCADE must land {AeroImaginationForm.BubbleCascadeDamage + strBeforeA3} dmg before morphing out, dealt {hpBeforeA3 - p1.Creature.CurrentHp}");
+                Assert(aBeast.Creature.Block - blkBeforeA3 == AeroImaginationForm.BubbleCascadeBlock,
+                    $"BUBBLE_CASCADE must grant +{AeroImaginationForm.BubbleCascadeBlock} Block before morphing out, gained {aBeast.Creature.Block - blkBeforeA3}");
+                Assert(aBeast.ActiveFormId != AeroImaginationForm.AeroFormId &&
+                       bg.StyleWaveActive && bg.ActiveImaginationStyleId == aBeast.ActiveFormId,
+                    $"BUBBLE_CASCADE must switch out of Aero via radial wave, got form={aBeast.ActiveFormId}");
+                Assert(bodyMorph.IsMorphActive &&
+                       ImaginationCorridorStyleSpec.IsAeroMotionMode(whaleMat!.GetShaderParameter("prev_motion_mode").AsSingle()) &&
+                       !ImaginationCorridorStyleSpec.IsAeroMotionMode(whaleMat!.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "BUBBLE_CASCADE must drive reverse inside-out body morph out of Aero!");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+
+                // 11b. Re-enterable Aero Verification: even while holding ThingsPurityPower, Aero stays eligible & revisiting AQUA_RIPPLE grants AquaRippleRevisitVigor (truthful BuffIntent!)
+                Assert(aeroForm.CanEnterForm(aBeast),
+                    "Aero form must remain eligible in GrabBag even while Boss holds ThingsPurityPower!");
+                string prevRotatedForm = aBeast.ActiveFormId;
+                bool sawAeroRevisit = false;
+                for (int sw = 0; sw < 14; sw++)
+                {
+                    int safety = 0;
+                    string startForm = aBeast.ActiveFormId;
+                    while (aBeast.ActiveFormId == startForm && safety++ < 6)
+                    {
+                        aSm.OnMovePerformed(aBeast.NextMove);
+                        aBeast.RollMove(aTargets);
+                    }
+                    Assert(aBeast.ActiveFormId != prevRotatedForm,
+                        $"Switch #{sw + 1}: Form rotation repeated '{prevRotatedForm}' back-to-back!");
+                    prevRotatedForm = aBeast.ActiveFormId;
+                    if (aBeast.ActiveFormId == AeroImaginationForm.AeroFormId)
+                    {
+                        sawAeroRevisit = true;
+                        break;
+                    }
+                }
+                Assert(sawAeroRevisit, "GrabBag rotation must revisit Aero form cleanly even when Boss already holds ThingsPurityPower!");
+                int vigorBeforeRevisitRipple = aBeast.Creature.GetPowerAmount<VigorPower>();
+                ActionClock = 0;
+                await aBeast.NextMove.PerformMove(aTargets);
+                Assert(aBeast.Creature.GetPowerAmount<VigorPower>() == vigorBeforeRevisitRipple + AeroImaginationForm.AquaRippleRevisitVigor,
+                    $"Revisit AQUA_RIPPLE with Purity already active must grant +{AeroImaginationForm.AquaRippleRevisitVigor} Vigor, got +{aBeast.Creature.GetPowerAmount<VigorPower>() - vigorBeforeRevisitRipple}");
+
+                ActionRoom = null;
+                nodes.Clear();
+                node.QueueFree();
+                ActionSprites = [];
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+                DeactivateSyntheticCombat();
+                results.Add(new { aeroForm = "PASS" });
+            }
+
+            // 12. Maximalist Form (【极繁主义形态】) End-to-End Gameplay, Native 'maximalist' Spine Skin, Wunderkammer Cathedral Stage,
+            //     ThingsMaximalismPower (Dynamic Attack & Move-Block Scaling + Debuff Feeding + Purity Synergy) & Kaleidoscope Morph Suite!
+            {
+                var (mState, mBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-maximalist-e2e");
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, mBeast.Creature);
+                var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                node.Position = new Vector2(1290f, 770f);
+                ActionRoom = null;
+                nodes.Add(node);
+                room.AddChild(node);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                var sprite = visuals.GetNode<Node2D>("Visuals");
+                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                ActionSprites = [sprite];
+                var animator = mBeast.GenerateAnimator(new MegaSprite(sprite));
+                typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
+
+                bg.RefreshBindingsAndApply();
+                await mBeast.BeforeCombatStart();
+                var mScribbles = mBeast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                var p1 = mState.Players[0];
+                var mSm = mBeast.MoveStateMachine!;
+                var mTargets = mState.PlayerCreatures.ToArray();
+                var maxForm = mBeast.RegisteredForms.First(f => f.FormId == MaximalistImaginationForm.MaximalistFormId);
+                Assert(maxForm.CanEnterForm(mBeast), "Maximalist form must be eligible in rotation!");
+
+                // Switch live Boss directly into Maximalist Form with inside-out kaleidoscope wave!
+                bool switched = await mBeast.SwitchToFormAsync(
+                    MaximalistImaginationForm.MaximalistFormId,
+                    triggerRadialWave: true,
+                    forceImmediateMove: true,
+                    waveDurationSeconds: 1.0f);
+                Assert(switched &&
+                       mBeast.ActiveFormId == MaximalistImaginationForm.MaximalistFormId &&
+                       mBeast.NextMove.Id == MaximalistImaginationForm.GildedMenagerieMoveId,
+                    $"SwitchToFormAsync(maximalist) failed! Active={mBeast.ActiveFormId}, Next={mBeast.NextMove.Id}");
+
+                var rawSkel = sprite.Call("get_skeleton").AsGodotObject();
+                var rawSkin = rawSkel?.Call("get_skin").AsGodotObject();
+                string activeSkinName = rawSkin?.Call("get_name").AsString() ?? string.Empty;
+                Assert(activeSkinName == "maximalist",
+                    $"Expected native Spine skin 'maximalist', got '{activeSkinName}'");
+
+                var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                Assert(whaleMat != null && ImaginationCorridorStyleSpec.IsMaximalistMotionMode(whaleMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    $"Expected style_motion_mode == 5.0 on whale shader, got {whaleMat?.GetShaderParameter("style_motion_mode").AsSingle()}");
+                var corridorMat = GetCorridorInteriorMaterial(bg, "MaximalistForm");
+                Assert(ImaginationCorridorStyleSpec.IsMaximalistMotionMode(corridorMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    $"Expected style_motion_mode == 5.0 on corridor shader, got {corridorMat.GetShaderParameter("style_motion_mode").AsSingle()}");
+
+                var bodyMorph = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                Assert(bodyMorph != null && bodyMorph.IsMorphActive,
+                    "Radial form switch to Maximalist must start inside-out NImaginationBeastFormMorph!");
+                bodyMorph!.SetProcess(false);
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds * 0.45f);
+                Assert(bodyMorph.IsMorphActive && bodyMorph.MorphProgress > 0.25f && bodyMorph.MorphProgress < 0.75f,
+                    $"Expected mid-morph progress for Maximalist, got {bodyMorph.MorphProgress:F3}");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(!bodyMorph.IsMorphActive && whaleMat!.GetShaderParameter("morph_active").AsSingle() < 0.01f,
+                    "Maximalist inside-out body morph must settle cleanly!");
+
+                bg._Process(1.2);
+                Assert(bg.MaximalistTheatreStage.IsMounted && bg.MaximalistTheatreStage.ActivePropCount >= 12 && bg.MaximalistTheatreStage.WaveRiderCount >= 20,
+                    $"MaximalistTheatreStage must mount props & wave riders, got props={bg.MaximalistTheatreStage.ActivePropCount}, riders={bg.MaximalistTheatreStage.WaveRiderCount}");
+                var bossMaxProps = node.GetNodeOrNull<NMaximalistBeastTheatreProps>(NMaximalistBeastTheatreProps.NodeName);
+                Assert(bossMaxProps != null && bossMaxProps.IsMaximalistAuraActive,
+                    "Boss must mount active NMaximalistBeastTheatreProps while in Maximalist Form!");
+                var bossStarryAura = node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName);
+                Assert(bossStarryAura == null || !bossStarryAura.IsStarryAuraActive,
+                    "NStarryBeastAuraProps must deactivate while in Maximalist Form!");
+
+                // Verify Maximalist hurt jewel shatter runs safely without altering PaintStage or Block
+                int stageBeforeHurt = mScribbles.PaintStage;
+                int blockBeforeHurt = mBeast.Creature.Block;
+                await mBeast.AfterCurrentHpChanged(mBeast.Creature, -14m);
+                Assert(mScribbles.PaintStage == stageBeforeHurt && mBeast.Creature.Block == blockBeforeHurt,
+                    "AfterCurrentHpChanged Maximalist hurt VFX must never mutate PaintStage or Block!");
+
+                // Move 1: GILDED_MENAGERIE -> ThingsMaximalismPower already granted on entry so M1 deals Maximalism-amplified 2-hit attack + Plating/Thorns/Regen/Artifact!
+                var maxPower = mBeast.Creature.GetPower<ThingsMaximalismPower>();
+                Assert(maxPower != null && maxPower.Amount == 1,
+                    $"Entering Maximalist form must immediately grant ThingsMaximalismPower(1), got {maxPower?.Amount}");
+
+                var pcs = p1.PlayerCombatState!;
+                foreach (var hc in pcs.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(hc, PileType.Discard);
+                var cleanStrike = mState.CreateCard<StrikeIronclad>(p1);
+                var cleanDefend = mState.CreateCard<DefendIronclad>(p1);
+                await CardPileCmd.Add([cleanStrike, cleanDefend], pcs.Hand, CardPilePosition.Bottom, null, true, true);
+
+                int hpBefore1 = p1.Creature.CurrentHp;
+                int expectedMove1PerHit = MaximalistImaginationForm.GildedMenagerieDamage + maxPower!.CurrentBonus;
+                ActionClock = 0;
+                await mBeast.NextMove.PerformMove(mTargets);
+                mSm.OnMovePerformed(mBeast.NextMove);
+                mBeast.RollMove(mTargets);
+                Assert(p1.Creature.CurrentHp == hpBefore1 - expectedMove1PerHit * MaximalistImaginationForm.GildedSlashHits,
+                    $"GILDED_MENAGERIE expected {expectedMove1PerHit * MaximalistImaginationForm.GildedSlashHits} dmg ({expectedMove1PerHit}x{MaximalistImaginationForm.GildedSlashHits}), took {hpBefore1 - p1.Creature.CurrentHp}");
+                Assert(maxForm.CanEnterForm(mBeast),
+                    "Maximalist form CanEnterForm must remain true for revisits & bounded distill cycles!");
+                Assert(mBeast.Creature.GetPowerAmount<PlatingPower>() == MaximalistImaginationForm.MenageriePlating &&
+                       mBeast.Creature.GetPowerAmount<ThornsPower>() == MaximalistImaginationForm.MenagerieThorns &&
+                       mBeast.Creature.GetPowerAmount<RegenPower>() == MaximalistImaginationForm.MenagerieRegen &&
+                       mBeast.Creature.GetPowerAmount<ArtifactPower>() == MaximalistImaginationForm.MenagerieArtifact,
+                    "GILDED_MENAGERIE must stack Plating, Thorns, Regen, and Artifact onto the Boss!");
+                int trackedAfterMove1 = maxPower!.GetTrackedPowerCount();
+                Assert(trackedAfterMove1 >= 6 && maxPower.CurrentBonus == trackedAfterMove1,
+                    $"Expected >= 6 tracked visible powers after GILDED_MENAGERIE, got {trackedAfterMove1} (bonus={maxPower.CurrentBonus})");
+                Assert(mBeast.NextMove.Id == MaximalistImaginationForm.WunderkammerHoardMoveId,
+                    $"Expected next move WUNDERKAMMER_HOARD, got {mBeast.NextMove.Id}");
+                await mScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
+                    "Maximalist form must NOT afflict player hand cards!");
+
+                // 12a. Unpowered Block must NOT be scaled by ThingsMaximalismPower, while ValueProp.Move Block MUST be scaled!
+                int blkPreUnpowered = mBeast.Creature.Block;
+                await CreatureCmd.GainBlock(mBeast.Creature, 5m, ValueProp.Unpowered, null);
+                Assert(mBeast.Creature.Block == blkPreUnpowered + 5,
+                    $"ThingsMaximalismPower must NOT scale ValueProp.Unpowered Block (expected +5, got +{mBeast.Creature.Block - blkPreUnpowered})!");
+
+                // Move 2: WUNDERKAMMER_HOARD -> Maximalism-scaled Move Block + Strength + Blur(1) + Vigor + 1 Doodle (NO dead RitualPower!)
+                int blkBefore2 = mBeast.Creature.Block;
+                int expectedMove2Bonus = maxPower.CurrentBonus;
+                ActionClock = 0;
+                await mBeast.NextMove.PerformMove(mTargets);
+                mSm.OnMovePerformed(mBeast.NextMove);
+                mBeast.RollMove(mTargets);
+                int actualMove2Block = mBeast.Creature.Block - blkBefore2;
+                Assert(actualMove2Block == MaximalistImaginationForm.WunderkammerHoardBlock + expectedMove2Bonus,
+                    $"WUNDERKAMMER_HOARD expected Move Block {MaximalistImaginationForm.WunderkammerHoardBlock} + {expectedMove2Bonus}, got {actualMove2Block}");
+                Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == MaximalistImaginationForm.HoardStrength &&
+                       !mBeast.Creature.HasPower<RitualPower>() &&
+                       mBeast.Creature.GetPowerAmount<BlurPower>() == MaximalistImaginationForm.HoardBlur &&
+                       mBeast.Creature.GetPowerAmount<VigorPower>() == MaximalistImaginationForm.HoardVigor,
+                    "WUNDERKAMMER_HOARD must stack Strength, Blur(1), and Vigor onto the Boss with ZERO dead RitualPower!");
+                int trackedAfterMove2 = maxPower.GetTrackedPowerCount();
+                Assert(trackedAfterMove2 >= 9 && maxPower.CurrentBonus == trackedAfterMove2,
+                    $"Expected >= 9 distinct tracked visible powers after WUNDERKAMMER_HOARD, got {trackedAfterMove2}!");
+                Assert(mBeast.NextMove.Id == MaximalistImaginationForm.KaleidoscopeFinaleMoveId,
+                    $"Expected next move KALEIDOSCOPE_FINALE, got {mBeast.NextMove.Id}");
+                await mScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
+                    "WUNDERKAMMER_HOARD must NOT afflict player hand cards!");
+
+                // 12b. Player-applied debuffs ALSO count toward ThingsMaximalismPower!
+                await PowerCmd.Remove<ArtifactPower>(mBeast.Creature);
+                int countNoArtifact = maxPower.GetTrackedPowerCount();
+                Assert(countNoArtifact == trackedAfterMove2 - 1,
+                    $"Removing Artifact must reduce tracked power count by 1 ({trackedAfterMove2} -> {countNoArtifact})");
+                await PowerCmd.Apply<VulnerablePower>(Choice, mBeast.Creature, 2m, p1.Creature, null, silent: true);
+                await PowerCmd.Apply<PoisonPower>(Choice, mBeast.Creature, 4m, p1.Creature, null, silent: true);
+                Assert(maxPower.GetTrackedPowerCount() == countNoArtifact + 2 &&
+                       maxPower.CurrentBonus == (countNoArtifact + 2) * maxPower.Amount,
+                    $"Player-applied debuffs must also feed ThingsMaximalismPower (expected {countNoArtifact + 2}, got {maxPower.GetTrackedPowerCount()})!");
+
+                // Verify ThingsDoodleCard held at Turn End during Maximalist grants Boss +DoodleSelfBlock & +1 VigorPower (NO ThingsScribbled leak!).
+                var maxDoodle = mState.CreateCard<ThingsDoodleCard>(p1);
+                await CardPileCmd.Add(maxDoodle, PileType.Hand);
+                int pendingScribbleBeforeMaxDoodle = mScribbles.GetPendingScribbles(p1);
+                await (Task)typeof(ThingsDoodleCard).GetMethod("OnTurnEndInHand", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(maxDoodle, [Choice])!;
+                Assert(mScribbles.GetPendingScribbles(p1) == pendingScribbleBeforeMaxDoodle,
+                    "ThingsDoodleCard held during Maximalist must NEVER queue ThingsScribbled!");
+                int bossBlkBeforeMaxDoodle = mBeast.Creature.Block;
+                int bossVigBeforeMaxDoodle = mBeast.Creature.GetPowerAmount<VigorPower>();
+                await mScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                Assert(mBeast.Creature.Block == bossBlkBeforeMaxDoodle + ThingsFlowingScribblesPower.DoodleSelfBlock &&
+                       mBeast.Creature.GetPowerAmount<VigorPower>() == bossVigBeforeMaxDoodle + 1,
+                    $"Maximalist Doodle turn-end must grant +{ThingsFlowingScribblesPower.DoodleSelfBlock} Blk and +1 Vigor, got blk=+{mBeast.Creature.Block - bossBlkBeforeMaxDoodle}, vig=+{mBeast.Creature.GetPowerAmount<VigorPower>() - bossVigBeforeMaxDoodle}");
+                await CardPileCmd.Add(maxDoodle, PileType.Discard);
+
+                // 12c. Emergent Form 5 (【纯净】) × Form 6 (【极繁】) Synergy BEFORE Form Exit:
+                //      ThingsPurityPower accelerates Boss's own RegenPower -1 -> -3 at Turn End!
+                await PowerCmd.Apply<ThingsPurityPower>(Choice, mBeast.Creature, 1m, mBeast.Creature, null, silent: true);
+                Assert(mBeast.Creature.GetPowerAmount<RegenPower>() == MaximalistImaginationForm.MenagerieRegen,
+                    "Expected MenagerieRegen on Boss before Purity turn-end check!");
+                await MegaCrit.Sts2.Core.Hooks.Hook.BeforeSideTurnEnd(mState, CombatSide.Enemy, [mBeast.Creature]);
+                await MegaCrit.Sts2.Core.Hooks.Hook.AfterSideTurnEnd(mState, CombatSide.Enemy, [mBeast.Creature]);
+                Assert(!mBeast.Creature.HasPower<RegenPower>(),
+                    $"Emergent Purity × Maximalist synergy: RegenPower must tick down by -3 and expire under ThingsPurityPower, got {mBeast.Creature.GetPowerAmount<RegenPower>()}!");
+
+                // Re-apply Blur(2) cleanly after Turn-End tick so Move 3 distill verifies full transient hoard cleanup.
+                if (!mBeast.Creature.HasPower<BlurPower>())
+                    await PowerCmd.Apply<BlurPower>(Choice, mBeast.Creature, MaximalistImaginationForm.HoardBlur, mBeast.Creature, null, silent: true);
+
+                // Move 3: KALEIDOSCOPE_FINALE -> Supercharged single hit (Maximalism + Strength + Vigor) + Maximalism-scaled Block MUST land BEFORE OnExitFormAsync distills hoard!
+                int hpBefore3 = p1.Creature.CurrentHp;
+                int blkBefore3 = mBeast.Creature.Block;
+                int strPreExit = mBeast.Creature.GetPowerAmount<StrengthPower>();
+                int vigorPreExit = mBeast.Creature.GetPowerAmount<VigorPower>();
+                int trackedPreExit = maxPower.GetTrackedPowerCount();
+                int expectedDmg3 = MaximalistImaginationForm.KaleidoscopeFinaleDamage
+                    + strPreExit
+                    + vigorPreExit
+                    + maxPower.CurrentBonus;
+                // Vigor is consumed right after the attack before GainBlock executes, lowering tracked power count by 1 when Vigor > 0!
+                int expectedBlk3 = MaximalistImaginationForm.KaleidoscopeFinaleBlock
+                    + (trackedPreExit - (vigorPreExit > 0 ? 1 : 0)) * maxPower.Amount;
+                ActionClock = 0;
+                await mBeast.NextMove.PerformMove(mTargets);
+                mSm.OnMovePerformed(mBeast.NextMove);
+                mBeast.RollMove(mTargets);
+                int dealt3 = hpBefore3 - p1.Creature.CurrentHp;
+                int gainedBlk3 = mBeast.Creature.Block - blkBefore3;
+                Assert(dealt3 == expectedDmg3,
+                    $"KALEIDOSCOPE_FINALE expected supercharged dmg {expectedDmg3}, dealt {dealt3}");
+                Assert(gainedBlk3 == expectedBlk3,
+                    $"KALEIDOSCOPE_FINALE expected Maximalism-scaled Move Block {expectedBlk3}, gained {gainedBlk3}");
+
+                // Bounded Hoard Distill check: exiting Maximalist must clear all 8 transient hoard buffs & distill permanent +HoardDistillStrength!
+                Assert(!mBeast.Creature.HasPower<ThingsMaximalismPower>() &&
+                       !mBeast.Creature.HasPower<RitualPower>() &&
+                       !mBeast.Creature.HasPower<BlurPower>() &&
+                       !mBeast.Creature.HasPower<VigorPower>() &&
+                       !mBeast.Creature.HasPower<PlatingPower>() &&
+                       !mBeast.Creature.HasPower<ThornsPower>() &&
+                       !mBeast.Creature.HasPower<RegenPower>() &&
+                       !mBeast.Creature.HasPower<ArtifactPower>(),
+                    "Exiting Maximalist must distill/clear all 8 transient hoard powers!");
+                Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == strPreExit + MaximalistImaginationForm.HoardDistillStrength,
+                    $"Exiting Maximalist must distill +{MaximalistImaginationForm.HoardDistillStrength} permanent Strength, expected {strPreExit + MaximalistImaginationForm.HoardDistillStrength}, got {mBeast.Creature.GetPowerAmount<StrengthPower>()}");
+                Assert(mBeast.Creature.HasPower<ThingsPurityPower>(),
+                    "Permanent ThingsPurityPower must NOT be stripped by Maximalist hoard distill!");
+
+                Assert(mBeast.ActiveFormId != MaximalistImaginationForm.MaximalistFormId &&
+                       bg.StyleWaveActive && bg.ActiveImaginationStyleId == mBeast.ActiveFormId,
+                    $"KALEIDOSCOPE_FINALE must switch out of Maximalist via radial wave, got form={mBeast.ActiveFormId}");
+                Assert(bodyMorph.IsMorphActive &&
+                       ImaginationCorridorStyleSpec.IsMaximalistMotionMode(whaleMat!.GetShaderParameter("prev_motion_mode").AsSingle()) &&
+                       !ImaginationCorridorStyleSpec.IsMaximalistMotionMode(whaleMat!.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "KALEIDOSCOPE_FINALE must drive reverse inside-out body morph out of Maximalist!");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+
+                // 12d. Re-enterable Maximalist Rotation Check: GrabBag must revisit Maximalist cleanly without back-to-back repeats!
+                Assert(maxForm.CanEnterForm(mBeast), "Maximalist form must remain eligible in GrabBag after distill!");
+                string prevMaxRotatedForm = mBeast.ActiveFormId;
+                bool sawMaxRevisit = false;
+                for (int sw = 0; sw < 14; sw++)
+                {
+                    int safety = 0;
+                    string startForm = mBeast.ActiveFormId;
+                    while (mBeast.ActiveFormId == startForm && safety++ < 6)
+                    {
+                        mSm.OnMovePerformed(mBeast.NextMove);
+                        mBeast.RollMove(mTargets);
+                    }
+                    Assert(mBeast.ActiveFormId != prevMaxRotatedForm,
+                        $"Switch #{sw + 1}: Form rotation repeated '{prevMaxRotatedForm}' back-to-back!");
+                    prevMaxRotatedForm = mBeast.ActiveFormId;
+                    if (mBeast.ActiveFormId == MaximalistImaginationForm.MaximalistFormId)
+                    {
+                        sawMaxRevisit = true;
+                        break;
+                    }
+                }
+                Assert(sawMaxRevisit, "GrabBag rotation must revisit Maximalist form cleanly!");
+
+                // 12e. Cross-Form Single-Style Exclusivity & Form-Switch Graceful Handoff Verification!
+                foreach (var hc in pcs.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(hc, PileType.Discard);
+                var exclBash = mState.CreateCard<Bash>(p1);
+                var exclStrike = mState.CreateCard<StrikeIronclad>(p1);
+                await CardPileCmd.Add([exclBash, exclStrike], pcs.Hand, CardPilePosition.Bottom, null, true, true);
+                await CardCmd.AfflictAndPreview<ThingsScribbled>([exclBash], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+                Assert(ThingsFlowingScribblesPower.HasAnyStyleAffliction(exclBash),
+                    "HasAnyStyleAffliction must return true for ThingsScribbled!");
+                Assert(!ModelDb.Affliction<ThingsCollaged>().CanAfflict(exclBash) &&
+                       !ModelDb.Affliction<ThingsDeconstructed>().CanAfflict(exclBash) &&
+                       !ModelDb.Affliction<ThingsBlankSpace>().CanAfflict(exclBash) &&
+                       !ModelDb.Affliction<ThingsAsciiEncoded>().CanAfflict(exclBash) &&
+                       !ModelDb.Affliction<ThingsScribbled>().CanAfflict(exclBash),
+                    "Single-style mutual exclusion must block stacking any other painting-style affliction onto an already-afflicted card!");
+
+                // Switch Collage -> InkWash with lingering Collaged card, Deconstructed pair, orphaned cloned Deconstructed fragment, and pending queues!
+                CardCmd.ClearAffliction(exclBash);
+                var exclDoodle = mState.CreateCard<ThingsDoodleCard>(p1);
+                Assert(!ModelDb.Affliction<ThingsCollaged>().CanAfflict(exclDoodle),
+                    "ThingsCollaged must exclude ThingsDoodleCard so players can always Exhaust Doodles!");
+                await mBeast.SwitchToFormAsync(CollageImaginationForm.CollageFormId, triggerRadialWave: false, forceImmediateMove: true);
+                var colAff = (await CardCmd.Afflict<ThingsCollaged>(exclBash, 1m))!;
+                colAff.InitializeCollage(exclBash, new Rng(777u), CollageScrapKind.Block6);
+                var handoffPair = await mScribbles.DeconstructCardInHandAsync(p1, exclStrike);
+                Assert(handoffPair != null && !pcs.Hand.Cards.Contains(exclStrike),
+                    "Setup Deconstructed pair before form-switch handoff check");
+
+                // Simulate an orphaned cloned Deconstructed fragment (e.g. Dual Wield / Nightmare) NOT tracked in _deconstructedPairs
+                var orphanClone = mState.CloneCard(handoffPair!.PortraitHalf);
+                await CardPileCmd.Add([orphanClone], pcs.Hand, CardPilePosition.Bottom, null, true, true);
+                Assert(orphanClone.Affliction is ThingsDeconstructed,
+                    "Cloned Deconstructed fragment should carry ThingsDeconstructed before form-switch orphan cleanup!");
+
+                // Simulate an unplayed ThingsDoodleCard held at Turn End right before a form switch!
+                await CardPileCmd.Add([exclDoodle], pcs.Hand, CardPilePosition.Bottom, null, true, true);
+                await (Task)typeof(ThingsDoodleCard).GetMethod("OnTurnEndInHand", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(exclDoodle, [Choice])!;
+                await CardPileCmd.Add(exclDoodle, PileType.Discard);
+
+                mScribbles.QueuePendingScribbles(p1, 2);
+                mScribbles.QueuePendingCollages(p1, 2);
+                mScribbles.QueuePendingDeconstructions(p1, 1);
+                mScribbles.QueuePendingBlankSpaces(p1, 2);
+                mScribbles.QueuePendingAsciiEncoded(p1, 1);
+
+                await mBeast.SwitchToFormAsync(InkWashImaginationForm.InkWashFormId, triggerRadialWave: false, forceImmediateMove: true);
+                Assert(exclBash.Affliction == null,
+                    "Switching forms must gracefully clear prior-form card afflictions!");
+                Assert(pcs.DiscardPile.Cards.Contains(exclStrike) &&
+                       !pcs.Hand.Cards.Contains(exclStrike) &&
+                       handoffPair!.PortraitHalf.Pile == null &&
+                       handoffPair.DescriptionHalf.Pile == null &&
+                       orphanClone.Pile == null &&
+                       mScribbles.ActiveDeconstructedPairs.Count == 0,
+                    "Switching forms must restore unfinished Deconstructed cards to DiscardPile (no free Hand reassembly!) and purge orphaned cloned fragments!");
+                Assert(mScribbles.GetPendingScribbles(p1) == 0 &&
+                       mScribbles.GetPendingCollages(p1) == 0 &&
+                       mScribbles.GetPendingDeconstructions(p1) == 0 &&
+                       mScribbles.GetPendingBlankSpaces(p1) == 1 &&
+                       mScribbles.GetPendingAsciiEncoded(p1) == 0,
+                    $"Switching forms must clear old move queues while preserving & re-routing unplayed Doodle turn-end penalty (+1) to the newly active form (BlankSpaces={mScribbles.GetPendingBlankSpaces(p1)})!");
+
+                ActionRoom = null;
+                nodes.Clear();
+                node.QueueFree();
+                ActionSprites = [];
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+                DeactivateSyntheticCombat();
+
+                // 12f. 4-Player Co-op Maximalist Exact Scaling Regression: Plating/Regen/Artifact must NOT multiply 7x/5.2x/+3!
+                {
+                    var (coopState, coopBeast) = ImaginationBeastScenario(count: 4, ascension: 9, seed: "imagination-maximalist-4p");
+                    await coopBeast.BeforeCombatStart();
+                    await coopBeast.SwitchToFormAsync(
+                        MaximalistImaginationForm.MaximalistFormId,
+                        triggerRadialWave: false,
+                        forceImmediateMove: true,
+                        waveDurationSeconds: 0f);
+                    ActionClock = 0;
+                    await coopBeast.NextMove.PerformMove(coopState.PlayerCreatures.ToArray());
+                    Assert(coopBeast.Creature.GetPowerAmount<PlatingPower>() == MaximalistImaginationForm.MenageriePlating,
+                        $"4P co-op Maximalist Plating must stay exact {MaximalistImaginationForm.MenageriePlating}, got {coopBeast.Creature.GetPowerAmount<PlatingPower>()}!");
+                    Assert(coopBeast.Creature.GetPowerAmount<RegenPower>() == MaximalistImaginationForm.MenagerieRegen,
+                        $"4P co-op Maximalist Regen must stay exact {MaximalistImaginationForm.MenagerieRegen}, got {coopBeast.Creature.GetPowerAmount<RegenPower>()}!");
+                    Assert(coopBeast.Creature.GetPowerAmount<ArtifactPower>() == MaximalistImaginationForm.MenagerieArtifact,
+                        $"4P co-op Maximalist Artifact must stay exact {MaximalistImaginationForm.MenagerieArtifact}, got {coopBeast.Creature.GetPowerAmount<ArtifactPower>()}!");
+                    DeactivateSyntheticCombat();
+                }
+
+                results.Add(new { maximalistForm = "PASS", maxTrackedPowers = trackedAfterMove2, superchargedFinaleDamage = dealt3, coopMaximalistExact = true });
+            }
+
+            // 13. Ascii Form (【纯字符形态】) End-to-End Gameplay, Native 'ascii' Spine Skin, Full-Screen CRT+Fisheye Overlay,
+            //     ThingsAsciiEncoded Syntax-Order Compilation & Sovereign ANSI Sonic Moves!
+            {
+                var (aState, aBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-ascii-e2e");
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, aBeast.Creature);
+                var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+                node.Position = new Vector2(1290f, 770f);
+                ActionRoom = null;
+                nodes.Add(node);
+                room.AddChild(node);
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+
+                var sprite = visuals.GetNode<Node2D>("Visuals");
+                sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+                ActionSprites = [sprite];
+
+                await aBeast.BeforeCombatStart();
+                var aSm = aBeast.MoveStateMachine!;
+                var aTargets = aState.PlayerCreatures.ToArray();
+                Player p1 = aState.Players[0];
+                var aScribbles = aBeast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+                aScribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
+
+                // Verify CRT overlay is completely OFF before entering Ascii Form
+                Assert(bg.AsciiCrtIntensity <= 0.001f && !(bg.AsciiCrtOverlay?.Visible ?? false),
+                    $"CRT+Fisheye overlay must be OFF in StarryNight Form, got intensity={bg.AsciiCrtIntensity:F3}");
+
+                var asciiForm = aBeast.RegisteredForms.First(f => f.FormId == AsciiImaginationForm.AsciiFormId);
+                Assert(asciiForm.CanEnterForm(aBeast), "Ascii form must be eligible as a regular cyclable form!");
+
+                // Switch live Boss directly into Ascii Form with inside-out stepped ANSI compile wave!
+                bool switched = await aBeast.SwitchToFormAsync(
+                    AsciiImaginationForm.AsciiFormId,
+                    triggerRadialWave: true,
+                    forceImmediateMove: true,
+                    waveDurationSeconds: 1.0f);
+                Assert(switched &&
+                       aBeast.ActiveFormId == AsciiImaginationForm.AsciiFormId &&
+                       aBeast.NextMove.Id == AsciiImaginationForm.AsciiPulseMoveId,
+                    $"SwitchToFormAsync(ascii) failed: active={aBeast.ActiveFormId}, next={aBeast.NextMove.Id}");
+
+                var rawSkel = sprite.Call("get_skeleton").AsGodotObject();
+                var rawSkin = rawSkel?.Call("get_skin").AsGodotObject();
+                string activeSkinName = rawSkin?.Call("get_name").AsString() ?? string.Empty;
+                Assert(activeSkinName == "ascii",
+                    $"Expected native Spine skin 'ascii', got '{activeSkinName}'");
+
+                var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                Assert(whaleMat != null && ImaginationCorridorStyleSpec.IsAsciiMotionMode(whaleMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "Boss shader must switch to MotionModeAscii (6.0) when entering Ascii Form!");
+                var corridorMat = GetCorridorInteriorMaterial(bg, "AsciiForm");
+                Assert(ImaginationCorridorStyleSpec.IsAsciiMotionMode(corridorMat.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "Corridor shader must switch to MotionModeAscii (6.0) when entering Ascii Form!");
+
+                var bodyMorph = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                Assert(bodyMorph != null && bodyMorph.IsMorphActive,
+                    "Radial form switch to Ascii must start inside-out NImaginationBeastFormMorph!");
+                bodyMorph!.SetProcess(false);
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds * 0.45f);
+                Assert(bodyMorph.MorphProgress is > 0.20f and < 0.85f,
+                    $"Expected mid-morph progress for Ascii, got {bodyMorph.MorphProgress:F3}");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                Assert(!bodyMorph.IsMorphActive && whaleMat!.GetShaderParameter("morph_active").AsSingle() < 0.01f,
+                    "Ascii inside-out body morph must settle cleanly!");
+
+                // Step corridor background wave through completion and verify CRT+Fisheye ramps cleanly to 1.0!
+                for (int step = 0; step < 30; step++)
+                    bg._Process(0.06);
+                Assert(bg.AsciiCrtIntensity >= 0.98f && bg.AsciiCrtOverlay != null && bg.AsciiCrtOverlay.Visible,
+                    $"Full-screen CRT+Fisheye overlay must ramp to full intensity in Ascii Form, got intensity={bg.AsciiCrtIntensity:F3}, visible={bg.AsciiCrtOverlay?.Visible}");
+                Assert(bg.AsciiTheatreStage.IsMounted && bg.AsciiTheatreStage.IsActive,
+                    "NAsciiTheatreStage must be mounted and active while in Ascii Form!");
+                var bossAsciiProps = node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName);
+                Assert(bossAsciiProps != null && bossAsciiProps.IsAsciiAuraActive,
+                    "Boss must mount active NAsciiBeastTheatreProps while in Ascii Form!");
+                var starryAura = node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName);
+                Assert(starryAura == null || !starryAura.IsStarryAuraActive,
+                    "NStarryBeastAuraProps must deactivate while in Ascii Form!");
+
+                // Verify Ascii hurt RGB glitch shatter runs safely without altering PaintStage or Block
+                int stageBeforeHurt = aScribbles.PaintStage;
+                int blkBeforeHurt = aBeast.Creature.Block;
+                await aBeast.AfterCurrentHpChanged(aBeast.Creature, -18m);
+                Assert(aScribbles.PaintStage == stageBeforeHurt && aBeast.Creature.Block == blkBeforeHurt,
+                    "AfterCurrentHpChanged Ascii hurt VFX must never mutate PaintStage or Block!");
+
+                // 13a. Whole-hand real-time ThingsAsciiEncoded affliction at turn start + dynamic cost cap & scaling!
+                Assert(ThingsAsciiEncoded.ComputeDoubledCost(0m) == 0m &&
+                       ThingsAsciiEncoded.ComputeDoubledCost(1m) == 2m &&
+                       ThingsAsciiEncoded.ComputeDoubledCost(2m) == 3m &&
+                       ThingsAsciiEncoded.ComputeDoubledCost(3m) == 3m &&
+                       ThingsAsciiEncoded.ComputeDoubledCost(4m) == 4m,
+                    "ComputeDoubledCost must double cost capped at 3 without discounting >=4-cost cards!");
+
+                await CardPileCmd.Add(
+                    [
+                        aState.CreateCard<StrikeIronclad>(p1),
+                        aState.CreateCard<DefendIronclad>(p1),
+                        aState.CreateCard<StrikeIronclad>(p1),
+                        aState.CreateCard<DefendIronclad>(p1),
+                        aState.CreateCard<Bash>(p1),
+                    ],
+                    p1.PlayerCombatState!.Hand, CardPilePosition.Bottom, null, true, true);
+                await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
+                var initialEncoded = ThingsAsciiEncoded.GetEncodedCardsInHand(p1);
+                Assert(initialEncoded.Count == 5,
+                    $"Ascii Form turn start must afflict ALL 5 playable hand cards with ThingsAsciiEncoded, got {initialEncoded.Count}");
+                for (int idx = 0; idx < initialEncoded.Count; idx++)
+                {
+                    var enc = (ThingsAsciiEncoded)initialEncoded[idx].Affliction!;
+                    Assert(enc.GetSyntaxOrderIndex() == idx + 1,
+                        $"Encoded hand card[{idx}] expected order {idx + 1}, got {enc.GetSyntaxOrderIndex()}");
+                    Assert(enc.ResolveActiveMode() == (idx == 0 ? AsciiScaleMode.HeadDouble : AsciiScaleMode.TailHalf),
+                        $"Encoded hand card[{idx}] mode mismatch: {enc.ResolveActiveMode()}");
+                }
+
+                // 13b. Deterministic 4-card Whole-Hand Scaling & Live Promotion test:
+                //      [0: Bash (2->3 cost, 8->16 dmg, 2->4 Vuln), 1: PommelStrike (1 cost, 9->4 dmg, Draw 1->1),
+                //       2: Strike (1 cost, 6->3 dmg), 3: Defend (1 cost, 5->2 blk)]
+                foreach (var oldCard in p1.PlayerCombatState.Hand.Cards.ToArray())
+                    await CardPileCmd.Add(oldCard, PileType.Discard, CardPilePosition.Bottom, null, true);
+
+                var encBash = aState.CreateCard<Bash>(p1);
+                var encPommel = aState.CreateCard<PommelStrike>(p1);
+                var encStrike = aState.CreateCard<StrikeIronclad>(p1);
+                var encDefend = aState.CreateCard<DefendIronclad>(p1);
+                // Seed DrawPile with 2 cards so playing promoted PommelStrike (Draw 1->2) actually draws 2 cards mid-turn!
+                await CardPileCmd.Add([aState.CreateCard<StrikeIronclad>(p1), aState.CreateCard<DefendIronclad>(p1)],
+                    p1.PlayerCombatState.DrawPile, CardPilePosition.Top, null, true, true);
+                await CardPileCmd.Add([encBash, encPommel, encStrike, encDefend],
+                    p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+
+                Assert(encBash.Affliction is ThingsAsciiEncoded && encPommel.Affliction is ThingsAsciiEncoded &&
+                       encStrike.Affliction is ThingsAsciiEncoded && encDefend.Affliction is ThingsAsciiEncoded,
+                    "All 4 playable cards in Hand must be afflicted with ThingsAsciiEncoded!");
+
+                // Verify Energy Cost doubling (capped at 3) on leftmost ONLY, untouched on rest!
+                Assert(encBash.EnergyCost.GetWithModifiers(CostModifiers.All) == 3,
+                    $"Leftmost 2-cost Bash must double to capped cost 3, got {encBash.EnergyCost.GetWithModifiers(CostModifiers.All)}");
+                Assert(encPommel.EnergyCost.GetWithModifiers(CostModifiers.All) == 1 &&
+                       encStrike.EnergyCost.GetWithModifiers(CostModifiers.All) == 1 &&
+                       encDefend.EnergyCost.GetWithModifiers(CostModifiers.All) == 1,
+                    "Non-leftmost cards must keep original energy cost unchanged!");
+
+                // Verify live Hand preview doubling on leftmost & halving on rest (Damage, Block, Power, DirectValue)!
+                encBash.UpdateDynamicVarPreview(CardPreviewMode.Normal, aBeast.Creature, encBash.DynamicVars);
+                encPommel.UpdateDynamicVarPreview(CardPreviewMode.Normal, aBeast.Creature, encPommel.DynamicVars);
+                encStrike.UpdateDynamicVarPreview(CardPreviewMode.Normal, aBeast.Creature, encStrike.DynamicVars);
+                encDefend.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, encDefend.DynamicVars);
+                Assert(encBash.DynamicVars.Damage.PreviewValue == 16m && encBash.DynamicVars.Vulnerable.PreviewValue == 4m,
+                    $"Leftmost Bash must preview 16 dmg / 4 Vuln, got {encBash.DynamicVars.Damage.PreviewValue} / {encBash.DynamicVars.Vulnerable.PreviewValue}");
+                Assert(encPommel.DynamicVars.Damage.PreviewValue == 4m && encPommel.DynamicVars.Cards.PreviewValue == 1m,
+                    $"Trailing PommelStrike must preview 4 dmg / 1 draw, got {encPommel.DynamicVars.Damage.PreviewValue} / {encPommel.DynamicVars.Cards.PreviewValue}");
+                Assert(encStrike.DynamicVars.Damage.PreviewValue == 3m,
+                    $"Trailing Strike must preview 3 dmg, got {encStrike.DynamicVars.Damage.PreviewValue}");
+                Assert(encDefend.DynamicVars.Block.PreviewValue == 2m,
+                    $"Trailing Defend must preview 2 blk, got {encDefend.DynamicVars.Block.PreviewValue}");
+
+                // Detached Upgrade preview clone must NOT inherit ASCII scaling deltas!
+                var upgradeClone = encPommel.CreateClone();
+                upgradeClone.UpgradeInternal();
+                Assert(upgradeClone.DynamicVars.Cards.BaseValue == 2m,
+                    $"Detached PommelStrike+ upgrade preview must have clean BaseValue=2 cards, got {upgradeClone.DynamicVars.Cards.BaseValue}");
+
+                var threeEnergyRes = new ResourceInfo { EnergySpent = 3, EnergyValue = 3, StarsSpent = 0, StarValue = 0 };
+                var twoEnergyRes = new ResourceInfo { EnergySpent = 2, EnergyValue = 2, StarsSpent = 0, StarValue = 0 };
+                var oneEnergyRes = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 };
+
+                // Play leftmost Bash -> deals 16 dmg + applies 4 Vulnerable, clears cleanly, promotes PommelStrike to HEAD ×2!
+                int bossHpBeforeBash = aBeast.Creature.CurrentHp;
+                await encBash.OnPlayWrapper(Choice, aBeast.Creature, isAutoPlay: false, threeEnergyRes, skipCardPileVisuals: true);
+                Assert(aBeast.Creature.CurrentHp == bossHpBeforeBash - 16,
+                    $"Leftmost Bash must deal DOUBLED 16 damage, dealt {bossHpBeforeBash - aBeast.Creature.CurrentHp}");
+                Assert(aBeast.Creature.GetPowerAmount<VulnerablePower>() == 4,
+                    $"Leftmost Bash must apply DOUBLED 4 Vulnerable, applied {aBeast.Creature.GetPowerAmount<VulnerablePower>()}");
+                Assert(encBash.Affliction == null, "Played Encoded card must clear its affliction cleanly!");
+
+                // PommelStrike is now leftmost -> cost 1->2, damage 9->18 (×1.5 Vuln = 26 or 27), Draw 1->2 (lossless round-trip!)
+                Assert(((ThingsAsciiEncoded)encPommel.Affliction!).ResolveActiveMode() == AsciiScaleMode.HeadDouble,
+                    "After Bash leaves Hand, PommelStrike must immediately promote to HeadDouble!");
+                Assert(encPommel.EnergyCost.GetWithModifiers(CostModifiers.All) == 2,
+                    $"Promoted 1-cost PommelStrike must double cost to 2, got {encPommel.EnergyCost.GetWithModifiers(CostModifiers.All)}");
+                Assert(encPommel.DynamicVars.Cards.BaseValue == 2m,
+                    $"Promoted PommelStrike must double Draw 1->2, got {encPommel.DynamicVars.Cards.BaseValue}");
+
+                int handCountBeforePommel = p1.PlayerCombatState.Hand.Cards.Count;
+                await encPommel.OnPlayWrapper(Choice, aBeast.Creature, isAutoPlay: false, twoEnergyRes, skipCardPileVisuals: true);
+                Assert(encPommel.Affliction == null && encPommel.DynamicVars.Cards.BaseValue == 1m,
+                    $"Played PommelStrike must restore original Draw BaseValue=1, got {encPommel.DynamicVars.Cards.BaseValue}");
+                // Played 1 card, drew 2 new cards -> net +1 card in Hand, and ALL newly drawn cards are auto-Encoded!
+                Assert(p1.PlayerCombatState.Hand.Cards.Count == handCountBeforePommel + 1,
+                    $"Promoted PommelStrike must draw 2 cards (net +1 hand size), before={handCountBeforePommel}, after={p1.PlayerCombatState.Hand.Cards.Count}");
+                Assert(p1.PlayerCombatState.Hand.Cards.All(static c => c.Affliction is ThingsAsciiEncoded),
+                    "Newly drawn cards mid-turn during Ascii form must automatically receive ThingsAsciiEncoded!");
+
+                // Play trailing Defend -> grants HALVED 2 Block (cost unchanged 1) & clears cleanly!
+                int pBlkBeforeTailDef = p1.Creature.Block;
+                await encDefend.OnPlayWrapper(Choice, null, isAutoPlay: false, oneEnergyRes, skipCardPileVisuals: true);
+                Assert(p1.Creature.Block == pBlkBeforeTailDef + 2 && encDefend.Affliction == null,
+                    $"Trailing Defend must grant HALVED +2 Block, got +{p1.Creature.Block - pBlkBeforeTailDef}");
+
+                // Clear Vulnerable from Boss before Move checks
+                if (aBeast.Creature.GetPower<VulnerablePower>() is { } vulnPwr)
+                    await PowerCmd.Remove(vulnPwr);
+
+                // 13c. Verify Turn-End cleanup clears unplayed ThingsAsciiEncoded WITHOUT triggering Scribbled/Collaged harvest!
+                int bossStrBeforeFlush = aBeast.Creature.GetPowerAmount<StrengthPower>();
+                int bossBlkBeforeFlush = aBeast.Creature.Block;
+                await aScribbles.BeforeFlush(Choice, p1);
+                Assert(p1.PlayerCombatState.Hand.Cards.All(static c => c.Affliction == null) &&
+                       aBeast.Creature.GetPowerAmount<StrengthPower>() == bossStrBeforeFlush &&
+                       aBeast.Creature.Block == bossBlkBeforeFlush,
+                    "Turn-end flush must cleanly clear unplayed ThingsAsciiEncoded without triggering Scribbled/Collaged harvest!");
+
+                // 13d. Move 1: ASCII_PULSE_MOVE -> 13×2 sonic pulse (no redundant pending encoded queue!)
+                if (p1.Creature.Block > 0)
+                    await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
+                int hpBeforeA1 = p1.Creature.CurrentHp;
+                await aBeast.NextMove.PerformMove(aTargets);
+                Assert(p1.Creature.CurrentHp == hpBeforeA1 - AsciiImaginationForm.AsciiPulseDamage * AsciiImaginationForm.AsciiPulseHits,
+                    $"ASCII_PULSE expected {AsciiImaginationForm.AsciiPulseDamage * AsciiImaginationForm.AsciiPulseHits} dmg, took {hpBeforeA1 - p1.Creature.CurrentHp}");
+                aSm.OnMovePerformed(aBeast.NextMove);
+                aBeast.RollMove(aTargets);
+                Assert(aBeast.NextMove.Id == AsciiImaginationForm.SyntaxCompileMoveId,
+                    $"Expected SYNTAX_COMPILE_MOVE next, got {aBeast.NextMove.Id}");
+
+                // 13d-2. Verify Dynamic Boss Title across all 7 forms + NImaginationNameplateController 5-phase loop!
+                Assert(aBeast.Title.GetFormattedText() == "字符之兽",
+                    $"Ascii Form Boss Title must be '字符之兽', got '{aBeast.Title.GetFormattedText()}'");
+                var nameCtrl = new NImaginationNameplateController();
+                nameCtrl.StartMorph("想象之兽", "字符之兽", targetIsStyleName: true);
+                Assert(nameCtrl.CurrentPhase == NameplateMorphPhase.ScrambleOld, "Morph must begin in ScrambleOld");
+                string scrambleTxt = NImaginationNameplateController.ComputeMorphText(NameplateMorphPhase.ScrambleOld, 0.25f, 0.25f, "想象之兽", "字符之兽");
+                Assert(scrambleTxt.Length == 4 && scrambleTxt != "想象之兽", $"ScrambleOld must mutate to 4-char gibberish, got '{scrambleTxt}'");
+                nameCtrl.Advance(NImaginationNameplateController.ScrambleOldDuration + 0.05f);
+                Assert(nameCtrl.CurrentPhase == NameplateMorphPhase.BackspaceDelete, "Must advance to BackspaceDelete");
+                string delEnd = NImaginationNameplateController.ComputeMorphText(NameplateMorphPhase.BackspaceDelete, NImaginationNameplateController.BackspaceDeleteDuration * 0.92f, 0.70f, "想象之兽", "字符之兽");
+                Assert(delEnd.Length <= 2 && (delEnd.EndsWith('_') || delEnd.EndsWith('|')), $"BackspaceDelete must erase down to cursor, got '{delEnd}'");
+                nameCtrl.Advance(NImaginationNameplateController.BackspaceDeleteDuration);
+                Assert(nameCtrl.CurrentPhase == NameplateMorphPhase.TypeNewGlitch, "Must advance to TypeNewGlitch");
+                nameCtrl.Advance(NImaginationNameplateController.TypeNewGlitchDuration);
+                Assert(nameCtrl.CurrentPhase == NameplateMorphPhase.ResolveNewName, "Must advance to ResolveNewName");
+                nameCtrl.Advance(NImaginationNameplateController.ResolveNewNameDuration + 0.05f);
+                Assert(nameCtrl.CurrentPhase == NameplateMorphPhase.Hold && nameCtrl.TargetName == "字符之兽",
+                    $"After resolve must hold target '字符之兽', got phase={nameCtrl.CurrentPhase}, target='{nameCtrl.TargetName}'");
+                nameCtrl.QueueFree();
+
+                // 13e. Move 2: SYNTAX_COMPILE_MOVE -> Block 26 + Strength 2 + 1 Sloppy Doodle in Discard
+                int discardBeforeA2 = p1.PlayerCombatState.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count();
+                await aBeast.NextMove.PerformMove(aTargets);
+                Assert(aBeast.Creature.Block == AsciiImaginationForm.SyntaxCompileBlock &&
+                       aBeast.Creature.GetPowerAmount<StrengthPower>() == AsciiImaginationForm.SyntaxCompileStrength &&
+                       p1.PlayerCombatState.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count() == discardBeforeA2 + 1,
+                    $"SYNTAX_COMPILE mismatch: blk={aBeast.Creature.Block}, str={aBeast.Creature.GetPowerAmount<StrengthPower>()}");
+                aSm.OnMovePerformed(aBeast.NextMove);
+                aBeast.RollMove(aTargets);
+                Assert(aBeast.NextMove.Id == AsciiImaginationForm.TerminalOverflowMoveId,
+                    $"Expected TERMINAL_OVERFLOW_MOVE next, got {aBeast.NextMove.Id}");
+
+                // 13f. Move 3: TERMINAL_OVERFLOW_MOVE -> 32+2=34 dmg + 18 Block + reverse inside-out morph cleanly turns CRT+Fisheye OFF!
+                if (aBeast.Creature.Block > 0)
+                    await CreatureCmd.LoseBlock(Choice, aBeast.Creature, aBeast.Creature.Block, null);
+                int hpBeforeA3 = p1.Creature.CurrentHp;
+                await aBeast.NextMove.PerformMove(aTargets);
+                int expectedA3Dmg = AsciiImaginationForm.TerminalOverflowDamage + AsciiImaginationForm.SyntaxCompileStrength;
+                Assert(p1.Creature.CurrentHp == hpBeforeA3 - expectedA3Dmg,
+                    $"TERMINAL_OVERFLOW expected {expectedA3Dmg} dmg, took {hpBeforeA3 - p1.Creature.CurrentHp}");
+                Assert(aBeast.Creature.Block == AsciiImaginationForm.TerminalOverflowBlock,
+                    $"TERMINAL_OVERFLOW expected {AsciiImaginationForm.TerminalOverflowBlock} Block, got {aBeast.Creature.Block}");
+                aSm.OnMovePerformed(aBeast.NextMove);
+                aBeast.RollMove(aTargets);
+                Assert(aBeast.ActiveFormId != AsciiImaginationForm.AsciiFormId &&
+                       bg.StyleWaveActive && bg.ActiveImaginationStyleId == aBeast.ActiveFormId,
+                    $"TERMINAL_OVERFLOW must switch cleanly out of Ascii Form, got form={aBeast.ActiveFormId}");
+                Assert(bodyMorph.IsMorphActive &&
+                       ImaginationCorridorStyleSpec.IsAsciiMotionMode(whaleMat!.GetShaderParameter("prev_motion_mode").AsSingle()) &&
+                       !ImaginationCorridorStyleSpec.IsAsciiMotionMode(whaleMat!.GetShaderParameter("style_motion_mode").AsSingle()),
+                    "TERMINAL_OVERFLOW must drive reverse inside-out body morph out of Ascii!");
+                bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
+                for (int step = 0; step < 30; step++)
+                    bg._Process(0.06);
+                Assert(bg.AsciiCrtIntensity <= 0.001f && !(bg.AsciiCrtOverlay?.Visible ?? false),
+                    $"Leaving Ascii Form must cleanly disable CRT+Fisheye overlay, got intensity={bg.AsciiCrtIntensity:F3}, visible={bg.AsciiCrtOverlay?.Visible}");
+
+                // 13g. Verify Ascii is a regular cyclable form (re-visited cleanly across subsequent rounds!)
+                bool revisitedAscii = false;
+                for (int sw = 0; sw < 14; sw++)
+                {
+                    int safety = 0;
+                    string startForm = aBeast.ActiveFormId;
+                    while (aBeast.ActiveFormId == startForm && safety++ < 6)
+                    {
+                        aSm.OnMovePerformed(aBeast.NextMove);
+                        aBeast.RollMove(aTargets);
+                    }
+                    if (aBeast.ActiveFormId == AsciiImaginationForm.AsciiFormId)
+                    {
+                        revisitedAscii = true;
+                        break;
+                    }
+                }
+                Assert(revisitedAscii, "Ascii Form must remain a regular cyclable form and be revisited in GrabBag rotation!");
+
+                ActionRoom = null;
+                nodes.Clear();
+                node.QueueFree();
+                ActionSprites = [];
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActionRoom = room;
+                DeactivateSyntheticCombat();
+                results.Add(new { asciiForm = "PASS", crtVerified = true, syntaxOrderVerified = true });
+            }
+
+            // 5. Bilingual localization check (zhs & eng)
+            {
+                string prevLang = SaveManager.Instance.SettingsSave.Language ?? "eng";
+                foreach (var (lang, expBoss, expPower, expCard, expAff, expCollage, expSnip, expDecon, expCleave, expBlank, expInkMove, expPurity, expAeroMove, expMaximalism, expMaxMove, expEncoded, expAsciiMove, expStarryName, expAsciiName) in new[]
+                {
+                    ("zhs", "想象之兽", "流笔星潮", "潦草涂鸦", "涂鸦", "拼贴", "剪影裁切", "解构", "透视裂切", "留白", "泼墨挥毫", "纯净", "水光三漪", "极繁主义", "鎏金奇珍", "字符化", "字符脉冲", "星夜之兽", "字符之兽"),
+                    ("eng", "Beast of Imagination", "Flowing Scribbles", "Sloppy Doodle", "Scribbled", "Collaged", "Scissor Snip", "Deconstructed", "Perspective Cleave", "Blank Space", "Ink Calligraphy", "Purity", "Aqua Ripple", "Maximalism", "Gilded Menagerie", "Encoded", "ASCII Pulse", "Beast of Starry Night", "Beast of ASCII"),
+                })
+                {
+                    SaveManager.Instance.SettingsSave.Language = lang;
+                    LocManager.Instance.SetLanguage(lang);
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.name").GetFormattedText() == expBoss, $"[{lang}] Boss name mismatch");
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.formName.starry_night").GetFormattedText() == expStarryName, $"[{lang}] StarryNight formName mismatch");
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.formName.ascii").GetFormattedText() == expAsciiName, $"[{lang}] Ascii formName mismatch");
+                    foreach (string fid in new[] { "starry_night", "collage", "picasso", "inkwash", "aero", "maximalist", "ascii" })
+                    {
+                        Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", $"THINGS_IMAGINATION_BEAST.formName.{fid}").GetFormattedText()),
+                            $"[{lang}] Missing formName.{fid}");
+                    }
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.SCISSOR_SNIP.title").GetFormattedText() == expSnip, $"[{lang}] SCISSOR_SNIP title mismatch");
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.PERSPECTIVE_CLEAVE.title").GetFormattedText() == expCleave, $"[{lang}] PERSPECTIVE_CLEAVE title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.CUBIST_FACET.title").GetRawText()), $"[{lang}] Missing CUBIST_FACET title");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.PRISM_REFRACT.title").GetRawText()), $"[{lang}] Missing PRISM_REFRACT title");
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.INK_CALLIGRAPHY.title").GetFormattedText() == expInkMove, $"[{lang}] INK_CALLIGRAPHY title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.CLOUD_BLANK.title").GetRawText()), $"[{lang}] Missing CLOUD_BLANK title");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.WATERFALL_INK.title").GetRawText()), $"[{lang}] Missing WATERFALL_INK title");
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.AQUA_RIPPLE.title").GetFormattedText() == expAeroMove, $"[{lang}] AQUA_RIPPLE title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.GLASS_AURORA.title").GetRawText()), $"[{lang}] Missing GLASS_AURORA title");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.BUBBLE_CASCADE.title").GetRawText()), $"[{lang}] Missing BUBBLE_CASCADE title");
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.GILDED_MENAGERIE.title").GetFormattedText() == expMaxMove, $"[{lang}] GILDED_MENAGERIE title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.WUNDERKAMMER_HOARD.title").GetRawText()), $"[{lang}] Missing WUNDERKAMMER_HOARD title");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.KALEIDOSCOPE_FINALE.title").GetRawText()), $"[{lang}] Missing KALEIDOSCOPE_FINALE title");
+                    Assert(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.ASCII_PULSE.title").GetFormattedText() == expAsciiMove, $"[{lang}] ASCII_PULSE title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.SYNTAX_COMPILE.title").GetRawText()), $"[{lang}] Missing SYNTAX_COMPILE title");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("monsters", "THINGS_IMAGINATION_BEAST.moves.TERMINAL_OVERFLOW.title").GetRawText()), $"[{lang}] Missing TERMINAL_OVERFLOW title");
+                    Assert(new LocString("powers", "THINGS_FLOWING_SCRIBBLES_POWER.title").GetFormattedText() == expPower, $"[{lang}] Power title mismatch");
+                    Assert(!new LocString("powers", "THINGS_FLOWING_SCRIBBLES_POWER.description").GetFormattedText().Contains("50%"),
+                        $"[{lang}] Power description must not mention removed 50% HP surge!");
+                    Assert(new LocString("powers", "THINGS_PURITY_POWER.title").GetFormattedText() == expPurity, $"[{lang}] Purity power title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("powers", "THINGS_PURITY_POWER.description").GetRawText()), $"[{lang}] Missing THINGS_PURITY_POWER.description");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("powers", "THINGS_PURITY_POWER.smartDescription").GetRawText()), $"[{lang}] Missing THINGS_PURITY_POWER.smartDescription");
+                    Assert(new LocString("powers", "THINGS_MAXIMALISM_POWER.title").GetFormattedText() == expMaximalism, $"[{lang}] Maximalism power title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("powers", "THINGS_MAXIMALISM_POWER.description").GetRawText()), $"[{lang}] Missing THINGS_MAXIMALISM_POWER.description");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("powers", "THINGS_MAXIMALISM_POWER.smartDescription").GetRawText()), $"[{lang}] Missing THINGS_MAXIMALISM_POWER.smartDescription");
+                    Assert(new LocString("cards", "THINGS_DOODLE_CARD.title").GetFormattedText() == expCard, $"[{lang}] Card title mismatch");
+                    Assert(new LocString("afflictions", "THINGS_SCRIBBLED.title").GetFormattedText() == expAff, $"[{lang}] Affliction title mismatch");
+                    Assert(new LocString("afflictions", "THINGS_COLLAGED.title").GetFormattedText() == expCollage, $"[{lang}] Collaged title mismatch");
+                    Assert(new LocString("afflictions", "THINGS_DECONSTRUCTED.title").GetFormattedText() == expDecon, $"[{lang}] Deconstructed title mismatch");
+                    Assert(new LocString("afflictions", "THINGS_BLANK_SPACE.title").GetFormattedText() == expBlank, $"[{lang}] BlankSpace title mismatch");
+                    Assert(new LocString("afflictions", "THINGS_ASCII_ENCODED.title").GetFormattedText() == expEncoded, $"[{lang}] AsciiEncoded title mismatch");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", "THINGS_ASCII_ENCODED.description").GetRawText()), $"[{lang}] Missing THINGS_ASCII_ENCODED.description");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", "THINGS_ASCII_ENCODED.badge.head").GetRawText()), $"[{lang}] Missing THINGS_ASCII_ENCODED.badge.head");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", "THINGS_ASCII_ENCODED.badge.tail").GetRawText()), $"[{lang}] Missing THINGS_ASCII_ENCODED.badge.tail");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", "THINGS_BLANK_SPACE.effect.attack").GetRawText()), $"[{lang}] Missing THINGS_BLANK_SPACE.effect.attack");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", "THINGS_BLANK_SPACE.effect.defense").GetRawText()), $"[{lang}] Missing THINGS_BLANK_SPACE.effect.defense");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", "THINGS_DECONSTRUCTED.badge.portrait").GetRawText()), $"[{lang}] Missing THINGS_DECONSTRUCTED.badge.portrait");
+                    Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", "THINGS_DECONSTRUCTED.badge.description").GetRawText()), $"[{lang}] Missing THINGS_DECONSTRUCTED.badge.description");
+                    for (int k = 0; k < ThingsCollaged.ScrapKindCount; k++)
+                    {
+                        string scrapKey = ThingsCollaged.GetScrapLocKey((CollageScrapKind)k);
+                        Assert(!string.IsNullOrWhiteSpace(new LocString("afflictions", scrapKey).GetRawText()),
+                            $"[{lang}] Missing {scrapKey}");
+                    }
+                }
+                SaveManager.Instance.SettingsSave.Language = prevLang;
+                LocManager.Instance.SetLanguage(prevLang);
+            }
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        File.WriteAllText(Path.Combine(output, "measurements.json"),
+            JsonSerializer.Serialize(results, new JsonSerializerOptions { WriteIndented = true }));
+        GD.Print("ThingsImaginationBeast action regression: PASS");
+    }
+
+    private async Task RenderImaginationBeastPreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "preview");
+        Directory.CreateDirectory(output);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-preview");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+
+        // Add Boss whale on right side of the arched Journey corridor
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        // Also add Ironclad player on the left for true combat framing & scale grounding!
+        var playerNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(playerNode, state.Players[0].Creature);
+        var playerVisuals = state.Players[0].Character.CreateVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(playerNode, playerVisuals);
+        playerNode.Position = new Vector2(470f, 785f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.PreviewRender");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(playerNode);
+            nodes.Add(node);
+            room.AddChild(playerNode);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.SetMood(JourneySkyMood.Daylight, instant: true);
+            bg.SetVanGoghSky(false, 0f, surge: 0f, instant: true, fadeSeconds: 0f);
+            bg.RefreshBindingsAndApply();
+
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            var refreshValues = typeof(NCreatureStateDisplay).GetMethod("RefreshValues", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            NImaginationNameplateController? nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                StarryNightImaginationForm.StarryNightFormId,
+                "想象之兽",
+                "星夜之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null)
+            {
+                stateDisplay.Modulate = Colors.White;
+                refreshValues?.Invoke(stateDisplay, null);
+            }
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int globalFrame = 0;
+            var manifest = new List<object>();
+            var closeupRect = new Rect2I(720, 110, 1080, 608);
+            bool firstAnimatedSeg = true;
+
+            var activeStarryVfx = new List<(Node2D Node, float Start, float Dur, Action<float> SetProg)>();
+            void SpawnStarryPreviewVfx(Node2D vfxNode, float dur, Action<float> setProg)
+            {
+                setProg(0f);
+                room.AddChild(vfxNode);
+                activeStarryVfx.Add((vfxNode, simTime, dur, setProg));
+            }
+            void StepStarryPreviewVfx()
+            {
+                for (int vi = activeStarryVfx.Count - 1; vi >= 0; vi--)
+                {
+                    var item = activeStarryVfx[vi];
+                    if (!GodotObject.IsInstanceValid(item.Node))
+                    {
+                        activeStarryVfx.RemoveAt(vi);
+                        continue;
+                    }
+                    float p = (simTime - item.Start) / item.Dur;
+                    if (p >= 1.0f)
+                    {
+                        item.Node.QueueFree();
+                        activeStarryVfx.RemoveAt(vi);
+                    }
+                    else
+                    {
+                        item.SetProg(p);
+                    }
+                }
+            }
+
+            async Task CaptureSegment(
+                string segId,
+                string label,
+                string animName,
+                float playDuration,
+                bool loop,
+                bool saveCloseup,
+                Func<float, Task>? onTime = null,
+                (float atT, string fullName)? saveFullStill = null)
+            {
+                if (firstAnimatedSeg)
+                {
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant entryVar = animState.Call("set_animation", animName, loop, 0);
+                    entryVar.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    firstAnimatedSeg = false;
+                }
+                else
+                {
+                    // True live Spine 0.15s crisp combat crossfade matching imagination_beast_skel_data.tres
+                    using Variant entryVar = animState.Call("set_animation", animName, loop, 0);
+                    entryVar.AsGodotObject()!.Call("set_mix_duration", 0.15f);
+                }
+
+                using Variant curVar = animState.Call("get_current", 0);
+                float clipEnd = curVar.AsGodotObject()!.Call("get_animation_end").AsSingle();
+                float dur = playDuration > 0f ? playDuration : clipEnd;
+
+                int steps = Math.Max(1, (int)Math.Ceiling(dur * fps));
+                float prevT = 0f;
+                bool savedStill = false;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = Math.Min(s * dt, dur);
+                    if (onTime != null)
+                        await onTime(t);
+                    float stepDt = s == 0 ? dt : Math.Max(0.0001f, t - prevT);
+                    simTime += stepDt;
+                    sprite.Call("update_skeleton", stepDt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    if (node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName) is { } starryAura)
+                        starryAura.SetDeterministicTime(simTime);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+                    whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                    whaleMat?.SetShaderParameter("paint_surge", bg.VanGoghSkySurge);
+                    StepStarryPreviewVfx();
+                    prevT = t;
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (saveFullStill.HasValue && !savedStill && t >= saveFullStill.Value.atT)
+                    {
+                        savedStill = true;
+                        fullImg.SavePng(Path.Combine(output, saveFullStill.Value.fullName));
+                    }
+                    using var wideImg = (Image)fullImg.Duplicate();
+                    wideImg.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string wideName = $"wide_{globalFrame:D4}.png";
+                    wideImg.SavePng(Path.Combine(output, wideName));
+
+                    string? closeName = null;
+                    if (saveCloseup)
+                    {
+                        using var cropped = fullImg.GetRegion(closeupRect);
+                        cropped.Resize(768, 432, Image.Interpolation.Lanczos);
+                        closeName = $"close_{globalFrame:D4}.png";
+                        cropped.SavePng(Path.Combine(output, closeName));
+                    }
+
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        wide = wideName,
+                        closeup = closeName,
+                        segment = segId,
+                        label,
+                        anim = animName,
+                        t = Math.Round(t, 3),
+                        vgProgress = Math.Round(bg.VanGoghSkyCurrentProgress, 3),
+                    });
+                    globalFrame++;
+                }
+            }
+
+            // Capture crisp 4-stage Van Gogh sky comparison snapshots (0%, 33%, 66%, 100%)
+            async Task CaptureStageHero(int stage, string filename, string anim, float atTime)
+            {
+                scribbles.SetPaintStage(stage, surge: stage == 3 ? 0.35f : 0f, instant: true, fadeSeconds: 0f);
+                animState.Call("clear_tracks");
+                skeleton.Call("set_to_setup_pose");
+                using Variant ev = animState.Call("set_animation", anim, true, 0);
+                ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                sprite.Call("update_skeleton", Math.Max(0.01f, atTime));
+                float snapT = 1.4f + stage * 1.1f;
+                bg.SetDeterministicTime(snapT);
+                bg._Process(0.016);
+                whaleMat?.SetShaderParameter("time_sec", snapT);
+                whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                whaleMat?.SetShaderParameter("paint_surge", stage == 3 ? 0.35f : 0f);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using var img = viewport.GetTexture().GetImage();
+                img.Resize(1280, 720, Image.Interpolation.Lanczos);
+                img.SavePng(Path.Combine(output, filename));
+            }
+
+            await CaptureStageHero(0, "sky_stage_0.png", "idle_loop", 0.4f);
+            await CaptureStageHero(1, "sky_stage_1.png", "idle_loop", 1.1f);
+            await CaptureStageHero(2, "sky_stage_2.png", "idle_loop", 1.9f);
+            await CaptureStageHero(3, "sky_stage_3.png", "idle_loop", 2.5f);
+
+            // Capture REAL Starry Night -> Collage radial torn-paper wave & multi-frame living stop-motion Collage Hero!
+            {
+                Vector2 beastOrigin = bg.ResolveCreatureCorridorUv(node);
+                foreach (float waveT in new[] { 0.22f, 0.48f, 0.76f })
+                {
+                    scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+                    bg.SetImaginationStyleProgress(ImaginationCorridorStyleSpec.StarryNight, true, 1.0f, surge: 0.2f, instant: true, fadeSeconds: 0f);
+                    scribbles.TransitionToFormStyle(
+                        CollageImaginationForm.CollageFormId,
+                        ImaginationCorridorStyleSpec.Collage,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 1.0f,
+                        surge: 0.85f,
+                        instant: false);
+                    bg._Process(waveT);
+                    bg.SetDeterministicTime(3.2f + waveT);
+                    bg._Process(0.001);
+                    sprite.Call("update_skeleton", 0.001f);
+                    if (node.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName) is { } bpWave)
+                        bpWave.SetDeterministicTime(3.2f + waveT);
+                    whaleMat?.SetShaderParameter("time_sec", 3.2f + waveT);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    using var wImg = viewport.GetTexture().GetImage();
+                    wImg.Resize(1280, 720, Image.Interpolation.Lanczos);
+                    wImg.SavePng(Path.Combine(output, $"collage_wave_{(int)Math.Round(waveT * 100)}.png"));
+                }
+
+                // Full living animated Collage Form across 3 distinct 7-FPS stop-motion timestamps (t=0.00s, 0.57s, 1.14s)
+                // so we can visually confirm real motion across gears, arch pendulums, sky clouds, armillary, scraps & whale!
+                scribbles.TransitionToFormStyle(
+                    CollageImaginationForm.CollageFormId,
+                    ImaginationCorridorStyleSpec.Collage,
+                    triggerRadialWave: false,
+                    surge: 0.25f,
+                    instant: true);
+                var beastProps = node.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName);
+                float[] collageTimes = [0.00f, 0.57f, 1.14f];
+                for (int ci = 0; ci < collageTimes.Length; ci++)
+                {
+                    float ct = collageTimes[ci];
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant ev = animState.Call("set_animation", "idle_loop", true, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    sprite.Call("update_skeleton", Math.Max(0.01f, 0.35f + ct));
+                    bg.SetDeterministicTime(ct);
+                    bg._Process(0.016);
+                    beastProps?.SetDeterministicTime(ct);
+                    whaleMat?.SetShaderParameter("time_sec", ct);
+                    whaleMat?.SetShaderParameter("starry_intensity", 1.0f);
+                    whaleMat?.SetShaderParameter("paint_surge", 0.20f);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    using var cImg = viewport.GetTexture().GetImage();
+                    cImg.Resize(1280, 720, Image.Interpolation.Lanczos);
+                    cImg.SavePng(Path.Combine(output, $"collage_hero_t{ci}.png"));
+                }
+
+                // Capture live antique cutout tailor's scissors snip VFX mid-snap during SCISSOR_SNIP!
+                {
+                    var snipVfx = NCollageScissorSnipVfx.Create(playerNode.Position + new Vector2(85f, -155f));
+                    room.AddChild(snipVfx);
+                    snipVfx._Process(0.27);
+                    bg.SetDeterministicTime(0.85f);
+                    bg._Process(0.016);
+                    beastProps?.SetDeterministicTime(0.85f);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    using var sImg = viewport.GetTexture().GetImage();
+                    sImg.Resize(1280, 720, Image.Interpolation.Lanczos);
+                    sImg.SavePng(Path.Combine(output, "collage_scissor_snip.png"));
+                    snipVfx.QueueFree();
+                }
+
+                // Restore clean Starry Night Stage 0 before recording standard opening animation sequence
+                beastProps?.SetDeterministicTime(null);
+                bg.SetImaginationStyleProgress(ImaginationCorridorStyleSpec.StarryNight, false, 0f, surge: 0f, instant: true, fadeSeconds: 0f);
+                scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+            }
+
+            // Reset to Stage 0 Daylight and capture full continuous animated Boss sequence!
+            scribbles.SetPaintStage(0, surge: 0f, instant: true, fadeSeconds: 0f);
+            refreshValues?.Invoke(stateDisplay, null);
+
+            Vector2 playerHitLocal = playerNode.Position + new Vector2(18f, -135f);
+            Vector2 beastCenterLocal = node.Position + new Vector2(0f, -310f);
+            Vector2 beastJawLocal = node.Position + new Vector2(-175f, -315f);
+
+            // 1. Stage 0 Idle (Daylight 0%)
+            await CaptureSegment("stage0_idle", "想象之兽 · 0% 征程白昼初临 (600 HP)", "idle_loop", 1.25f, loop: true, saveCloseup: false);
+
+            // 2. T1 Brush Sweep (0% -> 33%: Starry windows + Van Gogh impasto calligraphy slash!)
+            bool didStage1 = false;
+            await CaptureSegment("brush_sweep", "笔触初涌 · 140° 挥鳍笔触斩 + 拱窗星夜 0% → 33%", "brush_sweep", 1.45f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didStage1 && t >= ThingsImaginationBeast.BrushSweepContact)
+                {
+                    didStage1 = true;
+                    scribbles.SetPaintStage(1, surge: 0.45f, instant: false, fadeSeconds: 1.2f);
+                    var slash = NStarryBrushSlashVfx.Create(playerHitLocal, beat: 0, isTailWave: false);
+                    SpawnStarryPreviewVfx(slash, 0.64f, p => slash.SetDeterministicProgress(p));
+                    node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.TriggerPulse(0.95f);
+                    refreshValues?.Invoke(stateDisplay, null);
+                }
+                return Task.CompletedTask;
+            });
+
+            // 3. T2 Rewrite Surge (33% -> 66%: Sky-rearing cosmic roar + dual-ring brushstroke shockwave!)
+            bool didStage2 = false;
+            await CaptureSegment("rewrite_surge", "逆笔重绘 · 昂首穹顶咆哮 + 星云旋涡震波 33% → 66%", "rewrite_surge", 1.55f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didStage2 && t >= ThingsImaginationBeast.RewriteSurgeRelease)
+                {
+                    didStage2 = true;
+                    scribbles.SetPaintStage(2, surge: 0.65f, instant: false, fadeSeconds: 1.2f);
+                    var vortex = NStarryRewriteVortexVfx.Create(beastJawLocal + new Vector2(45f, -45f), isShieldMode: false);
+                    SpawnStarryPreviewVfx(vortex, 0.92f, p => vortex.SetDeterministicProgress(p));
+                    node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.TriggerPulse(1.35f);
+                    await CreatureCmd.GainBlock(beast.Creature, 24m, ValueProp.Move, null);
+                    await PowerCmd.Apply<StrengthPower>(Choice, beast.Creature, 2m, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                }
+            });
+
+            // 4. T3 Star Tail Slam (66% -> 100%: Twin overhead whale tail-whip + dual crescent shockwaves!)
+            bool didStage3 = false;
+            bool didTail2 = false;
+            await CaptureSegment("tail_slam", "星漩拍击 · 过顶双甩尾 + 双重星月弧波 66% → 100%", "tail_slam", 1.60f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didStage3 && t >= ThingsImaginationBeast.TailSlamContacts[0])
+                {
+                    didStage3 = true;
+                    scribbles.SetPaintStage(3, surge: 1.0f, instant: false, fadeSeconds: 1.2f);
+                    var w1 = NStarryBrushSlashVfx.Create(playerHitLocal, beat: 0, isTailWave: true);
+                    SpawnStarryPreviewVfx(w1, 0.64f, p => w1.SetDeterministicProgress(p));
+                    node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.TriggerPulse(1.0f);
+                    refreshValues?.Invoke(stateDisplay, null);
+                }
+                if (!didTail2 && t >= ThingsImaginationBeast.TailSlamContacts[1])
+                {
+                    didTail2 = true;
+                    var w2 = NStarryBrushSlashVfx.Create(playerHitLocal, beat: 1, isTailWave: true);
+                    SpawnStarryPreviewVfx(w2, 0.64f, p => w2.SetDeterministicProgress(p));
+                    node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.TriggerPulse(1.25f);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.98f, "starry_full_tail_slam.png"));
+
+            // 5. Phase 2 Starry Cathedral Idle Swimming Showcase (with living NStarryBeastAuraProps!)
+            await CaptureSegment("starry_idle", "星夜狂潮 · 100% 梵高星夜回廊与星云光环待机", "idle_loop", 2.40f, loop: true, saveCloseup: true,
+                saveFullStill: (1.10f, "starry_full_hero.png"));
+
+            // 6. Phase 2 Starry Deluge (High Breach Charge -> Predatory Dive-Chomp + Cosmic Deluge Torrent!)
+            bool didDelugeCharge = false;
+            bool didDelugeTorrent = false;
+            await CaptureSegment("starry_deluge", "星夜鲸吞 · 跃空蓄星 → 俯冲噬咬星潮奔涌", "starry_deluge", 1.85f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didDelugeCharge && t >= ThingsImaginationBeast.StarryDelugeCast)
+                {
+                    didDelugeCharge = true;
+                    scribbles.TriggerPaintSurgePulse(surge: 1.0f, decaySeconds: 1.4f);
+                    var charge = NStarryDelugeChargeVfx.Create(beastJawLocal + new Vector2(18f, -68f));
+                    SpawnStarryPreviewVfx(charge, 0.46f, p => charge.SetDeterministicProgress(p));
+                    node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.TriggerPulse(1.20f);
+                }
+                if (!didDelugeTorrent && t >= ThingsImaginationBeast.StarryDelugeContact)
+                {
+                    didDelugeTorrent = true;
+                    var torrent = NStarryDelugeTorrentVfx.Create(beastJawLocal + new Vector2(-115f, 35f), playerHitLocal);
+                    SpawnStarryPreviewVfx(torrent, 0.86f, p => torrent.SetDeterministicProgress(p));
+                    node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.TriggerPulse(1.55f);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (1.02f, "starry_full_deluge.png"));
+
+            // 7. Phase 2 Impasto Tide (3-beat serpentine barrage with Cobalt / Gold / Crimson impasto waves!)
+            bool didImp0 = false, didImp1 = false, didImp2 = false;
+            await CaptureSegment("impasto_tide", "油彩叠浪 · 三段蛇形俯仰三色厚涂连斩", "impasto_tide", 1.65f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didImp0 && t >= ThingsImaginationBeast.ImpastoTideContacts[0])
+                {
+                    didImp0 = true;
+                    var v = NStarryBrushSlashVfx.Create(playerHitLocal, beat: 0, isImpastoBeat: true);
+                    SpawnStarryPreviewVfx(v, 0.64f, p => v.SetDeterministicProgress(p));
+                }
+                if (!didImp1 && t >= ThingsImaginationBeast.ImpastoTideContacts[1])
+                {
+                    didImp1 = true;
+                    var v = NStarryBrushSlashVfx.Create(playerHitLocal, beat: 1, isImpastoBeat: true);
+                    SpawnStarryPreviewVfx(v, 0.64f, p => v.SetDeterministicProgress(p));
+                }
+                if (!didImp2 && t >= ThingsImaginationBeast.ImpastoTideContacts[2])
+                {
+                    didImp2 = true;
+                    var v = NStarryBrushSlashVfx.Create(playerHitLocal, beat: 2, isImpastoBeat: true);
+                    SpawnStarryPreviewVfx(v, 0.64f, p => v.SetDeterministicProgress(p));
+                }
+                return Task.CompletedTask;
+            });
+
+            // 8. Crisp V3 Knockback Hurt + Paint Splatter Reaction!
+            bool didHurtSplash = false;
+            await CaptureSegment("starry_hurt", "受击反馈 · 迅捷后仰震颤 + 颜料飞溅", "hurt", 0.60f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didHurtSplash && t >= 0.04f)
+                {
+                    didHurtSplash = true;
+                    var sp = NStarryHurtSplashVfx.Create(beastCenterLocal);
+                    SpawnStarryPreviewVfx(sp, 0.54f, p => sp.SetDeterministicProgress(p));
+                    node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.TriggerPulse(0.90f, isHurt: true);
+                }
+                return Task.CompletedTask;
+            });
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"ThingsImaginationBeast preview render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderScribbledCardPreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "card-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var harmony = new Harmony("ThingsScribbled.CardPreview");
+        PatchScribbledCardHooks(harmony);
+
+        var (state, _) = ImaginationBeastScenario(1, ascension: 0, seed: "scribbled-card-vfx-v5");
+        var player = state.Players[0];
+        // Give +4 Strength so we showcase post-modifier final-value scribbling (6+4=10->6, 8+4=12->8, 9+4=13->8)!
+        await PowerCmd.Apply<StrengthPower>(Choice, player.Creature, 4m, player.Creature, null, silent: true);
+
+        var cardLeft = state.CreateCard<StrikeIronclad>(player);
+        var cardMid = state.CreateCard<Bash>(player);
+        var cardRight = state.CreateCard<PommelStrike>(player);
+        await CardPileCmd.Add(cardLeft, PileType.Hand);
+        await CardPileCmd.Add(cardMid, PileType.Hand);
+        await CardPileCmd.Add(cardRight, PileType.Hand);
+
+        await CardCmd.AfflictAndPreview<ThingsScribbled>([cardLeft, cardMid, cardRight], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+        var rng = new Rng(42u);
+        ((ThingsScribbled)cardLeft.Affliction!).InitializeScribbledNumbers(cardLeft, rng);
+        ((ThingsScribbled)cardMid.Affliction!).InitializeScribbledNumbers(cardMid, rng);
+        ((ThingsScribbled)cardRight.Affliction!).InitializeScribbledNumbers(cardRight, rng);
+        cardLeft.EnergyCost.SetThisTurn(2);
+        cardMid.EnergyCost.SetThisTurn(3);
+        cardRight.EnergyCost.SetThisTurn(1);
+
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1420, 660),
+            Disable3D = true,
+            TransparentBg = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        // Rich dark Starry Night cathedral corridor backdrop so gold, vermilion slash & cobalt rim pop authentically
+        var backdrop = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://images/rooms/imagination_beast/van_gogh_oil_corridor.png"),
+            Size = new Vector2(1420, 660),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            Modulate = new Color(0.42f, 0.48f, 0.62f, 1.0f),
+        };
+        viewport.AddChild(backdrop);
+
+        var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+        var nLeft = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nMid = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nRight = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        nLeft.Model = cardLeft;
+        nMid.Model = cardMid;
+        nRight.Model = cardRight;
+        nLeft.Position = new Vector2(265f, 355f);
+        nMid.Position = new Vector2(710f, 355f);
+        nRight.Position = new Vector2(1155f, 355f);
+        nLeft.Scale = new Vector2(1.02f, 1.02f);
+        nMid.Scale = new Vector2(1.02f, 1.02f);
+        nRight.Scale = new Vector2(1.02f, 1.02f);
+        viewport.AddChild(nLeft);
+        viewport.AddChild(nMid);
+        viewport.AddChild(nRight);
+
+        for (int i = 0; i < 3; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        nLeft.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        nMid.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        nRight.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+
+        // Wait 4 frames so deferred ReloadOverlay() & AdjustFontSize() settle cleanly!
+        for (int i = 0; i < 4; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        NScribbledCardOverlay FindNativeOverlay(MegaCrit.Sts2.Core.Nodes.Cards.NCard nc)
+        {
+            var container = nc.OverlayContainer;
+            if (container != null)
+            {
+                for (int i = 0; i < container.GetChildCount(); i++)
+                {
+                    if (container.GetChild(i) is NScribbledCardOverlay existing)
+                        return existing;
+                }
+            }
+            var ov = GD.Load<PackedScene>(ModelDb.Affliction<ThingsScribbled>().OverlayPath).Instantiate<NScribbledCardOverlay>();
+            (container ?? (Node)nc).AddChild(ov);
+            return ov;
+        }
+
+        NScribbleSlashLayer? FindSlashLayer(MegaCrit.Sts2.Core.Nodes.Cards.NCard nc) =>
+            nc.GetNodeOrNull<MegaCrit.Sts2.addons.mega_text.MegaRichTextLabel>("%DescriptionLabel")
+                ?.GetNodeOrNull<NScribbleSlashLayer>(NScribbleSlashLayer.NodeName);
+
+        var ovLeft = FindNativeOverlay(nLeft);
+        var ovMid = FindNativeOverlay(nMid);
+        var ovRight = FindNativeOverlay(nRight);
+        var slLeft = FindSlashLayer(nLeft);
+        var slMid = FindSlashLayer(nMid);
+        var slRight = FindSlashLayer(nRight);
+        Assert(slLeft != null && slMid != null && slRight != null,
+            "All 3 scribbled preview cards must mount NScribbleSlashLayer on %DescriptionLabel!");
+
+        var apLeft = ovLeft.GetNode<AnimationPlayer>("ScribbledEffect/AnimationPlayer");
+        var apMid = ovMid.GetNode<AnimationPlayer>("ScribbledEffect/AnimationPlayer");
+        var apRight = ovRight.GetNode<AnimationPlayer>("ScribbledEffect/AnimationPlayer");
+        apLeft.SpeedScale = 0f;
+        apMid.SpeedScale = 0f;
+        apRight.SpeedScale = 0f;
+
+        for (int i = 0; i < 4; i++)
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        const float fps = 20f;
+        const float dt = 1f / fps;
+        float simTime = 0f;
+        int frameIdx = 0;
+        var manifest = new List<object>();
+
+        async Task StepFrames(string segId, string label, float dur, Action<float>? onTime = null)
+        {
+            int count = Math.Max(1, (int)Math.Ceiling(dur * fps));
+            for (int s = 0; s < count; s++)
+            {
+                float t = s * dt;
+                onTime?.Invoke(t);
+                simTime += dt;
+                if (GodotObject.IsInstanceValid(ovLeft)) ovLeft.SetDeterministicTime(simTime);
+                if (GodotObject.IsInstanceValid(ovMid)) ovMid.SetDeterministicTime(simTime);
+                if (GodotObject.IsInstanceValid(ovRight)) ovRight.SetDeterministicTime(simTime);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+
+                using var img = viewport.GetTexture().GetImage();
+                string fname = $"card_{frameIdx:D4}.png";
+                img.SavePng(Path.Combine(output, fname));
+                manifest.Add(new { frame = frameIdx, file = fname, segment = segId, label, t = Math.Round(t, 3) });
+                frameIdx++;
+            }
+        }
+
+        try
+        {
+            // 1. Apply: Clockwise painter's-brush sweep + diagonal vermilion-gold brush slashes swiping across old numbers!
+            apLeft.Play("apply");
+            apMid.Play("apply");
+            apRight.Play("apply");
+            await StepFrames("apply", "涂鸦施加 · 顺时针描框 + 斜线笔触划掉旧数字并浮现新数字", 0.70f, t =>
+            {
+                apLeft.Seek(Math.Min(t, 0.56f), true);
+                apMid.Seek(Math.Min(Math.Max(0f, t - 0.08f), 0.56f), true);
+                apRight.Seek(Math.Min(Math.Max(0f, t - 0.16f), 0.56f), true);
+                slLeft?.SetDeterministicTiming(simTime, t);
+                slMid?.SetDeterministicTiming(simTime, Math.Max(0f, t - 0.08f));
+                slRight?.SetDeterministicTiming(simTime, Math.Max(0f, t - 0.16f));
+            });
+
+            // 2. Idle: Living Van Gogh rim + diagonal slashes & luminous scribbled numbers (10->6, 12->8 & 2->1, 13->8 & 1 untouched)
+            apLeft.Play("RESET");
+            apMid.Play("RESET");
+            apRight.Play("RESET");
+            apLeft.Seek(0f, true);
+            apMid.Seek(0f, true);
+            apRight.Seek(0f, true);
+            await StepFrames("idle", "常驻 · 笔触流场 + 斜线划去旧数与流金新数（1 不改）", 2.40f, _ =>
+            {
+                slLeft?.SetDeterministicTiming(simTime, 2.0f);
+                slMid?.SetDeterministicTiming(simTime, 2.0f);
+                slRight?.SetDeterministicTiming(simTime, 2.0f);
+            });
+
+            // 3. Wash Off on Left card (cerulean watercolor rinse + clean number restoration!)
+            CardCmd.ClearAffliction(cardLeft);
+            cardLeft.EnergyCost.EndOfTurnCleanup();
+            nLeft.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+            var washEffect = GD.Load<PackedScene>(NScribbledCardOverlay.EffectScenePath).Instantiate<Control>();
+            washEffect.MouseFilter = Control.MouseFilterEnum.Ignore;
+            (nLeft.OverlayContainer ?? (Node)nLeft).AddChild(washEffect);
+            var apWash = washEffect.GetNode<AnimationPlayer>("AnimationPlayer");
+            apWash.SpeedScale = 0f;
+            apWash.Play("wash_off");
+            await StepFrames("wash_off", "左卡打出洗净 · 蔚蓝水彩冲刷并恢复原数值", 0.55f, t =>
+            {
+                apWash.Seek(Math.Min(t, 0.44f), true);
+                slMid?.SetDeterministicTiming(simTime, 2.0f);
+                slRight?.SetDeterministicTiming(simTime, 2.0f);
+            });
+            washEffect.QueueFree();
+
+            // 4. Harvest on Center card (golden vortex burst!)
+            apMid.Play("harvest");
+            await StepFrames("harvest", "中卡回合末收割 · 灼金星漩爆发", 0.68f, t =>
+            {
+                apMid.Seek(Math.Min(t, 0.58f), true);
+                slMid?.SetDeterministicTiming(simTime, 2.0f);
+                slRight?.SetDeterministicTiming(simTime, 2.0f);
+            });
+
+            // 5. Render ThingsCollaged ("拼贴") card previews: 3 pasted torn-paper cards + stop-motion idle + mid-peel-off flutter!
+            {
+                backdrop.Texture = GD.Load<Texture2D>("res://images/rooms/imagination_beast/collage_corridor.png");
+                backdrop.Modulate = new Color(0.55f, 0.52f, 0.48f, 1.0f);
+
+                await PowerCmd.Apply<DexterityPower>(Choice, player.Creature, 3m, player.Creature, null, silent: true);
+
+                var cStrike = state.CreateCard<StrikeIronclad>(player);
+                var cBash = state.CreateCard<Bash>(player);
+                var cInflame = state.CreateCard<Inflame>(player);
+                await CardPileCmd.Add(cStrike, PileType.Hand);
+                await CardPileCmd.Add(cBash, PileType.Hand);
+                await CardPileCmd.Add(cInflame, PileType.Hand);
+                await CardCmd.AfflictAndPreview<ThingsCollaged>([cStrike, cBash, cInflame], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+
+                cStrike.EnergyCost.SetThisTurnOrUntilPlayed(0);
+                ((ThingsCollaged)cStrike.Affliction!).InitializeCollage(cStrike, new Rng(201u), CollageScrapKind.Block6);
+                cBash.EnergyCost.SetThisTurnOrUntilPlayed(2);
+                ((ThingsCollaged)cBash.Affliction!).InitializeCollage(cBash, new Rng(202u), CollageScrapKind.RandomDamage5Weak1);
+                cInflame.EnergyCost.SetThisTurnOrUntilPlayed(1);
+                ((ThingsCollaged)cInflame.Affliction!).InitializeCollage(cInflame, new Rng(203u), CollageScrapKind.Block4Draw1);
+
+                nLeft.Model = cStrike;
+                nMid.Model = cBash;
+                nRight.Model = cInflame;
+                for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                nLeft.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                nMid.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                nRight.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                NCollagedCardOverlay? FindCollageOverlay(MegaCrit.Sts2.Core.Nodes.Cards.NCard nc)
+                {
+                    var container = nc.OverlayContainer;
+                    if (container != null)
+                    {
+                        for (int i = 0; i < container.GetChildCount(); i++)
+                        {
+                            if (container.GetChild(i) is NCollagedCardOverlay existing)
+                                return existing;
+                        }
+                    }
+                    return null;
+                }
+
+                var covL = FindCollageOverlay(nLeft);
+                var covM = FindCollageOverlay(nMid);
+                var covR = FindCollageOverlay(nRight);
+                Assert(covL != null && covM != null && covR != null,
+                    "All 3 Collaged preview cards must mount NCollagedCardOverlay!");
+
+                covL!.SetDeterministicTime(0.0f);
+                covM!.SetDeterministicTime(0.0f);
+                covR!.SetDeterministicTime(0.0f);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using (var img0 = viewport.GetTexture().GetImage())
+                    img0.SavePng(Path.Combine(output, "collage_cards_idle_t0.png"));
+
+                covL.SetDeterministicTime(0.50f);
+                covM.SetDeterministicTime(0.50f);
+                covR.SetDeterministicTime(0.50f);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using (var img1 = viewport.GetTexture().GetImage())
+                    img1.SavePng(Path.Combine(output, "collage_cards_idle_t1.png"));
+
+                // Mid-peel-off flutter: play left card -> paper scraps loosen & flutter downward revealing clean original Strike underneath!
+                var peelVfx = covL.CreateDetachedPreviewVfx(harvestTowardBoss: false);
+                peelVfx.Position = nLeft.Position;
+                peelVfx.Scale = nLeft.Scale;
+                peelVfx.ZIndex = 12;
+                CardCmd.ClearAffliction(cStrike);
+                nLeft.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                viewport.AddChild(peelVfx);
+                peelVfx.SetDeterministicProgress(0.64f);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using (var imgPeel = viewport.GetTexture().GetImage())
+                    imgPeel.SavePng(Path.Combine(output, "collage_cards_peeloff.png"));
+                peelVfx.QueueFree();
+            }
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"ThingsScribbled card VFX preview render: PASS ({frameIdx} frames + Collage cards -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderCollageShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "collage-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-collage-showcase");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        var playerNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(playerNode, state.Players[0].Creature);
+        var playerVisuals = state.Players[0].Character.CreateVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(playerNode, playerVisuals);
+        playerNode.Position = new Vector2(470f, 785f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.CollageShowcase");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(playerNode);
+            nodes.Add(node);
+            room.AddChild(playerNode);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.RefreshBindingsAndApply();
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            var refreshValues = typeof(NCreatureStateDisplay).GetMethod("RefreshValues", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            NImaginationNameplateController? nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                StarryNightImaginationForm.StarryNightFormId,
+                "想象之兽",
+                "星夜之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null)
+            {
+                stateDisplay.Modulate = Colors.White;
+                refreshValues?.Invoke(stateDisplay, null);
+            }
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+
+            // Start from 100% Starry Night so the radial torn-paper deckle wave showcase reads dramatically!
+            scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+            scribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
+            refreshValues?.Invoke(stateDisplay, null);
+            // Drive background strictly at deterministic dt = 1/20s so radial torn-paper waves span full 21 silky frames!
+            bg.SetProcess(false);
+
+            Vector2 beastOrigin = bg.ResolveCreatureCorridorUv(node);
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int globalFrame = 0;
+            var manifest = new List<object>();
+            var closeupRect = new Rect2I(720, 100, 1080, 608);
+            bool firstSeg = true;
+
+            NCollageScissorSnipVfx? activeSnipPlayer = null;
+            NCollageScissorSnipVfx? activeSnipBeast = null;
+            float snipPlayerStart = -1f;
+            float snipBeastStart = -1f;
+            NCollageScrapBurstVfx? activeBurst = null;
+            float burstStart = -1f;
+            NCollageCutoutRebindVfx? activeRebindWave = null;
+            float rebindWaveStart = -1f;
+            NImaginationMorphBurstVfx? activeMorphBurst = null;
+            float morphBurstStart = -1f;
+
+            void UpdateActiveVfx()
+            {
+                if (activeSnipPlayer != null && GodotObject.IsInstanceValid(activeSnipPlayer))
+                {
+                    float p = (simTime - snipPlayerStart) / 0.78f;
+                    if (p >= 1.0f) { activeSnipPlayer.QueueFree(); activeSnipPlayer = null; }
+                    else activeSnipPlayer.SetDeterministicProgress(p);
+                }
+                if (activeSnipBeast != null && GodotObject.IsInstanceValid(activeSnipBeast))
+                {
+                    float p = (simTime - snipBeastStart) / 0.78f;
+                    if (p >= 1.0f) { activeSnipBeast.QueueFree(); activeSnipBeast = null; }
+                    else activeSnipBeast.SetDeterministicProgress(p);
+                }
+                if (activeBurst != null && GodotObject.IsInstanceValid(activeBurst))
+                {
+                    float p = (simTime - burstStart) / 0.92f;
+                    if (p >= 1.0f) { activeBurst.QueueFree(); activeBurst = null; }
+                    else activeBurst.SetDeterministicProgress(p);
+                }
+                if (activeRebindWave != null && GodotObject.IsInstanceValid(activeRebindWave))
+                {
+                    float p = (simTime - rebindWaveStart) / 0.88f;
+                    if (p >= 1.0f) { activeRebindWave.QueueFree(); activeRebindWave = null; }
+                    else activeRebindWave.SetDeterministicProgress(p);
+                }
+                if (activeMorphBurst != null && GodotObject.IsInstanceValid(activeMorphBurst))
+                {
+                    float p = (simTime - morphBurstStart) / 0.74f;
+                    if (p >= 1.0f) { activeMorphBurst.QueueFree(); activeMorphBurst = null; }
+                    else activeMorphBurst.SetDeterministicProgress(p);
+                }
+            }
+
+            async Task CaptureSegment(
+                string segId,
+                string label,
+                string animName,
+                float playDuration,
+                bool loop,
+                bool saveCloseup,
+                Func<float, Task>? onTime = null,
+                (float atT, string fullName)? saveFullStill = null)
+            {
+                if (firstSeg)
+                {
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    firstSeg = false;
+                }
+                else
+                {
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0.15f);
+                }
+
+                int steps = Math.Max(1, (int)Math.Ceiling(playDuration * fps));
+                bool savedStill = false;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = Math.Min(s * dt, playDuration);
+                    if (onTime != null)
+                        await onTime(t);
+                    simTime += dt;
+                    sprite.Call("update_skeleton", dt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    if (node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName) is { } bm)
+                        bm.StepDeterministic(dt);
+                    if (node.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName) is { } bp)
+                        bp.SetDeterministicTime(simTime);
+                    if (node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName) is { } spAura)
+                        spAura.SetDeterministicTime(simTime);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+                    whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                    whaleMat?.SetShaderParameter("paint_surge", bg.VanGoghSkySurge);
+                    UpdateActiveVfx();
+
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (saveFullStill.HasValue && !savedStill && t >= saveFullStill.Value.atT)
+                    {
+                        savedStill = true;
+                        fullImg.SavePng(Path.Combine(output, saveFullStill.Value.fullName));
+                    }
+
+                    using var wideImg = (Image)fullImg.Duplicate();
+                    wideImg.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string wideName = $"wide_{globalFrame:D4}.png";
+                    wideImg.SavePng(Path.Combine(output, wideName));
+
+                    string? closeName = null;
+                    if (saveCloseup)
+                    {
+                        using var cropped = fullImg.GetRegion(closeupRect);
+                        cropped.Resize(768, 432, Image.Interpolation.Lanczos);
+                        closeName = $"close_{globalFrame:D4}.png";
+                        cropped.SavePng(Path.Combine(output, closeName));
+                    }
+
+                    var morphNode = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        wide = wideName,
+                        closeup = closeName,
+                        segment = segId,
+                        label,
+                        anim = animName,
+                        t = Math.Round(t, 3),
+                        form = bg.ActiveImaginationStyleId,
+                        waveProgress = Math.Round(bg.StyleWaveProgress, 3),
+                        morphProgress = Math.Round(morphNode?.MorphProgress ?? 1.0, 3),
+                        morphActive = morphNode?.IsMorphActive ?? false,
+                    });
+                    globalFrame++;
+                }
+            }
+
+            // 1. Pre-switch 100% Starry Night beat (0.60s)
+            await CaptureSegment("starry_pre", "星夜形态 · 形态切换前夕", "idle_loop", 0.60f, loop: true, saveCloseup: false);
+
+            // 2. Radial torn-paper deckle wave + Boss inside-out chest-to-tail morph -> Living Vintage Collage Paper-Theatre! (1.35s)
+            bool didWaveToCollage = false;
+            await CaptureSegment("radial_to_collage", "由内而外变身 · 巨鲸胸核撕纸向外绽放并同步席卷回廊", "rewrite_surge", 1.35f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didWaveToCollage && t >= 0.05f)
+                {
+                    didWaveToCollage = true;
+                    scribbles.TransitionToFormStyle(
+                        CollageImaginationForm.CollageFormId,
+                        ImaginationCorridorStyleSpec.Collage,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 1.05f,
+                        surge: 0.90f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 1);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    activeBurst = NCollageScrapBurstVfx.Create(node.Position + new Vector2(-10f, -245f), 14);
+                    activeBurst.SetDeterministicProgress(0f);
+                    burstStart = simTime;
+                    room.AddChild(activeBurst);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.30f, "collage_full_wave.png"));
+
+            // 3. Full Living 7 FPS Collage Corridor + Collage Whale Skin + 21 Animated Cutout Props Idle (2.40s)
+            await CaptureSegment("collage_idle", "拼贴形态 · 7FPS 停格齿盘/浑天仪/挂坠与巨鲸待机", "idle_loop", 2.40f, loop: true, saveCloseup: true,
+                saveFullStill: (1.10f, "collage_full_hero.png"));
+
+            // 4. SCISSOR_SNIP_MOVE (twin_cleave!): 2-beat counter-angled vintage tailor's scissors + confetti! (1.60s)
+            bool didSnipBeat0 = false;
+            bool didSnipBeat1 = false;
+            await CaptureSegment("scissor_snip", "剪影裁切 · twin_cleave 双段交叉剪刀连剪 + 预约拼贴", "twin_cleave", 1.60f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didSnipBeat0 && t >= 0.45f)
+                {
+                    didSnipBeat0 = true;
+                    activeSnipPlayer = NCollageScissorSnipVfx.Create(playerNode.Position + new Vector2(45f, -145f), beat: 0);
+                    activeSnipPlayer.SetDeterministicProgress(0f);
+                    snipPlayerStart = simTime;
+                    room.AddChild(activeSnipPlayer);
+                    node.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName)?.TriggerPulse(0.95f);
+                }
+                if (!didSnipBeat1 && t >= 0.90f)
+                {
+                    didSnipBeat1 = true;
+                    activeSnipBeast = NCollageScissorSnipVfx.Create(playerNode.Position + new Vector2(30f, -150f), beat: 1);
+                    activeSnipBeast.SetDeterministicProgress(0f);
+                    snipBeastStart = simTime;
+                    room.AddChild(activeSnipBeast);
+                    node.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName)?.TriggerPulse(1.25f);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (1.06f, "collage_full_snip.png"));
+
+            // 5. SCRAP_PATCHWORK_MOVE: manic_draft Block + Strength + Sloppy Doodle + Scrap Burst! (1.50s)
+            bool didPatchwork = false;
+            await CaptureSegment("scrap_patchwork", "碎纸补丁 · manic_draft 筑甲 + 力量 + 纸屑爆发与手牌拼贴", "manic_draft", 1.50f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didPatchwork && t >= ThingsImaginationBeast.ManicDraftRelease)
+                {
+                    didPatchwork = true;
+                    await CreatureCmd.GainBlock(beast.Creature, CollageImaginationForm.ScrapPatchworkBlock, ValueProp.Move, null);
+                    await PowerCmd.Apply<StrengthPower>(Choice, beast.Creature, CollageImaginationForm.ScrapPatchworkStrength, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                    node.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName)?.TriggerPulse(1.30f);
+                    activeBurst?.QueueFree();
+                    activeBurst = NCollageScrapBurstVfx.Create(node.Position + new Vector2(-10f, -245f), 16);
+                    activeBurst.SetDeterministicProgress(0f);
+                    burstStart = simTime;
+                    room.AddChild(activeBurst);
+                    scribbles.TriggerPaintSurgePulse(surge: 0.78f, decaySeconds: 1.4f);
+                }
+            });
+
+            // 6. CUTOUT_REBIND_MOVE: Crisp brush_sweep scissor lunge -> Torn-Page Barrage + Block -> post-hit Reverse morph! (1.85s)
+            bool didRebindHit = false;
+            bool didRebindMorph = false;
+            await CaptureSegment("cutout_rebind", "剪贴重装 · brush_sweep 裁切重击 + 撕纸潮涌 → 命中后切回星夜", "brush_sweep", 1.85f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didRebindHit && t >= ThingsImaginationBeast.BrushSweepContact)
+                {
+                    didRebindHit = true;
+                    activeRebindWave?.QueueFree();
+                    activeRebindWave = NCollageCutoutRebindVfx.Create(
+                        node.Position + new Vector2(-180f, -295f),
+                        playerNode.Position + new Vector2(20f, -135f));
+                    activeRebindWave.SetDeterministicProgress(0f);
+                    rebindWaveStart = simTime;
+                    room.AddChild(activeRebindWave);
+                    activeBurst?.QueueFree();
+                    activeBurst = NCollageScrapBurstVfx.Create(node.Position + new Vector2(-10f, -245f), 16);
+                    activeBurst.SetDeterministicProgress(0f);
+                    burstStart = simTime;
+                    room.AddChild(activeBurst);
+                }
+                if (!didRebindMorph && t >= 0.94f)
+                {
+                    didRebindMorph = true;
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 0);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    scribbles.TransitionToFormStyle(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        ImaginationCorridorStyleSpec.StarryNight,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 0.90f,
+                        surge: 0.90f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.82f, "collage_full_rebind_wave.png"));
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"CollageForm showcase render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderCollagedCardShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "collage-card-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var harmony = new Harmony("ThingsCollaged.CardShowcase");
+        PatchScribbledCardHooks(harmony);
+
+        var (state, _) = ImaginationBeastScenario(1, ascension: 0, seed: "collaged-card-vfx-v1");
+        var player = state.Players[0];
+        // Live +3 Dexterity & +4 Strength so pasted collage scrap descriptions show live-scaled numbers!
+        await PowerCmd.Apply<DexterityPower>(Choice, player.Creature, 3m, player.Creature, null, silent: true);
+        await PowerCmd.Apply<StrengthPower>(Choice, player.Creature, 4m, player.Creature, null, silent: true);
+
+        var cLeft = state.CreateCard<StrikeIronclad>(player);
+        var cMid = state.CreateCard<Bash>(player);
+        var cRight = state.CreateCard<Inflame>(player);
+        await CardPileCmd.Add(cLeft, PileType.Hand);
+        await CardPileCmd.Add(cMid, PileType.Hand);
+        await CardPileCmd.Add(cRight, PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsCollaged>([cLeft, cMid, cRight], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+
+        cLeft.EnergyCost.SetThisTurnOrUntilPlayed(0);
+        ((ThingsCollaged)cLeft.Affliction!).InitializeCollage(cLeft, new Rng(201u), CollageScrapKind.Damage5Block5);
+        cMid.EnergyCost.SetThisTurnOrUntilPlayed(2);
+        ((ThingsCollaged)cMid.Affliction!).InitializeCollage(cMid, new Rng(202u), CollageScrapKind.Block3Vigor5);
+        cRight.EnergyCost.SetThisTurnOrUntilPlayed(1);
+        ((ThingsCollaged)cRight.Affliction!).InitializeCollage(cRight, new Rng(203u), CollageScrapKind.Block4NextTurnEnergy1);
+
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1420, 660),
+            Disable3D = true,
+            TransparentBg = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var backdrop = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://images/rooms/imagination_beast/collage_corridor.png"),
+            Size = new Vector2(1420, 660),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            Modulate = new Color(0.54f, 0.50f, 0.46f, 1.0f),
+        };
+        viewport.AddChild(backdrop);
+
+        var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+        var nLeft = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nMid = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nRight = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        nLeft.Model = cLeft;
+        nMid.Model = cMid;
+        nRight.Model = cRight;
+        nLeft.Position = new Vector2(265f, 345f);
+        nMid.Position = new Vector2(710f, 345f);
+        nRight.Position = new Vector2(1155f, 345f);
+        nLeft.Scale = new Vector2(1.02f, 1.02f);
+        nMid.Scale = new Vector2(1.02f, 1.02f);
+        nRight.Scale = new Vector2(1.02f, 1.02f);
+        viewport.AddChild(nLeft);
+        viewport.AddChild(nMid);
+        viewport.AddChild(nRight);
+
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        nLeft.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        nMid.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        nRight.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        NCollagedCardOverlay? FindOverlay(MegaCrit.Sts2.Core.Nodes.Cards.NCard nc)
+        {
+            var container = nc.OverlayContainer;
+            if (container != null)
+            {
+                for (int i = 0; i < container.GetChildCount(); i++)
+                {
+                    if (container.GetChild(i) is NCollagedCardOverlay existing)
+                        return existing;
+                }
+            }
+            return null;
+        }
+
+        NCollagedCardOverlay covL = FindOverlay(nLeft) ?? throw new InvalidOperationException("Left Collaged card missing NCollagedCardOverlay!");
+        NCollagedCardOverlay covM = FindOverlay(nMid) ?? throw new InvalidOperationException("Mid Collaged card missing NCollagedCardOverlay!");
+        NCollagedCardOverlay covR = FindOverlay(nRight) ?? throw new InvalidOperationException("Right Collaged card missing NCollagedCardOverlay!");
+
+        const float fps = 20f;
+        const float dt = 1f / fps;
+        float simTime = 0f;
+        int frameIdx = 0;
+        var manifest = new List<object>();
+
+        async Task StepFrames(string segId, string label, float dur, Action<float>? onTime = null)
+        {
+            int count = Math.Max(1, (int)Math.Ceiling(dur * fps));
+            for (int s = 0; s < count; s++)
+            {
+                float t = s * dt;
+                onTime?.Invoke(t);
+                simTime += dt;
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using var img = viewport.GetTexture().GetImage();
+                string fname = $"collage_card_{frameIdx:D4}.png";
+                img.SavePng(Path.Combine(output, fname));
+                manifest.Add(new { frame = frameIdx, file = fname, segment = segId, label, t = Math.Round(t, 3) });
+                frameIdx++;
+            }
+        }
+
+        try
+        {
+            // 1. Slap-paste stepped entry (staggered across 3 cards)
+            await StepFrames("slap_apply", "拼贴施加 · 撕纸补丁与费用剪纸逐卡拍贴覆写", 0.65f, t =>
+            {
+                covL.SetDeterministicTime(simTime, Math.Clamp(t, 0f, 0.28f));
+                covM.SetDeterministicTime(simTime, Math.Clamp(t - 0.10f, 0f, 0.28f));
+                covR.SetDeterministicTime(simTime, Math.Clamp(t - 0.20f, 0f, 0.28f));
+            });
+
+            // 2. Alive 6 FPS stop-motion idle boil across 3 distinct pasted scraps!
+            await StepFrames("idle_boil", "常驻 · 6FPS 停格抖动纸片（0费9伤8挡 / 2费6挡5活力 / 1费7挡下回+1能）", 2.20f, _ =>
+            {
+                covL.SetDeterministicTime(simTime);
+                covM.SetDeterministicTime(simTime);
+                covR.SetDeterministicTime(simTime);
+            });
+
+            // 3. Play Peel-Off on Left card (Strike): adhesive loosens & paper scraps flutter gently DOWNWARD revealing clean Strike!
+            var peelVfx = covL.CreateDetachedPreviewVfx(harvestTowardBoss: false);
+            peelVfx.Position = nLeft.Position;
+            peelVfx.Scale = nLeft.Scale;
+            peelVfx.ZIndex = 12;
+            CardCmd.ClearAffliction(cLeft);
+            cLeft.EnergyCost.EndOfTurnCleanup();
+            nLeft.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+            viewport.AddChild(peelVfx);
+            await StepFrames("peel_off", "左卡打出剥落 · 胶带松脱、碎纸向下翻飞飘散并还原原版打击", 0.90f, t =>
+            {
+                peelVfx.SetDeterministicProgress(Math.Clamp(t / 0.85f, 0f, 1f));
+                covM.SetDeterministicTime(simTime);
+                covR.SetDeterministicTime(simTime);
+            });
+            peelVfx.QueueFree();
+
+            // 4. Turn-End Harvest on Center card (Bash): unplayed scraps peel UPWARD toward Boss!
+            var harvestVfx = covM.CreateDetachedPreviewVfx(harvestTowardBoss: true);
+            harvestVfx.Position = nMid.Position;
+            harvestVfx.Scale = nMid.Scale;
+            harvestVfx.ZIndex = 12;
+            CardCmd.ClearAffliction(cMid);
+            cMid.EnergyCost.EndOfTurnCleanup();
+            nMid.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+            viewport.AddChild(harvestVfx);
+            await StepFrames("harvest", "中卡回合末收割 · 碎纸向上剥离飞向想象之兽（强化格挡与力量）", 0.90f, t =>
+            {
+                harvestVfx.SetDeterministicProgress(Math.Clamp(t / 0.85f, 0f, 1f));
+                covR.SetDeterministicTime(simTime);
+            });
+            harvestVfx.QueueFree();
+
+            // 5. Render ALL 24 distinct CollageScrapKind cards (canonical base values) across 8 crisp 3-card variety gallery rows!
+            if (player.Creature.GetPower<DexterityPower>() is { } dexP) await PowerCmd.Remove(dexP);
+            if (player.Creature.GetPower<StrengthPower>() is { } strP) await PowerCmd.Remove(strP);
+            for (int row = 0; row < ThingsCollaged.ScrapKindCount / 3; row++)
+            {
+                var rowCards = new CardModel[3];
+                for (int colIdx = 0; colIdx < 3; colIdx++)
+                {
+                    int kindIdx = row * 3 + colIdx;
+                    CardModel card = (kindIdx % 4) switch
+                    {
+                        0 => state.CreateCard<StrikeIronclad>(player),
+                        1 => state.CreateCard<DefendIronclad>(player),
+                        2 => state.CreateCard<Bash>(player),
+                        _ => state.CreateCard<Inflame>(player),
+                    };
+                    await CardPileCmd.Add(card, PileType.Hand);
+                    await CardCmd.AfflictAndPreview<ThingsCollaged>([card], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+                    int displayCost = (kindIdx * 2 + row) % 3;
+                    card.EnergyCost.SetThisTurnOrUntilPlayed(displayCost);
+                    ((ThingsCollaged)card.Affliction!).InitializeCollage(card, new Rng((uint)(700 + kindIdx * 17)), (CollageScrapKind)kindIdx);
+                    rowCards[colIdx] = card;
+                }
+
+                nLeft.Model = rowCards[0];
+                nMid.Model = rowCards[1];
+                nRight.Model = rowCards[2];
+                for (int f = 0; f < 2; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                nLeft.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                nMid.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                nRight.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+                for (int f = 0; f < 3; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                FindOverlay(nLeft)?.SetDeterministicTime(0.6f + row * 0.25f, 0.28f);
+                FindOverlay(nMid)?.SetDeterministicTime(0.9f + row * 0.25f, 0.28f);
+                FindOverlay(nRight)?.SetDeterministicTime(1.2f + row * 0.25f, 0.28f);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using var rowImg = viewport.GetTexture().GetImage();
+                rowImg.SavePng(Path.Combine(output, $"variety_row_{row:D2}.png"));
+            }
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"ThingsCollaged card VFX showcase render: PASS ({frameIdx} frames + {ThingsCollaged.ScrapKindCount / 3} variety rows -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderPicassoShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "picasso-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-picasso-showcase");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        var playerNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(playerNode, state.Players[0].Creature);
+        var playerVisuals = state.Players[0].Character.CreateVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(playerNode, playerVisuals);
+        playerNode.Position = new Vector2(470f, 785f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.PicassoShowcase");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(playerNode);
+            nodes.Add(node);
+            room.AddChild(playerNode);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.RefreshBindingsAndApply();
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            var refreshValues = typeof(NCreatureStateDisplay).GetMethod("RefreshValues", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            NImaginationNameplateController? nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                StarryNightImaginationForm.StarryNightFormId,
+                "想象之兽",
+                "星夜之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null)
+            {
+                stateDisplay.Modulate = Colors.White;
+                refreshValues?.Invoke(stateDisplay, null);
+            }
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+
+            scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+            scribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
+            refreshValues?.Invoke(stateDisplay, null);
+            bg.SetProcess(false);
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int globalFrame = 0;
+            bool firstSeg = true;
+            var manifest = new List<object>();
+
+            NPicassoPerspectiveCleaveVfx? activeCleavePlayer = null;
+            float cleavePlayerStart = 0f;
+            NPicassoPerspectiveCleaveVfx? activeCleaveMid = null;
+            float cleaveMidStart = 0f;
+            NPicassoPerspectiveCleaveVfx? activeCleaveBeast = null;
+            float cleaveBeastStart = 0f;
+            NPicassoPrismBurstVfx? activeBurst = null;
+            float burstStart = 0f;
+            NPicassoPrismLanceVfx? activeLance = null;
+            float lanceStart = 0f;
+            NImaginationMorphBurstVfx? activeMorphBurst = null;
+            float morphBurstStart = 0f;
+            NPicassoHurtPrismSplashVfx? activeHurtSplash = null;
+            float hurtSplashStart = 0f;
+
+            Vector2 beastOrigin = bg.ResolveCreatureCorridorUv(node);
+            Rect2I closeupRect = new(740, 210, 1080, 608);
+
+            void UpdateActiveVfx()
+            {
+                if (activeCleavePlayer != null && GodotObject.IsInstanceValid(activeCleavePlayer))
+                {
+                    float p = (simTime - cleavePlayerStart) / 0.74f;
+                    if (p >= 1.0f) { activeCleavePlayer.QueueFree(); activeCleavePlayer = null; }
+                    else activeCleavePlayer.SetDeterministicProgress(p);
+                }
+                if (activeCleaveMid != null && GodotObject.IsInstanceValid(activeCleaveMid))
+                {
+                    float p = (simTime - cleaveMidStart) / 0.74f;
+                    if (p >= 1.0f) { activeCleaveMid.QueueFree(); activeCleaveMid = null; }
+                    else activeCleaveMid.SetDeterministicProgress(p);
+                }
+                if (activeCleaveBeast != null && GodotObject.IsInstanceValid(activeCleaveBeast))
+                {
+                    float p = (simTime - cleaveBeastStart) / 0.74f;
+                    if (p >= 1.0f) { activeCleaveBeast.QueueFree(); activeCleaveBeast = null; }
+                    else activeCleaveBeast.SetDeterministicProgress(p);
+                }
+                if (activeBurst != null && GodotObject.IsInstanceValid(activeBurst))
+                {
+                    float p = (simTime - burstStart) / 0.88f;
+                    if (p >= 1.0f) { activeBurst.QueueFree(); activeBurst = null; }
+                    else activeBurst.SetDeterministicProgress(p);
+                }
+                if (activeLance != null && GodotObject.IsInstanceValid(activeLance))
+                {
+                    float p = (simTime - lanceStart) / 0.84f;
+                    if (p >= 1.0f) { activeLance.QueueFree(); activeLance = null; }
+                    else activeLance.SetDeterministicProgress(p);
+                }
+                if (activeMorphBurst != null && GodotObject.IsInstanceValid(activeMorphBurst))
+                {
+                    float p = (simTime - morphBurstStart) / 0.74f;
+                    if (p >= 1.0f) { activeMorphBurst.QueueFree(); activeMorphBurst = null; }
+                    else activeMorphBurst.SetDeterministicProgress(p);
+                }
+                if (activeHurtSplash != null && GodotObject.IsInstanceValid(activeHurtSplash))
+                {
+                    float p = (simTime - hurtSplashStart) / 0.55f;
+                    if (p >= 1.0f) { activeHurtSplash.QueueFree(); activeHurtSplash = null; }
+                    else activeHurtSplash.SetDeterministicProgress(p);
+                }
+            }
+
+            async Task CaptureSegment(
+                string segId,
+                string label,
+                string animName,
+                float playDuration,
+                bool loop,
+                bool saveCloseup,
+                Func<float, Task>? onTime = null,
+                (float atT, string fullName)? saveFullStill = null)
+            {
+                if (firstSeg)
+                {
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    firstSeg = false;
+                }
+                else
+                {
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0.15f);
+                }
+
+                int steps = Math.Max(1, (int)Math.Ceiling(playDuration * fps));
+                bool savedStill = false;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = Math.Min(s * dt, playDuration);
+                    if (onTime != null)
+                        await onTime(t);
+                    simTime += dt;
+                    sprite.Call("update_skeleton", dt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    if (node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName) is { } bm)
+                        bm.StepDeterministic(dt);
+                    if (node.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName) is { } pp)
+                        pp.SetDeterministicTime(simTime);
+                    if (node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName) is { } spAura)
+                        spAura.SetDeterministicTime(simTime);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+                    whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                    whaleMat?.SetShaderParameter("paint_surge", bg.VanGoghSkySurge);
+                    UpdateActiveVfx();
+
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (saveFullStill.HasValue && !savedStill && t >= saveFullStill.Value.atT)
+                    {
+                        savedStill = true;
+                        fullImg.SavePng(Path.Combine(output, saveFullStill.Value.fullName));
+                    }
+
+                    using var wideImg = (Image)fullImg.Duplicate();
+                    wideImg.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string wideName = $"wide_{globalFrame:D4}.png";
+                    wideImg.SavePng(Path.Combine(output, wideName));
+
+                    string? closeName = null;
+                    if (saveCloseup)
+                    {
+                        using var cropped = fullImg.GetRegion(closeupRect);
+                        cropped.Resize(768, 432, Image.Interpolation.Lanczos);
+                        closeName = $"close_{globalFrame:D4}.png";
+                        cropped.SavePng(Path.Combine(output, closeName));
+                    }
+
+                    var morphNode = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        wide = wideName,
+                        closeup = closeName,
+                        segment = segId,
+                        label,
+                        anim = animName,
+                        t = Math.Round(t, 3),
+                        form = bg.ActiveImaginationStyleId,
+                        waveProgress = Math.Round(bg.StyleWaveProgress, 3),
+                        morphProgress = Math.Round(morphNode?.MorphProgress ?? 1.0, 3),
+                        morphActive = morphNode?.IsMorphActive ?? false,
+                    });
+                    globalFrame++;
+                }
+            }
+
+            // 1. Pre-switch 100% Starry Night beat (0.55s)
+            await CaptureSegment("starry_pre", "星夜形态 · 形态切换前夕", "idle_loop", 0.55f, loop: true, saveCloseup: false);
+
+            // 2. Inside-Out Prismatic Shatter Morph -> Picasso Synthetic Cubism Form! (1.35s)
+            bool didWaveToPicasso = false;
+            await CaptureSegment("radial_to_picasso", "由内而外变身 · 巨鲸胸核几何棱镜裂变并同步席卷回廊", "rewrite_surge", 1.35f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didWaveToPicasso && t >= 0.05f)
+                {
+                    didWaveToPicasso = true;
+                    scribbles.TransitionToFormStyle(
+                        PicassoImaginationForm.PicassoFormId,
+                        ImaginationCorridorStyleSpec.Picasso,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 1.05f,
+                        surge: 0.92f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 2);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    activeBurst = NPicassoPrismBurstVfx.Create(node.Position + new Vector2(-10f, -245f), 14);
+                    activeBurst.SetDeterministicProgress(0f);
+                    burstStart = simTime;
+                    room.AddChild(activeBurst);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.30f, "picasso_full_wave.png"));
+
+            // 3. Full Living 9 FPS Picasso Cubism Corridor + Stained-Glass Sunbeams + Multi-Perspective Boss Aura (2.20s)
+            await CaptureSegment("picasso_idle", "立体主义形态 · 彩窗光柱/多视角色面/八角灯晕与巨鲸待机", "idle_loop", 2.20f, loop: true, saveCloseup: true,
+                saveFullStill: (1.05f, "picasso_full_hero.png"));
+
+            // 4. CUBIST_FACET_MOVE (M1): Sky-rearing roar + 24 Block + 2 Strength + Prism Burst! (1.50s)
+            bool didFacet = false;
+            await CaptureSegment("cubist_facet", "多面重构 · 昂首咆哮 + 24 格挡 + 2 力量 + 棱镜爆发", "rewrite_surge", 1.50f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didFacet && t >= 0.56f)
+                {
+                    didFacet = true;
+                    await CreatureCmd.GainBlock(beast.Creature, PicassoImaginationForm.CubistFacetBlock, ValueProp.Move, null);
+                    await PowerCmd.Apply<StrengthPower>(Choice, beast.Creature, PicassoImaginationForm.CubistFacetStrength, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                    node.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)?.TriggerPulse(1.35f);
+                    activeBurst?.QueueFree();
+                    activeBurst = NPicassoPrismBurstVfx.Create(node.Position + new Vector2(-10f, -245f), 16);
+                    activeBurst.SetDeterministicProgress(0f);
+                    burstStart = simTime;
+                    room.AddChild(activeBurst);
+                    scribbles.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.4f);
+                }
+            });
+
+            // 5. PERSPECTIVE_CLEAVE_MOVE (M2, impasto_tide!): 3-beat serpentine Cubist prism cleaves! (1.65s)
+            bool didCleaveBeat0 = false;
+            bool didCleaveBeat1 = false;
+            bool didCleaveBeat2 = false;
+            await CaptureSegment("perspective_cleave", "透视裂切 · impasto_tide 三段蛇形棱镜弧刃连斩 + 预约解构", "impasto_tide", 1.65f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didCleaveBeat0 && t >= ThingsImaginationBeast.ImpastoTideContacts[0])
+                {
+                    didCleaveBeat0 = true;
+                    activeCleavePlayer = NPicassoPerspectiveCleaveVfx.Create(playerNode.Position + new Vector2(36f, -145f), beat: 0);
+                    activeCleavePlayer.SetDeterministicProgress(0f);
+                    cleavePlayerStart = simTime;
+                    room.AddChild(activeCleavePlayer);
+                    node.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)?.TriggerPulse(0.95f);
+                }
+                if (!didCleaveBeat1 && t >= ThingsImaginationBeast.ImpastoTideContacts[1])
+                {
+                    didCleaveBeat1 = true;
+                    activeCleaveMid = NPicassoPerspectiveCleaveVfx.Create(playerNode.Position + new Vector2(28f, -152f), beat: 1);
+                    activeCleaveMid.SetDeterministicProgress(0f);
+                    cleaveMidStart = simTime;
+                    room.AddChild(activeCleaveMid);
+                    node.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)?.TriggerPulse(1.12f);
+                }
+                if (!didCleaveBeat2 && t >= ThingsImaginationBeast.ImpastoTideContacts[2])
+                {
+                    didCleaveBeat2 = true;
+                    activeCleaveBeast = NPicassoPerspectiveCleaveVfx.Create(playerNode.Position + new Vector2(20f, -146f), beat: 1);
+                    activeCleaveBeast.SetDeterministicProgress(0f);
+                    cleaveBeastStart = simTime;
+                    room.AddChild(activeCleaveBeast);
+                    node.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)?.TriggerPulse(1.35f);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (1.12f, "picasso_full_cleave.png"));
+
+            // 5b. Crisp V3 Knockback Hurt + Geometric Prism Shatter! (0.55s)
+            bool didPicassoHurt = false;
+            await CaptureSegment("picasso_hurt", "立体主义受击 · 后仰震颤 + 几何彩窗碎裂", "hurt", 0.55f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didPicassoHurt && t >= 0.04f)
+                {
+                    didPicassoHurt = true;
+                    activeHurtSplash = NPicassoHurtPrismSplashVfx.Create(node.Position + new Vector2(0f, -310f));
+                    activeHurtSplash.SetDeterministicProgress(0f);
+                    hurtSplashStart = simTime;
+                    room.AddChild(activeHurtSplash);
+                    node.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)?.TriggerPulse(0.95f, isHurt: true);
+                }
+                return Task.CompletedTask;
+            });
+
+            // 6. PRISM_REFRACT_MOVE (M3): Prism Lance hits BEFORE post-hit Reverse inside-out morph! (1.95s)
+            bool didRefract = false;
+            bool didRefractLance = false;
+            bool didReverseMorph = false;
+            await CaptureSegment("prism_refract", "棱镜重塑 · 彩窗光矛贯穿 → 后手星夜破镜切出", "starry_deluge", 1.95f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didRefract && t >= 0.40f)
+                {
+                    didRefract = true;
+                    activeBurst?.QueueFree();
+                    activeBurst = NPicassoPrismBurstVfx.Create(node.Position + new Vector2(-10f, -245f), 16);
+                    activeBurst.SetDeterministicProgress(0f);
+                    burstStart = simTime;
+                    room.AddChild(activeBurst);
+                }
+                if (!didRefractLance && t >= 0.78f)
+                {
+                    didRefractLance = true;
+                    activeLance?.QueueFree();
+                    activeLance = NPicassoPrismLanceVfx.Create(
+                        node.Position + new Vector2(-195f, -305f),
+                        playerNode.Position + new Vector2(20f, -135f));
+                    activeLance.SetDeterministicProgress(0f);
+                    lanceStart = simTime;
+                    room.AddChild(activeLance);
+                }
+                if (!didReverseMorph && t >= 1.12f)
+                {
+                    didReverseMorph = true;
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 0);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    scribbles.TransitionToFormStyle(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        ImaginationCorridorStyleSpec.StarryNight,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 0.90f,
+                        surge: 0.90f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.98f, "picasso_full_lance.png"));
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"PicassoForm showcase render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderDeconstructedCardShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "deconstructed-card-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var harmony = new Harmony("ThingsDeconstructed.CardShowcase");
+        PatchScribbledCardHooks(harmony);
+
+        var (state, _) = ImaginationBeastScenario(1, ascension: 0, seed: "deconstructed-card-vfx-v1");
+        var player = state.Players[0];
+
+        var originalBash = state.CreateCard<Bash>(player);
+        CardCmd.Upgrade(originalBash);
+        await CardPileCmd.Add(originalBash, PileType.Hand);
+
+        var portraitHalf = state.CloneCard(originalBash);
+        portraitHalf.ClearEnchantmentInternal();
+        portraitHalf.RemoveKeyword(CardKeyword.Ethereal);
+        portraitHalf.AddKeyword(CardKeyword.Retain);
+        portraitHalf.EnergyCost.SetThisCombat(1);
+        portraitHalf.InvokeEnergyCostChanged();
+        var affP = (await CardCmd.Afflict<ThingsDeconstructed>(portraitHalf, 1m))!;
+        affP.InitializeFragment(1, DeconstructedFragmentKind.Portrait);
+
+        var descHalf = state.CloneCard(originalBash);
+        descHalf.ClearEnchantmentInternal();
+        descHalf.RemoveKeyword(CardKeyword.Ethereal);
+        descHalf.AddKeyword(CardKeyword.Retain);
+        descHalf.EnergyCost.SetThisCombat(1);
+        descHalf.InvokeEnergyCostChanged();
+        var affD = (await CardCmd.Afflict<ThingsDeconstructed>(descHalf, 1m))!;
+        affD.InitializeFragment(1, DeconstructedFragmentKind.Description);
+
+        await CardPileCmd.Add([portraitHalf, descHalf], player.PlayerCombatState!.Hand, CardPilePosition.Bottom, null, true, true);
+
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1420, 660),
+            Disable3D = true,
+            TransparentBg = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var backdrop = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://images/rooms/imagination_beast/picasso_corridor.png"),
+            Size = new Vector2(1420, 660),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            Modulate = new Color(0.56f, 0.52f, 0.48f, 1.0f),
+        };
+        viewport.AddChild(backdrop);
+
+        var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+        var nOrig = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nPort = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nDesc = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        nOrig.Model = originalBash;
+        nPort.Model = portraitHalf;
+        nDesc.Model = descHalf;
+        nOrig.Scale = new Vector2(1.04f, 1.04f);
+        nPort.Scale = new Vector2(1.04f, 1.04f);
+        nDesc.Scale = new Vector2(1.04f, 1.04f);
+        viewport.AddChild(nOrig);
+        viewport.AddChild(nPort);
+        viewport.AddChild(nDesc);
+
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        nOrig.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        nPort.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        nDesc.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        NDeconstructedCardOverlay? FindDeconOverlay(MegaCrit.Sts2.Core.Nodes.Cards.NCard nc)
+        {
+            var container = nc.OverlayContainer;
+            if (container != null)
+            {
+                for (int i = 0; i < container.GetChildCount(); i++)
+                {
+                    if (container.GetChild(i) is NDeconstructedCardOverlay existing)
+                        return existing;
+                }
+            }
+            return null;
+        }
+
+        NDeconstructedCardOverlay ovPort = FindDeconOverlay(nPort) ?? throw new InvalidOperationException("Portrait Half missing NDeconstructedCardOverlay!");
+        NDeconstructedCardOverlay ovDesc = FindDeconOverlay(nDesc) ?? throw new InvalidOperationException("Description Half missing NDeconstructedCardOverlay!");
+
+        try
+        {
+            // 0. Save crisp 3-up hero comparison still: [Original Bash+ | Portrait Half (Art Only) | Description Half (Text Only)]
+            nOrig.Visible = true;
+            nPort.Visible = true;
+            nDesc.Visible = true;
+            nOrig.Position = new Vector2(265f, 345f);
+            nPort.Position = new Vector2(710f, 345f);
+            nDesc.Position = new Vector2(1155f, 345f);
+            ovPort.SetDeterministicTime(0.6f, 0.28f);
+            ovDesc.SetDeterministicTime(0.9f, 0.28f);
+            for (int f = 0; f < 3; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            RenderingServer.ForceDraw(false);
+            using (var cmpImg = viewport.GetTexture().GetImage())
+            {
+                cmpImg.SavePng(Path.Combine(output, "deconstructed_comparison.png"));
+            }
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int frameIdx = 0;
+            var manifest = new List<object>();
+
+            async Task StepFrames(string segId, string label, float dur, Action<float>? onTime = null)
+            {
+                int count = Math.Max(1, (int)Math.Ceiling(dur * fps));
+                for (int s = 0; s < count; s++)
+                {
+                    float t = s * dt;
+                    onTime?.Invoke(t);
+                    simTime += dt;
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    using var img = viewport.GetTexture().GetImage();
+                    string fname = $"decon_card_{frameIdx:D4}.png";
+                    img.SavePng(Path.Combine(output, fname));
+                    manifest.Add(new { frame = frameIdx, file = fname, segment = segId, label, t = Math.Round(t, 3) });
+                    frameIdx++;
+                }
+            }
+
+            Vector2 centerPos = new(710f, 345f);
+            Vector2 leftSplitPos = new(440f, 345f);
+            Vector2 rightSplitPos = new(980f, 345f);
+
+            // 1. Original Bash+ centered (0.65s)
+            nOrig.Visible = true;
+            nOrig.Position = centerPos;
+            nOrig.Modulate = Colors.White;
+            nPort.Visible = false;
+            nDesc.Visible = false;
+            await StepFrames("orig_hold", "原牌 · 2费升级版痛击+（完整卡面与描述）", 0.65f);
+
+            // 2. Split Cleave VFX: Bash+ splits cleanly into Portrait Half (left) + Description Half (right)! (0.75s)
+            nOrig.Visible = false;
+            nPort.Visible = true;
+            nDesc.Visible = true;
+            var splitVfx = NDeconstructedSplitVfx.Create(centerPos);
+            viewport.AddChild(splitVfx);
+            await StepFrames("split_cleave", "解构拆分 · 棱镜刃劈开原牌为 1费保留 卡面片 + 描述片", 0.75f, t =>
+            {
+                float p = Math.Clamp(t / 0.68f, 0f, 1f);
+                float ease = 1f - MathF.Pow(1f - p, 2.4f);
+                nPort.Position = centerPos.Lerp(leftSplitPos, ease);
+                nDesc.Position = centerPos.Lerp(rightSplitPos, ease);
+                ovPort.SetDeterministicTime(simTime, Math.Clamp(t, 0f, 0.28f));
+                ovDesc.SetDeterministicTime(simTime, Math.Clamp(t, 0f, 0.28f));
+                splitVfx.SetDeterministicProgress(p);
+            });
+            splitVfx.QueueFree();
+
+            // 3. Living 8 FPS Synthetic Cubism side-by-side hold (2.00s)
+            nPort.Position = leftSplitPos;
+            nDesc.Position = rightSplitPos;
+            await StepFrames("split_idle", "手牌常驻 · 左：卡面片（保留·仅卡面） / 右：描述片（保留·仅文本）", 2.00f, _ =>
+            {
+                ovPort.SetDeterministicTime(simTime);
+                ovDesc.SetDeterministicTime(simTime);
+            });
+
+            // 4. Play Portrait Half -> 0 effect, shatters upward in Cubist prisms while Description Half stays retained! (0.75s)
+            nPort.Visible = false;
+            var asm1 = NDeconstructedAssembleVfx.Create(leftSplitPos, DeconstructedFragmentKind.Portrait);
+            viewport.AddChild(asm1);
+            await StepFrames("play_portrait", "打出卡面片 · 耗1费无效果，棱镜消散并记录第一片", 0.75f, t =>
+            {
+                asm1.SetDeterministicProgress(Math.Clamp(t / 0.64f, 0f, 1f));
+                ovDesc.SetDeterministicTime(simTime);
+            });
+            asm1.QueueFree();
+
+            // 5. Play Description Half -> 0 effect, shatters upward in Cubist prisms! (0.75s)
+            nDesc.Visible = false;
+            var asm2 = NDeconstructedAssembleVfx.Create(rightSplitPos, DeconstructedFragmentKind.Description);
+            viewport.AddChild(asm2);
+            await StepFrames("play_desc", "打出描述片 · 耗1费无效果，双片集齐触发几何拼合！", 0.75f, t =>
+            {
+                asm2.SetDeterministicProgress(Math.Clamp(t / 0.64f, 0f, 1f));
+            });
+            asm2.QueueFree();
+
+            // 6. Inward Geometric Reassembly -> exact original Bash+ snaps back into Hand! (1.25s)
+            var reasm = NDeconstructedReassembleVfx.Create(centerPos);
+            viewport.AddChild(reasm);
+            await StepFrames("reassemble", "拼合还原 · 棱镜向心聚拢，原版 2费痛击+ 完整回到手牌！", 1.25f, t =>
+            {
+                float rp = Math.Clamp(t / 0.76f, 0f, 1f);
+                reasm.SetDeterministicProgress(rp);
+                if (t >= 0.36f)
+                {
+                    nOrig.Visible = true;
+                    float pop = Math.Clamp((t - 0.36f) / 0.24f, 0f, 1f);
+                    float sc = pop < 0.6f
+                        ? Mathf.Lerp(0.74f, 1.12f, pop / 0.6f)
+                        : Mathf.Lerp(1.12f, 1.04f, (pop - 0.6f) / 0.4f);
+                    nOrig.Position = centerPos;
+                    nOrig.Scale = new Vector2(sc, sc);
+                }
+            });
+            reasm.QueueFree();
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"ThingsDeconstructed card VFX showcase render: PASS ({frameIdx} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderInkWashShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "inkwash-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-inkwash-showcase");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        var playerNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(playerNode, state.Players[0].Creature);
+        var playerVisuals = state.Players[0].Character.CreateVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(playerNode, playerVisuals);
+        playerNode.Position = new Vector2(470f, 785f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.InkWashShowcase");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(playerNode);
+            nodes.Add(node);
+            room.AddChild(playerNode);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.RefreshBindingsAndApply();
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            var refreshValues = typeof(NCreatureStateDisplay).GetMethod("RefreshValues", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            NImaginationNameplateController? nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                StarryNightImaginationForm.StarryNightFormId,
+                "想象之兽",
+                "星夜之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null)
+            {
+                stateDisplay.Modulate = Colors.White;
+                refreshValues?.Invoke(stateDisplay, null);
+            }
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+
+            scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+            scribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
+            refreshValues?.Invoke(stateDisplay, null);
+            bg.SetProcess(false);
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int globalFrame = 0;
+            bool firstSeg = true;
+            var manifest = new List<object>();
+
+            NInkWashBrushSweepVfx? activeSweep0 = null;
+            float sweep0Start = 0f;
+            NInkWashBrushSweepVfx? activeSweep1 = null;
+            float sweep1Start = 0f;
+            NInkWashBlankMistVfx? activeMist = null;
+            float mistStart = 0f;
+            NInkWashSumiTorrentVfx? activeTorrent = null;
+            float torrentStart = 0f;
+            NImaginationMorphBurstVfx? activeMorphBurst = null;
+            float morphBurstStart = 0f;
+            NInkWashHurtSplashVfx? activeHurtSplash = null;
+            float hurtSplashStart = 0f;
+
+            Vector2 beastOrigin = bg.ResolveCreatureCorridorUv(node);
+            Rect2I closeupRect = new(740, 210, 1080, 608);
+
+            void UpdateActiveVfx()
+            {
+                if (activeSweep0 != null && GodotObject.IsInstanceValid(activeSweep0))
+                {
+                    float p = (simTime - sweep0Start) / 0.72f;
+                    if (p >= 1.0f) { activeSweep0.QueueFree(); activeSweep0 = null; }
+                    else activeSweep0.SetDeterministicProgress(p);
+                }
+                if (activeSweep1 != null && GodotObject.IsInstanceValid(activeSweep1))
+                {
+                    float p = (simTime - sweep1Start) / 0.72f;
+                    if (p >= 1.0f) { activeSweep1.QueueFree(); activeSweep1 = null; }
+                    else activeSweep1.SetDeterministicProgress(p);
+                }
+                if (activeMist != null && GodotObject.IsInstanceValid(activeMist))
+                {
+                    float p = (simTime - mistStart) / 0.96f;
+                    if (p >= 1.0f) { activeMist.QueueFree(); activeMist = null; }
+                    else activeMist.SetDeterministicProgress(p);
+                }
+                if (activeTorrent != null && GodotObject.IsInstanceValid(activeTorrent))
+                {
+                    float p = (simTime - torrentStart) / 0.94f;
+                    if (p >= 1.0f) { activeTorrent.QueueFree(); activeTorrent = null; }
+                    else activeTorrent.SetDeterministicProgress(p);
+                }
+                if (activeMorphBurst != null && GodotObject.IsInstanceValid(activeMorphBurst))
+                {
+                    float p = (simTime - morphBurstStart) / 0.74f;
+                    if (p >= 1.0f) { activeMorphBurst.QueueFree(); activeMorphBurst = null; }
+                    else activeMorphBurst.SetDeterministicProgress(p);
+                }
+                if (activeHurtSplash != null && GodotObject.IsInstanceValid(activeHurtSplash))
+                {
+                    float p = (simTime - hurtSplashStart) / 0.58f;
+                    if (p >= 1.0f) { activeHurtSplash.QueueFree(); activeHurtSplash = null; }
+                    else activeHurtSplash.SetDeterministicProgress(p);
+                }
+            }
+
+            async Task CaptureSegment(
+                string segId,
+                string label,
+                string animName,
+                float playDuration,
+                bool loop,
+                bool saveCloseup,
+                Func<float, Task>? onTime = null,
+                (float atT, string fullName)? saveFullStill = null)
+            {
+                if (firstSeg)
+                {
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    firstSeg = false;
+                }
+                else
+                {
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0.15f);
+                }
+
+                int steps = Math.Max(1, (int)Math.Ceiling(playDuration * fps));
+                bool savedStill = false;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = Math.Min(s * dt, playDuration);
+                    if (onTime != null)
+                        await onTime(t);
+                    simTime += dt;
+                    sprite.Call("update_skeleton", dt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    if (node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName) is { } bm)
+                        bm.StepDeterministic(dt);
+                    if (node.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName) is { } ip)
+                        ip.SetDeterministicTime(simTime);
+                    if (node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName) is { } spAura)
+                        spAura.SetDeterministicTime(simTime);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+                    whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                    whaleMat?.SetShaderParameter("paint_surge", bg.VanGoghSkySurge);
+                    UpdateActiveVfx();
+
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (saveFullStill.HasValue && !savedStill && t >= saveFullStill.Value.atT)
+                    {
+                        savedStill = true;
+                        fullImg.SavePng(Path.Combine(output, saveFullStill.Value.fullName));
+                    }
+
+                    using var wideImg = (Image)fullImg.Duplicate();
+                    wideImg.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string wideName = $"wide_{globalFrame:D4}.png";
+                    wideImg.SavePng(Path.Combine(output, wideName));
+
+                    string? closeName = null;
+                    if (saveCloseup)
+                    {
+                        using var cropped = fullImg.GetRegion(closeupRect);
+                        cropped.Resize(768, 432, Image.Interpolation.Lanczos);
+                        closeName = $"close_{globalFrame:D4}.png";
+                        cropped.SavePng(Path.Combine(output, closeName));
+                    }
+
+                    var morphNode = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        wide = wideName,
+                        closeup = closeName,
+                        segment = segId,
+                        label,
+                        anim = animName,
+                        t = Math.Round(t, 3),
+                        form = bg.ActiveImaginationStyleId,
+                        waveProgress = Math.Round(bg.StyleWaveProgress, 3),
+                        morphProgress = Math.Round(morphNode?.MorphProgress ?? 1.0, 3),
+                        morphActive = morphNode?.IsMorphActive ?? false,
+                    });
+                    globalFrame++;
+                }
+            }
+
+            // 1. Pre-switch 100% Starry Night beat (0.55s)
+            await CaptureSegment("starry_pre", "星夜形态 · 形态切换前夕", "idle_loop", 0.55f, loop: true, saveCloseup: false);
+
+            // 2. Inside-Out Capillary Xuan-Paper Ink-Bleed Morph -> Song-Yuan InkWash Form! (1.35s)
+            bool didWaveToInk = false;
+            await CaptureSegment("radial_to_inkwash", "由内而外变身 · 宣纸毛细晕染从巨鲸胸核席卷宋元山水回廊", "rewrite_surge", 1.35f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didWaveToInk && t >= 0.05f)
+                {
+                    didWaveToInk = true;
+                    scribbles.TransitionToFormStyle(
+                        InkWashImaginationForm.InkWashFormId,
+                        ImaginationCorridorStyleSpec.InkWash,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 1.05f,
+                        surge: 0.92f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 3);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    activeMist = NInkWashBlankMistVfx.Create(node.Position + new Vector2(-10f, -245f), 14);
+                    activeMist.SetDeterministicProgress(0f);
+                    mistStart = simTime;
+                    room.AddChild(activeMist);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.34f, "inkwash_full_wave.png"));
+
+            // 3. Living 60 FPS Song-Yuan Ink-Wash Corridor + Gliding Cranes + Mist Bands + Zen Enso Halo (2.20s)
+            await CaptureSegment("inkwash_idle", "水墨写意形态 · 宣纸留白/飞鹤云岚/朱砂赤日与禅圆水墨巨鲸待机", "idle_loop", 2.20f, loop: true, saveCloseup: true,
+                saveFullStill: (1.05f, "inkwash_full_hero.png"));
+
+            // 4. INK_CALLIGRAPHY_MOVE (M1, brush_sweep!): Single heavy 140-deg calligraphic sumi sweep + queues 2 BlankSpace! (1.45s)
+            bool didSweep0 = false;
+            await CaptureSegment("ink_calligraphy", "泼墨重挥 · brush_sweep 重墨挥鳍一击 + 预约手牌【留白】", "brush_sweep", 1.45f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didSweep0 && t >= ThingsImaginationBeast.BrushSweepContact)
+                {
+                    didSweep0 = true;
+                    activeSweep0 = NInkWashBrushSweepVfx.Create(playerNode.Position + new Vector2(30f, -145f), beat: 0);
+                    activeSweep0.SetDeterministicProgress(0f);
+                    sweep0Start = simTime;
+                    room.AddChild(activeSweep0);
+                    node.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)?.TriggerPulse(1.25f);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.90f, "inkwash_full_sweep.png"));
+
+            // 5. WATERFALL_INK_MOVE (M2): 泼墨飞瀑 Dragon Torrent (pure InkWash form!) (1.70s)
+            bool didWaterfall = false;
+            bool didTorrent = false;
+            await CaptureSegment("waterfall_ink", "飞瀑泼墨 · 焦墨飞瀑墨浪贯穿 + 水墨筑甲", "starry_deluge", 1.70f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didWaterfall && t >= 0.40f)
+                {
+                    didWaterfall = true;
+                    activeMist?.QueueFree();
+                    activeMist = NInkWashBlankMistVfx.Create(node.Position + new Vector2(-10f, -245f), 16);
+                    activeMist.SetDeterministicProgress(0f);
+                    mistStart = simTime;
+                    room.AddChild(activeMist);
+                    node.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)?.TriggerPulse(1.30f);
+                }
+                if (!didTorrent && t >= 0.78f)
+                {
+                    didTorrent = true;
+                    activeTorrent?.QueueFree();
+                    activeTorrent = NInkWashSumiTorrentVfx.Create(
+                        node.Position + new Vector2(-195f, -305f),
+                        playerNode.Position + new Vector2(20f, -135f));
+                    activeTorrent.SetDeterministicProgress(0f);
+                    torrentStart = simTime;
+                    room.AddChild(activeTorrent);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (1.02f, "inkwash_full_torrent.png"));
+
+            // 5b. Wet Sumi-Ink Hurt Splatter! (0.55s)
+            bool didInkHurt = false;
+            await CaptureSegment("inkwash_hurt", "水墨受击 · 浓墨四溅 + 朱砂火星飞散", "hurt", 0.55f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didInkHurt && t >= 0.04f)
+                {
+                    didInkHurt = true;
+                    activeHurtSplash = NInkWashHurtSplashVfx.Create(node.Position + new Vector2(0f, -310f));
+                    activeHurtSplash.SetDeterministicProgress(0f);
+                    hurtSplashStart = simTime;
+                    room.AddChild(activeHurtSplash);
+                    node.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)?.TriggerPulse(0.95f, isHurt: true);
+                }
+                return Task.CompletedTask;
+            });
+
+            // 6. CLOUD_BLANK_MOVE (M3): manic_draft 26 Block + 2 Strength + Blank Mist + post-cast Reverse morph out! (1.95s)
+            bool didCloudBlank = false;
+            bool didInkReverseMorph = false;
+            await CaptureSegment("cloud_blank", "留白云岚 · manic_draft 筑甲 + 力量 + 墨雾绽放 → 施放后切回星夜", "manic_draft", 1.95f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didCloudBlank && t >= ThingsImaginationBeast.ManicDraftRelease)
+                {
+                    didCloudBlank = true;
+                    await CreatureCmd.GainBlock(beast.Creature, InkWashImaginationForm.CloudBlankBlock, ValueProp.Move, null);
+                    await PowerCmd.Apply<StrengthPower>(Choice, beast.Creature, InkWashImaginationForm.CloudBlankStrength, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                    node.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)?.TriggerPulse(1.35f);
+                    activeMist?.QueueFree();
+                    activeMist = NInkWashBlankMistVfx.Create(node.Position + new Vector2(-10f, -245f), 16);
+                    activeMist.SetDeterministicProgress(0f);
+                    mistStart = simTime;
+                    room.AddChild(activeMist);
+                    scribbles.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.4f);
+                }
+                if (!didInkReverseMorph && t >= 0.96f)
+                {
+                    didInkReverseMorph = true;
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 0);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    scribbles.TransitionToFormStyle(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        ImaginationCorridorStyleSpec.StarryNight,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 0.90f,
+                        surge: 0.90f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                }
+            });
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"InkWashForm showcase render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderBlankSpaceCardShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "blankspace-card-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var harmony = new Harmony("ThingsBlankSpace.CardShowcase");
+        PatchScribbledCardHooks(harmony);
+
+        var (state, _) = ImaginationBeastScenario(1, ascension: 0, seed: "blankspace-card-vfx-v1");
+        var player = state.Players[0];
+
+        var origBash = state.CreateCard<Bash>(player);
+        CardCmd.Upgrade(origBash);
+        var blankBash = state.CreateCard<Bash>(player);
+        CardCmd.Upgrade(blankBash);
+        var origShrug = state.CreateCard<ShrugItOff>(player);
+        var blankShrug = state.CreateCard<ShrugItOff>(player);
+
+        await CardPileCmd.Add([origBash, blankBash, origShrug, blankShrug], player.PlayerCombatState!.Hand, CardPilePosition.Bottom, null, true, true);
+
+        var affBash = (await CardCmd.Afflict<ThingsBlankSpace>(blankBash, 1m))!;
+        affBash.InitializeBlankSpace(blankBash);
+        var affShrug = (await CardCmd.Afflict<ThingsBlankSpace>(blankShrug, 1m))!;
+        affShrug.InitializeBlankSpace(blankShrug);
+
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1520, 660),
+            Disable3D = true,
+            TransparentBg = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var backdrop = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://images/rooms/imagination_beast/inkwash_corridor.png"),
+            Size = new Vector2(1520, 660),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            Modulate = new Color(0.68f, 0.66f, 0.62f, 1.0f),
+        };
+        viewport.AddChild(backdrop);
+
+        var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+        var nOrigBash = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nBlankBash = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nOrigShrug = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nBlankShrug = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        nOrigBash.Model = origBash;
+        nBlankBash.Model = blankBash;
+        nOrigShrug.Model = origShrug;
+        nBlankShrug.Model = blankShrug;
+
+        foreach (var nc in new[] { nOrigBash, nBlankBash, nOrigShrug, nBlankShrug })
+        {
+            nc.Scale = new Vector2(1.00f, 1.00f);
+            viewport.AddChild(nc);
+        }
+
+        for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        foreach (var nc in new[] { nOrigBash, nBlankBash, nOrigShrug, nBlankShrug })
+            nc.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+        for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        NBlankSpaceCardOverlay? FindBlankOverlay(MegaCrit.Sts2.Core.Nodes.Cards.NCard nc)
+        {
+            var container = nc.OverlayContainer;
+            if (container != null)
+            {
+                for (int i = 0; i < container.GetChildCount(); i++)
+                {
+                    if (container.GetChild(i) is NBlankSpaceCardOverlay existing)
+                        return existing;
+                }
+            }
+            return null;
+        }
+
+        NBlankSpaceCardOverlay ovBash = FindBlankOverlay(nBlankBash) ?? throw new InvalidOperationException("BlankSpace Bash+ missing NBlankSpaceCardOverlay!");
+        NBlankSpaceCardOverlay ovShrug = FindBlankOverlay(nBlankShrug) ?? throw new InvalidOperationException("BlankSpace ShrugItOff missing NBlankSpaceCardOverlay!");
+
+        try
+        {
+            // 0. Crisp 4-up comparison hero still: [痛击+ 原牌 | 痛击+ 留白 | 耸肩无视 原牌 | 耸肩无视 留白]
+            nOrigBash.Position = new Vector2(215f, 340f);
+            nBlankBash.Position = new Vector2(575f, 340f);
+            nOrigShrug.Position = new Vector2(945f, 340f);
+            nBlankShrug.Position = new Vector2(1305f, 340f);
+            ovBash.SetDeterministicTime(0.6f, 0.36f);
+            ovShrug.SetDeterministicTime(0.9f, 0.36f);
+            for (int f = 0; f < 3; f++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            RenderingServer.ForceDraw(false);
+            using (var cmpImg = viewport.GetTexture().GetImage())
+            {
+                cmpImg.SavePng(Path.Combine(output, "blankspace_comparison.png"));
+            }
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int frameIdx = 0;
+            var manifest = new List<object>();
+
+            async Task StepFrames(string segId, string label, float dur, Action<float>? onTime = null)
+            {
+                int count = Math.Max(1, (int)Math.Ceiling(dur * fps));
+                for (int s = 0; s < count; s++)
+                {
+                    float t = s * dt;
+                    onTime?.Invoke(t);
+                    simTime += dt;
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    using var img = viewport.GetTexture().GetImage();
+                    string fname = $"blank_card_{frameIdx:D4}.png";
+                    img.SavePng(Path.Combine(output, fname));
+                    manifest.Add(new { frame = frameIdx, file = fname, segment = segId, label, t = Math.Round(t, 3) });
+                    frameIdx++;
+                }
+            }
+
+            Vector2 leftCardPos = new(495f, 340f);
+            Vector2 rightCardPos = new(1025f, 340f);
+            nOrigBash.Scale = new Vector2(1.06f, 1.06f);
+            nBlankBash.Scale = new Vector2(1.06f, 1.06f);
+            nOrigShrug.Scale = new Vector2(1.06f, 1.06f);
+            nBlankShrug.Scale = new Vector2(1.06f, 1.06f);
+
+            // 1. Original cards side by side: 痛击+ & 耸肩无视 (0.75s)
+            nOrigBash.Visible = true;
+            nOrigShrug.Visible = true;
+            nBlankBash.Visible = false;
+            nBlankShrug.Visible = false;
+            nOrigBash.Position = leftCardPos;
+            nOrigShrug.Position = rightCardPos;
+            await StepFrames("orig_hold", "原牌 · 左：痛击+（伤害+易伤） / 右：耸肩无视（格挡+抽牌）", 0.75f);
+
+            // 2. Xuan Rice-Paper BlankSpace Wash & Cinnabar "留白" Chop Stamp settle (0.85s)
+            nOrigBash.Visible = false;
+            nOrigShrug.Visible = false;
+            nBlankBash.Visible = true;
+            nBlankShrug.Visible = true;
+            nBlankBash.Position = leftCardPos;
+            nBlankShrug.Position = rightCardPos;
+            await StepFrames("stamp_in", "施加【留白】· 宣纸云岚洗去附加效果，落款朱砂「留白」方印", 0.85f, t =>
+            {
+                ovBash.SetDeterministicTime(simTime, Math.Clamp(t, 0f, 0.36f));
+                ovShrug.SetDeterministicTime(simTime, Math.Clamp(t - 0.12f, 0f, 0.36f));
+            });
+
+            // 3. Living 60 FPS serene mist breathing in Hand (1.35s)
+            await StepFrames("blank_idle", "手牌留白常驻 · 仅保留纯粹伤害与纯粹格挡，宣纸水墨缓缓呼吸", 1.35f, _ =>
+            {
+                ovBash.SetDeterministicTime(simTime, 0.36f);
+                ovShrug.SetDeterministicTime(simTime, 0.36f);
+            });
+
+            // 4. Live Strength (+3) & Dexterity (+2) scaling turns inked numbers jade-green! (1.25s)
+            await PowerCmd.Apply<StrengthPower>(Choice, player.Creature, 3m, player.Creature, null, silent: true);
+            await PowerCmd.Apply<DexterityPower>(Choice, player.Creature, 2m, player.Creature, null, silent: true);
+            nBlankBash.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+            nBlankShrug.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+            await StepFrames("live_scaling", "实时属性联动 · +3力量/+2敏捷同步放大留白墨字（10→13、8→10）", 1.25f, _ =>
+            {
+                ovBash.SetDeterministicTime(simTime, 0.36f);
+                ovShrug.SetDeterministicTime(simTime, 0.36f);
+            });
+
+            // 5. Play once -> mountain-cloud ink lift VFX reveals clean restored original cards! (1.10s)
+            var liftBash = ovBash.CreateDetachedPreviewVfx();
+            liftBash.Position = leftCardPos;
+            liftBash.Scale = new Vector2(1.06f, 1.06f);
+            viewport.AddChild(liftBash);
+            var liftShrug = ovShrug.CreateDetachedPreviewVfx();
+            liftShrug.Position = rightCardPos;
+            liftShrug.Scale = new Vector2(1.06f, 1.06f);
+            viewport.AddChild(liftShrug);
+
+            nBlankBash.Visible = false;
+            nBlankShrug.Visible = false;
+            nOrigBash.Visible = true;
+            nOrigShrug.Visible = true;
+            nOrigBash.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+            nOrigShrug.UpdateVisuals(PileType.Hand, MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal);
+
+            await StepFrames("ink_lift", "打出一次即散墨复原 · 留白云气与朱砂印消散，原牌完整回归！", 1.10f, t =>
+            {
+                liftBash.SetDeterministicProgress(Math.Clamp(t / 0.78f, 0f, 1f));
+                liftShrug.SetDeterministicProgress(Math.Clamp((t - 0.12f) / 0.78f, 0f, 1f));
+            });
+            liftBash.QueueFree();
+            liftShrug.QueueFree();
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"ThingsBlankSpace card VFX showcase render: PASS ({frameIdx} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderAeroShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "aero-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-aero-showcase");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        var playerNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(playerNode, state.Players[0].Creature);
+        var playerVisuals = state.Players[0].Character.CreateVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(playerNode, playerVisuals);
+        playerNode.Position = new Vector2(470f, 785f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.AeroShowcase");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(playerNode);
+            nodes.Add(node);
+            room.AddChild(playerNode);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.RefreshBindingsAndApply();
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            var refreshValues = typeof(NCreatureStateDisplay).GetMethod("RefreshValues", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            NImaginationNameplateController? nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                StarryNightImaginationForm.StarryNightFormId,
+                "想象之兽",
+                "星夜之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null)
+            {
+                stateDisplay.Modulate = Colors.White;
+                refreshValues?.Invoke(stateDisplay, null);
+            }
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+
+            scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+            scribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
+            refreshValues?.Invoke(stateDisplay, null);
+            bg.SetProcess(false);
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int globalFrame = 0;
+            bool firstSeg = true;
+            var manifest = new List<object>();
+
+            NAeroAquaSlashVfx? activeSlash0 = null;
+            float slash0Start = 0f;
+            NAeroAquaSlashVfx? activeSlash1 = null;
+            float slash1Start = 0f;
+            NAeroAquaSlashVfx? activeSlash2 = null;
+            float slash2Start = 0f;
+            NAeroAuroraBloomVfx? activeBloom = null;
+            float bloomStart = 0f;
+            NAeroTidalPrismVfx? activePrism = null;
+            float prismStart = 0f;
+            NImaginationMorphBurstVfx? activeMorphBurst = null;
+            float morphBurstStart = 0f;
+            NAeroHurtBubbleSplashVfx? activeHurtSplash = null;
+            float hurtSplashStart = 0f;
+
+            Vector2 beastOrigin = bg.ResolveCreatureCorridorUv(node);
+            Rect2I closeupRect = new(740, 210, 1080, 608);
+
+            void UpdateActiveVfx()
+            {
+                if (activeSlash0 != null && GodotObject.IsInstanceValid(activeSlash0))
+                {
+                    float p = (simTime - slash0Start) / 0.68f;
+                    if (p >= 1.0f) { activeSlash0.QueueFree(); activeSlash0 = null; }
+                    else activeSlash0.SetDeterministicProgress(p);
+                }
+                if (activeSlash1 != null && GodotObject.IsInstanceValid(activeSlash1))
+                {
+                    float p = (simTime - slash1Start) / 0.68f;
+                    if (p >= 1.0f) { activeSlash1.QueueFree(); activeSlash1 = null; }
+                    else activeSlash1.SetDeterministicProgress(p);
+                }
+                if (activeSlash2 != null && GodotObject.IsInstanceValid(activeSlash2))
+                {
+                    float p = (simTime - slash2Start) / 0.68f;
+                    if (p >= 1.0f) { activeSlash2.QueueFree(); activeSlash2 = null; }
+                    else activeSlash2.SetDeterministicProgress(p);
+                }
+                if (activeBloom != null && GodotObject.IsInstanceValid(activeBloom))
+                {
+                    float p = (simTime - bloomStart) / 0.94f;
+                    if (p >= 1.0f) { activeBloom.QueueFree(); activeBloom = null; }
+                    else activeBloom.SetDeterministicProgress(p);
+                }
+                if (activePrism != null && GodotObject.IsInstanceValid(activePrism))
+                {
+                    float p = (simTime - prismStart) / 0.96f;
+                    if (p >= 1.0f) { activePrism.QueueFree(); activePrism = null; }
+                    else activePrism.SetDeterministicProgress(p);
+                }
+                if (activeMorphBurst != null && GodotObject.IsInstanceValid(activeMorphBurst))
+                {
+                    float p = (simTime - morphBurstStart) / 0.74f;
+                    if (p >= 1.0f) { activeMorphBurst.QueueFree(); activeMorphBurst = null; }
+                    else activeMorphBurst.SetDeterministicProgress(p);
+                }
+                if (activeHurtSplash != null && GodotObject.IsInstanceValid(activeHurtSplash))
+                {
+                    float p = (simTime - hurtSplashStart) / 0.42f;
+                    if (p >= 1.0f) { activeHurtSplash.QueueFree(); activeHurtSplash = null; }
+                    else activeHurtSplash.SetDeterministicProgress(p);
+                }
+            }
+
+            async Task CaptureSegment(
+                string segId,
+                string label,
+                string animName,
+                float playDuration,
+                bool loop,
+                bool saveCloseup,
+                Func<float, Task>? onTime = null,
+                (float atT, string fullName)? saveFullStill = null)
+            {
+                if (firstSeg)
+                {
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    firstSeg = false;
+                }
+                else
+                {
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0.15f);
+                }
+
+                int steps = Math.Max(1, (int)Math.Ceiling(playDuration * fps));
+                bool savedStill = false;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = Math.Min(s * dt, playDuration);
+                    if (onTime != null)
+                        await onTime(t);
+                    simTime += dt;
+                    sprite.Call("update_skeleton", dt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    if (node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName) is { } bm)
+                        bm.StepDeterministic(dt);
+                    if (node.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName) is { } ap)
+                        ap.SetDeterministicTime(simTime);
+                    if (node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName) is { } spAura)
+                        spAura.SetDeterministicTime(simTime);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+                    whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                    whaleMat?.SetShaderParameter("paint_surge", bg.VanGoghSkySurge);
+                    UpdateActiveVfx();
+
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (saveFullStill.HasValue && !savedStill && t >= saveFullStill.Value.atT)
+                    {
+                        savedStill = true;
+                        fullImg.SavePng(Path.Combine(output, saveFullStill.Value.fullName));
+                    }
+
+                    using var wideImg = (Image)fullImg.Duplicate();
+                    wideImg.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string wideName = $"wide_{globalFrame:D4}.png";
+                    wideImg.SavePng(Path.Combine(output, wideName));
+
+                    string? closeName = null;
+                    if (saveCloseup)
+                    {
+                        using var cropped = fullImg.GetRegion(closeupRect);
+                        cropped.Resize(768, 432, Image.Interpolation.Lanczos);
+                        closeName = $"close_{globalFrame:D4}.png";
+                        cropped.SavePng(Path.Combine(output, closeName));
+                    }
+
+                    var morphNode = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        wide = wideName,
+                        closeup = closeName,
+                        segment = segId,
+                        label,
+                        anim = animName,
+                        t = Math.Round(t, 3),
+                        form = bg.ActiveImaginationStyleId,
+                        waveProgress = Math.Round(bg.StyleWaveProgress, 3),
+                        morphProgress = Math.Round(morphNode?.MorphProgress ?? 1.0, 3),
+                        morphActive = morphNode?.IsMorphActive ?? false,
+                    });
+                    globalFrame++;
+                }
+            }
+
+            // 1. Pre-switch 100% Starry Night beat (0.55s)
+            await CaptureSegment("starry_pre", "星夜形态 · 形态切换前夕", "idle_loop", 0.55f, loop: true, saveCloseup: false);
+
+            // 2. Inside-Out Iridescent Soap-Bubble & Frosted-Glass Refraction Morph -> Frutiger Aero Form! (1.35s)
+            bool didWaveToAero = false;
+            await CaptureSegment("radial_to_aero", "由内而外变身 · 虹彩肥皂泡折射波从晶水巨鲸胸核席卷生态温室", "rewrite_surge", 1.35f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didWaveToAero && t >= 0.05f)
+                {
+                    didWaveToAero = true;
+                    scribbles.TransitionToFormStyle(
+                        AeroImaginationForm.AeroFormId,
+                        ImaginationCorridorStyleSpec.Aero,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 1.05f,
+                        surge: 0.92f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 4);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    activeBloom = NAeroAuroraBloomVfx.Create(node.Position + new Vector2(-10f, -260f));
+                    activeBloom.SetDeterministicProgress(0f);
+                    bloomStart = simTime;
+                    room.AddChild(activeBloom);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.34f, "aero_full_wave.png"));
+
+            // 3. Living 60 FPS Frutiger Aero Eco-Glass Conservatory + Gliding Tropical Fish + Sunlit Water Caustics (2.20s)
+            await CaptureSegment("aero_idle", "Frutiger Aero 生态水光形态 · 透明玻璃温室/热带鱼/极光飘带与晶水巨鲸待机", "idle_loop", 2.20f, loop: true, saveCloseup: true,
+                saveFullStill: (1.05f, "aero_full_hero.png"));
+
+            // 4. AQUA_RIPPLE_MOVE (M1, impasto_tide!): 3-beat crystal-water crescent barrage + bestows 【纯净】! (1.65s)
+            bool didSlash0 = false;
+            bool didSlash1 = false;
+            bool didSlash2 = false;
+            await CaptureSegment("aqua_ripple", "水光三漪 · impasto_tide 三段晶水月牙连斩 + 获得【纯净】", "impasto_tide", 1.65f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didSlash0 && t >= ThingsImaginationBeast.ImpastoTideContacts[0])
+                {
+                    didSlash0 = true;
+                    activeSlash0 = NAeroAquaSlashVfx.Create(playerNode.Position + new Vector2(36f, -145f), beat: 0);
+                    activeSlash0.SetDeterministicProgress(0f);
+                    slash0Start = simTime;
+                    room.AddChild(activeSlash0);
+                    node.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName)?.TriggerPulse(0.95f);
+                }
+                if (!didSlash1 && t >= ThingsImaginationBeast.ImpastoTideContacts[1])
+                {
+                    didSlash1 = true;
+                    activeSlash1 = NAeroAquaSlashVfx.Create(playerNode.Position + new Vector2(28f, -152f), beat: 1);
+                    activeSlash1.SetDeterministicProgress(0f);
+                    slash1Start = simTime;
+                    room.AddChild(activeSlash1);
+                    node.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName)?.TriggerPulse(1.12f);
+                }
+                if (!didSlash2 && t >= ThingsImaginationBeast.ImpastoTideContacts[2])
+                {
+                    didSlash2 = true;
+                    activeSlash2 = NAeroAquaSlashVfx.Create(playerNode.Position + new Vector2(20f, -146f), beat: 1);
+                    activeSlash2.SetDeterministicProgress(0f);
+                    slash2Start = simTime;
+                    room.AddChild(activeSlash2);
+                    node.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName)?.TriggerPulse(1.35f);
+                    if (!beast.Creature.HasPower<ThingsPurityPower>())
+                    {
+                        await PowerCmd.Apply<ThingsPurityPower>(Choice, beast.Creature, 1m, beast.Creature, null, silent: true);
+                        refreshValues?.Invoke(stateDisplay, null);
+                    }
+                }
+            }, saveFullStill: (1.10f, "aero_full_slash.png"));
+
+            // 5. GLASS_AURORA_MOVE (M2): Vista Aurora Bloom + 28 Block + 2 Strength! (1.50s)
+            bool didAurora = false;
+            await CaptureSegment("glass_aurora", "极光折影 · 28 格挡 + 2 力量 + Vista 极光彩泡绽放", "rewrite_surge", 1.50f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didAurora && t >= 0.56f)
+                {
+                    didAurora = true;
+                    await CreatureCmd.GainBlock(beast.Creature, AeroImaginationForm.GlassAuroraBlock, ValueProp.Move, null);
+                    await PowerCmd.Apply<StrengthPower>(Choice, beast.Creature, AeroImaginationForm.GlassAuroraStrength, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                    node.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName)?.TriggerPulse(1.35f);
+                    activeBloom?.QueueFree();
+                    activeBloom = NAeroAuroraBloomVfx.Create(node.Position + new Vector2(-10f, -260f));
+                    activeBloom.SetDeterministicProgress(0f);
+                    bloomStart = simTime;
+                    room.AddChild(activeBloom);
+                    scribbles.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.4f);
+                }
+            });
+
+            // 5b. Crystal-Water Hurt Bubble Splash! (0.55s)
+            bool didAeroHurt = false;
+            await CaptureSegment("aero_hurt", "水光受击 · 晶水飞沫与虹彩肥皂泡炸裂", "hurt", 0.55f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didAeroHurt && t >= 0.04f)
+                {
+                    didAeroHurt = true;
+                    activeHurtSplash = NAeroHurtBubbleSplashVfx.Create(node.Position + new Vector2(0f, -310f));
+                    activeHurtSplash.SetDeterministicProgress(0f);
+                    hurtSplashStart = simTime;
+                    room.AddChild(activeHurtSplash);
+                    node.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName)?.TriggerPulse(0.95f, isHurt: true);
+                }
+                return Task.CompletedTask;
+            });
+
+            // 6. BUBBLE_CASCADE_MOVE (M3): Tidal Prism Tropical-Fish & Aurora Torrent BEFORE Reverse morph! (1.95s)
+            bool didCascade = false;
+            bool didPrism = false;
+            bool didAeroReverseMorph = false;
+            await CaptureSegment("bubble_cascade", "虹泡涌潮 · 热带鱼群极光水瀑贯穿 → 后手水泡波切出", "starry_deluge", 1.95f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didCascade && t >= 0.40f)
+                {
+                    didCascade = true;
+                    activeBloom?.QueueFree();
+                    activeBloom = NAeroAuroraBloomVfx.Create(node.Position + new Vector2(-10f, -260f));
+                    activeBloom.SetDeterministicProgress(0f);
+                    bloomStart = simTime;
+                    room.AddChild(activeBloom);
+                }
+                if (!didPrism && t >= 0.78f)
+                {
+                    didPrism = true;
+                    activePrism?.QueueFree();
+                    activePrism = NAeroTidalPrismVfx.Create(
+                        node.Position + new Vector2(-195f, -305f),
+                        playerNode.Position + new Vector2(20f, -135f));
+                    activePrism.SetDeterministicProgress(0f);
+                    prismStart = simTime;
+                    room.AddChild(activePrism);
+                }
+                if (!didAeroReverseMorph && t >= 1.12f)
+                {
+                    didAeroReverseMorph = true;
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 0);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    scribbles.TransitionToFormStyle(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        ImaginationCorridorStyleSpec.StarryNight,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 0.90f,
+                        surge: 0.90f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (1.02f, "aero_full_torrent.png"));
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"AeroForm showcase render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderMaximalistShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "maximalist-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-maximalist-showcase");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        var playerNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(playerNode, state.Players[0].Creature);
+        var playerVisuals = state.Players[0].Character.CreateVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(playerNode, playerVisuals);
+        playerNode.Position = new Vector2(470f, 785f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.MaximalistShowcase");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(playerNode);
+            nodes.Add(node);
+            room.AddChild(playerNode);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.RefreshBindingsAndApply();
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            var refreshValues = typeof(NCreatureStateDisplay).GetMethod("RefreshValues", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            NImaginationNameplateController? nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                StarryNightImaginationForm.StarryNightFormId,
+                "想象之兽",
+                "星夜之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null)
+            {
+                stateDisplay.Modulate = Colors.White;
+                refreshValues?.Invoke(stateDisplay, null);
+            }
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+
+            scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+            scribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
+            refreshValues?.Invoke(stateDisplay, null);
+            bg.SetProcess(false);
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int globalFrame = 0;
+            bool firstSeg = true;
+            var manifest = new List<object>();
+
+            NMaximalistGildedSlashVfx? activeSlash0 = null;
+            float slash0Start = 0f;
+            NMaximalistGildedSlashVfx? activeSlash1 = null;
+            float slash1Start = 0f;
+            NMaximalistHoardBloomVfx? activeBloom = null;
+            float bloomStart = 0f;
+            NMaximalistKaleidoscopeFinaleVfx? activeFinale = null;
+            float finaleStart = 0f;
+            NImaginationMorphBurstVfx? activeMorphBurst = null;
+            float morphBurstStart = 0f;
+            NMaximalistHurtJewelShatterVfx? activeHurtShatter = null;
+            float hurtShatterStart = 0f;
+
+            Vector2 beastOrigin = bg.ResolveCreatureCorridorUv(node);
+            Rect2I closeupRect = new(740, 210, 1080, 608);
+
+            void UpdateActiveVfx()
+            {
+                if (activeSlash0 != null && GodotObject.IsInstanceValid(activeSlash0))
+                {
+                    float p = (simTime - slash0Start) / 0.72f;
+                    if (p >= 1.0f) { activeSlash0.QueueFree(); activeSlash0 = null; }
+                    else activeSlash0.SetDeterministicProgress(p);
+                }
+                if (activeSlash1 != null && GodotObject.IsInstanceValid(activeSlash1))
+                {
+                    float p = (simTime - slash1Start) / 0.72f;
+                    if (p >= 1.0f) { activeSlash1.QueueFree(); activeSlash1 = null; }
+                    else activeSlash1.SetDeterministicProgress(p);
+                }
+                if (activeBloom != null && GodotObject.IsInstanceValid(activeBloom))
+                {
+                    float p = (simTime - bloomStart) / 0.96f;
+                    if (p >= 1.0f) { activeBloom.QueueFree(); activeBloom = null; }
+                    else activeBloom.SetDeterministicProgress(p);
+                }
+                if (activeFinale != null && GodotObject.IsInstanceValid(activeFinale))
+                {
+                    float p = (simTime - finaleStart) / 1.24f;
+                    if (p >= 1.0f) { activeFinale.QueueFree(); activeFinale = null; }
+                    else activeFinale.SetDeterministicProgress(p);
+                }
+                if (activeMorphBurst != null && GodotObject.IsInstanceValid(activeMorphBurst))
+                {
+                    float p = (simTime - morphBurstStart) / 0.74f;
+                    if (p >= 1.0f) { activeMorphBurst.QueueFree(); activeMorphBurst = null; }
+                    else activeMorphBurst.SetDeterministicProgress(p);
+                }
+                if (activeHurtShatter != null && GodotObject.IsInstanceValid(activeHurtShatter))
+                {
+                    float p = (simTime - hurtShatterStart) / 0.42f;
+                    if (p >= 1.0f) { activeHurtShatter.QueueFree(); activeHurtShatter = null; }
+                    else activeHurtShatter.SetDeterministicProgress(p);
+                }
+            }
+
+            async Task CaptureSegment(
+                string segId,
+                string label,
+                string animName,
+                float playDuration,
+                bool loop,
+                bool saveCloseup,
+                Func<float, Task>? onTime = null,
+                (float atT, string fullName)? saveFullStill = null)
+            {
+                if (firstSeg)
+                {
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    firstSeg = false;
+                }
+                else
+                {
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0.15f);
+                }
+
+                int steps = Math.Max(1, (int)Math.Ceiling(playDuration * fps));
+                bool savedStill = false;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = Math.Min(s * dt, playDuration);
+                    if (onTime != null)
+                        await onTime(t);
+                    simTime += dt;
+                    sprite.Call("update_skeleton", dt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    if (node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName) is { } bm)
+                        bm.StepDeterministic(dt);
+                    if (node.GetNodeOrNull<NMaximalistBeastTheatreProps>(NMaximalistBeastTheatreProps.NodeName) is { } mp)
+                        mp.SetDeterministicTime(simTime);
+                    if (node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName) is { } spAura)
+                        spAura.SetDeterministicTime(simTime);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+                    whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                    whaleMat?.SetShaderParameter("paint_surge", bg.VanGoghSkySurge);
+                    UpdateActiveVfx();
+
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (saveFullStill.HasValue && !savedStill && t >= saveFullStill.Value.atT)
+                    {
+                        savedStill = true;
+                        fullImg.SavePng(Path.Combine(output, saveFullStill.Value.fullName));
+                    }
+
+                    using var wideImg = (Image)fullImg.Duplicate();
+                    wideImg.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string wideName = $"wide_{globalFrame:D4}.png";
+                    wideImg.SavePng(Path.Combine(output, wideName));
+
+                    string? closeName = null;
+                    if (saveCloseup)
+                    {
+                        using var cropped = fullImg.GetRegion(closeupRect);
+                        cropped.Resize(768, 432, Image.Interpolation.Lanczos);
+                        closeName = $"close_{globalFrame:D4}.png";
+                        cropped.SavePng(Path.Combine(output, closeName));
+                    }
+
+                    var morphNode = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        wide = wideName,
+                        closeup = closeName,
+                        segment = segId,
+                        label,
+                        anim = animName,
+                        t = Math.Round(t, 3),
+                        form = bg.ActiveImaginationStyleId,
+                        waveProgress = Math.Round(bg.StyleWaveProgress, 3),
+                        morphProgress = Math.Round(morphNode?.MorphProgress ?? 1.0, 3),
+                        morphActive = morphNode?.IsMorphActive ?? false,
+                    });
+                    globalFrame++;
+                }
+            }
+
+            // 1. Pre-switch 100% Starry Night beat (0.55s)
+            await CaptureSegment("starry_pre", "星夜形态 · 形态切换前夕", "idle_loop", 0.55f, loop: true, saveCloseup: false);
+
+            // 2. Inside-Out 8-Fold Gothic Rose-Window Kaleidoscope & Gold-Leaf Morph -> Maximalist Form! (1.35s)
+            bool didWaveToMax = false;
+            await CaptureSegment("radial_to_maximalist", "由内而外变身 · 八瓣哥特彩窗万花筒泥金波从鎏金巨鲸胸核席卷奇珍教堂", "rewrite_surge", 1.35f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didWaveToMax && t >= 0.05f)
+                {
+                    didWaveToMax = true;
+                    scribbles.TransitionToFormStyle(
+                        MaximalistImaginationForm.MaximalistFormId,
+                        ImaginationCorridorStyleSpec.Maximalist,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 1.05f,
+                        surge: 0.94f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 5);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    activeBloom = NMaximalistHoardBloomVfx.Create(node.Position + new Vector2(14f, -332f));
+                    activeBloom.SetDeterministicProgress(0f);
+                    bloomStart = simTime;
+                    room.AddChild(activeBloom);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.34f, "maximalist_full_wave.png"));
+
+            // 3. Living 60 FPS Luxury Wunderkammer Cathedral + Sainte-Chapelle Rose Window + Floor Caustics + Gilded Whale (2.20s)
+            await CaptureSegment("maximalist_idle", "极繁主义形态 · 精修哥特彩窗大教堂/地面玫瑰窗焦散/烛火暖晕与鎏金奇珍巨鲸待机", "idle_loop", 2.20f, loop: true, saveCloseup: true,
+                saveFullStill: (1.05f, "maximalist_full_hero.png"));
+
+            // 4. GILDED_MENAGERIE_MOVE: tail_slam Twin Whale-Song Low-Frequency Sonic Pulses + 【极繁主义】 + 4 colorful vanilla buffs! (1.60s)
+            bool didSlash0 = false;
+            bool didSlash1 = false;
+            await CaptureSegment("gilded_menagerie", "百宝鎏斩 · tail_slam 双拍鲸鸣低频脉冲声波 + 施加【极繁主义】与 4 种原版增益", "tail_slam", 1.60f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didSlash0 && t >= ThingsImaginationBeast.TailSlamContacts[0])
+                {
+                    didSlash0 = true;
+                    Vector2 mouthPos = NStarryBeastVfx.ResolveMouthOriginGlobal(node);
+                    activeSlash0 = NMaximalistGildedSlashVfx.Create(mouthPos, playerNode.Position + new Vector2(20f, -145f), beat: 0);
+                    activeSlash0.SetDeterministicProgress(0f);
+                    slash0Start = simTime;
+                    room.AddChild(activeSlash0);
+                    node.GetNodeOrNull<NMaximalistBeastTheatreProps>(NMaximalistBeastTheatreProps.NodeName)?.TriggerPulse(0.95f);
+                }
+                if (!didSlash1 && t >= ThingsImaginationBeast.TailSlamContacts[1])
+                {
+                    didSlash1 = true;
+                    Vector2 mouthPos = NStarryBeastVfx.ResolveMouthOriginGlobal(node);
+                    activeSlash1 = NMaximalistGildedSlashVfx.Create(mouthPos, playerNode.Position + new Vector2(18f, -148f), beat: 1);
+                    activeSlash1.SetDeterministicProgress(0f);
+                    slash1Start = simTime;
+                    room.AddChild(activeSlash1);
+                    node.GetNodeOrNull<NMaximalistBeastTheatreProps>(NMaximalistBeastTheatreProps.NodeName)?.TriggerPulse(1.30f);
+                    await PowerCmd.Apply<ThingsMaximalismPower>(Choice, beast.Creature, 1m, beast.Creature, null, silent: true);
+                    await PowerCmd.Apply<PlatingPower>(Choice, beast.Creature, MaximalistImaginationForm.MenageriePlating, beast.Creature, null, silent: true);
+                    await PowerCmd.Apply<ThornsPower>(Choice, beast.Creature, MaximalistImaginationForm.MenagerieThorns, beast.Creature, null, silent: true);
+                    await PowerCmd.Apply<RegenPower>(Choice, beast.Creature, MaximalistImaginationForm.MenagerieRegen, beast.Creature, null, silent: true);
+                    await PowerCmd.Apply<ArtifactPower>(Choice, beast.Creature, MaximalistImaginationForm.MenagerieArtifact, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                }
+            }, saveFullStill: (1.06f, "maximalist_full_slash.png"));
+
+            // 5. WUNDERKAMMER_HOARD_MOVE: manic_draft Behind-Body Precision Astrolabe Harmonic Chord Mandala + 9 Rainbow Buffs! (1.50s)
+            bool didHoard = false;
+            await CaptureSegment("wunderkammer_hoard", "奇珍叠藏 · manic_draft 鲸后星盘共鸣光轮 + 叠满 9 种彩虹增益（零遮挡本体）", "manic_draft", 1.50f, loop: false, saveCloseup: true, async t =>
+            {
+                if (!didHoard && t >= ThingsImaginationBeast.ManicDraftRelease)
+                {
+                    didHoard = true;
+                    await CreatureCmd.GainBlock(beast.Creature, MaximalistImaginationForm.WunderkammerHoardBlock, ValueProp.Move, null);
+                    await PowerCmd.Apply<StrengthPower>(Choice, beast.Creature, MaximalistImaginationForm.HoardStrength, beast.Creature, null, silent: true);
+                    await PowerCmd.Apply<BlurPower>(Choice, beast.Creature, MaximalistImaginationForm.HoardBlur, beast.Creature, null, silent: true);
+                    await PowerCmd.Apply<VigorPower>(Choice, beast.Creature, MaximalistImaginationForm.HoardVigor, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                    node.GetNodeOrNull<NMaximalistBeastTheatreProps>(NMaximalistBeastTheatreProps.NodeName)?.TriggerPulse(1.38f, dramatic: true);
+                    activeBloom?.QueueFree();
+                    activeBloom = NMaximalistHoardBloomVfx.Create(node.Position + new Vector2(14f, -332f));
+                    activeBloom.SetDeterministicProgress(0f);
+                    bloomStart = simTime;
+                    room.AddChild(activeBloom);
+                    scribbles.TriggerPaintSurgePulse(surge: 0.84f, decaySeconds: 1.4f);
+                }
+            }, saveFullStill: (0.86f, "maximalist_full_hoard.png"));
+
+            // 5b. Crisp Faceted Stained-Glass Hurt Chime & Shatter! (0.55s)
+            bool didMaxHurt = false;
+            await CaptureSegment("maximalist_hurt", "彩玻受击 · 精切彩窗棱片飞溅与玻璃清鸣振波", "hurt", 0.55f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didMaxHurt && t >= 0.04f)
+                {
+                    didMaxHurt = true;
+                    activeHurtShatter = NMaximalistHurtJewelShatterVfx.Create(node.Position + new Vector2(0f, -310f));
+                    activeHurtShatter.SetDeterministicProgress(0f);
+                    hurtShatterStart = simTime;
+                    room.AddChild(activeHurtShatter);
+                    node.GetNodeOrNull<NMaximalistBeastTheatreProps>(NMaximalistBeastTheatreProps.NodeName)?.TriggerPulse(0.95f, dramatic: true);
+                }
+                return Task.CompletedTask;
+            });
+
+            // 6. KALEIDOSCOPE_FINALE_MOVE: Throat-Vortex Vacuum Inhale (0.42..0.78s) -> Cathedral Pipe-Organ Sonic Cannon (0.78..1.66s) + Reverse Morph! (2.00s)
+            bool didFinaleCast = false;
+            bool didVacuumStill = false;
+            bool didReverseMorph = false;
+            await CaptureSegment("kaleidoscope_finale", "万花彩潮 · 喉腔炼金漩涡真空吸光蓄能 → 贯穿全场的管风琴共鸣声波炮 + 反波切回星夜", "starry_deluge", 2.00f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didFinaleCast && t >= 0.42f)
+                {
+                    didFinaleCast = true;
+                    activeBloom?.QueueFree();
+                    activeBloom = NMaximalistHoardBloomVfx.Create(node.Position + new Vector2(14f, -332f));
+                    activeBloom.SetDeterministicProgress(0f);
+                    bloomStart = simTime;
+                    room.AddChild(activeBloom);
+                    Vector2 mouthPos = NStarryBeastVfx.ResolveMouthOriginGlobal(node);
+                    activeFinale?.QueueFree();
+                    activeFinale = NMaximalistKaleidoscopeFinaleVfx.Create(
+                        mouthPos,
+                        playerNode.Position + new Vector2(20f, -140f));
+                    activeFinale.SetDeterministicProgress(0f);
+                    finaleStart = simTime;
+                    room.AddChild(activeFinale);
+                }
+                if (!didVacuumStill && t >= 0.64f)
+                {
+                    didVacuumStill = true;
+                    using var vacImg = viewport.GetTexture().GetImage();
+                    vacImg.SavePng(Path.Combine(output, "maximalist_full_vacuum.png"));
+                }
+                if (!didReverseMorph && t >= 1.12f)
+                {
+                    didReverseMorph = true;
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 0);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    scribbles.TransitionToFormStyle(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        ImaginationCorridorStyleSpec.StarryNight,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 0.90f,
+                        surge: 0.90f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.98f, "maximalist_full_finale.png"));
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"MaximalistForm showcase render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderAsciiShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "ascii-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-ascii-showcase");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        var playerNode = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(playerNode, state.Players[0].Creature);
+        var playerVisuals = state.Players[0].Character.CreateVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(playerNode, playerVisuals);
+        playerNode.Position = new Vector2(470f, 785f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.AsciiShowcase");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(playerNode);
+            nodes.Add(node);
+            room.AddChild(playerNode);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.RefreshBindingsAndApply();
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            var refreshValues = typeof(NCreatureStateDisplay).GetMethod("RefreshValues", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            NImaginationNameplateController? nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                StarryNightImaginationForm.StarryNightFormId,
+                "想象之兽",
+                "星夜之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null)
+            {
+                stateDisplay.Modulate = Colors.White;
+                refreshValues?.Invoke(stateDisplay, null);
+            }
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var whaleMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+
+            scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
+            scribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
+            refreshValues?.Invoke(stateDisplay, null);
+            bg.SetProcess(false);
+
+            const float fps = 20f;
+            const float dt = 1f / fps;
+            float simTime = 0f;
+            int globalFrame = 0;
+            bool firstSeg = true;
+            var manifest = new List<object>();
+
+            NAsciiSonicPulseVfx? activePulse0 = null;
+            float pulse0Start = 0f;
+            NAsciiSonicPulseVfx? activePulse1 = null;
+            float pulse1Start = 0f;
+            NAsciiSyntaxCompileBloomVfx? activeBloom = null;
+            float bloomStart = 0f;
+            NAsciiTerminalOverflowCannonVfx? activeCannon = null;
+            float cannonStart = 0f;
+            NImaginationMorphBurstVfx? activeMorphBurst = null;
+            float morphBurstStart = 0f;
+            NAsciiHurtGlitchShatterVfx? activeHurtGlitch = null;
+            float hurtGlitchStart = 0f;
+
+            Vector2 beastOrigin = bg.ResolveCreatureCorridorUv(node);
+            Rect2I closeupRect = new(740, 210, 1080, 608);
+
+            void UpdateActiveVfx()
+            {
+                if (activePulse0 != null && GodotObject.IsInstanceValid(activePulse0))
+                {
+                    float p = (simTime - pulse0Start) / 0.68f;
+                    if (p >= 1.0f) { activePulse0.QueueFree(); activePulse0 = null; }
+                    else activePulse0.SetDeterministicProgress(p);
+                }
+                if (activePulse1 != null && GodotObject.IsInstanceValid(activePulse1))
+                {
+                    float p = (simTime - pulse1Start) / 0.68f;
+                    if (p >= 1.0f) { activePulse1.QueueFree(); activePulse1 = null; }
+                    else activePulse1.SetDeterministicProgress(p);
+                }
+                if (activeBloom != null && GodotObject.IsInstanceValid(activeBloom))
+                {
+                    float p = (simTime - bloomStart) / 0.94f;
+                    if (p >= 1.0f) { activeBloom.QueueFree(); activeBloom = null; }
+                    else activeBloom.SetDeterministicProgress(p);
+                }
+                if (activeCannon != null && GodotObject.IsInstanceValid(activeCannon))
+                {
+                    float p = (simTime - cannonStart) / 1.24f;
+                    if (p >= 1.0f) { activeCannon.QueueFree(); activeCannon = null; }
+                    else activeCannon.SetDeterministicProgress(p);
+                }
+                if (activeMorphBurst != null && GodotObject.IsInstanceValid(activeMorphBurst))
+                {
+                    float p = (simTime - morphBurstStart) / 0.74f;
+                    if (p >= 1.0f) { activeMorphBurst.QueueFree(); activeMorphBurst = null; }
+                    else activeMorphBurst.SetDeterministicProgress(p);
+                }
+                if (activeHurtGlitch != null && GodotObject.IsInstanceValid(activeHurtGlitch))
+                {
+                    float p = (simTime - hurtGlitchStart) / 0.42f;
+                    if (p >= 1.0f) { activeHurtGlitch.QueueFree(); activeHurtGlitch = null; }
+                    else activeHurtGlitch.SetDeterministicProgress(p);
+                }
+            }
+
+            async Task CaptureSegment(
+                string segId,
+                string label,
+                string animName,
+                float playDuration,
+                bool loop,
+                bool saveCloseup,
+                Func<float, Task>? onTime = null,
+                (float atT, string fullName)? saveFullStill = null)
+            {
+                if (firstSeg)
+                {
+                    animState.Call("clear_tracks");
+                    skeleton.Call("set_to_setup_pose");
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0f);
+                    firstSeg = false;
+                }
+                else
+                {
+                    using Variant ev = animState.Call("set_animation", animName, loop, 0);
+                    ev.AsGodotObject()!.Call("set_mix_duration", 0.15f);
+                }
+
+                int steps = Math.Max(1, (int)Math.Ceiling(playDuration * fps));
+                bool savedStill = false;
+                for (int s = 0; s < steps; s++)
+                {
+                    float t = Math.Min(s * dt, playDuration);
+                    if (onTime != null)
+                        await onTime(t);
+                    simTime += dt;
+                    sprite.Call("update_skeleton", dt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    if (node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName) is { } bm)
+                        bm.StepDeterministic(dt);
+                    if (node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName) is { } ap)
+                        ap.SetDeterministicTime(simTime);
+                    if (node.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName) is { } spAura)
+                        spAura.SetDeterministicTime(simTime);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+                    whaleMat?.SetShaderParameter("starry_intensity", bg.VanGoghSkyCurrentProgress);
+                    whaleMat?.SetShaderParameter("paint_surge", bg.VanGoghSkySurge);
+                    UpdateActiveVfx();
+
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (saveFullStill.HasValue && !savedStill && t >= saveFullStill.Value.atT)
+                    {
+                        savedStill = true;
+                        fullImg.SavePng(Path.Combine(output, saveFullStill.Value.fullName));
+                    }
+
+                    using var wideImg = (Image)fullImg.Duplicate();
+                    wideImg.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string wideName = $"wide_{globalFrame:D4}.png";
+                    wideImg.SavePng(Path.Combine(output, wideName));
+
+                    string? closeName = null;
+                    if (saveCloseup)
+                    {
+                        using var cropped = fullImg.GetRegion(closeupRect);
+                        cropped.Resize(768, 432, Image.Interpolation.Lanczos);
+                        closeName = $"close_{globalFrame:D4}.png";
+                        cropped.SavePng(Path.Combine(output, closeName));
+                    }
+
+                    var morphNode = node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName);
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        wide = wideName,
+                        closeup = closeName,
+                        segment = segId,
+                        label,
+                        t = Math.Round(t, 3),
+                        morph = Math.Round(morphNode?.MorphProgress ?? 0f, 3),
+                        crt = Math.Round(bg.AsciiCrtIntensity, 3),
+                    });
+                    globalFrame++;
+                }
+            }
+
+            // 1. Starry Night opening hold (0.40s, CRT = 0.0 -> crisp clean baseline!)
+            await CaptureSegment("starry_hold", "星夜起点 · 切换纯字符画风前（无 CRT 曲面）", "idle_loop", 0.40f, loop: true, saveCloseup: true);
+
+            // 2. Inside-Out Stepped ANSI Compile Morph + Trinitron CRT Glass Power-On + Live Glitch Nameplate Morph! (1.35s)
+            bool didMorphToAscii = false;
+            await CaptureSegment("morph_to_ascii", "纯字符画风切入 · 字符编译波扩散 + CRT 拉起 + 名牌乱码重打", "rewrite_surge", 1.35f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didMorphToAscii && t >= 0.14f)
+                {
+                    didMorphToAscii = true;
+                    scribbles.TransitionToFormStyle(
+                        AsciiImaginationForm.AsciiFormId,
+                        ImaginationCorridorStyleSpec.Ascii,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 1.05f,
+                        surge: 0.96f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 6);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                }
+                if (t >= 0.10f)
+                {
+                    // Drive live 4-phase nameplate morph: 星夜之兽 -> 乱码 -> 退格删空 -> 新乱码 -> 字符之兽
+                    float morphElapsed = (t - 0.10f) * (NImaginationNameplateController.TotalMorphDuration / 1.20f);
+                    nameplateCtrl?.SetDeterministicMorphProgress(
+                        AsciiImaginationForm.AsciiFormId,
+                        "星夜之兽",
+                        "字符之兽",
+                        morphElapsed,
+                        targetIsStyleName: true);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (0.64f, "ascii_full_wave.png"));
+
+            nameplateCtrl?.SetDeterministicMorphProgress(
+                AsciiImaginationForm.AsciiFormId,
+                "星夜之兽",
+                "字符之兽",
+                NImaginationNameplateController.TotalMorphDuration + 0.5f,
+                targetIsStyleName: true);
+
+            // 3. Full ANSI BBS CRT Hero Idle (0.90s)
+            await CaptureSegment("ascii_idle", "纯字符主舞台 · 光雕塑 ANSI BBS 大教堂、字符鲸与星盘光环", "idle_loop", 0.90f, loop: true, saveCloseup: true,
+                saveFullStill: (0.45f, "ascii_full_hero.png"));
+
+            // 4. ASCII_PULSE_MOVE: Dual Baritone-to-Soprano ANSI Sonic Pulse (1.50s, synced to TwinCleave live contact timestamps)
+            bool didPulse0 = false;
+            bool didPulse1 = false;
+            await CaptureSegment("ascii_pulse", "字符脉冲 · 双重高密 ANSI 字符月牙声波", "twin_cleave", 1.50f, loop: false, saveCloseup: false, t =>
+            {
+                if (!didPulse0 && t >= ThingsImaginationBeast.TailSlamContacts[0])
+                {
+                    didPulse0 = true;
+                    Vector2 mouthPos = NStarryBeastVfx.ResolveMouthOriginGlobal(node);
+                    activePulse0 = NAsciiSonicPulseVfx.Create(mouthPos, playerNode.Position + new Vector2(20f, -145f), beat: 0);
+                    activePulse0.BindSourceBoss(node);
+                    activePulse0.SetDeterministicProgress(0f);
+                    pulse0Start = simTime;
+                    room.AddChild(activePulse0);
+                    node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName)?.TriggerPulse(0.95f);
+                }
+                if (!didPulse1 && t >= ThingsImaginationBeast.TailSlamContacts[1])
+                {
+                    didPulse1 = true;
+                    Vector2 mouthPos = NStarryBeastVfx.ResolveMouthOriginGlobal(node);
+                    activePulse1 = NAsciiSonicPulseVfx.Create(mouthPos, playerNode.Position + new Vector2(18f, -148f), beat: 1);
+                    activePulse1.BindSourceBoss(node);
+                    activePulse1.SetDeterministicProgress(0f);
+                    pulse1Start = simTime;
+                    room.AddChild(activePulse1);
+                    node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName)?.TriggerPulse(1.25f);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (1.06f, "ascii_full_pulse.png"));
+
+            // 5. SYNTAX_COMPILE_MOVE: Strictly Behind-Body Octagonal ANSI Mandala Bloom + Block & Strength (1.25s)
+            bool didCompile = false;
+            await CaptureSegment("syntax_compile", "语法编译 · 背后八角星盘编译阵 + 护甲/力量增益", "rewrite_surge", 1.25f, loop: false, saveCloseup: false, async t =>
+            {
+                if (!didCompile && t >= 0.42f)
+                {
+                    didCompile = true;
+                    await CreatureCmd.GainBlock(beast.Creature, AsciiImaginationForm.SyntaxCompileBlock, ValueProp.Move, null);
+                    await PowerCmd.Apply<StrengthPower>(Choice, beast.Creature, AsciiImaginationForm.SyntaxCompileStrength, beast.Creature, null, silent: true);
+                    refreshValues?.Invoke(stateDisplay, null);
+                    node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName)?.TriggerPulse(1.30f);
+                    activeBloom?.QueueFree();
+                    Vector2 chestOffset = new(10f, -315f);
+                    activeBloom = NAsciiSyntaxCompileBloomVfx.Create(chestOffset);
+                    activeBloom.SetDeterministicProgress(0f);
+                    bloomStart = simTime;
+                    node.AddChild(activeBloom);
+                    node.MoveChild(activeBloom, 0);
+                    activeBloom.MountForegroundLayer(room, node.Position + chestOffset);
+                }
+            }, saveFullStill: (0.76f, "ascii_full_compile.png"));
+
+            // 6. Hurt RGB Scanline Glitch Scatter + CRT Degauss Recoil (0.55s)
+            bool didHurt = false;
+            await CaptureSegment("ascii_hurt", "受击反馈 · CP437 撕裂闪断 + CRT 径向消磁波 + 字符碎片飞散", "hurt", 0.55f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didHurt && t >= 0.08f)
+                {
+                    didHurt = true;
+                    activeHurtGlitch?.QueueFree();
+                    activeHurtGlitch = NAsciiHurtGlitchShatterVfx.Create(node.Position + new Vector2(0f, -310f));
+                    activeHurtGlitch.SetDeterministicProgress(0f);
+                    hurtGlitchStart = simTime;
+                    room.AddChild(activeHurtGlitch);
+                    node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName)?.TriggerHurtRecoil(1.08f);
+                }
+                float deg = t >= 0.08f ? MathF.Max(0f, 0.85f * (1.0f - (t - 0.08f) / 0.36f)) : 0f;
+                bg.AsciiCrtOverlay?.SetDeterministicDegauss(deg);
+                return Task.CompletedTask;
+            }, saveFullStill: (0.22f, "ascii_full_hurt.png"));
+            bg.AsciiCrtOverlay?.SetDeterministicDegauss(0f);
+            node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName)?.SetDeterministicEnergy(0f, 0f);
+
+            // 7. TERMINAL_OVERFLOW_MOVE: 3-Phase Curved-Spiral Inhale (0.42..0.77s) -> ANSI Organ Cannon + Degauss -> Reverse Morph! (2.15s)
+            bool didCannon = false;
+            bool didVacuumStill = false;
+            bool didReverseMorph = false;
+            await CaptureSegment("terminal_overflow", "终端溢出 · 咽喉螺旋吸扯 → 同步命中 ANSI 巨型谐振光炮 + 切回星夜平滑关闭 CRT", "starry_deluge", 2.15f, loop: false, saveCloseup: true, t =>
+            {
+                if (!didCannon && t >= ThingsImaginationBeast.StarryDelugeCast)
+                {
+                    didCannon = true;
+                    Vector2 mouthPos = NStarryBeastVfx.ResolveMouthOriginGlobal(node);
+                    activeCannon?.QueueFree();
+                    activeCannon = NAsciiTerminalOverflowCannonVfx.Create(
+                        mouthPos,
+                        playerNode.Position + new Vector2(20f, -135f));
+                    activeCannon.BindSourceBoss(node);
+                    activeCannon.SetDeterministicProgress(0f);
+                    cannonStart = simTime;
+                    room.AddChild(activeCannon);
+                }
+                float cannonDegauss = (t >= 0.77f && t <= 1.15f) ? MathF.Max(0f, 0.92f * (1.0f - (t - 0.77f) / 0.38f)) : 0f;
+                bg.AsciiCrtOverlay?.SetDeterministicDegauss(cannonDegauss);
+                if (!didVacuumStill && t >= 0.64f)
+                {
+                    didVacuumStill = true;
+                    using var vacImg = viewport.GetTexture().GetImage();
+                    vacImg.SavePng(Path.Combine(output, "ascii_full_vacuum.png"));
+                }
+                if (!didReverseMorph && t >= 1.24f)
+                {
+                    didReverseMorph = true;
+                    activeMorphBurst?.QueueFree();
+                    activeMorphBurst = NImaginationMorphBurstVfx.Create(node.Position + new Vector2(0f, -310f), styleMode: 0);
+                    activeMorphBurst.SetDeterministicProgress(0f);
+                    morphBurstStart = simTime;
+                    room.AddChild(activeMorphBurst);
+                    scribbles.TransitionToFormStyle(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        ImaginationCorridorStyleSpec.StarryNight,
+                        triggerRadialWave: true,
+                        originCorridorUv: beastOrigin,
+                        waveDurationSeconds: 0.90f,
+                        surge: 0.90f,
+                        instant: false);
+                    node.GetNodeOrNull<NImaginationBeastFormMorph>(NImaginationBeastFormMorph.NodeName)?.SetProcess(false);
+                }
+                if (t >= 1.24f)
+                {
+                    float revElapsed = (t - 1.24f) * (NImaginationNameplateController.TotalMorphDuration / 0.88f);
+                    nameplateCtrl?.SetDeterministicMorphProgress(
+                        StarryNightImaginationForm.StarryNightFormId,
+                        "字符之兽",
+                        "星夜之兽",
+                        revElapsed,
+                        targetIsStyleName: true);
+                }
+                return Task.CompletedTask;
+            }, saveFullStill: (1.04f, "ascii_full_cannon.png"));
+            bg.AsciiCrtOverlay?.SetDeterministicDegauss(null);
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"AsciiForm showcase render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderAsciiCardShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "ascii-card-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-ascii-card-showcase");
+        var player = state.Players[0];
+
+        var harmony = new Harmony("ThingsAsciiEncoded.CardShowcase");
+        PatchScribbledCardHooks(harmony);
+
+        var cardBash = state.CreateCard<Bash>(player);
+        cardBash.UpgradeInternal();
+        var cardPommel = state.CreateCard<PommelStrike>(player);
+        var cardStrike = state.CreateCard<StrikeIronclad>(player);
+        var cardShrug = state.CreateCard<ShrugItOff>(player);
+
+        await CardPileCmd.Add([cardBash, cardPommel, cardStrike, cardShrug],
+            player.PlayerCombatState!.Hand, CardPilePosition.Bottom, null, true, true);
+        await CardCmd.AfflictAndPreview<ThingsAsciiEncoded>(
+            [cardBash, cardPommel, cardStrike, cardShrug], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+        ThingsAsciiEncoded.SyncHandScaling(player, refreshVisuals: false);
+
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1520, 660),
+            Disable3D = true,
+            TransparentBg = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var backdrop = new TextureRect
+        {
+            Texture = GD.Load<Texture2D>("res://images/rooms/imagination_beast/ascii_corridor.png"),
+            Size = new Vector2(1520, 660),
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.KeepAspectCovered,
+            Modulate = new Color(0.52f, 0.56f, 0.68f, 1.0f),
+        };
+        viewport.AddChild(backdrop);
+
+        var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+        var nBash = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nPommel = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nStrike = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        var nShrug = cardScene.Instantiate<MegaCrit.Sts2.Core.Nodes.Cards.NCard>();
+        nBash.Model = cardBash;
+        nPommel.Model = cardPommel;
+        nStrike.Model = cardStrike;
+        nShrug.Model = cardShrug;
+
+        foreach (var nc in new[] { nBash, nPommel, nStrike, nShrug })
+        {
+            nc.Scale = new Vector2(1.00f, 1.00f);
+            viewport.AddChild(nc);
+        }
+
+        nBash.Position = new Vector2(215f, 340f);
+        nPommel.Position = new Vector2(575f, 340f);
+        nStrike.Position = new Vector2(945f, 340f);
+        nShrug.Position = new Vector2(1305f, 340f);
+
+        try
+        {
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            void RefreshShowcaseCards()
+            {
+                ThingsAsciiEncoded.SyncHandScaling(player, refreshVisuals: false);
+                cardBash.UpdateDynamicVarPreview(CardPreviewMode.Normal, beast.Creature, cardBash.DynamicVars);
+                cardPommel.UpdateDynamicVarPreview(CardPreviewMode.Normal, beast.Creature, cardPommel.DynamicVars);
+                cardStrike.UpdateDynamicVarPreview(CardPreviewMode.Normal, beast.Creature, cardStrike.DynamicVars);
+                cardShrug.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, cardShrug.DynamicVars);
+                foreach (var nc in new[] { nBash, nPommel, nStrike, nShrug })
+                {
+                    nc.Model?.InvokeEnergyCostChanged();
+                    nc.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+                }
+            }
+
+            RefreshShowcaseCards();
+
+            NAsciiCardOverlay? FindAsciiOverlay(MegaCrit.Sts2.Core.Nodes.Cards.NCard nc)
+            {
+                var container = nc.OverlayContainer;
+                if (container != null)
+                {
+                    for (int i = 0; i < container.GetChildCount(); i++)
+                    {
+                        if (container.GetChild(i) is NAsciiCardOverlay existing)
+                            return existing;
+                    }
+                }
+                return null;
+            }
+
+            var ovBash = FindAsciiOverlay(nBash) ?? throw new InvalidOperationException("Bash+ missing NAsciiCardOverlay!");
+            var ovPommel = FindAsciiOverlay(nPommel) ?? throw new InvalidOperationException("PommelStrike missing NAsciiCardOverlay!");
+            var ovStrike = FindAsciiOverlay(nStrike) ?? throw new InvalidOperationException("Strike missing NAsciiCardOverlay!");
+            var ovShrug = FindAsciiOverlay(nShrug) ?? throw new InvalidOperationException("ShrugItOff missing NAsciiCardOverlay!");
+
+            Assert(ovBash.LastSyncedOrderIndex == 1 && !ovBash.LastSyncedOutOfOrder && ovBash.LastBadgeText.Contains("×2"),
+                $"Expected Bash+ [首位 ×2], got idx={ovBash.LastSyncedOrderIndex}, text={ovBash.LastBadgeText}");
+            Assert(ovPommel.LastSyncedOutOfOrder && ovPommel.LastBadgeText.Contains("÷2"),
+                $"Expected PommelStrike [其余 ÷2], got text={ovPommel.LastBadgeText}");
+            Assert(cardBash.EnergyCost.GetWithModifiers(CostModifiers.All) == 3 && cardBash.DynamicVars.Damage.PreviewValue == 20m,
+                $"Bash+ HEAD must show cost=3, dmg=20, got cost={cardBash.EnergyCost.GetWithModifiers(CostModifiers.All)}, dmg={cardBash.DynamicVars.Damage.PreviewValue}");
+
+            // Render a real 48-frame 16 FPS live animated sequence (card_0000..card_0047) PLUS both crisp hero stills!
+            const int totalFrames = 48;
+            const float cardFps = 16f;
+            const float cardDt = 1f / cardFps;
+            NAsciiCardFlashVfx? headFlash = null;
+            NAsciiCardFlashVfx? shiftFlash = null;
+
+            for (int f = 0; f < totalFrames; f++)
+            {
+                float ct = f * cardDt;
+
+                // Frame 16: Play leftmost Bash+ (20 dmg / 6 Vuln / 3 cost) -> PommelStrike IMMEDIATELY promotes to [首位 ×2] (cost 1->2, dmg 4->18, Draw 1->2)!
+                if (f == 16)
+                {
+                    await CardPileCmd.Add(cardBash, PileType.Discard, CardPilePosition.Bottom, null, true);
+                    CardCmd.ClearAffliction(cardBash);
+                    RefreshShowcaseCards();
+
+                    Assert(ovPommel.LastSyncedOrderIndex == 1 && !ovPommel.LastSyncedOutOfOrder &&
+                           cardPommel.EnergyCost.GetWithModifiers(CostModifiers.All) == 2 &&
+                           cardPommel.DynamicVars.Damage.PreviewValue == 18m &&
+                           cardPommel.DynamicVars.Cards.PreviewValue == 2m,
+                        $"After Bash+ leaves Hand, PommelStrike must promote live to [首位 ×2] (cost 2, 18 dmg, Draw 2), got cost={cardPommel.EnergyCost.GetWithModifiers(CostModifiers.All)}, dmg={cardPommel.DynamicVars.Damage.PreviewValue}, draw={cardPommel.DynamicVars.Cards.PreviewValue}");
+
+                    headFlash = NAsciiCardFlashVfx.Create(syntaxError: false, "[首位 ×2]", null);
+                    headFlash.Position = nBash.Position;
+                    headFlash.ZAsRelative = false;
+                    headFlash.ZIndex = 12;
+                    headFlash.SetDeterministicProgress(0f);
+                    viewport.AddChild(headFlash);
+                }
+
+                // Frame 32: Play promoted PommelStrike -> Strike IMMEDIATELY promotes to [首位 ×2] (cost 1->2, dmg 3->12)!
+                if (f == 32)
+                {
+                    await CardPileCmd.Add(cardPommel, PileType.Discard, CardPilePosition.Bottom, null, true);
+                    CardCmd.ClearAffliction(cardPommel);
+                    RefreshShowcaseCards();
+
+                    Assert(ovStrike.LastSyncedOrderIndex == 1 && !ovStrike.LastSyncedOutOfOrder &&
+                           cardStrike.EnergyCost.GetWithModifiers(CostModifiers.All) == 2 &&
+                           cardStrike.DynamicVars.Damage.PreviewValue == 12m,
+                        $"After PommelStrike leaves Hand, Strike must promote live to [首位 ×2] (cost 2, 12 dmg), got cost={cardStrike.EnergyCost.GetWithModifiers(CostModifiers.All)}, dmg={cardStrike.DynamicVars.Damage.PreviewValue}");
+
+                    shiftFlash = NAsciiCardFlashVfx.Create(syntaxError: false, "[首位 ×2]", null);
+                    shiftFlash.Position = nPommel.Position;
+                    shiftFlash.ZAsRelative = false;
+                    shiftFlash.ZIndex = 12;
+                    shiftFlash.SetDeterministicProgress(0f);
+                    viewport.AddChild(shiftFlash);
+                }
+
+                if (headFlash != null && GodotObject.IsInstanceValid(headFlash))
+                {
+                    float fp = (f - 16) / 10f;
+                    if (fp >= 1.0f) { headFlash.QueueFree(); headFlash = null; }
+                    else headFlash.SetDeterministicProgress(fp);
+                }
+                if (shiftFlash != null && GodotObject.IsInstanceValid(shiftFlash))
+                {
+                    float sp = (f - 32) / 10f;
+                    if (sp >= 1.0f) { shiftFlash.QueueFree(); shiftFlash = null; }
+                    else shiftFlash.SetDeterministicProgress(sp);
+                }
+
+                ovBash.SetDeterministicTime(ct);
+                ovPommel.SetDeterministicTime(ct);
+                ovStrike.SetDeterministicTime(ct);
+                ovShrug.SetDeterministicTime(ct);
+
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+                using var frameImg = viewport.GetTexture().GetImage();
+                frameImg.SavePng(Path.Combine(output, $"card_{f:D4}.png"));
+
+                if (f == 6)
+                {
+                    frameImg.SavePng(Path.Combine(output, "ascii_cards_hero.png"));
+                }
+                else if (f == 20)
+                {
+                    frameImg.SavePng(Path.Combine(output, "ascii_cards_shift_and_err.png"));
+                }
+            }
+
+            GD.Print($"ThingsAsciiEncoded card VFX showcase render: PASS ({totalFrames} animated frames + 2 hero stills -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+
+    private async Task RenderNameplateShowcasePreview()
+    {
+        string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+        string output = ImaginationBeastOutput(root, "nameplate-preview");
+        Directory.CreateDirectory(output);
+        foreach (string old in Directory.GetFiles(output, "*.png"))
+            File.Delete(old);
+
+        SaveManager.Instance.InitSettingsDataForTest();
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+        LocManager.Instance.SetLanguage("zhs");
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Normal;
+
+        var status = GDExtensionManager.LoadExtension(Path.Combine(root, "addons/spine/spine_godot_extension.gdextension"));
+        Assert(status is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine unavailable");
+
+        GetTree().Root.Size = new Vector2I(1920, 1080);
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-nameplate-showcase");
+        var room = new CaveGodProbeRoom();
+        viewport.AddChild(room);
+        ActionRoom = room;
+
+        const string bgPath = "res://scenes/backgrounds/things_imagination_beast_boss_encounter/things_imagination_beast_boss_encounter_background.tscn";
+        var bg = GD.Load<PackedScene>(bgPath).Instantiate<NJourneyCorridorBackground>();
+        bg.Position = new Vector2(960f, 540f);
+        bg.Scale = Vector2.One * (1080f / 1296f);
+        var bgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_bg_00_a.tscn").Instantiate<Control>();
+        bgLayer.Visible = true;
+        bg.GetNode<Control>("Layer_00").AddChild(bgLayer);
+        var fgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_imagination_beast_boss_encounter/layers/things_imagination_beast_boss_encounter_fg_a.tscn").Instantiate<Control>();
+        fgLayer.Visible = true;
+        bg.GetNode<Control>("Foreground").AddChild(fgLayer);
+        room.AddChild(bg);
+        typeof(NCombatRoom).GetProperty(nameof(NCombatRoom.Background))!.SetValue(room, bg);
+
+        var nodes = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(room)!;
+        var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beast.Creature);
+        var visuals = GD.Load<PackedScene>("res://scenes/creature_visuals/imagination_beast.tscn").Instantiate<NCreatureVisuals>();
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.Position = new Vector2(1290f, 770f);
+
+        var harmony = new Harmony("ThingsImaginationBeast.NameplateShowcase");
+        harmony.Patch(AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+        harmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(Creature), nameof(Creature.GetCreatureNode)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ImaginationBeastCreatureNode)));
+        if (AccessTools.PropertyGetter(typeof(RunManager), nameof(RunManager.IsSingleplayerOrFakeMultiplayer)) is { } spGetter)
+            harmony.Patch(spGetter, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(TetraSingleplayerFallback)));
+        if (AccessTools.Method(typeof(NCreature), "OnPowerFlashed") is { } onFlashed)
+            harmony.Patch(onFlashed, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        harmony.Patch(AccessTools.Method(typeof(NCreature), nameof(NCreature.UpdateIntent)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyIntent)));
+        if (AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation") is { } updateNav)
+            harmony.Patch(updateNav, prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        PatchScribbledCardHooks(harmony);
+
+        try
+        {
+            ActionRoom = null;
+            nodes.Add(node);
+            room.AddChild(node);
+            for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            ActionRoom = room;
+
+            bg.RefreshBindingsAndApply();
+            var sprite = visuals.GetNode<Node2D>("Visuals");
+            sprite.Call("set_update_mode", ClassDB.ClassGetIntegerConstant("SpineConstant", "UpdateMode_Manual"));
+            ActionSprites = [sprite];
+
+            var stateDisplay = (NCreatureStateDisplay?)typeof(NCreature)
+                .GetField("_stateDisplay", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(node);
+            await beast.BeforeCombatStart();
+            if (stateDisplay != null) stateDisplay.Modulate = Colors.White;
+
+            var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
+            var nameplateCtrl = stateDisplay != null
+                ? NImaginationNameplateController.EnsureAttached(stateDisplay, beast.Creature)
+                : null;
+            Assert(nameplateCtrl != null, "NImaginationNameplateController must attach to ImaginationBeast!");
+
+            var animState = sprite.Call("get_animation_state").AsGodotObject()!;
+            var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
+            animState.Call("clear_tracks");
+            skeleton.Call("set_to_setup_pose");
+            animState.Call("set_animation", "idle_loop", true, 0);
+
+            var whaleMat = visuals.GetNode<Node2D>("Visuals").Material as ShaderMaterial;
+            var manifest = new List<object>();
+            var cropRect = new Rect2I(720, 220, 1120, 740);
+            int globalFrame = 0;
+            float simTime = 0f;
+            const float fps = 16f;
+            const float dt = 1f / fps;
+
+            var transitions = new[]
+            {
+                (FormId: StarryNightImaginationForm.StarryNightFormId, Style: ImaginationCorridorStyleSpec.StarryNight, From: "想象之兽", To: "星夜之兽", TargetIsStyle: true, Label: "想象之兽 → 乱码 → 退格删除 → 新乱码 → 星夜之兽"),
+                (FormId: MaximalistImaginationForm.MaximalistFormId, Style: ImaginationCorridorStyleSpec.Maximalist, From: "星夜之兽", To: "极繁之兽", TargetIsStyle: true, Label: "星夜之兽 → 乱码 → 退格删除 → 新乱码 → 极繁之兽"),
+                (FormId: AsciiImaginationForm.AsciiFormId, Style: ImaginationCorridorStyleSpec.Ascii, From: "极繁之兽", To: "字符之兽", TargetIsStyle: true, Label: "极繁之兽 → 乱码 → 退格删除 → 新乱码 → 字符之兽"),
+                (FormId: AsciiImaginationForm.AsciiFormId, Style: ImaginationCorridorStyleSpec.Ascii, From: "字符之兽", To: "想象之兽", TargetIsStyle: false, Label: "形态内循环：字符之兽 → 乱码 → 退格删除 → 新乱码 → 想象之兽"),
+            };
+
+            foreach (var tr in transitions)
+            {
+                scribbles.TransitionToFormStyle(tr.FormId, tr.Style, triggerRadialWave: false, instant: true);
+                bg.SetDeterministicTime(simTime);
+                bg._Process(dt);
+
+                // 6 hold-from + 28 morph frames (full 1.72s sequence) + 8 hold-to = 42 frames per leg -> sample 32 crisp frames!
+                float totalDur = 0.25f + NImaginationNameplateController.TotalMorphDuration + 0.45f;
+                int steps = Math.Max(1, (int)Math.Round(totalDur * fps));
+                for (int s = 0; s < steps; s++)
+                {
+                    float localT = s * dt;
+                    simTime += dt;
+                    sprite.Call("update_skeleton", dt);
+                    bg.SetDeterministicTime(simTime);
+                    bg._Process(dt);
+                    whaleMat?.SetShaderParameter("time_sec", simTime);
+
+                    if (localT < 0.25f)
+                    {
+                        nameplateCtrl!.SetDeterministicMorphProgress(tr.FormId, tr.From, tr.From, NImaginationNameplateController.TotalMorphDuration + 0.5f, targetIsStyleName: tr.From != "想象之兽");
+                    }
+                    else
+                    {
+                        nameplateCtrl!.SetDeterministicMorphProgress(tr.FormId, tr.From, tr.To, localT - 0.25f, targetIsStyleName: tr.TargetIsStyle);
+                    }
+
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    using var crop = fullImg.GetRegion(cropRect);
+                    crop.Resize(840, 555, Image.Interpolation.Lanczos);
+                    string fname = $"np_{globalFrame:D4}.png";
+                    crop.SavePng(Path.Combine(output, fname));
+
+                    manifest.Add(new
+                    {
+                        frame = globalFrame,
+                        file = fname,
+                        form = tr.FormId,
+                        phase = nameplateCtrl!.CurrentPhase.ToString(),
+                        text = nameplateCtrl!.CurrentRenderedText,
+                        label = tr.Label,
+                    });
+                    globalFrame++;
+                }
+            }
+
+            File.WriteAllText(Path.Combine(output, "frames.json"),
+                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
+            GD.Print($"ImaginationBeast nameplate morph showcase render: PASS ({globalFrame} frames -> {output})");
+        }
+        finally
+        {
+            harmony.UnpatchAll(harmony.Id);
+            nodes.Clear();
+            ActionRoom = null;
+            ActionSprites = [];
+            room.QueueFree();
+            viewport.QueueFree();
+            DeactivateSyntheticCombat();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+    }
+}

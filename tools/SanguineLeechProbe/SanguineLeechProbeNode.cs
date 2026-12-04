@@ -213,13 +213,30 @@ public partial class SanguineLeechProbeNode : Node
             Assert(card.Type==CardType.Status && card.EnergyCost.Canonical==1 && card.MaxUpgradeLevel==0,"Status cost/upgrade rules.");
             Assert(!card.Keywords.Contains(CardKeyword.Innate) && card.Keywords.Contains(CardKeyword.Exhaust),"Parasite has Exhaust and no Innate keyword.");
             await EndHand(s);
-            Assert(s.Leeches.All(l=>l.Creature.GetPower<RegenPower>()?.Amount==2 && l.Creature.GetPower<StrengthPower>()?.Amount==2),
-                $"Exactly two native buffs with {players} players: "+string.Join(",",s.Leeches.Select(l=>$"{l.Creature.GetPower<RegenPower>()?.Amount}/{l.Creature.GetPower<StrengthPower>()?.Amount}")));
+            Assert(s.Leeches.All(l=>l.Creature.GetPower<RegenPower>()?.Amount==2 && l.Creature.GetPower<StrengthPower>()==null),
+                $"Exactly two native Regen and zero global Strength with {players} players: "+string.Join(",",s.Leeches.Select(l=>$"{l.Creature.GetPower<RegenPower>()?.Amount}/{l.Creature.GetPower<StrengthPower>()?.Amount}")));
+            Assert(s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()?.Amount==2,
+                $"Holding player receives 2 Blood Taint with {players} players.");
+            if (players > 1)
+                Assert(s.Players.Skip(1).All(p=>p.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()==null),
+                    $"Other teammates who did not hold Parasitism take 0 Blood Taint with {players} players.");
             Assert(s.Player.PlayerCombatState!.DiscardPile.Cards.Contains(card),"Native end-turn moves status through Play into Discard, without exhausting.");
             Parasite(s);Parasite(s);await EndHand(s);
-            Assert(s.Leeches.All(l=>l.Creature.GetPower<RegenPower>()?.Amount==6 && l.Creature.GetPower<StrengthPower>()?.Amount==6),"Two simultaneous retained statuses stack independently.");
+            Assert(s.Leeches.All(l=>l.Creature.GetPower<RegenPower>()?.Amount==6 && l.Creature.GetPower<StrengthPower>()==null) &&
+                   s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()?.Amount==6,
+                "Two simultaneous retained statuses stack Regen and holder-only Blood Taint independently.");
             Parasite(s,pile:PileType.Draw);await EndHand(s);
-            Assert(s.Leeches.All(l=>l.Creature.GetPower<StrengthPower>()?.Amount==6),"Off-hand statuses never feed.");
+            Assert(s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()?.Amount==6,"Off-hand statuses never feed.");
+            // Verify Blood Taint amplifies Sanguine Leech Sip damage ONLY on the tainted player (exact 1P equivalence)!
+            if (players > 1)
+            {
+                int p0HpBefore = s.Players[0].Creature.CurrentHp;
+                int p1HpBefore = s.Players[1].Creature.CurrentHp;
+                await ((MoveState)s.Leeches[0].MoveStateMachine!.States["SIP_MOVE"]).PerformMove(s.Players.Select(p=>p.Creature));
+                Assert(p0HpBefore - s.Players[0].Creature.CurrentHp == 9 + 6 &&
+                       p1HpBefore - s.Players[1].Creature.CurrentHp == 9,
+                    $"Blood Taint (+6) must amplify Sip ONLY on tainted holder (p0 loss={p0HpBefore-s.Players[0].Creature.CurrentHp}, p1 loss={p1HpBefore-s.Players[1].Creature.CurrentHp}).");
+            }
         }
         {
             var s=Scenario();var card=Parasite(s);var pc=s.Player.PlayerCombatState!;
@@ -229,10 +246,12 @@ public partial class SanguineLeechProbeNode : Node
             await CardCmd.AutoPlay(Choice,card,null,skipCardPileVisuals:true);
             Assert(pc.ExhaustPile.Cards.Contains(card) && !pc.Hand.Cards.Contains(card),"Native play exhausts the status.");
             await EndHand(s);
-            Assert(s.Leeches.All(l=>l.Creature.GetPower<StrengthPower>()==null),"Played parasite does not feed.");
+            Assert(s.Leeches.All(l=>l.Creature.GetPower<RegenPower>()==null && l.Creature.GetPower<StrengthPower>()==null) &&
+                   s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()==null,"Played parasite does not feed.");
             var discard=Parasite(s);await CardCmd.Discard(Choice,discard);
             await EndHand(s);
-            Assert(s.Leeches.All(l=>l.Creature.GetPower<StrengthPower>()==null),"Discarding before turn end prevents feeding.");
+            Assert(s.Leeches.All(l=>l.Creature.GetPower<RegenPower>()==null && l.Creature.GetPower<StrengthPower>()==null) &&
+                   s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()==null,"Discarding before turn end prevents feeding.");
         }
         {
             var s=Scenario();var card=Parasite(s);var state=s.Room.CombatState;
@@ -242,7 +261,9 @@ public partial class SanguineLeechProbeNode : Node
             await EndHand(s);
             Assert(s.Leeches[0].Creature.GetPower<RegenPower>()==null,"Dead leech not resurrected/fed.");
             Assert(other.GetPower<RegenPower>()==null && other.GetPower<StrengthPower>()==null,"Unrelated enemies do not receive buffs.");
-            Assert(s.Leeches.Skip(1).All(l=>l.Creature.GetPower<StrengthPower>()?.Amount==2),"Other living leeches are fed.");
+            Assert(s.Leeches.Skip(1).All(l=>l.Creature.GetPower<RegenPower>()?.Amount==2) &&
+                   s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()?.Amount==2,
+                "Other living leeches gain Regen and holder gains Blood Taint.");
             var living=s.Leeches[1].Creature;
             living.SetCurrentHpInternal(living.MaxHp-10);
             state.CurrentSide=CombatSide.Enemy;
@@ -252,6 +273,14 @@ public partial class SanguineLeechProbeNode : Node
                 await (Task)hook.Invoke(null,[state,CombatSide.Enemy,new[]{living}])!;
             }
             Assert(living.CurrentHp==living.MaxHp-8 && living.GetPower<RegenPower>()?.Amount==1,"Native Regen heals and decrements at enemy turn end.");
+            // Killing a non-final leech keeps Blood Taint; killing the last living leech clears it even while other enemies remain.
+            await CreatureCmd.Kill(living);
+            Assert(s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()?.Amount==2,
+                "Blood Taint persists while at least one Sanguine Leech remains alive.");
+            foreach (var remaining in s.Leeches.Skip(2))
+                await CreatureCmd.Kill(remaining.Creature);
+            Assert(s.Player.Creature.GetPower<STS2_Things.Powers.ThingsLeechTaintPower>()==null,
+                "Defeating the last Sanguine Leech clears Blood Taint from players.");
         }
         GD.Print("PASS fixed buff amounts, living-leech filter, play/discard counterplay and native Regeneration.");
     }
@@ -341,7 +370,21 @@ public partial class SanguineLeechProbeNode : Node
         foreach(var l in survivors) l.RollMove([s.Player.Creature]);
         Assert(s.Leeches[1].NextMove.Id=="CURL_MOVE" && s.Leeches[2].NextMove.Id=="INFEST_MOVE",
             "Exhausting a dead leech's parasite or an unbound parasite triggers NO reinfestation on surviving leeches.");
-        GD.Print("PASS 3-leech owner-bound reinfestation isolation, dead-owner no-op, and unbound no-op.");
+
+        // 4P majority reinfestation: 1/4 player exhausting must NOT spam new parasites onto the other 3 teammates; 2/4 DOES queue REINFEST_MOVE.
+        var mp = Scenario(weak: true, players: 4);
+        await Hook.BeforeCombatStart(mp.Run, mp.Room.CombatState);
+        foreach (var l in mp.Leeches) l.RollMove(mp.Players.Select(p => p.Creature));
+        foreach (var p in mp.Players) await Hook.BeforeHandDraw(mp.Room.CombatState, p, Choice);
+        var mp0Bound = mp.Players[0].PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().First(c => c.OwnerLeech == mp.Leeches[0].Creature);
+        var mp1Bound = mp.Players[1].PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().First(c => c.OwnerLeech == mp.Leeches[0].Creature);
+        var reinfestFlag = typeof(ThingsSanguineLeech).GetField("_reinfestPending", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await CardCmd.Exhaust(Choice, mp0Bound, skipVisuals: true);
+        Assert(!(bool)reinfestFlag.GetValue(mp.Leeches[0])!, "1/4 exhausted parasite in 4P must NOT immediately queue REINFEST_MOVE.");
+        await CardCmd.Exhaust(Choice, mp1Bound, skipVisuals: true);
+        Assert((bool)reinfestFlag.GetValue(mp.Leeches[0])!, "2/4 (half of living party) exhausted parasites in 4P queues REINFEST_MOVE.");
+
+        GD.Print("PASS 3-leech owner-bound reinfestation isolation, 4P majority reinfest threshold, dead-owner no-op, and unbound no-op.");
     }
 
     private static void Assert(bool condition,string message) { if(!condition)throw new Exception(message);_checks++; }

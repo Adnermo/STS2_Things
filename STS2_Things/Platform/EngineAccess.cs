@@ -39,8 +39,14 @@ public static class EngineAccess
         string pageName);
 #endif
 
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_portrait")]
+    private static extern ref TextureRect? GetCardPortraitRef(NCard card);
+
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_ancientPortrait")]
     private static extern ref TextureRect? GetCardAncientPortraitRef(NCard card);
+
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_descriptionLabel")]
+    private static extern ref MegaCrit.Sts2.addons.mega_text.MegaRichTextLabel? GetCardDescriptionLabelRef(NCard card);
 
     [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_enchantmentIcon")]
     private static extern ref TextureRect? GetCardEnchantmentIconRef(NCard card);
@@ -100,6 +106,20 @@ public static class EngineAccess
         if (GetCardEnchantmentIconRef(card) is { } enchantmentIcon)
             enchantmentIcon.Texture = null;
     }
+
+    public static void ResetPooledCardVisualModulates(NCard card)
+    {
+        if (GetCardPortraitRef(card) is { } portrait && GodotObject.IsInstanceValid(portrait))
+            portrait.Modulate = Colors.White;
+        if (GetCardAncientPortraitRef(card) is { } ancientPortrait && GodotObject.IsInstanceValid(ancientPortrait))
+            ancientPortrait.Modulate = Colors.White;
+        if (GetCardDescriptionLabelRef(card) is { } descLabel && GodotObject.IsInstanceValid(descLabel))
+            descLabel.Modulate = Colors.White;
+    }
+
+    public static (TextureRect? Portrait, TextureRect? AncientPortrait, MegaCrit.Sts2.addons.mega_text.MegaRichTextLabel? DescriptionLabel)
+        GetCardVisualParts(NCard card) =>
+        (GetCardPortraitRef(card), GetCardAncientPortraitRef(card), GetCardDescriptionLabelRef(card));
 
     public static Dictionary<Control, NHoverTipSet>? GetActiveHoverTipsDictionary()
     {

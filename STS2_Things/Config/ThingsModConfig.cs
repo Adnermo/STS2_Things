@@ -36,6 +36,7 @@ public static class ThingsModConfig
     public const string SlotUnderdocks = "underdocks";
     public const string SlotHive = "hive";
     public const string SlotDepths = "depths";
+    public const string SlotJourney = "journey";
 
     public sealed record Entry(
         string Key,
@@ -50,6 +51,7 @@ public static class ThingsModConfig
     public const string SchemaVersion = "SchemaVersion";
     public const string FeatureCustomBgmEnabled = "FeatureCustomBgmEnabled";
     public const string FeatureGuaranteedDepthsEnabled = "FeatureGuaranteedDepthsEnabled";
+    public const string FeatureGuaranteedJourneyEnabled = "FeatureGuaranteedJourneyEnabled";
     public const string FeatureDefensiveEngineGuardsEnabled = "FeatureDefensiveEngineGuardsEnabled";
     public const string FeatureMobileModeEnabled = "FeatureMobileModeEnabled";
     public const string BossOnlyModBosses = "BossOnlyModBosses";
@@ -69,6 +71,10 @@ public static class ThingsModConfig
     public const string BossHumanFaceTowerStatPercent = "BossHumanFaceTowerStatPercent";
     public const string BossAbyssalInkmawWeightPercent = "BossAbyssalInkmawWeightPercent";
     public const string BossAbyssalInkmawStatPercent = "BossAbyssalInkmawStatPercent";
+    public const string BossImaginationBeastWeightPercent = "BossImaginationBeastWeightPercent";
+    public const string BossImaginationBeastStatPercent = "BossImaginationBeastStatPercent";
+    public const string BossSunAndMoonWeightPercent = "BossSunAndMoonWeightPercent";
+    public const string BossSunAndMoonStatPercent = "BossSunAndMoonStatPercent";
     public const string EncounterSoulRoesWeightPercent = "EncounterSoulRoesWeightPercent";
     public const string EncounterSoulRoesStatPercent = "EncounterSoulRoesStatPercent";
 
@@ -89,12 +95,25 @@ public static class ThingsModConfig
     public const string BossHumanFaceTowerForced = "BossHumanFaceTowerForced";
     public const string BossAbyssalInkmawEnabled = "BossAbyssalInkmawEnabled";
     public const string BossAbyssalInkmawForced = "BossAbyssalInkmawForced";
+    public const string BossImaginationBeastEnabled = "BossImaginationBeastEnabled";
+    public const string BossImaginationBeastForced = "BossImaginationBeastForced";
+    public const string BossSunAndMoonEnabled = "BossSunAndMoonEnabled";
+    public const string BossSunAndMoonForced = "BossSunAndMoonForced";
 
     // ---- 遭遇战：非 Boss ----
     public const string EncounterSoulRoesEnabled = "EncounterSoulRoesEnabled";
     public const string EncounterQuirkyHopperEnabled = "EncounterQuirkyHopperEnabled";
     public const string EncounterQuirkyHopperWeightPercent = "EncounterQuirkyHopperWeightPercent";
     public const string EncounterQuirkyHopperStatPercent = "EncounterQuirkyHopperStatPercent";
+    public const string EncounterHangingWormsWeakEnabled = "EncounterHangingWormsWeakEnabled";
+    public const string EncounterHangingWormsWeakWeightPercent = "EncounterHangingWormsWeakWeightPercent";
+    public const string EncounterHangingWormsWeakStatPercent = "EncounterHangingWormsWeakStatPercent";
+    public const string EncounterHangingCocoonWeakEnabled = "EncounterHangingCocoonWeakEnabled";
+    public const string EncounterHangingCocoonWeakWeightPercent = "EncounterHangingCocoonWeakWeightPercent";
+    public const string EncounterHangingCocoonWeakStatPercent = "EncounterHangingCocoonWeakStatPercent";
+    public const string EncounterBloodwingMothNormalEnabled = "EncounterBloodwingMothNormalEnabled";
+    public const string EncounterBloodwingMothNormalWeightPercent = "EncounterBloodwingMothNormalWeightPercent";
+    public const string EncounterBloodwingMothNormalStatPercent = "EncounterBloodwingMothNormalStatPercent";
 
     // ---- 遭遇战：深处（普通/弱怪/精英）----
     public const string EncounterLanternFishWeakEnabled = "EncounterLanternFishWeakEnabled";
@@ -157,6 +176,62 @@ public static class ThingsModConfig
     public const string EncounterHumanFaceColumnEnabled = "EncounterHumanFaceColumnEnabled";
     public const string EncounterHumanFaceColumnWeightPercent = "EncounterHumanFaceColumnWeightPercent";
     public const string EncounterHumanFaceColumnStatPercent = "EncounterHumanFaceColumnStatPercent";
+
+    // ---- 遭遇战：征程（弱怪/长廊常规/列车专属/精英）----
+    public const string EncounterTetraConstructWeakEnabled = "EncounterTetraConstructWeakEnabled";
+    public const string EncounterTetraConstructWeakWeightPercent = "EncounterTetraConstructWeakWeightPercent";
+    public const string EncounterTetraConstructWeakStatPercent = "EncounterTetraConstructWeakStatPercent";
+    public const string EncounterStainedGlassSparrowsWeakEnabled = "EncounterStainedGlassSparrowsWeakEnabled";
+    public const string EncounterStainedGlassSparrowsWeakWeightPercent = "EncounterStainedGlassSparrowsWeakWeightPercent";
+    public const string EncounterStainedGlassSparrowsWeakStatPercent = "EncounterStainedGlassSparrowsWeakStatPercent";
+    public const string EncounterMisprintTypeImpsWeakEnabled = "EncounterMisprintTypeImpsWeakEnabled";
+    public const string EncounterMisprintTypeImpsWeakWeightPercent = "EncounterMisprintTypeImpsWeakWeightPercent";
+    public const string EncounterMisprintTypeImpsWeakStatPercent = "EncounterMisprintTypeImpsWeakStatPercent";
+    public const string EncounterArsonistEnabled = "EncounterArsonistEnabled";
+    public const string EncounterArsonistWeightPercent = "EncounterArsonistWeightPercent";
+    public const string EncounterArsonistStatPercent = "EncounterArsonistStatPercent";
+    public const string EncounterSunMoonTotemsEnabled = "EncounterSunMoonTotemsEnabled";
+    public const string EncounterSunMoonTotemsWeightPercent = "EncounterSunMoonTotemsWeightPercent";
+    public const string EncounterSunMoonTotemsStatPercent = "EncounterSunMoonTotemsStatPercent";
+    public const string EncounterLanternSnufferEnabled = "EncounterLanternSnufferEnabled";
+    public const string EncounterLanternSnufferWeightPercent = "EncounterLanternSnufferWeightPercent";
+    public const string EncounterLanternSnufferStatPercent = "EncounterLanternSnufferStatPercent";
+    public const string EncounterTimewarpPocketwatchEnabled = "EncounterTimewarpPocketwatchEnabled";
+    public const string EncounterTimewarpPocketwatchWeightPercent = "EncounterTimewarpPocketwatchWeightPercent";
+    public const string EncounterTimewarpPocketwatchStatPercent = "EncounterTimewarpPocketwatchStatPercent";
+    public const string EncounterTwinAstrolabeEnabled = "EncounterTwinAstrolabeEnabled";
+    public const string EncounterTwinAstrolabeWeightPercent = "EncounterTwinAstrolabeWeightPercent";
+    public const string EncounterTwinAstrolabeStatPercent = "EncounterTwinAstrolabeStatPercent";
+    public const string EncounterCorridorMasonEnabled = "EncounterCorridorMasonEnabled";
+    public const string EncounterCorridorMasonWeightPercent = "EncounterCorridorMasonWeightPercent";
+    public const string EncounterCorridorMasonStatPercent = "EncounterCorridorMasonStatPercent";
+    public const string EncounterUnframedPortraitEnabled = "EncounterUnframedPortraitEnabled";
+    public const string EncounterUnframedPortraitWeightPercent = "EncounterUnframedPortraitWeightPercent";
+    public const string EncounterUnframedPortraitStatPercent = "EncounterUnframedPortraitStatPercent";
+    public const string EncounterTicketInspectorEnabled = "EncounterTicketInspectorEnabled";
+    public const string EncounterTicketInspectorWeightPercent = "EncounterTicketInspectorWeightPercent";
+    public const string EncounterTicketInspectorStatPercent = "EncounterTicketInspectorStatPercent";
+    public const string EncounterDiningCarWaiterEnabled = "EncounterDiningCarWaiterEnabled";
+    public const string EncounterDiningCarWaiterWeightPercent = "EncounterDiningCarWaiterWeightPercent";
+    public const string EncounterDiningCarWaiterStatPercent = "EncounterDiningCarWaiterStatPercent";
+    public const string EncounterTeapotCrabSeagullEnabled = "EncounterTeapotCrabSeagullEnabled";
+    public const string EncounterTeapotCrabSeagullWeightPercent = "EncounterTeapotCrabSeagullWeightPercent";
+    public const string EncounterTeapotCrabSeagullStatPercent = "EncounterTeapotCrabSeagullStatPercent";
+    public const string EncounterBrakeFiendEnabled = "EncounterBrakeFiendEnabled";
+    public const string EncounterBrakeFiendWeightPercent = "EncounterBrakeFiendWeightPercent";
+    public const string EncounterBrakeFiendStatPercent = "EncounterBrakeFiendStatPercent";
+    public const string EncounterCoalbellyFurnaceEnabled = "EncounterCoalbellyFurnaceEnabled";
+    public const string EncounterCoalbellyFurnaceWeightPercent = "EncounterCoalbellyFurnaceWeightPercent";
+    public const string EncounterCoalbellyFurnaceStatPercent = "EncounterCoalbellyFurnaceStatPercent";
+    public const string EncounterEclipseDevourerEnabled = "EncounterEclipseDevourerEnabled";
+    public const string EncounterEclipseDevourerWeightPercent = "EncounterEclipseDevourerWeightPercent";
+    public const string EncounterEclipseDevourerStatPercent = "EncounterEclipseDevourerStatPercent";
+    public const string EncounterVakuuRemnantEnabled = "EncounterVakuuRemnantEnabled";
+    public const string EncounterVakuuRemnantWeightPercent = "EncounterVakuuRemnantWeightPercent";
+    public const string EncounterVakuuRemnantStatPercent = "EncounterVakuuRemnantStatPercent";
+    public const string EncounterGreedyTomeEnabled = "EncounterGreedyTomeEnabled";
+    public const string EncounterGreedyTomeWeightPercent = "EncounterGreedyTomeWeightPercent";
+    public const string EncounterGreedyTomeStatPercent = "EncounterGreedyTomeStatPercent";
 
     // ---- 事件 ----
     public const string EventRobberyFakeMerchantEnabled = "EventRobberyFakeMerchantEnabled";
@@ -235,14 +310,88 @@ public static class ThingsModConfig
     public const string EventWallCrackLedgerWeightPercent = "EventWallCrackLedgerWeightPercent";
     public const string EventSpikedDoorEnabled = "EventSpikedDoorEnabled";
     public const string EventSpikedDoorWeightPercent = "EventSpikedDoorWeightPercent";
+    public const string EventAbruptDeckEnabled = "EventAbruptDeckEnabled";
+    public const string EventAbruptDeckWeightPercent = "EventAbruptDeckWeightPercent";
+    public const string EventCrackedArmillaryEnabled = "EventCrackedArmillaryEnabled";
+    public const string EventCrackedArmillaryWeightPercent = "EventCrackedArmillaryWeightPercent";
+    public const string EventFadedMilestoneEnabled = "EventFadedMilestoneEnabled";
+    public const string EventFadedMilestoneWeightPercent = "EventFadedMilestoneWeightPercent";
+    public const string EventHalfStarryNightEnabled = "EventHalfStarryNightEnabled";
+    public const string EventHalfStarryNightWeightPercent = "EventHalfStarryNightWeightPercent";
+    public const string EventCorridorLanternEnabled = "EventCorridorLanternEnabled";
+    public const string EventCorridorLanternWeightPercent = "EventCorridorLanternWeightPercent";
+    public const string EventDraftyWindowEnabled = "EventDraftyWindowEnabled";
+    public const string EventDraftyWindowWeightPercent = "EventDraftyWindowWeightPercent";
+    public const string EventEclipsedSundialEnabled = "EventEclipsedSundialEnabled";
+    public const string EventEclipsedSundialWeightPercent = "EventEclipsedSundialWeightPercent";
+    public const string EventMisfiledCatalogEnabled = "EventMisfiledCatalogEnabled";
+    public const string EventMisfiledCatalogWeightPercent = "EventMisfiledCatalogWeightPercent";
+    public const string EventAstrolabeForkEnabled = "EventAstrolabeForkEnabled";
+    public const string EventAstrolabeForkWeightPercent = "EventAstrolabeForkWeightPercent";
+    public const string EventDawnDuskLineEnabled = "EventDawnDuskLineEnabled";
+    public const string EventDawnDuskLineWeightPercent = "EventDawnDuskLineWeightPercent";
+    public const string EventMoonphaseWellEnabled = "EventMoonphaseWellEnabled";
+    public const string EventMoonphaseWellWeightPercent = "EventMoonphaseWellWeightPercent";
+    public const string EventTwinLecternsEnabled = "EventTwinLecternsEnabled";
+    public const string EventTwinLecternsWeightPercent = "EventTwinLecternsWeightPercent";
+    public const string EventSunDriedMoonlightEnabled = "EventSunDriedMoonlightEnabled";
+    public const string EventSunDriedMoonlightWeightPercent = "EventSunDriedMoonlightWeightPercent";
+    public const string EventLuggageRackEnabled = "EventLuggageRackEnabled";
+    public const string EventLuggageRackWeightPercent = "EventLuggageRackWeightPercent";
+    public const string EventAfterHoursGalleyEnabled = "EventAfterHoursGalleyEnabled";
+    public const string EventAfterHoursGalleyWeightPercent = "EventAfterHoursGalleyWeightPercent";
+    public const string EventCoalTenderEnabled = "EventCoalTenderEnabled";
+    public const string EventCoalTenderWeightPercent = "EventCoalTenderWeightPercent";
+    public const string EventOpenSeaWindowEnabled = "EventOpenSeaWindowEnabled";
+    public const string EventOpenSeaWindowWeightPercent = "EventOpenSeaWindowWeightPercent";
+    public const string EventUnclaimedFreightEnabled = "EventUnclaimedFreightEnabled";
+    public const string EventUnclaimedFreightWeightPercent = "EventUnclaimedFreightWeightPercent";
+    public const string EventBackwardClockEnabled = "EventBackwardClockEnabled";
+    public const string EventBackwardClockWeightPercent = "EventBackwardClockWeightPercent";
+    public const string EventBountyPosterEnabled = "EventBountyPosterEnabled";
+    public const string EventBountyPosterWeightPercent = "EventBountyPosterWeightPercent";
+    public const string EventRegisteredMailEnabled = "EventRegisteredMailEnabled";
+    public const string EventRegisteredMailWeightPercent = "EventRegisteredMailWeightPercent";
+    public const string EventStarBlankEnabled = "EventStarBlankEnabled";
+    public const string EventStarBlankWeightPercent = "EventStarBlankWeightPercent";
+    public const string EventClockworkFinchEventEnabled = "EventClockworkFinchEventEnabled";
+    public const string EventClockworkFinchEventWeightPercent = "EventClockworkFinchEventWeightPercent";
+    public const string EventStampBookEventEnabled = "EventStampBookEventEnabled";
+    public const string EventStampBookEventWeightPercent = "EventStampBookEventWeightPercent";
+    public const string EventRotatingBinderyEnabled = "EventRotatingBinderyEnabled";
+    public const string EventRotatingBinderyWeightPercent = "EventRotatingBinderyWeightPercent";
+    public const string EventStarlightBarCarEnabled = "EventStarlightBarCarEnabled";
+    public const string EventStarlightBarCarWeightPercent = "EventStarlightBarCarWeightPercent";
+    public const string EventSeaSignalSwitchboxEnabled = "EventSeaSignalSwitchboxEnabled";
+    public const string EventSeaSignalSwitchboxWeightPercent = "EventSeaSignalSwitchboxWeightPercent";
+    public const string EventDivingBellEnabled = "EventDivingBellEnabled";
+    public const string EventDivingBellWeightPercent = "EventDivingBellWeightPercent";
+    public const string EventOneItemCurioEnabled = "EventOneItemCurioEnabled";
+    public const string EventOneItemCurioWeightPercent = "EventOneItemCurioWeightPercent";
+    public const string EventSunkenPostboxEnabled = "EventSunkenPostboxEnabled";
+    public const string EventSunkenPostboxWeightPercent = "EventSunkenPostboxWeightPercent";
+    public const string EventWeightlessScaleEnabled = "EventWeightlessScaleEnabled";
+    public const string EventWeightlessScaleWeightPercent = "EventWeightlessScaleWeightPercent";
+    public const string EventTrainAuctionEnabled = "EventTrainAuctionEnabled";
+    public const string EventTrainAuctionWeightPercent = "EventTrainAuctionWeightPercent";
+    public const string EventCorridorAuctionEnabled = "EventCorridorAuctionEnabled";
+    public const string EventCorridorAuctionWeightPercent = "EventCorridorAuctionWeightPercent";
+    public const string EventTidalSmugglerTunnelEnabled = "EventTidalSmugglerTunnelEnabled";
+    public const string EventTidalSmugglerTunnelWeightPercent = "EventTidalSmugglerTunnelWeightPercent";
+    public const string EventThreeLyingCrowsEnabled = "EventThreeLyingCrowsEnabled";
+    public const string EventThreeLyingCrowsWeightPercent = "EventThreeLyingCrowsWeightPercent";
+    public const string EventSilentBanquetEnabled = "EventSilentBanquetEnabled";
+    public const string EventSilentBanquetWeightPercent = "EventSilentBanquetWeightPercent";
+    public const string EventBitterQuarrelEnabled = "EventBitterQuarrelEnabled";
+    public const string EventBitterQuarrelWeightPercent = "EventBitterQuarrelWeightPercent";
 
     // ---- 卡牌 ----
     public const string CardsEnabled = "CardsEnabled";
     public const string CardCollisionEnabled = "CardCollisionEnabled";
     public const string CardReuseEnabled = "CardReuseEnabled";
     public const string CardSoulfyshDiseaseEnabled = "CardSoulfyshDiseaseEnabled";
-    public const string CardRecallEnabled = "CardRecallEnabled";
     public const string CardPackUpEnabled = "CardPackUpEnabled";
+    public const string CardDestroyEvidenceEnabled = "CardDestroyEvidenceEnabled";
 
     // ---- 药水 ----
     public const string PotionsEnabled = "PotionsEnabled";
@@ -267,6 +416,10 @@ public static class ThingsModConfig
     public const string PotionSovereignPolishEnabled = "PotionSovereignPolishEnabled";
     public const string PotionStarlightQuenchEnabled = "PotionStarlightQuenchEnabled";
     public const string PotionStarforgeGritEnabled = "PotionStarforgeGritEnabled";
+    public const string PotionTetraCorePlasmaEnabled = "PotionTetraCorePlasmaEnabled";
+    public const string PotionClarifyingTonicEnabled = "PotionClarifyingTonicEnabled";
+    public const string PotionVenomCatalystEnabled = "PotionVenomCatalystEnabled";
+    public const string PotionMerchantsRebateEnabled = "PotionMerchantsRebateEnabled";
 
     // ---- 商人猜拳 ----
     public const string FeatureMerchantBargainEnabled = "FeatureMerchantBargainEnabled";
@@ -290,6 +443,7 @@ public static class ThingsModConfig
     [
         new(FeatureCustomBgmEnabled, Category.Audio, Default: true),
         new(FeatureGuaranteedDepthsEnabled, Category.Act, Default: false),
+        new(FeatureGuaranteedJourneyEnabled, Category.Act, Default: false),
         new(BossOnlyModBosses, Category.Boss, Default: false),
         new(BossOriginFogmogEnabled, Category.Boss, Default: true, Slot: SlotOvergrowth),
         new(BossOriginFogmogForced, Category.Boss, Default: false, Slot: SlotOvergrowth),
@@ -323,12 +477,29 @@ public static class ThingsModConfig
         new(BossAbyssalInkmawForced, Category.Boss, Default: false, Slot: SlotDepths),
         new(BossAbyssalInkmawWeightPercent, Category.Boss, Default: 100, Slot: SlotDepths),
         new(BossAbyssalInkmawStatPercent, Category.Boss, Default: 100, Slot: SlotDepths, Min: 50, Max: 300),
+        new(BossImaginationBeastEnabled, Category.Boss, Default: true, Slot: SlotJourney),
+        new(BossImaginationBeastForced, Category.Boss, Default: false, Slot: SlotJourney),
+        new(BossImaginationBeastWeightPercent, Category.Boss, Default: 100, Slot: SlotJourney),
+        new(BossImaginationBeastStatPercent, Category.Boss, Default: 100, Slot: SlotJourney, Min: 50, Max: 300),
+        new(BossSunAndMoonEnabled, Category.Boss, Default: true, Slot: SlotJourney),
+        new(BossSunAndMoonForced, Category.Boss, Default: false, Slot: SlotJourney),
+        new(BossSunAndMoonWeightPercent, Category.Boss, Default: 100, Slot: SlotJourney),
+        new(BossSunAndMoonStatPercent, Category.Boss, Default: 100, Slot: SlotJourney, Min: 50, Max: 300),
         new(EncounterSoulRoesEnabled, Category.Encounter, Default: true),
         new(EncounterSoulRoesWeightPercent, Category.Encounter, Default: 100),
         new(EncounterSoulRoesStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
         new(EncounterQuirkyHopperEnabled, Category.Encounter, Default: true),
         new(EncounterQuirkyHopperWeightPercent, Category.Encounter, Default: 100),
         new(EncounterQuirkyHopperStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterHangingWormsWeakEnabled, Category.Encounter, Default: true),
+        new(EncounterHangingWormsWeakWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterHangingWormsWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterHangingCocoonWeakEnabled, Category.Encounter, Default: true),
+        new(EncounterHangingCocoonWeakWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterHangingCocoonWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterBloodwingMothNormalEnabled, Category.Encounter, Default: true),
+        new(EncounterBloodwingMothNormalWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterBloodwingMothNormalStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
         new(EncounterLanternFishWeakEnabled, Category.Encounter, Default: true),
         new(EncounterLanternFishWeakWeightPercent, Category.Encounter, Default: 100),
         new(EncounterLanternFishWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
@@ -389,6 +560,60 @@ public static class ThingsModConfig
         new(EncounterHumanFaceColumnEnabled, Category.Encounter, Default: true),
         new(EncounterHumanFaceColumnWeightPercent, Category.Encounter, Default: 100),
         new(EncounterHumanFaceColumnStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterTetraConstructWeakEnabled, Category.Encounter, Default: true),
+        new(EncounterTetraConstructWeakWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterTetraConstructWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterStainedGlassSparrowsWeakEnabled, Category.Encounter, Default: true),
+        new(EncounterStainedGlassSparrowsWeakWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterStainedGlassSparrowsWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterMisprintTypeImpsWeakEnabled, Category.Encounter, Default: true),
+        new(EncounterMisprintTypeImpsWeakWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterMisprintTypeImpsWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterArsonistEnabled, Category.Encounter, Default: true),
+        new(EncounterArsonistWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterArsonistStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterSunMoonTotemsEnabled, Category.Encounter, Default: true),
+        new(EncounterSunMoonTotemsWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterSunMoonTotemsStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterLanternSnufferEnabled, Category.Encounter, Default: true),
+        new(EncounterLanternSnufferWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterLanternSnufferStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterTimewarpPocketwatchEnabled, Category.Encounter, Default: true),
+        new(EncounterTimewarpPocketwatchWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterTimewarpPocketwatchStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterTwinAstrolabeEnabled, Category.Encounter, Default: true),
+        new(EncounterTwinAstrolabeWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterTwinAstrolabeStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterCorridorMasonEnabled, Category.Encounter, Default: true),
+        new(EncounterCorridorMasonWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterCorridorMasonStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterUnframedPortraitEnabled, Category.Encounter, Default: true),
+        new(EncounterUnframedPortraitWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterUnframedPortraitStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterTicketInspectorEnabled, Category.Encounter, Default: true),
+        new(EncounterTicketInspectorWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterTicketInspectorStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterDiningCarWaiterEnabled, Category.Encounter, Default: true),
+        new(EncounterDiningCarWaiterWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterDiningCarWaiterStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterTeapotCrabSeagullEnabled, Category.Encounter, Default: true),
+        new(EncounterTeapotCrabSeagullWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterTeapotCrabSeagullStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterBrakeFiendEnabled, Category.Encounter, Default: true),
+        new(EncounterBrakeFiendWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterBrakeFiendStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterCoalbellyFurnaceEnabled, Category.Encounter, Default: true),
+        new(EncounterCoalbellyFurnaceWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterCoalbellyFurnaceStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterEclipseDevourerEnabled, Category.Encounter, Default: true),
+        new(EncounterEclipseDevourerWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterEclipseDevourerStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterVakuuRemnantEnabled, Category.Encounter, Default: true),
+        new(EncounterVakuuRemnantWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterVakuuRemnantStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterGreedyTomeEnabled, Category.Encounter, Default: true),
+        new(EncounterGreedyTomeWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterGreedyTomeStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
         new(EventRobberyFakeMerchantEnabled, Category.Event, Default: true),
         new(EventRobberyFakeMerchantWeightPercent, Category.Event, Default: 100),
         new(EventBackroomsEnabled, Category.Event, Default: true),
@@ -465,12 +690,86 @@ public static class ThingsModConfig
         new(EventWallCrackLedgerWeightPercent, Category.Event, Default: 100),
         new(EventSpikedDoorEnabled, Category.Event, Default: true),
         new(EventSpikedDoorWeightPercent, Category.Event, Default: 100),
+        new(EventAbruptDeckEnabled, Category.Event, Default: true),
+        new(EventAbruptDeckWeightPercent, Category.Event, Default: 100),
+        new(EventCrackedArmillaryEnabled, Category.Event, Default: true),
+        new(EventCrackedArmillaryWeightPercent, Category.Event, Default: 100),
+        new(EventFadedMilestoneEnabled, Category.Event, Default: true),
+        new(EventFadedMilestoneWeightPercent, Category.Event, Default: 100),
+        new(EventHalfStarryNightEnabled, Category.Event, Default: true),
+        new(EventHalfStarryNightWeightPercent, Category.Event, Default: 100),
+        new(EventCorridorLanternEnabled, Category.Event, Default: true),
+        new(EventCorridorLanternWeightPercent, Category.Event, Default: 100),
+        new(EventDraftyWindowEnabled, Category.Event, Default: true),
+        new(EventDraftyWindowWeightPercent, Category.Event, Default: 100),
+        new(EventEclipsedSundialEnabled, Category.Event, Default: true),
+        new(EventEclipsedSundialWeightPercent, Category.Event, Default: 100),
+        new(EventMisfiledCatalogEnabled, Category.Event, Default: true),
+        new(EventMisfiledCatalogWeightPercent, Category.Event, Default: 100),
+        new(EventAstrolabeForkEnabled, Category.Event, Default: true),
+        new(EventAstrolabeForkWeightPercent, Category.Event, Default: 100),
+        new(EventDawnDuskLineEnabled, Category.Event, Default: true),
+        new(EventDawnDuskLineWeightPercent, Category.Event, Default: 100),
+        new(EventMoonphaseWellEnabled, Category.Event, Default: true),
+        new(EventMoonphaseWellWeightPercent, Category.Event, Default: 100),
+        new(EventTwinLecternsEnabled, Category.Event, Default: true),
+        new(EventTwinLecternsWeightPercent, Category.Event, Default: 100),
+        new(EventSunDriedMoonlightEnabled, Category.Event, Default: true),
+        new(EventSunDriedMoonlightWeightPercent, Category.Event, Default: 100),
+        new(EventLuggageRackEnabled, Category.Event, Default: true),
+        new(EventLuggageRackWeightPercent, Category.Event, Default: 100),
+        new(EventAfterHoursGalleyEnabled, Category.Event, Default: true),
+        new(EventAfterHoursGalleyWeightPercent, Category.Event, Default: 100),
+        new(EventCoalTenderEnabled, Category.Event, Default: true),
+        new(EventCoalTenderWeightPercent, Category.Event, Default: 100),
+        new(EventOpenSeaWindowEnabled, Category.Event, Default: true),
+        new(EventOpenSeaWindowWeightPercent, Category.Event, Default: 100),
+        new(EventUnclaimedFreightEnabled, Category.Event, Default: true),
+        new(EventUnclaimedFreightWeightPercent, Category.Event, Default: 100),
+        new(EventBackwardClockEnabled, Category.Event, Default: true),
+        new(EventBackwardClockWeightPercent, Category.Event, Default: 100),
+        new(EventBountyPosterEnabled, Category.Event, Default: true),
+        new(EventBountyPosterWeightPercent, Category.Event, Default: 100),
+        new(EventRegisteredMailEnabled, Category.Event, Default: true),
+        new(EventRegisteredMailWeightPercent, Category.Event, Default: 100),
+        new(EventStarBlankEnabled, Category.Event, Default: true),
+        new(EventStarBlankWeightPercent, Category.Event, Default: 100),
+        new(EventClockworkFinchEventEnabled, Category.Event, Default: true),
+        new(EventClockworkFinchEventWeightPercent, Category.Event, Default: 100),
+        new(EventStampBookEventEnabled, Category.Event, Default: true),
+        new(EventStampBookEventWeightPercent, Category.Event, Default: 100),
+        new(EventRotatingBinderyEnabled, Category.Event, Default: true),
+        new(EventRotatingBinderyWeightPercent, Category.Event, Default: 100),
+        new(EventStarlightBarCarEnabled, Category.Event, Default: true),
+        new(EventStarlightBarCarWeightPercent, Category.Event, Default: 100),
+        new(EventSeaSignalSwitchboxEnabled, Category.Event, Default: true),
+        new(EventSeaSignalSwitchboxWeightPercent, Category.Event, Default: 100),
+        new(EventDivingBellEnabled, Category.Event, Default: true),
+        new(EventDivingBellWeightPercent, Category.Event, Default: 100),
+        new(EventOneItemCurioEnabled, Category.Event, Default: true),
+        new(EventOneItemCurioWeightPercent, Category.Event, Default: 100),
+        new(EventSunkenPostboxEnabled, Category.Event, Default: true),
+        new(EventSunkenPostboxWeightPercent, Category.Event, Default: 100),
+        new(EventWeightlessScaleEnabled, Category.Event, Default: true),
+        new(EventWeightlessScaleWeightPercent, Category.Event, Default: 100),
+        new(EventTrainAuctionEnabled, Category.Event, Default: true),
+        new(EventTrainAuctionWeightPercent, Category.Event, Default: 100),
+        new(EventCorridorAuctionEnabled, Category.Event, Default: true),
+        new(EventCorridorAuctionWeightPercent, Category.Event, Default: 100),
+        new(EventTidalSmugglerTunnelEnabled, Category.Event, Default: true),
+        new(EventTidalSmugglerTunnelWeightPercent, Category.Event, Default: 100),
+        new(EventThreeLyingCrowsEnabled, Category.Event, Default: true),
+        new(EventThreeLyingCrowsWeightPercent, Category.Event, Default: 100),
+        new(EventSilentBanquetEnabled, Category.Event, Default: true),
+        new(EventSilentBanquetWeightPercent, Category.Event, Default: 100),
+        new(EventBitterQuarrelEnabled, Category.Event, Default: true),
+        new(EventBitterQuarrelWeightPercent, Category.Event, Default: 100),
         new(CardsEnabled, Category.Card, Default: true),
         new(CardCollisionEnabled, Category.Card, Default: true),
         new(CardReuseEnabled, Category.Card, Default: true),
         new(CardSoulfyshDiseaseEnabled, Category.Card, Default: true),
-        new(CardRecallEnabled, Category.Card, Default: true),
         new(CardPackUpEnabled, Category.Card, Default: true),
+        new(CardDestroyEvidenceEnabled, Category.Card, Default: true),
         new(PotionsEnabled, Category.Potion, Default: true),
         new(PotionSealingWaxEnabled, Category.Potion, Default: true),
         new(PotionPorcelainSealEnabled, Category.Potion, Default: true),
@@ -493,6 +792,10 @@ public static class ThingsModConfig
         new(PotionSovereignPolishEnabled, Category.Potion, Default: true),
         new(PotionStarlightQuenchEnabled, Category.Potion, Default: true),
         new(PotionStarforgeGritEnabled, Category.Potion, Default: true),
+        new(PotionTetraCorePlasmaEnabled, Category.Potion, Default: true),
+        new(PotionClarifyingTonicEnabled, Category.Potion, Default: true),
+        new(PotionVenomCatalystEnabled, Category.Potion, Default: true),
+        new(PotionMerchantsRebateEnabled, Category.Potion, Default: true),
         new(FeatureMerchantBargainEnabled, Category.Feature, Default: true),
         new(NeowRelicCurseRemoverEnabled, Category.NeowRelic, Default: true),
         new(NeowRelicWhiteFlagEnabled, Category.NeowRelic, Default: true),
@@ -521,6 +824,7 @@ public static class ThingsModConfig
     private static volatile bool _allCustomPotionsEnabled = true;
     private static volatile bool _customBgmEnabled = true;
     private static volatile bool _guaranteedDepthsEnabled;
+    private static volatile bool _guaranteedJourneyEnabled;
     private static volatile bool _bossOnlyModBosses;
     private static volatile bool _merchantBargainEnabled = true;
     private static volatile bool _cardsEnabled = true;
@@ -539,6 +843,8 @@ public static class ThingsModConfig
     public static bool CustomBgmEnabled => _customBgmEnabled;
 
     public static bool GuaranteedDepthsEnabled => _guaranteedDepthsEnabled;
+
+    public static bool GuaranteedJourneyEnabled => _guaranteedJourneyEnabled;
 
     public static bool BossOnlyModBossesEnabled => _bossOnlyModBosses;
 
@@ -582,8 +888,8 @@ public static class ThingsModConfig
         key is CardCollisionEnabled
             or CardReuseEnabled
             or CardSoulfyshDiseaseEnabled
-            or CardRecallEnabled
-            or CardPackUpEnabled;
+            or CardPackUpEnabled
+            or CardDestroyEvidenceEnabled;
 
     public static bool IsCustomCardEnabled(string key) =>
         _cardsEnabled && GetBool(key);
@@ -609,7 +915,11 @@ public static class ThingsModConfig
             or PotionTollAshEnabled
             or PotionSovereignPolishEnabled
             or PotionStarlightQuenchEnabled
-            or PotionStarforgeGritEnabled;
+            or PotionStarforgeGritEnabled
+            or PotionTetraCorePlasmaEnabled
+            or PotionClarifyingTonicEnabled
+            or PotionVenomCatalystEnabled
+            or PotionMerchantsRebateEnabled;
 
     public static bool IsCustomPotionEnabled(string key) =>
         _potionsEnabled && GetBool(key);
@@ -623,6 +933,8 @@ public static class ThingsModConfig
             return _customBgmEnabled;
         if (ReferenceEquals(key, FeatureGuaranteedDepthsEnabled))
             return _guaranteedDepthsEnabled;
+        if (ReferenceEquals(key, FeatureGuaranteedJourneyEnabled))
+            return _guaranteedJourneyEnabled;
         if (ReferenceEquals(key, BossOnlyModBosses))
             return _bossOnlyModBosses;
         if (ReferenceEquals(key, FeatureMerchantBargainEnabled))
@@ -653,6 +965,7 @@ public static class ThingsModConfig
         _defensiveEngineGuardsEnabled = GetBoolCore(FeatureDefensiveEngineGuardsEnabled);
         _customBgmEnabled = GetBoolCore(FeatureCustomBgmEnabled);
         _guaranteedDepthsEnabled = GetBoolCore(FeatureGuaranteedDepthsEnabled);
+        _guaranteedJourneyEnabled = GetBoolCore(FeatureGuaranteedJourneyEnabled);
         _bossOnlyModBosses = GetBoolCore(BossOnlyModBosses);
         _merchantBargainEnabled = GetBoolCore(FeatureMerchantBargainEnabled);
         _mobileModeEnabled = GetLocalValue(FeatureMobileModeEnabled) is true;
@@ -662,8 +975,8 @@ public static class ThingsModConfig
             && GetBoolCore(CardCollisionEnabled)
             && GetBoolCore(CardReuseEnabled)
             && GetBoolCore(CardSoulfyshDiseaseEnabled)
-            && GetBoolCore(CardRecallEnabled)
-            && GetBoolCore(CardPackUpEnabled);
+            && GetBoolCore(CardPackUpEnabled)
+            && GetBoolCore(CardDestroyEvidenceEnabled);
         bool potionsEnabled = GetBoolCore(PotionsEnabled);
         _potionsEnabled = potionsEnabled;
         _allCustomPotionsEnabled = potionsEnabled
@@ -687,7 +1000,11 @@ public static class ThingsModConfig
             && GetBoolCore(PotionTollAshEnabled)
             && GetBoolCore(PotionSovereignPolishEnabled)
             && GetBoolCore(PotionStarlightQuenchEnabled)
-            && GetBoolCore(PotionStarforgeGritEnabled);
+            && GetBoolCore(PotionStarforgeGritEnabled)
+            && GetBoolCore(PotionTetraCorePlasmaEnabled)
+            && GetBoolCore(PotionClarifyingTonicEnabled)
+            && GetBoolCore(PotionVenomCatalystEnabled)
+            && GetBoolCore(PotionMerchantsRebateEnabled);
         bool hasAnyStatOverride = false;
         for (int i = 0; i < StatPercentEntries.Length; i++)
         {
@@ -948,7 +1265,7 @@ public static class ThingsModConfig
 
         // First demote duplicate Forced entries within the same slot so a demoted second boss
         // does not have its Enabled=false state unnecessarily flipped to true below.
-        foreach (string slot in new[] { SlotOvergrowth, SlotUnderdocks, SlotHive, SlotDepths })
+        foreach (string slot in new[] { SlotOvergrowth, SlotUnderdocks, SlotHive, SlotDepths, SlotJourney })
         {
             string? first = null;
             foreach (Entry entry in Entries)

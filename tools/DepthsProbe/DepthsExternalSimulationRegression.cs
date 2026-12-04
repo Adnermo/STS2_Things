@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Reflection;
+using System.Reflection.Emit;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
@@ -358,16 +359,132 @@ internal static class DepthsExternalSimulationRegression
                 await CreatureCmd.Damage(Choice, top.Creature, 10m, ValueProp.Move, p0.Creature);
                 assert(topHp - top.Creature.CurrentHp == 1 && bottomHp - bottom.Creature.CurrentHp == 0,
                     $"Intangible Top must take 1 and redirect 0 even with fallback enabled, got top={topHp - top.Creature.CurrentHp}, bottom={bottomHp - bottom.Creature.CurrentHp}.");
+                await PowerCmd.Remove<IntangiblePower>(top.Creature);
             }
             finally
             {
                 clobberHarmony.UnpatchAll(clobberHarmony.Id);
             }
+
+            // (d) Mobile/Mono-interpreter safety: live hits on Top/Middle must NEVER re-enter
+            // Hook.ModifyDamage recursively, while still preserving exact Strength + Vulnerable +
+            // AoE redirect math, and ExternalCombatSimulationGuard must skip dynamic & STS2Mobile assemblies.
+            var reentryHarmony = new Harmony("STS2_Things.Probe.ColumnNonReentryTest");
+            _modifyDamageDepth = 0;
+            _modifyDamageMaxDepth = 0;
+            try
+            {
+                reentryHarmony.Patch(
+                    AccessTools.Method(typeof(Hook), nameof(Hook.ModifyDamage)),
+                    prefix: new HarmonyMethod(typeof(DepthsExternalSimulationRegression), nameof(TrackModifyDamageEnterPrefix)),
+                    finalizer: new HarmonyMethod(typeof(DepthsExternalSimulationRegression), nameof(TrackModifyDamageExitFinalizer)));
+
+                await PowerCmd.Apply<StrengthPower>(Choice, p0.Creature, 4m, p0.Creature, null);
+                await PowerCmd.Apply<VulnerablePower>(Choice, top.Creature, 1m, p0.Creature, null);
+                top.Creature.SetCurrentHpInternal(200);
+                middle.Creature.SetCurrentHpInternal(200);
+                bottom.Creature.SetCurrentHpInternal(200);
+                bottom.Creature.LoseBlockInternal(bottom.Creature.Block);
+
+                // (10 + 4) * 1.5 = 21 unreduced; Top takes floor(21 * 0.5) = 10; Bottom receives redirected 11.
+                await CreatureCmd.Damage(Choice, top.Creature, 10m, ValueProp.Move, p0.Creature);
+                assert(200 - top.Creature.CurrentHp == 10 && 200 - bottom.Creature.CurrentHp == 11,
+                    $"Strength+Vulnerable hit on Top (10) must deal 10 to Top and redirect 11 to Bottom, got top={200 - top.Creature.CurrentHp}, bottom={200 - bottom.Creature.CurrentHp}.");
+
+                // AoE 10 across [Top, Middle, Bottom] with Strength +4 and Vulnerable on Top.
+                top.Creature.SetCurrentHpInternal(200);
+                middle.Creature.SetCurrentHpInternal(200);
+                bottom.Creature.SetCurrentHpInternal(200);
+                await CreatureCmd.Damage(Choice, [top.Creature, middle.Creature, bottom.Creature], 10m, ValueProp.Move, p0.Creature);
+                // Top: unreduced 21 -> takes 10, redirects 11; Middle: unreduced 14 -> takes floor(10.5)=10, redirects 4; Bottom: 14 + 11 + 4 = 29.
+                assert(200 - top.Creature.CurrentHp == 10 &&
+                       200 - middle.Creature.CurrentHp == 10 &&
+                       200 - bottom.Creature.CurrentHp == 29,
+                    $"Strength+Vulnerable AoE 10 must deal 10/10/29, got {200 - top.Creature.CurrentHp}/{200 - middle.Creature.CurrentHp}/{200 - bottom.Creature.CurrentHp}.");
+                assert(_modifyDamageMaxDepth == 1,
+                    $"HumanFaceColumn redirect must NEVER recursively re-enter Hook.ModifyDamage, observed max depth={_modifyDamageMaxDepth}.");
+                assert(_modifyDamageDepth == 0,
+                    $"Hook.ModifyDamage tracking depth must return to 0, got {_modifyDamageDepth}.");
+            }
+            finally
+            {
+                reentryHarmony.UnpatchAll(reentryHarmony.Id);
+            }
+
+            MethodInfo shouldIgnoreMethod = AccessTools.Method(typeof(ExternalCombatSimulationGuard), "ShouldIgnoreAssembly")
+                ?? throw new MissingMethodException(typeof(ExternalCombatSimulationGuard).FullName, "ShouldIgnoreAssembly");
+            MethodInfo shouldSkipNameMethod = AccessTools.Method(typeof(ExternalCombatSimulationGuard), "ShouldSkipAssemblyName")
+                ?? throw new MissingMethodException(typeof(ExternalCombatSimulationGuard).FullName, "ShouldSkipAssemblyName");
+            MethodInfo shouldSkipMethod = AccessTools.Method(typeof(ExternalCombatSimulationGuard), "ShouldSkipAssemblyForScan")
+                ?? throw new MissingMethodException(typeof(ExternalCombatSimulationGuard).FullName, "ShouldSkipAssemblyForScan");
+            MethodInfo shouldDisableReflectionMethod = AccessTools.Method(typeof(ExternalCombatSimulationGuard), "ShouldDisableReflectionScan")
+                ?? throw new MissingMethodException(typeof(ExternalCombatSimulationGuard).FullName, "ShouldDisableReflectionScan");
+
+            assert((bool)shouldDisableReflectionMethod.Invoke(null, [true])!,
+                "ExternalCombatSimulationGuard must disable Signal B reflection scans on Android.");
+            assert(!(bool)shouldDisableReflectionMethod.Invoke(null, [false])!,
+                "ExternalCombatSimulationGuard must keep Signal B reflection scans enabled on desktop.");
+
+            assert((bool)shouldIgnoreMethod.Invoke(null, ["STS2Mobile"])!,
+                "ExternalCombatSimulationGuard must ignore STS2Mobile assembly.");
+            assert((bool)shouldIgnoreMethod.Invoke(null, ["GodotSharp"])!,
+                "ExternalCombatSimulationGuard must ignore GodotSharp assembly.");
+            assert((bool)shouldIgnoreMethod.Invoke(null, ["Mono.Posix"])!,
+                "ExternalCombatSimulationGuard must ignore Mono.* assemblies.");
+            assert(!(bool)shouldIgnoreMethod.Invoke(null, ["DamagePreview"])!,
+                "ExternalCombatSimulationGuard must not ignore DamagePreview assembly.");
+
+            foreach (string unrelatedMod in new[] { "BaseLib", "STS2-RitsuLib", "STS2-RitsuLib.Runtime", "RepeatableEnchantments", "sts2_god_mod", "DanmakuSpire", "naiwa", "WoLuGuo" })
+            {
+                assert((bool)shouldSkipNameMethod.Invoke(null, [unrelatedMod])!,
+                    $"ExternalCombatSimulationGuard must skip GetTypes() on unrelated third-party mod '{unrelatedMod}'.");
+            }
+            foreach (string previewMod in new[] { "DamagePreview", "damage-preview", "damage_preview", "My.DamagePreview.Plugin" })
+            {
+                assert(!(bool)shouldSkipNameMethod.Invoke(null, [previewMod])!,
+                    $"ExternalCombatSimulationGuard must allow Signal B scan on '{previewMod}'.");
+            }
+
+            AssemblyBuilder dynAsm = AssemblyBuilder.DefineDynamicAssembly(
+                new AssemblyName("DynamicHarmonyTestAsm"),
+                AssemblyBuilderAccess.Run);
+            object?[] skipArgs = [dynAsm, null];
+            assert((bool)shouldSkipMethod.Invoke(null, skipArgs)!,
+                "ExternalCombatSimulationGuard must skip dynamic (DMD/Reflection.Emit) assemblies.");
+
+            AssemblyBuilder dynPreviewAsm = AssemblyBuilder.DefineDynamicAssembly(
+                new AssemblyName("DamagePreview.DynamicTest"),
+                AssemblyBuilderAccess.Run);
+            object?[] skipPreviewDynArgs = [dynPreviewAsm, null];
+            assert((bool)shouldSkipMethod.Invoke(null, skipPreviewDynArgs)!,
+                "ExternalCombatSimulationGuard must skip dynamic assemblies even when named DamagePreview.*.");
+
+            object?[] skipSelfArgs = [typeof(DepthsExternalSimulationRegression).Assembly, null];
+            assert((bool)shouldSkipMethod.Invoke(null, skipSelfArgs)!,
+                "ExternalCombatSimulationGuard must skip DepthsProbe assembly.");
+            object?[] skipHarmonyArgs = [typeof(Harmony).Assembly, null];
+            assert((bool)shouldSkipMethod.Invoke(null, skipHarmonyArgs)!,
+                "ExternalCombatSimulationGuard must skip Harmony assembly.");
         }
         finally
         {
             DeactivateSyntheticCombat();
         }
+    }
+
+    private static int _modifyDamageDepth;
+    private static int _modifyDamageMaxDepth;
+
+    private static void TrackModifyDamageEnterPrefix()
+    {
+        _modifyDamageDepth++;
+        if (_modifyDamageDepth > _modifyDamageMaxDepth)
+            _modifyDamageMaxDepth = _modifyDamageDepth;
+    }
+
+    private static void TrackModifyDamageExitFinalizer()
+    {
+        _modifyDamageDepth--;
     }
 
     private static void ZeroStagedDamageBeforeReceivedPrefix(ThingsHumanFaceColumnPower __instance)

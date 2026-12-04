@@ -26,28 +26,41 @@ func _initialize() -> void:
 	]
 	for slug in background_slugs:
 		_verify_background(slug, true)
-	# Depths layers reuse vanilla res://images/vfx/* particles mounted at game runtime.
+	# Depths & Act 3 Infinite Library layers reuse vanilla res://images/vfx/* particles mounted at game runtime.
 	_verify_background("things_depths", false)
+	_verify_background("things_vakuu_remnant_elite", false)
 
 	_verify_texture("res://images/powers/things_quirk_power.png", Vector2i(256, 256))
 	_verify_texture("res://images/powers/things_quirk_power_packed.png", Vector2i(64, 64))
 	_verify_texture("res://images/powers/things_quirky_flutter_power.png", Vector2i(256, 256))
 	_verify_texture("res://images/powers/things_quirky_flutter_power_packed.png", Vector2i(64, 64))
-	for power in ["things_absorbent_sponge_power", "things_sponge_reservoir_power", "things_sponge_rinse_power", "things_lantern_blindness_power", "things_leech_infestation_power", "things_quicksilver_drop_power", "things_shared_kettle_power"]:
+	for power in ["things_absorbent_sponge_power", "things_sponge_reservoir_power", "things_sponge_rinse_power", "things_lantern_blindness_power", "things_leech_infestation_power", "things_quicksilver_drop_power", "things_shared_kettle_power", "things_destroy_evidence_power"]:
 		_verify_texture("res://images/powers/%s.png" % power, Vector2i(256, 256))
 		_verify_texture("res://images/powers/%s_packed.png" % power, Vector2i(64, 64))
 	_verify_texture("res://images/atlases/power_atlas.sprites/things_quicksilver_drop_power.tres", Vector2i(64, 64))
 	_verify_texture("res://images/atlases/power_atlas.sprites/things_shared_kettle_power.tres", Vector2i(64, 64))
+	_verify_texture("res://images/atlases/power_atlas.sprites/things_destroy_evidence_power.tres", Vector2i(64, 64))
 	_verify_absent("res://images/powers/sponge_rinse_intent.png")
 	_verify_absent("res://STS2_Things/Monsters/SpongeRinseIntent.cs")
 	_verify_absent("res://STS2_Things/Compatibility/SpongeIntentRegistration.cs")
 	_verify_absent("res://STS2_Things/Visuals/NThingsCreatureVisuals.cs")
 	_verify_absent("res://STS2_Things/Visuals/GeneratedCutoutRigData.cs")
+	_verify_absent("res://STS2_Things/Cards/ThingsRecall.cs")
+	_verify_absent("res://STS2_Things/Powers/ThingsRecallPower.cs")
+	_verify_absent("res://STS2_Things/Powers/ThingsSoulfyshDiseasePower.cs")
+	_verify_absent("res://STS2_Things/Hooks/DrawFromDiscardPatch.cs")
+	_verify_absent("res://images/packed/card_portraits/silent/things_recall.png")
+	_verify_absent("res://images/powers/things_recall_power.png")
+	_verify_absent("res://images/powers/things_recall_power_packed.png")
+	_verify_absent("res://images/atlases/power_atlas.sprites/things_recall_power.tres")
+	_verify_absent("res://images/powers/things_soulfysh_disease_power.png")
+	_verify_absent("res://images/powers/things_soulfysh_disease_power_packed.png")
+	_verify_absent("res://images/atlases/power_atlas.sprites/things_soulfysh_disease_power.tres")
 	var card_portraits := [
 		"res://images/packed/card_portraits/defect/things_reuse.png",
 		"res://images/packed/card_portraits/ironclad/things_collision.png",
 		"res://images/packed/card_portraits/silent/things_pack_up.png",
-		"res://images/packed/card_portraits/silent/things_recall.png",
+		"res://images/packed/card_portraits/silent/things_destroy_evidence.png",
 		"res://images/packed/card_portraits/silent/things_soulfysh_disease.png",
 	]
 	for portrait_path in card_portraits:
@@ -191,7 +204,7 @@ func _initialize() -> void:
 	_verify_wav_loop("res://music/depths/depths_a1_explore.wav", 2000000)
 	_verify_wav_loop("res://music/depths/depths_a2_combat.wav", 4000000)
 	_verify_wav_loop("res://music/depths/depths_a2_explore.wav", 1000000)
-	for region in ["overgrowth", "underdocks", "hive", "things_depths", "glory"]:
+	for region in ["overgrowth", "underdocks", "hive", "things_depths", "glory", "things_journey"]:
 		for state in ["locked", "unlocked"]:
 			_verify_texture(
 				"res://images/packed/map/crossroad_locks/crossroad_lock_%s_%s.png" % [region, state],
@@ -276,6 +289,15 @@ func _initialize() -> void:
 		"res://sfx/monsters/myco_pulse-02.wav",
 		"res://sfx/monsters/stone_crumble-01.wav",
 		"res://sfx/monsters/stone_crumble-02.wav",
+		"res://sfx/monsters/train_mg_shot-01.wav",
+		"res://sfx/monsters/train_mg_shot-02.wav",
+		"res://sfx/monsters/train_mg_shot-03.wav",
+		"res://sfx/monsters/train_car_wreck-01.wav",
+		"res://sfx/monsters/train_car_wreck-02.wav",
+		"res://sfx/monsters/train_car_shift-01.wav",
+		"res://sfx/monsters/train_car_shift-02.wav",
+		"res://sfx/monsters/train_turret_aim-01.wav",
+		"res://sfx/monsters/train_turret_aim-02.wav",
 		"res://sfx/origin_fogmog/origin_fogmog_attack-01.wav",
 		"res://sfx/origin_fogmog/origin_fogmog_attack-02.wav",
 		"res://sfx/origin_fogmog/origin_fogmog_attack-03.wav",
@@ -295,6 +317,59 @@ func _initialize() -> void:
 		"res://sfx/vfx/card_ink_wash-02.wav",
 	]:
 		_verify_wav_oneshot(sfx_path)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret.png",
+		Vector2i(512, 288),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_wrecked.png",
+		Vector2i(512, 288),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_base.png",
+		Vector2i(512, 288),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_housing.png",
+		Vector2i(512, 288),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_mantlet_front.png",
+		Vector2i(512, 288),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_gear.png",
+		Vector2i(128, 128),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_barrel.png",
+		Vector2i(320, 128),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_cupola_wrap.png",
+		Vector2i(1024, 256),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_dome_cap.png",
+		Vector2i(256, 256),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_drum.png",
+		Vector2i(144, 144),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_lamp.png",
+		Vector2i(96, 96),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_lamp_front.png",
+		Vector2i(96, 96),
+	)
+	_verify_texture(
+		"res://images/rooms/journey_train/journey_train_parallel_turret_muzzle_front.png",
+		Vector2i(96, 96),
+	)
+	_verify_file("res://shaders/backgrounds/train_parallel_turret_2d.gdshader")
 	if _verify_csharp_placeholder_tree("res://STS2_Things") == 0:
 		_fail("PCK exposes no C# script placeholders under res://STS2_Things")
 

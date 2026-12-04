@@ -1,4 +1,5 @@
 using System.Reflection;
+using Godot;
 using STS2_Things.UI.Config;
 
 // RitsuLib（STS2-RitsuLib）的互操作镜像通过程序集级 AssemblyMetadata 自动发现配置页
@@ -45,8 +46,18 @@ public static class RitsuLibInteropProvider
 
     public static void InvokeRitsuLibSettingAction(string key)
     {
-        if (string.Equals(key, OpenVisualConfigActionKey, StringComparison.Ordinal))
-            ThingsSettingsNavigator.OpenActive();
+        if (!string.Equals(key, OpenVisualConfigActionKey, StringComparison.Ordinal))
+            return;
+
+        // Defer until after RitsuLib finishes its own button click + RequestRefresh cycle so
+        // dismissing RitsuLib's high-layer overlay submenu stack never mutates it mid-callback.
+        if (Engine.GetMainLoop() is SceneTree)
+        {
+            Callable.From(static () => ThingsSettingsNavigator.OpenActive()).CallDeferred();
+            return;
+        }
+
+        ThingsSettingsNavigator.OpenActive();
     }
 
     // ---- 值访问器与可见性谓词（RitsuLib 经反射定位；全部委托 ThingsModConfig）----

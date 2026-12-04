@@ -51,19 +51,52 @@ public partial class DepthsProbeNode
 
                 // Spot-check key card vanilla alignments & hover tips.
                 var disease = ModelDb.Card<ThingsSoulfyshDisease>();
+                Assert(disease.EnergyCost.Canonical == 2
+                    && disease.Type == CardType.Skill
+                    && disease.Rarity == CardRarity.Rare
+                    && disease.CanonicalKeywords.SequenceEqual([CardKeyword.Sly]),
+                    $"Soulfysh Disease must be a 2-cost Rare Sly Skill ({lang}).");
                 var diseaseUpgraded = (CardModel)disease.MutableClone();
                 diseaseUpgraded.UpgradeInternal();
-                diseaseUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, disease.DynamicVars);
-                string diseasePreview = diseaseUpgraded.GetDescriptionForUpgradePreview();
-                Assert(diseasePreview.Contains("[green]1[/green]") && !diseasePreview.Contains("[red]1[/red]"),
-                    $"Soulfysh Disease upgrade preview must tint 2->1 green via :inverseDiff() ({lang}): {diseasePreview}");
-                Assert(disease.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("INTANGIBLE", StringComparison.OrdinalIgnoreCase)),
-                    $"Soulfysh Disease must cascade Intangible hover tip ({lang}).");
+                diseaseUpgraded.FinalizeUpgradeInternal();
+                Assert(diseaseUpgraded.EnergyCost.Canonical == 1,
+                    $"Soulfysh Disease+ must cost 1 Energy ({lang}).");
+                Assert(disease.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("INTANGIBLE", StringComparison.OrdinalIgnoreCase))
+                    && disease.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Beckon),
+                    $"Soulfysh Disease must expose Intangible and Beckon hover tips ({lang}).");
                 Assert(ModelDb.Card<ThingsStickyBeeswax>().HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("ENERGY", StringComparison.OrdinalIgnoreCase)),
                     $"Sticky Beeswax must expose Energy hover tip ({lang}).");
-                Assert(ModelDb.Card<ThingsReuse>().HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Fuel)
-                    && ModelDb.Card<ThingsReuse>().HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Soot),
-                    $"Reuse must expose Fuel and Soot hover tips ({lang}).");
+                var reuse = ModelDb.Card<ThingsReuse>();
+                Assert(reuse.EnergyCost.Canonical == 1 && reuse.Type == CardType.Power && reuse.Rarity == CardRarity.Uncommon,
+                    $"Reuse must be a 1-cost Uncommon Power ({lang}).");
+                Assert(reuse.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Fuel && !t.Card.IsUpgraded)
+                    && !reuse.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Soot)
+                    && reuse.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("TRANSFORM", StringComparison.OrdinalIgnoreCase)),
+                    $"Reuse must expose base Fuel and Transform hover tips without Soot ({lang}).");
+                var reuseUpgraded = (CardModel)reuse.MutableClone();
+                reuseUpgraded.UpgradeInternal();
+                reuseUpgraded.FinalizeUpgradeInternal();
+                reuseUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, reuse.DynamicVars);
+                string reusePreview = reuseUpgraded.GetDescriptionForUpgradePreview();
+                Assert(reuseUpgraded.EnergyCost.Canonical == 1
+                    && (reusePreview.Contains("[green]燃料+[/green]") || reusePreview.Contains("[green]Fuel+[/green]"))
+                    && reuseUpgraded.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Fuel && t.Card.IsUpgraded),
+                    $"Reuse+ must stay 1-cost, highlight Fuel+ in upgrade preview, and expose Fuel+ hover tip ({lang}): {reusePreview}");
+
+                var destroyEvidence = ModelDb.Card<ThingsDestroyEvidence>();
+                Assert(destroyEvidence.EnergyCost.Canonical == 1
+                    && destroyEvidence.Type == CardType.Skill
+                    && destroyEvidence.Rarity == CardRarity.Uncommon
+                    && destroyEvidence.CanonicalKeywords.SequenceEqual([CardKeyword.Retain]),
+                    $"Destroy Evidence must be a 1-cost Uncommon Retain Skill ({lang}).");
+                Assert(destroyEvidence.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("SLY", StringComparison.OrdinalIgnoreCase))
+                    && destroyEvidence.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("EXHAUST", StringComparison.OrdinalIgnoreCase)),
+                    $"Destroy Evidence must expose Sly and Exhaust hover tips ({lang}).");
+                var destroyEvidenceUpgraded = (CardModel)destroyEvidence.MutableClone();
+                destroyEvidenceUpgraded.UpgradeInternal();
+                destroyEvidenceUpgraded.FinalizeUpgradeInternal();
+                Assert(destroyEvidenceUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 0,
+                    $"Destroy Evidence+ must cost 0 Energy ({lang}).");
 
                 var afflictions = ModelDb.AllAbstractModelSubtypes
                     .Where(t => t.Assembly == modAsm && typeof(AfflictionModel).IsAssignableFrom(t) && !t.IsAbstract)

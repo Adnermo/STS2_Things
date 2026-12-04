@@ -1,0 +1,215 @@
+vakuu_remnant.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+wrist_arm
+  rotate: false
+  xy: 2, 2
+  size: 212, 402
+  orig: 212, 402
+  offset: 0, 0
+  index: -1
+smoke_right
+  rotate: false
+  xy: 218, 2
+  size: 253, 364
+  orig: 253, 364
+  offset: 0, 0
+  index: -1
+finger_mid_back
+  rotate: false
+  xy: 475, 2
+  size: 235, 331
+  orig: 235, 331
+  offset: 0, 0
+  index: -1
+finger_index_back
+  rotate: false
+  xy: 714, 2
+  size: 212, 311
+  orig: 212, 311
+  offset: 0, 0
+  index: -1
+deck_front_body
+  rotate: false
+  xy: 930, 2
+  size: 378, 287
+  orig: 378, 287
+  offset: 0, 0
+  index: -1
+card_blue
+  rotate: false
+  xy: 1312, 2
+  size: 273, 287
+  orig: 273, 287
+  offset: 0, 0
+  index: -1
+card_blue_back
+  rotate: false
+  xy: 1589, 2
+  size: 273, 287
+  orig: 273, 287
+  offset: 0, 0
+  index: -1
+card_purple
+  rotate: false
+  xy: 2, 408
+  size: 292, 277
+  orig: 292, 277
+  offset: 0, 0
+  index: -1
+card_purple_back
+  rotate: false
+  xy: 298, 408
+  size: 292, 277
+  orig: 292, 277
+  offset: 0, 0
+  index: -1
+card_red
+  rotate: false
+  xy: 594, 408
+  size: 202, 262
+  orig: 202, 262
+  offset: 0, 0
+  index: -1
+card_red_back
+  rotate: false
+  xy: 800, 408
+  size: 202, 262
+  orig: 202, 262
+  offset: 0, 0
+  index: -1
+deck_front_card
+  rotate: false
+  xy: 1006, 408
+  size: 189, 249
+  orig: 189, 249
+  offset: 0, 0
+  index: -1
+smoke_left
+  rotate: false
+  xy: 1199, 408
+  size: 306, 241
+  orig: 306, 241
+  offset: 0, 0
+  index: -1
+hand_palm
+  rotate: false
+  xy: 1509, 408
+  size: 269, 220
+  orig: 269, 220
+  offset: 0, 0
+  index: -1
+deck_fan_left
+  rotate: false
+  xy: 1782, 408
+  size: 246, 218
+  orig: 246, 218
+  offset: 0, 0
+  index: -1
+deck_fan_right
+  rotate: false
+  xy: 2, 689
+  size: 215, 218
+  orig: 215, 218
+  offset: 0, 0
+  index: -1
+finger_pinky_back
+  rotate: false
+  xy: 221, 689
+  size: 152, 210
+  orig: 152, 210
+  offset: 0, 0
+  index: -1
+deck_back_pocket
+  rotate: false
+  xy: 377, 689
+  size: 158, 205
+  orig: 158, 205
+  offset: 0, 0
+  index: -1
+deck_cord_front
+  rotate: false
+  xy: 539, 689
+  size: 485, 203
+  orig: 485, 203
+  offset: 0, 0
+  index: -1
+finger_thumb_back
+  rotate: false
+  xy: 1028, 689
+  size: 194, 155
+  orig: 194, 155
+  offset: 0, 0
+  index: -1
+card_blue_glow
+  rotate: false
+  xy: 1226, 689
+  size: 136, 144
+  orig: 136, 144
+  offset: 0, 0
+  index: -1
+card_purple_glow
+  rotate: false
+  xy: 1366, 689
+  size: 146, 138
+  orig: 146, 138
+  offset: 0, 0
+  index: -1
+card_red_glow
+  rotate: false
+  xy: 1516, 689
+  size: 101, 131
+  orig: 101, 131
+  offset: 0, 0
+  index: -1
+eye_lid_upper
+  rotate: false
+  xy: 1621, 689
+  size: 131, 99
+  orig: 131, 99
+  offset: 0, 0
+  index: -1
+eye_lid_lower
+  rotate: false
+  xy: 1756, 689
+  size: 126, 93
+  orig: 126, 93
+  offset: 0, 0
+  index: -1
+eye_sclera
+  rotate: false
+  xy: 1886, 689
+  size: 123, 85
+  orig: 123, 85
+  offset: 0, 0
+  index: -1
+thumb_claw_front
+  rotate: false
+  xy: 2, 911
+  size: 53, 83
+  orig: 53, 83
+  offset: 0, 0
+  index: -1
+pinky_claw_front
+  rotate: false
+  xy: 59, 911
+  size: 61, 58
+  orig: 61, 58
+  offset: 0, 0
+  index: -1
+eye_pupil
+  rotate: false
+  xy: 124, 911
+  size: 27, 51
+  orig: 27, 51
+  offset: 0, 0
+  index: -1
+eye_glow
+  rotate: false
+  xy: 155, 911
+  size: 62, 42
+  orig: 62, 42
+  offset: 0, 0
+  index: -1

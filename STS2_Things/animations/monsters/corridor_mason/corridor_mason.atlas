@@ -1,0 +1,96 @@
+corridor_mason.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+torso_apron
+  rotate: false
+  xy: 2, 2
+  size: 718, 732
+  orig: 718, 732
+  offset: 0, 0
+  index: -1
+cloak_tail
+  rotate: false
+  xy: 724, 2
+  size: 99, 367
+  orig: 99, 367
+  offset: 0, 0
+  index: -1
+head_hood
+  rotate: false
+  xy: 827, 2
+  size: 310, 301
+  orig: 310, 301
+  offset: 0, 0
+  index: -1
+leg_far
+  rotate: false
+  xy: 1141, 2
+  size: 183, 296
+  orig: 183, 296
+  offset: 0, 0
+  index: -1
+hanging_hook
+  rotate: false
+  xy: 1328, 2
+  size: 83, 294
+  orig: 83, 294
+  offset: 0, 0
+  index: -1
+leg_near
+  rotate: false
+  xy: 1415, 2
+  size: 149, 272
+  orig: 149, 272
+  offset: 0, 0
+  index: -1
+back_crane
+  rotate: false
+  xy: 1568, 2
+  size: 327, 265
+  orig: 327, 265
+  offset: 0, 0
+  index: -1
+hand_mallet
+  rotate: false
+  xy: 2, 738
+  size: 230, 256
+  orig: 230, 256
+  offset: 0, 0
+  index: -1
+arm_front_chisel
+  rotate: false
+  xy: 236, 738
+  size: 259, 239
+  orig: 259, 239
+  offset: 0, 0
+  index: -1
+chisel_spark
+  rotate: false
+  xy: 499, 738
+  size: 225, 218
+  orig: 225, 218
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 728, 738
+  size: 543, 143
+  orig: 543, 143
+  offset: 0, 0
+  index: -1
+arm_back_sleeve
+  rotate: false
+  xy: 1275, 738
+  size: 156, 129
+  orig: 156, 129
+  offset: 0, 0
+  index: -1
+goggle_glow
+  rotate: false
+  xy: 1435, 738
+  size: 203, 127
+  orig: 203, 127
+  offset: 0, 0
+  index: -1

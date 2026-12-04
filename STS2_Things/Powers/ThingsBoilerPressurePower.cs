@@ -1,0 +1,290 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+using Godot;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Powers;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
+using STS2_Things.Cards;
+using STS2_Things.Core.Models;
+using STS2_Things.Monsters;
+using STS2_Things.Visuals;
+
+namespace STS2_Things.Powers;
+
+/// <summary>
+/// 锅炉气压 (Boiler Pressure) — Innate 0-to-<see cref="MaxPressure"/> pressure gauge power on
+/// <see cref="ThingsCoalbellyFurnace"/> (燃煤胃炉).
+/// - Starts at <see cref="ThingsCoalbellyFurnace.InitialPressure"/> (1); never self-removes at 0.
+/// - <see cref="MaxPressure"/> scales cleanly by party size: <c>3 + max(1, playerCount)</c>
+///   (1P = 4, 2P = 5, 3P = 6, 4P = 7).
+/// - At <c>MaxPressure - 1</c> (High Pressure / Redline), <c>CINDER_RAKE</c> escalates live from 2 hits to 3 hits.
+/// - Monster self-stoking clamps at <c>MaxPressure - 1</c> (<c>allowBlowout: false</c>), leaving the furnace
+///   on redline so players decide when to shovel a <see cref="ThingsSlagCoal"/> (<c>allowBlowout: true</c>)
+///   to trigger an immediate Overpressure Blowout (strip all Block, apply 2 Vulnerable, stun into <c>PRESSURE_VENT</c>).
+/// </summary>
+public sealed class ThingsBoilerPressurePower : ThingsPowerModel
+{
+    private static readonly Color OpenAmountLabelColor = new("8CA8C8");
+
+    private int _pressure = ThingsCoalbellyFurnace.InitialPressure;
+    private bool _isPulsing;
+
+    public override PowerType Type => PowerType.Buff;
+
+    public override PowerStackType StackType => PowerStackType.Counter;
+
+    public override bool AllowNegative => false;
+
+    public override bool ShouldScaleInMultiplayer => false;
+
+    public static int ComputeMaxPressure(int playerCount)
+        => 3 + Math.Max(1, playerCount);
+
+    public static int ComputeMaxPressure(ICombatState? combatState)
+        => ComputeMaxPressure(combatState?.Players.Count ?? 1);
+
+    public int MaxPressure => ComputeMaxPressure(CombatState);
+
+    public int CurrentPressure => IsMutable ? _pressure : ThingsCoalbellyFurnace.InitialPressure;
+
+    public bool IsDoorBlownOpen =>
+        IsMutable && Owner?.Monster is ThingsCoalbellyFurnace { IsDoorBlownOpen: true };
+
+    public bool IsHighPressure => !IsDoorBlownOpen && CurrentPressure >= MaxPressure - 1;
+
+    public override int DisplayAmount => CurrentPressure;
+
+    public override Color AmountLabelColor =>
+        IsMutable
+            ? (IsDoorBlownOpen
+                ? OpenAmountLabelColor
+                : (IsHighPressure ? _debuffAmountLabelColor : _normalAmountLabelColor))
+            : _normalAmountLabelColor;
+
+    protected override IEnumerable<DynamicVar> CanonicalVars =>
+    [
+        new IntVar("Pressure", ThingsCoalbellyFurnace.InitialPressure),
+        new IntVar("MaxPressure", ComputeMaxPressure(1)),
+        new IntVar("RedlineThreshold", ComputeMaxPressure(1) - 1),
+        new IntVar("Remaining", ComputeMaxPressure(1) - ThingsCoalbellyFurnace.InitialPressure),
+        new IntVar("Vulnerable", ThingsCoalbellyFurnace.BlowoutVulnerableStacks),
+        new IntVar("RakeHits", ThingsCoalbellyFurnace.BaseCinderRakeHits),
+    ];
+
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
+    [
+        HoverTipFactory.FromPower<VulnerablePower>(),
+        HoverTipFactory.FromCard<ThingsSlagCoal>(),
+    ];
+
+    protected override string SmartDescriptionLocKey
+    {
+        get
+        {
+            if (IsMutable)
+            {
+                UpdateDynamicVars();
+                if (IsDoorBlownOpen)
+                    return $"{Id.Entry}.openDescription";
+                if (IsHighPressure)
+                    return $"{Id.Entry}.highDescription";
+            }
+
+            return base.SmartDescriptionLocKey;
+        }
+    }
+
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        _pressure = ThingsCoalbellyFurnace.InitialPressure;
+        _isPulsing = false;
+    }
+
+    public override Task AfterApplied(Creature? applier, CardModel? cardSource)
+    {
+        _pressure = Math.Clamp(Amount, 0, MaxPressure);
+        SyncPulseAndVars();
+        if (Owner?.Monster is ThingsCoalbellyFurnace furnace)
+        {
+            furnace.SyncEnvironmentVisuals(_pressure, MaxPressure, furnace.IsDoorBlownOpen);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterRemoved(Creature oldOwner)
+    {
+        if (_isPulsing)
+        {
+            _isPulsing = false;
+            StopPulsing();
+        }
+
+        NJourneyTrainBackground.FindActiveBackground()?.ClearSpeedAndBrakeOverrides();
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterSideTurnStart(
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        if (side != CombatSide.Player || Owner == null || Owner.IsDead)
+            return Task.CompletedTask;
+
+        UpdateDynamicVars();
+        if (Owner.Monster is ThingsCoalbellyFurnace furnace)
+        {
+            furnace.SyncEnvironmentVisuals(_pressure, MaxPressure, furnace.IsDoorBlownOpen);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Adjusts Boiler Pressure within <c>0..MaxPressure</c> without ever letting the power auto-remove at 0.
+    /// Monster self-stoking passes <paramref name="allowBlowout"/> as <c>false</c> to clamp at
+    /// <c>MaxPressure - 1</c> (redline warning); player <see cref="ThingsSlagCoal"/> feeds pass <c>true</c>
+    /// to trigger Overpressure Blowout upon reaching <see cref="MaxPressure"/>.
+    /// </summary>
+    public async Task AdjustPressureAsync(PlayerChoiceContext choiceContext, int delta, bool allowBlowout)
+    {
+        AssertMutable();
+        if (Owner == null || Owner.IsDead || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        if (IsDoorBlownOpen && delta > 0)
+        {
+            UpdateDynamicVars();
+            return;
+        }
+
+        int max = MaxPressure;
+        int redlineCap = Math.Max(0, max - 1);
+        int oldPressure = _pressure;
+
+        int nextPressure = delta > 0
+            ? (allowBlowout
+                ? Math.Min(max, oldPressure + delta)
+                : (oldPressure >= redlineCap ? oldPressure : Math.Min(redlineCap, oldPressure + delta)))
+            : Math.Max(0, oldPressure + delta);
+
+        bool hitBlowout = allowBlowout && !IsDoorBlownOpen && nextPressure >= max && delta > 0;
+        bool enteredRedline = !hitBlowout && !IsDoorBlownOpen && nextPressure >= redlineCap && oldPressure < redlineCap;
+
+        if (nextPressure == oldPressure && !hitBlowout)
+        {
+            UpdateDynamicVars();
+            return;
+        }
+
+        _pressure = nextPressure;
+        await SyncInternalAmountAsync(choiceContext);
+        SyncPulseAndVars();
+        Flash();
+
+        if (Owner.Monster is ThingsCoalbellyFurnace furnace)
+        {
+            if (hitBlowout)
+            {
+                await furnace.TriggerOverpressureBlowoutAsync(choiceContext);
+            }
+            else
+            {
+                furnace.OnPressureChanged(oldPressure, _pressure, max, enteredRedline);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Resets pressure cleanly to 0 after <c>PRESSURE_VENT</c> finishes reclosing the boiler door.
+    /// </summary>
+    public async Task ResetAfterVentAsync(PlayerChoiceContext? choiceContext = null)
+    {
+        AssertMutable();
+        if (Owner == null || Owner.IsDead)
+            return;
+
+        _pressure = 0;
+        await SyncInternalAmountAsync(choiceContext ?? new ThrowingPlayerChoiceContext());
+        SyncPulseAndVars();
+    }
+
+    /// <summary>
+    /// Deterministic test/probe helper to set pressure directly without executing blowout triggers.
+    /// </summary>
+    public void SetPressureDirectForTest(int value)
+    {
+        AssertMutable();
+        _pressure = Math.Clamp(value, 0, MaxPressure);
+        SyncPulseAndVars();
+        if (Owner?.Monster is ThingsCoalbellyFurnace furnace)
+        {
+            furnace.SyncEnvironmentVisuals(_pressure, MaxPressure, furnace.IsDoorBlownOpen);
+            furnace.RefreshDynamicIntents();
+        }
+    }
+
+    public void RefreshDisplay()
+    {
+        if (!IsMutable)
+            return;
+
+        SyncPulseAndVars();
+    }
+
+    private async Task SyncInternalAmountAsync(PlayerChoiceContext choiceContext)
+    {
+        // Keep internal PowerModel.Amount >= 1 so STS2 never auto-removes this counter power at 0 pressure.
+        int internalTarget = Math.Max(1, _pressure);
+        int amountDelta = internalTarget - Amount;
+        if (amountDelta != 0 && Owner != null && Owner.IsAlive && Owner.Powers.Contains(this))
+        {
+            await PowerCmd.ModifyAmount(choiceContext, this, amountDelta, Owner, null, silent: true);
+        }
+    }
+
+    private void SyncPulseAndVars()
+    {
+        bool shouldPulse = IsHighPressure;
+        if (shouldPulse && !_isPulsing)
+        {
+            _isPulsing = true;
+            StartPulsing();
+        }
+        else if (!shouldPulse && _isPulsing)
+        {
+            _isPulsing = false;
+            StopPulsing();
+        }
+
+        UpdateDynamicVars();
+        InvokeDisplayAmountChanged();
+    }
+
+    private void UpdateDynamicVars()
+    {
+        if (!IsMutable)
+            return;
+
+        int max = MaxPressure;
+        int redline = Math.Max(0, max - 1);
+        int remaining = IsDoorBlownOpen ? 0 : Math.Max(0, max - _pressure);
+        DynamicVars["Pressure"].BaseValue = _pressure;
+        DynamicVars["MaxPressure"].BaseValue = max;
+        DynamicVars["RedlineThreshold"].BaseValue = redline;
+        DynamicVars["Remaining"].BaseValue = remaining;
+        DynamicVars["Vulnerable"].BaseValue = ThingsCoalbellyFurnace.BlowoutVulnerableStacks;
+        DynamicVars["RakeHits"].BaseValue = IsHighPressure
+            ? ThingsCoalbellyFurnace.HighPressureCinderRakeHits
+            : ThingsCoalbellyFurnace.BaseCinderRakeHits;
+    }
+}

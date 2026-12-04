@@ -1,0 +1,124 @@
+greedy_tome.png
+size: 2048,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+book_spine_back
+  rotate: false
+  xy: 4, 4
+  size: 274, 657
+  orig: 274, 657
+  offset: 0, 0
+  index: -1
+lower_jaw_base
+  rotate: false
+  xy: 282, 4
+  size: 696, 639
+  orig: 696, 639
+  offset: 0, 0
+  index: -1
+maw_throat
+  rotate: false
+  xy: 982, 4
+  size: 606, 503
+  orig: 606, 503
+  offset: 0, 0
+  index: -1
+upper_jaw_cover
+  rotate: false
+  xy: 4, 665
+  size: 828, 432
+  orig: 828, 432
+  offset: 0, 0
+  index: -1
+inner_page_1
+  rotate: false
+  xy: 836, 665
+  size: 185, 364
+  orig: 185, 364
+  offset: 0, 0
+  index: -1
+upper_teeth
+  rotate: false
+  xy: 1025, 665
+  size: 557, 319
+  orig: 557, 319
+  offset: 0, 0
+  index: -1
+page_blade_1
+  rotate: false
+  xy: 1586, 665
+  size: 174, 260
+  orig: 174, 260
+  offset: 0, 0
+  index: -1
+lower_teeth
+  rotate: false
+  xy: 4, 1101
+  size: 521, 258
+  orig: 521, 258
+  offset: 0, 0
+  index: -1
+maw_glow
+  rotate: false
+  xy: 529, 1101
+  size: 303, 252
+  orig: 303, 252
+  offset: 0, 0
+  index: -1
+inner_page_2
+  rotate: false
+  xy: 836, 1101
+  size: 237, 245
+  orig: 237, 245
+  offset: 0, 0
+  index: -1
+ribbon_right
+  rotate: false
+  xy: 1077, 1101
+  size: 108, 237
+  orig: 108, 237
+  offset: 0, 0
+  index: -1
+ribbon_left
+  rotate: false
+  xy: 1189, 1101
+  size: 103, 228
+  orig: 103, 228
+  offset: 0, 0
+  index: -1
+inner_page_3
+  rotate: false
+  xy: 1296, 1101
+  size: 216, 225
+  orig: 216, 225
+  offset: 0, 0
+  index: -1
+page_blade_2
+  rotate: false
+  xy: 1516, 1101
+  size: 195, 208
+  orig: 195, 208
+  offset: 0, 0
+  index: -1
+maw_tongue
+  rotate: false
+  xy: 4, 1363
+  size: 449, 190
+  orig: 449, 190
+  offset: 0, 0
+  index: -1
+clasp_chain
+  rotate: false
+  xy: 457, 1363
+  size: 60, 178
+  orig: 60, 178
+  offset: 0, 0
+  index: -1
+page_blade_3
+  rotate: false
+  xy: 521, 1363
+  size: 230, 122
+  orig: 230, 122
+  offset: 0, 0
+  index: -1

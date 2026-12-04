@@ -1,0 +1,42 @@
+{
+  "bar_car": {
+    "slug": "things_starlight_bar_car",
+    "master": "things_starlight_bar_car_v7.jpg",
+    "bg_rgb": [
+      10,
+      16,
+      28
+    ],
+    "hs": 0.64,
+    "pos": [
+      408,
+      291
+    ],
+    "full_sol": 86.93,
+    "vis_act": 20.66,
+    "cx_pct": 28.86,
+    "xright_pct": 48.81,
+    "ui_leak": 0.0195,
+    "sha256": "ddcb405f185d14006528602a05b7554f6c0b096d707aecf720bae79fb79409ca"
+  },
+  "switchbox": {
+    "slug": "things_sea_signal_switchbox",
+    "master": "things_sea_signal_switchbox_v7.jpg",
+    "bg_rgb": [
+      13,
+      21,
+      31
+    ],
+    "hs": 0.65,
+    "pos": [
+      424,
+      283
+    ],
+    "full_sol": 88.01,
+    "vis_act": 19.21,
+    "cx_pct": 30.19,
+    "xright_pct": 48.14,
+    "ui_leak": 0.0,
+    "sha256": "6a9b5cef78382d240812c1b85d64ab117cda2dff625af466a16a52a4d6f56ecb"
+  }
+}

@@ -8,6 +8,8 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Orbs;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Encounters;
 using STS2_Things.Monsters;
@@ -19,6 +21,7 @@ public partial class DepthsProbeNode
     {
         await VerifyFleetingEchoIndirectDamage();
         await VerifyFleetingEchoDoom();
+        await VerifyFleetingEchoJuggernaut();
         foreach (int count in new[] { 1, 4 })
         foreach (int asc in new[] { 0, 20 })
         {
@@ -247,6 +250,86 @@ public partial class DepthsProbeNode
 
         DeactivateSyntheticCombat();
         GD.Print("PASS Fleeting Echo Doom: initial/stacking Doom, per-player Block, unpowered (no Dexterity), Artifact negation, pet owner, unattributed/negative/other-enemy isolation.");
+    }
+
+    private async Task VerifyFleetingEchoJuggernaut()
+    {
+        FastModeType savedFastMode = SaveManager.Instance.PrefsSave.FastMode;
+        try
+        {
+            foreach (FastModeType fastMode in new[] { FastModeType.Fast, FastModeType.Normal })
+            {
+                SaveManager.Instance.PrefsSave.FastMode = fastMode;
+
+                // 1) 4-player co-op (high HP) + JuggernautPower: direct Attack, Defend, and subsequent Attack must all terminate at depth 1.
+                var b = await StrongBattle(ModelDb.Encounter<ThingsFleetingEchoWeak>(), 4, 0, $"echo-jugg-{fastMode}");
+                var echo = b.Monster<ThingsFleetingEcho>().Creature;
+                var p0 = b.Players[0].Creature;
+                int startHp = echo.CurrentHp;
+                Assert(startHp >= 3000, $"4P co-op Fleeting Echo should have scaled multiplayer HP, got {startHp}.");
+
+                await PowerCmd.Apply<JuggernautPower>(Choice, p0, 6m, p0, null);
+
+                // Attack (6) -> Borrowed Shadow gives 6 Block -> Juggernaut hits once (6) -> stops!
+                await CreatureCmd.Damage(Choice, echo, 6, ValueProp.Move, p0);
+                Assert(echo.IsAlive && startHp - echo.CurrentHp == 12 && p0.Block == 6,
+                    $"[{fastMode}] Attack + Juggernaut(6) must not recurse: lostHp={startHp - echo.CurrentHp}/12, block={p0.Block}/6, alive={echo.IsAlive}.");
+
+                // Defend (5) -> Juggernaut hits (6) -> Borrowed Shadow gives 6 Block -> Juggernaut hits once more (6) -> stops!
+                int hpBeforeDefend = echo.CurrentHp;
+                await CreatureCmd.GainBlock(p0, 5, ValueProp.Move, null);
+                Assert(echo.IsAlive && hpBeforeDefend - echo.CurrentHp == 12 && p0.Block == 17,
+                    $"[{fastMode}] Defend(5) + Juggernaut(6) must resolve finitely: lostHp={hpBeforeDefend - echo.CurrentHp}/12, block={p0.Block}/17, alive={echo.IsAlive}.");
+
+                // Subsequent independent Attack (4) proves GivingBlockDepth reset cleanly after recursion guard fired.
+                int hpBeforeFollowup = echo.CurrentHp;
+                await CreatureCmd.Damage(Choice, echo, 4, ValueProp.Move, p0);
+                Assert(echo.IsAlive && hpBeforeFollowup - echo.CurrentHp == 10 && p0.Block == 21,
+                    $"[{fastMode}] Follow-up Attack(4) after Juggernaut chain must still convert normally: lostHp={hpBeforeFollowup - echo.CurrentHp}/10, block={p0.Block}/21.");
+                DeactivateSyntheticCombat();
+
+                // 2) 4P co-op BeaconOfHopePower + 4x JuggernautPower: cross-player Block sharing must remain bounded.
+                var coop = await StrongBattle(ModelDb.Encounter<ThingsFleetingEchoWeak>(), 4, 0, $"echo-jugg-beacon-{fastMode}");
+                var coopEcho = coop.Monster<ThingsFleetingEcho>().Creature;
+                int coopStartHp = coopEcho.CurrentHp;
+                foreach (var player in coop.Players)
+                    await PowerCmd.Apply<JuggernautPower>(Choice, player.Creature, 6m, player.Creature, null);
+                await PowerCmd.Apply<BeaconOfHopePower>(Choice, coop.Players[0].Creature, 1m, coop.Players[0].Creature, null);
+
+                await CreatureCmd.GainBlock(coop.Players[0].Creature, 4, ValueProp.Move, null);
+                int coopLostHp = coopStartHp - coopEcho.CurrentHp;
+                Assert(coopEcho.IsAlive && coopLostHp > 0 && coopLostHp <= 96,
+                    $"[{fastMode}] 4P BeaconOfHope + 4x Juggernaut must remain strictly bounded: lostHp={coopLostHp}, alive={coopEcho.IsAlive}.");
+                DeactivateSyntheticCombat();
+
+                // 3) DoomPower + JuggernautPower and PoisonPower tick + JuggernautPower must not recurse either.
+                var status = await StrongBattle(ModelDb.Encounter<ThingsFleetingEchoWeak>(), 1, 0, $"echo-jugg-status-{fastMode}");
+                var statusEcho = status.Monster<ThingsFleetingEcho>().Creature;
+                var sp0 = status.Players[0].Creature;
+                await PowerCmd.Apply<JuggernautPower>(Choice, sp0, 6m, sp0, null);
+
+                int hpBeforeDoom = statusEcho.CurrentHp;
+                await PowerCmd.Apply<DoomPower>(Choice, statusEcho, 10m, sp0, null);
+                Assert(statusEcho.IsAlive && statusEcho.GetPowerAmount<DoomPower>() == 10 &&
+                       hpBeforeDoom - statusEcho.CurrentHp == 6 && sp0.Block == 10,
+                    $"[{fastMode}] Doom(10) + Juggernaut(6) must not recurse: lostHp={hpBeforeDoom - statusEcho.CurrentHp}/6, block={sp0.Block}/10.");
+
+                await PowerCmd.Apply<PoisonPower>(Choice, statusEcho, 5m, sp0, null);
+                status.State.CurrentSide = CombatSide.Enemy;
+                int hpBeforePoison = statusEcho.CurrentHp;
+                int blockBeforePoison = sp0.Block;
+                await Hook.AfterSideTurnStart(status.State, CombatSide.Enemy, [statusEcho]);
+                Assert(statusEcho.IsAlive && hpBeforePoison - statusEcho.CurrentHp == 11 && sp0.Block == blockBeforePoison + 5,
+                    $"[{fastMode}] Poison(5) + Juggernaut(6) must not recurse: lostHp={hpBeforePoison - statusEcho.CurrentHp}/11, gainedBlock={sp0.Block - blockBeforePoison}/5.");
+                DeactivateSyntheticCombat();
+            }
+        }
+        finally
+        {
+            SaveManager.Instance.PrefsSave.FastMode = savedFastMode;
+            DeactivateSyntheticCombat();
+        }
+        GD.Print("PASS Fleeting Echo Juggernaut: Fast/Normal mode, Attack/Defend/Follow-up, 4P BeaconOfHope + 4x Juggernaut, Doom, and Poison stay finite without recursion.");
     }
 
     private async Task RenderFleetingEcho()

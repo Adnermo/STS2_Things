@@ -1,0 +1,755 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Audio;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Ascension;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.TestSupport;
+using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Afflictions;
+using STS2_Things.Cards;
+using STS2_Things.Core.Models;
+using STS2_Things.Encounters;
+using STS2_Things.Platform;
+using STS2_Things.Powers;
+using STS2_Things.Visuals;
+
+namespace STS2_Things.Monsters;
+
+/// <summary>
+/// “日与月” ("Sun and Moon") — Act 3 "Journey" (征程) Monumental Celestial Boss, Phase 1 (The Moon / 月之章).
+/// Looms as a colossal 3D rotating Full Moon far out over the sparkling night ocean behind the blown-open
+/// wrecked vintage train carriage (<see cref="NSunAndMoonBossBackground"/>).
+///
+/// 4-Beat Phase Transition into Phase 2 (<see cref="ThingsSunCelestial"/>):
+///   1. When Moon HP reaches 0: combat stays open via <see cref="ThingsCelestialCyclePower"/>; Moon purges Block/other
+///      powers, stays unhittable at 0 HP, and immediately switches intent to ? (<see cref="MoonSetMoveId"/>).
+///   2. Next Enemy Turn (<see cref="MoonSetMoveId"/>): the Moon sinks beneath the ocean horizon into serene pre-dawn
+///      twilight and hides completely (0 visible/hittable monsters on field!).
+///   3. Next Player Turn (Dawn Rest Turn / 拂晓喘息): zero monsters, zero incoming damage; sky warms into golden dawn rays.
+///   4. Next Enemy Turn (<see cref="DawnRestMoveId"/>): an even more colossal 3D rotating Sun rises slowly from beneath
+///      the sea, spawning <see cref="ThingsSunCelestial"/> and cleanly removing the dormant Moon!
+/// </summary>
+public sealed class ThingsMoonCelestial : ThingsMonsterModel
+{
+    public const string LunarPullMoveId = "LUNAR_PULL_MOVE";
+    public const string TidalSurgeMoveId = "TIDAL_SURGE_MOVE";
+    public const string FrostMoonMoveId = "FROST_MOON_MOVE";
+    public const string BloodMoonMoveId = "BLOOD_MOON_MOVE";
+    public const string WaningEbbMoveId = "WANING_EBB_MOVE";
+    public const string MoonSetMoveId = "MOON_SET_MOVE";
+    public const string DawnRestMoveId = "DAWN_REST_MOVE";
+
+    public const int MaxTideStacks = 3;
+    public const int BloodMoonDamagePerTide = 3;
+    public const int BloodMoonHitCount = 2;
+    public const int TidalDrenchCount = 2;
+    public const int LunarFrostThawPlays = ThingsLunarFrostPower.DefaultThawPlays;
+
+    // All FMOD SFX event paths verified in shipped v114.0 & v111.1 banks!
+    private const string MoonRiseSfx = "event:/sfx/characters/regent/regent_guiding_star";
+    private const string MoonSetSfx = "event:/sfx/enemy/enemy_attacks/the_kin_priest/the_kin_priest_die";
+    private const string LunarPullSfx = "event:/sfx/enemy/enemy_attacks/the_kin_priest/the_kin_priest_soul_beam";
+    private const string TidalSurgeSfx = "event:/sfx/enemy/enemy_attacks/obscura/obscura_attack";
+    private const string FrostMoonSfx = "event:/sfx/characters/defect/defect_frost_channel";
+    private const string BloodMoonCastSfx = "event:/sfx/enemy/enemy_attacks/torch_head_amalgam/torch_head_amalgam_beam";
+    private const string BloodMoonHitSfx = "event:/sfx/enemy/enemy_attacks/punch_construct/punch_construct_attack_single";
+    private const string WaningEbbSfx = "event:/sfx/enemy/enemy_attacks/magi_knight/magi_knight_cast_shield";
+
+    private bool _moonRisePlayed;
+    private bool _isExecutingBloodMoon;
+    private bool _deathHandled;
+    private bool _moonSetPending;
+    private bool _inDawnIntermission;
+    private bool _sunSpawned;
+
+    private MoveState? _moonSetState;
+    private MoveState? _dawnRestState;
+    private ThingsCelestialCyclePower? _cyclePower;
+
+    /// <summary>
+    /// Enables the signature 4-beat Phase-2 transition (0 HP -> ? intent -> Moonset -> 1-turn Dawn Rest -> Colossal Sun Rise).
+    /// Enabled by default for the complete two-phase “日与月” Boss encounter.
+    /// </summary>
+    public bool EnableSunPhaseTransition { get; set; } = true;
+
+    public bool IsMoonSetPending => _moonSetPending;
+    public bool IsInDawnIntermission => _inDawnIntermission;
+    public bool HasSpawnedSun => _sunSpawned;
+
+    public bool IsBloodMoonIntentOrActive =>
+        _isExecutingBloodMoon || string.Equals(NextMove?.Id, BloodMoonMoveId, StringComparison.Ordinal);
+
+    // Phase 1 tri-phase Boss HP budget (280 A0 / 305 A8 Tough / 325 Dread -> 900 / 980 / 1055 total across Moon+Sun+Eclipse)
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 305, 280) + (Sts2VersionSeam.IsDread() ? 20 : 0);
+
+    public override int MaxInitialHp => MinInitialHp;
+
+    public int LunarPullDamage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 18, 16) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+
+    // Relentless low-damage multi-hit crashing wave barrage: 1x15 (A0) / 1x16 (A4+) / 1x18 (Dread)!
+    public int TidalSurgeDamage => 1;
+
+    public int TidalSurgeHitCount => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 16, 15) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+
+    public int FrostMoonBlock => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 30, 26) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+
+    // Balanced against 1x15 / 1x16 multi-hit Tidal Surge: +1 Str (A0 -> T6 2x15=30) / +2 Str (A4+ -> T6 3x16=48)
+    public int FrostMoonStrength => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 2, 1);
+
+    // Base damage per hit BEFORE ThingsLunarTidePower (+3 * Tide stacks). At Tide 3 -> 18x2 (A0) / 19x2 (A4+) / 21x2 (Dread)!
+    public int BloodMoonBaseDamage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 10, 9) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+
+    public int WaningEbbDamage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 23, 20) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+
+    public int WaningEbbBlock => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 22, 18) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+
+    protected override string VisualsPath => "res://scenes/creature_visuals/things_moon_celestial.tscn";
+    public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
+    public override string HurtSfx => "event:/sfx/enemy/enemy_attacks/the_kin_priest/the_kin_priest_hurt";
+    public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/the_kin_priest/the_kin_priest_die";
+    public override bool CanChangeScale => false;
+    public override bool ShouldFadeAfterDeath => false;
+    public override bool ShouldDisappearFromDoom => false;
+    public override float DeathAnimLengthOverride => 2.1f;
+    public override float HpBarSizeReduction => 90f;
+
+    protected override bool ShouldShowMoveInBestiary(string moveStateId) =>
+        moveStateId is not (MoonSetMoveId or DawnRestMoveId) && base.ShouldShowMoveInBestiary(moveStateId);
+
+    public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
+    [
+        ModelDb.Power<ThingsCelestialCyclePower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsLunarTidePower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsLunarFrostPower>().ResolvedBigIconPath,
+        ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
+        ModelDb.Power<WeakPower>().ResolvedBigIconPath,
+        ModelDb.Power<VulnerablePower>().ResolvedBigIconPath,
+        ModelDb.Power<FrailPower>().ResolvedBigIconPath,
+        ModelDb.Card<ThingsTidalDrenchCard>().PortraitPath,
+        ModelDb.Affliction<ThingsFrozen>().OverlayPath,
+        NFrozenCardOverlay.EffectScenePath,
+        "res://shaders/cards/frozen_glaze.gdshader",
+        "res://materials/vfx/ui/card/frozen/frozen_glaze.tres",
+        "res://shaders/cards/frozen_rim.gdshader",
+        "res://materials/vfx/ui/card/frozen/frozen_rim.tres",
+        "res://images/vfx/ui/card/frozen/frozen_card_rim.png",
+        "res://images/vfx/ui/card/frozen/frozen_frost_noise.png",
+        "res://images/vfx/ui/card/frozen/frozen_shard_single.png",
+        "res://images/vfx/ui/card/frozen/frozen_shards.png",
+    ]).Distinct();
+
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        _moonRisePlayed = false;
+        _isExecutingBloodMoon = false;
+        _deathHandled = false;
+        _moonSetPending = false;
+        _inDawnIntermission = false;
+        _sunSpawned = false;
+        _cyclePower = null;
+    }
+
+    public override async Task AfterAddedToRoom()
+    {
+        await base.AfterAddedToRoom();
+        await EnsureMoonInitializedAndRiseAsync();
+    }
+
+    public override async Task BeforeCombatStart()
+    {
+        await base.BeforeCombatStart();
+        await EnsureMoonInitializedAndRiseAsync();
+    }
+
+    private async Task EnsureMoonInitializedAndRiseAsync()
+    {
+        if (!Creature.IsAlive || CombatManager.Instance.IsEnding)
+            return;
+
+        if (EnableSunPhaseTransition && !Creature.HasPower<ThingsCelestialCyclePower>())
+        {
+            await PowerCmd.Apply<ThingsCelestialCyclePower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                1m,
+                Creature,
+                null);
+        }
+
+        if (!Creature.HasPower<ThingsLunarTidePower>())
+        {
+            await PowerCmd.Apply<ThingsLunarTidePower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                1m,
+                Creature,
+                null);
+        }
+
+        if (!_moonRisePlayed)
+        {
+            _moonRisePlayed = true;
+            if (NSunAndMoonBossBackground.Current is { } bg)
+            {
+                bg.SetTideStacks(Creature.GetPower<ThingsLunarTidePower>()?.Amount ?? 1);
+                bg.BeginMoonRise(durationSec: 2.0f);
+                if (TestMode.IsOff && CombatState.IsLiveCombat())
+                {
+                    NSunAndMoonArchiveBanner.ShowMoonReveal();
+                    SfxCmd.Play(MoonRiseSfx);
+                }
+                await WaitLiveAsync(1.55f);
+            }
+        }
+    }
+
+    public override Task AfterCurrentHpChanged(Creature creature, decimal delta)
+    {
+        if (creature == Creature && delta < 0m && Creature.IsAlive)
+        {
+            NSunAndMoonBossBackground.Current?.PlayMoonHurt();
+        }
+        return Task.CompletedTask;
+    }
+
+    public override Task BeforeSideTurnStart(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        if (side == CombatSide.Player && NSunAndMoonBossBackground.Current is { } bg)
+        {
+            if (_inDawnIntermission && !_sunSpawned)
+            {
+                // Beat 3: Pure Dawn Rest Turn — zero monsters visible on field, horizon warms with golden rays!
+                Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
+                bg.AdvanceDawnGlow(durationSec: 1.8f);
+                return Task.CompletedTask;
+            }
+
+            if (Creature.IsAlive && !_moonSetPending)
+            {
+                if (string.Equals(NextMove?.Id, BloodMoonMoveId, StringComparison.Ordinal))
+                {
+                    bg.SetFrostMoonActive(false);
+                    bg.SetBloodMoonState(true, luminance: 1.55f, transitionSpeed: 1.25f);
+                }
+                else if (string.Equals(NextMove?.Id, FrostMoonMoveId, StringComparison.Ordinal))
+                {
+                    bg.SetBloodMoonState(false);
+                    bg.SetFrostMoonActive(true, burstParticles: false);
+                }
+                else
+                {
+                    bg.SetBloodMoonState(false);
+                    bg.SetFrostMoonActive(false);
+                }
+            }
+        }
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Beat 1 (Moon HP hits 0): Keep the Moon hovering unhittable at 0 HP, strip other powers &amp; Block,
+    /// and immediately change its intent to ? (<see cref="UnknownIntent"/>) for next Enemy Turn's Moonset!
+    /// </summary>
+    internal async Task TriggerMoonSetPendingAsync(ThingsCelestialCyclePower cyclePower)
+    {
+        AssertMutable();
+        if (_moonSetPending || _inDawnIntermission || _sunSpawned)
+            return;
+
+        _moonSetPending = true;
+        _isExecutingBloodMoon = false;
+        _cyclePower = cyclePower;
+
+        if (Creature.Block > 0)
+        {
+            if (Creature.IsAlive)
+                await Sts2VersionSeam.LoseBlock(new ThrowingPlayerChoiceContext(), Creature, Creature.Block, Creature);
+            if (Creature.Block > 0)
+                Creature.LoseBlockInternal(Creature.Block);
+        }
+
+        foreach (TemporaryStrengthPower temporary in Creature.Powers.OfType<TemporaryStrengthPower>().ToList())
+        {
+            temporary.SetAmount(0, silent: true);
+            if (Creature.Powers.Contains(temporary))
+                await PowerCmd.Remove(temporary);
+        }
+
+        foreach (PowerModel power in Creature.Powers.ToList())
+        {
+            if (ReferenceEquals(power, cyclePower) || !Creature.Powers.Contains(power))
+                continue;
+            // Leave ImpaledPower for its own AfterDeath listener (live Fool) or MoonSetMove cleanup (dead Fool)
+            // so we never double-remove it inside the same Hook.AfterDeath snapshot.
+            if (Sts2VersionSeam.IsImpaledPower(power))
+                continue;
+            if (power is DoomPower)
+                power.SetAmount(0, silent: true);
+            await PowerCmd.Remove(power);
+        }
+
+        if (NSunAndMoonBossBackground.Current is { } bg)
+        {
+            bg.SetBloodMoonState(false, luminance: 0.92f, transitionSpeed: 1.8f);
+            bg.SetFrostMoonActive(false);
+        }
+
+        if (_moonSetState != null)
+        {
+            SetMoveImmediate(_moonSetState, forceTransition: true);
+            NCreature? node = Sts2VersionSeam.GetCreatureNode(Creature);
+            if (node != null && CombatState != null && CombatState.IsLiveCombat())
+            {
+                await node.RefreshIntents();
+            }
+        }
+    }
+
+    protected override async Task OnCreatureDeathAsync(
+        PlayerChoiceContext choiceContext,
+        Creature creature,
+        CardModel? source,
+        bool wasRemovalPrevented,
+        float deathAnimLength)
+    {
+        if (creature != Creature || wasRemovalPrevented || _deathHandled)
+            return;
+        _deathHandled = true;
+        _isExecutingBloodMoon = false;
+
+        // When Phase 2 is enabled, ThingsCelestialCyclePower holds Moon at 0 HP with ? intent until next turn's Moonset!
+        if (EnableSunPhaseTransition && Creature.HasPower<ThingsCelestialCyclePower>())
+            return;
+
+        if (NSunAndMoonBossBackground.Current is { } bg)
+        {
+            bg.BeginMoonSinkDeath(durationSec: 2.0f);
+            await WaitLiveAsync(1.20f);
+        }
+    }
+
+    protected override MonsterMoveStateMachine GenerateMoveStateMachine()
+    {
+        var lunarPull = new MoveState(
+            LunarPullMoveId,
+            LunarPullMove,
+            new SingleAttackIntent(LunarPullDamage),
+            new DebuffIntent(),
+            new BuffIntent());
+
+        var tidalSurge = new MoveState(
+            TidalSurgeMoveId,
+            TidalSurgeMove,
+            new MultiAttackIntent(TidalSurgeDamage, TidalSurgeHitCount),
+            new StatusIntent(TidalDrenchCount),
+            new BuffIntent());
+
+        var frostMoon = new MoveState(
+            FrostMoonMoveId,
+            FrostMoonMove,
+            new DefendIntent(),
+            new DebuffIntent(),
+            new BuffIntent());
+
+        var bloodMoon = new MoveState(
+            BloodMoonMoveId,
+            BloodMoonMove,
+            new MultiAttackIntent(BloodMoonBaseDamage, BloodMoonHitCount));
+
+        var waningEbb = new MoveState(
+            WaningEbbMoveId,
+            WaningEbbMove,
+            new SingleAttackIntent(WaningEbbDamage),
+            new DefendIntent(),
+            new DebuffIntent(),
+            new BuffIntent());
+
+        var moonSet = new MoveState(
+            MoonSetMoveId,
+            MoonSetMove,
+            new UnknownIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
+
+        var dawnRest = new MoveState(
+            DawnRestMoveId,
+            DawnRestMove,
+            new HiddenIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
+
+        lunarPull.FollowUpState = tidalSurge;
+        tidalSurge.FollowUpState = frostMoon;
+        frostMoon.FollowUpState = bloodMoon;
+        bloodMoon.FollowUpState = waningEbb;
+        waningEbb.FollowUpState = tidalSurge;
+
+        moonSet.FollowUpState = dawnRest;
+        dawnRest.FollowUpState = dawnRest;
+
+        _moonSetState = moonSet;
+        _dawnRestState = dawnRest;
+
+        return new MonsterMoveStateMachine(
+            [lunarPull, tidalSurge, frostMoon, bloodMoon, waningEbb, moonSet, dawnRest],
+            lunarPull);
+    }
+
+    /// <summary>
+    /// Beat 2 (Enemy Turn N): Sinks the Moon majestically beneath the ocean horizon into pre-dawn twilight
+    /// and completely hides its creature node so the player receives a serene 0-monster Dawn Rest Turn!
+    /// </summary>
+    private async Task MoonSetMove(IReadOnlyList<Creature> _)
+    {
+        if (_inDawnIntermission || _sunSpawned)
+            return;
+
+        // Dislodge live-Fool arrows and clean up any straggler ImpaledPower from a Fool who died earlier in multiplayer.
+        await Sts2VersionSeam.DislodgeAndCleanupImpaledArrowsAsync(Creature, removeStragglerPowers: true);
+
+        if (NSunAndMoonBossBackground.Current is { } bg)
+        {
+            bg.BeginMoonSetToDawn(durationSec: 2.1f);
+        }
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            SfxCmd.Play(MoonSetSfx);
+
+        await WaitLiveAsync(1.95f);
+
+        _inDawnIntermission = true;
+
+        NCreature? node = Sts2VersionSeam.GetCreatureNode(Creature);
+        if (node != null)
+        {
+            node.AnimHideIntent();
+        }
+        Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
+
+        if (_dawnRestState != null)
+        {
+            SetMoveImmediate(_dawnRestState, forceTransition: true);
+        }
+    }
+
+    /// <summary>
+    /// Beat 4 (Enemy Turn N+1, after the player's 1-turn Dawn Rest):
+    /// Rises the even more colossal 3D rotating Sun slowly from beneath the sunlit ocean horizon,
+    /// spawns <see cref="ThingsSunCelestial"/>, and cleanly removes the dormant hidden Moon!
+    /// </summary>
+    private async Task DawnRestMove(IReadOnlyList<Creature> _)
+    {
+        if (_sunSpawned || CombatState == null)
+            return;
+        _sunSpawned = true;
+
+        if (NSunAndMoonBossBackground.Current is { } bg)
+        {
+            bg.BeginSunRise(durationSec: 2.8f);
+        }
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+        {
+            NSunAndMoonArchiveBanner.ShowSunReveal();
+            SfxCmd.Play(ThingsSunCelestial.SunRiseSfx);
+        }
+
+        await WaitLiveAsync(1.85f);
+
+        string? sunSlot = CombatState.Encounter?.Slots.Contains(ThingsSunAndMoonBossEncounter.SunBossSlot) == true
+            && CombatState.Enemies.All(e => !string.Equals(e.SlotName, ThingsSunAndMoonBossEncounter.SunBossSlot, StringComparison.Ordinal))
+            ? ThingsSunAndMoonBossEncounter.SunBossSlot
+            : null;
+
+        var sunModel = (ThingsSunCelestial)ModelDb.Monster<ThingsSunCelestial>().ToMutable();
+        sunModel.MarkRiseAlreadyTriggered();
+        await CreatureCmd.Add(sunModel, CombatState, Creature.Side, sunSlot);
+
+        // Release Moon's combat-end hold now that Sun is live in CombatState.Enemies!
+        (_cyclePower ?? Creature.GetPower<ThingsCelestialCyclePower>())?.CompleteTransition();
+
+        NCreature? node = Sts2VersionSeam.GetCreatureNode(Creature);
+        if (node != null)
+        {
+            node.AnimHideIntent();
+            NCombatRoom.Instance?.RemoveCreatureNode(node);
+            node.Visible = false;
+            node.QueueFreeSafely();
+        }
+
+        if (CombatState.ContainsCreature(Creature))
+        {
+            CombatManager.Instance.RemoveCreature(Creature);
+        }
+
+        NSunAndMoonBossBackground.Current?.AlignStageAndPlayers();
+    }
+
+    private async Task LunarPullMove(IReadOnlyList<Creature> targets)
+    {
+        if (NSunAndMoonBossBackground.Current is { } bg)
+        {
+            bg.SetBloodMoonState(false);
+            bg.SetFrostMoonActive(false);
+            bg.PulseLunarCast(1.38f);
+        }
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            SfxCmd.Play(LunarPullSfx);
+
+        await WaitLiveAsync(0.35f);
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            NSunAndMoonCelestialVfx.SpawnBeamToTargets(isSun: false, isEclipse: false, targets, CelestialBeamStyle.LunarSilver);
+
+        await DamageCmd.Attack(LunarPullDamage)
+            .FromMonster(this)
+            .WithHitFx("vfx/vfx_attack_slash")
+            .Execute(null);
+
+        if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        {
+            foreach (Creature target in targets.Where(t => t.IsAlive))
+            {
+                if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                    break;
+                await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), target, 1m, Creature, null);
+            }
+
+            await AdvanceTideAsync(1);
+        }
+    }
+
+    private async Task TidalSurgeMove(IReadOnlyList<Creature> targets)
+    {
+        int hitCount = TidalSurgeHitCount;
+        var bg = NSunAndMoonBossBackground.Current;
+        if (bg != null)
+        {
+            bg.SetFrostMoonActive(false);
+            bg.SetBloodMoonState(false);
+            bg.BeginTidalSurge(surgeInDurationSec: 0.90f);
+        }
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            SfxCmd.Play(TidalSurgeSfx);
+
+        try
+        {
+            await WaitLiveAsync(0.88f);
+
+            int hitIdx = 0;
+            await DamageCmd.Attack(TidalSurgeDamage)
+                .WithHitCount(hitCount)
+                .FromMonster(this)
+                .WithNoAttackerAnim()
+                .AfterAttackerAnim(async () =>
+                {
+                    int current = hitIdx++;
+                    NSunAndMoonBossBackground.Current?.PulseTidalHit(current, hitCount);
+                    if (current > 0 && current % 4 == 0 && TestMode.IsOff && CombatState.IsLiveCombat())
+                        SfxCmd.Play(TidalSurgeSfx);
+                    await WaitLiveAsync(current == 0 ? 0.04f : 0.095f);
+                })
+                .WithHitFx("vfx/vfx_attack_blunt")
+                .Execute(null);
+
+            if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+            {
+                List<Creature> aliveTargets = targets.Where(t => t.IsAlive && t.Player != null).ToList();
+                if (aliveTargets.Count > 0)
+                {
+                    await CardPileCmd.AddToCombatAndPreview<ThingsTidalDrenchCard>(
+                        aliveTargets,
+                        PileType.Discard,
+                        TidalDrenchCount,
+                        null,
+                        CardPilePosition.Bottom);
+                }
+
+                await AdvanceTideAsync(1);
+                await WaitLiveAsync(0.65f);
+            }
+        }
+        finally
+        {
+            NSunAndMoonBossBackground.Current?.BeginTidalRecede(durationSec: 1.60f);
+        }
+    }
+
+    private async Task FrostMoonMove(IReadOnlyList<Creature> targets)
+    {
+        if (NSunAndMoonBossBackground.Current is { } bg)
+        {
+            bg.SetBloodMoonState(false);
+            bg.SetFrostMoonActive(true, burstParticles: true);
+        }
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            SfxCmd.Play(FrostMoonSfx);
+
+        await WaitLiveAsync(0.42f);
+
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            NSunAndMoonCelestialVfx.SpawnBeamToTargets(isSun: false, isEclipse: false, targets, CelestialBeamStyle.LunarFrost);
+
+        await CreatureCmd.GainBlock(Creature, FrostMoonBlock, ValueProp.Move, null);
+        await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), Creature, FrostMoonStrength, Creature, null);
+
+        foreach (Creature target in targets.Where(t => t.IsAlive && t.Player != null))
+        {
+            if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                break;
+            await ThingsLunarFrostPower.ApplyOrQueueAsync(
+                new ThrowingPlayerChoiceContext(),
+                target,
+                Creature,
+                LunarFrostThawPlays);
+        }
+
+        await WaitLiveAsync(0.35f);
+    }
+
+    private async Task BloodMoonMove(IReadOnlyList<Creature> targets)
+    {
+        _isExecutingBloodMoon = true;
+        try
+        {
+            if (NSunAndMoonBossBackground.Current is { } bg)
+            {
+                bg.SetFrostMoonActive(false);
+                bg.SetBloodMoonState(true, luminance: 2.48f, transitionSpeed: 3.0f);
+            }
+
+            if (TestMode.IsOff && CombatState.IsLiveCombat())
+                SfxCmd.Play(BloodMoonCastSfx);
+
+            await WaitLiveAsync(0.55f);
+
+            NSunAndMoonBossBackground.Current?.PulseBloodMoonStrike(2.80f);
+            if (TestMode.IsOff && CombatState.IsLiveCombat())
+            {
+                NSunAndMoonCelestialVfx.SpawnBeamToTargets(isSun: false, isEclipse: false, targets, CelestialBeamStyle.LunarBlood);
+                SfxCmd.Play(BloodMoonHitSfx);
+            }
+
+            await DamageCmd.Attack(BloodMoonBaseDamage)
+                .WithHitCount(BloodMoonHitCount)
+                .FromMonster(this)
+                .WithHitFx("vfx/vfx_attack_slash")
+                .Execute(null);
+
+            if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+            {
+                NSunAndMoonBossBackground.Current?.PulseBloodMoonStrike(2.65f);
+                await WaitLiveAsync(0.42f);
+
+                if (Creature.GetPower<ThingsLunarTidePower>() is { } tide)
+                {
+                    tide.SetTideStacks(1, flash: true);
+                }
+                NSunAndMoonBossBackground.Current?.SetBloodMoonState(false, luminance: 1.0f, transitionSpeed: 1.35f);
+            }
+        }
+        finally
+        {
+            _isExecutingBloodMoon = false;
+        }
+    }
+
+    private async Task WaningEbbMove(IReadOnlyList<Creature> targets)
+    {
+        if (NSunAndMoonBossBackground.Current is { } bg)
+        {
+            bg.SetBloodMoonState(false);
+            bg.SetFrostMoonActive(false);
+            bg.PulseLunarCast(1.26f);
+        }
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            SfxCmd.Play(WaningEbbSfx);
+
+        await WaitLiveAsync(0.35f);
+
+        if (TestMode.IsOff && CombatState.IsLiveCombat())
+            NSunAndMoonCelestialVfx.SpawnBeamToTargets(isSun: false, isEclipse: false, targets, CelestialBeamStyle.LunarSilver);
+
+        await DamageCmd.Attack(WaningEbbDamage)
+            .FromMonster(this)
+            .WithHitFx("vfx/vfx_attack_slash")
+            .Execute(null);
+
+        if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        {
+            await CreatureCmd.GainBlock(Creature, WaningEbbBlock, ValueProp.Move, null);
+
+            foreach (Creature target in targets.Where(t => t.IsAlive))
+            {
+                if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                    break;
+                await PowerCmd.Apply<VulnerablePower>(new ThrowingPlayerChoiceContext(), target, 1m, Creature, null);
+            }
+
+            await AdvanceTideAsync(1);
+        }
+    }
+
+    private async Task AdvanceTideAsync(int delta)
+    {
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        if (Creature.GetPower<ThingsLunarTidePower>() is { } tide)
+        {
+            int next = Math.Clamp(tide.Amount + delta, 1, MaxTideStacks);
+            tide.SetTideStacks(next, flash: true);
+        }
+        else
+        {
+            await PowerCmd.Apply<ThingsLunarTidePower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                Math.Clamp(delta, 1, MaxTideStacks),
+                Creature,
+                null);
+        }
+    }
+
+    private async Task WaitLiveAsync(float seconds)
+    {
+        if (TestMode.IsOn || !CombatState.IsLiveCombat() || seconds <= 0f)
+            return;
+        await Cmd.Wait(seconds);
+    }
+}

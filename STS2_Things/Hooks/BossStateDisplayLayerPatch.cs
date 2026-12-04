@@ -34,7 +34,8 @@ internal static class BossStateDisplayLayerPatch
     private static bool IsMonumentalBossEncounter(EncounterModel? encounter) =>
         encounter is ThingsCaveGodBossEncounter
             or ThingsHumanFaceTowerBossEncounter
-            or ThingsAbyssalInkmawBossEncounter;
+            or ThingsAbyssalInkmawBossEncounter
+            or ThingsSunAndMoonBossEncounter;
 
     /// <summary>
     /// Computes the effective Godot 2D Z-index of <paramref name="item"/> by walking <see cref="Node.GetParent"/>
@@ -73,10 +74,10 @@ internal static class BossStateDisplayLayerPatch
 
         if (creature.Entity is { IsEnemy: true, Monster: { } monster })
         {
-            if (monster is ThingsHumanFaceColumn)
+            if (monster is ThingsHumanFaceColumn or ThingsCombatPropMonster)
                 return;
 
-            if (creature.Visuals is NCaveGodHandCreatureVisuals or NHumanFaceTowerFaceVisuals or NAbyssalInkmawProxyVisuals)
+            if (creature.Visuals is NCaveGodHandCreatureVisuals or NHumanFaceTowerFaceVisuals or NAbyssalInkmawProxyVisuals or NSunAndMoonProxyVisuals)
                 return;
 
             bool isModMonster = monster.GetType().Assembly == modAssembly;

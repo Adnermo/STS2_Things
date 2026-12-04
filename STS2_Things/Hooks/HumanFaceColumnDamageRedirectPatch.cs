@@ -13,11 +13,14 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Compatibility;
 using STS2_Things.Monsters;
+using STS2_Things.Platform;
 using STS2_Things.Powers;
+using STS2_Things.Visuals;
 
 namespace STS2_Things.Hooks;
 
@@ -94,7 +97,10 @@ internal static class HumanFaceColumnDamageRedirectPatch
         decimal unreduced;
         try
         {
-            unreduced = Hook.ModifyDamage(
+            // Evaluate directly through native hook listeners instead of re-entering the
+            // Harmony-patched Hook.ModifyDamage wrapper (avoids recursive decimal + out DMD
+            // re-entry on Android ARM64 Mono interpreter and third-party ModifyDamage patches).
+            unreduced = Sts2VersionSeam.EvaluateDamageWithoutHookReentry(
                 runState,
                 combatState,
                 target,
@@ -103,9 +109,7 @@ internal static class HumanFaceColumnDamageRedirectPatch
                 props,
                 cardSource,
                 cardPlay,
-                modifyDamageHookType,
-                CardPreviewMode.None,
-                out _);
+                modifyDamageHookType);
         }
         finally
         {
@@ -162,16 +166,18 @@ internal static class CreatureCmdDamageScopePatch
     }
 
     [HarmonyPrefix]
-    private static void Prefix(out int? __state)
+    private static void Prefix(out int __state)
     {
-        __state = HumanFaceColumnDamageRedirectPatch.EnterLiveDamageCommand();
+        // Encode as (previousDepth + 1) in a primitive int so 0 safely indicates Prefix was
+        // skipped without using a Nullable<int> byref struct in Harmony DMD trampolines.
+        __state = HumanFaceColumnDamageRedirectPatch.EnterLiveDamageCommand() + 1;
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(int? __state)
+    private static void Finalizer(int __state)
     {
-        if (__state.HasValue)
-            HumanFaceColumnDamageRedirectPatch.ExitLiveDamageCommand(__state.Value);
+        if (__state > 0)
+            HumanFaceColumnDamageRedirectPatch.ExitLiveDamageCommand(__state - 1);
     }
 }
 
@@ -184,16 +190,35 @@ internal static class CreatureCmdDamageScopePatch
 internal static class PoisonPowerPreviewScopePatch
 {
     [HarmonyPrefix]
-    private static void Prefix(out int? __state)
+    private static void Prefix(out int __state)
     {
-        __state = HumanFaceColumnDamageRedirectPatch.EnterSuppressedPreview();
+        __state = HumanFaceColumnDamageRedirectPatch.EnterSuppressedPreview() + 1;
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(int? __state)
+    private static void Finalizer(int __state)
     {
-        if (__state.HasValue)
-            HumanFaceColumnDamageRedirectPatch.ExitSuppressedPreview(__state.Value);
+        if (__state > 0)
+            HumanFaceColumnDamageRedirectPatch.ExitSuppressedPreview(__state - 1);
+    }
+}
+
+/// <summary>
+/// Prevents <c>NCombatRoom.RandomizeEnemyScalesAndHues()</c> from attaching duplicate-monster
+/// scale distortion or <c>hsv.tres</c> shader materials to <see cref="NHumanFaceColumnVisuals"/>,
+/// eliminating both mobile shader-replacement churn and <c>SpineSprite.SetNormalMaterial(null)</c>.
+/// </summary>
+[HarmonyPatch(typeof(NCreatureVisuals), nameof(NCreatureVisuals.SetScaleAndHue))]
+internal static class HumanFaceColumnScaleAndHueGuardPatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(NCreatureVisuals __instance, ref float scale, ref float hue)
+    {
+        if (__instance is NHumanFaceColumnVisuals)
+        {
+            scale = 1f;
+            hue = 0f;
+        }
     }
 }
 

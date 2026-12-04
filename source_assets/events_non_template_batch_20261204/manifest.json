@@ -1,0 +1,86 @@
+{
+  "things_tidal_smuggler_tunnel": {
+    "slug": "things_tidal_smuggler_tunnel",
+    "status": "FINAL_BESPOKE",
+    "master": "things_tidal_smuggler_tunnel_v1_1796366536156.jpg",
+    "bg_rgb": [
+      15,
+      26,
+      32
+    ],
+    "hs": 0.69,
+    "pos": [
+      420,
+      250
+    ],
+    "full_sol": 89.19,
+    "vis_act": 17.32,
+    "cx_pct": 30.81,
+    "xright_pct": 46.42,
+    "ui_leak": 0.0,
+    "sha256": "09865abd380c974757ed37a42f52eb21cb8ff619e9940f82dc7f416a0fc7cb76"
+  },
+  "things_three_lying_crows": {
+    "slug": "things_three_lying_crows",
+    "status": "FINAL_BESPOKE",
+    "master": "things_three_lying_crows_v1_1796366511998.jpg",
+    "bg_rgb": [
+      17,
+      28,
+      22
+    ],
+    "hs": 0.73,
+    "pos": [
+      438,
+      218
+    ],
+    "full_sol": 86.1,
+    "vis_act": 22.27,
+    "cx_pct": 29.23,
+    "xright_pct": 46.93,
+    "ui_leak": 0.0,
+    "sha256": "c303e46e143420d6720c2cbfe29d1c05b7e5b58b2e00c15a1ea80cbb7862aa84"
+  },
+  "things_silent_banquet": {
+    "slug": "things_silent_banquet",
+    "status": "FINAL_BESPOKE",
+    "master": "things_silent_banquet_v1_1796366576119.jpg",
+    "bg_rgb": [
+      18,
+      17,
+      23
+    ],
+    "hs": 0.72,
+    "pos": [
+      387,
+      226
+    ],
+    "full_sol": 87.27,
+    "vis_act": 20.4,
+    "cx_pct": 30.81,
+    "xright_pct": 46.66,
+    "ui_leak": 0.0,
+    "sha256": "c232a525179651bd3b4d963de5e96b7ab8dd5c606396ba1d19ba84eb6e716f5b"
+  },
+  "things_bitter_quarrel": {
+    "slug": "things_bitter_quarrel",
+    "status": "TEMP_PLACEHOLDER_PENDING_IMAGE_GEN_429",
+    "master": "dense_vegetation_vp16x9.png",
+    "bg_rgb": [
+      14,
+      18,
+      21
+    ],
+    "hs": 0.76,
+    "pos": [
+      205,
+      194
+    ],
+    "full_sol": 92.85,
+    "vis_act": 9.88,
+    "cx_pct": 23.98,
+    "xright_pct": 46.86,
+    "ui_leak": 0.0,
+    "sha256": "dc208d2e64b49cff6efa8e729f8bd5bb57b1b15a0dcbac0fe1a6e6f99a353887"
+  }
+}

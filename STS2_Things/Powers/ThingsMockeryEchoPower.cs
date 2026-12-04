@@ -28,7 +28,8 @@ namespace STS2_Things.Powers;
 public sealed class ThingsMockeryEchoPower : ThingsPowerModel
 {
     public const int StrengthPerRepeat = 1;
-    public const int MaxStrengthTriggersPerRoundExtended = 4;
+    public const int MaxStrengthTriggersPerRoundStandard = 2;
+    public const int MaxStrengthTriggersPerRoundExtended = 2;
 
     private sealed class Data
     {
@@ -49,7 +50,8 @@ public sealed class ThingsMockeryEchoPower : ThingsPowerModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new IntVar("TauntBlock", 4),
-        new IntVar("StrengthGain", StrengthPerRepeat)
+        new IntVar("StrengthGain", StrengthPerRepeat),
+        new IntVar("MaxStrengthPerRound", MaxStrengthTriggersPerRoundStandard)
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
@@ -63,7 +65,13 @@ public sealed class ThingsMockeryEchoPower : ThingsPowerModel
         get
         {
             if (IsMutable && OwnerMockery is { } mockery)
+            {
                 DynamicVars["TauntBlock"].BaseValue = mockery.TauntBlock;
+                DynamicVars["MaxStrengthPerRound"].BaseValue =
+                    Owner?.CombatState is { } cs && MultiplayerCompat.IsExtendedParty(cs)
+                        ? MaxStrengthTriggersPerRoundExtended
+                        : MaxStrengthTriggersPerRoundStandard;
+            }
             return base.SmartDescriptionLocKey;
         }
     }
@@ -91,33 +99,35 @@ public sealed class ThingsMockeryEchoPower : ThingsPowerModel
         if (!repeatedSameType)
             return;
 
-        bool grantBlock = true;
-        bool grantStrength = true;
-        if (MultiplayerCompat.IsExtendedParty(combatState))
+        int round = combatState.RoundNumber;
+        if (data.TriggerTrackingRound != round)
         {
-            int round = combatState.RoundNumber;
-            if (data.TriggerTrackingRound != round)
-            {
-                data.TriggerTrackingRound = round;
-                data.StrengthTriggersThisRound = 0;
-                data.BlockTriggersThisRound = 0;
-            }
-
-            int effectivePlayers = MultiplayerCompat.GetEffectivePlayerCount(combatState);
-            int maxBlockTriggers = Math.Max(MultiplayerCompat.VanillaMaxPlayers, effectivePlayers * 2);
-            grantBlock = data.BlockTriggersThisRound < maxBlockTriggers;
-            grantStrength = data.StrengthTriggersThisRound < MaxStrengthTriggersPerRoundExtended;
-            if (!grantBlock && !grantStrength)
-                return;
-
-            if (grantBlock)
-                data.BlockTriggersThisRound++;
-            if (grantStrength)
-                data.StrengthTriggersThisRound++;
+            data.TriggerTrackingRound = round;
+            data.StrengthTriggersThisRound = 0;
+            data.BlockTriggersThisRound = 0;
         }
+
+        bool isExtended = MultiplayerCompat.IsExtendedParty(combatState);
+        int maxStrengthTriggers = isExtended
+            ? MaxStrengthTriggersPerRoundExtended
+            : MaxStrengthTriggersPerRoundStandard;
+        int maxBlockTriggers = isExtended
+            ? Math.Max(MultiplayerCompat.VanillaMaxPlayers, MultiplayerCompat.GetEffectivePlayerCount(combatState) * 2)
+            : Math.Max(4, combatState.Players.Count * 2);
+
+        bool grantBlock = data.BlockTriggersThisRound < maxBlockTriggers;
+        bool grantStrength = data.StrengthTriggersThisRound < maxStrengthTriggers;
+        if (!grantBlock && !grantStrength)
+            return;
+
+        if (grantBlock)
+            data.BlockTriggersThisRound++;
+        if (grantStrength)
+            data.StrengthTriggersThisRound++;
 
         int blockGain = mockery.TauntBlock;
         DynamicVars["TauntBlock"].BaseValue = blockGain;
+        DynamicVars["MaxStrengthPerRound"].BaseValue = maxStrengthTriggers;
 
         Flash();
         NHumanFaceTowerBossBackground.Current?.PlayFaceOneShot("mockery_taunt", mockery.IdleAnimationName);

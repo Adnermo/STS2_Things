@@ -41,7 +41,7 @@ internal static class DepthsActCatalogPatch
             if (!matchesExpected)
             {
                 field.SetValue(null, null);
-                Log.Info("STS2_Things: invalidated stale ModelDb._actsByIndex cache so Act 2 ordering and ThingsDepths are deterministic.");
+                Log.Info("STS2_Things: invalidated stale ModelDb._actsByIndex cache so Act 2/3 ordering, ThingsDepths, and ThingsJourney are deterministic.");
             }
         }
         catch (Exception ex)
@@ -70,16 +70,19 @@ internal static class DepthsActCatalogPatch
     }
 
     internal static ActModel[] BuildDeterministicCatalog(IEnumerable<ActModel> source) =>
-        BuildDeterministicCatalogCore(source, out _);
+        BuildDeterministicCatalog(source, out _);
 
-    private static ActModel[] BuildDeterministicCatalogCore(IEnumerable<ActModel> source, out bool includesAllModActs)
+    private static ActModel[] BuildDeterministicCatalog(IEnumerable<ActModel> source, out bool includesAllModActs)
     {
         bool hasDepths = TryGetRegisteredAct(out ThingsDepths? depths);
-        includesAllModActs = hasDepths;
+        bool hasJourney = TryGetRegisteredAct(out ThingsJourney? journey);
+        includesAllModActs = hasDepths && hasJourney;
 
         IEnumerable<ActModel> combined = source;
         if (depths is not null)
             combined = combined.Append(depths);
+        if (journey is not null)
+            combined = combined.Append(journey);
 
         return combined
             .Distinct()
@@ -112,7 +115,7 @@ internal static class DepthsActCatalogPatch
             for (int i = 0; i < list.Count; i++)
                 snapshot[i] = list[i];
 
-            ActModel[] result = BuildDeterministicCatalogCore(snapshot, out bool includesAllModActs);
+            ActModel[] result = BuildDeterministicCatalog(snapshot, out bool includesAllModActs);
             if (includesAllModActs)
             {
                 _cachedSourceSnapshot = snapshot;
@@ -122,7 +125,7 @@ internal static class DepthsActCatalogPatch
             return;
         }
 
-        __result = BuildDeterministicCatalogCore(source, out _);
+        __result = BuildDeterministicCatalog(source, out _);
     }
 
     private static bool MatchesSnapshot(IReadOnlyList<ActModel> list, ActModel[] snapshot)
@@ -153,6 +156,11 @@ internal static class DepthsGuaranteedActPatch
         {
             ForceDepthsInActList(ref __result);
         }
+
+        if (ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedJourneyEnabled))
+        {
+            ForceJourneyInActList(ref __result);
+        }
     }
 
     internal static void ApplyExplicitGuaranteedDepths(ref IEnumerable<ActModel> acts)
@@ -161,6 +169,20 @@ internal static class DepthsGuaranteedActPatch
             return;
 
         ForceDepthsInActList(ref acts);
+    }
+
+    internal static void ApplyExplicitGuaranteedJourney(ref IEnumerable<ActModel> acts)
+    {
+        if (!ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedJourneyEnabled))
+            return;
+
+        ForceJourneyInActList(ref acts);
+    }
+
+    internal static void ApplyExplicitGuaranteedActs(ref IEnumerable<ActModel> acts)
+    {
+        ApplyExplicitGuaranteedDepths(ref acts);
+        ApplyExplicitGuaranteedJourney(ref acts);
     }
 
     internal static void ApplyGuaranteedDepths(ref IEnumerable<ActModel> acts)
@@ -188,17 +210,38 @@ internal static class DepthsGuaranteedActPatch
 
         acts = list;
     }
+
+    private static void ForceJourneyInActList(ref IEnumerable<ActModel> acts)
+    {
+        if (acts is null || !ModelDb.Contains(typeof(ThingsJourney)))
+            return;
+
+        List<ActModel> list = acts.ToList();
+        ThingsJourney journey = ModelDb.Act<ThingsJourney>();
+
+        int targetIndex = list.FindIndex(act => act.Index == 2);
+        if (targetIndex >= 0)
+        {
+            list[targetIndex] = journey;
+        }
+        else if (list.Count > 2)
+        {
+            list[2] = journey;
+        }
+
+        acts = list;
+    }
 }
 
 // If another mod (e.g. third-party CustomEventModel constructors) accessed ModelDb.Acts or
-// ModelDb.ActsByIndex mid-ModelDb.Init before our act was injected, invalidate stale caches
-// as soon as ThingsDepths finishes registering.
+// ModelDb.ActsByIndex mid-ModelDb.Init before our acts were injected, invalidate stale caches
+// as soon as ThingsDepths / ThingsJourney finish registering.
 [HarmonyPatch(typeof(ModelDb), nameof(ModelDb.Inject), typeof(Type))]
 internal static class DepthsActLateRegistrationInvalidationPatch
 {
     private static void Postfix(Type type)
     {
-        if (type == typeof(ThingsDepths))
+        if (type == typeof(ThingsDepths) || type == typeof(ThingsJourney))
             DepthsActCatalogPatch.InvalidateCachesAfterActRegistration();
     }
 }
@@ -231,9 +274,9 @@ internal static class DepthsActEntryPatch
 }
 
 // Vanilla derives its achievement enum from the act ID. A mod act has no matching
-// platform achievement; do not map it onto Hive's completion or parse a nonexistent enum.
+// platform achievement; do not map it onto vanilla completion or parse a nonexistent enum.
 [HarmonyPatch(typeof(AchievementsHelper), nameof(AchievementsHelper.CheckForDefeatedAllEnemiesAchievement))]
 internal static class DepthsVanillaAchievementPatch
 {
-    private static bool Prefix(ActModel act) => act is not ThingsDepths;
+    private static bool Prefix(ActModel act) => act is not ThingsDepths and not ThingsJourney;
 }

@@ -307,6 +307,68 @@ public sealed class ThingsTheLegacyDominion : DominionModel
     }
 }
 
+public sealed class ThingsImaginationBeastDominion : DominionModel
+{
+    public override IEnumerable<IHoverTip> ExtraHoverTips =>
+        HoverTipFactory.FromPowerWithPowerHoverTips<VulnerablePower>(2)
+            .Concat(HoverTipFactory.FromCardWithCardHoverTips<Dazed>());
+
+    protected override async Task AfterPlayersEnteredCombat(IReadOnlyList<Player> players)
+    {
+        AssertMutable();
+        Creature[] alivePlayers = players.Select(p => p.Creature).Where(c => c.IsAlive).ToArray();
+        if (alivePlayers.Length > 0)
+        {
+            await PowerCmd.Apply<VulnerablePower>(new ThrowingPlayerChoiceContext(), alivePlayers, 2m, null, null);
+        }
+
+        foreach (Player player in players)
+        {
+            await CardPileCmd.AddToCombatAndPreview<Dazed>(
+                player.Creature, PileType.Draw, 2, player, CardPilePosition.Random);
+        }
+    }
+}
+
+public sealed class ThingsSunAndMoonDominion : DominionModel
+{
+    public const int EntryArtifactAmount = 1;
+    public const int EntryBlockAmount = 18;
+
+    public override IEnumerable<IHoverTip> ExtraHoverTips =>
+        HoverTipFactory.FromPowerWithPowerHoverTips<ArtifactPower>(EntryArtifactAmount)
+            .Append(HoverTipFactory.Static(StaticHoverTip.Block))
+            .Concat(HoverTipFactory.FromCardWithCardHoverTips<Burn>());
+
+    protected override async Task AfterEnemiesEnteredCombat(IEnumerable<Creature> creatures)
+    {
+        AssertMutable();
+        Creature[] aliveEnemies = creatures
+            .Where(c => c.IsAlive && c.Side == CombatSide.Enemy && !c.IsSecondaryEnemy)
+            .ToArray();
+        if (aliveEnemies.Length == 0)
+            return;
+
+        // Grants 1 Artifact + 18 Block on each celestial phase entry (Moon, Sun, Eclipse) without breaking 1x18 Tidal Surge math!
+        await PowerCmd.Apply<ArtifactPower>(new ThrowingPlayerChoiceContext(), aliveEnemies, EntryArtifactAmount, null, null);
+        foreach (Creature enemy in aliveEnemies)
+        {
+            if (enemy.IsAlive)
+                await CreatureCmd.GainBlock(enemy, EntryBlockAmount, ValueProp.Unpowered, null);
+        }
+    }
+
+    protected override async Task AfterPlayersEnteredCombat(IReadOnlyList<Player> players)
+    {
+        AssertMutable();
+        foreach (Player player in players)
+        {
+            await CardPileCmd.AddToCombatAndPreview<Burn>(
+                player.Creature, PileType.Draw, 2, player, CardPilePosition.Random);
+        }
+    }
+}
+
 [HarmonyPatch(typeof(EncounterModel), nameof(EncounterModel.GetDominion))]
 internal static class ThingsEncounterDominionPatch
 {
@@ -326,6 +388,8 @@ internal static class ThingsEncounterDominionPatch
             ThingsAbyssalInkmawBossEncounter => ModelDb.Dominion<ThingsAbyssalInkmawDominion>(),
             ThingsGravetideSlugBossEncounter => ModelDb.Dominion<ThingsGravetideSlugDominion>(),
             ThingsTheLegacyBossEncounter => ModelDb.Dominion<ThingsTheLegacyDominion>(),
+            ThingsImaginationBeastBossEncounter => ModelDb.Dominion<ThingsImaginationBeastDominion>(),
+            ThingsSunAndMoonBossEncounter => ModelDb.Dominion<ThingsSunAndMoonDominion>(),
             _ => null
         };
     }

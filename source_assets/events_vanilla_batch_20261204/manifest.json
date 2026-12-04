@@ -1,0 +1,122 @@
+{
+  "things_diving_bell": {
+    "slug": "things_diving_bell",
+    "master": "things_diving_bell_v2_refined_1796317616557.jpg",
+    "bg_rgb": [
+      14,
+      23,
+      30
+    ],
+    "hs": 0.78,
+    "pos": [
+      390,
+      178
+    ],
+    "full_sol": 89.59,
+    "vis_act": 16.59,
+    "cx_pct": 30.87,
+    "xright_pct": 46.05,
+    "ui_leak": 0.0,
+    "sha256": "18376bb1379f2554d530b1bf82433c46761529debccc56533913ebec524bc0a9"
+  },
+  "things_one_item_curio": {
+    "slug": "things_one_item_curio",
+    "master": "things_one_item_curio_v1_1796317662644.jpg",
+    "bg_rgb": [
+      18,
+      17,
+      23
+    ],
+    "hs": 0.72,
+    "pos": [
+      343,
+      226
+    ],
+    "full_sol": 89.36,
+    "vis_act": 17.06,
+    "cx_pct": 30.79,
+    "xright_pct": 45.78,
+    "ui_leak": 0.0,
+    "sha256": "b375780acfd4e8dedf9ac8c36bfa766cbab451c09ebbe7de661f01c9f3e584f3"
+  },
+  "things_sunken_postbox": {
+    "slug": "things_sunken_postbox",
+    "master": "things_sunken_postbox_v3_1796317448586.jpg",
+    "bg_rgb": [
+      16,
+      23,
+      33
+    ],
+    "hs": 0.74,
+    "pos": [
+      365,
+      210
+    ],
+    "full_sol": 86.9,
+    "vis_act": 20.66,
+    "cx_pct": 30.86,
+    "xright_pct": 45.09,
+    "ui_leak": 0.0,
+    "sha256": "78feec74d84c462a7a9893a9662a2412dbc1cecaba295832dac72b037655750d"
+  },
+  "things_weightless_scale": {
+    "slug": "things_weightless_scale",
+    "master": "things_weightless_scale_v1_1796317414055.jpg",
+    "bg_rgb": [
+      20,
+      22,
+      34
+    ],
+    "hs": 0.68,
+    "pos": [
+      420,
+      258
+    ],
+    "full_sol": 88.36,
+    "vis_act": 18.66,
+    "cx_pct": 30.81,
+    "xright_pct": 46.28,
+    "ui_leak": 0.0,
+    "sha256": "87d48c3603681c98322edb16e2f6c672700a0f1a3523c30d3dbb2c203b456156"
+  },
+  "things_train_auction": {
+    "slug": "things_train_auction",
+    "master": "things_train_auction_v3_1796317437004.jpg",
+    "bg_rgb": [
+      16,
+      15,
+      23
+    ],
+    "hs": 0.7,
+    "pos": [
+      405,
+      242
+    ],
+    "full_sol": 89.06,
+    "vis_act": 17.53,
+    "cx_pct": 30.8,
+    "xright_pct": 46.25,
+    "ui_leak": 0.0,
+    "sha256": "58591edd8d1567d48fb1a689bb1d1ad9069bc76fde494fbc929ebc0e7749295f"
+  },
+  "things_corridor_auction": {
+    "slug": "things_corridor_auction",
+    "master": "things_corridor_auction_v1_1796317406725.jpg",
+    "bg_rgb": [
+      13,
+      17,
+      28
+    ],
+    "hs": 0.66,
+    "pos": [
+      497,
+      274
+    ],
+    "full_sol": 87.8,
+    "vis_act": 19.55,
+    "cx_pct": 30.84,
+    "xright_pct": 44.53,
+    "ui_leak": 0.0,
+    "sha256": "4ff6afb258c40eeb8cce4022a167023c00103572cfefaa9933f526b0bc14da96"
+  }
+}

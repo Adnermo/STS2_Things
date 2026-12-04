@@ -1,0 +1,159 @@
+bloodwing_moth.png
+size: 2048,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+moth_cloak
+  rotate: false
+  xy: 2, 2
+  size: 492, 966
+  orig: 492, 966
+  offset: 0, 0
+  index: -1
+razor_wing_r
+  rotate: false
+  xy: 498, 2
+  size: 334, 784
+  orig: 334, 784
+  offset: 0, 0
+  index: -1
+razor_wing_l
+  rotate: false
+  xy: 836, 2
+  size: 339, 781
+  orig: 339, 781
+  offset: 0, 0
+  index: -1
+torso_fur
+  rotate: false
+  xy: 1179, 2
+  size: 428, 715
+  orig: 428, 715
+  offset: 0, 0
+  index: -1
+wing_right
+  rotate: false
+  xy: 1611, 2
+  size: 335, 654
+  orig: 335, 654
+  offset: 0, 0
+  index: -1
+wing_left
+  rotate: false
+  xy: 2, 972
+  size: 339, 633
+  orig: 339, 633
+  offset: 0, 0
+  index: -1
+moth_die
+  rotate: false
+  xy: 345, 972
+  size: 916, 393
+  orig: 916, 393
+  offset: 0, 0
+  index: -1
+tail_base
+  rotate: false
+  xy: 1265, 972
+  size: 230, 383
+  orig: 230, 383
+  offset: 0, 0
+  index: -1
+tail_whip
+  rotate: false
+  xy: 1499, 972
+  size: 213, 367
+  orig: 213, 367
+  offset: 0, 0
+  index: -1
+ruff_l
+  rotate: false
+  xy: 1716, 972
+  size: 154, 324
+  orig: 154, 324
+  offset: 0, 0
+  index: -1
+ruff_r
+  rotate: false
+  xy: 1874, 972
+  size: 130, 279
+  orig: 130, 279
+  offset: 0, 0
+  index: -1
+eye_slit_ur_glow
+  rotate: false
+  xy: 2, 1609
+  size: 176, 171
+  orig: 176, 171
+  offset: 0, 0
+  index: -1
+eye_slit_low_glow
+  rotate: false
+  xy: 182, 1609
+  size: 275, 167
+  orig: 275, 167
+  offset: 0, 0
+  index: -1
+eyelid_ur
+  rotate: false
+  xy: 461, 1609
+  size: 182, 162
+  orig: 182, 162
+  offset: 0, 0
+  index: -1
+eyelid_low
+  rotate: false
+  xy: 647, 1609
+  size: 285, 158
+  orig: 285, 158
+  offset: 0, 0
+  index: -1
+moth_cloak_eye_glow
+  rotate: false
+  xy: 936, 1609
+  size: 251, 150
+  orig: 251, 150
+  offset: 0, 0
+  index: -1
+eye_slit_ur
+  rotate: false
+  xy: 1191, 1609
+  size: 168, 148
+  orig: 168, 148
+  offset: 0, 0
+  index: -1
+eye_slit_low
+  rotate: false
+  xy: 1363, 1609
+  size: 271, 144
+  orig: 271, 144
+  offset: 0, 0
+  index: -1
+eye_slit_l_glow
+  rotate: false
+  xy: 1638, 1609
+  size: 142, 126
+  orig: 142, 126
+  offset: 0, 0
+  index: -1
+chin_jaw
+  rotate: false
+  xy: 1784, 1609
+  size: 69, 106
+  orig: 69, 106
+  offset: 0, 0
+  index: -1
+eyelid_l
+  rotate: false
+  xy: 1857, 1609
+  size: 140, 89
+  orig: 140, 89
+  offset: 0, 0
+  index: -1
+eye_slit_l
+  rotate: false
+  xy: 2, 1784
+  size: 126, 75
+  orig: 126, 75
+  offset: 0, 0
+  index: -1

@@ -30,9 +30,9 @@ namespace STS2_Things.Hooks;
 ///    state during the shot itself (such as breaking <c>ThingsCaveGodHand</c> or rotating a tower face).
 /// 2. Normalizes native <c>ARROW_HIT_FRONT</c>/<c>ARROW_HIT_BACK</c> slot arrows for non-uniformly scaled,
 ///    flipped, extra-wide, or external-shell-overlay mod monsters (e.g. <c>HumanFaceColumn</c>,
-///    <c>CrystalSnail</c>, <c>RockSnail</c>, and Act 1–2 bosses).
-/// 3. Mounts native <c>SpineSlotNode</c> or depth-sandwiched sibling anchors on all 3 background-mounted
-///    bosses (<c>CaveGod</c>, <c>AbyssalInkmaw</c>, <c>HumanFaceTower</c>) and
+///    <c>CrystalSnail</c>, <c>RockSnail</c>, and Act 1–3 bosses).
+/// 3. Mounts native <c>SpineSlotNode</c> or depth-sandwiched sibling anchors on all 4 background-mounted
+///    bosses (<c>CaveGod</c>, <c>AbyssalInkmaw</c>, <c>HumanFaceTower</c>, <c>SunAndMoon</c>) and
 ///    binary-skeleton Spine monsters (<c>QuirkyHopper</c>, <c>GravetideSlug</c>).
 /// </summary>
 [HarmonyPatch]
@@ -61,8 +61,11 @@ internal static class FoolArrowTargetabilityPatch
         "chest",
         "torso",
         "body",
-        "spine",
         "body_main",
+        "body_root",
+        "shell_core",
+        "cart_base",
+        "spine",
         "pelvis",
         "center",
         "head",
@@ -172,7 +175,20 @@ internal static class FoolArrowTargetabilityPatch
             return;
         }
 
-        // Path 3: Binary-skeleton / fallback Spine monsters without ARROW_HIT_* slots (e.g. QuirkyHopper, GravetideSlug)
+        // Path 3: Background-mounted shader boss (Sun & Moon Celestials) -> depth-sandwiched dynamic anchors!
+        if (TryMountSunAndMoonCelestialArrows(
+                __instance,
+                room,
+                creature,
+                monster,
+                backArrowNode,
+                frontArrowVisual,
+                backArrowVisual))
+        {
+            return;
+        }
+
+        // Path 4: Binary-skeleton / fallback Spine monsters without ARROW_HIT_* slots (e.g. QuirkyHopper, GravetideSlug)
         // -> sibling anchors on NCreatureVisuals strictly BEFORE & AFTER Visuals!
         TryMountSiblingSpineFallbackArrows(
             __instance,
@@ -300,6 +316,76 @@ internal static class FoolArrowTargetabilityPatch
 
         vfx.Set(NImpaledArrowVfx.PropertyName._frontSlotNode, frontSlotNode);
         vfx.Set(NImpaledArrowVfx.PropertyName._backSlotNode, backSlotNode);
+        return true;
+    }
+
+    private static bool TryMountSunAndMoonCelestialArrows(
+        NImpaledArrowVfx vfx,
+        NCombatRoom? room,
+        Creature creature,
+        ThingsMonsterModel monster,
+        Node2D backArrowNode,
+        Node2D frontArrowVisual,
+        Node2D backArrowVisual)
+    {
+        if (monster is not (ThingsMoonCelestial or ThingsSunCelestial or ThingsEclipseCelestial))
+            return false;
+
+        NSunAndMoonBossBackground? bg = NSunAndMoonBossBackground.Current ?? FindBackground<NSunAndMoonBossBackground>(room, "%SunAndMoonRig");
+        if (bg == null || !GodotObject.IsInstanceValid(bg) || !bg.IsInsideTree())
+            return false;
+
+        Control? orbLayer = bg.OrbLayerNode;
+        if (orbLayer == null || !GodotObject.IsInstanceValid(orbLayer) || orbLayer.GetParent() != bg)
+            return false;
+
+        bool isEclipse = monster is ThingsEclipseCelestial;
+        bool isSun = monster is ThingsSunCelestial;
+        float orbArrowScale = isEclipse ? 1.88f : (isSun ? 1.95f : 1.55f);
+        Vector2 orbCenterOffset = isEclipse ? new Vector2(-24f, 0f) : (isSun ? new Vector2(-28f, 0f) : new Vector2(-20f, 0f));
+
+        Vector2? ProvideOrbPos()
+        {
+            if (!GodotObject.IsInstanceValid(bg) || !bg.IsInsideTree())
+                return null;
+            return bg.GetCelestialOrbGlobalPosition(isSun, isEclipse) + orbCenterOffset * bg.GlobalScale;
+        }
+
+        // Insert backAnchor directly BEFORE MoonOrbLayer (above OceanBackdrop, behind Moon/Sun sphere)
+        // and frontAnchor directly AFTER MoonOrbLayer (in front of Moon/Sun sphere, behind ruined train frame!).
+        int orbIndex = orbLayer.GetIndex();
+        NThingsArrowBoneAnchor? backAnchor = NThingsArrowBoneAnchor.CreateDynamic(
+            bg,
+            insertIndex: orbIndex,
+            ProvideOrbPos,
+            isBackAnchor: true);
+        if (backAnchor == null)
+            return false;
+
+        int frontIndex = orbLayer.GetIndex() + 1;
+        NThingsArrowBoneAnchor? frontAnchor = NThingsArrowBoneAnchor.CreateDynamic(
+            bg,
+            insertIndex: frontIndex,
+            ProvideOrbPos,
+            isBackAnchor: false);
+        if (frontAnchor == null)
+        {
+            backAnchor.QueueFreeSafely();
+            return false;
+        }
+
+        ResetVfxContainer(vfx, backArrowNode);
+
+        frontArrowVisual.Reparent(frontAnchor, keepGlobalTransform: false);
+        backArrowVisual.Reparent(backAnchor, keepGlobalTransform: false);
+
+        float rngScale = Rng.Chaotic.NextFloat(0.92f, 1.08f);
+        frontArrowVisual.Scale *= orbArrowScale * rngScale;
+        backArrowVisual.Scale *= orbArrowScale * rngScale;
+        ApplyMultiArrowScatter(creature, frontArrowVisual, backArrowVisual, mirrorX: false);
+
+        vfx.Set(NImpaledArrowVfx.PropertyName._frontSlotNode, frontAnchor);
+        vfx.Set(NImpaledArrowVfx.PropertyName._backSlotNode, backAnchor);
         return true;
     }
 
@@ -472,12 +558,17 @@ internal static class FoolArrowTargetabilityPatch
         {
             ThingsBowlbugProgenitor => 1.55f,
             ThingsTheLegacy => 1.55f,
+            ThingsImaginationBeast => 1.55f,
             ThingsScaleBeetle => 1.45f,
             ThingsHumanFaceColumn => 1.42f,
             ThingsLeechMother => 1.32f,
             ThingsGravetideSlug => 1.22f,
             ThingsCaveMaw => 1.20f,
             ThingsReverseSalamander => 1.18f,
+            ThingsTicketInspector => 1.18f,
+            ThingsEclipseDevourer => 1.15f,
+            ThingsTimewarpPocketwatch => 1.15f,
+            ThingsTicketSeller => 1.12f,
             ThingsGreatSilkMoth => 1.10f,
             _ => 1.0f,
         };
@@ -625,7 +716,7 @@ internal static class FoolArrowTargetabilityPatch
             return;
 
         bool impaledOnTarget = ArrowCmd.CreatureIsImpaledByPlayersArrow(target, arrowSlot.owner);
-        if (impaledOnTarget && target.IsHittable)
+        if (impaledOnTarget && target.IsHittable && target.Monster is not ThingsCombatPropMonster)
             return;
 
         ICombatState? combatState = arrowSlot.owner.Creature.CombatState ?? target.CombatState;

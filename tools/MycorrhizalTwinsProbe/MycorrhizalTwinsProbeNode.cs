@@ -170,6 +170,25 @@ public partial class MycorrhizalTwinsProbeNode : Node
         foreach(var expected in new[]{"SHELTER_MOVE","ARMOR_MOVE","BASH_MOVE","SHELTER_MOVE"})
         {Assert(s.Short.NextMove.Id==expected,"Defensive cycle "+expected);await s.Short.PerformMove();s.Short.RollMove(targets);}
         Assert(s.Tall.Creature.GetPower<PlatingPower>()?.Amount==2&&s.Short.Creature.GetPower<PlatingPower>()?.Amount==2,"Withered younger grants 2 native Plating to both.");
+
+        // 4P Act 2 multiplayer Plating calibration: fresh apply matches P * M (4.8x) instead of vanilla (2P - 1 = 7x).
+        var mp4 = await Scenario(4);
+        var mpTargets = mp4.Players.Select(p => p.Creature).ToArray();
+        await mp4.Short.PerformMove(); mp4.Short.RollMove(mpTargets); // SHELTER_MOVE -> ARMOR_MOVE
+        Assert(mp4.Short.NextMove.Id == "ARMOR_MOVE" && !mp4.Short.IsRobust, "4P withered younger enters ARMOR_MOVE.");
+        await mp4.Short.PerformMove();
+        Assert(mp4.Tall.Creature.GetPower<PlatingPower>()?.Amount == 9 && mp4.Short.Creature.GetPower<PlatingPower>()?.Amount == 9,
+            $"4P withered ARMOR_MOVE grants calibrated 9 Plating (floor(2 * 4.8)), got {mp4.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
+
+        var mp4Robust = await Scenario(4);
+        var mpRobustTargets = mp4Robust.Players.Select(p => p.Creature).ToArray();
+        await mp4Robust.Short.PerformMove(); // SHELTER_MOVE
+        await EndRound(mp4Robust); // Swap so younger (Short) is Robust (base ArmorGift = 3).
+        mp4Robust.Short.RollMove(mpRobustTargets);
+        Assert(mp4Robust.Short.IsRobust && mp4Robust.Short.NextMove.Id == "ARMOR_MOVE", "4P robust younger enters ARMOR_MOVE after swap.");
+        await mp4Robust.Short.PerformMove();
+        Assert(mp4Robust.Tall.Creature.GetPower<PlatingPower>()?.Amount == 14 && mp4Robust.Short.Creature.GetPower<PlatingPower>()?.Amount == 14,
+            $"4P robust ARMOR_MOVE grants calibrated 14 Plating (floor(3 * 4.8)), got {mp4Robust.Tall.Creature.GetPower<PlatingPower>()?.Amount}/{mp4Robust.Short.Creature.GetPower<PlatingPower>()?.Amount}.");
     }
     private static async Task CheckDeathsAndStun()
     {

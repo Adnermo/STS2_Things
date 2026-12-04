@@ -1,3 +1,4 @@
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -10,10 +11,14 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
 using STS2_Things.Platform;
+using STS2_Things.Powers;
 
 namespace STS2_Things.Cards;
 
-/// <summary>A removable status that feeds only living leeches if left in hand.</summary>
+/// <summary>
+/// A removable status that grants living Sanguine Leeches Regen and afflicts ONLY its holder with
+/// <see cref="ThingsLeechTaintPower"/> (Blood Taint) if left in hand at Turn End.
+/// </summary>
 public sealed class ThingsLeechParasite : ThingsCardModel
 {
     public const int FeedAmount = 2;
@@ -23,9 +28,9 @@ public sealed class ThingsLeechParasite : ThingsCardModel
     protected override string? CustomPortraitPath => "res://images/cards/things_leech_parasite.png";
     public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];
     protected override IEnumerable<DynamicVar> CanonicalVars =>
-        [new PowerVar<RegenPower>(FeedAmount), new PowerVar<StrengthPower>(FeedAmount)];
+        [new PowerVar<RegenPower>(FeedAmount), new PowerVar<ThingsLeechTaintPower>(FeedAmount)];
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        [HoverTipFactory.FromPower<RegenPower>(), HoverTipFactory.FromPower<StrengthPower>()];
+        [HoverTipFactory.FromPower<RegenPower>(), HoverTipFactory.FromPower<ThingsLeechTaintPower>()];
     public override bool HasTurnEndInHandEffect => true;
     public Creature? OwnerLeech { get; private set; }
     public bool SuppressReinfestOnExhaust { get; set; }
@@ -51,9 +56,15 @@ public sealed class ThingsLeechParasite : ThingsCardModel
         // Hand here would suppress the effect in an actual turn-end sequence.
         if (Owner.Creature.IsDead || CombatState == null)
             return;
+        Creature[] livingLeeches = CombatState.Enemies
+            .Where(c => c.IsAlive && c.Monster is ThingsSanguineLeech)
+            .ToArray();
+        if (livingLeeches.Length == 0)
+            return;
+
         bool isExtendedParty = MultiplayerCompat.IsExtendedParty(CombatState);
         int roundNumber = CombatState.RoundNumber;
-        foreach (var leech in CombatState.Enemies.Where(c => c.IsAlive && c.Monster is ThingsSanguineLeech).ToArray())
+        foreach (var leech in livingLeeches)
         {
             if (isExtendedParty &&
                 leech.Monster is ThingsSanguineLeech sanguineLeech &&
@@ -74,9 +85,16 @@ public sealed class ThingsLeechParasite : ThingsCardModel
                 if (multiplier > 0) regeneration = decimal.Ceiling(regeneration / multiplier * 1_000_000m) / 1_000_000m;
             }
             await PowerCmd.Apply<RegenPower>(choiceContext, leech, regeneration, Owner.Creature, this);
-            if (leech.IsAlive)
-                await PowerCmd.Apply<StrengthPower>(choiceContext, leech,
-                    DynamicVars["StrengthPower"].BaseValue, Owner.Creature, this);
+        }
+
+        if (Owner.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        {
+            await PowerCmd.Apply<ThingsLeechTaintPower>(
+                choiceContext,
+                Owner.Creature,
+                DynamicVars["ThingsLeechTaintPower"].BaseValue,
+                null,
+                this);
         }
     }
 }

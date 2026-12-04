@@ -45,11 +45,20 @@ public partial class NThingsSettingsSubmenu : NSubmenu
 
     private readonly List<NSettingsTab> _tabs = new();
     private readonly List<VBoxContainer> _tabPanels = new();
-    private readonly List<Action> _refreshActions = new();
+    private readonly List<Action>[] _tabRefreshActions = [[], [], [], []];
+    private readonly bool[] _tabBuilt = new bool[4];
+    private readonly bool[] _tabDirty = [true, true, true, true];
     private readonly List<SubViewport> _cardViewports = new();
     private readonly List<NCard> _pooledCards = new();
     private readonly List<Control> _hoverTipOwners = new();
     private readonly List<NSelectionReticle> _reticles = new();
+    private int _buildingTabIndex = -1;
+    private bool _needsRefreshOnShown = true;
+
+    private List<Action> _refreshActions =>
+        _buildingTabIndex >= 0 && _buildingTabIndex < _tabRefreshActions.Length
+            ? _tabRefreshActions[_buildingTabIndex]
+            : _tabRefreshActions[0];
 
     private NScrollableContainer _scrollContainer = null!;
     private NScrollbar _scrollbar = null!;
@@ -283,10 +292,9 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         // Match vanilla settings_screen.tscn sibling order: ScrollContainer (FullRect, MouseFilter.Pass)
         // must sit behind HeaderBar and TabBar so it never steals hover/click events from ThingsTab0..3.
         BuildScrollArea();
-        BuildTab0General();
-        BuildTab1Encounters();
-        BuildTab2Items();
-        BuildTab3Events();
+        // Build only Tab 0 up front; Tabs 1..3 (boss emblems, potions/relics, 63 event banners)
+        // are built lazily on first visit to keep initial open responsive.
+        EnsureTabBuilt(0);
         BuildHeader();
         BuildTabBar();
         BuildBackButton();
@@ -296,8 +304,12 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         ConnectSignals();
 
         ProcessMode = Visible ? ProcessModeEnum.Inherit : ProcessModeEnum.Disabled;
-        SwitchTab(0);
-        RefreshAll();
+        if (Visible)
+        {
+            SwitchTab(0, refreshIfDirty: false);
+            RefreshAll();
+            _needsRefreshOnShown = false;
+        }
     }
 
     public override void OnSubmenuOpened()
@@ -305,8 +317,9 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         base.OnSubmenuOpened();
         ProcessMode = ProcessModeEnum.Inherit;
         SubscribeConfig();
-        SwitchTab(0, force: true);
+        SwitchTab(0, force: true, refreshIfDirty: false);
         RefreshAll();
+        _needsRefreshOnShown = false;
     }
 
     protected override void OnSubmenuShown()
@@ -315,7 +328,11 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         ProcessMode = ProcessModeEnum.Inherit;
         SubscribeConfig();
         SetCardViewportsActive(true);
-        RefreshAll();
+        if (_needsRefreshOnShown)
+        {
+            RefreshAll();
+            _needsRefreshOnShown = false;
+        }
     }
 
     protected override void OnSubmenuHidden()
@@ -326,6 +343,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         ClearAllHoverTips();
         ClearAllReticles();
         SetCardViewportsActive(false);
+        _needsRefreshOnShown = true;
         ProcessMode = ProcessModeEnum.Disabled;
     }
 
@@ -338,6 +356,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         ClearAllReticles();
         SetCardViewportsActive(false);
         ThingsModConfig.Save();
+        _needsRefreshOnShown = true;
         ProcessMode = ProcessModeEnum.Disabled;
     }
 
@@ -403,17 +422,9 @@ public partial class NThingsSettingsSubmenu : NSubmenu
 
         RefreshMpBanner();
 
-        foreach (Action refresh in _refreshActions)
-        {
-            try
-            {
-                refresh();
-            }
-            catch (Exception ex)
-            {
-                Log.Warn($"STS2_Things: settings UI refresh skipped one item: {ex.Message}");
-            }
-        }
+        Array.Fill(_tabDirty, true);
+        if (_activeTabIndex >= 0 && _activeTabIndex < _tabRefreshActions.Length)
+            RefreshTab(_activeTabIndex);
 
         if (_resetAllButton != null)
         {
@@ -433,6 +444,59 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 ThingsConfigUiHelpers.DismissPinnedHoverTip();
             RefreshActiveTabScrollLayout();
         }
+    }
+
+    private void EnsureTabBuilt(int index)
+    {
+        if (index < 0 || index >= _tabBuilt.Length || _tabBuilt[index])
+            return;
+
+        _tabBuilt[index] = true;
+        _tabDirty[index] = true;
+        int previous = _buildingTabIndex;
+        _buildingTabIndex = index;
+        try
+        {
+            switch (index)
+            {
+                case 0:
+                    BuildTab0General();
+                    break;
+                case 1:
+                    BuildTab1Encounters();
+                    break;
+                case 2:
+                    BuildTab2Items();
+                    break;
+                case 3:
+                    BuildTab3Events();
+                    break;
+            }
+        }
+        finally
+        {
+            _buildingTabIndex = previous;
+        }
+    }
+
+    private void RefreshTab(int index)
+    {
+        if (index < 0 || index >= _tabRefreshActions.Length || !_tabBuilt[index])
+            return;
+
+        foreach (Action refresh in _tabRefreshActions[index])
+        {
+            try
+            {
+                refresh();
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"STS2_Things: settings UI refresh skipped one item: {ex.Message}");
+            }
+        }
+
+        _tabDirty[index] = false;
     }
 
     private void RefreshActiveTabScrollLayout()
@@ -836,12 +900,16 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         AddChild(_tuningPopup);
     }
 
-    private void SwitchTab(int index, bool force = false)
+    private void SwitchTab(int index, bool force = false, bool refreshIfDirty = true)
     {
         if (index < 0 || index >= _tabPanels.Count)
             return;
         if (!force && index == _activeTabIndex)
             return;
+
+        EnsureTabBuilt(index);
+        if (refreshIfDirty && _tabDirty[index])
+            RefreshTab(index);
 
         ClearAllHoverTips();
         ClearAllReticles();
@@ -949,6 +1017,15 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 "STS2_THINGS-FEATURE_GUARANTEED_DEPTHS_ENABLED.hover.desc",
                 "开启后，第二幕固定为「深处」，不再与「蜂巢」随机抽取。新开局生效。",
                 "Act 2 is always The Depths instead of rolling against The Hive. Applies to new runs."
+            ),
+            (
+                ThingsModConfig.FeatureGuaranteedJourneyEnabled,
+                "STS2_THINGS-FEATURE_GUARANTEED_JOURNEY_ENABLED.title",
+                "必定遇到征程（第三幕）",
+                "Guaranteed Act 3: The Journey",
+                "STS2_THINGS-FEATURE_GUARANTEED_JOURNEY_ENABLED.hover.desc",
+                "开启后，第三幕固定为「征程」，不再与「荣耀」随机抽取。新开局生效。",
+                "Act 3 is always The Journey instead of rolling against Glory. Applies to new runs."
             ),
             (
                 ThingsModConfig.BossOnlyModBosses,
@@ -1894,7 +1971,15 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             ? (zh
                 ? "\n说明：此 Boss 可同时在巢穴与深处出现；若同时强制了深处专属 Boss，深处将优先出现深处 Boss。"
                 : "\nNote: Appears in both The Hive and The Depths. If a Depths-exclusive boss is also forced, that boss takes precedence in The Depths.")
-            : "";
+            : item.ForcedKey == ThingsModConfig.BossImaginationBeastForced
+                ? (zh
+                    ? "\n说明：镇守「征程」长廊线尽头的终局 Boss。"
+                    : "\nNote: Guards the end of the Corridor line in The Journey.")
+                : item.ForcedKey == ThingsModConfig.BossSunAndMoonForced
+                    ? (zh
+                        ? "\n说明：镇守「征程」铁道线尽头的终局 Boss。"
+                        : "\nNote: Guards the end of the Railway line in The Journey.")
+                    : "";
 
         string statusLine = forced
             ? (zh ? "[gold]必定遭遇[/gold]" : "[gold]Forced[/gold]")
@@ -2608,6 +2693,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             Alignment = BoxContainer.AlignmentMode.Center,
             MouseFilter = MouseFilterEnum.Ignore,
         };
+        poolRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 4);
         vbox.AddChild(poolRow);
 
         PanelContainer poolPill = ThingsConfigUiHelpers.CreateBadgePill(
@@ -2617,6 +2703,18 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             11,
             out _);
         poolRow.AddChild(poolPill);
+
+        PanelContainer? coopPill = null;
+        if (item.IsCoopOnly)
+        {
+            coopPill = ThingsConfigUiHelpers.CreateBadgePill(
+                ThingsConfigUiHelpers.Loc("THINGS_CFG_TAG_COOP", "多人", "Co-op"),
+                new Color(0.09f, 0.23f, 0.38f, 0.94f),
+                StsColors.blue,
+                11,
+                out _);
+            poolRow.AddChild(coopPill);
+        }
 
         // Upper-right overlay OFF pill when extinguished.
         PanelContainer offPill = ThingsConfigUiHelpers.CreateBadgePill(
@@ -2646,7 +2744,10 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             bool active = masterOn && itemOn;
 
             nameLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, active ? StsColors.cream : MutedText);
-            poolPill.Modulate = active ? Colors.White : new Color(0.65f, 0.67f, 0.72f, 0.72f);
+            Color pillMod = active ? Colors.White : new Color(0.65f, 0.67f, 0.72f, 0.72f);
+            poolPill.Modulate = pillMod;
+            if (coopPill != null)
+                coopPill.Modulate = pillMod;
             offPill.Visible = !active;
 
             if (nPotion != null && GodotObject.IsInstanceValid(nPotion) && nPotion.IsNodeReady())

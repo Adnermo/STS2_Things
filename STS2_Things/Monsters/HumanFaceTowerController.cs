@@ -45,6 +45,9 @@ public sealed class HumanFaceTowerController
     private bool _rotatedDuringMovesThisRound;
     private bool _emergencyStunPending;
     private bool _stunnedTurnJustPerformed;
+    private bool _deferringComboPassiveStrength;
+    private decimal _deferredComboPassiveStrength;
+    private Creature? _deferredComboPassiveStrengthSource;
 
     private HumanFaceTowerController()
     {
@@ -70,11 +73,49 @@ public sealed class HumanFaceTowerController
     public bool ShouldUseComboRotateOnTurn2 =>
         LivingCount is >= 2 and < 4;
 
-    public int ShatterStrengthGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2);
-
-    public int ComboStrengthGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
+    public int ShatterStrengthGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
 
     public int FinalStandStrengthGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2);
+
+    internal void BeginComboMoveScope()
+    {
+        _deferringComboPassiveStrength = true;
+        _deferredComboPassiveStrength = 0m;
+        _deferredComboPassiveStrengthSource = null;
+    }
+
+    internal async Task EndComboMoveScopeAndFlushDeferredStrengthAsync(PlayerChoiceContext choiceContext)
+    {
+        decimal pending = _deferredComboPassiveStrength;
+        Creature? source = _deferredComboPassiveStrengthSource;
+        _deferringComboPassiveStrength = false;
+        _deferredComboPassiveStrength = 0m;
+        _deferredComboPassiveStrengthSource = null;
+
+        if (pending > 0m && !CombatManager.Instance.IsOverOrEnding && LivingCount > 0)
+        {
+            Creature? applier = source is { IsAlive: true } ? source : PrimaryLivingFace?.Creature;
+            await ApplyStrengthToAllLivingFacesAsync(choiceContext, pending, applier);
+        }
+    }
+
+    public async Task ApplyPassiveStrengthToAllLivingFacesAsync(
+        PlayerChoiceContext choiceContext,
+        decimal amount,
+        Creature? applier)
+    {
+        if (amount <= 0m || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        if (_deferringComboPassiveStrength)
+        {
+            _deferredComboPassiveStrength += amount;
+            _deferredComboPassiveStrengthSource ??= applier;
+            return;
+        }
+
+        await ApplyStrengthToAllLivingFacesAsync(choiceContext, amount, applier);
+    }
 
     public async Task ApplyStrengthToAllLivingFacesAsync(
         PlayerChoiceContext choiceContext,
@@ -310,12 +351,6 @@ public sealed class HumanFaceTowerController
         {
             await next.ExecuteComboFollowUpAsync(targets);
         }
-
-        if (!CombatManager.Instance.IsOverOrEnding && LivingCount > 0)
-        {
-            Creature? source = ActiveFace is { Creature.IsAlive: true } ? ActiveFace.Creature : PrimaryLivingFace?.Creature;
-            await ApplyStrengthToAllLivingFacesAsync(new ThrowingPlayerChoiceContext(), ComboStrengthGain, source);
-        }
     }
 
     public async Task ExecuteFullCycleClimaxAsync(
@@ -452,6 +487,7 @@ public sealed class HumanFaceTowerController
         previous?.OnRotatedAway();
         if (previous != null && previous.IsRegisteredInCombat)
         {
+            previous.ResetStateMachineToHiddenAfterRotation();
             Sts2VersionSeam.SetTowerFaceNodeActive(previous.Creature, false);
         }
 

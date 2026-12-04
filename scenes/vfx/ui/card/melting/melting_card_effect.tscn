@@ -1,0 +1,403 @@
+[gd_scene load_steps=33 format=3]
+
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/aflame/aflame_smoke_wisp.png" id="1_smoke_tex"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/common_glow_speck.png" id="2_speck_tex"]
+[ext_resource type="Material" path="res://materials/vfx/ui/card/silk/native/vfx_speck_glow_white.tres" id="3_ash_mat"]
+
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_ember_add"]
+blend_mode = 1
+
+[sub_resource type="Curve" id="Curve_smoke_scale"]
+_data = [Vector2(0, 0.34), 0.0, 1.25, 0, 0, Vector2(0.45, 0.82), 0.72, 0.72, 0, 0, Vector2(1, 1.32), 0.35, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_smoke_scale"]
+curve = SubResource("Curve_smoke_scale")
+
+[sub_resource type="Gradient" id="Gradient_smoke"]
+offsets = PackedFloat32Array(0, 0.18, 0.58, 1)
+colors = PackedColorArray(0.24, 0.18, 0.16, 0, 0.22, 0.19, 0.20, 0.52, 0.24, 0.22, 0.24, 0.32, 0.16, 0.16, 0.18, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_smoke"]
+gradient = SubResource("Gradient_smoke")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_smoke"]
+resource_local_to_scene = true
+lifetime_randomness = 0.42
+particle_flag_disable_z = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 38.0
+emission_ring_inner_radius = 24.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(0.08, -1, 0)
+spread = 24.0
+initial_velocity_min = 18.0
+initial_velocity_max = 42.0
+angular_velocity_min = -28.0
+angular_velocity_max = 28.0
+gravity = Vector3(6, -42, 0)
+scale_min = 0.22
+scale_max = 0.46
+scale_curve = SubResource("CurveTexture_smoke_scale")
+color_ramp = SubResource("GradientTexture1D_smoke")
+turbulence_enabled = true
+turbulence_noise_strength = 3.2
+turbulence_noise_scale = 5.6
+turbulence_noise_speed = Vector3(0.16, 0.28, 0.08)
+turbulence_influence_min = 0.24
+turbulence_influence_max = 0.52
+
+[sub_resource type="Curve" id="Curve_ember_scale"]
+_data = [Vector2(0, 0.45), 0.0, 2.8, 0, 0, Vector2(0.24, 1.0), 0.0, 0.0, 0, 0, Vector2(0.74, 0.65), -0.9, -0.9, 0, 0, Vector2(1, 0.12), -1.8, 0.0, 0, 0]
+point_count = 4
+
+[sub_resource type="CurveTexture" id="CurveTexture_ember_scale"]
+curve = SubResource("Curve_ember_scale")
+
+[sub_resource type="Gradient" id="Gradient_ember"]
+offsets = PackedFloat32Array(0, 0.24, 0.68, 1)
+colors = PackedColorArray(1, 0.95, 0.68, 0.96, 1, 0.52, 0.10, 0.92, 0.78, 0.16, 0.02, 0.55, 0.35, 0.04, 0.01, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_ember"]
+gradient = SubResource("Gradient_ember")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_ember"]
+resource_local_to_scene = true
+lifetime_randomness = 0.5
+particle_flag_disable_z = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 40.0
+emission_ring_inner_radius = 28.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(0.06, -1, 0)
+spread = 38.0
+initial_velocity_min = 24.0
+initial_velocity_max = 66.0
+gravity = Vector3(8, -62, 0)
+damping_min = 6.0
+damping_max = 18.0
+scale_min = 0.038
+scale_max = 0.082
+scale_curve = SubResource("CurveTexture_ember_scale")
+color_ramp = SubResource("GradientTexture1D_ember")
+turbulence_enabled = true
+turbulence_noise_strength = 5.4
+turbulence_noise_scale = 7.4
+turbulence_noise_speed = Vector3(0.24, 0.42, 0.1)
+turbulence_influence_min = 0.36
+turbulence_influence_max = 0.68
+
+[sub_resource type="Curve" id="Curve_ash_scale_x"]
+_limits = [0.0, 2.0, 0.0, 1.0]
+_data = [Vector2(0, 0.85), 0.0, 1.5, 0, 0, Vector2(0.3, 1.45), 0.0, 0.0, 0, 0, Vector2(1, 0.45), -1.4, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="Curve" id="Curve_ash_scale_y"]
+_limits = [0.0, 2.0, 0.0, 1.0]
+_data = [Vector2(0, 0.42), 0.0, 0.6, 0, 0, Vector2(0.45, 0.62), 0.0, 0.0, 0, 0, Vector2(1, 0.20), -0.8, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="Curve" id="Curve_ash_scale_z"]
+_limits = [0.0, 2.0, 0.0, 1.0]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="CurveXYZTexture" id="CurveXYZTexture_ash_scale"]
+curve_x = SubResource("Curve_ash_scale_x")
+curve_y = SubResource("Curve_ash_scale_y")
+curve_z = SubResource("Curve_ash_scale_z")
+
+[sub_resource type="Gradient" id="Gradient_ash"]
+offsets = PackedFloat32Array(0, 0.14, 0.65, 1)
+colors = PackedColorArray(0.32, 0.22, 0.18, 0, 0.18, 0.16, 0.17, 0.84, 0.34, 0.32, 0.32, 0.62, 0.24, 0.23, 0.24, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_ash"]
+gradient = SubResource("Gradient_ash")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_ash"]
+resource_local_to_scene = true
+lifetime_randomness = 0.48
+particle_flag_disable_z = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 42.0
+emission_ring_inner_radius = 28.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(0.12, -1, 0)
+spread = 54.0
+initial_velocity_min = 16.0
+initial_velocity_max = 46.0
+angular_velocity_min = -180.0
+angular_velocity_max = 180.0
+gravity = Vector3(10, -28, 0)
+damping_min = 4.0
+damping_max = 14.0
+scale_min = 0.044
+scale_max = 0.092
+scale_curve = SubResource("CurveXYZTexture_ash_scale")
+color_ramp = SubResource("GradientTexture1D_ash")
+turbulence_enabled = true
+turbulence_noise_strength = 6.2
+turbulence_noise_scale = 6.4
+turbulence_noise_speed = Vector3(0.22, 0.34, 0.1)
+turbulence_influence_min = 0.38
+turbulence_influence_max = 0.72
+
+[sub_resource type="Gradient" id="Gradient_burst_ash"]
+offsets = PackedFloat32Array(0, 0.16, 0.46, 0.78, 1)
+colors = PackedColorArray(1, 0.62, 0.16, 0.94, 0.56, 0.24, 0.12, 0.90, 0.20, 0.18, 0.19, 0.84, 0.34, 0.32, 0.33, 0.58, 0.24, 0.23, 0.24, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_burst_ash"]
+gradient = SubResource("Gradient_burst_ash")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_burst_ash"]
+resource_local_to_scene = true
+lifetime_randomness = 0.45
+particle_flag_disable_z = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 128.0
+emission_ring_inner_radius = 42.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(0.08, -1, 0)
+spread = 68.0
+initial_velocity_min = 24.0
+initial_velocity_max = 86.0
+angular_velocity_min = -240.0
+angular_velocity_max = 240.0
+gravity = Vector3(14, -46, 0)
+damping_min = 8.0
+damping_max = 22.0
+scale_min = 0.036
+scale_max = 0.084
+scale_curve = SubResource("CurveXYZTexture_ash_scale")
+color_ramp = SubResource("GradientTexture1D_burst_ash")
+turbulence_enabled = true
+turbulence_noise_strength = 7.4
+turbulence_noise_scale = 6.0
+turbulence_noise_speed = Vector3(0.28, 0.46, 0.12)
+turbulence_influence_min = 0.42
+turbulence_influence_max = 0.78
+
+[sub_resource type="Gradient" id="Gradient_quench_smoke"]
+offsets = PackedFloat32Array(0, 0.22, 0.68, 1)
+colors = PackedColorArray(0.68, 0.66, 0.68, 0, 0.56, 0.55, 0.58, 0.46, 0.42, 0.42, 0.46, 0.24, 0.32, 0.32, 0.36, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_quench_smoke"]
+gradient = SubResource("Gradient_quench_smoke")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_quench_smoke"]
+resource_local_to_scene = true
+lifetime_randomness = 0.35
+particle_flag_disable_z = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 52.0
+emission_ring_inner_radius = 24.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(0.04, -1, 0)
+spread = 46.0
+initial_velocity_min = 20.0
+initial_velocity_max = 56.0
+angular_velocity_min = -36.0
+angular_velocity_max = 36.0
+gravity = Vector3(4, -48, 0)
+damping_min = 12.0
+damping_max = 26.0
+scale_min = 0.20
+scale_max = 0.44
+scale_curve = SubResource("CurveTexture_smoke_scale")
+color_ramp = SubResource("GradientTexture1D_quench_smoke")
+turbulence_enabled = true
+turbulence_noise_strength = 3.6
+turbulence_noise_scale = 5.2
+turbulence_noise_speed = Vector3(0.18, 0.30, 0.08)
+turbulence_influence_min = 0.25
+turbulence_influence_max = 0.52
+
+[sub_resource type="Animation" id="Anim_Reset"]
+resource_name = "RESET"
+length = 0.001
+tracks/0/type = "value"
+tracks/0/path = NodePath("SmokeWisps:emitting")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("EmberSparks:emitting")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("CharAshFlakes:emitting")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("BurnAwayAshBurst:emitting")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("QuenchSmokePuff:emitting")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/5/type = "value"
+tracks/5/path = NodePath(".:modulate")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Color(1, 1, 1, 1)]}
+
+[sub_resource type="Animation" id="Anim_Apply"]
+resource_name = "apply"
+length = 0.48
+tracks/0/type = "value"
+tracks/0/path = NodePath("SmokeWisps:emitting")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("EmberSparks:emitting")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("CharAshFlakes:emitting")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("BurnAwayAshBurst:emitting")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("QuenchSmokePuff:emitting")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/5/type = "value"
+tracks/5/path = NodePath(".:modulate")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0, 0.14, 0.48), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 0.35), Color(1, 1, 1, 1), Color(1, 1, 1, 1)]}
+
+[sub_resource type="Animation" id="Anim_Stabilize"]
+resource_name = "stabilize"
+length = 0.65
+tracks/0/type = "value"
+tracks/0/path = NodePath("SmokeWisps:emitting")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.12), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("EmberSparks:emitting")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("CharAshFlakes:emitting")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("BurnAwayAshBurst:emitting")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("QuenchSmokePuff:emitting")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/5/type = "value"
+tracks/5/path = NodePath(".:modulate")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0, 0.42, 0.65), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(0.92, 0.94, 0.98, 0.82), Color(0.84, 0.86, 0.90, 0)]}
+
+[sub_resource type="Animation" id="Anim_MeltAway"]
+resource_name = "melt_away"
+length = 1.45
+tracks/0/type = "value"
+tracks/0/path = NodePath("SmokeWisps:emitting")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.92), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("EmberSparks:emitting")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.86), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("CharAshFlakes:emitting")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.90), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("BurnAwayAshBurst:emitting")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0, 0.04), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [false, true]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("QuenchSmokePuff:emitting")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/5/type = "value"
+tracks/5/path = NodePath(".:modulate")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0, 1.15, 1.45), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(1, 1, 1, 0.92), Color(1, 1, 1, 0)]}
+
+[sub_resource type="AnimationLibrary" id="AnimLib_MeltingParticles"]
+_data = {&"RESET": SubResource("Anim_Reset"), &"apply": SubResource("Anim_Apply"), &"melt_away": SubResource("Anim_MeltAway"), &"stabilize": SubResource("Anim_Stabilize")}
+
+[node name="MeltingBurnParticles" type="Control"]
+layout_mode = 3
+anchors_preset = 0
+mouse_filter = 2
+
+[node name="SmokeWisps" type="GPUParticles2D" parent="."]
+emitting = true
+amount = 14
+texture = ExtResource("1_smoke_tex")
+lifetime = 1.65
+preprocess = 0.55
+fixed_fps = 60
+visibility_rect = Rect2(-260, -340, 520, 680)
+process_material = SubResource("ParticleProcessMaterial_smoke")
+
+[node name="CharAshFlakes" type="GPUParticles2D" parent="."]
+material = ExtResource("3_ash_mat")
+emitting = true
+amount = 16
+texture = ExtResource("2_speck_tex")
+lifetime = 1.45
+preprocess = 0.45
+fixed_fps = 60
+visibility_rect = Rect2(-260, -340, 520, 680)
+process_material = SubResource("ParticleProcessMaterial_ash")
+
+[node name="EmberSparks" type="GPUParticles2D" parent="."]
+material = SubResource("CanvasItemMaterial_ember_add")
+emitting = true
+amount = 18
+texture = ExtResource("2_speck_tex")
+lifetime = 1.15
+preprocess = 0.4
+fixed_fps = 60
+visibility_rect = Rect2(-260, -340, 520, 680)
+process_material = SubResource("ParticleProcessMaterial_ember")
+
+[node name="BurnAwayAshBurst" type="GPUParticles2D" parent="."]
+material = ExtResource("3_ash_mat")
+emitting = false
+amount = 34
+texture = ExtResource("2_speck_tex")
+lifetime = 1.25
+one_shot = true
+explosiveness = 0.25
+fixed_fps = 60
+visibility_rect = Rect2(-280, -360, 560, 720)
+process_material = SubResource("ParticleProcessMaterial_burst_ash")
+
+[node name="QuenchSmokePuff" type="GPUParticles2D" parent="."]
+emitting = false
+amount = 10
+texture = ExtResource("1_smoke_tex")
+lifetime = 0.62
+one_shot = true
+explosiveness = 0.85
+fixed_fps = 60
+visibility_rect = Rect2(-240, -300, 480, 600)
+process_material = SubResource("ParticleProcessMaterial_quench_smoke")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+process_mode = 3
+libraries = {&"": SubResource("AnimLib_MeltingParticles")}
+autoplay = "apply"

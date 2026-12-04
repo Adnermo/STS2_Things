@@ -127,6 +127,9 @@ internal static class MonsterEncounterCatalog
     {
         _overgrowthEncounterCandidates ??=
         [
+            (ThingsModConfig.EncounterHangingWormsWeakEnabled, ModelDb.Encounter<ThingsHangingWormsWeak>()),
+            (ThingsModConfig.EncounterHangingCocoonWeakEnabled, ModelDb.Encounter<ThingsHangingCocoonWeak>()),
+            (ThingsModConfig.EncounterBloodwingMothNormalEnabled, ModelDb.Encounter<ThingsBloodwingMothNormal>()),
             (ThingsModConfig.BossOriginFogmogEnabled, ModelDb.Encounter<ThingsOriginFogmogBossEncounter>()),
             (ThingsModConfig.BossScaleBeetleEnabled, ModelDb.Encounter<ThingsScaleBeetleBossEncounter>()),
         ];

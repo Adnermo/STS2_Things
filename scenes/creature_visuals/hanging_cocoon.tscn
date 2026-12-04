@@ -1,0 +1,43 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NHangingCreatureVisuals.cs" id="1"]
+[ext_resource type="SpineSkeletonDataResource" path="res://STS2_Things/animations/monsters/hanging_cocoon/hanging_cocoon_skel_data.tres" id="2"]
+
+[node name="HangingCocoon" type="Node2D"]
+script = ExtResource("1")
+BaseSpineScale = Vector2(0.27, 0.27)
+DefaultHangHeight = 466.0
+BestiaryCenterOffsetY = 310.0
+
+[node name="Visuals" type="SpineSprite" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -466)
+scale = Vector2(0.27, 0.27)
+skeleton_data_res = ExtResource("2")
+preview_skin = "default"
+preview_animation = "idle_loop"
+preview_frame = false
+
+[node name="Bounds" type="Control" parent="."]
+unique_name_in_owner = true
+offset_left = -105.0
+offset_top = -466.0
+offset_right = 105.0
+offset_bottom = -176.0
+mouse_filter = 2
+
+[node name="CenterPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -320)
+
+[node name="IntentPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -514)
+
+[node name="OrbPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(0, -436)
+
+[node name="TalkPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(-120, -340)

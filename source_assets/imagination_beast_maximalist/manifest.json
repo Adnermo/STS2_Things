@@ -1,0 +1,25 @@
+{
+  "style": "maximalist",
+  "theme": "Gothic Stained-Glass × Illuminated Manuscript × Victorian Cabinet of Curiosities (哥特彩窗 × 奇珍柜泥金手抄本极繁)",
+  "generator": "image-generator (Antigravity built-in) + build_maximalist_assets.py",
+  "assets": {
+    "corridor": "images/rooms/imagination_beast/maximalist_corridor.png",
+    "corridor_flow": "images/rooms/imagination_beast/maximalist_corridor_flow.png",
+    "sky": "images/rooms/imagination_beast/maximalist_sky_panorama.png",
+    "sky_flow": "images/rooms/imagination_beast/maximalist_sky_flow.png",
+    "spine_skin": "STS2_Things/animations/monsters/imagination_beast/imagination_beast_maximalist.png",
+    "theatre_motion_props": [
+      "images/vfx/imagination_beast/maximalist/maximalist_rose_halo.png",
+      "images/vfx/imagination_beast/maximalist/maximalist_butterfly.png",
+      "images/vfx/imagination_beast/maximalist/maximalist_astrolabe.png",
+      "images/vfx/imagination_beast/maximalist/maximalist_alchemy_phial.png",
+      "images/vfx/imagination_beast/maximalist/maximalist_gilded_slash.png",
+      "images/vfx/imagination_beast/maximalist/maximalist_illuminated_crest.png"
+    ],
+    "power_icons": [
+      "images/powers/things_maximalism_power.png",
+      "images/powers/things_maximalism_power_packed.png",
+      "images/atlases/power_atlas.sprites/things_maximalism_power.tres"
+    ]
+  }
+}

@@ -1,0 +1,98 @@
+{
+  "stem_hook": {
+    "x": 229,
+    "y": 44,
+    "w": 456,
+    "h": 170
+  },
+  "stem_neck": {
+    "x": 524,
+    "y": 137,
+    "w": 177,
+    "h": 339
+  },
+  "cocoon_silk_front": {
+    "x": 162,
+    "y": 256,
+    "w": 573,
+    "h": 892
+  },
+  "cocoon_interior": {
+    "x": 204,
+    "y": 393,
+    "w": 477,
+    "h": 725
+  },
+  "web_strands_lower": {
+    "x": 236,
+    "y": 743,
+    "w": 367,
+    "h": 342
+  },
+  "inner_eyes_upper": {
+    "x": 244,
+    "y": 437,
+    "w": 411,
+    "h": 133
+  },
+  "inner_eyes_upper_glow": {
+    "x": 246,
+    "y": 439,
+    "w": 411,
+    "h": 132
+  },
+  "lower_core_orb": {
+    "x": 323,
+    "y": 823,
+    "w": 206,
+    "h": 223
+  },
+  "lower_core_orb_glow": {
+    "x": 310,
+    "y": 812,
+    "w": 229,
+    "h": 239
+  },
+  "lower_side_eyes_l": {
+    "x": 249,
+    "y": 768,
+    "w": 158,
+    "h": 176
+  },
+  "lower_side_eyes_l_glow": {
+    "x": 236,
+    "y": 766,
+    "w": 175,
+    "h": 175
+  },
+  "lower_side_eyes_r": {
+    "x": 460,
+    "y": 894,
+    "w": 120,
+    "h": 180
+  },
+  "lower_side_eyes_r_glow": {
+    "x": 457,
+    "y": 894,
+    "w": 128,
+    "h": 190
+  },
+  "cocoon_harden": {
+    "x": 162,
+    "y": 256,
+    "w": 573,
+    "h": 892
+  },
+  "cocoon_harden_slit_glow": {
+    "x": 392,
+    "y": 449,
+    "w": 130,
+    "h": 91
+  },
+  "cocoon_dead_husk": {
+    "x": 31,
+    "y": 631,
+    "w": 838,
+    "h": 509
+  }
+}

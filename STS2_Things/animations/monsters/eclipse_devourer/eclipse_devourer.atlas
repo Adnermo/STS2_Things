@@ -1,0 +1,138 @@
+eclipse_devourer.png
+size: 2048,1536
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+wing_near_down
+  rotate: false
+  xy: 2, 2
+  size: 629, 517
+  orig: 629, 517
+  offset: 0, 0
+  index: -1
+fx_eclipse_slash
+  rotate: false
+  xy: 635, 2
+  size: 285, 509
+  orig: 285, 509
+  offset: 0, 0
+  index: -1
+wing_near_lower
+  rotate: false
+  xy: 924, 2
+  size: 423, 418
+  orig: 423, 418
+  offset: 0, 0
+  index: -1
+wing_far_down
+  rotate: false
+  xy: 1351, 2
+  size: 460, 394
+  orig: 460, 394
+  offset: 0, 0
+  index: -1
+wing_near_upper
+  rotate: false
+  xy: 2, 523
+  size: 406, 381
+  orig: 406, 381
+  offset: 0, 0
+  index: -1
+wing_far_lower
+  rotate: false
+  xy: 412, 523
+  size: 314, 374
+  orig: 314, 374
+  offset: 0, 0
+  index: -1
+tail_fan
+  rotate: false
+  xy: 730, 523
+  size: 393, 372
+  orig: 393, 372
+  offset: 0, 0
+  index: -1
+body_ribcage
+  rotate: false
+  xy: 1127, 523
+  size: 347, 362
+  orig: 347, 362
+  offset: 0, 0
+  index: -1
+fx_solar_bite
+  rotate: false
+  xy: 1478, 523
+  size: 312, 295
+  orig: 312, 295
+  offset: 0, 0
+  index: -1
+neck
+  rotate: false
+  xy: 2, 908
+  size: 279, 270
+  orig: 279, 270
+  offset: 0, 0
+  index: -1
+leg_near_lower
+  rotate: false
+  xy: 285, 908
+  size: 147, 253
+  orig: 147, 253
+  offset: 0, 0
+  index: -1
+wing_far_upper
+  rotate: false
+  xy: 436, 908
+  size: 234, 233
+  orig: 234, 233
+  offset: 0, 0
+  index: -1
+leg_near_upper
+  rotate: false
+  xy: 674, 908
+  size: 129, 227
+  orig: 129, 227
+  offset: 0, 0
+  index: -1
+leg_far_lower
+  rotate: false
+  xy: 807, 908
+  size: 191, 185
+  orig: 191, 185
+  offset: 0, 0
+  index: -1
+fx_corona_ring
+  rotate: false
+  xy: 1002, 908
+  size: 170, 166
+  orig: 170, 166
+  offset: 0, 0
+  index: -1
+head_upper
+  rotate: false
+  xy: 1176, 908
+  size: 176, 158
+  orig: 176, 158
+  offset: 0, 0
+  index: -1
+leg_far_upper
+  rotate: false
+  xy: 1356, 908
+  size: 111, 145
+  orig: 111, 145
+  offset: 0, 0
+  index: -1
+jaw_lower
+  rotate: false
+  xy: 1471, 908
+  size: 114, 108
+  orig: 114, 108
+  offset: 0, 0
+  index: -1
+eclipse_core
+  rotate: false
+  xy: 1589, 908
+  size: 96, 97
+  orig: 96, 97
+  offset: 0, 0
+  index: -1

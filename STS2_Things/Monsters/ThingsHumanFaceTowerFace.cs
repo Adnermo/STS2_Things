@@ -37,6 +37,8 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
     public const string MoveRouterId = "MOVE_ROUTER";
 
     private bool _deathHandled;
+    private MoveState? _hiddenMove;
+    private ConditionalBranchState? _moveRouter;
 
     public abstract int FaceSlotIndex { get; }
     public abstract string IdleAnimationName { get; }
@@ -51,7 +53,7 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
 
     public bool IsActiveFace => Controller == null || Controller.ActiveFace == this;
 
-    public int ClimaxDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 16) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public int ClimaxDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 15) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public string StoneAttackSfx => "event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_attack";
     public string StoneRoarSfx => "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_stone";
@@ -77,6 +79,24 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         Controller = null;
         AllowInternalPowerApplication = false;
         _deathHandled = false;
+        _hiddenMove = null;
+        _moveRouter = null;
+    }
+
+    internal void ResetStateMachineToHiddenAfterRotation()
+    {
+        if (!IsRegisteredInCombat || MoveStateMachine == null)
+            return;
+
+        if (_hiddenMove != null)
+        {
+            SetMoveImmediate(_hiddenMove, forceTransition: true);
+        }
+
+        if (_moveRouter != null)
+        {
+            MoveStateMachine.ForceCurrentState(_moveRouter);
+        }
     }
 
     internal void AttachController(HumanFaceTowerController controller)
@@ -191,10 +211,11 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
             comboRotateMoveId,
             ExecuteComboStarterAndRotateAsync,
             new SingleAttackIntent(() => ComboStarterDamage),
-            new NextFaceComboAttackIntent(this),
-            new BuffIntent());
+            new NextFaceComboAttackIntent(this));
 
         var router = new ConditionalBranchState(MoveRouterId);
+        _hiddenMove = hiddenMove;
+        _moveRouter = router;
         router.AddState(hiddenMove, () => !IsActiveFace);
         router.AddState(emergencyStunMove, () => Controller?.ConsumeEmergencyStunForMoveRoll(this) == true);
         router.AddState(turn1Move, () => (Controller?.StayTurnIndex ?? 0) == 0);
@@ -225,7 +246,7 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         int damage,
         bool strongShake = false)
     {
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
         float mix = animName == "bastion_rebolt_attack" ? 0f : 0.08f;
@@ -233,7 +254,7 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         SfxCmd.Play(StoneAttackSfx);
         await WaitForCombatBeatAsync(hitDelaySeconds);
 
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
         NGame.Instance?.ScreenShake(
@@ -254,7 +275,7 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         int damagePerHit,
         int hitCount)
     {
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
         float mix = animName == "bastion_rebolt_attack" ? 0f : 0.08f;
@@ -262,7 +283,7 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         SfxCmd.Play(StoneAttackSfx);
         await WaitForCombatBeatAsync(initialDelaySeconds);
 
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
         NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
@@ -277,6 +298,9 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
 
     private async Task ExecuteClimaxMoveAsync(IReadOnlyList<Creature> targets)
     {
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         if (Controller != null)
         {
             await Controller.ExecuteFullCycleClimaxAsync(this, targets, ClimaxDamage);
@@ -289,10 +313,24 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
 
     private async Task ExecuteComboStarterAndRotateAsync(IReadOnlyList<Creature> targets)
     {
-        await ExecuteStoneSingleAttackAsync(StarterAttackAnimName, 0.40f, ComboStarterDamage);
-        if (Creature.IsAlive && Controller != null && Controller.ActiveFace == this && !CombatManager.Instance.IsOverOrEnding)
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        Controller?.BeginComboMoveScope();
+        try
         {
-            await Controller.ExecuteComboRotationAndFollowUpAsync(this, targets);
+            await ExecuteStoneSingleAttackAsync(StarterAttackAnimName, 0.40f, ComboStarterDamage);
+            if (Creature.IsAlive && Controller != null && Controller.ActiveFace == this && !CombatManager.Instance.IsOverOrEnding)
+            {
+                await Controller.ExecuteComboRotationAndFollowUpAsync(this, targets);
+            }
+        }
+        finally
+        {
+            if (Controller != null)
+            {
+                await Controller.EndComboMoveScopeAndFlushDeferredStrengthAsync(new ThrowingPlayerChoiceContext());
+            }
         }
     }
 }

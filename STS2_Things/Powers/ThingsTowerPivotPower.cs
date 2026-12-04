@@ -18,7 +18,7 @@ namespace STS2_Things.Powers;
 /// <summary>
 /// Shared core mechanism power for 人面塔 (The Visage Tower): 【塔枢轮转】.
 /// Tracks the 2-turn stay countdown, 8-turn full-cycle resonance countdown (while all 4 faces live),
-/// shatter enrage (+2/+3 Strength to surviving faces), post-break rotational 2-hit combo scaling (+1/+2 Strength),
+/// shatter enrage (+1/+2 Strength to surviving faces), post-break rotational 2-hit combos,
 /// final-stand escalation (+2/+3 Strength every 2 turns), and complete damage immunity for rotated-away faces.
 /// </summary>
 public sealed class ThingsTowerPivotPower : ThingsPowerModel
@@ -34,8 +34,7 @@ public sealed class ThingsTowerPivotPower : ThingsPowerModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new IntVar("CycleRemaining", HumanFaceTowerController.FullCycleActiveTurns),
-        new IntVar("ShatterStrength", 2),
-        new IntVar("ComboStrength", 1),
+        new IntVar("ShatterStrength", 1),
         new IntVar("FinalStandStrength", 2),
         new StringVar("NextFace", string.Empty)
     ];
@@ -75,7 +74,6 @@ public sealed class ThingsTowerPivotPower : ThingsPowerModel
     {
         DynamicVars["CycleRemaining"].BaseValue = ctrl.TurnsUntilFullCycleClimax;
         DynamicVars["ShatterStrength"].BaseValue = ctrl.ShatterStrengthGain;
-        DynamicVars["ComboStrength"].BaseValue = ctrl.ComboStrengthGain;
         DynamicVars["FinalStandStrength"].BaseValue = ctrl.FinalStandStrengthGain;
         if (DynamicVars["NextFace"] is StringVar nextVar)
         {

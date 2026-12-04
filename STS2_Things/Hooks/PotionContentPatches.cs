@@ -5,26 +5,33 @@ using System.Reflection;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.PotionPools;
 using MegaCrit.Sts2.Core.Nodes.Screens.PotionLab;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
 using STS2_Things.Config;
+using STS2_Things.Core.Models;
 using STS2_Things.Potions;
 
 namespace STS2_Things.Hooks;
 
 /// <summary>
-/// 模组自制药水的可配置门控与职业药水池解锁补丁。
+/// 模组自制药水的可配置门控、多人限定过滤与职业药水池解锁补丁。
 ///
 /// 设计约束：
 ///   - 保持 <see cref="PotionPoolModel.AllPotions"/> 与 <see cref="ModelDb.AllPotions"/> 完整，
 ///     避免影响已有存档加载、<c>ModelIdSerializationCache</c>、确定性排序与药水图鉴条目；
-///   - 在共享池 <see cref="SharedPotionPool.GetUnlockedPotions"/> 过滤已禁用的自制药水；
+///   - 在 <see cref="PotionFactory.GetPotionOptions(Player)"/> 按 <c>player.RunState.Players.Count</c>
+///     过滤多人限定药水（覆盖战斗奖励、商店、事件、炼药、熵酿等全部常规生成路径及探针测试）；
+///   - 在共享池 <see cref="SharedPotionPool.GetUnlockedPotions"/> 过滤已禁用的自制药水，并在
+///     进行中的单人局同样排除多人限定药水（覆盖 6 个直接读取 <c>SharedPotionPool</c> 的原版事件）；
 ///   - 原版 5 个职业药水池的 <c>GetUnlockedPotions</c> 直接返回 <c>GenerateAllPotions()</c>、
 ///     绕过了 <see cref="PotionPoolModel.AllPotions"/> 中的 Mod 注入项，因此通过窄 Postfix
 ///     将已启用的本模组职业药水补回（并在图鉴加载期间无条件放行）；
-///   - 在药水实验室图鉴 <see cref="NPotionLab"/> 加载期间放行，使禁用药水在图鉴中仍保持已解锁可见。
+///   - 在药水实验室图鉴 <see cref="NPotionLab"/> 加载期间放行，使禁用与多人药水在图鉴中仍保持已解锁可见。
 /// </summary>
 public static class CustomPotionPoolPolicy
 {
@@ -57,6 +64,10 @@ public static class CustomPotionPoolPolicy
             [typeof(ThingsSovereignPolish)] = ThingsModConfig.PotionSovereignPolishEnabled,
             [typeof(ThingsStarlightQuench)] = ThingsModConfig.PotionStarlightQuenchEnabled,
             [typeof(ThingsStarforgeGrit)] = ThingsModConfig.PotionStarforgeGritEnabled,
+            [typeof(ThingsTetraCorePlasma)] = ThingsModConfig.PotionTetraCorePlasmaEnabled,
+            [typeof(ThingsClarifyingTonic)] = ThingsModConfig.PotionClarifyingTonicEnabled,
+            [typeof(ThingsVenomCatalyst)] = ThingsModConfig.PotionVenomCatalystEnabled,
+            [typeof(ThingsMerchantsRebate)] = ThingsModConfig.PotionMerchantsRebateEnabled,
         };
 
     internal static bool IsUnfilteredCatalogScope => _unfilteredCatalogDepth > 0;
@@ -72,19 +83,35 @@ public static class CustomPotionPoolPolicy
 
     public static bool AreAllConfigurablePotionsEnabled() => ThingsModConfig.AllCustomPotionsEnabled;
 
-    public static bool IsPotionAllowed(PotionModel? potion)
+    public static bool IsMultiplayerOnlyPotion(PotionModel? potion) =>
+        potion is ThingsPotionModel { IsMultiplayerOnly: true };
+
+    internal static bool IsCurrentRunSinglePlayer() =>
+        RunManager.Instance is { IsInProgress: true } runManager &&
+        runManager.DebugOnlyGetState() is { Players.Count: <= 1 };
+
+    public static bool IsPotionAllowed(PotionModel? potion) =>
+        IsPotionAllowed(potion, excludeMultiplayerOnly: false);
+
+    public static bool IsPotionAllowed(PotionModel? potion, bool excludeMultiplayerOnly)
     {
         if (potion is null)
             return true;
+        if (excludeMultiplayerOnly && IsMultiplayerOnlyPotion(potion))
+            return false;
         return !ConfigurablePotionKeys.TryGetValue(potion.GetType(), out string? configKey) ||
                ThingsModConfig.IsCustomPotionEnabled(configKey);
     }
 
-    public static IEnumerable<PotionModel> FilterUnlockedPotions(IEnumerable<PotionModel> source)
+    public static IEnumerable<PotionModel> FilterUnlockedPotions(
+        IEnumerable<PotionModel> source,
+        bool excludeMultiplayerOnly = false)
     {
-        if (source is null || IsUnfilteredCatalogScope || ThingsModConfig.AllCustomPotionsEnabled)
+        if (source is null || IsUnfilteredCatalogScope)
             return source!;
-        return source.Where(IsPotionAllowed).ToList();
+        if (ThingsModConfig.AllCustomPotionsEnabled && !excludeMultiplayerOnly)
+            return source;
+        return source.Where(potion => IsPotionAllowed(potion, excludeMultiplayerOnly)).ToList();
     }
 
     internal static IEnumerable<PotionModel> SyncCharacterPoolModPotions(
@@ -92,18 +119,19 @@ public static class CustomPotionPoolPolicy
         IEnumerable<PotionModel> source)
     {
         bool unfiltered = IsUnfilteredCatalogScope;
+        bool excludeMultiplayerOnly = !unfiltered && IsCurrentRunSinglePlayer();
         List<PotionModel> list = source is null
             ? []
-            : (unfiltered || ThingsModConfig.AllCustomPotionsEnabled
+            : (unfiltered || (ThingsModConfig.AllCustomPotionsEnabled && !excludeMultiplayerOnly)
                 ? source.ToList()
-                : source.Where(IsPotionAllowed).ToList());
+                : source.Where(potion => IsPotionAllowed(potion, excludeMultiplayerOnly)).ToList());
 
         HashSet<ModelId>? existingIds = null;
         foreach (PotionModel potion in pool.AllPotions)
         {
             if (potion.GetType().Assembly != ModAssembly)
                 continue;
-            if (!unfiltered && !IsPotionAllowed(potion))
+            if (!unfiltered && !IsPotionAllowed(potion, excludeMultiplayerOnly))
                 continue;
             existingIds ??= list.Select(item => item.Id).ToHashSet();
             if (existingIds.Add(potion.Id))
@@ -111,6 +139,27 @@ public static class CustomPotionPoolPolicy
         }
 
         return list;
+    }
+}
+
+[HarmonyPatch(
+    typeof(PotionFactory),
+    nameof(PotionFactory.GetPotionOptions),
+    typeof(Player))]
+internal static class PotionFactoryOptionsPatch
+{
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(Player? player, ref IEnumerable<PotionModel> __result)
+    {
+        if (__result is null || CustomPotionPoolPolicy.IsUnfilteredCatalogScope)
+            return;
+
+        if (player?.RunState is { Players.Count: > 1 })
+            return;
+
+        __result = __result
+            .Where(static potion => !CustomPotionPoolPolicy.IsMultiplayerOnlyPotion(potion))
+            .ToList();
     }
 }
 
@@ -123,9 +172,14 @@ internal static class SharedPotionPoolUnlockedPotionsPatch
     [HarmonyPriority(Priority.Last)]
     private static void Postfix(ref IEnumerable<PotionModel> __result)
     {
-        if (ThingsModConfig.AllCustomPotionsEnabled || CustomPotionPoolPolicy.IsUnfilteredCatalogScope)
+        if (CustomPotionPoolPolicy.IsUnfilteredCatalogScope)
             return;
-        __result = CustomPotionPoolPolicy.FilterUnlockedPotions(__result);
+
+        bool excludeMultiplayerOnly = CustomPotionPoolPolicy.IsCurrentRunSinglePlayer();
+        if (ThingsModConfig.AllCustomPotionsEnabled && !excludeMultiplayerOnly)
+            return;
+
+        __result = CustomPotionPoolPolicy.FilterUnlockedPotions(__result, excludeMultiplayerOnly);
     }
 }
 

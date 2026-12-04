@@ -4,17 +4,20 @@ using System.Runtime.Loader;
 using System.Text.Json;
 using Godot;
 using GodotFileAccess = Godot.FileAccess;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Extensions;
+using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
@@ -32,6 +35,7 @@ using MegaCrit.Sts2.Core.Models.PotionPools;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardLibrary;
 using MegaCrit.Sts2.Core.Runs;
@@ -43,6 +47,7 @@ using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things;
 using STS2_Things.Acts;
+using STS2_Things.Afflictions;
 using STS2_Things.Cards;
 using STS2_Things.Config;
 using STS2_Things.Encounters;
@@ -100,7 +105,35 @@ public partial class ThingsConfigProbeNode : Node
                 SaveManager.Instance.SettingsSave.Language = "eng";
                 MegaCrit.Sts2.Core.Localization.LocManager.Initialize();
                 await VerifyPotionPoolGatingAndSealingWaxAsync();
+                int catalogPotionCount = ThingsSettingsCatalog.Potions.Count;
+                Assert(catalogPotionCount == 25,
+                    $"Expected 25 cataloged mod potions, got {catalogPotionCount}.");
+                Assert(ThingsModConfig.Entries.Count(entry =>
+                           entry.Category == ThingsModConfig.Category.Potion &&
+                           entry.Default is true) == catalogPotionCount + 1,
+                    $"Expected {catalogPotionCount + 1} default-enabled entries in Category.Potion.");
+                Assert(ThingsModConfig.Entries.Count(entry => ThingsModConfig.IsIndividualPotionKey(entry.Key)) == catalogPotionCount,
+                    $"Expected {catalogPotionCount} individual potion keys in ThingsModConfig.Entries.");
+                BugFixRegressions.VerifyPotionAtlasAndSettingsTabLayering(this);
                 GD.Print("Things potions probe: PASS");
+                GetTree().Quit(0);
+                return;
+            }
+
+            if (OS.GetCmdlineUserArgs().Contains("--cards-only"))
+            {
+                Assert(ThingsSettingsCatalog.Cards.Count == 5,
+                    $"Expected 5 cataloged custom cards, got {ThingsSettingsCatalog.Cards.Count}.");
+                Assert(ThingsModConfig.Entries.Count(entry =>
+                           entry.Category == ThingsModConfig.Category.Card &&
+                           entry.Default is true) == 6,
+                    "Expected 6 default-enabled entries in Category.Card.");
+                Assert(ThingsModConfig.Entries.Count(entry => ThingsModConfig.IsIndividualCardKey(entry.Key)) == 5,
+                    "Expected 5 individual card keys in ThingsModConfig.Entries.");
+                Assert(ThingsModConfig.Entries.All(entry => entry.Key != "CardRecallEnabled"),
+                    "Retired CardRecallEnabled must not appear in ThingsModConfig.Entries.");
+                VerifyCardPoolGating();
+                GD.Print("Things cards config probe: PASS");
                 GetTree().Quit(0);
                 return;
             }
@@ -1350,8 +1383,8 @@ public partial class ThingsConfigProbeNode : Node
         ModelId collisionId = ModelDb.Card<ThingsCollision>().Id;
         ModelId reuseId = ModelDb.Card<ThingsReuse>().Id;
         ModelId soulfyshId = ModelDb.Card<ThingsSoulfyshDisease>().Id;
-        ModelId recallId = ModelDb.Card<ThingsRecall>().Id;
         ModelId packUpId = ModelDb.Card<ThingsPackUp>().Id;
+        ModelId destroyEvidenceId = ModelDb.Card<ThingsDestroyEvidence>().Id;
         ModelId surrenderId = ModelDb.Card<ThingsSurrender>().Id;
         ModelId leechParasiteId = ModelDb.Card<ThingsLeechParasite>().Id;
 
@@ -1361,7 +1394,7 @@ public partial class ThingsConfigProbeNode : Node
         // 1) 默认状态：5 张自制职业牌均在各自卡池中。
         Assert(HasCard(ironclad, collisionId), "ThingsCollision missing from default IroncladCardPool.");
         Assert(HasCard(defect, reuseId), "ThingsReuse missing from default DefectCardPool.");
-        Assert(HasCard(silent, soulfyshId) && HasCard(silent, recallId) && HasCard(silent, packUpId),
+        Assert(HasCard(silent, soulfyshId) && HasCard(silent, packUpId) && HasCard(silent, destroyEvidenceId),
             "Silent custom cards missing from default SilentCardPool.");
         Assert(HasCard(eventPool, surrenderId), "ThingsSurrender missing from EventCardPool.");
         Assert(HasCard(tokenPool, leechParasiteId), "ThingsLeechParasite missing from TokenCardPool.");
@@ -1369,7 +1402,7 @@ public partial class ThingsConfigProbeNode : Node
         // 2) 单卡禁用：仅移除对应卡牌，其余自制牌、AllCards 与 ModelDb.AllCards 保持完整。
         ThingsModConfig.SetValue(ThingsModConfig.CardSoulfyshDiseaseEnabled, false);
         Assert(!HasCard(silent, soulfyshId), "Disabled ThingsSoulfyshDisease still appeared in SilentCardPool.");
-        Assert(HasCard(silent, recallId) && HasCard(silent, packUpId),
+        Assert(HasCard(silent, packUpId) && HasCard(silent, destroyEvidenceId),
             "Disabling ThingsSoulfyshDisease removed other Silent custom cards.");
         Assert(HasCard(ironclad, collisionId) && HasCard(defect, reuseId),
             "Disabling ThingsSoulfyshDisease affected other character pools.");
@@ -1377,13 +1410,20 @@ public partial class ThingsConfigProbeNode : Node
                ModelDb.AllCards.Any(card => card.Id == soulfyshId),
             "Disabling a custom card must not mutate AllCards or ModelDb.AllCards.");
 
+        // 2b) 销毁证据单卡禁用隔离验证。
+        ThingsModConfig.SetValue(ThingsModConfig.CardDestroyEvidenceEnabled, false);
+        Assert(!HasCard(silent, destroyEvidenceId), "Disabled ThingsDestroyEvidence still appeared in SilentCardPool.");
+        Assert(HasCard(silent, packUpId), "Disabling ThingsDestroyEvidence removed ThingsPackUp.");
+        ThingsModConfig.SetValue(ThingsModConfig.CardDestroyEvidenceEnabled, true);
+        Assert(HasCard(silent, destroyEvidenceId), "Re-enabling ThingsDestroyEvidence did not restore it to SilentCardPool.");
+
         // 3) 总开关关闭：移除全部 5 张自制职业牌，但不影响事件牌/衍生牌及卡牌图鉴。
         ThingsModConfig.SetValue(ThingsModConfig.CardsEnabled, false);
         Assert(!HasCard(ironclad, collisionId) &&
                !HasCard(defect, reuseId) &&
                !HasCard(silent, soulfyshId) &&
-               !HasCard(silent, recallId) &&
-               !HasCard(silent, packUpId),
+               !HasCard(silent, packUpId) &&
+               !HasCard(silent, destroyEvidenceId),
             "Disabling CardsEnabled left custom class cards in unlocked pools.");
         Assert(HasCard(eventPool, surrenderId),
             "Disabling CardsEnabled unexpectedly affected EventCardPool (ThingsSurrender).");
@@ -1391,8 +1431,8 @@ public partial class ThingsConfigProbeNode : Node
             "Disabling CardsEnabled unexpectedly affected TokenCardPool (ThingsLeechParasite).");
         Assert(ironclad.AllCards.Any(card => card.Id == collisionId) &&
                defect.AllCards.Any(card => card.Id == reuseId) &&
-               silent.AllCards.Any(card => card.Id == recallId) &&
-               silent.AllCards.Any(card => card.Id == packUpId),
+               silent.AllCards.Any(card => card.Id == packUpId) &&
+               silent.AllCards.Any(card => card.Id == destroyEvidenceId),
             "Disabling CardsEnabled must not mutate CardPoolModel.AllCards.");
 
         // 4) 卡牌图鉴豁免：NCardLibraryGrid.RefreshVisibility 期间保持已解锁，退出后恢复过滤。
@@ -1411,7 +1451,7 @@ public partial class ThingsConfigProbeNode : Node
                 HashSet<CardModel> cards => cards.Select(card => card.Id).ToHashSet(),
                 _ => throw new InvalidOperationException($"Unexpected _unlockedCards type: {unlockedObj.GetType().FullName}"),
             };
-            foreach (ModelId id in new[] { collisionId, reuseId, soulfyshId, recallId, packUpId })
+            foreach (ModelId id in new[] { collisionId, reuseId, soulfyshId, packUpId, destroyEvidenceId })
             {
                 Assert(libraryUnlockedIds.Contains(id),
                     $"Card Library hid or locked disabled custom card {id}.");
@@ -1428,8 +1468,8 @@ public partial class ThingsConfigProbeNode : Node
         ThingsModConfig.SetValue(ThingsModConfig.CardsEnabled, true);
         Assert(HasCard(ironclad, collisionId) &&
                HasCard(defect, reuseId) &&
-               HasCard(silent, recallId) &&
                HasCard(silent, packUpId) &&
+               HasCard(silent, destroyEvidenceId) &&
                !HasCard(silent, soulfyshId),
             "Re-enabling CardsEnabled did not preserve individual card toggle state.");
 
@@ -1538,6 +1578,9 @@ public partial class ThingsConfigProbeNode : Node
 
         // 9) 2 new rare shared potions: Shared Kettle (+ ThingsSharedKettlePower) and Negentropy.
         await VerifySharedKettleAndNegentropyPotionsAsync();
+
+        // 10) 4 brand-new potions: Tetra-Core Plasma, Clarifying Tonic, Venom Catalyst, Merchant's Rebate.
+        await VerifyFourBrandNewPotionsAsync();
 
         ResetAll();
     }
@@ -1730,6 +1773,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifySlickOilCombatAsync()
     {
         Player actor = Player.CreateForNewRun<Silent>(UnlockState.all, 411UL);
@@ -1765,6 +1809,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifyVitreousSerumCombatAsync()
     {
@@ -1812,6 +1857,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifyKnellOilCombatAsync()
     {
         Player necro = Player.CreateForNewRun<Necrobinder>(UnlockState.all, 431UL);
@@ -1855,6 +1901,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifySovereignPolishCombatAsync()
     {
         Player regent = Player.CreateForNewRun<Regent>(UnlockState.all, 441UL);
@@ -1894,6 +1941,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifyFourNewSharedPotionsAsync()
     {
@@ -2248,6 +2296,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifyHearthsideBrewCombatAsync()
     {
         Player p1 = Player.CreateForNewRun<Ironclad>(UnlockState.all, 521UL);
@@ -2292,6 +2341,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifyCinderJarCombatAsync()
     {
@@ -2340,6 +2390,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifyFiveNewBatchPotionsAsync()
     {
@@ -2459,6 +2510,8 @@ public partial class ThingsConfigProbeNode : Node
             // 4 eligible Status/Curse cards + 1 Attack: selector requests 5 -> capped at 3 by CardSelectorPrefs!
             PotionModel tonic = ModelDb.Potion<ThingsSiftingTonic>().ToMutable();
             await PotionCmd.TryToProcure(tonic, actor);
+            Assert(tonic.PassesCustomUsabilityCheck,
+                "Sifting Tonic should be usable in solo combat when Hand contains Status/Curse cards.");
             using (PushProbeCardSelector(runState, actor, new FirstNCardSelector(5)))
             {
                 await tonic.OnUseWrapper(new BlockingPlayerChoiceContext(), actor.Creature);
@@ -2473,18 +2526,47 @@ public partial class ThingsConfigProbeNode : Node
             Assert(actor.Creature.Block == 15,
                 $"Sifting Tonic expected 3*5=15 Block, got {actor.Creature.Block}.");
 
-            // Exhaust the last Curse card -> +5 Block (total 20), then verify 0-eligible hand safely no-ops.
+            // Third-party compatibility: a modded Exhaust patch returning null after exhausting must still grant Block.
             PotionModel tonic2 = ModelDb.Potion<ThingsSiftingTonic>().ToMutable();
             await PotionCmd.TryToProcure(tonic2, actor);
-            using (PushProbeCardSelector(runState, actor, new FirstNCardSelector(3)))
+            var exhaustHarmony = new Harmony("ThingsConfigProbe.SiftingTonicNullExhaust");
+            try
             {
-                await tonic2.OnUseWrapper(new BlockingPlayerChoiceContext(), actor.Creature);
+                MethodInfo exhaustMethod = typeof(CardCmd).GetMethod(
+                    nameof(CardCmd.Exhaust),
+                    BindingFlags.Public | BindingFlags.Static)!;
+                MethodInfo nullExhaustPrefix = typeof(ThingsConfigProbeNode).GetMethod(
+                    nameof(SiftingTonicNullResultExhaustPrefix),
+                    BindingFlags.NonPublic | BindingFlags.Static)!;
+                exhaustHarmony.Patch(exhaustMethod, prefix: new HarmonyMethod(nullExhaustPrefix));
+
+                using (PushProbeCardSelector(runState, actor, new FirstNCardSelector(3)))
+                {
+                    await tonic2.OnUseWrapper(new BlockingPlayerChoiceContext(), actor.Creature);
+                }
+            }
+            finally
+            {
+                exhaustHarmony.UnpatchAll("ThingsConfigProbe.SiftingTonicNullExhaust");
             }
             Assert(actor.Creature.Block == 20 && PileType.Hand.GetPile(actor).Cards.Count == 1,
-                $"Second Sifting Tonic expected Block=20 & Hand=1, got Block={actor.Creature.Block}, Hand={PileType.Hand.GetPile(actor).Cards.Count}.");
+                $"Second Sifting Tonic (with null-returning Exhaust patch) expected Block=20 & Hand=1, got Block={actor.Creature.Block}, Hand={PileType.Hand.GetPile(actor).Cards.Count}.");
 
+            // Third-party pseudo-Status/Curse cards (Rarity=Status/Curse but non-Status/Curse CardType) must be recognized.
+            var pseudoStatus = new ProbePseudoStatusCard();
+            var pseudoCurse = new ProbePseudoCurseCard();
+            Assert(ThingsSiftingTonic.IsEligibleStatusOrCurse(pseudoStatus),
+                "Sifting Tonic must recognize third-party cards with CardRarity.Status even when CardType != Status.");
+            Assert(ThingsSiftingTonic.IsEligibleStatusOrCurse(pseudoCurse),
+                "Sifting Tonic must recognize third-party cards with CardRarity.Curse even when CardType != Curse.");
+            Assert(!ThingsSiftingTonic.IsEligibleStatusOrCurse(strike),
+                "Sifting Tonic must not treat normal Strike cards as Status/Curse.");
+
+            // Solo with 0 eligible Status/Curse cards: usability check disables drinking, and direct OnUse safely no-ops.
             PotionModel emptyTonic = ModelDb.Potion<ThingsSiftingTonic>().ToMutable();
             await PotionCmd.TryToProcure(emptyTonic, actor);
+            Assert(!emptyTonic.PassesCustomUsabilityCheck,
+                "Sifting Tonic must report PassesCustomUsabilityCheck == false in solo when Hand has no Status/Curse cards.");
             using (PushProbeCardSelector(runState, actor, new FirstNCardSelector(3)))
             {
                 await emptyTonic.OnUseWrapper(new BlockingPlayerChoiceContext(), actor.Creature);
@@ -2496,6 +2578,58 @@ public partial class ThingsConfigProbeNode : Node
         {
             DeactivateSyntheticCombatForPotion();
         }
+
+        // Multiplayer: PassesCustomUsabilityCheck stays true even when the owner's own Hand has no Status/Curse
+        // cards so the potion can still be thrown at a teammate.
+        Player mpOwner = Player.CreateForNewRun<Ironclad>(UnlockState.all, 602UL);
+        Player mpAlly = Player.CreateForNewRun<Silent>(UnlockState.all, 603UL);
+        RunState mpRun = RunState.CreateForTest([mpOwner, mpAlly], seed: "SIFTING_TONIC_MP_USABILITY");
+        var mpRoom = new CombatRoom(ModelDb.Encounter<CultistsNormal>().ToMutable(), mpRun);
+        mpRun.PushRoom(mpRoom);
+        mpOwner.ResetCombatState();
+        mpAlly.ResetCombatState();
+        mpRoom.CombatState.AddPlayer(mpOwner);
+        mpRoom.CombatState.AddPlayer(mpAlly);
+        ActivateSyntheticCombatForPotion(mpRoom.CombatState, mpOwner);
+        try
+        {
+            PotionModel mpTonic = ModelDb.Potion<ThingsSiftingTonic>().ToMutable();
+            await PotionCmd.TryToProcure(mpTonic, mpOwner);
+            Assert(mpTonic.PassesCustomUsabilityCheck,
+                "Sifting Tonic must remain usable in multiplayer even if the owner's own Hand has no Status/Curse cards.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombatForPotion();
+        }
+    }
+
+
+    private static bool SiftingTonicNullResultExhaustPrefix(
+        CardModel card,
+        bool skipVisuals,
+        ref System.Threading.Tasks.Task<CardPileAddResult?> __result)
+    {
+        __result = ExhaustAndReturnNullAsync(card, skipVisuals);
+        return false;
+    }
+
+    private static async System.Threading.Tasks.Task<CardPileAddResult?> ExhaustAndReturnNullAsync(
+        CardModel card,
+        bool skipVisuals)
+    {
+        await CardPileCmd.Add(card, PileType.Exhaust, CardPilePosition.Bottom, null, skipVisuals);
+        return null;
+    }
+
+    private sealed class ProbePseudoStatusCard : CardModel
+    {
+        public ProbePseudoStatusCard() : base(1, CardType.Skill, CardRarity.Status, TargetType.None) { }
+    }
+
+    private sealed class ProbePseudoCurseCard : CardModel
+    {
+        public ProbePseudoCurseCard() : base(-1, CardType.None, CardRarity.Curse, TargetType.None) { }
     }
 
     private static async System.Threading.Tasks.Task VerifyQuicksilverDropCombatAsync()
@@ -2572,6 +2706,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifySupercoolantCombatAsync()
     {
         Player defect = Player.CreateForNewRun<Defect>(UnlockState.all, 621UL);
@@ -2636,6 +2771,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifyTollAshCombatAsync()
     {
         Player necro = Player.CreateForNewRun<Necrobinder>(UnlockState.all, 631UL);
@@ -2672,6 +2808,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifyStarlightQuenchCombatAsync()
     {
@@ -2747,6 +2884,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifyThreeClassBatchPotionsAsync()
     {
@@ -2864,6 +3002,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifyStarforgeGritCombatAsync()
     {
         Player regent = Player.CreateForNewRun<Regent>(UnlockState.all, 701UL);
@@ -2914,6 +3053,7 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
     private static async System.Threading.Tasks.Task VerifyMiasmaSacCombatAsync()
     {
         Player silent = Player.CreateForNewRun<Silent>(UnlockState.all, 711UL);
@@ -2949,6 +3089,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifySleightInkCombatAsync()
     {
@@ -3008,6 +3149,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifySharedKettleAndNegentropyPotionsAsync()
     {
@@ -3091,6 +3233,97 @@ public partial class ThingsConfigProbeNode : Node
 
         await VerifySharedKettleCombatAsync();
         await VerifyNegentropyCombatAsync();
+        VerifyMultiplayerOnlyPotionGating();
+    }
+
+    private static void VerifyMultiplayerOnlyPotionGating()
+    {
+        ResetAll();
+
+        // Model & catalog contracts.
+        Assert(ModelDb.Potion<ThingsHearthsideBrew>().IsMultiplayerOnly &&
+               ModelDb.Potion<ThingsSharedKettle>().IsMultiplayerOnly &&
+               !ModelDb.Potion<ThingsSiftingTonic>().IsMultiplayerOnly &&
+               !ModelDb.Potion<ThingsNegentropy>().IsMultiplayerOnly,
+            "Multiplayer-only potion flags drifted on ThingsPotionModel subclasses.");
+
+        PotionConfigItem[] coopCatalogItems = ThingsSettingsCatalog.Potions.Where(p => p.IsCoopOnly).ToArray();
+        Assert(coopCatalogItems.Length == 2 &&
+               coopCatalogItems.Any(p => p.Id == "hearthside_brew") &&
+               coopCatalogItems.Any(p => p.Id == "shared_kettle"),
+            $"Expected exactly hearthside_brew and shared_kettle marked IsCoopOnly in ThingsSettingsCatalog, got [{string.Join(", ", coopCatalogItems.Select(p => p.Id))}].");
+
+        ModelId hearthId = ModelDb.Potion<ThingsHearthsideBrew>().Id;
+        ModelId kettleId = ModelDb.Potion<ThingsSharedKettle>().Id;
+        ModelId siftingId = ModelDb.Potion<ThingsSiftingTonic>().Id;
+        ModelId negentropyId = ModelDb.Potion<ThingsNegentropy>().Id;
+
+        // Path A: PotionFactory.GetPotionOptions(Player) gates by player.RunState.Players.Count.
+        Player soloPlayer = Player.CreateForNewRun<Ironclad>(UnlockState.all, 751UL);
+        RunState soloRun = RunState.CreateForTest([soloPlayer], seed: "COOP_POTION_GATE_SOLO");
+        List<PotionModel> soloOptions = PotionFactory.GetPotionOptions(soloPlayer).ToList();
+        Assert(!soloOptions.Any(p => p.Id == hearthId) && !soloOptions.Any(p => p.Id == kettleId),
+            "Single-player PotionFactory.GetPotionOptions must exclude Hearthside Brew and Shared Kettle.");
+        Assert(soloOptions.Any(p => p.Id == siftingId) && soloOptions.Any(p => p.Id == negentropyId),
+            "Single-player PotionFactory.GetPotionOptions must keep non-coop shared mod potions.");
+
+        Player mpP1 = Player.CreateForNewRun<Ironclad>(UnlockState.all, 752UL);
+        Player mpP2 = Player.CreateForNewRun<Silent>(UnlockState.all, 753UL);
+        RunState mpRun = RunState.CreateForTest([mpP1, mpP2], seed: "COOP_POTION_GATE_MP");
+        List<PotionModel> mpOptions = PotionFactory.GetPotionOptions(mpP1).ToList();
+        Assert(mpOptions.Any(p => p.Id == hearthId) && mpOptions.Any(p => p.Id == kettleId),
+            "Multiplayer PotionFactory.GetPotionOptions must include Hearthside Brew and Shared Kettle when enabled.");
+
+        ThingsModConfig.SetValue(ThingsModConfig.PotionHearthsideBrewEnabled, false);
+        ThingsModConfig.SetValue(ThingsModConfig.PotionSharedKettleEnabled, false);
+        List<PotionModel> mpDisabledOptions = PotionFactory.GetPotionOptions(mpP1).ToList();
+        Assert(!mpDisabledOptions.Any(p => p.Id == hearthId) && !mpDisabledOptions.Any(p => p.Id == kettleId),
+            "Disabling Hearthside Brew / Shared Kettle must still exclude them in multiplayer.");
+        ResetAll();
+
+        // Path B: direct SharedPotionPool.GetUnlockedPotions(UnlockState) calls from vanilla events
+        // must exclude multiplayer-only potions during an active single-player run, while keeping
+        // Potion Lab (unfiltered catalog scope) and out-of-run lookups unaffected.
+        var sharedPool = ModelDb.PotionPool<SharedPotionPool>();
+        MethodInfo enterCatalog = typeof(CustomPotionPoolPolicy)
+            .GetMethod("EnterUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo exitCatalog = typeof(CustomPotionPoolPolicy)
+            .GetMethod("ExitUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        SetRunManagerStateForTest(soloRun);
+        try
+        {
+            List<PotionModel> activeSoloShared = sharedPool.GetUnlockedPotions(UnlockState.all).ToList();
+            Assert(!activeSoloShared.Any(p => p.Id == hearthId) && !activeSoloShared.Any(p => p.Id == kettleId),
+                "Active single-player SharedPotionPool.GetUnlockedPotions must exclude Hearthside Brew and Shared Kettle.");
+            Assert(activeSoloShared.Any(p => p.Id == siftingId) && activeSoloShared.Any(p => p.Id == negentropyId),
+                "Active single-player SharedPotionPool.GetUnlockedPotions must keep solo-eligible shared potions.");
+
+            enterCatalog.Invoke(null, null);
+            try
+            {
+                List<PotionModel> labPotions = UnlockState.all.Potions.ToList();
+                Assert(labPotions.Any(p => p.Id == hearthId) && labPotions.Any(p => p.Id == kettleId),
+                    "Unfiltered Potion Lab scope must keep Hearthside Brew and Shared Kettle visible during a solo run.");
+            }
+            finally
+            {
+                exitCatalog.Invoke(null, null);
+            }
+
+            SetRunManagerStateForTest(mpRun);
+            List<PotionModel> activeMpShared = sharedPool.GetUnlockedPotions(UnlockState.all).ToList();
+            Assert(activeMpShared.Any(p => p.Id == hearthId) && activeMpShared.Any(p => p.Id == kettleId),
+                "Active multiplayer SharedPotionPool.GetUnlockedPotions must include Hearthside Brew and Shared Kettle.");
+        }
+        finally
+        {
+            SetRunManagerStateForTest(null);
+        }
+
+        List<PotionModel> outOfRunShared = sharedPool.GetUnlockedPotions(UnlockState.all).ToList();
+        Assert(outOfRunShared.Any(p => p.Id == hearthId) && outOfRunShared.Any(p => p.Id == kettleId),
+            "Out-of-run SharedPotionPool.GetUnlockedPotions must include Hearthside Brew and Shared Kettle.");
     }
 
     private static async System.Threading.Tasks.Task VerifySharedKettleCombatAsync()
@@ -3176,6 +3409,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static async System.Threading.Tasks.Task VerifyNegentropyCombatAsync()
     {
@@ -3269,6 +3503,438 @@ public partial class ThingsConfigProbeNode : Node
         }
     }
 
+
+    private static async System.Threading.Tasks.Task VerifyFourBrandNewPotionsAsync()
+    {
+        ResetAll();
+        (PotionPoolModel Pool, PotionModel Canonical, string ConfigKey, PotionRarity Rarity, PotionUsage Usage, TargetType Target)[] specs =
+        [
+            (ModelDb.PotionPool<DefectPotionPool>(), ModelDb.Potion<ThingsTetraCorePlasma>(), ThingsModConfig.PotionTetraCorePlasmaEnabled, PotionRarity.Rare, PotionUsage.CombatOnly, TargetType.AnyPlayer),
+            (ModelDb.PotionPool<SharedPotionPool>(), ModelDb.Potion<ThingsClarifyingTonic>(), ThingsModConfig.PotionClarifyingTonicEnabled, PotionRarity.Common, PotionUsage.CombatOnly, TargetType.AnyPlayer),
+            (ModelDb.PotionPool<SilentPotionPool>(), ModelDb.Potion<ThingsVenomCatalyst>(), ThingsModConfig.PotionVenomCatalystEnabled, PotionRarity.Uncommon, PotionUsage.CombatOnly, TargetType.AnyEnemy),
+            (ModelDb.PotionPool<SharedPotionPool>(), ModelDb.Potion<ThingsMerchantsRebate>(), ThingsModConfig.PotionMerchantsRebateEnabled, PotionRarity.Uncommon, PotionUsage.AnyTime, TargetType.TargetedNoCreature),
+        ];
+
+        MethodInfo enterCatalog = typeof(CustomPotionPoolPolicy)
+            .GetMethod("EnterUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo exitCatalog = typeof(CustomPotionPoolPolicy)
+            .GetMethod("ExitUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.NonPublic)!;
+
+        foreach (var (pool, canonical, configKey, rarity, usage, targetType) in specs)
+        {
+            Assert(canonical.Rarity == rarity && canonical.Usage == usage && canonical.TargetType == targetType,
+                $"{canonical.Id.Entry} rarity/usage/target contract drifted.");
+            Assert(ResourceLoader.Exists(canonical.ImagePath) &&
+                   ResourceLoader.Exists(canonical.OutlinePath) &&
+                   ResourceLoader.Exists(canonical.LargeImagePath),
+                $"{canonical.Id.Entry} texture assets missing from mounted PCK.");
+            Assert(canonical.Image.GetWidth() == 80 && canonical.Image.GetHeight() == 80 &&
+                   canonical.Outline is { } ol && ol.GetWidth() == 80 && ol.GetHeight() == 80 &&
+                   canonical.LargeImage.GetWidth() == 256 && canonical.LargeImage.GetHeight() == 256,
+                $"{canonical.Id.Entry} texture sizes drifted.");
+
+            string title = canonical.Title.GetFormattedText();
+            string desc = canonical.DynamicDescription.GetFormattedText();
+            Assert(!string.IsNullOrWhiteSpace(title) && !title.Contains(canonical.Id.Entry),
+                $"{canonical.Id.Entry} title failed to localize: {title}");
+            Assert(!string.IsNullOrWhiteSpace(desc) && !desc.Contains('{'),
+                $"{canonical.Id.Entry} description left unresolved placeholder: {desc}");
+
+            PotionModel rt = PotionModel.FromSerializable(canonical.ToMutable().ToSerializable(0));
+            Assert(rt.Id == canonical.Id, $"{canonical.Id.Entry} serialization round-trip failed.");
+
+            Assert(pool.GetUnlockedPotions(UnlockState.all).Any(p => p.Id == canonical.Id),
+                $"{canonical.Id.Entry} missing from pool GetUnlockedPotions(all).");
+
+            ThingsModConfig.SetValue(configKey, false);
+            Assert(!pool.GetUnlockedPotions(UnlockState.all).Any(p => p.Id == canonical.Id),
+                $"Disabling {configKey} left {canonical.Id.Entry} in pool.");
+            Assert(pool.AllPotions.Any(p => p.Id == canonical.Id),
+                $"Disabling {configKey} mutated AllPotions.");
+            enterCatalog.Invoke(null, null);
+            try
+            {
+                Assert(UnlockState.all.Potions.Any(p => p.Id == canonical.Id),
+                    $"Unfiltered Potion Lab scope hid disabled {canonical.Id.Entry}.");
+            }
+            finally
+            {
+                exitCatalog.Invoke(null, null);
+            }
+            ThingsModConfig.SetValue(configKey, true);
+        }
+
+        Assert(ModelDb.Potion<ThingsMerchantsRebate>().CanBeGeneratedInCombat,
+            "ThingsMerchantsRebate must set CanBeGeneratedInCombat = true.");
+
+        ThingsModConfig.SetValue(ThingsModConfig.PotionsEnabled, false);
+        foreach (var (pool, canonical, _, _, _, _) in specs)
+        {
+            Assert(!pool.GetUnlockedPotions(UnlockState.all).Any(p => p.Id == canonical.Id),
+                $"PotionsEnabled=false left {canonical.Id.Entry} unlocked.");
+        }
+        ResetAll();
+
+        await VerifyTetraCorePlasmaCombatAsync();
+        await VerifyClarifyingTonicCombatAsync();
+        await VerifyVenomCatalystCombatAsync();
+        await VerifyMerchantsRebateShopAsync();
+    }
+
+    private static async System.Threading.Tasks.Task VerifyTetraCorePlasmaCombatAsync()
+    {
+        Player defect = Player.CreateForNewRun<Defect>(UnlockState.all, 801UL);
+        Player ironclad = Player.CreateForNewRun<Ironclad>(UnlockState.all, 802UL);
+        RunState runState = RunState.CreateForTest([defect, ironclad], seed: "TETRA_CORE_PLASMA_PROBE");
+        var room = new CombatRoom(ModelDb.Encounter<CultistsNormal>().ToMutable(), runState);
+        runState.PushRoom(room);
+        foreach (Player p in new[] { defect, ironclad })
+        {
+            p.ResetCombatState();
+            room.CombatState.AddPlayer(p);
+        }
+        Creature enemy = room.CombatState.CreateCreature(
+            ModelDb.Monster<DampCultist>().ToMutable(), CombatSide.Enemy, "tetra_enemy");
+        room.CombatState.AddCreature(enemy);
+        enemy.SetMaxHpInternal(200m);
+        enemy.SetCurrentHpInternal(200m);
+
+        ActivateSyntheticCombatForPotion(room.CombatState, defect);
+        try
+        {
+            var choiceContext = new BlockingPlayerChoiceContext();
+            int enemyHpBefore = enemy.CurrentHp;
+
+            PotionModel potion = ModelDb.Potion<ThingsTetraCorePlasma>().ToMutable();
+            await PotionCmd.TryToProcure(potion, defect);
+            await potion.OnUseWrapper(choiceContext, defect.Creature);
+
+            Assert(enemy.CurrentHp < enemyHpBefore,
+                "Tetra-Core Plasma channeling Plasma as 4th orb into 3 slots must Evoke Lightning damage.");
+            IReadOnlyList<OrbModel> orbs = defect.PlayerCombatState!.OrbQueue.Orbs;
+            Assert(orbs.Count == 3 &&
+                   orbs[0] is FrostOrb &&
+                   orbs[1] is DarkOrb &&
+                   orbs[2] is PlasmaOrb,
+                $"Expected remaining orbs [Frost, Dark, Plasma], got [{string.Join(", ", orbs.Select(o => o.GetType().Name))}].");
+
+            // Multiplayer ally throw at 0-orb-slot Ironclad: auto-creates 1 slot and evokes cleanly.
+            int enemyHpBeforeAlly = enemy.CurrentHp;
+            PotionModel allyPotion = ModelDb.Potion<ThingsTetraCorePlasma>().ToMutable();
+            await PotionCmd.TryToProcure(allyPotion, defect);
+            await allyPotion.OnUseWrapper(choiceContext, ironclad.Creature);
+            Assert(ironclad.PlayerCombatState!.OrbQueue.Capacity >= 1,
+                "Tetra-Core Plasma thrown at 0-slot ally must create at least 1 Orb slot.");
+            Assert(enemy.CurrentHp < enemyHpBeforeAlly,
+                "Tetra-Core Plasma thrown at 0-slot ally did not evoke Lightning/Dark damage.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombatForPotion();
+        }
+    }
+
+    private static async System.Threading.Tasks.Task VerifyClarifyingTonicCombatAsync()
+    {
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 811UL);
+        RunState runState = RunState.CreateForTest([player], seed: "CLARIFYING_TONIC_PROBE");
+        var room = new CombatRoom(ModelDb.Encounter<CultistsNormal>().ToMutable(), runState);
+        runState.PushRoom(room);
+        player.ResetCombatState();
+        room.CombatState.AddPlayer(player);
+        Creature enemy = room.CombatState.CreateCreature(
+            ModelDb.Monster<DampCultist>().ToMutable(), CombatSide.Enemy, "clarify_enemy");
+        room.CombatState.AddCreature(enemy);
+
+        ActivateSyntheticCombatForPotion(room.CombatState, player);
+        try
+        {
+            var choiceContext = new BlockingPlayerChoiceContext();
+
+            CardModel aflameCard = room.CombatState.CreateCard<StrikeIronclad>(player);
+            CardModel asciiCard = room.CombatState.CreateCard<DefendIronclad>(player);
+            CardModel deconCard = room.CombatState.CreateCard<StrikeIronclad>(player);
+            await CardPileCmd.Add(aflameCard, PileType.Hand);
+            await CardPileCmd.Add(asciiCard, PileType.Hand);
+            await CardPileCmd.Add(deconCard, PileType.Hand);
+
+            await CardCmd.Afflict<ThingsAflame>(aflameCard, 2m);
+            await CardCmd.Afflict<ThingsAsciiEncoded>(asciiCard, 1m);
+            ThingsDeconstructed decon = (await CardCmd.Afflict<ThingsDeconstructed>(deconCard, 1m))!;
+            decon.InitializeFragment(42, DeconstructedFragmentKind.Portrait);
+
+            await CardPileCmd.Add(room.CombatState.CreateCard<Bash>(player), PileType.Draw);
+            await CardPileCmd.Add(room.CombatState.CreateCard<StrikeIronclad>(player), PileType.Draw);
+
+            await PowerCmd.Apply<WeakPower>(choiceContext, player.Creature, 5m, player.Creature, null);
+            await PowerCmd.Apply<FrailPower>(choiceContext, player.Creature, 1m, player.Creature, null);
+            await PowerCmd.Apply<VulnerablePower>(choiceContext, player.Creature, 2m, player.Creature, null);
+
+            PotionModel tonic = ModelDb.Potion<ThingsClarifyingTonic>().ToMutable();
+            await PotionCmd.TryToProcure(tonic, player);
+            await tonic.OnUseWrapper(choiceContext, player.Creature);
+
+            Assert(aflameCard.Affliction is null, "Clarifying Tonic failed to clear ThingsAflame.");
+            Assert(asciiCard.Affliction is null, "Clarifying Tonic failed to clear ThingsAsciiEncoded.");
+            Assert(deconCard.Affliction is ThingsDeconstructed,
+                "Clarifying Tonic must preserve structural ThingsDeconstructed fragments.");
+            Assert(player.Creature.GetPowerAmount<WeakPower>() == 3,
+                $"Clarifying Tonic Weak 5 -> expected 3, got {player.Creature.GetPowerAmount<WeakPower>()}.");
+            Assert(player.Creature.GetPowerAmount<FrailPower>() == 0,
+                $"Clarifying Tonic Frail 1 -> expected 0, got {player.Creature.GetPowerAmount<FrailPower>()}.");
+            Assert(player.Creature.GetPowerAmount<VulnerablePower>() == 0,
+                $"Clarifying Tonic Vulnerable 2 -> expected 0, got {player.Creature.GetPowerAmount<VulnerablePower>()}.");
+            Assert(PileType.Hand.GetPile(player).Cards.Count == 4,
+                $"Clarifying Tonic expected +1 draw (4 cards in Hand), got {PileType.Hand.GetPile(player).Cards.Count}.");
+
+            // Drinkable cleanly even when Hand has 0 removable afflictions and 0 debuffs.
+            PotionModel tonic2 = ModelDb.Potion<ThingsClarifyingTonic>().ToMutable();
+            await PotionCmd.TryToProcure(tonic2, player);
+            await tonic2.OnUseWrapper(choiceContext, player.Creature);
+            Assert(PileType.Hand.GetPile(player).Cards.Count == 5,
+                $"Clean Clarifying Tonic use expected 5 cards in Hand, got {PileType.Hand.GetPile(player).Cards.Count}.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombatForPotion();
+        }
+    }
+
+    private static async System.Threading.Tasks.Task VerifyVenomCatalystCombatAsync()
+    {
+        Player silent = Player.CreateForNewRun<Silent>(UnlockState.all, 821UL);
+        RunState runState = RunState.CreateForTest([silent], seed: "VENOM_CATALYST_PROBE");
+        var room = new CombatRoom(ModelDb.Encounter<CultistsNormal>().ToMutable(), runState);
+        runState.PushRoom(room);
+        silent.ResetCombatState();
+        room.CombatState.AddPlayer(silent);
+        Creature enemyA = room.CombatState.CreateCreature(
+            ModelDb.Monster<DampCultist>().ToMutable(), CombatSide.Enemy, "venom_enemy_a");
+        Creature enemyB = room.CombatState.CreateCreature(
+            ModelDb.Monster<DampCultist>().ToMutable(), CombatSide.Enemy, "venom_enemy_b");
+        Creature enemyC = room.CombatState.CreateCreature(
+            ModelDb.Monster<DampCultist>().ToMutable(), CombatSide.Enemy, "venom_enemy_c");
+        room.CombatState.AddCreature(enemyA);
+        room.CombatState.AddCreature(enemyB);
+        room.CombatState.AddCreature(enemyC);
+        enemyA.SetMaxHpInternal(200m);
+        enemyA.SetCurrentHpInternal(200m);
+        enemyB.SetMaxHpInternal(200m);
+        enemyB.SetCurrentHpInternal(200m);
+        enemyC.SetMaxHpInternal(3m);
+        enemyC.SetCurrentHpInternal(3m);
+
+        ActivateSyntheticCombatForPotion(room.CombatState, silent);
+        try
+        {
+            var choiceContext = new BlockingPlayerChoiceContext();
+
+            // A) 0 initial Poison -> +5 applied then triggers once for 5 damage, leaving 4 Poison.
+            PotionModel p1 = ModelDb.Potion<ThingsVenomCatalyst>().ToMutable();
+            await PotionCmd.TryToProcure(p1, silent);
+            await p1.OnUseWrapper(choiceContext, enemyA);
+            Assert(enemyA.CurrentHp == 195 && enemyA.GetPowerAmount<PoisonPower>() == 4,
+                $"Venom Catalyst on unpoisoned target expected (HP=195, Poison=4), got (HP={enemyA.CurrentHp}, Poison={enemyA.GetPowerAmount<PoisonPower>()}).");
+
+            // B) Existing 6 Poison + Accelerant 1 -> +5 = 11 Poison, triggers 2 times (11 + 10 = 21 dmg -> 179 HP, 9 Poison left).
+            await PowerCmd.Apply<PoisonPower>(choiceContext, enemyB, 6m, silent.Creature, null);
+            await PowerCmd.Apply<AccelerantPower>(choiceContext, silent.Creature, 1m, silent.Creature, null);
+            PotionModel p2 = ModelDb.Potion<ThingsVenomCatalyst>().ToMutable();
+            await PotionCmd.TryToProcure(p2, silent);
+            await p2.OnUseWrapper(choiceContext, enemyB);
+            Assert(enemyB.CurrentHp == 179 && enemyB.GetPowerAmount<PoisonPower>() == 9,
+                $"Venom Catalyst with Accelerant expected (HP=179, Poison=9), got (HP={enemyB.CurrentHp}, Poison={enemyB.GetPowerAmount<PoisonPower>()}).");
+
+            // C) Lethal kill (3 HP target, 5 Poison).
+            PotionModel p3 = ModelDb.Potion<ThingsVenomCatalyst>().ToMutable();
+            await PotionCmd.TryToProcure(p3, silent);
+            await p3.OnUseWrapper(choiceContext, enemyC);
+            Assert(!enemyC.IsAlive, "Venom Catalyst lethal Poison trigger should kill 3 HP enemy cleanly.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombatForPotion();
+        }
+    }
+
+    private static async System.Threading.Tasks.Task VerifyMerchantsRebateShopAsync()
+    {
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 831UL);
+        Player ally = Player.CreateForNewRun<Silent>(UnlockState.all, 832UL);
+        RunState runState = ProbeRuntimeApi.CreateForNewRun(
+            [player, ally],
+            ActModel.GetDefaultList().Select(a => a.ToMutable()).ToList(),
+            [],
+            GameMode.Standard,
+            0,
+            "MERCHANTS_REBATE_PROBE");
+
+        PropertyInfo? ascensionProp = typeof(RunManager).GetProperty("AscensionManager");
+        object? prevAscension = ascensionProp?.GetValue(RunManager.Instance);
+        ascensionProp?.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(0));
+        PropertyInfo? netServiceProp = typeof(RunManager).GetProperty(nameof(RunManager.NetService));
+        object? prevNetService = netServiceProp?.GetValue(RunManager.Instance);
+        PropertyInfo? rewardSyncProp = typeof(RunManager).GetProperty(nameof(RunManager.RewardSynchronizer));
+        object? prevRewardSync = rewardSyncProp?.GetValue(RunManager.Instance);
+        var (netService, netWire) = ConfigNetworkFake.Host();
+        netWire.Id = player.NetId;
+        netServiceProp?.SetValue(RunManager.Instance, netService);
+        var locBuffer = new RunLocationTargetedMessageBuffer(netService);
+        using var rewardSync = new RewardSynchronizer(locBuffer, netService, runState, player.NetId);
+        rewardSyncProp?.SetValue(RunManager.Instance, rewardSync);
+        SetRunManagerStateForTest(runState);
+        LocalContext.NetId = player.NetId;
+        try
+        {
+            var choiceContext = new BlockingPlayerChoiceContext();
+            ThingsMerchantsRebate rebate = (ThingsMerchantsRebate)ModelDb.Potion<ThingsMerchantsRebate>().ToMutable();
+            await PotionCmd.TryToProcure(rebate, player);
+
+            // 1) Reject in combat even if target is null or Creature.
+            var combatRoom = new CombatRoom(ModelDb.Encounter<CultistsNormal>().ToMutable(), runState);
+            runState.PushRoom(combatRoom);
+            player.ResetCombatState();
+            combatRoom.CombatState.AddPlayer(player);
+            ActivateSyntheticCombatForPotion(combatRoom.CombatState, player);
+            try
+            {
+                Assert(!ThingsMerchantsRebate.CanThrowAtMerchantRoom(rebate),
+                    "ThingsMerchantsRebate must disallow throwing in combat.");
+                Assert(!rebate.IsValidTarget(null) && !rebate.IsValidTarget(player.Creature),
+                    "ThingsMerchantsRebate IsValidTarget must return false during combat.");
+            }
+            finally
+            {
+                DeactivateSyntheticCombatForPotion();
+            }
+
+            // 2) Reject out of combat in non-shop rooms (e.g., RestSiteRoom).
+            LocalContext.NetId = player.NetId;
+            runState.PushRoom(new RestSiteRoom());
+            Assert(!ThingsMerchantsRebate.CanThrowAtMerchantRoom(rebate) && !rebate.IsValidTarget(null),
+                "ThingsMerchantsRebate must disallow throwing in non-Merchant rooms.");
+
+#if STS2_V113_1
+            // 3) Reject in Blitz runs even inside MerchantRoom.
+            Player blitzPlayer = Player.CreateForNewRun<Ironclad>(UnlockState.all, 833UL);
+            RunState blitzRun = ProbeRuntimeApi.CreateForNewRun(
+                [blitzPlayer],
+                ActModel.GetDefaultList().Select(a => a.ToMutable()).ToList(),
+                [],
+                GameMode.Blitz,
+                0,
+                "MERCHANTS_REBATE_BLITZ_PROBE");
+            blitzRun.PushRoom(new MerchantRoom());
+            ThingsMerchantsRebate blitzRebate = (ThingsMerchantsRebate)ModelDb.Potion<ThingsMerchantsRebate>().ToMutable();
+            await PotionCmd.TryToProcure(blitzRebate, blitzPlayer);
+            Assert(!ThingsMerchantsRebate.CanThrowAtMerchantRoom(blitzRebate),
+                "ThingsMerchantsRebate must reject Blitz mode.");
+#endif
+
+            // 4) Real MerchantRoom: accept null target, reject Creature target, discount all slot types by 50%.
+            var shopRoom1 = new MerchantRoom();
+            runState.PushRoom(shopRoom1);
+            Assert(ThingsMerchantsRebate.CanThrowAtMerchantRoom(rebate),
+                "ThingsMerchantsRebate must allow throwing inside MerchantRoom out of combat.");
+            Assert(rebate.IsValidTarget(null),
+                "ThingsMerchantsRebate must accept null target (MerchantButton) in MerchantRoom.");
+            Assert(!rebate.IsValidTarget(player.Creature),
+                "ThingsMerchantsRebate must reject Creature targets.");
+
+            MerchantInventory pInv = MerchantInventory.CreateForNormalMerchant(player);
+            MerchantInventory aInv = MerchantInventory.CreateForNormalMerchant(ally);
+            MerchantCardEntry pCard = pInv.CharacterCardEntries.First();
+            MerchantRelicEntry pRelic = pInv.RelicEntries.First();
+            MerchantPotionEntry pPotion = pInv.PotionEntries.First();
+            MerchantCardRemovalEntry pRemoval = pInv.CardRemovalEntry!;
+            MerchantRelicEntry aRelic = aInv.RelicEntries.First();
+
+            FieldInfo costField = typeof(MerchantEntry).GetField("_cost", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            costField.SetValue(pCard, 101);
+            costField.SetValue(pRelic, 151);
+            costField.SetValue(pPotion, 55);
+            costField.SetValue(pRemoval, 75);
+            costField.SetValue(aRelic, 151);
+            PropertyInfo goldProp = typeof(Player).GetProperty(nameof(Player.Gold))!;
+            goldProp.SetValue(player, 500);
+
+            await rebate.OnUseWrapper(choiceContext, null);
+
+            Assert(pCard.Cost == 50 && pRelic.Cost == 75 && pPotion.Cost == 27 && pRemoval.Cost == 37,
+                $"Merchant's Rebate expected 50% integer prices (50, 75, 27, 37), got ({pCard.Cost}, {pRelic.Cost}, {pPotion.Cost}, {pRemoval.Cost}).");
+            Assert(aRelic.Cost == 151,
+                $"Co-op ally shop prices must remain untouched (151), got {aRelic.Cost}.");
+
+            // Cannot stack a 2nd rebate potion in the same shop while discount is active.
+            ThingsMerchantsRebate rebate2 = (ThingsMerchantsRebate)ModelDb.Potion<ThingsMerchantsRebate>().ToMutable();
+            await PotionCmd.TryToProcure(rebate2, player);
+            Assert(!ThingsMerchantsRebate.CanThrowAtMerchantRoom(rebate2) && !rebate2.IsValidTarget(null),
+                "ThingsMerchantsRebate must disallow stacking while discount is already active.");
+
+            // Coexistence with won Merchant Bargain fight: preserve exact Bargain override price without halving it.
+            Type bargainManagerType = typeof(ThingsMerchantBargainPricePolicy).Assembly
+                .GetType("STS2_Things.Features.MerchantBargain.MerchantBargainManager", throwOnError: true)!;
+            MethodInfo setBargainOverride = bargainManagerType
+                .GetMethod("SetPriceOverride", BindingFlags.NonPublic | BindingFlags.Static)!;
+            MethodInfo clearBargainOverride = bargainManagerType
+                .GetMethod("ClearPriceOverride", BindingFlags.NonPublic | BindingFlags.Static)!;
+            setBargainOverride.Invoke(null, [pCard, 42]);
+            try
+            {
+                Assert(pCard.Cost == 42,
+                    $"Won Merchant Bargain price (42) must not be doubled-discounted by Merchant's Rebate, got {pCard.Cost}.");
+            }
+            finally
+            {
+                clearBargainOverride.Invoke(null, [pCard]);
+            }
+            Assert(pCard.Cost == 50,
+                $"Clearing Bargain override while Rebate active should restore 50% Rebate cost (50), got {pCard.Cost}.");
+
+            // Failed purchase (insufficient gold) keeps discount active.
+            goldProp.SetValue(player, 10);
+            bool failedPurchase =
+#if STS2_V113_1
+                await pRelic.OnTryPurchaseUnsynchronized(pInv);
+#else
+                await pRelic.OnTryPurchaseWrapper(pInv);
+#endif
+            Assert(!failedPurchase && pRelic.IsStocked && pCard.Cost == 50,
+                "Failed shop purchase must not consume Merchant's Rebate discount.");
+
+            // Successful purchase of pRelic clears discount immediately for all remaining slots.
+            goldProp.SetValue(player, 200);
+            bool purchased =
+#if STS2_V113_1
+                await pRelic.OnTryPurchaseUnsynchronized(pInv);
+#else
+                await pRelic.OnTryPurchaseWrapper(pInv);
+#endif
+            Assert(purchased && !pRelic.IsStocked && player.Gold == 125,
+                $"Expected discounted purchase for 75G leaving 125G, got ok={purchased}, stocked={pRelic.IsStocked}, gold={player.Gold}.");
+            Assert(pCard.Cost == 101 && pPotion.Cost == 55 && pRemoval.Cost == 75,
+                $"Remaining shop slots must snap back to 100% after 1 purchase, got ({pCard.Cost}, {pPotion.Cost}, {pRemoval.Cost}).");
+
+            // Leaving the shop without buying expires active discount cleanly.
+            Assert(ThingsMerchantsRebate.CanThrowAtMerchantRoom(rebate2),
+                "After consuming the 1st discount, a 2nd rebate potion may be thrown.");
+            await rebate2.OnUseWrapper(choiceContext, null);
+            Assert(pCard.Cost == 50, "2nd rebate should discount Card slot to 50.");
+            runState.PushRoom(new RestSiteRoom());
+            runState.PushRoom(new MerchantRoom());
+            Assert(pCard.Cost == 101,
+                $"Leaving shop without buying must expire rebate discount (expected 101, got {pCard.Cost}).");
+        }
+        finally
+        {
+            LocalContext.NetId = null;
+            SetRunManagerStateForTest(null);
+            rewardSyncProp?.SetValue(RunManager.Instance, prevRewardSync);
+            netServiceProp?.SetValue(RunManager.Instance, prevNetService);
+            ascensionProp?.SetValue(RunManager.Instance, prevAscension);
+        }
+    }
+
     private static async System.Threading.Tasks.Task VerifySealingWaxCombatUseAsync(bool targetAlly)
     {
         Player[] players =
@@ -3328,6 +3994,7 @@ public partial class ThingsConfigProbeNode : Node
             DeactivateSyntheticCombatForPotion();
         }
     }
+
 
     private static void ActivateSyntheticCombatForPotion(CombatState state, Player localPlayer)
     {

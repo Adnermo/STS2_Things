@@ -1,4 +1,16 @@
 {
   "THINGS_DEPTHS.title": "深处",
-  "THINGS_DEPTHS.fork_description": "前往幽暗潮湿的深层洞窟，直面潜伏其中的奇诡生灵。"
+  "THINGS_DEPTHS.fork_description": "前往幽暗潮湿的深层洞窟，直面潜伏其中的奇诡生灵。",
+  "THINGS_JOURNEY.title": "征程",
+  "THINGS_JOURNEY.fork_description": "踏入绵延无尽的拱窗长廊与失控铁道，在昼夜流转与星海尽头直面双线终局。",
+  "THINGS_JOURNEY.railway_station.title": "海滨铁道站台",
+  "THINGS_JOURNEY.railway_station.description": "铁路线经过的节点。此处的战斗将遭遇[gold]列车专属敌人[/gold]；沿铁道驶抵顶层终点站可直通[gold]铁道Boss[/gold]。",
+  "THINGS_JOURNEY.rail_boss.title": "铁道Boss：{BossName}",
+  "THINGS_JOURNEY.rail_boss.description": "沿地图上的[gold]铁路线[/gold]抵达顶层终点站即可挑战[red]{BossName}[/red]。",
+  "THINGS_JOURNEY.corridor_boss.title": "长廊Boss：{BossName}",
+  "THINGS_JOURNEY.corridor_boss.description": "沿地图上的[gold]拱窗走廊[/gold]抵达顶层即可挑战[red]{BossName}[/red]。",
+  "THINGS_JOURNEY.topbar_dual_boss.title": "{CorridorBoss} / {RailBoss}",
+  "THINGS_JOURNEY.topbar_dual_boss.description": "本阶段终点并列两位Boss：\n• 沿[gold]走廊[/gold]抵达顶层将迎战[red]{CorridorBoss}[/red]。\n• 沿[gold]铁路线[/gold]抵达终点站将迎战[red]{RailBoss}[/red]。",
+  "THINGS_JOURNEY.topbar_dual_boss_a10.title": "{CorridorBoss} & {RailBoss}",
+  "THINGS_JOURNEY.topbar_dual_boss_a10.description": "双重Boss（进阶10）：\n先沿所选路线击败[red]{CorridorBoss}[/red]或[red]{RailBoss}[/red]，随后另一位Boss将在地图上解锁作为第二战。"
 }

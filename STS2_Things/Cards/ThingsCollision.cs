@@ -14,10 +14,8 @@ using STS2_Things.Core.Models;
 namespace STS2_Things.Cards;
 
 /// <summary>
-/// Ironclad Uncommon Attack. The damage resolves before the equal Strength loss
-/// so the player gets the advertised hit even when the loss would reach zero.
-/// Exhaust keeps its permanent symmetrical Strength loss from becoming a
-/// repeatable boss-locking effect.
+/// Ironclad Uncommon Attack. Deals 10 damage, reduces the target enemy's Strength by 2 (3 upgraded),
+/// and Exhausts so permanent enemy Strength reduction stays bounded.
 /// </summary>
 public sealed class ThingsCollision : ThingsCardModel
 {
@@ -55,13 +53,11 @@ public sealed class ThingsCollision : ThingsCardModel
 
         decimal strengthLoss = DynamicVars[StrengthLossKey].BaseValue;
         await PowerCmd.Apply<StrengthPower>(
-            choiceContext, Owner.Creature, -strengthLoss, Owner.Creature, this);
-        await PowerCmd.Apply<StrengthPower>(
             choiceContext, cardPlay.Target, -strengthLoss, Owner.Creature, this);
     }
 
     protected override void OnUpgrade()
     {
-        DynamicVars.Damage.UpgradeValueBy(4m);
+        DynamicVars[StrengthLossKey].UpgradeValueBy(1m);
     }
 }

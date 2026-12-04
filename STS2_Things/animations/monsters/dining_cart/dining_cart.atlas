@@ -1,0 +1,145 @@
+dining_cart.png
+size: 2048,1536
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+chassis
+  rotate: false
+  xy: 2, 2
+  size: 907, 675
+  orig: 907, 675
+  offset: 0, 0
+  index: -1
+shatter_sparks
+  rotate: false
+  xy: 913, 2
+  size: 458, 352
+  orig: 458, 352
+  offset: 0, 0
+  index: -1
+wheel_fl
+  rotate: false
+  xy: 1375, 2
+  size: 194, 227
+  orig: 194, 227
+  offset: 0, 0
+  index: -1
+wheel_fl_tire
+  rotate: false
+  xy: 1573, 2
+  size: 193, 223
+  orig: 193, 223
+  offset: 0, 0
+  index: -1
+wheel_bl
+  rotate: false
+  xy: 1770, 2
+  size: 182, 222
+  orig: 182, 222
+  offset: 0, 0
+  index: -1
+cloth_drape
+  rotate: false
+  xy: 2, 681
+  size: 197, 221
+  orig: 197, 221
+  offset: 0, 0
+  index: -1
+wheel_bl_tire
+  rotate: false
+  xy: 203, 681
+  size: 180, 218
+  orig: 180, 218
+  offset: 0, 0
+  index: -1
+wheel_fr
+  rotate: false
+  xy: 387, 681
+  size: 188, 218
+  orig: 188, 218
+  offset: 0, 0
+  index: -1
+wheel_fr_tire
+  rotate: false
+  xy: 579, 681
+  size: 186, 216
+  orig: 186, 216
+  offset: 0, 0
+  index: -1
+steam_puff
+  rotate: false
+  xy: 769, 681
+  size: 374, 212
+  orig: 374, 212
+  offset: 0, 0
+  index: -1
+wheel_br
+  rotate: false
+  xy: 1147, 681
+  size: 172, 209
+  orig: 172, 209
+  offset: 0, 0
+  index: -1
+carafe
+  rotate: false
+  xy: 1323, 681
+  size: 122, 209
+  orig: 122, 209
+  offset: 0, 0
+  index: -1
+wheel_br_tire
+  rotate: false
+  xy: 1449, 681
+  size: 169, 207
+  orig: 169, 207
+  offset: 0, 0
+  index: -1
+soup_pot
+  rotate: false
+  xy: 1622, 681
+  size: 215, 182
+  orig: 215, 182
+  offset: 0, 0
+  index: -1
+axles
+  rotate: false
+  xy: 2, 906
+  size: 716, 181
+  orig: 716, 181
+  offset: 0, 0
+  index: -1
+cloche_front
+  rotate: false
+  xy: 722, 906
+  size: 301, 177
+  orig: 301, 177
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 2, 1091
+  size: 1024, 162
+  orig: 1024, 162
+  offset: 0, 0
+  index: -1
+chafing_base
+  rotate: false
+  xy: 1030, 1091
+  size: 342, 121
+  orig: 342, 121
+  offset: 0, 0
+  index: -1
+dial_glow
+  rotate: false
+  xy: 1376, 1091
+  size: 105, 121
+  orig: 105, 121
+  offset: 0, 0
+  index: -1
+carafe_rail_front
+  rotate: false
+  xy: 1485, 1091
+  size: 237, 89
+  orig: 237, 89
+  offset: 0, 0
+  index: -1

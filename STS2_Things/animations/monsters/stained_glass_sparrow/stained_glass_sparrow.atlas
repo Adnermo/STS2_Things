@@ -1,0 +1,103 @@
+stained_glass_sparrow.png
+size: 2048,1536
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+refract_halo
+  rotate: false
+  xy: 2, 2
+  size: 643, 643
+  orig: 643, 643
+  offset: 0, 0
+  index: -1
+wing_near_up
+  rotate: false
+  xy: 649, 2
+  size: 484, 580
+  orig: 484, 580
+  offset: 0, 0
+  index: -1
+wing_far_up
+  rotate: false
+  xy: 1137, 2
+  size: 307, 506
+  orig: 307, 506
+  offset: 0, 0
+  index: -1
+wing_near_down
+  rotate: false
+  xy: 1448, 2
+  size: 582, 445
+  orig: 582, 445
+  offset: 0, 0
+  index: -1
+prism_slash
+  rotate: false
+  xy: 2, 649
+  size: 161, 399
+  orig: 161, 399
+  offset: 0, 0
+  index: -1
+wing_far_down
+  rotate: false
+  xy: 167, 649
+  size: 481, 368
+  orig: 481, 368
+  offset: 0, 0
+  index: -1
+tail
+  rotate: false
+  xy: 652, 649
+  size: 405, 317
+  orig: 405, 317
+  offset: 0, 0
+  index: -1
+torso
+  rotate: false
+  xy: 1061, 649
+  size: 419, 305
+  orig: 419, 305
+  offset: 0, 0
+  index: -1
+head
+  rotate: false
+  xy: 1484, 649
+  size: 280, 234
+  orig: 280, 234
+  offset: 0, 0
+  index: -1
+rose_glow
+  rotate: false
+  xy: 1768, 649
+  size: 147, 150
+  orig: 147, 150
+  offset: 0, 0
+  index: -1
+near_leg
+  rotate: false
+  xy: 1919, 649
+  size: 117, 121
+  orig: 117, 121
+  offset: 0, 0
+  index: -1
+far_leg
+  rotate: false
+  xy: 2, 1052
+  size: 99, 108
+  orig: 99, 108
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 105, 1052
+  size: 351, 73
+  orig: 351, 73
+  offset: 0, 0
+  index: -1
+eye_glow
+  rotate: false
+  xy: 460, 1052
+  size: 42, 35
+  orig: 42, 35
+  offset: 0, 0
+  index: -1

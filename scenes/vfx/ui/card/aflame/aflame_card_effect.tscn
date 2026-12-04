@@ -1,0 +1,485 @@
+[gd_scene load_steps=35 format=3]
+
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_mask.png" id="1_mask"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_vignette.png" id="2_vig"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_glow.png" id="3_glow"]
+[ext_resource type="PackedScene" path="res://scenes/vfx/ui/card/silk/native/vfx_common_specks.tscn" id="4_specks"]
+[ext_resource type="Material" path="res://materials/vfx/ui/card/aflame/aflame_rim.tres" id="5_rim_mat"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/aflame/aflame_card_rim.png" id="6_rim_tex"]
+[ext_resource type="Material" path="res://materials/vfx/ui/card/aflame/aflame_surface.tres" id="7_surf_mat"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/aflame/aflame_ember_drop.png" id="8_ember_tex"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/aflame/aflame_smoke_wisp.png" id="9_smoke_tex"]
+
+[sub_resource type="Curve" id="Curve_alpha"]
+_data = [Vector2(0, 0), 0.0, 3.4, 0, 0, Vector2(0.28, 0.94), 0.0, 0.0, 0, 0, Vector2(1, 0), -1.6, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_alpha"]
+curve = SubResource("Curve_alpha")
+
+[sub_resource type="Curve" id="Curve_damp"]
+_data = [Vector2(0, 0), 0.0, 3.5, 0, 0, Vector2(0.5, 0.85), 0.0, 0.0, 0, 0, Vector2(1, 0), -3.5, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_damp"]
+curve = SubResource("Curve_damp")
+
+[sub_resource type="Curve" id="Curve_scale"]
+_data = [Vector2(0, 0.88), 0.0, 0.2, 0, 0, Vector2(0.62, 0.70), -0.6, -0.6, 0, 0, Vector2(1, 0.14), -1.8, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_scale"]
+curve = SubResource("Curve_scale")
+
+[sub_resource type="Curve" id="Curve_vx"]
+_limits = [0.0, 3.0, 0.0, 1.0]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.65), -1.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Curve" id="Curve_vy"]
+_limits = [0.0, 5.0, 0.0, 1.0]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 2.2), 2.8, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Curve" id="Curve_vz"]
+_limits = [0.0, 3.0, 0.0, 1.0]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="CurveXYZTexture" id="CurveXYZTexture_vel"]
+curve_x = SubResource("Curve_vx")
+curve_y = SubResource("Curve_vy")
+curve_z = SubResource("Curve_vz")
+
+[sub_resource type="Curve" id="Curve_turb"]
+_data = [Vector2(0, 0.2), 0.0, 0.8, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="CurveTexture" id="CurveTexture_turb"]
+curve = SubResource("Curve_turb")
+
+[sub_resource type="Gradient" id="Gradient_embers"]
+offsets = PackedFloat32Array(0, 0.45, 1)
+colors = PackedColorArray(1, 0.92, 0.42, 1, 1, 0.48, 0.10, 0.95, 0.72, 0.14, 0.04, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_embers"]
+gradient = SubResource("Gradient_embers")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_embers"]
+lifetime_randomness = 0.55
+particle_flag_align_y = true
+particle_flag_disable_z = true
+particle_flag_damping_as_friction = true
+emission_shape = 3
+emission_box_extents = Vector3(135, 165, 1)
+direction = Vector3(0.12, -1, 0)
+spread = 32.0
+flatness = 1.0
+initial_velocity_min = 42.0
+initial_velocity_max = 96.0
+gravity = Vector3(6, -120, 0)
+damping_min = 0.08
+damping_max = 0.2
+damping_curve = SubResource("CurveTexture_damp")
+scale_min = 0.065
+scale_max = 0.13
+scale_curve = SubResource("CurveTexture_scale")
+scale_over_velocity_max = 120.0
+scale_over_velocity_curve = SubResource("CurveXYZTexture_vel")
+color_ramp = SubResource("GradientTexture1D_embers")
+alpha_curve = SubResource("CurveTexture_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 6.5
+turbulence_noise_scale = 8.0
+turbulence_noise_speed = Vector3(0.25, 0.42, 0.1)
+turbulence_noise_speed_random = 0.8
+turbulence_influence_min = 0.45
+turbulence_influence_max = 0.72
+turbulence_influence_over_life = SubResource("CurveTexture_turb")
+
+[sub_resource type="Curve" id="Curve_drop_scale"]
+_data = [Vector2(0, 0.52), 0.0, 2.2, 0, 0, Vector2(0.35, 0.92), 0.0, 0.0, 0, 0, Vector2(1, 0.16), -1.8, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_drop_scale"]
+curve = SubResource("Curve_drop_scale")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_drops"]
+lifetime_randomness = 0.5
+particle_flag_disable_z = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 196.0
+emission_ring_inner_radius = 136.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(0.18, -1, 0)
+spread = 36.0
+initial_velocity_min = 48.0
+initial_velocity_max = 112.0
+angular_velocity_min = -45.0
+angular_velocity_max = 45.0
+gravity = Vector3(12, -110, 0)
+scale_min = 0.24
+scale_max = 0.46
+scale_curve = SubResource("CurveTexture_drop_scale")
+alpha_curve = SubResource("CurveTexture_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 5.5
+turbulence_noise_scale = 7.5
+turbulence_noise_speed = Vector3(0.28, 0.45, 0.1)
+turbulence_influence_min = 0.35
+turbulence_influence_max = 0.65
+
+[sub_resource type="Curve" id="Curve_smoke_scale"]
+_data = [Vector2(0, 0.32), 0.0, 1.4, 0, 0, Vector2(1, 1.15), 0.3, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="CurveTexture" id="CurveTexture_smoke_scale"]
+curve = SubResource("Curve_smoke_scale")
+
+[sub_resource type="Gradient" id="Gradient_smoke"]
+offsets = PackedFloat32Array(0, 0.35, 1)
+colors = PackedColorArray(0.32, 0.16, 0.11, 0.34, 0.18, 0.13, 0.14, 0.22, 0.12, 0.10, 0.12, 0)
+
+[sub_resource type="GradientTexture1D" id="GradientTexture1D_smoke"]
+gradient = SubResource("Gradient_smoke")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_smoke"]
+lifetime_randomness = 0.45
+particle_flag_disable_z = true
+emission_shape = 3
+emission_box_extents = Vector3(115, 22, 1)
+direction = Vector3(0.15, -1, 0)
+spread = 28.0
+initial_velocity_min = 24.0
+initial_velocity_max = 56.0
+gravity = Vector3(8, -42, 0)
+scale_min = 0.26
+scale_max = 0.52
+scale_curve = SubResource("CurveTexture_smoke_scale")
+color_ramp = SubResource("GradientTexture1D_smoke")
+turbulence_enabled = true
+turbulence_noise_strength = 4.0
+turbulence_noise_scale = 6.0
+turbulence_noise_speed = Vector3(0.2, 0.3, 0.1)
+turbulence_influence_min = 0.25
+turbulence_influence_max = 0.55
+
+[sub_resource type="Animation" id="Anim_Reset"]
+resource_name = "RESET"
+length = 0.001
+tracks/0/type = "value"
+tracks/0/path = NodePath("card_mask/aflame_surface:material:shader_parameter/effect_amount")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [1.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("card_mask/aflame_surface:material:shader_parameter/burn_sweep")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("card_mask/aflame_surface:material:shader_parameter/cool_amount")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("flame_rim:material:shader_parameter/effect_amount")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [1.0]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("flame_rim:material:shader_parameter/dissolve_mode")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("flame_rim:material:shader_parameter/burn_flash")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("flame_rim:scale")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Vector2(1, 1)]}
+tracks/7/type = "value"
+tracks/7/path = NodePath(".:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Color(1, 1, 1, 1)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/9/type = "value"
+tracks/9/path = NodePath("ember_drops:emitting")
+tracks/9/interp = 1
+tracks/9/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/10/type = "value"
+tracks/10/path = NodePath("smoke_wisps:emitting")
+tracks/10/interp = 1
+tracks/10/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+
+[sub_resource type="Animation" id="Anim_Apply"]
+resource_name = "apply"
+length = 0.48
+tracks/0/type = "value"
+tracks/0/path = NodePath("card_mask/aflame_surface:material:shader_parameter/effect_amount")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.16, 0.48), "transitions": PackedFloat32Array(0.6, 1.2, 1), "update": 0, "values": [0.0, 0.90, 1.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("card_mask/aflame_surface:material:shader_parameter/burn_sweep")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("card_mask/aflame_surface:material:shader_parameter/cool_amount")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("flame_rim:material:shader_parameter/dissolve_mode")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("flame_rim:material:shader_parameter/effect_amount")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0, 0.16, 0.48), "transitions": PackedFloat32Array(0.6, 1.2, 1), "update": 0, "values": [0.0, 0.92, 1.0]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("flame_rim:material:shader_parameter/burn_flash")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0, 0.12, 0.48), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [0.58, 0.34, 0.0]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("flame_rim:scale")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0, 0.16, 0.48), "transitions": PackedFloat32Array(0.6, 1.2, 1), "update": 0, "values": [Vector2(1.03, 1.035), Vector2(1.008, 1.01), Vector2(1, 1)]}
+tracks/7/type = "value"
+tracks/7/path = NodePath(".:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0, 0.10, 0.48), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 0.55), Color(1, 1, 1, 1), Color(1, 1, 1, 1)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/9/type = "value"
+tracks/9/path = NodePath("ember_drops:emitting")
+tracks/9/interp = 1
+tracks/9/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/10/type = "value"
+tracks/10/path = NodePath("smoke_wisps:emitting")
+tracks/10/interp = 1
+tracks/10/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+
+[sub_resource type="Animation" id="Anim_Extinguish"]
+resource_name = "extinguish"
+length = 0.46
+tracks/0/type = "value"
+tracks/0/path = NodePath("card_mask/aflame_surface:material:shader_parameter/cool_amount")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.18, 0.46), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [0.0, 0.85, 1.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("card_mask/aflame_surface:material:shader_parameter/effect_amount")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.14, 0.42), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [1.0, 0.68, 0.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("card_mask/aflame_surface:material:shader_parameter/burn_sweep")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("flame_rim:material:shader_parameter/dissolve_mode")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [1.0]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("flame_rim:material:shader_parameter/effect_amount")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0, 0.14, 0.42), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [1.0, 0.64, 0.0]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("flame_rim:material:shader_parameter/burn_flash")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("flame_rim:scale")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0, 0.46), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Vector2(1, 1), Vector2(0.99, 0.99)]}
+tracks/7/type = "value"
+tracks/7/path = NodePath(".:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0, 0.22, 0.46), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(0.82, 0.78, 0.78, 0.68), Color(0.62, 0.60, 0.64, 0)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/9/type = "value"
+tracks/9/path = NodePath("ember_drops:emitting")
+tracks/9/interp = 1
+tracks/9/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/10/type = "value"
+tracks/10/path = NodePath("smoke_wisps:emitting")
+tracks/10/interp = 1
+tracks/10/keys = {"times": PackedFloat32Array(0, 0.16), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+
+[sub_resource type="Animation" id="Anim_BurnUp"]
+resource_name = "burn_up"
+length = 0.64
+tracks/0/type = "value"
+tracks/0/path = NodePath("card_mask/aflame_surface:material:shader_parameter/burn_sweep")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0, 0.36, 0.62), "transitions": PackedFloat32Array(0.7, 1.1, 1), "update": 0, "values": [0.0, 0.72, 1.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("card_mask/aflame_surface:material:shader_parameter/effect_amount")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.44, 0.64), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [1.0, 1.0, 0.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("card_mask/aflame_surface:material:shader_parameter/cool_amount")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("flame_rim:material:shader_parameter/dissolve_mode")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [2.0]}
+tracks/4/type = "value"
+tracks/4/path = NodePath("flame_rim:material:shader_parameter/effect_amount")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0, 0.24, 0.60), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [1.0, 0.78, 0.0]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("flame_rim:material:shader_parameter/burn_flash")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0, 0.14, 0.38, 0.64), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [0.16, 0.74, 0.46, 0.10]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("flame_rim:scale")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0, 0.24, 0.64), "transitions": PackedFloat32Array(0.7, 1.2, 1), "update": 0, "values": [Vector2(1, 1), Vector2(1.025, 1.035), Vector2(1.04, 1.055)]}
+tracks/7/type = "value"
+tracks/7/path = NodePath(".:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0, 0.18, 0.44, 0.64), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(1.18, 1.04, 0.88, 1), Color(1.06, 0.78, 0.56, 0.82), Color(0.92, 0.42, 0.18, 0)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0, 0.26), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/9/type = "value"
+tracks/9/path = NodePath("ember_drops:emitting")
+tracks/9/interp = 1
+tracks/9/keys = {"times": PackedFloat32Array(0, 0.28), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/10/type = "value"
+tracks/10/path = NodePath("smoke_wisps:emitting")
+tracks/10/interp = 1
+tracks/10/keys = {"times": PackedFloat32Array(0, 0.34), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+
+[sub_resource type="AnimationLibrary" id="AnimLib_Aflame"]
+_data = {&"RESET": SubResource("Anim_Reset"), &"apply": SubResource("Anim_Apply"), &"burn_up": SubResource("Anim_BurnUp"), &"extinguish": SubResource("Anim_Extinguish")}
+
+[node name="AflameCardEffect" type="Control"]
+layout_mode = 3
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -211.0
+offset_right = 150.0
+offset_bottom = 211.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="card_mask" type="TextureRect" parent="."]
+clip_children = 1
+custom_minimum_size = Vector2(300, 422)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("1_mask")
+expand_mode = 1
+stretch_mode = 4
+
+[node name="card_vignette" type="TextureRect" parent="card_mask"]
+self_modulate = Color(0.72, 0.18, 0.04, 0.30)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -61.0
+offset_right = 61.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_vig")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="aflame_surface" type="TextureRect" parent="card_mask"]
+material = ExtResource("7_surf_mat")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("1_mask")
+expand_mode = 1
+stretch_mode = 4
+
+[node name="card_glow" type="TextureRect" parent="card_mask"]
+self_modulate = Color(1, 0.58, 0.14, 0.68)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("3_glow")
+expand_mode = 1
+
+[node name="vfx_common_specks" parent="card_mask" instance=ExtResource("4_specks")]
+self_modulate = Color(1, 0.80, 0.30, 0.90)
+position = Vector2(150, 235)
+rotation = 0.0
+emitting = true
+amount = 14
+lifetime = 1.35
+one_shot = false
+explosiveness = 0.0
+process_material = SubResource("ParticleProcessMaterial_embers")
+
+[node name="flame_rim" type="TextureRect" parent="."]
+material = ExtResource("5_rim_mat")
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -220.0
+offset_top = -330.0
+offset_right = 220.0
+offset_bottom = 330.0
+grow_horizontal = 2
+grow_vertical = 2
+pivot_offset = Vector2(220, 330)
+mouse_filter = 2
+texture = ExtResource("6_rim_tex")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="ember_drops" type="GPUParticles2D" parent="."]
+position = Vector2(150, 211)
+emitting = true
+amount = 9
+texture = ExtResource("8_ember_tex")
+lifetime = 1.25
+preprocess = 0.4
+process_material = SubResource("ParticleProcessMaterial_drops")
+
+[node name="smoke_wisps" type="GPUParticles2D" parent="."]
+position = Vector2(150, 18)
+emitting = true
+amount = 7
+texture = ExtResource("9_smoke_tex")
+lifetime = 1.7
+preprocess = 0.5
+process_material = SubResource("ParticleProcessMaterial_smoke")
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+process_mode = 3
+libraries = {&"": SubResource("AnimLib_Aflame")}
+autoplay = "apply"

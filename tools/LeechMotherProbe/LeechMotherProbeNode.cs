@@ -136,15 +136,19 @@ public partial class LeechMotherProbeNode : Node
         foreach (var p in f.Players) await Hook.BeforeHandDraw(f.State, p, Choice);
         Assert(f.Players.All(p => p.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().Count() == 2), "Summoned leeches do not add a second opening delivery");
         foreach (var l in brood) l.RollMove(f.Players.Select(p => p.Creature));
-        var firstBroodParasite = f.Players[0].PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().First();
-        await CardCmd.Exhaust(Choice, firstBroodParasite, skipVisuals: true);
+        int requiredExhausts = players > 1 ? Math.Max(2, (players + 1) / 2) : 1;
+        for (int i = 0; i < requiredExhausts; i++)
+        {
+            var broodParasite = f.Players[i].PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().First();
+            await CardCmd.Exhaust(Choice, broodParasite, skipVisuals: true);
+        }
         foreach (var p in f.Players)
             foreach (var status in p.PlayerCombatState!.Hand.Cards.ToArray()) await CardCmd.Discard(Choice, status);
         foreach (var l in brood) await l.PerformMove();
         await EnemyEnd(f);
         foreach (var l in brood) l.RollMove(f.Players.Select(p => p.Creature));
         Assert(brood[0].NextMove.Id == ThingsSanguineLeech.ReinfestMoveId && brood[1].NextMove.Id == "CURL_MOVE",
-            "Exhausting brood[0]'s parasite queues reinfestation ONLY on brood[0], keeping brood[1]'s normal cycle");
+            $"Exhausting brood[0]'s parasite for {requiredExhausts}/{players} players queues reinfestation ONLY on brood[0], keeping brood[1]'s normal cycle");
         foreach (var p in f.Players)
             foreach (var status in p.PlayerCombatState!.Hand.Cards.ToArray()) await CardCmd.Discard(Choice, status);
         string[] cycle = ["SIP_MOVE", "CRUSH_MOVE", "REST_MOVE", "SIP_MOVE"];

@@ -16,7 +16,7 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 人面塔 Slot 0 — 嗔怒面 (Wrath Visage).
-/// High-pressure punisher: gains +2 permanent Strength whenever an attack deals unblocked HP damage.
+/// High-pressure punisher: gains +1 permanent Strength for all living visages whenever an attack deals unblocked HP damage to a player.
 /// </summary>
 public sealed class ThingsHumanFaceTowerWrath : ThingsHumanFaceTowerFace
 {
@@ -24,13 +24,13 @@ public sealed class ThingsHumanFaceTowerWrath : ThingsHumanFaceTowerFace
     public override string IdleAnimationName => "wrath_idle";
     public override string StarterAttackAnimName => "wrath_attack_heavy";
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 108, 99) + (Sts2VersionSeam.IsDread() ? 13 : 0);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 101, 94) + (Sts2VersionSeam.IsDread() ? 11 : 0);
     public override int MaxInitialHp => MinInitialHp;
 
     public int HeavyMalletDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 14) + (Sts2VersionSeam.IsDread() ? 2 : 0);
     public int DoubleJawDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 8, 7) + (Sts2VersionSeam.IsDread() ? 1 : 0);
-    public override int ComboStarterDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 10) + (Sts2VersionSeam.IsDread() ? 2 : 0);
-    public override int ComboFollowUpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public override int ComboStarterDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 9) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public override int ComboFollowUpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 10) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
         ModelDb.Power<ThingsWrathGlarePower>().ResolvedBigIconPath

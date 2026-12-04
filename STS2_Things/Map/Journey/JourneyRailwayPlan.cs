@@ -1,0 +1,410 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using MegaCrit.Sts2.Core.Entities.Ascension;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Runs.History;
+using STS2_Things.Acts;
+using STS2_Things.Platform;
+
+namespace STS2_Things.Map.Journey;
+
+/// <summary>
+/// Immutable descriptor of a single directed railway branch on a <see cref="ThingsJourneyActMap"/>.
+/// Nodes are stored in strict traversal order (start -&gt; end) and may contain both same-row
+/// horizontal hops <c>(c, r) -&gt; (c±1, r)</c> and upward hops <c>(c, r) -&gt; (c + d, r + 1)</c>.
+/// </summary>
+public sealed class JourneyRailBranch
+{
+    public IReadOnlyList<MapCoord> Nodes { get; }
+
+    /// <summary>
+    /// <c>-1</c> if this branch enters from the left parchment border,
+    /// <c>+1</c> if it enters from the right parchment border, or
+    /// <c>0</c> if it forks from an internal junction station.
+    /// </summary>
+    public int EntryEdgeSide { get; }
+
+    /// <summary>
+    /// <c>true</c> for the mainline branch whose terminal RestSite connects to <c>RailBossCoord</c>.
+    /// </summary>
+    public bool ConnectsToRailBoss { get; }
+
+    public JourneyRailBranch(
+        IReadOnlyList<MapCoord> nodes,
+        int entryEdgeSide,
+        bool connectsToRailBoss)
+    {
+        Nodes = nodes.ToArray();
+        EntryEdgeSide = entryEdgeSide < 0 ? -1 : entryEdgeSide > 0 ? 1 : 0;
+        ConnectsToRailBoss = connectsToRailBoss;
+    }
+}
+
+/// <summary>
+/// Immutable descriptor of the multi-branch crisscrossing railway network and dual side-by-side bosses
+/// on a <see cref="ThingsJourneyActMap"/> (or its <see cref="SavedActMap"/> reconstruction).
+/// </summary>
+public sealed class JourneyRailwayPlan
+{
+    private sealed class CachedPlan(JourneyRailwayPlan? plan)
+    {
+        public JourneyRailwayPlan? Plan { get; } = plan;
+    }
+
+    private static readonly ConditionalWeakTable<ActMap, CachedPlan> PlanCache = new();
+
+    /// <summary>Mainline stations in strict traversal order (start -&gt; terminal RestSite).</summary>
+    public IReadOnlyList<MapCoord> StationCoords { get; }
+
+    /// <summary>All railway stations across every branch in <see cref="Branches"/>.</summary>
+    public IReadOnlySet<MapCoord> StationSet { get; }
+
+    /// <summary>
+    /// All directed railway edges <c>(from, to)</c> across every branch, including same-row
+    /// horizontal railway hops and the terminal RestSite -&gt; <see cref="RailBossCoord"/> edge.
+    /// </summary>
+    public IReadOnlySet<(MapCoord From, MapCoord To)> RailEdges { get; }
+
+    /// <summary>All branches forming the crisscrossing railway network.</summary>
+    public IReadOnlyList<JourneyRailBranch> Branches { get; }
+
+    /// <summary>
+    /// Railway junction stations touched by at least 2 branches or with total railway degree
+    /// (in-degree + out-degree across <see cref="RailEdges"/>) &gt;= 3.
+    /// </summary>
+    public IReadOnlySet<MapCoord> JunctionSet { get; }
+
+    public MapCoord RailBossCoord { get; }
+    public MapCoord CorridorBossCoord { get; }
+    public int EntryEdgeSide { get; }
+    public int StartRow { get; }
+
+    public JourneyRailwayPlan(
+        IReadOnlyList<JourneyRailBranch> branches,
+        IReadOnlySet<(MapCoord From, MapCoord To)> railEdges,
+        MapCoord railBossCoord,
+        MapCoord corridorBossCoord,
+        int entryEdgeSide,
+        int startRow)
+    {
+        JourneyRailBranch[] branchArray = branches.Where(b => b.Nodes.Count > 0).ToArray();
+        Branches = branchArray;
+
+        JourneyRailBranch? mainline = branchArray.FirstOrDefault(b => b.ConnectsToRailBoss)
+            ?? branchArray.FirstOrDefault();
+        StationCoords = mainline != null ? mainline.Nodes.ToArray() : Array.Empty<MapCoord>();
+
+        HashSet<MapCoord> allStations = [];
+        Dictionary<MapCoord, int> branchTouchCounts = [];
+        HashSet<(MapCoord From, MapCoord To)> edgeSet = new(railEdges);
+
+        foreach (JourneyRailBranch branch in branchArray)
+        {
+            HashSet<MapCoord> seenInBranch = [];
+            for (int i = 0; i < branch.Nodes.Count; i++)
+            {
+                MapCoord node = branch.Nodes[i];
+                allStations.Add(node);
+                if (seenInBranch.Add(node))
+                {
+                    branchTouchCounts[node] = branchTouchCounts.TryGetValue(node, out int c) ? c + 1 : 1;
+                }
+
+                if (i + 1 < branch.Nodes.Count)
+                {
+                    edgeSet.Add((node, branch.Nodes[i + 1]));
+                }
+            }
+
+            if (branch.ConnectsToRailBoss && branch.Nodes.Count > 0)
+            {
+                edgeSet.Add((branch.Nodes[branch.Nodes.Count - 1], railBossCoord));
+            }
+        }
+
+        StationSet = allStations;
+        RailEdges = edgeSet;
+
+        Dictionary<MapCoord, int> railDegree = [];
+        foreach ((MapCoord from, MapCoord to) in edgeSet)
+        {
+            if (allStations.Contains(from))
+                railDegree[from] = railDegree.TryGetValue(from, out int dOut) ? dOut + 1 : 1;
+            if (allStations.Contains(to))
+                railDegree[to] = railDegree.TryGetValue(to, out int dIn) ? dIn + 1 : 1;
+        }
+
+        HashSet<MapCoord> junctions = [];
+        foreach (MapCoord station in allStations)
+        {
+            int touches = branchTouchCounts.TryGetValue(station, out int t) ? t : 0;
+            int degree = railDegree.TryGetValue(station, out int d) ? d : 0;
+            if (touches >= 2 || degree >= 3)
+            {
+                junctions.Add(station);
+            }
+        }
+
+        JunctionSet = junctions;
+        RailBossCoord = railBossCoord;
+        CorridorBossCoord = corridorBossCoord;
+        EntryEdgeSide = entryEdgeSide < 0 ? -1 : 1;
+        StartRow = startRow;
+    }
+
+    public JourneyRailwayPlan(
+        IReadOnlyList<MapCoord> stationCoords,
+        IReadOnlySet<(MapCoord From, MapCoord To)> railEdges,
+        MapCoord railBossCoord,
+        MapCoord corridorBossCoord,
+        int entryEdgeSide,
+        int startRow)
+        : this(
+            stationCoords.Count > 0
+                ? [new JourneyRailBranch(stationCoords, entryEdgeSide < 0 ? -1 : 1, connectsToRailBoss: true)]
+                : Array.Empty<JourneyRailBranch>(),
+            railEdges,
+            railBossCoord,
+            corridorBossCoord,
+            entryEdgeSide,
+            startRow)
+    {
+    }
+
+    public bool IsRailStation(MapCoord coord) => StationSet.Contains(coord);
+
+    public bool IsRailEdge(MapCoord from, MapCoord to) => RailEdges.Contains((from, to));
+
+    public bool IsHorizontalRailEdge(MapCoord from, MapCoord to) =>
+        from.row == to.row && IsRailEdge(from, to);
+
+    public bool IsJunctionStation(MapCoord coord) => JunctionSet.Contains(coord);
+
+    public static bool IsJourneyDualBossMap(IRunState? runState, ActMap? map)
+    {
+        if (runState == null || map == null)
+            return false;
+        if (Sts2VersionSeam.IsBlitz(runState))
+            return false;
+        if (runState.Act is not ThingsJourney)
+            return false;
+        if (map is ThingsJourneyActMap)
+            return true;
+
+        return map.SecondBossMapPoint != null &&
+               map.BossMapPoint.coord.row == map.SecondBossMapPoint.coord.row &&
+               map.BossMapPoint.coord.col != map.SecondBossMapPoint.coord.col;
+    }
+
+    public static bool IsDualBossA10Active()
+    {
+        RunManager? runManager = RunManager.Instance;
+        IRunState? runState = runManager?.DebugOnlyGetState();
+        return IsDualBossA10Active(runState);
+    }
+
+    internal static bool IsDualBossA10Active(IRunState? runState)
+    {
+        if (Sts2VersionSeam.IsBlitz(runState))
+            return false;
+
+        RunManager? runManager = RunManager.Instance;
+        if (runManager is { IsInProgress: true, AscensionManager: not null })
+        {
+            return runManager.AscensionManager.HasLevel(AscensionLevel.DoubleBoss);
+        }
+
+        return Sts2VersionSeam.HasDoubleBossAscension(runState);
+    }
+
+    public static int GetBossesDefeatedInCurrentAct(IRunState runState)
+    {
+        int historyBossCount = 0;
+        if (runState.CurrentActIndex >= 0 && runState.CurrentActIndex < runState.MapPointHistory.Count)
+        {
+            IReadOnlyList<MapPointHistoryEntry> actHistory = runState.MapPointHistory[runState.CurrentActIndex];
+            for (int i = 0; i < actHistory.Count; i++)
+            {
+                MapPointHistoryEntry entry = actHistory[i];
+                if (entry.MapPointType == MapPointType.Boss || entry.HasRoomOfType(RoomType.Boss))
+                {
+                    historyBossCount++;
+                }
+            }
+        }
+
+        int visitedBossCount = 0;
+        if (runState is RunState concreteState && concreteState.Map != null)
+        {
+            ActMap map = concreteState.Map;
+            MapCoord bossCoord = map.BossMapPoint.coord;
+            MapCoord? secondBossCoord = map.SecondBossMapPoint?.coord;
+            bool visitedFirst = false;
+            bool visitedSecond = false;
+            IReadOnlyList<MapCoord> visited = concreteState.VisitedMapCoords;
+            for (int i = 0; i < visited.Count; i++)
+            {
+                MapCoord coord = visited[i];
+                if (coord == bossCoord)
+                    visitedFirst = true;
+                else if (secondBossCoord.HasValue && coord == secondBossCoord.Value)
+                    visitedSecond = true;
+            }
+
+            if (visitedFirst)
+                visitedBossCount++;
+            if (visitedSecond)
+                visitedBossCount++;
+        }
+
+        return Math.Max(historyBossCount, visitedBossCount);
+    }
+
+    public static MapPoint? GetOtherBossPoint(ActMap map, MapCoord coord)
+    {
+        if (map.SecondBossMapPoint == null)
+            return null;
+        if (coord == map.BossMapPoint.coord)
+            return map.SecondBossMapPoint;
+        if (coord == map.SecondBossMapPoint.coord)
+            return map.BossMapPoint;
+        return null;
+    }
+
+    public static JourneyRailwayPlan? Resolve(IRunState? runState, ActMap? map)
+    {
+        if (map == null)
+            return null;
+
+        if (map is ThingsJourneyActMap journeyMap)
+            return journeyMap.RailwayPlan;
+
+        if (!IsJourneyDualBossMap(runState, map))
+            return null;
+
+        if (PlanCache.TryGetValue(map, out CachedPlan? cached))
+            return cached.Plan;
+
+        JourneyRailwayPlan? resolved = ReconstructForSavedMap(runState!, map);
+        PlanCache.AddOrUpdate(map, new CachedPlan(resolved));
+        return resolved;
+    }
+
+    private static JourneyRailwayPlan? ReconstructForSavedMap(IRunState runState, ActMap map)
+    {
+        if (map.SecondBossMapPoint == null)
+            return null;
+
+        // Strategy 1: Deterministic replay of ThingsJourneyActMap using the run seed.
+        // Because ThingsJourneyActMap carves all railway branches before reading MapPointTypeCounts,
+        // the replayed network matches both standard maps and BigGameHunter-modified maps.
+        try
+        {
+            ThingsJourneyActMap standardReplay = ThingsJourneyActMap.CreateFor(runState, replaceTreasureWithElites: false);
+            if (MatchesMap(standardReplay.RailwayPlan, map))
+                return standardReplay.RailwayPlan;
+
+            ThingsJourneyActMap eliteRowReplay = ThingsJourneyActMap.CreateFor(runState, replaceTreasureWithElites: true);
+            if (MatchesMap(eliteRowReplay.RailwayPlan, map))
+                return eliteRowReplay.RailwayPlan;
+        }
+        catch (Exception)
+        {
+            // Fall through to topology trace if act/map state was externally mutated.
+        }
+
+        // Strategy 2: Deterministic topology trace backward from SecondBossMapPoint's top-row parent.
+        return TraceFallbackPlanFromTopology(map);
+    }
+
+    private static bool MatchesMap(JourneyRailwayPlan candidate, ActMap map)
+    {
+        if (map.SecondBossMapPoint == null)
+            return false;
+        if (candidate.RailBossCoord != map.SecondBossMapPoint.coord)
+            return false;
+        if (candidate.CorridorBossCoord != map.BossMapPoint.coord)
+            return false;
+        if (candidate.Branches.Count == 0 || candidate.StationCoords.Count == 0)
+            return false;
+
+        foreach (MapCoord station in candidate.StationSet)
+        {
+            if (map.GetPoint(station) == null)
+                return false;
+        }
+
+        foreach ((MapCoord from, MapCoord to) in candidate.RailEdges)
+        {
+            MapPoint? parent = map.GetPoint(from);
+            if (parent == null || !parent.Children.Any(c => c.coord == to))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static JourneyRailwayPlan? TraceFallbackPlanFromTopology(ActMap map)
+    {
+        MapPoint? railBoss = map.SecondBossMapPoint;
+        if (railBoss == null)
+            return null;
+
+        int topRow = map.GetRowCount() - 1;
+        bool railOnLeft = railBoss.coord.col < map.BossMapPoint.coord.col;
+
+        MapPoint? terminal = railBoss.parents
+            .Where(p => p.coord.row == topRow)
+            .OrderBy(p => Math.Abs(p.coord.col - railBoss.coord.col))
+            .ThenBy(p => railOnLeft ? p.coord.col : -p.coord.col)
+            .FirstOrDefault();
+
+        if (terminal == null)
+            return null;
+
+        List<MapCoord> reversedStations = [terminal.coord];
+        HashSet<MapCoord> visited = [terminal.coord];
+        MapPoint current = terminal;
+        int startRow = Math.Min(ThingsJourneyActMap.RailwayStartRow, topRow);
+
+        while (current.coord.row > startRow)
+        {
+            int targetRow = current.coord.row - 1;
+            MapPoint? nextParent = current.parents
+                .Where(p => !visited.Contains(p.coord) && (p.coord.row == current.coord.row || p.coord.row == targetRow))
+                .OrderBy(p => p.coord.row == current.coord.row ? 0 : 1)
+                .ThenBy(p => Math.Abs(p.coord.col - current.coord.col))
+                .ThenBy(p => railOnLeft ? p.coord.col : -p.coord.col)
+                .FirstOrDefault();
+
+            if (nextParent == null)
+                break;
+
+            visited.Add(nextParent.coord);
+            reversedStations.Add(nextParent.coord);
+            current = nextParent;
+        }
+
+        reversedStations.Reverse();
+        HashSet<(MapCoord From, MapCoord To)> edges = [];
+        for (int i = 0; i < reversedStations.Count - 1; i++)
+        {
+            edges.Add((reversedStations[i], reversedStations[i + 1]));
+        }
+        edges.Add((terminal.coord, railBoss.coord));
+
+        int entrySide = reversedStations[0].col <= map.GetColumnCount() / 2 ? -1 : 1;
+        JourneyRailBranch mainline = new(reversedStations, entrySide, connectsToRailBoss: true);
+        return new JourneyRailwayPlan(
+            [mainline],
+            edges,
+            railBoss.coord,
+            map.BossMapPoint.coord,
+            entrySide,
+            reversedStations[0].row);
+    }
+}

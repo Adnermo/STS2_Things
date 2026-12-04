@@ -128,7 +128,7 @@ public partial class WaterSpongeProbeNode
             Assert(hud.GetNode<Label>("%AmountLabel").Text == "3", "Original NPower shows the actual stack count.");
             var parasiteTips = ModelDb.Card<STS2_Things.Cards.ThingsLeechParasite>().HoverTips.OfType<HoverTip>().Select(t => t.Id).ToHashSet();
             Assert(parasiteTips.Contains(ModelDb.Power<MegaCrit.Sts2.Core.Models.Powers.RegenPower>().Id.ToString())
-                && parasiteTips.Contains(ModelDb.Power<MegaCrit.Sts2.Core.Models.Powers.StrengthPower>().Id.ToString()), "Parasitism exposes the native Regeneration and Strength hover tips.");
+                && parasiteTips.Contains(ModelDb.Power<STS2_Things.Powers.ThingsLeechTaintPower>().Id.ToString()), "Parasitism exposes the native Regeneration and Blood Taint hover tips.");
             Assert(spongeSprite.Scale.X > dryScale.X * 1.10f, "Actual creature swells with stored water.");
             Assert(s.Sponge.NextMove.Intents.Count == 3 && s.Sponge.NextMove.Intents[0].GetType() == typeof(SingleAttackIntent)
                 && s.Sponge.NextMove.Intents[1].GetType() == typeof(BuffIntent)

@@ -1,0 +1,138 @@
+unframed_portrait.png
+size: 2048,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+frame_canvas_bg
+  rotate: false
+  xy: 4, 4
+  size: 598, 873
+  orig: 598, 873
+  offset: 0, 0
+  index: -1
+frame_rim_front
+  rotate: false
+  xy: 610, 4
+  size: 598, 873
+  orig: 598, 873
+  offset: 0, 0
+  index: -1
+paint_ripple_veil
+  rotate: false
+  xy: 1216, 4
+  size: 429, 668
+  orig: 429, 668
+  offset: 0, 0
+  index: -1
+canvas_painted_flat
+  rotate: false
+  xy: 1653, 4
+  size: 358, 491
+  orig: 358, 491
+  offset: 0, 0
+  index: -1
+torso_emerged
+  rotate: false
+  xy: 4, 885
+  size: 358, 428
+  orig: 358, 428
+  offset: 0, 0
+  index: -1
+paint_slash_vfx
+  rotate: false
+  xy: 370, 885
+  size: 331, 370
+  orig: 331, 370
+  offset: 0, 0
+  index: -1
+arm_knife
+  rotate: false
+  xy: 709, 885
+  size: 286, 325
+  orig: 286, 325
+  offset: 0, 0
+  index: -1
+arm_grip
+  rotate: false
+  xy: 1003, 885
+  size: 292, 284
+  orig: 292, 284
+  offset: 0, 0
+  index: -1
+coat_drips
+  rotate: false
+  xy: 1303, 885
+  size: 328, 273
+  orig: 328, 273
+  offset: 0, 0
+  index: -1
+palette_knife
+  rotate: false
+  xy: 1639, 885
+  size: 236, 225
+  orig: 236, 225
+  offset: 0, 0
+  index: -1
+head_emerged
+  rotate: false
+  xy: 1883, 885
+  size: 134, 202
+  orig: 134, 202
+  offset: 0, 0
+  index: -1
+cravat_ruff
+  rotate: false
+  xy: 4, 1321
+  size: 121, 151
+  orig: 121, 151
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 133, 1321
+  size: 541, 96
+  orig: 541, 96
+  offset: 0, 0
+  index: -1
+drip_mid
+  rotate: false
+  xy: 682, 1321
+  size: 29, 69
+  orig: 29, 69
+  offset: 0, 0
+  index: -1
+drip_right_top
+  rotate: false
+  xy: 719, 1321
+  size: 38, 38
+  orig: 38, 38
+  offset: 0, 0
+  index: -1
+drip_left
+  rotate: false
+  xy: 765, 1321
+  size: 24, 33
+  orig: 24, 33
+  offset: 0, 0
+  index: -1
+drip_right
+  rotate: false
+  xy: 797, 1321
+  size: 20, 26
+  orig: 20, 26
+  offset: 0, 0
+  index: -1
+eyes_emerged
+  rotate: false
+  xy: 825, 1321
+  size: 61, 21
+  orig: 61, 21
+  offset: 0, 0
+  index: -1
+eyes_flat
+  rotate: false
+  xy: 894, 1321
+  size: 59, 19
+  orig: 59, 19
+  offset: 0, 0
+  index: -1

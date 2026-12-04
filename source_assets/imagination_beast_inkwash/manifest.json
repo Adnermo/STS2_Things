@@ -1,0 +1,26 @@
+{
+  "style": "inkwash",
+  "theme": "Song-Yuan Splash-Ink & Xuan Rice-Paper Blank Space (宋元写意泼墨 × 宣纸留白 × 朱砂赤印)",
+  "generator": "image-generator (Antigravity built-in) + build_inkwash_assets.py",
+  "assets": {
+    "corridor": "images/rooms/imagination_beast/inkwash_corridor.png",
+    "corridor_flow": "images/rooms/imagination_beast/inkwash_corridor_flow.png",
+    "sky": "images/rooms/imagination_beast/inkwash_sky_panorama.png",
+    "sky_flow": "images/rooms/imagination_beast/inkwash_sky_flow.png",
+    "spine_skin": "STS2_Things/animations/monsters/imagination_beast/imagination_beast_inkwash.png",
+    "theatre_motion_props": [
+      "images/vfx/imagination_beast/inkwash/inkwash_enso_halo.png",
+      "images/vfx/imagination_beast/inkwash/inkwash_crane.png",
+      "images/vfx/imagination_beast/inkwash/inkwash_pine_branch.png",
+      "images/vfx/imagination_beast/inkwash/inkwash_vermilion_seal.png",
+      "images/vfx/imagination_beast/inkwash/inkwash_brush_slash.png",
+      "images/vfx/imagination_beast/inkwash/inkwash_ink_lotus.png"
+    ],
+    "card_patches": [
+      "images/vfx/ui/card/blankspace/blankspace_wash_panel.png",
+      "images/vfx/ui/card/blankspace/blankspace_seal_zhs.png",
+      "images/vfx/ui/card/blankspace/blankspace_seal_eng.png",
+      "images/vfx/ui/card/blankspace/blankspace_ink_wisp.png"
+    ]
+  }
+}

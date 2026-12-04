@@ -1,0 +1,142 @@
+[
+  {
+    "slug": "things_luggage_rack",
+    "master": "things_luggage_rack_1796216555701.jpg",
+    "bg_rgb": [
+      14,
+      20,
+      32
+    ],
+    "hs": 0.579,
+    "pos": [
+      607,
+      423
+    ],
+    "full_sol": 90.9,
+    "vis_act": 14.6,
+    "cx_pct": 30.6,
+    "xright_pct": 47.1,
+    "ui_leak": 0.0,
+    "sha256": "b4ddfab2c637a30fbcf219fed1346c3c76550d5a543b36acee73de077542618c"
+  },
+  {
+    "slug": "things_after_hours_galley",
+    "master": "things_after_hours_galley_1796216579361.jpg",
+    "bg_rgb": [
+      22,
+      26,
+      37
+    ],
+    "hs": 0.726,
+    "pos": [
+      419,
+      162
+    ],
+    "full_sol": 89.6,
+    "vis_act": 16.7,
+    "cx_pct": 30.4,
+    "xright_pct": 46.9,
+    "ui_leak": 0.0,
+    "sha256": "0e7f72db009d3a8b2783dcedcfecfd9af3fcc00a9146dd8164e6f88ae98e2644"
+  },
+  {
+    "slug": "things_coal_tender",
+    "master": "things_coal_tender_v2_1796216598416.jpg",
+    "bg_rgb": [
+      23,
+      18,
+      24
+    ],
+    "hs": 0.63,
+    "pos": [
+      446,
+      291
+    ],
+    "full_sol": 89.9,
+    "vis_act": 16.2,
+    "cx_pct": 30.5,
+    "xright_pct": 45.3,
+    "ui_leak": 0.0,
+    "sha256": "696108f7fdeeac6134b563296ba04a7981cbb48d11e862d08c03a511cc58ee56"
+  },
+  {
+    "slug": "things_open_sea_window",
+    "master": "things_open_sea_window_1796216573738.jpg",
+    "bg_rgb": [
+      8,
+      20,
+      32
+    ],
+    "hs": 0.63,
+    "pos": [
+      476,
+      277
+    ],
+    "full_sol": 88.4,
+    "vis_act": 18.6,
+    "cx_pct": 30.6,
+    "xright_pct": 46.9,
+    "ui_leak": 0.0,
+    "sha256": "4d4527732ba22c400bead63476e602def166c520edd7746bd570de8aad5c3b4c"
+  },
+  {
+    "slug": "things_unclaimed_freight",
+    "master": "things_unclaimed_freight_1796216729629.jpg",
+    "bg_rgb": [
+      22,
+      26,
+      37
+    ],
+    "hs": 0.82,
+    "pos": [
+      220,
+      144
+    ],
+    "full_sol": 88.3,
+    "vis_act": 17.4,
+    "cx_pct": 30.6,
+    "xright_pct": 47.1,
+    "ui_leak": 0.0,
+    "sha256": "0a89574864f23ef2c600e88ca13726b86caa08bae42e142110d2fc0e029e8306"
+  },
+  {
+    "slug": "things_unclaimed_freight_02",
+    "master": "things_unclaimed_freight_02_1796216724513.jpg",
+    "bg_rgb": [
+      22,
+      26,
+      37
+    ],
+    "hs": 0.8,
+    "pos": [
+      310,
+      203
+    ],
+    "full_sol": 87.4,
+    "vis_act": 19.7,
+    "cx_pct": 30.5,
+    "xright_pct": 46.9,
+    "ui_leak": 0.0,
+    "sha256": "45bda3956d758179773f2fd09240e9306c5f3fe1f90bb39749b5a814297e6ebe"
+  },
+  {
+    "slug": "things_backward_clock",
+    "master": "things_backward_clock_1796216719198.jpg",
+    "bg_rgb": [
+      11,
+      15,
+      27
+    ],
+    "hs": 0.64,
+    "pos": [
+      445,
+      276
+    ],
+    "full_sol": 86.7,
+    "vis_act": 21.3,
+    "cx_pct": 30.3,
+    "xright_pct": 45.2,
+    "ui_leak": 0.0,
+    "sha256": "0f55417d59f667ca153ec2c45b1473150d2d77d15f14b98b4a68b0405ab1e52f"
+  }
+]

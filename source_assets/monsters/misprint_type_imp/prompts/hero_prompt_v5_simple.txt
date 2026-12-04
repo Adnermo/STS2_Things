@@ -1,0 +1,21 @@
+One complete original 2D indie game enemy sprite in the EXACT ultra-simple, flat, low-detail hand-painted gouache style of Slay the Spire 2 Act 3 (The Glory) constructs shown in the attached reference sheet (Zapbot, Guardbot, Cubex Construct, Punch Construct). Paint ONE single complete original mini construct (NOT a parts sheet!).
+
+CRITICAL ANTI-OVERDETAILING RULES (READ CAREFULLY — SIMPLICITY IS EVERYTHING!):
+- ULTRA-SIMPLE LOW-DETAIL 2D FLAT CUTOUT STYLE: Match the EXACT restrained simplicity of Zapbot, Guardbot, and Cubex Construct in the reference image! Every single body part must be painted with ONLY 2 flat matte gouache tones (one flat base color + one simple broad flat shadow band) and at most 1-2 soft dusty olive/rust blotches!
+- ZERO HIGH-RES RENDERING POLISH: STRICTLY NO 3D airbrushed lighting, NO glossy metallic specular highlights, NO rim lights, NO soft glowing neon bloom halos, NO deep 3D ambient-occlusion shadows, NO micro-cracks or detailed stone pitting, NO ornate metal bezels, NO stitches, NO rivets, NO detailed fingers, NO black comic outlines!
+- HARD-EDGED FLAT SHAPES ONLY: Notice how Zapbot/Guardbot's peach triangle eye is a completely FLAT SOLID hard-edged peach triangle (NO soft light bloom!), and Punch Construct's limbs are super simple flat grey segmented noodles with blunt mittens (NOT 3D shaded mechanical bellows!). Keep our sprite just as simple, charmingly rough, and minimalist!
+
+ORIGINAL CHARACTER — MISPRINT TYPE-IMP (TINY STUBBY ACT 3 GLORY LETTERPRESS CONSTRUCT):
+- Proportions & Pose: A tiny, squat, stubby mini automaton (~2.2 heads tall) facing LEFT in a simple neutral 3/4 combat idle pose, generously centered with empty margin (>= 18%) on all four sides and clean open gaps between arms, legs, and held tools.
+- Head (Simple Flat Sandy-Ochre Type Block): A plain chunky rectangular block of matte weathered tan/ochre stone-metal (exact Cubex Construct flat beige-ochre `#C8B282` with just ONE soft olive-green patina blotch and a couple of tiny paint specks — ZERO intricate rock cracks!).
+  - Upper forehead: a super simple flat recessed matte brick-red rectangle (`#C4493A`, zero ornate metal bezel!) with a minimalist 2-tone flat carved dagger silhouette inside (zero text, zero outlines).
+  - Lower face (exact Zapbot / Guardbot!): a simple curved flat dark-slate arch (`#4E545A`) containing ONE crisp, flat, hard-edged warm peach-orange triangle eye (`#F29A72`, ZERO soft glow halo!).
+- Torso (Simple Squat Drum): A very simple stubby rounded-cylinder chassis in muted flat verdigris-teal (`#5D8588`) and flat dusty ochre-tan (`#BFA774`) with ONE small flat solid pale-cyan circle dot on the chest (NO bloom, NO stitches, NO rivets!).
+- Very Short Stubby Arms: Two very short, simple flat dark-grey segmented noodle arms (exact Punch Construct 2-tone flat grey lines, NOT 3D shiny tubes!) ending in simple blunt tan mitten-blobs (NO detailed fingers!):
+  - Left (near) short hand holds a super simple flat blocky dark-grey ink roller on a plain ochre U-handle.
+  - Right (far) short hand holds a super simple flat blunt wooden-and-red ink stamper knob.
+- Very Short Stubby Legs: Two very short, simple flat dark-grey segmented stub legs ending in simple flat blunt tan wedge-shoes planted evenly on a flat horizontal baseline, with a clear empty gap between the legs.
+
+ISOLATION:
+- Completely isolated single creature on pure transparent background (ZERO ground line, ZERO floor shadow, ZERO floating sparks, ZERO UI boxes, ZERO text).
+- STRICTLY AVOID: over-rendered concept art, 3D lighting, specular rim highlights, soft neon glow halos, detailed crevices/cracks, stitches, bolts, rivets, detailed fingers, black cartoon outlines.

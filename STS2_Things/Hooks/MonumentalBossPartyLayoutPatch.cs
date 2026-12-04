@@ -91,7 +91,7 @@ public static class MonumentalBossPartyLayoutPatch
             return;
 
         EncounterModel? encounter = creatureNodes.FirstOrDefault()?.Entity?.CombatState?.Encounter;
-        bool isInkmaw = encounter is ThingsAbyssalInkmawBossEncounter;
+        bool isInkmaw = encounter is ThingsAbyssalInkmawBossEncounter or ThingsSunAndMoonBossEncounter;
         bool isTower = encounter is ThingsHumanFaceTowerBossEncounter;
         bool isCaveGod = encounter is ThingsCaveGodBossEncounter;
         if (!isInkmaw && !isTower && !isCaveGod)

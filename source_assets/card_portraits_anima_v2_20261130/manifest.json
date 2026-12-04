@@ -1,0 +1,17 @@
+[
+  {
+    "slug": "things_recall",
+    "title": "追忆 (Recall)",
+    "category": "Silent Rare Skill",
+    "pipeline": "Colab T4 ComfyUI + circlestone-labs/Anima (anima-base-v1.0) + sts2_cardart_anima_v2.safetensors (LoRA 0.95, euler 40 steps, CFG 4.0, Pure T2I)",
+    "master": "source_assets/card_portraits_anima_v2_20261130/masters/things_recall-master.png",
+    "target": "images/packed/card_portraits/silent/things_recall.png",
+    "size": [
+      1000,
+      760
+    ],
+    "mode": "RGBA",
+    "sha256": "37aabc5236e3c94aeb2f7c330d60093f7bea6a119da7bf9b1b6df4afce06ebfa",
+    "status": "installed_anima_v2_t2i"
+  }
+]

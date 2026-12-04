@@ -7,7 +7,7 @@ namespace STS2_Things.Map;
 /// Resolves per-Act / per-Region vanilla-map-node-style Gold Crossroad lock artwork
 /// (2-color dry-brush stamp + white knockout outline + native `normal_map_point.gdshader`)
 /// across all vanilla STS2 Acts (Overgrowth, Underdocks, Hive, Glory) and STS2_Things Acts
-/// (ThingsDepths).
+/// (ThingsDepths, ThingsJourney).
 /// </summary>
 public static class CrossroadLockTheme
 {
@@ -16,6 +16,7 @@ public static class CrossroadLockTheme
     public const string Hive = "hive";
     public const string ThingsDepths = "things_depths";
     public const string Glory = "glory";
+    public const string ThingsJourney = "things_journey";
 
     private const string LockDir = "res://images/packed/map/crossroad_locks";
     private const string VanillaLockedFallback = "res://images/packed/common_ui/locked_model.png";
@@ -36,6 +37,7 @@ public static class CrossroadLockTheme
             if (Matches(entry, typeName, "hive")) return Hive;
             if (Matches(entry, typeName, "things_depths", "thingsdepths", "depths")) return ThingsDepths;
             if (Matches(entry, typeName, "glory")) return Glory;
+            if (Matches(entry, typeName, "things_journey", "thingsjourney", "journey")) return ThingsJourney;
             actIndex = act.Index;
         }
 

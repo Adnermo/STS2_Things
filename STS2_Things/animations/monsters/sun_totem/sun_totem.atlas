@@ -1,0 +1,89 @@
+sun_totem.png
+size: 2048,1536
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+solar_halo_glow
+  rotate: false
+  xy: 2, 2
+  size: 680, 860
+  orig: 680, 860
+  offset: 0, 0
+  index: -1
+solar_mask
+  rotate: false
+  xy: 686, 2
+  size: 362, 295
+  orig: 362, 295
+  offset: 0, 0
+  index: -1
+fx_lance
+  rotate: false
+  xy: 1052, 2
+  size: 720, 266
+  orig: 720, 266
+  offset: 0, 0
+  index: -1
+sun_crown
+  rotate: false
+  xy: 2, 866
+  size: 438, 258
+  orig: 438, 258
+  offset: 0, 0
+  index: -1
+eye_ember_glow
+  rotate: false
+  xy: 444, 866
+  size: 308, 251
+  orig: 308, 251
+  offset: 0, 0
+  index: -1
+pillar_block
+  rotate: false
+  xy: 756, 866
+  size: 378, 235
+  orig: 378, 235
+  offset: 0, 0
+  index: -1
+shard_tr
+  rotate: false
+  xy: 1138, 866
+  size: 172, 198
+  orig: 172, 198
+  offset: 0, 0
+  index: -1
+shard_tl
+  rotate: false
+  xy: 1314, 866
+  size: 153, 163
+  orig: 153, 163
+  offset: 0, 0
+  index: -1
+shard_mr
+  rotate: false
+  xy: 1471, 866
+  size: 155, 157
+  orig: 155, 157
+  offset: 0, 0
+  index: -1
+keystone
+  rotate: false
+  xy: 1630, 866
+  size: 233, 150
+  orig: 233, 150
+  offset: 0, 0
+  index: -1
+shard_ml
+  rotate: false
+  xy: 1867, 866
+  size: 138, 149
+  orig: 138, 149
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 2, 1128
+  size: 340, 76
+  orig: 340, 76
+  offset: 0, 0
+  index: -1

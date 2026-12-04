@@ -1,0 +1,12 @@
+Pipeline: image-generator (1-shot clean first-hand references: recall_silent_beak_board + ref_silent_board) -> generate_card_art.py (--char silent 1000x760 RGBA)
+First-hand References:
+- C:\Users\adner\.gemini\antigravity\brain\82dc8e21-2041-4246-bd0e-c2413a5c3a28\scratch\clean_refs\recall_silent_beak_board.png
+- C:\Users\adner\.gemini\config\skills\sts2-card-art\resources\ref_silent_board.png
+
+Prompt:
+Generate a single clean, 1-shot Slay the Spire 2 card portrait illustration (aspect ratio 4:3) for the Silent Rare Skill Reminisce / 追忆 ("This turn, draw random cards from your Discard Pile first.").
+1. SAFE HEADROOM (y = 14%..86%): Pull framing slightly back so the entire upper arch of both curved segmented ram horns sits cleanly inside the frame.
+2. ELONGATED POINTED BIRD-SKULL BEAK: Front 3/4 bust pose leaning slightly toward the lower-right discard whirlpool. Silent's weathered pale ivory skull mask MUST extend downward into a LONG, NARROW, POINTED TAPERING AVIAN BEAK overlapping her hood collar (NEVER blunt human nose/teeth!). Small sharp muted lime-green eye glint deep inside #08060c eye hollows (zero laser beam flare across face).
+3. EXACT UNOBSTRUCTED 5-FINGER BANDAGED HAND (THUMB + 4 FINGERS): Open upward/tilted bandaged hand pose over a swirling dark indigo discard vortex: ALL 5 dark-brown digits clearly visible and cleanly separated (opposable thumb extended left + 4 articulated fingers fanned right), emerging from matte tattered off-white wrist/palm bandages.
+4. RESTRAINED DISCARD VORTEX & NEGATIVE SPACE: Dark indigo-slate & muted ghostly teal swirling vortex of shadowed card backs in lower right; calm dark violet vignette backdrop (delta V <= 10%); NO garish hot magenta or neon lime ribbons.
+5. PURE c/d STYLE: Straight-clicked polygonal-lasso flat matte facets (2-4 steps per surface), chunky #08060c shadow wedges, crisp cyan edge slivers. Zero text, zero card borders.

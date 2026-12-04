@@ -1,0 +1,86 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Texture2D" path="res://images/rooms/journey_infinite_library/journey_library_fg.png" id="1_fg"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_library_shaft_rays.gdshader" id="2_rays_shader"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_infinite_library/journey_library_page.png" id="3_page"]
+[ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="4_dot"]
+
+[sub_resource type="ShaderMaterial" id="ZenithRaysFrontMat"]
+resource_local_to_scene = true
+shader = ExtResource("2_rays_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/ray_intensity = 0.44
+shader_parameter/front_veil_mode = 1.0
+shader_parameter/ascent_offset = 0.0
+
+[sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="PageFade"]
+offsets = PackedFloat32Array(0, 0.20, 0.80, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.62, 1, 1, 1, 0.56, 1, 1, 1, 0)
+
+[sub_resource type="Gradient" id="FrontMoteFade"]
+offsets = PackedFloat32Array(0, 0.25, 0.75, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.44, 1, 1, 1, 0.40, 1, 1, 1, 0)
+
+[node name="JourneyInfiniteLibraryFg" type="Control"]
+mouse_filter = 2
+
+[node name="ZenithRaysFrontVeil" type="ColorRect" parent="."]
+material = SubResource("ZenithRaysFrontMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="BottomShadowLip" type="TextureRect" parent="."]
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+texture = ExtResource("1_fg")
+expand_mode = 1
+
+[node name="ForegroundFallingPages" type="CPUParticles2D" parent="."]
+position = Vector2(0, -680)
+amount = 7
+lifetime = 12.0
+preprocess = 10.0
+local_coords = true
+texture = ExtResource("3_page")
+emission_shape = 3
+emission_rect_extents = Vector2(1050, 40)
+direction = Vector2(0.12, 1)
+spread = 24.0
+gravity = Vector2(0, 34)
+initial_velocity_min = 32.0
+initial_velocity_max = 68.0
+angular_velocity_min = -65.0
+angular_velocity_max = 65.0
+scale_amount_min = 0.36
+scale_amount_max = 0.68
+color = Color(0.90, 0.86, 0.78, 0.65)
+color_ramp = SubResource("PageFade")
+
+[node name="FrontDustMotes" type="CPUParticles2D" parent="."]
+material = SubResource("AdditiveMat")
+position = Vector2(0, 30)
+amount = 16
+lifetime = 14.0
+preprocess = 12.0
+local_coords = true
+texture = ExtResource("4_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(1020, 280)
+direction = Vector2(0, 1)
+spread = 32.0
+gravity = Vector2(0, 6.0)
+initial_velocity_min = 10.0
+initial_velocity_max = 22.0
+scale_amount_min = 0.014
+scale_amount_max = 0.030
+color = Color(0.95, 0.92, 0.84, 0.38)
+color_ramp = SubResource("FrontMoteFade")

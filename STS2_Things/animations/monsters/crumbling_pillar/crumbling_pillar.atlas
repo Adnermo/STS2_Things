@@ -1,0 +1,89 @@
+crumbling_pillar.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+drum_top_capital
+  rotate: false
+  xy: 2, 2
+  size: 462, 346
+  orig: 462, 346
+  offset: 0, 0
+  index: -1
+drum_mid_upper
+  rotate: false
+  xy: 468, 2
+  size: 287, 336
+  orig: 287, 336
+  offset: 0, 0
+  index: -1
+crack_glow
+  rotate: false
+  xy: 759, 2
+  size: 258, 335
+  orig: 258, 335
+  offset: 0, 0
+  index: -1
+drum_mid_lower
+  rotate: false
+  xy: 1021, 2
+  size: 271, 334
+  orig: 271, 334
+  offset: 0, 0
+  index: -1
+drum_low
+  rotate: false
+  xy: 1296, 2
+  size: 317, 307
+  orig: 317, 307
+  offset: 0, 0
+  index: -1
+base_plinth
+  rotate: false
+  xy: 2, 352
+  size: 526, 232
+  orig: 526, 232
+  offset: 0, 0
+  index: -1
+dust_puff_2
+  rotate: false
+  xy: 532, 352
+  size: 336, 176
+  orig: 336, 176
+  offset: 0, 0
+  index: -1
+dust_puff_1
+  rotate: false
+  xy: 872, 352
+  size: 257, 166
+  orig: 257, 166
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 1133, 352
+  size: 657, 149
+  orig: 657, 149
+  offset: 0, 0
+  index: -1
+rubble_a
+  rotate: false
+  xy: 1794, 352
+  size: 52, 52
+  orig: 52, 52
+  offset: 0, 0
+  index: -1
+rubble_b
+  rotate: false
+  xy: 1850, 352
+  size: 49, 41
+  orig: 49, 41
+  offset: 0, 0
+  index: -1
+rubble_c
+  rotate: false
+  xy: 1903, 352
+  size: 40, 31
+  orig: 40, 31
+  offset: 0, 0
+  index: -1

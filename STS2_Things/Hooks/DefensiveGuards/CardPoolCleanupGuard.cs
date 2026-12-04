@@ -3,13 +3,15 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using STS2_Things.Config;
 using STS2_Things.Platform;
+using STS2_Things.Visuals;
 
 namespace STS2_Things.Hooks.DefensiveGuards;
 
 /// <summary>
-/// Clears <c>_ancientPortrait</c>, <c>_enchantmentIcon</c>, and lingering transient VFX children in
-/// <see cref="NCard.OverlayContainer"/> when an <see cref="NCard"/> returns to the node pool so
-/// disposed textures or transient visuals can never leak onto pooled cards.
+/// Clears <c>_ancientPortrait</c>, <c>_enchantmentIcon</c>, lingering transient VFX children in
+/// <see cref="NCard.OverlayContainer"/>, and <see cref="NScribbleSlashLayer"/> state when an
+/// <see cref="NCard"/> returns to the node pool so disposed textures or transient visuals can never
+/// leak onto pooled cards.
 /// </summary>
 internal static class CardPoolCleanupGuard
 {
@@ -21,7 +23,8 @@ internal static class CardPoolCleanupGuard
             if (!GodotObject.IsInstanceValid(__instance))
                 return;
 
-            CleanupTransientOverlays(__instance);
+            CleanupTransientOverlaysAndSlashes(__instance);
+            EngineAccess.ResetPooledCardVisualModulates(__instance);
 
             if (!ThingsModConfig.IsEnabled(ThingsModConfig.FeatureDefensiveEngineGuardsEnabled))
                 return;
@@ -29,7 +32,7 @@ internal static class CardPoolCleanupGuard
             EngineAccess.ClearPooledCardExtraTextures(__instance);
         }
 
-        private static void CleanupTransientOverlays(NCard card)
+        private static void CleanupTransientOverlaysAndSlashes(NCard card)
         {
             // Vanilla OnFreedToPool already called _cardOverlay?.QueueFreeSafely() and cleared _cardOverlay.
             // Any remaining non-queued child in OverlayContainer is a lingering transient VFX node.
@@ -44,6 +47,14 @@ internal static class CardPoolCleanupGuard
                     overlayContainer.RemoveChild(child);
                     child.QueueFree();
                 }
+            }
+
+            if (card.IsNodeReady() &&
+                card.GetNodeOrNull<Node>("%DescriptionLabel")
+                    ?.GetNodeOrNull<NScribbleSlashLayer>(NScribbleSlashLayer.NodeName) is { } slashLayer &&
+                GodotObject.IsInstanceValid(slashLayer))
+            {
+                slashLayer.ClearSlashes();
             }
         }
     }

@@ -723,6 +723,10 @@ def main() -> None:
     for i, (ox, oy) in enumerate(chip_origins):
         bones.append({"name": f"rubble_{i}", "parent": "root", "x": ox, "y": oy})
 
+    # 5. Fool Impaled Arrow Anchors (unit scaleX/scaleY: hold_slot_k already normalizes f{k}_lat_4_2 to 1.0 when centered)
+    for k in range(4):
+        bones.append({"name": f"ARROW_HIT_F{k}", "parent": f"f{k}_lat_4_2"})
+
     bone_ids = {b["name"]: idx for idx, b in enumerate(bones)}
 
     # =========================================================================
@@ -730,6 +734,10 @@ def main() -> None:
     # =========================================================================
     slots: list[dict] = []
     attachments: dict[str, dict] = {}
+
+    # 0. Back-half arrow slots behind the cylindrical wall & relief faces
+    for k in range(4):
+        slots.append({"name": f"ARROW_HIT_F{k}_BACK", "bone": f"ARROW_HIT_F{k}"})
 
     # 1. Concave Cylindrical Wall Ring Strips
     for s in range(4):
@@ -805,6 +813,7 @@ def main() -> None:
                 }
             )
             attachments["f0_glow_slot"] = {"f0_glow_mesh": build_sub_mesh("wrath_crack_glow", part_layout, bone_ids, "f0_def")}
+            slots.append({"name": "ARROW_HIT_F0_FRONT", "bone": "ARROW_HIT_F0"})
 
         elif k == 1:
             slots.append({"name": "f1_throat", "bone": "impact_shake", "attachment": "f1_throat_mesh", "color": base_col})
@@ -823,6 +832,7 @@ def main() -> None:
                 }
             )
             attachments["f1_glow_slot"] = {"f1_glow_mesh": build_sub_mesh("lament_tear_glow", part_layout, bone_ids, "f1_def")}
+            slots.append({"name": "ARROW_HIT_F1_FRONT", "bone": "ARROW_HIT_F1"})
 
         elif k == 2:
             slots.append({"name": "f2_throat", "bone": "impact_shake", "attachment": "f2_throat_mesh", "color": base_col})
@@ -873,6 +883,7 @@ def main() -> None:
             attachments["f2_glow_slot"] = {
                 "f2_glow_mesh": build_sub_mesh("bastion_keystone_glow", part_layout, bone_ids, "f2_clamp_def")
             }
+            slots.append({"name": "ARROW_HIT_F2_FRONT", "bone": "ARROW_HIT_F2"})
 
         elif k == 3:
             # Draw order: grin throat -> sclera -> moving stone pupils -> stone face/eyelids -> amethyst scar glow
@@ -902,6 +913,7 @@ def main() -> None:
                 }
             )
             attachments["f3_glow_slot"] = {"f3_glow_mesh": build_sub_mesh("mockery_spark_glow", part_layout, bone_ids, "f3_def")}
+            slots.append({"name": "ARROW_HIT_F3_FRONT", "bone": "ARROW_HIT_F3"})
 
     # 3. Sill Track Grinding Gravel (6 slots) + Billowing Sill Stone Dust Clouds (8 slots)
     for i in range(6):

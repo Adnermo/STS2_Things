@@ -144,7 +144,7 @@ public partial class ThingsCollisionProbeNode : Node
                canonical.DynamicVars["StrengthLoss"].BaseValue == 2m,
             "Collision canonical values are not 10 damage and 2 Strength loss.");
         Assert(canonical.CanonicalKeywords.SequenceEqual([CardKeyword.Exhaust]),
-            "Collision must Exhaust after its permanent symmetrical Strength loss.");
+            "Collision must Exhaust after its permanent enemy Strength loss.");
 
         CardModel[] entries = ModelDb.CardPool<IroncladCardPool>().AllCards
             .Where(card => card.Id == canonical.Id)
@@ -167,21 +167,21 @@ public partial class ThingsCollisionProbeNode : Node
         CardModel upgraded = (CardModel)CanonicalCollision().ToMutable();
         upgraded.UpgradeInternal();
         upgraded.FinalizeUpgradeInternal();
-        Assert(upgraded.DynamicVars.Damage.BaseValue == 14m,
-            $"Upgraded Collision deals {upgraded.DynamicVars.Damage.BaseValue} instead of 14.");
-        Assert(upgraded.DynamicVars["StrengthLoss"].BaseValue == 2m,
-            "Upgrading Collision changed its symmetrical Strength loss.");
+        Assert(upgraded.DynamicVars.Damage.BaseValue == 10m,
+            $"Upgraded Collision deals {upgraded.DynamicVars.Damage.BaseValue} instead of 10.");
+        Assert(upgraded.DynamicVars["StrengthLoss"].BaseValue == 3m,
+            $"Upgraded Collision StrengthLoss is {upgraded.DynamicVars["StrengthLoss"].BaseValue} instead of 3.");
 
         CardModel clone = (CardModel)upgraded.ClonePreservingMutability();
         Assert(clone.Id == upgraded.Id && clone.CurrentUpgradeLevel == 1 &&
-               clone.DynamicVars.Damage.BaseValue == 14m &&
-               clone.DynamicVars["StrengthLoss"].BaseValue == 2m,
+               clone.DynamicVars.Damage.BaseValue == 10m &&
+               clone.DynamicVars["StrengthLoss"].BaseValue == 3m,
             "Collision clone drifted from its upgraded deterministic values.");
 
         CardModel loaded = CardModel.FromSerializable(upgraded.ToSerializable());
         Assert(loaded.Id == upgraded.Id && loaded.CurrentUpgradeLevel == 1 &&
-               loaded.DynamicVars.Damage.BaseValue == 14m &&
-               loaded.DynamicVars["StrengthLoss"].BaseValue == 2m,
+               loaded.DynamicVars.Damage.BaseValue == 10m &&
+               loaded.DynamicVars["StrengthLoss"].BaseValue == 3m,
             "Collision save/load drifted from its upgraded deterministic values.");
     }
 
@@ -192,8 +192,8 @@ public partial class ThingsCollisionProbeNode : Node
         PlaySignature secondOwner = await PlayScenario(actorIndex: 1, upgraded: false);
         PlaySignature upgradedSecondOwner = await PlayScenario(actorIndex: 1, upgraded: true);
 
-        PlaySignature expectedBase = new(10, -2, 3, 2, true);
-        PlaySignature expectedUpgrade = new(14, -2, 3, 2, true);
+        PlaySignature expectedBase = new(10, 0, 3, 2, true);
+        PlaySignature expectedUpgrade = new(10, 0, 3, 1, true);
         Assert(firstOwner == expectedBase,
             $"Base Collision produced {firstOwner}; expected {expectedBase}.");
         Assert(firstOwnerReplay == firstOwner,

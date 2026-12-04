@@ -1,0 +1,616 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Powers;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Vfx;
+using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Rooms;
+using STS2_Things.Cards;
+using STS2_Things.Core.Models;
+using STS2_Things.Monsters;
+using STS2_Things.Platform;
+
+namespace STS2_Things.Powers;
+
+/// <summary>
+/// Player-side engine controller for the 「我（瓦库之余孽）」 encounter.
+/// Lets each player pilot their own real deck first each turn; when they finish their play phase
+/// (via the End Turn / Command Hand button or <c>VoidForm</c>), stashes their real combat piles
+/// untouched, swaps in the 29-card Monster Command deck for manual play, enforces mandatory
+/// Monster Energy spending (with zero-softlock fallback), and cleanly restores the real piles
+/// before <c>DoTurnEnd</c>, <c>FlushPlayerHand</c>, and multiplayer checksums.
+/// </summary>
+public sealed class ThingsVakuuProxyPower : ThingsPowerModel
+{
+    public const int BaseMonsterEnergy = 3;
+    public const int MonsterDrawCount = 5;
+
+    private sealed class PileSnapshot
+    {
+        public readonly List<CardModel> Draw = [];
+        public readonly List<CardModel> Hand = [];
+        public readonly List<CardModel> Discard = [];
+        public readonly List<CardModel> Exhaust = [];
+
+        public void Clear()
+        {
+            Draw.Clear();
+            Hand.Clear();
+            Discard.Clear();
+            Exhaust.Clear();
+        }
+
+        public PileSnapshot Clone()
+        {
+            var copy = new PileSnapshot();
+            copy.Draw.AddRange(Draw);
+            copy.Hand.AddRange(Hand);
+            copy.Discard.AddRange(Discard);
+            copy.Exhaust.AddRange(Exhaust);
+            return copy;
+        }
+    }
+
+    private PileSnapshot _monsterStash = new();
+    private PileSnapshot _playerStash = new();
+    private bool _monsterDeckInitialized;
+    private bool _isInMonsterPhase;
+    private int _lastMonsterPhaseTurnNumber = -1;
+    private bool _hasStashedPlayerPiles;
+    private int _permanentMonsterEnergyReduction;
+    private int _nextTurnMonsterEnergyDelta;
+    private int _pendingVakuuBonusEnergy;
+    private int _stashedPlayerEnergy;
+    private int _turnCount;
+
+    public override PowerType Type => PowerType.Buff;
+
+    public override PowerStackType StackType => PowerStackType.Single;
+
+    public override bool ShouldScaleInMultiplayer => false;
+
+    public bool IsInMonsterPhase => _isInMonsterPhase;
+
+    public bool HasEnteredMonsterPhaseThisTurn =>
+        Owner?.Player?.PlayerCombatState is { } pcs && _lastMonsterPhaseTurnNumber == pcs.TurnNumber;
+
+    public int EffectiveBaseMonsterEnergy => Math.Max(1, BaseMonsterEnergy - _permanentMonsterEnergyReduction);
+
+    public int NextTurnMonsterEnergy => Math.Max(0, EffectiveBaseMonsterEnergy + _nextTurnMonsterEnergyDelta);
+
+    public int PendingVakuuBonusEnergy => _pendingVakuuBonusEnergy;
+
+    protected override IEnumerable<DynamicVar> CanonicalVars =>
+    [
+        new IntVar("MonsterEnergy", BaseMonsterEnergy),
+        new IntVar("VakuuBonusEnergy", 0),
+    ];
+
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [];
+
+    protected override void DeepCloneFields()
+    {
+        base.DeepCloneFields();
+        _monsterStash = _monsterStash.Clone();
+        _playerStash = _playerStash.Clone();
+    }
+
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        _monsterStash = new PileSnapshot();
+        _playerStash = new PileSnapshot();
+        _monsterDeckInitialized = false;
+        _isInMonsterPhase = false;
+        _lastMonsterPhaseTurnNumber = -1;
+        _hasStashedPlayerPiles = false;
+        _permanentMonsterEnergyReduction = 0;
+        _nextTurnMonsterEnergyDelta = 0;
+        _pendingVakuuBonusEnergy = 0;
+        _stashedPlayerEnergy = 0;
+        _turnCount = 0;
+    }
+
+    public static bool IsVakuuRemnantCombatActive()
+    {
+        if (!CombatManager.Instance.IsInProgress)
+            return false;
+
+        CombatState? combatState = CombatManager.Instance.DebugOnlyGetState();
+        if (combatState == null)
+            return false;
+
+        return combatState.Players.Any(static p => p.Creature.HasPower<ThingsVakuuProxyPower>()) ||
+               combatState.Enemies.Any(static e => e.Monster is ThingsVakuuRemnant);
+    }
+
+    public static bool NeedsMonsterPhaseTransition(Player? player)
+    {
+        if (player == null || player.Creature.IsDead || CombatManager.Instance.IsOverOrEnding)
+            return false;
+        if (CombatManager.Instance.IsPlayerReadyToEndTurn(player))
+            return false;
+        if (player.PlayerCombatState is not { } pcs)
+            return false;
+        if (player.Creature.GetPower<ThingsVakuuProxyPower>() is not { } proxy)
+            return false;
+        if (proxy._isInMonsterPhase || proxy._lastMonsterPhaseTurnNumber == pcs.TurnNumber)
+            return false;
+
+        ICombatState? combatState = player.Creature.CombatState;
+        return combatState != null &&
+               combatState.Enemies.Any(static e => e.IsAlive && e.Monster is ThingsVakuuRemnant);
+    }
+
+    public static bool IsMonsterPhaseBlockingEndTurn(Player? player)
+    {
+        if (player == null || player.Creature.IsDead || CombatManager.Instance.IsOverOrEnding)
+            return false;
+        if (CombatManager.Instance.IsPlayerReadyToEndTurn(player))
+            return false;
+        if (player.PlayerCombatState is not { } pcs)
+            return false;
+        if (player.Creature.GetPower<ThingsVakuuProxyPower>() is not { IsInMonsterPhase: true })
+            return false;
+        if (pcs.Energy <= 0)
+            return false;
+
+        return pcs.Hand.Cards.Any(static c => c.CanPlay());
+    }
+
+    public void AddNextTurnMonsterEnergyPenalty(int amount)
+    {
+        AssertMutable();
+        if (amount <= 0)
+            return;
+
+        _nextTurnMonsterEnergyDelta -= amount;
+        UpdateDynamicVars();
+    }
+
+    public void AddNextTurnMonsterEnergyBonus(int amount)
+    {
+        AssertMutable();
+        if (amount <= 0)
+            return;
+
+        _nextTurnMonsterEnergyDelta += amount;
+        UpdateDynamicVars();
+    }
+
+    public void AddPermanentMonsterEnergyReduction(int amount)
+    {
+        AssertMutable();
+        if (amount <= 0)
+            return;
+
+        _permanentMonsterEnergyReduction += amount;
+        UpdateDynamicVars();
+    }
+
+    public void AddPendingVakuuBonusEnergy(int amount)
+    {
+        AssertMutable();
+        if (amount <= 0)
+            return;
+
+        _pendingVakuuBonusEnergy += amount;
+        UpdateDynamicVars();
+    }
+
+    public override Task AfterApplied(Creature? applier, CardModel? cardSource)
+    {
+        if (Owner.Player is { } player)
+        {
+            EnsureMonsterDeckInitialized(player);
+        }
+
+        UpdateDynamicVars();
+        return Task.CompletedTask;
+    }
+
+    public override async Task AfterEnergyReset(Player player)
+    {
+        if (player != Owner.Player || Owner.IsDead || CombatManager.Instance.IsOverOrEnding)
+            return;
+        if (_pendingVakuuBonusEnergy <= 0)
+            return;
+
+        int bonus = _pendingVakuuBonusEnergy;
+        _pendingVakuuBonusEnergy = 0;
+        UpdateDynamicVars();
+        Flash();
+        await PlayerCmd.GainEnergy(bonus, player);
+    }
+
+    public override Task BeforeSideTurnStart(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        if (side == CombatSide.Player && !Owner.IsDead && participants.Contains(Owner))
+        {
+            _lastMonsterPhaseTurnNumber = -1;
+            _isInMonsterPhase = false;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterAutoPrePlayPhaseEnteredLate(PlayerChoiceContext choiceContext, Player player)
+    {
+        if (player != Owner.Player || Owner.IsDead || CombatManager.Instance.IsOverOrEnding)
+            return Task.CompletedTask;
+        if (player.PlayerCombatState == null)
+            return Task.CompletedTask;
+
+        _turnCount++;
+
+        if (_turnCount == 1 && CombatState != null && CombatState.Players.FirstOrDefault() == player)
+        {
+            Creature? firstHand = CombatState.Enemies.FirstOrDefault(static e => e.IsAlive && e.Monster is ThingsVakuuRemnant);
+            if (firstHand != null)
+            {
+                TalkCmd.Play(new LocString("monsters", "THINGS_VAKUU_REMNANT.vakuuStartLine"), firstHand, VfxColor.Purple);
+            }
+        }
+
+        if (LocalContext.IsMe(player))
+        {
+            Sts2VersionSeam.RefreshEndTurnButtonUi();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterAutoPostPlayPhaseEntered(PlayerChoiceContext choiceContext, Player player)
+    {
+        if (player == Owner.Player && _isInMonsterPhase)
+        {
+            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public override Task BeforeSideTurnEndVeryEarly(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IEnumerable<Creature> participants)
+    {
+        if (side == CombatSide.Player && _isInMonsterPhase && Owner.Player is { } player &&
+            participants.Contains(Owner))
+        {
+            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterSideTurnEnd(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IEnumerable<Creature> participants)
+    {
+        if (side == CombatSide.Enemy && !CombatManager.Instance.IsOverOrEnding)
+        {
+            _lastMonsterPhaseTurnNumber = -1;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterCombatEnd(CombatRoom room)
+    {
+        if (Owner?.Player is { } player && _hasStashedPlayerPiles)
+        {
+            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+        }
+
+        _lastMonsterPhaseTurnNumber = -1;
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterRemoved(Creature oldOwner)
+    {
+        if (oldOwner.Player is { } player && _hasStashedPlayerPiles)
+        {
+            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+        }
+
+        _lastMonsterPhaseTurnNumber = -1;
+        return Task.CompletedTask;
+    }
+
+    protected override Task OnCreatureDeathAsync(
+        PlayerChoiceContext choiceContext,
+        Creature creature,
+        CardModel? source,
+        bool wasRemovalPrevented,
+        float deathAnimLength)
+    {
+        if (creature == Owner && creature.Player is { } player && _hasStashedPlayerPiles)
+        {
+            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void EnsureMonsterDeckInitialized(Player player)
+    {
+        if (_monsterDeckInitialized || CombatState == null)
+            return;
+
+        List<ThingsVakuuCommandCard> deck =
+        [
+            // 8 existing unique Monster Intent cards (x1 each)
+            CombatState.CreateCard<ThingsVakuuCasualSwipe>(player),
+            CombatState.CreateCard<ThingsVakuuCardFlurry>(player),
+            CombatState.CreateCard<ThingsVakuuGuardedStrike>(player),
+            CombatState.CreateCard<ThingsVakuuDeckSlam>(player),
+            CombatState.CreateCard<ThingsVakuuStackedWall>(player),
+            CombatState.CreateCard<ThingsVakuuDrawPower>(player),
+            CombatState.CreateCard<ThingsVakuuDemonWhisper>(player),
+            CombatState.CreateCard<ThingsVakuuSlipBurns>(player),
+            // 8 new Monster Intent cards (x1 each)
+            CombatState.CreateCard<ThingsVakuuCardStorm>(player),
+            CombatState.CreateCard<ThingsVakuuSiphonVitality>(player),
+            CombatState.CreateCard<ThingsVakuuThornedDeck>(player),
+            CombatState.CreateCard<ThingsVakuuSealedWard>(player),
+            CombatState.CreateCard<ThingsVakuuGildedBinding>(player),
+            CombatState.CreateCard<ThingsVakuuForbiddenRitual>(player),
+            CombatState.CreateCard<ThingsVakuuInkMire>(player),
+            CombatState.CreateCard<ThingsVakuuDazeCascade>(player),
+            // 5 Sabotage cards (kept unchanged)
+            CombatState.CreateCard<ThingsVakuuThrottleFlow>(player),
+            CombatState.CreateCard<ThingsVakuuThrottleFlow>(player),
+            CombatState.CreateCard<ThingsVakuuSlackGrip>(player),
+            CombatState.CreateCard<ThingsVakuuExposeFlaw>(player),
+            CombatState.CreateCard<ThingsVakuuFeedVakuu>(player),
+            // 7 Defense + Short/Long Trade-off cards (x1 each)
+            CombatState.CreateCard<ThingsVakuuFoldedBulwark>(player),
+            CombatState.CreateCard<ThingsVakuuIronboundStack>(player),
+            CombatState.CreateCard<ThingsVakuuScorchedSurge>(player),
+            CombatState.CreateCard<ThingsVakuuBrittleBastion>(player),
+            CombatState.CreateCard<ThingsVakuuOverdrawSurge>(player),
+            CombatState.CreateCard<ThingsVakuuCoiledRestraint>(player),
+            CombatState.CreateCard<ThingsVakuuShatteredPact>(player),
+            CombatState.CreateCard<ThingsVakuuLendEnergy>(player),
+        ];
+
+        int playerCount = Math.Max(1, CombatState.Players.Count);
+        foreach (ThingsVakuuCommandCard card in deck)
+        {
+            card.ApplyCombatScaling(playerCount);
+        }
+
+        // Deterministically assign NetCombatCardDb IDs during BeforeCombatStart so multiplayer
+        // host and clients agree on exact card IDs regardless of turn-1 player choice ordering.
+        if (player.PlayerCombatState is { } pcs)
+        {
+            CardPile drawPile = pcs.DrawPile;
+            foreach (ThingsVakuuCommandCard card in deck)
+            {
+                drawPile.AddInternal(card, -1, silent: true);
+            }
+
+            drawPile.InvokeContentsChanged();
+
+            for (int i = deck.Count - 1; i >= 0; i--)
+            {
+                drawPile.RemoveInternal(deck[i], silent: true);
+            }
+
+            drawPile.InvokeContentsChanged();
+        }
+
+        ShuffleDeterministic(deck, player.RunState.Rng.Shuffle);
+
+        _monsterStash.Clear();
+        _monsterStash.Draw.AddRange(deck);
+        _monsterDeckInitialized = true;
+    }
+
+    internal async Task EnterMonsterPhaseAsync(PlayerChoiceContext choiceContext, Player player)
+    {
+        if (player != Owner.Player || Owner.IsDead || CombatManager.Instance.IsOverOrEnding)
+            return;
+        if (player.PlayerCombatState is not { } pcs)
+            return;
+        if (CombatState == null || !CombatState.Enemies.Any(static e => e.IsAlive && e.Monster is ThingsVakuuRemnant))
+            return;
+
+        EnsureMonsterDeckInitialized(player);
+
+        if (_isInMonsterPhase || _lastMonsterPhaseTurnNumber == pcs.TurnNumber)
+            return;
+
+        Flash();
+        _lastMonsterPhaseTurnNumber = pcs.TurnNumber;
+        Sts2VersionSeam.CloseOpenCombatCardPileScreen();
+
+        // Stash the player's real combat piles untouched (including unplayed Burn / Ethereal / Retain cards).
+        CaptureAndClearCombatPiles(pcs, _playerStash);
+        _hasStashedPlayerPiles = true;
+
+        // Swap Monster Command deck piles into PlayerCombatState.
+        LoadSnapshotIntoCombatPiles(pcs, _monsterStash);
+        _monsterStash.Clear();
+
+        NotifyPileContentsChanged(pcs);
+
+        _stashedPlayerEnergy = pcs.Energy;
+        int energyThisTurn = NextTurnMonsterEnergy;
+        _nextTurnMonsterEnergyDelta = 0;
+        pcs.Energy = energyThisTurn;
+        UpdateDynamicVars();
+
+        _isInMonsterPhase = true;
+        Sts2VersionSeam.SyncLocalCombatPilesAndHandUi(player);
+
+        // Pass fromHandDraw: true so NoDrawPower (Battle Trance) or Fiddle never blocks Monster Command draw.
+        await CardPileCmd.Draw(choiceContext, MonsterDrawCount, player, fromHandDraw: true);
+
+        if (!CombatManager.Instance.IsOverOrEnding && !Owner.IsDead)
+        {
+            Sts2VersionSeam.SyncLocalCombatPilesAndHandUi(player);
+            Sts2VersionSeam.ResetEndTurnButtonForPhaseTransition(player);
+        }
+    }
+
+    internal void ExitMonsterPhaseAndRestoreVakuuPiles(Player player)
+    {
+        if (!_hasStashedPlayerPiles || player.PlayerCombatState is not { } pcs)
+        {
+            _isInMonsterPhase = false;
+            return;
+        }
+
+        Sts2VersionSeam.CloseOpenCombatCardPileScreen();
+
+        // Discard remaining unplayed Monster Command cards into the monster discard pile,
+        // and run EndOfTurnCleanup on Monster Command cards only; any non-command real cards
+        // generated during Monster Phase (e.g. from card-generating potions) stay in their pile
+        // and are routed into _playerStash so real cards are never trapped in _monsterStash.
+        foreach (CardModel handCard in pcs.Hand.Cards.ToList())
+        {
+            if (handCard is ThingsVakuuCommandCard)
+            {
+                pcs.Hand.RemoveInternal(handCard, silent: true);
+                pcs.DiscardPile.AddInternal(handCard, -1, silent: true);
+            }
+        }
+
+        foreach (CardModel card in pcs.AllCards)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                card.EndOfTurnCleanup();
+            }
+        }
+
+        CaptureAndPartitionCombatPiles(pcs, _monsterStash, _playerStash);
+        LoadSnapshotIntoCombatPiles(pcs, _playerStash);
+        _playerStash.Clear();
+
+        pcs.Energy = _stashedPlayerEnergy;
+        _stashedPlayerEnergy = 0;
+
+        _hasStashedPlayerPiles = false;
+        _isInMonsterPhase = false;
+
+        NotifyPileContentsChanged(pcs);
+        Sts2VersionSeam.SyncLocalCombatPilesAndHandUi(player);
+    }
+
+    private static void CaptureAndClearCombatPiles(PlayerCombatState pcs, PileSnapshot destination)
+    {
+        destination.Clear();
+        MovePileToList(pcs.DrawPile, destination.Draw);
+        MovePileToList(pcs.Hand, destination.Hand);
+        MovePileToList(pcs.DiscardPile, destination.Discard);
+        MovePileToList(pcs.ExhaustPile, destination.Exhaust);
+    }
+
+    private static void CaptureAndPartitionCombatPiles(
+        PlayerCombatState pcs,
+        PileSnapshot monsterDestination,
+        PileSnapshot vakuuDestination)
+    {
+        monsterDestination.Clear();
+        PartitionPileToLists(pcs.DrawPile, monsterDestination.Draw, vakuuDestination.Draw);
+        PartitionPileToLists(pcs.Hand, monsterDestination.Hand, vakuuDestination.Hand);
+        PartitionPileToLists(pcs.DiscardPile, monsterDestination.Discard, vakuuDestination.Discard);
+        PartitionPileToLists(pcs.ExhaustPile, monsterDestination.Exhaust, vakuuDestination.Exhaust);
+    }
+
+    private static void PartitionPileToLists(
+        CardPile pile,
+        List<CardModel> monsterTarget,
+        List<CardModel> vakuuTarget)
+    {
+        foreach (CardModel card in pile.Cards.ToList())
+        {
+            pile.RemoveInternal(card, silent: true);
+            if (card is ThingsVakuuCommandCard)
+            {
+                monsterTarget.Add(card);
+            }
+            else
+            {
+                vakuuTarget.Add(card);
+            }
+        }
+    }
+
+    private static void LoadSnapshotIntoCombatPiles(PlayerCombatState pcs, PileSnapshot source)
+    {
+        AddListToPile(source.Draw, pcs.DrawPile);
+        AddListToPile(source.Hand, pcs.Hand);
+        AddListToPile(source.Discard, pcs.DiscardPile);
+        AddListToPile(source.Exhaust, pcs.ExhaustPile);
+    }
+
+    private static void MovePileToList(CardPile pile, List<CardModel> target)
+    {
+        foreach (CardModel card in pile.Cards.ToList())
+        {
+            pile.RemoveInternal(card, silent: true);
+            target.Add(card);
+        }
+    }
+
+    private static void AddListToPile(List<CardModel> cards, CardPile pile)
+    {
+        foreach (CardModel card in cards)
+        {
+            if (card.HasBeenRemovedFromState)
+                continue;
+            if (!pile.Cards.Contains(card))
+            {
+                pile.AddInternal(card, -1, silent: true);
+            }
+        }
+    }
+
+    private static void NotifyPileContentsChanged(PlayerCombatState pcs)
+    {
+        pcs.DrawPile.InvokeContentsChanged();
+        pcs.Hand.InvokeContentsChanged();
+        pcs.DiscardPile.InvokeContentsChanged();
+        pcs.ExhaustPile.InvokeContentsChanged();
+    }
+
+    private static void ShuffleDeterministic<T>(List<T> items, Rng rng)
+    {
+        for (int i = items.Count - 1; i > 0; i--)
+        {
+            int j = rng.NextInt(i + 1);
+            (items[i], items[j]) = (items[j], items[i]);
+        }
+    }
+
+    private void UpdateDynamicVars()
+    {
+        if (!IsMutable)
+            return;
+
+        DynamicVars["MonsterEnergy"].BaseValue = NextTurnMonsterEnergy;
+        DynamicVars["VakuuBonusEnergy"].BaseValue = _pendingVakuuBonusEnergy;
+        InvokeDisplayAmountChanged();
+    }
+}

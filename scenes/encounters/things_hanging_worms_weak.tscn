@@ -1,0 +1,64 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NHangingBranchEncounterVisuals.cs" id="1_script"]
+[ext_resource type="Texture2D" path="res://images/encounters/overgrowth_hanging_branch/overgrowth_branch_back.png" id="2_branch_back"]
+[ext_resource type="Texture2D" path="res://images/encounters/overgrowth_hanging_branch/overgrowth_branch_front_leaves.png" id="3_branch_front"]
+[ext_resource type="Texture2D" path="res://images/encounters/overgrowth_hanging_branch/contact_shadow.png" id="4_shadow"]
+
+[node name="Encounter" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("1_script")
+
+[node name="FloorShadows" type="Node2D" parent="."]
+z_index = 0
+
+[node name="Shadow_left" type="Sprite2D" parent="FloorShadows"]
+position = Vector2(1235, 706)
+scale = Vector2(0.88, 0.85)
+texture = ExtResource("4_shadow")
+
+[node name="Shadow_right" type="Sprite2D" parent="FloorShadows"]
+position = Vector2(1545, 700)
+scale = Vector2(0.94, 0.88)
+texture = ExtResource("4_shadow")
+
+[node name="BranchRig" type="Node2D" parent="."]
+position = Vector2(2150, 180)
+
+[node name="BackBranch" type="Sprite2D" parent="BranchRig"]
+texture = ExtResource("2_branch_back")
+centered = false
+offset = Vector2(-1250, -320)
+
+[node name="Anchors" type="Node2D" parent="BranchRig"]
+
+[node name="Anchor_left" type="Marker2D" parent="BranchRig/Anchors"]
+position = Vector2(-915, 70)
+
+[node name="Anchor_center" type="Marker2D" parent="BranchRig/Anchors"]
+position = Vector2(-735, 56)
+
+[node name="Anchor_right" type="Marker2D" parent="BranchRig/Anchors"]
+position = Vector2(-605, 44)
+
+[node name="ForegroundLeaves" type="Node2D" parent="."]
+z_index = 1
+z_as_relative = true
+position = Vector2(2150, 180)
+
+[node name="FrontLeavesSprite" type="Sprite2D" parent="ForegroundLeaves"]
+texture = ExtResource("3_branch_front")
+centered = false
+offset = Vector2(-1250, -320)
+
+[node name="left" type="Marker2D" parent="."]
+position = Vector2(1235, 706)
+
+[node name="right" type="Marker2D" parent="."]
+position = Vector2(1545, 700)

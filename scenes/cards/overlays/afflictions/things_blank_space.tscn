@@ -1,0 +1,10 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NBlankSpaceCardOverlay.cs" id="1"]
+[ext_resource type="PackedScene" path="res://scenes/vfx/ui/card/blankspace/blank_space_card_effect.tscn" id="2"]
+
+[node name="ThingsBlankSpace" type="Control"]
+mouse_filter = 2
+script = ExtResource("1")
+
+[node name="BlankSpaceEffect" parent="." instance=ExtResource("2")]

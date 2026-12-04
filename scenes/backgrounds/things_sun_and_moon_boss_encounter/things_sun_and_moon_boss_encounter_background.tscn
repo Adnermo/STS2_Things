@@ -1,0 +1,398 @@
+[gd_scene load_steps=25 format=3]
+
+[ext_resource type="Script" path="res://src/Core/Nodes/Rooms/NCombatBackground.cs" id="1_bg_root"]
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NSunAndMoonBossBackground.cs" id="2_ctrl"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/sun_and_moon_sea_backdrop.gdshader" id="3_sea_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/sun_and_moon_celestial_orb.gdshader" id="4_moon_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/sun_and_moon_tidal_wave.gdshader" id="5_wave_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/sun_and_moon_train_lighting.gdshader" id="6_train_shader"]
+[ext_resource type="Texture2D" path="res://images/rooms/sun_and_moon/moon_surface_equirect.png" id="7_moon_tex"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_ruined_interior.png" id="8_train_tex"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_ruined_window_mask.png" id="9_win_mask"]
+[ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="10_dot"]
+[ext_resource type="Texture2D" path="res://images/vfx/light.png" id="11_light"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/sun_and_moon_solar_flare.gdshader" id="13_flare_shader"]
+[ext_resource type="Texture2D" path="res://images/rooms/sun_and_moon/sun_surface_equirect.png" id="14_sun_tex"]
+
+[sub_resource type="ShaderMaterial" id="SeaBackdropMat"]
+resource_local_to_scene = true
+shader = ExtResource("3_sea_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/motion_direction = 1.0
+shader_parameter/sea_horizon_y = 0.295
+shader_parameter/cutoff_y = 0.56
+shader_parameter/moon_rise_progress = 0.0
+shader_parameter/moon_center_uv = Vector2(0.50, 0.455)
+shader_parameter/moon_radius_y = 0.130
+shader_parameter/moon_luminance = 1.0
+shader_parameter/blood_moon_mix = 0.0
+shader_parameter/frost_chill_mix = 0.0
+shader_parameter/tide_level = 0.33
+shader_parameter/tide_surge_lift = 0.0
+shader_parameter/strike_pulse = 0.0
+shader_parameter/dawn_progress = 0.0
+shader_parameter/sun_daylight_mix = 0.0
+shader_parameter/sun_rise_progress = 0.0
+shader_parameter/sun_center_uv = Vector2(0.50, 0.515)
+shader_parameter/sun_radius_y = 0.174
+shader_parameter/sun_luminance = 1.0
+shader_parameter/zenith_blaze_mix = 0.0
+shader_parameter/solar_scorch_mix = 0.0
+shader_parameter/flare_intensity = 0.0
+shader_parameter/flare_hit_pulse = 0.0
+shader_parameter/eclipse_mix = 0.0
+shader_parameter/eclipse_warning = 0.0
+shader_parameter/diamond_ring_pulse = 0.0
+shader_parameter/syzygy_level = 0.0
+shader_parameter/sky_occluder_mask = ExtResource("9_win_mask")
+shader_parameter/has_sky_occluder_mask = 1.0
+
+[sub_resource type="ShaderMaterial" id="MoonOrbMat"]
+resource_local_to_scene = true
+shader = ExtResource("4_moon_shader")
+shader_parameter/moon_tex = ExtResource("7_moon_tex")
+shader_parameter/sun_tex = ExtResource("14_sun_tex")
+shader_parameter/sky_occluder_mask = ExtResource("9_win_mask")
+shader_parameter/has_sky_occluder_mask = 1.0
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/motion_direction = 1.0
+shader_parameter/sea_horizon_y = 0.295
+shader_parameter/tide_level = 0.33
+shader_parameter/tide_surge_lift = 0.0
+shader_parameter/moon_rise_progress = 0.0
+shader_parameter/moon_center_uv = Vector2(0.50, 0.455)
+shader_parameter/moon_radius_y = 0.130
+shader_parameter/moon_spin = 0.08
+shader_parameter/moon_luminance = 1.0
+shader_parameter/blood_moon_mix = 0.0
+shader_parameter/frost_chill_mix = 0.0
+shader_parameter/tide_pulse = 0.0
+shader_parameter/dawn_progress = 0.0
+shader_parameter/sun_daylight_mix = 0.0
+shader_parameter/sun_rise_progress = 0.0
+shader_parameter/sun_center_uv = Vector2(0.50, 0.515)
+shader_parameter/sun_radius_y = 0.174
+shader_parameter/sun_spin = 0.14
+shader_parameter/sun_luminance = 1.0
+shader_parameter/zenith_blaze_mix = 0.0
+shader_parameter/solar_scorch_mix = 0.0
+shader_parameter/flare_pulse = 0.0
+shader_parameter/flare_intensity = 0.0
+shader_parameter/flare_hit_pulse = 0.0
+shader_parameter/eclipse_mix = 0.0
+shader_parameter/eclipse_warning = 0.0
+shader_parameter/diamond_ring_pulse = 0.0
+shader_parameter/syzygy_level = 0.0
+shader_parameter/eclipse_melt_mix = 0.0
+shader_parameter/strike_pulse = 0.0
+shader_parameter/hurt_flash = 0.0
+shader_parameter/moon_hurt_flash = 0.0
+shader_parameter/sun_hurt_flash = 0.0
+shader_parameter/pole_spacing = 0.62
+shader_parameter/pole_opacity = 0.86
+shader_parameter/viaduct_y = 0.448
+shader_parameter/viaduct_strength = 0.82
+
+[sub_resource type="ShaderMaterial" id="TidalRearMat"]
+resource_local_to_scene = true
+shader = ExtResource("5_wave_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/tide_flow_time = 0.0
+shader_parameter/tide_flood_level = 0.0
+shader_parameter/tide_recede = 0.0
+shader_parameter/tide_hit_pulse = 0.0
+shader_parameter/pass_mode = 0.0
+shader_parameter/blood_moon_mix = 0.0
+shader_parameter/frost_chill_mix = 0.0
+shader_parameter/eclipse_mix = 0.0
+shader_parameter/horizon_y = 0.472
+
+[sub_resource type="ShaderMaterial" id="TrainLightMat"]
+resource_local_to_scene = true
+shader = ExtResource("6_train_shader")
+shader_parameter/window_mask = ExtResource("9_win_mask")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/motion_direction = 1.0
+shader_parameter/pole_spacing = 0.62
+shader_parameter/horizon_y = 0.472
+shader_parameter/moon_rise_progress = 0.0
+shader_parameter/moon_luminance = 1.0
+shader_parameter/blood_moon_mix = 0.0
+shader_parameter/frost_chill_mix = 0.0
+shader_parameter/deck_wetness = 0.0
+shader_parameter/strike_pulse = 0.0
+shader_parameter/dawn_progress = 0.0
+shader_parameter/sun_daylight_mix = 0.0
+shader_parameter/sun_rise_progress = 0.0
+shader_parameter/sun_luminance = 1.0
+shader_parameter/zenith_blaze_mix = 0.0
+shader_parameter/solar_scorch_mix = 0.0
+shader_parameter/deck_heat = 0.0
+shader_parameter/eclipse_mix = 0.0
+shader_parameter/eclipse_corona_boost = 0.0
+shader_parameter/sconce_y = 0.235
+shader_parameter/sconce_x = 0.216
+shader_parameter/sconce_glow_strength = 0.56
+
+[sub_resource type="ShaderMaterial" id="TidalFrontMat"]
+resource_local_to_scene = true
+shader = ExtResource("5_wave_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/tide_flow_time = 0.0
+shader_parameter/tide_flood_level = 0.0
+shader_parameter/tide_recede = 0.0
+shader_parameter/tide_hit_pulse = 0.0
+shader_parameter/pass_mode = 1.0
+shader_parameter/blood_moon_mix = 0.0
+shader_parameter/frost_chill_mix = 0.0
+shader_parameter/eclipse_mix = 0.0
+shader_parameter/horizon_y = 0.472
+
+[sub_resource type="ShaderMaterial" id="SolarFlareFrontMat"]
+resource_local_to_scene = true
+shader = ExtResource("13_flare_shader")
+shader_parameter/travel_offset = 0.0
+shader_parameter/flare_flow_time = 0.0
+shader_parameter/flare_level = 0.0
+shader_parameter/flare_recede = 0.0
+shader_parameter/flare_hit_pulse = 0.0
+shader_parameter/sun_center_uv = Vector2(0.50, 0.152)
+shader_parameter/eclipse_mix = 0.0
+
+[sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="SoftFade"]
+offsets = PackedFloat32Array(0, 0.18, 0.78, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.85, 1, 1, 1, 0.55, 1, 1, 1, 0)
+
+[sub_resource type="Gradient" id="SprayFade"]
+offsets = PackedFloat32Array(0, 0.14, 0.70, 1)
+colors = PackedColorArray(1, 1, 1, 0, 0.9, 0.96, 1, 0.92, 0.75, 0.88, 1, 0.48, 0.6, 0.8, 1, 0)
+
+[sub_resource type="Gradient" id="SolarEmberFade"]
+offsets = PackedFloat32Array(0, 0.16, 0.68, 1)
+colors = PackedColorArray(1, 0.95, 0.7, 0, 1, 0.86, 0.36, 0.94, 1, 0.46, 0.12, 0.56, 0.85, 0.18, 0.04, 0)
+
+[sub_resource type="Gradient" id="EclipseCoronaFade"]
+offsets = PackedFloat32Array(0, 0.16, 0.62, 1)
+colors = PackedColorArray(1, 0.97, 0.90, 0, 1, 0.91, 0.72, 0.88, 0.86, 0.58, 0.34, 0.54, 0.28, 0.26, 0.28, 0)
+
+[node name="SunAndMoonBossEncounterBackground" type="Control"]
+layout_mode = 3
+anchors_preset = 0
+mouse_filter = 2
+script = ExtResource("1_bg_root")
+
+[node name="Layer_00" type="Control" parent="."]
+unique_name_in_owner = true
+anchors_preset = 0
+mouse_filter = 2
+
+[node name="SunAndMoonRig" type="Node2D" parent="."]
+unique_name_in_owner = true
+script = ExtResource("2_ctrl")
+
+[node name="OceanBackdrop" type="ColorRect" parent="SunAndMoonRig"]
+unique_name_in_owner = true
+material = SubResource("SeaBackdropMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="MoonOrbLayer" type="ColorRect" parent="SunAndMoonRig"]
+unique_name_in_owner = true
+material = SubResource("MoonOrbMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+metadata/asset_contract = "res://images/rooms/sun_and_moon/moon_surface_equirect.png"
+metadata/asset_contract_sun = "res://images/rooms/sun_and_moon/sun_surface_equirect.png"
+
+[node name="TidalWaveRear" type="ColorRect" parent="SunAndMoonRig"]
+unique_name_in_owner = true
+material = SubResource("TidalRearMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="CarriageMotionRoot" type="Control" parent="SunAndMoonRig"]
+unique_name_in_owner = true
+mouse_filter = 2
+
+[node name="TrainInteriorPlate" type="TextureRect" parent="SunAndMoonRig/CarriageMotionRoot"]
+unique_name_in_owner = true
+material = SubResource("TrainLightMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+texture = ExtResource("8_train_tex")
+expand_mode = 1
+metadata/asset_contract = "res://images/rooms/journey_train/journey_train_ruined_interior.png"
+
+[node name="LeftLampGlow" type="Sprite2D" parent="SunAndMoonRig/CarriageMotionRoot"]
+material = SubResource("AdditiveMat")
+modulate = Color(1, 0.72, 0.34, 0.44)
+position = Vector2(-785.8, -342.9)
+scale = Vector2(0.32, 0.38)
+texture = ExtResource("11_light")
+
+[node name="AmbientSeaMist" type="CPUParticles2D" parent="SunAndMoonRig/CarriageMotionRoot"]
+material = SubResource("AdditiveMat")
+position = Vector2(0, -40)
+amount = 36
+lifetime = 7.2
+preprocess = 6.0
+local_coords = true
+texture = ExtResource("10_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(1140, 320)
+direction = Vector2(-0.98, 0.16)
+spread = 16.0
+gravity = Vector2(-18, 4)
+initial_velocity_min = 68.0
+initial_velocity_max = 135.0
+scale_amount_min = 0.011
+scale_amount_max = 0.025
+color = Color(0.76, 0.88, 1.0, 0.44)
+color_ramp = SubResource("SoftFade")
+
+[node name="FrontWaveOverlay" type="Node2D" parent="SunAndMoonRig"]
+unique_name_in_owner = true
+
+[node name="TidalWaveFront" type="ColorRect" parent="SunAndMoonRig/FrontWaveOverlay"]
+material = SubResource("TidalFrontMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="SolarFlareFront" type="ColorRect" parent="SunAndMoonRig/FrontWaveOverlay"]
+material = SubResource("SolarFlareFrontMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="SeaSprayParticles" type="CPUParticles2D" parent="SunAndMoonRig/FrontWaveOverlay"]
+material = SubResource("AdditiveMat")
+position = Vector2(0, -18)
+emitting = false
+amount = 96
+lifetime = 1.35
+explosiveness = 0.14
+local_coords = true
+texture = ExtResource("10_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(960, 42)
+direction = Vector2(-0.18, 0.94)
+spread = 48.0
+gravity = Vector2(-42, 340)
+initial_velocity_min = 190.0
+initial_velocity_max = 460.0
+scale_amount_min = 0.016
+scale_amount_max = 0.048
+color = Color(0.88, 0.97, 1.0, 0.90)
+color_ramp = SubResource("SprayFade")
+
+[node name="FrostShardParticles" type="CPUParticles2D" parent="SunAndMoonRig/FrontWaveOverlay"]
+material = SubResource("AdditiveMat")
+position = Vector2(0, -340)
+emitting = false
+amount = 54
+lifetime = 2.6
+one_shot = true
+explosiveness = 0.28
+local_coords = true
+texture = ExtResource("10_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(980, 120)
+direction = Vector2(-0.35, 0.94)
+spread = 28.0
+gravity = Vector2(-22, 85)
+initial_velocity_min = 80.0
+initial_velocity_max = 190.0
+scale_amount_min = 0.016
+scale_amount_max = 0.042
+color = Color(0.70, 0.95, 1.0, 0.85)
+color_ramp = SubResource("SoftFade")
+
+[node name="BloodEmberParticles" type="CPUParticles2D" parent="SunAndMoonRig/FrontWaveOverlay"]
+material = SubResource("AdditiveMat")
+position = Vector2(0, 140)
+emitting = false
+amount = 42
+lifetime = 3.2
+local_coords = true
+texture = ExtResource("10_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(1020, 260)
+direction = Vector2(-0.30, -0.95)
+spread = 32.0
+gravity = Vector2(-16, -42)
+initial_velocity_min = 42.0
+initial_velocity_max = 110.0
+scale_amount_min = 0.015
+scale_amount_max = 0.036
+color = Color(1.0, 0.34, 0.16, 0.78)
+color_ramp = SubResource("SoftFade")
+
+[node name="SolarEmberParticles" type="CPUParticles2D" parent="SunAndMoonRig/FrontWaveOverlay"]
+material = SubResource("AdditiveMat")
+position = Vector2(0, 120)
+emitting = false
+amount = 64
+lifetime = 2.4
+local_coords = true
+texture = ExtResource("10_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(1040, 220)
+direction = Vector2(-0.24, -0.97)
+spread = 36.0
+gravity = Vector2(-28, -95)
+initial_velocity_min = 72.0
+initial_velocity_max = 210.0
+scale_amount_min = 0.014
+scale_amount_max = 0.040
+color = Color(1.0, 0.82, 0.34, 0.90)
+color_ramp = SubResource("SolarEmberFade")
+
+[node name="EclipseCoronaParticles" type="CPUParticles2D" parent="SunAndMoonRig/FrontWaveOverlay"]
+material = SubResource("AdditiveMat")
+position = Vector2(0, 150)
+emitting = false
+amount = 56
+lifetime = 3.4
+local_coords = true
+texture = ExtResource("10_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(1080, 250)
+direction = Vector2(-0.22, -0.98)
+spread = 28.0
+gravity = Vector2(-18, -56)
+initial_velocity_min = 46.0
+initial_velocity_max = 138.0
+scale_amount_min = 0.013
+scale_amount_max = 0.034
+color = Color(1.0, 0.95, 0.84, 0.82)
+color_ramp = SubResource("EclipseCoronaFade")
+
+[node name="Foreground" type="Control" parent="."]
+unique_name_in_owner = true
+anchors_preset = 0
+mouse_filter = 2

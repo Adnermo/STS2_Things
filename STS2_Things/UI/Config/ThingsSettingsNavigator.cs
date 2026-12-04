@@ -57,6 +57,12 @@ public static class ThingsSettingsNavigator
 
     public static bool OpenActive()
     {
+        // Dismiss any active high-layer overlay submenu stack (e.g. third-party mod settings
+        // hosted on a CanvasLayer with Layer > 0) so our native Layer 0 settings submenu is
+        // immediately visible on top and receives input/modal popups without requiring manual Back.
+        bool dismissedOverlay = DismissOverlaySubmenuStacks();
+
+        bool opened = false;
         NRun? run = NRun.Instance;
         if (run != null && GodotObject.IsInstanceValid(run) && run.IsInsideTree() && run.Visible)
         {
@@ -83,15 +89,96 @@ public static class ThingsSettingsNavigator
 
                     ActiveScreenContext.Instance?.Update();
                 }
-                return pushed;
+                opened = pushed;
             }
         }
 
-        NSubmenuStack? mainMenuStack = NGame.Instance?.MainMenu?.SubmenuStack;
-        if (mainMenuStack != null && GodotObject.IsInstanceValid(mainMenuStack))
-            return OpenOnStack(mainMenuStack);
+        if (!opened)
+        {
+            NSubmenuStack? mainMenuStack = NGame.Instance?.MainMenu?.SubmenuStack;
+            if (mainMenuStack != null && GodotObject.IsInstanceValid(mainMenuStack))
+                opened = OpenOnStack(mainMenuStack);
+        }
 
-        return false;
+        if (opened && dismissedOverlay)
+        {
+            ActiveScreenContext.Instance?.Update();
+            // Runs after any CallDeferred background-focus restore queued when the overlay popped.
+            Callable.From(static () =>
+            {
+                ActiveScreenContext.Instance?.Update();
+                ActiveScreenContext.Instance?.FocusOnDefaultControl();
+            }).CallDeferred();
+        }
+
+        return opened;
+    }
+
+    /// <summary>
+    /// Pops any open <see cref="NSubmenuStack"/> hosted under a <see cref="CanvasLayer"/> with
+    /// <c>Layer &gt; 0</c> attached to <see cref="NGame"/> (outside <c>RootSceneContainer</c>),
+    /// so external overlay settings shells uncover the native submenu stack cleanly.
+    /// </summary>
+    internal static bool DismissOverlaySubmenuStacks()
+    {
+        NGame? game = NGame.Instance;
+        if (game == null || !GodotObject.IsInstanceValid(game) || !game.IsInsideTree())
+            return false;
+
+        return DismissOverlaySubmenuStacksInRoot(game, game.RootSceneContainer);
+    }
+
+    internal static bool DismissOverlaySubmenuStacksInRoot(Node root, Node? skipChild)
+    {
+        if (root == null || !GodotObject.IsInstanceValid(root))
+            return false;
+
+        bool dismissedAny = false;
+        foreach (Node child in root.GetChildren())
+        {
+            if (!GodotObject.IsInstanceValid(child) || ReferenceEquals(child, skipChild))
+                continue;
+
+            if (DismissHighLayerSubmenuStacks(child, inHighCanvasLayer: false))
+                dismissedAny = true;
+        }
+
+        return dismissedAny;
+    }
+
+    private static bool DismissHighLayerSubmenuStacks(Node node, bool inHighCanvasLayer)
+    {
+        bool highLayer = inHighCanvasLayer;
+        if (node is CanvasLayer canvasLayer)
+        {
+            if (canvasLayer.Layer <= 0)
+                return false;
+            highLayer = true;
+        }
+
+        bool dismissedAny = false;
+        if (highLayer && node is NSubmenuStack stack && stack.SubmenusOpen)
+        {
+            int guard = 0;
+            while (GodotObject.IsInstanceValid(stack) && stack.SubmenusOpen && guard++ < 16)
+            {
+                stack.Pop();
+                dismissedAny = true;
+            }
+
+            return dismissedAny;
+        }
+
+        foreach (Node child in node.GetChildren())
+        {
+            if (GodotObject.IsInstanceValid(child) &&
+                DismissHighLayerSubmenuStacks(child, highLayer))
+            {
+                dismissedAny = true;
+            }
+        }
+
+        return dismissedAny;
     }
 
     public static bool OpenOnStack(NSubmenuStack? stack)
@@ -281,6 +368,7 @@ internal static class ThingsConfigUiHelpers
             "hive" => Loc("THINGS_CFG_ACT_HIVE", "巢穴", "Hive"),
             "depths" => Loc("THINGS_CFG_ACT_DEPTHS", "深处", "The Depths"),
             "glory" => Loc("THINGS_CFG_ACT_GLORY", "荣耀", "Glory"),
+            "journey" => Loc("THINGS_CFG_ACT_JOURNEY", "征程", "The Journey"),
             _ => actScopeKey,
         };
     }
@@ -295,12 +383,18 @@ internal static class ThingsConfigUiHelpers
             "THINGS_CFG_ACT_HIVE" => Loc(key, "巢穴", "Hive"),
             "THINGS_CFG_ACT_DEPTHS" => Loc(key, "深处", "The Depths"),
             "THINGS_CFG_ACT_GLORY" => Loc(key, "荣耀", "Glory"),
+            "THINGS_CFG_ACT_JOURNEY" => Loc(key, "征程", "The Journey"),
             "THINGS_CFG_ACT_COOP_SHARED" => Loc(key, "多人共享", "Co-op Shared"),
+            "THINGS_CFG_ACT_ALL_SHARED" => Loc(key, "全幕通用", "All Acts Shared"),
             "THINGS_CFG_SEC_BOSSES" => Loc(key, "Boss", "Bosses"),
             "THINGS_CFG_SEC_VANILLA_ENCOUNTERS" => Loc(key, "原版章节新增遭遇", "Vanilla Act Encounters"),
             "THINGS_CFG_SEC_DEPTHS_WEAK" => Loc(key, "深处 · 弱敌遭遇", "Depths · Weak Encounters"),
             "THINGS_CFG_SEC_DEPTHS_REGULAR" => Loc(key, "深处 · 常规遭遇", "Depths · Regular Encounters"),
             "THINGS_CFG_SEC_DEPTHS_ELITE" => Loc(key, "深处 · 精英遭遇", "Depths · Elite Encounters"),
+            "THINGS_CFG_SEC_JOURNEY_WEAK" => Loc(key, "征程 · 弱敌遭遇", "Journey · Weak Encounters"),
+            "THINGS_CFG_SEC_JOURNEY_REGULAR" => Loc(key, "征程 · 长廊常规遭遇", "Journey · Corridor Regular Encounters"),
+            "THINGS_CFG_SEC_JOURNEY_TRAIN" => Loc(key, "征程 · 列车专属遭遇", "Journey · Railway Encounters"),
+            "THINGS_CFG_SEC_JOURNEY_ELITE" => Loc(key, "征程 · 精英遭遇", "Journey · Elite Encounters"),
             "THINGS_CFG_ROLE_WEAK" => Loc(key, "弱敌", "Weak"),
             "THINGS_CFG_ROLE_REGULAR" => Loc(key, "常规", "Regular"),
             "THINGS_CFG_ROLE_ELITE" => Loc(key, "精英", "Elite"),

@@ -1,0 +1,1533 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using Godot;
+using MegaCrit.Sts2.Core.Bindings.MegaSpine;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Ascension;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Acts;
+using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.TestSupport;
+using MegaCrit.Sts2.Core.Unlocks;
+using STS2_Things.Acts;
+using STS2_Things.Cards;
+using STS2_Things.Config;
+using STS2_Things.Encounters;
+using STS2_Things.Events;
+using STS2_Things.Monsters;
+using STS2_Things.Platform;
+using STS2_Things.Powers;
+
+public partial class VakuuRemnantProbeNode : Node
+{
+    private static readonly ThrowingPlayerChoiceContext Choice = new();
+    private static int _checks;
+    private string _root = null!;
+
+    private sealed record Fixture(
+        RunState Run,
+        CombatRoom Room,
+        List<Player> Players,
+        ThingsVakuuRemnantElite Encounter,
+        List<ThingsVakuuRemnant> Hands)
+    {
+        public CombatState State => Room.CombatState!;
+        public Player Player => Players[0];
+        public ThingsVakuuRemnant Hand => Hands[0];
+    }
+
+    public override void _Ready()
+    {
+        AssemblyLoadContext.Default.Resolving += ResolveRuntimeDependency;
+        _ = RunProbe();
+    }
+
+    private async Task RunProbe()
+    {
+        try
+        {
+            _root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
+            TestMode.TurnOnInternal();
+
+            string? gamePck = System.Environment.GetEnvironmentVariable("THINGS_PROBE_GAME_PCK")
+                ?? "D:/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.pck";
+            if (File.Exists(gamePck))
+            {
+                Assert(ProjectSettings.LoadResourcePack(gamePck), "Vanilla SlayTheSpire2.pck mounts.");
+            }
+
+#if STS2_V111_1
+            const string defaultTarget = "v111.1";
+#else
+            const string defaultTarget = "v114.0";
+#endif
+            string pack = System.Environment.GetEnvironmentVariable("THINGS_PROBE_PCK")
+                ?? new[]
+                {
+                    Path.Combine(_root, $"build/{defaultTarget}/STS2_Things.pck"),
+                    Path.Combine(_root, "build/v114.0/STS2_Things.pck"),
+                    Path.Combine(_root, "build/v111.1/STS2_Things.pck"),
+                    Path.Combine(_root, "build/unified/STS2_Things.pck"),
+                }.FirstOrDefault(File.Exists)
+                ?? Path.Combine(_root, $"build/{defaultTarget}/STS2_Things.pck");
+            Assert(File.Exists(pack), $"Mod PCK exists at {pack}");
+            Assert(ProjectSettings.LoadResourcePack(pack), "Shipping mod PCK mounts.");
+
+            SaveManager.Instance.InitSettingsDataForTest();
+            SaveManager.Instance.InitPrefsDataForTest();
+            SaveManager.Instance.SettingsSave.Language = "eng";
+            LocManager.Initialize();
+            InitializeModelDb();
+            LocManager.Initialize();
+
+            CheckCatalogAssetsAndLocalization();
+
+            if (System.Environment.GetEnvironmentVariable("THINGS_VAKUU_RENDER_SHEET") == "1")
+            {
+                await RenderAllCardsPreviewPngs();
+                DeactivateSyntheticCombat();
+                GD.Print("VakuuRemnant card sheet render: PASS");
+                GetTree().Quit(0);
+                return;
+            }
+
+            await CheckSoloAndMultiplayerScalingAndStances();
+            await CheckNameOverrideAndTeardown();
+            await CheckVakuuTurnFlowEndTurnLockAndComposedIntents();
+            await CheckAllTwelveCommandCardsAndFumble();
+            await CheckEightNewMonsterIntentCards();
+            await CheckSevenNewDefenseAndTradeoffCards();
+            await CheckMultiplayerStanceBonusesDeadHandFallbackAndFeedVakuu();
+            await CheckMultiplayerInverseCardScaling();
+            await CheckRelicAndPowerCompatibility();
+            await CheckAscensionNineCommandScaling();
+            await CheckAbruptDeckEvent();
+
+            DeactivateSyntheticCombat();
+            GD.Print($"VakuuRemnant probe: PASS ({_checks} assertions)");
+            GetTree().Quit(0);
+        }
+        catch (Exception ex)
+        {
+            GD.PushError(ex.ToString());
+            GetTree().Quit(1);
+        }
+    }
+
+    private static void Assert([System.Diagnostics.CodeAnalysis.DoesNotReturnIf(false)] bool condition, string message)
+    {
+        if (!condition)
+            throw new InvalidOperationException("ASSERT FAILED: " + message);
+        _checks++;
+    }
+
+    private static async Task<Fixture> CreateScenario(int players = 1, int ascension = 0, string seed = "vakuu-probe")
+    {
+        DeactivateSyntheticCombat();
+        var party = Enumerable.Range(1, players)
+            .Select(i => Player.CreateForNewRun<Ironclad>(UnlockState.all, (ulong)i))
+            .ToList();
+        var run = ProbeRuntimeApi.CreateForNewRun(
+            party,
+            ActModel.GetDefaultList().Select(a => a.ToMutable()).ToList(),
+            [],
+            GameMode.Standard,
+            ascension,
+            seed);
+        run.CurrentActIndex = 2; // Act 3 (Glory)
+
+        typeof(RunManager).GetProperty("State", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(RunManager.Instance, run);
+        typeof(RunManager).GetProperty("AscensionManager")!
+            .SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(ascension));
+        typeof(RunManager).GetProperty("NetService")!
+            .SetValue(RunManager.Instance, new NetSingleplayerGameService());
+
+        var encounter = (ThingsVakuuRemnantElite)ModelDb.Encounter<ThingsVakuuRemnantElite>().ToMutable();
+        run.AppendToMapPointHistory(MapPointType.Elite, RoomType.Elite, encounter.Id);
+        var room = new CombatRoom(encounter, run);
+        run.PushRoom(room);
+
+        foreach (Player p in party)
+        {
+            p.ResetCombatState();
+            room.CombatState.AddPlayer(p);
+            p.PopulateCombatState(run.Rng.Shuffle, room.CombatState);
+        }
+
+        NetCombatCardDb.Instance.StartCombat(party);
+
+        encounter.GenerateMonstersWithSlots(run);
+        var hands = new List<ThingsVakuuRemnant>();
+        foreach (var (m, slot) in encounter.MonstersWithSlots)
+        {
+            Creature enemy = room.CombatState.CreateCreature(m, CombatSide.Enemy, slot);
+            room.CombatState.AddCreature(enemy);
+            m.SetUpForCombat();
+            m.RollMove(party.Select(p => p.Creature));
+            hands.Add((ThingsVakuuRemnant)m);
+        }
+
+        room.CombatState.CurrentSide = CombatSide.Player;
+        ActivateSyntheticCombat(room.CombatState);
+        await Hook.BeforeCombatStart(run, room.CombatState);
+
+        return new Fixture(run, room, party, encounter, hands);
+    }
+
+    private void CheckCatalogAssetsAndLocalization()
+    {
+        var encounter = ModelDb.Encounter<ThingsVakuuRemnantElite>();
+        var monster = ModelDb.Monster<ThingsVakuuRemnant>();
+        var proxyPower = ModelDb.Power<ThingsVakuuProxyPower>();
+        var stancePower = ModelDb.Power<ThingsVakuuHandStancePower>();
+        var tokenPool = ModelDb.CardPool<TokenCardPool>();
+
+        Assert(encounter.RoomType == RoomType.Elite, "Encounter is Elite.");
+        Assert(encounter.HasScene, "Encounter has custom Godot scene.");
+        Assert(encounter.Slots.SequenceEqual(["hand_0", "hand_1", "hand_2", "hand_3"]), "Encounter declares 4 hand slots.");
+
+        // Per user decision A1: NOT injected into vanilla Act 3 Glory pool.
+        var glory = ModelDb.Act<Glory>();
+        Assert(!glory.AllEncounters.Any(e => e is ThingsVakuuRemnantElite),
+            "ThingsVakuuRemnantElite is NOT injected into vanilla Glory pool yet.");
+
+        Type[] expectedCardTypes =
+        [
+            typeof(ThingsVakuuCasualSwipe),
+            typeof(ThingsVakuuCardFlurry),
+            typeof(ThingsVakuuGuardedStrike),
+            typeof(ThingsVakuuDeckSlam),
+            typeof(ThingsVakuuStackedWall),
+            typeof(ThingsVakuuDrawPower),
+            typeof(ThingsVakuuDemonWhisper),
+            typeof(ThingsVakuuSlipBurns),
+            typeof(ThingsVakuuCardStorm),
+            typeof(ThingsVakuuSiphonVitality),
+            typeof(ThingsVakuuThornedDeck),
+            typeof(ThingsVakuuSealedWard),
+            typeof(ThingsVakuuGildedBinding),
+            typeof(ThingsVakuuForbiddenRitual),
+            typeof(ThingsVakuuInkMire),
+            typeof(ThingsVakuuDazeCascade),
+            typeof(ThingsVakuuThrottleFlow),
+            typeof(ThingsVakuuSlackGrip),
+            typeof(ThingsVakuuExposeFlaw),
+            typeof(ThingsVakuuFeedVakuu),
+            typeof(ThingsVakuuFoldedBulwark),
+            typeof(ThingsVakuuIronboundStack),
+            typeof(ThingsVakuuScorchedSurge),
+            typeof(ThingsVakuuBrittleBastion),
+            typeof(ThingsVakuuOverdrawSurge),
+            typeof(ThingsVakuuCoiledRestraint),
+            typeof(ThingsVakuuShatteredPact),
+            typeof(ThingsVakuuLendEnergy),
+        ];
+
+        var tokenCardTypes = tokenPool.AllCards.Select(c => c.GetType()).ToHashSet();
+        foreach (Type cardType in expectedCardTypes)
+        {
+            Assert(tokenCardTypes.Contains(cardType), $"{cardType.Name} is registered in TokenCardPool.");
+            CardModel card = tokenPool.AllCards.First(c => c.GetType() == cardType);
+            Assert(card.MaxUpgradeLevel == 0, $"{cardType.Name} cannot upgrade.");
+            Assert(!card.CanBeGeneratedInCombat, $"{cardType.Name} cannot be randomly generated.");
+            Assert(ResourceLoader.Exists(card.PortraitPath), $"{cardType.Name} portrait exists: {card.PortraitPath}");
+            Texture2D? tex = ResourceLoader.Load<Texture2D>(card.PortraitPath);
+            Assert(tex != null && tex.GetWidth() == 1000 && tex.GetHeight() == 760,
+                $"{cardType.Name} portrait loads at 1000x760 (got {tex?.GetWidth()}x{tex?.GetHeight()}).");
+        }
+
+        // Power icons
+        foreach (PowerModel p in new PowerModel[] { proxyPower, stancePower })
+        {
+            Assert(ResourceLoader.Exists(p.ResolvedBigIconPath), $"{p.Id.Entry} big icon exists: {p.ResolvedBigIconPath}");
+            Texture2D? big = ResourceLoader.Load<Texture2D>(p.ResolvedBigIconPath);
+            Assert(big != null && big.GetWidth() == 256 && big.GetHeight() == 256,
+                $"{p.Id.Entry} big icon is 256x256.");
+            string atlasTres = $"res://images/atlases/power_atlas.sprites/{p.Id.Entry.ToLowerInvariant()}.tres";
+            Assert(ResourceLoader.Exists(atlasTres), $"{p.Id.Entry} atlas .tres exists: {atlasTres}");
+            Texture2D? packed = ResourceLoader.Load<Texture2D>(atlasTres);
+            Assert(packed != null && packed.GetWidth() == 64 && packed.GetHeight() == 64,
+                $"{p.Id.Entry} atlas .tres loads at 64x64.");
+        }
+
+        // Monster creature visuals scene & all 9 Spine animations (validate scene text + PCK Spine JSON/Atlas/PNG
+        // without triggering stock Godot's missing SpineSkeletonDataResource GDExtension stderr error)
+        const string visualsPath = "res://scenes/creature_visuals/vakuu_remnant.tscn";
+        Assert(Godot.FileAccess.FileExists(visualsPath), "vakuu_remnant.tscn exists in PCK.");
+        string visualsText = Godot.FileAccess.GetFileAsString(visualsPath);
+        Assert(visualsText.Contains("NThingsSpineCreatureVisuals.cs", StringComparison.Ordinal),
+            "vakuu_remnant.tscn binds NThingsSpineCreatureVisuals.cs.");
+        Assert(visualsText.Contains("vakuu_remnant_skel_data.tres", StringComparison.Ordinal),
+            "vakuu_remnant.tscn references vakuu_remnant_skel_data.tres.");
+        Assert(visualsText.Contains("[node name=\"Visuals\" type=\"SpineSprite\"", StringComparison.Ordinal),
+            "vakuu_remnant.tscn has SpineSprite 'Visuals'.");
+        Assert(visualsText.Contains("[node name=\"Bounds\" type=\"Control\"", StringComparison.Ordinal),
+            "vakuu_remnant.tscn has Control 'Bounds'.");
+        Assert(visualsText.Contains("[node name=\"CenterPos\" type=\"Marker2D\"", StringComparison.Ordinal),
+            "vakuu_remnant.tscn has Marker2D 'CenterPos'.");
+        Assert(visualsText.Contains("[node name=\"IntentPos\" type=\"Marker2D\"", StringComparison.Ordinal),
+            "vakuu_remnant.tscn has Marker2D 'IntentPos'.");
+
+        const string spjsonPath = "res://STS2_Things/animations/monsters/vakuu_remnant/vakuu_remnant.spjson";
+        const string spatlasPath = "res://STS2_Things/animations/monsters/vakuu_remnant/vakuu_remnant.spatlas";
+        const string spPngPath = "res://STS2_Things/animations/monsters/vakuu_remnant/vakuu_remnant.png";
+        const string skelTresPath = "res://STS2_Things/animations/monsters/vakuu_remnant/vakuu_remnant_skel_data.tres";
+        Assert(Godot.FileAccess.FileExists(spjsonPath), "vakuu_remnant.spjson exists in PCK.");
+        Assert(Godot.FileAccess.FileExists(spatlasPath), "vakuu_remnant.spatlas exists in PCK.");
+        Assert(ResourceLoader.Exists(spPngPath), "vakuu_remnant.png exists in PCK.");
+        Assert(Godot.FileAccess.FileExists(skelTresPath), "vakuu_remnant_skel_data.tres exists in PCK.");
+        Texture2D? atlasTex = ResourceLoader.Load<Texture2D>(spPngPath);
+        Assert(atlasTex != null && atlasTex.GetWidth() == 2048 && atlasTex.GetHeight() == 1024,
+            $"vakuu_remnant.png V2 atlas loads at 2048x1024 ({atlasTex?.GetWidth()}x{atlasTex?.GetHeight()}).");
+        using var spDoc = System.Text.Json.JsonDocument.Parse(Godot.FileAccess.GetFileAsString(spjsonPath));
+        string spineVer = spDoc.RootElement.GetProperty("skeleton").GetProperty("spine").GetString() ?? "";
+        Assert(spineVer.StartsWith("4.2", StringComparison.Ordinal), $"Spine skeleton version is 4.2.x (got {spineVer}).");
+        int boneCount = spDoc.RootElement.GetProperty("bones").GetArrayLength();
+        int slotCount = spDoc.RootElement.GetProperty("slots").GetArrayLength();
+        Assert(boneCount == 53, $"V5 Spine skeleton has 53 bones (52 base + 1 arrow anchor, got {boneCount}).");
+        Assert(slotCount == 29, $"V5 Spine skeleton has 29 slots (27 base + 2 arrow piercing slots, got {slotCount}).");
+        var slotNames = spDoc.RootElement.GetProperty("slots").EnumerateArray()
+            .Select(s => s.GetProperty("name").GetString() ?? "").ToHashSet(StringComparer.Ordinal);
+        foreach (string requiredSlot in new[] { "eye_sclera", "eye_pupil", "eye_lid_upper", "eye_lid_lower", "eye_glow", "card_red", "card_red_glow", "card_blue", "card_blue_glow", "card_purple", "card_purple_glow", "deck_front_card", "thumb_claw_front", "pinky_claw_front" })
+        {
+            Assert(slotNames.Contains(requiredSlot), $"V5 Spine skeleton has required slot '{requiredSlot}'.");
+        }
+        var skinAttachments = spDoc.RootElement.GetProperty("skins")[0].GetProperty("attachments");
+        foreach (string cardSlot in new[] { "card_red", "card_blue", "card_purple" })
+        {
+            Assert(skinAttachments.TryGetProperty(cardSlot, out var cardSkin) && cardSkin.TryGetProperty($"{cardSlot}_back", out _),
+                $"V5 Spine skeleton has 3D flip back-face attachment '{cardSlot}_back'.");
+        }
+        var animsObj = spDoc.RootElement.GetProperty("animations");
+        string[] requiredAnims = ["idle_loop", "attack", "cast", "power_up", "fumble", "plan_card", "hurt", "summon", "revive", "die"];
+        foreach (string anim in requiredAnims)
+        {
+            Assert(animsObj.TryGetProperty(anim, out var animEl), $"Spine skeleton JSON has required animation '{anim}'.");
+            bool hasShear = animEl.TryGetProperty("bones", out var bonesEl) &&
+                bonesEl.EnumerateObject().Any(b => b.Value.TryGetProperty("shear", out _));
+            Assert(hasShear, $"V5 animation '{anim}' exports 2.5D shear timelines.");
+        }
+
+        // Encounter scene Marker2D slot matching & Act 3 Infinite Library custom background binding
+        const string encounterScenePath = "res://scenes/encounters/things_vakuu_remnant_elite.tscn";
+        Assert(ResourceLoader.Exists(encounterScenePath), "things_vakuu_remnant_elite.tscn exists in PCK.");
+        PackedScene? encScene = ResourceLoader.Load<PackedScene>(encounterScenePath);
+        Assert(encScene != null, "things_vakuu_remnant_elite.tscn loads.");
+        Node encRoot = encScene!.Instantiate();
+        string[] markers = encRoot.GetChildren().OfType<Marker2D>().Select(m => m.Name.ToString()).ToArray();
+        Assert(markers.SequenceEqual(["hand_0", "hand_1", "hand_2", "hand_3"]),
+            $"Encounter scene markers match Slots exactly (got: {string.Join(",", markers)}).");
+        encRoot.Free();
+
+        bool hasCustomBg = (bool)typeof(EncounterModel)
+            .GetProperty("HasCustomBackground", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(encounter)!;
+        Assert(hasCustomBg, "ThingsVakuuRemnantElite enables HasCustomBackground for Act 3 Infinite Library.");
+
+        const string bgScenePath = "res://scenes/backgrounds/things_vakuu_remnant_elite/things_vakuu_remnant_elite_background.tscn";
+        const string bgLayerPath = "res://scenes/backgrounds/things_vakuu_remnant_elite/layers/things_vakuu_remnant_elite_bg_00_a.tscn";
+        const string fgLayerPath = "res://scenes/backgrounds/things_vakuu_remnant_elite/layers/things_vakuu_remnant_elite_fg_a.tscn";
+        Assert(Godot.FileAccess.FileExists(bgScenePath), $"Library background scene exists in PCK: {bgScenePath}");
+        Assert(Godot.FileAccess.FileExists(bgLayerPath), $"Library bg_00 layer scene exists in PCK: {bgLayerPath}");
+        Assert(Godot.FileAccess.FileExists(fgLayerPath), $"Library fg layer scene exists in PCK: {fgLayerPath}");
+        string bgSceneText = Godot.FileAccess.GetFileAsString(bgScenePath);
+        Assert(bgSceneText.Contains("NJourneyLibraryBackground.cs", StringComparison.Ordinal),
+            "things_vakuu_remnant_elite_background.tscn binds NJourneyLibraryBackground.cs.");
+        Assert(Godot.FileAccess.GetFileAsString(bgLayerPath).Contains("journey_infinite_library_bg_00_a.tscn", StringComparison.Ordinal),
+            "things_vakuu_remnant_elite_bg_00_a.tscn wraps journey_infinite_library_bg_00_a.tscn.");
+        Assert(Godot.FileAccess.GetFileAsString(fgLayerPath).Contains("journey_infinite_library_fg_a.tscn", StringComparison.Ordinal),
+            "things_vakuu_remnant_elite_fg_a.tscn wraps journey_infinite_library_fg_a.tscn.");
+
+        var bgAssets = new BackgroundAssets("things_vakuu_remnant_elite", new MegaCrit.Sts2.Core.Random.Rng(42UL));
+        Assert(bgAssets.BackgroundScenePath == bgScenePath, $"BackgroundAssets resolved {bgAssets.BackgroundScenePath}");
+        Assert(bgAssets.BgLayers.Count == 1 && bgAssets.FgLayer != null,
+            $"BackgroundAssets discovered 1 bg layer + fg layer (bg={bgAssets.BgLayers.Count}, fg={bgAssets.FgLayer != null}).");
+        var bgNode = MegaCrit.Sts2.Core.Nodes.Rooms.NCombatBackground.Create(bgAssets);
+        Assert(bgNode is STS2_Things.Visuals.NJourneyLibraryBackground,
+            $"NCombatBackground.Create instantiated NJourneyLibraryBackground (got {bgNode?.GetType().Name ?? "null"}).");
+        bgNode!.QueueFree();
+
+        // Check both eng & zhs localization resolution
+        foreach (string lang in new[] { "eng", "zhs" })
+        {
+            SaveManager.Instance.SettingsSave.Language = lang;
+            LocManager.Initialize();
+            string name = new LocString("monsters", "THINGS_VAKUU_REMNANT.name").GetFormattedText();
+            Assert(!string.IsNullOrWhiteSpace(name) && !name.Contains("THINGS_VAKUU"), $"[{lang}] monster name resolves: {name}");
+            string loss = new LocString("encounters", "THINGS_VAKUU_REMNANT_ELITE.loss").GetRawText();
+            Assert(loss.Contains("{character}") && loss.Contains("{encounter}"), $"[{lang}] encounter loss has placeholders.");
+            string hint = new LocString("powers", "THINGS_VAKUU_PROXY_POWER.endTurnLockedHint").GetFormattedText();
+            Assert(!string.IsNullOrWhiteSpace(hint), $"[{lang}] endTurnLockedHint resolves.");
+            foreach (Type cardType in expectedCardTypes)
+            {
+                CardModel card = tokenPool.AllCards.First(c => c.GetType() == cardType);
+                string title = card.Title;
+                string desc = card.GetDescriptionForPile(PileType.None);
+                Assert(!string.IsNullOrWhiteSpace(title) && !title.Contains("THINGS_VAKUU"), $"[{lang}] {cardType.Name} title ok.");
+                Assert(!string.IsNullOrWhiteSpace(desc) && !desc.Contains('{') && !desc.Contains('}'),
+                    $"[{lang}] {cardType.Name} description resolved without raw placeholders: {desc}");
+            }
+        }
+        SaveManager.Instance.SettingsSave.Language = "eng";
+        LocManager.Initialize();
+    }
+
+    private static async Task CheckSoloAndMultiplayerScalingAndStances()
+    {
+        // 1P A0 & A8
+        Fixture s1A0 = await CreateScenario(players: 1, ascension: 0);
+        Assert(s1A0.Hands.Count == 1, "1P spawns 1 Ghost Hand.");
+        Assert(s1A0.Hand.Creature.MaxHp == 260, $"1P A0 MaxHp is 260 (got {s1A0.Hand.Creature.MaxHp}).");
+        Assert(s1A0.Hand.Stance == VakuuHandStance.None, "1P Hand has no multiplayer stance.");
+        Assert(!s1A0.Hand.Creature.HasPower<ThingsVakuuHandStancePower>(), "1P Hand does not have ThingsVakuuHandStancePower.");
+        Assert(s1A0.Hand.BoundPlayerNetId == s1A0.Players[0].NetId, "1P Hand binds to P0.");
+
+        Fixture s1A8 = await CreateScenario(players: 1, ascension: 8);
+        Assert(s1A8.Hand.Creature.MaxHp == 280, $"1P A8 MaxHp is 280 (got {s1A8.Hand.Creature.MaxHp}).");
+
+        // 2P A0 & A8
+        Fixture s2A0 = await CreateScenario(players: 2, ascension: 0);
+        Assert(s2A0.Hands.Count == 2, "2P spawns 2 Ghost Hands.");
+        int total2A0 = s2A0.Hands.Sum(h => h.Creature.MaxHp);
+        Assert(total2A0 == 624, $"2P A0 total MaxHp is 624 (got {total2A0}: {string.Join(",", s2A0.Hands.Select(h => h.Creature.MaxHp))}).");
+        Assert(s2A0.Hands[0].Stance != VakuuHandStance.None && s2A0.Hands[1].Stance != VakuuHandStance.None, "2P hands have stances.");
+        Assert(s2A0.Hands[0].Stance != s2A0.Hands[1].Stance, "2P hands have distinct stances.");
+        Assert(s2A0.Hands.All(h => h.Creature.HasPower<ThingsVakuuHandStancePower>()), "2P hands all have Stance power.");
+        Assert(s2A0.Hands[0].BoundPlayerNetId == s2A0.Players[0].NetId && s2A0.Hands[1].BoundPlayerNetId == s2A0.Players[1].NetId,
+            "2P hands bind 1-to-1 to players.");
+
+        Fixture s2A8 = await CreateScenario(players: 2, ascension: 8);
+        int total2A8 = s2A8.Hands.Sum(h => h.Creature.MaxHp);
+        Assert(total2A8 == 672, $"2P A8 total MaxHp is 672 (got {total2A8}).");
+
+        // 3P A0
+        Fixture s3A0 = await CreateScenario(players: 3, ascension: 0);
+        Assert(s3A0.Hands.Count == 3, "3P spawns 3 Ghost Hands.");
+        int total3A0 = s3A0.Hands.Sum(h => h.Creature.MaxHp);
+        Assert(total3A0 >= 930 && total3A0 <= 945, $"3P A0 total MaxHp matches 3.6x (~936-939, got {total3A0}).");
+        var stances3 = s3A0.Hands.Select(h => h.Stance).ToHashSet();
+        Assert(stances3.Count == 3 && stances3.SetEquals([VakuuHandStance.Claw, VakuuHandStance.Bastion, VakuuHandStance.Hex]),
+            "3P covers all 3 distinct stances.");
+
+        // 4P A0
+        Fixture s4A0 = await CreateScenario(players: 4, ascension: 0);
+        Assert(s4A0.Hands.Count == 4, "4P spawns 4 Ghost Hands.");
+        int total4A0 = s4A0.Hands.Sum(h => h.Creature.MaxHp);
+        Assert(total4A0 == 1248, $"4P A0 total MaxHp is 1248 (got {total4A0}).");
+        Assert(s4A0.Hands.Take(3).Select(h => h.Stance).Distinct().Count() == 3, "4P hands 0..2 cover all 3 stances.");
+        for (int i = 0; i < 4; i++)
+        {
+            Assert(s4A0.Hands[i].BoundPlayerNetId == s4A0.Players[i].NetId, $"4P Hand {i} binds to P{i}.");
+        }
+    }
+
+    private static async Task EnterMonsterPhaseViaEndTurnActionAsync(Player p)
+    {
+        var action = new EndPlayerTurnAction(p, p.PlayerCombatState!.TurnNumber);
+        MethodInfo execMethod = typeof(EndPlayerTurnAction).GetMethod("ExecuteAction", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await (Task)execMethod.Invoke(action, null)!;
+    }
+
+    private static async Task CheckNameOverrideAndTeardown()
+    {
+        Fixture s = await CreateScenario(players: 2, ascension: 0);
+        string vakuuName = new LocString("ancients", "VAKUU.title").GetFormattedText();
+
+        foreach (Player p in s.Players)
+        {
+            Assert(p.Creature.Name != vakuuName, $"During combat, player {p.NetId} keeps their own name instead of '{vakuuName}' (got '{p.Creature.Name}').");
+        }
+
+        // End combat & reset cleanly
+        await Hook.AfterCombatEnd(s.Run, s.State, s.Room);
+        DeactivateSyntheticCombat();
+    }
+
+    private static async Task CheckVakuuTurnFlowEndTurnLockAndComposedIntents()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0);
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+        Assert(proxy != null, "Player receives ThingsVakuuProxyPower in BeforeCombatStart.");
+
+        int initialRealDeckCount = pcs.AllCards.Count();
+        Assert(initialRealDeckCount == 10, $"Ironclad starter real deck remains untouched at 10 cards (got {initialRealDeckCount}).");
+
+        // Place a real Burn into player's opening hand alongside Strikes/Defends so we verify untouched Burn preservation!
+        CardModel realBurn = s.State.CreateCard<Burn>(p);
+        await CardPileCmd.AddGeneratedCardToCombat(realBurn, PileType.Hand, null);
+
+        // Simulate Turn 1 real draw + energy reset
+        pcs.Energy = 3;
+        await CardPileCmd.Draw(Choice, 5, p, fromHandDraw: true);
+        int handHpBeforeTurn = s.Hand.Creature.CurrentHp;
+        int playerHandCountBeforePrePlay = pcs.Hand.Cards.Count;
+
+        // Ghost Hand starts with UnknownIntent (???)
+        Assert(s.Hand.NextMove.Id == ThingsVakuuRemnant.WaitingMoveId, "Hand starts on WAITING_MOVE.");
+        Assert(s.Hand.NextMove.Intents.Single() is UnknownIntent, "Hand starts with UnknownIntent (???).");
+
+        // AfterAutoPrePlayPhaseEnteredLate MUST NOT auto-play any player cards or enter Monster Phase yet!
+        await proxy.AfterAutoPrePlayPhaseEnteredLate(Choice, p);
+
+        Assert(s.Hand.Creature.CurrentHp == handHpBeforeTurn && p.Creature.Block == 0 && pcs.Energy == 3 && pcs.Hand.Cards.Count == playerHandCountBeforePrePlay,
+            $"No Vakuu auto-play occurred: player controls their own Phase 1 turn (hand HP={s.Hand.Creature.CurrentHp}/{handHpBeforeTurn}, energy={pcs.Energy}, cards={pcs.Hand.Cards.Count}).");
+        Assert(!proxy.IsInMonsterPhase, "Player stays in Phase 1 (own deck) at turn start.");
+        Assert(ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(p), "Phase 1 signals NeedsMonsterPhaseTransition == true.");
+        Assert(!ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(p), "Phase 1 is NOT blocked from clicking Command Hand button.");
+
+        // Player manually plays one of their own real cards (e.g. Strike) during Phase 1!
+        CardModel? realStrike = pcs.Hand.Cards.FirstOrDefault(c => c.Type == CardType.Attack && c.CanPlay());
+        if (realStrike != null)
+        {
+            await PlayCommandCardAsync(realStrike, p, s.Hand.Creature);
+            Assert(s.Hand.Creature.CurrentHp < handHpBeforeTurn, "Player manually damaged Ghost Hand during Phase 1.");
+        }
+
+        // First EndPlayerTurnAction transitions Phase 1 -> Phase 2 (Monster Command deck) WITHOUT ending the player's turn!
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+
+        Assert(proxy.IsInMonsterPhase, "First EndPlayerTurnAction transitions player into Monster Phase.");
+        Assert(!ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(p), "After entering Monster Phase, NeedsMonsterPhaseTransition == false.");
+        Assert(!CombatManager.Instance.IsPlayerReadyToEndTurn(p), "Entering Monster Phase does NOT mark player ready to end turn.");
+        Assert(pcs.Energy == 3, $"Monster Phase starts with 3 Monster Energy (got {pcs.Energy}).");
+        Assert(pcs.Hand.Cards.Count == 5, $"Monster Phase draws 5 Monster Command cards (got {pcs.Hand.Cards.Count}).");
+        Assert(pcs.Hand.Cards.All(c => c is ThingsVakuuCommandCard), "Every card in Monster hand is a ThingsVakuuCommandCard.");
+        int monsterDeckCount = pcs.AllCards.Count();
+        Assert(monsterDeckCount == 29, $"Monster deck has all 29 command cards across piles (got {monsterDeckCount}).");
+
+        // Verify NetCombatCardDb has IDs for every single Monster Command card!
+        foreach (CardModel cmdCard in pcs.AllCards)
+        {
+            Assert(NetCombatCardDb.Instance.TryGetCardId(cmdCard, out _), $"Monster card {cmdCard.Id.Entry} has NetCombatCardDb ID.");
+        }
+
+        // End Turn MUST be locked while Energy > 0 and playable cards exist!
+        Assert(ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(p), "End Turn is locked with 3 Monster Energy and playable cards.");
+
+        // Verify EndPlayerTurnAction.ExecuteAction Harmony guard blocks premature turn end!
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(proxy.IsInMonsterPhase && !CombatManager.Instance.IsPlayerReadyToEndTurn(p), "EndPlayerTurnAction guard prevented ending turn while locked.");
+
+        // Force exact deterministic hand: CasualSwipe (1) + GuardedStrike (2) to verify live intent composition!
+        await MoveAllMonsterHandToDiscard(pcs);
+        var swipe = pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().First();
+        var guarded = pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().First();
+        MoveToHandSilent(pcs, swipe);
+        MoveToHandSilent(pcs, guarded);
+
+        // Play CasualSwipe (cost 1 -> 2 Energy left)
+        await PlayCommandCardAsync(swipe, p, null);
+        Assert(pcs.Energy == 2, $"After 1-cost CasualSwipe, Energy is 2 (got {pcs.Energy}).");
+        Assert(ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(p), "Still blocked at 2 Energy with playable 2-cost GuardedStrike.");
+        Assert(s.Hand.NextMove.Id == ThingsVakuuRemnant.ComposedMoveId, "Hand moved to COMPOSED_MOVE immediately.");
+        Assert(s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().Any(), "Live intent shows SingleAttackIntent after CasualSwipe.");
+
+        // Play GuardedStrike (cost 2 -> 0 Energy left)
+        await PlayCommandCardAsync(guarded, p, null);
+        Assert(pcs.Energy == 0, $"After 2-cost GuardedStrike, Energy is 0 (got {pcs.Energy}).");
+        Assert(!ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(p), "End Turn UNLOCKS immediately at 0 Energy.");
+        Assert(s.Hand.NextMove.Intents.OfType<AttackIntent>().Count() == 2, "Live intent shows both distinct attack brackets (5 and 7).");
+        Assert(s.Hand.NextMove.Intents.OfType<DefendIntent>().Any(), "Live intent shows DefendIntent after GuardedStrike.");
+
+        // Also test softlock release: 1 Energy left with ONLY a 2-cost DeckSlam in hand -> UNLOCKED!
+        pcs.Energy = 1;
+        var slam = pcs.AllCards.OfType<ThingsVakuuDeckSlam>().First();
+        MoveToHandSilent(pcs, slam);
+        Assert(!ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(p),
+            "Softlock safety: 1 Energy left with only 2-cost card in hand unlocks End Turn!");
+        pcs.Energy = 0;
+
+        // End player turn -> AfterAutoPostPlayPhaseEntered MUST restore Vakuu's real piles BEFORE FlushPlayerHand!
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        Assert(!proxy.IsInMonsterPhase, "Monster Phase exited cleanly.");
+        Assert(pcs.AllCards.All(c => c is not ThingsVakuuCommandCard), "No Monster Command cards remain in PlayerCombatState.");
+        Assert(pcs.Hand.Cards.Contains(realBurn), "Vakuu's unplayed real Burn remained intact in Hand ready for native DoTurnEnd!");
+
+        // Enemy turn: Ghost Hand executes composed move (5 dmg + 7 dmg + 9 Block)!
+        await CreatureCmd.LoseBlock(Choice, p.Creature, p.Creature.Block, null);
+        int playerHpBefore = p.Creature.CurrentHp;
+        int handBlockBefore = s.Hand.Creature.Block;
+        await s.Hand.PerformMove();
+        Assert(playerHpBefore - p.Creature.CurrentHp == 12,
+            $"Ghost Hand dealt exact composed damage 5+7=12 (took {playerHpBefore - p.Creature.CurrentHp}).");
+        Assert(s.Hand.Creature.Block - handBlockBefore == 9,
+            $"Ghost Hand gained exact composed Block 9 (gained {s.Hand.Creature.Block - handBlockBefore}).");
+
+        // After Enemy Turn ends -> resets back to WAITING_MOVE (UnknownIntent)
+        await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+        Assert(s.Hand.NextMove.Id == ThingsVakuuRemnant.WaitingMoveId && s.Hand.NextMove.Intents.Single() is UnknownIntent,
+            "After enemy turn ends, Ghost Hand resets back to UnknownIntent (???).");
+    }
+
+    private static async Task CheckAllTwelveCommandCardsAndFumble()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0);
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        // 1) Test Sabotage-Only -> FUMBLE_MOVE (0 dmg, 0 block) + ThrottleFlow (-1 energy next turn) + SlackGrip (-6 temp Str) + ExposeFlaw (-2 perm Str + 2 Vuln) + FeedVakuu (+2 player energy next turn)!
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(proxy.IsInMonsterPhase, "Entered Monster Phase for sabotage test.");
+
+        await MoveAllMonsterHandToDiscard(pcs);
+        var throttle = pcs.AllCards.OfType<ThingsVakuuThrottleFlow>().First();
+        var slack = pcs.AllCards.OfType<ThingsVakuuSlackGrip>().First();
+        var expose = pcs.AllCards.OfType<ThingsVakuuExposeFlaw>().First();
+        var feed = pcs.AllCards.OfType<ThingsVakuuFeedVakuu>().First();
+        MoveToHandSilent(pcs, throttle);
+        MoveToHandSilent(pcs, slack);
+        MoveToHandSilent(pcs, expose);
+        MoveToHandSilent(pcs, feed);
+
+        Assert(pcs.Energy == 3, $"Monster Phase starts with 3 Energy before sabotage tests (got {pcs.Energy}).");
+
+        await PlayCommandCardAsync(throttle, p, null);
+        Assert(throttle.Pile?.Type == PileType.Exhaust, "ThrottleFlow exhausts on play.");
+        Assert(pcs.Energy == 4, $"0-cost ThrottleFlow grants +1 immediate Monster Energy (3 -> 4, got {pcs.Energy}).");
+        Assert(proxy.NextTurnMonsterEnergy == 2, $"ThrottleFlow reduces next turn Monster Energy 3->2 (got {proxy.NextTurnMonsterEnergy}).");
+        Assert(s.Hand.NextMove.Id == ThingsVakuuRemnant.FumbleMoveId && s.Hand.NextMove.Intents.Single() is StunIntent,
+            "Playing sabotage card transitions Hand from UnknownIntent to FUMBLE_MOVE (StunIntent).");
+
+        await PlayCommandCardAsync(slack, p, null);
+        Assert(pcs.Energy == 4, $"1-cost SlackGrip refunds +1 immediate Monster Energy (4 - 1 + 1 = 4, got {pcs.Energy}).");
+        Assert(s.Hand.Creature.GetPower<ShacklingPotionPower>()?.Amount == 6, "SlackGrip applies 6 temporary Strength loss.");
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == -6, "Hand currently has -6 Strength from SlackGrip.");
+
+        await PlayCommandCardAsync(expose, p, null);
+        Assert(expose.Pile?.Type == PileType.Exhaust, "ExposeFlaw exhausts on play.");
+        Assert(pcs.Energy == 4, $"1-cost ExposeFlaw refunds +1 immediate Monster Energy (4 - 1 + 1 = 4, got {pcs.Energy}).");
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == -8, "ExposeFlaw adds permanent -2 Strength (total -8).");
+        Assert(s.Hand.Creature.GetPower<VulnerablePower>()?.Amount == 2, "ExposeFlaw applies 2 Vulnerable to Hand.");
+
+        await PlayCommandCardAsync(feed, p, null);
+        Assert(pcs.Energy == 4, $"1-cost FeedVakuu refunds +1 immediate Monster Energy (4 - 1 + 1 = 4, got {pcs.Energy}).");
+        Assert(proxy.PendingVakuuBonusEnergy == 2, "FeedVakuu queues +2 bonus Energy for Vakuu next turn.");
+        Assert(s.Hand.NextMove.Id == ThingsVakuuRemnant.FumbleMoveId, "All-sabotage turn stays on FUMBLE_MOVE.");
+        Assert(!ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(p),
+            "Even with 4 Energy remaining, empty hand unlocks End Turn cleanly (zero softlock).");
+
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        int hpBeforeFumble = p.Creature.CurrentHp;
+        int blkBeforeFumble = s.Hand.Creature.Block;
+        await s.Hand.PerformMove();
+        Assert(p.Creature.CurrentHp == hpBeforeFumble && s.Hand.Creature.Block == blkBeforeFumble,
+            "FUMBLE_MOVE deals 0 damage and gains 0 block.");
+        await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+
+        // Turn 2: Verify FeedVakuu grants +2 Energy on AfterEnergyReset AND ThrottleFlow reduced Monster Energy to 2!
+        pcs.Energy = 3;
+        await proxy.AfterEnergyReset(p);
+        Assert(pcs.Energy == 5, $"Vakuu received +2 bonus Energy from FeedVakuu (3->5, got {pcs.Energy}).");
+        Assert(proxy.PendingVakuuBonusEnergy == 0, "PendingVakuuBonusEnergy cleared after grant.");
+
+        // 2) Test remaining offensive/buff/debuff/burn cards: CardFlurry (4x2), DeckSlam (15), StackedWall (10), DrawPower (+2 Str), DemonWhisper (2 Weak + 1 Vuln), SlipBurns (2 Burns into real DiscardPile)!
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(pcs.Energy == 2, $"Turn 2 Monster Energy reduced to 2 by ThrottleFlow (got {pcs.Energy}).");
+        Assert(proxy.NextTurnMonsterEnergy == 3, "ThrottleFlow penalty resets after being consumed.");
+
+        // Give ample Monster Energy to test the remaining 6 cards in one clean composed turn
+        pcs.Energy = 10;
+        await MoveAllMonsterHandToDiscard(pcs);
+        // Reset Hand's Strength to 0 so damage math is exact
+        if (s.Hand.Creature.GetPower<StrengthPower>() is { } str)
+            await PowerCmd.Remove(str);
+
+        var flurry = pcs.AllCards.OfType<ThingsVakuuCardFlurry>().First();
+        var slam = pcs.AllCards.OfType<ThingsVakuuDeckSlam>().First();
+        var wall = pcs.AllCards.OfType<ThingsVakuuStackedWall>().First();
+        var drawPow = pcs.AllCards.OfType<ThingsVakuuDrawPower>().First();
+        var whisper = pcs.AllCards.OfType<ThingsVakuuDemonWhisper>().First();
+        var slipBurns = pcs.AllCards.OfType<ThingsVakuuSlipBurns>().First();
+
+        foreach (CardModel c in new CardModel[] { flurry, slam, wall, drawPow, whisper, slipBurns })
+            MoveToHandSilent(pcs, c);
+
+        await PlayCommandCardAsync(flurry, p, null);
+        await PlayCommandCardAsync(slam, p, null);
+        await PlayCommandCardAsync(wall, p, null);
+        await PlayCommandCardAsync(drawPow, p, null);
+        await PlayCommandCardAsync(whisper, p, null);
+        await PlayCommandCardAsync(slipBurns, p, null);
+
+        var intents = s.Hand.NextMove.Intents;
+        Assert(intents.OfType<MultiAttackIntent>().Any(i => i.Repeats == 2), "CardFlurry adds 2-hit MultiAttackIntent.");
+        Assert(intents.OfType<SingleAttackIntent>().Any(), "DeckSlam adds SingleAttackIntent.");
+        Assert(intents.OfType<DefendIntent>().Any(), "StackedWall adds DefendIntent.");
+        Assert(intents.OfType<BuffIntent>().Any(), "DrawPower adds BuffIntent.");
+        Assert(intents.OfType<DebuffIntent>().Any(), "DemonWhisper adds DebuffIntent.");
+        Assert(intents.OfType<StatusIntent>().Any(), "SlipBurns adds StatusIntent.");
+
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        await CreatureCmd.LoseBlock(Choice, p.Creature, p.Creature.Block, null);
+        int realBurnsBefore = pcs.DiscardPile.Cards.Count(c => c is Burn);
+        int hpBeforeExec = p.Creature.CurrentHp;
+
+        await s.Hand.PerformMove();
+        Assert(hpBeforeExec - p.Creature.CurrentHp == (4 * 2) + 15,
+            $"Flurry(4x2) + DeckSlam(15) dealt 23 damage (got {hpBeforeExec - p.Creature.CurrentHp}).");
+        Assert(s.Hand.Creature.Block == 10, $"StackedWall granted 10 Block (got {s.Hand.Creature.Block}).");
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == 2, "DrawPower granted +2 Strength.");
+        Assert(p.Creature.GetPower<WeakPower>()?.Amount == 2, "DemonWhisper applied 2 Weak to player.");
+        Assert(p.Creature.GetPower<VulnerablePower>()?.Amount == 1, "DemonWhisper applied 1 Vulnerable to player.");
+        int realBurnsAfter = pcs.DiscardPile.Cards.Count(c => c is Burn);
+        Assert(realBurnsAfter - realBurnsBefore == 2,
+            $"SlipBurns added 2 Burns directly into Vakuu's REAL DiscardPile (delta={realBurnsAfter - realBurnsBefore}).");
+    }
+
+    private static async Task CheckEightNewMonsterIntentCards()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0);
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        // Damage Ghost Hand first so SiphonVitality's +22 HP heal is cleanly observable.
+        await CreatureCmd.Damage(Choice, s.Hand.Creature, 60m, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unblockable | MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered, null, null);
+        Assert(s.Hand.Creature.CurrentHp == s.Hand.Creature.MaxHp - 60,
+            $"Hand took 60 setup damage ({s.Hand.Creature.CurrentHp}/{s.Hand.Creature.MaxHp}).");
+
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(proxy.IsInMonsterPhase, "Entered Monster Phase for 8 new Monster Intent cards.");
+
+        // Verify fixed 29-card deck has exactly 1 copy of each of the 27 non-throttle cards + x2 ThrottleFlow.
+        Assert(pcs.AllCards.Count() == 29, $"Fixed 29-card deck count is 29 (got {pcs.AllCards.Count()}).");
+        Assert(pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().Count() == 1, "Fixed 29-card deck has x1 CasualSwipe.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().Count() == 1, "Fixed 29-card deck has x1 GuardedStrike.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuThrottleFlow>().Count() == 2, "Fixed 29-card deck has x2 ThrottleFlow.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuLendEnergy>().Count() == 1, "Fixed 29-card deck has x1 LendEnergy.");
+
+        pcs.Energy = 20;
+        await MoveAllMonsterHandToDiscard(pcs);
+
+        var cardStorm = pcs.AllCards.OfType<ThingsVakuuCardStorm>().Single();
+        var siphon = pcs.AllCards.OfType<ThingsVakuuSiphonVitality>().Single();
+        var thorned = pcs.AllCards.OfType<ThingsVakuuThornedDeck>().Single();
+        var sealedWard = pcs.AllCards.OfType<ThingsVakuuSealedWard>().Single();
+        var gilded = pcs.AllCards.OfType<ThingsVakuuGildedBinding>().Single();
+        var ritual = pcs.AllCards.OfType<ThingsVakuuForbiddenRitual>().Single();
+        var inkMire = pcs.AllCards.OfType<ThingsVakuuInkMire>().Single();
+        var dazeCascade = pcs.AllCards.OfType<ThingsVakuuDazeCascade>().Single();
+
+        foreach (CardModel c in new CardModel[] { cardStorm, siphon, thorned, sealedWard, gilded, ritual, inkMire, dazeCascade })
+            MoveToHandSilent(pcs, c);
+
+        // Play SiphonVitality first and verify HealIntent appears immediately and card exhausts.
+        await PlayCommandCardAsync(siphon, p, null);
+        Assert(siphon.Pile?.Type == PileType.Exhaust, "SiphonVitality exhausts on play.");
+        Assert(s.Hand.NextMove.Intents.OfType<HealIntent>().Any(), "SiphonVitality adds HealIntent immediately.");
+
+        await PlayCommandCardAsync(cardStorm, p, null);
+        Assert(cardStorm.Pile?.Type == PileType.Discard, "CardStorm does not exhaust.");
+        Assert(s.Hand.NextMove.Intents.OfType<MultiAttackIntent>().Any(i => i.Repeats == 4),
+            "CardStorm adds 4-hit MultiAttackIntent.");
+
+        await PlayCommandCardAsync(thorned, p, null);
+        Assert(thorned.Pile?.Type == PileType.Exhaust, "ThornedDeck exhausts on play.");
+
+        await PlayCommandCardAsync(sealedWard, p, null);
+        Assert(sealedWard.Pile?.Type == PileType.Exhaust, "SealedWard exhausts on play.");
+
+        await PlayCommandCardAsync(gilded, p, null);
+        Assert(gilded.Pile?.Type == PileType.Exhaust, "GildedBinding exhausts on play.");
+
+        await PlayCommandCardAsync(ritual, p, null);
+        Assert(ritual.Pile?.Type == PileType.Exhaust, "ForbiddenRitual exhausts on play.");
+
+        await PlayCommandCardAsync(inkMire, p, null);
+        Assert(inkMire.Pile?.Type == PileType.Discard, "InkMire does not exhaust.");
+
+        await PlayCommandCardAsync(dazeCascade, p, null);
+        Assert(dazeCascade.Pile?.Type == PileType.Discard, "DazeCascade does not exhaust.");
+
+        var intents = s.Hand.NextMove.Intents;
+        Assert(intents.OfType<MultiAttackIntent>().Any(i => i.Repeats == 4), "Composed intents include 4-hit MultiAttackIntent (CardStorm).");
+        Assert(intents.OfType<SingleAttackIntent>().Any(), "Composed intents include SingleAttackIntent (DazeCascade).");
+        Assert(intents.OfType<DefendIntent>().Any(), "Composed intents include DefendIntent (SealedWard).");
+        Assert(intents.OfType<HealIntent>().Any(), "Composed intents include HealIntent (SiphonVitality).");
+        Assert(intents.OfType<BuffIntent>().Any(), "Composed intents include BuffIntent (Thorns/Artifact/Plating/Ritual).");
+        Assert(intents.OfType<DebuffIntent>().Any(), "Composed intents include DebuffIntent (InkMire Frail).");
+        Assert(intents.OfType<StatusIntent>().SingleOrDefault()?.CardCount == 4,
+            $"Composed intents sum Slimed(2) + Dazed(2) into StatusIntent(4) (got {intents.OfType<StatusIntent>().SingleOrDefault()?.CardCount}).");
+
+        // Exit Monster Phase -> real piles restored before Enemy Turn execution!
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        await CreatureCmd.LoseBlock(Choice, p.Creature, p.Creature.Block, null);
+        int playerHpBefore = p.Creature.CurrentHp;
+        int handHpBefore = s.Hand.Creature.CurrentHp;
+        int slimedBefore = pcs.DiscardPile.Cards.Count(c => c is Slimed);
+        int dazedBefore = pcs.DrawPile.Cards.Count(c => c is Dazed);
+
+        s.State.CurrentSide = CombatSide.Enemy;
+        await s.Hand.PerformMove();
+
+        Assert(playerHpBefore - p.Creature.CurrentHp == (3 * 4) + 5,
+            $"CardStorm(3x4) + DazeCascade(5) dealt 17 total damage (got {playerHpBefore - p.Creature.CurrentHp}).");
+        Assert(s.Hand.Creature.CurrentHp - handHpBefore == 16,
+            $"SiphonVitality healed Hand for 16 HP (delta={s.Hand.Creature.CurrentHp - handHpBefore}).");
+        Assert(s.Hand.Creature.Block == 7,
+            $"SealedWard granted 7 Block (got {s.Hand.Creature.Block}).");
+        Assert(s.Hand.Creature.GetPower<ThornsPower>()?.Amount == 2,
+            $"ThornedDeck applied 2 Thorns (got {s.Hand.Creature.GetPower<ThornsPower>()?.Amount}).");
+        Assert(s.Hand.Creature.GetPower<ArtifactPower>()?.Amount == 1,
+            $"SealedWard applied 1 Artifact (got {s.Hand.Creature.GetPower<ArtifactPower>()?.Amount}).");
+        Assert(s.Hand.Creature.GetPower<PlatingPower>()?.Amount == 4,
+            $"GildedBinding applied 4 Plating (got {s.Hand.Creature.GetPower<PlatingPower>()?.Amount}).");
+        Assert(s.Hand.Creature.GetPower<RitualPower>()?.Amount == 1,
+            $"ForbiddenRitual applied 1 Ritual (got {s.Hand.Creature.GetPower<RitualPower>()?.Amount}).");
+        Assert(p.Creature.GetPower<FrailPower>()?.Amount == 2,
+            $"InkMire applied 2 Frail to player (got {p.Creature.GetPower<FrailPower>()?.Amount}).");
+        Assert(pcs.DiscardPile.Cards.Count(c => c is Slimed) - slimedBefore == 2,
+            $"InkMire added 2 Slimed into Vakuu's REAL DiscardPile (delta={pcs.DiscardPile.Cards.Count(c => c is Slimed) - slimedBefore}).");
+        Assert(pcs.DrawPile.Cards.Count(c => c is Dazed) - dazedBefore == 2,
+            $"DazeCascade shuffled 2 Dazed into Vakuu's REAL DrawPile (delta={pcs.DrawPile.Cards.Count(c => c is Dazed) - dazedBefore}).");
+
+        // Verify vanilla RitualPower enemy-side cadence: skips end of application turn, then grants +1 Strength on next enemy turn end!
+        await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+        Assert((s.Hand.Creature.GetPower<StrengthPower>()?.Amount ?? 0) == 0,
+            $"RitualPower skips granting Strength on the enemy turn it was applied (got {s.Hand.Creature.GetPower<StrengthPower>()?.Amount ?? 0}).");
+        await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == 1,
+            $"RitualPower grants +1 Strength on subsequent enemy turn end (got {s.Hand.Creature.GetPower<StrengthPower>()?.Amount}).");
+        s.State.CurrentSide = CombatSide.Player;
+    }
+
+    private static async Task CheckSevenNewDefenseAndTradeoffCards()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0);
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(proxy.IsInMonsterPhase, "Entered Monster Phase for 7 new Defense & Trade-off cards.");
+
+        // 1) Turn 1: Defense pair + ScorchedSurge + BrittleBastion (keep Artifact off Hand so ScorchedSurge's -2 Strength applies cleanly!)
+        pcs.Energy = 10;
+        await MoveAllMonsterHandToDiscard(pcs);
+
+        var bulwark = pcs.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single();
+        var ironbound = pcs.AllCards.OfType<ThingsVakuuIronboundStack>().Single();
+        var scorched = pcs.AllCards.OfType<ThingsVakuuScorchedSurge>().Single();
+        var brittle = pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single();
+        var swipe = pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().Single();
+
+        foreach (CardModel c in new CardModel[] { bulwark, ironbound, scorched, brittle, swipe })
+            MoveToHandSilent(pcs, c);
+
+        // Play ScorchedSurge + CasualSwipe first: verify immediate +4 Temp Str boosts CasualSwipe (5 -> 9)
+        // and after enemy turn end, net permanent Strength is -2!
+        await PlayCommandCardAsync(swipe, p, null);
+        await PlayCommandCardAsync(scorched, p, null);
+        Assert(scorched.Pile?.Type == PileType.Exhaust, "ScorchedSurge exhausts on play.");
+        Assert(s.Hand.Creature.GetPower<FlexPotionPower>()?.Amount == 4, "ScorchedSurge applies 4 temporary Strength.");
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == 4, "Hand immediately has +4 Strength during this turn.");
+        Assert(s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(s.Players.Select(pl => pl.Creature), s.Hand.Creature) == 9,
+            "ScorchedSurge +4 temp Str immediately raises CasualSwipe intent 5 -> 9.");
+
+        // Play BrittleBastion (15 Block + Slow + 2 Vulnerable)
+        await PlayCommandCardAsync(brittle, p, null);
+        Assert(brittle.Pile?.Type == PileType.Exhaust, "BrittleBastion exhausts on play.");
+        Assert(s.Hand.Creature.HasPower<SlowPower>(), "BrittleBastion applies SlowPower to Hand.");
+        Assert(s.Hand.Creature.GetPower<VulnerablePower>()?.Amount == 2, "BrittleBastion applies 2 Vulnerable to Hand.");
+
+        // Play FoldedBulwark (7 Block + 1 Blur) & IronboundStack (18 Block)
+        await PlayCommandCardAsync(bulwark, p, null);
+        Assert(bulwark.Pile?.Type == PileType.Discard, "FoldedBulwark does not exhaust.");
+        await PlayCommandCardAsync(ironbound, p, null);
+        Assert(ironbound.Pile?.Type == PileType.Discard, "IronboundStack does not exhaust.");
+
+        // Exit Monster Phase and execute Enemy Turn 1!
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        await CreatureCmd.LoseBlock(Choice, p.Creature, p.Creature.Block, null);
+        int playerHpBefore = p.Creature.CurrentHp;
+        s.State.CurrentSide = CombatSide.Enemy;
+        await s.Hand.PerformMove();
+
+        Assert(playerHpBefore - p.Creature.CurrentHp == 9,
+            $"CasualSwipe(5) + ScorchedSurge(+4 temp Str) dealt 9 damage (got {playerHpBefore - p.Creature.CurrentHp}).");
+        Assert(s.Hand.Creature.Block == 15 + 7 + 18,
+            $"BrittleBastion(15) + FoldedBulwark(7) + IronboundStack(18) granted 40 Block (got {s.Hand.Creature.Block}).");
+        Assert(s.Hand.Creature.GetPower<BlurPower>()?.Amount == 1,
+            $"FoldedBulwark applied 1 Blur (got {s.Hand.Creature.GetPower<BlurPower>()?.Amount}).");
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == 2,
+            $"After attacks, ScorchedSurge applied -2 permanent Strength (4 temp - 2 perm = 2 before turn end, got {s.Hand.Creature.GetPower<StrengthPower>()?.Amount}).");
+
+        await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == -2,
+            $"After Enemy Turn ends and FlexPotionPower wears off, Hand retains exact -2 permanent Strength (got {s.Hand.Creature.GetPower<StrengthPower>()?.Amount}).");
+        Assert(s.Hand.Creature.GetPower<BlurPower>()?.ShouldClearBlock(s.Hand.Creature) == false,
+            "BlurPower prevents Hand's Block from clearing at next Enemy Turn start.");
+
+        // 2) Turn 2: Test OverdrawSurge + CoiledRestraint + ShatteredPact + LendEnergy (0E)!
+        s.State.CurrentSide = CombatSide.Player;
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(pcs.Energy == 3, $"Turn 2 starts with default 3 Monster Energy before OverdrawSurge (got {pcs.Energy}).");
+
+        // Strip Strength/Vuln so Turn 2 assertions are clean
+        if (s.Hand.Creature.GetPower<StrengthPower>() is { } str) await PowerCmd.Remove(str);
+        if (s.Hand.Creature.GetPower<VulnerablePower>() is { } vuln) await PowerCmd.Remove(vuln);
+
+        pcs.Energy = 10;
+        await MoveAllMonsterHandToDiscard(pcs);
+        var overdraw = pcs.AllCards.OfType<ThingsVakuuOverdrawSurge>().Single();
+        var coiled = pcs.AllCards.OfType<ThingsVakuuCoiledRestraint>().Single();
+        var pact = pcs.AllCards.OfType<ThingsVakuuShatteredPact>().Single();
+        var lend = pcs.AllCards.OfType<ThingsVakuuLendEnergy>().Single();
+        MoveToHandSilent(pcs, overdraw);
+        MoveToHandSilent(pcs, coiled);
+        MoveToHandSilent(pcs, pact);
+        MoveToHandSilent(pcs, lend);
+
+        // Play OverdrawSurge (cost 1 -> +2 Energy net +1, draw 1, +1 Artifact, permanent -1 base Monster Energy: 3 -> 2)
+        int energyBeforeOverdraw = pcs.Energy;
+        int handBeforeOverdraw = pcs.Hand.Cards.Count;
+        await PlayCommandCardAsync(overdraw, p, null);
+        Assert(overdraw.Pile?.Type == PileType.Exhaust, "OverdrawSurge exhausts on play.");
+        Assert(pcs.Energy == energyBeforeOverdraw - 1 + 2,
+            $"OverdrawSurge spends 1 and gains +2 Energy (expected {energyBeforeOverdraw + 1}, got {pcs.Energy}).");
+        Assert(pcs.Hand.Cards.Count == handBeforeOverdraw,
+            $"OverdrawSurge (-1 played, +1 drawn) maintains hand count ({handBeforeOverdraw} -> {pcs.Hand.Cards.Count}).");
+        Assert(s.Hand.Creature.GetPower<ArtifactPower>()?.Amount == 1, "OverdrawSurge applies 1 Artifact to Hand.");
+        Assert(proxy.EffectiveBaseMonsterEnergy == 2 && proxy.NextTurnMonsterEnergy == 2,
+            $"OverdrawSurge permanently reduces base Monster Energy 3 -> 2 (got base={proxy.EffectiveBaseMonsterEnergy}, next={proxy.NextTurnMonsterEnergy}).");
+
+        // Play LendEnergy (cost 0 -> Monster gains +1 Energy right now, Vakuu gains +2 Energy next turn!)
+        int energyBeforeLend = pcs.Energy;
+        await PlayCommandCardAsync(lend, p, null);
+        Assert(lend.Pile?.Type == PileType.Discard, "LendEnergy does not exhaust.");
+        Assert(pcs.Energy == energyBeforeLend + 1,
+            $"0-cost LendEnergy grants +1 immediate Monster Energy ({energyBeforeLend} -> {pcs.Energy}).");
+        Assert(proxy.PendingVakuuBonusEnergy == 2,
+            $"LendEnergy queues +2 bonus Energy for Vakuu next turn (got {proxy.PendingVakuuBonusEnergy}).");
+
+        // Strip Artifact so CoiledRestraint & ShatteredPact debuffs land cleanly
+        if (s.Hand.Creature.GetPower<ArtifactPower>() is { } art) await PowerCmd.Remove(art);
+
+        await PlayCommandCardAsync(coiled, p, null);
+        Assert(coiled.Pile?.Type == PileType.Discard, "CoiledRestraint does not exhaust.");
+        Assert(s.Hand.Creature.GetPower<ShacklingPotionPower>()?.Amount == 6,
+            $"CoiledRestraint applies 6 temporary Strength loss (got {s.Hand.Creature.GetPower<ShacklingPotionPower>()?.Amount}).");
+        Assert(s.Hand.Creature.GetPower<WeakPower>()?.Amount == 2,
+            $"CoiledRestraint applies 2 Weak to Hand (got {s.Hand.Creature.GetPower<WeakPower>()?.Amount}).");
+
+        int handHpBeforePact = s.Hand.Creature.CurrentHp;
+        await PlayCommandCardAsync(pact, p, null);
+        Assert(pact.Pile?.Type == PileType.Discard, "ShatteredPact does not exhaust.");
+        Assert(handHpBeforePact - s.Hand.Creature.CurrentHp == 14,
+            $"ShatteredPact causes 14 non-lethal HP loss to Hand (delta={handHpBeforePact - s.Hand.Creature.CurrentHp}).");
+        Assert(s.Hand.Creature.GetPower<VulnerablePower>()?.Amount == 2,
+            $"ShatteredPact applies 2 Vulnerable to Hand (got {s.Hand.Creature.GetPower<VulnerablePower>()?.Amount}).");
+        Assert(proxy.NextTurnMonsterEnergy == 3,
+            $"ShatteredPact adds +1 next-turn Monster Energy atop reduced base 2 -> 3 (got {proxy.NextTurnMonsterEnergy}).");
+
+        // Verify ShatteredPact is strictly non-lethal even at 5 HP (drops to 1 HP, never kills)!
+        int dropTo5 = s.Hand.Creature.CurrentHp - 5;
+        if (dropTo5 > 0)
+            await CreatureCmd.Damage(Choice, s.Hand.Creature, dropTo5, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unblockable | MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered, null, null);
+        MoveToHandSilent(pcs, pact);
+        await PlayCommandCardAsync(pact, p, null);
+        Assert(s.Hand.Creature.IsAlive && s.Hand.Creature.CurrentHp == 1,
+            $"ShatteredPact is non-lethal and leaves Hand at 1 HP (got alive={s.Hand.Creature.IsAlive}, hp={s.Hand.Creature.CurrentHp}).");
+
+        // Execute Enemy Turn 2: CoiledRestraint (+1) + ShatteredPact (+1 x2) = +3 permanent Strength after turn end!
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        s.State.CurrentSide = CombatSide.Enemy;
+        await s.Hand.PerformMove();
+        await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+        Assert(s.Hand.Creature.GetPower<StrengthPower>()?.Amount == 3,
+            $"After Enemy Turn end, CoiledRestraint(+1) + ShatteredPact(+1 x2) grant +3 net permanent Strength (got {s.Hand.Creature.GetPower<StrengthPower>()?.Amount}).");
+
+        // 3) Turn 3 & Turn 4: Verify LendEnergy grants +2 Energy on Turn 3, plus OverdrawSurge permanent -1 & ShatteredPact +2!
+        s.State.CurrentSide = CombatSide.Player;
+        pcs.Energy = 3;
+        await proxy.AfterEnergyReset(p);
+        Assert(pcs.Energy == 5, $"Turn 3 player received +2 bonus Energy from LendEnergy (3 -> 5, got {pcs.Energy}).");
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(pcs.Energy == 4,
+            $"Turn 3 starts with reduced base 2 + ShatteredPact(+1 x2) = 4 Monster Energy (got {pcs.Energy}).");
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(pcs.Energy == 2,
+            $"Turn 4 starts with permanently reduced 2 Monster Energy from OverdrawSurge (got {pcs.Energy}).");
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+    }
+
+    private static async Task CheckMultiplayerInverseCardScaling()
+    {
+        // Verify numeric card values scale inversely with player count (1/N, rounded away from zero, floor 1) across 2P, 3P, 4P!
+        foreach (int partySize in new[] { 2, 3, 4 })
+        {
+            Fixture s = await CreateScenario(players: partySize, ascension: 0);
+            Player p0 = s.Players[0];
+            PlayerCombatState pcs = p0.PlayerCombatState!;
+            pcs.Energy = 0;
+            await EnterMonsterPhaseViaEndTurnActionAsync(p0);
+
+            int exp(int solo) => ThingsVakuuCommandCard.ScaleInverseForPlayers(solo, partySize);
+
+            Assert(pcs.AllCards.OfType<ThingsVakuuDeckSlam>().Single().DynamicVars["PrepareDamage"].IntValue == exp(15),
+                $"{partySize}P DeckSlam scales inversely: expected {exp(15)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuIronboundStack>().Single().DynamicVars["PrepareBlock"].IntValue == exp(18),
+                $"{partySize}P IronboundStack scales inversely: expected {exp(18)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single().DynamicVars["PrepareBlock"].IntValue == exp(7),
+                $"{partySize}P FoldedBulwark Block scales inversely: expected {exp(7)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single().DynamicVars["BlurAmount"].IntValue == 1,
+                $"{partySize}P FoldedBulwark Blur stays 1.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuStackedWall>().Single().DynamicVars["PrepareBlock"].IntValue == exp(10),
+                $"{partySize}P StackedWall scales inversely: expected {exp(10)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuSiphonVitality>().Single().DynamicVars["PrepareHeal"].IntValue == exp(16),
+                $"{partySize}P SiphonVitality scales inversely: expected {exp(16)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuScorchedSurge>().Single().DynamicVars["TempStrengthGain"].IntValue == exp(4),
+                $"{partySize}P ScorchedSurge TempStrength scales inversely: expected {exp(4)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuScorchedSurge>().Single().DynamicVars["StrengthLoss"].IntValue == exp(2),
+                $"{partySize}P ScorchedSurge StrengthLoss scales inversely: expected {exp(2)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single().DynamicVars["PrepareBlock"].IntValue == exp(15),
+                $"{partySize}P BrittleBastion Block scales inversely: expected {exp(15)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single().DynamicVars["VulnerableAmount"].IntValue == exp(2),
+                $"{partySize}P BrittleBastion Vuln scales inversely: expected {exp(2)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuCoiledRestraint>().Single().DynamicVars["TempStrengthLoss"].IntValue == exp(6),
+                $"{partySize}P CoiledRestraint TempStrengthLoss scales inversely: expected {exp(6)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuCoiledRestraint>().Single().DynamicVars["WeakAmount"].IntValue == exp(2),
+                $"{partySize}P CoiledRestraint Weak scales inversely: expected {exp(2)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuShatteredPact>().Single().DynamicVars["HpLoss"].IntValue == exp(14),
+                $"{partySize}P ShatteredPact HpLoss scales inversely: expected {exp(14)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuShatteredPact>().Single().DynamicVars["VulnerableAmount"].IntValue == exp(2),
+                $"{partySize}P ShatteredPact Vuln scales inversely: expected {exp(2)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuSlackGrip>().Single().DynamicVars["TempStrengthLoss"].IntValue == exp(6),
+                $"{partySize}P SlackGrip scales inversely: expected {exp(6)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuFeedVakuu>().Single().DynamicVars["EnergyGain"].IntValue == exp(2),
+                $"{partySize}P FeedVakuu EnergyGain scales inversely: expected {exp(2)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuLendEnergy>().Single().DynamicVars["EnergyGain"].IntValue == exp(2),
+                $"{partySize}P LendEnergy EnergyGain scales inversely: expected {exp(2)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuLendEnergy>().Single().DynamicVars.Energy.IntValue == 1,
+                $"{partySize}P LendEnergy immediate Monster Energy stays 1.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuOverdrawSurge>().Single().DynamicVars.Energy.IntValue == 2,
+                $"{partySize}P OverdrawSurge personal immediate Energy stays 2 so net +1 turn burden holds.");
+        }
+    }
+
+    private static async Task CheckMultiplayerStanceBonusesDeadHandFallbackAndFeedVakuu()
+    {
+        Fixture s = await CreateScenario(players: 3, ascension: 0);
+        ThingsVakuuRemnant clawHand = s.Hands.First(h => h.Stance == VakuuHandStance.Claw);
+        ThingsVakuuRemnant bastionHand = s.Hands.First(h => h.Stance == VakuuHandStance.Bastion);
+        ThingsVakuuRemnant hexHand = s.Hands.First(h => h.Stance == VakuuHandStance.Hex);
+
+        // Verify Stance dynamic bonus effects!
+        clawHand.QueueAttack(5, 1);
+        Assert(clawHand.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(s.Players.Select(p => p.Creature), clawHand.Creature) == 7,
+            "Claw stance adds +2 damage to queued attack (5 -> 7).");
+
+        // Bastion stance: +3 Block, +3 Heal, +3 Plating; Artifact does NOT scale with Stance.
+        await CreatureCmd.Damage(Choice, bastionHand.Creature, 40m, MegaCrit.Sts2.Core.ValueProps.ValueProp.Unblockable | MegaCrit.Sts2.Core.ValueProps.ValueProp.Unpowered, null, null);
+        int bastionHpBefore = bastionHand.Creature.CurrentHp;
+        bastionHand.QueueBlock(14);
+        bastionHand.QueueHeal(22);
+        bastionHand.QueuePlating(6);
+        bastionHand.QueueArtifact(1);
+        await bastionHand.PerformMove();
+        Assert(bastionHand.Creature.Block == 17, $"Bastion stance adds +3 Block (14 -> 17, got {bastionHand.Creature.Block}).");
+        Assert(bastionHand.Creature.CurrentHp - bastionHpBefore == 25,
+            $"Bastion stance adds +3 Heal (22 -> 25, got {bastionHand.Creature.CurrentHp - bastionHpBefore}).");
+        int expected3PPlating = ((3 - 1) * 2 + 1) * (6 + ThingsVakuuHandStancePower.BastionBlockBonus);
+        Assert(bastionHand.Creature.GetPower<PlatingPower>()?.Amount == expected3PPlating,
+            $"Bastion stance adds +3 Plating (6 -> 9, scaled by vanilla 3P Plating x5 -> {expected3PPlating}, got {bastionHand.Creature.GetPower<PlatingPower>()?.Amount}).");
+        int expected3PArtifact = 1 + (3 - 1);
+        Assert(bastionHand.Creature.GetPower<ArtifactPower>()?.Amount == expected3PArtifact,
+            $"Artifact does not receive Bastion stance bonus (base 1 + vanilla 3P scaling = {expected3PArtifact}, got {bastionHand.Creature.GetPower<ArtifactPower>()?.Amount}).");
+
+        // Hex stance: +1 Strength, +1 Thorns, +1 Ritual, +1 Weak/Vuln/Frail, +1 Burn/Slimed/Dazed.
+        hexHand.QueueStrength(3);
+        hexHand.QueueThorns(3);
+        hexHand.QueueRitual(2);
+        hexHand.QueueDebuffPlayers(2, 1, 2);
+        hexHand.QueueBurnsToVakuu(2);
+        hexHand.QueueSlimedToVakuu(2);
+        hexHand.QueueDazedToVakuu(2);
+        int p0BurnsBefore = s.Players[0].PlayerCombatState!.DiscardPile.Cards.Count(c => c is Burn);
+        int p0SlimedBefore = s.Players[0].PlayerCombatState!.DiscardPile.Cards.Count(c => c is Slimed);
+        int p0DazedBefore = s.Players[0].PlayerCombatState!.DrawPile.Cards.Count(c => c is Dazed);
+        await hexHand.PerformMove();
+        Assert(hexHand.Creature.GetPower<StrengthPower>()?.Amount == 4, "Hex stance adds +1 Strength (3 -> 4).");
+        Assert(hexHand.Creature.GetPower<ThornsPower>()?.Amount == 4, "Hex stance adds +1 Thorns (3 -> 4).");
+        Assert(hexHand.Creature.GetPower<RitualPower>()?.Amount == 3, "Hex stance adds +1 Ritual (2 -> 3).");
+        Assert(s.Players[0].Creature.GetPower<WeakPower>()?.Amount == 3, "Hex stance adds +1 Weak (2 -> 3).");
+        Assert(s.Players[0].Creature.GetPower<VulnerablePower>()?.Amount == 2, "Hex stance adds +1 Vulnerable (1 -> 2).");
+        Assert(s.Players[0].Creature.GetPower<FrailPower>()?.Amount == 3, "Hex stance adds +1 Frail (2 -> 3).");
+        int p0BurnsAfter = s.Players[0].PlayerCombatState!.DiscardPile.Cards.Count(c => c is Burn);
+        int p0SlimedAfter = s.Players[0].PlayerCombatState!.DiscardPile.Cards.Count(c => c is Slimed);
+        int p0DazedAfter = s.Players[0].PlayerCombatState!.DrawPile.Cards.Count(c => c is Dazed);
+        Assert(p0BurnsAfter - p0BurnsBefore == 3, $"Hex stance adds +1 Burn (2 -> 3, got {p0BurnsAfter - p0BurnsBefore}).");
+        Assert(p0SlimedAfter - p0SlimedBefore == 3, $"Hex stance adds +1 Slimed (2 -> 3, got {p0SlimedAfter - p0SlimedBefore}).");
+        Assert(p0DazedAfter - p0DazedBefore == 3, $"Hex stance adds +1 Dazed (2 -> 3, got {p0DazedAfter - p0DazedBefore}).");
+
+        // Verify MP dynamic TargetType:
+        // While P0's bound hand is alive -> CasualSwipe has TargetType.None.
+        Player p0 = s.Players[0];
+        Player p1 = s.Players[1];
+        ThingsVakuuProxyPower proxy0 = p0.Creature.GetPower<ThingsVakuuProxyPower>()!;
+        ThingsVakuuProxyPower proxy1 = p1.Creature.GetPower<ThingsVakuuProxyPower>()!;
+        p0.PlayerCombatState!.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p0);
+
+        ThingsVakuuCasualSwipe swipe = p0.PlayerCombatState.AllCards.OfType<ThingsVakuuCasualSwipe>().First();
+        ThingsVakuuFeedVakuu feed = p0.PlayerCombatState.AllCards.OfType<ThingsVakuuFeedVakuu>().First();
+
+        Assert(swipe.TargetType == TargetType.None, "While P0's bound hand is alive, CasualSwipe uses TargetType.None.");
+        Assert(feed.TargetType == TargetType.AnyAlly, "In MP, FeedVakuu uses TargetType.AnyAlly.");
+        Assert(feed.IsValidTarget(p0.Creature), "In MP, FeedVakuu allows targeting self.");
+        Assert(feed.IsValidTarget(p1.Creature), "In MP, FeedVakuu allows targeting teammate P1.");
+
+        // Play FeedVakuu targeting teammate P1 (in 3P, inverse scaling gives ScaleInverseForPlayers(2, 3) = 1!)
+        MoveToHandSilent(p0.PlayerCombatState, feed);
+        await PlayCommandCardAsync(feed, p0, p1.Creature);
+        Assert(proxy1.PendingVakuuBonusEnergy == 1 && proxy0.PendingVakuuBonusEnergy == 0,
+            $"FeedVakuu targeting teammate P1 grants 3P inverse-scaled +1 bonus energy to P1 (got P1={proxy1.PendingVakuuBonusEnergy}, P0={proxy0.PendingVakuuBonusEnergy}).");
+
+        // Kill P0's bound hand -> swipe.TargetType MUST switch dynamically to TargetType.AnyEnemy!
+        ThingsVakuuRemnant p0Hand = s.Hands.First(h => h.BoundPlayerNetId == p0.NetId);
+        ThingsVakuuRemnant p1Hand = s.Hands.First(h => h.BoundPlayerNetId == p1.NetId);
+        await CreatureCmd.Kill(p0Hand.Creature);
+        Assert(p0Hand.Creature.IsDead && p1Hand.Creature.IsAlive, "P0's bound hand is dead while P1's hand survives.");
+        Assert(swipe.TargetType == TargetType.AnyEnemy, "When bound hand dies, command card dynamically switches to TargetType.AnyEnemy.");
+
+        // Play swipe explicitly targeting surviving p1Hand!
+        p1Hand.ResetForPlayerTurn();
+        MoveToHandSilent(p0.PlayerCombatState, swipe);
+        await PlayCommandCardAsync(swipe, p0, p1Hand.Creature);
+        Assert(p1Hand.NextMove.Id == ThingsVakuuRemnant.ComposedMoveId && p1Hand.NextMove.Intents.OfType<AttackIntent>().Any(),
+            "P0 successfully commanded surviving P1 hand after P0's own hand died.");
+    }
+
+    private static async Task CheckRelicAndPowerCompatibility()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0);
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        // Attach VelvetChoker, ConfusedPower, CorruptionPower, plus test VoidForm Phase 1 -> Phase 2 transition!
+        var choker = ModelDb.Relic<VelvetChoker>().ToMutable();
+        await RelicCmd.Obtain(choker, p);
+        await PowerCmd.Apply<ConfusedPower>(Choice, p.Creature, 1, p.Creature, null);
+        await PowerCmd.Apply<CorruptionPower>(Choice, p.Creature, 1, p.Creature, null);
+
+        // Verify playing VoidForm during Phase 1 transitions cleanly into Monster Phase instead of skipping it!
+        pcs.Energy = 3;
+        CardModel voidForm = s.State.CreateCard<VoidForm>(p);
+        await CardPileCmd.AddGeneratedCardToCombat(voidForm, PileType.Hand, null);
+        await PlayCommandCardAsync(voidForm, p, null);
+        Assert(p.Creature.HasPower<VoidFormPower>(), "VoidForm applied VoidFormPower.");
+        Assert(proxy.IsInMonsterPhase && !CombatManager.Instance.IsPlayerReadyToEndTurn(p),
+            "VoidForm played in Phase 1 enters Monster Phase instead of prematurely ending turn.");
+
+        // Verify ConfusedPower & CorruptionPower did NOT alter Monster Command Card costs or make skills Exhaust!
+        foreach (CardModel card in pcs.Hand.Cards)
+        {
+            Assert(card.EnergyCost.GetWithModifiers(CostModifiers.All) == card.EnergyCost.Canonical,
+                $"Confused/Corruption did NOT corrupt cost of {card.Id.Entry} (expected {card.EnergyCost.Canonical}, got {card.EnergyCost.GetWithModifiers(CostModifiers.All)}).");
+            Assert(choker.ShouldPlay(card, AutoPlayType.None),
+                $"VelvetChoker allows playing Monster Command card {card.Id.Entry}.");
+        }
+
+        // Verify Corruption does NOT exhaust non-exhaust Monster Skills like StackedWall or InkMire!
+        var wall = pcs.AllCards.OfType<ThingsVakuuStackedWall>().First();
+        MoveToHandSilent(pcs, wall);
+        await PlayCommandCardAsync(wall, p, null);
+        Assert(wall.Pile?.Type == PileType.Discard,
+            $"CorruptionPower did NOT exhaust non-exhaust Monster Skill StackedWall (pile={wall.Pile?.Type}).");
+
+        var inkMire = pcs.AllCards.OfType<ThingsVakuuInkMire>().First();
+        MoveToHandSilent(pcs, inkMire);
+        await PlayCommandCardAsync(inkMire, p, null);
+        Assert(inkMire.Pile?.Type == PileType.Discard,
+            $"CorruptionPower did NOT exhaust non-exhaust Monster Skill InkMire (pile={inkMire.Pile?.Type}).");
+    }
+
+    private static async Task CheckAscensionNineCommandScaling()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 9);
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        Assert(pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().First().DynamicVars["PrepareDamage"].IntValue == 6, "A9 CasualSwipe = 6.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuCardFlurry>().First().DynamicVars["PrepareDamage"].IntValue == 5, "A9 CardFlurry = 5x2.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().First().DynamicVars["PrepareDamage"].IntValue == 9, "A9 GuardedStrike = 9.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().First().DynamicVars["PrepareBlock"].IntValue == 9, "A9 GuardedStrike Block = 9.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuDeckSlam>().First().DynamicVars["PrepareDamage"].IntValue == 18, "A9 DeckSlam = 18.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuCardStorm>().First().DynamicVars["PrepareDamage"].IntValue == 4, "A9 CardStorm = 4x4.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuSiphonVitality>().First().DynamicVars["PrepareHeal"].IntValue == 18, "A9 SiphonVitality = 18.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuThornedDeck>().First().DynamicVars["ThornsAmount"].IntValue == 3, "A9 ThornedDeck = 3.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuSealedWard>().First().DynamicVars["PrepareBlock"].IntValue == 7, "A9 SealedWard Block = 7.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuSealedWard>().First().DynamicVars["ArtifactAmount"].IntValue == 1, "A9 SealedWard Artifact = 1.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuGildedBinding>().First().DynamicVars["PlatingAmount"].IntValue == 5, "A9 GildedBinding = 5.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuForbiddenRitual>().First().DynamicVars["RitualAmount"].IntValue == 2, "A9 ForbiddenRitual = 2.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuInkMire>().First().DynamicVars["FrailAmount"].IntValue == 2, "A9 InkMire Frail = 2.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuInkMire>().First().DynamicVars["SlimedCount"].IntValue == 2, "A9 InkMire Slimed = 2.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuDazeCascade>().First().DynamicVars["PrepareDamage"].IntValue == 6, "A9 DazeCascade = 6.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuDazeCascade>().First().DynamicVars["DazedCount"].IntValue == 2, "A9 DazeCascade Dazed = 2.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single().DynamicVars["PrepareBlock"].IntValue == 9, "A9 FoldedBulwark Block = 9.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuIronboundStack>().Single().DynamicVars["PrepareBlock"].IntValue == 20, "A9 IronboundStack Block = 20.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuScorchedSurge>().Single().DynamicVars["TempStrengthGain"].IntValue == 5, "A9 ScorchedSurge TempStr = 5.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single().DynamicVars["PrepareBlock"].IntValue == 18, "A9 BrittleBastion Block = 18.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuCoiledRestraint>().Single().DynamicVars["TempStrengthLoss"].IntValue == 5, "A9 CoiledRestraint TempStrLoss = 5.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuCoiledRestraint>().Single().DynamicVars["StrengthGain"].IntValue == 2, "A9 CoiledRestraint StrGain = 2.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuShatteredPact>().Single().DynamicVars["HpLoss"].IntValue == 12, "A9 ShatteredPact HpLoss = 12.");
+        Assert(pcs.AllCards.OfType<ThingsVakuuLendEnergy>().Single().DynamicVars["EnergyGain"].IntValue == 2, "A9 LendEnergy VakuuGain = 2.");
+    }
+
+    private sealed class FirstCardSelector : MegaCrit.Sts2.Core.TestSupport.ICardSelector
+    {
+        public List<CardModel> LastOffered { get; } = [];
+        public List<int> RewardPickSizes { get; } = [];
+
+        public Task<IEnumerable<CardModel>> GetSelectedCards(IEnumerable<CardModel> options, int minSelect, int maxSelect)
+        {
+            LastOffered.Clear();
+            LastOffered.AddRange(options);
+            return Task.FromResult<IEnumerable<CardModel>>(LastOffered.Take(Math.Max(1, minSelect)).ToList());
+        }
+
+        public MegaCrit.Sts2.Core.TestSupport.CardRewardSelection GetSelectedCardReward(
+            IReadOnlyList<MegaCrit.Sts2.Core.Entities.Cards.CardCreationResult> options,
+            IReadOnlyList<MegaCrit.Sts2.Core.Entities.CardRewardAlternatives.CardRewardAlternative> alternatives)
+        {
+            RewardPickSizes.Add(options.Count);
+            return new MegaCrit.Sts2.Core.TestSupport.CardRewardSelection { card = options.FirstOrDefault()?.Card };
+        }
+    }
+
+    private static async Task CheckAbruptDeckEvent()
+    {
+        var abruptDeck = ModelDb.Event<ThingsAbruptDeck>();
+        var vakuuElite = ModelDb.Encounter<ThingsVakuuRemnantElite>();
+
+        // 1) Pool placement: Vakuu elite is NOT in any default Act elite pool; Abrupt Deck is ONLY in Glory!
+        var glory = ModelDb.Act<Glory>();
+        var overgrowth = ModelDb.Act<Overgrowth>();
+        var underdocks = ModelDb.Act<Underdocks>();
+        var hive = ModelDb.Act<Hive>();
+        var depths = ModelDb.Act<ThingsDepths>();
+
+        Assert(!glory.AllEliteEncounters.Contains(vakuuElite), "ThingsVakuuRemnantElite is NOT in default Glory elite pool.");
+        Assert(!overgrowth.AllEliteEncounters.Contains(vakuuElite)
+            && !underdocks.AllEliteEncounters.Contains(vakuuElite)
+            && !hive.AllEliteEncounters.Contains(vakuuElite)
+            && !depths.AllEliteEncounters.Contains(vakuuElite),
+            "ThingsVakuuRemnantElite is NOT in any Act default elite pool.");
+
+        Assert(glory.AllEvents.Contains(abruptDeck), "Glory.AllEvents includes ThingsAbruptDeck.");
+        Assert(!overgrowth.AllEvents.Contains(abruptDeck)
+            && !underdocks.AllEvents.Contains(abruptDeck)
+            && !hive.AllEvents.Contains(abruptDeck)
+            && !depths.AllEvents.Contains(abruptDeck),
+            "ThingsAbruptDeck is exclusive to Act 3 Glory.");
+        Assert(abruptDeck.IsShared, "ThingsAbruptDeck is a multiplayer shared voting event (IsShared == true).");
+
+        // Verify portrait & zhs/eng localization resolve cleanly from mounted PCK
+        var portraitTex = GD.Load<Texture2D>("res://images/events/things_abrupt_deck.png");
+        Assert(portraitTex != null && portraitTex.GetWidth() == 3440 && portraitTex.GetHeight() == 1616,
+            $"ThingsAbruptDeck portrait loads at 3440x1616 (got {portraitTex?.GetWidth()}x{portraitTex?.GetHeight()}).");
+
+        foreach (string lang in new[] { "eng", "zhs" })
+        {
+            LocManager.Instance.SetLanguage(lang);
+            string title = abruptDeck.Title.GetFormattedText();
+            Assert(!string.IsNullOrWhiteSpace(title) && !title.Contains("THINGS_ABRUPT_DECK"),
+                $"ThingsAbruptDeck title localized in {lang}: {title}");
+            string initDesc = new LocString("events", "THINGS_ABRUPT_DECK.pages.INITIAL.description").GetFormattedText();
+            Assert(!string.IsNullOrWhiteSpace(initDesc) && !initDesc.Contains("THINGS_ABRUPT_DECK"),
+                $"ThingsAbruptDeck INITIAL description localized in {lang}.");
+            string opt1 = new LocString("events", "THINGS_ABRUPT_DECK.pages.INITIAL.options.PICK_UNCOMMON.description").GetFormattedText();
+            string opt2 = new LocString("events", "THINGS_ABRUPT_DECK.pages.INITIAL.options.TWO_REWARDS.description").GetFormattedText();
+            Assert(!string.IsNullOrWhiteSpace(opt1) && !string.IsNullOrWhiteSpace(opt2),
+                $"ThingsAbruptDeck option descriptions localized in {lang}.");
+        }
+        LocManager.Instance.SetLanguage("eng");
+
+        // 2) Verify IsAllowed map reachability gate (Glory + reachable upcoming Elite!)
+        DeactivateSyntheticCombat();
+        typeof(RunManager).GetProperty("State", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(RunManager.Instance, null);
+        List<Player> party =
+        [
+            Player.CreateForNewRun<Ironclad>(UnlockState.all, 1UL),
+            Player.CreateForNewRun<Silent>(UnlockState.all, 2UL),
+        ];
+        RunState run = ProbeRuntimeApi.CreateForNewRun(
+            party,
+            ActModel.GetDefaultList().Select(a => a.ToMutable()).ToList(),
+            [],
+            GameMode.Standard,
+            0,
+            "abrupt-deck-probe");
+        run.CurrentActIndex = 2; // Act 3 Glory
+        RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService(), shouldSave: false);
+        MegaCrit.Sts2.Core.Context.LocalContext.NetId = run.Players[0].NetId;
+        // Generate Glory rooms so Act.PullNextEncounter(RoomType.Elite) has a real RoomSet!
+        ActModel gloryAct = run.Act;
+        Assert(gloryAct is Glory, "Scenario runs in Act 3 Glory.");
+        gloryAct.GenerateRooms(run.Rng.UpFront, UnlockState.all, isMultiplayer: true);
+        EncounterModel originalNextElite = gloryAct.PullNextEncounter(RoomType.Elite);
+        Assert(originalNextElite is not ThingsVakuuRemnantElite, "Before event, next Glory Elite is vanilla.");
+
+        // Build a synthetic StandardActMap for Glory and test both a point BEFORE an Elite and a point AFTER all Elites!
+        run.Map = new StandardActMap(run.Rng.UpFront, gloryAct, isMultiplayer: true, shouldReplaceTreasureWithElites: false);
+        var visitedCoords = (List<MapCoord>)HarmonyLib.AccessTools.Field(typeof(RunState), "_visitedMapCoords").GetValue(run)!;
+        MapPoint? pointWithUpcomingElite = run.Map.GetAllMapPoints()
+            .FirstOrDefault(mp => mp.Children.Any(c => c.PointType == MapPointType.Elite));
+        Assert(pointWithUpcomingElite != null, "Glory map has a node with an upcoming Elite.");
+        visitedCoords.Clear();
+        visitedCoords.Add(pointWithUpcomingElite!.coord);
+        Assert(abruptDeck.IsAllowed(run), "ThingsAbruptDeck.IsAllowed is TRUE when an upcoming Elite is reachable.");
+
+        MapPoint bossParent = run.Map.BossMapPoint.parents.First();
+        visitedCoords.Clear();
+        visitedCoords.Add(bossParent.coord);
+        Assert(!abruptDeck.IsAllowed(run), "ThingsAbruptDeck.IsAllowed is FALSE when no upcoming Elite is reachable (pre-Boss row).");
+
+        // Restore valid position
+        visitedCoords.Clear();
+        visitedCoords.Add(pointWithUpcomingElite.coord);
+
+        // 3) Test Option 1 (PICK_UNCOMMON) in 2P: both players pick an upgraded Uncommon from FULL class pool + next Elite becomes Vakuu!
+        var selector = new FirstCardSelector();
+#if STS2_V111_1
+        using (CardSelectCmd.UseSelector(selector))
+#else
+        using (MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SetTestSelector(selector))
+#endif
+        {
+            foreach (Player pl in run.Players)
+            {
+                var ev = (ThingsAbruptDeck)abruptDeck.ToMutable();
+                await ev.BeginEvent(pl, null, isPreFinished: false);
+                Assert(ev.CurrentOptions.Count == 2, "ThingsAbruptDeck presents exactly 2 options.");
+                int deckBefore = pl.Deck.Cards.Count;
+                await ev.CurrentOptions[0].Chosen();
+
+                Assert(ev.IsFinished, "Option 1 finishes event cleanly.");
+                Assert(selector.LastOffered.Count >= 20,
+                    $"Option 1 offers full unlocked class Uncommon pool (offered {selector.LastOffered.Count} cards).");
+                Assert(selector.LastOffered.All(c => c.Rarity == CardRarity.Uncommon && c.IsUpgraded),
+                    "Every card offered by Option 1 is an Upgraded Uncommon.");
+                Assert(pl.Deck.Cards.Count == deckBefore + 1, "Option 1 adds 1 chosen card to player Deck.");
+                CardModel added = pl.Deck.Cards[^1];
+                Assert(added.Rarity == CardRarity.Uncommon && added.IsUpgraded,
+                    $"Added card {added.Id.Entry} is Upgraded Uncommon.");
+            }
+        }
+
+        // Verify next Elite is ThingsVakuuRemnantElite, survives native RoomSet Save/Load, AND only replaces ONE elite!
+        Assert(gloryAct.PullNextEncounter(RoomType.Elite) is ThingsVakuuRemnantElite,
+            "After Option 1 (2P idempotent), next Glory Elite is ThingsVakuuRemnantElite.");
+
+        var roomsField = HarmonyLib.AccessTools.Field(typeof(ActModel), "_rooms");
+        var rooms = (RoomSet)roomsField.GetValue(gloryAct)!;
+        var savedRooms = rooms.ToSave();
+        RoomSet reloadedRooms = RoomSet.FromSave(savedRooms);
+        Assert(reloadedRooms.NextEliteEncounter is ThingsVakuuRemnantElite,
+            "Forced ThingsVakuuRemnantElite persists cleanly through native RoomSet.ToSave()/FromSave()!");
+
+        gloryAct.MarkRoomVisited(RoomType.Elite);
+        Assert(gloryAct.PullNextEncounter(RoomType.Elite) is not ThingsVakuuRemnantElite,
+            "After defeating Vakuu once, the subsequent Elite returns to normal Glory pool (no duplicate Vakuu).");
+
+        // 4) Test Option 2 (TWO_REWARDS): offers exact 2 CardRewards of 3 cards each AND does NOT touch next Elite encounter!
+        run.AppendToMapPointHistory(MapPointType.Unknown, RoomType.Event, abruptDeck.Id);
+        EncounterModel eliteBeforeOpt2 = gloryAct.PullNextEncounter(RoomType.Elite);
+        int deckBeforeOpt2 = run.Players[0].Deck.Cards.Count;
+        selector.RewardPickSizes.Clear();
+#if STS2_V111_1
+        using (CardSelectCmd.UseSelector(selector))
+#else
+        using (MegaCrit.Sts2.Core.CardSelection.CardSelectorStack.SetTestSelector(selector))
+#endif
+        {
+            var ev2 = (ThingsAbruptDeck)abruptDeck.ToMutable();
+            await ev2.BeginEvent(run.Players[0], null, isPreFinished: false);
+            await ev2.CurrentOptions[1].Chosen();
+            Assert(ev2.IsFinished, "Option 2 finishes event cleanly.");
+        }
+        Assert(selector.RewardPickSizes.SequenceEqual([3, 3]),
+            $"Option 2 genuinely offered 2 CardRewards of 3 cards each (got [{string.Join(",", selector.RewardPickSizes)}]).");
+        Assert(run.Players[0].Deck.Cards.Count == deckBeforeOpt2 + 2,
+            $"Option 2 added 2 rewarded cards to player Deck ({deckBeforeOpt2} -> {run.Players[0].Deck.Cards.Count}).");
+        Assert(gloryAct.PullNextEncounter(RoomType.Elite) == eliteBeforeOpt2,
+            "Option 2 does NOT modify the next Elite encounter.");
+
+        // 5) Test Config Toggle disables ThingsAbruptDeck cleanly from Glory.AllEvents
+        ThingsModConfig.SetValue(ThingsModConfig.EventAbruptDeckEnabled, false);
+        try
+        {
+            Assert(!glory.AllEvents.Contains(abruptDeck), "Disabling EventAbruptDeckEnabled removes ThingsAbruptDeck from Glory.AllEvents.");
+        }
+        finally
+        {
+            ThingsModConfig.SetValue(ThingsModConfig.EventAbruptDeckEnabled, true);
+        }
+        Assert(glory.AllEvents.Contains(abruptDeck), "Re-enabling EventAbruptDeckEnabled restores ThingsAbruptDeck to Glory.AllEvents.");
+    }
+
+    private async Task RenderAllCardsPreviewPngs()
+    {
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Instance.SetLanguage("zhs");
+
+        string outDir = Path.Combine(_root, "build", "vakuu_remnant", "cards_zhs");
+        Directory.CreateDirectory(outDir);
+
+        Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-render-sheet");
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+        pcs.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+
+        Type[] orderedTypes =
+        [
+            // Row 1 (7): Attacks & Attack-Hybrids + Core Debuffs/Status
+            typeof(ThingsVakuuCasualSwipe),
+            typeof(ThingsVakuuCardFlurry),
+            typeof(ThingsVakuuGuardedStrike),
+            typeof(ThingsVakuuDeckSlam),
+            typeof(ThingsVakuuCardStorm),
+            typeof(ThingsVakuuDazeCascade),
+            typeof(ThingsVakuuSlipBurns),
+            // Row 2 (7): Defense, Heal & Buffs
+            typeof(ThingsVakuuStackedWall),
+            typeof(ThingsVakuuFoldedBulwark),
+            typeof(ThingsVakuuIronboundStack),
+            typeof(ThingsVakuuSealedWard),
+            typeof(ThingsVakuuSiphonVitality),
+            typeof(ThingsVakuuDrawPower),
+            typeof(ThingsVakuuThornedDeck),
+            // Row 3 (7): High-Tier Buffs, Debuffs & Short-Buff/Long-Nerf
+            typeof(ThingsVakuuGildedBinding),
+            typeof(ThingsVakuuForbiddenRitual),
+            typeof(ThingsVakuuDemonWhisper),
+            typeof(ThingsVakuuInkMire),
+            typeof(ThingsVakuuScorchedSurge),
+            typeof(ThingsVakuuBrittleBastion),
+            typeof(ThingsVakuuOverdrawSurge),
+            // Row 4 (7): Long-Buff/Short-Nerf & Sabotage / Energy Trade-offs
+            typeof(ThingsVakuuCoiledRestraint),
+            typeof(ThingsVakuuShatteredPact),
+            typeof(ThingsVakuuLendEnergy),
+            typeof(ThingsVakuuThrottleFlow),
+            typeof(ThingsVakuuSlackGrip),
+            typeof(ThingsVakuuExposeFlaw),
+            typeof(ThingsVakuuFeedVakuu),
+        ];
+
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(360, 490),
+            Disable3D = true,
+            TransparentBg = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+
+        var backdrop = new ColorRect
+        {
+            Color = new Color(0.075f, 0.088f, 0.122f, 1.0f),
+            Size = new Vector2(360, 490),
+        };
+        viewport.AddChild(backdrop);
+
+        try { Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(typeof(ModelDb).Assembly); } catch { }
+        try { Godot.Bridge.ScriptManagerBridge.LookupScriptsInAssembly(typeof(ThingsVakuuCommandCard).Assembly); } catch { }
+
+        var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+        Assert(cardScene != null, "Loaded res://scenes/cards/card.tscn for card sheet rendering.");
+
+        for (int i = 0; i < orderedTypes.Length; i++)
+        {
+            CardModel card = pcs.AllCards.First(c => c.GetType() == orderedTypes[i]);
+            var nCard = cardScene!.Instantiate<NCard>();
+            nCard.Model = card;
+            nCard.Position = new Vector2(180f, 248f);
+            nCard.Scale = new Vector2(1.02f, 1.02f);
+            viewport.AddChild(nCard);
+
+            for (int f = 0; f < 3; f++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            nCard.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+            for (int f = 0; f < 3; f++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            RenderingServer.ForceDraw(false);
+
+            Image img = viewport.GetTexture().GetImage();
+            string file = Path.Combine(outDir, $"{i:D2}_{card.Id.Entry.ToLowerInvariant()}.png");
+            Error err = img.SavePng(file);
+            Assert(err == Error.Ok, $"Saved card preview PNG {file} ({err}).");
+
+            viewport.RemoveChild(nCard);
+            nCard.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
+        RemoveChild(viewport);
+        viewport.QueueFree();
+    }
+
+    private static Task MoveAllMonsterHandToDiscard(PlayerCombatState pcs)
+    {
+        foreach (CardModel card in pcs.Hand.Cards.ToList())
+        {
+            pcs.Hand.RemoveInternal(card, silent: true);
+            pcs.DiscardPile.AddInternal(card, -1, silent: true);
+        }
+        return Task.CompletedTask;
+    }
+
+    private static void MoveToHandSilent(PlayerCombatState pcs, CardModel card)
+    {
+        if (card.Pile == pcs.Hand)
+            return;
+        card.Pile?.RemoveInternal(card, silent: true);
+        pcs.Hand.AddInternal(card, -1, silent: true);
+    }
+
+    private static async Task PlayCommandCardAsync(CardModel card, Player player, Creature? target)
+    {
+        Assert(card.CanPlay(), $"Command card {card.Id.Entry} is playable (Energy={player.PlayerCombatState!.Energy}, Cost={card.EnergyCost.GetWithModifiers(CostModifiers.All)}).");
+        await card.SpendResources();
+        await CardCmd.AutoPlay(Choice, card, target, AutoPlayType.Default, skipXCapture: true);
+    }
+}

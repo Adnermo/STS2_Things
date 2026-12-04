@@ -1,0 +1,208 @@
+hanging_worm.png
+size: 4096,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+worm_curl
+  rotate: false
+  xy: 2, 2
+  size: 808, 1000
+  orig: 808, 1000
+  offset: 0, 0
+  index: -1
+moss/worm_curl
+  rotate: false
+  xy: 814, 2
+  size: 808, 1000
+  orig: 808, 1000
+  offset: 0, 0
+  index: -1
+head_fur
+  rotate: false
+  xy: 1626, 2
+  size: 537, 484
+  orig: 537, 484
+  offset: 0, 0
+  index: -1
+moss/head_fur
+  rotate: false
+  xy: 2167, 2
+  size: 537, 484
+  orig: 537, 484
+  offset: 0, 0
+  index: -1
+worm_die
+  rotate: false
+  xy: 2708, 2
+  size: 966, 481
+  orig: 966, 481
+  offset: 0, 0
+  index: -1
+moss/worm_die
+  rotate: false
+  xy: 2, 1006
+  size: 966, 481
+  orig: 966, 481
+  offset: 0, 0
+  index: -1
+eye_slit_bg
+  rotate: false
+  xy: 972, 1006
+  size: 165, 321
+  orig: 165, 321
+  offset: 0, 0
+  index: -1
+seg_3
+  rotate: false
+  xy: 1141, 1006
+  size: 251, 300
+  orig: 251, 300
+  offset: 0, 0
+  index: -1
+jaw_l
+  rotate: false
+  xy: 1396, 1006
+  size: 191, 274
+  orig: 191, 274
+  offset: 0, 0
+  index: -1
+moss/jaw_l
+  rotate: false
+  xy: 1591, 1006
+  size: 191, 274
+  orig: 191, 274
+  offset: 0, 0
+  index: -1
+jaw_r
+  rotate: false
+  xy: 1786, 1006
+  size: 162, 271
+  orig: 162, 271
+  offset: 0, 0
+  index: -1
+moss/jaw_r
+  rotate: false
+  xy: 1952, 1006
+  size: 162, 271
+  orig: 162, 271
+  offset: 0, 0
+  index: -1
+leg_r3
+  rotate: false
+  xy: 2118, 1006
+  size: 139, 257
+  orig: 139, 257
+  offset: 0, 0
+  index: -1
+seg_1
+  rotate: false
+  xy: 2261, 1006
+  size: 170, 215
+  orig: 170, 215
+  offset: 0, 0
+  index: -1
+seg_2
+  rotate: false
+  xy: 2435, 1006
+  size: 328, 212
+  orig: 328, 212
+  offset: 0, 0
+  index: -1
+worm_curl_eye_glow
+  rotate: false
+  xy: 2767, 1006
+  size: 138, 201
+  orig: 138, 201
+  offset: 0, 0
+  index: -1
+seg_4
+  rotate: false
+  xy: 2909, 1006
+  size: 252, 195
+  orig: 252, 195
+  offset: 0, 0
+  index: -1
+seg_5
+  rotate: false
+  xy: 3165, 1006
+  size: 253, 185
+  orig: 253, 185
+  offset: 0, 0
+  index: -1
+eye_orb_bot_glow
+  rotate: false
+  xy: 3422, 1006
+  size: 147, 166
+  orig: 147, 166
+  offset: 0, 0
+  index: -1
+leg_l3
+  rotate: false
+  xy: 3573, 1006
+  size: 242, 158
+  orig: 242, 158
+  offset: 0, 0
+  index: -1
+leg_r1
+  rotate: false
+  xy: 3819, 1006
+  size: 178, 116
+  orig: 178, 116
+  offset: 0, 0
+  index: -1
+eye_orb_bot
+  rotate: false
+  xy: 2, 1491
+  size: 97, 113
+  orig: 97, 113
+  offset: 0, 0
+  index: -1
+eye_orb_top_glow
+  rotate: false
+  xy: 103, 1491
+  size: 90, 91
+  orig: 90, 91
+  offset: 0, 0
+  index: -1
+leg_r2
+  rotate: false
+  xy: 197, 1491
+  size: 210, 85
+  orig: 210, 85
+  offset: 0, 0
+  index: -1
+leg_l1
+  rotate: false
+  xy: 411, 1491
+  size: 105, 59
+  orig: 105, 59
+  offset: 0, 0
+  index: -1
+leg_l2
+  rotate: false
+  xy: 520, 1491
+  size: 180, 58
+  orig: 180, 58
+  offset: 0, 0
+  index: -1
+eye_orb_bot_shut
+  rotate: false
+  xy: 704, 1491
+  size: 97, 53
+  orig: 97, 53
+  offset: 0, 0
+  index: -1
+eye_orb_top
+  rotate: false
+  xy: 805, 1491
+  size: 49, 50
+  orig: 49, 50
+  offset: 0, 0
+  index: -1
+eye_orb_top_shut
+  rotate: false
+  xy: 858, 1491
+  size: 48, 27
+  orig: 48, 27
+  offset: 0, 0
+  index: -1

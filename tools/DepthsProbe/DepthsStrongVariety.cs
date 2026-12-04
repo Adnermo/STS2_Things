@@ -342,8 +342,50 @@ public partial class DepthsProbeNode
                 $"Devour grants {expectedBlockPerCard} Block per consumed Status card linearly via ValueProp.Unpowered ({maw.Creature.Block} vs {expectedMealBlock}).");
             foreach (var player in b.Players)
                 Assert(player.PlayerCombatState!.ExhaustPile.Cards.OfType<Debris>().Count() == expectedDebris, "Devour exhausts retained Debris for every player.");
-            Assert(maw.Creature.GetPower<StrengthPower>()?.Amount == Math.Min(consumed, expectedStrengthCap),
-                $"Maw receives native Strength capped at {expectedStrengthCap} after the meal.");
+            int expectedMealStrength = Math.Min(players > 1 ? (consumed + players - 1) / players : consumed, expectedStrengthCap);
+            Assert(maw.Creature.GetPower<StrengthPower>()?.Amount == expectedMealStrength,
+                $"Maw receives per-player averaged Strength ({expectedMealStrength}) capped at {expectedStrengthCap} after the meal (got {maw.Creature.GetPower<StrengthPower>()?.Amount}).");
+            DeactivateSyntheticCombat();
+        }
+        {
+            // 4P partial clear (3/8 Debris left -> ceil(3/4) = +1 Strength) and 4P Block cap with extra Status cards.
+            var bPartial = await StrongBattle(ModelDb.Encounter<ThingsCaveMawWeak>(), 4, ascension: 0);
+            foreach (var player in bPartial.Players) { player.Creature.SetMaxHpInternal(1000); player.Creature.SetCurrentHpInternal(1000); }
+            var maw = bPartial.Monster<ThingsCaveMaw>();
+            await maw.PerformMove(); // Offers 2 Debris per player (8 total).
+            int toExhaust = 5;
+            foreach (var player in bPartial.Players)
+            {
+                foreach (var d in player.PlayerCombatState!.Hand.Cards.OfType<Debris>().ToArray())
+                {
+                    if (toExhaust <= 0) break;
+                    await CardCmd.Exhaust(Choice, d, skipVisuals: true);
+                    toExhaust--;
+                }
+                await EndPlayer(bPartial, player);
+            }
+            maw.RollMove(bPartial.Players.Select(p => p.Creature));
+            await maw.Creature.AfterTurnStart(CombatSide.Enemy);
+            await maw.PerformMove();
+            Assert(maw.Creature.GetPower<StrengthPower>()?.Amount == 1 && maw.Creature.Block == 30,
+                $"4P partial Cave Maw (3/8 Debris) grants ceil(3/4)=1 Strength and 30 Block, got Str={maw.Creature.GetPower<StrengthPower>()?.Amount} Block={maw.Creature.Block}.");
+            DeactivateSyntheticCombat();
+
+            var bCap = await StrongBattle(ModelDb.Encounter<ThingsCaveMawWeak>(), 4, ascension: 0);
+            foreach (var player in bCap.Players) { player.Creature.SetMaxHpInternal(1000); player.Creature.SetCurrentHpInternal(1000); }
+            var mawCap = bCap.Monster<ThingsCaveMaw>();
+            await mawCap.PerformMove(); // 8 Debris (cap = 4 * 2 = 8 cards -> 80 Block).
+            foreach (var player in bCap.Players)
+            {
+                await EndPlayer(bCap, player);
+                var extra = bCap.State.CreateCard<Wound>(player);
+                await CardPileCmd.AddGeneratedCardToCombat(extra, PileType.Hand, null);
+            }
+            mawCap.RollMove(bCap.Players.Select(p => p.Creature));
+            await mawCap.Creature.AfterTurnStart(CombatSide.Enemy);
+            await mawCap.PerformMove();
+            Assert(mawCap.Creature.Block == 80 && mawCap.Creature.GetPower<StrengthPower>()?.Amount == 3,
+                $"4P Cave Maw caps Devour Block at rawPlayers * DebrisCount * BlockPerCard (80) and Strength at 3, got Block={mawCap.Creature.Block} Str={mawCap.Creature.GetPower<StrengthPower>()?.Amount}.");
             DeactivateSyntheticCombat();
         }
         Assert(!ModelDb.Card<Debris>().Keywords.Contains(CardKeyword.Retain), "Canonical Debris remains unchanged.");
@@ -464,8 +506,9 @@ public partial class DepthsProbeNode
                 var offered = p.PlayerCombatState.Hand.Cards.Single(c => c.Affliction is ThingsUpstreamRecall);
                 await CardCmd.AutoPlay(Choice, offered, null, skipCardPileVisuals: true);
             }
-            Assert(salamander.Creature.GetPower<StrengthPower>()?.Amount == players * salamander.GrowthAmount,
-                "Playing UpstreamRecall grants Strength per player.");
+            int expectedTurn4Str = players > 1 ? Math.Min(players, salamander.GrowthAmount) : salamander.GrowthAmount;
+            Assert(salamander.Creature.GetPower<StrengthPower>()?.Amount == expectedTurn4Str,
+                $"Playing UpstreamRecall grants capped Strength ({expectedTurn4Str}) for {players}p, got {salamander.Creature.GetPower<StrengthPower>()?.Amount}.");
             await SideEnding(b, CombatSide.Player, playerCreatures);
             Assert(salamander.Creature.Block == 0, "Playing UpstreamRecall incurs zero unplayed-Reflux Block.");
             foreach (var p in b.Players) await EndPlayer(b, p);
@@ -526,8 +569,9 @@ public partial class DepthsProbeNode
                        demonForm.EnergyCost.GetWithModifiers(CostModifiers.All) == demonForm.EnergyCost.Canonical,
                     "Clearing Reflux immediately restores normal energy cost on remaining hand cards.");
             }
-            Assert(salamander.Creature.GetPower<StrengthPower>()?.Amount == strBeforeSurgePlay + players * expectedGrowth,
-                "Playing one Surging Reflux card per player grants Strength once per player.");
+            int expectedSurgeStr = players > 1 ? Math.Min(players, expectedGrowth) : expectedGrowth;
+            Assert(salamander.Creature.GetPower<StrengthPower>()?.Amount == strBeforeSurgePlay + expectedSurgeStr,
+                $"Playing one Surging Reflux card per player grants stepped Strength capped at {expectedGrowth} (+{expectedSurgeStr} for {players}p, got {(salamander.Creature.GetPower<StrengthPower>()?.Amount ?? 0) - strBeforeSurgePlay}).");
             int blockBeforeTurnEnd = (int)salamander.Creature.Block;
             await SideEnding(b, CombatSide.Player, playerCreatures);
             Assert(salamander.Creature.Block == blockBeforeTurnEnd, "Zero additional unplayed-Reflux Block after playing one Surging card.");
@@ -603,7 +647,38 @@ public partial class DepthsProbeNode
                 $"Radio Jellyfish Playback deals {expectedHit}x2 damage for one recorded Attack plus finale.");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS Reverse Salamander Surging Flow + Reflux (155/173 HP, 2/3 Str, 10/14 Block) & Radio Jellyfish 7/8 damage and 7/8 Skill Block.");
+        // 4P Radio Jellyfish attack threshold regression: 1 Attack + 3 Skills on beat 0 must NOT trigger Attack Echo; 2 Attacks + 2 Skills DOES.
+        {
+            var b = await StrongBattle(ModelDb.Encounter<ThingsRadioJellyfishElite>(), 4, 0);
+            var jelly = b.Monster<ThingsRadioJellyfish>();
+            var reception = jelly.Creature.GetPower<ThingsRadioReceptionPower>()!;
+            b.State.CurrentSide = CombatSide.Player;
+            await Hook.BeforeSideTurnStart(b.State, CombatSide.Player, b.Players.Select(p => p.Creature).ToArray());
+            for (int i = 0; i < 4; i++)
+            {
+                await PlayerCmd.SetEnergy(3, b.Players[i]);
+                var card = i == 0
+                    ? (CardModel)b.Players[i].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First()
+                    : b.Players[i].PlayerCombatState!.AllCards.OfType<DefendIronclad>().First();
+                if (card.Pile?.Type != PileType.Hand) await CardPileCmd.Add(card, PileType.Hand);
+                await CardCmd.AutoPlay(Choice, card, card.Type == CardType.Attack ? jelly.Creature : null, skipCardPileVisuals: true);
+            }
+            var prog1 = reception.GetProgram();
+            Assert(prog1.First.AttackThreshold == 2 && !prog1.First.HasAttack && prog1.AttackCount == 1,
+                $"4P Radio Jellyfish 1/4 Attack on beat 0 must not add Attack Echo (threshold={prog1.First.AttackThreshold}, attacks={prog1.AttackCount}).");
+            // Beat 1: 2 players play Attack -> DOES trigger Attack Echo!
+            for (int i = 0; i < 2; i++)
+            {
+                var atk = b.Players[i].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().Last();
+                if (atk.Pile?.Type != PileType.Hand) await CardPileCmd.Add(atk, PileType.Hand);
+                await CardCmd.AutoPlay(Choice, atk, jelly.Creature, skipCardPileVisuals: true);
+            }
+            var prog2 = reception.GetProgram();
+            Assert(prog2.Second.HasAttack && prog2.AttackCount == 2,
+                $"4P Radio Jellyfish 2/4 Attacks on beat 1 must trigger Attack Echo (attacks={prog2.AttackCount}).");
+            DeactivateSyntheticCombat();
+        }
+        GD.Print("PASS Reverse Salamander stepped MP cap (1P 2/3, 2P+ +1/player capped at 2/3) & Radio Jellyfish 1-2P/3-4P attack thresholds.");
     }
 
     private static async Task VerifyBowlbugProgenitorMechanics()

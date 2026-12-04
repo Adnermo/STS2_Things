@@ -22,12 +22,12 @@ namespace STS2_Things.Powers;
 /// <summary>Native history supplies the real card; native afflictions carry the visible offer.</summary>
 public sealed class ThingsReverseCurrentPower : ThingsPowerModel
 {
-    private const int MaxExtendedStrengthTriggersPerRound = 4;
+    public const int MultiplayerStrengthPerPlay = 1;
 
     private int _pendingCarryBlock;
     private int _lastRecallPoseRound = -1;
-    private int _strengthTriggersRound = -1;
-    private int _strengthTriggersThisRound;
+    private int _strengthGainedRound = -1;
+    private int _strengthGainedThisRound;
 
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.None;
@@ -39,8 +39,8 @@ public sealed class ThingsReverseCurrentPower : ThingsPowerModel
         base.AfterCloned();
         _pendingCarryBlock = 0;
         _lastRecallPoseRound = -1;
-        _strengthTriggersRound = -1;
-        _strengthTriggersThisRound = 0;
+        _strengthGainedRound = -1;
+        _strengthGainedThisRound = 0;
     }
 
     public override Task AfterApplied(Creature? applier, CardModel? cardSource)
@@ -158,19 +158,28 @@ public sealed class ThingsReverseCurrentPower : ThingsPowerModel
         Flash();
     }
 
-    private bool TryConsumeExtendedStrengthTrigger(int roundNumber)
+    private int ConsumeStrengthGainForPlay(int roundNumber, bool isMultiplayer)
     {
-        if (_strengthTriggersRound != roundNumber)
+        int cap = Math.Max(0, Amount);
+        if (cap <= 0)
+            return 0;
+
+        if (!isMultiplayer)
+            return cap;
+
+        if (_strengthGainedRound != roundNumber)
         {
-            _strengthTriggersRound = roundNumber;
-            _strengthTriggersThisRound = 0;
+            _strengthGainedRound = roundNumber;
+            _strengthGainedThisRound = 0;
         }
 
-        if (_strengthTriggersThisRound >= MaxExtendedStrengthTriggersPerRound)
-            return false;
+        int remaining = cap - _strengthGainedThisRound;
+        if (remaining <= 0)
+            return 0;
 
-        _strengthTriggersThisRound++;
-        return true;
+        int grant = Math.Min(MultiplayerStrengthPerPlay, remaining);
+        _strengthGainedThisRound += grant;
+        return grant;
     }
 
     private static bool IsReturnEligible(CardModel card) =>
@@ -201,15 +210,16 @@ public sealed class ThingsReverseCurrentPower : ThingsPowerModel
             CardCmd.ClearAffliction(cardPlay.Card);
             cardPlay.Card.InvokeEnergyCostChanged();
         }
-        bool isExtendedParty=MultiplayerCompat.IsExtendedParty(CombatState);
+        bool isMultiplayer=CombatState.Players.Count>1;
         int roundNumber=CombatState.RoundNumber;
         foreach(var enemy in CombatState.Enemies.Where(c=>c.IsAlive&&c.GetPower<ThingsReverseCurrentPower>()!=null).ToArray())
         {
             var current=enemy.GetPower<ThingsReverseCurrentPower>()!;
-            if(isExtendedParty&&!current.TryConsumeExtendedStrengthTrigger(roundNumber))
+            int gain=current.ConsumeStrengthGainForPlay(roundNumber,isMultiplayer);
+            if(gain<=0)
                 continue;
             current.Flash();
-            await PowerCmd.Apply<StrengthPower>(choiceContext,enemy,current.Amount,enemy,null);
+            await PowerCmd.Apply<StrengthPower>(choiceContext,enemy,gain,enemy,null);
             if(enemy.IsAlive)await CreatureCmd.TriggerAnim(enemy,"PowerUp",.18f);
         }
     }

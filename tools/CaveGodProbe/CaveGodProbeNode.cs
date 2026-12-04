@@ -102,6 +102,318 @@ public partial class CaveGodProbeNode : Node
                 GetTree().Quit(0);
                 return;
             }
+            if (OS.GetCmdlineUserArgs().Contains("--greedy-tome-actions"))
+            {
+                await VerifyGreedyTomeActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--arsonist-actions"))
+            {
+                await VerifyArsonistActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--tetra-construct-actions"))
+            {
+                await VerifyTetraConstructActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--tetra-construct-preview"))
+            {
+                await RenderTetraConstructPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--sun-moon-totems-actions"))
+            {
+                await VerifySunMoonTotemsActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--lantern-snuffer-actions"))
+            {
+                await VerifyLanternSnufferActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--eclipse-devourer-actions"))
+            {
+                await VerifyEclipseDevourerActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--imagination-beast-actions"))
+            {
+                await VerifyImaginationBeastActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--imagination-beast-preview"))
+            {
+                await RenderImaginationBeastPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--collage-preview"))
+            {
+                await RenderCollageShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--collage-card-preview"))
+            {
+                await RenderCollagedCardShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--picasso-preview"))
+            {
+                await RenderPicassoShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--deconstructed-card-preview"))
+            {
+                await RenderDeconstructedCardShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--inkwash-preview"))
+            {
+                await RenderInkWashShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--blankspace-card-preview"))
+            {
+                await RenderBlankSpaceCardShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--aero-preview"))
+            {
+                await RenderAeroShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--maximalist-preview"))
+            {
+                await RenderMaximalistShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--ascii-preview"))
+            {
+                await RenderAsciiShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--ascii-card-preview"))
+            {
+                await RenderAsciiCardShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--nameplate-preview"))
+            {
+                await RenderNameplateShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--stained-glass-sparrows-actions"))
+            {
+                await VerifyStainedGlassSparrowsActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--stained-glass-sparrows-preview"))
+            {
+                await RenderStainedGlassSparrowsPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--corridor-mason-actions"))
+            {
+                await VerifyCorridorMasonActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--corridor-mason-preview"))
+            {
+                await RenderCorridorMasonPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--ticket-inspector-actions"))
+            {
+                await VerifyTicketInspectorActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--ticket-inspector-preview"))
+            {
+                await RenderTicketInspectorPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--dining-car-waiter-actions"))
+            {
+                await VerifyDiningCarWaiterActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--dining-car-waiter-preview"))
+            {
+                await RenderDiningCarWaiterPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--brake-fiend-actions"))
+            {
+                await VerifyBrakeFiendActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--brake-fiend-preview"))
+            {
+                await RenderBrakeFiendPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--teapot-seagull-actions"))
+            {
+                await VerifyTeapotSeagullActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--teapot-seagull-preview"))
+            {
+                await RenderTeapotSeagullPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--twin-astrolabe-actions"))
+            {
+                await VerifyTwinAstrolabeActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--twin-astrolabe-preview"))
+            {
+                await RenderTwinAstrolabePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--journey-map-verify"))
+            {
+                await VerifyJourneyMap();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--journey-map-preview"))
+            {
+                await RenderJourneyMapPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--overgrowth-hanging-verify"))
+            {
+                await VerifyOvergrowthHanging();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--overgrowth-hanging-preview"))
+            {
+                await RenderOvergrowthHangingPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--overgrowth-hanging-gif"))
+            {
+                await RenderOvergrowthHangingGifs();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--misprint-type-imps-actions"))
+            {
+                await VerifyMisprintTypeImpsActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--misprint-type-imps-preview"))
+            {
+                await RenderMisprintTypeImpsPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--misprint-type-imps-gif"))
+            {
+                await RenderMisprintTypeImpsGif();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--unframed-portrait-actions"))
+            {
+                await VerifyUnframedPortraitActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--unframed-portrait-preview"))
+            {
+                await RenderUnframedPortraitPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--unframed-portrait-gif"))
+            {
+                await RenderUnframedPortraitGif();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--coalbelly-furnace") || OS.GetCmdlineUserArgs().Contains("--coalbelly-furnace-actions"))
+            {
+                await VerifyCoalbellyFurnaceActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--coalbelly-furnace-preview"))
+            {
+                await RenderCoalbellyFurnacePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--coalbelly-furnace-gif"))
+            {
+                await RenderCoalbellyFurnaceGif();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--sun-and-moon-actions"))
+            {
+                await VerifySunAndMoonActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--sun-and-moon-preview"))
+            {
+                await RenderSunAndMoonPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--scribbled-card-preview"))
+            {
+                await RenderScribbledCardPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--aflame-frozen-preview"))
+            {
+                await RenderAflameFrozenPreview();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--fogmog-preview"))
             {
                 await RenderFogmogPreview();

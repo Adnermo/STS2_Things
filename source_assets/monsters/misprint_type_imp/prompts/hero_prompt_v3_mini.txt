@@ -1,0 +1,20 @@
+One complete original 2D game enemy sprite in authentic Slay the Spire 2 (Mega Crit) hand-painted matte gouache style, matching the exact lineless polygonal brushwork, muted dusty colors, and eerie minimal construct aesthetic of the attached vanilla Slay the Spire 2 construct reference board (Living Shield, Globe Head, Flail Knight). Do NOT copy the reference characters; paint ONE single original creature.
+
+CRITICAL STYLE MATCH (100% MEGA CRIT LINELESS POLYGONAL GOUACHE):
+- COMPLETELY LINELESS ANGULAR POLYGONAL GOUACHE: Just like Living Shield and Globe Head in the reference board, use ZERO black outlines and ZERO dark cartoon ink contours anywhere! Separate shapes purely through crisp, straight-edged angular matte color planes (2-3 broad flat muted gouache tones per part) with subtle dusty dry-brush scuffs and worn pigment texture.
+- LOW DETAIL DENSITY — BIG BOLD SIMPLE SHAPES: Strictly NO tiny rivets, NO miniature screw grids, NO spring-coil rings, NO detailed gears, NO comic angry eyes, NO cartoon gritting teeth mouth!
+- EERIE MINIMAL CONSTRUCT FACE: ONLY two tiny uneven glowing pale-yellow pinhole eyes set inside a dark shadowed brow slit — quiet, eerie, deadpan, zero mouth!
+
+ORIGINAL CHARACTER — MISPRINT TYPE-IMP (STUBBY MINI LETTERPRESS FIGURINE):
+- COMPACT MINI-IMP PROPORTIONS (VERY IMPORTANT!): Make it a tiny, squat, stubby miniature imp figurine (~2.3 to 2.5 heads tall total — NOT tall or lanky!). The big tall rectangular movable-type head and compact squat wooden-iron box torso make up almost 75% of its total height, perched low on VERY SHORT, STUBBY little angular legs and flanked by VERY SHORT, STUBBY little angular arms!
+- Pose & Framing: Facing LEFT in a neutral 3/4 combat idle stance, centered with generous pure white empty margin (>= 18%) on ALL four sides (nothing near the edges!). Keep clean crisp white `#FFFFFF` air gaps under the short arms, between the two short legs, and around its tools so every part can be cut cleanly for Spine rigging.
+- Head (Oversized Movable-Type Block): A rough-hewn, slightly crooked tall rectangular dark slate-pewter lead type block with simple faceted polygonal planes and a plain dull-brass brow lip. On the flat front-upper forehead slab sits a clean flat rectangular stamp plate displaying a bold, ultra-simple flat vermilion-crimson carved dagger/blade relief emblem (strictly 2 flat red tones, zero text or letters, zero outline). Beneath the brow overhang: two tiny uneven glowing pale-cream eye dots inside dark shadow. No mouth.
+- Torso: A very compact, squat, chunky polygonal wooden-and-pewter box body (weathered dark walnut wood slabs + dusty slate-iron trim + one crooked dull-brass band; zero tiny bolts or screws).
+- Short Stubby Arms (NOT long!):
+  - Near (Left) Arm: A very short, stubby tapered angular slate-iron little arm (barely reaching past the lower chest) with a simple blunt blocky hand gripping a chunky, compact wooden-handled dark ink brayer roller angled slightly forward-down, cleanly separated from the torso.
+  - Far (Right) Arm: A very short, stubby tapered angular slate-iron little arm holding a small compact bulbous leather ink-dauber stamper stained muted dark crimson at its pad, cleanly separated from the torso.
+- Short Stubby Legs (NOT long!): Two very short, stubby tapered angular matte slate-iron little legs (short thigh + tiny shin, exact Living Shield flat polygonal simplicity, zero springs!) ending in chunky blunt flat wedge feet planted cleanly on a horizontal baseline, with a clear white gap between the two stubby legs.
+
+BACKDROP & NEGATIVE CONSTRAINTS:
+- Perfectly uniform, pure flat `#FFFFFF` solid white studio paper background everywhere outside the creature and inside all gaps between limbs. ZERO floor shadow, ZERO ground rubble, ZERO floating sparks, ZERO text/watermarks, ZERO UI borders.
+- STRICTLY AVOID: long lanky arms, long lanky legs, tall human proportions, black ink outlines, comic lineart, cartoon eyes/mouths/teeth, tiny bolts/rivets/gears/springs, glossy 3D CGI, soft Pixar clay gradients.

@@ -45,7 +45,6 @@ public partial class ThingsModelIdProbeNode : Node
 
     private static readonly ModelExpectation[] RenamedModels =
     [
-        new(typeof(ThingsRecall), "CARD", "THINGS_RECALL", "cards", "title"),
         new(typeof(ThingsReuse), "CARD", "THINGS_REUSE", "cards", "title"),
         new(typeof(ThingsSurrender), "CARD", "THINGS_SURRENDER", "cards", "title"),
         new(typeof(ThingsPackUp), "CARD", "THINGS_PACK_UP", "cards", "title"),
@@ -60,7 +59,6 @@ public partial class ThingsModelIdProbeNode : Node
         new(typeof(ThingsDazedPower), "POWER", "THINGS_DAZED_POWER", "powers", "title"),
         new(typeof(ThingsOriginPower), "POWER", "THINGS_ORIGIN_POWER", "powers", "title"),
         new(typeof(ThingsQuirkPower), "POWER", "THINGS_QUIRK_POWER", "powers", "title"),
-        new(typeof(ThingsRecallPower), "POWER", "THINGS_RECALL_POWER", "powers", "title"),
         new(typeof(ThingsReusePower), "POWER", "THINGS_REUSE_POWER", "powers", "title"),
         new(typeof(ThingsScaleBeetlePower), "POWER", "THINGS_SCALE_BEETLE_POWER", "powers", "title"),
         new(typeof(ThingsScaleDownPower), "POWER", "THINGS_SCALE_DOWN_POWER", "powers", "title"),
@@ -210,13 +208,9 @@ public partial class ThingsModelIdProbeNode : Node
     private static void VerifyHoursmodFixtureCoexists()
     {
         ModelId hoursmodId = ModelDb.GetId(_hoursmodRecallType);
-        ModelId thingsId = ModelDb.GetId<ThingsRecall>();
         Assert(hoursmodId.ToString() == "CARD.RECALL", $"Hoursmod fixture ID drifted to {hoursmodId}.");
-        Assert(thingsId.ToString() == "CARD.THINGS_RECALL", $"Things Recall ID drifted to {thingsId}.");
         Assert(ModelDb.GetById<CardModel>(hoursmodId).GetType() == _hoursmodRecallType,
-            "Hoursmod fixture was overwritten by Things Recall.");
-        Assert(ModelDb.Card<ThingsRecall>().GetType() == typeof(ThingsRecall),
-            "Things Recall was overwritten by Hoursmod fixture.");
+            "Hoursmod fixture was overwritten.");
     }
 
     private static void VerifyAllConcreteModelsAndRetiredTypes(Assembly implementationAssembly)
@@ -243,7 +237,10 @@ public partial class ThingsModelIdProbeNode : Node
             "ThingsCaveMawEncounter",
             "ThingsCaveMawSnailEncounter",
             "ThingsSpongeSnailEncounter",
-            "ThingsLanternMothEncounter"
+            "ThingsLanternMothEncounter",
+            "ThingsRecall",
+            "ThingsRecallPower",
+            "ThingsSoulfyshDiseasePower"
         ];
         foreach (string retiredName in retiredShortNames)
         {
@@ -337,19 +334,19 @@ public partial class ThingsModelIdProbeNode : Node
 
     private static void VerifyLegacyIdMigrator()
     {
-        Assert(LegacyIdMigrator.TotalDeclaredCount == 136,
-            $"Expected 136 declared legacy ID mappings, found {LegacyIdMigrator.TotalDeclaredCount}.");
-        Assert(LegacyIdMigrator.AllDeclaredMappings.Count == 136,
-            $"AllDeclaredMappings count {LegacyIdMigrator.AllDeclaredMappings.Count} did not match 136.");
-        Assert(LegacyIdMigrator.AllDeclaredMappings.Count(mapping => mapping.IsRetired) == 22,
-            "Expected exactly 22 retired model mappings in LegacyIdMigrator.");
+        Assert(LegacyIdMigrator.TotalDeclaredCount == 139,
+            $"Expected 139 declared legacy ID mappings, found {LegacyIdMigrator.TotalDeclaredCount}.");
+        Assert(LegacyIdMigrator.AllDeclaredMappings.Count == 139,
+            $"AllDeclaredMappings count {LegacyIdMigrator.AllDeclaredMappings.Count} did not match 139.");
+        Assert(LegacyIdMigrator.AllDeclaredMappings.Count(mapping => mapping.IsRetired) == 26,
+            "Expected exactly 26 retired model mappings in LegacyIdMigrator.");
 
         LegacyIdMigrator.ActivateIfModelDbReady();
         Assert(LegacyIdMigrator.IsActive, "LegacyIdMigrator was not active after ModelDb initialization.");
         Assert(LegacyIdMigrator.PrunedCollisions.Count == 0,
             $"Unexpected pruned legacy ID collisions under clean ModelDb: {LegacyIdMigrator.PrunedCollisions.Count}.");
-        Assert(LegacyIdMigrator.ActiveMigrationCount == 136,
-            $"Expected 136 active legacy ID mappings, found {LegacyIdMigrator.ActiveMigrationCount}.");
+        Assert(LegacyIdMigrator.ActiveMigrationCount == 139,
+            $"Expected 139 active legacy ID mappings, found {LegacyIdMigrator.ActiveMigrationCount}.");
 
         // Verify both ModelId.Deserialize(...) and new ModelId(...) roundtrips plus retired remaps.
         Assert(ModelId.Deserialize("CARD.SOULFYSH_DISEASE") == new ModelId("CARD", "THINGS_SOULFYSH_DISEASE"),
@@ -410,6 +407,14 @@ public partial class ThingsModelIdProbeNode : Node
             "Retired ENCOUNTER.LANTERN_MOTH_ENCOUNTER did not remap to ENCOUNTER.THINGS_LANTERN_SPONGE_ENCOUNTER.");
         Assert(ModelId.Deserialize("ENCOUNTER.THINGS_LANTERN_MOTH_ENCOUNTER").ToString() == "ENCOUNTER.THINGS_LANTERN_SPONGE_ENCOUNTER",
             "Retired ENCOUNTER.THINGS_LANTERN_MOTH_ENCOUNTER did not remap to ENCOUNTER.THINGS_LANTERN_SPONGE_ENCOUNTER.");
+        Assert(ModelId.Deserialize("CARD.THINGS_RECALL").ToString() == "CARD.THINGS_PACK_UP",
+            "Retired CARD.THINGS_RECALL did not remap to CARD.THINGS_PACK_UP.");
+        Assert(ModelId.Deserialize("POWER.THINGS_RECALL_POWER").ToString() == "POWER.BLUR_POWER",
+            "Retired POWER.THINGS_RECALL_POWER did not remap to POWER.BLUR_POWER.");
+        Assert(ModelId.Deserialize("POWER.SOULFYSH_DISEASE_POWER").ToString() == "POWER.INTANGIBLE_POWER",
+            "Retired POWER.SOULFYSH_DISEASE_POWER did not remap to POWER.INTANGIBLE_POWER.");
+        Assert(ModelId.Deserialize("POWER.THINGS_SOULFYSH_DISEASE_POWER").ToString() == "POWER.INTANGIBLE_POWER",
+            "Retired POWER.THINGS_SOULFYSH_DISEASE_POWER did not remap to POWER.INTANGIBLE_POWER.");
 
         foreach (LegacyIdMigrator.LegacyMapping mapping in LegacyIdMigrator.AllDeclaredMappings)
         {
@@ -435,8 +440,8 @@ public partial class ThingsModelIdProbeNode : Node
             Assert(LegacyIdMigrator.PrunedCollisions.Any(
                     mapping => mapping.Category == "CARD" && mapping.LegacyEntry == "SOULFYSH_DISEASE"),
                 "PrunedCollisions did not record synthetic external-mod collision CARD.SOULFYSH_DISEASE.");
-            Assert(LegacyIdMigrator.ActiveMigrationCount == 135,
-                $"Expected 135 active mappings with 1 pruned collision, found {LegacyIdMigrator.ActiveMigrationCount}.");
+            Assert(LegacyIdMigrator.ActiveMigrationCount == 138,
+                $"Expected 138 active mappings with 1 pruned collision, found {LegacyIdMigrator.ActiveMigrationCount}.");
             Assert(new ModelId("CARD", "SOULFYSH_DISEASE").Entry == "SOULFYSH_DISEASE",
                 "Colliding external-mod ID CARD.SOULFYSH_DISEASE was still rewritten after pruning.");
             Assert(new ModelId("MONSTER", "ORIGIN_FOGMOG").Entry == "THINGS_ORIGIN_FOGMOG",
@@ -447,8 +452,8 @@ public partial class ThingsModelIdProbeNode : Node
             LegacyIdMigrator.RebuildAndActivate();
         }
 
-        Assert(LegacyIdMigrator.PrunedCollisions.Count == 0 && LegacyIdMigrator.ActiveMigrationCount == 136,
-            "LegacyIdMigrator did not restore full 136-mapping state after collision test.");
+        Assert(LegacyIdMigrator.PrunedCollisions.Count == 0 && LegacyIdMigrator.ActiveMigrationCount == 139,
+            "LegacyIdMigrator did not restore full 139-mapping state after collision test.");
     }
 
     private static void VerifyRenamedModelIds()
@@ -469,7 +474,6 @@ public partial class ThingsModelIdProbeNode : Node
     {
         VerifyCardPool<DefectCardPool, ThingsReuse>();
         VerifyCardPool<EventCardPool, ThingsSurrender>();
-        VerifyCardPool<SilentCardPool, ThingsRecall>();
         VerifyCardPool<SilentCardPool, ThingsPackUp>();
         VerifyCardPool<TokenCardPool, ThingsCaveGodBrokenBladeTrial>();
         VerifyCardPool<TokenCardPool, ThingsCaveGodShatteredShieldTrial>();
@@ -539,7 +543,6 @@ public partial class ThingsModelIdProbeNode : Node
     {
         VerifyTexture("res://images/packed/card_portraits/defect/things_reuse.png");
         VerifyTexture("res://images/packed/card_portraits/event/things_surrender.png");
-        VerifyTexture("res://images/packed/card_portraits/silent/things_recall.png");
         VerifyTexture("res://images/packed/card_portraits/silent/things_pack_up.png");
         VerifyTexture("res://images/enchantments/things_disperse.png");
         VerifyTexture("res://images/events/things_backrooms.png");
@@ -567,7 +570,6 @@ public partial class ThingsModelIdProbeNode : Node
                      ModelDb.Power<ThingsDazedPower>(),
                      ModelDb.Power<ThingsOriginPower>(),
                      ModelDb.Power<ThingsQuirkPower>(),
-                     ModelDb.Power<ThingsRecallPower>(),
                      ModelDb.Power<ThingsReusePower>(),
                      ModelDb.Power<ThingsScaleBeetlePower>(),
                      ModelDb.Power<ThingsScaleDownPower>(),

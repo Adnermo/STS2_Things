@@ -1,0 +1,227 @@
+{
+  "ground_shadow": {
+    "name": "ground_shadow",
+    "x": 283,
+    "y": 1026,
+    "w": 459,
+    "h": 54,
+    "cx": 512.0,
+    "cy": 1056.55
+  },
+  "sun_halo_glow": {
+    "name": "sun_halo_glow",
+    "x": 221,
+    "y": 209,
+    "w": 583,
+    "h": 571,
+    "cx": 512.0,
+    "cy": 494.0
+  },
+  "moon_halo_glow": {
+    "name": "moon_halo_glow",
+    "x": 221,
+    "y": 209,
+    "w": 583,
+    "h": 571,
+    "cx": 512.0,
+    "cy": 494.0
+  },
+  "terminator_sweep": {
+    "name": "terminator_sweep",
+    "x": 186,
+    "y": 201,
+    "w": 708,
+    "h": 648,
+    "cx": 521.3,
+    "cy": 505.1
+  },
+  "solar_arc_fx": {
+    "name": "solar_arc_fx",
+    "x": 163,
+    "y": 242,
+    "w": 283,
+    "h": 505,
+    "cx": 296.12,
+    "cy": 494.0
+  },
+  "lunar_ring_fx": {
+    "name": "lunar_ring_fx",
+    "x": 93,
+    "y": 79,
+    "w": 839,
+    "h": 831,
+    "cx": 512.0,
+    "cy": 494.0
+  },
+  "sun_ring_back_ur": {
+    "name": "sun_ring_back_ur",
+    "x": 567,
+    "y": 130,
+    "w": 369,
+    "h": 130,
+    "cx": 771.38,
+    "cy": 192.23
+  },
+  "sun_ring_back_ll": {
+    "name": "sun_ring_back_ll",
+    "x": 79,
+    "y": 482,
+    "w": 175,
+    "h": 344,
+    "cx": 158.25,
+    "cy": 667.49
+  },
+  "sun_planet_sphere": {
+    "name": "sun_planet_sphere",
+    "x": 165,
+    "y": 145,
+    "w": 688,
+    "h": 695,
+    "cx": 511.44,
+    "cy": 494.34
+  },
+  "sun_fissure_glow": {
+    "name": "sun_fissure_glow",
+    "x": 167,
+    "y": 155,
+    "w": 538,
+    "h": 499,
+    "cx": 366.0,
+    "cy": 387.36
+  },
+  "sun_ring_front": {
+    "name": "sun_ring_front",
+    "x": 95,
+    "y": 162,
+    "w": 854,
+    "h": 699,
+    "cx": 581.84,
+    "cy": 581.19
+  },
+  "sun_sat_ul": {
+    "name": "sun_sat_ul",
+    "x": 148,
+    "y": 117,
+    "w": 130,
+    "h": 138,
+    "cx": 211.46,
+    "cy": 184.03
+  },
+  "sun_sat_lr": {
+    "name": "sun_sat_lr",
+    "x": 752,
+    "y": 718,
+    "w": 138,
+    "h": 139,
+    "cx": 822.98,
+    "cy": 788.39
+  },
+  "sun_finial": {
+    "name": "sun_finial",
+    "x": 486,
+    "y": 846,
+    "w": 62,
+    "h": 125,
+    "cx": 516.65,
+    "cy": 900.31
+  },
+  "moon_ring_back_ur": {
+    "name": "moon_ring_back_ur",
+    "x": 555,
+    "y": 103,
+    "w": 373,
+    "h": 148,
+    "cx": 760.29,
+    "cy": 166.01
+  },
+  "moon_ring_back_ll": {
+    "name": "moon_ring_back_ll",
+    "x": 91,
+    "y": 510,
+    "w": 169,
+    "h": 360,
+    "cx": 162.66,
+    "cy": 708.8
+  },
+  "moon_planet_sphere": {
+    "name": "moon_planet_sphere",
+    "x": 170,
+    "y": 156,
+    "w": 682,
+    "h": 678,
+    "cx": 511.47,
+    "cy": 494.42
+  },
+  "moon_fissure_glow": {
+    "name": "moon_fissure_glow",
+    "x": 205,
+    "y": 179,
+    "w": 412,
+    "h": 475,
+    "cx": 407.65,
+    "cy": 457.96
+  },
+  "moon_ring_front": {
+    "name": "moon_ring_front",
+    "x": 104,
+    "y": 125,
+    "w": 838,
+    "h": 766,
+    "cx": 583.69,
+    "cy": 575.48
+  },
+  "moon_sat_ul": {
+    "name": "moon_sat_ul",
+    "x": 136,
+    "y": 119,
+    "w": 130,
+    "h": 137,
+    "cx": 200.17,
+    "cy": 186.62
+  },
+  "moon_sat_lr": {
+    "name": "moon_sat_lr",
+    "x": 756,
+    "y": 730,
+    "w": 134,
+    "h": 135,
+    "cx": 823.23,
+    "cy": 797.28
+  },
+  "moon_finial": {
+    "name": "moon_finial",
+    "x": 449,
+    "y": 850,
+    "w": 135,
+    "h": 141,
+    "cx": 516.37,
+    "cy": 913.5
+  },
+  "sun_ring_ribbon": {
+    "name": "sun_ring_ribbon",
+    "x": 0,
+    "y": 0,
+    "w": 512,
+    "h": 64,
+    "cx": 256.0,
+    "cy": 32.0
+  },
+  "moon_ring_ribbon": {
+    "name": "moon_ring_ribbon",
+    "x": 0,
+    "y": 0,
+    "w": 512,
+    "h": 64,
+    "cx": 256.0,
+    "cy": 32.0
+  },
+  "meridian_glow": {
+    "name": "meridian_glow",
+    "x": 0,
+    "y": 0,
+    "w": 64,
+    "h": 256,
+    "cx": 32.0,
+    "cy": 128.0
+  }
+}

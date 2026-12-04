@@ -81,12 +81,12 @@ public partial class DepthsProbeNode
             if (players == 1)
             {
                 int rawHpSum = wrath.Creature.MaxHp + lament.Creature.MaxHp + bastion.Creature.MaxHp + mockery.Creature.MaxHp;
-                Assert(wrath.Creature.MaxHp == (asc == 0 ? 99 : 108) &&
-                       lament.Creature.MaxHp == (asc == 0 ? 104 : 113) &&
-                       bastion.Creature.MaxHp == (asc == 0 ? 112 : 121) &&
-                       mockery.Creature.MaxHp == (asc == 0 ? 99 : 108) &&
-                       rawHpSum == (asc == 0 ? 414 : 450),
-                    $"Act 2 Boss raw HP sum should be 414(A0)/450(A20), got {rawHpSum}.");
+                Assert(wrath.Creature.MaxHp == (asc == 0 ? 94 : 101) &&
+                       lament.Creature.MaxHp == (asc == 0 ? 98 : 106) &&
+                       bastion.Creature.MaxHp == (asc == 0 ? 106 : 114) &&
+                       mockery.Creature.MaxHp == (asc == 0 ? 94 : 101) &&
+                       rawHpSum == (asc == 0 ? 392 : 422),
+                    $"Act 2 Boss raw HP sum should be 392(A0)/422(A20), got {rawHpSum}.");
             }
             Assert(wrath.IsActiveFace && !lament.IsActiveFace && !bastion.IsActiveFace && !mockery.IsActiveFace,
                 "At most one stone face is active.");
@@ -128,24 +128,24 @@ public partial class DepthsProbeNode
             foreach (var p in b.Players)
                 ClearCreatureBlock(p.Creature);
             await RunTowerEnemyRoundAsync(b);
-            Assert(wrath.Creature.GetPower<StrengthPower>()?.Amount == 2 &&
-                   lament.Creature.GetPower<StrengthPower>()?.Amount == 2 &&
-                   bastion.Creature.GetPower<StrengthPower>()?.Amount == 2 &&
-                   mockery.Creature.GetPower<StrengthPower>()?.Amount == 2,
-                "Unblocked Wrath attack grants +2 Strength to ALL 4 living faces.");
+            Assert(wrath.Creature.GetPower<StrengthPower>()?.Amount == 1 &&
+                   lament.Creature.GetPower<StrengthPower>()?.Amount == 1 &&
+                   bastion.Creature.GetPower<StrengthPower>()?.Amount == 1 &&
+                   mockery.Creature.GetPower<StrengthPower>()?.Amount == 1,
+                "Unblocked Wrath attack grants +1 Strength to ALL 4 living faces.");
             Assert(ctrl.ActiveFace == lament && ctrl.StayTurnIndex == 0 && lament.NextMove.Id == "WEATHERED_WAIL_MOVE",
                 "After 2 turns, tower rotates 90° from Wrath to Lament.");
 
-            // Round 3-4: Lament adds 2 ThingsLamentTear to Draw + 2 to Hand + Weak; holding Tears at Turn End grants permanent +1 Lamentation stack per card.
+            // Round 3-4: Lament adds 2 ThingsLamentTear to Draw + 1 to Hand + Weak; holding Tears at Turn End grants permanent +1 Lamentation stack per card.
             int drawTearsBefore = PileType.Draw.GetPile(b.Players[0]).Cards.Count(c => c is ThingsLamentTear);
             int handTearsBefore = PileType.Hand.GetPile(b.Players[0]).Cards.Count(c => c is ThingsLamentTear);
             await RunTowerEnemyRoundAsync(b);
             int drawTearsAfter = PileType.Draw.GetPile(b.Players[0]).Cards.Count(c => c is ThingsLamentTear);
             int handTearsAfter = PileType.Hand.GetPile(b.Players[0]).Cards.Count(c => c is ThingsLamentTear);
             Assert(drawTearsAfter - drawTearsBefore == 2 &&
-                   handTearsAfter - handTearsBefore == 2 &&
+                   handTearsAfter - handTearsBefore == 1 &&
                    b.Players[0].Creature.HasPower<WeakPower>(),
-                "Lament Weathered Wail adds 2 Lament Tears to Draw, 2 to Hand, and applies Weak.");
+                "Lament Weathered Wail adds 2 Lament Tears to Draw, 1 to Hand, and applies Weak.");
             Assert(ctrl.ActiveFace == lament && lament.NextMove.Id == "BLOOD_RAIN_MOVE", "Lament Turn 2 rolls Blood Rain.");
 
             b.State.CurrentSide = CombatSide.Player;
@@ -157,8 +157,9 @@ public partial class DepthsProbeNode
                    !b.Players[0].Creature.HasPower<ThingsLamentSorrowPower>(),
                 "Playing a Lament Tear exhausts it cleanly with 0 Lamentation applied.");
 
-            var extraHandTear = b.State.CreateCard<ThingsLamentTear>(b.Players[0]);
-            await CardPileCmd.AddGeneratedCardToCombat(extraHandTear, PileType.Hand, null);
+            var extraHandTear1 = b.State.CreateCard<ThingsLamentTear>(b.Players[0]);
+            var extraHandTear2 = b.State.CreateCard<ThingsLamentTear>(b.Players[0]);
+            await CardPileCmd.AddGeneratedCardsToCombat([extraHandTear1, extraHandTear2], PileType.Hand, b.Players[0]);
             int p0HpBeforeTurnEnd = b.Players[0].Creature.CurrentHp;
             int lamentStrBeforeTears = lament.Creature.GetPower<StrengthPower>()?.Amount ?? 0;
             foreach (var tear in PileType.Hand.GetPile(b.Players[0]).Cards.OfType<ThingsLamentTear>().ToArray())
@@ -202,7 +203,7 @@ public partial class DepthsProbeNode
 
             // Round 5-6: Bastion enters bolted with EntrySealBlock, retains Block, unbolts on Block break!
             int expectedEntryBlock = players == 1 ? bastion.EntrySealBlock : (int)(bastion.EntrySealBlock * players * 1.2m);
-            Assert(bastion.IsBolted && bastion.EntrySealBlock == (asc == 0 ? 14 : 18) && bastion.Creature.Block == expectedEntryBlock,
+            Assert(bastion.IsBolted && bastion.EntrySealBlock == (asc == 0 ? 12 : 15) && bastion.Creature.Block == expectedEntryBlock,
                 $"Bastion enters center bolted with EntrySealBlock {expectedEntryBlock} ({players}p, A{asc}, got {bastion.Creature.Block}).");
             ClearCreatureBlock(b.Players[0].Creature);
             int bastionStrBeforePress = bastion.Creature.GetPower<StrengthPower>()?.Amount ?? 0;
@@ -213,11 +214,11 @@ public partial class DepthsProbeNode
                 $"Bastion attack gains both shared Strength ({bastionStrBeforePress}) and Lamentation (+3) bonus damage (dealt {hpBeforeBastionPress - b.Players[0].Creature.CurrentHp}, expected {expectedBastionPressDamage}).");
             Assert(ctrl.ActiveFace == bastion && bastion.NextMove.Id == "COLOSSUS_DROP_MOVE",
                 "Bastion Turn 2 rolls Colossus Drop.");
-            Assert(bastion.ColossusDropDamage == (asc == 0 ? 21 : 24), "Bolted Colossus Drop uses full damage 21(24).");
+            Assert(bastion.ColossusDropDamage == (asc == 0 ? 19 : 22), "Bolted Colossus Drop uses full damage 19(22).");
             await CreatureCmd.Damage(Choice, bastion.Creature, bastion.Creature.Block + 5, ValueProp.Move, b.Players[0].Creature);
             Assert(!bastion.IsBolted && bastion.Creature.GetPower<VulnerablePower>()?.Amount == 2 &&
-                   bastion.ColossusDropDamage == (asc == 0 ? 12 : 14),
-                "Breaking Bastion Block triggers Unbolted (+2 Vulnerable and reduced Colossus Drop damage 12(14)).");
+                   bastion.ColossusDropDamage == (asc == 0 ? 11 : 13),
+                "Breaking Bastion Block triggers Unbolted (+2 Vulnerable and reduced Colossus Drop damage 11(13)).");
             string unboltedTip = bastion.Creature.GetPower<ThingsBastionSealPower>()!.HoverTips.OfType<MegaCrit.Sts2.Core.HoverTips.HoverTip>().First().Description;
             Assert(unboltedTip.Contains($"[blue]{bastion.EntrySealBlock}[/blue]") || unboltedTip.Contains($"[blue]{expectedEntryBlock}[/blue]"),
                 $"Bastion unbolted tooltip should reflect {bastion.EntrySealBlock} (or scaled {expectedEntryBlock}) EntrySealBlock: {unboltedTip}");
@@ -285,7 +286,7 @@ public partial class DepthsProbeNode
                 "After Turn 8 Climax, tower wraps back to Wrath for the next cycle.");
             DeactivateSyntheticCombat();
 
-            // 2) Mid-turn shatter -> emergency whip-rotate + 1-turn Stun + Shatter Enrage -> Post-break Rotational 2-Hit Combo (+Combo Strength) -> Final Stand (+Final Stand Strength)!
+            // 2) Mid-turn shatter -> emergency whip-rotate + 1-turn Stun + Shatter Enrage -> Post-break Rotational 2-Hit Combo (no extra Combo Strength, no Bastion double-Block) -> Final Stand (+Final Stand Strength)!
             b = await TowerBattle(players, asc, $"tower-combo-{players}-{asc}");
             wrath = b.Monster<ThingsHumanFaceTowerWrath>();
             lament = b.Monster<ThingsHumanFaceTowerLament>();
@@ -293,8 +294,7 @@ public partial class DepthsProbeNode
             mockery = b.Monster<ThingsHumanFaceTowerMockery>();
             ctrl = wrath.Controller!;
 
-            int expectedShatterGain = asc == 0 ? 2 : 3;
-            int expectedComboGain = asc == 0 ? 1 : 2;
+            int expectedShatterGain = asc == 0 ? 1 : 2;
             int expectedFinalStandGain = asc == 0 ? 2 : 3;
 
             // Shatter Wrath on Player Turn -> Lament emergency-rotates in STUNNED, and all 3 surviving faces gain Shatter Strength!
@@ -317,10 +317,10 @@ public partial class DepthsProbeNode
             await RunTowerEnemyRoundAsync(b); // Lament Turn 1 -> Turn 2 should now be COMBO_ROTATE_MOVE!
             Assert(ctrl.ActiveFace == lament && ctrl.StayTurnIndex == 1 && lament.NextMove.Id == "COMBO_ROTATE_MOVE",
                 "Once 1 face is defeated, remaining faces roll COMBO_ROTATE_MOVE on Turn 2.");
-            Assert(lament.NextMove.Intents.Count == 3 &&
-                   lament.NextMove.Intents[1] is NextFaceComboAttackIntent &&
-                   lament.NextMove.Intents[2] is BuffIntent,
-                "COMBO_ROTATE_MOVE exposes dual attack intents (including NextFaceComboAttackIntent) plus BuffIntent.");
+            Assert(lament.NextMove.Intents.Count == 2 &&
+                   lament.NextMove.Intents[0] is SingleAttackIntent &&
+                   lament.NextMove.Intents[1] is NextFaceComboAttackIntent,
+                "COMBO_ROTATE_MOVE exposes dual attack intents (Starter + NextFaceComboAttackIntent) with no extra BuffIntent.");
 
             // Clear player Block before combo damage check.
             foreach (var p in b.Players) ClearCreatureBlock(p.Creature);
@@ -328,14 +328,17 @@ public partial class DepthsProbeNode
             int bastionStrBeforeCombo = bastion.Creature.GetPower<StrengthPower>()?.Amount ?? 0;
             int mockeryStrBeforeCombo = mockery.Creature.GetPower<StrengthPower>()?.Amount ?? 0;
             int hpBeforeCombo = b.Players[0].Creature.CurrentHp;
-            await RunTowerEnemyRoundAsync(b); // Lament strikes -> whip-rotates to Bastion -> Bastion follows up -> +Combo Strength to all living faces!
+            await RunTowerEnemyRoundAsync(b); // Lament strikes -> whip-rotates to Bastion (EntrySealBlock only, no double Block!) -> Bastion follows up (0 extra Combo Strength).
             int expectedComboTotal = (lament.ComboStarterDamage + lamentStrBeforeCombo) + (bastion.ComboFollowUpDamage + bastionStrBeforeCombo);
             Assert(hpBeforeCombo - b.Players[0].Creature.CurrentHp == expectedComboTotal,
                 $"Rotational 2-hit combo dealt {hpBeforeCombo - b.Players[0].Creature.CurrentHp}, expected {expectedComboTotal}.");
-            Assert(lament.Creature.GetPower<StrengthPower>()?.Amount == lamentStrBeforeCombo + expectedComboGain &&
-                   bastion.Creature.GetPower<StrengthPower>()?.Amount == bastionStrBeforeCombo + expectedComboGain &&
-                   mockery.Creature.GetPower<StrengthPower>()?.Amount == mockeryStrBeforeCombo + expectedComboGain,
-                $"Rotational 2-hit combo grants +{expectedComboGain} Strength to all 3 living faces.");
+            Assert(lament.Creature.GetPower<StrengthPower>()?.Amount == lamentStrBeforeCombo &&
+                   bastion.Creature.GetPower<StrengthPower>()?.Amount == bastionStrBeforeCombo &&
+                   mockery.Creature.GetPower<StrengthPower>()?.Amount == mockeryStrBeforeCombo,
+                "Rotational 2-hit combo grants 0 extra Strength to living faces (no early-kill double-scaling).");
+            int expectedBastionComboEntryBlock = players == 1 ? bastion.EntrySealBlock : (int)(bastion.EntrySealBlock * players * 1.2m);
+            Assert(bastion.Creature.Block == expectedBastionComboEntryBlock,
+                $"Bastion combo-entry must grant only EntrySealBlock ({expectedBastionComboEntryBlock}), not double-stacked BulwarkPressBlock (got {bastion.Creature.Block}).");
             Assert(ctrl.ActiveFace == bastion && ctrl.StayTurnIndex == 0 && bastion.NextMove.Id == "BULWARK_PRESS_MOVE",
                 "After combo follow-up, Bastion stays centered for its Turn 1 move.");
 
@@ -443,22 +446,144 @@ public partial class DepthsProbeNode
                 $"Lament Tear card description should show 1 Lamentation: {tearDesc}");
             Assert(mockeryTip.Contains($"[blue]{(asc == 0 ? 4 : 5)}[/blue]") &&
                    mockeryTip.Contains("[blue]1[/blue]") &&
+                   mockeryTip.Contains("[blue]2[/blue]") &&
                    !mockeryTip.Contains("临时") &&
                    !mockeryTip.Contains("temporary", StringComparison.OrdinalIgnoreCase),
-                $"Mockery tooltip should reflect {(asc == 0 ? 4 : 5)} Block and 1 permanent Strength: {mockeryTip}");
-            Assert(canonicalSealDesc.Contains("[blue]14[/blue]"),
-                $"Canonical Bastion Seal description should reflect 14 EntrySealBlock: {canonicalSealDesc}");
+                $"Mockery tooltip should reflect {(asc == 0 ? 4 : 5)} Block, 1 permanent Strength, and 2/turn cap: {mockeryTip}");
+            Assert(canonicalSealDesc.Contains("[blue]12[/blue]"),
+                $"Canonical Bastion Seal description should reflect 12 EntrySealBlock: {canonicalSealDesc}");
 
             int hpStart = b.Players[0].Creature.CurrentHp;
             for (int t = 0; t < 8; t++)
                 await RunTowerEnemyRoundAsync(b);
             int total8TurnDamage = hpStart - b.Players[0].Creature.CurrentHp;
-            int expected8Turn = asc == 0 ? 161 : 180;
+            int expected8Turn = asc == 0 ? 136 : 155;
             Assert(total8TurnDamage == expected8Turn,
                 $"Human-Faced Tower 8-turn unmitigated damage at A{asc} was {total8TurnDamage}, expected {expected8Turn}.");
             DeactivateSyntheticCombat();
         }
 
-        GD.Print("PASS Human-Faced Tower rules: A0/A20, 1p/4p, Act 2 Boss 414/450 HP & 161/180 8-turn budget, shared tower Strength/Lamentation, Turn-8 incoming-face Block, shatter enrage, combo scaling, and Final Stand escalation.");
+        // 4) Regression A (F2 report 27953c5f): ThingsSurrender on Turn 4 Lament must NEVER cause hidden off-center Lament to ghost-attack alongside Bastion on Turn 5!
+        {
+            var b = await TowerBattle(2, 20, "tower-surrender-ghost-fix");
+            var lament = b.Monster<ThingsHumanFaceTowerLament>();
+            var bastion = b.Monster<ThingsHumanFaceTowerBastion>();
+            var ctrl = lament.Controller!;
+
+            await RunTowerEnemyRoundAsync(b); // T1 Wrath
+            await RunTowerEnemyRoundAsync(b); // T2 Wrath -> rotates to Lament
+            await RunTowerEnemyRoundAsync(b); // T3 Lament Wail
+            Assert(ctrl.ActiveFace == lament && lament.NextMove.Id == "BLOOD_RAIN_MOVE",
+                "Lament enters Turn 4 intending BLOOD_RAIN_MOVE.");
+
+            b.State.CurrentSide = CombatSide.Player;
+            var surrender = b.State.CreateCard<ThingsSurrender>(b.Players[0]);
+            await CardPileCmd.AddGeneratedCardToCombat(surrender, PileType.Hand, null);
+            await CardCmd.AutoPlay(Choice, surrender, lament.Creature, skipCardPileVisuals: true);
+            Assert(lament.NextMove.Id == "DEBUFF_WEAK", "ThingsSurrender overrides Lament intent to DEBUFF_WEAK.");
+
+            await RunTowerEnemyRoundAsync(b); // T4 Lament plays DEBUFF_WEAK -> rotates to Bastion!
+            Assert(ctrl.ActiveFace == bastion && !lament.IsActiveFace && lament.NextMove.Id == "HIDDEN_MOVE",
+                $"After Surrender + rotation, hidden Lament must roll HIDDEN_MOVE, got {lament.NextMove.Id}.");
+
+            foreach (var p in b.Players) ClearCreatureBlock(p.Creature);
+            int bastionStr = bastion.Creature.GetPower<StrengthPower>()?.Amount ?? 0;
+            int expectedT5Damage = bastion.BulwarkPressDamage + bastionStr;
+            int p0HpBeforeT5 = b.Players[0].Creature.CurrentHp;
+            int p1HpBeforeT5 = b.Players[1].Creature.CurrentHp;
+            await RunTowerEnemyRoundAsync(b); // T5: ONLY Bastion attacks!
+            Assert(p0HpBeforeT5 - b.Players[0].Creature.CurrentHp == expectedT5Damage &&
+                   p1HpBeforeT5 - b.Players[1].Creature.CurrentHp == expectedT5Damage,
+                $"T5 damage must match Bastion Bulwark Press ({expectedT5Damage}) with zero ghost Blood Rain from hidden Lament (got p0={p0HpBeforeT5 - b.Players[0].Creature.CurrentHp}, p1={p1HpBeforeT5 - b.Players[1].Creature.CurrentHp}).");
+            DeactivateSyntheticCombat();
+        }
+
+        // 5) Regression B (4P Mockery per-round Strength cap = 2): 4 players repeating same card type in 1 turn must cap at +2 Strength across all faces.
+        {
+            var b = await TowerBattle(4, 20, "tower-mockery-4p-cap");
+            var wrath = b.Monster<ThingsHumanFaceTowerWrath>();
+            var mockery = b.Monster<ThingsHumanFaceTowerMockery>();
+            var ctrl = wrath.Controller!;
+
+            await ctrl.ForceRotateToForTestAsync(mockery);
+            b.State.CurrentSide = CombatSide.Player;
+            int baseStr = mockery.Creature.GetPower<StrengthPower>()?.Amount ?? 0;
+            foreach (var p in b.Players)
+            {
+                var s1 = b.State.CreateCard<StrikeIronclad>(p);
+                var s2 = b.State.CreateCard<StrikeIronclad>(p);
+                await CardPileCmd.AddGeneratedCardsToCombat([s1, s2], PileType.Hand, p);
+                await CardCmd.AutoPlay(Choice, s1, mockery.Creature, skipCardPileVisuals: true);
+                await CardCmd.AutoPlay(Choice, s2, mockery.Creature, skipCardPileVisuals: true);
+            }
+            int gainedMockeryStr = (mockery.Creature.GetPower<StrengthPower>()?.Amount ?? 0) - baseStr;
+            int gainedWrathStr = (wrath.Creature.GetPower<StrengthPower>()?.Amount ?? 0) - baseStr;
+            Assert(gainedMockeryStr == 2 && gainedWrathStr == 2,
+                $"4P Mockery Echo must cap at +2 Strength per round for all living faces (got Mockery={gainedMockeryStr}, Wrath={gainedWrathStr}).");
+            DeactivateSyntheticCombat();
+        }
+
+        // 6) Regression C (Osty absorption): Necrobinder Osty absorbing Wrath's unblocked hit must NOT trigger Wrathful Glare Strength.
+        {
+            var b = await TowerBattle(1, 20, "tower-osty-wrath-glare");
+            var wrath = b.Monster<ThingsHumanFaceTowerWrath>();
+            var lament = b.Monster<ThingsHumanFaceTowerLament>();
+            var pet = b.State.CreateCreature(ModelDb.Monster<MegaCrit.Sts2.Core.Models.Monsters.Osty>().ToMutable(), CombatSide.Player, null);
+            pet.PetOwner = b.Players[0];
+            b.State.AddCreature(pet);
+            pet.SetMaxHpInternal(100);
+            pet.SetCurrentHpInternal(100);
+            await PowerCmd.Apply<DieForYouPower>(Choice, pet, 1, pet, null);
+
+            ClearCreatureBlock(b.Players[0].Creature);
+            int p0HpBefore = b.Players[0].Creature.CurrentHp;
+            await RunTowerEnemyRoundAsync(b); // Wrath Heavy Mallet (16) redirected into Osty!
+            Assert(b.Players[0].Creature.CurrentHp == p0HpBefore && pet.CurrentHp == 100 - wrath.HeavyMalletDamage,
+                $"Osty should absorb Wrath Heavy Mallet ({wrath.HeavyMalletDamage}), got playerLoss={p0HpBefore - b.Players[0].Creature.CurrentHp}, ostyHp={pet.CurrentHp}.");
+            Assert((wrath.Creature.GetPower<StrengthPower>()?.Amount ?? 0) == 0 &&
+                   (lament.Creature.GetPower<StrengthPower>()?.Amount ?? 0) == 0,
+                "Osty absorbing Wrath damage must NOT trigger Wrathful Glare Strength.");
+            DeactivateSyntheticCombat();
+        }
+
+        // 7) Regression D (Wrath Combo Intent Fidelity): Wrath Combo Starter drawing blood must defer +1 Strength until AFTER NextFace follow-up so actual combo damage matches displayed intents exactly.
+        {
+            var b = await TowerBattle(1, 20, "tower-wrath-combo-intent");
+            var wrath = b.Monster<ThingsHumanFaceTowerWrath>();
+            var lament = b.Monster<ThingsHumanFaceTowerLament>();
+            var mockery = b.Monster<ThingsHumanFaceTowerMockery>();
+            var ctrl = wrath.Controller!;
+
+            // Kill Mockery off-center? No, rotate to Mockery, shatter Mockery -> Wrath rotates in stunned (3 living).
+            await ctrl.ForceRotateToForTestAsync(mockery);
+            b.State.CurrentSide = CombatSide.Player;
+            await CreatureCmd.Damage(Choice, mockery.Creature, 99999, ValueProp.Unpowered, b.Players[0].Creature);
+            Assert(ctrl.LivingCount == 3 && ctrl.ActiveFace == wrath && wrath.NextMove.Id == "STUNNED",
+                "Shattering Mockery rotates Wrath in stunned with 3 faces alive.");
+            await RunTowerEnemyRoundAsync(b); // Stun recovery -> Wrath T1
+            await CreatureCmd.GainBlock(b.Players[0].Creature, 999, ValueProp.Unpowered, null);
+            await RunTowerEnemyRoundAsync(b); // Wrath T1 blocked (0 Wrath Str) -> T2 rolls COMBO_ROTATE_MOVE!
+            Assert(ctrl.ActiveFace == wrath && wrath.NextMove.Id == "COMBO_ROTATE_MOVE",
+                "Wrath T2 with 3 faces alive rolls COMBO_ROTATE_MOVE into Lament.");
+
+            int starterPreview = wrath.NextMove.Intents.OfType<SingleAttackIntent>().Single()
+                .GetTotalDamage([b.Players[0].Creature], wrath.Creature);
+            int followUpPreview = wrath.NextMove.Intents.OfType<NextFaceComboAttackIntent>().Single()
+                .GetTotalDamage([b.Players[0].Creature], wrath.Creature);
+            int strBeforeCombo = wrath.Creature.GetPower<StrengthPower>()?.Amount ?? 0;
+
+            ClearCreatureBlock(b.Players[0].Creature);
+            int hpBeforeWrathCombo = b.Players[0].Creature.CurrentHp;
+            await RunTowerEnemyRoundAsync(b); // Wrath starter breaks HP -> deferred +1 Str -> Lament follows up at exact previewed dmg -> +1 Str applied after combo!
+            int actualComboLoss = hpBeforeWrathCombo - b.Players[0].Creature.CurrentHp;
+            Assert(actualComboLoss == starterPreview + followUpPreview,
+                $"Wrath->Lament combo actual damage ({actualComboLoss}) must match previewed intents exactly ({starterPreview} + {followUpPreview} = {starterPreview + followUpPreview}).");
+            Assert((wrath.Creature.GetPower<StrengthPower>()?.Amount ?? 0) == strBeforeCombo + 1 &&
+                   (lament.Creature.GetPower<StrengthPower>()?.Amount ?? 0) == strBeforeCombo + 1,
+                "Wrathful Glare +1 Strength still applies to all living faces right after the combo finishes.");
+            DeactivateSyntheticCombat();
+        }
+
+        GD.Print("PASS Human-Faced Tower rules: A0/A20, 1p/4p, Act 2 Boss 392/422 HP & 136/155 8-turn budget, balanced shared Strength/Lamentation, Surrender ghost-attack fix, 4p Mockery +2/turn cap, Osty WrathGlare guard, Wrath combo intent fidelity, and Bastion single EntrySealBlock.");
     }
 }

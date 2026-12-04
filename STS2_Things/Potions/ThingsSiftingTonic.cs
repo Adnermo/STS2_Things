@@ -1,16 +1,20 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.CardSelection;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.CardPools;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
@@ -31,6 +35,28 @@ public sealed class ThingsSiftingTonic : ThingsPotionModel
 
     public override TargetType TargetType => TargetType.AnyPlayer;
 
+    public override bool PassesCustomUsabilityCheck
+    {
+        get
+        {
+            if (!IsMutable)
+                return true;
+
+            Player? owner = Owner;
+            if (owner is null)
+                return true;
+
+            // In multiplayer the potion can be thrown at an ally whose Hand may hold Status/Curse cards.
+            if (owner.RunState?.Players.Count > 1)
+                return true;
+
+            if (!CombatManager.Instance.IsInProgress || owner.PlayerCombatState is null)
+                return false;
+
+            return PileType.Hand.GetPile(owner).Cards.Any(IsEligibleStatusOrCurse);
+        }
+    }
+
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new CardsVar(3),
@@ -42,6 +68,38 @@ public sealed class ThingsSiftingTonic : ThingsPotionModel
         HoverTipFactory.FromKeyword(CardKeyword.Exhaust),
         HoverTipFactory.Static(StaticHoverTip.Block),
     ];
+
+    /// <summary>
+    /// Matches canonical Status/Curse cards as well as third-party modded cards that identify as
+    /// Status/Curse via <see cref="CardModel.Rarity"/> or Status/Curse card pools even when
+    /// <see cref="CardModel.Type"/> was left as another value.
+    /// </summary>
+    public static bool IsEligibleStatusOrCurse(CardModel? card)
+    {
+        if (card is null)
+            return false;
+
+        if (card.Type is CardType.Status or CardType.Curse)
+            return true;
+
+        if (card.Rarity is CardRarity.Status or CardRarity.Curse)
+            return true;
+
+        if (ModelDb.CardPool<StatusCardPool>().AllCardIds.Contains(card.Id) ||
+            ModelDb.CardPool<CurseCardPool>().AllCardIds.Contains(card.Id))
+        {
+            return true;
+        }
+
+        try
+        {
+            return card.VisualCardPool is StatusCardPool or CurseCardPool;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     protected override async Task OnUse(PlayerChoiceContext choiceContext, Creature? target)
     {
@@ -55,26 +113,27 @@ public sealed class ThingsSiftingTonic : ThingsPotionModel
             choiceContext,
             targetPlayer,
             prefs,
-            static card => card.Type is CardType.Status or CardType.Curse,
+            IsEligibleStatusOrCurse,
             this)).ToList();
 
-        int exhaustedCount = 0;
         foreach (CardModel card in selected)
         {
+            if (CombatManager.Instance.IsOverOrEnding || !target.IsAlive)
+                break;
+
             if (card.Pile?.Type != PileType.Hand)
                 continue;
 
-            if (await CardCmd.Exhaust(choiceContext, card) is { success: true })
-                exhaustedCount++;
-        }
+            CardPileAddResult? result = await CardCmd.Exhaust(choiceContext, card);
+            bool exhausted = result is { success: true }
+                || card.Pile?.Type == PileType.Exhaust
+                || card.HasBeenRemovedFromState
+                || card.Pile?.Type != PileType.Hand;
 
-        if (exhaustedCount > 0 && target.IsAlive)
-        {
-            await CreatureCmd.GainBlock(
-                target,
-                exhaustedCount * DynamicVars.Block.BaseValue,
-                DynamicVars.Block.Props,
-                null);
+            if (exhausted && target.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+            {
+                await CreatureCmd.GainBlock(target, DynamicVars.Block, null);
+            }
         }
     }
 }

@@ -562,6 +562,191 @@ public partial class DepthsProbeNode
             }
         });
 
+        // 11) Human Face Tower: live Spine background + NImpaledArrowVfx across all 4 faces (Wrath/Lament/Bastion/Mockery)
+        // must keep isotropic arrow scale (zero 4.17x horizontal stretch on F1..F3) and render cleanly.
+        await RunCase("HumanFaceTower.AllFourFacesIsotropicArrowsAndPreview", async () =>
+        {
+            var extStatus = GDExtensionManager.LoadExtension(Path.Combine(_root, "addons/spine/spine_godot_extension.gdextension"));
+            Assert(extStatus is GDExtensionManager.LoadStatus.Ok or GDExtensionManager.LoadStatus.AlreadyLoaded, "Spine extension loaded.");
+            Type? atlasType = typeof(ModelDb).Assembly.GetType("MegaCrit.Sts2.Core.Assets.AtlasResourceLoader");
+            ResourceFormatLoader? atlas = atlasType == null ? null : (ResourceFormatLoader)Activator.CreateInstance(atlasType)!;
+            if (atlas != null) ResourceLoader.AddResourceFormatLoader(atlas, true);
+
+            var b = await CreateFoolBattle(ModelDb.Encounter<ThingsHumanFaceTowerBossEncounter>(), "fool-tower-scale");
+            Player fool = b.Players[0];
+            ArrowCmd.GainArrowSlot(fool); // 2 arrows so we test both 0 deg and -20 deg multi-arrow scatter.
+            ThingsHumanFaceTowerFace[] faces =
+            [
+                b.Monster<ThingsHumanFaceTowerWrath>(),
+                b.Monster<ThingsHumanFaceTowerLament>(),
+                b.Monster<ThingsHumanFaceTowerBastion>(),
+                b.Monster<ThingsHumanFaceTowerMockery>(),
+            ];
+
+            var roomHarmony = new Harmony($"DepthsProbe.TowerArrowScale.{Guid.NewGuid():N}");
+            roomHarmony.Patch(
+                AccessTools.Method(typeof(CombatStateTracker), "NotifyCombatStateChanged"),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(SkipTestUiGuard)));
+            roomHarmony.Patch(
+                AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation"),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(SkipTestUiGuard)));
+            roomHarmony.Patch(
+                AccessTools.Method(typeof(NPowerContainer), "Add"),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(SkipTestUiGuard)));
+
+            var view = new SubViewport
+            {
+                Size = new Vector2I(1280, 720),
+                Disable3D = true,
+                TransparentBg = false,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            };
+            var stageRoot = new Control { Size = new Vector2(1280, 720) };
+            view.AddChild(stageRoot);
+            AddChild(view);
+
+            var bgRoot = GD.Load<PackedScene>(
+                "res://scenes/backgrounds/things_human_face_tower_boss_encounter/things_human_face_tower_boss_encounter_background.tscn")
+                .Instantiate<Control>();
+            stageRoot.AddChild(bgRoot);
+            var bg = bgRoot.GetNode<STS2_Things.Visuals.NHumanFaceTowerBossBackground>("%HumanFaceTowerRig");
+
+            var dummyRoom = new NCombatRoom();
+            var nodesList = (List<NCreature>)typeof(NCombatRoom).GetField("_creatureNodes", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(dummyRoom)!;
+            var faceNodes = new List<NCreature>();
+            foreach (ThingsHumanFaceTowerFace face in faces)
+            {
+                var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
+                typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, face.Creature);
+                typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, face.CreateVisuals());
+                stageRoot.AddChild(node);
+                nodesList.Add(node);
+                faceNodes.Add(node);
+            }
+
+            _foolArrowProbeRoom = dummyRoom;
+            roomHarmony.Patch(
+                AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+                prefix: new HarmonyMethod(typeof(DepthsProbeNode), nameof(FoolArrowRoomGetter)));
+
+            try
+            {
+                for (int i = 0; i < 6; i++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                bool headless = string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase);
+                float? wrathBaselineX = null;
+                for (int slot = 0; slot < faces.Length; slot++)
+                {
+                    ThingsHumanFaceTowerFace face = faces[slot];
+                    NCreature faceNode = faceNodes[slot];
+                    bg.SetActiveSlotImmediate(slot, face.IdleAnimationName);
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    if (!headless)
+                        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+                    var mountedVfx = new List<MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx>();
+                    try
+                    {
+                        var ctrl = faces[0].Controller!;
+                        if (ctrl.ActiveFace != face)
+                            await ctrl.ForceRotateToForTestAsync(face, comboWhip: true);
+                        bg.SetActiveSlotImmediate(slot, face.IdleAnimationName);
+                        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                        if (!headless)
+                            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+                        // Arrow #0 (0 deg horizontal — exact angle from user's bug report) + Arrow #1 (-20 deg angled scatter).
+                        for (int arrowIdx = 0; arrowIdx < 2; arrowIdx++)
+                        {
+                            if (arrowIdx == 1)
+                            {
+                                var shot = b.State.CreateCard<FoolishShot>(fool);
+                                await CardPileCmd.AddGeneratedCardToCombat(shot, PileType.Hand, null);
+                                await CardCmd.AutoPlay(Choice, shot, face.Creature, skipCardPileVisuals: true);
+                            }
+
+                            var vfx = GD.Load<PackedScene>("res://scenes/vfx/impaled_arrow_vfx.tscn")
+                                .Instantiate<MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx>();
+                            typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx)
+                                .GetField("_creature", BindingFlags.NonPublic | BindingFlags.Instance)!
+                                .SetValue(vfx, face.Creature);
+                            typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx)
+                                .GetField("_arrowSlot", BindingFlags.NonPublic | BindingFlags.Instance)!
+                                .SetValue(vfx, fool.PlayerCombatState!.Arrows[arrowIdx]);
+                            faceNode.Visuals.AddChild(vfx);
+                            mountedVfx.Add(vfx);
+                        }
+
+                        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                        if (!headless)
+                            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+                        for (int arrowIdx = 0; arrowIdx < mountedVfx.Count; arrowIdx++)
+                        {
+                            var vfx = mountedVfx[arrowIdx];
+                            Node2D? frontSlot = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._frontSlotNode).As<Node2D>();
+                            Node2D? backSlot = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._backSlotNode).As<Node2D>();
+                            Assert(frontSlot != null && backSlot != null &&
+                                   frontSlot.GetClass() == "SpineSlotNode" && backSlot.GetClass() == "SpineSlotNode",
+                                $"HumanFaceTower slot {slot} arrow #{arrowIdx} must mount native SpineSlotNodes, got front={frontSlot?.GetClass()}, back={backSlot?.GetClass()}.");
+
+                            Node2D? frontArrowVis = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._frontArrowVisual).As<Node2D>();
+                            Node2D? backArrowVis = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._backArrowVisual).As<Node2D>();
+                            Assert(frontArrowVis != null && backArrowVis != null, $"Missing arrow visuals on HumanFaceTower slot {slot}.");
+
+                            foreach (var (label, vis) in new[] { ("front", frontArrowVis!), ("back", backArrowVis!) })
+                            {
+                                Vector2 gs = vis.GlobalScale;
+                                float ax = MathF.Abs(gs.X);
+                                float ay = MathF.Abs(gs.Y);
+                                float aspect = MathF.Max(ax, ay) / MathF.Max(0.001f, MathF.Min(ax, ay));
+                                Assert(aspect < 1.05f,
+                                    $"HumanFaceTower slot {slot} ({face.GetType().Name}) {label} arrow #{arrowIdx} must be isotropic, got GlobalScale={gs} (aspect={aspect:F3}).");
+                                if (slot == 0 && arrowIdx == 0 && label == "front")
+                                    wrathBaselineX = ax;
+                                else if (wrathBaselineX.HasValue)
+                                {
+                                    float ratioToWrath = ax / MathF.Max(0.001f, wrathBaselineX.Value);
+                                    Assert(ratioToWrath >= 0.75f && ratioToWrath <= 1.35f,
+                                        $"HumanFaceTower slot {slot} ({face.GetType().Name}) {label} arrow #{arrowIdx} scaleX={ax:F3} diverged from Wrath baseline {wrathBaselineX.Value:F3} (ratio={ratioToWrath:F2}).");
+                                }
+                            }
+                            if (arrowIdx == 0)
+                                GD.Print($"    [TowerArrow] slot={slot} ({face.GetType().Name}) frontGlobalScale={frontArrowVis!.GlobalScale}, backGlobalScale={backArrowVis!.GlobalScale}");
+                        }
+
+                        if (!headless)
+                        {
+                            using Image capture = view.GetTexture().GetImage();
+                            string shotPath = Path.Combine(_output, $"human-face-tower-arrow-face{slot}.png");
+                            Assert(capture.SavePng(shotPath) == Error.Ok, $"Saved HumanFaceTower arrow capture: {shotPath}");
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var vfx in mountedVfx)
+                        {
+                            Node2D? fs = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._frontSlotNode).As<Node2D>();
+                            Node2D? bs = vfx.Get(MegaCrit.Sts2.Core.Nodes.Vfx.NImpaledArrowVfx.PropertyName._backSlotNode).As<Node2D>();
+                            if (fs != null && GodotObject.IsInstanceValid(fs)) fs.Free();
+                            if (bs != null && GodotObject.IsInstanceValid(bs)) bs.Free();
+                            if (GodotObject.IsInstanceValid(vfx)) vfx.Free();
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _foolArrowProbeRoom = null;
+                roomHarmony.UnpatchAll(roomHarmony.Id);
+                if (GodotObject.IsInstanceValid(view)) view.Free();
+                if (GodotObject.IsInstanceValid(dummyRoom)) dummyRoom.Free();
+                if (atlas != null) ResourceLoader.RemoveResourceFormatLoader(atlas);
+            }
+        });
+
         Assert(failures.Count == 0, $"Fool arrow regression failures ({failures.Count}):\n" + string.Join("\n", failures));
 #endif
     }

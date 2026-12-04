@@ -1,0 +1,23 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NJourneyCorridorBackground.cs" id="1_script"]
+
+[node name="ThingsEclipseDevourerEncounterBackground" type="Control"]
+layout_mode = 3
+anchors_preset = 0
+mouse_filter = 2
+script = ExtResource("1_script")
+InitialMood = 0
+RandomizeMoodOnReady = false
+AutoCycleMoods = false
+EnableCelestialCycle = false
+
+[node name="Layer_00" type="Control" parent="."]
+unique_name_in_owner = true
+anchors_preset = 0
+mouse_filter = 2
+
+[node name="Foreground" type="Control" parent="."]
+unique_name_in_owner = true
+anchors_preset = 0
+mouse_filter = 2

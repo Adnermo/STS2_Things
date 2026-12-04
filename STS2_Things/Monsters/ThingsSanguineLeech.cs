@@ -82,7 +82,8 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_die";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Magic;
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
-        ModelDb.Card<ThingsLeechParasite>().PortraitPath]);
+        ModelDb.Card<ThingsLeechParasite>().PortraitPath,
+        ModelDb.Power<ThingsLeechTaintPower>().ResolvedBigIconPath]);
 
     protected override void DeepCloneFields()
     {

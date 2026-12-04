@@ -1,0 +1,103 @@
+arsonist.png
+size: 2048,1536
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+coat_torso
+  rotate: false
+  xy: 2, 2
+  size: 531, 611
+  orig: 531, 611
+  offset: 0, 0
+  index: -1
+flame_jet
+  rotate: false
+  xy: 537, 2
+  size: 916, 431
+  orig: 916, 431
+  offset: 0, 0
+  index: -1
+fuel_hose
+  rotate: false
+  xy: 1457, 2
+  size: 346, 402
+  orig: 346, 402
+  offset: 0, 0
+  index: -1
+head_mask
+  rotate: false
+  xy: 2, 617
+  size: 276, 397
+  orig: 276, 397
+  offset: 0, 0
+  index: -1
+fuel_tank
+  rotate: false
+  xy: 282, 617
+  size: 302, 344
+  orig: 302, 344
+  offset: 0, 0
+  index: -1
+back_leg
+  rotate: false
+  xy: 588, 617
+  size: 186, 341
+  orig: 186, 341
+  offset: 0, 0
+  index: -1
+front_leg
+  rotate: false
+  xy: 778, 617
+  size: 287, 341
+  orig: 287, 341
+  offset: 0, 0
+  index: -1
+front_arm
+  rotate: false
+  xy: 1069, 617
+  size: 236, 308
+  orig: 236, 308
+  offset: 0, 0
+  index: -1
+flamethrower
+  rotate: false
+  xy: 1309, 617
+  size: 554, 244
+  orig: 554, 244
+  offset: 0, 0
+  index: -1
+muzzle_flare
+  rotate: false
+  xy: 2, 1018
+  size: 287, 242
+  orig: 287, 242
+  offset: 0, 0
+  index: -1
+goggle_glow
+  rotate: false
+  xy: 293, 1018
+  size: 138, 198
+  orig: 138, 198
+  offset: 0, 0
+  index: -1
+back_arm
+  rotate: false
+  xy: 435, 1018
+  size: 134, 195
+  orig: 134, 195
+  offset: 0, 0
+  index: -1
+back_hand_grip
+  rotate: false
+  xy: 573, 1018
+  size: 129, 90
+  orig: 129, 90
+  offset: 0, 0
+  index: -1
+pilot_spark
+  rotate: false
+  xy: 706, 1018
+  size: 72, 67
+  orig: 72, 67
+  offset: 0, 0
+  index: -1

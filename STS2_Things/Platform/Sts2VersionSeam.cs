@@ -13,29 +13,43 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 #if STS2_V113_1
 using MegaCrit.Sts2.Core.Entities.FoolArrows;
-using MegaCrit.Sts2.Core.Helpers;
 #else
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 #endif
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
+using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
 #if STS2_V113_1
 using MegaCrit.Sts2.Core.Models.Powers;
 #endif
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
-#if STS2_V113_1
+using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
+using MegaCrit.Sts2.Core.Nodes.Screens.Shops;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
-#endif
+using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using MegaCrit.Sts2.Core.Platform;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
+using MegaCrit.Sts2.addons.mega_text;
+using STS2_Things.Afflictions;
 using STS2_Things.Monsters;
 
 namespace STS2_Things.Platform;
@@ -165,6 +179,99 @@ public static class Sts2VersionSeam
         return modifiedAmount;
     }
 
+    /// <summary>
+    /// Evaluates <c>Hook.ModifyDamage(..., CardPreviewMode.None, out _)</c> directly through
+    /// <see cref="IRunState.IterateHookListeners"/> without re-entering the Harmony-patched
+    /// <see cref="Hook.ModifyDamage"/> wrapper (safe on Android ARM64 Mono interpreter where
+    /// re-entrant <c>decimal</c> + <c>out</c> DMD trampolines can fault natively).
+    /// </summary>
+    public static decimal EvaluateDamageWithoutHookReentry(
+        IRunState runState,
+        ICombatState? combatState,
+        Creature? target,
+        Creature? dealer,
+        decimal damage,
+        ValueProp props,
+        CardModel? cardSource,
+        CardPlay? cardPlay,
+        ModifyDamageHookType modifyDamageHookType)
+    {
+        decimal num = damage;
+        if (cardSource?.Enchantment != null)
+        {
+            if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Additive))
+                num += cardSource.Enchantment.EnchantDamageAdditive(num, props);
+            if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Multiplicative))
+                num *= cardSource.Enchantment.EnchantDamageMultiplicative(num, props);
+        }
+
+        decimal postEnchantDamage = num;
+        if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Additive))
+        {
+            foreach (AbstractModel item in runState.IterateHookListeners(combatState))
+                num += item.ModifyDamageAdditive(target, num, props, dealer, cardSource, cardPlay);
+        }
+
+        if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Multiplicative))
+        {
+            foreach (AbstractModel item in runState.IterateHookListeners(combatState))
+                num *= item.ModifyDamageMultiplicative(target, num, props, dealer, cardSource, cardPlay);
+#if STS2_V113_1
+            foreach (AbstractModel item in runState.IterateHookListeners(combatState))
+                num *= item.ModifyDamageMultiplicativeLate(target, num, props, dealer, cardSource, cardPlay);
+#endif
+            num = ApplyPostMultiplicativeAfflictionDamageScaling(
+                target, postEnchantDamage, num, props, cardSource);
+        }
+
+        if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Cap))
+        {
+            decimal minCap = decimal.MaxValue;
+            foreach (AbstractModel item in runState.IterateHookListeners(combatState))
+            {
+                decimal cap = item.ModifyDamageCap(target, props, dealer, cardSource, cardPlay);
+                if (cap < minCap)
+                {
+                    minCap = cap;
+                    if (num > cap)
+                        num = cap;
+                }
+            }
+        }
+
+        return Math.Max(0m, num);
+    }
+
+    private static decimal ApplyPostMultiplicativeAfflictionDamageScaling(
+        Creature? target,
+        decimal postEnchantDamage,
+        decimal currentDamage,
+        ValueProp props,
+        CardModel? cardSource)
+    {
+        switch (cardSource?.Affliction)
+        {
+            case ThingsAsciiEncoded encoded
+                when !encoded.SuppressHooks &&
+                     encoded.IsInitialized &&
+                     encoded.TryGetDamageMode(cardSource, postEnchantDamage, props, target, out AsciiScaleMode mode):
+            {
+                int pre = (int)Math.Max(0m, currentDamage);
+                return pre > 0 ? ThingsAsciiEncoded.ComputeScaledValue(pre, mode) : currentDamage;
+            }
+            case ThingsScribbled scribble
+                when !scribble.SuppressHooks &&
+                     scribble.IsInitialized &&
+                     scribble.TryGetDamageRatio(cardSource, postEnchantDamage, props, target, out decimal ratio):
+            {
+                int pre = (int)Math.Max(0m, currentDamage);
+                return pre > 1 ? ThingsScribbled.ComputeScribbledValue(pre, ratio) : currentDamage;
+            }
+            default:
+                return currentDamage;
+        }
+    }
+
     public static Task DrawWithoutBlockingOnOtherPlayers(
         PlayerChoiceContext choiceContext,
         decimal count,
@@ -273,6 +380,36 @@ public static class Sts2VersionSeam
         return list.ToArray();
     }
 
+    public static bool IsImpaledPower(PowerModel power)
+    {
+#if STS2_V113_1
+        return power is ImpaledPower;
+#else
+        _ = power;
+        return false;
+#endif
+    }
+
+    public static void ReleaseDeadApplierImpaledArrows(Creature creature)
+    {
+#if STS2_V113_1
+        foreach (ImpaledPower impaled in creature.GetPowerInstances<ImpaledPower>().ToList())
+        {
+            if (impaled.Applier is not { IsDead: true })
+                continue;
+
+            while (impaled.Arrows.Count > 0)
+            {
+                ArrowSlot arrow = impaled.RemoveFirstArrow();
+                if (arrow.Status == ArrowStatus.Away)
+                    arrow.Status = ArrowStatus.Retrieved;
+            }
+        }
+#else
+        _ = creature;
+#endif
+    }
+
     public static async Task DislodgeImpaledArrowsAsync(
         Creature creature,
         PlayerChoiceContext? choiceContext = null,
@@ -296,6 +433,31 @@ public static class Sts2VersionSeam
         _ = choiceContext;
         _ = source;
         await Task.CompletedTask;
+#endif
+    }
+
+    public static async Task DislodgeAndCleanupImpaledArrowsAsync(
+        Creature creature,
+        bool removeStragglerPowers = true,
+        PlayerChoiceContext? choiceContext = null,
+        CardModel? source = null)
+    {
+        await DislodgeImpaledArrowsAsync(creature, choiceContext, source);
+#if STS2_V113_1
+        foreach (ImpaledPower impaled in creature.GetPowerInstances<ImpaledPower>().ToList())
+        {
+            while (impaled.Arrows.Count > 0)
+            {
+                ArrowSlot arrow = impaled.RemoveFirstArrow();
+                if (arrow.Status == ArrowStatus.Away)
+                    arrow.Status = ArrowStatus.Retrieved;
+            }
+
+            if (removeStragglerPowers && creature.Powers.Contains(impaled))
+                await PowerCmd.Remove(impaled);
+        }
+#else
+        _ = removeStragglerPowers;
 #endif
     }
 
@@ -520,5 +682,316 @@ public static class Sts2VersionSeam
         _ = runState;
         return [];
 #endif
+    }
+
+    public static void ResetCardExtraReplayThisTurn(CardModel card)
+    {
+#if STS2_V113_1
+        card.ExtraReplayThisTurn = 0;
+#else
+        _ = card;
+#endif
+    }
+
+    private static readonly FieldInfo? CombatCardPileCurrentCountField =
+        AccessTools.Field(typeof(NCombatCardPile), "_currentCount");
+
+    private static readonly FieldInfo? CombatCardPileCountLabelField =
+        AccessTools.Field(typeof(NCombatCardPile), "_countLabel");
+
+    public static void CloseOpenCombatCardPileScreen()
+    {
+        try
+        {
+            if (NCapstoneContainer.Instance is { InUse: true, CurrentCapstoneScreen: NCardPileScreen } capstone &&
+                GodotObject.IsInstanceValid(capstone))
+            {
+                capstone.Close();
+            }
+        }
+        catch (Exception)
+        {
+            // Safe no-op outside live UI.
+        }
+    }
+
+    /// <summary>
+    /// Synchronizes local player pile count badges, Exhaust pile button visibility, NPlayerHand card holders,
+    /// and End Turn button state immediately after a silent combat pile swap.
+    /// </summary>
+    public static void SyncLocalCombatPilesAndHandUi(Player player)
+    {
+        if (!LocalContext.IsMe(player) || player.PlayerCombatState is not { } pcs)
+            return;
+
+        NCombatUi? ui = NCombatRoom.Instance?.Ui;
+        if (ui == null || !GodotObject.IsInstanceValid(ui))
+            return;
+
+        try
+        {
+            SyncCombatPileButtonCount(ui.DrawPile, pcs.DrawPile.Cards.Count);
+            SyncCombatPileButtonCount(ui.DiscardPile, pcs.DiscardPile.Cards.Count);
+            SyncCombatPileButtonCount(ui.ExhaustPile, pcs.ExhaustPile.Cards.Count);
+
+            if (ui.ExhaustPile != null && GodotObject.IsInstanceValid(ui.ExhaustPile) &&
+                pcs.ExhaustPile.Cards.Count > 0 && !ui.ExhaustPile.Visible)
+            {
+                ui.ExhaustPile.AnimIn();
+                ui.ExhaustPile.Enable();
+            }
+
+            NPlayerHand? handNode = ui.Hand;
+            if (handNode != null && GodotObject.IsInstanceValid(handNode))
+            {
+                handNode.CancelAllCardPlay();
+                HashSet<CardModel> targetHandCards = pcs.Hand.Cards.ToHashSet();
+
+                List<NHandCardHolder> existingHolders = handNode.CardHolderContainer
+                    .GetChildren()
+                    .OfType<NHandCardHolder>()
+                    .ToList();
+                foreach (NHandCardHolder holder in existingHolders)
+                {
+                    if (!GodotObject.IsInstanceValid(holder))
+                        continue;
+
+                    CardModel? model = holder.CardNode?.Model;
+                    if (model == null || !targetHandCards.Contains(model))
+                    {
+                        handNode.RemoveCardHolder(holder);
+                    }
+                }
+
+                foreach (CardModel card in pcs.Hand.Cards)
+                {
+                    if (handNode.GetCardHolder(card) != null)
+                        continue;
+
+                    NCard? cardNode = NCard.Create(card);
+                    if (cardNode == null)
+                        continue;
+
+                    ui.AddChildSafely(cardNode);
+                    cardNode.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+                    cardNode.Position = PileType.Hand.GetTargetPosition(cardNode);
+                    handNode.Add(cardNode);
+                }
+            }
+
+            if (ui.EndTurnButton != null && GodotObject.IsInstanceValid(ui.EndTurnButton))
+            {
+                ui.EndTurnButton.RefreshEnabled();
+            }
+        }
+        catch (Exception)
+        {
+            // Safe no-op in headless/non-visual contexts.
+        }
+    }
+
+    private static readonly MethodInfo? EndTurnButtonSetStateMethod =
+        AccessTools.Method(typeof(NEndTurnButton), "SetState");
+
+    private static readonly MethodInfo? EndTurnButtonStartOrStopPulseMethod =
+        AccessTools.Method(typeof(NEndTurnButton), "StartOrStopPulseVfx");
+
+    private static readonly Type? EndTurnButtonStateEnumType =
+        typeof(NEndTurnButton).GetNestedType("State", BindingFlags.NonPublic);
+
+    public static void RefreshEndTurnButtonUi()
+    {
+        NEndTurnButton? btn = NCombatRoom.Instance?.Ui?.EndTurnButton;
+        if (btn != null && GodotObject.IsInstanceValid(btn))
+        {
+            btn.RefreshEnabled();
+        }
+    }
+
+    /// <summary>
+    /// Re-enables the local <see cref="NEndTurnButton"/> after an intercepted <c>EndPlayerTurnAction</c>
+    /// transitions the player from their real play phase into the Monster Command phase (or blocks premature end turn).
+    /// </summary>
+    public static void ResetEndTurnButtonForPhaseTransition(Player player)
+    {
+        if (!LocalContext.IsMe(player))
+            return;
+
+        NEndTurnButton? btn = NCombatRoom.Instance?.Ui?.EndTurnButton;
+        if (btn == null || !GodotObject.IsInstanceValid(btn))
+            return;
+
+        try
+        {
+            if (EndTurnButtonSetStateMethod != null && EndTurnButtonStateEnumType != null)
+            {
+                object enabledState = Enum.ToObject(EndTurnButtonStateEnumType, 0); // State.Enabled
+                EndTurnButtonSetStateMethod.Invoke(btn, [enabledState]);
+            }
+
+            btn.RefreshEnabled();
+            EndTurnButtonStartOrStopPulseMethod?.Invoke(btn, null);
+        }
+        catch (Exception)
+        {
+            // Safe no-op in headless/non-visual contexts.
+        }
+    }
+
+    private static readonly AccessTools.FieldRef<ActModel, RoomSet>? ActRoomsRef =
+        AccessTools.FieldRefAccess<ActModel, RoomSet>("_rooms");
+
+    private static readonly FieldInfo? MapPointTypeCountsShopsField =
+        AccessTools.Field(typeof(MapPointTypeCounts), "<NumOfShops>k__BackingField");
+
+    /// <summary>
+    /// Overrides the read-only <see cref="MapPointTypeCounts.NumOfShops"/> auto-property backing field
+    /// on both STS2 v0.111.1 and v0.114.0 when constructing custom-width Act map counts.
+    /// </summary>
+    public static void SetMapPointShopCount(MapPointTypeCounts counts, int shopCount)
+    {
+        if (counts is null || MapPointTypeCountsShopsField is null)
+            return;
+
+        MapPointTypeCountsShopsField.SetValue(counts, shopCount);
+    }
+
+    /// <summary>
+    /// Replaces the very next Elite encounter slot in <paramref name="act"/>'s native <see cref="RoomSet"/>
+    /// with <typeparamref name="TEncounter"/>. Persists natively through <c>SerializableRoomSet</c>
+    /// across Save/Load and is idempotent when invoked for multiple players in a shared event.
+    /// </summary>
+    public static bool ForceNextEliteEncounter<TEncounter>(ActModel? act)
+        where TEncounter : EncounterModel
+    {
+        if (act == null || ActRoomsRef == null)
+            return false;
+
+        RoomSet? rooms = ActRoomsRef(act);
+        if (rooms == null)
+            return false;
+
+        EncounterModel canonical = ModelDb.Encounter<TEncounter>();
+        if (rooms.eliteEncounters.Count == 0)
+        {
+            rooms.eliteEncounters.Add(canonical);
+            rooms.eliteEncountersVisited = 0;
+            return true;
+        }
+
+        int nextIndex = rooms.eliteEncountersVisited % rooms.eliteEncounters.Count;
+        rooms.eliteEncounters[nextIndex] = canonical;
+        return true;
+    }
+
+    private static void SyncCombatPileButtonCount(NCombatCardPile? pileButton, int exactCount)
+    {
+        if (pileButton == null || !GodotObject.IsInstanceValid(pileButton))
+            return;
+
+        CombatCardPileCurrentCountField?.SetValue(pileButton, exactCount);
+        if (CombatCardPileCountLabelField?.GetValue(pileButton) is MegaLabel label &&
+            GodotObject.IsInstanceValid(label))
+        {
+            label.SetTextAutoSize(exactCount.ToString());
+        }
+    }
+
+#if STS2_V113_1
+    public static Control.FocusBehaviorRecursiveEnum MerchantTargetingFocusBehavior =>
+        Control.FocusBehaviorRecursiveEnum.Inherited;
+#else
+    public static Control.FocusBehaviorRecursiveEnum MerchantTargetingFocusBehavior =>
+        Control.FocusBehaviorRecursiveEnum.Enabled;
+#endif
+
+    public static (NMerchantButton? Button, Control? ScreenContext) GetMerchantButtonAndContext()
+    {
+        if (NMerchantRoom.Instance is not { } roomNode || !GodotObject.IsInstanceValid(roomNode))
+            return (null, null);
+
+        if (roomNode.Inventory is not { IsOpen: false })
+            return (null, null);
+
+        NMerchantButton? button = roomNode.MerchantButton;
+        return button != null && GodotObject.IsInstanceValid(button)
+            ? (button, roomNode)
+            : (null, null);
+    }
+
+    public static bool HasClosedMerchantTarget() => GetMerchantButtonAndContext().Button != null;
+
+    private static readonly FieldInfo? MerchantEntryPlayerField =
+        typeof(MerchantEntry).GetField("_player", BindingFlags.Instance | BindingFlags.NonPublic);
+
+    public static Player? GetMerchantEntryPlayer(MerchantEntry? entry)
+    {
+        if (entry is null)
+            return null;
+#if STS2_V113_1
+        return entry.Player;
+#else
+        return MerchantEntryPlayerField?.GetValue(entry) as Player;
+#endif
+    }
+
+    public static MerchantInventory? GetMerchantInventoryFor(Player? player, MerchantRoom? merchantRoom)
+    {
+        if (player is null)
+            return null;
+
+#if STS2_V113_1
+        try
+        {
+            if (RunManager.Instance?.MerchantSynchronizer is { } sync)
+                return sync.GetInventoryFor(player);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            // Headless probes can instantiate MerchantRoom before MerchantSynchronizer initializes inventories.
+        }
+        return LocalContext.IsMe(player) ? NMerchantRoom.Instance?.Inventory?.Inventory : null;
+#else
+        if (merchantRoom != null)
+        {
+            int slotIndex = player.RunState.GetPlayerSlotIndex(player);
+            if ((uint)slotIndex < (uint)merchantRoom.Inventories.Count)
+                return merchantRoom.Inventories[slotIndex];
+        }
+        return LocalContext.IsMe(player) ? NMerchantRoom.Instance?.Inventory?.Inventory : null;
+#endif
+    }
+
+    public static void PlayMerchantRebateFeedbackAndRefresh(Player owner, MerchantRoom merchantRoom)
+    {
+        if (LocalContext.IsMe(owner))
+        {
+            if (GetMerchantInventoryFor(owner, merchantRoom) is { } inventory)
+            {
+                foreach (MerchantEntry entry in inventory.AllEntries)
+                    entry.OnMerchantInventoryUpdated();
+            }
+        }
+
+        if (TestMode.IsOn || NMerchantRoom.Instance is not { } roomNode || !GodotObject.IsInstanceValid(roomNode))
+            return;
+
+        if (roomNode.MerchantButton is { } merchantButton && GodotObject.IsInstanceValid(merchantButton))
+        {
+            try
+            {
+                if (NGaseousImpactVfx.Create(merchantButton.GlobalPosition, new Color("f7c442")) is { } splashVfx)
+                    merchantButton.GetParent()?.AddChildSafely(splashVfx);
+            }
+            catch (Exception)
+            {
+                // PreloadManager may omit the VFX in minimal headless scenes; skip smoothly.
+            }
+
+            SfxCmd.Play("event:/sfx/npcs/merchant/merchant_thank_yous");
+            LocString line = new("merchant_room", "MERCHANT.things_rebate_potion_thrown.line");
+            if (merchantButton.PlayDialogue(line) != null)
+                NGame.Instance?.ScreenRumble(ShakeStrength.Weak, ShakeDuration.Short, RumbleStyle.Rumble);
+        }
     }
 }

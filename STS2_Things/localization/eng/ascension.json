@@ -6,5 +6,7 @@
   "DREAD.THINGS_HUMAN_FACE_TOWER.description": "The first time you play [blue]3[/blue] consecutive cards of the same type each turn, all enemies gain [blue]4[/blue] [gold]Block[/gold].",
   "DREAD.THINGS_ABYSSAL_INKMAW.description": "At the start of each combat, you gain [red]1[/red] [gold]Weak[/gold] and [red]1[/red] [gold]Frail[/gold], and shuffle [blue]1[/blue] [gold]Slimed[/gold] into your [gold]Draw Pile[/gold].",
   "DREAD.THINGS_GRAVETIDE_SLUG.description": "At the start of each combat, shuffle [blue]2[/blue] [gold]Slimed[/gold] into your [gold]Draw Pile[/gold].",
-  "DREAD.THINGS_THE_LEGACY.description": "Starting from the [blue]4th[/blue] card you play each turn, take [red]1[/red] damage whenever you play a card."
+  "DREAD.THINGS_THE_LEGACY.description": "Starting from the [blue]4th[/blue] card you play each turn, take [red]1[/red] damage whenever you play a card.",
+  "DREAD.THINGS_IMAGINATION_BEAST.description": "At the start of each combat, you gain [red]2[/red] [gold]Vulnerable[/gold] and shuffle [blue]2[/blue] [gold]Dazed[/gold] into your [gold]Draw Pile[/gold].",
+  "DREAD.THINGS_SUN_AND_MOON.description": "All enemies enter combat with [blue]1[/blue] [gold]Artifact[/gold] and [blue]18[/blue] [gold]Block[/gold]. At the start of each combat, shuffle [blue]2[/blue] [gold]Burns[/gold] into your [gold]Draw Pile[/gold]."
 }

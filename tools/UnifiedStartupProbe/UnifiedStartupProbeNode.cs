@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Models.Potions;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Potions;
+using MegaCrit.Sts2.Core.Nodes.Screens.MainMenu;
 using MegaCrit.Sts2.Core.Nodes.Screens.PotionLab;
 using MegaCrit.Sts2.Core.Nodes.Screens.Settings;
 using MegaCrit.Sts2.Core.Runs;
@@ -68,8 +69,8 @@ public partial class UnifiedStartupProbeNode : Node
             Type[] modTypes = ReflectionHelper.ModTypes;
             Require(modTypes.Any(t => t.FullName == "STS2_Things.Acts.ThingsDepths"), "ThingsDepths was not discovered.");
             Type initType = modTypes.Single(t => t.FullName == "STS2_ThingsInit");
-            Require((string?)initType.GetField("ModVersion")?.GetValue(null) == "2.1.2",
-                "STS2_ThingsInit.ModVersion is not 2.1.2.");
+            Require((string?)initType.GetField("ModVersion")?.GetValue(null) == "2.0.13",
+                "STS2_ThingsInit.ModVersion is not 2.0.13.");
             Type? assemblyInfo = typeof(ModelDb).Assembly.GetType("MegaCrit.Sts2.Core.Modding.AssemblyInfo");
             assemblyInfo?.GetMethod("Init")?.Invoke(null, null);
             MethodInfo init = typeof(ModelDb).GetMethods().Single(m => m.Name == "Init");
@@ -206,7 +207,8 @@ public partial class UnifiedStartupProbeNode : Node
             .Where(p => string.Equals(p.GetType().Namespace, "STS2_Things.Potions", StringComparison.Ordinal))
             .OrderBy(p => p.Id.Entry, StringComparer.Ordinal)
             .ToList();
-        Require(modPotions.Count == 21, $"Expected 21 STS2_Things potions, found {modPotions.Count}.");
+        int expectedTotal = 38;
+        Require(modPotions.Count == expectedTotal, $"Expected {expectedTotal} STS2_Things potions (25 pool + 13 event), found {modPotions.Count}.");
 
         foreach (PotionModel potion in modPotions)
         {
@@ -325,11 +327,15 @@ public partial class UnifiedStartupProbeNode : Node
                 FieldInfo tabsField = submenuType.GetField("_tabs", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 FieldInfo panelsField = submenuType.GetField("_tabPanels", BindingFlags.NonPublic | BindingFlags.Instance)!;
                 FieldInfo activeIndexField = submenuType.GetField("_activeTabIndex", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                FieldInfo tabBuiltField = submenuType.GetField("_tabBuilt", BindingFlags.NonPublic | BindingFlags.Instance)!;
 
                 var tabs = ((System.Collections.IEnumerable)tabsField.GetValue(submenu)!).Cast<NSettingsTab>().ToList();
                 var panels = ((System.Collections.IEnumerable)panelsField.GetValue(submenu)!).Cast<VBoxContainer>().ToList();
+                var builtBeforeClick = (bool[])tabBuiltField.GetValue(submenu)!;
                 Require(tabs.Count == 4 && panels.Count == 4,
                     $"Expected 4 tabs and 4 tab panels, got {tabs.Count}/{panels.Count}.");
+                Require(builtBeforeClick.Length == 4 && builtBeforeClick[0] && !builtBeforeClick[1] && !builtBeforeClick[2] && !builtBeforeClick[3],
+                    $"Expected lazy tab building [true,false,false,false] on first open, got [{string.Join(",", builtBeforeClick)}].");
 
                 Node scrollNode = submenu.GetNode("ScrollContainer");
                 Node tabBarNode = submenu.GetNode("TabBar");
@@ -370,6 +376,9 @@ public partial class UnifiedStartupProbeNode : Node
                     rootWindow.PushInput(press);
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
+                    // Keep TestMode off during Release so lazy Tab 2 builds real NPotion/NRelic visuals
+                    // (NButton only plays SFX during OnFocus/OnPress, never OnRelease).
+                    TestMode.IsOn = false;
                     var release = new InputEventMouseButton
                     {
                         ButtonIndex = MouseButton.Left,
@@ -380,6 +389,7 @@ public partial class UnifiedStartupProbeNode : Node
                     rootWindow.PushInput(release);
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    TestMode.IsOn = true;
 
                     int active = (int)activeIndexField.GetValue(submenu)!;
                     Require(active == targetTab && panels[targetTab].Visible,
@@ -389,6 +399,70 @@ public partial class UnifiedStartupProbeNode : Node
                         Require(panels[p].Visible == (p == targetTab),
                             $"Panel {p} visibility mismatch after switching to Tab {targetTab}.");
                     }
+                }
+
+                var builtAfterClicks = (bool[])tabBuiltField.GetValue(submenu)!;
+                Require(builtAfterClicks.All(b => b),
+                    $"Expected all 4 tabs built after visiting tabs 1/2/3/0/2, got [{string.Join(",", builtAfterClicks)}].");
+                int renderedPotionCount = CountDescendants<NPotion>(panels[2]);
+                Require(renderedPotionCount == 25,
+                    $"Expected 25 lazily built NPotion visuals in Tab 2, got {renderedPotionCount}.");
+
+                // Verify high-layer external overlay dismissal (Layer > 0 CanvasLayer NSubmenuStack under NGame)
+                // pops the overlay without disturbing Layer 0 stacks or RootSceneContainer.
+                Type navigatorType = modTypes.Single(t => t.FullName == "STS2_Things.UI.Config.ThingsSettingsNavigator");
+                MethodInfo dismissMethod = navigatorType.GetMethod(
+                    "DismissOverlaySubmenuStacksInRoot",
+                    BindingFlags.NonPublic | BindingFlags.Static)!;
+                var syntheticOverlayRoot = new Node { Name = "SyntheticOverlayRoot" };
+                AddChild(syntheticOverlayRoot);
+                try
+                {
+                    var fakeRootSceneContainer = new Node { Name = "RootSceneContainer" };
+                    var skippedHighLayer = new CanvasLayer { Name = "SkippedHighLayer", Layer = 100 };
+                    var skippedStack = new ProbeOverlaySubmenuStack { Name = "SkippedStack" };
+                    var skippedSubmenu = new ProbeOverlaySubmenu { Name = "SkippedSubmenu", Visible = false };
+                    skippedStack.AddChild(skippedSubmenu);
+                    skippedHighLayer.AddChild(skippedStack);
+                    fakeRootSceneContainer.AddChild(skippedHighLayer);
+                    syntheticOverlayRoot.AddChild(fakeRootSceneContainer);
+
+                    var hostNode = new Node { Name = "SyntheticOverlayHost" };
+                    var highLayer = new CanvasLayer { Name = "WorkspaceCanvasLayer", Layer = 100 };
+                    var highStack = new ProbeOverlaySubmenuStack { Name = "OverlaySubmenuStack" };
+                    var highSubmenu = new ProbeOverlaySubmenu { Name = "OverlayModSettings", Visible = false };
+                    highStack.AddChild(highSubmenu);
+                    highLayer.AddChild(highStack);
+                    hostNode.AddChild(highLayer);
+                    syntheticOverlayRoot.AddChild(hostNode);
+
+                    var lowLayer = new CanvasLayer { Name = "Layer0Canvas", Layer = 0 };
+                    var lowStack = new ProbeOverlaySubmenuStack { Name = "Layer0Stack" };
+                    var lowSubmenu = new ProbeOverlaySubmenu { Name = "Layer0Submenu", Visible = false };
+                    lowStack.AddChild(lowSubmenu);
+                    lowLayer.AddChild(lowStack);
+                    syntheticOverlayRoot.AddChild(lowLayer);
+
+                    skippedStack.Push(skippedSubmenu);
+                    highStack.Push(highSubmenu);
+                    lowStack.Push(lowSubmenu);
+                    Require(skippedStack.SubmenusOpen && highStack.SubmenusOpen && lowStack.SubmenusOpen,
+                        "Synthetic overlay/layer0/skipped stacks failed to push dummy submenus.");
+
+                    bool dismissed = (bool)dismissMethod.Invoke(null, [syntheticOverlayRoot, fakeRootSceneContainer])!;
+                    Require(dismissed && !highStack.SubmenusOpen && lowStack.SubmenusOpen && skippedStack.SubmenusOpen,
+                        $"DismissOverlaySubmenuStacksInRoot contract failed: dismissed={dismissed}, highOpen={highStack.SubmenusOpen}, lowOpen={lowStack.SubmenusOpen}, skippedOpen={skippedStack.SubmenusOpen}.");
+
+                    bool dismissedAgain = (bool)dismissMethod.Invoke(null, [syntheticOverlayRoot, fakeRootSceneContainer])!;
+                    Require(!dismissedAgain, "Second DismissOverlaySubmenuStacksInRoot call should return false when no overlay stack is open.");
+
+                    lowStack.Pop();
+                    skippedStack.Pop();
+                }
+                finally
+                {
+                    syntheticOverlayRoot.QueueFree();
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 }
 
                 if (!string.IsNullOrWhiteSpace(captureDir))
@@ -552,6 +626,14 @@ public partial class UnifiedStartupProbeNode : Node
         return ia.GetData().AsSpan().SequenceEqual(ib.GetData());
     }
 
+    private static int CountDescendants<T>(Node root) where T : Node
+    {
+        int count = root is T ? 1 : 0;
+        foreach (Node child in root.GetChildren())
+            count += CountDescendants<T>(child);
+        return count;
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -573,5 +655,25 @@ public partial class UnifiedStartupProbeNode : Node
             IsPackage(path) && mode == Godot.FileAccess.ModeFlags.Read ? File.OpenRead(path) : throw new InvalidOperationException("Unexpected probe file access.");
         public void MakeDirRecursive(string path) => throw new InvalidOperationException("Unexpected probe directory write.");
         public Error CopyFile(string sourcePath, string destinationPath) => throw new InvalidOperationException("Unexpected probe file write.");
+    }
+}
+
+internal sealed partial class ProbeOverlaySubmenuStack : NSubmenuStack
+{
+    public override T PushSubmenuType<T>() => throw new NotSupportedException();
+
+    public override T GetSubmenuType<T>() => throw new NotSupportedException();
+
+    public override NSubmenu PushSubmenuType(Type type) => throw new NotSupportedException();
+
+    public override NSubmenu GetSubmenuType(Type type) => throw new NotSupportedException();
+}
+
+internal sealed partial class ProbeOverlaySubmenu : NSubmenu
+{
+    protected override Control? InitialFocusedControl => null;
+
+    public override void _Ready()
+    {
     }
 }

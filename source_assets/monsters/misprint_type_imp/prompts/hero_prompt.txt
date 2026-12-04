@@ -1,0 +1,21 @@
+Use case: stylized-concept
+Asset type: One complete original fully assembled 2D enemy sprite for Slay the Spire 2, designed for Spine cutout skeletal rigging.
+Input images: The attached images are STRICTLY PAINTING STYLE & BRUSHWORK REFERENCES ONLY — Image 1 contains unscaled 1:1 raw vanilla Slay the Spire 2 construct monster texture parts, and Image 2 shows vanilla Slay the Spire 2 construct proportions and stance. Do NOT copy the reference creature or output disconnected atlas grids. Paint ONE single complete connected original creature.
+
+SUBJECT — MISPRINT TYPE-IMP (LIVING LETTERPRESS MOVABLE-TYPE PUPPET):
+- Identity: A squat, boxy, mischievous-yet-deadpan ~3.5-head-tall antique letterpress automaton puppet cobbled together from tarnished dark pewter-lead movable-type metal blocks, oxidized dull-brass chase frames, dark walnut wooden knobs, and ink-stained rubber printing rollers.
+- Pose & Silhouette: Facing LEFT in a neutral 3/4 combat idle pose. Generous clear margin (>= 15%) on ALL four sides (never touch edges). Clean open `#00FF00` background air gaps under both armpits, between the two legs, and around its handheld ink brayer roller so every limb can be cleanly cut for Spine skeletal rigging.
+- Head / Upper Type-Block: An oversized, slightly tilted chunky rectangular dark pewter-lead movable-type block wearing a worn brass collar rim. Centered on the front-upper forehead is a recessed flat slate-lead stamp plate bearing a bold carved vermilion-crimson woodblock blade emblem (a simple iconic angular dagger/nib relief — ZERO readable English/Chinese letters or text!). Beneath a heavy overhanging brass brow ridge, two slightly uneven, heavy-lidded deadpan pale cream-yellow eyes with tiny dark pupils peek warily to the left, with a crooked tiny clamped metal seam mouth below.
+- Torso: Compact riveted tarnished brass & dark slate-iron letterpress chase frame (square-ish boxy chest) with chunky brass corner rivets, a side thumbscrew knob, and subtle dried black-ink smudges along the lower bevel.
+- Left (Near) Arm: Simple tubular hinged brass arm with a chunky 3-fingered iron clamp hand gripping a short walnut-handled, dark-ink-stained cylindrical printing brayer roller (ink roller) angled slightly forward-down, cleanly separated from the torso by pure `#00FF00` background.
+- Right (Far) Arm: Stubby brass rod arm holding a small bulbous leather ink-dauber mallet stained deep crimson-black on its pad, clearly separated from the body by pure `#00FF00` background.
+- Legs: Two short, chunky, slightly bowed iron-and-brass spring-joint legs ending in simple flat blunt iron wedge feet planted cleanly along a gentle horizontal baseline, with a clear `#00FF00` air gap between the legs.
+
+UNIVERSAL SLAY THE SPIRE 2 MONSTER STYLE DNA (CRITICAL):
+- THIN IRREGULAR HAND-PAINTED LOCAL-COLOR CONTOUR: Define bevels, rivets, metal seams, eyelids, and feet with subtle, slightly uneven `1-2px` darker LOCAL-COLOR painted contours matching the raw 1:1 swatches — NEVER heavy thick `#000000` Western comic ink outlines, and NEVER zero-line airbrushed 3D rubber!
+- FLAT 2D STORYBOOK GOUACHE + DRY-BRUSH GRIT (KILL 3D PILLOW SHADING!): Paint tarnished lead-slate, dull ochre brass, walnut wood, and dried vermilion ink using 2-3 broad decisive flat matte shadow/midtone planes plus sparse chalky dry-brush speckles and worn paint scuffs. Strictly NO smooth spherical 3D airbrushed gradients, NO Pixar soft clay smoothness, NO glossy CGI chrome reflections.
+- UNCANNY DEADPAN WEIRDNESS: Crooked heavy-lidded sleepy/deadpan pale cream-yellow eyes — strictly NO cute smiling mascot face!
+
+BACKDROP & ISOLATION:
+- Perfectly uniform, flat bright chroma-key green `#00FF00` EVERYWHERE outside the creature AND inside every enclosed air gap between arms, legs, and roller. Keep ZERO bright green anywhere on the creature itself.
+- Strictly ZERO cast floor shadow beneath feet, ZERO floor planks/rubble, ZERO floating sparks, ZERO UI frames, ZERO text or watermarks.

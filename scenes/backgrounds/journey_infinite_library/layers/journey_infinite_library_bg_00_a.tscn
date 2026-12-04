@@ -1,0 +1,131 @@
+[gd_scene load_steps=14 format=3]
+
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_library_shaft.gdshader" id="1_shaft_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_library_shaft_rays.gdshader" id="2_rays_shader"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_infinite_library/journey_library_shaft_ring.png" id="3_shaft_ring"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_infinite_library/journey_library_dais.png" id="4_dais"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_infinite_library/journey_library_page.png" id="5_page"]
+[ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="6_dot"]
+[ext_resource type="Texture2D" path="res://images/vfx/light.png" id="7_light"]
+
+[sub_resource type="ShaderMaterial" id="ShaftMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("1_shaft_shader")
+shader_parameter/shaft_ring_tex = ExtResource("3_shaft_ring")
+shader_parameter/time_sec = -1.0
+shader_parameter/ascent_offset = 0.0
+shader_parameter/camera_offset_z = 0.52
+shader_parameter/camera_focal = 1.12
+shader_parameter/horizon_uv_y = 0.23
+shader_parameter/horiz_repeats = 4.0
+shader_parameter/story_density = 5.55
+shader_parameter/story_phase_y = 0.15
+shader_parameter/tier_gap_frac = 0.095
+shader_parameter/rotation_seed = 10.0
+shader_parameter/zenith_haze_strength = 0.56
+
+[sub_resource type="ShaderMaterial" id="ZenithRaysBackMat"]
+resource_local_to_scene = true
+shader = ExtResource("2_rays_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/ray_intensity = 0.46
+shader_parameter/front_veil_mode = 0.0
+shader_parameter/ascent_offset = 0.0
+
+[sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="PageFade"]
+offsets = PackedFloat32Array(0, 0.18, 0.82, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.82, 1, 1, 1, 0.72, 1, 1, 1, 0)
+
+[sub_resource type="Gradient" id="MoteFade"]
+offsets = PackedFloat32Array(0, 0.22, 0.78, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.70, 1, 1, 1, 0.62, 1, 1, 1, 0)
+
+[node name="JourneyInfiniteLibraryBg00" type="Control"]
+mouse_filter = 2
+
+[node name="InfiniteLibraryShaft" type="ColorRect" parent="."]
+material = SubResource("ShaftMaterial")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+metadata/asset_contract = "res://images/rooms/journey_infinite_library/journey_library_shaft_ring.png"
+
+[node name="ShaftFallingPages" type="CPUParticles2D" parent="."]
+position = Vector2(0, -340)
+amount = 18
+lifetime = 14.0
+preprocess = 12.0
+local_coords = true
+texture = ExtResource("5_page")
+emission_shape = 3
+emission_rect_extents = Vector2(780, 120)
+direction = Vector2(0.0, 1.0)
+spread = 32.0
+gravity = Vector2(0, 8)
+initial_velocity_min = 14.0
+initial_velocity_max = 32.0
+angular_velocity_min = -42.0
+angular_velocity_max = 42.0
+scale_amount_min = 0.24
+scale_amount_max = 0.48
+color = Color(0.95, 0.88, 0.76, 0.76)
+color_ramp = SubResource("PageFade")
+
+[node name="LibraryDaisPlate" type="TextureRect" parent="."]
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+texture = ExtResource("4_dais")
+expand_mode = 1
+metadata/asset_contract = "res://images/rooms/journey_infinite_library/journey_library_dais.png"
+
+[node name="LanternGlows" type="Node2D" parent="."]
+
+[node name="LanternGlow_0" type="Sprite2D" parent="LanternGlows"]
+material = SubResource("AdditiveMat")
+modulate = Color(1, 0.72, 0.34, 0.68)
+position = Vector2(-1179.9, 83.4)
+scale = Vector2(0.56, 0.62)
+texture = ExtResource("7_light")
+
+[node name="LanternGlow_1" type="Sprite2D" parent="LanternGlows"]
+material = SubResource("AdditiveMat")
+modulate = Color(1, 0.72, 0.34, 0.68)
+position = Vector2(1177.6, 84.0)
+scale = Vector2(0.56, 0.62)
+texture = ExtResource("7_light")
+
+[node name="ZenithShaftRaysBack" type="ColorRect" parent="."]
+material = SubResource("ZenithRaysBackMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="ZenithDustMotes" type="CPUParticles2D" parent="."]
+material = SubResource("AdditiveMat")
+position = Vector2(0, -180)
+amount = 52
+lifetime = 14.0
+preprocess = 12.0
+local_coords = true
+texture = ExtResource("6_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(960, 360)
+direction = Vector2(0, 1)
+spread = 35.0
+gravity = Vector2(0, 8.0)
+initial_velocity_min = 10.0
+initial_velocity_max = 28.0
+scale_amount_min = 0.014
+scale_amount_max = 0.030
+color = Color(0.95, 0.92, 0.84, 0.52)
+color_ramp = SubResource("MoteFade")

@@ -1,0 +1,143 @@
+[gd_scene load_steps=16 format=3]
+
+[ext_resource type="Shader" path="res://shaders/backgrounds/train_parallel_forest_backdrop.gdshader" id="1_forest_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/train_interior_lighting.gdshader" id="2_interior_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/train_tyndall_rays.gdshader" id="3_rays_shader"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_open_deck_interior.png" id="4_interior"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_open_deck_window_mask.png" id="5_window_mask"]
+[ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="6_dot"]
+[ext_resource type="Texture2D" path="res://images/vfx/light.png" id="7_light"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_parallel_forest_epic.png" id="8_forest_epic"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_parallel_forest_mid.png" id="9_forest_mid"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_parallel_forest_near.png" id="10_forest_near"]
+
+[sub_resource type="ShaderMaterial" id="ParallelForestBackdropMat"]
+resource_local_to_scene = true
+shader = ExtResource("1_forest_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/motion_direction = 1.0
+shader_parameter/cutoff_y = 0.60
+shader_parameter/sun_pos = Vector2(0.24, 0.085)
+shader_parameter/pole_spacing = 0.62
+shader_parameter/pole_opacity = 0.30
+shader_parameter/rail_y = 0.557
+shader_parameter/rail_strength = 1.0
+shader_parameter/ruined_vista = 1.0
+shader_parameter/sunbeam_intensity = 1.18
+shader_parameter/spore_glint_intensity = 1.0
+shader_parameter/epic_forest_tex = ExtResource("8_forest_epic")
+shader_parameter/mid_forest_tex = ExtResource("9_forest_mid")
+shader_parameter/near_forest_tex = ExtResource("10_forest_near")
+shader_parameter/sky_occluder_mask = ExtResource("5_window_mask")
+shader_parameter/has_sky_occluder_mask = 1.0
+
+[sub_resource type="ShaderMaterial" id="InteriorLightMat"]
+resource_local_to_scene = true
+shader = ExtResource("2_interior_shader")
+shader_parameter/window_mask = ExtResource("5_window_mask")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/motion_direction = 1.0
+shader_parameter/pole_spacing = 0.62
+shader_parameter/horizon_y = 0.533
+shader_parameter/floor_light_slope_x = 0.22
+shader_parameter/floor_light_strength = 0.16
+shader_parameter/ruined_vista = 1.0
+shader_parameter/sconce_y = 0.235
+shader_parameter/sconce_glow_strength = 0.0
+shader_parameter/sconce_xs_a = Vector4(-1.0, -1.0, -1.0, -1.0)
+shader_parameter/sconce_xs_b = Vector4(-1.0, -1.0, -1.0, -1.0)
+shader_parameter/forest_theme = 0.0
+shader_parameter/emerald_forest_theme = 1.0
+shader_parameter/parallel_train_glow = 0.65
+shader_parameter/forest_canopy_tex = ExtResource("10_forest_near")
+
+[sub_resource type="ShaderMaterial" id="TyndallRaysBackMat"]
+resource_local_to_scene = true
+shader = ExtResource("3_rays_shader")
+shader_parameter/window_mask = ExtResource("5_window_mask")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/motion_direction = 1.0
+shader_parameter/pole_spacing = 0.62
+shader_parameter/ray_vector = Vector2(0.22, 0.56)
+shader_parameter/ray_intensity = 0.34
+shader_parameter/floor_reach_y = 0.87
+shader_parameter/front_veil_mode = 0.0
+shader_parameter/ruined_vista = 1.0
+shader_parameter/forest_theme = 0.0
+shader_parameter/emerald_forest_theme = 1.0
+shader_parameter/forest_canopy_tex = ExtResource("10_forest_near")
+
+[sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="MoteFade"]
+offsets = PackedFloat32Array(0, 0.20, 0.78, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.78, 1, 1, 1, 0.66, 1, 1, 1, 0)
+
+[node name="JourneyTrainParallelForestOpenDeckBg00" type="Control"]
+mouse_filter = 2
+metadata/train_backdrop_theme = 2
+metadata/train_damage_preset = 3
+
+[node name="OceanBackdrop" type="ColorRect" parent="."]
+material = SubResource("ParallelForestBackdropMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="CarriageMotionRoot" type="Control" parent="."]
+mouse_filter = 2
+
+[node name="TrainInteriorPlate" type="TextureRect" parent="CarriageMotionRoot"]
+material = SubResource("InteriorLightMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+texture = ExtResource("4_interior")
+expand_mode = 1
+metadata/asset_contract = "res://images/rooms/journey_train/journey_train_open_deck_interior.png"
+
+[node name="BrassLampGlows" type="Node2D" parent="CarriageMotionRoot"]
+
+[node name="LampGlow_0" type="Sprite2D" parent="CarriageMotionRoot/BrassLampGlows"]
+visible = false
+material = SubResource("AdditiveMat")
+modulate = Color(1, 0.78, 0.42, 0.38)
+position = Vector2(-785.8, -342.9)
+scale = Vector2(0.30, 0.36)
+texture = ExtResource("7_light")
+
+[node name="TrainTyndallRaysBack" type="ColorRect" parent="CarriageMotionRoot"]
+material = SubResource("TyndallRaysBackMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="CoastalDustMotesBack" type="CPUParticles2D" parent="CarriageMotionRoot"]
+material = SubResource("AdditiveMat")
+position = Vector2(0, -100)
+amount = 44
+lifetime = 7.5
+preprocess = 8.0
+local_coords = true
+texture = ExtResource("6_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(1120, 320)
+direction = Vector2(-0.88, 0.22)
+spread = 24.0
+gravity = Vector2(-14.0, 6.0)
+initial_velocity_min = 56.0
+initial_velocity_max = 114.0
+scale_amount_min = 0.009
+scale_amount_max = 0.020
+color = Color(0.84, 0.98, 0.62, 0.56)
+color_ramp = SubResource("MoteFade")

@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -12,7 +14,6 @@ using MegaCrit.Sts2.Core.Models;
 using STS2_Things.Cards;
 using STS2_Things.Monsters;
 using STS2_Things.Core.Models;
-using STS2_Things.Platform;
 
 namespace STS2_Things.Powers;
 
@@ -42,7 +43,8 @@ public sealed class ThingsLeechInfestationPower : ThingsPowerModel
             parasite.OwnerLeech == Owner && card.CombatState == CombatState && Owner.IsAlive &&
             !CombatManager.Instance.IsOverOrEnding && Owner.Monster is ThingsSanguineLeech leech)
         {
-            if (!MultiplayerCompat.IsExtendedParty(CombatState))
+            int alivePlayers = CombatState.Players.Count(p => p.Creature.IsAlive);
+            if (alivePlayers <= 1)
             {
                 leech.RequestReinfestation();
                 return Task.CompletedTask;
@@ -52,7 +54,8 @@ public sealed class ThingsLeechInfestationPower : ThingsPowerModel
             if (parasite.Owner != null)
                 data.ExhaustedPlayersSinceInfest.Add(parasite.Owner.NetId);
 
-            int alivePlayers = CombatState.Players.Count(p => p.Creature.IsAlive);
+            // Require at least half the living party (min 2) to exhaust, or no bound copies remaining,
+            // so a single teammate clearing early never spams duplicate parasites onto slower teammates.
             int threshold = Math.Max(2, (alivePlayers + 1) / 2);
             if (data.ExhaustedPlayersSinceInfest.Count >= threshold || !AnyLivingPlayerHoldsBoundParasite(card))
             {
@@ -61,6 +64,23 @@ public sealed class ThingsLeechInfestationPower : ThingsPowerModel
             }
         }
         return Task.CompletedTask;
+    }
+
+    public override async Task AfterRemoved(Creature oldOwner)
+    {
+        if (oldOwner.Monster is not ThingsSanguineLeech || oldOwner.CombatState is not { } combatState)
+            return;
+
+        if (combatState.Enemies.Any(e => e != oldOwner && e.IsAlive && e.Monster is ThingsSanguineLeech))
+            return;
+
+        foreach (Player player in combatState.Players)
+        {
+            if (player.Creature.IsAlive && player.Creature.GetPower<ThingsLeechTaintPower>() is { } taint)
+            {
+                await PowerCmd.Remove(taint);
+            }
+        }
     }
 
     private bool AnyLivingPlayerHoldsBoundParasite(CardModel exhaustedCard)

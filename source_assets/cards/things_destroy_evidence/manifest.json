@@ -1,0 +1,21 @@
+{
+  "slug": "things_destroy_evidence",
+  "title": "销毁证据 (Destroy Evidence)",
+  "category": "Silent Uncommon Skill",
+  "selected_candidate": "A1",
+  "pipeline": "Colab T4 ComfyUI + circlestone-labs/Anima (anima-base-v1.0) + sts2_cardart_anima_v2.safetensors (LoRA 0.76, seed 51001, euler 40 steps, CFG 4.0, Pure T2I) + 4x_foolhardy_Remacri -> 1000x760 LANCZOS",
+  "target": "images/packed/card_portraits/silent/things_destroy_evidence.png",
+  "sha256": "166b2accabb2ccd49873fd10951f7da4e3c6f648befbdce4580ce0a911e404e9",
+  "size": [
+    1000,
+    760
+  ],
+  "mode": "RGBA",
+  "power_icon": {
+    "pipeline": "image-generator (sts2-power-art 2D flat vector + cyan chroma extraction)",
+    "target_256": "images/powers/things_destroy_evidence_power.png",
+    "target_64": "images/powers/things_destroy_evidence_power_packed.png",
+    "tres": "images/atlases/power_atlas.sprites/things_destroy_evidence_power.tres",
+    "sha256_256": "64539d73441a606ce75daa4816da3f3455dac918943fe1a851bf861c15ad62cf"
+  }
+}

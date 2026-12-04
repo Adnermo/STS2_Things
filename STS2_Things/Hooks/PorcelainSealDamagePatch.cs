@@ -238,16 +238,16 @@ internal static class PorcelainSealCreatureCmdDamageScopePatch
 internal static class PorcelainSealPoisonPreviewScopePatch
 {
     [HarmonyPrefix]
-    private static void Prefix(out int? __state)
+    private static void Prefix(out int __state)
     {
-        __state = PorcelainSealDamageCoordinator.EnterSuppressedPreview();
+        __state = PorcelainSealDamageCoordinator.EnterSuppressedPreview() + 1;
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(int? __state)
+    private static void Finalizer(int __state)
     {
-        if (__state.HasValue)
-            PorcelainSealDamageCoordinator.ExitSuppressedPreview(__state.Value);
+        if (__state > 0)
+            PorcelainSealDamageCoordinator.ExitSuppressedPreview(__state - 1);
     }
 }
 
@@ -255,16 +255,16 @@ internal static class PorcelainSealPoisonPreviewScopePatch
 internal static class PorcelainSealAttackIntentPreviewScopePatch
 {
     [HarmonyPrefix]
-    private static void Prefix(out int? __state)
+    private static void Prefix(out int __state)
     {
-        __state = PorcelainSealDamageCoordinator.EnterSuppressedPreview();
+        __state = PorcelainSealDamageCoordinator.EnterSuppressedPreview() + 1;
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(int? __state)
+    private static void Finalizer(int __state)
     {
-        if (__state.HasValue)
-            PorcelainSealDamageCoordinator.ExitSuppressedPreview(__state.Value);
+        if (__state > 0)
+            PorcelainSealDamageCoordinator.ExitSuppressedPreview(__state - 1);
     }
 }
 

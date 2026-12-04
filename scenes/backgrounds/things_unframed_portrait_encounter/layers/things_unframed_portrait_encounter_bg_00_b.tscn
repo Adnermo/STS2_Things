@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/backgrounds/journey_corridor_02/layers/journey_corridor_02_bg_00_a.tscn" id="1_corridor"]
+
+[node name="ThingsUnframedPortraitEncounterBg00B" type="Control"]
+mouse_filter = 2
+
+[node name="JourneyCorridor02Bg00" parent="." instance=ExtResource("1_corridor")]

@@ -52,6 +52,10 @@ public static class ThingsSfx
     public const string GravetideGoop = "res://sfx/bosses/gravetide_goop";
     public const string MycoPulse = "res://sfx/monsters/myco_pulse";
     public const string StoneCrumble = "res://sfx/monsters/stone_crumble";
+    public const string TrainMgShot = "res://sfx/monsters/train_mg_shot";
+    public const string TrainCarWreck = "res://sfx/monsters/train_car_wreck";
+    public const string TrainCarShift = "res://sfx/monsters/train_car_shift";
+    public const string TrainTurretAim = "res://sfx/monsters/train_turret_aim";
 
     public static void Play(string resPath, float volumeDb = 6f, bool allowCombatEnding = false)
     {

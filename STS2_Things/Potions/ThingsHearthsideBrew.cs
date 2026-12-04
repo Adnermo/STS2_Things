@@ -30,6 +30,8 @@ public sealed class ThingsHearthsideBrew : ThingsPotionModel
 
     public override TargetType TargetType => TargetType.AllAllies;
 
+    public override bool IsMultiplayerOnly => true;
+
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new BlockVar(10m, ValueProp.Unpowered),

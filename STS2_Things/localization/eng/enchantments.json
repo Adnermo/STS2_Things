@@ -9,5 +9,11 @@
   "THINGS_WEIGHTED.title": "Weighted",
   "THINGS_WEIGHTED.description": "Increase this card's cost by [blue]1[/blue]. This card's attack damage and [gold]Block[/gold] are doubled.",
   "THINGS_COUNTERFEIT_APPROVAL.title": "Counterfeit Approval",
-  "THINGS_COUNTERFEIT_APPROVAL.description": "Until played for the first time each combat, this card has [gold]Innate[/gold] and [gold]Retain[/gold]."
+  "THINGS_COUNTERFEIT_APPROVAL.description": "Until played for the first time each combat, this card has [gold]Innate[/gold] and [gold]Retain[/gold].",
+  "THINGS_PERMAFROST.title": "Frozen",
+  "THINGS_PERMAFROST.description": "Whenever this card enters your [gold]Hand[/gold], it becomes [gold]Frozen[/gold]: unplayable and [gold]Retained[/gold] at turn end until [blue]{ThawPlays}[/blue] other {ThawPlays:plural:card is|cards are} played.",
+  "THINGS_PERMAFROST.extraCardText": "Freezes in Hand (play {ThawPlays} other {ThawPlays:plural:card|cards} to thaw).",
+  "THINGS_SUNSCORCHED.title": "Sunscorched",
+  "THINGS_SUNSCORCHED.description": "Reduce this card's cost by [blue]{CostReduction}[/blue]. Whenever it enters your [gold]Hand[/gold], it becomes [gold]Aflame[/gold]: [gold]Retained[/gold] at turn end, and [gold]Exhausts[/gold] if still [gold]Aflame[/gold] in [gold]Hand[/gold] after [blue]{Ticks}[/blue] other {Ticks:plural:card is|cards are} played.",
+  "THINGS_SUNSCORCHED.extraCardText": "Aflame in Hand (Exhausts after {Ticks} other {Ticks:plural:play|plays})."
 }

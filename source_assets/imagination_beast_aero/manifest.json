@@ -1,0 +1,24 @@
+{
+  "style": "aero",
+  "theme": "Frutiger Aero Ecological Water-Glass Conservatory (经典生态水光 × 透明毛玻璃温室)",
+  "generator": "image-generator (Antigravity built-in) + build_aero_assets.py",
+  "assets": {
+    "corridor": "images/rooms/imagination_beast/aero_corridor.png",
+    "corridor_flow": "images/rooms/imagination_beast/aero_corridor_flow.png",
+    "sky": "images/rooms/imagination_beast/aero_sky_panorama.png",
+    "sky_flow": "images/rooms/imagination_beast/aero_sky_flow.png",
+    "spine_skin": "STS2_Things/animations/monsters/imagination_beast/imagination_beast_aero.png",
+    "theatre_motion_props": [
+      "images/vfx/imagination_beast/aero/aero_bubble_halo.png",
+      "images/vfx/imagination_beast/aero/aero_tropical_fish.png",
+      "images/vfx/imagination_beast/aero/aero_glass_orb.png",
+      "images/vfx/imagination_beast/aero/aero_soap_bubble.png",
+      "images/vfx/imagination_beast/aero/aero_water_slash.png",
+      "images/vfx/imagination_beast/aero/aero_aurora_ribbon.png"
+    ],
+    "power_icons": [
+      "images/powers/things_purity_power.png",
+      "images/powers/things_purity_power_packed.png"
+    ]
+  }
+}

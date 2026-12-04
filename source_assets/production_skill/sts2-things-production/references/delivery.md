@@ -32,6 +32,19 @@ MCP 和脚本操作路线由 `sts2-workbench` 提供。使用当前配方、参�
 
 **Steam、GitHub 与 R2 个人网盘同步发布。** 用户已确认：以后每次新的 Steam 工坊发布，同时同步对应源码到 GitHub、发布对应 GitHub Release，并通过 `scripts/publish-r2-release.ps1` 将统一 ZIP、拆包单文件、SHA256 与更新说明上传至 Cloudflare R2 个人网盘（`https://pan.adnermo.online`，自动更新 `latest`），无需另问是否同步。使用同一版本、对应源码提交／标签和同一套已验证运行文件。分别核对 Steam 更新结果、GitHub Release 公开状态与附件哈希、以及 R2 网盘直链可访问性与文件长度；交付三端链接（含最新版本的网盘直链 `https://pan.adnermo.online/STS2_Things/v<版本>/`）。若其中一端失败，明确报告已完成和待完成部分，继续处理本轮已授权的同步工作，不把单端成功称为全部发布完成。这是未来获准发布时的配套流程，不自动发布尚未获准发布的开发改动。
 
+## 每次研发的 Markdown、GIF 与侧边栏 Artifact 双轨交付规范
+
+- **双轨同步归档与展示**：
+  1. **仓库长期归档**：每次内容研发、美术改造或动效精修收口时，默认在 `docs/deliverables/` 下交付一份主归档文档（纯故障排查／性能分析类归档在 `docs/reports/`），并在 `docs/README.md` 维护入口；本轮产出的全部静态预览图、衍生物可视化图与动画 `.gif` 统一落盘于 `docs/previews/`，在仓库 `.md` 中使用相对路径直接嵌入（例如 `../previews/...`）。
+  2. **Antigravity 侧边栏 Artifact（回复下方可点击展开）**：同步在当前会话的 Artifact 目录（`<appDataDir>/brain/<conversation-id>/`）通过 `write_file` 创建本回合交付总结 `.md`（例如 `<主题>_delivery.md`），并**必须提供 `ArtifactMetadata`**：`UserFacing: true`、`RequestFeedback: false`（仅可执行计划需要审批按钮时设为 `true`）及清晰的 `Summary`。
+     - 凡要在 Artifact 中内嵌的图片、衍生物总览或动画 `.gif`，**必须先复制到该 Artifact 目录**后再以绝对路径嵌入（`![说明](绝对路径)`），严禁直接引用未复制的仓库相对路径，确保右侧边栏完整渲染静态图与循环动图；
+     - 创建／更新 UserFacing Artifact 后，聊天回复正文保持简洁，指向该 Artifact 卡片与仓库归档路径并说明验证边界与待确认项，不再重复粘贴整篇总结；若当前环境不支持 `ArtifactMetadata`，自动降级为仅执行仓库归档。
+- **正文结构四要素**：
+  1. **成品（Finished Artifacts）**：最终合入游戏运行时的实景／探针定格图与核心文件索引；
+  2. **设计（Design & Specs）**：改造思路、构图与配色口径、交互状态机及动效编排细节；
+  3. **衍生物（Derivatives & Intermediate Assets）**：完整盘点并可视化展示本轮派生的中间及配套资产——包括 Spine 分件与皮肤图集对照、`*_flow` 流场贴图、走廊／天空全幅底图、VFX 序列／色阶带、配饰印记、着色器及可复现构造／导出脚本入口；
+  4. **动画 GIF 渲染（Mandatory GIF Rendering）**：只要改动涵盖骨骼动作、形态转场、着色器脉冲、战斗特效、UI 扫光／故障反馈或卡牌流转，**必须真实渲染并编码循环 `.gif`** 嵌入交付文档（并复制进 Artifact 目录同步内嵌）；编码后须抽取并实图查看解码帧，确认中英字符标题、色调和帧流畅度均无压缩坏块。
+
 ## 维护源与最终说明
 
 维护源与发布图分开保存：`source_assets` 保留原画、选择版本和补绘；`tools`／`scripts` 保留可重建入口；`build/<任务名>` 存放日志与预览；`docs`／`design` 记录当前决定和历史基线。目录名 `.tmp`、`output` 或“backup”不代表内容可全删，里面可能有唯一原画、源码、依赖或回滚版本。

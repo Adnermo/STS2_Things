@@ -1,0 +1,173 @@
+lantern_snuffer.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+body_cage
+  rotate: false
+  xy: 2, 2
+  size: 323, 550
+  orig: 323, 550
+  offset: 0, 0
+  index: -1
+fx_slash
+  rotate: false
+  xy: 329, 2
+  size: 297, 453
+  orig: 297, 453
+  offset: 0, 0
+  index: -1
+fx_smoke
+  rotate: false
+  xy: 630, 2
+  size: 276, 356
+  orig: 276, 356
+  offset: 0, 0
+  index: -1
+fx_dawn_starburst
+  rotate: false
+  xy: 910, 2
+  size: 323, 324
+  orig: 323, 324
+  offset: 0, 0
+  index: -1
+leg_mid_lower
+  rotate: false
+  xy: 1237, 2
+  size: 90, 308
+  orig: 90, 308
+  offset: 0, 0
+  index: -1
+back_crossbar
+  rotate: false
+  xy: 1331, 2
+  size: 281, 292
+  orig: 281, 292
+  offset: 0, 0
+  index: -1
+lantern_outer
+  rotate: false
+  xy: 1616, 2
+  size: 77, 276
+  orig: 77, 276
+  offset: 0, 0
+  index: -1
+leg_front_lower
+  rotate: false
+  xy: 1697, 2
+  size: 202, 265
+  orig: 202, 265
+  offset: 0, 0
+  index: -1
+snuffer_bell
+  rotate: false
+  xy: 2, 556
+  size: 210, 252
+  orig: 210, 252
+  offset: 0, 0
+  index: -1
+leg_back_lower
+  rotate: false
+  xy: 216, 556
+  size: 162, 241
+  orig: 162, 241
+  offset: 0, 0
+  index: -1
+lantern_inner
+  rotate: false
+  xy: 382, 556
+  size: 80, 231
+  orig: 80, 231
+  offset: 0, 0
+  index: -1
+gooseneck
+  rotate: false
+  xy: 466, 556
+  size: 275, 193
+  orig: 275, 193
+  offset: 0, 0
+  index: -1
+leg_front_upper
+  rotate: false
+  xy: 745, 556
+  size: 203, 183
+  orig: 203, 183
+  offset: 0, 0
+  index: -1
+leg_back_upper
+  rotate: false
+  xy: 952, 556
+  size: 189, 182
+  orig: 189, 182
+  offset: 0, 0
+  index: -1
+leg_mid_upper
+  rotate: false
+  xy: 1145, 556
+  size: 82, 181
+  orig: 82, 181
+  offset: 0, 0
+  index: -1
+banner_upper
+  rotate: false
+  xy: 1231, 556
+  size: 213, 157
+  orig: 213, 157
+  offset: 0, 0
+  index: -1
+arm_forearm
+  rotate: false
+  xy: 1448, 556
+  size: 201, 151
+  orig: 201, 151
+  offset: 0, 0
+  index: -1
+banner_lower
+  rotate: false
+  xy: 1653, 556
+  size: 159, 145
+  orig: 159, 145
+  offset: 0, 0
+  index: -1
+arm_upper
+  rotate: false
+  xy: 1816, 556
+  size: 125, 144
+  orig: 125, 144
+  offset: 0, 0
+  index: -1
+claw_lower
+  rotate: false
+  xy: 2, 812
+  size: 130, 133
+  orig: 130, 133
+  offset: 0, 0
+  index: -1
+claw_hub
+  rotate: false
+  xy: 136, 812
+  size: 93, 83
+  orig: 93, 83
+  offset: 0, 0
+  index: -1
+claw_upper
+  rotate: false
+  xy: 233, 812
+  size: 161, 75
+  orig: 161, 75
+  offset: 0, 0
+  index: -1
+eye_right
+  rotate: false
+  xy: 398, 812
+  size: 59, 60
+  orig: 59, 60
+  offset: 0, 0
+  index: -1
+eye_left
+  rotate: false
+  xy: 461, 812
+  size: 52, 55
+  orig: 52, 55
+  offset: 0, 0
+  index: -1

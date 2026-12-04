@@ -330,8 +330,8 @@ public partial class DepthsProbeNode : Node
 
         int gainedStr = sal.GetPowerAmount<StrengthPower>();
         Assert(playedCount == 16, $"Expected all 16 players to play recalled Reflux cards (played={playedCount})");
-        Assert(gainedStr == power!.Amount * 4,
-            $"16p Reverse Salamander Strength must be capped at 4 triggers ({power.Amount * 4}), got {gainedStr} (played={playedCount})");
+        Assert(gainedStr == power!.Amount,
+            $"16p Reverse Salamander Strength must cap at single-player turn cap ({power.Amount}), got {gainedStr} (played={playedCount})");
     }
 
     private static async Task VerifySanguineLeechExtendedPartyAsync()
@@ -355,8 +355,12 @@ public partial class DepthsProbeNode : Node
             await (Task)onTurnEndInHand.Invoke(parasite, [ctx])!;
         }
 
+        int regen = leech.GetPowerAmount<RegenPower>();
         int str = leech.GetPowerAmount<StrengthPower>();
-        Assert(str == 8, $"16p Sanguine Leech end-of-turn Strength must cap at 4 feeds (+8 Str), got {str}");
+        Assert(regen == 8 && str == 0,
+            $"16p Sanguine Leech end-of-turn Regen must cap at 4 feeds (+8 Regen) with 0 global Strength, got regen={regen}, str={str}");
+        Assert(state.Players.All(p => p.Creature.GetPowerAmount<ThingsLeechTaintPower>() == 2),
+            "Each player holding 1 Parasitism must gain exactly +2 individual Blood Taint.");
 
         // Exhausting just 1 of 16 players' parasites should NOT lock leech into re-infest
         ThingsLeechInfestationPower infest = leech.GetPower<ThingsLeechInfestationPower>()!;
@@ -389,13 +393,16 @@ public partial class DepthsProbeNode : Node
         }
 
         int str = target.GetPowerAmount<StrengthPower>();
-        Assert(str == 4, $"16p Mockery Echo Strength per round must cap at +4, got {str}");
+        Assert(str == 2, $"16p Mockery Echo Strength per round must cap at +2, got {str}");
     }
 
     private static void VerifyRadioJellyfishExtendedParty()
     {
-        var ch4 = new RadioChannel(Attacks: 1, Skills: 2, AttackThreshold: 1);
-        Assert(ch4.HasAttack, "4p RadioChannel with 1 Attack must trigger HasAttack");
+        var ch2 = new RadioChannel(Attacks: 1, Skills: 2, AttackThreshold: 1);
+        Assert(ch2.HasAttack, "1-2p RadioChannel with 1 Attack must trigger HasAttack");
+        var ch4Single = new RadioChannel(Attacks: 1, Skills: 3, AttackThreshold: 2);
+        var ch4Pair = new RadioChannel(Attacks: 2, Skills: 2, AttackThreshold: 2);
+        Assert(!ch4Single.HasAttack && ch4Pair.HasAttack, "3-4p RadioChannel requires at least 2 Attacks on a beat to trigger HasAttack");
 
         RunState run16 = SetupRun("radio-16p", 16);
         CombatState state16 = SetupCombat(run16, ModelDb.Encounter<ThingsRadioJellyfishElite>());

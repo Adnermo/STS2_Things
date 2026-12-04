@@ -202,6 +202,26 @@ public partial class DepthsProbeNode : Node
                 VerifyBilingualModelLocalization();await ReleaseProbeResources();
                 GD.Print($"Depths localization sweep probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
             }
+            if(OS.GetCmdlineUserArgs().Contains("--reuse-only"))
+            {
+                await VerifyReuseCardRegressions();await ReleaseProbeResources();
+                GD.Print($"Depths Reuse card probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--destroy-evidence-only"))
+            {
+                await VerifyDestroyEvidenceRegressions();await ReleaseProbeResources();
+                GD.Print($"Depths Destroy Evidence card probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--render-destroy-evidence"))
+            {
+                await RenderDestroyEvidencePreviewAsync();await ReleaseProbeResources();
+                GD.Print($"Depths Destroy Evidence render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--render-reworked-cards"))
+            {
+                await RenderReworkedCardsPreviewAsync();await ReleaseProbeResources();
+                GD.Print($"Depths reworked cards render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
             if(OS.GetCmdlineUserArgs().Contains("--camp-only"))
             {
                 VerifyResources();await RenderCampSeats();await ReleaseProbeResources();
@@ -345,9 +365,9 @@ public partial class DepthsProbeNode : Node
         ThingsModConfig.SetValue(ThingsModConfig.BossHumanFaceTowerForced,true);
         Assert(ThingsModConfig.IsForced(ThingsModConfig.BossHumanFaceTowerForced) &&
                ThingsModConfig.IsForced(ThingsModConfig.BossCaveGodForced),"Depths and Hive boss force slots can both be active.");
-        Assert(act.AllBossEncounters.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter)]) &&
-               act.BossDiscoveryOrder.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter)]),
-            "Dual-forced Depths + Hive bosses prioritize the forced Depths-exclusive boss in Depths pool and discovery order.");
+        Assert(act.AllBossEncounters.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter),typeof(ThingsCaveGodBossEncounter)]) &&
+               act.BossDiscoveryOrder.Select(e=>e.GetType()).SequenceEqual([typeof(ThingsHumanFaceTowerBossEncounter),typeof(ThingsCaveGodBossEncounter)]),
+            "Dual-forced Depths + Hive bosses keep both Human-Faced Tower and Cave God in Depths pool and discovery order.");
         ResetSettings();ThingsModConfig.SetValue(ThingsModConfig.BossBowlbugProgenitorForced,true);
         Assert(act.AllBossEncounters.Select(e=>e.GetType()).ToHashSet().SetEquals([typeof(ThingsCaveGodBossEncounter),typeof(ThingsHumanFaceTowerBossEncounter),typeof(ThingsAbyssalInkmawBossEncounter)]),"Hive-only force does not replace Depths bosses.");
         ResetSettings();

@@ -1,0 +1,116 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('v111.1', 'v114.0')][string]$TargetVersion = 'v114.0',
+    [string]$DataDir = '',
+    [string]$RuntimeDependencyDir = '',
+    [string]$ImplementationDll = '',
+    [string]$PackagePck = '',
+    [string]$OutputDir = '',
+    [string]$GodotExe = ''
+)
+$ErrorActionPreference = 'Stop'
+$taskRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$taskBuild = Join-Path $taskRoot 'build\vakuu_remnant'
+if ($OutputDir) { $taskBuild = [IO.Path]::GetFullPath($OutputDir) }
+$env:THINGS_PROBE_OUTPUT = $taskBuild
+$taskProbe = Join-Path $taskRoot 'tools\VakuuRemnantProbe'
+
+if ([string]::IsNullOrWhiteSpace($DataDir)) {
+    if ($TargetVersion -eq 'v111.1') {
+        $DataDir = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v111.1\b0460083b012\game\data_sts2_windows_x86_64'
+    }
+    else {
+        $v1140Data = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v114\0e151996c7aa\game\data_sts2_windows_x86_64'
+        if (Test-Path -LiteralPath $v1140Data -PathType Container) {
+            $DataDir = $v1140Data
+        }
+        else {
+            $DataDir = 'D:\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64'
+        }
+    }
+}
+$DataDir = [IO.Path]::GetFullPath($DataDir)
+$candidateGamePck = Join-Path (Split-Path $DataDir -Parent) 'SlayTheSpire2.pck'
+if (Test-Path -LiteralPath $candidateGamePck) {
+    $env:THINGS_PROBE_GAME_PCK = $candidateGamePck
+}
+
+if ([string]::IsNullOrWhiteSpace($RuntimeDependencyDir)) {
+    $RuntimeDependencyDir = $DataDir
+}
+$RuntimeDependencyDir = [IO.Path]::GetFullPath($RuntimeDependencyDir)
+
+if ([string]::IsNullOrWhiteSpace($GodotExe)) {
+    $GodotExe = $env:GODOT_4_5_1_MONO
+}
+if ([string]::IsNullOrWhiteSpace($GodotExe) -or -not (Test-Path -LiteralPath $GodotExe -PathType Leaf)) {
+    if (Test-Path -LiteralPath 'D:\Godot\Godot_v4.5.1-stable_mono_win64_console.exe' -PathType Leaf) {
+        $GodotExe = 'D:\Godot\Godot_v4.5.1-stable_mono_win64_console.exe'
+    }
+    else {
+        $GodotExe = 'D:\Download\Godot_v4.5.1-stable_mono_win64\Godot_v4.5.1-stable_mono_win64\Godot_v4.5.1-stable_mono_win64_console.exe'
+    }
+}
+$GodotExe = [IO.Path]::GetFullPath($GodotExe)
+
+$env:PATH = 'C:\Program Files\dotnet;' + $env:PATH
+New-Item -ItemType Directory -Path $taskBuild -Force | Out-Null
+
+if (-not $ImplementationDll) {
+    $builtDll = Join-Path $taskRoot "build\$TargetVersion\STS2_Things.dll"
+    if (Test-Path -LiteralPath $builtDll -PathType Leaf) {
+        $ImplementationDll = $builtDll
+    }
+    else {
+        Remove-Item Env:DOTNET_ROOT, Env:DOTNET_MULTILEVEL_LOOKUP -ErrorAction SilentlyContinue
+        & dotnet build (Join-Path $taskRoot 'STS2_Things.csproj') -c Release --nologo -o (Join-Path $taskBuild $TargetVersion) "/p:Sts2TargetVersion=$TargetVersion" "/p:Sts2DataDir=$DataDir"
+        if ($LASTEXITCODE -ne 0) { throw 'VakuuRemnant implementation compile failed' }
+        $ImplementationDll = Join-Path $taskBuild "$TargetVersion\STS2_Things.dll"
+    }
+}
+$ImplementationDll = [IO.Path]::GetFullPath($ImplementationDll)
+
+if ($PackagePck) {
+    $env:THINGS_PROBE_PCK = [IO.Path]::GetFullPath($PackagePck)
+}
+elseif (-not $env:THINGS_PROBE_PCK) {
+    foreach ($candidateModPck in @(
+        (Join-Path $taskRoot "build\$TargetVersion\STS2_Things.pck"),
+        (Join-Path $taskRoot 'build\unified\STS2_Things.pck')
+    )) {
+        if (Test-Path -LiteralPath $candidateModPck -PathType Leaf) {
+            $env:THINGS_PROBE_PCK = [IO.Path]::GetFullPath($candidateModPck)
+            break
+        }
+    }
+}
+
+Remove-Item Env:DOTNET_ROOT, Env:DOTNET_MULTILEVEL_LOOKUP -ErrorAction SilentlyContinue
+& dotnet build (Join-Path $taskProbe 'VakuuRemnantProbe.csproj') -c Debug --nologo "/p:Sts2TargetVersion=$TargetVersion" "/p:Sts2DataDir=$DataDir" "/p:RuntimeDependencyDir=$RuntimeDependencyDir" "/p:ImplementationDll=$ImplementationDll"
+if ($LASTEXITCODE -ne 0) { throw 'VakuuRemnant probe compile failed' }
+
+. (Join-Path $PSScriptRoot 'Invoke-GodotProcess.ps1')
+
+$env:DOTNET_ROOT = Join-Path $taskRoot '.tmp\dotnet9'
+$env:DOTNET_MULTILEVEL_LOOKUP = '0'
+$taskMode = "behavior-$TargetVersion"
+$taskStdout = Join-Path $taskBuild "$taskMode.stdout.log"
+$taskStderr = Join-Path $taskBuild "$taskMode.stderr.log"
+$taskArgs = @('--path', $taskProbe, '--rendering-method', 'gl_compatibility', '--headless')
+$taskRun = Start-HeadlessSafeProcess -FilePath $GodotExe -ArgumentList $taskArgs -TimeoutMs 240000 -StdoutPath $taskStdout -StderrPath $taskStderr
+if ($taskRun.TimedOut) {
+    throw 'VakuuRemnant probe timed out'
+}
+if ($taskRun.ExitCode -ne 0) {
+    Get-Content -LiteralPath $taskStdout -Tail 40
+    Get-Content -LiteralPath $taskStderr -Tail 40
+    throw "VakuuRemnant probe failed (ExitCode=$($taskRun.ExitCode))"
+}
+Get-Content -LiteralPath $taskStdout -Tail 20
+if (Select-String -LiteralPath $taskStderr -Pattern '^ERROR:|SCRIPT ERROR' -Quiet) {
+    Get-Content -LiteralPath $taskStderr -Tail 30
+    throw "Engine errors: $taskStderr"
+}
+if (-not (Select-String -LiteralPath $taskStdout -Pattern 'VakuuRemnant probe: PASS' -Quiet)) {
+    throw 'Missing native PASS marker'
+}

@@ -63,13 +63,30 @@ public partial class DepthsProbeNode
                 Assert(current!.GetAnimationName() == (((ThingsHumanFaceColumn)node.Entity.Monster!).Level == 1 ? "rotate_ccw" : "rotate_cw"), "Alternating native rotation tracks");
                 (current as object as IDisposable)?.Dispose();
             }
-            var reserveDiscs = creatures.Single(n => ((ThingsHumanFaceColumn)n.Entity.Monster!).Level == 2).Visuals.GetChildren().OfType<Node2D>().Where(n => n.Name.ToString().StartsWith("ReserveDisc")).ToArray();
-            Assert(reserveDiscs.Length == 3 && reserveDiscs.All(r => r.Scale.IsEqualApprox(new Vector2(0.41f, 1.04f))),
-                "Three reserves really render above the visible column at uniform disc scale");
+            var topNode = creatures.Single(n => ((ThingsHumanFaceColumn)n.Entity.Monster!).Level == 2);
+            var reserveDiscs = topNode.Visuals.GetChildren().OfType<Node2D>().Where(n => n.Name.ToString().StartsWith("ReserveDisc")).ToArray();
+            Assert(reserveDiscs.Length == 3 &&
+                   reserveDiscs.All(r => r.GetClass() == "SpineSprite" && r.Scale.IsEqualApprox(new Vector2(0.41f, 1.04f))),
+                "Three reserves instantiate as fresh native SpineSprites above the visible column at uniform disc scale");
+            using Variant hostStateVar = topNode.Visuals.SpineBody!.BoundObject.Call("get_animation_state");
+            GodotObject? hostState = hostStateVar.AsGodotObject();
+            foreach (Node2D reserve in reserveDiscs)
+            {
+                using Variant resStateVar = reserve.Call("get_animation_state");
+                GodotObject? resState = resStateVar.AsGodotObject();
+                Assert(resState != null && !ReferenceEquals(resState, hostState),
+                    $"Reserve {reserve.Name} must own an independent SpineAnimationState (not shared with host)");
+            }
             for (int frame = 0; frame < 30; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
             using (var image = view.GetTexture().GetImage())
                 Assert(image.SavePng(Path.Combine(_output, "column-uniform-scale-preview.png")) == Error.Ok, "Saved rendered uniform column preview");
+            // Exercise reserve clear & fresh re-instantiation (same lifecycle as a layer break / collapse).
+            STS2_Things.Visuals.NHumanFaceColumnVisuals.RestoreReservePoses(topNode.Entity, [("rotate_ccw", 2.5f), ("rotate_cw", 5.0f), ("rotate_ccw", 7.5f)]);
+            for (int frame = 0; frame < 5; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            var rebuiltReserves = topNode.Visuals.GetChildren().OfType<Node2D>().Where(n => n.Name.ToString().StartsWith("ReserveDisc") && !n.IsQueuedForDeletion()).ToArray();
+            Assert(rebuiltReserves.Length == 3 && rebuiltReserves.All(r => r.GetClass() == "SpineSprite" && GodotObject.IsInstanceValid(r)),
+                "Reserve discs clear and rebuild cleanly as fresh SpineSprites across layer collapse transitions");
             for (int frame = 0; frame < 90; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             foreach (var entity in battle.Enemies)
             {

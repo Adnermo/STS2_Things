@@ -1,0 +1,166 @@
+ticket_inspector.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+torso
+  rotate: false
+  xy: 2, 2
+  size: 333, 457
+  orig: 333, 457
+  offset: 0, 0
+  index: -1
+leg_r
+  rotate: false
+  xy: 339, 2
+  size: 185, 450
+  orig: 185, 450
+  offset: 0, 0
+  index: -1
+leg_l
+  rotate: false
+  xy: 528, 2
+  size: 205, 405
+  orig: 205, 405
+  offset: 0, 0
+  index: -1
+punch_spark
+  rotate: false
+  xy: 737, 2
+  size: 106, 352
+  orig: 106, 352
+  offset: 0, 0
+  index: -1
+arm_r_forearm
+  rotate: false
+  xy: 847, 2
+  size: 111, 264
+  orig: 111, 264
+  offset: 0, 0
+  index: -1
+arm_l_forearm
+  rotate: false
+  xy: 962, 2
+  size: 264, 259
+  orig: 264, 259
+  offset: 0, 0
+  index: -1
+lantern
+  rotate: false
+  xy: 1230, 2
+  size: 129, 255
+  orig: 129, 255
+  offset: 0, 0
+  index: -1
+scan_beam
+  rotate: false
+  xy: 1363, 2
+  size: 345, 226
+  orig: 345, 226
+  offset: 0, 0
+  index: -1
+arm_l_upper
+  rotate: false
+  xy: 1712, 2
+  size: 91, 203
+  orig: 91, 203
+  offset: 0, 0
+  index: -1
+pincer_jaw_bot
+  rotate: false
+  xy: 1807, 2
+  size: 167, 190
+  orig: 167, 190
+  offset: 0, 0
+  index: -1
+head
+  rotate: false
+  xy: 2, 463
+  size: 195, 182
+  orig: 195, 182
+  offset: 0, 0
+  index: -1
+lantern_glow
+  rotate: false
+  xy: 201, 463
+  size: 143, 171
+  orig: 143, 171
+  offset: 0, 0
+  index: -1
+arm_r_upper
+  rotate: false
+  xy: 348, 463
+  size: 197, 145
+  orig: 197, 145
+  offset: 0, 0
+  index: -1
+pincer_jaw_top
+  rotate: false
+  xy: 549, 463
+  size: 202, 140
+  orig: 202, 140
+  offset: 0, 0
+  index: -1
+meter_glow
+  rotate: false
+  xy: 755, 463
+  size: 139, 139
+  orig: 139, 139
+  offset: 0, 0
+  index: -1
+cap
+  rotate: false
+  xy: 898, 463
+  size: 235, 129
+  orig: 235, 129
+  offset: 0, 0
+  index: -1
+neck
+  rotate: false
+  xy: 1137, 463
+  size: 145, 118
+  orig: 145, 118
+  offset: 0, 0
+  index: -1
+ticket_2
+  rotate: false
+  xy: 1286, 463
+  size: 85, 104
+  orig: 85, 104
+  offset: 0, 0
+  index: -1
+ticket_1
+  rotate: false
+  xy: 1375, 463
+  size: 104, 92
+  orig: 104, 92
+  offset: 0, 0
+  index: -1
+ticket_3
+  rotate: false
+  xy: 1483, 463
+  size: 104, 90
+  orig: 104, 90
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 2, 649
+  size: 587, 85
+  orig: 587, 85
+  offset: 0, 0
+  index: -1
+cap_glow
+  rotate: false
+  xy: 593, 649
+  size: 81, 81
+  orig: 81, 81
+  offset: 0, 0
+  index: -1
+visor_glow
+  rotate: false
+  xy: 678, 649
+  size: 125, 63
+  orig: 125, 63
+  offset: 0, 0
+  index: -1

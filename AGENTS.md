@@ -13,3 +13,16 @@
 - 制作或调整战斗背景原画、画风提示词与多画幅站位验收时，先阅读 [战斗背景美术规范](docs/background-art-guidelines.md) 与 [sts2-background-art](file:///C:/Users/adner/.gemini/config/skills/sts2-background-art/SKILL.md)。
 - 制作或调整事件插画、留白与事件界面排版时，先阅读 [事件美术规范](docs/event-art-guidelines.md)，并按其中的构图基准交付。
 - 制作或调整事件机制、选项、文案时，先阅读 [事件设计规范](docs/event-design-guidelines.md)。
+
+## 交付规则（每次研发必守）
+
+- 每次完成制作、改造或精修内容（怪物、形态、背景、卡牌、事件、遗物、能力、特效、UI 等）并完成核验后，实行**双轨同步交付**（仓库归档 + Antigravity 侧边栏 Artifact）：
+  - **轨道 1 · 仓库归档**：交付一份面向审阅的 Markdown 报告至 `docs/deliverables/`（问题排查、数据审计或运维故障调查归档至 `docs/reports/`），在 [文档目录](docs/README.md) 中维护对应分类入口，并将本轮静态预览图、衍生物图与循环 `.gif` 落盘至 `docs/previews/`（文档内用相对路径嵌入）。
+  - **轨道 2 · Antigravity 侧边栏 Artifact 总结条**：同步在当前会话的 Artifact 目录（`<appDataDir>/brain/<conversation-id>/`）使用 `write_file` 创建本回合交付总结 `.md`（如 `<主题>_delivery.md`），并显式传入 `ArtifactMetadata`（`UserFacing: true`、`RequestFeedback: false`、清晰多行 `Summary`），使回复下方显示可点击卡片并在右侧边栏直接打开本回合总结。
+    - 凡要在 Artifact 中内嵌展示的截图、衍生物总览或动画 `.gif`，必须**先复制到该 Artifact 目录**再以绝对路径嵌入（`![说明](绝对路径)`），确保侧边栏完整显示图片与动图；
+    - 生成 UserFacing Artifact 后，聊天回复正文保持简洁，不再重复复述全文，仅点明结论、指向 Artifact 与仓库归档路径及剩余边界／待确认事项（若当前客户端无 `ArtifactMetadata` 能力，则降级为仅轨道 1）。
+- 报告正文必须完整涵盖四要素：
+  1. **成品（Finished Artifacts）**：最终合入运行时的效果定格预览（实机或离屏探针全景）与核心源码／产物清单；
+  2. **设计（Design & Specs）**：创作与改造动机、美术／构图规范、色板与参数口径、状态机及动效编排；
+  3. **衍生物（Derivatives & Intermediate Assets）**：本轮产出的全部中间与配套衍生物汇总及预览图（如 Spine 分件贴图、皮肤图集对照、`*_flow` 流场图、VFX 序列／色阶带、配饰印记、着色器、辅助生成脚本与关键定格）；
+  4. **动画渲染 GIF**：凡涉及骨骼动画、形态切换、着色器脉冲／转场、战斗特效、UI 扫光／故障动效或手牌流转，**必须真实渲染导出循环 `.gif` 动图**（随静态预览／衍生物图一并落盘至 `docs/previews/`，并同步复制到 Artifact 目录用于侧边栏嵌入），导出后须按解码实图复核清晰度与排版。

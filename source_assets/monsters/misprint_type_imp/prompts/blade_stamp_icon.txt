@@ -1,0 +1,11 @@
+In authentic Slay the Spire 2 power icon style, 2D minimalist game buff icon, flat vector UI icon on pure transparent background.
+
+THEME: Blade Glyph (刃字印 / Movable-Type Blade Stamp)
+A stylized sharp angular dark slate-pewter antique movable-type printing block tilted slightly at a crisp dynamic angle, stamped prominently across its front face with a vivid bright vermilion-red carved angular dagger-blade relief emblem (with a crisp pale coral-red left bevel highlight and deep crimson right shadow). Aesthetic sibling to official 'vigor_power.png', 'enrage_power.png', and 'plating_power.png'. Bold iconic minimalist game UI silhouette, perfectly centered, occupying 80% of canvas with neat clean margins so it reads immediately at 32x32 px.
+
+ART STYLE - SLAY THE SPIRE 2 POWER ICON DNA:
+1. PURE 2D FLAT VECTOR BLOCKING: Strictly 2 to 3 discrete flat cel color planes for the pewter stamp block (cool steel-grey light plane, dark slate shadow) and 2 flat color planes for the crimson blade emblem. Razor-sharp hard cuts. Zero 3D CGI, zero low-poly facets, zero blurry airbrush gradients, zero metallic scratches, zero glow haze.
+2. LINELESS INTERIOR: Bevels and the carved blade symbol are formed purely by clean flat color blocks meeting at crisp edges. ZERO interior black sketch lines, ZERO cross-hatching.
+3. SOLID SLATE-GREY DIE-CUT OUTER BORDER: One bold, uniform, continuous dark slate-grey / charcoal outline stroke (around 6px, #505050) tightly wrapping the entire outer silhouette like a die-cut sticker.
+4. ISOLATED ON PURE TRANSPARENT BACKGROUND: Floating centered icon on pure transparent alpha channel, zero background elements, zero card frames, zero circular badges, zero text or letters.
+5. Square 1:1 aspect ratio.

@@ -1,0 +1,12 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/monsters/imagination_beast_doodle.gdshader" id="1"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("1")
+shader_parameter/h = 1.0
+shader_parameter/starry_intensity = 0.0
+shader_parameter/paint_surge = 0.0
+shader_parameter/flow_speed = 1.0
+shader_parameter/time_sec = -1.0

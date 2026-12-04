@@ -1,0 +1,159 @@
+ticket_seller.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+torso
+  rotate: false
+  xy: 2, 2
+  size: 463, 519
+  orig: 463, 519
+  offset: 0, 0
+  index: -1
+leg_r
+  rotate: false
+  xy: 469, 2
+  size: 165, 340
+  orig: 165, 340
+  offset: 0, 0
+  index: -1
+leg_l
+  rotate: false
+  xy: 638, 2
+  size: 163, 312
+  orig: 163, 312
+  offset: 0, 0
+  index: -1
+coin_case
+  rotate: false
+  xy: 805, 2
+  size: 254, 276
+  orig: 254, 276
+  offset: 0, 0
+  index: -1
+hand_bell
+  rotate: false
+  xy: 1063, 2
+  size: 225, 271
+  orig: 225, 271
+  offset: 0, 0
+  index: -1
+arm_r_forearm
+  rotate: false
+  xy: 1292, 2
+  size: 133, 265
+  orig: 133, 265
+  offset: 0, 0
+  index: -1
+arm_l_upper
+  rotate: false
+  xy: 1429, 2
+  size: 109, 236
+  orig: 109, 236
+  offset: 0, 0
+  index: -1
+arm_r_upper
+  rotate: false
+  xy: 1542, 2
+  size: 272, 232
+  orig: 272, 232
+  offset: 0, 0
+  index: -1
+head
+  rotate: false
+  xy: 1818, 2
+  size: 206, 201
+  orig: 206, 201
+  offset: 0, 0
+  index: -1
+neck
+  rotate: false
+  xy: 2, 525
+  size: 166, 163
+  orig: 166, 163
+  offset: 0, 0
+  index: -1
+cap
+  rotate: false
+  xy: 172, 525
+  size: 265, 161
+  orig: 265, 161
+  offset: 0, 0
+  index: -1
+bell_wave
+  rotate: false
+  xy: 441, 525
+  size: 229, 158
+  orig: 229, 158
+  offset: 0, 0
+  index: -1
+ribbon
+  rotate: false
+  xy: 674, 525
+  size: 69, 153
+  orig: 69, 153
+  offset: 0, 0
+  index: -1
+reel
+  rotate: false
+  xy: 747, 525
+  size: 188, 151
+  orig: 188, 151
+  offset: 0, 0
+  index: -1
+window_glow
+  rotate: false
+  xy: 939, 525
+  size: 171, 139
+  orig: 171, 139
+  offset: 0, 0
+  index: -1
+arm_l_forearm
+  rotate: false
+  xy: 1114, 525
+  size: 195, 114
+  orig: 195, 114
+  offset: 0, 0
+  index: -1
+ticket_2
+  rotate: false
+  xy: 1313, 525
+  size: 84, 102
+  orig: 84, 102
+  offset: 0, 0
+  index: -1
+ticket_1
+  rotate: false
+  xy: 1401, 525
+  size: 102, 90
+  orig: 102, 90
+  offset: 0, 0
+  index: -1
+eyes_glow
+  rotate: false
+  xy: 1507, 525
+  size: 135, 87
+  orig: 135, 87
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 2, 692
+  size: 599, 85
+  orig: 599, 85
+  offset: 0, 0
+  index: -1
+cap_glow
+  rotate: false
+  xy: 605, 692
+  size: 81, 81
+  orig: 81, 81
+  offset: 0, 0
+  index: -1
+reel_knob
+  rotate: false
+  xy: 690, 692
+  size: 65, 65
+  orig: 65, 65
+  offset: 0, 0
+  index: -1

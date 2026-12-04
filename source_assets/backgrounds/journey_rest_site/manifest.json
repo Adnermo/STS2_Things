@@ -1,0 +1,129 @@
+{
+  "plate": {
+    "size": [
+      2048,
+      960
+    ],
+    "source": "bg_station_open_raw.png + bg_station_open_outpaint_raw.png"
+  },
+  "ocean_mask": {
+    "size": [
+      2048,
+      960
+    ]
+  },
+  "sprites": {
+    "station_hearth": {
+      "source": "prop_station_hearth_raw.jpg",
+      "mode": "chroma_green_twilight_graded",
+      "size": [
+        512,
+        381
+      ]
+    },
+    "station_hearth_lit_glow": {
+      "source": "derived_from_station_hearth",
+      "mode": "inner_firelight_mask",
+      "size": [
+        512,
+        381
+      ]
+    },
+    "char_silent": {
+      "source": "char_silent_raw.jpg",
+      "mode": "chroma_magenta",
+      "size": [
+        260,
+        640
+      ]
+    },
+    "station_bench": {
+      "source": "inscene_bench_raw.png",
+      "mode": "inscene_ecc_grabcut",
+      "size": [
+        493,
+        533
+      ],
+      "native_vp": {
+        "vp_x0": 1373,
+        "vp_y0": 455,
+        "vp_w": 493,
+        "vp_h": 533,
+        "center_x": 1619,
+        "bottom_y": 988
+      }
+    },
+    "char_necrobinder": {
+      "source": "inscene_necrobinder_raw.png",
+      "mode": "inscene_split_live_soulfire",
+      "size": [
+        264,
+        273
+      ],
+      "native_vp": {
+        "vp_x0": 265,
+        "vp_y0": 569,
+        "vp_w": 361,
+        "vp_h": 348,
+        "center_x": 445,
+        "bottom_y": 917
+      }
+    },
+    "char_osty": {
+      "source": "inscene_necrobinder_raw.png",
+      "mode": "inscene_split_live_soulfire",
+      "size": [
+        150,
+        110
+      ]
+    },
+    "char_regent": {
+      "source": "inscene_regent_raw.png",
+      "mode": "inscene_ecc_grabcut_rim_neutralized",
+      "size": [
+        250,
+        459
+      ],
+      "native_vp": {
+        "vp_x0": 1305,
+        "vp_y0": 318,
+        "vp_w": 255,
+        "vp_h": 459,
+        "center_x": 1432,
+        "bottom_y": 777
+      }
+    },
+    "char_defect": {
+      "source": "inscene_defect_platform_persp_raw.png",
+      "mode": "inscene_platform_persp_ecc_grabcut",
+      "size": [
+        518,
+        421
+      ],
+      "native_vp": {
+        "vp_x0": 1133,
+        "vp_y0": 380,
+        "vp_w": 518,
+        "vp_h": 421,
+        "center_x": 1392,
+        "bottom_y": 801
+      }
+    },
+    "char_ironclad": {
+      "source": "inscene_ironclad_raw.png",
+      "mode": "inscene_stage_anchored_ecc_grabcut",
+      "size": [
+        375,
+        458
+      ],
+      "native_vp": {
+        "vp_x0": 1372,
+        "vp_y0": 464,
+        "vp_w": 375,
+        "vp_h": 458,
+        "center_x": 1559,
+        "bottom_y": 922
+      }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+hanging_cocoon.png
+size: 2048,2048
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+cocoon_silk_front
+  rotate: false
+  xy: 2, 2
+  size: 573, 892
+  orig: 573, 892
+  offset: 0, 0
+  index: -1
+cocoon_harden
+  rotate: false
+  xy: 579, 2
+  size: 573, 892
+  orig: 573, 892
+  offset: 0, 0
+  index: -1
+cocoon_interior
+  rotate: false
+  xy: 1156, 2
+  size: 477, 725
+  orig: 477, 725
+  offset: 0, 0
+  index: -1
+cocoon_dead_husk
+  rotate: false
+  xy: 2, 898
+  size: 838, 509
+  orig: 838, 509
+  offset: 0, 0
+  index: -1
+web_strands_lower
+  rotate: false
+  xy: 844, 898
+  size: 367, 342
+  orig: 367, 342
+  offset: 0, 0
+  index: -1
+stem_neck
+  rotate: false
+  xy: 1215, 898
+  size: 177, 339
+  orig: 177, 339
+  offset: 0, 0
+  index: -1
+lower_core_orb_glow
+  rotate: false
+  xy: 1396, 898
+  size: 229, 239
+  orig: 229, 239
+  offset: 0, 0
+  index: -1
+lower_core_orb
+  rotate: false
+  xy: 1629, 898
+  size: 206, 223
+  orig: 206, 223
+  offset: 0, 0
+  index: -1
+lower_side_eyes_r_glow
+  rotate: false
+  xy: 1839, 898
+  size: 128, 190
+  orig: 128, 190
+  offset: 0, 0
+  index: -1
+lower_side_eyes_r
+  rotate: false
+  xy: 2, 1411
+  size: 120, 180
+  orig: 120, 180
+  offset: 0, 0
+  index: -1
+lower_side_eyes_l
+  rotate: false
+  xy: 126, 1411
+  size: 158, 176
+  orig: 158, 176
+  offset: 0, 0
+  index: -1
+lower_side_eyes_l_glow
+  rotate: false
+  xy: 288, 1411
+  size: 175, 175
+  orig: 175, 175
+  offset: 0, 0
+  index: -1
+stem_hook
+  rotate: false
+  xy: 467, 1411
+  size: 456, 170
+  orig: 456, 170
+  offset: 0, 0
+  index: -1
+inner_eyes_upper
+  rotate: false
+  xy: 927, 1411
+  size: 411, 133
+  orig: 411, 133
+  offset: 0, 0
+  index: -1
+inner_eyes_upper_glow
+  rotate: false
+  xy: 1342, 1411
+  size: 411, 132
+  orig: 411, 132
+  offset: 0, 0
+  index: -1
+cocoon_harden_slit_glow
+  rotate: false
+  xy: 1757, 1411
+  size: 130, 91
+  orig: 130, 91
+  offset: 0, 0
+  index: -1

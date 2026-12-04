@@ -22,18 +22,31 @@ internal static class ThingsEventCatalog
         public required EventModel[] Result { get; init; }
     }
 
+    private static (string EnabledKey, EventModel Event)[]? _sharedAllActCandidates;
     private static (string EnabledKey, EventModel Event)[]? _sharedAct1Candidates;
     private static (string EnabledKey, EventModel Event)[]? _overgrowthCandidates;
     private static (string EnabledKey, EventModel Event)[]? _underdocksCandidates;
     private static (string EnabledKey, EventModel Event)[]? _hiveCandidates;
     private static (string EnabledKey, EventModel Event)[]? _depthsCandidates;
     private static (string EnabledKey, EventModel Event)[]? _gloryCandidates;
+    private static (string EnabledKey, EventModel Event)[]? _journeyCandidates;
 
     private static CachedEventCatalog? _overgrowthCache;
     private static CachedEventCatalog? _underdocksCache;
     private static CachedEventCatalog? _hiveCache;
     private static CachedEventCatalog? _depthsCache;
     private static CachedEventCatalog? _gloryCache;
+    private static CachedEventCatalog? _journeyCache;
+
+    private static (string EnabledKey, EventModel Event)[] GetSharedAllActCandidates() =>
+        _sharedAllActCandidates ??=
+        [
+            (ThingsModConfig.EventBountyPosterEnabled, ModelDb.Event<ThingsBountyPoster>()),
+            (ThingsModConfig.EventStarBlankEnabled, ModelDb.Event<ThingsStarBlank>()),
+            (ThingsModConfig.EventClockworkFinchEventEnabled, ModelDb.Event<ThingsClockworkFinchEvent>()),
+            (ThingsModConfig.EventOneItemCurioEnabled, ModelDb.Event<ThingsOneItemCurio>()),
+            (ThingsModConfig.EventSilentBanquetEnabled, ModelDb.Event<ThingsSilentBanquet>()),
+        ];
 
     private static (string EnabledKey, EventModel Event)[] GetSharedAct1Candidates() =>
         _sharedAct1Candidates ??=
@@ -48,10 +61,13 @@ internal static class ThingsEventCatalog
     {
         _overgrowthCandidates ??=
         [
+            .. GetSharedAllActCandidates(),
             .. GetSharedAct1Candidates(),
             (ThingsModConfig.EventMossRuneLoomEnabled, ModelDb.Event<ThingsMossRuneLoom>()),
             (ThingsModConfig.EventForestPlinkoEnabled, ModelDb.Event<ThingsForestPlinko>()),
             (ThingsModConfig.EventLendingVineEnabled, ModelDb.Event<ThingsLendingVine>()),
+            (ThingsModConfig.EventThreeLyingCrowsEnabled, ModelDb.Event<ThingsThreeLyingCrows>()),
+            (ThingsModConfig.EventBitterQuarrelEnabled, ModelDb.Event<ThingsBitterQuarrel>()),
         ];
         return AddCached(ref _overgrowthCache, source, _overgrowthCandidates);
     }
@@ -60,9 +76,13 @@ internal static class ThingsEventCatalog
     {
         _underdocksCandidates ??=
         [
+            .. GetSharedAllActCandidates(),
             .. GetSharedAct1Candidates(),
             (ThingsModConfig.EventBilgeMinesEnabled, ModelDb.Event<ThingsBilgeMines>()),
             (ThingsModConfig.EventClamClawEnabled, ModelDb.Event<ThingsClamClaw>()),
+            (ThingsModConfig.EventDivingBellEnabled, ModelDb.Event<ThingsDivingBell>()),
+            (ThingsModConfig.EventSunkenPostboxEnabled, ModelDb.Event<ThingsSunkenPostbox>()),
+            (ThingsModConfig.EventTidalSmugglerTunnelEnabled, ModelDb.Event<ThingsTidalSmugglerTunnel>()),
         ];
         return AddCached(ref _underdocksCache, source, _underdocksCandidates);
     }
@@ -71,11 +91,13 @@ internal static class ThingsEventCatalog
     {
         _hiveCandidates ??=
         [
+            .. GetSharedAllActCandidates(),
             (ThingsModConfig.EventMedusaEnabled, ModelDb.Event<ThingsMedusa>()),
             (ThingsModConfig.EventWarmRoyalCellEnabled, ModelDb.Event<ThingsWarmRoyalCell>()),
             (ThingsModConfig.EventAntSortingTableEnabled, ModelDb.Event<ThingsAntSortingTable>()),
             (ThingsModConfig.EventOverstuffedBroodEnabled, ModelDb.Event<ThingsOverstuffedBrood>()),
             (ThingsModConfig.EventSpikedDoorEnabled, ModelDb.Event<ThingsSpikedDoor>()),
+            (ThingsModConfig.EventBitterQuarrelEnabled, ModelDb.Event<ThingsBitterQuarrel>()),
         ];
         return AddCached(ref _hiveCache, source, _hiveCandidates);
     }
@@ -84,6 +106,7 @@ internal static class ThingsEventCatalog
     {
         _depthsCandidates ??=
         [
+            .. GetSharedAllActCandidates(),
             (ThingsModConfig.EventRealityAlignedHousesEnabled, ModelDb.Event<ThingsRealityAlignedHouses>()),
             (ThingsModConfig.EventShadowCloakroomEnabled, ModelDb.Event<ThingsShadowCloakroom>()),
             (ThingsModConfig.EventEchoingWellEnabled, ModelDb.Event<ThingsEchoingWell>()),
@@ -114,12 +137,56 @@ internal static class ThingsEventCatalog
     {
         _gloryCandidates ??=
         [
+            .. GetSharedAllActCandidates(),
             (ThingsModConfig.EventChronometerRigEnabled, ModelDb.Event<ThingsChronometerRig>()),
             (ThingsModConfig.EventSilveredGalleryEnabled, ModelDb.Event<ThingsSilveredGallery>()),
             (ThingsModConfig.EventScalesOfVanityEnabled, ModelDb.Event<ThingsScalesOfVanity>()),
             (ThingsModConfig.EventSpikedDoorEnabled, ModelDb.Event<ThingsSpikedDoor>()),
+            (ThingsModConfig.EventAbruptDeckEnabled, ModelDb.Event<ThingsAbruptDeck>()),
+            (ThingsModConfig.EventCrackedArmillaryEnabled, ModelDb.Event<ThingsCrackedArmillary>()),
+            (ThingsModConfig.EventFadedMilestoneEnabled, ModelDb.Event<ThingsFadedMilestone>()),
+            (ThingsModConfig.EventHalfStarryNightEnabled, ModelDb.Event<ThingsHalfStarryNight>()),
+            (ThingsModConfig.EventCorridorLanternEnabled, ModelDb.Event<ThingsCorridorLantern>()),
+            (ThingsModConfig.EventDraftyWindowEnabled, ModelDb.Event<ThingsDraftyWindow>()),
+            (ThingsModConfig.EventEclipsedSundialEnabled, ModelDb.Event<ThingsEclipsedSundial>()),
+            (ThingsModConfig.EventMisfiledCatalogEnabled, ModelDb.Event<ThingsMisfiledCatalog>()),
+            (ThingsModConfig.EventAstrolabeForkEnabled, ModelDb.Event<ThingsAstrolabeFork>()),
+            (ThingsModConfig.EventDawnDuskLineEnabled, ModelDb.Event<ThingsDawnDuskLine>()),
+            (ThingsModConfig.EventMoonphaseWellEnabled, ModelDb.Event<ThingsMoonphaseWell>()),
+            (ThingsModConfig.EventTwinLecternsEnabled, ModelDb.Event<ThingsTwinLecterns>()),
+            (ThingsModConfig.EventSunDriedMoonlightEnabled, ModelDb.Event<ThingsSunDriedMoonlight>()),
+            (ThingsModConfig.EventBackwardClockEnabled, ModelDb.Event<ThingsBackwardClock>()),
+            (ThingsModConfig.EventWeightlessScaleEnabled, ModelDb.Event<ThingsWeightlessScale>()),
         ];
         return AddCached(ref _gloryCache, source, _gloryCandidates);
+    }
+
+    public static IEnumerable<EventModel> AddJourneyEvents(IEnumerable<EventModel> source)
+    {
+        _journeyCandidates ??=
+        [
+            .. GetSharedAllActCandidates(),
+            (ThingsModConfig.EventCrackedArmillaryEnabled, ModelDb.Event<ThingsCrackedArmillary>()),
+            (ThingsModConfig.EventFadedMilestoneEnabled, ModelDb.Event<ThingsFadedMilestone>()),
+            (ThingsModConfig.EventHalfStarryNightEnabled, ModelDb.Event<ThingsHalfStarryNight>()),
+            (ThingsModConfig.EventCorridorLanternEnabled, ModelDb.Event<ThingsCorridorLantern>()),
+            (ThingsModConfig.EventDraftyWindowEnabled, ModelDb.Event<ThingsDraftyWindow>()),
+            (ThingsModConfig.EventEclipsedSundialEnabled, ModelDb.Event<ThingsEclipsedSundial>()),
+            (ThingsModConfig.EventMisfiledCatalogEnabled, ModelDb.Event<ThingsMisfiledCatalog>()),
+            (ThingsModConfig.EventAstrolabeForkEnabled, ModelDb.Event<ThingsAstrolabeFork>()),
+            (ThingsModConfig.EventDawnDuskLineEnabled, ModelDb.Event<ThingsDawnDuskLine>()),
+            (ThingsModConfig.EventMoonphaseWellEnabled, ModelDb.Event<ThingsMoonphaseWell>()),
+            (ThingsModConfig.EventTwinLecternsEnabled, ModelDb.Event<ThingsTwinLecterns>()),
+            (ThingsModConfig.EventSunDriedMoonlightEnabled, ModelDb.Event<ThingsSunDriedMoonlight>()),
+            (ThingsModConfig.EventBackwardClockEnabled, ModelDb.Event<ThingsBackwardClock>()),
+            (ThingsModConfig.EventAbruptDeckEnabled, ModelDb.Event<ThingsAbruptDeck>()),
+            (ThingsModConfig.EventSpikedDoorEnabled, ModelDb.Event<ThingsSpikedDoor>()),
+            (ThingsModConfig.EventStampBookEventEnabled, ModelDb.Event<ThingsStampBookEvent>()),
+            (ThingsModConfig.EventRotatingBinderyEnabled, ModelDb.Event<ThingsRotatingBindery>()),
+            (ThingsModConfig.EventWeightlessScaleEnabled, ModelDb.Event<ThingsWeightlessScale>()),
+            (ThingsModConfig.EventCorridorAuctionEnabled, ModelDb.Event<ThingsCorridorAuction>()),
+        ];
+        return AddCached(ref _journeyCache, source, _journeyCandidates);
     }
 
     private static bool MatchesSource(

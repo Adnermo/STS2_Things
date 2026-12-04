@@ -8,15 +8,17 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
-using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Powers;
 
 public sealed class ThingsReusePower : ThingsPowerModel
 {
+    private const string UpgradeFuelKey = "UpgradeFuel";
+
     private sealed class Data
     {
         public int TriggersThisTurn;
@@ -26,11 +28,26 @@ public sealed class ThingsReusePower : ThingsPowerModel
 
     public override PowerStackType StackType => PowerStackType.Counter;
 
+    public override PowerInstanceType InstanceType => PowerInstanceType.Instanced;
+
+    public bool UpgradesFuel => DynamicVars[UpgradeFuelKey].IntValue > 0;
+
+    protected override IEnumerable<DynamicVar> CanonicalVars =>
+    [
+        new IntVar(UpgradeFuelKey, 0m)
+    ];
+
     protected override object InitInternalData() => new Data();
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromCardWithCardHoverTips<Fuel>()
-            .Concat(HoverTipFactory.FromCardWithCardHoverTips<Soot>());
+        HoverTipFactory.FromCardWithCardHoverTips<Fuel>(UpgradesFuel)
+            .Append(HoverTipFactory.Static(StaticHoverTip.Transform));
+
+    public void SetUpgradesFuel(bool upgradesFuel)
+    {
+        AssertMutable();
+        DynamicVars[UpgradeFuelKey].BaseValue = upgradesFuel ? 1m : 0m;
+    }
 
     public override Task BeforeSideTurnStart(
         PlayerChoiceContext choiceContext,
@@ -54,12 +71,14 @@ public sealed class ThingsReusePower : ThingsPowerModel
         // 触发条件：
         // 1. 拥有者存活且战斗未结束
         // 2. 抽到的牌属于这个能力的拥有者（不是队友的牌）
-        // 3. 抽到的是状态牌（Status），且目前仍在手牌中（未被其他抽牌钩子先消耗/移走）
+        // 3. 抽到的是状态牌（Status），未被移除、仍在手牌中且可变化
         if (!Owner.IsAlive
             || CombatManager.Instance.IsOverOrEnding
             || card.Owner.Creature != Owner
             || card.Type != CardType.Status
-            || card.Pile?.Type != PileType.Hand)
+            || card.HasBeenRemovedFromState
+            || card.Pile?.Type != PileType.Hand
+            || !card.IsTransformable)
         {
             return;
         }
@@ -73,13 +92,13 @@ public sealed class ThingsReusePower : ThingsPowerModel
 
         data.TriggersThisTurn++;
         Flash();
-        await CardPileCmd.RemoveFromCombat(card);
-        if (!Owner.IsAlive || CombatManager.Instance.IsOverOrEnding)
-            return;
 
-        var fuelCard = CombatState.CreateCard<Fuel>(player);
-        var sootCard = CombatState.CreateCard<Soot>(player);
-        await CardPileCmd.AddGeneratedCardToCombat(fuelCard, PileType.Hand, player);
-        await CardPileCmd.AddGeneratedCardToCombat(sootCard, PileType.Discard, player);
+        CardModel fuelCard = CombatState.CreateCard<Fuel>(player);
+        if (UpgradesFuel)
+        {
+            CardCmd.Upgrade(fuelCard);
+        }
+
+        await CardCmd.Transform(card, fuelCard);
     }
 }

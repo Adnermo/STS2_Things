@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/cards/frozen_glaze.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/frozen/frozen_frost_noise.png" id="2_frost"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("1_shader")
+shader_parameter/frost_tex = ExtResource("2_frost")
+shader_parameter/effect_amount = 1.0
+shader_parameter/crack_stage = 0.0
+shader_parameter/crack_flash = 0.0
+shader_parameter/shatter_progress = 0.0
+shader_parameter/phase_offset = 0.0
+shader_parameter/time_sec = -1.0

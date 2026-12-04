@@ -1,0 +1,444 @@
+[gd_scene load_steps=42 format=3]
+
+[ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/journey_corridor_rest_site_bg.png" id="bg"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/journey_corridor_rest_site_sky_mask.png" id="sky_mask"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_rest_bg_grade.gdshader" id="bg_grade_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_rest_sky.gdshader" id="sky_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_rest_lightshafts.gdshader" id="shafts_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_rest_site_beacon.gdshader" id="beacon_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_rest_site_firelight.gdshader" id="firelight_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_rest_site_lit_flicker.gdshader" id="lit_flicker_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_rest_site_heat_haze.gdshader" id="heat_haze_shader"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/corridor_hearth.png" id="hearth"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/corridor_hearth_lit_glow.png" id="hearth_lit"]
+[ext_resource type="PackedScene" path="res://scenes/rest_site/depths_camp_fire.tscn" id="fire"]
+[ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="dot"]
+[ext_resource type="Texture2D" path="res://images/rooms/rest_sites/vignette_2.png" id="vignette"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/depths_camp_light.gdshader" id="additive_shader"]
+
+[sub_resource type="ShaderMaterial" id="bg_grade_material"]
+shader = ExtResource("bg_grade_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/lights_out = 0.0
+shader_parameter/mood_weights = Vector3(0, 1, 0)
+shader_parameter/far_lantern_uv = Vector2(0.6032, 0.3802)
+shader_parameter/near_lantern_uv = Vector2(0.8036, 0.3271)
+shader_parameter/far_armillary_uv = Vector2(0.6736, 0.4688)
+shader_parameter/near_armillary_uv = Vector2(0.8194, 0.5104)
+
+[sub_resource type="ShaderMaterial" id="sky_material"]
+shader = ExtResource("sky_shader")
+shader_parameter/sky_mask_tex = ExtResource("sky_mask")
+shader_parameter/time_sec = -1.0
+shader_parameter/lights_out = 0.0
+shader_parameter/mood_weights = Vector3(0, 1, 0)
+
+[sub_resource type="ShaderMaterial" id="shafts_material"]
+shader = ExtResource("shafts_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/lights_out = 0.0
+shader_parameter/mood_weights = Vector3(0, 1, 0)
+
+[sub_resource type="ShaderMaterial" id="spire_beacon_mat"]
+shader = ExtResource("beacon_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/phase_offset = 0.9
+shader_parameter/core_color = Color(1, 0.91, 0.70, 1)
+shader_parameter/halo_color = Color(0.95, 0.64, 0.32, 1)
+shader_parameter/core_radius = 0.13
+shader_parameter/intensity = 0.52
+shader_parameter/pulse_min = 0.22
+shader_parameter/flare_strength = 0.34
+shader_parameter/lights_out_scale = 0.88
+shader_parameter/lights_out = 0.0
+
+[sub_resource type="ShaderMaterial" id="additive"]
+shader = ExtResource("additive_shader")
+
+[sub_resource type="ShaderMaterial" id="floor_firepool_mat"]
+shader = ExtResource("firelight_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/phase_offset = 0.0
+shader_parameter/core_color = Color(1, 0.68, 0.26, 1)
+shader_parameter/outer_color = Color(0.95, 0.40, 0.10, 1)
+shader_parameter/intensity = 0.60
+shader_parameter/falloff_power = 1.72
+shader_parameter/flicker_amp = 0.10
+
+[sub_resource type="ShaderMaterial" id="parapet_sheen_mat"]
+shader = ExtResource("firelight_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/phase_offset = 0.45
+shader_parameter/core_color = Color(1, 0.74, 0.34, 1)
+shader_parameter/outer_color = Color(0.92, 0.44, 0.14, 1)
+shader_parameter/intensity = 0.30
+shader_parameter/falloff_power = 2.05
+shader_parameter/flicker_amp = 0.12
+
+[sub_resource type="ShaderMaterial" id="heat_haze_mat"]
+shader = ExtResource("heat_haze_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/heat_strength = 1.05
+
+[sub_resource type="ShaderMaterial" id="hearth_flicker_mat"]
+shader = ExtResource("lit_flicker_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/phase_offset = 0.25
+shader_parameter/base_strength = 0.96
+shader_parameter/flicker_amp = 0.15
+
+[sub_resource type="ShaderMaterial" id="brazier_core_mat"]
+shader = ExtResource("firelight_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/phase_offset = 0.7
+shader_parameter/core_color = Color(1, 0.84, 0.44, 1)
+shader_parameter/outer_color = Color(1, 0.48, 0.14, 1)
+shader_parameter/intensity = 0.56
+shader_parameter/falloff_power = 2.15
+shader_parameter/flicker_amp = 0.12
+
+[sub_resource type="ShaderMaterial" id="lantern_near_mat"]
+shader = ExtResource("firelight_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/phase_offset = 1.6
+shader_parameter/core_color = Color(1, 0.78, 0.36, 1)
+shader_parameter/outer_color = Color(0.95, 0.48, 0.14, 1)
+shader_parameter/intensity = 0.42
+shader_parameter/falloff_power = 2.40
+shader_parameter/flicker_amp = 0.08
+
+[sub_resource type="ShaderMaterial" id="lantern_far_mat"]
+shader = ExtResource("firelight_shader")
+shader_parameter/time_sec = -1.0
+shader_parameter/phase_offset = 2.4
+shader_parameter/core_color = Color(1, 0.76, 0.34, 1)
+shader_parameter/outer_color = Color(0.92, 0.46, 0.14, 1)
+shader_parameter/intensity = 0.34
+shader_parameter/falloff_power = 2.45
+shader_parameter/flicker_amp = 0.08
+
+[sub_resource type="Gradient" id="white_grad"]
+colors = PackedColorArray(1, 1, 1, 1, 1, 1, 1, 1)
+
+[sub_resource type="GradientTexture2D" id="uv_quad"]
+gradient = SubResource("white_grad")
+width = 16
+height = 16
+
+[sub_resource type="Gradient" id="shadow_soft_grad"]
+offsets = PackedFloat32Array(0, 0.55, 1)
+colors = PackedColorArray(0.02, 0.03, 0.07, 0.74, 0.02, 0.03, 0.07, 0.32, 0.02, 0.03, 0.07, 0)
+
+[sub_resource type="GradientTexture2D" id="shadow_soft"]
+gradient = SubResource("shadow_soft_grad")
+width = 256
+height = 128
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="Gradient" id="shadow_core_grad"]
+offsets = PackedFloat32Array(0, 0.45, 1)
+colors = PackedColorArray(0.01, 0.02, 0.05, 0.88, 0.01, 0.02, 0.05, 0.42, 0.01, 0.02, 0.05, 0)
+
+[sub_resource type="GradientTexture2D" id="shadow_core"]
+gradient = SubResource("shadow_core_grad")
+width = 128
+height = 64
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="Gradient" id="smoke_puff_grad"]
+offsets = PackedFloat32Array(0, 0.45, 0.85, 1)
+colors = PackedColorArray(0.76, 0.72, 0.70, 0.55, 0.52, 0.54, 0.62, 0.24, 0.36, 0.42, 0.52, 0.05, 0.30, 0.36, 0.46, 0)
+
+[sub_resource type="GradientTexture2D" id="smoke_puff"]
+gradient = SubResource("smoke_puff_grad")
+width = 96
+height = 96
+fill = 1
+fill_from = Vector2(0.5, 0.5)
+fill_to = Vector2(0.5, 0)
+
+[sub_resource type="Gradient" id="smoke_ramp"]
+offsets = PackedFloat32Array(0, 0.20, 0.65, 1)
+colors = PackedColorArray(0.95, 0.68, 0.44, 0, 0.80, 0.68, 0.62, 0.26, 0.56, 0.60, 0.72, 0.14, 0.44, 0.50, 0.64, 0)
+
+[sub_resource type="Gradient" id="ember_ramp"]
+offsets = PackedFloat32Array(0, 0.22, 0.74, 1)
+colors = PackedColorArray(1, 0.86, 0.48, 0, 1, 0.72, 0.30, 0.92, 0.96, 0.42, 0.14, 0.52, 0.65, 0.24, 0.10, 0)
+
+[sub_resource type="Gradient" id="lantern_mote_ramp"]
+offsets = PackedFloat32Array(0, 0.30, 0.75, 1)
+colors = PackedColorArray(1, 0.84, 0.46, 0, 1, 0.80, 0.40, 0.70, 1, 0.70, 0.28, 0.40, 0.90, 0.54, 0.18, 0)
+
+[sub_resource type="Gradient" id="cloud_breeze_ramp"]
+offsets = PackedFloat32Array(0, 0.35, 0.75, 1)
+colors = PackedColorArray(0.76, 0.82, 0.96, 0, 0.86, 0.88, 0.98, 0.24, 0.72, 0.78, 0.94, 0.14, 0.60, 0.68, 0.86, 0)
+
+[sub_resource type="Gradient" id="sunbeam_mote_ramp"]
+offsets = PackedFloat32Array(0, 0.28, 0.68, 1)
+colors = PackedColorArray(1, 0.92, 0.74, 0, 1, 0.88, 0.64, 0.46, 0.92, 0.82, 0.70, 0.26, 0.84, 0.76, 0.66, 0)
+
+[node name="ThingsJourneyCorridorRestSite" type="Control"]
+mouse_filter = 2
+
+[node name="CorridorSkybridgeBg" type="TextureRect" parent="."]
+material = SubResource("bg_grade_material")
+offset_left = -504.0
+offset_top = -84.0
+offset_right = 2383.5
+offset_bottom = 1016.0
+texture = ExtResource("bg")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="CorridorSkyCloudsOverlay" type="TextureRect" parent="."]
+material = SubResource("sky_material")
+offset_left = -504.0
+offset_top = -84.0
+offset_right = 2383.5
+offset_bottom = 1016.0
+texture = ExtResource("bg")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="CorridorLightShaftsOverlay" type="TextureRect" parent="."]
+material = SubResource("shafts_material")
+offset_left = -504.0
+offset_top = -84.0
+offset_right = 2383.5
+offset_bottom = 1016.0
+texture = SubResource("uv_quad")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="DistantSpireBeacon" type="TextureRect" parent="."]
+material = SubResource("spire_beacon_mat")
+offset_left = 502.0
+offset_top = 370.0
+offset_right = 542.0
+offset_bottom = 410.0
+texture = SubResource("uv_quad")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="CorridorHearthShadowWide" type="Sprite2D" parent="."]
+position = Vector2(1176, 862)
+scale = Vector2(1.12, 0.56)
+modulate = Color(1, 1, 1, 0.84)
+texture = SubResource("shadow_soft")
+
+[node name="CorridorHearthShadowCore" type="Sprite2D" parent="."]
+position = Vector2(1176, 858)
+scale = Vector2(1.48, 0.74)
+modulate = Color(1, 1, 1, 0.82)
+texture = SubResource("shadow_core")
+
+[node name="CorridorHearth" type="Sprite2D" parent="."]
+position = Vector2(1176, 804)
+scale = Vector2(0.415, 0.415)
+texture = ExtResource("hearth")
+
+[node name="RestSiteLighting" type="Control" parent="."]
+unique_name_in_owner = true
+mouse_filter = 2
+
+[node name="BrazierFloorPool" type="TextureRect" parent="RestSiteLighting"]
+material = SubResource("floor_firepool_mat")
+offset_left = 786.0
+offset_top = 588.0
+offset_right = 1616.0
+offset_bottom = 1076.0
+texture = SubResource("uv_quad")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="ParapetFireSheen" type="Sprite2D" parent="RestSiteLighting"]
+material = SubResource("parapet_sheen_mat")
+position = Vector2(736, 806)
+rotation = -0.84
+scale = Vector2(16.0, 3.6)
+texture = SubResource("uv_quad")
+
+[node name="CorridorHearthLitOverlay" type="Sprite2D" parent="RestSiteLighting"]
+material = SubResource("hearth_flicker_mat")
+position = Vector2(1176, 804)
+scale = Vector2(0.415, 0.415)
+modulate = Color(1, 0.92, 0.80, 1)
+texture = ExtResource("hearth_lit")
+
+[node name="BrazierSmoke" type="CPUParticles2D" parent="RestSiteLighting"]
+position = Vector2(1178, 764)
+amount = 12
+texture = SubResource("smoke_puff")
+lifetime = 4.2
+preprocess = 3.5
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(20, 8)
+direction = Vector2(0.48, -1)
+spread = 18.0
+gravity = Vector2(15, -14)
+initial_velocity_min = 14.0
+initial_velocity_max = 28.0
+scale_amount_min = 0.42
+scale_amount_max = 1.04
+color_ramp = SubResource("smoke_ramp")
+
+[node name="BrazierFire" parent="RestSiteLighting" instance=ExtResource("fire")]
+position = Vector2(1176, 792)
+scale = Vector2(0.315, 0.315)
+
+[node name="BrazierCoreGlow" type="TextureRect" parent="RestSiteLighting"]
+material = SubResource("brazier_core_mat")
+offset_left = 976.0
+offset_top = 622.0
+offset_right = 1376.0
+offset_bottom = 950.0
+texture = SubResource("uv_quad")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="BrazierHeatHaze" type="TextureRect" parent="RestSiteLighting"]
+z_index = 1
+material = SubResource("heat_haze_mat")
+offset_left = 1076.0
+offset_top = 528.0
+offset_right = 1336.0
+offset_bottom = 796.0
+texture = SubResource("uv_quad")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="WallLanternGlowNear" type="TextureRect" parent="RestSiteLighting"]
+material = SubResource("lantern_near_mat")
+offset_left = 1636.0
+offset_top = 112.0
+offset_right = 1996.0
+offset_bottom = 446.0
+texture = SubResource("uv_quad")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="WallLanternGlowFar" type="TextureRect" parent="RestSiteLighting"]
+material = SubResource("lantern_far_mat")
+offset_left = 1106.0
+offset_top = 204.0
+offset_right = 1368.0
+offset_bottom = 458.0
+texture = SubResource("uv_quad")
+expand_mode = 1
+mouse_filter = 2
+
+[node name="LanternMotesNear" type="CPUParticles2D" parent="RestSiteLighting"]
+material = SubResource("additive")
+position = Vector2(1816, 276)
+amount = 5
+texture = ExtResource("dot")
+lifetime = 3.6
+preprocess = 3.0
+local_coords = true
+emission_shape = 1
+emission_sphere_radius = 22.0
+direction = Vector2(0, -1)
+spread = 180.0
+gravity = Vector2(2, -4)
+initial_velocity_min = 5.0
+initial_velocity_max = 14.0
+orbit_velocity_min = -0.35
+orbit_velocity_max = 0.35
+scale_amount_min = 0.024
+scale_amount_max = 0.048
+color_ramp = SubResource("lantern_mote_ramp")
+
+[node name="LanternMotesFar" type="CPUParticles2D" parent="RestSiteLighting"]
+material = SubResource("additive")
+position = Vector2(1238, 334)
+amount = 4
+texture = ExtResource("dot")
+lifetime = 3.8
+preprocess = 3.0
+local_coords = true
+emission_shape = 1
+emission_sphere_radius = 16.0
+direction = Vector2(0, -1)
+spread = 180.0
+gravity = Vector2(2, -3)
+initial_velocity_min = 4.0
+initial_velocity_max = 11.0
+orbit_velocity_min = -0.30
+orbit_velocity_max = 0.30
+scale_amount_min = 0.018
+scale_amount_max = 0.036
+color_ramp = SubResource("lantern_mote_ramp")
+
+[node name="BrazierEmbers" type="CPUParticles2D" parent="RestSiteLighting"]
+material = SubResource("additive")
+position = Vector2(1176, 774)
+amount = 20
+texture = ExtResource("dot")
+lifetime = 3.2
+preprocess = 2.4
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(28, 10)
+direction = Vector2(0.38, -1)
+spread = 26.0
+gravity = Vector2(16, -26)
+initial_velocity_min = 20.0
+initial_velocity_max = 54.0
+scale_amount_min = 0.028
+scale_amount_max = 0.068
+color_ramp = SubResource("ember_ramp")
+
+[node name="CloudBreezeMotes" type="CPUParticles2D" parent="."]
+material = SubResource("additive")
+position = Vector2(560, 520)
+amount = 22
+texture = ExtResource("dot")
+lifetime = 8.0
+preprocess = 6.0
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(720, 340)
+direction = Vector2(1, -0.10)
+spread = 14.0
+gravity = Vector2(18, -2)
+initial_velocity_min = 14.0
+initial_velocity_max = 32.0
+scale_amount_min = 0.022
+scale_amount_max = 0.048
+color_ramp = SubResource("cloud_breeze_ramp")
+
+[node name="SunbeamDustMotes" type="CPUParticles2D" parent="."]
+material = SubResource("additive")
+position = Vector2(1460, 480)
+amount = 14
+texture = ExtResource("dot")
+lifetime = 6.2
+preprocess = 4.5
+local_coords = true
+emission_shape = 3
+emission_rect_extents = Vector2(260, 180)
+direction = Vector2(-0.45, 0.35)
+spread = 45.0
+gravity = Vector2(-4, -2)
+initial_velocity_min = 4.0
+initial_velocity_max = 12.0
+orbit_velocity_min = -0.10
+orbit_velocity_max = 0.10
+scale_amount_min = 0.020
+scale_amount_max = 0.042
+color_ramp = SubResource("sunbeam_mote_ramp")
+
+[node name="EdgeVignette" type="TextureRect" parent="."]
+modulate = Color(0.76, 0.80, 0.88, 0.30)
+offset_left = -504.0
+offset_top = -84.0
+offset_right = 2383.5
+offset_bottom = 1016.0
+texture = ExtResource("vignette")
+expand_mode = 1
+mouse_filter = 2

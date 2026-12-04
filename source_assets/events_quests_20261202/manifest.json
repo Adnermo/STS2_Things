@@ -1,0 +1,102 @@
+[
+  {
+    "slug": "things_bounty_poster",
+    "master": "bounty_poster_event_1796224121856.jpg",
+    "bg_rgb": [
+      18,
+      25,
+      37
+    ],
+    "hs": 0.897,
+    "pos": [
+      207,
+      141
+    ],
+    "full_sol": 86.9,
+    "vis_act": 20.9,
+    "cx_pct": 30.5,
+    "xright_pct": 43.8,
+    "ui_leak": 0.0,
+    "sha256": "74ad2dde581de65878ceb74d6420f93ebec86a730a8449e206a95d1eca51ea83"
+  },
+  {
+    "slug": "things_registered_mail",
+    "master": "undelivered_registered_mail_1796224122853.jpg",
+    "bg_rgb": [
+      13,
+      21,
+      34
+    ],
+    "hs": 0.721,
+    "pos": [
+      243,
+      251
+    ],
+    "full_sol": 88.6,
+    "vis_act": 18.1,
+    "cx_pct": 30.5,
+    "xright_pct": 47.2,
+    "ui_leak": 0.0,
+    "sha256": "46184cf9cf2dd83ea934c77e8d78f3fa6afa6429385d8a6002e79759b80bb2a4"
+  },
+  {
+    "slug": "things_star_blank",
+    "master": "unquenched_star_blank_event_1796224122576.jpg",
+    "bg_rgb": [
+      23,
+      25,
+      37
+    ],
+    "hs": 0.834,
+    "pos": [
+      226,
+      121
+    ],
+    "full_sol": 89.9,
+    "vis_act": 16.2,
+    "cx_pct": 30.5,
+    "xright_pct": 47.3,
+    "ui_leak": 0.0,
+    "sha256": "ebea4d95844fad935b143cfdabd04dc3a918a55ce2c7105b1d3368a7867702b4"
+  },
+  {
+    "slug": "things_clockwork_finch_event",
+    "master": "clockwork_rail_finch_event_final_1796224220668.jpg",
+    "bg_rgb": [
+      24,
+      26,
+      39
+    ],
+    "hs": 0.72,
+    "pos": [
+      202,
+      299
+    ],
+    "full_sol": 86.2,
+    "vis_act": 20.2,
+    "cx_pct": 27.3,
+    "xright_pct": 47.0,
+    "ui_leak": 0.0,
+    "sha256": "0bd85531e61156a60e93769230e85872da39651c9f5a28a9b33940e2dcc8ccc2"
+  },
+  {
+    "slug": "things_stamp_book_event",
+    "master": "misprinted_stamp_book_event_v3_1796224179572.jpg",
+    "bg_rgb": [
+      16,
+      22,
+      36
+    ],
+    "hs": 0.855,
+    "pos": [
+      154,
+      105
+    ],
+    "full_sol": 88.9,
+    "vis_act": 16.4,
+    "cx_pct": 27.5,
+    "xright_pct": 47.4,
+    "ui_leak": 0.0,
+    "sha256": "739908810254d3cd3c3e94812a1b8713457c7db410e5887d4e6bf9d57dd15027"
+  }
+]

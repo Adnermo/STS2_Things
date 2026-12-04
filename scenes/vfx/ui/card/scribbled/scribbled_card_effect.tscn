@@ -1,0 +1,453 @@
+[gd_scene load_steps=30 format=3]
+
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_mask.png" id="1_mask"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_vignette.png" id="2_vig"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_glow.png" id="3_glow"]
+[ext_resource type="PackedScene" path="res://scenes/vfx/ui/card/silk/native/vfx_common_specks.tscn" id="4_specks"]
+[ext_resource type="Material" path="res://materials/vfx/ui/card/scribbled/scribbled_rim.tres" id="5_rim_mat"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/scribbled/scribbled_card_rim.png" id="6_rim_tex"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/scribbled/scribbled_star_a.png" id="7_star_a"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/scribbled/scribbled_star_b.png" id="8_star_b"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/scribbled/scribbled_crescent.png" id="9_crescent"]
+
+[sub_resource type="Curve" id="Curve_alpha"]
+_data = [Vector2(0, 0), 0.0, 3.4, 0, 0, Vector2(0.30, 0.92), 0.0, 0.0, 0, 0, Vector2(1, 0), -1.6, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_alpha"]
+curve = SubResource("Curve_alpha")
+
+[sub_resource type="Curve" id="Curve_damp"]
+_data = [Vector2(0, 0), 0.0, 3.2, 0, 0, Vector2(0.5, 0.85), 0.0, 0.0, 0, 0, Vector2(1, 0), -3.2, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_damp"]
+curve = SubResource("Curve_damp")
+
+[sub_resource type="Curve" id="Curve_scale"]
+_data = [Vector2(0, 0.85), 0.0, 0.25, 0, 0, Vector2(0.62, 0.72), -0.5, -0.5, 0, 0, Vector2(1, 0.14), -1.8, 0.0, 0, 0]
+point_count = 3
+
+[sub_resource type="CurveTexture" id="CurveTexture_scale"]
+curve = SubResource("Curve_scale")
+
+[sub_resource type="Curve" id="Curve_vx"]
+_limits = [0.0, 3.0, 0.0, 1.0]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 0.72), -1.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Curve" id="Curve_vy"]
+_limits = [0.0, 5.0, 0.0, 1.0]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 2.0), 2.4, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="Curve" id="Curve_vz"]
+_limits = [0.0, 3.0, 0.0, 1.0]
+_data = [Vector2(0, 1), 0.0, 0.0, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="CurveXYZTexture" id="CurveXYZTexture_vel"]
+curve_x = SubResource("Curve_vx")
+curve_y = SubResource("Curve_vy")
+curve_z = SubResource("Curve_vz")
+
+[sub_resource type="Curve" id="Curve_turb"]
+_data = [Vector2(0, 0.35), 0.0, 0.9, 0, 0, Vector2(1, 1), 0.0, 0.0, 0, 0]
+point_count = 2
+
+[sub_resource type="CurveTexture" id="CurveTexture_turb"]
+curve = SubResource("Curve_turb")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_gold"]
+lifetime_randomness = 0.55
+particle_flag_align_y = true
+particle_flag_disable_z = true
+particle_flag_damping_as_friction = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 192.0
+emission_ring_inner_radius = 134.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(0.25, -1, 0)
+spread = 58.0
+flatness = 1.0
+initial_velocity_min = 26.0
+initial_velocity_max = 74.0
+gravity = Vector3(8, -62, 0)
+damping_min = 0.08
+damping_max = 0.2
+damping_curve = SubResource("CurveTexture_damp")
+scale_min = 0.06
+scale_max = 0.13
+scale_curve = SubResource("CurveTexture_scale")
+scale_over_velocity_max = 100.0
+scale_over_velocity_curve = SubResource("CurveXYZTexture_vel")
+alpha_curve = SubResource("CurveTexture_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 9.5
+turbulence_noise_scale = 7.2
+turbulence_noise_speed = Vector3(0.4, 0.45, 0.1)
+turbulence_noise_speed_random = 0.8
+turbulence_influence_min = 0.52
+turbulence_influence_max = 0.82
+turbulence_influence_over_life = SubResource("CurveTexture_turb")
+
+[sub_resource type="ParticleProcessMaterial" id="ParticleProcessMaterial_cobalt"]
+lifetime_randomness = 0.5
+particle_flag_align_y = true
+particle_flag_disable_z = true
+particle_flag_damping_as_friction = true
+emission_shape = 6
+emission_ring_axis = Vector3(0, 0, 1)
+emission_ring_height = 1.0
+emission_ring_radius = 198.0
+emission_ring_inner_radius = 140.0
+emission_ring_cone_angle = 90.0
+direction = Vector3(-0.22, -1, 0)
+spread = 65.0
+flatness = 1.0
+initial_velocity_min = 20.0
+initial_velocity_max = 58.0
+gravity = Vector3(-10, -44, 0)
+damping_min = 0.08
+damping_max = 0.18
+damping_curve = SubResource("CurveTexture_damp")
+scale_min = 0.055
+scale_max = 0.115
+scale_curve = SubResource("CurveTexture_scale")
+scale_over_velocity_max = 95.0
+scale_over_velocity_curve = SubResource("CurveXYZTexture_vel")
+alpha_curve = SubResource("CurveTexture_alpha")
+turbulence_enabled = true
+turbulence_noise_strength = 11.0
+turbulence_noise_scale = 6.4
+turbulence_noise_speed = Vector3(0.45, 0.38, 0.1)
+turbulence_noise_speed_random = 0.85
+turbulence_influence_min = 0.55
+turbulence_influence_max = 0.85
+turbulence_influence_over_life = SubResource("CurveTexture_turb")
+
+[sub_resource type="Animation" id="Anim_Reset"]
+resource_name = "RESET"
+length = 0.001
+tracks/0/type = "value"
+tracks/0/path = NodePath("scribble_rim:material:shader_parameter/effect_amount")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [1.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("scribble_rim:material:shader_parameter/dissolve_mode")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("scribble_rim:material:shader_parameter/splash_flash")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("scribble_rim:scale")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Vector2(1, 1)]}
+tracks/4/type = "value"
+tracks/4/path = NodePath(".:modulate")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Color(1, 1, 1, 1)]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("card_mask/specks_cobalt:emitting")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/7/type = "value"
+tracks/7/path = NodePath("OrbitingStars:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Color(1, 1, 1, 1)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("OrbitingStars:scale")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [Vector2(1, 1)]}
+
+[sub_resource type="Animation" id="Anim_Apply"]
+resource_name = "apply"
+length = 0.56
+tracks/0/type = "value"
+tracks/0/path = NodePath("scribble_rim:material:shader_parameter/dissolve_mode")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [0.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("scribble_rim:material:shader_parameter/effect_amount")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.34, 0.56), "transitions": PackedFloat32Array(0.55, 1.4, 1), "update": 0, "values": [0.0, 0.94, 1.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("scribble_rim:material:shader_parameter/splash_flash")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.16, 0.38, 0.56), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [0.34, 0.24, 0.08, 0.0]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("scribble_rim:scale")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0, 0.22, 0.42, 0.56), "transitions": PackedFloat32Array(0.6, 1.2, 1, 1), "update": 0, "values": [Vector2(1.018, 1.02), Vector2(1.006, 1.008), Vector2(0.998, 0.998), Vector2(1, 1)]}
+tracks/4/type = "value"
+tracks/4/path = NodePath(".:modulate")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0, 0.10, 0.56), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 0.65), Color(1, 1, 1, 1), Color(1, 1, 1, 1)]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("card_mask/specks_cobalt:emitting")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [true]}
+tracks/7/type = "value"
+tracks/7/path = NodePath("OrbitingStars:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0, 0.22, 0.48), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 0), Color(1.15, 1.08, 0.85, 0.72), Color(1, 1, 1, 1)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("OrbitingStars:scale")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0, 0.30, 0.52), "transitions": PackedFloat32Array(0.5, 1.2, 1), "update": 0, "values": [Vector2(0.75, 0.75), Vector2(1.08, 1.08), Vector2(1, 1)]}
+
+[sub_resource type="Animation" id="Anim_WashOff"]
+resource_name = "wash_off"
+length = 0.44
+tracks/0/type = "value"
+tracks/0/path = NodePath("scribble_rim:material:shader_parameter/dissolve_mode")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [1.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("scribble_rim:material:shader_parameter/effect_amount")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.14, 0.40), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [1.0, 0.68, 0.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("scribble_rim:material:shader_parameter/splash_flash")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.44), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [0.22, 0.0]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("scribble_rim:scale")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0, 0.44), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Vector2(1, 1), Vector2(0.985, 0.985)]}
+tracks/4/type = "value"
+tracks/4/path = NodePath(".:modulate")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0, 0.18, 0.44), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(0.74, 0.90, 1.05, 0.72), Color(0.38, 0.64, 0.98, 0)]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("card_mask/specks_cobalt:emitting")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 1, "values": [false]}
+tracks/7/type = "value"
+tracks/7/path = NodePath("OrbitingStars:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0, 0.30), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(0.65, 0.88, 1, 0)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("OrbitingStars:scale")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0, 0.34), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Vector2(1, 1), Vector2(0.65, 0.65)]}
+
+[sub_resource type="Animation" id="Anim_Harvest"]
+resource_name = "harvest"
+length = 0.58
+tracks/0/type = "value"
+tracks/0/path = NodePath("scribble_rim:material:shader_parameter/dissolve_mode")
+tracks/0/interp = 1
+tracks/0/keys = {"times": PackedFloat32Array(0), "transitions": PackedFloat32Array(1), "update": 0, "values": [2.0]}
+tracks/1/type = "value"
+tracks/1/path = NodePath("scribble_rim:material:shader_parameter/effect_amount")
+tracks/1/interp = 1
+tracks/1/keys = {"times": PackedFloat32Array(0, 0.14, 0.54), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [1.0, 0.64, 0.0]}
+tracks/2/type = "value"
+tracks/2/path = NodePath("scribble_rim:material:shader_parameter/splash_flash")
+tracks/2/interp = 1
+tracks/2/keys = {"times": PackedFloat32Array(0, 0.12, 0.34, 0.58), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [0.12, 0.38, 0.22, 0.04]}
+tracks/3/type = "value"
+tracks/3/path = NodePath("scribble_rim:scale")
+tracks/3/interp = 1
+tracks/3/keys = {"times": PackedFloat32Array(0, 0.58), "transitions": PackedFloat32Array(1, 1), "update": 0, "values": [Vector2(1, 1), Vector2(1, 1)]}
+tracks/4/type = "value"
+tracks/4/path = NodePath(".:modulate")
+tracks/4/interp = 1
+tracks/4/keys = {"times": PackedFloat32Array(0, 0.16, 0.38, 0.58), "transitions": PackedFloat32Array(1, 1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(1.16, 1.06, 0.82, 1), Color(0.86, 0.90, 1.06, 0.72), Color(0.32, 0.52, 0.95, 0)]}
+tracks/5/type = "value"
+tracks/5/path = NodePath("card_mask/vfx_common_specks:emitting")
+tracks/5/interp = 1
+tracks/5/keys = {"times": PackedFloat32Array(0, 0.22), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/6/type = "value"
+tracks/6/path = NodePath("card_mask/specks_cobalt:emitting")
+tracks/6/interp = 1
+tracks/6/keys = {"times": PackedFloat32Array(0, 0.22), "transitions": PackedFloat32Array(1, 1), "update": 1, "values": [true, false]}
+tracks/7/type = "value"
+tracks/7/path = NodePath("OrbitingStars:modulate")
+tracks/7/interp = 1
+tracks/7/keys = {"times": PackedFloat32Array(0, 0.16, 0.50), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Color(1, 1, 1, 1), Color(1.35, 1.18, 0.72, 1), Color(1, 0.88, 0.45, 0)]}
+tracks/8/type = "value"
+tracks/8/path = NodePath("OrbitingStars:scale")
+tracks/8/interp = 1
+tracks/8/keys = {"times": PackedFloat32Array(0, 0.18, 0.52), "transitions": PackedFloat32Array(1, 1, 1), "update": 0, "values": [Vector2(1, 1), Vector2(1.26, 1.26), Vector2(1.52, 1.52)]}
+
+[sub_resource type="AnimationLibrary" id="AnimLib_Scribbled"]
+_data = {&"RESET": SubResource("Anim_Reset"), &"apply": SubResource("Anim_Apply"), &"harvest": SubResource("Anim_Harvest"), &"wash_off": SubResource("Anim_WashOff")}
+
+[node name="ScribbledCardEffect" type="Control"]
+layout_mode = 3
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -150.0
+offset_top = -211.0
+offset_right = 150.0
+offset_bottom = 211.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="card_mask" type="TextureRect" parent="."]
+clip_children = 1
+custom_minimum_size = Vector2(300, 422)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("1_mask")
+expand_mode = 1
+stretch_mode = 4
+
+[node name="card_vignette" type="TextureRect" parent="card_mask"]
+self_modulate = Color(0.14, 0.34, 0.86, 0.34)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -61.0
+offset_right = 61.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_vig")
+expand_mode = 2
+stretch_mode = 5
+
+[node name="card_glow" type="TextureRect" parent="card_mask"]
+self_modulate = Color(0.98, 0.80, 0.28, 0.62)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("3_glow")
+expand_mode = 1
+
+[node name="vfx_common_specks" parent="card_mask" instance=ExtResource("4_specks")]
+self_modulate = Color(1, 0.86, 0.36, 0.90)
+position = Vector2(150, 211)
+rotation = 0.0
+emitting = true
+amount = 16
+lifetime = 1.45
+one_shot = false
+explosiveness = 0.0
+process_material = SubResource("ParticleProcessMaterial_gold")
+
+[node name="specks_cobalt" parent="card_mask" instance=ExtResource("4_specks")]
+self_modulate = Color(0.38, 0.74, 1, 0.82)
+position = Vector2(150, 211)
+rotation = 0.0
+emitting = true
+amount = 12
+lifetime = 1.65
+one_shot = false
+explosiveness = 0.0
+process_material = SubResource("ParticleProcessMaterial_cobalt")
+
+[node name="scribble_rim" type="TextureRect" parent="."]
+material = ExtResource("5_rim_mat")
+layout_mode = 1
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -230.0
+offset_top = -345.0
+offset_right = 230.0
+offset_bottom = 345.0
+grow_horizontal = 2
+grow_vertical = 2
+pivot_offset = Vector2(230, 345)
+mouse_filter = 2
+texture = ExtResource("6_rim_tex")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="OrbitingStars" type="Control" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+pivot_offset = Vector2(150, 211)
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="StarTopRight" type="TextureRect" parent="OrbitingStars"]
+layout_mode = 0
+offset_left = 290.0
+offset_top = -54.0
+offset_right = 330.0
+offset_bottom = -14.0
+pivot_offset = Vector2(20, 20)
+mouse_filter = 2
+texture = ExtResource("7_star_a")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="StarBottomLeft" type="TextureRect" parent="OrbitingStars"]
+layout_mode = 0
+offset_left = -46.0
+offset_top = 344.0
+offset_right = -12.0
+offset_bottom = 378.0
+pivot_offset = Vector2(17, 17)
+mouse_filter = 2
+texture = ExtResource("8_star_b")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="CrescentBottomRight" type="TextureRect" parent="OrbitingStars"]
+layout_mode = 0
+offset_left = 292.0
+offset_top = 396.0
+offset_right = 328.0
+offset_bottom = 432.0
+pivot_offset = Vector2(18, 18)
+mouse_filter = 2
+texture = ExtResource("9_crescent")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="StarMidLeft" type="TextureRect" parent="OrbitingStars"]
+layout_mode = 0
+offset_left = -44.0
+offset_top = 156.0
+offset_right = -16.0
+offset_bottom = 184.0
+pivot_offset = Vector2(14, 14)
+mouse_filter = 2
+texture = ExtResource("8_star_b")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="."]
+process_mode = 3
+libraries = {&"": SubResource("AnimLib_Scribbled")}
+autoplay = "apply"

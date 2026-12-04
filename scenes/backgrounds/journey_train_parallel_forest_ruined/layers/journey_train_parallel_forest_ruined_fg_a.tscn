@@ -1,0 +1,71 @@
+[gd_scene load_steps=9 format=3]
+
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_ruined_fg.png" id="1_fg"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/train_tyndall_rays.gdshader" id="2_rays_shader"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_ruined_window_mask.png" id="3_window_mask"]
+[ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="4_dot"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_train/journey_train_parallel_forest_near.png" id="5_forest_near"]
+
+[sub_resource type="ShaderMaterial" id="TyndallRaysFrontMat"]
+resource_local_to_scene = true
+shader = ExtResource("2_rays_shader")
+shader_parameter/window_mask = ExtResource("3_window_mask")
+shader_parameter/time_sec = -1.0
+shader_parameter/travel_offset = 0.0
+shader_parameter/motion_direction = 1.0
+shader_parameter/pole_spacing = 0.62
+shader_parameter/ray_vector = Vector2(0.22, 0.56)
+shader_parameter/ray_intensity = 0.28
+shader_parameter/floor_reach_y = 0.86
+shader_parameter/front_veil_mode = 1.0
+shader_parameter/ruined_vista = 1.0
+shader_parameter/forest_theme = 0.0
+shader_parameter/emerald_forest_theme = 1.0
+shader_parameter/forest_canopy_tex = ExtResource("5_forest_near")
+
+[sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
+blend_mode = 1
+
+[sub_resource type="Gradient" id="FrontMoteFade"]
+offsets = PackedFloat32Array(0, 0.25, 0.75, 1)
+colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.50, 1, 1, 1, 0.40, 1, 1, 1, 0)
+
+[node name="JourneyTrainParallelForestRuinedFg" type="Control"]
+mouse_filter = 2
+
+[node name="TrainTyndallRaysFront" type="ColorRect" parent="."]
+material = SubResource("TyndallRaysFrontMat")
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+
+[node name="BottomShadowLip" type="TextureRect" parent="."]
+offset_left = -1382.4
+offset_top = -648.0
+offset_right = 1382.4
+offset_bottom = 648.0
+mouse_filter = 2
+texture = ExtResource("1_fg")
+expand_mode = 1
+
+[node name="CoastalDustMotesFront" type="CPUParticles2D" parent="."]
+material = SubResource("AdditiveMat")
+position = Vector2(0, 30)
+amount = 20
+lifetime = 6.5
+preprocess = 7.0
+local_coords = true
+texture = ExtResource("4_dot")
+emission_shape = 3
+emission_rect_extents = Vector2(1080, 260)
+direction = Vector2(-0.88, 0.22)
+spread = 24.0
+gravity = Vector2(-14.0, 6.0)
+initial_velocity_min = 72.0
+initial_velocity_max = 142.0
+scale_amount_min = 0.011
+scale_amount_max = 0.024
+color = Color(0.84, 0.98, 0.62, 0.42)
+color_ramp = SubResource("FrontMoteFade")

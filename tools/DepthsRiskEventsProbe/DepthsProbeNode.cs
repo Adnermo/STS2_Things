@@ -67,8 +67,8 @@ public partial class DepthsProbeNode : Node
             ModHelper.AddModelToPool<DefectCardPool, ThingsReuse>();
             ModHelper.AddModelToPool<EventCardPool, ThingsSurrender>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsSoulfyshDisease>();
-            ModHelper.AddModelToPool<SilentCardPool, ThingsRecall>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsPackUp>();
+            ModHelper.AddModelToPool<SilentCardPool, ThingsDestroyEvidence>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsLeechParasite>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsSnailCrystalChip>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsCaveGodBrokenBladeTrial>();

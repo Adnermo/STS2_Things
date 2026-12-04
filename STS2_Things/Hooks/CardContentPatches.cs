@@ -18,7 +18,7 @@ namespace STS2_Things.Hooks;
 /// 设计约束：
 ///   - 保持 <see cref="CardPoolModel.AllCards"/> 与 <see cref="ModelDb.AllCards"/> 完整，
 ///     避免影响已有存档加载、<c>ModelIdSerializationCache</c>、确定性排序与图鉴条目；
-///   - 在运行期卡池入口 <see cref="CardPoolModel.GetUnlockedCards"/> 过滤已禁用的 5 张自制职业牌，
+///   - 在运行期卡池入口 <see cref="CardPoolModel.GetUnlockedCards"/> 过滤已禁用的 4 张自制职业牌，
 ///     同步覆盖战斗奖励、普通/闪电商店、变化、药水、随机生成牌/能力/遗物与事件抽池；
 ///   - 在卡牌图鉴 <see cref="NCardLibraryGrid.RefreshVisibility"/> 期间放行，使禁用卡牌在图鉴中仍保持已解锁可见；
 ///   - 不干预事件专属牌（<see cref="ThingsSurrender"/>）及怪物/Boss 衍生状态牌（TokenCardPool）。
@@ -34,8 +34,8 @@ public static class CustomCardPoolPolicy
             [typeof(ThingsCollision)] = ThingsModConfig.CardCollisionEnabled,
             [typeof(ThingsReuse)] = ThingsModConfig.CardReuseEnabled,
             [typeof(ThingsSoulfyshDisease)] = ThingsModConfig.CardSoulfyshDiseaseEnabled,
-            [typeof(ThingsRecall)] = ThingsModConfig.CardRecallEnabled,
             [typeof(ThingsPackUp)] = ThingsModConfig.CardPackUpEnabled,
+            [typeof(ThingsDestroyEvidence)] = ThingsModConfig.CardDestroyEvidenceEnabled,
         };
 
     internal static bool IsUnfilteredCatalogScope => _unfilteredCatalogDepth > 0;

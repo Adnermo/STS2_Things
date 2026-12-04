@@ -1,0 +1,103 @@
+moon_totem.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+lunar_wave
+  rotate: false
+  xy: 2, 2
+  size: 291, 424
+  orig: 291, 424
+  offset: 0, 0
+  index: -1
+horned_mask
+  rotate: false
+  xy: 297, 2
+  size: 368, 390
+  orig: 368, 390
+  offset: 0, 0
+  index: -1
+eye_lunar_glow
+  rotate: false
+  xy: 669, 2
+  size: 368, 390
+  orig: 368, 390
+  offset: 0, 0
+  index: -1
+pillar_mid
+  rotate: false
+  xy: 1041, 2
+  size: 251, 359
+  orig: 251, 359
+  offset: 0, 0
+  index: -1
+moon_orb_glow
+  rotate: false
+  xy: 1296, 2
+  size: 320, 320
+  orig: 320, 320
+  offset: 0, 0
+  index: -1
+wing_right
+  rotate: false
+  xy: 1620, 2
+  size: 158, 306
+  orig: 158, 306
+  offset: 0, 0
+  index: -1
+wing_left
+  rotate: false
+  xy: 1782, 2
+  size: 151, 292
+  orig: 151, 292
+  offset: 0, 0
+  index: -1
+ice_shards_l
+  rotate: false
+  xy: 2, 430
+  size: 161, 256
+  orig: 161, 256
+  offset: 0, 0
+  index: -1
+ice_shards_r
+  rotate: false
+  xy: 167, 430
+  size: 152, 240
+  orig: 152, 240
+  offset: 0, 0
+  index: -1
+keystone_ice
+  rotate: false
+  xy: 323, 430
+  size: 215, 217
+  orig: 215, 217
+  offset: 0, 0
+  index: -1
+moon_orb
+  rotate: false
+  xy: 542, 430
+  size: 141, 143
+  orig: 141, 143
+  offset: 0, 0
+  index: -1
+shards_left
+  rotate: false
+  xy: 687, 430
+  size: 61, 107
+  orig: 61, 107
+  offset: 0, 0
+  index: -1
+shards_right
+  rotate: false
+  xy: 752, 430
+  size: 57, 94
+  orig: 57, 94
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 813, 430
+  size: 324, 66
+  orig: 324, 66
+  offset: 0, 0
+  index: -1

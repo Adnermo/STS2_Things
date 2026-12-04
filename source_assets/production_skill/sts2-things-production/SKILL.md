@@ -43,6 +43,8 @@ description: "制作或修改用户的 STS2_Things（尖塔：琐事）内容时
 
 用户本轮要求的组件均有可用产物，资源引用和状态行为相符；需要自审的最终画面已经看过。验证遵守当前任务范围：明确“不测试”时不启动探针或游戏；明确要求全面测试时覆盖本轮变化及关键交互，遇到问题修复后复验。
 
+**Markdown、GIF 与侧边栏 Artifact 双轨交付**：每次制作、改造或精修完成后，须**双轨同步**汇总交付本轮**成品、设计与全部衍生物**——① 仓库归档为 `.md`（默认 `STS2_Things/docs/deliverables/`，故障／性能专题归档于 `docs/reports/`；静态预览图、衍生物图与循环 `.gif` 归档于 `STS2_Things/docs/previews/` 并用相对路径嵌入，同步更新 `docs/README.md`）；② 同步在当前会话 Artifact 目录（`<appDataDir>/brain/<conversation-id>/`）写出带 `ArtifactMetadata (UserFacing: true, RequestFeedback: false)` 的本回合总结 `.md`（先将内嵌截图／`.gif` 复制到 Artifact 目录并以绝对路径嵌入），使回复下方显示可点击侧边栏展开条，聊天区正文不再重复刷屏；凡涉及动画、着色器动效、粒子／VFX 或界面状态切换者必须真实渲染循环 `.gif` 并按解码实图复核；详见[验证与交付](references/delivery.md)。
+
 报告实际修改、验证层级、剩余限制和文件位置，区分编译、原生探针、渲染预览、实机、真实联机与平衡通关。交付版本、安装状态和发布状态须与实际文件／工具结果一致。
 
 ## 后续维护

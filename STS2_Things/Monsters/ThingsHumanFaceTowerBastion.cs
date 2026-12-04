@@ -20,8 +20,8 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 人面塔 Slot 2 — 缄默面 (Bastion Visage).
-/// Stone-bolt fortress &amp; burst check: enters center bolted with 14(18) Block and retains Block while bolted.
-/// Breaking Block triggers 破栓 (Unbolted): suffers 2 Vulnerable and drops Colossus Drop from 18(21) to 10(12).
+/// Stone-bolt fortress &amp; burst check: enters center bolted with 12(15) Block and retains Block while bolted.
+/// Breaking Block triggers 破栓 (Unbolted): suffers 2 Vulnerable and drops Colossus Drop from 19(22) to 11(13).
 /// </summary>
 public sealed class ThingsHumanFaceTowerBastion : ThingsHumanFaceTowerFace
 {
@@ -31,21 +31,21 @@ public sealed class ThingsHumanFaceTowerBastion : ThingsHumanFaceTowerFace
     public override string IdleAnimationName => IsBolted ? "bastion_idle_bolted" : "bastion_idle_unbolted";
     public override string StarterAttackAnimName => "bastion_attack_colossus";
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 121, 112) + (Sts2VersionSeam.IsDread() ? 14 : 0);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 114, 106) + (Sts2VersionSeam.IsDread() ? 12 : 0);
     public override int MaxInitialHp => MinInitialHp;
 
-    public int EntrySealBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 18, 14) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+    public int EntrySealBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 15, 12) + (Sts2VersionSeam.IsDread() ? 3 : 0);
     public int BulwarkPressDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 10) + (Sts2VersionSeam.IsDread() ? 2 : 0);
-    public int BulwarkPressBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 10, 8);
-    public int BoltedColossusDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 24, 21) + (Sts2VersionSeam.IsDread() ? 2 : 0);
-    public int UnboltedColossusDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public int BulwarkPressBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 8);
+    public int BoltedColossusDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 22, 19) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public int UnboltedColossusDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11) + (Sts2VersionSeam.IsDread() ? 2 : 0);
     public int ColossusDropDamage => IsBolted ? BoltedColossusDamage : UnboltedColossusDamage;
 
     public override int ComboStarterDamage => IsBolted
-        ? AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 13) + (Sts2VersionSeam.IsDread() ? 2 : 0)
-        : AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 9) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        ? AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12) + (Sts2VersionSeam.IsDread() ? 2 : 0)
+        : AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
-    public override int ComboFollowUpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public override int ComboFollowUpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 10) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
         ModelDb.Power<ThingsBastionSealPower>().ResolvedBigIconPath,
@@ -124,23 +124,28 @@ public sealed class ThingsHumanFaceTowerBastion : ThingsHumanFaceTowerFace
 
     internal override async Task ExecuteComboFollowUpAsync(IReadOnlyList<Creature> _)
     {
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        // RotateToFaceAsync already invoked OnEnteredCenterAsync (bolted + EntrySealBlock);
+        // do not stack BulwarkPressBlock on top of EntrySealBlock during the same enemy turn.
         bool wasUnbolted = !IsBolted;
-        SetBolted(true);
+        if (wasUnbolted)
+            SetBolted(true);
         string anim = wasUnbolted ? "bastion_rebolt_attack" : "bastion_fortify";
         await ExecuteStoneSingleAttackAsync(anim, 0.40f, ComboFollowUpDamage, strongShake: true);
-        if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
-        {
-            await CreatureCmd.GainBlock(Creature, BulwarkPressBlock, ValueProp.Move, null);
-        }
     }
 
     private async Task BulwarkPressMoveAsync(IReadOnlyList<Creature> _)
     {
+        if (!IsActiveFace || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         bool wasUnbolted = !IsBolted;
         SetBolted(true);
         string anim = wasUnbolted ? "bastion_rebolt_attack" : "bastion_fortify";
         await ExecuteStoneSingleAttackAsync(anim, 0.42f, BulwarkPressDamage);
-        if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        if (IsActiveFace && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await CreatureCmd.GainBlock(Creature, BulwarkPressBlock, ValueProp.Move, null);
         }

@@ -1,0 +1,17 @@
+{
+  "bones": 40,
+  "slots": 14,
+  "animations": 15,
+  "max_weight_err": 0.0,
+  "nans": 0,
+  "neg_scales": 0,
+  "tri_inversions_60hz": 0,
+  "inv_samples": [],
+  "idle_loop_closure_px": 0.0,
+  "boundary_continuity_px": 0.0,
+  "idle_min_y_spine": 99.4,
+  "idle_max_y_spine": 1088.4,
+  "idle_min_y_scene_056": 55.7,
+  "idle_max_y_scene_056": 609.5,
+  "event_mismatches": []
+}

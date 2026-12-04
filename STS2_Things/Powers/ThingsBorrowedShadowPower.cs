@@ -1,3 +1,4 @@
+using System.Threading;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -14,6 +15,13 @@ namespace STS2_Things.Powers;
 
 public sealed class ThingsBorrowedShadowPower : ThingsPowerModel
 {
+    // Re-entrancy guard matching vanilla BeaconOfHopePower / ThingsPrismRefractionPower:
+    // Block granted by Borrowed Shadow may trigger AfterBlockGained hooks (e.g. JuggernautPower,
+    // BeaconOfHopePower), whose resulting damage must never recursively re-enter Borrowed Shadow.
+    // AsyncLocal flows across awaits within the exact causal call chain without blocking unrelated
+    // async actions.
+    private static readonly AsyncLocal<int> GivingBlockDepth = new();
+
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.None;
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
@@ -61,10 +69,21 @@ public sealed class ThingsBorrowedShadowPower : ThingsPowerModel
 
     private async Task GiveBlock(Creature recipient, int amount, ICombatState combat)
     {
-        if (!recipient.IsAlive || recipient.CombatState != combat || CombatManager.Instance.IsOverOrEnding) return;
-        Flash();
-        NFleetingShadowVfx.Play(Owner, recipient);
-        await CreatureCmd.GainBlock(recipient, amount, ValueProp.Unpowered, null, fast: true);
+        int depth = GivingBlockDepth.Value;
+        if (depth > 0 || amount <= 0 || !recipient.IsAlive || recipient.CombatState != combat || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        GivingBlockDepth.Value = depth + 1;
+        try
+        {
+            Flash();
+            NFleetingShadowVfx.Play(Owner, recipient);
+            await CreatureCmd.GainBlock(recipient, amount, ValueProp.Unpowered, null, fast: true);
+        }
+        finally
+        {
+            GivingBlockDepth.Value = depth;
+        }
     }
 
     private sealed class PoisonSources

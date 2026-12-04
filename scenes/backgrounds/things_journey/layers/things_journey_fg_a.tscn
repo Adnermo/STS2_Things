@@ -1,0 +1,8 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/backgrounds/journey_corridor_01/layers/journey_corridor_01_fg_a.tscn" id="1_fg"]
+
+[node name="ThingsJourneyFgA" type="Control"]
+mouse_filter = 2
+
+[node name="JourneyCorridor01Fg" parent="." instance=ExtResource("1_fg")]

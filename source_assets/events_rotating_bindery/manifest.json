@@ -1,0 +1,20 @@
+{
+  "slug": "things_rotating_bindery",
+  "master": "things_rotating_bindery_raw_v3_1796266180560.jpg",
+  "bg_rgb": [
+    16,
+    22,
+    36
+  ],
+  "hs": 0.76,
+  "pos": [
+    431,
+    194
+  ],
+  "full_sol": 89.33,
+  "vis_act": 17.1,
+  "cx_pct": 30.61,
+  "xright_pct": 45.49,
+  "ui_leak": 0.0,
+  "sha256": "644ecb02f8a212623c62baa2b0916e555158c6c243278c3d588bd0f5aed606f7"
+}

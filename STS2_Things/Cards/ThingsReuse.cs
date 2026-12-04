@@ -15,28 +15,37 @@ namespace STS2_Things.Cards;
 
 public sealed class ThingsReuse : ThingsCardModel
 {
-    public ThingsReuse() : base(2, CardType.Power, CardRarity.Rare, TargetType.Self)
+    private const string ReusePowerCountKey = "ReusePowerCount";
+
+    public ThingsReuse() : base(1, CardType.Power, CardRarity.Uncommon, TargetType.Self)
     {
     }
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromCardWithCardHoverTips<Fuel>()
-            .Concat(HoverTipFactory.FromCardWithCardHoverTips<Soot>());
+        HoverTipFactory.FromCardWithCardHoverTips<Fuel>(IsUpgraded)
+            .Append(HoverTipFactory.Static(StaticHoverTip.Transform));
 
-    protected override List<DynamicVar> CanonicalVars =>
+    protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new IntVar("ReusePowerCount", 1m)
+        new IntVar(ReusePowerCountKey, 1m)
     ];
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        await CreatureCmd.TriggerAnim(Owner.Creature, "Cast", Owner.Character.CastAnimDelay);
-        await PowerCmd.Apply<ThingsReusePower>(choiceContext, Owner.Creature,
-            DynamicVars["ReusePowerCount"].BaseValue, Owner.Creature, this);
-    }
+        await CreatureCmd.TriggerAnim(Owner.Creature, "PowerUp", Owner.Character.PowerUpAnimDelay);
 
-    protected override void OnUpgrade()
-    {
-        EnergyCost.UpgradeBy(-1);
+        decimal count = DynamicVars[ReusePowerCountKey].BaseValue;
+        ThingsReusePower? existing = Owner.Creature.Powers
+            .OfType<ThingsReusePower>()
+            .FirstOrDefault(p => p.UpgradesFuel == IsUpgraded);
+        if (existing != null)
+        {
+            await PowerCmd.ModifyAmount(choiceContext, existing, count, Owner.Creature, this);
+            return;
+        }
+
+        var power = (ThingsReusePower)ModelDb.Power<ThingsReusePower>().ToMutable();
+        power.SetUpgradesFuel(IsUpgraded);
+        await PowerCmd.Apply(choiceContext, power, Owner.Creature, count, Owner.Creature, this);
     }
 }

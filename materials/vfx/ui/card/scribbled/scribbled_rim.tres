@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" load_steps=3 format=3]
+
+[ext_resource type="Shader" path="res://shaders/cards/scribbled_rim.gdshader" id="1_shader"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/scribbled/scribbled_card_flow.png" id="2_flow"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("1_shader")
+shader_parameter/flow_tex = ExtResource("2_flow")
+shader_parameter/has_flow_tex = 1.0
+shader_parameter/effect_amount = 1.0
+shader_parameter/dissolve_mode = 0.0
+shader_parameter/paint_energy = 1.06
+shader_parameter/splash_flash = 0.0
+shader_parameter/flow_speed = 0.62
+shader_parameter/flow_amp = 0.0058
+shader_parameter/tip_sway_amp = 0.0052
+shader_parameter/phase_offset = 0.0
+shader_parameter/time_sec = -1.0

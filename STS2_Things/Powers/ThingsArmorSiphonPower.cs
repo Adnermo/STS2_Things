@@ -70,8 +70,16 @@ public sealed class ThingsArmorSiphonPower : ThingsPowerModel
 
         if (totalStolen > 0 && owner.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            int gainedBlock = totalStolen;
+            if (MultiplayerCompat.IsExtendedParty(CombatState))
+            {
+                int rawPlayers = MultiplayerCompat.GetRawPlayerCount(CombatState);
+                int effectivePlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
+                if (effectivePlayers < rawPlayers)
+                    gainedBlock = Math.Max(1, (totalStolen * effectivePlayers + rawPlayers - 1) / rawPlayers);
+            }
             Flash();
-            await CreatureCmd.GainBlock(owner, totalStolen, ValueProp.Unpowered, null);
+            await CreatureCmd.GainBlock(owner, gainedBlock, ValueProp.Unpowered, null);
         }
 
         if (peeler != null)

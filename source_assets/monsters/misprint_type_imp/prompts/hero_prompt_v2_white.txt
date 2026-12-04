@@ -1,0 +1,18 @@
+One complete original 2D game enemy sprite in authentic Slay the Spire 2 (Mega Crit) hand-painted matte gouache style, matching the exact painting simplification, brushwork, and eerie minimal construct aesthetic of the attached vanilla Slay the Spire 2 construct reference board (Living Shield, Globe Head, Flail Knight). Do NOT copy the reference characters; paint ONE single original creature.
+
+CRITICAL STYLE MATCH (KILL CARTOON OUTLINES & OVER-DETAILING!):
+- COMPLETELY LINELESS ANGULAR POLYGONAL GOUACHE: Just like Living Shield and Globe Head in the reference board, use ZERO black outlines and ZERO dark cartoon ink contours anywhere! Separate shapes purely through crisp, straight-edged angular matte color planes (2-3 broad flat muted gouache tones per part) with subtle dusty dry-brush scuffs and worn pigment texture.
+- LOW DETAIL DENSITY — BIG BOLD SIMPLE SHAPES: Strictly NO tiny rivets, NO miniature screw grids, NO spring-coil rings, NO detailed gears, NO comic angry eyes, NO cartoon gritting teeth mouth! Keep limbs, torso, head, and tools super clean, blocky, and simplified like vanilla Slay the Spire 2 Spine cutouts.
+- EERIE MINIMAL CONSTRUCT FACE: Instead of cartoon eyes or a mouth, give it ONLY two tiny crooked, blank pale-yellow glowing pinhole eyes (like Living Shield) set inside a dark shadowed brow slit — quiet, eerie, deadpan, zero mouth!
+
+ORIGINAL CHARACTER — MISPRINT TYPE-IMP (ANTIQUARIAN LETTERPRESS AUTOMATON):
+- Proportions & Pose: A slightly hunched, awkwardly top-heavy ~4.5-head-tall antique letterpress construct facing LEFT in a neutral 3/4 combat idle stance, with generous empty space (>= 15%) on all sides and wide clean open air gaps between arms, legs, and handheld tools for Spine rigging.
+- Head (Movable-Type Block): A rough-hewn, slightly crooked tall rectangular dark slate-pewter lead type block with simple faceted polygonal planes and a plain dull-brass brow lip. On the flat front-upper forehead slab sits a recessed clean flat rectangular stamp plate displaying a bold, ultra-simple flat vermilion-crimson carved dagger/blade relief emblem (strictly 2 flat red tones, zero text or letters, zero outline). Beneath the brow overhang: two tiny uneven glowing pale-cream eye dots inside shadow. No mouth.
+- Torso: A chunky, simplified polygonal box chest made of weathered dark walnut wood and tarnished dusty slate-iron slabs with broad matte dry-brush wear and one crooked dull-brass band (zero tiny bolts or screws).
+- Near (Left) Arm: Clean tapered angular iron limb (matching Living Shield's smooth geometric limb simplicity) with a simple blunt blocky hand gripping a chunky, simplified wooden-handled dark ink brayer roller angled forward-down, cleanly separated from the torso.
+- Far (Right) Arm: Simple tapered angular iron arm holding a simplified bulbous leather ink-dauber stamper stained muted dark crimson at its tip, cleanly separated from the body.
+- Legs: Two clean, tapered angular matte slate-iron legs (exact Living Shield geometric thigh-shin-wedge-foot simplicity, zero springs!) ending in plain blunt flat wedge feet planted cleanly on a horizontal baseline, with wide empty space between legs.
+
+BACKDROP & NEGATIVE CONSTRAINTS:
+- Perfectly uniform, pure flat `#FFFFFF` solid white studio paper background everywhere outside the creature and inside all gaps between limbs. ZERO floor shadow, ZERO ground rubble, ZERO floating sparks, ZERO text/watermarks, ZERO UI borders.
+- STRICTLY AVOID: black ink outlines, comic lineart, cartoon eyes/mouths/teeth, Cuphead/Flash cartoon style, tiny bolts/rivets/gears/springs, glossy 3D CGI, soft Pixar clay gradients.

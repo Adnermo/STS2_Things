@@ -553,7 +553,7 @@ internal static class BugFixRegressions
         }
     }
 
-    private static void VerifyPotionAtlasAndSettingsTabLayering(Node host)
+    internal static void VerifyPotionAtlasAndSettingsTabLayering(Node host)
     {
         VerifyPotionAtlasCore();
         GC.Collect();
@@ -579,7 +579,18 @@ internal static class BugFixRegressions
             var modPotions = ModelDb.AllPotions
                 .Where(p => string.Equals(p.GetType().Namespace, "STS2_Things.Potions", StringComparison.Ordinal))
                 .ToList();
-            Require(modPotions.Count == 21, $"Expected 21 mod potions, found {modPotions.Count}.");
+            HashSet<ModelId> eventPotionIds = ModelDb.PotionPool<MegaCrit.Sts2.Core.Models.PotionPools.EventPotionPool>()
+                .AllPotions
+                .Select(p => p.Id)
+                .ToHashSet();
+            int expectedEventPotions = 13;
+            int expectedTotalPotions = ThingsSettingsCatalog.Potions.Count + expectedEventPotions;
+            Require(modPotions.Count(p => !eventPotionIds.Contains(p.Id)) == ThingsSettingsCatalog.Potions.Count,
+                $"Expected {ThingsSettingsCatalog.Potions.Count} configurable mod potions matching ThingsSettingsCatalog.Potions.Count.");
+            Require(modPotions.Count(eventPotion => eventPotionIds.Contains(eventPotion.Id)) == expectedEventPotions,
+                $"Expected {expectedEventPotions} event mod potions in EventPotionPool.");
+            Require(modPotions.Count == expectedTotalPotions,
+                $"Expected {expectedTotalPotions} total mod potions ({ThingsSettingsCatalog.Potions.Count} pool + {expectedEventPotions} event), found {modPotions.Count}.");
 
             MethodInfo? getFallback = typeof(AtlasResourceLoader).GetMethod(
                 "GetFallbackPath",

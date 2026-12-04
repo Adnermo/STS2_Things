@@ -193,6 +193,7 @@ def extract_foreground_from_dark(
     src: Image.Image,
     punch_dark_holes: bool = False,
     punch_all_dark_holes: bool = False,
+    keep_painted_glass: bool = False,
 ) -> Image.Image:
     """Remove solid flat dark slate exterior background from lineless STS2 potion art with clean edge matting."""
     from scipy.ndimage import binary_dilation, binary_erosion, distance_transform_edt
@@ -294,7 +295,7 @@ def extract_foreground_from_dark(
                 if is_warm_handle_hole:
                     for cy, cx in hcomp:
                         clean_fg[cy, cx] = False
-                else:
+                elif not keep_painted_glass:
                     for cy, cx in hcomp:
                         glass_cavity_mask[cy, cx] = True
 
@@ -552,6 +553,7 @@ def main() -> int:
     parser.add_argument("--lineless-dark-bg", action="store_true", help="Extract 100% lineless art from flat dark-slate background and apply vanilla 8px RGBA(0,0,0,127) stroke on large 256x256 only")
     parser.add_argument("--punch-dark-holes", action="store_true", help="With --lineless-dark-bg, punch enclosed dark background holes inside warm metal/clay rings/handles")
     parser.add_argument("--punch-all-dark-holes", action="store_true", help="With --lineless-dark-bg, punch all enclosed dark background holes (e.g. cool-toned ceramic/brass handles with no empty glass cavity)")
+    parser.add_argument("--keep-painted-glass", action="store_true", help="With --lineless-dark-bg, preserve shaded dark glass cavities as painted instead of substituting pale milky glass")
     args = parser.parse_args()
 
     raw = Image.open(args.source)
@@ -560,6 +562,7 @@ def main() -> int:
             raw,
             punch_dark_holes=args.punch_dark_holes,
             punch_all_dark_holes=args.punch_all_dark_holes,
+            keep_painted_glass=args.keep_painted_glass,
         )
         lineless_256 = crop_and_fit(extracted, canvas_size=256, max_extent=232)
         large_256 = add_vanilla_large_stroke(lineless_256, radius_px=8.0, stroke_alpha=127)

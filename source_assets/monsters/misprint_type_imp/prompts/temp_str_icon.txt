@@ -1,0 +1,11 @@
+In authentic Slay the Spire 2 power icon style, 2D minimalist game buff icon, flat vector UI icon on pure transparent background.
+
+THEME: Inked Might (拓印增力 / Temporary Inked Strength)
+A bold dynamic stylized scarlet-vermilion fist/arrow-up ink-stamp splash crest rising upward from a sharp angular antique brass-and-lead roller bar, conveying temporary surging inked strength. Aesthetic sibling to official 'vigor_power.png', 'enrage_power.png', and 'strength_power.png'. Punchy minimalist game UI silhouette, perfectly centered, occupying 80% of canvas with neat clean margins so it reads instantaneously at 32x32 px.
+
+ART STYLE - SLAY THE SPIRE 2 POWER ICON DNA:
+1. PURE 2D FLAT VECTOR BLOCKING: Strictly 2 to 3 discrete flat cel color planes (bright vermilion-orange highlight, rich crimson midtone, tarnished ochre-brass base). Razor-sharp hard cuts. Zero 3D CGI, zero blurry airbrush gradients, zero noise speckles, zero glow bloom.
+2. LINELESS INTERIOR: Shapes are formed purely by clean flat color blocks meeting at crisp edges. ZERO interior black sketch lines, ZERO cross-hatching.
+3. SOLID SLATE-GREY DIE-CUT OUTER BORDER: One bold, uniform, continuous dark slate-grey / charcoal outline stroke (around 6px, #505050) tightly wrapping the entire outer silhouette like a die-cut sticker.
+4. ISOLATED ON PURE TRANSPARENT BACKGROUND: Floating centered icon on pure transparent alpha channel, zero background elements, zero card frames, zero circular badges, zero text or letters.
+5. Square 1:1 aspect ratio.
