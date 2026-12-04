@@ -35,6 +35,7 @@ CREATE INDEX IF NOT EXISTS idx_reports_status ON reports(status,created_at DESC)
 CREATE INDEX IF NOT EXISTS idx_reports_cluster ON reports(cluster_key, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_attributed_mod ON reports(attributed_mod_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_fingerprint ON reports(issue_fingerprint);
+CREATE INDEX IF NOT EXISTS idx_reports_desync_date ON reports(has_desync, created_at DESC);
 CREATE TABLE IF NOT EXISTS report_blobs (
   report_id TEXT NOT NULL,
   kind TEXT NOT NULL,

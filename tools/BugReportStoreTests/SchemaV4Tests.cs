@@ -30,6 +30,40 @@ static partial class Tests
         Check(!scrubbed.Contains("super_secret_value_123") && !scrubbed.Contains("secret_query_tok") && !scrubbed.Contains("user@example.org"),
             "API keys, URL tokens, and email addresses scrubbed");
 
+        var diagnostic = new JsonObject
+        {
+            ["access_token"] = "fixture with \"quotes\" and a space",
+            ["client_secret"] = "fixture\\tail",
+            ["operation"] = "load config",
+        };
+        var parsed = JsonNode.Parse(LogSanitizer.Scrub(diagnostic.ToJsonString()))!.AsObject();
+        Check(parsed["access_token"]!.GetValue<string>() == "<REDACTED>"
+            && parsed["client_secret"]!.GetValue<string>() == "<REDACTED>"
+            && parsed["operation"]!.GetValue<string>() == "load config", "quoted JSON credentials are redacted without losing sibling fields");
+        Check(LogSanitizer.ParseException(new InvalidOperationException("""diagnostic {"password":"fixture value","step":3}""")).Message
+            == """diagnostic {"password":"<REDACTED>","step":3}""", "fault messages redact embedded JSON before capture");
+        Check(LogSanitizer.Scrub("""api_key="fixture \"two\" words" status=ready""")
+            == """api_key="<REDACTED>" status=ready""", "quoted key/value diagnostics preserve adjacent fields");
+        Check(LogSanitizer.Scrub("password='fixture words' status=ready") == "password='<REDACTED>' status=ready",
+            "single-quoted values are redacted");
+        var quotedPath = JsonNode.Parse(LogSanitizer.Scrub("""{"password":"C:\\Users\\Fixture\\a\"tail","step":3}"""))!.AsObject();
+        Check(quotedPath["password"]!.GetValue<string>() == "<REDACTED>" && quotedPath["step"]!.GetValue<int>() == 3,
+            "path normalization preserves full redaction of quoted credential values");
+        Check(!LogSanitizer.Scrub("{\"password\":\"fixture-" + new string('x', 33_000), 0).Contains("fixture-", StringComparison.Ordinal),
+            "a secret cut off at the input cap is redacted");
+
+        Check(BugReportSchemaV4.DiffStateDumps(null, "").Count == 0, "null and empty state dumps compare equal");
+        Check(BugReportSchemaV4.DiffStateDumps(" x \r\n\t y\n", "x\ny\n").Count == 0,
+            "dump comparison ignores line endings and surrounding whitespace");
+        Check(BugReportSchemaV4.DiffStateDumps("x\n", "x").SequenceEqual(["L2: local=[] vs remote=[<missing>]"]),
+            "a final empty line differs from a missing line");
+        Check(BugReportSchemaV4.DiffStateDumps("x", "x\nz").SequenceEqual(["L2: local=[<missing>] vs remote=[z]"]),
+            "a remote-only line is retained");
+        Check(BugReportSchemaV4.DiffStateDumps("x\ny\nz", "1\n2\n3", 0).SequenceEqual(["L1: local=[x] vs remote=[1]"]),
+            "the smallest difference limit returns the first changed line");
+        Check(BugReportSchemaV4.DiffStateDumps("token\npassword=\"fixture words\"", "token\nok")
+            .SequenceEqual(["L2: local=[password=\"<REDACTED>\"] vs remote=[ok]"]), "different lines are scrubbed");
+
         // 2. Real Exception + InnerException / AggregateException chain (capped at 4) + HarmonyOwnerResolver attribution
         BugRuntimeFaults.ResetForTests();
         BugRuntimeFaults.HarmonyOwnerResolver = frames =>

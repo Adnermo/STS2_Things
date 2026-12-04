@@ -70,9 +70,21 @@ internal static class LogSanitizer
         @"\bBearer\s+[A-Za-z0-9._~+/=-]+",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
+    private const string CredentialField = @"(?:authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|session[_-]?secret|password|passwd|secret|cookie|private[_-]?key)";
+
     private static readonly Regex SecretKeyValueRegex = new(
-        @"\b(authorization|api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|session[_-]?secret|password|passwd|secret|cookie|private[_-]?key)\s*([:=])\s*(?!Bearer\b)([^\s,;'""&\r\n]+)",
+        $@"\b({CredentialField})\s*([:=])\s*(?!Bearer\b)([^\s,;'""&\r\n]+)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+    // Messages can embed JSON or quoted key/value pairs in otherwise unstructured text.
+    // Treat an unterminated value at the input cap as sensitive up to the end.
+    private static readonly Regex QuotedSecretRegex = new($"""
+        (?<prefix> (?: "{CredentialField}" | '{CredentialField}' | \b{CredentialField} ) \s* [:=] \s* )
+        (?:
+              (?<quote>") (?: [^"\\] | \\ [\s\S] )* (?: " | \\? \z )
+            | (?<quote>') (?: [^'\\] | \\ [\s\S] )* (?: ' | \\? \z )
+        )
+        """, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.IgnorePatternWhitespace | RegexOptions.NonBacktracking);
 
     private static readonly Regex UrlQuerySecretRegex = new(
         @"([?&](?:token|access_token|api_key|apikey|key|secret|password|sig|signature|auth)=)[^&\s#'""\r\n]+",
@@ -147,6 +159,11 @@ internal static class LogSanitizer
 
         string value = input.Length > 32_000 ? input[..32_000] : input;
         value = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        // Redact before path normalization so escaped quotes in values keep their original meaning.
+        if (value.Contains('"') || value.Contains('\''))
+        {
+            value = QuotedSecretRegex.Replace(value, "${prefix}${quote}<REDACTED>${quote}");
+        }
 
         // Also scrub OS-reported user profile directory if non-standard location
         if (CachedUserProfile is not null)

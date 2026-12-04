@@ -147,6 +147,46 @@ function bearerHeaders(extra = {}) {
   return {authorization: "Bearer " + fixtureBearer, ...extra};
 }
 
+test("the desync list and total use the composite index for both filter values", async () => {
+  const indexes = await db.prepare("PRAGMA index_list(reports)").all();
+  assert.equal(indexes.results.find(row => row.name === "idx_reports_desync_date")?.partial, 0);
+  const migration = await fs.readFile(path.join(root, "migrations/0003_desync_index.sql"), "utf8");
+  await db.exec("DROP INDEX idx_reports_desync_date");
+  assert.ok(!(await db.prepare("PRAGMA index_list(reports)").all()).results.some(row => row.name === "idx_reports_desync_date"));
+  await db.exec(migration.trim());
+  await db.exec(migration.trim());
+  assert.equal((await db.prepare("PRAGMA index_list(reports)").all()).results.find(row => row.name === "idx_reports_desync_date")?.partial, 0);
+  for (const sql of [
+    "SELECT COUNT(*) FROM reports WHERE 1=1 AND has_desync=?",
+    "SELECT id,description FROM reports WHERE 1=1 AND has_desync=? ORDER BY created_at DESC LIMIT 20",
+  ]) {
+    for (const flag of [1, 0]) {
+      const plan = await db.prepare("EXPLAIN QUERY PLAN " + sql).bind(flag).all();
+      assert.ok(plan.results.some(row => row.detail.includes("idx_reports_desync_date")));
+    }
+  }
+  const sent = [];
+  try {
+    for (const flag of [true, false, false]) {
+      const report = payload(4);
+      report.run.desync = {detected: flag};
+      const receipt = await intake(report);
+      assert.equal(receipt.status, 201);
+      sent.push((await receipt.json()).report_id);
+    }
+    for (const [flag, expected] of [[1, 1], [0, 2], [1, 1]]) {
+      const page = await mf.dispatchFetch("https://test.invalid/api/admin/reports?has_desync=" + flag,
+        {headers: bearerHeaders()});
+      const body = await page.json();
+      assert.equal(body.total, expected);
+      assert.equal(body.items.length, expected);
+      assert.ok(body.items.every(item => item.has_desync === flag));
+    }
+  } finally {
+    for (const id of sent) await db.prepare("DELETE FROM reports WHERE id=?").bind(id).run();
+  }
+});
+
 test("fresh v2 schema, second execution, dashboard CSP, and health v2.0.0", async () => {
   await db.exec((await fs.readFile(path.join(root, "schema.sql"), "utf8")).replaceAll("\n", " "));
   const r = await mf.dispatchFetch("https://test.invalid/health");
@@ -639,6 +679,8 @@ test("legacy v1 inline rows support fallback blob download AND upgrade cleanly v
   for (const sql of POST_COLUMN_DDL) {
     await legacyDb.prepare(sql.replaceAll("\n", " ")).run();
   }
+  const indexesAfterUpgrade = await legacyDb.prepare("PRAGMA index_list(reports)").all();
+  assert.equal(indexesAfterUpgrade.results.find(row => row.name === "idx_reports_desync_date")?.partial, 0);
   const preserved = await legacyDb.prepare("SELECT COUNT(*) AS n, status, has_checkpoint FROM reports").first();
   assert.equal(preserved.n, 1);
   assert.equal(preserved.status, "new");

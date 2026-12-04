@@ -102,20 +102,25 @@ internal static class BugReportSchemaV4
 
     internal static List<string> DiffStateDumps(string? localDump, string? remoteDump, int maxDiffs = 80)
     {
-        string[] localLines = (localDump ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        string[] remoteLines = (remoteDump ?? string.Empty).Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
-        int maxLen = Math.Max(localLines.Length, remoteLines.Length);
         var diffs = new List<string>();
-        int limit = Math.Clamp(maxDiffs, 1, MaxDesyncDiffs);
+        ReadOnlySpan<char> local = localDump.AsSpan();
+        ReadOnlySpan<char> remote = remoteDump.AsSpan();
+        if (local.SequenceEqual(remote)) return diffs;
 
-        for (int i = 0; i < maxLen && diffs.Count < limit; i++)
+        var localLines = local.Split('\n');
+        var remoteLines = remote.Split('\n');
+        int limit = Math.Clamp(maxDiffs, 1, MaxDesyncDiffs);
+        for (int line = 1; diffs.Count < limit; line++)
         {
-            string l = i < localLines.Length ? localLines[i].Trim() : "<missing>";
-            string r = i < remoteLines.Length ? remoteLines[i].Trim() : "<missing>";
-            if (string.Equals(l, r, StringComparison.Ordinal)) continue;
-            string scrubbedLocal = LogSanitizer.Scrub(l, 600);
-            string scrubbedRemote = LogSanitizer.Scrub(r, 600);
-            diffs.Add(Cap($"L{i + 1}: local=[{scrubbedLocal}] vs remote=[{scrubbedRemote}]", 1800));
+            bool hasLocal = localLines.MoveNext();
+            bool hasRemote = remoteLines.MoveNext();
+            if (!hasLocal && !hasRemote) break;
+            ReadOnlySpan<char> l = hasLocal ? local[localLines.Current].Trim() : "<missing>";
+            ReadOnlySpan<char> r = hasRemote ? remote[remoteLines.Current].Trim() : "<missing>";
+            if (l.SequenceEqual(r)) continue;
+            string scrubbedLocal = LogSanitizer.Scrub(l.ToString(), 600);
+            string scrubbedRemote = LogSanitizer.Scrub(r.ToString(), 600);
+            diffs.Add(Cap($"L{line}: local=[{scrubbedLocal}] vs remote=[{scrubbedRemote}]", 1800));
         }
 
         return diffs;
