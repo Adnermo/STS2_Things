@@ -52,6 +52,6 @@
 | [`releases/`](releases/) | 各正式版本的中英文更新说明与工坊发布记录（`v1.25.x` – `v2.0.2`） |
 | [`migrations/`](migrations/) | 历次游戏大版本升级（`V108` – `V113`）的 API 漂移与迁移文档 |
 | [`adr/`](adr/) | 架构决策记录（Architecture Decision Records） |
-| [`reports/`](reports/) | 玩家 F2 反馈报告排查、复现记录与性能专题分析（近期：[2026-12-04 活体巨岩 Android 反射扫描彻底加固](reports/cave-god-android-reflection-hardening-20261204.md)、[2026-12-03 人面柱 Android/STS2Mobile 闪退排查与兼容性加固](reports/human-face-column-android-hardening-20261203.md)、[2026-12-03 余影魔×势不可挡无限循环与人面塔愚者箭矢修复](reports/fleeting-echo-juggernaut-and-fool-arrow-fix-20261203.md)、[2026-12-03 玩家反馈三项 Bug 排查与修复](reports/player-feedback-fixes-20261203.md)） |
+| [`reports/`](reports/) | 玩家 F2 反馈报告排查、复现记录与性能专题分析（近期：[2026-12-04 全仓代码审查、性能优化与真机核验落地报告](reports/repo-audit-and-perf-pass-20261204.md)、[2026-12-04 活体巨岩 Android 反射扫描彻底加固](reports/cave-god-android-reflection-hardening-20261204.md)、[2026-12-03 人面柱 Android/STS2Mobile 闪退排查与兼容性加固](reports/human-face-column-android-hardening-20261203.md)、[2026-12-03 余影魔×势不可挡无限循环与人面塔愚者箭矢修复](reports/fleeting-echo-juggernaut-and-fool-arrow-fix-20261203.md)、[2026-12-03 玩家反馈三项 Bug 排查与修复](reports/player-feedback-fixes-20261203.md)） |
 | [`archive/`](archive/) | `1.x` 阶段各怪物、事件、动作精修与数值校准的历史研发记录 |
 | [`previews/`](previews/) | 文档引用的 GIF 动效预览、成品定格与衍生物展示图 |
