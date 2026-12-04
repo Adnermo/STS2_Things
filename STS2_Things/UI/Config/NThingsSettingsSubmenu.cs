@@ -54,6 +54,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     private readonly List<NSelectionReticle> _reticles = new();
     private int _buildingTabIndex = -1;
     private bool _needsRefreshOnShown = true;
+    private bool _refreshQueued;
 
     private List<Action> _refreshActions =>
         _buildingTabIndex >= 0 && _buildingTabIndex < _tabRefreshActions.Length
@@ -409,13 +410,20 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
             return;
 
+        if (_refreshQueued)
+            return;
+
+        _refreshQueued = true;
         Callable.From(RefreshAll).CallDeferred();
     }
 
     private void RefreshAll()
     {
+        _refreshQueued = false;
         if (!GodotObject.IsInstanceValid(this))
             return;
+
+        ThingsSettingsCatalog.InvalidateEventWeightCache();
 
         if (_summaryLabel != null)
             _summaryLabel.SetTextAutoSize(ThingsSettingsCatalog.BuildSummaryText(ThingsConfigUiHelpers.IsChinese()));

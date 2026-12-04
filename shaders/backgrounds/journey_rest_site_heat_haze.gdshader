@@ -5,7 +5,7 @@ render_mode unshaded;
 // Uses Godot 4 hint_screen_texture with a tilted coastal-breeze thermal plume envelope that
 // strictly reaches 0.0 inside all four quad margins (zero rectangular edges) and loops seamlessly every 4.0s.
 
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform float time_sec = -1.0;
 uniform float heat_strength : hint_range(0.0, 2.0) = 1.0;
 

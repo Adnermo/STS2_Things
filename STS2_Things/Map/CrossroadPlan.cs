@@ -37,17 +37,42 @@ public static class CrossroadPlan
         _ => 100,
     };
 
+    private static readonly Comparison<MapPoint> ComparePointCoord = static (a, b) =>
+    {
+        int rowCmp = a.coord.row.CompareTo(b.coord.row);
+        return rowCmp != 0 ? rowCmp : a.coord.col.CompareTo(b.coord.col);
+    };
+
     // Only forward edges participate: opening a side road never changes its ID.
     public static ulong Fingerprint(ActMap map)
     {
         ulong hash = 14695981039346656037UL;
         void Add(int value) { unchecked { hash = (hash ^ (uint)value) * 1099511628211UL; } }
         Add(map.GetColumnCount()); Add(map.GetRowCount());
-        foreach (MapPoint point in map.GetAllMapPoints().OrderBy(p => p.coord.row).ThenBy(p => p.coord.col))
+
+        var points = new List<MapPoint>(map.GetAllMapPoints());
+        points.Sort(ComparePointCoord);
+        var forwardChildren = new List<MapPoint>(8);
+
+        for (int i = 0; i < points.Count; i++)
         {
+            MapPoint point = points[i];
             Add(point.coord.col); Add(point.coord.row); Add((int)point.PointType);
-            foreach (MapPoint child in point.Children.Where(c => c.coord.row > point.coord.row).OrderBy(c => c.coord.row).ThenBy(c => c.coord.col))
-            { Add(child.coord.col); Add(child.coord.row); }
+
+            forwardChildren.Clear();
+            foreach (MapPoint child in point.Children)
+            {
+                if (child.coord.row > point.coord.row)
+                    forwardChildren.Add(child);
+            }
+            if (forwardChildren.Count > 1)
+                forwardChildren.Sort(ComparePointCoord);
+
+            for (int j = 0; j < forwardChildren.Count; j++)
+            {
+                MapPoint child = forwardChildren[j];
+                Add(child.coord.col); Add(child.coord.row);
+            }
             Add(-1);
         }
         return hash;

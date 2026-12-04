@@ -117,8 +117,37 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
         }
     }
 
-    public ThingsCaveGodLeftHand? LeftHand => CombatState?.Enemies.Select(c => c.Monster).OfType<ThingsCaveGodLeftHand>().FirstOrDefault();
-    public ThingsCaveGodRightHand? RightHand => CombatState?.Enemies.Select(c => c.Monster).OfType<ThingsCaveGodRightHand>().FirstOrDefault();
+    public ThingsCaveGodLeftHand? LeftHand
+    {
+        get
+        {
+            var enemies = CombatState?.Enemies;
+            if (enemies == null)
+                return null;
+            foreach (var enemy in enemies)
+            {
+                if (enemy.Monster is ThingsCaveGodLeftHand leftHand)
+                    return leftHand;
+            }
+            return null;
+        }
+    }
+
+    public ThingsCaveGodRightHand? RightHand
+    {
+        get
+        {
+            var enemies = CombatState?.Enemies;
+            if (enemies == null)
+                return null;
+            foreach (var enemy in enemies)
+            {
+                if (enemy.Monster is ThingsCaveGodRightHand rightHand)
+                    return rightHand;
+            }
+            return null;
+        }
+    }
     private IEnumerable<ThingsCaveGodHand> Hands => CombatState?.Enemies.Select(c => c.Monster).OfType<ThingsCaveGodHand>() ?? [];
     public NCaveGodBossBackground? Background => (NCombatRoom.Instance?.Background ?? NBestiary.Instance?.Layout)?.GetNodeOrNull<NCaveGodBossBackground>("%CaveGod");
 

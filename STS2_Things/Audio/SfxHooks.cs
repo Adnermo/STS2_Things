@@ -137,8 +137,7 @@ public static class SfxHooks
         var files = ListAudioFiles(resDir);
         if (files.Count == 0)
         {
-            var modRoot = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)
-                ?? AppContext.BaseDirectory;
+            var modRoot = NativeSfxPlayer.ResolveModRoot();
             var absDir = Path.Combine(modRoot, "sfx", slug);
             if (Directory.Exists(absDir))
                 foreach (var filePath in Directory.GetFiles(absDir))

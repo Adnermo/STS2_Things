@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.addons.mega_text;
@@ -397,6 +398,8 @@ internal static class ScribbledCardVisualsPatch
 {
     private static readonly FieldInfo? DescriptionLabelField =
         AccessTools.Field(typeof(NCard), "_descriptionLabel");
+    private static readonly ConditionalWeakTable<NCard, object> TouchedCards = new();
+    private static readonly object TouchedSentinel = new();
 
     private static MegaRichTextLabel? GetDescriptionLabel(NCard cardNode)
     {
@@ -410,24 +413,26 @@ internal static class ScribbledCardVisualsPatch
         if (!__instance.IsNodeReady() || __instance.Model == null)
             return;
 
-        if (previewMode == CardPreviewMode.Upgrade &&
-            __instance.Model.Pile == null &&
-            __instance.Model.Affliction is ThingsScribbled upgradeScribble &&
-            upgradeScribble.IsInitialized)
+        if (__instance.Model.Affliction is not ThingsScribbled scribble || !scribble.IsInitialized)
+            return;
+
+        if (previewMode == CardPreviewMode.Upgrade)
         {
-            upgradeScribble.RestoreUnscribbledStateForPreview(__instance.Model);
+            if (__instance.Model.Pile == null)
+                scribble.RestoreUnscribbledStateForPreview(__instance.Model);
+            return;
         }
 
         MegaRichTextLabel? label = GetDescriptionLabel(__instance);
         if (label == null)
             return;
 
-        if (previewMode != CardPreviewMode.Upgrade &&
-            __instance.Model.Affliction is ThingsScribbled scribble &&
-            scribble.IsInitialized)
+        NScribbleSlashLayer? layer = NScribbleSlashLayer.GetOrAttach(__instance, label);
+        if (layer != null)
         {
-            NScribbleSlashLayer? layer = NScribbleSlashLayer.GetOrAttach(__instance, label);
-            if (layer != null && label.CustomEffects.Count > 0)
+            if (!TouchedCards.TryGetValue(__instance, out _))
+                TouchedCards.AddOrUpdate(__instance, TouchedSentinel);
+            if (label.CustomEffects.Count > 0)
             {
                 layer.EnsureEffectsInstalled(label);
             }
@@ -439,9 +444,18 @@ internal static class ScribbledCardVisualsPatch
         if (!__instance.IsNodeReady() || __instance.Model == null)
             return;
 
+        bool hasScribbledAffliction = __instance.Model.Affliction is ThingsScribbled;
+        bool wasTouched = TouchedCards.TryGetValue(__instance, out _);
+        if (!hasScribbledAffliction && !wasTouched)
+            return;
+
         MegaRichTextLabel? label = GetDescriptionLabel(__instance);
         if (label == null)
+        {
+            if (!hasScribbledAffliction)
+                TouchedCards.Remove(__instance);
             return;
+        }
 
         if (previewMode != CardPreviewMode.Upgrade &&
             __instance.Model.Affliction is ThingsScribbled scribble &&
@@ -451,6 +465,8 @@ internal static class ScribbledCardVisualsPatch
             if (layer == null)
                 return;
 
+            if (!wasTouched)
+                TouchedCards.AddOrUpdate(__instance, TouchedSentinel);
             bool needsReparse = !layer.AreEffectsInstalled(label);
             layer.EnsureEffectsInstalled(label);
             layer.SyncAffliction(scribble);
@@ -459,10 +475,16 @@ internal static class ScribbledCardVisualsPatch
                 label.ParseBbcode(label.Text);
             }
         }
-        else if (label.GetNodeOrNull<NScribbleSlashLayer>(NScribbleSlashLayer.NodeName) is { } existing &&
-                 GodotObject.IsInstanceValid(existing))
+        else
         {
-            existing.ClearSlashes();
+            if (label.GetNodeOrNull<NScribbleSlashLayer>(NScribbleSlashLayer.NodeName) is { } existing &&
+                GodotObject.IsInstanceValid(existing))
+            {
+                existing.ClearSlashes();
+            }
+
+            if (!hasScribbledAffliction)
+                TouchedCards.Remove(__instance);
         }
     }
 }

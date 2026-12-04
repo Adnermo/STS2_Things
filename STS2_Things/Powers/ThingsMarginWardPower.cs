@@ -23,7 +23,7 @@ public sealed class ThingsMarginWardPower : ThingsPowerModel
     public const int DefaultBlockAmount = 6;
 
     private bool _triggeredThisTurn;
-    private readonly Dictionary<CardModel, int> _pendingBlockByCard = new();
+    private Dictionary<CardModel, int> _pendingBlockByCard = new();
 
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.Counter;
@@ -47,7 +47,7 @@ public sealed class ThingsMarginWardPower : ThingsPowerModel
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
-        _pendingBlockByCard.Clear();
+        _pendingBlockByCard = new();
     }
 
     public override Task BeforeCardPlayed(CardPlay cardPlay)

@@ -1279,6 +1279,19 @@ public static class ThingsSettingsCatalog
             : null;
     }
 
+    private static readonly object EventWeightCacheLock = new();
+    private static int _eventWeightCacheVersion = -1;
+    private static readonly Dictionary<(string ActKey, bool IsJourneyTrain), double> EventPoolTotalWeightCache = new();
+
+    public static void InvalidateEventWeightCache()
+    {
+        lock (EventWeightCacheLock)
+        {
+            EventPoolTotalWeightCache.Clear();
+            _eventWeightCacheVersion = -1;
+        }
+    }
+
     public static double EstimateEventSharePercent(EventConfigItem item, string? actScopeKey = null)
     {
         if (item is null || !ThingsModConfig.IsEnabled(item.EnabledKey))
@@ -1297,30 +1310,54 @@ public static class ThingsSettingsCatalog
         if (act is null)
             return 0.0;
 
-        Dictionary<ModelId, EventConfigItem> eventsById = GetEventsByModelId();
         bool isJourneyTrainEvent = normalizedActKey == "journey" &&
             ThingsJourney.AllTrainEvents.Any(e => e.Id == item.GetEvent().Id);
-        IEnumerable<EventModel> pool = isJourneyTrainEvent
-            ? ThingsJourney.AllTrainEvents
-            : normalizedActKey is "depths" or "journey"
-                ? act.AllEvents
-                : act.AllEvents.Concat(ModelDb.AllSharedEvents).Distinct();
 
-        double totalWeight = 0.0;
-        foreach (EventModel ev in pool)
+        int configVersion = ThingsModConfig.Version;
+        (string ActKey, bool IsJourneyTrain) cacheKey = (normalizedActKey, isJourneyTrainEvent);
+        double totalWeight;
+        bool cacheHit;
+        lock (EventWeightCacheLock)
         {
-            if (eventsById.TryGetValue(ev.Id, out EventConfigItem? modItem))
+            if (_eventWeightCacheVersion != configVersion)
             {
-                if (ThingsModConfig.IsEnabled(modItem.EnabledKey))
+                EventPoolTotalWeightCache.Clear();
+                _eventWeightCacheVersion = configVersion;
+            }
+            cacheHit = EventPoolTotalWeightCache.TryGetValue(cacheKey, out totalWeight);
+        }
+
+        if (!cacheHit)
+        {
+            Dictionary<ModelId, EventConfigItem> eventsById = GetEventsByModelId();
+            IEnumerable<EventModel> pool = isJourneyTrainEvent
+                ? ThingsJourney.AllTrainEvents
+                : normalizedActKey is "depths" or "journey"
+                    ? act.AllEvents
+                    : act.AllEvents.Concat(ModelDb.AllSharedEvents).Distinct();
+
+            totalWeight = 0.0;
+            foreach (EventModel ev in pool)
+            {
+                if (eventsById.TryGetValue(ev.Id, out EventConfigItem? modItem))
                 {
-                    int weight = ThingsModConfig.GetInt(modItem.WeightKey);
-                    if (weight > 0)
-                        totalWeight += weight;
+                    if (ThingsModConfig.IsEnabled(modItem.EnabledKey))
+                    {
+                        int weight = ThingsModConfig.GetInt(modItem.WeightKey);
+                        if (weight > 0)
+                            totalWeight += weight;
+                    }
+                }
+                else
+                {
+                    totalWeight += 100.0;
                 }
             }
-            else
+
+            lock (EventWeightCacheLock)
             {
-                totalWeight += 100.0;
+                if (_eventWeightCacheVersion == configVersion && ThingsModConfig.Version == configVersion)
+                    EventPoolTotalWeightCache[cacheKey] = totalWeight;
             }
         }
 

@@ -68,7 +68,7 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
 
     private readonly List<ShaderMaterial> _shaftMaterials = new();
     private readonly List<CanvasItem> _lanternNodes = new();
-    private readonly List<CpuParticles2D> _pageParticles = new();
+    private readonly List<(CpuParticles2D Node, Vector2 TargetGravity)> _pageParticles = new();
     private readonly Dictionary<NCreature, LibraryActorBinding> _actorBindings = new();
     private readonly HashSet<ulong> _tintedActorIds = new();
     private readonly List<NCreature> _actorScanBuffer = new();
@@ -202,7 +202,12 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
             if (name.StartsWith("LanternGlow", StringComparison.Ordinal))
                 _lanternNodes.Add(ci);
             if (ci is CpuParticles2D p && name.Contains("Page", StringComparison.Ordinal))
-                _pageParticles.Add(p);
+            {
+                Vector2 targetGravity = name.Contains("Shaft", StringComparison.Ordinal)
+                    ? new Vector2(0f, 7f)
+                    : new Vector2(0f, 10f);
+                _pageParticles.Add((p, targetGravity));
+            }
         }
 
         int count = node.GetChildCount();
@@ -268,12 +273,9 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
 
         for (int i = 0; i < _pageParticles.Count; i++)
         {
-            CpuParticles2D pages = _pageParticles[i];
+            (CpuParticles2D pages, Vector2 targetG) = _pageParticles[i];
             if (!GodotObject.IsInstanceValid(pages))
                 continue;
-            Vector2 targetG = pages.Name.ToString().Contains("Shaft", StringComparison.Ordinal)
-                ? new Vector2(0f, 7f)
-                : new Vector2(0f, 10f);
             if (pages.Gravity != targetG)
                 pages.Gravity = targetG;
         }

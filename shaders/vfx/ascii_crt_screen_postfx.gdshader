@@ -11,7 +11,7 @@ render_mode unshaded;
 //   - Smooth radial degauss shockwave ripple on Boss Hurt / Overflow Cannon (`degauss_pulse`) &
 //     clean bezel-edge phosphor surge on form transitions (ZERO whiteout fog, ZERO HP-bar blur!)
 
-uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear;
 uniform float crt_intensity : hint_range(0.0, 1.0) = 0.0;
 uniform float time_sec = 0.0;
 uniform float power_surge : hint_range(0.0, 1.0) = 0.0;

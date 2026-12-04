@@ -1,5 +1,6 @@
 using System;
 using System.Reflection;
+using System.Threading;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Runs;
@@ -37,8 +38,18 @@ public static class MultiplayerCompat
     ];
 
     private static readonly object ResolverLock = new();
-    private static int _cachedAssemblyCount = -1;
+    private static int _assemblyEpoch;
+    private static int _cachedAssemblyEpoch = -1;
     private static Func<int, int>? _cachedResolver;
+
+    static MultiplayerCompat()
+    {
+        AppDomain.CurrentDomain.AssemblyLoad += static (_, e) =>
+        {
+            if (!e.LoadedAssembly.IsDynamic)
+                Interlocked.Increment(ref _assemblyEpoch);
+        };
+    }
 
     /// <summary>
     /// Optional deterministic override for headless probes and automated tests.
@@ -127,16 +138,20 @@ public static class MultiplayerCompat
 
     private static Func<int, int>? ResolveExternalEffectiveCountDelegate()
     {
-        Assembly[] assemblies = AppDomain.CurrentDomain.GetAssemblies();
-        int count = assemblies.Length;
+        int epoch = Volatile.Read(ref _assemblyEpoch);
+        if (Volatile.Read(ref _cachedAssemblyEpoch) == epoch)
+            return Volatile.Read(ref _cachedResolver);
+
         lock (ResolverLock)
         {
-            if (_cachedAssemblyCount == count)
+            epoch = Volatile.Read(ref _assemblyEpoch);
+            if (_cachedAssemblyEpoch == epoch)
                 return _cachedResolver;
 
-            _cachedAssemblyCount = count;
-            _cachedResolver = FindResolver(assemblies);
-            return _cachedResolver;
+            Func<int, int>? resolver = FindResolver(AppDomain.CurrentDomain.GetAssemblies());
+            Volatile.Write(ref _cachedResolver, resolver);
+            Volatile.Write(ref _cachedAssemblyEpoch, epoch);
+            return resolver;
         }
     }
 

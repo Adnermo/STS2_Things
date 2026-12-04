@@ -449,16 +449,15 @@ internal static class UnfilteredEncounterCatalogScopePatches
     [HarmonyPostfix]
     private static void WrapHistoryEntryAssetPaths(ref IEnumerable<string> __result)
     {
-        __result = EnumerateUnfiltered(__result);
-    }
+        if (__result is null)
+            return;
 
-    private static IEnumerable<string> EnumerateUnfiltered(IEnumerable<string> inner)
-    {
+        // Eagerly materialize inside the thread-static scope so the counter never leaks
+        // across yield boundaries or abandoned/cross-thread enumerators.
         MonsterEncounterCatalog.EnterUnfilteredCatalogScope();
         try
         {
-            foreach (string path in inner)
-                yield return path;
+            __result = __result.ToArray();
         }
         finally
         {

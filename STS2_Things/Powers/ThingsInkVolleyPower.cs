@@ -23,7 +23,7 @@ public sealed class ThingsInkVolleyPower : ThingsPowerModel
     public const int DefaultDamageAmount = 8;
 
     private int _cardsProgress;
-    private readonly Dictionary<CardModel, int> _trackedPendingPlays = new();
+    private Dictionary<CardModel, int> _trackedPendingPlays = new();
 
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.Counter;
@@ -56,7 +56,7 @@ public sealed class ThingsInkVolleyPower : ThingsPowerModel
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
-        _trackedPendingPlays.Clear();
+        _trackedPendingPlays = new();
     }
 
     public override Task BeforeCardPlayed(CardPlay cardPlay)

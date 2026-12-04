@@ -1054,55 +1054,72 @@ public static class ThingsModConfig
 
         string path = ConfigPath;
         bool needsSave = !File.Exists(path);
+        bool readFailed = false;
         if (File.Exists(path))
         {
+            string? rawJson = null;
             try
             {
-                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
-                if (document.RootElement.ValueKind != JsonValueKind.Object)
-                    throw new JsonException("Configuration root must be an object.");
+                rawJson = File.ReadAllText(path);
+            }
+            catch (Exception ioEx) when (ioEx is IOException or UnauthorizedAccessException)
+            {
+                // Transient lock or permission error: fall back to defaults in memory without overwriting disk.
+                readFailed = true;
+                MegaCrit.Sts2.Core.Logging.Log.Warn(
+                    $"STS2_Things config '{path}' could not be read ({ioEx.Message}); using defaults in memory without overwriting file.");
+            }
 
-                needsSave |= document.RootElement.EnumerateObject().Any(property => property.Value.ValueKind != JsonValueKind.String);
-                if (!document.RootElement.TryGetProperty(SchemaVersion, out JsonElement schemaElem) ||
-                    schemaElem.ValueKind != JsonValueKind.String ||
-                    schemaElem.GetString() != CurrentSchemaVersion)
+            if (rawJson != null)
+            {
+                try
                 {
-                    needsSave = true;
-                }
+                    using JsonDocument document = JsonDocument.Parse(rawJson);
+                    if (document.RootElement.ValueKind != JsonValueKind.Object)
+                        throw new JsonException("Configuration root must be an object.");
 
-                foreach (Entry entry in Entries)
-                {
-                    if (TryReadEntryElement(document.RootElement, entry.Key, out JsonElement element, out bool usedAlias) &&
-                        TryNormalize(entry, element, out object normalized))
-                    {
-                        Values[entry.Key] = normalized;
-                        needsSave |= usedAlias;
-                    }
-                    else
+                    needsSave |= document.RootElement.EnumerateObject().Any(property => property.Value.ValueKind != JsonValueKind.String);
+                    if (!document.RootElement.TryGetProperty(SchemaVersion, out JsonElement schemaElem) ||
+                        schemaElem.ValueKind != JsonValueKind.String ||
+                        schemaElem.GetString() != CurrentSchemaVersion)
                     {
                         needsSave = true;
                     }
+
+                    foreach (Entry entry in Entries)
+                    {
+                        if (TryReadEntryElement(document.RootElement, entry.Key, out JsonElement element, out bool usedAlias) &&
+                            TryNormalize(entry, element, out object normalized))
+                        {
+                            Values[entry.Key] = normalized;
+                            needsSave |= usedAlias;
+                        }
+                        else
+                        {
+                            needsSave = true;
+                        }
+                    }
                 }
-            }
-            catch (Exception exception)
-            {
-                needsSave = true;
-                foreach (Entry entry in Entries)
-                    Values[entry.Key] = entry.Default;
-                MegaCrit.Sts2.Core.Logging.Log.Warn(
-                    $"STS2_Things config '{path}' is unreadable ({exception.Message}); backing it up and using defaults.");
-                try
+                catch (Exception exception)
                 {
-                    File.Copy(path, path + ".corrupt-" + DateTime.Now.ToString("yyyyMMddHHmmss"), overwrite: true);
-                }
-                catch (IOException copyEx)
-                {
-                    MegaCrit.Sts2.Core.Logging.Log.Debug($"STS2_Things corrupt config backup skipped: {copyEx.Message}");
+                    needsSave = true;
+                    foreach (Entry entry in Entries)
+                        Values[entry.Key] = entry.Default;
+                    MegaCrit.Sts2.Core.Logging.Log.Warn(
+                        $"STS2_Things config '{path}' is unreadable ({exception.Message}); backing it up and using defaults.");
+                    try
+                    {
+                        File.Copy(path, path + ".corrupt-" + DateTime.Now.ToString("yyyyMMddHHmmss"), overwrite: true);
+                    }
+                    catch (Exception copyEx)
+                    {
+                        MegaCrit.Sts2.Core.Logging.Log.Debug($"STS2_Things corrupt config backup skipped: {copyEx.Message}");
+                    }
                 }
             }
         }
         needsSave |= ResolveConflicts(logWarnings: true);
-        if (needsSave)
+        if (needsSave && !readFailed)
             Save();
         bool anyChanged = Values.Any(pair => !previous.TryGetValue(pair.Key, out object? old) || !Equals(old, pair.Value));
         if (anyChanged)

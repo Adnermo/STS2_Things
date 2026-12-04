@@ -228,6 +228,8 @@ internal static class CollagedCardVisualsPatch
         AccessTools.Field(typeof(NCard), "_energyLabel");
     private static readonly FieldInfo? PreviewTargetField =
         AccessTools.Field(typeof(NCard), "_previewTarget");
+    private static readonly ConditionalWeakTable<NCard, object> TouchedCards = new();
+    private static readonly object TouchedSentinel = new();
 
     private static void Prefix(NCard __instance, CardPreviewMode previewMode)
     {
@@ -251,6 +253,14 @@ internal static class CollagedCardVisualsPatch
     {
         if (!__instance.IsNodeReady() || __instance.Model == null)
             return;
+
+        bool hasTrackedAffliction = __instance.Model.Affliction is ThingsCollaged or ThingsDeconstructed or ThingsBlankSpace;
+        bool wasTouched = TouchedCards.TryGetValue(__instance, out _);
+        if (!hasTrackedAffliction && !wasTouched)
+            return;
+
+        if (hasTrackedAffliction && !wasTouched)
+            TouchedCards.AddOrUpdate(__instance, TouchedSentinel);
 
         var (portraitRef, ancientPortraitRef, descLabelRef) = EngineAccess.GetCardVisualParts(__instance);
         MegaRichTextLabel? descLabel = descLabelRef
@@ -361,19 +371,22 @@ internal static class CollagedCardVisualsPatch
         }
         else
         {
-            if (collageOverlay != null)
+            if (collageOverlay != null && collageOverlay.Visible)
                 collageOverlay.Visible = false;
-            if (deconstructedOverlay != null)
+            if (deconstructedOverlay != null && deconstructedOverlay.Visible)
                 deconstructedOverlay.Visible = false;
-            if (blankSpaceOverlay != null)
+            if (blankSpaceOverlay != null && blankSpaceOverlay.Visible)
                 blankSpaceOverlay.Visible = false;
 
-            if (descLabel != null && GodotObject.IsInstanceValid(descLabel))
+            if (descLabel != null && GodotObject.IsInstanceValid(descLabel) && descLabel.Modulate != Colors.White)
                 descLabel.Modulate = Colors.White;
-            if (portrait != null && GodotObject.IsInstanceValid(portrait))
+            if (portrait != null && GodotObject.IsInstanceValid(portrait) && portrait.Modulate != Colors.White)
                 portrait.Modulate = Colors.White;
-            if (ancientPortrait != null && GodotObject.IsInstanceValid(ancientPortrait))
+            if (ancientPortrait != null && GodotObject.IsInstanceValid(ancientPortrait) && ancientPortrait.Modulate != Colors.White)
                 ancientPortrait.Modulate = Colors.White;
+
+            if (!hasTrackedAffliction)
+                TouchedCards.Remove(__instance);
         }
     }
 

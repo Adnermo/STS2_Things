@@ -98,13 +98,18 @@ public sealed class ThingsTidalSmugglerTunnel : ThingsEventModel
             return null;
 
         MapPoint? current = map.GetPoint(currentCoord);
-        if (current == null || current.Children.Count <= 1)
+        if (current == null)
             return null;
 
+        // Exclude same-row paid Crossroads edges so sealing never keeps a lateral link
+        // as the sole survivor and severs all forward map exits.
         List<MapPoint> ordered = current.Children
+            .Where(c => c.coord.row > current.coord.row)
             .OrderBy(static c => c.coord.row)
             .ThenBy(static c => c.coord.col)
             .ToList();
+        if (ordered.Count <= 1)
+            return null;
 
         List<MapPoint> questChildren = ordered.Where(static c => c.Quests.Count > 0).ToList();
         List<MapPoint> pool = questChildren.Count > 0 ? questChildren : ordered;
@@ -256,7 +261,7 @@ public sealed class ThingsTidalSmugglerTunnel : ThingsEventModel
             && map.GetPoint(currentCoord) is { } current)
         {
             List<MapPoint> toRemove = current.Children
-                .Where(c => !c.coord.Equals(survivor.coord))
+                .Where(c => c.coord.row > current.coord.row && !c.coord.Equals(survivor.coord))
                 .ToList();
             foreach (MapPoint child in toRemove)
                 current.RemoveChildPoint(child);

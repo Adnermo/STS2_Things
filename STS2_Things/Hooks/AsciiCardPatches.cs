@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -345,10 +346,21 @@ internal static class AsciiCardDowngradePreviewPatch
 [HarmonyPatch(typeof(NCard), nameof(NCard.UpdateVisuals), typeof(PileType), typeof(CardPreviewMode))]
 internal static class AsciiCardVisualsPatch
 {
+    private static readonly ConditionalWeakTable<NCard, object> TouchedCards = new();
+    private static readonly object TouchedSentinel = new();
+
     private static void Postfix(NCard __instance, CardPreviewMode previewMode)
     {
         if (!__instance.IsNodeReady() || __instance.Model == null)
             return;
+
+        bool hasAsciiAffliction = __instance.Model.Affliction is ThingsAsciiEncoded;
+        bool wasTouched = TouchedCards.TryGetValue(__instance, out _);
+        if (!hasAsciiAffliction && !wasTouched)
+            return;
+
+        if (hasAsciiAffliction && !wasTouched)
+            TouchedCards.AddOrUpdate(__instance, TouchedSentinel);
 
         if (previewMode == CardPreviewMode.Upgrade &&
             __instance.Model.Pile == null &&
@@ -360,9 +372,13 @@ internal static class AsciiCardVisualsPatch
 
         NAsciiCardOverlay? overlay = NAsciiCardOverlay.FindOverlay(__instance);
         if (overlay == null)
+        {
+            if (!hasAsciiAffliction)
+                TouchedCards.Remove(__instance);
             return;
+        }
 
-        if (__instance.Model.Affliction is ThingsAsciiEncoded &&
+        if (hasAsciiAffliction &&
             previewMode != CardPreviewMode.Upgrade)
         {
             overlay.Visible = true;
@@ -371,6 +387,8 @@ internal static class AsciiCardVisualsPatch
         else
         {
             overlay.Visible = false;
+            if (!hasAsciiAffliction)
+                TouchedCards.Remove(__instance);
         }
     }
 }

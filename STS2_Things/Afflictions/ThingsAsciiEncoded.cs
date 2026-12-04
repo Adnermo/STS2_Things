@@ -701,15 +701,37 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
             {
                 SyncHandScaling(card.Owner);
             }
+            else if (card.Pile?.Type == PileType.Hand)
+            {
+                // A pre-afflicted card entering or reordering to index 0 suppresses later
+                // IsFirstMutableAsciiInHand() siblings, so it must sync hand scaling itself.
+                SyncHandScaling(card.Owner);
+            }
         }
         else if (Card.Pile?.Type == PileType.Hand &&
                  ReferenceEquals(card.Owner, Card.Owner) &&
-                 (oldPileType == PileType.Hand || card.Pile?.Type == PileType.Hand))
+                 (oldPileType == PileType.Hand || card.Pile?.Type == PileType.Hand) &&
+                 IsFirstMutableAsciiInHand())
         {
             SyncHandScaling(Card.Owner);
         }
 
         return Task.CompletedTask;
+    }
+
+    private bool IsFirstMutableAsciiInHand()
+    {
+        IReadOnlyList<CardModel>? handCards = Card.Owner?.PlayerCombatState?.Hand?.Cards;
+        if (handCards == null)
+            return false;
+
+        for (int i = 0; i < handCards.Count; i++)
+        {
+            if (handCards[i].Affliction is ThingsAsciiEncoded encoded && encoded.IsMutable)
+                return ReferenceEquals(encoded, this);
+        }
+
+        return false;
     }
 
     public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)

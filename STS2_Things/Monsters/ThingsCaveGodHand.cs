@@ -117,7 +117,21 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
         c => c.Rarity is CardRarity.Status or CardRarity.Curse or CardRarity.None
     ];
 
-    public ThingsCaveGodBody? Body => CombatState?.Enemies.Select(c => c.Monster).OfType<ThingsCaveGodBody>().FirstOrDefault();
+    public ThingsCaveGodBody? Body
+    {
+        get
+        {
+            var enemies = CombatState?.Enemies;
+            if (enemies == null)
+                return null;
+            foreach (var enemy in enemies)
+            {
+                if (enemy.Monster is ThingsCaveGodBody body)
+                    return body;
+            }
+            return null;
+        }
+    }
     private NCaveGodBossBackground? Background => Body?.Background;
     private bool CanAct => !IsDown && !IsStunned && Body is { IsDefeated: false, IsEnrageLocked: false };
 

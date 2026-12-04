@@ -79,6 +79,11 @@ public partial class NThingsTuningPopup : Control
 
     public override void _ExitTree()
     {
+        if (_dirtyPendingSave)
+        {
+            _dirtyPendingSave = false;
+            ThingsModConfig.Save();
+        }
         if (_isBlockingHotkeys)
         {
             _isBlockingHotkeys = false;

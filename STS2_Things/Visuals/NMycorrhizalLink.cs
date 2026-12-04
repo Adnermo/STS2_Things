@@ -11,6 +11,8 @@ namespace STS2_Things.Visuals;
 public partial class NMycorrhizalLink : Node2D
 {
     public const string TexturePath = "res://images/vfx/mycorrhizal_root.png";
+    private static readonly Color ForwardPulseColor = new("eed597");
+    private static readonly Color ReversePulseColor = new("bfd9b1");
     private static readonly ConditionalWeakTable<Creature, NMycorrhizalLink> Instances = new();
     private NCreature? _host;
     private Creature? _cachedPeer;
@@ -171,7 +173,7 @@ public partial class NMycorrhizalLink : Node2D
         {
             float t = direction == 0 ? progress - i * .018f : 1 - progress + i * .018f;
             Vector2 p = Along(t); float size = 15 - i * 3;
-            Color color = new(direction == 0 ? "eed597" : "bfd9b1"); color.A = fade * (.58f - i * .12f);
+            Color color = direction == 0 ? ForwardPulseColor : ReversePulseColor; color.A = fade * (.58f - i * .12f);
             DrawTextureRect(_mote, new Rect2(p - Vector2.One * size / 2, Vector2.One * size), false, color);
         }
     }

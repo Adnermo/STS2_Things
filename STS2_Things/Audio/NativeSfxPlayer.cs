@@ -977,12 +977,49 @@ public static class NativeSfxPlayer
         }
     }
 
+    private static string? _cachedModRoot;
+
+    internal static string ResolveModRoot()
+    {
+        if (_cachedModRoot != null)
+            return _cachedModRoot;
+
+        Assembly asm = typeof(NativeSfxPlayer).Assembly;
+        string? resolvedDll = STS2_Things.Diagnostics.BugHarmonyInspector.ResolveAssemblyDiskPath(asm);
+        string? dir = !string.IsNullOrWhiteSpace(resolvedDll) ? Path.GetDirectoryName(resolvedDll) : null;
+        if (!string.IsNullOrWhiteSpace(dir))
+        {
+            _cachedModRoot = dir;
+            return dir;
+        }
+
+        string location = asm.Location;
+        string? locationDir = !string.IsNullOrWhiteSpace(location) ? Path.GetDirectoryName(location) : null;
+        string fallback = !string.IsNullOrWhiteSpace(locationDir) ? locationDir : AppContext.BaseDirectory;
+
+        // Avoid locking in AppContext.BaseDirectory before ModManager finishes loading mods,
+        // while caching stream-only fallbacks (e.g. Android) once loaded mods are registered.
+        try
+        {
+            foreach (var _ in MegaCrit.Sts2.Core.Modding.ModManager.GetLoadedMods())
+            {
+                _cachedModRoot = fallback;
+                break;
+            }
+        }
+        catch (Exception)
+        {
+            // Ignore in minimal hosts where ModManager is unavailable.
+        }
+
+        return fallback;
+    }
+
     private static string ToAbsolutePath(string path)
     {
         if (path.StartsWith("res://"))
         {
-            var modRoot = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location)
-                ?? AppContext.BaseDirectory;
+            var modRoot = ResolveModRoot();
             return Path.GetFullPath(Path.Combine(modRoot, path["res://".Length..]));
         }
 
