@@ -54,8 +54,14 @@ public sealed class ThingsWeightlessScale : ThingsEventModel
         new CardsVar("SwiftCards", LightEnchantCount),
         new IntVar("SwiftAmount", SwiftAmount),
         new GoldVar("FallbackGold", FallbackGold),
-        new StringVar("Enchantment", ModelDb.Enchantment<Swift>().Title.GetFormattedText()),
+        new StringVar("Enchantment"),
     ];
+
+    public override void CalculateVars()
+    {
+        if (LocManager.Instance != null)
+            ((StringVar)DynamicVars["Enchantment"]).StringValue = ModelDb.Enchantment<Swift>().Title.GetFormattedText();
+    }
 
     private static bool IsHeavyUpgradable(CardModel card) =>
         card.IsUpgradable
@@ -71,11 +77,18 @@ public sealed class ThingsWeightlessScale : ThingsEventModel
             && ((player.Creature.MaxHp > HeavyMaxHpLoss && player.Deck.Cards.Any(IsHeavyUpgradable))
                 || player.Deck.Cards.Any(CanEnchantSwift)));
 
-    public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "HEAVY_PAN", "LIGHT_PAN");
+    public override IEnumerable<LocString> GameInfoOptions
+    {
+        get
+        {
+            CalculateVars();
+            return DepthsEventDefaults.DescribeOptions(this, "HEAVY_PAN", "LIGHT_PAN");
+        }
+    }
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
     {
+        CalculateVars();
         bool canHeavy = EventOwner.Creature.MaxHp > HeavyMaxHpLoss
                         && EventOwner.Deck.Cards.Any(IsHeavyUpgradable);
         EventOption heavy = canHeavy
@@ -168,6 +181,7 @@ public sealed class ThingsWeightlessScale : ThingsEventModel
 
     private void Finish(string pageKey)
     {
+        CalculateVars();
         LocString desc = L10NLookup($"{Id.Entry}.pages.{pageKey}.description");
         DynamicVars.AddTo(desc);
         SetEventFinished(desc);

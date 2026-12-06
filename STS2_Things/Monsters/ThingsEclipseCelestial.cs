@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Audio;
 using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 using STS2_Things.Platform;
@@ -32,13 +33,13 @@ namespace STS2_Things.Monsters;
 ///
 /// Innate Passive (<see cref="ThingsSyzygyCoronaPower"/>):
 ///   - Every Player Turn after drawing, warns 1 Hand card (expanded to 2/3 after 【日冕熔蚀】) with <see cref="ThingsMelting"/>;
-///     unplayed warned cards melt and Exhaust at turn end, empowering the Eclipse (+1 Syzygy stack &amp; +8/10 Block each).
+///     unplayed warned cards melt and Exhaust at turn end, empowering the Eclipse (+1 Syzygy stack at most once/round &amp; +4/6 deferred Block each).
 ///
 /// Deterministic 4-Move Climactic Eclipse Cycle:
-///   T1 TOTALITY_DESCENT_MOVE   (【蚀暗初临】): 18/21 (+2D) dmg + 1 Weak + 1 Vulnerable + 1 Tidal Drench + 1 Sunstroke -> Discard + Syzygy 1->2
-///   T2 CORONAL_MELT_MOVE       (【日冕熔蚀】): 26/30 (+4D) Block + +1/+2 Strength + queues +1 (A0) / +2 (A4+) extra Melting warnings next turn!
-///   T3 CORONAL_MAELSTROM_MOVE  (【日冕海啸】): Dual-shader Obsidian Tide + Eclipse Sun-Lance barrage: 3x6/3x7/3x8 + 1 Tidal Drench + 1 Sunstroke + Syzygy 2->3
-///   T4 DIAMOND_RING_MOVE       (【钻石环蚀】): (12 + 5*Syzygy)x2 / (13 + 5*Syzygy)x2 (+1D/hit) -> 28x2 / 30x2 (+Str) at Syzygy 3; resets Syzygy -> 1 -> loops to T2!
+///   T1 TOTALITY_DESCENT_MOVE   (【蚀暗初临】): 15/17 (+2D) dmg + 1 Weak + 1 Tidal Drench + 1 Sunstroke -> Discard + Syzygy 1->2
+///   T2 CORONAL_MELT_MOVE       (【日冕熔蚀】): 20/24 (+4D) Block + +1 Strength + queues +1 (A0) / +2 (A9+) extra Melting warnings next turn!
+///   T3 CORONAL_MAELSTROM_MOVE  (【日冕海啸】): Dual-shader Obsidian Tide + Eclipse Sun-Lance barrage: fixed 2x15 base (T3 after T2 +1 Str -> 3x15=45) + 1 Tidal Drench + 1 Sunstroke + Syzygy 2->3
+///   T4 DIAMOND_RING_MOVE       (【钻石环蚀】): (6 + 4*Syzygy)x2 / (7 + 4*Syzygy)x2 (+1D/hit) -> 19x2 (38) / 20x2 (40) (+1 Str) at Syzygy 3; resets Syzygy -> 1 -> loops to T2!
 /// </summary>
 public sealed class ThingsEclipseCelestial : ThingsMonsterModel
 {
@@ -48,7 +49,7 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public const string DiamondRingMoveId = "DIAMOND_RING_MOVE";
 
     public const int MaxSyzygyStacks = 3;
-    public const int DiamondRingDamagePerSyzygy = 5;
+    public const int DiamondRingDamagePerSyzygy = 4;
     public const int DiamondRingHitCount = 2;
 
     // All FMOD SFX event paths verified in shipped v114.0 & v111.1 banks!
@@ -67,34 +68,34 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public bool IsDiamondRingIntentOrActive =>
         _isExecutingDiamondRing || string.Equals(NextMove?.Id, DiamondRingMoveId, StringComparison.Ordinal);
 
-    // Phase 3 Boss HP budget (Epic 3-Phase total: 280 + 300 + 320 = 900 A0 / 305 + 325 + 350 = 980 A8 / +75 Dread)
+    // Phase 3 Boss HP budget (3-Phase total: 160 + 190 + 210 = 560 A0 / 172 + 204 + 224 = 600 A8 / 635 Dread)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 350, 320) + (Sts2VersionSeam.IsDread() ? 30 : 0);
+        AscensionLevel.ToughEnemies, 224, 210) + (Sts2VersionSeam.IsDread() ? 13 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int TotalityDescentDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 21, 18) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 17, 15) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public int CoronalMeltBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 30, 26) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 24, 20) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
-    public int CoronalMeltStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    // Fixed +1 Strength across all difficulties (matching Moon FrostMoonStrength = 1) so fixed 2x15 Coronal Maelstrom
+    // scales smoothly (T3 -> 3x15=45, T6 -> 4x15=60) instead of spiking to 6x15=90 on A9+.
+    public int CoronalMeltStrength => 1;
 
-    // Bonus melting warnings on top of the constant 1/turn passive (total: 2 on A0, 3 on A4+!)
+    // Bonus melting warnings on top of the constant 1/turn passive (total: 2 on A0, 3 on A9+!)
     public int CoronalMeltBonusCards => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 2, 1);
 
-    // Dual-element eclipse maelstrom: 3x6 (18) A0 / 3x7 (21) A4+ / 3x8 (24) Dread
-    public int CoronalMaelstromDamage => 3;
+    // Dual-element eclipse maelstrom: fixed 15 hits, base 2 dmg (first cast T3 follows T2 +1 Str -> 3x15=45, T6 -> 4x15=60)
+    public int CoronalMaelstromDamage => 2;
 
-    public int CoronalMaelstromHitCount => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+    public int CoronalMaelstromHitCount => 15;
 
-    // Base per-hit BEFORE ThingsSyzygyCoronaPower (+5 * Syzygy). At Syzygy 3 + Str -> 28x2 (56) A0 / 30x2 (60) A4+ / 31x2 (62) Dread!
+    // Base per-hit BEFORE ThingsSyzygyCoronaPower (+4 * Syzygy). At Syzygy 3 + 1 Str -> 19x2 (38) A0 / 20x2 (40) A9+ / 21x2 (42) Dread!
     public int DiamondRingBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 13, 12) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     protected override string VisualsPath => "res://scenes/creature_visuals/things_eclipse_celestial.tscn";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
@@ -103,7 +104,7 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public override bool CanChangeScale => false;
     public override bool ShouldFadeAfterDeath => false;
     public override bool ShouldDisappearFromDoom => true;
-    public override float DeathAnimLengthOverride => 2.2f;
+    public override float DeathAnimLengthOverride => 4.35f;
     public override float HpBarSizeReduction => 90f;
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
@@ -111,7 +112,6 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
         ModelDb.Power<ThingsSyzygyCoronaPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<WeakPower>().ResolvedBigIconPath,
-        ModelDb.Power<VulnerablePower>().ResolvedBigIconPath,
         ModelDb.Card<ThingsTidalDrenchCard>().PortraitPath,
         ModelDb.Card<ThingsSunstrokeCard>().PortraitPath,
         ModelDb.Affliction<ThingsMelting>().OverlayPath,
@@ -170,6 +170,10 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
                 bg.BeginEclipseConvergence(durationSec: 2.8f);
                 if (TestMode.IsOff && CombatState.IsLiveCombat())
                     SfxCmd.Play(EclipseConvergeSfx);
+                SunAndMoonBossMusicController.RequestPhase(
+                    SunAndMoonBossMusicController.BossPhase.SyzygyHold,
+                    immediate: true,
+                    crossfadeSec: 0.50f);
                 await WaitLiveAsync(1.85f);
                 if (TestMode.IsOff && CombatState.IsLiveCombat())
                     bg.TriggerConvergenceAudioDuck(0.24f);
@@ -177,8 +181,18 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
                 if (TestMode.IsOff && CombatState.IsLiveCombat())
                 {
                     bg.TriggerDiamondFlash(0.55f, 0.34f);
-                    NSunAndMoonArchiveBanner.ShowEclipseFusionReveal();
                 }
+                SunAndMoonBossMusicController.RequestPhase(
+                    SunAndMoonBossMusicController.BossPhase.Eclipse,
+                    immediate: true,
+                    crossfadeSec: 0.045f);
+            }
+            else if (SunAndMoonBossMusicController.CurrentPhase != SunAndMoonBossMusicController.BossPhase.Eclipse)
+            {
+                SunAndMoonBossMusicController.RequestPhase(
+                    SunAndMoonBossMusicController.BossPhase.Eclipse,
+                    immediate: true,
+                    crossfadeSec: 0.25f);
             }
         }
     }
@@ -187,7 +201,8 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     {
         if (creature == Creature && delta < 0m && Creature.IsAlive)
         {
-            NSunAndMoonBossBackground.Current?.PlayEclipseHurt();
+            float hitScale = Math.Clamp(0.76f + MathF.Sqrt((float)Math.Abs(delta)) * 0.10f, 0.80f, 1.35f);
+            NSunAndMoonBossBackground.Current?.PlayEclipseHurt(hitScale);
         }
         return Task.CompletedTask;
     }
@@ -231,10 +246,33 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
         _deathHandled = true;
         _isExecutingDiamondRing = false;
 
+        NEclipseNameplateController.NotifyBossDying(Creature);
+        ModMusicPolicy.UpdateParameter(SunAndMoonBossMusicController.ProgressParameter, 5f);
+
         if (NSunAndMoonBossBackground.Current is { } bg)
         {
-            bg.BeginEclipseDeathBurst(durationSec: 2.2f);
-            await WaitLiveAsync(1.30f);
+            // Beat 1 (0.00s): Begin 4.2s death finale shudder & resonant crack.
+            bg.BeginEclipseDeathBurst(durationSec: 4.2f);
+            if (TestMode.IsOff && CombatState.IsLiveCombat())
+                SfxCmd.Play(TotalityDescentSfx);
+
+            await WaitLiveAsync(0.55f);
+
+            // Beat 2 (0.55s): Unbinding tear — blazing beam burst + celestial chime.
+            if (TestMode.IsOff && CombatState.IsLiveCombat())
+            {
+                SfxCmd.Play(EclipseTotalitySfx);
+                SfxCmd.Play(EclipseConvergeSfx);
+            }
+
+            await WaitLiveAsync(1.75f);
+
+            // Beat 4 (2.30s): Serene twin sinking into the ocean — deep descending release.
+            if (TestMode.IsOff && CombatState.IsLiveCombat())
+                SfxCmd.Play(DeathSfx);
+
+            // Hand off into Victory/Rewards at 3.85s as the sky resolves into Beat 5 morning dawn.
+            await WaitLiveAsync(1.55f);
         }
     }
 
@@ -306,7 +344,6 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
                 if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
                     break;
                 await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), target, 1m, Creature, null);
-                await PowerCmd.Apply<VulnerablePower>(new ThrowingPlayerChoiceContext(), target, 1m, Creature, null);
             }
 
             List<Creature> alivePlayers = targets.Where(t => t.IsAlive && t.Player != null).ToList();
@@ -375,9 +412,9 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
                 {
                     int current = hitIdx++;
                     NSunAndMoonBossBackground.Current?.PulseEclipseMaelstromHit(current, hitCount);
-                    if (current > 0 && current % 2 == 0 && TestMode.IsOff && CombatState.IsLiveCombat())
+                    if (current > 0 && current % 4 == 0 && TestMode.IsOff && CombatState.IsLiveCombat())
                         SfxCmd.Play(CoronalMaelstromSfx);
-                    await WaitLiveAsync(current == 0 ? 0.05f : 0.12f);
+                    await WaitLiveAsync(current == 0 ? 0.04f : 0.095f);
                 })
                 .WithHitFx("vfx/vfx_attack_blunt")
                 .Execute(null);

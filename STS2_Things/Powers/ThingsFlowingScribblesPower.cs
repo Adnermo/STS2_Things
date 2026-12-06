@@ -26,7 +26,9 @@ using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Audio;
 using STS2_Things.Core.Models;
+using STS2_Things.Monsters;
 using STS2_Things.Monsters.ImaginationForms;
 using STS2_Things.Platform;
 using STS2_Things.Visuals;
@@ -69,7 +71,11 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
     private string _activeFormId = StarryNightImaginationForm.StarryNightFormId;
     private ImaginationCorridorStyleSpec _activeStyle = ImaginationCorridorStyleSpec.StarryNight;
     private int _formSwitchCount;
+    public const int MaxMaximalistDoodleVigorPerRoundMultiplayer = 2;
+
     private bool _awardedStrengthThisRound;
+    private int _pendingHarvestBlock;
+    private int _maximalistDoodleVigorThisRound;
     private Dictionary<Player, int> _pendingScribblesByPlayer = new();
     private Dictionary<Player, int> _pendingCollagesByPlayer = new();
     private Dictionary<Player, int> _pendingDeconstructionsByPlayer = new();
@@ -77,12 +83,14 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
     private Dictionary<Player, int> _pendingAsciiEncodedByPlayer = new();
     private Dictionary<Player, int> _pendingAeroDoodleBlockByPlayer = new();
     private Dictionary<Player, int> _pendingMaximalistDoodleBlockByPlayer = new();
+    private Dictionary<Player, int> _pendingRealismDoodleBlockByPlayer = new();
     private Dictionary<Player, int> _pendingDoodlePenaltyByPlayer = new();
     private Dictionary<int, DeconstructedCardPair> _deconstructedPairs = new();
     private int _nextDeconstructedPairId = 1;
     private Dictionary<Player, List<CollageScrapKind>> _collageScrapBagByPlayer = new();
     private Dictionary<Player, CollageScrapKind> _lastCollageScrapByPlayer = new();
     private HashSet<CardModel> _harvestedThisTurn = new();
+    private bool _visualCleanupHandled;
 
     public override PowerType Type => PowerType.Buff;
 
@@ -104,17 +112,18 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
 
     public IReadOnlyCollection<DeconstructedCardPair> ActiveDeconstructedPairs => _deconstructedPairs.Values;
 
-    public static int HarvestBlockPerCard => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 6) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public int PendingHarvestBlock => _pendingHarvestBlock;
 
-    public static int HarvestStrengthGain => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    public static int HarvestBlockPerCard => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 4, 3) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+
+    public static int HarvestStrengthGain => 1;
 
     public static int BaseAsciiEncodedPerTurn => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     public static int DoodleSelfBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 6);
+        AscensionLevel.ToughEnemies, 8, 6);
 
     public static bool IsImaginationStyleAffliction(AfflictionModel? affliction) =>
         affliction is ThingsScribbled or ThingsCollaged or ThingsDeconstructed or ThingsBlankSpace or ThingsAsciiEncoded;
@@ -138,6 +147,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         ..HoverTipFactory.FromAffliction<ThingsAsciiEncoded>(),
         HoverTipFactory.FromPower<ThingsPurityPower>(),
         HoverTipFactory.FromPower<ThingsMaximalismPower>(),
+        HoverTipFactory.FromPower<ThingsDisenchantedPower>(),
         HoverTipFactory.Static(StaticHoverTip.Block),
         HoverTipFactory.FromPower<StrengthPower>(),
     ];
@@ -177,6 +187,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _pendingAsciiEncodedByPlayer = new Dictionary<Player, int>(_pendingAsciiEncodedByPlayer);
         _pendingAeroDoodleBlockByPlayer = new Dictionary<Player, int>(_pendingAeroDoodleBlockByPlayer);
         _pendingMaximalistDoodleBlockByPlayer = new Dictionary<Player, int>(_pendingMaximalistDoodleBlockByPlayer);
+        _pendingRealismDoodleBlockByPlayer = new Dictionary<Player, int>(_pendingRealismDoodleBlockByPlayer);
         _pendingDoodlePenaltyByPlayer = new Dictionary<Player, int>(_pendingDoodlePenaltyByPlayer);
         _deconstructedPairs = new Dictionary<int, DeconstructedCardPair>(_deconstructedPairs);
         _collageScrapBagByPlayer = _collageScrapBagByPlayer.ToDictionary(
@@ -195,6 +206,8 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _activeStyle = ImaginationCorridorStyleSpec.StarryNight;
         _formSwitchCount = 0;
         _awardedStrengthThisRound = false;
+        _pendingHarvestBlock = 0;
+        _maximalistDoodleVigorThisRound = 0;
         _pendingScribblesByPlayer = new Dictionary<Player, int>();
         _pendingCollagesByPlayer = new Dictionary<Player, int>();
         _pendingDeconstructionsByPlayer = new Dictionary<Player, int>();
@@ -202,12 +215,14 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _pendingAsciiEncodedByPlayer = new Dictionary<Player, int>();
         _pendingAeroDoodleBlockByPlayer = new Dictionary<Player, int>();
         _pendingMaximalistDoodleBlockByPlayer = new Dictionary<Player, int>();
+        _pendingRealismDoodleBlockByPlayer = new Dictionary<Player, int>();
         _pendingDoodlePenaltyByPlayer = new Dictionary<Player, int>();
         _deconstructedPairs = new Dictionary<int, DeconstructedCardPair>();
         _nextDeconstructedPairId = 1;
         _collageScrapBagByPlayer = new Dictionary<Player, List<CollageScrapKind>>();
         _lastCollageScrapByPlayer = new Dictionary<Player, CollageScrapKind>();
         _harvestedThisTurn = new HashSet<CardModel>();
+        _visualCleanupHandled = false;
     }
 
     public override Task AfterApplied(Creature? applier, CardModel? cardSource)
@@ -218,12 +233,15 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _activeStyle = ImaginationCorridorStyleSpec.StarryNight;
         _formSwitchCount = 0;
         _awardedStrengthThisRound = false;
+        _pendingHarvestBlock = 0;
+        _maximalistDoodleVigorThisRound = 0;
         ClearAllPendingQueues();
         _deconstructedPairs.Clear();
         _nextDeconstructedPairId = 1;
         _collageScrapBagByPlayer.Clear();
         _lastCollageScrapByPlayer.Clear();
         _harvestedThisTurn.Clear();
+        _visualCleanupHandled = false;
         UpdateDynamicVars();
         return Task.CompletedTask;
     }
@@ -237,6 +255,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _pendingAsciiEncodedByPlayer.Clear();
         _pendingAeroDoodleBlockByPlayer.Clear();
         _pendingMaximalistDoodleBlockByPlayer.Clear();
+        _pendingRealismDoodleBlockByPlayer.Clear();
         if (includeDoodlePenalties)
         {
             _pendingDoodlePenaltyByPlayer.Clear();
@@ -266,6 +285,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         UpdateDynamicVars();
 
         SyncVisualAtmosphere(active: clamped > 0, _currentVanGoghProgress, surge, instant, fadeSeconds);
+        ImaginationBeastBossMusicController.NotifyPaintStage(clamped, instant, fadeSeconds);
 
         if (!instant)
         {
@@ -295,6 +315,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _paintStage = MaxPaintStage;
         _currentVanGoghProgress = 1.0f;
         _formSwitchCount++;
+        ImaginationBeastBossMusicController.NotifyFormChanged(_activeFormId, instant ? 0.04f : waveDurationSeconds);
         if (!string.Equals(previousStyle.StyleId, targetStyle.StyleId, StringComparison.Ordinal))
         {
             // Clear stale move-queued afflictions from the exited form, then re-route any unplayed
@@ -447,6 +468,12 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
     public int GetPendingMaximalistDoodleBlock(Player player) =>
         _pendingMaximalistDoodleBlockByPlayer.TryGetValue(player, out int count) ? count : 0;
 
+    public void QueuePendingRealismDoodleBlock(Player player, int count, bool flash = false) =>
+        QueuePendingForPlayer(_pendingRealismDoodleBlockByPlayer, player, count, flash);
+
+    public int GetPendingRealismDoodleBlock(Player player) =>
+        _pendingRealismDoodleBlockByPlayer.TryGetValue(player, out int count) ? count : 0;
+
     public void QueuePendingActiveFormAffliction(Player player, int count, bool flash = false)
     {
         if (count <= 0)
@@ -482,6 +509,10 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         else if (string.Equals(_activeFormId, MaximalistImaginationForm.MaximalistFormId, StringComparison.Ordinal))
         {
             QueuePendingMaximalistDoodleBlock(player, count, flash);
+        }
+        else if (string.Equals(_activeFormId, RealismImaginationForm.RealismFormId, StringComparison.Ordinal))
+        {
+            QueuePendingRealismDoodleBlock(player, count, flash);
         }
         else
         {
@@ -534,10 +565,30 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (side == CombatSide.Player)
         {
             _awardedStrengthThisRound = false;
+            _pendingHarvestBlock = 0;
+            _maximalistDoodleVigorThisRound = 0;
             _harvestedThisTurn.Clear();
         }
 
         return Task.CompletedTask;
+    }
+
+    public override async Task AfterSideTurnStart(
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        if (side != CombatSide.Enemy || _pendingHarvestBlock <= 0)
+            return;
+
+        int pending = _pendingHarvestBlock;
+        _pendingHarvestBlock = 0;
+        if (!Owner.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        // Deferred from BeforeSideTurnEnd/BeforeFlush so enemy-turn ClearBlock() does not immediately wipe harvested Block.
+        Flash();
+        await CreatureCmd.GainBlock(Owner, pending, ValueProp.Unpowered, null);
     }
 
     private static List<CardModel> SelectStyleCandidates(PlayerCombatState pcs, AfflictionModel model) =>
@@ -546,7 +597,8 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             .ToList();
 
     public bool IsAsciiFormActive =>
-        string.Equals(_activeFormId, AsciiImaginationForm.AsciiFormId, StringComparison.Ordinal);
+        string.Equals(_activeFormId, AsciiImaginationForm.AsciiFormId, StringComparison.Ordinal) &&
+        (_paintStage >= 1 || _formSwitchCount > 0);
 
     /// <summary>
     /// Afflicts every eligible playable card in <paramref name="player"/>'s Hand with
@@ -582,7 +634,8 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (!Owner.IsAlive || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
             return;
 
-        bool isAsciiFormActive = IsAsciiFormActive;
+        bool pendingRealismSwitch = Owner.Monster is ThingsImaginationBeast { HasPendingRealismSwitch: true };
+        bool isAsciiFormActive = !pendingRealismSwitch && IsAsciiFormActive;
         _pendingScribblesByPlayer.TryGetValue(player, out int pendingScribbles);
         _pendingCollagesByPlayer.TryGetValue(player, out int pendingCollages);
         _pendingDeconstructionsByPlayer.TryGetValue(player, out int pendingDeconstructions);
@@ -590,6 +643,24 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _pendingAsciiEncodedByPlayer.TryGetValue(player, out int pendingAsciiDoodleBlock);
         _pendingAeroDoodleBlockByPlayer.TryGetValue(player, out int pendingAeroDoodleBlock);
         _pendingMaximalistDoodleBlockByPlayer.TryGetValue(player, out int pendingMaximalistDoodleBlock);
+        _pendingRealismDoodleBlockByPlayer.TryGetValue(player, out int pendingRealismDoodleBlock);
+        _pendingDoodlePenaltyByPlayer.TryGetValue(player, out int pendingDoodlePenalty);
+
+        if (pendingRealismSwitch)
+        {
+            // Boss is about to morph into Realism in AfterSideTurnStart(CombatSide.Player) right after
+            // SetupPlayerTurn: suppress outgoing-form hand afflictions and route any unplayed
+            // ThingsDoodleCard turn-end penalty directly into Realism's Block gain.
+            pendingScribbles = 0;
+            pendingCollages = 0;
+            pendingDeconstructions = 0;
+            pendingBlankSpaces = 0;
+            pendingAsciiDoodleBlock = 0;
+            pendingAeroDoodleBlock = 0;
+            pendingMaximalistDoodleBlock = 0;
+            pendingRealismDoodleBlock = Math.Max(pendingRealismDoodleBlock, pendingDoodlePenalty);
+        }
+
         if (!isAsciiFormActive &&
             pendingScribbles <= 0 &&
             pendingCollages <= 0 &&
@@ -597,6 +668,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             pendingBlankSpaces <= 0 &&
             pendingAeroDoodleBlock <= 0 &&
             pendingMaximalistDoodleBlock <= 0 &&
+            pendingRealismDoodleBlock <= 0 &&
             pendingAsciiDoodleBlock <= 0)
             return;
 
@@ -607,6 +679,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _pendingAsciiEncodedByPlayer.Remove(player);
         _pendingAeroDoodleBlockByPlayer.Remove(player);
         _pendingMaximalistDoodleBlockByPlayer.Remove(player);
+        _pendingRealismDoodleBlockByPlayer.Remove(player);
         _pendingDoodlePenaltyByPlayer.Remove(player);
 
         bool anyAfflicted = false;
@@ -651,12 +724,33 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
                 await CreatureCmd.GainBlock(Owner, blockGain, ValueProp.Unpowered, null);
             }
 
-            await PowerCmd.Apply<VigorPower>(choiceContext, Owner, pendingMaximalistDoodleBlock, Owner, null);
+            int vigorToGrant = pendingMaximalistDoodleBlock;
+            if (CombatState is { Players.Count: > 1 })
+            {
+                int remaining = Math.Max(0, MaxMaximalistDoodleVigorPerRoundMultiplayer - _maximalistDoodleVigorThisRound);
+                vigorToGrant = Math.Min(vigorToGrant, remaining);
+                _maximalistDoodleVigorThisRound += vigorToGrant;
+            }
+            if (vigorToGrant > 0)
+            {
+                await PowerCmd.Apply<VigorPower>(choiceContext, Owner, vigorToGrant, Owner, null);
+            }
 
             if ((Sts2VersionSeam.GetCreatureNode(Owner) ?? Owner.GetCreatureNode()) is { } bossNode &&
                 GodotObject.IsInstanceValid(bossNode))
             {
                 NMaximalistBeastTheatreProps.EnsureAttached(bossNode)?.PlayHoardBloomVfx();
+            }
+
+            anySelfBuffed = true;
+        }
+
+        if (pendingRealismDoodleBlock > 0 && Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        {
+            int blockGain = pendingRealismDoodleBlock * DoodleSelfBlock;
+            if (blockGain > 0)
+            {
+                await CreatureCmd.GainBlock(Owner, blockGain, ValueProp.Unpowered, null);
             }
 
             anySelfBuffed = true;
@@ -997,7 +1091,8 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         int blockGain = unplayedScribbled.Length * HarvestBlockPerCard;
         if (blockGain > 0 && Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            await CreatureCmd.GainBlock(Owner, blockGain, ValueProp.Unpowered, null);
+            // Defer actual GainBlock to AfterSideTurnStart(CombatSide.Enemy) right after vanilla Creature.ClearBlock().
+            _pendingHarvestBlock += blockGain;
         }
 
         if (!_awardedStrengthThisRound && Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding)
@@ -1017,20 +1112,49 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (creature != Owner || wasRemovalPrevented)
             return;
 
+        bool deferToDeathFlashback = Owner?.Monster is ThingsImaginationBeast imagBeast
+            && imagBeast.WillPlayDeathFlashback(wasRemovalPrevented);
+        await CleanupDoodleStateAsync(Owner, deferVisualReset: deferToDeathFlashback);
+    }
+
+    public override async Task AfterRemoved(Creature oldOwner)
+    {
+        await base.AfterRemoved(oldOwner);
+        if (!IsMutable)
+            return;
+
+        bool deferToDeathFlashback = oldOwner?.IsDead == true
+            && oldOwner.Monster is ThingsImaginationBeast imagBeast
+            && imagBeast.WillPlayDeathFlashback(wasRemovalPrevented: false);
+        await CleanupDoodleStateAsync(oldOwner, deferVisualReset: deferToDeathFlashback);
+    }
+
+    private async Task CleanupDoodleStateAsync(Creature? owner, bool deferVisualReset)
+    {
+        _pendingHarvestBlock = 0;
         ClearAllPendingQueues();
         _collageScrapBagByPlayer.Clear();
         _lastCollageScrapByPlayer.Clear();
         _harvestedThisTurn.Clear();
         await RestoreAllDeconstructedPairsAsync(toHand: true, playReassembleVfx: !CombatManager.Instance.IsOverOrEnding);
-        await ClearStyleAfflictionsInCombatAsync(keepFormId: null);
-        SyncVisualAtmosphere(active: false, progress: 0f, surge: 0f, instant: false, fadeSeconds: 2.2f);
+        await ClearStyleAfflictionsInCombatAsync(keepFormId: null, combatStateOverride: owner?.CombatState);
+
+        if (_visualCleanupHandled)
+            return;
+
+        _visualCleanupHandled = true;
+        if (!deferVisualReset)
+        {
+            SyncVisualAtmosphere(active: false, progress: 0f, surge: 0f, instant: false, fadeSeconds: 2.2f, ownerOverride: owner);
+        }
     }
 
-    private async Task ClearStyleAfflictionsInCombatAsync(string? keepFormId)
+    private async Task ClearStyleAfflictionsInCombatAsync(string? keepFormId, ICombatState? combatStateOverride = null)
     {
-        ClearNonDeconstructedStyleAfflictionsSync(keepFormId);
+        ClearNonDeconstructedStyleAfflictionsSync(keepFormId, combatStateOverride);
 
-        if (CombatState == null ||
+        ICombatState? combatState = combatStateOverride ?? (IsMutable && Owner != null ? CombatState : null);
+        if (combatState == null ||
             string.Equals(keepFormId, PicassoImaginationForm.PicassoFormId, StringComparison.Ordinal))
         {
             return;
@@ -1038,7 +1162,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
 
         // Also purge any orphaned cloned ThingsDeconstructed fragments (e.g. Dual Wield / Nightmare copies)
         // that are not tracked in _deconstructedPairs so no dead 1-cost blank halves linger in the deck!
-        foreach (Player player in CombatState.Players)
+        foreach (Player player in combatState.Players)
         {
             PlayerCombatState? pcs = player.PlayerCombatState;
             if (pcs == null)
@@ -1061,9 +1185,10 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         }
     }
 
-    private void ClearNonDeconstructedStyleAfflictionsSync(string? keepFormId)
+    private void ClearNonDeconstructedStyleAfflictionsSync(string? keepFormId, ICombatState? combatStateOverride = null)
     {
-        if (CombatState == null)
+        ICombatState? combatState = combatStateOverride ?? (IsMutable && Owner != null ? CombatState : null);
+        if (combatState == null)
             return;
 
         bool keepScribbled = string.Equals(keepFormId, StarryNightImaginationForm.StarryNightFormId, StringComparison.Ordinal);
@@ -1071,7 +1196,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         bool keepBlankSpace = string.Equals(keepFormId, InkWashImaginationForm.InkWashFormId, StringComparison.Ordinal);
         bool keepAscii = string.Equals(keepFormId, AsciiImaginationForm.AsciiFormId, StringComparison.Ordinal);
 
-        foreach (Player player in CombatState.Players)
+        foreach (Player player in combatState.Players)
         {
             PlayerCombatState? pcs = player.PlayerCombatState;
             if (pcs == null)
@@ -1081,6 +1206,9 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             bool clearedAsciiForPlayer = false;
             foreach (CardModel card in pcs.AllCards.ToArray())
             {
+                if (card.Pile?.Type == PileType.Play)
+                    continue;
+
                 if (!keepScribbled && card.Affliction is ThingsScribbled)
                 {
                     NScribbledCardOverlay.PlayWashOff(card);
@@ -1125,7 +1253,8 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         float surge,
         bool instant,
         float fadeSeconds,
-        float surgeDecaySeconds = 1.6f)
+        float surgeDecaySeconds = 1.6f,
+        Creature? ownerOverride = null)
     {
         if (NCombatRoom.Instance?.Background is NJourneyCorridorBackground bg &&
             GodotObject.IsInstanceValid(bg))
@@ -1133,6 +1262,14 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             if (active && _paintStage >= MaxPaintStage)
             {
                 bg.SetMoodWeights(_activeStyle.FullMoodWeights, _activeStyle.FullLogicalMood, instant, fadeSeconds);
+            }
+            else if (active && _activeStyle.IsFullWorld)
+            {
+                float t = Math.Clamp(progress, 0f, 1f);
+                Vector3 daylight = new(1.0f, 0.0f, 0.0f);
+                Vector3 blended = daylight.Lerp(_activeStyle.FullMoodWeights, t);
+                JourneySkyMood mood = t >= 0.60f ? _activeStyle.FullLogicalMood : JourneySkyMood.Daylight;
+                bg.SetMoodWeights(blended, mood, instant, fadeSeconds);
             }
             else
             {
@@ -1144,7 +1281,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             bg.SetImaginationStyleProgress(_activeStyle, active, progress, surge, instant, fadeSeconds, surgeDecaySeconds);
         }
 
-        SyncMonsterVisuals(_activeStyle, active, progress, surge);
+        SyncMonsterVisuals(_activeStyle, active, progress, surge, ownerOverride: ownerOverride);
     }
 
     private void SyncMonsterVisuals(
@@ -1154,18 +1291,22 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         float surge,
         ImaginationCorridorStyleSpec? previousStyle = null,
         bool triggerRadialMorph = false,
-        float morphWaveDurationSeconds = 1.35f)
+        float morphWaveDurationSeconds = 1.35f,
+        Creature? ownerOverride = null)
     {
-        if (NCombatRoom.Instance?.GetCreatureNode(Owner) is not { Visuals.SpineBody: { } spineBody } creatureNode ||
+        Creature? targetOwner = ownerOverride ?? (IsMutable ? Owner : null);
+        if (targetOwner == null ||
+            NCombatRoom.Instance?.GetCreatureNode(targetOwner) is not { Visuals.SpineBody: { } spineBody } creatureNode ||
             !GodotObject.IsInstanceValid(creatureNode))
             return;
 
-        if (!string.IsNullOrWhiteSpace(style.SpineSkinName))
+        string? desiredSkinName = active ? style.SpineSkinName : "default";
+        if (!string.IsNullOrWhiteSpace(desiredSkinName))
         {
             var skeleton = spineBody.GetSkeleton();
             if (skeleton != null)
             {
-                var skin = skeleton.GetData()?.FindSkin(style.SpineSkinName);
+                var skin = skeleton.GetData()?.FindSkin(desiredSkinName);
                 if (skin != null)
                 {
                     skeleton.SetSkin(skin);
@@ -1177,6 +1318,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (spineBody.GetNormalMaterial() is ShaderMaterial whaleMat &&
             GodotObject.IsInstanceValid(whaleMat))
         {
+            ThingsImaginationBeast.SyncDoodleMaterialVariant(whaleMat);
             whaleMat.SetShaderParameter(ParamStarryIntensity, active ? progress : 0f);
             whaleMat.SetShaderParameter(ParamPaintSurge, active ? surge : 0f);
             whaleMat.SetShaderParameter(ParamStyleTint, active
@@ -1211,8 +1353,9 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             bool inkWashActive = active && ImaginationCorridorStyleSpec.IsInkWashMotionMode(style.MotionMode);
             bool aeroActive = active && ImaginationCorridorStyleSpec.IsAeroMotionMode(style.MotionMode);
             bool maximalistActive = active && ImaginationCorridorStyleSpec.IsMaximalistMotionMode(style.MotionMode);
-            bool asciiActive = active && ImaginationCorridorStyleSpec.IsAsciiMotionMode(style.MotionMode);
-            bool starryActive = active && !collageActive && !picassoActive && !inkWashActive && !aeroActive && !maximalistActive && !asciiActive;
+            bool realismActive = active && ImaginationCorridorStyleSpec.IsRealismMotionMode(style.MotionMode);
+            bool asciiActive = active && !realismActive && ImaginationCorridorStyleSpec.IsAsciiMotionMode(style.MotionMode);
+            bool starryActive = active && !collageActive && !picassoActive && !inkWashActive && !aeroActive && !maximalistActive && !asciiActive && !realismActive;
             NCollageBeastTheatreProps.SyncOnCreature(creatureNode, collageActive, progress);
             NPicassoBeastTheatreProps.SyncOnCreature(creatureNode, picassoActive, progress);
             NInkWashBeastTheatreProps.SyncOnCreature(creatureNode, inkWashActive, progress);
@@ -1228,9 +1371,10 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             NMaximalistBeastTheatreProps.SetActive(creatureNode, maximalistActive, maximalistActive ? 1f : 0f);
             if (asciiActive)
             {
-                NAsciiBeastTheatreProps.EnsureAttached(Owner);
+                NAsciiBeastTheatreProps.EnsureAttached(targetOwner);
             }
-            NAsciiBeastTheatreProps.SyncOnCreature(Owner, asciiActive ? progress : 0.0f);
+            NAsciiBeastTheatreProps.SyncOnCreature(targetOwner, asciiActive ? progress : 0.0f);
+            NRealismBeastTheatreProps.SyncOnCreature(targetOwner, realismActive);
             NStarryBeastAuraProps.SyncOnCreature(
                 creatureNode,
                 starryActive,
@@ -1343,11 +1487,16 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (!_deconstructedPairs.TryGetValue(deconstructed.PairId, out DeconstructedCardPair? pair) || pair.Restored)
             return;
 
-        if (deconstructed.FragmentKind == DeconstructedFragmentKind.Portrait || ReferenceEquals(fragment, pair.PortraitHalf))
+        bool isPortrait = ReferenceEquals(fragment, pair.PortraitHalf);
+        bool isDesc = ReferenceEquals(fragment, pair.DescriptionHalf);
+        if (!isPortrait && !isDesc)
+            return;
+
+        if (isPortrait)
         {
             pair.PortraitPlayed = true;
         }
-        else if (deconstructed.FragmentKind == DeconstructedFragmentKind.Description || ReferenceEquals(fragment, pair.DescriptionHalf))
+        else
         {
             pair.DescriptionPlayed = true;
         }
@@ -1363,7 +1512,12 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (!_deconstructedPairs.TryGetValue(pairId, out DeconstructedCardPair? pair) || pair.Restored)
             return;
 
-        CardModel sibling = ReferenceEquals(exhaustedFragment, pair.PortraitHalf)
+        bool isPortrait = ReferenceEquals(exhaustedFragment, pair.PortraitHalf);
+        bool isDesc = ReferenceEquals(exhaustedFragment, pair.DescriptionHalf);
+        if (!isPortrait && !isDesc)
+            return;
+
+        CardModel sibling = isPortrait
             ? pair.DescriptionHalf
             : pair.PortraitHalf;
         await RemoveFragmentSilentlyAsync(sibling);
@@ -1397,8 +1551,22 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         original.HasBeenRemovedFromState = false;
 
         PlayerCombatState? pcs = pair.Owner.PlayerCombatState;
-        if (pcs == null || pair.Owner.Creature.IsDead)
+        if (pcs == null)
             return;
+
+        if (pair.Owner.Creature.IsDead)
+        {
+            // Vanilla CardPileCmd.Add skips dead creatures (returning success: false without
+            // mutating the pile), so return the card straight to DiscardPile with no visuals
+            // so co-op revival preserves the player's original card.
+            if (original.Pile == null && !pcs.DiscardPile.Cards.Contains(original))
+            {
+                pcs.DiscardPile.AddInternal(original, -1, silent: true);
+                pcs.DiscardPile.InvokeContentsChanged();
+                pcs.RecalculateCardValues();
+            }
+            return;
+        }
 
         // Native CardPileCmd.Add automatically overflows to Discard if Hand is already at 10 cards!
         CardPile targetPile = toHand ? pcs.Hand : pcs.DiscardPile;
@@ -1415,7 +1583,10 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (playReassembleVfx && !CombatManager.Instance.IsOverOrEnding)
         {
             NDeconstructedCardOverlay.PlayReassembleCompleteVfx(original);
-            Flash();
+            if (IsMutable && Owner != null && Owner.Powers.Contains(this))
+            {
+                Flash();
+            }
         }
     }
 

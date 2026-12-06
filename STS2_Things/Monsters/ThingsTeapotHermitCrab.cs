@@ -25,13 +25,13 @@ namespace STS2_Things.Monsters;
 /// paired with vanilla <see cref="BarricadePower"/>:
 /// - Its <c>Block</c> persists across turns via <see cref="BarricadePower"/> unless the player cracks it.
 /// - At the start of Enemy Turn (<c>BeforeSideTurnStart</c>), if any <c>Block &gt; 0</c> remains,
-///   its kettle boils over and grants <c>+1</c> (<c>+2</c> A2+ <c>DeadlyEnemies</c>) <see cref="StrengthPower"/>.
+///   its kettle boils over and grants <c>+1</c> <see cref="StrengthPower"/> (both A0 and A9+ <c>DeadlyEnemies</c>).
 /// - Visually rattles and steams in <c>boiling_idle_loop</c> whenever <c>Block &gt; 0</c>, and cools
 ///   back to <c>idle_loop</c> as soon as its Block is broken.
 /// - Act 3 weak-pool aligned fixed 3-move Attack+Defend cycle:
-///   <c>BREW_SHELL_MOVE</c> (6/7 dmg + 7/9 self Block + 4/5 ally Block) ->
-///   <c>SCALDING_POUR_MOVE</c> (4x2 / 5x2 dmg + 6/8 Block + 1 Weak) ->
-///   <c>CLAW_PINCH_MOVE</c> (7/9 dmg + 7/9 Block) -> repeat.
+///   <c>BREW_SHELL_MOVE</c> (5/6 dmg + 5/6 self Block + 2/3 ally Block) ->
+///   <c>SCALDING_POUR_MOVE</c> (4x2 / 4x2 dmg + 4/5 Block + 1 Weak) ->
+///   <c>CLAW_PINCH_MOVE</c> (6/8 dmg + 5/6 Block) -> repeat.
 ///   Front crab (<see cref="StartsWithBrew"/> = <c>true</c>) opens with <c>BREW_SHELL_MOVE</c>;
 ///   rear crab (<see cref="StartsWithBrew"/> = <c>false</c>) opens with <c>CLAW_PINCH_MOVE</c>.
 /// </summary>
@@ -44,26 +44,26 @@ public sealed class ThingsTeapotHermitCrab : ThingsSpineMonster
     public const string MultiAttackTrigger = "MultiAttack";
 
     public const int BaseBoilingShellStrength = 1;
-    public const int AscensionBoilingShellStrength = 2;
+    public const int AscensionBoilingShellStrength = 1;
 
-    public const int BaseBrewShellDamage = 6;
-    public const int AscensionBrewShellDamage = 7;
-    public const int BaseBrewSelfBlock = 7;
-    public const int AscensionBrewSelfBlock = 9;
-    public const int BaseBrewAllyBlock = 4;
-    public const int AscensionBrewAllyBlock = 5;
+    public const int BaseBrewShellDamage = 5;
+    public const int AscensionBrewShellDamage = 6;
+    public const int BaseBrewSelfBlock = 5;
+    public const int AscensionBrewSelfBlock = 6;
+    public const int BaseBrewAllyBlock = 2;
+    public const int AscensionBrewAllyBlock = 3;
 
     public const int BaseScaldingPourDamage = 4;
-    public const int AscensionScaldingPourDamage = 5;
+    public const int AscensionScaldingPourDamage = 4;
     public const int ScaldingPourHits = 2;
-    public const int BaseScaldingPourBlock = 6;
-    public const int AscensionScaldingPourBlock = 8;
+    public const int BaseScaldingPourBlock = 4;
+    public const int AscensionScaldingPourBlock = 5;
     public const int ScaldingPourWeakStacks = 1;
 
-    public const int BaseClawPinchDamage = 7;
-    public const int AscensionClawPinchDamage = 9;
-    public const int BaseClawPinchBlock = 7;
-    public const int AscensionClawPinchBlock = 9;
+    public const int BaseClawPinchDamage = 6;
+    public const int AscensionClawPinchDamage = 8;
+    public const int BaseClawPinchBlock = 5;
+    public const int AscensionClawPinchBlock = 6;
 
     private const string KettleSteamSfx = "event:/sfx/enemy/enemy_attacks/turret_operator/turret_operator_buff";
     private const string ScaldingPourSfx = "event:/sfx/enemy/enemy_attacks/punch_construct/punch_construct_attack_double";

@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Ascension;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Entities.Encounters;
@@ -16,9 +17,11 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Rooms;
@@ -62,6 +65,7 @@ public partial class GravetideSlugProbeNode : Node
             await VerifyDigestionContract();
             await VerifyFestivePopperOpeningKillDigestion();
             await VerifyBossDeathDoesNotLeaveCorpseCombat();
+            await VerifyRegentReflectEnemyTurnKills();
             GD.Print("Gravetide Slug behavior probe: PASS");
             GetTree().Quit(0);
         }
@@ -360,9 +364,8 @@ public partial class GravetideSlugProbeNode : Node
                 "DelayDigestionUntilNextEnemyTurn")
             ?? throw new MissingMemberException(
                 corpseType.FullName, "DelayDigestionUntilNextEnemyTurn");
-        Assert(digestionDelay.PropertyType == typeof(bool) &&
-               digestionDelay.GetCustomAttribute<SavedPropertyAttribute>() != null,
-            "Gravetide Goop corpse deferral is not a saved bool state.");
+        Assert(digestionDelay.PropertyType == typeof(bool),
+            "Gravetide Goop corpse deferral is not a bool state.");
         var delayedCorpse = (MonsterModel)CanonicalMonster(CorpseTypeName).ToMutable();
         digestionDelay.SetValue(delayedCorpse, true);
         var delayedCorpseClone = (MonsterModel)delayedCorpse.MutableClone();
@@ -969,6 +972,407 @@ public partial class GravetideSlugProbeNode : Node
             }
         }
     }
+
+    private static async Task VerifyRegentReflectEnemyTurnKills()
+    {
+        await VerifyReflectCase1_WhipSlapHit1KillWithPendingSibling();
+        await VerifyReflectCase2_WhipSlapHit2KillWithAlreadyActedSibling();
+        await VerifyReflectCase3_GlompKillAfterBossSummonsFreshSlugsSameTurn();
+        await VerifyReflectCase4_GlompKillSameTurnAsBossGoopDelayedCorpse();
+        await VerifyReflectCase5_LastSmallSlugDiesToReflect();
+        await VerifyReflectCase6_TwoPlayerBothReflectKill();
+        await VerifyReflectCase7_ReflectKillWithGremlinHorn();
+        await VerifyReflectCase8_BossDiesToReflectWithLivingSlugs();
+        await VerifyReflectCase9_SiblingAlreadyStunnedWhenOtherDiesToReflect();
+        GD.Print("Gravetide Slug Regent Reflect regression: 9/9 PASS");
+    }
+
+    private static async Task VerifyReflectCase1_WhipSlapHit1KillWithPendingSibling()
+    {
+        (RunState run, CombatState state, Creature boss, Creature s1, Creature s2) =
+            await SetupReflectFight(1, "REFLECT_C1", s1Starter: 0, s2Starter: 1);
+        try
+        {
+            s1.SetMaxHpInternal(3);
+            s1.SetCurrentHpInternal(3); // WhipSlap 3x2 kills on hit 1.
+            await ApplyReflect(run.Players[0], 40m);
+            boss.SetCurrentHpInternal(boss.MaxHp - 30);
+
+            int hpBefore = boss.CurrentHp;
+            await ExecuteFullEnemyTurnAndAdvance(state);
+
+            Assert(s1.IsDead && !state.ContainsCreature(s1), "Reflect C1: s1 should be dead and removed.");
+            Assert(CountLivingCorpses(state) == 0, "Reflect C1: boss should have consumed s1 corpse.");
+            Assert(s2.IsAlive && !GetIsDevouring(s2), "Reflect C1: s2 should have woken from devour stun on its turn.");
+            Assert(GetStrength(s2) >= 4, "Reflect C1: s2 should have gained Ravenous strength.");
+            Assert(GetStrength(boss) == 1 && boss.CurrentHp > hpBefore, "Reflect C1: boss should have healed and gained 1 Strength.");
+            Assert(state.CurrentSide == CombatSide.Player && state.RoundNumber == 2, "Reflect C1: round should advance to 2.");
+
+            await ApplyReflect(run.Players[0], 40m);
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(state.CurrentSide == CombatSide.Player && state.RoundNumber == 3, "Reflect C1: round should advance to 3.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase2_WhipSlapHit2KillWithAlreadyActedSibling()
+    {
+        (RunState run, CombatState state, _, Creature s1, Creature s2) =
+            await SetupReflectFight(1, "REFLECT_C2", s1Starter: 2, s2Starter: 0);
+        try
+        {
+            // s1 goes first (Goop), s2 goes second (WhipSlap 3x2) and dies on hit 2 (5 HP).
+            s2.SetMaxHpInternal(5);
+            s2.SetCurrentHpInternal(5);
+            await ApplyReflect(run.Players[0], 40m);
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+
+            Assert(s2.IsDead && !state.ContainsCreature(s2), "Reflect C2: s2 should be dead and removed.");
+            Assert(CountLivingCorpses(state) == 0, "Reflect C2: s2 corpse should be consumed.");
+            Assert(s1.IsAlive && GetIsDevouring(s1), "Reflect C2: already-acted s1 should stay devouring until Round 2.");
+            Assert(s1.Monster!.NextMove.Id == "STUNNED",
+                $"Reflect C2: s1 Round 2 intent should be STUNNED, got {s1.Monster.NextMove.Id}.");
+            Assert(state.RoundNumber == 2, "Reflect C2: round should advance to 2.");
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(!GetIsDevouring(s1), "Reflect C2: s1 should exit devouring after Round 2 STUNNED.");
+            Assert(state.RoundNumber == 3 && s1.Monster.NextMove.Id != "STUNNED",
+                $"Reflect C2: s1 Round 3 should resume cycle, got {s1.Monster.NextMove.Id}.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase3_GlompKillAfterBossSummonsFreshSlugsSameTurn()
+    {
+        (RunState run, CombatState state, Creature boss, Creature s1, Creature s2) =
+            await SetupReflectFight(1, "REFLECT_C3", s1Starter: 1, s2Starter: 2);
+        try
+        {
+            var summonState = (MoveState)boss.Monster!.MoveStateMachine!.States["SUMMON_CORPSE_SLUGS_MOVE"];
+            boss.Monster.SetMoveImmediate(summonState, forceTransition: true);
+
+            s1.SetMaxHpInternal(8);
+            s1.SetCurrentHpInternal(8); // Glomp 8 kills s1 on hit 1.
+            await ApplyReflect(run.Players[0], 40m);
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+
+            Assert(s1.IsDead && !state.ContainsCreature(s1), "Reflect C3: s1 should be dead and removed.");
+            Assert(CountLivingCorpses(state) == 0, "Reflect C3: s1 corpse should be digested.");
+            Creature[] livingSlugs = state.Enemies
+                .Where(e => e.IsAlive && e.Monster?.GetType().FullName == SlugTypeName)
+                .ToArray();
+            Assert(livingSlugs.Length == 3,
+                $"Reflect C3: expected 3 living slugs (s2 + 2 summoned), got {livingSlugs.Length}.");
+            foreach (Creature fresh in livingSlugs.Where(e => e != s2))
+            {
+                Assert(fresh.Monster!.NextMove.Id == "STUNNED",
+                    $"Reflect C3: fresh summoned slug should be STUNNED in Round 2, got {fresh.Monster.NextMove.Id}.");
+            }
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(state.RoundNumber == 3, "Reflect C3: Round 3 reached cleanly after fresh slugs perform STUNNED.");
+            foreach (Creature fresh in livingSlugs.Where(e => e != s2))
+            {
+                Assert(!GetIsDevouring(fresh) && fresh.Monster!.NextMove.Id == "WHIP_SLAP_MOVE",
+                    $"Reflect C3: fresh slug Round 3 next move expected WHIP_SLAP_MOVE, got {fresh.Monster!.NextMove.Id}.");
+            }
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase4_GlompKillSameTurnAsBossGoopDelayedCorpse()
+    {
+        (RunState run, CombatState state, Creature boss, Creature s1, _) =
+            await SetupReflectFight(1, "REFLECT_C4", s1Starter: 1, s2Starter: 2);
+        try
+        {
+            var goopState = (MoveState)boss.Monster!.MoveStateMachine!.States["GOOP_MOVE"];
+            boss.Monster.SetMoveImmediate(goopState, forceTransition: true);
+
+            s1.SetMaxHpInternal(8);
+            s1.SetCurrentHpInternal(8);
+            await ApplyReflect(run.Players[0], 40m);
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(s1.IsDead && !state.ContainsCreature(s1), "Reflect C4: s1 should be dead and removed.");
+            Assert(CountLivingCorpses(state) == 1,
+                $"Reflect C4: expected 1 delayed Goop corpse remaining, got {CountLivingCorpses(state)}.");
+            Assert(GetStrength(boss) == 1, "Reflect C4: boss should digest s1 corpse (+1 Strength).");
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(CountLivingCorpses(state) == 0, "Reflect C4: delayed Goop corpse should digest on Round 2.");
+            Assert(GetStrength(boss) == 2, "Reflect C4: boss should have +2 Strength after Round 2.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase5_LastSmallSlugDiesToReflect()
+    {
+        (RunState run, CombatState state, Creature boss, Creature s1, Creature s2) =
+            await SetupReflectFight(1, "REFLECT_C5", s1Starter: 1, s2Starter: 2);
+        try
+        {
+            CombatManager.Instance.RemoveCreature(s2);
+            state.RemoveCreature(s2);
+            s1.SetMaxHpInternal(8);
+            s1.SetCurrentHpInternal(8);
+            await ApplyReflect(run.Players[0], 40m);
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(state.Enemies.Count == 1 && state.Enemies[0] == boss, "Reflect C5: only boss should remain.");
+            Assert(state.RoundNumber == 2 && !GetIsDevouring(boss), "Reflect C5: Round 2 reached and boss exited devour.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase6_TwoPlayerBothReflectKill()
+    {
+        (RunState run, CombatState state, _, Creature s1, _) =
+            await SetupReflectFight(2, "REFLECT_C6", s1Starter: 1, s2Starter: 0);
+        try
+        {
+            s1.SetMaxHpInternal(8);
+            s1.SetCurrentHpInternal(8);
+            await ApplyReflect(run.Players[0], 40m);
+            await ApplyReflect(run.Players[1], 40m);
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(s1.IsDead && !state.ContainsCreature(s1), "Reflect C6: s1 should be dead and removed in 2P.");
+            Assert(CountLivingCorpses(state) == 0, "Reflect C6: corpse should be consumed in 2P.");
+            Assert(state.RoundNumber == 2, "Reflect C6: round should advance to 2 in 2P.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase7_ReflectKillWithGremlinHorn()
+    {
+        (RunState run, CombatState state, _, Creature s1, _) =
+            await SetupReflectFight(1, "REFLECT_C7", s1Starter: 1, s2Starter: 2);
+        try
+        {
+            Player player = run.Players[0];
+            player.AddRelicInternal(ModelDb.Relic<GremlinHorn>().ToMutable());
+            // Seed Draw pile so CheckIfDrawIsPossibleAndShowThoughtBubbleIfNot never touches unloaded LocString in headless probe.
+            CardModel drawCard = state.CreateCard<StrikeRegent>(player);
+            await CardPileCmd.Add(drawCard, PileType.Draw);
+            s1.SetMaxHpInternal(8);
+            s1.SetCurrentHpInternal(8);
+            await ApplyReflect(player, 40m);
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(s1.IsDead && !state.ContainsCreature(s1), "Reflect C7: s1 should be dead and removed with GremlinHorn.");
+            Assert(state.RoundNumber == 2, "Reflect C7: round should advance to 2 with GremlinHorn.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase8_BossDiesToReflectWithLivingSlugs()
+    {
+        (RunState run, CombatState state, Creature boss, Creature s1, Creature s2) =
+            await SetupReflectFight(1, "REFLECT_C8", s1Starter: 1, s2Starter: 0);
+        try
+        {
+            boss.SetCurrentHpInternal(4); // Boss WhipSlap 5x2 kills boss on hit 1.
+            await ApplyReflect(run.Players[0], 40m);
+
+            state.CurrentSide = CombatSide.Enemy;
+            foreach (Creature creature in state.Creatures)
+                creature.OnSideSwitch();
+            await boss.TakeTurn();
+
+            Assert(IsSyntheticCombatEnding(), "Reflect C8: combat should be ending when boss dies to Reflect.");
+            Assert(boss.IsDead && s1.IsDead && s2.IsDead, "Reflect C8: boss and secondary slugs should all be dead.");
+            Assert(CountLivingCorpses(state) == 0, "Reflect C8: no corpses should remain when boss dies to Reflect.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task VerifyReflectCase9_SiblingAlreadyStunnedWhenOtherDiesToReflect()
+    {
+        (RunState run, CombatState state, _, Creature s1, Creature s2) =
+            await SetupReflectFight(1, "REFLECT_C9", s1Starter: 1, s2Starter: 0);
+        try
+        {
+            Creature s3 = AddSortedMonster(state, SlugTypeName, "gravetide_corpse_slug_2");
+            await s3.AfterAddedToRoom();
+            s3.PrepareForNextTurn(state.PlayerCreatures);
+            await CreatureCmd.Stun(s2, _ => Task.CompletedTask);
+
+            s1.SetMaxHpInternal(8);
+            s1.SetCurrentHpInternal(8);
+            await ApplyReflect(run.Players[0], 40m);
+
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(s1.IsDead && !state.ContainsCreature(s1), "Reflect C9: s1 should be dead and removed.");
+            Assert(state.RoundNumber == 2, "Reflect C9: round should advance to 2.");
+            await ExecuteFullEnemyTurnAndAdvance(state);
+            Assert(state.RoundNumber == 3, "Reflect C9: round should advance to 3.");
+        }
+        finally
+        {
+            DeactivateSyntheticCombat();
+        }
+    }
+
+    private static async Task ExecuteFullEnemyTurnAndAdvance(CombatState state)
+    {
+        state.CurrentSide = CombatSide.Enemy;
+        foreach (Creature creature in state.Creatures)
+            creature.OnSideSwitch();
+
+        await InvokeExecuteEnemyTurnWithoutChecksum(state);
+
+        foreach (Creature enemy in state.Enemies.ToList())
+            enemy.PrepareForNextTurn(state.PlayerCreatures);
+
+        await Hook.AfterSideTurnStart(state, CombatSide.Player, state.PlayerCreatures.ToList());
+    }
+
+    private static async Task InvokeExecuteEnemyTurnWithoutChecksum(CombatState state)
+    {
+        CombatManager manager = CombatManager.Instance;
+        FieldInfo? turnStateField = typeof(CombatManager).GetField(
+            "_turnState", BindingFlags.NonPublic | BindingFlags.Instance);
+        object? turnState = turnStateField?.GetValue(manager);
+        if (turnState != null)
+        {
+            MethodInfo checkWin = typeof(CombatManager).GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
+                .Single(m => m.Name == "CheckWinCondition" && m.GetParameters().Length == 1);
+            MethodInfo endEnemyTurn = typeof(CombatManager).GetMethod(
+                "EndEnemyTurn", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            PropertyInfo isInProgress = turnState.GetType().GetProperty("IsInProgress")!;
+
+            foreach (Creature enemy in state.Enemies.ToList())
+            {
+                if (!state.ContainsCreature(enemy))
+                    continue;
+                await enemy.TakeTurn();
+                bool ended = await (Task<bool>)checkWin.Invoke(manager, [turnState])!;
+                if (ended || !(bool)isInProgress.GetValue(turnState)!)
+                    return;
+            }
+            await (Task)endEnemyTurn.Invoke(manager, [turnState])!;
+            return;
+        }
+
+        MethodInfo legacyCheckWin = typeof(CombatManager).GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
+            .Single(m => m.Name == "CheckWinCondition" && m.GetParameters().Length == 0);
+        MethodInfo legacyEndEnemyTurn = typeof(CombatManager).GetMethod(
+            "EndEnemyTurn", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        foreach (Creature enemy in state.Enemies.ToList())
+        {
+            if (!state.ContainsCreature(enemy))
+                continue;
+            await enemy.TakeTurn();
+            bool ended = await (Task<bool>)legacyCheckWin.Invoke(manager, null)!;
+            if (ended || !manager.IsInProgress)
+                return;
+        }
+        await (Task)legacyEndEnemyTurn.Invoke(manager, null)!;
+    }
+
+    private static bool IsSyntheticCombatEnding()
+    {
+        CombatManager manager = CombatManager.Instance;
+        if (manager.IsEnding)
+            return true;
+        FieldInfo? turnStateField = typeof(CombatManager).GetField(
+            "_turnState", BindingFlags.NonPublic | BindingFlags.Instance);
+        object? turnState = turnStateField?.GetValue(manager);
+        MethodInfo? isCombatEnding = typeof(CombatManager).GetMethod(
+            "IsCombatEnding", BindingFlags.NonPublic | BindingFlags.Instance);
+        if (turnState != null && isCombatEnding != null && isCombatEnding.GetParameters().Length == 1)
+            return (bool)(isCombatEnding.Invoke(manager, [turnState]) ?? false);
+        return false;
+    }
+
+    private static async Task ApplyReflect(Player player, decimal block)
+    {
+        player.Creature.GainBlockInternal(block);
+        await PowerCmd.Apply<ReflectPower>(
+            new BlockingPlayerChoiceContext(), player.Creature, 1m, player.Creature, null);
+    }
+
+    private static async Task<(RunState Run, CombatState State, Creature Boss, Creature S1, Creature S2)> SetupReflectFight(
+        int playerCount,
+        string seed,
+        int s1Starter,
+        int s2Starter)
+    {
+        Player[] players = Enumerable.Range(1, playerCount)
+            .Select(index => Player.CreateForNewRun<Regent>(UnlockState.all, (ulong)index))
+            .ToArray();
+        RunState run = RunState.CreateForTest(players, seed: seed);
+        EncounterModel encounter = CanonicalEncounter().ToMutable();
+        var room = new CombatRoom(encounter, run);
+        run.PushRoom(room);
+        CombatState state = room.CombatState;
+        foreach (Player player in players)
+        {
+            player.ResetCombatState();
+            state.AddPlayer(player);
+        }
+
+        Creature boss = AddSortedMonster(state, BossTypeName, "gravetide_slug");
+        Creature s1 = AddSortedMonster(state, SlugTypeName, "gravetide_corpse_slug_1", s1Starter);
+        Creature s2 = AddSortedMonster(state, SlugTypeName, "gravetide_corpse_slug_6", s2Starter);
+
+        ActivateSyntheticCombat(state);
+        await boss.AfterAddedToRoom();
+        await s1.AfterAddedToRoom();
+        await s2.AfterAddedToRoom();
+        boss.PrepareForNextTurn(state.PlayerCreatures);
+        s1.PrepareForNextTurn(state.PlayerCreatures);
+        s2.PrepareForNextTurn(state.PlayerCreatures);
+        return (run, state, boss, s1, s2);
+    }
+
+    private static Creature AddSortedMonster(
+        CombatState state,
+        string typeName,
+        string slot,
+        int? starterMoveIndex = null)
+    {
+        MonsterModel monster = CanonicalMonster(typeName).ToMutable();
+        if (starterMoveIndex.HasValue)
+        {
+            monster.GetType().GetProperty("StarterMoveIndex")!.SetValue(monster, starterMoveIndex.Value);
+        }
+        Creature creature = state.CreateCreature(monster, CombatSide.Enemy, slot);
+        state.AddCreature(creature);
+        monster.SetUpForCombat();
+        state.SortEnemiesBySlotName();
+        return creature;
+    }
+
+    private static int CountLivingCorpses(CombatState state) =>
+        state.Enemies.Count(enemy => enemy.IsAlive && enemy.Monster?.GetType().FullName == CorpseTypeName);
 
     private static int GetStrength(Creature creature)
     {

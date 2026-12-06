@@ -100,21 +100,26 @@ public sealed class ThingsBackrooms : ThingsEventModel
             DynamicVars.HpLoss.BaseValue = damage + 2;
             DynamicVars["SearchChance"].BaseValue = chance + 20;
 
-            EventOption restOption = CanRest
-                ? new EventOption(this, Rest, $"{Id.Entry}.pages.SEARCH_FAIL.options.REST")
-                    .ThatDecreasesMaxHp(MaxHpLoss)
-                : new EventOption(this, null, $"{Id.Entry}.pages.SEARCH_FAIL.options.REST_LOCKED");
-
-            // 显示未找到出口的页面，可以继续寻找
-            SetEventState(
-                L10NLookup($"{Id.Entry}.pages.SEARCH_FAIL.description"),
-                [
-                    new EventOption(this, SearchExit, $"{Id.Entry}.pages.SEARCH_FAIL.options.SEARCH_EXIT")
-                        .ThatDoesDamage(SearchDamage),
-                    restOption
-                ]
-            );
+            ShowSearchFailPage();
         }
+    }
+
+    private void ShowSearchFailPage()
+    {
+        EventOption restOption = CanRest
+            ? new EventOption(this, Rest, $"{Id.Entry}.pages.SEARCH_FAIL.options.REST")
+                .ThatDecreasesMaxHp(MaxHpLoss)
+            : new EventOption(this, null, $"{Id.Entry}.pages.SEARCH_FAIL.options.REST_LOCKED");
+
+        // 显示未找到出口的页面，可以继续寻找
+        SetEventState(
+            L10NLookup($"{Id.Entry}.pages.SEARCH_FAIL.description"),
+            [
+                new EventOption(this, SearchExit, $"{Id.Entry}.pages.SEARCH_FAIL.options.SEARCH_EXIT")
+                    .ThatDoesDamage(SearchDamage),
+                restOption
+            ]
+        );
     }
 
     private void ShowExitPage()
@@ -170,8 +175,21 @@ public sealed class ThingsBackrooms : ThingsEventModel
 
     private async Task Rest()
     {
-        if (IsFinished || EventOwner.Creature.IsDead || EventOwner.Creature.MaxHp <= MaxHpLoss)
+        if (IsFinished)
             return;
+        if (EventOwner.Creature.IsDead)
+        {
+            SetEventFinished(L10NLookup($"{Id.Entry}.pages.DEATH.description"));
+            return;
+        }
+        if (EventOwner.Creature.MaxHp <= MaxHpLoss)
+        {
+            if (SearchDamage > FirstSearchDamage)
+                ShowSearchFailPage();
+            else
+                SetEventState(InitialDescription, GenerateInitialOptions());
+            return;
+        }
 
         await LoseEventOwnerMaxHpAsync(
             new ThrowingPlayerChoiceContext(),

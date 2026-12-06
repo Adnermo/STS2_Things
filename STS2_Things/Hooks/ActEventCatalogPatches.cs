@@ -46,6 +46,8 @@ internal static class ThingsEventCatalog
             (ThingsModConfig.EventClockworkFinchEventEnabled, ModelDb.Event<ThingsClockworkFinchEvent>()),
             (ThingsModConfig.EventOneItemCurioEnabled, ModelDb.Event<ThingsOneItemCurio>()),
             (ThingsModConfig.EventSilentBanquetEnabled, ModelDb.Event<ThingsSilentBanquet>()),
+            (ThingsModConfig.EventRoadNotTakenEnabled, ModelDb.Event<ThingsRoadNotTaken>()),
+            (ThingsModConfig.EventVolunteersBurdenEnabled, ModelDb.Event<ThingsVolunteersBurden>()),
         ];
 
     private static (string EnabledKey, EventModel Event)[] GetSharedAct1Candidates() =>
@@ -55,6 +57,7 @@ internal static class ThingsEventCatalog
             (ThingsModConfig.EventBackroomsEnabled, ModelDb.Event<ThingsBackrooms>()),
             (ThingsModConfig.EventCuttingItCloseEnabled, ModelDb.Event<ThingsCuttingItClose>()),
             (ThingsModConfig.EventBlindCrabInkwellEnabled, ModelDb.Event<ThingsBlindCrabInkwell>()),
+            (ThingsModConfig.EventStackedDeckEnabled, ModelDb.Event<ThingsStackedDeck>()),
         ];
 
     public static IEnumerable<EventModel> AddOvergrowthEvents(IEnumerable<EventModel> source)
@@ -98,6 +101,9 @@ internal static class ThingsEventCatalog
             (ThingsModConfig.EventOverstuffedBroodEnabled, ModelDb.Event<ThingsOverstuffedBrood>()),
             (ThingsModConfig.EventSpikedDoorEnabled, ModelDb.Event<ThingsSpikedDoor>()),
             (ThingsModConfig.EventBitterQuarrelEnabled, ModelDb.Event<ThingsBitterQuarrel>()),
+            (ThingsModConfig.EventPhilosopherStoneEventEnabled, ModelDb.Event<ThingsPhilosopherStoneEvent>()),
+            (ThingsModConfig.EventGildedScarabEventEnabled, ModelDb.Event<ThingsGildedScarabEvent>()),
+            (ThingsModConfig.EventLingeringAlembicEnabled, ModelDb.Event<ThingsLingeringAlembic>()),
         ];
         return AddCached(ref _hiveCache, source, _hiveCandidates);
     }
@@ -157,6 +163,7 @@ internal static class ThingsEventCatalog
             (ThingsModConfig.EventSunDriedMoonlightEnabled, ModelDb.Event<ThingsSunDriedMoonlight>()),
             (ThingsModConfig.EventBackwardClockEnabled, ModelDb.Event<ThingsBackwardClock>()),
             (ThingsModConfig.EventWeightlessScaleEnabled, ModelDb.Event<ThingsWeightlessScale>()),
+            (ThingsModConfig.EventLingeringAlembicEnabled, ModelDb.Event<ThingsLingeringAlembic>()),
         ];
         return AddCached(ref _gloryCache, source, _gloryCandidates);
     }

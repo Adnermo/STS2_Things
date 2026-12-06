@@ -104,6 +104,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
         public required RuneLoomTile Tile { get; init; }
         public required TextureRect StoneArt { get; init; }
         public required NinePatchRect GlowOutline { get; init; }
+        public required NinePatchRect CursorOutline { get; init; }
         public required TextureRect Icon { get; init; }
         public required Label BadgeLabel { get; init; }
 
@@ -149,6 +150,10 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
     private const long HoverTickDebounceMs = 40;
     private const float MobileLongPressThresholdSec = 0.35f;
     private const float MobileLongPressMoveCancelPx = 22f;
+    private const float StickStepThreshold = 0.50f;
+    private const float StickInitialRepeatSec = 0.26f;
+    private const float StickRepeatSec = 0.14f;
+    private const long StickActionDedupMs = 120;
 
     private Texture2D? _stoneTex;
     private Font? _titleFont;
@@ -159,15 +164,30 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
     private bool _inspectMode;
     private (int X, int Y)? _pinnedTipTile;
     private RuneTileNode? _pinnedTipNode;
+    private RuneTileNode? _cursorTipNode;
     private RuneTileNode? _touchPressedNode;
     private Vector2 _touchPressStartPos;
     private float _longPressElapsed;
     private bool _longPressTriggered;
     private bool _longPressCancelledByDrag;
+    private bool _cursorModeActive;
+    private int _cursorX = 1;
+    private int _cursorY = 1;
+    private int _stickHeldDx;
+    private int _stickHeldDy;
+    private int _motionStickDx;
+    private int _motionStickDy;
+    private float _stickRepeatTimer;
+    private long _lastDiscreteDirMs = -StickActionDedupMs;
+    private long _lastStickStepMs = -StickActionDedupMs;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _acceptDeduper;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _dirDeduper;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _cancelDeduper;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _auxDeduper;
 
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
-    public Control? DefaultFocusedControl => _confirmButton.Disabled ? _cancelButton : _confirmButton;
+    public Control? DefaultFocusedControl => null;
 
     public static NRuneLoomScreen Create(RuneLoomMinigame minigame)
     {
@@ -192,11 +212,18 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             ThingsModConfig.Changed += OnConfigChanged;
         }
         ApplyMobileModeUi();
+        ConfigureFocusNeighbors();
     }
 
     public override void _Process(double delta)
     {
-        if (!Visible || _touchPressedNode == null || _longPressTriggered || _longPressCancelledByDrag)
+        if (!Visible || _minigame == null)
+            return;
+
+        float dt = (float)delta;
+        UpdateLeftStickCursor(dt);
+
+        if (_touchPressedNode == null || _longPressTriggered || _longPressCancelledByDrag)
             return;
         if (!ThingsModConfig.IsMobileModeEnabled || _inspectMode)
         {
@@ -204,7 +231,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             return;
         }
 
-        _longPressElapsed += (float)delta;
+        _longPressElapsed += dt;
         if (_longPressElapsed >= MobileLongPressThresholdSec)
         {
             _longPressTriggered = true;
@@ -212,6 +239,467 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             PinTileHoverTip(target);
             ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 2.5f);
         }
+    }
+
+    private void UpdateLeftStickCursor(float dt)
+    {
+        if (IsAnySideButtonFocused())
+        {
+            _stickHeldDx = 0;
+            _stickHeldDy = 0;
+            _stickRepeatTimer = 0f;
+            return;
+        }
+
+        Vector2 stick = ThingsMinigameUiTheme.ReadLeftStick(StickStepThreshold);
+        int dx = 0;
+        int dy = 0;
+        if (MathF.Abs(stick.X) >= MathF.Abs(stick.Y))
+            dx = stick.X <= -StickStepThreshold ? -1 : (stick.X >= StickStepThreshold ? 1 : 0);
+        else
+            dy = stick.Y <= -StickStepThreshold ? -1 : (stick.Y >= StickStepThreshold ? 1 : 0);
+
+        if (dx == 0 && dy == 0)
+        {
+            _stickHeldDx = 0;
+            _stickHeldDy = 0;
+            _stickRepeatTimer = 0f;
+            return;
+        }
+
+        if (dx != _stickHeldDx || dy != _stickHeldDy)
+        {
+            _stickHeldDx = dx;
+            _stickHeldDy = dy;
+            _stickRepeatTimer = StickInitialRepeatSec;
+            long now = System.Environment.TickCount64;
+            if (now - _lastDiscreteDirMs > StickActionDedupMs && now - _lastStickStepMs > StickActionDedupMs)
+            {
+                _lastStickStepMs = now;
+                MoveCursor(dx, dy);
+            }
+            return;
+        }
+
+        _stickRepeatTimer -= dt;
+        if (_stickRepeatTimer <= 0f)
+        {
+            _stickRepeatTimer = StickRepeatSec;
+            _lastStickStepMs = System.Environment.TickCount64;
+            MoveCursor(dx, dy);
+        }
+    }
+
+    public override void _UnhandledInput(InputEvent ev)
+    {
+        if (!Visible || _minigame == null)
+            return;
+
+        if (ev is InputEventJoypadMotion jm && (jm.Axis == JoyAxis.LeftX || jm.Axis == JoyAxis.LeftY))
+        {
+            if (IsAnySideButtonFocused())
+                return;
+            int step = jm.AxisValue <= -StickStepThreshold ? -1 : (jm.AxisValue >= StickStepThreshold ? 1 : 0);
+            int dx = jm.Axis == JoyAxis.LeftX ? step : 0;
+            int dy = jm.Axis == JoyAxis.LeftY ? step : 0;
+            if (jm.Axis == JoyAxis.LeftX)
+            {
+                if (dx == _motionStickDx)
+                    return;
+                _motionStickDx = dx;
+            }
+            else
+            {
+                if (dy == _motionStickDy)
+                    return;
+                _motionStickDy = dy;
+            }
+
+            if (dx != 0 || dy != 0)
+            {
+                long now = System.Environment.TickCount64;
+                if (now - _lastDiscreteDirMs > StickActionDedupMs && now - _lastStickStepMs > StickActionDedupMs)
+                {
+                    _lastStickStepMs = now;
+                    MoveCursor(dx, dy);
+                }
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.TryGetDirectionalStep(ev, out int stepDx, out int stepDy))
+        {
+            if (_dirDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            long now = System.Environment.TickCount64;
+            if (ev is InputEventAction &&
+                stepDx == _stickHeldDx && stepDy == _stickHeldDy &&
+                now - _lastStickStepMs < StickActionDedupMs)
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (!IsAnySideButtonFocused())
+            {
+                _lastDiscreteDirMs = now;
+                MoveCursor(stepDx, stepDy);
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsAcceptPressed(ev) || ThingsMinigameUiTheme.IsKeyboardConfirmKey(ev))
+        {
+            if (_acceptDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (!IsAnySideButtonFocused())
+            {
+                ActivateCursorTile();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsJoyXPressed(ev))
+        {
+            if (_auxDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_minigame.Path.Count > 0)
+            {
+                _cursorModeActive = true;
+                ClearPinnedTileHoverTip();
+                _minigame.UndoLast();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsJoyYPressed(ev))
+        {
+            if (_auxDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_minigame.Path.Count > 0)
+            {
+                _cursorModeActive = true;
+                ClearPinnedTileHoverTip();
+                _minigame.ResetPath();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsStartPressed(ev))
+        {
+            if (_cancelDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (IsInsideTree())
+            {
+                if (_minigame.CanConfirm())
+                {
+                    if (_confirmButton.HasFocus())
+                    {
+                        ClearPinnedTileHoverTip();
+                        _minigame.ConfirmPath();
+                    }
+                    else
+                    {
+                        _cursorModeActive = true;
+                        _confirmButton.GrabFocus();
+                        UpdateCursorVisuals();
+                    }
+                }
+                else
+                {
+                    _cursorModeActive = true;
+                    _cancelButton.GrabFocus();
+                    UpdateCursorVisuals();
+                }
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsCancelPressed(ev))
+        {
+            if (_cancelDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (IsAnySideButtonFocused())
+            {
+                ReturnFocusToGrid();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_minigame.Path.Count > 0)
+            {
+                _cursorModeActive = true;
+                ClearPinnedTileHoverTip();
+                _minigame.UndoLast();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (IsInsideTree())
+            {
+                _cursorModeActive = true;
+                _cancelButton.GrabFocus();
+                UpdateCursorVisuals();
+                GetViewport().SetInputAsHandled();
+            }
+        }
+    }
+
+    private bool IsAnySideButtonFocused() =>
+        IsInsideTree() &&
+        ((_modeToggleButton != null && _modeToggleButton.HasFocus()) ||
+         (_undoButton != null && _undoButton.HasFocus()) ||
+         (_resetButton != null && _resetButton.HasFocus()) ||
+         (_cancelButton != null && _cancelButton.HasFocus()) ||
+         (_confirmButton != null && _confirmButton.HasFocus()));
+
+    private void ReleaseSideButtonFocus()
+    {
+        if (!IsInsideTree())
+            return;
+        if (_modeToggleButton.HasFocus())
+            _modeToggleButton.ReleaseFocus();
+        if (_undoButton.HasFocus())
+            _undoButton.ReleaseFocus();
+        if (_resetButton.HasFocus())
+            _resetButton.ReleaseFocus();
+        if (_cancelButton.HasFocus())
+            _cancelButton.ReleaseFocus();
+        if (_confirmButton.HasFocus())
+            _confirmButton.ReleaseFocus();
+    }
+
+    private RuneTileNode? GetTileNode(int x, int y)
+    {
+        if (x < 0 || x >= RuneLoomMinigame.GridWidth || y < 0 || y >= RuneLoomMinigame.GridHeight)
+            return null;
+        int idx = y * RuneLoomMinigame.GridWidth + x;
+        return idx < _tileNodes.Count ? _tileNodes[idx] : null;
+    }
+
+    private void ClearCursorHoverTip(RuneTileNode? keepNode = null)
+    {
+        if (_cursorTipNode == null || _cursorTipNode == keepNode)
+            return;
+        if (GodotObject.IsInstanceValid(_cursorTipNode) && _cursorTipNode != _pinnedTipNode)
+            ThingsMinigameUiTheme.HideHoverTip(_cursorTipNode);
+        _cursorTipNode = null;
+    }
+
+    private void DisableCursorMode(RuneTileNode? hoveredNode = null)
+    {
+        if (!_cursorModeActive && _cursorTipNode == null)
+            return;
+        _cursorModeActive = false;
+        ClearCursorHoverTip(hoveredNode);
+        foreach (RuneTileNode node in _tileNodes)
+        {
+            if (GodotObject.IsInstanceValid(node))
+                node.CursorOutline.Visible = false;
+        }
+    }
+
+    private void UpdateCursorVisuals()
+    {
+        bool showCursor = _cursorModeActive && _minigame != null && !IsAnySideButtonFocused();
+        foreach (RuneTileNode node in _tileNodes)
+        {
+            if (GodotObject.IsInstanceValid(node))
+                node.CursorOutline.Visible = showCursor && node.Tile.X == _cursorX && node.Tile.Y == _cursorY;
+        }
+
+        if (showCursor && Visible && GetTileNode(_cursorX, _cursorY) is { } active)
+        {
+            if (_cursorTipNode != active)
+            {
+                ClearCursorHoverTip(active);
+                ShowTileHoverTip(active);
+                _cursorTipNode = active;
+            }
+        }
+        else
+        {
+            ClearCursorHoverTip();
+        }
+    }
+
+    private void ReturnFocusToGrid()
+    {
+        ReleaseSideButtonFocus();
+        _cursorModeActive = true;
+        UpdateCursorVisuals();
+    }
+
+    private void FocusRightButtonFromGrid()
+    {
+        if (!IsInsideTree())
+            return;
+        ClearCursorHoverTip();
+        _cursorModeActive = true;
+        Control target;
+        if (_cursorY >= 3 && !_confirmButton.Disabled)
+            target = _confirmButton;
+        else if (_cursorY <= 1 && !_undoButton.Disabled)
+            target = _undoButton;
+        else if (_cursorY == 0 && ThingsModConfig.IsMobileModeEnabled && _modeToggleButton.Visible)
+            target = _modeToggleButton;
+        else
+            target = _cancelButton;
+        target.GrabFocus();
+        UpdateCursorVisuals();
+    }
+
+    private void MoveCursor(int dx, int dy)
+    {
+        if (!_cursorModeActive)
+        {
+            _cursorModeActive = true;
+            _cursorX = Math.Clamp(_cursorX + dx, 0, RuneLoomMinigame.GridWidth - 1);
+            _cursorY = Math.Clamp(_cursorY + dy, 0, RuneLoomMinigame.GridHeight - 1);
+            PlayCursorTick();
+            UpdateCursorVisuals();
+            return;
+        }
+
+        if (dx > 0 && _cursorX == RuneLoomMinigame.GridWidth - 1)
+        {
+            FocusRightButtonFromGrid();
+            return;
+        }
+
+        int nextX = Math.Clamp(_cursorX + dx, 0, RuneLoomMinigame.GridWidth - 1);
+        int nextY = Math.Clamp(_cursorY + dy, 0, RuneLoomMinigame.GridHeight - 1);
+        if (nextX == _cursorX && nextY == _cursorY)
+            return;
+
+        _cursorX = nextX;
+        _cursorY = nextY;
+        PlayCursorTick();
+        UpdateCursorVisuals();
+    }
+
+    private void PlayCursorTick()
+    {
+        long now = System.Environment.TickCount64;
+        if (now - _lastHoverTickMs < HoverTickDebounceMs)
+            return;
+        _lastHoverTickMs = now;
+        ThingsSfx.PlayUi(ThingsSfx.PlinkoTick, 1.5f);
+    }
+
+    private void ActivateCursorTile()
+    {
+        _cursorModeActive = true;
+        RuneTileNode? node = GetTileNode(_cursorX, _cursorY);
+        if (node == null)
+            return;
+
+        if (ThingsModConfig.IsMobileModeEnabled && _inspectMode)
+        {
+            if (_pinnedTipTile == (_cursorX, _cursorY))
+                ClearPinnedTileHoverTip();
+            else
+                PinTileHoverTip(node);
+            UpdateCursorVisuals();
+            return;
+        }
+
+        ClearPinnedTileHoverTip();
+        if (!_minigame.ClickTile(_cursorX, _cursorY, out RuneClickRejection rejection) &&
+            rejection != RuneClickRejection.None)
+        {
+            Vector2 popPos = new Vector2(14f, 14f) + node.Position + node.Size * 0.5f;
+            _popLayer.Pop(popPos, ThingsMinigameUiTheme.Tr(_minigame.LastFeedbackKey), new Color("#ff9d96"), 20);
+        }
+        UpdateCursorVisuals();
+    }
+
+    private void WireSideButtonNavigation(Control button, Func<bool> returnsToGridOnLeft)
+    {
+        button.FocusEntered += UpdateCursorVisuals;
+        button.FocusExited += UpdateCursorVisuals;
+        button.GuiInput += ev =>
+        {
+            if (ThingsMinigameUiTheme.TryGetDirectionalStep(ev, out int dx, out int dy) &&
+                dx < 0 && dy == 0 &&
+                returnsToGridOnLeft())
+            {
+                if (!_dirDeduper.IsDuplicate(ev))
+                {
+                    _lastDiscreteDirMs = System.Environment.TickCount64;
+                    ReturnFocusToGrid();
+                }
+                button.AcceptEvent();
+            }
+        };
+    }
+
+    private void ConfigureFocusNeighbors()
+    {
+        if (!IsInsideTree() || _cancelButton == null || _confirmButton == null ||
+            _undoButton == null || _resetButton == null || _modeToggleButton == null)
+            return;
+
+        bool modeFocusable = ThingsModConfig.IsMobileModeEnabled && _modeToggleButton.Visible && !_modeToggleButton.Disabled;
+        bool undoFocusable = !_undoButton.Disabled;
+        bool resetFocusable = !_resetButton.Disabled;
+        bool confirmFocusable = !_confirmButton.Disabled;
+
+        NodePath modePath = _modeToggleButton.GetPath();
+        NodePath undoPath = _undoButton.GetPath();
+        NodePath resetPath = _resetButton.GetPath();
+        NodePath cancelPath = _cancelButton.GetPath();
+        NodePath confirmPath = _confirmButton.GetPath();
+
+        NodePath editRowPath = undoFocusable ? undoPath : (resetFocusable ? resetPath : cancelPath);
+
+        _modeToggleButton.FocusNeighborLeft = modePath;
+        _modeToggleButton.FocusNeighborRight = modePath;
+        _modeToggleButton.FocusNeighborTop = modePath;
+        _modeToggleButton.FocusNeighborBottom = editRowPath;
+
+        _undoButton.FocusNeighborLeft = undoPath;
+        _undoButton.FocusNeighborRight = resetFocusable ? resetPath : undoPath;
+        _undoButton.FocusNeighborTop = modeFocusable ? modePath : undoPath;
+        _undoButton.FocusNeighborBottom = cancelPath;
+
+        _resetButton.FocusNeighborLeft = undoFocusable ? undoPath : resetPath;
+        _resetButton.FocusNeighborRight = resetPath;
+        _resetButton.FocusNeighborTop = modeFocusable ? modePath : resetPath;
+        _resetButton.FocusNeighborBottom = cancelPath;
+
+        _cancelButton.FocusNeighborLeft = cancelPath;
+        _cancelButton.FocusNeighborRight = cancelPath;
+        _cancelButton.FocusNeighborTop = undoFocusable
+            ? undoPath
+            : (resetFocusable ? resetPath : (modeFocusable ? modePath : cancelPath));
+        _cancelButton.FocusNeighborBottom = confirmFocusable ? confirmPath : cancelPath;
+
+        _confirmButton.FocusNeighborLeft = confirmPath;
+        _confirmButton.FocusNeighborRight = confirmPath;
+        _confirmButton.FocusNeighborTop = cancelPath;
+        _confirmButton.FocusNeighborBottom = confirmPath;
     }
 
     public void AfterOverlayOpened()
@@ -223,6 +711,8 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             _minigame.PathTrimmedOrUndone += OnPathTrimmedOrUndone;
             _minigame.TileRejected += OnTileRejected;
             _minigame.PathConfirmed += OnPathConfirmed;
+            if (ThingsMinigameUiTheme.IsDirectionalNavigationActive())
+                _cursorModeActive = true;
         }
         RefreshAll();
     }
@@ -259,6 +749,17 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
     {
         CancelLongPress();
         ClearPinnedTileHoverTip();
+        _cursorModeActive = false;
+        _stickHeldDx = 0;
+        _stickHeldDy = 0;
+        _motionStickDx = 0;
+        _motionStickDy = 0;
+        _stickRepeatTimer = 0f;
+        _acceptDeduper.Reset();
+        _dirDeduper.Reset();
+        _cancelDeduper.Reset();
+        _auxDeduper.Reset();
+        ClearCursorHoverTip();
         foreach (RuneTileNode node in _tileNodes)
         {
             if (!GodotObject.IsInstanceValid(node))
@@ -507,6 +1008,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
                 };
 
                 var glowOutline = ThingsMinigameUiTheme.CreateChamferOutline(new Color(0.95f, 0.76f, 0.24f, 0.72f), visible: false);
+                var cursorOutline = ThingsMinigameUiTheme.CreateChamferOutline(ThingsMinigameUiTheme.FocusHighlightColor, visible: false);
 
                 Texture2D? tileTex = ResolveTileTexture(tile);
                 string badgeText = GetTileNumericBadge(tile);
@@ -539,6 +1041,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
                     Tile = tile,
                     StoneArt = stoneArt,
                     GlowOutline = glowOutline,
+                    CursorOutline = cursorOutline,
                     Icon = icon,
                     BadgeLabel = badgeLbl,
                     CustomMinimumSize = new Vector2(140f, 140f),
@@ -579,8 +1082,22 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
                 badgeLbl.OffsetTop = -36f;
                 badgeLbl.OffsetBottom = -8f;
 
+                node.AddChild(cursorOutline);
+                cursorOutline.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+                cursorOutline.OffsetLeft = -7f;
+                cursorOutline.OffsetTop = -7f;
+                cursorOutline.OffsetRight = 7f;
+                cursorOutline.OffsetBottom = 7f;
+
                 node.GuiInput += ev =>
                 {
+                    if (ev is InputEventMouseButton)
+                    {
+                        _cursorX = tx;
+                        _cursorY = ty;
+                        DisableCursorMode(node);
+                    }
+
                     if (ThingsModConfig.IsMobileModeEnabled)
                     {
                         if (ev is InputEventMouseMotion mm &&
@@ -666,6 +1183,9 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
                 {
                     if (ThingsModConfig.IsMobileModeEnabled)
                         return;
+                    _cursorX = tx;
+                    _cursorY = ty;
+                    DisableCursorMode(node);
                     node.IsHovered = true;
                     if (_minigame.CanAddTile(tx, ty, out _) || _minigame.GetPathIndex(tile) >= 0)
                     {
@@ -776,6 +1296,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             textColor: new Color("#fff6d4"));
         _modeToggleButton.Visible = ThingsModConfig.IsMobileModeEnabled;
         _modeToggleButton.Pressed += ToggleInspectMode;
+        WireSideButtonNavigation(_modeToggleButton, () => true);
         rightCenter.AddChild(_modeToggleButton);
 
         // Single clean translucent Overgrowth plaque (NO horizontal dividers, NO console log!)
@@ -849,6 +1370,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             ClearPinnedTileHoverTip();
             _minigame.UndoLast();
         };
+        WireSideButtonNavigation(_undoButton, () => true);
         editRow.AddChild(_undoButton);
 
         _resetButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
@@ -867,6 +1389,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             ClearPinnedTileHoverTip();
             _minigame.ResetPath();
         };
+        WireSideButtonNavigation(_resetButton, () => _undoButton.Disabled);
         editRow.AddChild(_resetButton);
 
         _cancelButton = ThingsMinigameUiTheme.PaintedActionButton.Create(
@@ -883,6 +1406,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             ClearPinnedTileHoverTip();
             _minigame.Cancel();
         };
+        WireSideButtonNavigation(_cancelButton, () => true);
         rightCenter.AddChild(_cancelButton);
 
         // Authentic bottom-right vanilla STS2 ProceedButton for Confirm!
@@ -897,6 +1421,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             ClearPinnedTileHoverTip();
             _minigame.ConfirmPath();
         };
+        WireSideButtonNavigation(_confirmButton, () => true);
         hud.AddChild(_confirmButton);
 
         ApplyMobileModeUi();
@@ -1037,6 +1562,8 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
         _confirmButton.Active = canConfirm;
 
         RefreshTiles();
+        ConfigureFocusNeighbors();
+        UpdateCursorVisuals();
         _channelCanvas.QueueRedraw();
         _badgeCanvas.QueueRedraw();
     }
@@ -1101,6 +1628,9 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             node.GlowOutline.Modulate = new Color(0.54f, 0.90f, 0.98f, 0.85f);
             node.Modulate = Colors.White;
         }
+
+        node.CursorOutline.Visible = _cursorModeActive && !IsAnySideButtonFocused()
+            && tile.X == _cursorX && tile.Y == _cursorY;
     }
 
     private static Texture2D? ResolveTileTexture(RuneLoomTile tile) => tile.Kind switch

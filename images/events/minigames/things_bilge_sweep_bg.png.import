@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://8ruft6w4kd38"
-path.bptc="res://.godot/imported/things_bilge_sweep_bg.png-615e9237972ce2052c557b9ad3437873.bptc.ctex"
+path="res://.godot/imported/things_bilge_sweep_bg.png-615e9237972ce2052c557b9ad3437873.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/events/minigames/things_bilge_sweep_bg.png"
-dest_files=["res://.godot/imported/things_bilge_sweep_bg.png-615e9237972ce2052c557b9ad3437873.bptc.ctex"]
+dest_files=["res://.godot/imported/things_bilge_sweep_bg.png-615e9237972ce2052c557b9ad3437873.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

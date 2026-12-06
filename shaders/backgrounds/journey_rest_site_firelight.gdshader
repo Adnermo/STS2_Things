@@ -35,13 +35,13 @@ void fragment() {
 	float r = length(d);
 
 	// Strict smooth zero at r = 0.94 so quad edges are mathematically guaranteed invisible!
-	float mask = smoothstep(0.94, 0.0, r);
-	float glow = pow(mask, falloff_power);
+	float mask = max(1.0 - smoothstep(0.0, 0.94, r), 0.0);
+	float glow = pow(max(mask, 0.0), falloff_power);
 	if (glow <= 0.001) {
 		discard;
 	}
 
-	vec3 col = mix(outer_color.rgb, core_color.rgb, pow(mask, 1.8));
+	vec3 col = mix(outer_color.rgb, core_color.rgb, pow(max(mask, 0.0), 1.8));
 	float a = clamp(glow * intensity * pulse, 0.0, 1.0);
 	COLOR = vec4(col * a, a) * v_modulate;
 }

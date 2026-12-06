@@ -1,4 +1,4 @@
-// Headless gameplay, cross-turn Aflame/Frozen retain, sky-switching Dominion & Spine timing regression probe
+// Headless gameplay, cross-turn Aflame/Frozen cycle persistence, sky-switching Dominion & Spine timing regression probe
 // for 日之图腾与月之图腾 (ThingsSunMoonTotemsEncounter).
 using System.Reflection;
 using System.Text.Json;
@@ -352,8 +352,8 @@ public partial class CaveGodProbeNode
 
                 Player p1 = state.Players[0];
 
-                // 3. Turn 1: Sun casts SOLAR_DAWN_MOVE (no direct dmg, sky -> Daylight, +2 Str, 10 Block, pending Ember limit=2);
-                //            Moon casts STARLIGHT_WARD_MOVE (10 Block to BOTH totems).
+                // 3. Turn 1: Sun casts SOLAR_DAWN_MOVE (no direct dmg, sky -> Daylight, +2 Str, 6 Block, pending Ember limit=2);
+                //            Moon casts STARLIGHT_WARD_MOVE (6 Block to BOTH totems).
                 {
                     await PowerCmd.Apply<ArtifactPower>(Choice, p1.Creature, 2m, p1.Creature, null, silent: true);
                     sunAnimator.SetTrigger("Idle");
@@ -379,8 +379,8 @@ public partial class CaveGodProbeNode
                         "Daylight must activate SolarDominion (+3) and deactivate LunarDominion (+0)");
                     Assert(sun.Creature.GetPowerAmount<StrengthPower>() == 2,
                         $"SolarDawnMove must grant +2 Strength, got {sun.Creature.GetPowerAmount<StrengthPower>()}");
-                    Assert(sun.Creature.Block == (int)(10 * blockFactor),
-                        $"SolarDawnMove/{count}P block mismatch: got {sun.Creature.Block}, expected {(int)(10 * blockFactor)}");
+                    Assert(sun.Creature.Block == (int)(6 * blockFactor),
+                        $"SolarDawnMove/{count}P block mismatch: got {sun.Creature.Block}, expected {(int)(6 * blockFactor)}");
                     foreach (Player p in state.Players)
                     {
                         var ember = p.Creature.GetPower<ThingsArsonistEmberPower>();
@@ -408,14 +408,14 @@ public partial class CaveGodProbeNode
                     Assert(moonWardRel.clip == "defend" && (validFirst || validSecond),
                         $"StarlightWardMove/{mode}: release at {moonWardRel.clip}@{moonWardRel.time:F3}; expected defend@{ThingsMoonTotem.DefendRelease:F3}");
                     AssertClipCompleted(moonSprite, "defend", $"StarlightWardMove/{mode}");
-                    int expectedWard = (int)(10 * blockFactor);
+                    int expectedWard = (int)(6 * blockFactor);
                     Assert(sun.Creature.Block == sunBlockBeforeWard + expectedWard &&
                            moon.Creature.Block == moonBlockBeforeWard + expectedWard,
                         $"StarlightWardMove/{count}P must shield BOTH totems by {expectedWard} (sun={sun.Creature.Block - sunBlockBeforeWard}, moon={moon.Creature.Block - moonBlockBeforeWard})");
                     results.Add(new { count, mode = mode.ToString(), move = "Turn1_SolarDawn_StarlightWard", sunRelease = sunBlockRel.time, moonRelease = moonWardRel.time });
                 }
 
-                // 4. Player Turn 2: Burning EXACTLY 2 random cards in 5-card Hand + Cross-Turn Retain!
+                // 4. Player Turn 2: Burning EXACTLY 2 random cards in 5-card Hand + Cross-Turn Discard-Cycle Persistence (NO forced Retain)!
                 {
                     await ClearPlayerHandForTotemTest(p1);
                     CardModel[] hand5 =
@@ -437,17 +437,23 @@ public partial class CaveGodProbeNode
                     CardModel[] cleanCards = hand5.Where(c => c.Affliction == null).ToArray();
                     Assert(burningCards.Length == 2 && cleanCards.Length == 3,
                         $"SolarDawn must ignite EXACTLY 2 of 5 cards, got {burningCards.Length}");
+                    foreach (CardModel bc in burningCards)
+                        Assert(bc.Affliction is ThingsAflame { Amount: 3 },
+                            $"Freshly ignited card must start with Amount=3, got {bc.Affliction?.Amount}");
 
-                    // Play 1 clean card -> ticks 3 -> 2; both burning cards remain in Hand & aflame.
+                    // Play 1 clean card -> ticks 3 -> 2; both burning cards remain in Hand & aflame(2).
                     CardModel cleanPlay1 = cleanCards.First(c => c is DefendIronclad);
                     await CardCmd.AutoPlay(Choice, cleanPlay1, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
                     Assert(ember!.TicksRemaining == 2 && ember.DisplayAmount == 2,
                         $"Expected ticks 3 -> 2 after 1 play, got {ember.TicksRemaining}");
+                    foreach (CardModel bc in burningCards)
+                        Assert(bc.Affliction is ThingsAflame { Amount: 2 },
+                            $"Burning card must decrement 3 -> 2, got {bc.Affliction?.Amount}");
 
-                    // End turn flush -> BeforeFlush grants single-turn Retain to burning cards only!
+                    // End turn flush -> BeforeFlush must NOT grant Retain to Aflame cards; they flush to Discard with Amount=2 intact!
                     await Hook.BeforeFlush(state, p1);
                     foreach (CardModel bc in burningCards)
-                        Assert(bc.ShouldRetainThisTurn, "BeforeFlush must mark Aflame card ShouldRetainThisTurn == true");
+                        Assert(!bc.ShouldRetainThisTurn, "BeforeFlush must NOT mark Aflame card ShouldRetainThisTurn == true");
                     foreach (CardModel cc in p1.PlayerCombatState!.Hand.Cards.Where(c => c.Affliction == null))
                         Assert(!cc.ShouldRetainThisTurn, "BeforeFlush must NOT retain non-Aflame cards");
 
@@ -456,27 +462,66 @@ public partial class CaveGodProbeNode
                     p1.PlayerCombatState.EndOfTurnCleanup();
 
                     foreach (CardModel bc in burningCards)
-                        Assert(bc.Pile?.Type == PileType.Hand && bc.Affliction is ThingsAflame,
-                            "Retained Aflame card must stay in Hand across turn flush");
-                    Assert(p1.Creature.HasPower<ThingsArsonistEmberPower>() && ember.TicksRemaining == 2,
-                        "Ember countdown must persist across turn flush at TicksRemaining == 2");
+                        Assert(bc.Pile?.Type == PileType.Discard && bc.Affliction is ThingsAflame { Amount: 2 },
+                            $"Aflame card must flush to Discard with Amount=2 intact (Pile={bc.Pile?.Type}, Amount={bc.Affliction?.Amount})");
+                    Assert(p1.Creature.HasPower<ThingsArsonistEmberPower>() && ember.Active && !ember.Pending && ember.TicksRemaining == 2,
+                        "Ember countdown must stay alive across turn flush while Aflame cards wait in Discard at Amount == 2");
 
-                    // Next turn: add 2 fresh clean cards and play both -> ticks 2 -> 1 -> 0 -> exhausts retained burning cards!
+                    // Play 1 clean card while burning cards wait in Discard -> MUST NOT decrement their Amount!
+                    CardModel discardWaitPlay = state.CreateCard<DefendIronclad>(p1);
+                    await CardPileCmd.Add(discardWaitPlay, PileType.Hand, skipVisuals: true);
+                    await CardCmd.AutoPlay(Choice, discardWaitPlay, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+                    foreach (CardModel bc in burningCards)
+                        Assert(bc.Pile?.Type == PileType.Discard && bc.Affliction is ThingsAflame { Amount: 2 },
+                            $"Card play while Aflame card is in Discard must NOT decrement Amount (Pile={bc.Pile?.Type}, Amount={bc.Affliction?.Amount})");
+                    Assert(p1.Creature.HasPower<ThingsArsonistEmberPower>() && ember.TicksRemaining == 2,
+                        "Ember power must remain alive with TicksRemaining=2 while cards wait in Discard");
+
+                    // Queue second wave while Wave 1 cards still burn -> MUST NOT reset old cards' Amount!
+                    ember.QueueIgnition(2);
+                    Assert(ember.Pending && ember.Active && ember.TicksRemaining == 2,
+                        "QueueIgnition must keep existing Wave 1 active without resetting TicksRemaining");
+                    foreach (CardModel bc in burningCards)
+                        Assert(bc.Affliction is ThingsAflame { Amount: 2 },
+                            $"QueueIgnition must NOT reset Wave 1 card Amount (got {bc.Affliction?.Amount})");
+
+                    // Move burning cards back to Hand + 1 fresh Wave 2 card, trigger turn start -> Wave 1 stays at 2, Wave 2 starts at 3!
+                    foreach (CardModel bc in burningCards)
+                        await CardPileCmd.Add(bc, PileType.Hand, skipVisuals: true);
+                    CardModel wave2Card = state.CreateCard<DefendIronclad>(p1);
+                    await CardPileCmd.Add(wave2Card, PileType.Hand, skipVisuals: true);
+                    await Hook.AfterPlayerTurnStart(state, Choice, p1);
+                    foreach (CardModel bc in burningCards)
+                        Assert(bc.Affliction is ThingsAflame { Amount: 2 },
+                            $"Redrawn Wave 1 Aflame card must keep Amount=2 after Wave 2 ignition, got {bc.Affliction?.Amount}");
+                    Assert(wave2Card.Affliction is ThingsAflame { Amount: 3 },
+                        $"Wave 2 ignited card must start with Amount=3, got {wave2Card.Affliction?.Amount}");
+
+                    // Play 2 fresh clean cards -> Wave 1 cards decrement 2 -> 1 -> 0 (exhaust!), Wave 2 decrements 3 -> 2 -> 1!
                     CardModel nextPlay1 = state.CreateCard<DefendIronclad>(p1);
                     CardModel nextPlay2 = state.CreateCard<DefendIronclad>(p1);
                     await CardPileCmd.Add(nextPlay1, PileType.Hand, skipVisuals: true);
                     await CardPileCmd.Add(nextPlay2, PileType.Hand, skipVisuals: true);
                     await CardCmd.AutoPlay(Choice, nextPlay1, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
-                    Assert(ember.TicksRemaining == 1, $"Expected TicksRemaining=1 after 2nd total play, got {ember.TicksRemaining}");
+                    Assert(ember.TicksRemaining == 1 && wave2Card.Affliction is ThingsAflame { Amount: 2 },
+                        $"Expected TicksRemaining=1 and wave2 Amount=2 after nextPlay1, got ticks={ember.TicksRemaining}, wave2={wave2Card.Affliction?.Amount}");
                     await CardCmd.AutoPlay(Choice, nextPlay2, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
                     foreach (CardModel bc in burningCards)
                         Assert(bc.Pile?.Type == PileType.Exhaust && bc.Affliction == null,
-                            $"Retained Aflame card must exhaust at 0 ticks (Pile={bc.Pile?.Type}, Affliction={bc.Affliction})");
+                            $"Redrawn Wave 1 Aflame card must exhaust at 0 ticks (Pile={bc.Pile?.Type}, Affliction={bc.Affliction})");
+                    Assert(wave2Card.Pile?.Type == PileType.Hand && wave2Card.Affliction is ThingsAflame { Amount: 1 } &&
+                           p1.Creature.HasPower<ThingsArsonistEmberPower>(),
+                        $"Wave 2 card must survive at Amount=1 with power still active (Pile={wave2Card.Pile?.Type}, Amount={wave2Card.Affliction?.Amount})");
+
+                    // Play Wave 2 card -> extinguishes cleanly and removes power!
+                    await CardCmd.AutoPlay(Choice, wave2Card, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+                    Assert(wave2Card.Affliction == null && wave2Card.Pile?.Type == PileType.Discard,
+                        "Playing Wave 2 Aflame card must extinguish it into Discard");
                     Assert(!p1.Creature.HasPower<ThingsArsonistEmberPower>(),
-                        "ThingsArsonistEmberPower must be removed once retained Aflame cards exhaust");
+                        "ThingsArsonistEmberPower must be removed once all Aflame cards in cycle are cleared");
                 }
 
-                // 5. Turn 2: Sun attacks with SOLAR_FLARE_MOVE -> exact 13 base + 3 SolarDominion + 2 Strength = 18 dmg!
+                // 5. Turn 2: Sun attacks with SOLAR_FLARE_MOVE -> exact 19 base + 3 SolarDominion + 2 Strength = 24 dmg!
                 {
                     foreach (var pc in state.PlayerCreatures)
                         pc.LoseBlockInternal(pc.Block);
@@ -496,13 +541,13 @@ public partial class CaveGodProbeNode
                     for (int i = 0; i < hpBefore.Length; i++)
                     {
                         int dealt = hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp;
-                        Assert(dealt == 18,
-                            $"SolarFlareMove/{count}P: expected 13+3(SolarDominion)+2(Strength)=18 dmg, got {dealt}");
+                        Assert(dealt == 24,
+                            $"SolarFlareMove/{count}P: expected 19+3(SolarDominion)+2(Strength)=24 dmg, got {dealt}");
                     }
                     results.Add(new { count, mode = mode.ToString(), move = "SolarFlareMove", hits = TotemHits.ToArray() });
                 }
 
-                // 6. Turn 3: Moon casts LUNAR_NIGHTFALL_MOVE (no direct dmg, sky -> StarryNight, +2 Str, 10 Block, pending FrostBind);
+                // 6. Turn 3: Moon casts LUNAR_NIGHTFALL_MOVE (no direct dmg, sky -> StarryNight, +2 Str, 6 Block, pending FrostBind);
                 //            also verify Sun EmberRecedeMove & Moon LunarGatherMove defend timing.
                 {
                     await PowerCmd.Apply<ArtifactPower>(Choice, p1.Creature, 2m, p1.Creature, null, silent: true);
@@ -529,8 +574,8 @@ public partial class CaveGodProbeNode
                         "StarryNight must activate LunarDominion (+3) and deactivate SolarDominion (+0)");
                     Assert(moon.Creature.GetPowerAmount<StrengthPower>() == 2,
                         $"LunarNightfallMove must grant +2 Strength, got {moon.Creature.GetPowerAmount<StrengthPower>()}");
-                    Assert(moon.Creature.Block == (int)(10 * blockFactor),
-                        $"LunarNightfallMove/{count}P block mismatch: got {moon.Creature.Block}, expected {(int)(10 * blockFactor)}");
+                    Assert(moon.Creature.Block == (int)(6 * blockFactor),
+                        $"LunarNightfallMove/{count}P block mismatch: got {moon.Creature.Block}, expected {(int)(6 * blockFactor)}");
                     foreach (Player p in state.Players)
                     {
                         var fb = p.Creature.GetPower<ThingsFrostBindPower>();
@@ -545,19 +590,19 @@ public partial class CaveGodProbeNode
                     int sunBlkBefore = sun.Creature.Block;
                     await (Task)typeof(ThingsSunTotem).GetMethod("EmberRecedeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(sun, [state.PlayerCreatures.ToArray()])!;
-                    Assert(sun.Creature.Block == sunBlkBefore + (int)(10 * blockFactor), "EmberRecedeMove block mismatch");
+                    Assert(sun.Creature.Block == sunBlkBefore + (int)(6 * blockFactor), "EmberRecedeMove block mismatch");
                     AssertClipCompleted(sunSprite, "defend", $"EmberRecedeMove/{mode}");
 
                     int sunBlkBeforeCharge = sun.Creature.Block;
                     await (Task)typeof(ThingsSunTotem).GetMethod("SolarChargeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(sun, [state.PlayerCreatures.ToArray()])!;
-                    Assert(sun.Creature.Block == sunBlkBeforeCharge + (int)(8 * blockFactor), "SolarChargeMove block mismatch");
+                    Assert(sun.Creature.Block == sunBlkBeforeCharge + (int)(5 * blockFactor), "SolarChargeMove block mismatch");
                     AssertClipCompleted(sunSprite, "defend", $"SolarChargeMove/{mode}");
 
                     int moonBlkBeforeGather = moon.Creature.Block;
                     await (Task)typeof(ThingsMoonTotem).GetMethod("LunarGatherMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(moon, [state.PlayerCreatures.ToArray()])!;
-                    Assert(moon.Creature.Block == moonBlkBeforeGather + (int)(10 * blockFactor), "LunarGatherMove block mismatch");
+                    Assert(moon.Creature.Block == moonBlkBeforeGather + (int)(6 * blockFactor), "LunarGatherMove block mismatch");
                     AssertClipCompleted(moonSprite, "defend", $"LunarGatherMove/{mode}");
                 }
 
@@ -600,10 +645,10 @@ public partial class CaveGodProbeNode
                         Assert(!Hook.ShouldPlay(state, fc, out _, AutoPlayType.None), "Frozen card at Amount=1 must still be unplayable");
                     }
 
-                    // End turn flush -> BeforeFlush grants single-turn Retain to frozen cards only!
+                    // End turn flush -> BeforeFlush must NOT grant Retain to frozen cards; they flush to Discard with Amount=1 intact!
                     await Hook.BeforeFlush(state, p1);
                     foreach (CardModel fc in frozenCards)
-                        Assert(fc.ShouldRetainThisTurn, "BeforeFlush must mark Frozen card ShouldRetainThisTurn == true");
+                        Assert(!fc.ShouldRetainThisTurn, "BeforeFlush must NOT mark Frozen card ShouldRetainThisTurn == true");
                     foreach (CardModel uc in p1.PlayerCombatState!.Hand.Cards.Where(c => c.Affliction == null))
                         Assert(!uc.ShouldRetainThisTurn, "BeforeFlush must NOT retain non-Frozen cards");
 
@@ -612,13 +657,27 @@ public partial class CaveGodProbeNode
                     p1.PlayerCombatState.EndOfTurnCleanup();
 
                     foreach (CardModel fc in frozenCards)
-                        Assert(fc.Pile?.Type == PileType.Hand && fc.Affliction is ThingsFrozen { Amount: 1 },
-                            $"Frozen card must stay in Hand across turn flush with Amount=1 intact (Pile={fc.Pile?.Type}, Amount={fc.Affliction?.Amount})");
-                    Assert(p1.Creature.HasPower<ThingsFrostBindPower>() && frostBind.DisplayAmount == 1,
-                        "ThingsFrostBindPower must persist across turn flush at DisplayAmount=1");
+                        Assert(fc.Pile?.Type == PileType.Discard && fc.Affliction is ThingsFrozen { Amount: 1 },
+                            $"Frozen card must flush to Discard with Amount=1 intact (Pile={fc.Pile?.Type}, Amount={fc.Affliction?.Amount})");
+                    Assert(p1.Creature.HasPower<ThingsFrostBindPower>() && frostBind.Active && frostBind.DisplayAmount == 1 &&
+                           frostBind.MaxFrozenRemainingInHand == 0 && frostBind.AmountLabelColor != StsColors.blue,
+                        $"ThingsFrostBindPower must stay alive while Frozen cards wait in Discard with non-blue label (Display={frostBind.DisplayAmount}, InHand={frostBind.MaxFrozenRemainingInHand})");
 
-                    // Next turn: play 1 more non-frozen card -> BOTH frozen cards thaw (1 -> 0 -> Affliction == null, playable!),
-                    //            and ThingsFrostBindPower cleans up!
+                    // Play 1 non-frozen card while frozen cards sit in Discard -> MUST NOT decrement their Amount!
+                    CardModel whileFrozenInDiscardPlay = state.CreateCard<DefendIronclad>(p1);
+                    await CardPileCmd.Add(whileFrozenInDiscardPlay, PileType.Hand, skipVisuals: true);
+                    await CardCmd.AutoPlay(Choice, whileFrozenInDiscardPlay, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+                    foreach (CardModel fc in frozenCards)
+                        Assert(fc.Pile?.Type == PileType.Discard && fc.Affliction is ThingsFrozen { Amount: 1 },
+                            $"Card play while Frozen card is in Discard must NOT decrement Amount (Pile={fc.Pile?.Type}, Amount={fc.Affliction?.Amount})");
+                    Assert(p1.Creature.HasPower<ThingsFrostBindPower>() && frostBind.DisplayAmount == 1,
+                        "ThingsFrostBindPower must remain alive while Frozen cards wait in Discard");
+
+                    // Move frozen cards back to Hand -> label turns blue & playing 1 more non-frozen card shatters them (1 -> 0 -> playable)!
+                    foreach (CardModel fc in frozenCards)
+                        await CardPileCmd.Add(fc, PileType.Hand, skipVisuals: true);
+                    Assert(frostBind.MaxFrozenRemainingInHand == 1 && frostBind.AmountLabelColor == StsColors.blue,
+                        "Redrawing Frozen cards into Hand must restore MaxFrozenRemainingInHand=1 and blue label color");
                     CardModel thawTriggerCard = state.CreateCard<DefendIronclad>(p1);
                     await CardPileCmd.Add(thawTriggerCard, PileType.Hand, skipVisuals: true);
                     await CardCmd.AutoPlay(Choice, thawTriggerCard, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
@@ -634,7 +693,7 @@ public partial class CaveGodProbeNode
                         "ThingsFrostBindPower must be removed after all frozen cards thaw");
                 }
 
-                // 8. Turn 4: Moon attacks with LUNAR_CLEAVE_MOVE -> exact 13 base + 3 LunarDominion + 2 Strength = 18 dmg + 1 Weak!
+                // 8. Turn 4: Moon attacks with LUNAR_CLEAVE_MOVE -> exact 19 base + 3 LunarDominion + 2 Strength = 24 dmg + 1 Weak!
                 {
                     foreach (var pc in state.PlayerCreatures)
                         pc.LoseBlockInternal(pc.Block);
@@ -655,8 +714,8 @@ public partial class CaveGodProbeNode
                     for (int i = 0; i < hpBefore.Length; i++)
                     {
                         int dealt = hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp;
-                        Assert(dealt == 18,
-                            $"LunarCleaveMove/{count}P: expected 13+3(LunarDominion)+2(Strength)=18 dmg, got {dealt}");
+                        Assert(dealt == 24,
+                            $"LunarCleaveMove/{count}P: expected 19+3(LunarDominion)+2(Strength)=24 dmg, got {dealt}");
                         int weakGained = state.PlayerCreatures.ElementAt(i).GetPowerAmount<WeakPower>() - weakBefore[i];
                         Assert(weakGained == 1,
                             $"LunarCleaveMove/{count}P: expected +1 WeakPower, got +{weakGained}");
@@ -729,12 +788,15 @@ public partial class CaveGodProbeNode
             foreach (int count in new[] { 1, 2, 4 })
             foreach (int ascension in new[] { 0, 9 })
             {
-                int expectedStr = ascension >= 9 ? 4 : 3;
-                int expectedBaseBlk = ascension >= 7 ? 15 : 12;
+                int expectedBaseHp = ascension >= 7 ? 96 : 88;
+                int expectedStr = ascension >= 9 ? 3 : 2;
+                int expectedBaseBlk = ascension >= 7 ? 12 : 10;
 
                 // Scenario A (During Daylight): Kill Sun Totem -> Moon Totem immediately forces StarryNight + LunarDominion + Str + Block!
                 {
                     var (stateA, sunA, moonA) = SunMoonScenario(count, ascension, seed: $"totem-death-a-{count}-{ascension}");
+                    Assert(sunA.MinInitialHp == expectedBaseHp && moonA.MinInitialHp == expectedBaseHp,
+                        $"Scenario A ({count}P/A{ascension}): expected base HP {expectedBaseHp}, got sun={sunA.MinInitialHp}, moon={moonA.MinInitialHp}");
                     decimal factor = count <= 2 ? count : count * ProbeRuntimeApi.MultiplayerScaling(stateA.Encounter, stateA.RunState.CurrentActIndex);
                     await sunA.BeforeCombatStart();
                     await moonA.BeforeCombatStart();

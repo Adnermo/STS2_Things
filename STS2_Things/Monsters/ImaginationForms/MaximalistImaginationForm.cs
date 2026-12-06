@@ -63,38 +63,43 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Maximalist;
 
     public static int GildedMenagerieDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 12, 11) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 10, 9) + (IsDread() ? 1 : 0);
 
     public static int MenageriePlating => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 4, 3);
+        AscensionLevel.ToughEnemies, 4, 3);
+
+    /// <summary>
+    /// Vanilla enemy <see cref="PlatingPower"/> decrements by <c>RunState.Players.Count</c> at each enemy turn start,
+    /// so floor the exact applied stacks at <c>playersCount + 1</c> to avoid 1-turn evaporation in 3P/4P/8P co-op.
+    /// </summary>
+    public static int GetEffectiveMenageriePlating(int playerCount) =>
+        System.Math.Max(MenageriePlating, System.Math.Max(1, playerCount) + 1);
 
     public static int MenagerieThorns => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     public static int MenagerieRegen => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 4, 3);
+        AscensionLevel.ToughEnemies, 4, 3);
 
     public static int MenagerieArtifact => 1;
 
     public static int WunderkammerHoardBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 14) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 16, 14) + (IsDread() ? 3 : 0);
 
-    public static int HoardStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    public static int HoardStrength => 1;
 
     public static int HoardBlur => 1;
 
     public static int HoardVigor => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 5, 4);
+        AscensionLevel.DeadlyEnemies, 4, 3);
 
     public static int KaleidoscopeFinaleDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 28, 24) + (IsDread() ? 4 : 0);
+        AscensionLevel.DeadlyEnemies, 20, 18) + (IsDread() ? 3 : 0);
 
     public static int KaleidoscopeFinaleBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 14, 12) + (IsDread() ? 3 : 0);
 
-    public static int HoardDistillStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    public static int HoardDistillStrength => 1;
 
     public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
 
@@ -271,6 +276,11 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
                     NMaximalistBeastTheatreProps.Find(bossNode)?.PlaySonicPulseVfx(targetPos, beat);
                 }
 
+                if (beat == 0)
+                {
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
+                }
+
                 if (beat > 0)
                 {
                     SfxCmd.Play(GildedMenagerieSfx);
@@ -292,7 +302,10 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
             {
                 await PowerCmd.Apply<ThingsMaximalismPower>(ctx, boss.Creature, 1m, boss.Creature, null);
             }
-            await ApplyExactHoardPowerAsync<PlatingPower>(ctx, boss.Creature, MenageriePlating);
+            int playerCount = boss.Creature.CombatState?.RunState?.Players.Count
+                ?? boss.Creature.CombatState?.Players.Count
+                ?? 1;
+            await ApplyExactHoardPowerAsync<PlatingPower>(ctx, boss.Creature, GetEffectiveMenageriePlating(playerCount));
             await PowerCmd.Apply<ThornsPower>(ctx, boss.Creature, MenagerieThorns, boss.Creature, null);
             await ApplyExactHoardPowerAsync<RegenPower>(ctx, boss.Creature, MenagerieRegen);
             await ApplyExactHoardPowerAsync<ArtifactPower>(ctx, boss.Creature, MenagerieArtifact);
@@ -319,6 +332,7 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
                 NMaximalistBeastTheatreProps.EnsureAttached(bossNode);
                 NMaximalistBeastTheatreProps.Find(bossNode)?.PlayHoardBloomVfx();
             }
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
             scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
 
             var ctx = new ThrowingPlayerChoiceContext();
@@ -377,6 +391,7 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f);
             await DamageCmd.Attack(KaleidoscopeFinaleDamage)
                 .FromMonster(boss)
                 .WithNoAttackerAnim()

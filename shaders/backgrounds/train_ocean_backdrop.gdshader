@@ -261,9 +261,11 @@ vec3 composite_solo_monument(
 			float n2 = value_noise(vec2(u_sample * 42.0 + t * 0.28 + 5.1, y_off * 140.0));
 			float breakup = smoothstep(0.42, 0.74, n1 * 0.58 + n2 * 0.42);
 
-			float thin_seam = exp(-pow(y_off / max(foam_half_h * 0.32, 0.0007), 2.0));
+			float seam_d = y_off / max(foam_half_h * 0.32, 0.0007);
+			float thin_seam = exp(-(seam_d * seam_d));
 			float ripple_off = foam_half_h * (0.64 + 0.20 * sin(u_sample * 38.0 + t * 1.8));
-			float lower_ripple = exp(-pow((y_off - ripple_off) / max(foam_half_h * 0.20, 0.0006), 2.0)) * 0.52;
+			float ripple_d = (y_off - ripple_off) / max(foam_half_h * 0.20, 0.0006);
+			float lower_ripple = exp(-(ripple_d * ripple_d)) * 0.52;
 
 			float foam_core = max(thin_seam * (0.32 + 0.68 * breakup), lower_ripple * breakup) * contact;
 			vec3 foam_aqua  = vec3(0.46, 0.76, 0.86);
@@ -397,7 +399,7 @@ vec3 render_coastal_sky(vec2 uv, float h_norm, float travel, float t) {
 			vec2 rnd = hash22(sc);
 			vec2 df = (fract(sp) - 0.5) - (rnd - 0.5) * 0.46;
 			float d = length(df);
-			float star = smoothstep(0.09, 0.0, d) * smoothstep(0.80, 0.99, pres);
+			float star = (1.0 - smoothstep(0.0, 0.09, d)) * smoothstep(0.80, 0.99, pres);
 			float tw = 0.65 + 0.35 * sin(t * mix(1.4, 3.2, rnd.x) + rnd.y * 19.0);
 			col += vec3(0.76, 0.90, 1.00) * star * tw * star_fade * 0.42;
 		}
@@ -414,7 +416,7 @@ vec3 render_coastal_sky(vec2 uv, float h_norm, float travel, float t) {
 	float astral_ring = exp(-pow(ring_r / 0.0045, 2.0)) * 0.085 * smoothstep(0.02, 0.16, h_norm) * (1.0 - smoothstep(0.78, 0.98, h_norm));
 	col += vec3(0.76, 0.94, 1.00) * astral_ring;
 
-	float sdisc = smoothstep(0.044, 0.020, sdist);
+	float sdisc = (1.0 - smoothstep(0.020, 0.044, sdist));
 	col = mix(col, vec3(0.95, 0.97, 0.92), sdisc * 0.72);
 
 	// High wispy sunlit-mist cirrus streamers (glacially slow distant drift!)
@@ -448,7 +450,7 @@ vec3 render_coastal_sky(vec2 uv, float h_norm, float travel, float t) {
 		float island_h = island_group * max(ridge_base - 0.30, 0.0) * 0.30;
 		if (island_h > 0.002) {
 			float dist_above_h = 1.0 - h_norm;
-			float mask = smoothstep(island_h + 0.010, island_h - 0.008, dist_above_h);
+			float mask = (1.0 - smoothstep(island_h - 0.008, island_h + 0.010, dist_above_h));
 			vec3 island_col = mix(vec3(0.24, 0.44, 0.62), vec3(0.46, 0.66, 0.78), smoothstep(0.70, 1.0, h_norm));
 			col = mix(col, island_col, mask * 0.80);
 		}
@@ -502,7 +504,7 @@ vec3 render_sparkling_ocean(vec2 uv, float sea_t_raw, float travel, float t) {
 	vec2 sp1_f = fract(sp1_uv) - 0.5;
 	vec2 sp1_rnd = hash22(sp1_id + vec2(3.1, 7.9));
 	vec2 sp1_d = sp1_f - (sp1_rnd - 0.5) * vec2(0.22, 0.18);
-	float sp1_win = smoothstep(0.50, 0.14, abs(sp1_f.x)) * smoothstep(0.50, 0.18, abs(sp1_f.y));
+	float sp1_win = (1.0 - smoothstep(0.14, 0.50, abs(sp1_f.x))) * (1.0 - smoothstep(0.18, 0.50, abs(sp1_f.y)));
 	float sp1_shape = exp(-abs(sp1_d.x) * 4.4) * exp(-abs(sp1_d.y) * 9.6) * sp1_win;
 	float sp1_twinkle = 0.5 + 0.5 * sin(t * mix(2.0, 3.8, sp1_rnd.x) + sp1_rnd.y * 18.0 + sp1_id.x * 1.7);
 	float sp1_gate = smoothstep(0.32, 0.78, sp1_rnd.x) * smoothstep(0.28, 0.70, swell);
@@ -516,7 +518,7 @@ vec3 render_sparkling_ocean(vec2 uv, float sea_t_raw, float travel, float t) {
 	vec2 sp2_f = fract(sp2_uv) - 0.5;
 	vec2 sp2_rnd = hash22(sp2_id + vec2(19.3, 41.7));
 	vec2 sp2_d = sp2_f - (sp2_rnd - 0.5) * vec2(0.22, 0.18);
-	float sp2_win = smoothstep(0.50, 0.14, abs(sp2_f.x)) * smoothstep(0.50, 0.18, abs(sp2_f.y));
+	float sp2_win = (1.0 - smoothstep(0.14, 0.50, abs(sp2_f.x))) * (1.0 - smoothstep(0.18, 0.50, abs(sp2_f.y)));
 	float sp2_bar = exp(-abs(sp2_d.x) * 5.2) * exp(-abs(sp2_d.y) * 11.8);
 	float sp2_cross = exp(-abs(sp2_d.x) * 9.5) * exp(-abs(sp2_d.y) * 6.0) * 0.62;
 	float sp2_star = exp(-length(sp2_d * vec2(1.1, 2.2)) * 9.2);
@@ -553,7 +555,7 @@ vec3 composite_trackside_motion(vec3 bg_col, vec2 uv, float travel) {
 	if (viaduct_strength > 0.01 && uv.y > viaduct_y - 0.035) {
 		float vx = uv.x + travel * 1.05;
 		float pillar_phase = fract(vx / 0.145);
-		float is_pillar = smoothstep(0.11, 0.07, abs(pillar_phase - 0.5));
+		float is_pillar = (1.0 - smoothstep(0.07, 0.11, abs(pillar_phase - 0.5)));
 		float coping_top = viaduct_y - is_pillar * 0.011;
 		float rail_mask = smoothstep(coping_top - 0.005, coping_top + 0.004, uv.y);
 
@@ -581,25 +583,25 @@ vec3 composite_trackside_motion(vec3 bg_col, vec2 uv, float travel) {
 		float wire_sag = 4.0 * wire_span * (1.0 - wire_span);
 		float wire1_y = 0.095 + wire_sag * 0.042;
 		float wire2_y = 0.132 + wire_sag * 0.048;
-		float w1 = smoothstep(0.0017, 0.0005, abs(uv.y - wire1_y));
-		float w2 = smoothstep(0.0015, 0.0005, abs(uv.y - wire2_y));
+		float w1 = (1.0 - smoothstep(0.0005, 0.0017, abs(uv.y - wire1_y)));
+		float w2 = (1.0 - smoothstep(0.0005, 0.0015, abs(uv.y - wire2_y)));
 		float wire_alpha = max(w1, w2 * 0.78) * pole_opacity * mix(0.38, 0.30, ruined_vista);
 		vec3 wire_col = vec3(0.11, 0.16, 0.25);
 		col = mix(col, wire_col, wire_alpha);
 
 		float pole_half_w = mix(0.0030, 0.0046, smoothstep(0.02, 0.48, uv.y));
-		float mast = smoothstep(pole_half_w + 0.0009, pole_half_w - 0.0005, dist_pole)
+		float mast = (1.0 - smoothstep(pole_half_w - 0.0005, pole_half_w + 0.0009, dist_pole))
 			* smoothstep(0.015, 0.035, uv.y);
 
-		float arm1 = smoothstep(0.019, 0.016, dist_pole) * smoothstep(0.0032, 0.0015, abs(uv.y - 0.095));
-		float arm2 = smoothstep(0.015, 0.012, dist_pole) * smoothstep(0.0030, 0.0014, abs(uv.y - 0.132));
+		float arm1 = (1.0 - smoothstep(0.016, 0.019, dist_pole)) * (1.0 - smoothstep(0.0015, 0.0032, abs(uv.y - 0.095)));
+		float arm2 = (1.0 - smoothstep(0.012, 0.015, dist_pole)) * (1.0 - smoothstep(0.0014, 0.0030, abs(uv.y - 0.132)));
 		float brace_y = 0.095 + dist_pole * 1.15;
-		float brace = smoothstep(0.012, 0.0095, dist_pole) * smoothstep(0.0019, 0.0008, abs(uv.y - brace_y));
+		float brace = (1.0 - smoothstep(0.0095, 0.012, dist_pole)) * (1.0 - smoothstep(0.0008, 0.0019, abs(uv.y - brace_y)));
 
 		float pole_mask = clamp(max(max(mast, arm1), max(arm2, brace * 0.85)), 0.0, 1.0);
 		if (pole_mask > 0.002) {
 			float signed_d = (cell - 0.5) * pole_spacing;
-			float sun_rim = smoothstep(0.001, -pole_half_w, signed_d) * 0.46;
+			float sun_rim = (1.0 - smoothstep(-pole_half_w, 0.001, signed_d)) * 0.46;
 			vec3 pole_base = vec3(0.10, 0.14, 0.21);
 			vec3 pole_lit  = vec3(0.30, 0.40, 0.50);
 			vec3 pole_col  = mix(pole_base, pole_lit, sun_rim);

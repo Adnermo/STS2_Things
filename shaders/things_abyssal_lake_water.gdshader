@@ -53,7 +53,7 @@ void fragment() {
         float wave = w1 * 0.58 + w2 * 0.42;
 
         // Crisp flat-brush cel/gouache value steps (zero blurry cloud noise!)
-        float dark_trough = smoothstep(0.40, 0.34, wave);
+        float dark_trough = 1.0 - smoothstep(0.34, 0.40, wave);
         float mid_ribbon = smoothstep(0.60, 0.65, wave);
         float fine_glint = smoothstep(0.76, 0.80, wave) * smoothstep(0.55, 0.72, w2);
 
@@ -69,7 +69,7 @@ void fragment() {
 
         // 3. Delicate broken lapping waterline sheen right along the wet stone quay wall (y ~ 0.562..0.573)
         float curb_dist = abs(uv.y - (lake_curb_y - 0.0045));
-        float curb_band = smoothstep(0.0085, 0.0012, curb_dist);
+        float curb_band = 1.0 - smoothstep(0.0012, 0.0085, curb_dist);
         float curb_break = smoothstep(0.46, 0.56, vnoise(vec2(uv.x * 24.0 + t * 1.1, t * 0.55)));
         float curb_wave = 0.55 + 0.45 * sin(uv.x * 38.0 - t * 3.4);
         col = mix(col, vec3(0.34, 0.57, 0.63), curb_band * curb_break * curb_wave * 0.24 * top_mask);

@@ -39,6 +39,8 @@ public sealed class ThingsNightfall : ThingsCardModel
         _triggeredForCurrentPlaySequence = false;
     }
 
+    public override bool GainsBlock => true;
+
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new BlockVar(BaseBlock, ValueProp.Move),

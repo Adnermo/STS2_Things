@@ -65,6 +65,9 @@ public sealed class ThingsScaleDownPower : ThingsPowerModel
     {
         try
         {
+            if (creature.IsMonster && creature.Monster is { CanChangeScale: false })
+                return;
+
             var combatRoom = NCombatRoom.Instance;
             combatRoom?.GetCreatureNode(creature)?.ScaleTo(target, 0.75);
         }

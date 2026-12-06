@@ -85,7 +85,7 @@ public sealed class ThingsBowlbugProgenitor : ThingsSpineMonster
         // 护巢本能：计数=20%最大HP，玩家造成未格挡伤害即计数减1，归零召唤2只并重置
         await PowerCmd.Apply<ThingsBowlbugProgenitorPower>(
             new ThrowingPlayerChoiceContext(), Creature, Creature.MaxHp * 0.2m, Creature, null);
-        // 护主：场上有盛碗虫存活时，玩家对族母伤害减半
+        // 护主：场上有盛碗虫存活时，玩家对族母攻击伤害降低 25%
         await PowerCmd.Apply<ThingsProtectTheMasterPower>(
             new ThrowingPlayerChoiceContext(), Creature, 1m, Creature, null);
     }
@@ -268,7 +268,7 @@ public sealed class ThingsBowlbugProgenitor : ThingsSpineMonster
         await CreatureCmd.TriggerAnim(Creature, "Cast", 0.5f);
         await CreatureCmd.GainBlock(Creature, 16, ValueProp.Move, null, fast: true);
         await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(),
-            CombatState.Players.Select(p => p.Creature).ToArray(), 2m, Creature, null);
+            CombatState.Players.Select(p => p.Creature).Where(c => c.IsAlive).ToArray(), 2m, Creature, null);
     }
 
     /// <summary>3. 激励：召唤1只盛碗虫 + 全体怪物+3力量 + 族母获得汲取(4)</summary>

@@ -1,0 +1,39 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NThingsSpineCreatureVisuals.cs" id="1"]
+[ext_resource type="SpineSkeletonDataResource" path="res://STS2_Things/animations/monsters/corsair_powderkeg_bot/corsair_powderkeg_bot_skel_data.tres" id="2"]
+
+[node name="CorsairPowderkegBot" type="Node2D"]
+script = ExtResource("1")
+
+[node name="Visuals" type="SpineSprite" parent="."]
+unique_name_in_owner = true
+skeleton_data_res = ExtResource("2")
+preview_skin = "default"
+preview_animation = "idle_loop"
+preview_frame = false
+scale = Vector2(1, 1)
+
+[node name="Bounds" type="Control" parent="."]
+unique_name_in_owner = true
+offset_left = -108.0
+offset_top = -224.0
+offset_right = 106.0
+offset_bottom = 4.0
+mouse_filter = 2
+
+[node name="CenterPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(10, -110)
+
+[node name="IntentPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(6, -242)
+
+[node name="OrbPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(10, -176)
+
+[node name="TalkPos" type="Marker2D" parent="."]
+unique_name_in_owner = true
+position = Vector2(-98, -156)

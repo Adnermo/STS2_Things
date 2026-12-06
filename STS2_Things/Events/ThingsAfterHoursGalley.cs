@@ -53,8 +53,11 @@ public sealed class ThingsAfterHoursGalley : ThingsEventModel
         new HealVar("EspressoHeal", EspressoHeal),
     ];
 
+    public static int ComputeStewHeal(int maxHp) =>
+        Math.Max(1, (int)Math.Round(maxHp * (StewHealPercent / 100m), MidpointRounding.AwayFromZero));
+
     public static int ComputeStewHeal(Player player) =>
-        Math.Max(1, (int)Math.Round(player.Creature.MaxHp * (StewHealPercent / 100m), MidpointRounding.AwayFromZero));
+        ComputeStewHeal(player.Creature.MaxHp);
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(static p => !p.Creature.IsDead);
@@ -116,7 +119,7 @@ public sealed class ThingsAfterHoursGalley : ThingsEventModel
             return;
 
         ((StringVar)DynamicVars["TargetPotion"]).StringValue = _targetPotion?.Title.GetFormattedText() ?? string.Empty;
-        DynamicVars["StewHeal"].BaseValue = ComputeStewHeal(EventOwner);
+        DynamicVars["StewHeal"].BaseValue = ComputeStewHeal(EventOwner.Creature.MaxHp + StewMaxHp);
     }
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -199,7 +202,9 @@ public sealed class ThingsAfterHoursGalley : ThingsEventModel
 
         Player player = EventOwner;
         await CreatureCmd.GainMaxHp(player.Creature, StewMaxHp);
-        await CreatureCmd.Heal(player.Creature, ComputeStewHeal(player));
+        int stewHeal = ComputeStewHeal(player);
+        DynamicVars["StewHeal"].BaseValue = stewHeal;
+        await CreatureCmd.Heal(player.Creature, stewHeal);
 
         if (player.Relics.OfType<ThingsStuffedStomach>().FirstOrDefault() is { } existing)
             existing.Extend();

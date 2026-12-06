@@ -369,6 +369,7 @@ internal static class ThingsConfigUiHelpers
             "depths" => Loc("THINGS_CFG_ACT_DEPTHS", "深处", "The Depths"),
             "glory" => Loc("THINGS_CFG_ACT_GLORY", "荣耀", "Glory"),
             "journey" => Loc("THINGS_CFG_ACT_JOURNEY", "征程", "The Journey"),
+            "journey_train" => Loc("THINGS_CFG_ACT_JOURNEY_TRAIN", "征程 · 列车专属", "The Journey · Railway"),
             _ => actScopeKey,
         };
     }
@@ -384,6 +385,7 @@ internal static class ThingsConfigUiHelpers
             "THINGS_CFG_ACT_DEPTHS" => Loc(key, "深处", "The Depths"),
             "THINGS_CFG_ACT_GLORY" => Loc(key, "荣耀", "Glory"),
             "THINGS_CFG_ACT_JOURNEY" => Loc(key, "征程", "The Journey"),
+            "THINGS_CFG_ACT_JOURNEY_TRAIN" => Loc(key, "征程 · 列车专属", "The Journey · Railway"),
             "THINGS_CFG_ACT_COOP_SHARED" => Loc(key, "多人共享", "Co-op Shared"),
             "THINGS_CFG_ACT_ALL_SHARED" => Loc(key, "全幕通用", "All Acts Shared"),
             "THINGS_CFG_SEC_BOSSES" => Loc(key, "Boss", "Bosses"),
@@ -394,7 +396,7 @@ internal static class ThingsConfigUiHelpers
             "THINGS_CFG_SEC_JOURNEY_WEAK" => Loc(key, "征程 · 弱敌遭遇", "Journey · Weak Encounters"),
             "THINGS_CFG_SEC_JOURNEY_REGULAR" => Loc(key, "征程 · 长廊常规遭遇", "Journey · Corridor Regular Encounters"),
             "THINGS_CFG_SEC_JOURNEY_TRAIN" => Loc(key, "征程 · 列车专属遭遇", "Journey · Railway Encounters"),
-            "THINGS_CFG_SEC_JOURNEY_ELITE" => Loc(key, "征程 · 精英遭遇", "Journey · Elite Encounters"),
+            "THINGS_CFG_SEC_JOURNEY_ELITE" => Loc(key, "征程 · 长廊精英遭遇", "The Journey · Corridor Elite Encounters"),
             "THINGS_CFG_ROLE_WEAK" => Loc(key, "弱敌", "Weak"),
             "THINGS_CFG_ROLE_REGULAR" => Loc(key, "常规", "Regular"),
             "THINGS_CFG_ROLE_ELITE" => Loc(key, "精英", "Elite"),

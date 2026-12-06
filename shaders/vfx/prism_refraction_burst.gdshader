@@ -34,7 +34,7 @@ void fragment() {
 		discard;
 	}
 
-	float ang = atan(p.y, p.x);
+	float ang = (dot(p, p) > 1e-8) ? atan(p.y, p.x) : 0.0;
 	float ease_out = 1.0 - (1.0 - progress) * (1.0 - progress);
 
 	// Rotate into impact beam frame for directional anamorphic crystal slash flare
@@ -55,9 +55,12 @@ void fragment() {
 	float oct_r = r * cos(oct_ang) / cos(PI / 8.0);
 	float ring_rad = mix(0.16, 0.76, ease_out);
 	float ring_w = mix(0.055, 0.022, progress);
-	float ring_r = exp(-pow((oct_r - (ring_rad + 0.026)) / ring_w, 2.0));
-	float ring_g = exp(-pow((oct_r - ring_rad) / ring_w, 2.0));
-	float ring_b = exp(-pow((oct_r - (ring_rad - 0.026)) / ring_w, 2.0));
+	float ring_dr = (oct_r - (ring_rad + 0.026)) / ring_w;
+	float ring_dg = (oct_r - ring_rad) / ring_w;
+	float ring_db = (oct_r - (ring_rad - 0.026)) / ring_w;
+	float ring_r = exp(-(ring_dr * ring_dr));
+	float ring_g = exp(-(ring_dg * ring_dg));
+	float ring_b = exp(-(ring_db * ring_db));
 	vec3 chroma_ring = vec3(ring_r * 1.00, ring_g * 0.88, ring_b * 1.05);
 	// Subtle petal modulation around the octagonal cathedral glass ring
 	float petal_mod = 0.70 + 0.30 * cos((ang + spin * 0.6) * 8.0);
@@ -66,7 +69,8 @@ void fragment() {
 	// 3. Secondary inner diamond refraction facet (source deflection shield / target shatter star)
 	float dia_r = abs(rp.x) + abs(rp.y);
 	float dia_rad = mix(0.14, 0.48, ease_out);
-	float dia_edge = exp(-pow((dia_r - dia_rad) / 0.024, 2.0));
+	float dia_d = (dia_r - dia_rad) / 0.024;
+	float dia_edge = exp(-(dia_d * dia_d));
 	float dia_fill = (1.0 - smoothstep(0.0, dia_rad, dia_r)) * (1.0 - smoothstep(0.0, 0.45, progress));
 
 	// 4. Directional anamorphic lens-flare cross aligned to incoming refraction angle!

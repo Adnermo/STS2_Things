@@ -242,6 +242,11 @@ public partial class DepthsProbeNode : Node
                 await DepthsExternalSimulationRegression.RunAsync(Assert);await ReleaseProbeResources();
                 GD.Print($"Depths external simulation probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
             }
+            if(OS.GetCmdlineUserArgs().Contains("--radio-jellyfish-only"))
+            {
+                await VerifyRadioJellyfishCardCounterMechanics();await ReleaseProbeResources();
+                GD.Print($"Radio Jellyfish card-counter probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
             VerifyCatalog();
             VerifyPoolsAndConfig();
             VerifyRoomsAndSaves();

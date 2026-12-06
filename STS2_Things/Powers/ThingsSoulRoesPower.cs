@@ -48,12 +48,28 @@ public sealed class ThingsSoulRoesPower : ThingsPowerModel
         if (wasRemovalPrevented || Owner != target)
             return;
 
+        if (!CombatManager.Instance.IsInProgress
+            || CombatManager.Instance.IsOverOrEnding
+            || CombatState == null
+            || !CombatState.Players.Any(static p => p.Creature.IsAlive))
+        {
+            return;
+        }
+
         var spawnCount = (int)Math.Clamp(Amount, 0m, ThingsSoulRoesEncounter.SoulRoeSlotCount);
         var spawnedSoulRoes = new List<Creature>(spawnCount);
         var spawned = 0;
         decimal intangibleStacks = CombatState.CurrentSide == CombatSide.Enemy ? 2m : 1m;
         for (var i = 0; i < ThingsSoulRoesEncounter.SoulRoeSlotCount && spawned < spawnCount; i++)
         {
+            if (!CombatManager.Instance.IsInProgress
+                || CombatManager.Instance.IsOverOrEnding
+                || CombatState == null
+                || !CombatState.Players.Any(static p => p.Creature.IsAlive))
+            {
+                break;
+            }
+
             var slotName = ThingsSoulRoesEncounter.GetSoulRoeSlotName(i);
             string? validSlot = CombatState.Encounter?.Slots.Contains(slotName) == true ? slotName : null;
 
@@ -83,7 +99,10 @@ public sealed class ThingsSoulRoesPower : ThingsPowerModel
         // Match the native InfestedPower lifecycle: add the replacements immediately so
         // combat cannot end, then reveal them after the parent's death animation without
         // blocking processing of other creatures killed by the same attack.
-        _ = TaskHelper.RunSafely(RevealAfterDeathAnimation(spawnedSoulRoes, deathAnimLength));
+        if (spawnedSoulRoes.Count > 0)
+        {
+            _ = TaskHelper.RunSafely(RevealAfterDeathAnimation(spawnedSoulRoes, deathAnimLength));
+        }
     }
 
     private static async Task RevealAfterDeathAnimation(

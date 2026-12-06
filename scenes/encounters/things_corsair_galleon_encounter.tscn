@@ -1,0 +1,49 @@
+[gd_scene format=3]
+
+[node name="Encounter" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="ship" type="Marker2D" parent="."]
+position = Vector2(1235, 488)
+
+[node name="zipline_a" type="Marker2D" parent="."]
+position = Vector2(862, 600)
+
+[node name="zipline_b" type="Marker2D" parent="."]
+position = Vector2(1768, 604)
+
+[node name="bot_1" type="Marker2D" parent="."]
+position = Vector2(1120, 818)
+
+[node name="bot_2" type="Marker2D" parent="."]
+position = Vector2(1490, 828)
+
+[node name="bot_3" type="Marker2D" parent="."]
+position = Vector2(935, 862)
+
+[node name="bot_4" type="Marker2D" parent="."]
+position = Vector2(1305, 868)
+
+[node name="bot_5" type="Marker2D" parent="."]
+position = Vector2(1665, 864)
+
+[node name="bot_6" type="Marker2D" parent="."]
+position = Vector2(1015, 756)
+
+[node name="bot_7" type="Marker2D" parent="."]
+position = Vector2(1210, 754)
+
+[node name="bot_8" type="Marker2D" parent="."]
+position = Vector2(1395, 754)
+
+[node name="bot_9" type="Marker2D" parent="."]
+position = Vector2(1595, 758)
+
+[node name="bot_10" type="Marker2D" parent="."]
+position = Vector2(1805, 845)

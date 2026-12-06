@@ -224,4 +224,71 @@ internal static class ThingsEventHelpers
             RefreshConfirmMethod?.Invoke(__instance, null);
         }
     }
+
+    /// <summary>
+    /// Vanilla <see cref="NDeckEnchantSelectScreen"/> clears <c>_selectedCards</c> on preview cancel without
+    /// refreshing <c>_confirmButton</c>. Refresh visibility after cancel so Confirm cannot stay enabled with
+    /// fewer than <c>_prefs.MinSelect</c> cards selected.
+    /// </summary>
+    [HarmonyPatch(typeof(NDeckEnchantSelectScreen), "CancelSelection")]
+    private static class DeckEnchantSelectCancelRefreshPatch
+    {
+        private static readonly MethodInfo? RefreshConfirmMethod =
+            AccessTools.Method(typeof(NDeckEnchantSelectScreen), "RefreshConfirmButtonVisibility");
+
+        [HarmonyPostfix]
+        private static void Postfix(NDeckEnchantSelectScreen __instance)
+        {
+            RefreshConfirmMethod?.Invoke(__instance, null);
+        }
+    }
+
+    /// <summary>
+    /// Defensive guard on parameterless <see cref="NDeckEnchantSelectScreen"/>.<c>PreviewSelection()</c>
+    /// (called directly and by <c>PreviewSelection(NButton)</c>) so an empty/under-selected preview can never
+    /// open and subsequently throw <see cref="InvalidOperationException"/> in <c>CancelSelection</c>.
+    /// </summary>
+    [HarmonyPatch(typeof(NDeckEnchantSelectScreen), "PreviewSelection", new Type[0])]
+    private static class DeckEnchantSelectPreviewGuardPatch
+    {
+        private static readonly FieldInfo? SelectedCardsField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_selectedCards");
+
+        private static readonly FieldInfo? PrefsField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_prefs");
+
+        private static readonly MethodInfo? RefreshConfirmMethod =
+            AccessTools.Method(typeof(NDeckEnchantSelectScreen), "RefreshConfirmButtonVisibility");
+
+        [HarmonyPrefix]
+        private static bool Prefix(NDeckEnchantSelectScreen __instance)
+        {
+            if (SelectedCardsField?.GetValue(__instance) is IReadOnlyCollection<CardModel> selectedCards
+                && PrefsField?.GetValue(__instance) is CardSelectorPrefs prefs
+                && selectedCards.Count < prefs.MinSelect)
+            {
+                RefreshConfirmMethod?.Invoke(__instance, null);
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Vanilla <see cref="NDeckTransformSelectScreen"/> clears <c>_selectedCards</c> on preview cancel without
+    /// refreshing <c>_confirmButton</c>. Refresh visibility after cancel so Confirm cannot stay falsely enabled.
+    /// </summary>
+    [HarmonyPatch(typeof(NDeckTransformSelectScreen), "CancelSelection")]
+    private static class DeckTransformSelectCancelRefreshPatch
+    {
+        private static readonly MethodInfo? RefreshConfirmMethod =
+            AccessTools.Method(typeof(NDeckTransformSelectScreen), "RefreshConfirmButtonVisibility");
+
+        [HarmonyPostfix]
+        private static void Postfix(NDeckTransformSelectScreen __instance)
+        {
+            RefreshConfirmMethod?.Invoke(__instance, null);
+        }
+    }
 }

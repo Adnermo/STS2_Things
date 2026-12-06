@@ -94,7 +94,7 @@ public sealed class ThingsJourneyActMap : ActMap
         MapPointTypeCounts? mapPointTypeCountsOverride = null)
     {
         _rng = mapRng;
-        _mapLength = Math.Max(RailwayStartRow + 5, actModel.GetNumberOfRooms(isMultiplayer) + 1);
+        _mapLength = Math.Max(RailwayStartRow + 10, actModel.GetNumberOfRooms(isMultiplayer) + 1);
         _topRow = _mapLength - 1;
         _midTreasureRow = _mapLength - 7;
         ShouldReplaceTreasureWithElites = shouldReplaceTreasureWithElites;
@@ -212,12 +212,14 @@ public sealed class ThingsJourneyActMap : ActMap
     {
         // Track 1: Wide S-Curve Sweeping Mainline (u = 0 at Row 3 -> farU in {5,6,7} -> uTop at TopRow -> Rail Boss)
         _farU = _rng.NextInt(5, 8);
-        _apexRow = Math.Clamp(_midTreasureRow + _rng.NextInt(0, 2), RailwayStartRow + 4, _topRow - 5);
+        int minApex = RailwayStartRow + 4;
+        int maxApex = Math.Max(minApex, _topRow - 5);
+        _apexRow = Math.Clamp(_midTreasureRow + _rng.NextInt(0, 2), minApex, maxApex);
 
         // Ensure farU is reachable on outbound leg using at most 2 horizontal hops on one row.
         if (_farU - 2 > _apexRow - RailwayStartRow)
         {
-            _apexRow = Math.Min(_topRow - 5, _apexRow + 1);
+            _apexRow = Math.Min(maxApex, _apexRow + 1);
             if (_farU - 2 > _apexRow - RailwayStartRow)
                 _farU = (_apexRow - RailwayStartRow) + 2;
         }

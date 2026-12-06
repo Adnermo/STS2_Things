@@ -108,7 +108,9 @@ public sealed class ThingsSiftingTonic : ThingsPotionModel
             return;
 
         NCombatRoom.Instance?.PlaySplashVfx(target, SplashTint);
-        CardSelectorPrefs prefs = new(SelectionScreenPrompt, 0, DynamicVars.Cards.IntValue);
+        var prompt = SelectionScreenPrompt;
+        DynamicVars.AddTo(prompt);
+        CardSelectorPrefs prefs = new(prompt, 0, DynamicVars.Cards.IntValue);
         List<CardModel> selected = (await CardSelectCmd.FromHand(
             choiceContext,
             targetPlayer,

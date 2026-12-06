@@ -1,5 +1,8 @@
 using System;
+using System.Reflection;
 using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Entities.UI;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 
@@ -34,8 +37,21 @@ public partial class NHangingCreatureVisuals : NThingsSpineCreatureVisuals
     private Vector2 _initialIntentPos;
     private Vector2 _initialBodyPos;
 
+    private const float MinVariantScale = 0.5f;
+    private const float MaxVariantScale = 1.6f;
+    private const float MinDynamicScale = 0.35f;
+    private const float MaxDynamicScale = 2.0f;
+
+    private static readonly FieldInfo? StateDisplayOriginalPosField =
+        AccessTools.Field(typeof(NCreatureStateDisplay), "_originalPosition");
+    private static readonly FieldInfo? StateDisplayShowHideTweenField =
+        AccessTools.Field(typeof(NCreatureStateDisplay), "_showHideTween");
+
     private Vector2 _variantScale = Vector2.One;
+    private Vector2 _dynamicScale = Vector2.One;
     private NCreature? _hostCreature;
+    private Vector2 _initialStateDisplayPos;
+    private bool _hasInitialStateDisplayPos;
     private string? _boundSlotName;
     private bool _slotHeightBound;
     private bool _bestiaryAdjusted;
@@ -77,6 +93,12 @@ public partial class NHangingCreatureVisuals : NThingsSpineCreatureVisuals
 
         if (IsBestiaryOrStandalonePreview())
             ApplyBestiaryOffset();
+        else if (_hostCreature != null && GodotObject.IsInstanceValid(_hostCreature))
+        {
+            NCreatureStateDisplay? stateDisplay = _hostCreature.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
+            if (stateDisplay != null && GodotObject.IsInstanceValid(stateDisplay))
+                AlignStateDisplayVertical(stateDisplay);
+        }
     }
 
     public override void _ExitTree()
@@ -94,20 +116,50 @@ public partial class NHangingCreatureVisuals : NThingsSpineCreatureVisuals
 
         _hostCreature ??= ResolveHostCreature();
 
-        // Guard against NCombatRoom.RandomizeEnemyScalesAndHues scaling this root Node2D:
-        // redirect variant scale strictly onto Body (%Visuals) whose Spine origin (0,0)
+        // Guard against NCombatRoom.RandomizeEnemyScalesAndHues (SetScaleAndHue) or dynamic ScaleTo
+        // tweens scaling this root Node2D: redirect onto Body (%Visuals) whose Spine origin (0,0)
         // sits at the branch tail-grip point so scaling grows downward without detaching.
-        if (Mathf.Abs(Scale.X - 1f) > 0.001f || Mathf.Abs(Scale.Y - 1f) > 0.001f)
+        // Assign absolute scale rather than multiplying into _variantScale every frame so continuous
+        // tweens (e.g. ThingsScaleUpPower / ShrinkPower) can never compound exponentially.
+        bool defaultChanged = float.IsFinite(DefaultScale) && Mathf.Abs(DefaultScale - 1f) > 0.001f;
+        bool scaleChanged = Mathf.Abs(Scale.X - 1f) > 0.001f || Mathf.Abs(Scale.Y - 1f) > 0.001f;
+        if (defaultChanged || scaleChanged)
         {
-            _variantScale = new Vector2(_variantScale.X * Scale.X, _variantScale.Y * Scale.Y);
-            Scale = Vector2.One;
-            DefaultScale = 1f;
+            if (defaultChanged)
+            {
+                float clampedDefault = Mathf.Clamp(DefaultScale, MinVariantScale, MaxVariantScale);
+                _variantScale = new Vector2(clampedDefault, clampedDefault);
+                DefaultScale = 1f;
+            }
+
+            if (scaleChanged)
+            {
+                float sx = float.IsFinite(Scale.X) ? Scale.X : 1f;
+                float sy = float.IsFinite(Scale.Y) ? Scale.Y : 1f;
+                if (defaultChanged &&
+                    Mathf.Abs(sx - _variantScale.X) <= 0.002f &&
+                    Mathf.Abs(sy - _variantScale.Y) <= 0.002f)
+                {
+                    // SetScaleAndHue sets both DefaultScale and Scale to the same variant value.
+                    _dynamicScale = Vector2.One;
+                }
+                else
+                {
+                    _dynamicScale = new Vector2(
+                        Mathf.Clamp(sx, MinDynamicScale, MaxDynamicScale),
+                        Mathf.Clamp(sy, MinDynamicScale, MaxDynamicScale));
+                }
+
+                Scale = Vector2.One;
+            }
 
             if (Body != null && GodotObject.IsInstanceValid(Body))
             {
+                float totalX = Mathf.Clamp(_variantScale.X * _dynamicScale.X, MinDynamicScale, MaxDynamicScale);
+                float totalY = Mathf.Clamp(_variantScale.Y * _dynamicScale.Y, MinDynamicScale, MaxDynamicScale);
                 Body.Scale = new Vector2(
-                    BaseSpineScale.X * _variantScale.X,
-                    BaseSpineScale.Y * _variantScale.Y);
+                    BaseSpineScale.X * totalX,
+                    BaseSpineScale.Y * totalY);
             }
 
             RefreshHostBounds();
@@ -344,7 +396,58 @@ public partial class NHangingCreatureVisuals : NThingsSpineCreatureVisuals
             _hostCreature.Hitbox != null &&
             GodotObject.IsInstanceValid(_hostCreature.Hitbox))
         {
+            AlignStateDisplayVertical(stateDisplay);
             stateDisplay.SetCreatureBounds(_hostCreature.Hitbox);
         }
+    }
+
+    private void AlignStateDisplayVertical(NCreatureStateDisplay stateDisplay)
+    {
+        if (Bounds == null || !GodotObject.IsInstanceValid(Bounds))
+            return;
+
+        if (!_hasInitialStateDisplayPos)
+        {
+            _initialStateDisplayPos = StateDisplayOriginalPosField?.GetValue(stateDisplay) is Vector2 orig
+                ? orig
+                : stateDisplay.Position;
+            _hasInitialStateDisplayPos = true;
+        }
+
+        Vector2 targetPos = new(_initialStateDisplayPos.X, _initialStateDisplayPos.Y + Bounds.OffsetBottom);
+        Vector2 prevOrig = StateDisplayOriginalPosField?.GetValue(stateDisplay) is Vector2 curOrig
+            ? curOrig
+            : stateDisplay.Position;
+
+        bool fadeTweenRunning = StateDisplayShowHideTweenField?.GetValue(stateDisplay) is Tween tween &&
+            GodotObject.IsInstanceValid(tween) &&
+            tween.IsRunning();
+
+        if (fadeTweenRunning)
+        {
+            // Ignore sub-4px frame-1 branch sway so the initial AnimateIn fade-in isn't needlessly restarted.
+            if (Mathf.Abs(prevOrig.Y - targetPos.Y) < 4f && Mathf.Abs(prevOrig.X - targetPos.X) < 1f)
+                return;
+
+            ApplyStateDisplayPosition(stateDisplay, targetPos);
+            bool atCombatStart = NCombatRoom.Instance != null &&
+                Time.GetTicksMsec() - NCombatRoom.Instance.CreatedMsec < 1000;
+            stateDisplay.AnimateIn(atCombatStart
+                ? HealthBarAnimMode.SpawnedAtCombatStart
+                : HealthBarAnimMode.SpawnedDuringCombat);
+            return;
+        }
+
+        ApplyStateDisplayPosition(stateDisplay, targetPos);
+    }
+
+    private static void ApplyStateDisplayPosition(NCreatureStateDisplay stateDisplay, Vector2 targetPos)
+    {
+#if STS2_V113_1
+        stateDisplay.Reposition(targetPos);
+#else
+        stateDisplay.Position = targetPos;
+        StateDisplayOriginalPosField?.SetValue(stateDisplay, targetPos);
+#endif
     }
 }

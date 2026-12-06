@@ -140,7 +140,7 @@ public sealed class ThingsScalesOfVanity : ThingsEventModel
 
         if (removeTarget > 0)
         {
-            var prefs = new CardSelectorPrefs(CardSelectorPrefs.RemoveSelectionPrompt, removeTarget)
+            var prefs = new CardSelectorPrefs(CardSelectorPrefs.RemoveSelectionPrompt, 1, removeTarget)
             {
                 Cancelable = true,
                 RequireManualConfirmation = true,

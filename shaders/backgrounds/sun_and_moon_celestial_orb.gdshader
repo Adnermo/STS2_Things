@@ -16,8 +16,8 @@ uniform sampler2D sun_tex : hint_default_black, repeat_enable, filter_linear_mip
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
 
-uniform float time_sec = -1.0;
-uniform float travel_offset = 0.0;
+uniform highp float time_sec = -1.0;
+uniform highp float travel_offset = 0.0;
 uniform float motion_direction = 1.0;
 
 uniform float sea_horizon_y : hint_range(0.16, 0.36) = 0.295;
@@ -67,6 +67,10 @@ uniform float viaduct_strength : hint_range(0.0, 1.0) = 0.82;
 
 const float PI_VAL = 3.14159265359;
 const float TAU_VAL = 6.28318530718;
+
+float safe_atan(float y, float x) {
+	return (max(abs(x), abs(y)) > 0.0001) ? atan(y, x) : 0.0;
+}
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -133,7 +137,7 @@ vec4 eval_diamond_ring(vec2 p, float rn, float ang, vec2 dir, float intensity, f
 	float spike_d = (exp(-abs(dp2.y) * 102.0) * exp(-abs(dp2.x) * 3.5)
 		+ exp(-abs(dp2.x) * 102.0) * exp(-abs(dp2.y) * 3.5)) * 0.38;
 
-	float spikes = (spike_h + spike_v + spike_d) * smoothstep(2.45, 0.0, jd);
+	float spikes = (spike_h + spike_v + spike_d) * (1.0 - smoothstep(0.0, 2.45, jd));
 	float raw_e = (jewel_core + spikes * 1.20 + beads * 1.25 + ring_band * 0.58) * intensity;
 	// Soft highlight shoulder prevents flat clipping or muddy washout around the diamond jewel
 	float total_e = raw_e / (1.0 + raw_e * 0.34);
@@ -154,8 +158,8 @@ void fragment() {
 		}
 	}
 
-	float t = (time_sec >= 0.0 ? time_sec : TIME);
-	float travel = travel_offset * motion_direction;
+	highp float t = (time_sec >= 0.0 ? time_sec : TIME);
+	highp float travel = travel_offset * motion_direction;
 	float rise = clamp(moon_rise_progress, 0.0, 1.0);
 	float lum = clamp(moon_luminance, 0.5, 3.4);
 	float blood = clamp(blood_moon_mix, 0.0, 1.0);
@@ -177,7 +181,13 @@ void fragment() {
 
 	float day_settle = smoothstep(0.0, 0.85, max(dawn_progress, day)) * 0.022;
 	float eff_horizon = sea_horizon_y + day_settle - tide_level * 0.012 * (1.0 - day * (1.0 - ecl)) - tide_surge_lift * 0.036;
-	float wave_line = eff_horizon + sin(UV.x * 26.0 + travel * 2.4 - t * 1.5) * (0.0014 + 0.0030 * max(0.0, tide_surge_lift));
+	float surge_p = max(0.0, tide_surge_lift);
+	// Exact match to sun_and_moon_sea_backdrop.gdshader split_y so zero hairline slit appears beneath the celestial disk!
+	highp float we_p1 = mod(travel * 2.4 - t * 1.5, TAU_VAL);
+	highp float we_p2 = mod(-travel * 1.4 - t * 2.2, TAU_VAL);
+	float wave_line = eff_horizon
+		+ sin(UV.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
+		+ sin(UV.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
 
 	vec2 aspect = vec2(2.133333, 1.0);
 
@@ -204,7 +214,7 @@ void fragment() {
 		n_tilt.z = y_roll * 0.07846 + pz_raw * 0.99692;
 		n_tilt = normalize(n_tilt);
 
-		float lon = atan(n_tilt.x, n_tilt.z);
+		float lon = safe_atan(n_tilt.x, n_tilt.z);
 		lat = asin(clamp(-n_tilt.y, -1.0, 1.0));
 		u_wrap = fract(lon / TAU_VAL + 0.5 + moon_spin);
 		v_coord = clamp(0.5 - lat / PI_VAL, 0.008, 0.992);
@@ -239,7 +249,7 @@ void fragment() {
 		sn_tilt.z = sy_roll * 0.06105 + spz_raw * 0.99813;
 		sn_tilt = normalize(sn_tilt);
 
-		float slon = atan(sn_tilt.x, sn_tilt.z);
+		float slon = safe_atan(sn_tilt.x, sn_tilt.z);
 		float slat = asin(clamp(-sn_tilt.y, -1.0, 1.0));
 		su_wrap = fract(slon / TAU_VAL + 0.5 + sun_spin);
 		sv_coord = clamp(0.5 - slat / PI_VAL, 0.008, 0.992);
@@ -272,7 +282,7 @@ void fragment() {
 	vec3 out_rgb = vec3(0.0);
 	float out_alpha = 0.0;
 
-	float above_water = smoothstep(wave_line + 0.004, wave_line - 0.005, UV.y);
+	float above_water = (1.0 - smoothstep(wave_line - 0.0040, wave_line + 0.0045, UV.y));
 
 	// Opaque Moon interior occlusion check: skip all expensive behind-Moon Sun & corona noise!
 	bool moon_occludes_sun = (rise > 0.002 && rn < 0.968 && above_water > 0.998);
@@ -282,7 +292,7 @@ void fragment() {
 	//         (Drawn FIRST so the Moon physically passes IN FRONT of the Sun!)
 	// =========================================================================
 	if (srise > 0.002 && above_water > 0.002 && !moon_occludes_sun) {
-		float sang = atan(srel.y, srel.x);
+		float sang = safe_atan(srel.y, srel.x);
 		float day_corona_keep = 1.0 - ecl * 0.94;
 
 		// 1) Delicate Seamless Coronal Flame Tongues, 22° Astronomical Solar Halo + Sundogs, & Volumetric God-Rays
@@ -300,7 +310,7 @@ void fragment() {
 			float cn2 = ang_noise(sang - t * 0.22 + 1.7, 9.5, -t * 0.65);
 			float corona_wisp = cn1 * 0.62 + cn2 * 0.38;
 			float flame_ext = 1.01 + (0.095 + 0.065 * zenith_b + 0.055 * scorch + 0.16 * flare_i) * pow(corona_wisp, 1.35);
-			corona_tongues = smoothstep(flame_ext + 0.075, 0.975, srn) * smoothstep(0.92, 1.01, srn) * (0.42 + 0.58 * corona_wisp) * day_corona_keep;
+			corona_tongues = (1.0 - smoothstep(0.975, flame_ext + 0.075, srn)) * smoothstep(0.92, 1.01, srn) * (0.42 + 0.58 * corona_wisp) * day_corona_keep;
 		}
 
 		// Astrophysical Magnetic Solar Prominence Loops & Coronal Eruption Jets (NO concentric rings during Eclipse!)
@@ -324,7 +334,7 @@ void fragment() {
 			prom_arch = (loops + jets * (0.72 + 0.35 * fhit + 0.42 * ecl) + hit_ring) * flare_i;
 		}
 
-		float sun_inner_halo = exp(-max(srn - 0.96, 0.0) * mix(3.4, 2.25, max(zenith_b, flare_i * 0.55))) * smoothstep(2.65, 0.90, srn) * day_corona_keep;
+		float sun_inner_halo = exp(-max(srn - 0.96, 0.0) * mix(3.4, 2.25, max(zenith_b, flare_i * 0.55))) * (1.0 - smoothstep(0.90, 2.65, srn)) * day_corona_keep;
 		float sun_rim_flare = exp(-abs(srn - 1.00) * 20.0) * (0.62 + 0.38 * max(zenith_b, flare_i * 0.85)) * day_corona_keep;
 
 		float sflare_ring = 0.0;
@@ -369,7 +379,7 @@ void fragment() {
 		}
 		if (strike_pulse > 0.005 && ecl < 0.85) {
 			float sr = 1.04 + (1.0 - strike_pulse) * 1.18;
-			sun_shock = (exp(-abs(srn - sr) * 34.0) * 1.05 + exp(-max(sr - srn, 0.0) * 14.0) * smoothstep(sr + 0.02, sr - 0.02, srn) * 0.25) * strike_pulse * (1.0 - ecl);
+			sun_shock = (exp(-abs(srn - sr) * 34.0) * 1.05 + exp(-max(sr - srn, 0.0) * 14.0) * (1.0 - smoothstep(sr - 0.02, sr + 0.02, srn)) * 0.25) * strike_pulse * (1.0 - ecl);
 		}
 
 		float shalo_a = clamp(
@@ -414,7 +424,7 @@ void fragment() {
 			// Tapered feathery equatorial helmet streamers scaling majestically with syzygy_level & diamond surge
 			float eq_reach = mix(1.92, 3.05, clamp(syz + dring * 0.18 + strike_pulse * 0.15, 0.0, 1.0)) * (0.46 + 0.54 * eq_shape);
 			float streamer_env = exp(-r_out / max(eq_reach - 0.92, 0.24) * 2.15)
-				* smoothstep(eq_reach + 0.44, 0.98, srn) * smoothstep(0.95, 1.012, srn);
+				* (1.0 - smoothstep(0.98, eq_reach + 0.44, srn)) * smoothstep(0.95, 1.012, srn);
 			float helmet_streamers = streamer_env * (silky_rays * 0.80 + fine_threads * 0.56)
 				* (0.18 + 0.82 * eq_shape) * (0.78 + 0.46 * syz + 0.24 * dring * strike_pulse);
 
@@ -432,7 +442,7 @@ void fragment() {
 
 			// Seamless incandescent pearlescent inner K-corona (soft exponential bloom straight off the black Moon limb — NO hard hoop!)
 			float inner_k_corona = exp(-r_out * mix(16.0, 10.5, syz)) * smoothstep(0.972, 1.004, srn) * (1.02 + 0.28 * syz + 0.22 * dring);
-			float inner_pearl = exp(-r_out * mix(4.6, 3.1, syz)) * smoothstep(2.50, 0.96, srn) * (0.48 + 0.28 * syz + 0.18 * dring);
+			float inner_pearl = exp(-r_out * mix(4.6, 3.1, syz)) * (1.0 - smoothstep(0.96, 2.50, srn)) * (0.48 + 0.28 * syz + 0.18 * dring);
 
 			// Whisper-thin, restrained asymmetrical solar prominence wisps hugging ONLY 3 tiny spots (early-culled past r_out > 0.11!)
 			float h_prom = 0.0;
@@ -444,7 +454,7 @@ void fragment() {
 				p_turb = ang_noise(sang + t * 0.12, 18.0, 2.4) * 0.58 + ang_noise(sang - t * 0.18, 36.0, 6.1 + r_out * 8.0) * 0.42;
 				float p_cluster = clamp(pa1 * 0.72 + pa2 * 0.68 + pa3 * 0.55, 0.0, 0.85);
 				float p_reach = 0.008 + (0.026 + 0.010 * syz) * p_cluster * (0.45 + 0.75 * p_turb);
-				float p_flame = smoothstep(p_reach + 0.014, 0.002, r_out) * smoothstep(0.990, 1.003, srn);
+				float p_flame = (1.0 - smoothstep(0.002, p_reach + 0.014, r_out)) * smoothstep(0.990, 1.003, srn);
 				h_prom = clamp(p_flame * p_cluster * (0.50 + 0.50 * p_turb) * 0.58, 0.0, 0.52);
 			}
 
@@ -461,7 +471,7 @@ void fragment() {
 				melt_flare = exp(-r_out * mix(5.4, 3.1, m_turb)) * smoothstep(0.975, 1.012, srn)
 					* smoothstep(0.28, 0.84, m_turb) * emelt * 0.88;
 
-				float rise_bias = 0.58 + 0.42 * smoothstep(0.65, -0.85, sin(sang));
+				float rise_bias = 0.58 + 0.42 * (1.0 - smoothstep(-0.85, 0.65, sin(sang)));
 				float wisp_n = m_n2 * 0.62 + ang_noise(sang + r_out * 0.45, 34.0, t * 0.9) * 0.38;
 				float wisp_strands = pow(max(smoothstep(0.46, 0.88, wisp_n), 0.0001), 1.6);
 				melt_wisps = wisp_strands * exp(-r_out * 2.60) * smoothstep(0.985, 1.03, srn) * rise_bias * emelt * 0.84;
@@ -469,7 +479,7 @@ void fragment() {
 				vec2 spark_p = sp * 13.0 + vec2(sin(t * 0.8 + sp.y * 2.0) * 0.4, t * 1.45);
 				float sp_cell = hash21(floor(spark_p));
 				vec2 sp_f = fract(spark_p) - 0.5;
-				float sp_dot = smoothstep(0.14, 0.0, length(sp_f)) * smoothstep(0.86, 0.98, sp_cell);
+				float sp_dot = (1.0 - smoothstep(0.0, 0.14, length(sp_f))) * smoothstep(0.86, 0.98, sp_cell);
 				melt_sparks = sp_dot * smoothstep(1.01, 1.08, srn) * exp(-max(srn - 1.05, 0.0) * 2.4) * emelt * 0.95;
 			}
 			float melt_total = melt_flare * 0.78 + melt_wisps * 0.72 + melt_sparks * 0.90;
@@ -512,7 +522,7 @@ void fragment() {
 
 		// 2) TRUE 3D SELF-LUMINOUS VOLUMETRIC SOLAR PHOTOSPHERE
 		if (srn < 1.02) {
-			float sdisc_mask = smoothstep(1.005, 0.976, srn) * above_water;
+			float sdisc_mask = (1.0 - smoothstep(0.976, 1.005, srn)) * above_water;
 			if (sdisc_mask > 0.002) {
 				float drift_u = sin(sv_coord * 13.0 + t * 1.05) * 0.0040;
 				float drift_v = cos(su_wrap * 16.0 - t * 0.80) * 0.0030;
@@ -614,7 +624,7 @@ void fragment() {
 	//         faint cold slate-violet earthshine relief + inner diffraction rim in Eclipse!
 	// =========================================================================
 	if (rise > 0.002 && above_water > 0.002) {
-		float ang = atan(rel.y, rel.x);
+		float ang = safe_atan(rel.y, rel.x);
 
 		// Phase 1 lunar atmospheric halo (attenuates cleanly as Moon overlaps the bright Sun)
 		float front_halo_keep = 1.0 - halo_fade;
@@ -625,7 +635,7 @@ void fragment() {
 			vec3 corona_col = mix(mix(silver_corona, frost_corona, frost * 0.82), blood_corona, blood);
 
 			float halo_decay = mix(3.3, 1.90, blood);
-			float inner_halo = exp(-max(rn - 0.93, 0.0) * halo_decay) * smoothstep(2.45, 0.85, rn);
+			float inner_halo = exp(-max(rn - 0.93, 0.0) * halo_decay) * (1.0 - smoothstep(0.85, 2.45, rn));
 			float rim_flare = exp(-abs(rn - 1.00) * 16.5) * (0.34 + 0.66 * blood);
 
 			float grav_ring = 0.0;
@@ -670,7 +680,7 @@ void fragment() {
 
 		// Opaque 3D Lunar Sphere (occludes Sun cleanly when in front!)
 		if (rn < 1.02) {
-			float disc_mask = smoothstep(1.006, 0.974, rn) * above_water;
+			float disc_mask = (1.0 - smoothstep(0.974, 1.006, rn)) * above_water;
 			if (disc_mask > 0.002) {
 				vec4 m_center = sample_moon_seamless(vec2(u_wrap, v_coord), grad_x, grad_y);
 				vec3 albedo = m_center.rgb;
@@ -857,13 +867,13 @@ void fragment() {
 	float active_rise = max(rise, srise);
 	float active_lum = mix(lum, slum, w_sun);
 	float warm_tint = clamp(max(dawn_progress * 0.7, day), 0.0, 1.0) * (1.0 - ecl);
-	float sun_behind_pole = srise * smoothstep(1.38, 0.85, srn) * (1.0 - ecl * 0.65);
-	float ecl_behind_pole = ecl * smoothstep(1.68, 0.90, rn);
+	float sun_behind_pole = srise * (1.0 - smoothstep(0.85, 1.38, srn)) * (1.0 - ecl * 0.65);
+	float ecl_behind_pole = ecl * (1.0 - smoothstep(0.90, 1.68, rn));
 
 	if (viaduct_strength > 0.01 && UV.y > viaduct_y - 0.032) {
 		float vx = UV.x + travel * 1.05;
 		float pillar_phase = fract(vx / 0.145);
-		float is_pillar = smoothstep(0.11, 0.07, abs(pillar_phase - 0.5));
+		float is_pillar = (1.0 - smoothstep(0.07, 0.11, abs(pillar_phase - 0.5)));
 		float coping_top = viaduct_y - is_pillar * 0.011;
 		float rail_mask = smoothstep(coping_top - 0.005, coping_top + 0.004, UV.y);
 		if (rail_mask > 0.002) {
@@ -892,8 +902,8 @@ void fragment() {
 		float wire_sag = 4.0 * wire_span * (1.0 - wire_span);
 		float wire1_y = 0.095 + wire_sag * 0.042;
 		float wire2_y = 0.132 + wire_sag * 0.048;
-		float w1 = smoothstep(0.0026, 0.0007, abs(UV.y - wire1_y));
-		float w2 = smoothstep(0.0022, 0.0006, abs(UV.y - wire2_y));
+		float w1 = (1.0 - smoothstep(0.0007, 0.0026, abs(UV.y - wire1_y)));
+		float w2 = (1.0 - smoothstep(0.0006, 0.0022, abs(UV.y - wire2_y)));
 		float wire_a = max(w1, w2 * 0.82) * pole_opacity * 0.64;
 		if (wire_a > 0.002) {
 			vec3 wire_col = mix(mix(vec3(0.07, 0.10, 0.16), vec3(0.18, 0.05, 0.06), blood), vec3(0.16, 0.10, 0.07), warm_tint);
@@ -905,14 +915,14 @@ void fragment() {
 		}
 
 		float pole_half_w = mix(0.0044, 0.0072, smoothstep(0.02, 0.48, UV.y));
-		float mast = smoothstep(pole_half_w + 0.0016, pole_half_w - 0.0008, dist_pole) * smoothstep(0.015, 0.035, UV.y);
-		float arm1 = smoothstep(0.024, 0.019, dist_pole) * smoothstep(0.0052, 0.0022, abs(UV.y - 0.095));
-		float arm2 = smoothstep(0.019, 0.015, dist_pole) * smoothstep(0.0046, 0.0020, abs(UV.y - 0.132));
-		float brace = smoothstep(0.015, 0.012, dist_pole) * smoothstep(0.0030, 0.0011, abs(UV.y - (0.095 + dist_pole * 1.15)));
+		float mast = (1.0 - smoothstep(pole_half_w - 0.0008, pole_half_w + 0.0016, dist_pole)) * smoothstep(0.015, 0.035, UV.y);
+		float arm1 = (1.0 - smoothstep(0.019, 0.024, dist_pole)) * (1.0 - smoothstep(0.0022, 0.0052, abs(UV.y - 0.095)));
+		float arm2 = (1.0 - smoothstep(0.015, 0.019, dist_pole)) * (1.0 - smoothstep(0.0020, 0.0046, abs(UV.y - 0.132)));
+		float brace = (1.0 - smoothstep(0.012, 0.015, dist_pole)) * (1.0 - smoothstep(0.0011, 0.0030, abs(UV.y - (0.095 + dist_pole * 1.15))));
 		float pole_mask = clamp(max(max(mast, arm1), max(arm2, brace * 0.85)), 0.0, 1.0);
 		if (pole_mask > 0.002) {
 			float signed_d = (cell - 0.5) * pole_spacing;
-			float rim = smoothstep(0.001, -pole_half_w, signed_d * sign(UV.x - active_center.x + 0.0001)) * 0.62;
+			float rim = (1.0 - smoothstep(-pole_half_w, 0.001, signed_d * sign(UV.x - active_center.x + 0.0001))) * 0.62;
 			float edge_wrap = smoothstep(pole_half_w * 0.35, pole_half_w * 1.05, dist_pole) * max(sun_behind_pole, ecl_behind_pole * 0.88);
 			vec3 pole_dark = mix(mix(vec3(0.06, 0.09, 0.14), vec3(0.14, 0.03, 0.04), blood), vec3(0.11, 0.075, 0.06), warm_tint);
 			vec3 pole_lit  = mix(mix(vec3(0.32, 0.44, 0.62), vec3(0.86, 0.24, 0.14), blood), vec3(1.00, 0.84, 0.44), warm_tint) * clamp(active_lum * 0.88, 0.75, 1.45);

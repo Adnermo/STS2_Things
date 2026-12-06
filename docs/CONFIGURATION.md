@@ -1,10 +1,41 @@
-# STS2_Things 配置说明
+# STS2_Things 配置说明（`v3.0.0`）
 
-本模组的背景音乐、遭遇战、事件、商人猜拳与涅奥起始遗物都可以独立开关，
-并可调整六个 Boss 和灵魂鱼子团精英的出现权重、筛选本模组 Boss。配置保存在
-`user://mod_configs/STS2_Things.cfg`（JSON；真实游戏环境下通常在
-`%APPDATA%\SlayTheSpire2\mod_configs\STS2_Things.cfg`），
-首次启动自动生成，损坏时自动备份并回退默认值。
+本模组提供原生四页签可视化配置界面（**常规 / 遭遇 / 遗物与药水 / 事件**），配置统一保存在
+`user://mod_configs/STS2_Things.cfg`（JSON 字符串键值，Schema `v4`；Windows 下通常位于
+`%APPDATA%\SlayTheSpire2\mod_configs\STS2_Things.cfg`），首次启动自动生成，读取遇到瞬时 IO/权限异常时不覆写磁盘，JSON 损坏时自动备份并回退默认值。
+
+> **当前规模（`v3.0.0`，共 381 项配置键，379 项随房主联机同步 + 2 项仅本地设置）**：
+> 系统与章节开关 `12` 项 · Boss `10` 位（启用/强制/权重 `0–1000`/数值 `50–300%`）· 非 Boss 遭遇 `44` 组（启用/权重/数值，含列车 6 组加权抽取）· 事件 `81` 个（启用/权重，征程长廊 `18` 与列车专属 `9` 分组展示）· 职业牌 `5` 张（+总开关）· 药水 `25` 瓶（+总开关）· 涅奥起始遗物 `3` 件。
+
+## 四套入口（共用同一原生配置页与同一文件）
+
+| 入口 | 条件 | 说明 |
+|---|---|---|
+| **原版设置 → 模组设置（推荐）** | 无需任何前置 | 原生嵌入 `NSettingsScreen` 常规页，直接打开 `NThingsSettingsSubmenu` 四页签可视化面板 |
+| **BaseLib 模组设置** | 已安装 BaseLib | 由可选桥 `STS2_Things.BaseLibBridge.dll` 提供启动器卡片并跳转至同一原生面板 |
+| **RitsuLib 设置页** | 已安装 RitsuLib | 经零依赖 `AssemblyMetadata` 互操作提供启动器按钮并跳转至同一原生面板 |
+| **手动编辑文件** | 无需配置库 | 退出游戏后编辑 `STS2_Things.cfg`，下次启动加载 |
+
+### 常规页系统与章节开关（Tab 0）
+
+| 键 | 默认 | 联机同步 | 说明 |
+|---|---|---|---|
+| `FeatureCustomBgmEnabled` | `true` | 是（局内可实时切换） | 启用模组自定义 Boss/章节音乐；关闭恢复原版音乐，保留战斗音效 |
+| `ActDepthsEnabled` | `true` | 是 | 启用第二幕「深处」；关闭后不再随机进入并自动关闭 `FeatureGuaranteedDepthsEnabled` 与防连歪保底（不影响既有存档） |
+| `FeatureGuaranteedDepthsEnabled` | `false` | 是 | 第二幕固定为「深处」（自动启用 `ActDepthsEnabled`，保留原版 RNG 消费顺序） |
+| `ActJourneyEnabled` | `true` | 是 | 启用第三幕「征程」；关闭后不再随机进入并自动关闭 `FeatureGuaranteedJourneyEnabled`（不影响既有存档） |
+| `FeatureGuaranteedJourneyEnabled` | `false` | 是 | 第三幕固定为「征程」（自动启用 `ActJourneyEnabled`，保留原版 RNG 消费顺序） |
+| `BossOnlyModBosses` | `false` | 是 | 对应地图仅从已启用的本模组 Boss 中抽取（无可用项时回退原版池） |
+| `FeatureMerchantBargainEnabled` | `true` | 是 | 商人猜拳讨价还价 |
+| `FeatureCrossroadsEnabled` | `true` | 是 | 地图金币横路（每幕最多 3 条 50/75/100g 付费同层捷径；新开局生效，既有存档保留账本） |
+| `FeatureJourneyCombatPropsEnabled` | `true` | 是 | 第三幕「征程」战场可破坏背景物件与地面拾取物 |
+| `FeatureDefensiveEngineGuardsEnabled` | `true` | 是 | 防御性 UI 与生命周期防崩保护 |
+| `FeatureMobileModeEnabled` | `false` | 否（仅本地） | 手机模式触屏适配（独立调参按钮、长按提示、小游戏触屏键） |
+| `FeatureLowPerfModeEnabled` | `false` | 否（仅本地，局内可实时切换） | 第三幕「征程」低性能模式：切换轻量着色器、降低燃蚀牌离屏分辨率（保留真实镂空洞）、延迟挂载/加载想象之兽舞台与贴图、按比例缩减环境粒子；Android/移动 GPU 自动启用 |
+
+> 下方历史 v1.x 详细键值说明供参考；完整单一来源请以 `STS2_Things/Config/ThingsModConfig.cs` 与 `ThingsSettingsCatalog.cs` 为准。
+
+---
 
 ## 三套配置入口（同一份文件）
 

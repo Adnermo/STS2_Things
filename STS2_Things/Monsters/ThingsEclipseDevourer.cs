@@ -28,11 +28,11 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 衔日食影兽 (Eclipse Devourer) — Act 3 Elite for the "Journey" (征程) arched corridor.
 /// Deterministic 5-turn Solar Eclipse cycle:
-///   T1 SOLAR_PECK_ONE_MOVE  (Charging 1.5x vuln, 0->1 [38% Dusk], 14/16 dmg, 14/18 Block)
-///   T2 SOLAR_PECK_TWO_MOVE  (Charging 1.5x vuln, 1->2 [74% Crimson], 16/18 dmg, 16/20 Block)
-///   T3 ECLIPSE_DESCENT_MOVE (12/14 dmg BEFORE Str, then 2->3 [100% Total Eclipse], 18/22 Block, +5/6 Str, TotalEclipse 5/6)
-///   T4 ECLIPSE_REND_MOVE    (Total Eclipse T1: 11x2 / 13x2 [32/38 with Str], 14/18 Block)
-///   T5 SOLAR_EXHALE_MOVE    (Total Eclipse T2: 22/25 [27/31 with Str], strips TotalEclipse &amp; Eclipse Str, resets 3->0 Daylight!)
+///   T1 SOLAR_PECK_ONE_MOVE  (Charging 1.5x vuln, 0->1 [38% Dusk], 16/18 dmg, 12/15 Block)
+///   T2 SOLAR_PECK_TWO_MOVE  (Charging 1.5x vuln, 1->2 [74% Crimson], 17/20 dmg, 14/17 Block)
+///   T3 ECLIPSE_DESCENT_MOVE (13/16 dmg BEFORE Str, then 2->3 [100% Total Eclipse], 15/19 Block, +4/5 Str, TotalEclipse 4/5)
+///   T4 ECLIPSE_REND_MOVE    (Total Eclipse T1: 11x2 / 13x2 [30/36 with Str], 12/15 Block)
+///   T5 SOLAR_EXHALE_MOVE    (Total Eclipse T2: 24/28 [28/33 with Str], strips TotalEclipse &amp; Eclipse Str, resets 3->0 Daylight!)
 /// Breaking Block during Charging never interrupts the eclipse.
 /// </summary>
 public sealed class ThingsEclipseDevourer : ThingsSpineMonster
@@ -76,42 +76,42 @@ public sealed class ThingsEclipseDevourer : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Magic;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 315, 295);
+        AscensionLevel.ToughEnemies, 314, 290);
 
     public override int MaxInitialHp => MinInitialHp;
 
     private int SolarPeckOneDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 14);
-
-    private int SolarPeckOneBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 18, 14);
-
-    private int SolarPeckTwoDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 18, 16);
 
+    private int SolarPeckOneBlock => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 15, 12);
+
+    private int SolarPeckTwoDamage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 20, 17);
+
     private int SolarPeckTwoBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16);
+        AscensionLevel.ToughEnemies, 17, 14);
 
     private int EclipseDescentDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12);
+        AscensionLevel.DeadlyEnemies, 16, 13);
 
     private int EclipseDescentBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 22, 18);
+        AscensionLevel.ToughEnemies, 19, 15);
 
     private int EclipseStrengthGain => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 6, 5);
+        AscensionLevel.DeadlyEnemies, 5, 4);
 
     private int TotalEclipseCoronaBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 6, 5);
+        AscensionLevel.ToughEnemies, 5, 4);
 
     private int EclipseRendDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 13, 11);
 
     private int EclipseRendBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 18, 14);
+        AscensionLevel.ToughEnemies, 15, 12);
 
     private int SolarExhaleDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 25, 22);
+        AscensionLevel.DeadlyEnemies, 28, 24);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

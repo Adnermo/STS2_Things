@@ -81,6 +81,7 @@ public sealed class ThingsNightwatchPower : ThingsPowerModel
         HoverTipFactory.FromPower<StrengthPower>(),
         HoverTipFactory.FromPower<VulnerablePower>(),
         HoverTipFactory.FromPower<WeakPower>(),
+        HoverTipFactory.Static(StaticHoverTip.Stun),
     ];
 
     protected override string SmartDescriptionLocKey

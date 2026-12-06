@@ -2,8 +2,8 @@
 
 本交付归档彻底跳脱「付钱 / 强化 / 附魔」传统模板、优先填补 **蔓生林（`Overgrowth`）、暗港（`Underdocks`）、虫巢（`Hive`）与全幕通用池** 的 **4 项高辨识度机制事件**，覆盖地图连线拓扑改写、程序化唯一解逻辑推理、联机秘密同时盲选囚徒困境与残血/增益异色战斗，完成 `v114.0`/`v111.1` 双版本零警告构建、Godot 4.5.1 PCK 导出、**3,953** 项行为探针与 **7 张实机 1080p 渲染验收**。
 
-> [!WARNING]
-> **插画待补项说明（1 / 4）**：《潮汐走私暗道》《三只说谎的乌鸦》《沉默分饼桌》三幅均已使用内置 `image-generator` 完成专属原版无黑线水粉成品（UI 区渗入全员 `0.0%`）；第 4 幅《鹬蚌相争》（`images/events/things_bitter_quarrel.png`）在生图时触发了内置模型 `HTTP 429 RESOURCE_EXHAUSTED` 配额上限（冷却约 `2h`），**当前暂以 `dense_vegetation_vp16x9.png` 打包的临时占位图防止缺图报错**（已在 `manifest.json` 标记 `TEMP_PLACEHOLDER_PENDING_IMAGE_GEN_429`）。配额恢复后补生 1 张 `things_bitter_quarrel_v1*.jpg` 并执行 `python source_assets/events_non_template_batch_20261204/pack_assets.py` 即可无缝替换。
+> [!NOTE]
+> **2026-12-05 补绘与文风对齐更新**：第 4 幅 **`#11《鹬蚌相争》`**（`images/events/things_bitter_quarrel.png`）已正式替换为 `image-generator` 生成的专属原版无黑线水粉成品（`FINAL_BESPOKE`，母版 `things_bitter_quarrel_v1_1796405182836.jpg`，`cx=28.47%`、`xr=46.89%`、`FullSol=85.93%`、`16:9Act=22.10%`、`ui_leak=0.0%`），四幅插画现已 **4/4 全员正式成品**；同时 4 项事件文案已随 [六大独特机制事件交付](unique-events-batch-20261205.md) 统一对齐 `v0.114.0` 原版文风并重渲染 1080p 验收。
 
 ---
 
@@ -40,9 +40,9 @@
 ![沉默分饼桌 · 3 人同步揭晓页（铁甲战士独吞 vs 静默猎手/故障机器人共享）](../previews/events_non_template_batch_20261204/silent-banquet-reveal-zhs.png)
 ````
 
-### 2.3 #11《鹬蚌相争》（⚠️ 当前使用临时占位图，待 `image-generator` 429 冷却后补绘）
+### 2.3 #11《鹬蚌相争》（✅ 已补绘正式专属水粉成品并对齐原版文风）
 
-![鹬蚌相争 · 初始页（文案与三选项排版已验收，左侧插画暂为临时占位图）](../previews/events_non_template_batch_20261204/bitter-quarrel-initial-zhs.png)
+![鹬蚌相争 · 初始页（正式专属水粉成品，三选项与双语文风已实机验收）](../previews/events_non_template_batch_20261204/bitter-quarrel-initial-zhs.png)
 
 ---
 
@@ -55,7 +55,7 @@
 | `things_tidal_smuggler_tunnel.png` | **正式专属成品** | `30.81%` | `46.42%` | `89.19%` | `17.32%` | **`0.0%`** |
 | `things_three_lying_crows.png` | **正式专属成品** | `29.23%` | `46.93%` | `86.10%` | `22.27%` | **`0.0%`** |
 | `things_silent_banquet.png` | **正式专属成品** | `30.81%` | `46.66%` | `87.27%` | `20.40%` | **`0.0%`** |
-| `things_bitter_quarrel.png` | **⚠️ 临时占位（429 待补绘）** | `23.98%` | `46.86%` | `92.85%` | `9.88%` | **`0.0%`** |
+| `things_bitter_quarrel.png` | **正式专属成品（2026-12-05 补绘）** | `28.47%` | `46.89%` | `85.93%` | `22.10%` | **`0.0%`** |
 
 ---
 

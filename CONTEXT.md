@@ -53,3 +53,14 @@ graph TD
 **碎晶**：1 费、消耗的状态牌；回合结束时仍在手牌中则受到 2 点伤害。
 
 **崩落裂痕**：核心暴露时出现，层数为仍需造成的伤害（核心最大生命 25%，向上取整）。归零即裂痕贯通：本次苏醒不成长并清空晶脉。
+
+## Intent Graph（`intentgraph2`）适配约定
+
+- **工坊 Mod**：`intentgraph2`（作者 Chaofan，`v1.7.1`），按客户端版本号动态加载 `intentgraph2core.dll`（`>= 0.113.0`，含 `isDread`）或 `intentgraph2core-lt-0.113.0.dll`（`< 0.113.0`，`isDread = false`）。
+- **包内发现契约**：自动从已挂载的模组 PCK 读取 `res://STS2_Things/intentgraph.json` 与 `res://STS2_Things/localization/{language}/intentgraph.json`（英文 `eng` 兜底）；定义键为 `MonsterModel.GetType().FullName`。
+- **关键约束**：
+  - `MonsterModel` 槽位变体必须使用 `slotName_is_<slot>` 而非 `slotIndex`（图鉴 `NullCombatState.Encounter == null`）；
+  - `IntentDefinition[]` 按**逆序匹配**（最后一条命中的规则胜出）；
+  - `IntentGraphLocalizer.GetMoveName` 先查 `monsters.json`，未命中时循环剥离末尾 `_MOVE` 与数字/`_`，再以**剥离后的键名**查 `localization/{eng,zhs}/intentgraph.json`（仅保留 `CRAWL.title` / `MULTI.title` / `REPLAY.title` / `REPLAY_SECOND.title`，禁止冗余 `*_MOVE.title` 或与 `monsters.json` 重复的键）；
+  - `IntentGraphLayouter` 仅对 `AttackIntent`、`StatusIntent` 及带 `details` 的意图绘制 `valueText`；纯 `DefendIntent` / `HealIntent` / 无 `details` 意图上的 `valueText` 会被静默忽略，关键格挡/回复数值应写入 `graphPatch.labels`；
+  - `MoveDetailOverride` 仅可引用自带有效图集 `.tres` 的能力或卡面模型，严禁引用 10 个无图标内部能力（9 个 `IsVisibleInternal => false` 内部计数能力 + `THINGS_SOLAR_MARK_POWER`）。

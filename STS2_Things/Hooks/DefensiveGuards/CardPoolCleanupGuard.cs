@@ -23,6 +23,7 @@ internal static class CardPoolCleanupGuard
             if (!GodotObject.IsInstanceValid(__instance))
                 return;
 
+            NMeltingCardOverlay.EnsureUnwrapped(__instance);
             CleanupTransientOverlaysAndSlashes(__instance);
             EngineAccess.ResetPooledCardVisualModulates(__instance);
 

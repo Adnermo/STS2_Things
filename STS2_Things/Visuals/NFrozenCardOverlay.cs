@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -16,11 +17,19 @@ namespace STS2_Things.Visuals;
 public partial class NFrozenCardOverlay : Control
 {
     public const string EffectScenePath = "res://scenes/vfx/ui/card/frozen/frozen_card_effect.tscn";
+    public const string GlazeShaderPath = "res://shaders/cards/frozen_glaze.gdshader";
+    public const string GlazeLowPerfShaderPath = "res://shaders/cards/frozen_glaze_lowperf.gdshader";
+    public const string RimShaderPath = "res://shaders/cards/frozen_rim.gdshader";
+    public const string RimLowPerfShaderPath = "res://shaders/cards/frozen_rim_lowperf.gdshader";
+    public const string VoronoiLutPath = "res://images/vfx/ui/card/frozen/frozen_voronoi_lut.png";
     internal static readonly StringName TransientVfxMetaKey = "things_transient_vfx";
 
     private static readonly StringName ParamPhaseOffset = "phase_offset";
     private static readonly StringName ParamTimeSec = "time_sec";
     private static readonly StringName ParamCrackStage = "crack_stage";
+    private static readonly StringName ParamVoronoiLut = "voronoi_lut";
+
+    private static Texture2D? s_voronoiLutTex;
 
     private ShaderMaterial? _glazeMat;
     private ShaderMaterial? _rimMat;
@@ -30,7 +39,17 @@ public partial class NFrozenCardOverlay : Control
     private float _phaseOffset;
     private float _elapsed;
     private bool _isCracked;
+    private bool _perfProfileSubscribed;
+    private bool _initialized;
     private float? _deterministicTime;
+
+    public override void _EnterTree()
+    {
+        if (!_initialized)
+            return;
+        SubscribePerfProfile();
+        SyncPerfProfile();
+    }
 
     public override void _Ready()
     {
@@ -69,14 +88,96 @@ public partial class NFrozenCardOverlay : Control
             cursor = cursor.GetParent();
         }
 
+        _initialized = true;
+        SubscribePerfProfile();
+        SyncPerfProfile();
         UpdateLivingMotion(0f);
+    }
+
+    public override void _ExitTree()
+    {
+        UnsubscribePerfProfile();
     }
 
     public override void _Process(double delta)
     {
+        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+            return;
         if (!_deterministicTime.HasValue)
             _elapsed += (float)delta;
         UpdateLivingMotion(_deterministicTime ?? _elapsed);
+    }
+
+    private void SubscribePerfProfile()
+    {
+        if (_perfProfileSubscribed)
+            return;
+        _perfProfileSubscribed = true;
+        ThingsPerfProfile.Changed += OnPerfProfileChanged;
+    }
+
+    private void UnsubscribePerfProfile()
+    {
+        if (!_perfProfileSubscribed)
+            return;
+        _perfProfileSubscribed = false;
+        ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SyncPerfProfile();
+    }
+
+    private void SyncPerfProfile()
+    {
+        SyncShaderMaterialPerf(_glazeMat, GlazeShaderPath, GlazeLowPerfShaderPath);
+        SyncShaderMaterialPerf(_rimMat, RimShaderPath, RimLowPerfShaderPath);
+    }
+
+    private static Texture2D? GetVoronoiLutTexture()
+    {
+        if (s_voronoiLutTex != null && GodotObject.IsInstanceValid(s_voronoiLutTex))
+            return s_voronoiLutTex;
+
+        if (!ResourceLoader.Exists(VoronoiLutPath))
+            return null;
+
+        Texture2D? loaded = ResourceLoader.Load<Texture2D>(VoronoiLutPath);
+        if (loaded != null && GodotObject.IsInstanceValid(loaded))
+        {
+            s_voronoiLutTex = loaded;
+            return loaded;
+        }
+
+        return null;
+    }
+
+    private static void SyncShaderMaterialPerf(ShaderMaterial? mat, string standardPath, string lowPerfPath)
+    {
+        if (mat == null || !GodotObject.IsInstanceValid(mat))
+            return;
+
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            Texture2D? lut = GetVoronoiLutTexture();
+            if (lut == null || !GodotObject.IsInstanceValid(lut))
+                return;
+
+            ThingsPerfProfile.SyncMaterialShaderVariant(mat, standardPath, lowPerfPath);
+            if (mat.Shader != null &&
+                GodotObject.IsInstanceValid(mat.Shader) &&
+                string.Equals(mat.Shader.ResourcePath, lowPerfPath, StringComparison.Ordinal))
+            {
+                mat.SetShaderParameter(ParamVoronoiLut, lut);
+            }
+        }
+        else
+        {
+            ThingsPerfProfile.SyncMaterialShaderVariant(mat, standardPath, lowPerfPath);
+        }
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -216,9 +317,15 @@ public partial class NFrozenCardOverlay : Control
         effect.ProcessMode = ProcessModeEnum.Always;
 
         if (effect.GetNodeOrNull<TextureRect>("card_mask/ice_glaze") is { Material: ShaderMaterial glazeMat })
+        {
+            SyncShaderMaterialPerf(glazeMat, GlazeShaderPath, GlazeLowPerfShaderPath);
             glazeMat.SetShaderParameter(ParamPhaseOffset, inheritedPhase);
+        }
         if (effect.GetNodeOrNull<TextureRect>("frozen_rim") is { Material: ShaderMaterial rimMat })
+        {
+            SyncShaderMaterialPerf(rimMat, RimShaderPath, RimLowPerfShaderPath);
             rimMat.SetShaderParameter(ParamPhaseOffset, inheritedPhase);
+        }
 
         Node cleanupTarget;
         if (useCombatVfx)

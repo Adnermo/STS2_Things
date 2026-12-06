@@ -58,19 +58,18 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Collage;
 
     public static int ScissorSnipDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 15, 13) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
 
     public static int ScrapPatchworkBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 28, 24) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
-    public static int ScrapPatchworkStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    public static int ScrapPatchworkStrength => 1;
 
     public static int CutoutRebindDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 35, 30) + (IsDread() ? 4 : 0);
+        AscensionLevel.DeadlyEnemies, 26, 23) + (IsDread() ? 3 : 0);
 
     public static int CutoutRebindBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
@@ -155,6 +154,10 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
                 NStarryBeastVfx.PlaySonicWaveVfx(bossNode, firstTargetNode, styleMode: 1, beat: beat, isFinaleCannon: false);
                 bossNode?.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName)
                     ?.TriggerPulse(beat == 0 ? 0.95f : 1.25f);
+                if (beat == 0)
+                {
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
+                }
                 if (beat > 0)
                 {
                     SfxCmd.Play(ScissorSnipSfx);
@@ -187,6 +190,7 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
             bossNode?.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName)
                 ?.TriggerPulse(1.30f);
             NCollageBeastTheatreProps.PlayScrapBurstVfx(bossNode, count: 14);
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
             scribbles?.TriggerPaintSurgePulse(surge: 0.78f, decaySeconds: 1.5f);
 
             await CreatureCmd.GainBlock(boss.Creature, ScrapPatchworkBlock, ValueProp.Move, null);
@@ -236,6 +240,7 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
                         ?.TriggerPulse(1.40f);
                     NCollageBeastTheatreProps.PlayCutoutRebindWaveVfx(bossNode, firstTargetNode);
                     NStarryBeastVfx.PlaySonicWaveVfx(bossNode, firstTargetNode, styleMode: 1, beat: 1, isFinaleCannon: false);
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f);
                 }
             })
             .WithHitFx("vfx/vfx_attack_blunt")

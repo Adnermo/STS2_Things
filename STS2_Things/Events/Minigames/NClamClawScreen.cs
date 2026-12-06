@@ -362,6 +362,10 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     private bool _touchSteerLeft;
     private bool _touchSteerRight;
     private bool _pitTouchDragging;
+    private bool _usedDirectionalNav;
+    private float _motionStickX;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _acceptDeduper;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _cancelDeduper;
     private string _lastFeedbackKey = string.Empty;
     private int _lastFeedbackValue;
     private int _lastLockedPrizeId = -1;
@@ -395,16 +399,19 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             ThingsModConfig.Changed += OnConfigChanged;
         }
         ApplyMobileModeUi();
+        ConfigureFocusNeighbors();
     }
 
     private float ReadHorizontalAxis()
     {
         bool left = Input.IsKeyPressed(Key.A)
             || Input.IsKeyPressed(Key.Left)
-            || (InputMap.HasAction("ui_left") && Input.IsActionPressed("ui_left"));
+            || ThingsMinigameUiTheme.IsInputActionPressedSafe(ThingsMinigameUiTheme.UiLeftAction)
+            || ThingsMinigameUiTheme.IsAnyJoyButtonPressed(JoyButton.DpadLeft);
         bool right = Input.IsKeyPressed(Key.D)
             || Input.IsKeyPressed(Key.Right)
-            || (InputMap.HasAction("ui_right") && Input.IsActionPressed("ui_right"));
+            || ThingsMinigameUiTheme.IsInputActionPressedSafe(ThingsMinigameUiTheme.UiRightAction)
+            || ThingsMinigameUiTheme.IsAnyJoyButtonPressed(JoyButton.DpadRight);
         if (ThingsModConfig.IsMobileModeEnabled)
         {
             left |= _touchSteerLeft;
@@ -414,6 +421,12 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             return -1f;
         if (right && !left)
             return 1f;
+
+        float stickX = ThingsMinigameUiTheme.ReadLeftStick(0.20f).X;
+        if (MathF.Abs(stickX) >= 0.20f)
+            return stickX;
+        if (MathF.Abs(_motionStickX) >= 0.20f)
+            return _motionStickX;
         return 0f;
     }
 
@@ -421,7 +434,10 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     {
         if (!Visible || _minigame == null)
             return;
-        _minigame.SetHorizontalInput(ReadHorizontalAxis());
+        float axis = ReadHorizontalAxis();
+        if (MathF.Abs(axis) > 0.01f && !_touchSteerLeft && !_touchSteerRight)
+            _usedDirectionalNav = true;
+        _minigame.SetHorizontalInput(axis);
         _minigame.Advance((float)delta);
         UpdateAimLockAudio();
         _tankCanvas.QueueRedraw();
@@ -431,26 +447,116 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     {
         if (!Visible || _minigame == null)
             return;
-        if (ev is InputEventKey key && key.Pressed)
+
+        if (ev is InputEventJoypadMotion { Axis: JoyAxis.LeftX } jm)
         {
-            if (!key.Echo && (key.Keycode == Key.Space || key.Keycode == Key.Enter || key.Keycode == Key.KpEnter))
+            _motionStickX = MathF.Abs(jm.AxisValue) >= 0.20f ? Math.Clamp(jm.AxisValue, -1f, 1f) : 0f;
+            if (MathF.Abs(_motionStickX) >= 0.20f && !_minigame.IsComplete)
             {
-                if (_minigame.CanDrop())
-                {
-                    _minigame.TryDrop();
-                    GetViewport().SetInputAsHandled();
-                }
-                else if (_minigame.IsComplete)
-                {
-                    _minigame.ConfirmExit();
-                    GetViewport().SetInputAsHandled();
-                }
-            }
-            else if (!_minigame.IsComplete &&
-                (key.Keycode == Key.A || key.Keycode == Key.D || key.Keycode == Key.Left || key.Keycode == Key.Right))
-            {
+                _usedDirectionalNav = true;
                 GetViewport().SetInputAsHandled();
             }
+            return;
+        }
+
+        if (ev is InputEventJoypadButton { Pressed: true })
+            _usedDirectionalNav = true;
+
+        if (ThingsMinigameUiTheme.IsAcceptPressed(ev) || ThingsMinigameUiTheme.IsKeyboardConfirmKey(ev))
+        {
+            if (_acceptDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_minigame.CanDrop())
+            {
+                _minigame.TryDrop();
+                GetViewport().SetInputAsHandled();
+            }
+            else if (_minigame.IsComplete)
+            {
+                _minigame.ConfirmExit();
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsCancelPressed(ev) || ThingsMinigameUiTheme.IsStartPressed(ev))
+        {
+            if (_cancelDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_minigame.IsComplete)
+            {
+                _minigame.ConfirmExit();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (!_finishButton.Disabled && IsInsideTree())
+            {
+                if (_finishButton.HasFocus())
+                {
+                    if (ThingsMinigameUiTheme.IsStartPressed(ev))
+                        _minigame.ConfirmExit();
+                    else if (!_dropButton.Disabled)
+                        _dropButton.GrabFocus();
+                }
+                else
+                {
+                    _usedDirectionalNav = true;
+                    _finishButton.GrabFocus();
+                }
+                GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (!_minigame.IsComplete &&
+            ((ThingsMinigameUiTheme.TryGetDirectionalStep(ev, out int dx, out _) && dx != 0) ||
+             (ev is InputEventKey key && key.Pressed &&
+              key.Keycode is Key.A or Key.D or Key.Left or Key.Right)))
+        {
+            _usedDirectionalNav = true;
+            GetViewport().SetInputAsHandled();
+        }
+    }
+
+    private void ConfigureFocusNeighbors()
+    {
+        if (!IsInsideTree() || _dropButton == null || _finishButton == null)
+            return;
+
+        NodePath dropPath = _dropButton.GetPath();
+        NodePath finishPath = _finishButton.GetPath();
+        bool mobileSteerFocusable = ThingsModConfig.IsMobileModeEnabled &&
+            _mobileSteerRow.Visible && !_leftSteerButton.Disabled;
+
+        _dropButton.FocusNeighborLeft = dropPath;
+        _dropButton.FocusNeighborRight = dropPath;
+        _dropButton.FocusNeighborTop = mobileSteerFocusable ? _leftSteerButton.GetPath() : dropPath;
+        _dropButton.FocusNeighborBottom = !_finishButton.Disabled ? finishPath : dropPath;
+
+        _finishButton.FocusNeighborLeft = finishPath;
+        _finishButton.FocusNeighborRight = finishPath;
+        _finishButton.FocusNeighborTop = !_dropButton.Disabled ? dropPath : finishPath;
+        _finishButton.FocusNeighborBottom = finishPath;
+
+        if (_leftSteerButton != null && _rightSteerButton != null)
+        {
+            NodePath leftPath = _leftSteerButton.GetPath();
+            NodePath rightPath = _rightSteerButton.GetPath();
+            _leftSteerButton.FocusNeighborLeft = leftPath;
+            _leftSteerButton.FocusNeighborRight = rightPath;
+            _leftSteerButton.FocusNeighborTop = leftPath;
+            _leftSteerButton.FocusNeighborBottom = !_dropButton.Disabled ? dropPath : leftPath;
+
+            _rightSteerButton.FocusNeighborLeft = leftPath;
+            _rightSteerButton.FocusNeighborRight = rightPath;
+            _rightSteerButton.FocusNeighborTop = rightPath;
+            _rightSteerButton.FocusNeighborBottom = !_dropButton.Disabled ? dropPath : rightPath;
         }
     }
 
@@ -507,6 +613,9 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         _touchSteerLeft = false;
         _touchSteerRight = false;
         _pitTouchDragging = false;
+        _motionStickX = 0f;
+        _acceptDeduper.Reset();
+        _cancelDeduper.Reset();
         if (_leftSteerButton != null && GodotObject.IsInstanceValid(_leftSteerButton))
         {
             _leftSteerButton.ResetInteractionState();
@@ -697,6 +806,9 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
         playfield.GuiInput += ev =>
         {
+            if (ev is InputEventMouseMotion or InputEventMouseButton)
+                _usedDirectionalNav = false;
+
             if (ThingsModConfig.IsMobileModeEnabled)
             {
                 if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
@@ -1014,6 +1126,20 @@ public partial class NClamClawScreen : Control, IOverlayScreen
                 hasLoot ? "THINGS_CLAM_CLAW.ui.btnFinishEarly" : "THINGS_CLAM_CLAW.ui.btnLeaveEmpty");
             _finishButton.Active = false;
             _finishButton.Disabled = _minigame.Phase != ClamCranePhase.Aiming;
+        }
+
+        ConfigureFocusNeighbors();
+        if (Visible && IsInsideTree() && (_usedDirectionalNav || ThingsMinigameUiTheme.IsDirectionalNavigationActive()))
+        {
+            if (_minigame.IsComplete && !_finishButton.Disabled && !_finishButton.HasFocus())
+            {
+                _finishButton.GrabFocus();
+            }
+            else if (canDrop && !_dropButton.HasFocus() && !_finishButton.HasFocus() &&
+                     !_leftSteerButton.HasFocus() && !_rightSteerButton.HasFocus())
+            {
+                _dropButton.GrabFocus();
+            }
         }
 
         _tankCanvas.QueueRedraw();

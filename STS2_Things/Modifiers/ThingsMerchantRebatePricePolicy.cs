@@ -32,6 +32,8 @@ public sealed class ThingsMerchantRebatePricePolicy : ThingsModifierModel
     {
         public MerchantRoom? ActiveRoom;
         public readonly HashSet<Player> DiscountedPlayers = [];
+        public readonly Dictionary<Player, int> PlayerDiscountGenerations = [];
+        public int NextGeneration;
     }
 
     private static readonly ConditionalWeakTable<IRunState, RunDiscountState> RunStates = new();
@@ -62,9 +64,26 @@ public sealed class ThingsMerchantRebatePricePolicy : ThingsModifierModel
         {
             state.ActiveRoom = room;
             state.DiscountedPlayers.Clear();
+            state.PlayerDiscountGenerations.Clear();
         }
 
         state.DiscountedPlayers.Add(player);
+        state.PlayerDiscountGenerations[player] = ++state.NextGeneration;
+    }
+
+    internal static bool TryGetActiveDiscountGeneration(IRunState? runState, Player? player, out int generation)
+    {
+        generation = 0;
+        if (runState is null || player is null || runState.CurrentRoom is not MerchantRoom room)
+            return false;
+
+        if (!RunStates.TryGetValue(runState, out RunDiscountState? state))
+            return false;
+
+        if (!ReferenceEquals(state.ActiveRoom, room) || !state.DiscountedPlayers.Contains(player))
+            return false;
+
+        return state.PlayerDiscountGenerations.TryGetValue(player, out generation);
     }
 
     internal static bool HasActiveDiscount(IRunState? runState, Player? player)
@@ -110,7 +129,16 @@ public sealed class ThingsMerchantRebatePricePolicy : ThingsModifierModel
             RunStates.TryGetValue(runState, out RunDiscountState? state) &&
             ReferenceEquals(state.ActiveRoom, runState.CurrentRoom as MerchantRoom))
         {
+            // A pre-rebate Merchant Bargain PriceOverride bypassed the 50% discount in ModifyMerchantPrice,
+            // so keep the player's rebate active when the purchased item received 0% discount from it.
+            if (MerchantBargainManager.TryGetPriceOverrideDetails(itemPurchased, out _, out bool negotiatedUnderRebate) &&
+                !negotiatedUnderRebate)
+            {
+                return Task.CompletedTask;
+            }
+
             state.DiscountedPlayers.Remove(player);
+            state.PlayerDiscountGenerations.Remove(player);
         }
 
         return Task.CompletedTask;

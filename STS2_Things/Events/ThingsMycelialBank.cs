@@ -76,7 +76,13 @@ public sealed class ThingsMycelialBank : ThingsEventModel
 
     private async Task DepositShort()
     {
-        if (IsFinished || _settling || !CanShort) return;
+        if (IsFinished || _settling) return;
+        if (!CanShort)
+        {
+            if (EventOwner.Creature.IsDead) Finish("DEATH");
+            else SetEventState(InitialDescription, GenerateInitialOptions());
+            return;
+        }
         _settling = true;
         ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.MycoPulse);
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), EventOwner.Creature,
@@ -92,7 +98,13 @@ public sealed class ThingsMycelialBank : ThingsEventModel
 
     private async Task DepositLong()
     {
-        if (IsFinished || _settling || !CanLong) return;
+        if (IsFinished || _settling) return;
+        if (!CanLong)
+        {
+            if (EventOwner.Creature.IsDead) Finish("DEATH");
+            else SetEventState(InitialDescription, GenerateInitialOptions());
+            return;
+        }
         _settling = true;
         ThingsSfx.PlayForLocal(EventOwner, ThingsSfx.MycoPulse);
         await LoseEventOwnerMaxHpAsync(new ThrowingPlayerChoiceContext(), ThingsMycelialDeposit.LongPrincipal);

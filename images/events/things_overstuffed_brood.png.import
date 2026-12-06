@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://sls0uywkd54a"
-path.bptc="res://.godot/imported/things_overstuffed_brood.png-6211924d1f8356a448d3dfdef47ef84a.bptc.ctex"
+path="res://.godot/imported/things_overstuffed_brood.png-6211924d1f8356a448d3dfdef47ef84a.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/events/things_overstuffed_brood.png"
-dest_files=["res://.godot/imported/things_overstuffed_brood.png-6211924d1f8356a448d3dfdef47ef84a.bptc.ctex"]
+dest_files=["res://.godot/imported/things_overstuffed_brood.png-6211924d1f8356a448d3dfdef47ef84a.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

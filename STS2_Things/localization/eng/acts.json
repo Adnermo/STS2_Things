@@ -1,16 +1,18 @@
 {
   "THINGS_DEPTHS.title": "Depths",
   "THINGS_DEPTHS.fork_description": "Descend into damp, lightless caverns teeming with strange subterranean life.",
-  "THINGS_JOURNEY.title": "The Journey",
-  "THINGS_JOURNEY.fork_description": "Step into an endless arched corridor and runaway coastal railway, confronting dual-route finales under turning skies.",
-  "THINGS_JOURNEY.railway_station.title": "Coastal Railway Station",
-  "THINGS_JOURNEY.railway_station.description": "A node along the railway line. Combats here feature [gold]Train-exclusive enemies[/gold]; riding the rails to the top terminal leads to the [gold]Railway Boss[/gold].",
+  "THINGS_JOURNEY.title": "Journey",
+  "THINGS_JOURNEY.fork_description": "Step into endless arched corridors and a runaway railway, facing dual-route finales under turning skies.",
+  "THINGS_JOURNEY.railway_station.title": "Railway Station",
+  "THINGS_JOURNEY.railway_station.description": "A room along the railway. Combats here feature [gold]Train-exclusive enemies[/gold]. Riding the rails to the top terminal leads to the [gold]Railway Boss[/gold].",
   "THINGS_JOURNEY.rail_boss.title": "Railway Boss: {BossName}",
-  "THINGS_JOURNEY.rail_boss.description": "Follow the [gold]railway line[/gold] to the top terminal station to challenge [red]{BossName}[/red].",
+  "THINGS_JOURNEY.rail_boss.description": "Follow the [gold]Railway[/gold] to the top terminal station to challenge [gold]{BossName}[/gold].",
   "THINGS_JOURNEY.corridor_boss.title": "Corridor Boss: {BossName}",
-  "THINGS_JOURNEY.corridor_boss.description": "Follow the [gold]arched corridor[/gold] paths to the top floor to challenge [red]{BossName}[/red].",
+  "THINGS_JOURNEY.corridor_boss.description": "Follow the [gold]Corridor[/gold] to the top floor to challenge [gold]{BossName}[/gold].",
+  "THINGS_JOURNEY.a10_boss_unlocked.title": "Double Boss Unlocked: {BossName}",
+  "THINGS_JOURNEY.a10_boss_unlocked.description": "First Boss defeated. Click to challenge the second Act Boss, [gold]{BossName}[/gold].",
   "THINGS_JOURNEY.topbar_dual_boss.title": "{CorridorBoss} / {RailBoss}",
-  "THINGS_JOURNEY.topbar_dual_boss.description": "Two Bosses await at the end of this Act:\n• Reach the top via the [gold]Corridor[/gold] to face [red]{CorridorBoss}[/red].\n• Ride the [gold]Railway[/gold] to the terminal to face [red]{RailBoss}[/red].",
-  "THINGS_JOURNEY.topbar_dual_boss_a10.title": "{CorridorBoss} & {RailBoss}",
-  "THINGS_JOURNEY.topbar_dual_boss_a10.description": "Double Boss (Ascension 10):\nDefeat either [red]{CorridorBoss}[/red] or [red]{RailBoss}[/red] via your chosen route, then the other Boss unlocks on the map for the final battle."
+  "THINGS_JOURNEY.topbar_dual_boss.description": "Two Bosses await at the end of this Act.\nReach the top via the [gold]Corridor[/gold] to face [gold]{CorridorBoss}[/gold].\nRide the [gold]Railway[/gold] to the terminal to face [gold]{RailBoss}[/gold].",
+  "THINGS_JOURNEY.topbar_dual_boss_a10.title": "{CorridorBoss} + {RailBoss}",
+  "THINGS_JOURNEY.topbar_dual_boss_a10.description": "Ascension 10 Double Boss.\nDefeat either [gold]{CorridorBoss}[/gold] or [gold]{RailBoss}[/gold] first, then the other unlocks on the map."
 }

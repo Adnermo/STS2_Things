@@ -1,4 +1,6 @@
+using System.Linq;
 using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -22,15 +24,32 @@ public sealed class ThingsCaveGodPendingTrialPower : ThingsPowerModel
 
     public override async Task AfterPlayerTurnStartLate(PlayerChoiceContext choiceContext, Player player)
     {
-        if (player.Creature != Owner)
+        if (player.Creature != Owner || CombatManager.Instance.IsOverOrEnding)
             return;
 
         Creature owner = Owner;
         ThingsCaveGodHand? hand = Applier?.Monster as ThingsCaveGodHand;
+        if (hand is not { IsGrabbing: true })
+        {
+            hand = ResolveGrabbingHand(owner.CombatState) ?? hand;
+        }
+
         await PowerCmd.Remove(this);
-        if (owner.IsAlive && hand != null)
+        if (owner.IsAlive && !CombatManager.Instance.IsOverOrEnding && hand != null)
         {
             await hand.ChooseTrialAfterDraw(choiceContext, owner);
         }
+    }
+
+    private static ThingsCaveGodHand? ResolveGrabbingHand(ICombatState? combatState)
+    {
+        if (combatState == null)
+            return null;
+
+        return combatState.Enemies
+            .Where(static e => e.IsAlive && e.Monster is ThingsCaveGodHand { IsGrabbing: true })
+            .OrderBy(static e => e.CombatId ?? uint.MaxValue)
+            .Select(static e => (ThingsCaveGodHand)e.Monster!)
+            .FirstOrDefault();
     }
 }

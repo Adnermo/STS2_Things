@@ -52,7 +52,7 @@
       "file": "char_defect.png",
       "size": [
         684,
-        610
+        675
       ]
     },
     "char_necrobinder": {
@@ -72,8 +72,15 @@
     "char_regent": {
       "file": "char_regent.png",
       "size": [
-        386,
-        655
+        354,
+        660
+      ]
+    },
+    "char_fool": {
+      "file": "char_fool.png",
+      "size": [
+        518,
+        560
       ]
     }
   },

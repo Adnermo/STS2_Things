@@ -53,6 +53,8 @@ using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.Core.ValueProps;
+using MegaCrit.Sts2.Core.Localization.DynamicVars;
+using MegaCrit.Sts2.Core.Runs.History;
 using STS2_Things.Acts;
 using STS2_Things.Afflictions;
 using STS2_Things.Cards;
@@ -135,7 +137,9 @@ public partial class DepthsProbeNode : Node
             bool renderVanillaBatchOnly = System.Environment.GetEnvironmentVariable("THINGS_VANILLA_BATCH_RENDER_ONLY") == "1";
             bool renderNonTemplateBatch = System.Environment.GetEnvironmentVariable("THINGS_NON_TEMPLATE_BATCH_RENDER") == "1";
             bool renderNonTemplateBatchOnly = System.Environment.GetEnvironmentVariable("THINGS_NON_TEMPLATE_BATCH_RENDER_ONLY") == "1";
-            bool renderOnly = renderBatch2Only || renderQuestSeriesOnly || renderBinderyOnly || renderBarSwitchboxOnly || renderVanillaBatchOnly || renderNonTemplateBatchOnly;
+            bool renderUniqueBatch = System.Environment.GetEnvironmentVariable("THINGS_UNIQUE_BATCH_RENDER") == "1";
+            bool renderUniqueBatchOnly = System.Environment.GetEnvironmentVariable("THINGS_UNIQUE_BATCH_RENDER_ONLY") == "1";
+            bool renderOnly = renderBatch2Only || renderQuestSeriesOnly || renderBinderyOnly || renderBarSwitchboxOnly || renderVanillaBatchOnly || renderNonTemplateBatchOnly || renderUniqueBatchOnly;
             if (!renderOnly)
             {
                 VerifyCatalogConfigAndResources();
@@ -170,6 +174,7 @@ public partial class DepthsProbeNode : Node
                 await VerifySeaSignalSwitchboxAndDerivativesAsync();
                 await VerifyVanillaFlavorBatchAsync();
                 await VerifyNonTemplateBatchAsync();
+                await VerifyUniqueBatchAsync();
             }
 
             if (renderBatch2)
@@ -189,6 +194,9 @@ public partial class DepthsProbeNode : Node
 
             if (renderNonTemplateBatch)
                 await RenderNonTemplateBatchAsync();
+
+            if (renderUniqueBatch)
+                await RenderUniqueBatchAsync();
 
             string? output = System.Environment.GetEnvironmentVariable("THINGS_PROBE_OUTPUT");
             if (!string.IsNullOrWhiteSpace(output))
@@ -1425,7 +1433,8 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyCorridorLanternAndRelicsAsync()
     {
-        // Option 1: Upgrade 2 cards + ThingsEmberLampOil -> Turn 1 sets 2 cards Aflame, retains on flush, exhausts remaining after 3 plays
+        // Option 1: Upgrade 2 cards + ThingsEmberLampOil -> Turn 1 sets 2 cards Aflame(3), no forced Retain,
+        // persists per-card Amount across Discard/Draw without decrementing outside Hand, and exhausts on hitting 0
         RunState run1 = SetupTestRun("lant-1");
         Player p1 = run1.Players[0];
         var ev1 = BeginEventForPlayer<ThingsCorridorLantern>(p1, run1);
@@ -1441,16 +1450,55 @@ public partial class DepthsProbeNode : Node
         await oil!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), cp1);
         CardModel[] aflameCards = cp1.PlayerCombatState!.Hand.Cards.Where(c => c.Affliction is ThingsAflame).ToArray();
         Assert(aflameCards.Length == 2, $"EmberLampOil ignited 2 Hand cards (got {aflameCards.Length})");
+        Assert(aflameCards.All(c => c.Affliction is ThingsAflame { Amount: ThingsEmberLampOil.EmberTicks }),
+            $"EmberLampOil Aflame cards start at Amount={ThingsEmberLampOil.EmberTicks}");
+        Assert(oil.DisplayAmount == ThingsEmberLampOil.EmberTicks,
+            $"EmberLampOil DisplayAmount starts at {ThingsEmberLampOil.EmberTicks} (got {oil.DisplayAmount})");
         await oil.BeforeFlush(new ThrowingPlayerChoiceContext(), cp1);
-        Assert(aflameCards.All(c => c.ShouldRetainThisTurn), "EmberLampOil retains Aflame cards on BeforeFlush");
+        Assert(aflameCards.All(c => !c.ShouldRetainThisTurn), "EmberLampOil does NOT force Retain on BeforeFlush");
 
-        // Simulate 3 plays of non-aflame cards -> aflame cards in Hand exhaust
+        // 1st play ticks both Hand cards 3 -> 2; flush first card to Discard and confirm independent per-card countdown
+        CardModel firstAflame = aflameCards[0];
+        CardModel secondAflame = aflameCards[1];
         CardModel nonAflame = cp1.PlayerCombatState.Hand.Cards.First(c => c.Affliction is not ThingsAflame);
-        for (int i = 0; i < ThingsEmberLampOil.EmberTicks; i++)
-        {
-            await oil.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(nonAflame));
-        }
-        Assert(cp1.PlayerCombatState.ExhaustPile.Cards.Count >= 2, "EmberLampOil exhausted remaining Aflame cards after 3 plays");
+        await oil.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(nonAflame));
+        Assert(firstAflame.Affliction is ThingsAflame { Amount: 2 } && secondAflame.Affliction is ThingsAflame { Amount: 2 },
+            "1st play decrements both EmberLampOil Aflame cards 3 -> 2");
+        Assert(oil.DisplayAmount == 2, $"EmberLampOil DisplayAmount updates to 2 (got {oil.DisplayAmount})");
+
+        await CardPileCmd.Add(firstAflame, PileType.Discard);
+        Assert(firstAflame.Affliction is ThingsAflame { Amount: 2 },
+            "EmberLampOil Aflame card keeps Amount=2 in Discard");
+
+        await oil.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(nonAflame));
+        Assert(secondAflame.Affliction is ThingsAflame { Amount: 1 },
+            "2nd play decrements in-Hand EmberLampOil card 2 -> 1");
+        Assert(firstAflame.Affliction is ThingsAflame { Amount: 2 },
+            "EmberLampOil Aflame card in Discard does NOT decrement on play");
+        Assert(oil.DisplayAmount == 1, $"EmberLampOil DisplayAmount prefers min in Hand=1 (got {oil.DisplayAmount})");
+
+        await oil.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(nonAflame));
+        Assert(secondAflame.Pile?.Type == PileType.Exhaust && secondAflame.Affliction == null,
+            "3rd play exhausts in-Hand EmberLampOil card cleanly");
+        Assert(firstAflame.Affliction is ThingsAflame { Amount: 2 },
+            "Discard EmberLampOil card stays Aflame(2) after Hand card exhausts");
+        Assert(oil.DisplayAmount == 2, $"EmberLampOil DisplayAmount falls back to min in cycle=2 (got {oil.DisplayAmount})");
+
+        await CardPileCmd.Add(firstAflame, PileType.Draw);
+        Assert(firstAflame.Affliction is ThingsAflame { Amount: 2 },
+            "EmberLampOil Aflame card keeps Amount=2 in Draw");
+        await CardPileCmd.Add(firstAflame, PileType.Hand);
+        Assert(firstAflame.Affliction is ThingsAflame { Amount: 2 },
+            "EmberLampOil Aflame card keeps exact Amount=2 upon redraw to Hand");
+        await oil.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(nonAflame));
+        Assert(firstAflame.Affliction is ThingsAflame { Amount: 1 },
+            "Redrawn EmberLampOil card resumes countdown 2 -> 1");
+        await oil.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(nonAflame));
+        Assert(firstAflame.Pile?.Type == PileType.Exhaust && firstAflame.Affliction == null,
+            "Redrawn EmberLampOil card exhausts cleanly on final play");
+        Assert(cp1.PlayerCombatState.ExhaustPile.Cards.Count >= 2, "EmberLampOil exhausted both Aflame cards");
+        Assert(oil.DisplayAmount == oil.RemainingCombats,
+            $"EmberLampOil DisplayAmount returns to RemainingCombats once all Aflame cards clear (got {oil.DisplayAmount})");
         await oil.AfterCombatEnd(room1);
         Assert(oil.IsUsedUp, "EmberLampOil expires after 1 combat");
         DeactivateSyntheticCombat();
@@ -1522,7 +1570,8 @@ public partial class DepthsProbeNode : Node
         Assert(saved.Enchantment != null && saved.Enchantment.Id == ModelDb.Enchantment<ThingsPermafrost>().Id,
             "ThingsPermafrost serializes natively into SerializableCard");
 
-        // Verify ThingsPermafrost in REAL combat: draws frozen (2), retains on flush, thaws after 2 other plays, re-freezes on redraw!
+        // Verify ThingsPermafrost in REAL combat: draws frozen (2), no forced Retain, keeps Amount=1 across Discard/Draw
+        // without decrementing outside Hand, resumes thawing on redraw, and re-freezes fresh (2) after shattering!
         var (_, _, cp) = StartSimpleCombat(run2);
         CardModel combatCard = cp.PlayerCombatState!.AllCards.First(c => c.Enchantment is ThingsPermafrost);
         var perm = (ThingsPermafrost)combatCard.Enchantment!;
@@ -1534,7 +1583,7 @@ public partial class DepthsProbeNode : Node
         Assert(!combatCard.Affliction!.ShouldPlay(combatCard, AutoPlayType.None), "Frozen Permafrost card cannot be played");
 
         await perm.BeforeFlush(new ThrowingPlayerChoiceContext(), cp);
-        Assert(combatCard.ShouldRetainThisTurn, "Frozen Permafrost card Retains across turn end");
+        Assert(!combatCard.ShouldRetainThisTurn, "Frozen Permafrost card does NOT force Retain at turn end");
 
         // Play 1st other card -> Amount drops 2 -> 1
         CardModel otherCard = cp.PlayerCombatState.AllCards.First(c => !ReferenceEquals(c, combatCard));
@@ -1542,15 +1591,26 @@ public partial class DepthsProbeNode : Node
         Assert(combatCard.Affliction is ThingsFrozen { Amount: 1 }, "1st other card play decrements Permafrost Frozen 2 -> 1");
         Assert(!combatCard.Affliction!.ShouldPlay(combatCard, AutoPlayType.None), "Frozen card at Amount=1 is still unplayable");
 
-        // Play 2nd other card -> shatters cleanly!
+        // Flush to Discard -> no decrement outside Hand -> cycle through Draw -> redraw keeps Amount=1 (does NOT reset to 2)
+        await CardPileCmd.Add(combatCard, PileType.Discard);
+        Assert(combatCard.Affliction is ThingsFrozen { Amount: 1 }, "Permafrost card keeps Amount=1 in Discard");
         await perm.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(otherCard));
-        Assert(combatCard.Affliction == null, "2nd other card play shatters Permafrost Frozen cleanly");
+        Assert(combatCard.Affliction is ThingsFrozen { Amount: 1 }, "Permafrost card does NOT decrement while in Discard");
+        await CardPileCmd.Add(combatCard, PileType.Draw);
+        Assert(combatCard.Affliction is ThingsFrozen { Amount: 1 }, "Permafrost card keeps Amount=1 in Draw");
+        await CardPileCmd.Add(combatCard, PileType.Hand);
+        await perm.AfterCardDrawn(new ThrowingPlayerChoiceContext(), combatCard, fromHandDraw: true);
+        Assert(combatCard.Affliction is ThingsFrozen { Amount: 1 }, "Redrawn Permafrost card preserves exact Amount=1");
 
-        // Discard and redraw -> re-freezes fresh at Amount=2!
+        // Play 2nd other card while back in Hand -> shatters cleanly!
+        await perm.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(otherCard));
+        Assert(combatCard.Affliction == null, "2nd other card play in Hand shatters Permafrost Frozen cleanly");
+
+        // Discard and redraw after shattering -> re-freezes fresh at Amount=2!
         await CardPileCmd.Add(combatCard, PileType.Discard);
         await CardPileCmd.Add(combatCard, PileType.Hand);
         await perm.AfterCardDrawn(new ThrowingPlayerChoiceContext(), combatCard, fromHandDraw: true);
-        Assert(combatCard.Affliction is ThingsFrozen { Amount: 2 }, "Permafrost card re-freezes at Amount=2 on subsequent draw");
+        Assert(combatCard.Affliction is ThingsFrozen { Amount: 2 }, "Permafrost card re-freezes at Amount=2 on subsequent draw after thawing");
         DeactivateSyntheticCombat();
     }
 
@@ -1747,21 +1807,33 @@ public partial class DepthsProbeNode : Node
         await solar.AfterCardDrawn(new ThrowingPlayerChoiceContext(), c2, fromHandDraw: true);
         await CardPileCmd.Add(c3, PileType.Hand);
         await solar.AfterCardDrawn(new ThrowingPlayerChoiceContext(), c3, fromHandDraw: true);
-        Assert(c1.Affliction is ThingsAflame, "SolarMark ignites 1st card drawn on odd turn");
-        Assert(c2.Affliction is ThingsAflame, "SolarMark ignites 2nd card drawn on odd turn");
+        Assert(c1.Affliction is ThingsAflame { Amount: ThingsSolarMark.EmberTicks },
+            $"SolarMark ignites 1st card drawn on odd turn at Amount={ThingsSolarMark.EmberTicks}");
+        Assert(c2.Affliction is ThingsAflame { Amount: ThingsSolarMark.EmberTicks },
+            $"SolarMark ignites 2nd card drawn on odd turn at Amount={ThingsSolarMark.EmberTicks}");
         Assert(c3.Affliction == null, "SolarMark does NOT ignite 3rd card drawn on odd turn");
 
         await solar.BeforeFlush(new ThrowingPlayerChoiceContext(), cp1);
-        Assert(c1.ShouldRetainThisTurn && c2.ShouldRetainThisTurn, "SolarMark Aflame cards Retain across turn end");
+        Assert(!c1.ShouldRetainThisTurn && !c2.ShouldRetainThisTurn, "SolarMark Aflame cards do NOT force Retain at turn end");
 
-        // Playing c1 extinguishes c1 and ticks c2 (3 -> 2); 2 more plays exhaust c2!
+        // Playing c1 extinguishes c1 and ticks c2 (3 -> 2); cycling c2 through Discard/Draw keeps Amount=2 without decrementing!
         await solar.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(c1));
         Assert(c1.Affliction == null, "Playing a SolarMark Aflame card extinguishes it");
-        Assert(c2.Affliction is ThingsAflame, "c2 stays Aflame after 1st play (2 ticks left)");
+        Assert(c2.Affliction is ThingsAflame { Amount: 2 }, "c2 decrements 3 -> 2 after 1st play");
+
+        await CardPileCmd.Add(c2, PileType.Discard);
+        Assert(c2.Affliction is ThingsAflame { Amount: 2 }, "SolarMark Aflame card keeps Amount=2 in Discard");
         await solar.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(c3));
-        Assert(c2.Affliction is ThingsAflame, "c2 stays Aflame after 2nd play (1 tick left)");
+        Assert(c2.Affliction is ThingsAflame { Amount: 2 }, "SolarMark Aflame card does NOT decrement while in Discard");
+        await CardPileCmd.Add(c2, PileType.Draw);
+        Assert(c2.Affliction is ThingsAflame { Amount: 2 }, "SolarMark Aflame card keeps Amount=2 in Draw");
+        await CardPileCmd.Add(c2, PileType.Hand);
+        Assert(c2.Affliction is ThingsAflame { Amount: 2 }, "SolarMark Aflame card keeps exact Amount=2 on redraw to Hand");
+
+        await solar.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(c3));
+        Assert(c2.Affliction is ThingsAflame { Amount: 1 }, "c2 resumes countdown 2 -> 1 in Hand");
         await solar.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(c4));
-        Assert(c2.Pile?.Type == PileType.Exhaust && c2.Affliction == null, "c2 Exhausts cleanly after 3rd play");
+        Assert(c2.Pile?.Type == PileType.Exhaust && c2.Affliction == null, "c2 Exhausts cleanly after 3rd in-Hand play");
 
         // End of Turn 1 removes temporary Strength cleanly
         await cp1.Creature.GetPower<ThingsSolarMarkPower>()!.AfterSideTurnEnd(
@@ -1826,14 +1898,23 @@ public partial class DepthsProbeNode : Node
         Assert(m3.Affliction == null, "LunarMark does NOT freeze 3rd card drawn on even turn");
 
         await lunar.BeforeFlush(new ThrowingPlayerChoiceContext(), cp2);
-        Assert(m1.ShouldRetainThisTurn && m2.ShouldRetainThisTurn, "LunarMark Frozen cards Retain across turn end");
+        Assert(!m1.ShouldRetainThisTurn && !m2.ShouldRetainThisTurn, "LunarMark Frozen cards do NOT force Retain at turn end");
 
-        // Playing 2 other cards shatters both frozen cards cleanly
+        // 1st play ticks both 2 -> 1; flushing m1 to Discard keeps Amount=1 while m2 shatters in Hand
         await lunar.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(m3));
         Assert(m1.Affliction is ThingsFrozen { Amount: 1 } && m2.Affliction is ThingsFrozen { Amount: 1 },
             "1st other play decrements LunarMark Frozen 2 -> 1");
+        await CardPileCmd.Add(m1, PileType.Discard);
+        Assert(m1.Affliction is ThingsFrozen { Amount: 1 }, "LunarMark Frozen card keeps Amount=1 in Discard");
         await lunar.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(m3));
-        Assert(m1.Affliction == null && m2.Affliction == null, "2nd other play shatters LunarMark Frozen cleanly");
+        Assert(m2.Affliction == null, "2nd other play shatters in-Hand LunarMark Frozen card cleanly");
+        Assert(m1.Affliction is ThingsFrozen { Amount: 1 }, "LunarMark Frozen card in Discard does NOT decrement on play");
+        await CardPileCmd.Add(m1, PileType.Draw);
+        Assert(m1.Affliction is ThingsFrozen { Amount: 1 }, "LunarMark Frozen card keeps Amount=1 in Draw");
+        await CardPileCmd.Add(m1, PileType.Hand);
+        Assert(m1.Affliction is ThingsFrozen { Amount: 1 }, "LunarMark Frozen card keeps exact Amount=1 on redraw to Hand");
+        await lunar.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(m3));
+        Assert(m1.Affliction == null, "Redrawn LunarMark Frozen card shatters cleanly on next in-Hand play");
         DeactivateSyntheticCombat();
 
         // Option 3: Walk the Seam -> upgrades 1 random Attack + 1 random Skill at zero cost
@@ -2053,7 +2134,8 @@ public partial class DepthsProbeNode : Node
         Assert(saved.Enchantment != null && saved.Enchantment.Id == ModelDb.Enchantment<ThingsSunscorched>().Id,
             "ThingsSunscorched serializes natively into SerializableCard");
 
-        // Real combat test of ThingsSunscorched: draws Aflame, Retains on flush, extinguishes on self-play, exhausts after 3 other plays
+        // Real combat test of ThingsSunscorched: draws Aflame(3), no forced Retain, extinguishes on self-play,
+        // re-ignites fresh (3) after extinguishing, keeps Amount across Discard/Draw without decrementing outside Hand, and exhausts on hitting 0
         var (_, _, cp) = StartSimpleCombat(run1);
         CardModel scorched = cp.PlayerCombatState!.AllCards.First(c => c.Enchantment is ThingsSunscorched);
         var ench = (ThingsSunscorched)scorched.Enchantment!;
@@ -2061,26 +2143,43 @@ public partial class DepthsProbeNode : Node
 
         await CardPileCmd.Add(scorched, PileType.Hand);
         await ench.AfterCardDrawn(new ThrowingPlayerChoiceContext(), scorched, fromHandDraw: true);
-        Assert(scorched.Affliction is ThingsAflame, "Sunscorched card becomes Aflame on draw");
+        Assert(scorched.Affliction is ThingsAflame { Amount: ThingsSunscorched.DefaultTicks } && ench.TicksRemaining == ThingsSunscorched.DefaultTicks,
+            $"Sunscorched card becomes Aflame({ThingsSunscorched.DefaultTicks}) on draw");
         await ench.BeforeFlush(new ThrowingPlayerChoiceContext(), cp);
-        Assert(scorched.ShouldRetainThisTurn, "Sunscorched Aflame card Retains at end of turn");
+        Assert(!scorched.ShouldRetainThisTurn, "Sunscorched Aflame card does NOT force Retain at end of turn");
 
         // Self-play extinguishes cleanly
         await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(scorched));
-        Assert(scorched.Affliction == null, "Playing Sunscorched card extinguishes Aflame");
+        Assert(scorched.Affliction == null && ench.TicksRemaining == 0, "Playing Sunscorched card extinguishes Aflame");
 
-        // Redraw -> Aflame again; 3 other plays -> Exhaust!
+        // Redraw after extinguishing -> re-ignites fresh at Amount=3
         await CardPileCmd.Add(scorched, PileType.Discard);
         await CardPileCmd.Add(scorched, PileType.Hand);
         await ench.AfterCardDrawn(new ThrowingPlayerChoiceContext(), scorched, fromHandDraw: true);
-        Assert(scorched.Affliction is ThingsAflame, "Sunscorched card catches fire again on redraw");
+        Assert(scorched.Affliction is ThingsAflame { Amount: ThingsSunscorched.DefaultTicks },
+            "Sunscorched card catches fire fresh at Amount=3 on redraw after extinguishing");
+
+        // 1st other play -> 3 -> 2; cycle through Discard/Draw -> keeps exact Amount=2 without decrementing or resetting to 3
         await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
-        Assert(scorched.Affliction is ThingsAflame, "Sunscorched survives 1st other play");
+        Assert(scorched.Affliction is ThingsAflame { Amount: 2 } && ench.TicksRemaining == 2,
+            "Sunscorched decrements 3 -> 2 on 1st other play");
+        await CardPileCmd.Add(scorched, PileType.Discard);
+        Assert(scorched.Affliction is ThingsAflame { Amount: 2 }, "Sunscorched keeps Amount=2 in Discard");
         await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
-        Assert(scorched.Affliction is ThingsAflame, "Sunscorched survives 2nd other play");
+        Assert(scorched.Affliction is ThingsAflame { Amount: 2 }, "Sunscorched does NOT decrement while in Discard");
+        await CardPileCmd.Add(scorched, PileType.Draw);
+        Assert(scorched.Affliction is ThingsAflame { Amount: 2 }, "Sunscorched keeps Amount=2 in Draw");
+        await CardPileCmd.Add(scorched, PileType.Hand);
+        await ench.AfterCardDrawn(new ThrowingPlayerChoiceContext(), scorched, fromHandDraw: true);
+        Assert(scorched.Affliction is ThingsAflame { Amount: 2 } && ench.TicksRemaining == 2,
+            "Redrawn Sunscorched card preserves exact Amount=2 (does NOT reset to 3)");
+
         await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
-        Assert(scorched.Pile?.Type == PileType.Exhaust && scorched.Affliction == null,
-            "Sunscorched card Exhausts cleanly after 3rd other play while still Aflame in Hand");
+        Assert(scorched.Affliction is ThingsAflame { Amount: 1 } && ench.TicksRemaining == 1,
+            "Sunscorched resumes countdown 2 -> 1 in Hand");
+        await ench.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(other));
+        Assert(scorched.Pile?.Type == PileType.Exhaust && scorched.Affliction == null && ench.TicksRemaining == 0,
+            "Sunscorched card Exhausts cleanly after 3rd other in-Hand play");
         DeactivateSyntheticCombat();
 
         // Option 2: Hang in the Moonlight -> -60 Gold, enchant 1 card with vanilla Steady (Retain); locked if <60 Gold
@@ -2146,13 +2245,13 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyTwinAstrolabeEncounterAsync()
     {
-        // 1. 1P combat start: Sun-Lit Side, Daylight sky, 186 HP, threshold 28, SOLAR_SEAR_MOVE (21 dmg)
+        // 1. 1P combat start: Sun-Lit Side, Daylight sky, 176 HP, threshold 28, SOLAR_SEAR_MOVE (18 dmg)
         RunState run = SetupTestRun("twin-astrolabe-1p");
         var (combat, _, p, enemy, astro) = StartTwinAstrolabeCombat(run);
         await astro.BeforeCombatStart();
         astro.RollMove([]);
 
-        Assert(enemy.MaxHp == 186 && enemy.CurrentHp == 186, $"TwinAstrolabe starts at 186 HP (got {enemy.MaxHp})");
+        Assert(enemy.MaxHp == 176 && enemy.CurrentHp == 176, $"TwinAstrolabe starts at 176 HP (got {enemy.MaxHp})");
         Assert(!astro.IsMoonFace && !astro.HasForceFlippedThisTurn, "TwinAstrolabe starts on Sun-Lit Side unlocked");
         Assert(ThingsTotemSkyState.GetMood(combat) == JourneySkyMood.Daylight, "Corridor sky starts in Daylight");
         ThingsAstrolabeSunFacePower? sunPow = enemy.GetPower<ThingsAstrolabeSunFacePower>();
@@ -2183,10 +2282,12 @@ public partial class DepthsProbeNode : Node
         Assert(aflameAfter2.Count == 1, $"2nd attack in same turn did NOT ignite a 2nd card (got {aflameAfter2.Count})");
         Assert(sunPow.DisplayAmount == 8, $"Sun-Lit counter decremented 18 -> 8 (got {sunPow.DisplayAmount})");
 
-        // Verify BeforeFlush retains the ignited card
+        // Verify ignited card starts at Amount=3 and does NOT force Retain on BeforeFlush
         CardModel ignitedCard = aflameAfter1[0];
+        Assert(ignitedCard.Affliction is ThingsAflame { Amount: ThingsAflame.DefaultEmberPlays },
+            $"TwinAstrolabe ignited card starts at Amount={ThingsAflame.DefaultEmberPlays}");
         await astro.BeforeFlush(ctx, p);
-        Assert(ignitedCard.ShouldRetainThisTurn, "Ignited card received single-turn Retain on BeforeFlush");
+        Assert(!ignitedCard.ShouldRetainThisTurn, "Ignited card does NOT force Retain on BeforeFlush");
 
         // 3. Forced Flip Sun -> Moon (>=28 total HP damage in 1 turn) interrupts intent & locks flips for rest of turn!
         await CreatureCmd.Damage(ctx, enemy, 10m, ValueProp.Move, p.Creature);
@@ -2208,12 +2309,29 @@ public partial class DepthsProbeNode : Node
         Assert(astro.IsMoonFace && moonPow.DamageTakenThisTurn == 0,
             "Locked turn prevents 2nd forced flip and keeps counter cleanly at 0 damage taken");
 
-        // 4. Ignited card countdown persists after Sun power removal -> 3 other plays Exhaust it!
+        // 4. Ignited card countdown persists after Sun power removal & across Discard/Draw -> 3 in-Hand plays Exhaust it!
         CardModel otherCard = p.PlayerCombatState.Hand.Cards.First(c => !ReferenceEquals(c, ignitedCard));
-        for (int i = 0; i < 3; i++)
-            await astro.AfterCardPlayed(ctx, MakePlay(otherCard, enemy));
+        await astro.AfterCardPlayed(ctx, MakePlay(otherCard, enemy));
+        Assert(ignitedCard.Affliction is ThingsAflame { Amount: 2 },
+            "TwinAstrolabe Aflame card decrements 3 -> 2 after 1st other play even after mid-turn flip");
+        await CardPileCmd.Add(ignitedCard, PileType.Discard);
+        Assert(ignitedCard.Affliction is ThingsAflame { Amount: 2 },
+            "TwinAstrolabe Aflame card keeps Amount=2 in Discard");
+        await astro.AfterCardPlayed(ctx, MakePlay(otherCard, enemy));
+        Assert(ignitedCard.Affliction is ThingsAflame { Amount: 2 },
+            "TwinAstrolabe Aflame card does NOT decrement while in Discard");
+        await CardPileCmd.Add(ignitedCard, PileType.Draw);
+        Assert(ignitedCard.Affliction is ThingsAflame { Amount: 2 },
+            "TwinAstrolabe Aflame card keeps Amount=2 in Draw");
+        await CardPileCmd.Add(ignitedCard, PileType.Hand);
+        Assert(ignitedCard.Affliction is ThingsAflame { Amount: 2 },
+            "TwinAstrolabe Aflame card keeps exact Amount=2 upon redraw to Hand");
+        await astro.AfterCardPlayed(ctx, MakePlay(otherCard, enemy));
+        Assert(ignitedCard.Affliction is ThingsAflame { Amount: 1 },
+            "Redrawn TwinAstrolabe Aflame card resumes countdown 2 -> 1");
+        await astro.AfterCardPlayed(ctx, MakePlay(otherCard, enemy));
         Assert(ignitedCard.Pile?.Type == PileType.Exhaust && ignitedCard.Affliction == null,
-            "Aflame card still Exhausted cleanly after 3 other plays even after mid-turn flip!");
+            "Aflame card still Exhausted cleanly after 3 other in-Hand plays even after mid-turn flip!");
 
         // 5. Moon-Lit Side passive: playing Skill grants +4 Block; Attack grants 0 Block!
         int blkBefore = enemy.Block;
@@ -3143,6 +3261,101 @@ public partial class DepthsProbeNode : Node
         MapPoint act1Marked = act1Map.GetPoint(new MapCoord { col = noticeCarry.BountyCol, row = noticeCarry.BountyRow })!;
         Assert(act1Marked.PointType == MapPointType.Elite && act1Marked.Quests.Contains(noticeCarry),
             "Next-Act carryover marked a fresh Elite on Act 1 map with quest badge");
+
+        // 6. 2P multiplayer: click-order-independent shared elite mark, single empowerment, both players settle, shared carryover
+        RunState runMpA = SetupTestRun("bounty-mp-shared", playerCount: 2, withAct3Map: true);
+        var evMpA0 = BeginEventForPlayer<ThingsBountyPoster>(runMpA.Players[0], runMpA);
+        var evMpA1 = BeginEventForPlayer<ThingsBountyPoster>(runMpA.Players[1], runMpA);
+        await evMpA0.CurrentOptions[0].Chosen();
+        await evMpA1.CurrentOptions[0].Chosen();
+        ThingsBountyNotice nMpA0 = runMpA.Players[0].Deck.Cards.OfType<ThingsBountyNotice>().Single();
+        ThingsBountyNotice nMpA1 = runMpA.Players[1].Deck.Cards.OfType<ThingsBountyNotice>().Single();
+        Assert(nMpA0.HasMarkedCoord && nMpA1.HasMarkedCoord &&
+               nMpA0.BountyActIndex == nMpA1.BountyActIndex &&
+               nMpA0.BountyCol == nMpA1.BountyCol &&
+               nMpA0.BountyRow == nMpA1.BountyRow,
+            $"2P BountyNotice must mark identical Elite (P0=({nMpA0.BountyCol},{nMpA0.BountyRow}), P1=({nMpA1.BountyCol},{nMpA1.BountyRow}))");
+
+        // Opposite click order (P1 before P0) must produce the exact same coord (checksum safety)
+        RunState runMpB = SetupTestRun("bounty-mp-shared", playerCount: 2, withAct3Map: true);
+        var evMpB0 = BeginEventForPlayer<ThingsBountyPoster>(runMpB.Players[0], runMpB);
+        var evMpB1 = BeginEventForPlayer<ThingsBountyPoster>(runMpB.Players[1], runMpB);
+        await evMpB1.CurrentOptions[0].Chosen();
+        await evMpB0.CurrentOptions[0].Chosen();
+        ThingsBountyNotice nMpB0 = runMpB.Players[0].Deck.Cards.OfType<ThingsBountyNotice>().Single();
+        ThingsBountyNotice nMpB1 = runMpB.Players[1].Deck.Cards.OfType<ThingsBountyNotice>().Single();
+        Assert(nMpB0.BountyCol == nMpA0.BountyCol && nMpB0.BountyRow == nMpA0.BountyRow &&
+               nMpB1.BountyCol == nMpA0.BountyCol && nMpB1.BountyRow == nMpA0.BountyRow,
+            "2P BountyNotice mark must be strictly click-order independent");
+
+        // Exactly 1 map point carries the bounty quest badge (containing both cards)
+        List<MapPoint> badgedElites = runMpA.Map.GetAllMapPoints()
+            .Where(mp => mp.Quests.OfType<ThingsBountyNotice>().Any())
+            .ToList();
+        Assert(badgedElites.Count == 1 && badgedElites[0].Quests.Contains(nMpA0) && badgedElites[0].Quests.Contains(nMpA1),
+            $"Expected 1 shared badged Elite containing both players' notices (got {badgedElites.Count})");
+
+        // BeforeCombatStart empowers ONCE (+20% HP, +2 Str), NOT compounded across 2P
+        MapPoint sharedElite = badgedElites[0];
+        runMpA.AddVisitedMapCoord(sharedElite.coord);
+        var (combatMp, roomMp, _) = StartSimpleCombat(runMpA);
+        Creature enemyMp = combatMp.Enemies[0];
+        int baseHpMp = enemyMp.MaxHp;
+        int expectedBonusHpMp = Math.Max(1, (int)Math.Round(baseHpMp * (ThingsBountyNotice.EnrageMaxHpPercent / 100m)));
+        await Hook.BeforeCombatStart(runMpA, combatMp);
+        Assert(enemyMp.MaxHp == baseHpMp + expectedBonusHpMp,
+            $"2P BountyNotice must empower MaxHp ONCE ({baseHpMp} + {expectedBonusHpMp}, got {enemyMp.MaxHp})");
+        Assert(enemyMp.GetPowerAmount<StrengthPower>() == ThingsBountyNotice.EnrageStrength,
+            $"2P BountyNotice must grant Strength ONCE ({ThingsBountyNotice.EnrageStrength}, got {enemyMp.GetPowerAmount<StrengthPower>()})");
+
+        // AfterCombatVictory settles BOTH players
+        await Hook.AfterCombatVictory(runMpA, combatMp, roomMp);
+        foreach (Player mpPlayer in runMpA.Players)
+        {
+            Assert(roomMp.ExtraRewards.TryGetValue(mpPlayer, out var mpRewards) && mpRewards != null,
+                $"2P BountyNotice missing ExtraRewards for player {mpPlayer.NetId}");
+            Assert(mpRewards!.OfType<GoldReward>().Any(g => g.Amount == ThingsBountyNotice.BonusGold),
+                $"2P BountyNotice missing +{ThingsBountyNotice.BonusGold} Gold for player {mpPlayer.NetId}");
+            Assert(mpRewards!.OfType<RelicReward>().Any(r => r.Relic != null && r.Relic.Rarity == RelicRarity.Rare),
+                $"2P BountyNotice missing Rare Relic for player {mpPlayer.NetId}");
+            Assert(!mpPlayer.Deck.Cards.OfType<ThingsBountyNotice>().Any(),
+                $"2P BountyNotice not removed from player {mpPlayer.NetId} deck");
+        }
+        Assert(!sharedElite.Quests.OfType<ThingsBountyNotice>().Any(),
+            "Shared Elite quest badge cleared after both players settled");
+        DeactivateSyntheticCombat();
+
+        // Fallback empowerer when P0 hooks are deactivated (e.g. P0 dead on entry)
+        runMpB.AddVisitedMapCoord(sharedElite.coord);
+        var (combatMpDead, _, _) = StartSimpleCombat(runMpB);
+        Creature enemyMpDead = combatMpDead.Enemies[0];
+        int baseHpDead = enemyMpDead.MaxHp;
+        runMpB.Players[0].DeactivateHooks();
+        await Hook.BeforeCombatStart(runMpB, combatMpDead);
+        Assert(enemyMpDead.GetPowerAmount<StrengthPower>() == ThingsBountyNotice.EnrageStrength &&
+               enemyMpDead.MaxHp > baseHpDead,
+            "P1 BountyNotice still empowers marked Elite when P0 hooks are inactive");
+        runMpB.Players[0].ActivateHooks();
+        DeactivateSyntheticCombat();
+
+        // 2P next-Act carryover keeps identical coord for both players
+        RunState runMpCarry = SetupTestRun("bounty-mp-carry", playerCount: 2, withAct3Map: false);
+        runMpCarry.CurrentActIndex = 0;
+        runMpCarry.Act.GenerateRooms(runMpCarry.Rng.UpFront, UnlockState.all, isMultiplayer: true);
+        runMpCarry.Map = new StandardActMap(runMpCarry.Rng.UpFront, runMpCarry.Act, isMultiplayer: true, shouldReplaceTreasureWithElites: false);
+        await BeginEventForPlayer<ThingsBountyPoster>(runMpCarry.Players[0], runMpCarry).CurrentOptions[0].Chosen();
+        await BeginEventForPlayer<ThingsBountyPoster>(runMpCarry.Players[1], runMpCarry).CurrentOptions[0].Chosen();
+        runMpCarry.CurrentActIndex = 1;
+        runMpCarry.Act.GenerateRooms(runMpCarry.Rng.UpFront, UnlockState.all, isMultiplayer: true);
+        ActMap mpAct1Map = new StandardActMap(runMpCarry.Rng.UpFront, runMpCarry.Act, isMultiplayer: true, shouldReplaceTreasureWithElites: false);
+        mpAct1Map = Hook.ModifyGeneratedMapLate(runMpCarry, mpAct1Map, 1);
+        runMpCarry.Map = mpAct1Map;
+        await Hook.AfterMapGenerated(runMpCarry, mpAct1Map, 1);
+        ThingsBountyNotice nc0 = runMpCarry.Players[0].Deck.Cards.OfType<ThingsBountyNotice>().Single();
+        ThingsBountyNotice nc1 = runMpCarry.Players[1].Deck.Cards.OfType<ThingsBountyNotice>().Single();
+        Assert(nc0.BountyActIndex == 1 && nc1.BountyActIndex == 1 &&
+               nc0.BountyCol == nc1.BountyCol && nc0.BountyRow == nc1.BountyRow,
+            $"2P next-Act carryover must keep identical Elite (P0=({nc0.BountyCol},{nc0.BountyRow}), P1=({nc1.BountyCol},{nc1.BountyRow}))");
     }
 
     private async Task VerifyRegisteredMailQuestAsync()
@@ -3238,6 +3451,22 @@ public partial class DepthsProbeNode : Node
         await Hook.BeforeRoomEntered(run1, new RestSiteRoom());
         Assert(!p1.Deck.Cards.Contains(mail),
             "Entering a subsequent non-marked room removes ThingsExpressMail from Deck");
+
+        // 2P multiplayer: click-order-independent shared Shop mark
+        var (runMailMpA, _, _) = SetupJourneyActRun("mail-mp-shared", playerCount: 2);
+        await BeginEventForPlayer<ThingsRegisteredMail>(runMailMpA.Players[0], runMailMpA).CurrentOptions[0].Chosen();
+        await BeginEventForPlayer<ThingsRegisteredMail>(runMailMpA.Players[1], runMailMpA).CurrentOptions[0].Chosen();
+        ThingsExpressMail mA0 = runMailMpA.Players[0].Deck.Cards.OfType<ThingsExpressMail>().Single();
+        ThingsExpressMail mA1 = runMailMpA.Players[1].Deck.Cards.OfType<ThingsExpressMail>().Single();
+        Assert(mA0.HasMarkedCoord && mA1.HasMarkedCoord && mA0.MailCol == mA1.MailCol && mA0.MailRow == mA1.MailRow,
+            $"2P ExpressMail must mark identical Shop (P0=({mA0.MailCol},{mA0.MailRow}), P1=({mA1.MailCol},{mA1.MailRow}))");
+
+        var (runMailMpB, _, _) = SetupJourneyActRun("mail-mp-shared", playerCount: 2);
+        await BeginEventForPlayer<ThingsRegisteredMail>(runMailMpB.Players[1], runMailMpB).CurrentOptions[0].Chosen();
+        await BeginEventForPlayer<ThingsRegisteredMail>(runMailMpB.Players[0], runMailMpB).CurrentOptions[0].Chosen();
+        ThingsExpressMail mB0 = runMailMpB.Players[0].Deck.Cards.OfType<ThingsExpressMail>().Single();
+        Assert(mB0.MailCol == mA0.MailCol && mB0.MailRow == mA0.MailRow,
+            "2P ExpressMail mark must be click-order independent");
     }
 
     private async Task VerifyStarBlankQuestAndRelicsAsync()
@@ -4891,6 +5120,602 @@ public partial class DepthsProbeNode : Node
         Assert(uCombat.Enemies[0].CurrentHp == expectedFrontHp
             && uCombat.Enemies[0].GetPowerAmount<VulnerablePower>() == ThingsBitterQuarrel.UnderdogVulnerableAmount,
             "ThingsBitterQuarrel BackUnderdog sets front enemy 50% HP + 3 Vulnerable");
+    }
+
+    private async Task VerifyUniqueBatchAsync()
+    {
+        GD.Print("[Probe] Verifying Unique Events Batch (#1, #2, #3, #6, #7, #9)...");
+
+        // 0. Catalog, pool, settings, assets & bilingual localization parity
+        EventModel[] uniqueEvents =
+        [
+            ModelDb.Event<ThingsStackedDeck>(),
+            ModelDb.Event<ThingsRoadNotTaken>(),
+            ModelDb.Event<ThingsPhilosopherStoneEvent>(),
+            ModelDb.Event<ThingsGildedScarabEvent>(),
+            ModelDb.Event<ThingsLingeringAlembic>(),
+            ModelDb.Event<ThingsVolunteersBurden>(),
+        ];
+
+        var ogEvents = ModelDb.Act<Overgrowth>().AllEvents.ToList();
+        var udEvents = ModelDb.Act<Underdocks>().AllEvents.ToList();
+        var hiveEvents = ModelDb.Act<Hive>().AllEvents.ToList();
+        var gloryEvents = ModelDb.Act<Glory>().AllEvents.ToList();
+
+        Assert(ogEvents.Contains(ModelDb.Event<ThingsStackedDeck>()) && udEvents.Contains(ModelDb.Event<ThingsStackedDeck>()),
+            "ThingsStackedDeck registered in Act 1 shared (Overgrowth + Underdocks)");
+        Assert(!hiveEvents.Contains(ModelDb.Event<ThingsStackedDeck>()),
+            "ThingsStackedDeck not registered in Hive");
+        Assert(ogEvents.Contains(ModelDb.Event<ThingsRoadNotTaken>()) && hiveEvents.Contains(ModelDb.Event<ThingsRoadNotTaken>()) && gloryEvents.Contains(ModelDb.Event<ThingsRoadNotTaken>()),
+            "ThingsRoadNotTaken registered in All-Act shared pool");
+        Assert(ogEvents.Contains(ModelDb.Event<ThingsVolunteersBurden>()) && hiveEvents.Contains(ModelDb.Event<ThingsVolunteersBurden>()) && gloryEvents.Contains(ModelDb.Event<ThingsVolunteersBurden>()),
+            "ThingsVolunteersBurden registered in All-Act shared pool");
+        Assert(hiveEvents.Contains(ModelDb.Event<ThingsPhilosopherStoneEvent>()) && !ogEvents.Contains(ModelDb.Event<ThingsPhilosopherStoneEvent>()),
+            "ThingsPhilosopherStoneEvent registered exclusively in Hive");
+        Assert(hiveEvents.Contains(ModelDb.Event<ThingsGildedScarabEvent>()) && !ogEvents.Contains(ModelDb.Event<ThingsGildedScarabEvent>()),
+            "ThingsGildedScarabEvent registered exclusively in Hive");
+        Assert(hiveEvents.Contains(ModelDb.Event<ThingsLingeringAlembic>()) && gloryEvents.Contains(ModelDb.Event<ThingsLingeringAlembic>()) && !ogEvents.Contains(ModelDb.Event<ThingsLingeringAlembic>()),
+            "ThingsLingeringAlembic registered in Hive + Glory dual pool");
+
+        Assert(ModelDb.CardPool<EventCardPool>().AllCards.Contains(ModelDb.Card<ThingsPhilosopherStoneCard>()),
+            "ThingsPhilosopherStoneCard registered in EventCardPool");
+        Assert(ModelDb.Enchantment<ThingsBottomDecked>() != null,
+            "ThingsBottomDecked enchantment auto-registered in ModelDb");
+        Assert(ModelDb.Enchantment<ThingsSecondTurn>() != null,
+            "ThingsSecondTurn enchantment auto-registered in ModelDb");
+        Assert(ModelDb.RelicPool<EventRelicPool>().AllRelics.Contains(ModelDb.Relic<ThingsLingeringStopper>()),
+            "ThingsLingeringStopper registered in EventRelicPool");
+
+        foreach (EventModel ev in uniqueEvents)
+        {
+            string imgPath = $"res://images/events/{ev.Id.Entry.ToLowerInvariant()}.png";
+            Assert(ResourceLoader.Exists(imgPath), $"Event art exists: {imgPath}");
+            Assert(ThingsSettingsCatalog.Events.Any(c => c.GetEvent().Id == ev.Id),
+                $"Settings catalog lists {ev.Id.Entry}");
+        }
+
+        Assert(ThingsSettingsCatalog.Events.First(c => c.Id == "volunteers_burden").IsCoopOnly,
+            "volunteers_burden marked IsCoopOnly in ThingsSettingsCatalog");
+        Assert(ResourceLoader.Exists("res://images/packed/card_portraits/event/things_philosopher_stone_card.png"),
+            "Philosopher Stone card portrait exists in PCK");
+        foreach (string eSlug in new[] { "things_bottom_decked", "things_second_turn" })
+        {
+            Assert(ResourceLoader.Exists($"res://images/enchantments/{eSlug}.png"), $"Enchantment 64px exists: {eSlug}");
+        }
+        foreach (string rSlug in new[] { "things_lingering_stopper" })
+        {
+            Assert(ResourceLoader.Exists($"res://images/relics/{rSlug}.png"), $"Relic 256px exists: {rSlug}");
+            Assert(ResourceLoader.Exists($"res://images/relics/{rSlug}_packed.png"), $"Relic 85px exists: {rSlug}");
+            Assert(ResourceLoader.Exists($"res://images/atlases/relic_atlas.sprites/{rSlug}.tres"), $"Relic atlas tres exists: {rSlug}");
+            Assert(ResourceLoader.Exists($"res://images/atlases/relic_outline_atlas.sprites/{rSlug}.tres"), $"Relic outline tres exists: {rSlug}");
+        }
+
+        foreach (string lang in new[] { "zhs", "eng" })
+        {
+            SaveManager.Instance.SettingsSave.Language = lang;
+            LocManager.Initialize();
+            foreach (EventModel ev in uniqueEvents)
+            {
+                string title = ev.Title.GetFormattedText();
+                Assert(!string.IsNullOrWhiteSpace(title) && !title.Contains(ev.Id.Entry),
+                    $"Event title localized ({lang}): {ev.Id.Entry} -> {title}");
+            }
+            Assert(!ModelDb.Card<ThingsPhilosopherStoneCard>().Title.Contains("THINGS_PHILOSOPHER"),
+                $"ThingsPhilosopherStoneCard title localized ({lang})");
+            Assert(!ModelDb.Enchantment<ThingsBottomDecked>().Title.GetFormattedText().Contains("THINGS_BOTTOM"),
+                $"ThingsBottomDecked title localized ({lang})");
+            Assert(!ModelDb.Enchantment<ThingsSecondTurn>().Title.GetFormattedText().Contains("THINGS_SECOND"),
+                $"ThingsSecondTurn title localized ({lang})");
+            Assert(!ModelDb.Relic<ThingsLingeringStopper>().Title.GetFormattedText().Contains("THINGS_LINGERING"),
+                $"ThingsLingeringStopper title localized ({lang})");
+            Assert(!ModelDb.Monster<ThingsGildedScarab>().Title.GetFormattedText().Contains("THINGS_GILDED"),
+                $"ThingsGildedScarab title localized ({lang})");
+        }
+        SaveManager.Instance.SettingsSave.Language = "zhs";
+        LocManager.Initialize();
+
+        // 1. #1 ThingsStackedDeck + native ThingsBottomDecked & ThingsSecondTurn Enchantments
+        RunState sdRun1 = SetupCustomActRun("unique-sd-bottom", ModelDb.Act<Overgrowth>().ToMutable());
+        Player sdP1 = sdRun1.Players[0];
+        var sdEv1 = BeginEventForPlayer<ThingsStackedDeck>(sdP1, sdRun1);
+        Assert(!sdEv1.IsShared && sdEv1.CurrentOptions.Count == 3, "ThingsStackedDeck has 3 non-shared options");
+        Assert(sdEv1.CompartmentCard != null && sdEv1.CompartmentCard.EnergyCost.Canonical == 0,
+            "ThingsStackedDeck pre-rolls a 0-cost cross-class card");
+        // Cancel restores initial without finishing
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(-1)))
+            await sdEv1.CurrentOptions[0].Chosen();
+        Assert(!sdEv1.IsFinished && sdEv1.CurrentOptions.Count == 3,
+            "ThingsStackedDeck BOTTOM_DECK cancel restores initial page");
+        // Enchant up to 3 cards with ThingsBottomDecked via native FromDeckForEnchantment
+        using (ProbeRuntimeApi.UseSelector(new ProbeMultiCardSelector(3)))
+            await sdEv1.CurrentOptions[0].Chosen();
+        Assert(sdEv1.IsFinished, "ThingsStackedDeck BOTTOM_DECK finishes after enchanting 3 cards");
+        var enchanted3 = sdP1.Deck.Cards.Where(c => c.Enchantment is ThingsBottomDecked).ToList();
+        Assert(enchanted3.Count == 3, $"ThingsStackedDeck enchants exactly 3 cards with ThingsBottomDecked (got {enchanted3.Count})");
+        // Round-trip card serialization preserves enchantment natively
+        var restoredBottomCard = CardModel.FromSerializable(enchanted3[0].ToSerializable());
+        Assert(restoredBottomCard.Enchantment is ThingsBottomDecked,
+            "ThingsBottomDecked preserves enchantment across native SerializableCard save/load");
+        // Verify ModifyShuffleOrder mirrors vanilla PerfectFit: sinks on isInitialShuffle=true, untouched on false!
+        var (sdCombat1, _, _) = StartSimpleCombat(sdRun1);
+        CardPile draw1 = PileType.Draw.GetPile(sdP1);
+        var combatBottom3 = draw1.Cards.Where(c => c.Enchantment is ThingsBottomDecked).ToList();
+        Assert(combatBottom3.Count == 3, "Combat clones retain ThingsBottomDecked enchantment");
+        List<CardModel> shuffleList = [.. combatBottom3, .. draw1.Cards.Where(c => c.Enchantment is not ThingsBottomDecked)];
+        foreach (CardModel c in combatBottom3)
+            c.Enchantment!.ModifyShuffleOrder(sdP1, shuffleList, isInitialShuffle: false);
+        Assert(combatBottom3.Contains(shuffleList[0]),
+            "ThingsBottomDecked does NOT alter mid-combat reshuffles (isInitialShuffle=false)");
+        foreach (CardModel c in combatBottom3)
+            c.Enchantment!.ModifyShuffleOrder(sdP1, shuffleList, isInitialShuffle: true);
+        Assert(shuffleList.TakeLast(3).All(c => c.Enchantment is ThingsBottomDecked),
+            "ThingsBottomDecked sinks all 3 enchanted cards to the bottom on initial shuffle");
+        // Rejects Innate cards from enchanting
+        CardModel innateCheck = sdRun1.CreateCard<Armaments>(sdP1);
+        innateCheck.AddKeyword(CardKeyword.Innate);
+        Assert(!ModelDb.Enchantment<ThingsBottomDecked>().CanEnchant(innateCheck)
+            && !ModelDb.Enchantment<ThingsSecondTurn>().CanEnchant(innateCheck),
+            "Both Stacked Deck enchantments reject Innate cards");
+        ClearSyntheticCombat();
+
+        // ThingsSecondTurn enchantment test (use Armaments, unique card not in Ironclad starter deck)
+        RunState sdRun2 = SetupCustomActRun("unique-sd-sleeve", ModelDb.Act<Underdocks>().ToMutable());
+        Player sdP2 = sdRun2.Players[0];
+        CardModel sleeveTarget = sdRun2.CreateCard<Armaments>(sdP2);
+        await CardPileCmd.Add(sleeveTarget, PileType.Deck);
+        var sdEv2 = BeginEventForPlayer<ThingsStackedDeck>(sdP2, sdRun2);
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => ReferenceEquals(c, sleeveTarget))))
+            await sdEv2.CurrentOptions[1].Chosen();
+        Assert(sdEv2.IsFinished && sleeveTarget.Enchantment is ThingsSecondTurn,
+            "ThingsStackedDeck SECOND_TURN_DRAW enchants chosen non-Innate card with ThingsSecondTurn");
+        var sleeveCardRestored = CardModel.FromSerializable(sleeveTarget.ToSerializable());
+        Assert(sleeveCardRestored.Enchantment is ThingsSecondTurn,
+            "ThingsSecondTurn preserves enchantment across native SerializableCard save/load");
+        var (sdCombat2, _, _) = StartSimpleCombat(sdRun2);
+        CardPile draw2 = PileType.Draw.GetPile(sdP2);
+        CardModel armedInCombat = draw2.Cards.First(c => c.Enchantment is ThingsSecondTurn);
+        List<CardModel> initOrder = [armedInCombat, .. draw2.Cards.Where(c => !ReferenceEquals(c, armedInCombat))];
+        armedInCombat.Enchantment!.ModifyShuffleOrder(sdP2, initOrder, isInitialShuffle: true);
+        Assert(ReferenceEquals(initOrder[^1], armedInCombat),
+            "ThingsSecondTurn moves enchanted card to bottom on initial shuffle (avoids Turn-1 opening hand)");
+        // Move to discard and advance to Turn 2 to confirm BeforeHandDraw lifts exact Card instance to top of Draw!
+        await CardPileCmd.Add(armedInCombat, PileType.Discard, skipVisuals: true);
+        SetTurnNumber(sdCombat2, sdP2, 2);
+        await armedInCombat.Enchantment!.BeforeHandDraw(sdP2, new ThrowingPlayerChoiceContext(), sdCombat2);
+        Assert(ReferenceEquals(draw2.Cards[0], armedInCombat),
+            "ThingsSecondTurn places exact enchanted card on top of DrawPile at Turn 2 start");
+        ClearSyntheticCombat();
+
+        // Flip Compartment test
+        RunState sdRun3 = SetupCustomActRun("unique-sd-flip", ModelDb.Act<Overgrowth>().ToMutable());
+        Player sdP3 = sdRun3.Players[0];
+        int deckBeforeFlip = sdP3.Deck.Cards.Count;
+        var sdEv3 = BeginEventForPlayer<ThingsStackedDeck>(sdP3, sdRun3);
+        ModelId expectedFlipId = sdEv3.CompartmentCard!.Id;
+        await sdEv3.CurrentOptions[2].Chosen();
+        Assert(sdEv3.IsFinished && sdP3.Deck.Cards.Count == deckBeforeFlip + 1
+            && sdP3.Deck.Cards.Any(c => c.Id == expectedFlipId),
+            "ThingsStackedDeck FLIP_COMPARTMENT adds exact pre-rolled cross-class 0-cost card");
+
+        // 2. #2 ThingsRoadNotTaken (real MapPointHistory)
+        RunState rtEarly = SetupCustomActRun("unique-rt-early", ModelDb.Act<Overgrowth>().ToMutable());
+        Assert(!ModelDb.Event<ThingsRoadNotTaken>().IsAllowed(rtEarly),
+            "ThingsRoadNotTaken disallowed before TotalFloor 6");
+
+        RunState rtRun = SetupCustomActRun("unique-rt-hist", ModelDb.Act<Overgrowth>().ToMutable());
+        Player rtP = rtRun.Players[0];
+        CardModel latestCard = rtRun.CreateCard<PommelStrike>(rtP);
+        await CardPileCmd.Add(latestCard, PileType.Deck);
+        // Populate 6 rooms: 4 Unknown + 2 Monster, with 3 distinct skipped cards + 1 gained latestCard
+        for (int i = 0; i < 6; i++)
+        {
+            MapPointType mpType = i < 4 ? MapPointType.Unknown : MapPointType.Monster;
+            RoomType rType = i < 4 ? RoomType.Event : RoomType.Monster;
+            rtRun.AppendToMapPointHistory(mpType, rType, null);
+        }
+        var pEntry0 = rtRun.MapPointHistory[0][0].GetEntry(rtP.NetId);
+        pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<ShrugItOff>().ToMutable(), wasPicked: false));
+        pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<Armaments>().ToMutable(), wasPicked: false));
+        pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<Anger>().ToMutable(), wasPicked: false));
+        var pEntryLast = rtRun.MapPointHistory[0][5].GetEntry(rtP.NetId);
+        pEntryLast.CardsGained.Add(latestCard.ToSerializable());
+
+        Assert(rtRun.TotalFloor >= 6 && ModelDb.Event<ThingsRoadNotTaken>().IsAllowed(rtRun),
+            "ThingsRoadNotTaken allowed once TotalFloor >= 6");
+        var rtEvRecover = BeginEventForPlayer<ThingsRoadNotTaken>(rtP, rtRun);
+        // Note: BeginEventForPlayer appends 1 more Unknown entry -> 5 Unknown rooms total!
+        Assert(rtEvRecover.SkippedFoundCount == 3 && rtEvRecover.RecoveryPreviews.Count == 3
+            && rtEvRecover.RecoveryPreviews.All(c => c.IsUpgraded),
+            $"ThingsRoadNotTaken surfaces 3 skipped cards previewed Upgraded (found={rtEvRecover.SkippedFoundCount})");
+        Assert(rtEvRecover.UnknownRoomCount == 5 && rtEvRecover.UnknownGoldReward == 75,
+            $"ThingsRoadNotTaken counts 5 Unknown rooms -> 75g (got {rtEvRecover.UnknownRoomCount} / {rtEvRecover.UnknownGoldReward}g)");
+        Assert(ReferenceEquals(rtEvRecover.LatestRemovableCard, latestCard),
+            "ThingsRoadNotTaken previews exact most recently gained removable card (PommelStrike)");
+        CardModel firstRecovery = rtEvRecover.RecoveryPreviews[0];
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
+            await rtEvRecover.CurrentOptions[0].Chosen();
+        Assert(rtEvRecover.IsFinished && rtP.Deck.Cards.Any(c => c.Id == firstRecovery.Id && c.IsUpgraded),
+            "ThingsRoadNotTaken RECOVER_SKIPPED adds chosen skipped card Upgraded to Deck");
+
+        // Cash Unknowns + Undo Latest + Empty-history fallback
+        RunState rtRun2 = SetupCustomActRun("unique-rt-cash", ModelDb.Act<Overgrowth>().ToMutable());
+        Player rtP2 = rtRun2.Players[0];
+        for (int i = 0; i < 6; i++)
+            rtRun2.AppendToMapPointHistory(i < 3 ? MapPointType.Unknown : MapPointType.Monster, RoomType.Event, null);
+        int goldBeforeRt = rtP2.Gold;
+        var rtEvCash = BeginEventForPlayer<ThingsRoadNotTaken>(rtP2, rtRun2); // +1 Unknown -> 4 * 15 = 60g
+        Assert(rtEvCash.SkippedFoundCount == 0 && rtEvCash.RecoveryPreviews.Count == 3,
+            "ThingsRoadNotTaken cleanly falls back to 3 unlocked class cards when no skipped history");
+        await rtEvCash.CurrentOptions[1].Chosen();
+        Assert(rtEvCash.IsFinished && rtP2.Gold == goldBeforeRt + 60,
+            $"ThingsRoadNotTaken CASH_UNKNOWNS pays exact 4*15=60g (delta={rtP2.Gold - goldBeforeRt})");
+
+        RunState rtRun3 = SetupCustomActRun("unique-rt-undo", ModelDb.Act<Overgrowth>().ToMutable());
+        Player rtP3 = rtRun3.Players[0];
+        CardModel undoTarget = rtRun3.CreateCard<Anger>(rtP3);
+        await CardPileCmd.Add(undoTarget, PileType.Deck);
+        for (int i = 0; i < 6; i++)
+            rtRun3.AppendToMapPointHistory(MapPointType.Monster, RoomType.Monster, null);
+        rtRun3.MapPointHistory[0][5].GetEntry(rtP3.NetId).CardsGained.Add(undoTarget.ToSerializable());
+        var rtEvUndo = BeginEventForPlayer<ThingsRoadNotTaken>(rtP3, rtRun3);
+        await rtEvUndo.CurrentOptions[2].Chosen();
+        Assert(rtEvUndo.IsFinished && !rtP3.Deck.Cards.Contains(undoTarget),
+            "ThingsRoadNotTaken UNDO_LATEST removes latest gained card");
+
+        // 3. #3 ThingsPhilosopherStoneEvent (STRICTLY 2 options!) + ThingsPhilosopherStoneCard
+        RunState psOg = SetupCustomActRun("unique-ps-og", ModelDb.Act<Overgrowth>().ToMutable());
+        Assert(!ModelDb.Event<ThingsPhilosopherStoneEvent>().IsAllowed(psOg),
+            "ThingsPhilosopherStoneEvent disallowed in Overgrowth");
+        RunState psRun = SetupCustomActRun("unique-ps-take", ModelDb.Act<Hive>().ToMutable());
+        Player psP = psRun.Players[0];
+        Assert(ModelDb.Event<ThingsPhilosopherStoneEvent>().IsAllowed(psRun),
+            "ThingsPhilosopherStoneEvent allowed in Hive");
+        var psEv1 = BeginEventForPlayer<ThingsPhilosopherStoneEvent>(psP, psRun);
+        Assert(psEv1.CurrentOptions.Count == 2,
+            $"ThingsPhilosopherStoneEvent has STRICTLY 2 options (got {psEv1.CurrentOptions.Count})");
+        Assert(psEv1.CurrentOptions[1].IsLocked,
+            "ThingsPhilosopherStoneEvent Option 2 locked without removable Curse");
+        await psEv1.CurrentOptions[0].Chosen();
+        Assert(psEv1.IsFinished && psP.Deck.Cards.OfType<ThingsPhilosopherStoneCard>().Any(),
+            "ThingsPhilosopherStoneEvent TAKE_STONE adds ThingsPhilosopherStoneCard to Deck");
+
+        // Verify Turn 2 / Turn 4 in-combat upgrade & Exhaust stop!
+        var (psCombat, _, _) = StartSimpleCombat(psRun);
+        ThingsPhilosopherStoneCard stoneInCombat = PileType.Draw.GetPile(psP).Cards
+            .Concat(PileType.Hand.GetPile(psP).Cards)
+            .Concat(PileType.Discard.GetPile(psP).Cards)
+            .OfType<ThingsPhilosopherStoneCard>()
+            .First();
+        Assert(stoneInCombat.MaxUpgradeLevel == 0 && stoneInCombat.Keywords.Contains(CardKeyword.Unplayable),
+            "ThingsPhilosopherStoneCard is Unplayable with MaxUpgradeLevel == 0");
+        int CountUpgraded() => PileType.Draw.GetPile(psP).Cards
+            .Concat(PileType.Hand.GetPile(psP).Cards)
+            .Concat(PileType.Discard.GetPile(psP).Cards)
+            .Count(c => c.IsUpgraded);
+        int upg0 = CountUpgraded();
+        SetTurnNumber(psCombat, psP, 1);
+        await stoneInCombat.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), psP);
+        Assert(CountUpgraded() == upg0, "ThingsPhilosopherStoneCard does NOT upgrade on Turn 1");
+        SetTurnNumber(psCombat, psP, 2);
+        await stoneInCombat.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), psP);
+        Assert(CountUpgraded() == upg0 + 1, "ThingsPhilosopherStoneCard upgrades 1 random card on Turn 2");
+        await stoneInCombat.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), psP);
+        Assert(CountUpgraded() == upg0 + 1, "ThingsPhilosopherStoneCard does NOT double-trigger on Turn 2");
+        SetTurnNumber(psCombat, psP, 3);
+        await stoneInCombat.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), psP);
+        Assert(CountUpgraded() == upg0 + 1, "ThingsPhilosopherStoneCard does NOT upgrade on Turn 3");
+        SetTurnNumber(psCombat, psP, 4);
+        await stoneInCombat.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), psP);
+        Assert(CountUpgraded() == upg0 + 2, "ThingsPhilosopherStoneCard upgrades 2nd random card on Turn 4");
+        // Exhausting the card stops further upgrades!
+        await CardPileCmd.Add(stoneInCombat, PileType.Exhaust, skipVisuals: true);
+        SetTurnNumber(psCombat, psP, 6);
+        await stoneInCombat.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), psP);
+        Assert(CountUpgraded() == upg0 + 2, "ThingsPhilosopherStoneCard stops upgrading once Exhausted");
+        ClearSyntheticCombat();
+
+        // Option 2: Devour Curse & -7 Max HP
+        RunState psRun2 = SetupCustomActRun("unique-ps-devour", ModelDb.Act<Hive>().ToMutable());
+        Player psP2 = psRun2.Players[0];
+        await CardPileCmd.AddCurseToDeck<Injury>(psP2);
+        int maxHpBeforePs = psP2.Creature.MaxHp;
+        var psEv2 = BeginEventForPlayer<ThingsPhilosopherStoneEvent>(psP2, psRun2);
+        Assert(psEv2.CurrentOptions.Count == 2 && !psEv2.CurrentOptions[1].IsLocked,
+            "ThingsPhilosopherStoneEvent Option 2 unlocks when holding removable Curse");
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c is Injury)))
+            await psEv2.CurrentOptions[1].Chosen();
+        Assert(psEv2.IsFinished && !psP2.Deck.Cards.Any(c => c is Injury)
+            && psP2.Creature.MaxHp == maxHpBeforePs - ThingsPhilosopherStoneEvent.CurseDevourMaxHpLoss,
+            $"ThingsPhilosopherStoneEvent DEVOUR_CURSE removes Injury and loses 7 Max HP ({maxHpBeforePs} -> {psP2.Creature.MaxHp})");
+
+        // 4. #6 ThingsGildedScarabEvent + ThingsGildedScarab + ThingsGildedScarabEncounter
+        Assert(!ModelDb.Event<ThingsGildedScarabEvent>().IsAllowed(psOg),
+            "ThingsGildedScarabEvent disallowed in Overgrowth");
+        RunState gsSweepRun = SetupCustomActRun("unique-gs-sweep", ModelDb.Act<Hive>().ToMutable());
+        Player gsSweepP = gsSweepRun.Players[0];
+        int gsGoldBefore = gsSweepP.Gold;
+        var gsSweepEv = BeginEventForPlayer<ThingsGildedScarabEvent>(gsSweepP, gsSweepRun);
+        Assert(gsSweepEv.IsShared && gsSweepEv.CurrentOptions.Count == 2,
+            "ThingsGildedScarabEvent is shared with 2 options");
+        await gsSweepEv.CurrentOptions[1].Chosen();
+        Assert(gsSweepEv.IsFinished && gsSweepP.Gold == gsGoldBefore + ThingsGildedScarabEvent.SweepDustGold,
+            "ThingsGildedScarabEvent SWEEP_DUST awards 50g");
+
+        // Monster & Encounter contract (1P = 500 HP, 2P = 1000 HP, zero attack intents, SaveCustomState)
+        RunState gs2pRun = SetupCustomActRun("unique-gs-2p", ModelDb.Act<Hive>().ToMutable(), playerCount: 2);
+        var gsEnc2p = (ThingsGildedScarabEncounter)ModelDb.Encounter<ThingsGildedScarabEncounter>().ToMutable();
+        Assert(!gsEnc2p.ShouldGiveRewards, "ThingsGildedScarabEncounter.ShouldGiveRewards == false");
+        CombatRoom gsRoom2p = new(gsEnc2p, gs2pRun);
+        CombatState gsCombat2p = gsRoom2p.CombatState;
+        foreach (Player p in gs2pRun.Players)
+        {
+            p.ResetCombatState();
+            gsCombat2p.AddPlayer(p);
+            p.PopulateCombatState(gs2pRun.Rng.Shuffle, gsCombat2p);
+        }
+        gsEnc2p.GenerateMonstersWithSlots(gs2pRun);
+        var (scarabMonster, scarabSlot) = gsEnc2p.MonstersWithSlots[0];
+        Creature scarabCreature = gsCombat2p.CreateCreature(scarabMonster, CombatSide.Enemy, scarabSlot);
+        gsCombat2p.AddCreature(scarabCreature);
+        scarabMonster.SetUpForCombat();
+        await scarabMonster.AfterAddedToRoom();
+        Assert(scarabCreature.MaxHp == 1000 && scarabCreature.CurrentHp == 1000,
+            $"ThingsGildedScarab 2P exact HP = 1000 (got {scarabCreature.MaxHp})");
+        scarabMonster.RollMove([]);
+        Assert(scarabMonster.NextMove.Id == ThingsGildedScarab.DigPrepMoveId
+            && scarabMonster.NextMove.Intents.All(i => i is not AttackIntent),
+            $"ThingsGildedScarab Turn 1 move is non-attack DIG_PREP (got {scarabMonster.NextMove.Id})");
+        scarabMonster.MoveStateMachine!.OnMovePerformed(scarabMonster.NextMove);
+        scarabMonster.RollMove([]);
+        Assert(scarabMonster.NextMove.Id == ThingsGildedScarab.ShakeGoldMoveId,
+            $"ThingsGildedScarab Turn 2 move is SHAKE_GOLD (got {scarabMonster.NextMove.Id})");
+        scarabMonster.MoveStateMachine!.OnMovePerformed(scarabMonster.NextMove);
+        scarabMonster.RollMove([]);
+        Assert(scarabMonster.NextMove.Id == ThingsGildedScarab.BurrowEscapeMoveId
+            && scarabMonster.NextMove.Intents.Any(i => i is EscapeIntent),
+            $"ThingsGildedScarab Turn 3 move is BURROW_ESCAPE with EscapeIntent (got {scarabMonster.NextMove.Id})");
+
+        gsEnc2p.RecordProgress(245, wasKilled: false, escaped: true);
+        var savedState = gsEnc2p.SaveCustomState();
+        var loadedEnc = (ThingsGildedScarabEncounter)ModelDb.Encounter<ThingsGildedScarabEncounter>().ToMutable();
+        loadedEnc.LoadCustomState(savedState);
+        Assert(loadedEnc.TotalDamageDealt == 245 && !loadedEnc.WasKilled && loadedEnc.Escaped && loadedEnc.ParticipantCount == 2,
+            "ThingsGildedScarabEncounter SaveCustomState/LoadCustomState round-trips accurately");
+
+        // Resume reward tiers (1P: <50, 50..119, >=120, early kill; 2P scaling)
+        Assert(ThingsGildedScarabEvent.EvaluateTier(49, false, 1) == 1
+            && ThingsGildedScarabEvent.EvaluateTier(50, false, 1) == 2
+            && ThingsGildedScarabEvent.EvaluateTier(119, false, 1) == 2
+            && ThingsGildedScarabEvent.EvaluateTier(120, false, 1) == 3
+            && ThingsGildedScarabEvent.EvaluateTier(10, true, 1) == 3
+            && ThingsGildedScarabEvent.EvaluateTier(99, false, 2) == 1
+            && ThingsGildedScarabEvent.EvaluateTier(100, false, 2) == 2
+            && ThingsGildedScarabEvent.EvaluateTier(240, false, 2) == 3,
+            "ThingsGildedScarabEvent damage tier boundaries verified for 1P and 2P");
+
+        foreach (var (dmg, killed, expectedTier, expectedGold) in new[]
+        {
+            (30, false, 1, ThingsGildedScarabEvent.Tier1Gold),
+            (85, false, 2, ThingsGildedScarabEvent.Tier2Gold),
+            (140, false, 3, ThingsGildedScarabEvent.Tier3Gold),
+            (500, true, 3, ThingsGildedScarabEvent.Tier3Gold),
+        })
+        {
+            RunState tRun = SetupCustomActRun($"unique-gs-t{expectedTier}-{killed}", ModelDb.Act<Hive>().ToMutable());
+            Player tP = tRun.Players[0];
+            int g0 = tP.Gold;
+            int rel0 = tP.Relics.Count;
+            int pot0 = tP.Potions.Count();
+            var tEv = BeginEventForPlayer<ThingsGildedScarabEvent>(tP, tRun);
+            var tEnc = (ThingsGildedScarabEncounter)ModelDb.Encounter<ThingsGildedScarabEncounter>().ToMutable();
+            tEnc.RecordProgress(dmg, killed, escaped: !killed);
+            CombatRoom tRoom = new(tEnc, tRun);
+            await tEv.Resume(tRoom);
+            Assert(tEv.IsFinished && tEv.ResolvedTier == expectedTier,
+                $"ThingsGildedScarabEvent Resume(dmg={dmg}, killed={killed}) resolves Tier {expectedTier}");
+            Assert(tP.Gold >= g0 + expectedGold,
+                $"ThingsGildedScarabEvent Tier {expectedTier} grants at least {expectedGold}g");
+            if (expectedTier == 2)
+                Assert(tP.Potions.Count() == pot0 + 1 || tP.Gold == g0 + expectedGold + ThingsGildedScarabEvent.Tier2PotionFallbackGold,
+                    "ThingsGildedScarabEvent Tier 2 grants 1 random Potion (or fallback Gold)");
+            if (expectedTier == 3)
+                Assert(tP.Relics.Count == rel0 + 1 || tP.Gold == g0 + expectedGold + ThingsGildedScarabEvent.Tier3RelicFallbackGold,
+                    "ThingsGildedScarabEvent Tier 3 grants 1 Rare Relic (or fallback Gold)");
+        }
+
+        // 5. #7 ThingsLingeringAlembic + ThingsLingeringStopper (Self BlockPotion + Enemy FirePotion + Option 2 random Potion)
+        Assert(!ModelDb.Event<ThingsLingeringAlembic>().IsAllowed(psOg),
+            "ThingsLingeringAlembic disallowed in Overgrowth");
+        RunState laGlory = SetupCustomActRun("unique-la-glory", ModelDb.Act<Glory>().ToMutable());
+        Assert(ModelDb.Event<ThingsLingeringAlembic>().IsAllowed(laGlory),
+            "ThingsLingeringAlembic allowed in Glory");
+        var laEmptyEv = BeginEventForPlayer<ThingsLingeringAlembic>(laGlory.Players[0], laGlory);
+        Assert(laEmptyEv.CurrentOptions[0].IsLocked, "ThingsLingeringAlembic Option 1 locked with empty belt");
+        // Option 2: random 1 potion
+        int laPotBefore = laGlory.Players[0].Potions.Count();
+        await laEmptyEv.CurrentOptions[1].Chosen();
+        Assert(laEmptyEv.IsFinished && laGlory.Players[0].Potions.Count() == laPotBefore + 1,
+            "ThingsLingeringAlembic Option 2 (COLLECT_POTION) grants 1 random potion");
+
+        // Option 3: heal 16 HP
+        RunState laHealRun = SetupCustomActRun("unique-la-heal", ModelDb.Act<Hive>().ToMutable());
+        Player laHealP = laHealRun.Players[0];
+        laHealP.Creature.SetCurrentHpInternal(Math.Max(1, laHealP.Creature.MaxHp - 25));
+        int hpBeforeLa = laHealP.Creature.CurrentHp;
+        var laHealEv = BeginEventForPlayer<ThingsLingeringAlembic>(laHealP, laHealRun);
+        await laHealEv.CurrentOptions[2].Chosen();
+        Assert(laHealEv.IsFinished && laHealP.Creature.CurrentHp == hpBeforeLa + ThingsLingeringAlembic.CondensateHeal,
+            "ThingsLingeringAlembic Option 3 heals 16 HP");
+
+        // Option 1: Automatic potion (FairyInABottle) is NOT distillable
+        RunState laAutoRun = SetupCustomActRun("unique-la-auto", ModelDb.Act<Hive>().ToMutable());
+        await PotionCmd.TryToProcure<FairyInABottle>(laAutoRun.Players[0]);
+        var laAutoEv = BeginEventForPlayer<ThingsLingeringAlembic>(laAutoRun.Players[0], laAutoRun);
+        Assert(laAutoEv.CurrentOptions[0].IsLocked,
+            "ThingsLingeringAlembic rejects Automatic potion (FairyInABottle)");
+
+        // Option 1 with BlockPotion (Self-target) across 3 combats + 4th spent combat
+        RunState laBlockRun = SetupCustomActRun("unique-la-block", ModelDb.Act<Hive>().ToMutable());
+        Player laBlockP = laBlockRun.Players[0];
+        await PotionCmd.TryToProcure<BlockPotion>(laBlockP);
+        var laBlockEv = BeginEventForPlayer<ThingsLingeringAlembic>(laBlockP, laBlockRun);
+        Assert(!laBlockEv.CurrentOptions[0].IsLocked && laBlockEv.DistillTarget is BlockPotion,
+            "ThingsLingeringAlembic unlocks with BlockPotion");
+        await laBlockEv.CurrentOptions[0].Chosen();
+        ThingsLingeringStopper? blockStopper = laBlockP.Relics.OfType<ThingsLingeringStopper>().FirstOrDefault();
+        Assert(laBlockEv.IsFinished && !laBlockP.Potions.Any() && blockStopper != null && blockStopper.RemainingCombats == 3,
+            "ThingsLingeringAlembic discards BlockPotion and grants ThingsLingeringStopper (3 charges)");
+        var stopperSer = (ThingsLingeringStopper)RelicModel.FromSerializable(blockStopper!.ToSerializable());
+        Assert(stopperSer.RemainingCombats == 3 && stopperSer.ResolveCanonicalPotion() is BlockPotion,
+            "ThingsLingeringStopper preserves potion & counter across save/load");
+        // Active stopper locks Option 1 on revisit
+        await PotionCmd.TryToProcure<FirePotion>(laBlockP);
+        var laRevisitEv = BeginEventForPlayer<ThingsLingeringAlembic>(laBlockP, laBlockRun);
+        Assert(laRevisitEv.CurrentOptions[0].IsLocked,
+            "ThingsLingeringAlembic locks Option 1 while an active ThingsLingeringStopper is held");
+        for (int c = 1; c <= 3; c++)
+        {
+            var (_, cRoom, _) = StartSimpleCombat(laBlockRun);
+            int beltBefore = laBlockP.Potions.Count();
+            int blockBefore = laBlockP.Creature.Block;
+            await blockStopper.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), laBlockP);
+            Assert(laBlockP.Creature.Block > blockBefore && laBlockP.Potions.Count() == beltBefore
+                && blockStopper.RemainingCombats == 3 - c,
+                $"ThingsLingeringStopper combat {c}/3 grants Block without removing real belt potions ({blockBefore} -> {laBlockP.Creature.Block})");
+            await blockStopper.AfterCombatEnd(cRoom);
+        }
+        Assert(blockStopper.IsUsedUp && blockStopper.Status == RelicStatus.Disabled,
+            "ThingsLingeringStopper disables after 3 combats");
+        var (_, cRoom4, _) = StartSimpleCombat(laBlockRun);
+        int blockBefore4 = laBlockP.Creature.Block;
+        await blockStopper.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), laBlockP);
+        Assert(laBlockP.Creature.Block == blockBefore4, "Depleted ThingsLingeringStopper does NOT trigger on combat 4");
+        await blockStopper.AfterCombatEnd(cRoom4);
+
+        // Option 1 with FirePotion (AnyEnemy target)
+        RunState laFireRun = SetupCustomActRun("unique-la-fire", ModelDb.Act<Glory>().ToMutable());
+        Player laFireP = laFireRun.Players[0];
+        await PotionCmd.TryToProcure<FirePotion>(laFireP);
+        var laFireEv = BeginEventForPlayer<ThingsLingeringAlembic>(laFireP, laFireRun);
+        await laFireEv.CurrentOptions[0].Chosen();
+        ThingsLingeringStopper fireStopper = laFireP.Relics.OfType<ThingsLingeringStopper>().First();
+        var (fCombat, _, _) = StartSimpleCombat(laFireRun);
+        int totalEnemyHpBefore = fCombat.Enemies.Sum(e => e.CurrentHp);
+        await fireStopper.AfterPlayerTurnStart(new ThrowingPlayerChoiceContext(), laFireP);
+        Assert(fCombat.Enemies.Sum(e => e.CurrentHp) < totalEnemyHpBefore && fireStopper.RemainingCombats == 2,
+            "ThingsLingeringStopper auto-targets alive enemy with FirePotion");
+        ClearSyntheticCombat();
+
+        // 6. #9 ThingsVolunteersBurden (multiplayer-only secret barrier + explicit per-player Rare Relics!)
+        Assert(!ModelDb.Event<ThingsVolunteersBurden>().IsAllowed(psOg),
+            "ThingsVolunteersBurden disallowed in 1P");
+        RunState vbDead = SetupCustomActRun("unique-vb-dead", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 2);
+        vbDead.Players[1].Creature.SetCurrentHpInternal(0);
+        Assert(!ModelDb.Event<ThingsVolunteersBurden>().IsAllowed(vbDead),
+            "ThingsVolunteersBurden disallowed when only 1 teammate alive");
+
+        // Scenario A: 0 volunteers -> locked out, subsidizer refunded 0g lost, no relics
+        RunState vbRun0 = SetupCustomActRun("unique-vb-none", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 3);
+        Assert(ModelDb.Event<ThingsVolunteersBurden>().IsAllowed(vbRun0),
+            "ThingsVolunteersBurden allowed in 3P");
+        vbRun0.Players[0].Gold = 100;
+        vbRun0.Players[1].Gold = 20; // < 40 -> SUBSIDIZE locked!
+        vbRun0.Players[2].Gold = 100;
+        var vb0_0 = BeginEventForPlayer<ThingsVolunteersBurden>(vbRun0.Players[0], vbRun0);
+        var vb0_1 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vbRun0.Players[1])!;
+        var vb0_2 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vbRun0.Players[2])!;
+        Assert(!vb0_0.IsShared && vb0_0.CurrentOptions.Count == 3,
+            "ThingsVolunteersBurden uses IsShared == false secret options");
+        Assert(!vb0_0.CurrentOptions[1].IsLocked && vb0_1.CurrentOptions[1].IsLocked,
+            "ThingsVolunteersBurden locks SUBSIDIZE when Gold < 40");
+        // Verify concrete distinct per-player Rare Relics & identical table across all 3 peers!
+        var table0 = vb0_0.GetTeamPreviewRelics();
+        var table1 = vb0_1.GetTeamPreviewRelics();
+        var table2 = vb0_2.GetTeamPreviewRelics();
+        Assert(table0.Count == 3
+            && vbRun0.Players.All(p => table0[p.NetId].Id == table1[p.NetId].Id && table0[p.NetId].Id == table2[p.NetId].Id),
+            "ThingsVolunteersBurden shows identical deterministic per-player Rare Relics on all peers");
+        Assert(table0.Values.Select(r => r.Id).Distinct().Count() == 3,
+            "ThingsVolunteersBurden assigns 3 distinct concrete Rare Relics across 3 teammates");
+        string teamRelicsStr = ((StringVar)vb0_0.DynamicVars["TeamRelics"]).StringValue;
+        foreach (Player p in vbRun0.Players)
+            Assert(teamRelicsStr.Contains(table0[p.NetId].Title.GetFormattedText()),
+                $"ThingsVolunteersBurden TeamRelics explicitly displays {table0[p.NetId].Title.GetFormattedText()}");
+        // Waiting barrier check
+        int r0Before = vbRun0.Players[0].Relics.Count;
+        Task t0 = vb0_0.CurrentOptions[1].Chosen(); // P0 Subsidize
+        Assert(!t0.IsCompleted && !vb0_0.IsFinished && vb0_0.CurrentOptions.Count == 1 && vb0_0.CurrentOptions[0].IsLocked,
+            "ThingsVolunteersBurden holds P0 on locked WAITING page until all alive players choose");
+        Task t1 = vb0_1.CurrentOptions[2].Chosen(); // P1 Freeload
+        Task t2 = vb0_2.CurrentOptions[2].Chosen(); // P2 Freeload
+        await Task.WhenAll(t0, t1, t2);
+        Assert(vb0_0.ResolvedOutcomeKey == "REVEAL_NONE_VOLUNTEERED"
+            && vbRun0.Players[0].Gold == 100
+            && vbRun0.Players[0].Relics.Count == r0Before,
+            "ThingsVolunteersBurden 0-volunteer outcome refunds subsidy & grants no relics");
+
+        // Scenario B: 1 volunteer (P0) + 1 subsidizer (P1) + 1 freeloader (P2)
+        RunState vbRun1 = SetupCustomActRun("unique-vb-one", ModelDb.Act<Hive>().ToMutable(), playerCount: 3);
+        vbRun1.Players[0].Gold = 100;
+        vbRun1.Players[1].Gold = 100;
+        vbRun1.Players[2].Gold = 100;
+        int p0MaxHp = vbRun1.Players[0].Creature.MaxHp;
+        var vb1_0 = BeginEventForPlayer<ThingsVolunteersBurden>(vbRun1.Players[0], vbRun1);
+        var vb1_1 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vbRun1.Players[1])!;
+        var vb1_2 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vbRun1.Players[2])!;
+        ModelId want0 = vb1_0.MyRelicPreview!.Id;
+        ModelId want1 = vb1_1.MyRelicPreview!.Id;
+        ModelId want2 = vb1_2.MyRelicPreview!.Id;
+        await Task.WhenAll(
+            vb1_0.CurrentOptions[0].Chosen(), // Volunteer
+            vb1_1.CurrentOptions[1].Chosen(), // Subsidize
+            vb1_2.CurrentOptions[2].Chosen()); // Freeload
+        Assert(vb1_0.ResolvedOutcomeKey == "REVEAL_HERO"
+            && vbRun1.Players[0].Creature.MaxHp <= p0MaxHp - ThingsVolunteersBurden.HeroMaxHpLoss + 30
+            && vbRun1.Players[0].Deck.Cards.Any(c => c is Regret)
+            && vbRun1.Players[0].Deck.Cards.Any(c => c is Clumsy)
+            && vbRun1.Players[0].Gold >= 100 + ThingsVolunteersBurden.HeroBaseGold + ThingsVolunteersBurden.SubsidyAmount
+            && vbRun1.Players[0].Relics.Any(r => r.Id == want0),
+            $"ThingsVolunteersBurden lone hero loses 10 Max HP, adds Regret+Clumsy, gains 190g+, gets {want0} (gold={vbRun1.Players[0].Gold}, maxHp={vbRun1.Players[0].Creature.MaxHp}/{p0MaxHp})");
+        Assert(vb1_1.ResolvedOutcomeKey == "REVEAL_SUBSIDIZER_WIN"
+            && vbRun1.Players[1].Relics.Any(r => r.Id == want1)
+            && (vbRun1.Players[1].Gold == 100 - ThingsVolunteersBurden.SubsidyAmount || want1.Entry == "OLD_COIN"),
+            $"ThingsVolunteersBurden subsidizer pays 40g and gets {want1} (gold={vbRun1.Players[1].Gold})");
+        Assert(vb1_2.ResolvedOutcomeKey == "REVEAL_FREELOADER_WIN"
+            && vbRun1.Players[2].Relics.Any(r => r.Id == want2)
+            && vbRun1.Players[2].Gold >= 100,
+            $"ThingsVolunteersBurden freeloader pays 0g and gets {want2} (gold={vbRun1.Players[2].Gold}, hasRelic={vbRun1.Players[2].Relics.Any(r => r.Id == want2)}, key={vb1_2.ResolvedOutcomeKey})");
+        GD.Print($"[Probe] VolunteersBurden Scenario B relics: P0={want0.Entry}(g={vbRun1.Players[0].Gold}), P1={want1.Entry}(g={vbRun1.Players[1].Gold}), P2={want2.Entry}(g={vbRun1.Players[2].Gold})");
+
+        // Scenario C: 2 volunteers (P0 & P1) + 1 subsidizer (P2) -> strictly 1 hero cursed, 1 volunteer spared!
+        RunState vbRun2 = SetupCustomActRun("unique-vb-two", ModelDb.Act<Glory>().ToMutable(), playerCount: 3);
+        int m0 = vbRun2.Players[0].Creature.MaxHp;
+        int m1 = vbRun2.Players[1].Creature.MaxHp;
+        vbRun2.Players[2].Gold = 100;
+        var vb2_0 = BeginEventForPlayer<ThingsVolunteersBurden>(vbRun2.Players[0], vbRun2);
+        var vb2_1 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vbRun2.Players[1])!;
+        var vb2_2 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vbRun2.Players[2])!;
+        await Task.WhenAll(
+            vb2_0.CurrentOptions[0].Chosen(),
+            vb2_1.CurrentOptions[0].Chosen(),
+            vb2_2.CurrentOptions[1].Chosen());
+        int heroCount = (vb2_0.ResolvedOutcomeKey == "REVEAL_HERO" ? 1 : 0) + (vb2_1.ResolvedOutcomeKey == "REVEAL_HERO" ? 1 : 0);
+        int sparedCount = (vb2_0.ResolvedOutcomeKey == "REVEAL_SPARED_VOLUNTEER" ? 1 : 0) + (vb2_1.ResolvedOutcomeKey == "REVEAL_SPARED_VOLUNTEER" ? 1 : 0);
+        Assert(heroCount == 1 && sparedCount == 1,
+            "ThingsVolunteersBurden with 2 volunteers curses strictly 1 hero and spares the other");
+        int sparedIdx = vb2_0.ResolvedOutcomeKey == "REVEAL_SPARED_VOLUNTEER" ? 0 : 1;
+        int sparedOrigMaxHp = sparedIdx == 0 ? m0 : m1;
+        Assert(vbRun2.Players[sparedIdx].Creature.MaxHp == sparedOrigMaxHp
+            && !vbRun2.Players[sparedIdx].Deck.Cards.Any(c => c is Regret or Clumsy),
+            "ThingsVolunteersBurden spared volunteer suffers 0 Max HP loss and 0 curses");
+    }
+
+    private static void ClearSyntheticCombat()
+    {
+        CombatManager manager = CombatManager.Instance;
+        typeof(CombatManager).GetField("_state", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(manager, null);
+        typeof(CombatManager).GetField("<IsInProgress>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(manager, false);
+        typeof(CombatManager).GetField("_turnState", BindingFlags.NonPublic | BindingFlags.Instance)?.SetValue(manager, null);
     }
 
     private async Task RenderBatch2EventsAndRelicsAsync()
@@ -7241,6 +8066,165 @@ public partial class DepthsProbeNode : Node
             await CaptureCustom("bitter-quarrel-initial-zhs.png", "zhs", 3, () =>
             {
                 RunState run = SetupCustomActRun("render-nt-quarrel-init", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 1);
+                return Task.FromResult<EventModel>(BeginEventForPlayer<ThingsBitterQuarrel>(run.Players[0], run));
+            });
+        }
+        finally
+        {
+            eventView.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            SaveManager.Instance.SettingsSave.Language = "zhs";
+            LocManager.Initialize();
+        }
+    }
+
+    private async Task RenderUniqueBatchAsync()
+    {
+        string? output = System.Environment.GetEnvironmentVariable("THINGS_PROBE_OUTPUT");
+        if (string.IsNullOrWhiteSpace(output))
+            return;
+        Directory.CreateDirectory(output);
+
+        PackedScene layoutScene = ResourceLoader.Load<PackedScene>("res://scenes/events/default_event_layout.tscn");
+        var eventView = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(eventView);
+        GetTree().Root.Size = eventView.Size;
+
+        try
+        {
+            async Task CaptureCustom(string fileName, string lang, int expectedOpts, Func<Task<EventModel>> setup)
+            {
+                SaveManager.Instance.SettingsSave.Language = lang;
+                LocManager.Initialize();
+
+                EventModel model = await setup();
+
+                var world = new Control { Size = eventView.Size };
+                eventView.AddChild(world);
+                var layout = layoutScene.Instantiate<NEventLayout>();
+                world.AddChild(layout);
+                layout.SetEvent(model);
+                if (model.Node == null)
+                    model.SetNode(layout);
+                model.OnRoomEnter();
+                layout.SetTitle(model.Title.GetFormattedText());
+                model.DynamicVars.AddTo(model.Description!);
+                layout.SetDescription(model.Description!.GetFormattedText());
+                layout.AddOptions(model.CurrentOptions);
+                layout.OnSetupComplete();
+
+                await ToSignal(GetTree().CreateTimer(2.4), SceneTreeTimer.SignalName.Timeout);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+                var opts = layout.OptionButtons.ToList();
+                Assert(opts.Count == expectedOpts,
+                    $"RenderUniqueBatch {fileName} ({lang}) rendered {expectedOpts} options (got {opts.Count})");
+                if (opts.Count > 0)
+                {
+                    float bottomY = opts[^1].GlobalPosition.Y + opts[^1].Size.Y;
+                    Assert(bottomY <= 1052f, $"RenderUniqueBatch {fileName} ({lang}) bottomY={bottomY:F1} fits in 1080p");
+                    GD.Print($"[RenderUniqueBatch] Saved {fileName} (opts={opts.Count}, bottomY={bottomY:F1})");
+                }
+                else
+                {
+                    GD.Print($"[RenderUniqueBatch] Saved {fileName} (finished reveal page)");
+                }
+
+                using Image img = eventView.GetTexture().GetImage();
+                Assert(img.SavePng(Path.Combine(output, fileName)) == Error.Ok, $"Save {fileName}");
+
+                world.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
+
+            await CaptureCustom("stacked-deck-initial-zhs.png", "zhs", 3, () =>
+            {
+                RunState run = SetupCustomActRun("render-u-stacked", ModelDb.Act<Overgrowth>().ToMutable());
+                return Task.FromResult<EventModel>(BeginEventForPlayer<ThingsStackedDeck>(run.Players[0], run));
+            });
+
+            await CaptureCustom("road-not-taken-initial-zhs.png", "zhs", 3, async () =>
+            {
+                RunState run = SetupCustomActRun("render-u-road", ModelDb.Act<Overgrowth>().ToMutable());
+                Player p = run.Players[0];
+                CardModel gained = run.CreateCard<PommelStrike>(p);
+                await CardPileCmd.Add(gained, PileType.Deck);
+                for (int i = 0; i < 6; i++)
+                    run.AppendToMapPointHistory(i < 4 ? MapPointType.Unknown : MapPointType.Monster, RoomType.Event, null);
+                var e0 = run.MapPointHistory[0][0].GetEntry(p.NetId);
+                e0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<ShrugItOff>().ToMutable(), wasPicked: false));
+                e0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<Armaments>().ToMutable(), wasPicked: false));
+                e0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<Anger>().ToMutable(), wasPicked: false));
+                run.MapPointHistory[0][5].GetEntry(p.NetId).CardsGained.Add(gained.ToSerializable());
+                return BeginEventForPlayer<ThingsRoadNotTaken>(p, run);
+            });
+
+            await CaptureCustom("philosopher-stone-initial-zhs.png", "zhs", 2, async () =>
+            {
+                RunState run = SetupCustomActRun("render-u-stone", ModelDb.Act<Hive>().ToMutable());
+                await CardPileCmd.AddCurseToDeck<Injury>(run.Players[0]);
+                return BeginEventForPlayer<ThingsPhilosopherStoneEvent>(run.Players[0], run);
+            });
+
+            await CaptureCustom("gilded-scarab-initial-zhs.png", "zhs", 2, () =>
+            {
+                RunState run = SetupCustomActRun("render-u-scarab", ModelDb.Act<Hive>().ToMutable());
+                return Task.FromResult<EventModel>(BeginEventForPlayer<ThingsGildedScarabEvent>(run.Players[0], run));
+            });
+
+            await CaptureCustom("lingering-alembic-initial-zhs.png", "zhs", 3, async () =>
+            {
+                RunState run = SetupCustomActRun("render-u-alembic", ModelDb.Act<Hive>().ToMutable());
+                await PotionCmd.TryToProcure<FirePotion>(run.Players[0]);
+                return BeginEventForPlayer<ThingsLingeringAlembic>(run.Players[0], run);
+            });
+
+            await CaptureCustom("volunteers-burden-initial-zhs.png", "zhs", 3, () =>
+            {
+                RunState run = SetupCustomActRun("render-u-burden-init", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 3);
+                run.Players[0].Gold = 120;
+                return Task.FromResult<EventModel>(BeginEventForPlayer<ThingsVolunteersBurden>(run.Players[0], run));
+            });
+
+            await CaptureCustom("volunteers-burden-waiting-zhs.png", "zhs", 1, () =>
+            {
+                RunState run = SetupCustomActRun("render-u-burden-wait", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 3);
+                run.Players[0].Gold = 120;
+                var ev0 = BeginEventForPlayer<ThingsVolunteersBurden>(run.Players[0], run);
+                _ = ev0.CurrentOptions[1].Chosen();
+                return Task.FromResult<EventModel>(ev0);
+            });
+
+            await CaptureCustom("volunteers-burden-reveal-zhs.png", "zhs", 0, async () =>
+            {
+                RunState run = SetupCustomActRun("render-u-burden-reveal", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 3);
+                run.Players[0].Gold = 120;
+                run.Players[1].Gold = 120;
+                run.Players[2].Gold = 120;
+                var ev0 = BeginEventForPlayer<ThingsVolunteersBurden>(run.Players[0], run);
+                var ev1 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(run.Players[1])!;
+                var ev2 = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(run.Players[2])!;
+                await Task.WhenAll(ev0.CurrentOptions[0].Chosen(), ev1.CurrentOptions[1].Chosen(), ev2.CurrentOptions[2].Chosen());
+                return ev0;
+            });
+
+            await CaptureCustom("volunteers-burden-initial-eng.png", "eng", 3, () =>
+            {
+                RunState run = SetupCustomActRun("render-u-burden-eng", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 3);
+                run.Players[0].Gold = 120;
+                return Task.FromResult<EventModel>(BeginEventForPlayer<ThingsVolunteersBurden>(run.Players[0], run));
+            });
+
+            // Re-capture #11 Bitter Quarrel with its final bespoke artwork!
+            await CaptureCustom("bitter-quarrel-initial-zhs.png", "zhs", 3, () =>
+            {
+                RunState run = SetupCustomActRun("render-nt-quarrel-final", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 1);
                 return Task.FromResult<EventModel>(BeginEventForPlayer<ThingsBitterQuarrel>(run.Players[0], run));
             });
         }

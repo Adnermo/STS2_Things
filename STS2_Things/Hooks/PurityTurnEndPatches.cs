@@ -1,10 +1,16 @@
-using System;
 using System.Threading.Tasks;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Hooks;
 using STS2_Things.Powers;
 
 namespace STS2_Things.Hooks;
+
+internal struct PurityTurnEndScopeState
+{
+    public bool Entered;
+    public bool Wrapped;
+}
 
 /// <summary>
 /// Tracks active execution of <see cref="Hook.BeforeSideTurnEnd"/> across async continuations
@@ -16,21 +22,26 @@ namespace STS2_Things.Hooks;
 internal static class PurityBeforeSideTurnEndScopePatch
 {
     [HarmonyPrefix]
-    private static void Prefix()
+    private static void Prefix(out PurityTurnEndScopeState __state)
     {
         ThingsPurityPower.EnterTurnEndScope();
+        __state = new PurityTurnEndScopeState { Entered = true, Wrapped = false };
     }
 
     [HarmonyPostfix]
-    private static void Postfix(ref Task __result)
+    private static void Postfix(ref Task __result, ref PurityTurnEndScopeState __state)
     {
+        if (!__state.Entered || __state.Wrapped)
+            return;
+
+        __state.Wrapped = true;
         __result = ThingsPurityPower.ExitTurnEndScopeWhenCompleted(__result);
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(Exception? __exception)
+    private static void Finalizer(PurityTurnEndScopeState __state)
     {
-        if (__exception != null)
+        if (__state.Entered && !__state.Wrapped)
             ThingsPurityPower.ForceExitTurnEndScope();
     }
 }
@@ -43,21 +54,39 @@ internal static class PurityBeforeSideTurnEndScopePatch
 internal static class PurityAfterSideTurnEndScopePatch
 {
     [HarmonyPrefix]
-    private static void Prefix()
+    private static void Prefix(out PurityTurnEndScopeState __state)
     {
         ThingsPurityPower.EnterTurnEndScope();
+        __state = new PurityTurnEndScopeState { Entered = true, Wrapped = false };
     }
 
     [HarmonyPostfix]
-    private static void Postfix(ref Task __result)
+    private static void Postfix(ref Task __result, ref PurityTurnEndScopeState __state)
     {
+        if (!__state.Entered || __state.Wrapped)
+            return;
+
+        __state.Wrapped = true;
         __result = ThingsPurityPower.ExitTurnEndScopeWhenCompleted(__result);
     }
 
     [HarmonyFinalizer]
-    private static void Finalizer(Exception? __exception)
+    private static void Finalizer(PurityTurnEndScopeState __state)
     {
-        if (__exception != null)
+        if (__state.Entered && !__state.Wrapped)
             ThingsPurityPower.ForceExitTurnEndScope();
+    }
+}
+
+/// <summary>
+/// Clears any leaked <see cref="ThingsPurityPower"/> turn-end scope depth whenever combat resets.
+/// </summary>
+[HarmonyPatch(typeof(CombatManager), nameof(CombatManager.Reset))]
+internal static class PurityCombatManagerResetPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix()
+    {
+        ThingsPurityPower.ResetTurnEndScope();
     }
 }

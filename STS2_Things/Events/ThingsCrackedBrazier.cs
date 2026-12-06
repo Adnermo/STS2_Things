@@ -28,19 +28,9 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
 {
     public const int TemperMaxHpLoss = 8;
     public const int WarmHeal = 10;
-    internal const string EternalKeywordSavedPropertyName = nameof(ThingsEternalKeyword);
+    internal const string EternalKeywordSavedPropertyName = "ThingsEternalKeyword";
 
     private bool _settling;
-
-    // Registered with ModelIdSerializationCache so SavedProperties can carry added
-    // CardKeyword.Eternal on non-Eternal cards (such as Eternal Burn) over JSON and MP packets.
-    // Always false on the event instance so it is never written to event save data.
-    [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
-    private bool ThingsEternalKeyword
-    {
-        get => false;
-        set { _ = value; }
-    }
 
     protected override void AfterCloned()
     {

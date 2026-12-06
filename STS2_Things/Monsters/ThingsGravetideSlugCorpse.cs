@@ -37,7 +37,6 @@ public sealed class ThingsGravetideSlugCorpse : ThingsMonsterModel
 
     public override float HpBarSizeReduction => 60f;
 
-    [SavedProperty]
     public bool DelayDigestionUntilNextEnemyTurn
     {
         get => _delayDigestionUntilNextEnemyTurn;

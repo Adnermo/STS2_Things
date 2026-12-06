@@ -1,0 +1,48 @@
+{
+  "style": "realism",
+  "theme": "Beast of Realism — Photorealistic North Atlantic Humpback Whale & Stormy Basalt Coast Lighthouse (现实之兽)",
+  "generator": "image-generator (Antigravity built-in) + build_realism_assets.py + pack_imagination_worlds.py",
+  "spine": {
+    "page_path": "D:\\Things\\Things-Workspace\\STS2_Things\\STS2_Things\\animations\\monsters\\imagination_beast\\imagination_beast_realism.png",
+    "page_size": "2048x1024",
+    "iou": 0.9479,
+    "shift": [
+      -1,
+      3
+    ],
+    "pages": [
+      "imagination_beast.png",
+      "imagination_beast_collage.png",
+      "imagination_beast_picasso.png",
+      "imagination_beast_inkwash.png",
+      "imagination_beast_aero.png",
+      "imagination_beast_maximalist.png",
+      "imagination_beast_ascii.png",
+      "imagination_beast_realism.png"
+    ],
+    "skins": [
+      "default",
+      "collage",
+      "picasso",
+      "inkwash",
+      "aero",
+      "maximalist",
+      "ascii",
+      "realism"
+    ],
+    "aligned_audit": "D:\\Things\\Things-Workspace\\STS2_Things\\tools\\ImaginationBeastRig\\work\\realism\\realism_whale_aligned.png",
+    "skin_audit": "D:\\Things\\Things-Workspace\\STS2_Things\\tools\\ImaginationBeastRig\\work\\realism\\realism_skin_audit.png"
+  },
+  "power": {
+    "icon_256": "D:\\Things\\Things-Workspace\\STS2_Things\\images\\powers\\things_disenchanted_power.png",
+    "icon_64": "D:\\Things\\Things-Workspace\\STS2_Things\\images\\powers\\things_disenchanted_power_packed.png",
+    "tres": "D:\\Things\\Things-Workspace\\STS2_Things\\images\\atlases\\power_atlas.sprites\\things_disenchanted_power.tres",
+    "power_audit": "D:\\Things\\Things-Workspace\\STS2_Things\\tools\\ImaginationBeastRig\\work\\realism\\realism_power_audit.png"
+  },
+  "world_assets": {
+    "corridor": "images/rooms/imagination_beast/realism_corridor.png",
+    "corridor_flow": "images/rooms/imagination_beast/realism_corridor_flow.png",
+    "sky": "images/rooms/imagination_beast/realism_sky_panorama.png",
+    "sky_flow": "images/rooms/imagination_beast/realism_sky_flow.png"
+  }
+}

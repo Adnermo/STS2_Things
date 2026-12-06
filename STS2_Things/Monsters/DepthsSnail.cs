@@ -16,7 +16,7 @@ namespace STS2_Things.Monsters;
 
 public abstract class DepthsSnail : ThingsSpineMonster
 {
-    public bool HasShell => Creature.HasPower<ThingsSnailShellPower>() && Creature.Block > 0;
+    public bool HasShell => TryGetCreature() is { } c && c.HasPower<ThingsSnailShellPower>() && c.Block > 0;
     protected bool CanAct => Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding;
     public override float HpBarSizeReduction => 115f;
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Insect;

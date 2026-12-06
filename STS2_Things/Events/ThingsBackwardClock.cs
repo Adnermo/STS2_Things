@@ -86,7 +86,14 @@ public sealed class ThingsBackwardClock : ThingsEventModel
             ? new EventOption(this, WindForwardAsync, InitialOptionKey("WIND_FORWARD"))
             : new EventOption(this, null, InitialOptionKey("WIND_FORWARD_LOCKED"));
 
-        return [rewindOption, forwardOption];
+        List<EventOption> options = [rewindOption, forwardOption];
+        // Zero-softlock fallback when both options are locked (e.g. a co-op peer with no upgraded or upgradable cards).
+        if (upgradedCount == 0 && upgradableCount == 0)
+        {
+            options.Add(new EventOption(this, LeaveAsync, InitialOptionKey("LEAVE")));
+        }
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -160,6 +167,15 @@ public sealed class ThingsBackwardClock : ThingsEventModel
         }
 
         Finish("WIND_FORWARD.description");
+        return Task.CompletedTask;
+    }
+
+    private Task LeaveAsync()
+    {
+        if (IsFinished || _settling)
+            return Task.CompletedTask;
+        _settling = true;
+        Finish("LEAVE.description");
         return Task.CompletedTask;
     }
 

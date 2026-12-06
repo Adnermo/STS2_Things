@@ -24,8 +24,8 @@ namespace STS2_Things.Powers;
 /// </summary>
 public sealed class ThingsShieldTypeStampPower : ThingsPowerModel
 {
-    public const int BaseBlockGain = 4;
-    public const int ToughBlockGain = 5;
+    public const int BaseBlockGain = 3;
+    public const int ToughBlockGain = 4;
 
     public static int BlockGainPerSkill => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, ToughBlockGain, BaseBlockGain);

@@ -3,35 +3,40 @@ using System.Collections.Generic;
 using System.Linq;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Nodes.RestSite;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using STS2_Things.Config;
+using STS2_Things.Audio;
 using STS2_Things.Platform;
 using STS2_Things.Visuals;
 
 namespace STS2_Things.Hooks;
 
 /// <summary>
-/// Custom character placement, bespoke Slay the Spire 2 open-air coastal railway station actor presentation,
-/// live animated Necrobinder + Osty blue soul-fire shaders, dual-layer grounded contact shadows,
-/// directional campfire/lantern bounce lighting, Y-depth sorting, and serene moonlit twilight extinguish
-/// handling for Act 3 "The Journey" (<c>things_journey_rest_site.tscn</c>).
+/// Custom character placement, bespoke Slay the Spire 2 Act 3 "The Journey" rest-site actor presentation
+/// for both Coastal Waiting Station (<c>things_journey_rest_site.tscn</c>) and Broken Sky-Bridge Corridor
+/// (<c>things_journey_corridor_rest_site.tscn</c>), including live animated Necrobinder + Osty blue soul-fire,
+/// Defect billowing cape + Corridor Cracked Core breathing pulse, dual-layer grounded contact shadows,
+/// directional campfire/lantern bounce lighting, Y-depth sorting, and serene moonlit extinguish handling.
 ///
-/// Exact role mapping (1920x1080 viewport coordinates converted to <c>BgContainer</c> local space):
-/// - Ironclad: relaxed seated on the waiting-platform wooden &amp; wrought-iron bench under the canopy.
-/// - Silent: standing &amp; leaning casually against Pillar 3's carved stone pedestal &amp; iron column.
-/// - Defect: seated upright on the flat upper-left blue-slate platform strictly inside the brass curb,
-///   facing straight left watching the railway &amp; twilight sea.
-/// - Necrobinder (+ Osty): seated on the lower open sandy beach clear of the driftwood, both featuring
-///   live animated vanilla-style stepped dark-core blue soul-fire + drifting spectral wisps + dual sand shadows.
-/// - Regent: seated imperiously on his monolithic dark-stone gothic throne on the mid blue-slate platform.
-/// - Duplicate vanilla characters &amp; third-party modded characters receive clean non-overlapping slots
-///   and full extended-party (5–32P) support without modifying any non-Journey rest site.
+/// Display policy on BOTH Journey rest sites (non-Journey rest sites are untouched):
+/// - **At most one visible actor per distinct character type** in multiplayer (duplicates remain in
+///   <c>NRestSiteRoom.Characters</c> with visuals &amp; hitbox hidden so native multiplayer hover/option/Mend
+///   portrait hooks stay 100% crash-free). Prefers the first living player if multiple players share a character.
+/// - **Unadapted third-party modded characters are hidden by default**. External mods may explicitly opt in
+///   per scene via <see cref="RegisterAdaptedCharacter"/> (reflection-friendly primitive signature) or Godot
+///   node metadata (<see cref="StationAdaptedMetaKey"/> / <see cref="CorridorAdaptedMetaKey"/> = <c>true</c>).
 /// </summary>
 [HarmonyPatch(typeof(NRestSiteRoom), nameof(NRestSiteRoom._Ready))]
 public static class JourneyRestSiteLayoutPatch
 {
+    public const string HiddenReasonMetaKey = "sts2_things_journey_hidden_reason";
+    public const string StationAdaptedMetaKey = "sts2_things_journey_station_adapted";
+    public const string CorridorAdaptedMetaKey = "sts2_things_journey_corridor_adapted";
+
     private const string JourneyBgNodeName = "ThingsJourneyRestSite";
     private const string CorridorBgNodeName = JourneyCorridorRestSitePatch.CorridorBgNodeName;
     private const string LayoutMarkerName = "JourneyRestSiteLayoutApplied";
@@ -44,6 +49,13 @@ public static class JourneyRestSiteLayoutPatch
 
     private const string ActorShaderPath = "res://shaders/backgrounds/journey_rest_site_actor.gdshader";
     private const string SoulFireShaderPath = "res://shaders/backgrounds/journey_rest_site_soulfire.gdshader";
+    private const string CorridorSkyShaderPath = "res://shaders/backgrounds/journey_corridor_rest_sky.gdshader";
+    private const string CorridorSkyLowPerfShaderPath = "res://shaders/backgrounds/journey_corridor_rest_sky_lowperf.gdshader";
+    private const string BrazierHeatHazeNodeName = "BrazierHeatHaze";
+    private const float RestSiteParticleLowPerfRatio = 0.45f;
+    private const int RestSiteParticleMinAmount = 4;
+    private static readonly StringName ParamMoodWeights = "mood_weights";
+    private static readonly StringName ParamLightsOut = "lights_out";
     private const string OstyTexturePath = "res://images/rooms/journey_rest_site/char_osty.png";
     private const string CorridorOstyTexturePath = "res://images/rooms/journey_corridor_rest_site/char_osty.png";
     private const string NecroFireShapePath = "res://images/vfx/characters/necro_fire_shape.png";
@@ -63,6 +75,7 @@ public static class JourneyRestSiteLayoutPatch
         Defect,
         Necrobinder,
         Regent,
+        Fool,
         OtherModded,
     }
 
@@ -91,198 +104,172 @@ public static class JourneyRestSiteLayoutPatch
     private static GradientTexture2D? _cachedSoulAuraTexture;
     private static ImageTexture? _cachedWallContactAoTexture;
     private static readonly Dictionary<string, Texture2D?> TextureCache = new(StringComparer.Ordinal);
+    private static readonly object AdaptedRegistryLock = new();
+    private static readonly Dictionary<(string Key, bool IsCorridor), ActorSlotSpec> AdaptedModCharacters = new();
 
-    // Exact 1-point perspective slots aligned to the open-air coastal railway platform (horizon y≈252, 4 stone plinth pillars)
-    private static readonly ActorSlotSpec[] IroncladSlots =
-    [
-        // Primary: relaxed seated on the 3-seater waiting-station bench right under the open canopy (warm campfire bounce from lower-left!)
+    // =========================================================================
+    // Public opt-in API for third-party modded characters (zero hard-ref needed)
+    // =========================================================================
+
+    /// <summary>
+    /// Explicitly opts a modded character into rendering on the specified Journey rest-site scene.
+    /// Call once per scene (<paramref name="isCorridor"/> = <c>false</c> for Coastal Waiting Station,
+    /// <c>true</c> for Broken Sky-Bridge Corridor). Unregistered modded characters remain hidden.
+    /// Pass <paramref name="texturePath"/> to render a bespoke lineless 2D sprite through the Journey
+    /// actor shader &amp; dual contact shadow, or <c>null</c> to keep the character's native rest-site visuals
+    /// positioned at <paramref name="viewportAnchor"/> (1920x1080 space).
+    /// Even when adapted, duplicate players sharing the same character ID still render only once.
+    /// </summary>
+    public static void RegisterAdaptedCharacter(
+        string characterIdOrEntry,
+        bool isCorridor,
+        Vector2 viewportAnchor,
+        float targetHeightPx = 230f,
+        string? texturePath = null,
+        bool faceLeft = false,
+        float shadowRadiusX = 64f,
+        float shadowRadiusY = 18f,
+        float shadowAlpha = 0.72f,
+        float shadowOffsetX = 0f,
+        float shadowOffsetY = -8f,
+        float breathAmp = 0.0038f,
+        float breezeAmp = 0.0024f)
+    {
+        string key = NormalizeCharacterKey(characterIdOrEntry);
+        if (key.Length == 0)
+            return;
+
+        Vector2 rimDir = isCorridor ? new Vector2(-0.78f, 0.62f) : new Vector2(-0.75f, 0.65f);
+        var spec = new ActorSlotSpec(
+            ViewportAnchor: viewportAnchor,
+            TargetHeightPx: MathF.Max(16f, targetHeightPx),
+            ShadowRadiusX: MathF.Max(0f, shadowRadiusX),
+            ShadowRadiusY: MathF.Max(0f, shadowRadiusY),
+            ShadowAlpha: Math.Clamp(shadowAlpha, 0f, 1f),
+            ShadowOffsetX: shadowOffsetX,
+            ShadowOffsetY: shadowOffsetY,
+            BreathAmp: Math.Clamp(breathAmp, 0f, 0.025f),
+            BreezeAmp: Math.Clamp(breezeAmp, 0f, 0.025f),
+            RimDir: rimDir,
+            RimTint: new Color(1.0f, 0.66f, 0.30f, 1f),
+            RimStrength: 0.22f,
+            BounceTint: new Color(1.0f, 0.58f, 0.22f, 1f),
+            BounceStrength: 0.11f,
+            TexturePath: string.IsNullOrWhiteSpace(texturePath) ? null : texturePath.Trim(),
+            ModdedFaceLeft: faceLeft);
+
+        lock (AdaptedRegistryLock)
+        {
+            AdaptedModCharacters[(key, isCorridor)] = spec;
+        }
+    }
+
+    /// <summary>Removes a previously registered modded character adaptation (for one scene or both).</summary>
+    public static bool UnregisterAdaptedCharacter(string characterIdOrEntry, bool? isCorridor = null)
+    {
+        string key = NormalizeCharacterKey(characterIdOrEntry);
+        if (key.Length == 0)
+            return false;
+
+        lock (AdaptedRegistryLock)
+        {
+            if (isCorridor.HasValue)
+                return AdaptedModCharacters.Remove((key, isCorridor.Value));
+
+            bool removedStation = AdaptedModCharacters.Remove((key, false));
+            bool removedCorridor = AdaptedModCharacters.Remove((key, true));
+            return removedStation || removedCorridor;
+        }
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="model"/> is one of the 6 official built-in heroes
+    /// or has explicitly opted into <paramref name="isCorridor"/> via <see cref="RegisterAdaptedCharacter"/>.
+    /// </summary>
+    public static bool HasAdaptedCharacter(CharacterModel? model, bool isCorridor)
+    {
+        if (model == null)
+            return false;
+
+        if (ClassifyCharacter(model) != JourneyActorArchetype.OtherModded)
+            return true;
+
+        return TryGetRegisteredModSlot(model, isCorridor, out _);
+    }
+
+    // =========================================================================
+    // Act 3 Journey — Coastal Waiting Station primary single-hero slots
+    // =========================================================================
+    private static readonly ActorSlotSpec StationIroncladSlot =
         new(new(1656f, 926f), 274f, 82f, 22f, 0.72f, -26f, -6f, 0.0040f, 0.0020f,
             new(-1.0f, 0.35f), new(1.0f, 0.64f, 0.28f, 1f), 0.24f, new(1.0f, 0.56f, 0.20f, 1f), 0.13f,
-            "res://images/rooms/journey_rest_site/char_ironclad.png", true),
-        // Duplicate #2: seated cleanly on the upper-left end of the same 3-seater bench (zero overlap with #1 or front armrest!)
-        new(new(1572f, 862f), 246f, 72f, 19f, 0.68f, -22f, -6f, 0.0040f, 0.0020f,
-            new(-1.0f, 0.45f), new(1.0f, 0.64f, 0.28f, 1f), 0.22f, new(1.0f, 0.56f, 0.20f, 1f), 0.12f,
-            "res://images/rooms/journey_rest_site/char_ironclad.png", true),
-        // Duplicate #3+: seated on open foreground platform deck right of hearth
-        new(new(1548f, 1024f), 282f, 82f, 22f, 0.72f, -24f, -6f, 0.0040f, 0.0020f,
-            new(-1.0f, -0.15f), new(1.0f, 0.64f, 0.28f, 1f), 0.24f, new(1.0f, 0.56f, 0.20f, 1f), 0.13f,
-            "res://images/rooms/journey_rest_site/char_ironclad.png", true),
-    ];
+            "res://images/rooms/journey_rest_site/char_ironclad.png", true);
 
-    private static readonly ActorSlotSpec[] SilentSlots =
-    [
-        // Primary: feet planted solidly ON flat blue-slate platform floor leaning right against Pillar 3's stone plinth & iron column
+    private static readonly ActorSlotSpec StationSilentSlot =
         new(new(1584f, 726f), 248f, 54f, 16f, 0.78f, 6f, -4f, 0.0036f, 0.0046f,
             new(0.88f, -0.45f), new(1.0f, 0.76f, 0.38f, 1f), 0.22f, new(1.0f, 0.70f, 0.32f, 1f), 0.09f,
-            "res://images/rooms/journey_rest_site/char_silent.png", false),
-        // Duplicate #2: leaning solidly against Pillar 2's stone plinth right beneath the far amber lantern
-        new(new(1426f, 608f), 204f, 44f, 13f, 0.72f, 4f, -4f, 0.0036f, 0.0044f,
-            new(0.35f, -0.92f), new(1.0f, 0.76f, 0.38f, 1f), 0.22f, new(1.0f, 0.70f, 0.32f, 1f), 0.09f,
-            "res://images/rooms/journey_rest_site/char_silent.png", false),
-        // Duplicate #3+: leaning solidly against Pillar 1's stone plinth near the railway semaphore
-        new(new(1296f, 520f), 168f, 38f, 11f, 0.68f, 4f, -3f, 0.0036f, 0.0042f,
-            new(0.82f, -0.55f), new(1.0f, 0.76f, 0.38f, 1f), 0.18f, new(1.0f, 0.70f, 0.32f, 1f), 0.07f,
-            "res://images/rooms/journey_rest_site/char_silent.png", false),
-    ];
+            "res://images/rooms/journey_rest_site/char_silent.png", false);
 
-    private static readonly ActorSlotSpec[] DefectSlots =
-    [
-        // Primary: upright 1-point platform perspective sitting flat on blue-slate tiles strictly inside the brass curb!
-        // Rigid mechanical chassis stays steady (tiny body breeze_amp) while dedicated cape_wind_strength drives fluid teal cloth waves.
+    private static readonly ActorSlotSpec StationDefectSlot =
         new(new(1278f, 636f), 198f, 82f, 26f, 0.78f, -44f, -32f, 0.0030f, 0.0008f,
             new(0.45f, 0.88f), new(1.0f, 0.66f, 0.30f, 1f), 0.18f, new(0.96f, 0.58f, 0.24f, 1f), 0.08f,
-            "res://images/rooms/journey_rest_site/char_defect.png", true),
-        // Duplicate #2: further back along the spacious upper-left blue-slate platform (well clear of #1's head!)
-        new(new(1158f, 496f), 136f, 56f, 17f, 0.68f, -30f, -22f, 0.0030f, 0.0008f,
-            new(0.55f, 0.82f), new(0.62f, 0.84f, 1.0f, 1f), 0.16f, new(0.88f, 0.62f, 0.34f, 1f), 0.06f,
-            "res://images/rooms/journey_rest_site/char_defect.png", true),
-        // Duplicate #3+: mid sandy beach watching the waves
-        new(new(548f, 742f), 206f, 84f, 24f, 0.66f, -46f, -32f, 0.0030f, 0.0008f,
-            new(-0.85f, -0.50f), new(0.48f, 0.82f, 1.0f, 1f), 0.18f, new(0.38f, 0.70f, 0.94f, 1f), 0.06f,
-            "res://images/rooms/journey_rest_site/char_defect.png", true),
-    ];
+            "res://images/rooms/journey_rest_site/char_defect.png", true);
 
-    private static readonly ActorSlotSpec[] NecrobinderSlots =
-    [
-        // Primary: lower open dry beach sand clear above the driftwood log, paired with live animated Osty + blue soul-fire!
+    private static readonly ActorSlotSpec StationNecrobinderSlot =
         new(new(410f, 904f), 216f, 76f, 19f, 0.74f, -6f, -12f, 0.0042f, 0.0054f,
             new(0.25f, -0.96f), new(0.28f, 0.74f, 1.0f, 1f), 0.20f, new(0.24f, 0.62f, 0.98f, 1f), 0.08f,
-            "res://images/rooms/journey_rest_site/char_necrobinder.png", true),
-        // Duplicate #2: mid beach watching the twilight sea
-        new(new(524f, 748f), 178f, 64f, 16f, 0.66f, -5f, -10f, 0.0042f, 0.0052f,
-            new(0.25f, -0.96f), new(0.28f, 0.74f, 1.0f, 1f), 0.18f, new(0.24f, 0.62f, 0.98f, 1f), 0.07f,
-            "res://images/rooms/journey_rest_site/char_necrobinder.png", true),
-        // Duplicate #3+: lower-left dry beach sand
-        new(new(290f, 1024f), 228f, 80f, 20f, 0.70f, -6f, -12f, 0.0042f, 0.0054f,
-            new(0.25f, -0.96f), new(0.28f, 0.74f, 1.0f, 1f), 0.20f, new(0.24f, 0.62f, 0.98f, 1f), 0.08f,
-            "res://images/rooms/journey_rest_site/char_necrobinder.png", true),
-    ];
+            "res://images/rooms/journey_rest_site/char_necrobinder.png", true);
 
-    private static readonly ActorSlotSpec[] RegentSlots =
-    [
-        // Primary: monolithic dark-stone gothic throne solidly grounded on the mid blue-slate platform (warm campfire bounce!)
+    private static readonly ActorSlotSpec StationRegentSlot =
         new(new(1460f, 794f), 348f, 98f, 28f, 0.80f, 2f, -8f, 0.0032f, 0.0030f,
             new(-0.52f, 0.85f), new(1.0f, 0.64f, 0.28f, 1f), 0.22f, new(1.0f, 0.56f, 0.20f, 1f), 0.11f,
-            "res://images/rooms/journey_rest_site/char_regent.png", true),
-        // Duplicate #2: open foreground platform between hearth & bench
-        new(new(1500f, 1028f), 388f, 108f, 30f, 0.78f, 2f, -8f, 0.0032f, 0.0030f,
-            new(-0.85f, -0.50f), new(1.0f, 0.64f, 0.28f, 1f), 0.22f, new(1.0f, 0.56f, 0.20f, 1f), 0.11f,
-            "res://images/rooms/journey_rest_site/char_regent.png", true),
-        // Duplicate #3+: upper platform bay
-        new(new(1348f, 578f), 258f, 72f, 20f, 0.72f, 2f, -6f, 0.0032f, 0.0028f,
-            new(-0.25f, 0.96f), new(1.0f, 0.68f, 0.34f, 1f), 0.18f, new(0.95f, 0.60f, 0.26f, 1f), 0.08f,
-            "res://images/rooms/journey_rest_site/char_regent.png", true),
-    ];
+            "res://images/rooms/journey_rest_site/char_regent.png", true);
 
-    // Fallback seats for custom third-party modded characters (keep their native Spine rig visible!)
-    private static readonly ActorSlotSpec[] ModdedFallbackSlots =
-    [
-        new(new(1510f, 822f), 240f, 68f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, true),
-        new(new(1315f, 680f), 232f, 66f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, true),
-        new(new(520f, 720f), 228f, 66f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, true),
-        new(new(405f, 875f), 240f, 68f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, true),
-    ];
+    private static readonly ActorSlotSpec StationFoolSlot =
+        new(new(914f, 938f), 166f, 102f, 28f, 0.76f, 4f, -54f, 0.0038f, 0.0005f,
+            new(0.96f, 0.14f), new(1.0f, 0.66f, 0.28f, 1f), 0.24f, new(1.0f, 0.58f, 0.22f, 1f), 0.11f,
+            "res://images/rooms/journey_rest_site/char_fool.png", false);
 
     // =========================================================================
-    // Act 3 Journey — Corridor Rest Site ("The Broken Sky-Bridge Overlook") slots
+    // Act 3 Journey — Corridor Rest Site ("The Broken Sky-Bridge Overlook") primary slots
     // =========================================================================
-    private static readonly ActorSlotSpec[] CorridorIroncladSlots =
-    [
-        // Primary: seated cross-legged directly on the bare cracked blue-slate floor right of the campfire
-        new(new(1446f, 944f), 208f, 92f, 27f, 0.80f, -2f, -18f, 0.0040f, 0.0018f,
+    private static readonly ActorSlotSpec CorridorIroncladSlot =
+        new(new(1484f, 958f), 208f, 92f, 27f, 0.80f, -2f, -18f, 0.0040f, 0.0018f,
             new(-1.0f, 0.18f), new(1.0f, 0.64f, 0.28f, 1f), 0.25f, new(1.0f, 0.56f, 0.20f, 1f), 0.14f,
-            "res://images/rooms/journey_corridor_rest_site/char_ironclad.png", true),
-        // Duplicate #2: seated cross-legged on the open foreground-right slate deck
-        new(new(1642f, 1004f), 218f, 96f, 28f, 0.78f, -2f, -18f, 0.0040f, 0.0018f,
-            new(-1.0f, -0.15f), new(1.0f, 0.64f, 0.28f, 1f), 0.23f, new(1.0f, 0.56f, 0.20f, 1f), 0.12f,
-            "res://images/rooms/journey_corridor_rest_site/char_ironclad.png", true),
-        // Duplicate #3+: seated cross-legged further left on the mid-back slate deck
-        new(new(1134f, 696f), 162f, 72f, 21f, 0.72f, -2f, -14f, 0.0040f, 0.0018f,
-            new(0.25f, 0.96f), new(1.0f, 0.64f, 0.28f, 1f), 0.20f, new(1.0f, 0.56f, 0.20f, 1f), 0.10f,
-            "res://images/rooms/journey_corridor_rest_site/char_ironclad.png", true),
-    ];
+            "res://images/rooms/journey_corridor_rest_site/char_ironclad.png", true);
 
-    private static readonly ActorSlotSpec[] CorridorSilentSlots =
-    [
-        // Primary: leaning left (-6.5 deg around standing foot) squarely onto Pillar 3's shaded flat vertical
-        // limestone return face (x=1522..1600), with left shoulder hugging the stone corner and propped-back left
-        // bare foot braced flat on the lower pedestal over the bare blue-slate floor (bench removed)!
+    private static readonly ActorSlotSpec CorridorSilentSlot =
         new(new(1570f, 718f), 224f, 40f, 11f, 0.82f, 4f, -4f, 0.0036f, 0.0040f,
             new(-0.82f, 0.56f), new(1.0f, 0.72f, 0.36f, 1f), 0.16f, new(1.0f, 0.66f, 0.30f, 1f), 0.07f,
-            "res://images/rooms/journey_corridor_rest_site/char_silent.png", true),
-        // Duplicate #2: leaning left (-6.5 deg) flush against Pillar 2's shaded vertical return face (x=1288..1336)
-        new(new(1322f, 610f), 180f, 33f, 9f, 0.76f, 3f, -3f, 0.0036f, 0.0038f,
-            new(-0.35f, -0.92f), new(1.0f, 0.76f, 0.38f, 1f), 0.18f, new(1.0f, 0.70f, 0.32f, 1f), 0.07f,
-            "res://images/rooms/journey_corridor_rest_site/char_silent.png", true),
-        // Duplicate #3+: standing shaded beside the near stained-glass bay
-        new(new(1724f, 718f), 224f, 40f, 11f, 0.76f, 4f, -4f, 0.0036f, 0.0040f,
-            new(-0.90f, 0.35f), new(1.0f, 0.74f, 0.38f, 1f), 0.16f, new(1.0f, 0.68f, 0.32f, 1f), 0.07f,
-            "res://images/rooms/journey_corridor_rest_site/char_silent.png", true),
-    ];
+            "res://images/rooms/journey_corridor_rest_site/char_silent.png", true);
 
-    private static readonly ActorSlotSpec[] CorridorDefectSlots =
-    [
-        // Primary: true vanilla squat/broad 3/4 rear view (684x610) standing on the broken overhanging stone balcony
-        // looking AWAY toward the distant upper-left cloud sea, 3-tailed tattered teal cape billowing right!
-        new(new(530f, 804f), 224f, 78f, 18f, 0.80f, -36f, -14f, 0.0028f, 0.0006f,
+    private static readonly ActorSlotSpec CorridorDefectSlot =
+        new(new(530f, 808f), 242f, 72f, 17f, 0.80f, -37f, -20f, 0.0028f, 0.0006f,
             new(-0.88f, -0.45f), new(0.86f, 0.78f, 0.96f, 1f), 0.16f, new(0.96f, 0.68f, 0.44f, 1f), 0.07f,
-            "res://images/rooms/journey_corridor_rest_site/char_defect.png", true),
-        // Duplicate #2: standing slightly further back-right on the inner edge of the overhanging stone balcony
-        new(new(674f, 728f), 186f, 64f, 15f, 0.74f, -30f, -11f, 0.0028f, 0.0006f,
-            new(-0.88f, -0.45f), new(0.86f, 0.78f, 0.96f, 1f), 0.14f, new(0.96f, 0.68f, 0.44f, 1f), 0.06f,
-            "res://images/rooms/journey_corridor_rest_site/char_defect.png", true),
-        // Duplicate #3+: standing near the upper-left broken parapet overlook gazing out left
-        new(new(974f, 654f), 166f, 58f, 13f, 0.72f, -27f, -10f, 0.0028f, 0.0006f,
-            new(0.75f, 0.65f), new(1.0f, 0.68f, 0.34f, 1f), 0.16f, new(0.96f, 0.58f, 0.24f, 1f), 0.06f,
-            "res://images/rooms/journey_corridor_rest_site/char_defect.png", true),
-    ];
+            "res://images/rooms/journey_corridor_rest_site/char_defect.png", true);
 
-    private static readonly ActorSlotSpec[] CorridorNecrobinderSlots =
-    [
-        // Primary: standing right beside the crackling campfire warming both outstretched bony hands toward the flames,
-        // accompanied by Osty resting behind-left on the slate deck & live transparent-to-deepening skull soul-fire!
+    private static readonly ActorSlotSpec CorridorNecrobinderSlot =
         new(new(1038f, 902f), 242f, 52f, 16f, 0.80f, -10f, -6f, 0.0040f, 0.0044f,
             new(0.96f, 0.24f), new(1.0f, 0.66f, 0.28f, 1f), 0.26f, new(1.0f, 0.56f, 0.20f, 1f), 0.13f,
-            "res://images/rooms/journey_corridor_rest_site/char_necrobinder.png", false),
-        // Duplicate #2: standing slightly back-left warming by the fire
-        new(new(992f, 774f), 206f, 44f, 13f, 0.74f, -8f, -5f, 0.0040f, 0.0042f,
-            new(0.88f, 0.46f), new(1.0f, 0.66f, 0.28f, 1f), 0.22f, new(1.0f, 0.56f, 0.20f, 1f), 0.10f,
-            "res://images/rooms/journey_corridor_rest_site/char_necrobinder.png", false),
-        // Duplicate #3+: standing on the foreground-left slate deck
-        new(new(854f, 982f), 252f, 54f, 17f, 0.76f, -10f, -6f, 0.0040f, 0.0044f,
-            new(0.96f, -0.22f), new(1.0f, 0.66f, 0.28f, 1f), 0.22f, new(1.0f, 0.56f, 0.20f, 1f), 0.11f,
-            "res://images/rooms/journey_corridor_rest_site/char_necrobinder.png", false),
-    ];
+            "res://images/rooms/journey_corridor_rest_site/char_necrobinder.png", false);
 
-    private static readonly ActorSlotSpec[] CorridorRegentSlots =
-    [
-        // Primary: relaxed lounging on his low-pitch corridor-aligned dark-slate monolith throne + sleeping terracotta minion
-        new(new(1292f, 744f), 296f, 88f, 20f, 0.80f, -2f, -8f, 0.0032f, 0.0028f,
-            new(-0.32f, 0.94f), new(1.0f, 0.64f, 0.28f, 1f), 0.22f, new(1.0f, 0.56f, 0.20f, 1f), 0.11f,
-            "res://images/rooms/journey_corridor_rest_site/char_regent.png", true),
-        // Duplicate #2: open foreground-right slate deck
-        new(new(1658f, 994f), 322f, 102f, 28f, 0.78f, 10f, -8f, 0.0032f, 0.0028f,
-            new(-0.88f, -0.45f), new(1.0f, 0.64f, 0.28f, 1f), 0.22f, new(1.0f, 0.56f, 0.20f, 1f), 0.11f,
-            "res://images/rooms/journey_corridor_rest_site/char_regent.png", true),
-        // Duplicate #3+: mid-far open corridor deck
-        new(new(1148f, 628f), 224f, 70f, 19f, 0.72f, 8f, -6f, 0.0032f, 0.0026f,
-            new(0.15f, 0.98f), new(1.0f, 0.68f, 0.34f, 1f), 0.18f, new(0.95f, 0.60f, 0.26f, 1f), 0.08f,
-            "res://images/rooms/journey_corridor_rest_site/char_regent.png", true),
-    ];
+    private static readonly ActorSlotSpec CorridorRegentSlot =
+        new(new(1338f, 838f), 352f, 71f, 19f, 0.82f, -25f, -15f, 0.0030f, 0.0024f,
+            new(-0.78f, 0.62f), new(1.0f, 0.64f, 0.26f, 1f), 0.28f, new(1.0f, 0.56f, 0.20f, 1f), 0.16f,
+            "res://images/rooms/journey_corridor_rest_site/char_regent.png", true);
 
-    private static readonly ActorSlotSpec[] CorridorModdedFallbackSlots =
-    [
-        new(new(1372f, 822f), 240f, 68f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, true),
-        new(new(1020f, 742f), 232f, 66f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, false),
-        new(new(540f, 796f), 224f, 64f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, false),
-        new(new(1612f, 920f), 240f, 68f, 20f, 0.55f, 0f, 0f, 0f, 0f, Vector2.Left, Colors.White, 0f, Colors.White, 0f, null, true),
-    ];
+    private static readonly ActorSlotSpec CorridorFoolSlot =
+        new(new(1172f, 736f), 158f, 64f, 18f, 0.80f, -4f, -16f, 0.0040f, 0.0020f,
+            new(0.08f, 0.99f), new(1.0f, 0.64f, 0.26f, 1f), 0.28f, new(1.0f, 0.56f, 0.20f, 1f), 0.16f,
+            "res://images/rooms/journey_corridor_rest_site/char_fool.png", false);
 
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Low)]
     private static void Postfix(NRestSiteRoom __instance)
     {
         ApplyJourneyRestSiteLayout(__instance);
+        bool lit = JourneyRestSiteExtinguishPatch.IsLightingVisible(__instance);
+        JourneyRestSiteMusicController.NotifyRestSiteReady(__instance, lit);
     }
 
     private static bool TryFindJourneyBg(
@@ -342,8 +329,12 @@ public static class JourneyRestSiteLayoutPatch
             JourneyCorridorRestSitePatch.ApplyCorridorSkyMood(journeyBg, activeMood);
         }
 
-        var archetypeCounts = new Dictionary<JourneyActorArchetype, int>();
-        var depthOrder = new List<(Node MoveTarget, float SortY, int Order)>();
+        // Pass 1: resolve adaptation & choose exactly ONE representative index per distinct character type.
+        // Prefer the first living player sharing a character type (falls back to first player if all are dead).
+        var resolvedSlots = new ActorSlotSpec?[room.Characters.Count];
+        var identityKeys = new string?[room.Characters.Count];
+        var representativeByKey = new Dictionary<string, int>(StringComparer.Ordinal);
+        var representativeIsAlive = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         for (int i = 0; i < room.Characters.Count; i++)
         {
@@ -351,18 +342,70 @@ public static class JourneyRestSiteLayoutPatch
             if (ch == null || !GodotObject.IsInstanceValid(ch))
                 continue;
 
-            JourneyActorArchetype archetype = ClassifyCharacter(ch.Player?.Character);
-            int rank = archetypeCounts.TryGetValue(archetype, out int existing) ? existing : 0;
-            archetypeCounts[archetype] = rank + 1;
+            CharacterModel? model = ch.Player?.Character;
+            JourneyActorArchetype archetype = ClassifyCharacter(model);
+            if (!TryResolvePrimarySlot(ch, model, archetype, isCorridor, out ActorSlotSpec slot))
+                continue;
 
-            ActorSlotSpec slot = ResolveSlot(archetype, rank, isCorridor);
+            string identityKey = GetCharacterIdentityKey(model, archetype);
+            resolvedSlots[i] = slot;
+            identityKeys[i] = identityKey;
+
+            bool isAlive = !(ch.Player?.Creature?.IsDead ?? false);
+            if (!representativeByKey.TryGetValue(identityKey, out int currentRep))
+            {
+                representativeByKey[identityKey] = i;
+                representativeIsAlive[identityKey] = isAlive;
+            }
+            else if (!representativeIsAlive[identityKey] && isAlive)
+            {
+                representativeByKey[identityKey] = i;
+                representativeIsAlive[identityKey] = true;
+            }
+            else
+            {
+                _ = currentRep;
+            }
+        }
+
+        var visibleIndices = new HashSet<int>(representativeByKey.Values);
+        var depthOrder = new List<(Node MoveTarget, float SortY, int Order)>();
+
+        // Pass 2: hide unadapted modded characters & duplicate copies; lay out each unique visible character.
+        for (int i = 0; i < room.Characters.Count; i++)
+        {
+            NRestSiteCharacter ch = room.Characters[i];
+            if (ch == null || !GodotObject.IsInstanceValid(ch))
+                continue;
+
+            if (resolvedSlots[i] is not { } slot || identityKeys[i] == null)
+            {
+                HideRestSiteCharacter(ch, "unadapted_mod");
+                continue;
+            }
+
+            if (!visibleIndices.Contains(i))
+            {
+                HideRestSiteCharacter(ch, "duplicate");
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(slot.TexturePath) && LoadTexture(slot.TexturePath) == null)
+            {
+                Log.Warn($"STS2_Things: hiding adapted Journey rest-site character '{identityKeys[i]}' because texture '{slot.TexturePath}' could not be loaded.");
+                HideRestSiteCharacter(ch, "missing_texture");
+                visibleIndices.Remove(i);
+                continue;
+            }
+
             Vector2 bgLocalAnchor = slot.ViewportAnchor - BgContainerViewportOrigin;
-
             Node? parent = ch.GetParent();
-            bool sharesParentWithOther = parent != null && room.Characters.Any(other =>
-                other != ch && GodotObject.IsInstanceValid(other) && other.GetParent() == parent);
+            bool sharesParentWithVisibleOther = parent != null && visibleIndices.Any(otherIdx =>
+                otherIdx != i &&
+                GodotObject.IsInstanceValid(room.Characters[otherIdx]) &&
+                room.Characters[otherIdx].GetParent() == parent);
 
-            if (parent is Control parentCtrl && parentCtrl.GetParent() == bgContainer && !sharesParentWithOther)
+            if (parent is Control parentCtrl && parentCtrl.GetParent() == bgContainer && !sharesParentWithVisibleOther)
             {
                 parentCtrl.Position = bgLocalAnchor;
                 ch.Position = Vector2.Zero;
@@ -376,6 +419,7 @@ public static class JourneyRestSiteLayoutPatch
 
             if (!string.IsNullOrEmpty(slot.TexturePath))
             {
+                JourneyActorArchetype archetype = ClassifyCharacter(ch.Player?.Character);
                 ApplyBespokeActorVisual(ch, archetype, slot, phaseOffset: i * 1.15f, isCorridor: isCorridor);
             }
             else
@@ -390,7 +434,7 @@ public static class JourneyRestSiteLayoutPatch
             SyncJourneyCorridorMoodMeta(journeyBg, room, activeMood);
         }
 
-        // Depth-sort character containers back-to-front by Y coordinate right after ThingsJourneyRestSite
+        // Depth-sort visible character containers back-to-front by Y coordinate right after the Journey background
         int bgIndex = journeyBg.GetIndex();
         var uniqueTopNodes = depthOrder
             .GroupBy(e => e.MoveTarget)
@@ -406,7 +450,7 @@ public static class JourneyRestSiteLayoutPatch
         }
 
         foreach (IGrouping<Node?, NRestSiteCharacter> group in room.Characters
-                     .Where(GodotObject.IsInstanceValid)
+                     .Where(c => GodotObject.IsInstanceValid(c) && c.Visible)
                      .GroupBy(c => c.GetParent()))
         {
             if (group.Key == null || group.Count() <= 1)
@@ -415,6 +459,86 @@ public static class JourneyRestSiteLayoutPatch
             List<NRestSiteCharacter> sorted = group.OrderBy(c => c.Position.Y).ThenBy(c => c.Position.X).ToList();
             for (int idx = 0; idx < sorted.Count; idx++)
                 group.Key.MoveChild(sorted[idx], idx);
+        }
+
+        BindRestSitePerfProfile(room, journeyBg, isCorridor);
+    }
+
+    private static void BindRestSitePerfProfile(NRestSiteRoom room, Control journeyBg, bool isCorridor)
+    {
+        ApplyRestSitePerfProfile(room, journeyBg, isCorridor);
+
+        void OnPerfProfileChanged()
+        {
+            if (!GodotObject.IsInstanceValid(journeyBg) || journeyBg.IsQueuedForDeletion())
+            {
+                ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+                return;
+            }
+
+            ApplyRestSitePerfProfile(room, journeyBg, isCorridor);
+        }
+
+        void OnTreeExiting()
+        {
+            ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+            if (GodotObject.IsInstanceValid(journeyBg))
+                journeyBg.TreeExiting -= OnTreeExiting;
+        }
+
+        ThingsPerfProfile.Changed += OnPerfProfileChanged;
+        journeyBg.TreeExiting += OnTreeExiting;
+    }
+
+    private static void ApplyRestSitePerfProfile(NRestSiteRoom room, Control journeyBg, bool isCorridor)
+    {
+        if (!GodotObject.IsInstanceValid(journeyBg) || journeyBg.IsQueuedForDeletion())
+            return;
+
+        Control? lighting = journeyBg.GetNodeOrNull<Control>("%RestSiteLighting")
+            ?? journeyBg.GetNodeOrNull<Control>("RestSiteLighting");
+
+        if (isCorridor &&
+            journeyBg.GetNodeOrNull<CanvasItem>("CorridorSkyCloudsOverlay")?.Material is ShaderMaterial skyMat &&
+            ThingsPerfProfile.SyncMaterialShaderVariant(skyMat, CorridorSkyShaderPath, CorridorSkyLowPerfShaderPath))
+        {
+            JourneySkyMood mood = journeyBg.HasMeta("journey_corridor_mood")
+                ? (JourneySkyMood)(int)journeyBg.GetMeta("journey_corridor_mood")
+                : JourneySkyMood.Dusk;
+            Vector3 weights = mood switch
+            {
+                JourneySkyMood.Daylight => new Vector3(1f, 0f, 0f),
+                JourneySkyMood.StarryNight => new Vector3(0f, 0f, 1f),
+                _ => new Vector3(0f, 1f, 0f),
+            };
+            skyMat.SetShaderParameter(ParamMoodWeights, weights);
+            bool lit = lighting == null || !GodotObject.IsInstanceValid(lighting) || lighting.Visible;
+            skyMat.SetShaderParameter(ParamLightsOut, lit ? 0.0f : 1.0f);
+        }
+
+        if (lighting != null && GodotObject.IsInstanceValid(lighting))
+        {
+            bool showHeatHaze = !ThingsPerfProfile.IsLowPerfEnabled;
+            if (lighting.GetNodeOrNull<CanvasItem>(BrazierHeatHazeNodeName) is { } heatHaze &&
+                GodotObject.IsInstanceValid(heatHaze))
+            {
+                heatHaze.Visible = showHeatHaze;
+            }
+        }
+
+        ThingsPerfProfile.ApplyParticleScaleRecursive(journeyBg, RestSiteParticleLowPerfRatio, RestSiteParticleMinAmount);
+
+        if (GodotObject.IsInstanceValid(room))
+        {
+            foreach (NRestSiteCharacter ch in room.Characters)
+            {
+                if (ch == null || !GodotObject.IsInstanceValid(ch))
+                    continue;
+                if (ch.GetNodeOrNull<Node2D>(CustomActorRootName)?.GetNodeOrNull<CpuParticles2D>("SoulFireWisps") is { } wisps)
+                {
+                    ThingsPerfProfile.ApplyParticleScale(wisps, RestSiteParticleLowPerfRatio, RestSiteParticleMinAmount);
+                }
+            }
         }
     }
 
@@ -652,7 +776,9 @@ public static class JourneyRestSiteLayoutPatch
             slot.ShadowRadiusX * invScale,
             slot.ShadowRadiusY * invScale,
             slot.ShadowAlpha,
-            rotationRad: (archetype == JourneyActorArchetype.Defect && !isCorridor) ? -0.26f : 0f);
+            rotationRad: archetype == JourneyActorArchetype.Defect
+                ? (isCorridor ? -0.18f : -0.26f)
+                : (archetype == JourneyActorArchetype.Fool && !isCorridor ? -0.05f : 0f));
 
         // Secondary grounded contact shadow under Defect's draped/billowing teal cloak
         if (archetype == JourneyActorArchetype.Defect)
@@ -690,16 +816,16 @@ public static class JourneyRestSiteLayoutPatch
             AddSilentPillarContactAo(actorRoot, slot, invScale);
         }
 
-        // Extra tight shadow directly beneath Regent's curled terracotta minion in front-right of the stone throne!
+        // Extra tight shadow directly beneath Regent's terracotta minion in front-right of the stone throne!
         if (archetype == JourneyActorArchetype.Regent)
         {
-            float mr = isCorridor ? (slot.TargetHeightPx / 302f) : 1.0f;
+            float mr = isCorridor ? (slot.TargetHeightPx / 338f) : 1.0f;
             AddDualContactShadow(
                 actorRoot,
                 "MinionShadow",
-                new Vector2((isCorridor ? 62f * mr : 44f) * invScale, (isCorridor ? -6f * mr : -4f) * invScale),
-                (isCorridor ? 28f * mr : 32f) * invScale,
-                (isCorridor ? 9f * mr : 11f) * invScale,
+                new Vector2((isCorridor ? 70f * mr : 44f) * invScale, (isCorridor ? -10f * mr : -4f) * invScale),
+                (isCorridor ? 36f * mr : 32f) * invScale,
+                (isCorridor ? 11f * mr : 11f) * invScale,
                 0.78f);
         }
 
@@ -715,15 +841,18 @@ public static class JourneyRestSiteLayoutPatch
             capeWindStrength: archetype == JourneyActorArchetype.Defect ? (isCorridor ? 1.15f : 1.05f) : 0.0f);
         if (actorMat != null && isCorridor && archetype == JourneyActorArchetype.Defect)
         {
-            // Calibrated to broad/squat 3/4 rear-view Corridor char_defect.png (684x610): right outward brass arm
-            // and 3-prong claw end at u=0.724, v>=0.451; free-flying 3-tail teal cape streams right across
-            // u=[0.57..0.947] (upper cowl above v=0.426) with 0.0px bending on the rigid brass arm & claw!
-            actorMat.SetShaderParameter("cape_start_u", 0.57f);
-            actorMat.SetShaderParameter("cape_body_u0", 0.728f);
-            actorMat.SetShaderParameter("cape_body_u1", 0.758f);
-            actorMat.SetShaderParameter("cape_cowl_v0", 0.426f);
-            actorMat.SetShaderParameter("cape_cowl_v1", 0.366f);
-            actorMat.SetShaderParameter("cape_spine_abc", new Vector3(0.37f, 0.14f, 0.04f));
+            // Calibrated to calm upright 3/4 rear-view Corridor char_defect.png (684x675): relaxed right hanging brass
+            // arm & claw end at u=0.629, v>=0.450; free-flying 3-tail teal cape streams right across u=[0.53..0.946]
+            // (upper cowl above v=0.390) with 0 brass pixels flexed (>0.005) across the entire 4.0s loop!
+            actorMat.SetShaderParameter("cape_start_u", 0.53f);
+            actorMat.SetShaderParameter("cape_body_u0", 0.636f);
+            actorMat.SetShaderParameter("cape_body_u1", 0.672f);
+            actorMat.SetShaderParameter("cape_cowl_v0", 0.390f);
+            actorMat.SetShaderParameter("cape_cowl_v1", 0.330f);
+            actorMat.SetShaderParameter("cape_spine_abc", new Vector3(0.35f, 0.14f, 0.03f));
+            // Calm 4.0s harmonic self-luminous breathing strictly inside the rear-3/4 Cracked Core glass sphere
+            actorMat.SetShaderParameter("core_glow_strength", 0.16f);
+            actorMat.SetShaderParameter("core_uv_ellipse", new Vector4(0.351f, 0.433f, 0.139f, 0.092f));
         }
         bool leanSilentOnPillar = isCorridor && archetype == JourneyActorArchetype.Silent;
         var sprite = new Sprite2D
@@ -1067,7 +1196,11 @@ public static class JourneyRestSiteLayoutPatch
 
         const int w = 64;
         const int h = 192;
-        var img = Image.CreateEmpty(w, h, false, Image.Format.Rgba8);
+        const byte r = 13; // round(0.05f * 255f)
+        const byte g = 15; // round(0.06f * 255f)
+        const byte b = 26; // round(0.10f * 255f)
+        byte[] bytes = new byte[w * h * 4];
+        int offset = 0;
         for (int y = 0; y < h; y++)
         {
             float v = (y + 0.5f) / h;
@@ -1083,10 +1216,14 @@ public static class JourneyRestSiteLayoutPatch
                 leftEdge = leftEdge * leftEdge * (3f - 2f * leftEdge);
                 float rightFalloff = MathF.Pow(Math.Clamp(1f - u, 0f, 1f), 1.65f);
                 float alpha = leftEdge * rightFalloff * vy;
-                img.SetPixel(x, y, new Color(0.05f, 0.06f, 0.10f, alpha));
+                bytes[offset++] = r;
+                bytes[offset++] = g;
+                bytes[offset++] = b;
+                bytes[offset++] = (byte)Math.Clamp((int)MathF.Round(alpha * 255f, MidpointRounding.AwayFromZero), 0, 255);
             }
         }
 
+        using Image img = Image.CreateFromData(w, h, false, Image.Format.Rgba8, bytes);
         _cachedWallContactAoTexture = ImageTexture.CreateFromImage(img);
         return _cachedWallContactAoTexture;
     }
@@ -1097,6 +1234,8 @@ public static class JourneyRestSiteLayoutPatch
         float anchorBottomY = 0.92f,
         float capeWindStrength = 0.0f)
     {
+        if (_cachedActorShader != null && !GodotObject.IsInstanceValid(_cachedActorShader))
+            _cachedActorShader = null;
         _cachedActorShader ??= ResourceLoader.Exists(ActorShaderPath)
             ? ResourceLoader.Load<Shader>(ActorShaderPath, null, ResourceLoader.CacheMode.Reuse)
             : null;
@@ -1130,6 +1269,8 @@ public static class JourneyRestSiteLayoutPatch
         float coreMaskTop = 0.36f,
         float coreMaskBot = 0.88f)
     {
+        if (_cachedSoulFireShader != null && !GodotObject.IsInstanceValid(_cachedSoulFireShader))
+            _cachedSoulFireShader = null;
         _cachedSoulFireShader ??= ResourceLoader.Exists(SoulFireShaderPath)
             ? ResourceLoader.Load<Shader>(SoulFireShaderPath, null, ResourceLoader.CacheMode.Reuse)
             : null;
@@ -1245,52 +1386,187 @@ public static class JourneyRestSiteLayoutPatch
         return _cachedSoulAuraTexture;
     }
 
-    private static JourneyActorArchetype ClassifyCharacter(CharacterModel? model) => model switch
+    private static void HideRestSiteCharacter(NRestSiteCharacter ch, string reason)
     {
-        Ironclad => JourneyActorArchetype.Ironclad,
-        Silent => JourneyActorArchetype.Silent,
-        Defect => JourneyActorArchetype.Defect,
-        Necrobinder => JourneyActorArchetype.Necrobinder,
-        Regent => JourneyActorArchetype.Regent,
-        _ => JourneyActorArchetype.OtherModded,
-    };
+        // Keep NRestSiteCharacter alive inside room.Characters & scene tree so native multiplayer option hover,
+        // confirmation, HideFlameGlow(), and GetCharacterForPlayer() never throw; teammates remain Mend-targetable
+        // via their top-left multiplayer portrait panels (NMultiplayerPlayerState).
+        ch.Visible = false;
+        ch.SetMeta(HiddenReasonMetaKey, reason);
 
-    private static ActorSlotSpec ResolveSlot(JourneyActorArchetype archetype, int rank, bool isCorridor)
-    {
-        ActorSlotSpec[] table = isCorridor
-            ? archetype switch
-            {
-                JourneyActorArchetype.Ironclad => CorridorIroncladSlots,
-                JourneyActorArchetype.Silent => CorridorSilentSlots,
-                JourneyActorArchetype.Defect => CorridorDefectSlots,
-                JourneyActorArchetype.Necrobinder => CorridorNecrobinderSlots,
-                JourneyActorArchetype.Regent => CorridorRegentSlots,
-                _ => CorridorModdedFallbackSlots,
-            }
-            : archetype switch
-            {
-                JourneyActorArchetype.Ironclad => IroncladSlots,
-                JourneyActorArchetype.Silent => SilentSlots,
-                JourneyActorArchetype.Defect => DefectSlots,
-                JourneyActorArchetype.Necrobinder => NecrobinderSlots,
-                JourneyActorArchetype.Regent => RegentSlots,
-                _ => ModdedFallbackSlots,
-            };
-
-        if (rank < table.Length)
-            return table[rank];
-
-        int overflow = rank - table.Length;
-        ActorSlotSpec baseSpec = table[overflow % table.Length];
-        float dx = ((overflow % 2) == 0 ? -1f : 1f) * (58f + (overflow / 2) * 34f);
-        float dy = -26f - (overflow / 2) * 22f;
-        float clampedX = Math.Clamp(baseSpec.ViewportAnchor.X + dx, 180f, 1810f);
-        float clampedY = Math.Clamp(baseSpec.ViewportAnchor.Y + dy, 480f, 1020f);
-        float scaleMul = Math.Clamp(1.0f - (overflow + 1) * 0.06f, 0.72f, 0.95f);
-        return baseSpec with
+        foreach (Node child in ch.GetChildren())
         {
-            ViewportAnchor = new Vector2(clampedX, clampedY),
-            TargetHeightPx = baseSpec.TargetHeightPx * scaleMul,
+            if (child is Node2D n2d &&
+                (string.Equals(n2d.GetClass(), "SpineSprite", StringComparison.Ordinal) ||
+                 n2d.Name == "OstyRightAnchor"))
+            {
+                n2d.Visible = false;
+            }
+            else if (child is Sprite2D sp)
+            {
+                sp.Visible = false;
+            }
+        }
+
+        if (ch.GetNodeOrNull<Control>("ControlRoot") is { } controlRoot)
+        {
+            if (controlRoot.GetNodeOrNull<Control>("Hitbox") is { } hitbox)
+            {
+                hitbox.Visible = false;
+                hitbox.MouseFilter = Control.MouseFilterEnum.Ignore;
+                hitbox.FocusMode = Control.FocusModeEnum.None;
+                hitbox.OffsetLeft = 0f;
+                hitbox.OffsetRight = 0f;
+                hitbox.OffsetTop = 0f;
+                hitbox.OffsetBottom = 0f;
+            }
+
+            if (controlRoot.GetNodeOrNull<Control>("SelectionReticle") is { } reticle)
+            {
+                reticle.Visible = false;
+            }
+        }
+    }
+
+    private static string NormalizeCharacterKey(string? raw) =>
+        string.IsNullOrWhiteSpace(raw) ? string.Empty : raw.Trim().ToUpperInvariant();
+
+    private static string GetCharacterIdentityKey(CharacterModel? model, JourneyActorArchetype archetype)
+    {
+        if (archetype != JourneyActorArchetype.OtherModded)
+            return archetype.ToString();
+
+        if (model == null)
+            return string.Empty;
+
+        string idFull = NormalizeCharacterKey(model.Id?.ToString());
+        if (idFull.Length > 0)
+            return idFull;
+
+        string idEntry = NormalizeCharacterKey(model.Id?.Entry);
+        return idEntry.Length > 0 ? idEntry : (model.GetType().FullName ?? model.GetType().Name);
+    }
+
+    private static bool TryGetRegisteredModSlot(CharacterModel model, bool isCorridor, out ActorSlotSpec slot)
+    {
+        string fullKey = NormalizeCharacterKey(model.Id?.ToString());
+        string entryKey = NormalizeCharacterKey(model.Id?.Entry);
+
+        lock (AdaptedRegistryLock)
+        {
+            if (fullKey.Length > 0 && AdaptedModCharacters.TryGetValue((fullKey, isCorridor), out slot))
+                return true;
+            if (entryKey.Length > 0 && AdaptedModCharacters.TryGetValue((entryKey, isCorridor), out slot))
+                return true;
+        }
+
+        slot = default;
+        return false;
+    }
+
+    private static bool TryGetNodeMetaModSlot(NRestSiteCharacter ch, bool isCorridor, out ActorSlotSpec slot)
+    {
+        string flagKey = isCorridor ? CorridorAdaptedMetaKey : StationAdaptedMetaKey;
+        if (!ch.HasMeta(flagKey))
+        {
+            slot = default;
+            return false;
+        }
+
+        Variant flagVal = ch.GetMeta(flagKey);
+        if (flagVal.VariantType != Variant.Type.Bool || !flagVal.AsBool())
+        {
+            slot = default;
+            return false;
+        }
+
+        string prefix = isCorridor ? "sts2_things_journey_corridor_" : "sts2_things_journey_station_";
+        Vector2 anchor = ch.HasMeta(prefix + "anchor") && ch.GetMeta(prefix + "anchor").VariantType == Variant.Type.Vector2
+            ? ch.GetMeta(prefix + "anchor").AsVector2()
+            : (isCorridor ? new Vector2(1372f, 822f) : new Vector2(1510f, 822f));
+        float height = ch.HasMeta(prefix + "height") && ch.GetMeta(prefix + "height").VariantType is Variant.Type.Float or Variant.Type.Int
+            ? MathF.Max(16f, (float)ch.GetMeta(prefix + "height").AsDouble())
+            : 230f;
+        string? texPath = ch.HasMeta(prefix + "texture") && ch.GetMeta(prefix + "texture").VariantType == Variant.Type.String
+            ? ch.GetMeta(prefix + "texture").AsString()
+            : null;
+        bool faceLeft = ch.HasMeta(prefix + "face_left") && ch.GetMeta(prefix + "face_left").VariantType == Variant.Type.Bool
+            && ch.GetMeta(prefix + "face_left").AsBool();
+
+        slot = new ActorSlotSpec(
+            ViewportAnchor: anchor,
+            TargetHeightPx: height,
+            ShadowRadiusX: 64f,
+            ShadowRadiusY: 18f,
+            ShadowAlpha: 0.72f,
+            ShadowOffsetX: 0f,
+            ShadowOffsetY: -8f,
+            BreathAmp: 0.0038f,
+            BreezeAmp: 0.0024f,
+            RimDir: isCorridor ? new Vector2(-0.78f, 0.62f) : new Vector2(-0.75f, 0.65f),
+            RimTint: new Color(1.0f, 0.66f, 0.30f, 1f),
+            RimStrength: 0.22f,
+            BounceTint: new Color(1.0f, 0.58f, 0.22f, 1f),
+            BounceStrength: 0.11f,
+            TexturePath: string.IsNullOrWhiteSpace(texPath) ? null : texPath.Trim(),
+            ModdedFaceLeft: faceLeft);
+        return true;
+    }
+
+    private static bool TryResolvePrimarySlot(
+        NRestSiteCharacter ch,
+        CharacterModel? model,
+        JourneyActorArchetype archetype,
+        bool isCorridor,
+        out ActorSlotSpec slot)
+    {
+        if (archetype != JourneyActorArchetype.OtherModded)
+        {
+            slot = isCorridor
+                ? archetype switch
+                {
+                    JourneyActorArchetype.Ironclad => CorridorIroncladSlot,
+                    JourneyActorArchetype.Silent => CorridorSilentSlot,
+                    JourneyActorArchetype.Defect => CorridorDefectSlot,
+                    JourneyActorArchetype.Necrobinder => CorridorNecrobinderSlot,
+                    JourneyActorArchetype.Regent => CorridorRegentSlot,
+                    _ => CorridorFoolSlot,
+                }
+                : archetype switch
+                {
+                    JourneyActorArchetype.Ironclad => StationIroncladSlot,
+                    JourneyActorArchetype.Silent => StationSilentSlot,
+                    JourneyActorArchetype.Defect => StationDefectSlot,
+                    JourneyActorArchetype.Necrobinder => StationNecrobinderSlot,
+                    JourneyActorArchetype.Regent => StationRegentSlot,
+                    _ => StationFoolSlot,
+                };
+            return true;
+        }
+
+        if (model != null && TryGetRegisteredModSlot(model, isCorridor, out slot))
+            return true;
+
+        return TryGetNodeMetaModSlot(ch, isCorridor, out slot);
+    }
+
+    private static JourneyActorArchetype ClassifyCharacter(CharacterModel? model)
+    {
+        if (model == null)
+            return JourneyActorArchetype.OtherModded;
+
+        return model switch
+        {
+            Ironclad => JourneyActorArchetype.Ironclad,
+            Silent => JourneyActorArchetype.Silent,
+            Defect => JourneyActorArchetype.Defect,
+            Necrobinder => JourneyActorArchetype.Necrobinder,
+            Regent => JourneyActorArchetype.Regent,
+            _ when model.GetType().Assembly == typeof(Ironclad).Assembly &&
+                   (string.Equals(model.GetType().Name, "Fool", StringComparison.Ordinal) ||
+                    string.Equals(model.Id.Entry, "FOOL", StringComparison.OrdinalIgnoreCase))
+                => JourneyActorArchetype.Fool,
+            _ => JourneyActorArchetype.OtherModded,
         };
     }
 
@@ -1348,10 +1624,16 @@ internal static class JourneyRestSiteExtinguishPatch
     private static readonly AccessTools.FieldRef<NRestSiteRoom, Control?> RestSiteLightingRef =
         AccessTools.FieldRefAccess<NRestSiteRoom, Control?>("_restSiteLighting");
 
+    internal static bool IsLightingVisible(NRestSiteRoom room)
+    {
+        Control? lighting = RestSiteLightingRef(room);
+        return lighting == null || lighting.Visible;
+    }
+
     private static void Postfix(NRestSiteRoom __instance)
     {
-        Control? lighting = RestSiteLightingRef(__instance);
-        bool lit = lighting == null || lighting.Visible;
+        bool lit = IsLightingVisible(__instance);
         JourneyRestSiteLayoutPatch.SyncJourneyLightingState(__instance, lit);
+        JourneyRestSiteMusicController.SyncCampfireLitState(__instance, lit);
     }
 }

@@ -64,23 +64,23 @@
   },
   "things_bitter_quarrel": {
     "slug": "things_bitter_quarrel",
-    "status": "TEMP_PLACEHOLDER_PENDING_IMAGE_GEN_429",
-    "master": "dense_vegetation_vp16x9.png",
+    "status": "FINAL_BESPOKE",
+    "master": "things_bitter_quarrel_v1_1796405182836.jpg",
     "bg_rgb": [
-      14,
-      18,
-      21
+      28,
+      35,
+      28
     ],
-    "hs": 0.76,
+    "hs": 0.72,
     "pos": [
-      205,
-      194
+      353,
+      226
     ],
-    "full_sol": 92.85,
-    "vis_act": 9.88,
-    "cx_pct": 23.98,
-    "xright_pct": 46.86,
+    "full_sol": 85.93,
+    "vis_act": 22.1,
+    "cx_pct": 28.47,
+    "xright_pct": 46.89,
     "ui_leak": 0.0,
-    "sha256": "dc208d2e64b49cff6efa8e729f8bd5bb57b1b15a0dcbac0fe1a6e6f99a353887"
+    "sha256": "bf2fac36be344e1235a274fde745d348b1db14dca5fb11e60a8a3e9656ab47ae"
   }
 }

@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -15,6 +17,9 @@ public sealed class ThingsWeighted : EnchantmentModel
     public const decimal EffectMultiplier = 2m;
 
     public override bool HasExtraCardText => false;
+
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
+        [HoverTipFactory.Static(StaticHoverTip.Block)];
 
     public override bool CanEnchantCardType(CardType cardType) =>
         cardType is CardType.Attack or CardType.Skill;

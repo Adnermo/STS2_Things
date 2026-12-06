@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -24,7 +25,8 @@ namespace STS2_Things.Powers;
 /// </summary>
 public sealed class ThingsMisprintTempStrengthPower : ThingsPowerModel, ITemporaryPower
 {
-    private bool _wasJustAppliedByEnemy;
+    private int _revertThisTurn;
+    private int _revertNextTurn;
 
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.Counter;
@@ -37,20 +39,16 @@ public sealed class ThingsMisprintTempStrengthPower : ThingsPowerModel, ITempora
         HoverTipFactory.FromPower<StrengthPower>(),
     ];
 
-    private bool WasJustAppliedByEnemy
+    protected override void DeepCloneFields()
     {
-        get => _wasJustAppliedByEnemy;
-        set
-        {
-            AssertMutable();
-            _wasJustAppliedByEnemy = value;
-        }
+        base.DeepCloneFields();
     }
 
     protected override void AfterCloned()
     {
         base.AfterCloned();
-        _wasJustAppliedByEnemy = false;
+        _revertThisTurn = 0;
+        _revertNextTurn = 0;
     }
 
     public override async Task BeforeApplied(Creature target, decimal amount, Creature? applier, CardModel? cardSource)
@@ -60,7 +58,17 @@ public sealed class ThingsMisprintTempStrengthPower : ThingsPowerModel, ITempora
 
     public override Task AfterApplied(Creature? applier, CardModel? cardSource)
     {
-        WasJustAppliedByEnemy = Owner.IsEnemy && Owner.CombatState?.CurrentSide == CombatSide.Enemy;
+        int initial = Math.Max(0, Amount);
+        if (Owner.IsEnemy && Owner.CombatState?.CurrentSide == CombatSide.Enemy)
+        {
+            _revertThisTurn = 0;
+            _revertNextTurn = initial;
+        }
+        else
+        {
+            _revertThisTurn = initial;
+            _revertNextTurn = 0;
+        }
 
         if (Owner.IsAlive)
         {
@@ -79,6 +87,27 @@ public sealed class ThingsMisprintTempStrengthPower : ThingsPowerModel, ITempora
     {
         if (ReferenceEquals(power, this) && amount != Amount)
         {
+            int delta = (int)amount;
+            if (delta > 0)
+            {
+                if (Owner.IsEnemy && Owner.CombatState?.CurrentSide == CombatSide.Enemy)
+                {
+                    _revertNextTurn += delta;
+                }
+                else
+                {
+                    _revertThisTurn += delta;
+                }
+            }
+            else if (delta < 0)
+            {
+                int remove = -delta;
+                int fromThisTurn = Math.Min(_revertThisTurn, remove);
+                _revertThisTurn -= fromThisTurn;
+                remove -= fromThisTurn;
+                _revertNextTurn = Math.Max(0, _revertNextTurn - remove);
+            }
+
             await PowerCmd.Apply<StrengthPower>(choiceContext, Owner, amount, applier, cardSource, silent: true);
             if (Owner.IsAlive)
             {
@@ -95,18 +124,50 @@ public sealed class ThingsMisprintTempStrengthPower : ThingsPowerModel, ITempora
         if (!participants.Contains(Owner))
             return;
 
-        if (WasJustAppliedByEnemy)
+        int currentAmount = Amount;
+        int totalTracked = _revertThisTurn + _revertNextTurn;
+        int revertNow;
+        int carryOver;
+        if (totalTracked <= 0)
         {
-            WasJustAppliedByEnemy = false;
+            revertNow = currentAmount;
+            carryOver = 0;
+        }
+        else if (currentAmount <= _revertNextTurn)
+        {
+            revertNow = 0;
+            carryOver = currentAmount;
+        }
+        else
+        {
+            carryOver = _revertNextTurn;
+            revertNow = currentAmount - carryOver;
+        }
+
+        if (carryOver > 0)
+        {
+            _revertThisTurn = carryOver;
+            _revertNextTurn = 0;
+            if (revertNow <= 0)
+                return;
+
+            Flash();
+            SetAmount(carryOver, silent: false);
+            if (Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+            {
+                await PowerCmd.Apply<StrengthPower>(choiceContext, Owner, -revertNow, Owner, null);
+                Sts2VersionSeam.RefreshMonsterIntentsUi(Owner);
+            }
             return;
         }
 
+        _revertThisTurn = 0;
+        _revertNextTurn = 0;
         Flash();
-        int amountToRevert = Amount;
         await PowerCmd.Remove(this);
-        if (Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding && amountToRevert != 0)
+        if (Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding && revertNow != 0)
         {
-            await PowerCmd.Apply<StrengthPower>(choiceContext, Owner, -amountToRevert, Owner, null);
+            await PowerCmd.Apply<StrengthPower>(choiceContext, Owner, -revertNow, Owner, null);
             Sts2VersionSeam.RefreshMonsterIntentsUi(Owner);
         }
     }

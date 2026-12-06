@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Blitz;
 using MegaCrit.Sts2.Core.Rewards;
+using STS2_Things.Config;
 using STS2_Things.Enchantments;
 using STS2_Things.Relics;
 
@@ -57,18 +58,22 @@ public sealed class ThingsBlitzTriviaRelicEntry : BlitzMerchantEntry
 
     public static IReadOnlyList<RelicModel> GetEligibleTriviaRelics(Player player)
     {
-        RelicModel[] pool =
+        (RelicModel Relic, string ConfigKey)[] pool =
         [
-            ModelDb.Relic<ThingsAlmondWater>(),
-            ModelDb.Relic<ThingsMedusaHair>(),
-            ModelDb.Relic<ThingsAmberCombCore>(),
-            ModelDb.Relic<ThingsMagicGlove>(),
-            ModelDb.Relic<ThingsWhiteFlag>(),
-            ModelDb.Relic<ThingsCurseRemover>(),
+            (ModelDb.Relic<ThingsAlmondWater>(), ThingsModConfig.EventBackroomsEnabled),
+            (ModelDb.Relic<ThingsMedusaHair>(), ThingsModConfig.EventMedusaEnabled),
+            (ModelDb.Relic<ThingsAmberCombCore>(), ThingsModConfig.EventWarmRoyalCellEnabled),
+            (ModelDb.Relic<ThingsMagicGlove>(), ThingsModConfig.NeowRelicMagicGloveEnabled),
+            (ModelDb.Relic<ThingsWhiteFlag>(), ThingsModConfig.NeowRelicWhiteFlagEnabled),
+            (ModelDb.Relic<ThingsCurseRemover>(), ThingsModConfig.NeowRelicCurseRemoverEnabled),
         ];
 
         return pool
-            .Where(relic => !player.Relics.Any(owned => owned.Id == relic.Id) && relic.IsAllowed(player.RunState))
+            .Where(entry =>
+                ThingsModConfig.IsEnabled(entry.ConfigKey) &&
+                !player.Relics.Any(owned => owned.Id == entry.Relic.Id) &&
+                entry.Relic.IsAllowed(player.RunState))
+            .Select(static entry => entry.Relic)
             .OrderBy(relic => relic.Id)
             .ToList();
     }

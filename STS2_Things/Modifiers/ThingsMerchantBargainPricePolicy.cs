@@ -44,7 +44,7 @@ public sealed class ThingsMerchantBargainPricePolicy : ThingsModifierModel
             return cost;
 
         return MerchantBargainManager.TryGetPriceOverride(entry, out int negotiatedPrice)
-            ? negotiatedPrice
+            ? Math.Min((decimal)negotiatedPrice, cost)
             : cost;
     }
 }

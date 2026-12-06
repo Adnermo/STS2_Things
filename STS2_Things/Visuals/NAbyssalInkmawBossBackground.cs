@@ -485,12 +485,19 @@ public partial class NAbyssalInkmawBossBackground : Node2D
             _beamSprite.BoundObject.Call("update_skeleton", 0f);
             float duration = beamState.GetCurrentAnimationDuration(ActionTrack) is { } d && d > 0.1f ? d : 2.05f;
             int generation = ++_beamPlayGeneration;
-            GetTree().CreateTimer(duration + 0.12f).Timeout += () =>
+            if (IsInsideTree() && GetTree() is { } tree)
             {
-                if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || _beamPlayGeneration != generation)
-                    return;
+                tree.CreateTimer(duration + 0.12f).Timeout += () =>
+                {
+                    if (!GodotObject.IsInstanceValid(this) || !IsInsideTree() || _beamPlayGeneration != generation)
+                        return;
+                    SetBeamActive(false);
+                };
+            }
+            else
+            {
                 SetBeamActive(false);
-            };
+            }
         }
     }
 
@@ -719,14 +726,21 @@ public partial class NAbyssalInkmawBossBackground : Node2D
             SetTrackImmediate(state, "retreat_die", loop: false, ActionTrack, mix: 0.06f);
             string burstBase = floorBreach ? "base_floor_burst" : "base_water_burst";
             SetTrackImmediate(state, burstBase, loop: false, BaseModeTrack, mix: 0.05f);
-            GetTree().CreateTimer(1.15).Timeout += () =>
+            if (IsInsideTree() && GetTree() is { } tree)
             {
-                if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
-                    return;
-                bool stillDead = isLeft ? !_leftAlive : !_rightAlive;
-                if (stillDead)
-                    UpdateTentacleVisibility(isLeft);
-            };
+                tree.CreateTimer(1.15).Timeout += () =>
+                {
+                    if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+                        return;
+                    bool stillDead = isLeft ? !_leftAlive : !_rightAlive;
+                    if (stillDead)
+                        UpdateTentacleVisibility(isLeft);
+                };
+            }
+            else
+            {
+                UpdateTentacleVisibility(isLeft);
+            }
         }
         else
         {
@@ -860,14 +874,21 @@ public partial class NAbyssalInkmawBossBackground : Node2D
         {
             SetTrackImmediate(state, "retreat_die", loop: false, ActionTrack, mix: 0.05f);
             SetTrackImmediate(state, "base_floor_burst", loop: false, BaseModeTrack, mix: 0.04f);
-            GetTree().CreateTimer(0.95).Timeout += () =>
+            if (IsInsideTree() && GetTree() is { } tree)
             {
-                if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
-                    return;
-                bool stillDead = isOuterLeft ? !_outerLeftSmallAlive : !_outerRightSmallAlive;
-                if (stillDead)
-                    UpdateSmallTentacleVisibility(isOuterLeft);
-            };
+                tree.CreateTimer(0.95).Timeout += () =>
+                {
+                    if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+                        return;
+                    bool stillDead = isOuterLeft ? !_outerLeftSmallAlive : !_outerRightSmallAlive;
+                    if (stillDead)
+                        UpdateSmallTentacleVisibility(isOuterLeft);
+                };
+            }
+            else
+            {
+                UpdateSmallTentacleVisibility(isOuterLeft);
+            }
         }
         else
         {

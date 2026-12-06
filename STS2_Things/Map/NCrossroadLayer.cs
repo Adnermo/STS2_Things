@@ -205,6 +205,7 @@ public partial class NCrossroadLayer : Node2D
         !(NCapstoneContainer.Instance?.InUse ?? false) &&
         _run.CurrentMapCoord is { } current && road.Touches(current) &&
         !_run.VisitedMapCoords.Contains(road.Other(current)) && (!road.IsOpen || road.From == current) &&
+        (road.IsOpen || Crossroads.CanPurchase(_run)) &&
         _screen.Drawings.GetLocalDrawingMode() == DrawingMode.None;
 
     private void RefreshInteraction(bool refreshNavigation = false)
@@ -320,15 +321,15 @@ public partial class NCrossroadLayer : Node2D
         NGenericPopup? popup = NGenericPopup.Create();
         if (popup == null) return;
         _asking = true; _popup = popup;
-        var closed = new TaskCompletionSource<bool>();
-        popup.TreeExiting += () => closed.TrySetResult(false);
-        modal.Add(popup);
-        Task<bool> answer = popup.WaitForConfirmation(body, Text("THINGS_CROSSROAD_HEADER"),
-            Text("THINGS_CROSSROAD_CANCEL"), buyButton);
-        if (!canPay) popup.GetNode<NVerticalPopup>("VerticalPopup").YesButton.Disable();
-        ulong fingerprint = _plan.Fingerprint;
         try
         {
+            var closed = new TaskCompletionSource<bool>();
+            popup.TreeExiting += () => closed.TrySetResult(false);
+            modal.Add(popup);
+            Task<bool> answer = popup.WaitForConfirmation(body, Text("THINGS_CROSSROAD_HEADER"),
+                Text("THINGS_CROSSROAD_CANCEL"), buyButton);
+            if (!canPay) popup.GetNode<NVerticalPopup>("VerticalPopup").YesButton.Disable();
+            ulong fingerprint = _plan.Fingerprint;
             await Task.WhenAny(answer, closed.Task);
             if (!canPay || !answer.IsCompletedSuccessfully || !answer.Result || !GodotObject.IsInstanceValid(this) ||
                 !GodotObject.IsInstanceValid(_screen) || !CanInteract(road) || _run.CurrentMapCoord != current) return;

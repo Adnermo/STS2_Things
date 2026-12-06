@@ -32,9 +32,9 @@ namespace STS2_Things.Monsters;
 /// - <see cref="ThingsBladeTypeStampPower"/> (刃字印 / Blade Glyph): taking powered Attack damage grants temporary Strength.
 /// - <see cref="ThingsShieldTypeStampPower"/> (盾字印 / Shield Glyph): playing a Skill grants unpowered Block.
 /// Deterministic 3-turn cycle (staggered between front phase 0 and rear phase 1):
-///   - Type Slam   (铅字撞印): Single Attack 13 (A9+: 15)
-///   - Proof Press (错版校对): Single Attack 7 (A9+: 8) + 8 (A7+: 10) Block
-///   - Ink Roller  (墨辊连拍): Multi Attack 5x2 (A9+: 6x2)
+///   - Type Slam   (铅字撞印): Single Attack 11 (A9+: 13)
+///   - Proof Press (错版校对): Single Attack 6 (A9+: 7) + 6 (A8+: 8) Block
+///   - Ink Roller  (墨辊连拍): Multi Attack 4x2 (A9+: 5x2)
 /// </summary>
 public sealed class ThingsMisprintTypeImp : ThingsSpineMonster
 {
@@ -88,24 +88,24 @@ public sealed class ThingsMisprintTypeImp : ThingsSpineMonster
     }
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 96, 88);
+        AscensionLevel.ToughEnemies, 60, 54);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 102, 94);
+        AscensionLevel.ToughEnemies, 64, 58);
 
     public override float HpBarSizeReduction => 75f;
 
     public int TypeSlamDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 15, 13);
+        AscensionLevel.DeadlyEnemies, 13, 11);
 
     public int InkRollerDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 6, 5);
+        AscensionLevel.DeadlyEnemies, 5, 4);
 
     public int ProofPressDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7);
+        AscensionLevel.DeadlyEnemies, 7, 6);
 
     public int ProofPressBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 10, 8);
+        AscensionLevel.ToughEnemies, 8, 6);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

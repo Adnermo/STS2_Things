@@ -49,7 +49,7 @@ internal static class BugRunRecorder
     internal static ReportSubmission? LastSubmission { get; private set; }
     private static string DataDir => Path.Combine(OS.GetUserDataDir(), "mod_data", "STS2_Things", "bug_reports");
     private static BugReportStore Store => _store ??= new(DataDir);
-    private static BugReportOutbox Outbox => _outbox ??= new(DataDir, Client, ReportEndpoint());
+    private static BugReportOutbox Outbox => _outbox ??= new(DataDir, Client, ReportEndpoint(), msg => Log.Warn(msg));
 
     private static Uri ReportEndpoint()
     {
@@ -1128,9 +1128,22 @@ internal static class BugRunRecorder
         }
         catch (Exception ex)
         {
-            LastSubmission = new(false, null, "local_storage_error", _outbox?.PendingCount ?? 0);
+            LastSubmission = new(false, null, "local_storage_error", SafeGetPendingCount());
             Log.Warn("[Things BugReport] Submission retained locally: " + ex.GetType().Name);
             return false;
+        }
+    }
+
+    private static int SafeGetPendingCount()
+    {
+        try
+        {
+            return _outbox?.GetPendingCountSafe() ?? 0;
+        }
+        catch (Exception ex)
+        {
+            Log.Debug("[Things BugReport] Pending count unavailable: " + ex.GetType().Name);
+            return 0;
         }
     }
 }

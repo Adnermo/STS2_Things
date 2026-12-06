@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Gold;
@@ -39,6 +40,16 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
     public const int DetourFallbackGold = 40;
     public const int RareRelicFallbackGold = 150;
 
+    private sealed class FloorScapegoatSnapshot
+    {
+        public int ActIndex { get; set; } = -1;
+        public int TotalFloor { get; set; } = -1;
+        public ulong ScapegoatNetId { get; set; }
+        public bool HasValue { get; set; }
+    }
+
+    private static readonly ConditionalWeakTable<IRunState, FloorScapegoatSnapshot> ScapegoatSnapshots = new();
+
     private bool _settling;
 
     public override bool IsShared => true;
@@ -60,9 +71,9 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
 
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Count > 1
-        && runState.Players.Any(player =>
+        && runState.Players.All(player =>
             !player.Creature.IsDead
-            && player.Creature.CurrentHp > PushAllDamage);
+            && player.Creature.CurrentHp > ScapegoatDamage);
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "PUSH_TOGETHER", "DRAW_LOTS", "SQUEEZE_PAST");
@@ -76,7 +87,8 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
         [
             new EventOption(this, PushTogetherAsync, InitialOptionKey("PUSH_TOGETHER"))
                 .ThatDoesDamage(PushAllDamage),
-            new EventOption(this, DrawLotsAsync, InitialOptionKey("DRAW_LOTS"), HoverTipFactory.FromCard<Injury>()),
+            new EventOption(this, DrawLotsAsync, InitialOptionKey("DRAW_LOTS"), HoverTipFactory.FromCard<Injury>())
+                .ThatDoesDamage(ScapegoatDamage),
             new EventOption(this, SqueezePastAsync, InitialOptionKey("SQUEEZE_PAST")),
         ];
     }
@@ -110,9 +122,27 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
         }
     }
 
+    private static ulong GetOrSnapshotScapegoatNetId(IRunState runState)
+    {
+        FloorScapegoatSnapshot snapshot = ScapegoatSnapshots.GetOrCreateValue(runState);
+        if (snapshot.HasValue
+            && snapshot.ActIndex == runState.CurrentActIndex
+            && snapshot.TotalFloor == runState.TotalFloor)
+        {
+            return snapshot.ScapegoatNetId;
+        }
+
+        ulong picked = PickDeterministicScapegoatNetId(runState);
+        snapshot.ActIndex = runState.CurrentActIndex;
+        snapshot.TotalFloor = runState.TotalFloor;
+        snapshot.ScapegoatNetId = picked;
+        snapshot.HasValue = true;
+        return picked;
+    }
+
     private bool BeginSettlement()
     {
-        if (IsFinished || _settling || EventOwner.Creature.IsDead)
+        if (IsFinished || _settling)
             return false;
         _settling = true;
         return true;
@@ -124,6 +154,12 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
             return;
 
         Player player = EventOwner;
+        if (player.Creature.IsDead)
+        {
+            Finish("PUSH_TOGETHER.description");
+            return;
+        }
+
         ThingsSfx.PlayForLocal(player, ThingsSfx.EventStoneDoor);
         await ThingsEventHelpers.DealUnblockableDamageAsync(player, PushAllDamage);
         if (player.Creature.IsDead)
@@ -143,8 +179,14 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
             return;
 
         Player player = EventOwner;
+        ulong scapegoatNetId = GetOrSnapshotScapegoatNetId(player.RunState);
+        if (player.Creature.IsDead)
+        {
+            Finish(player.NetId == scapegoatNetId ? "DRAW_LOTS_VICTIM.loss" : "DRAW_LOTS_SAFE.description");
+            return;
+        }
+
         ThingsSfx.PlayForLocal(player, ThingsSfx.EventStoneDoor);
-        ulong scapegoatNetId = PickDeterministicScapegoatNetId(player.RunState);
         if (player.NetId == scapegoatNetId)
         {
             await ThingsEventHelpers.DealUnblockableDamageAsync(player, ScapegoatDamage);
@@ -181,6 +223,12 @@ public sealed class ThingsSpikedDoor : ThingsEventModel
             return;
 
         Player player = EventOwner;
+        if (player.Creature.IsDead)
+        {
+            Finish("SQUEEZE_GOLD.description");
+            return;
+        }
+
         List<CardModel> upgraded = player.Deck.Cards
             .Where(card => card.IsUpgraded)
             .ToList();

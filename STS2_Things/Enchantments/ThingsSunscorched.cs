@@ -26,9 +26,10 @@ namespace STS2_Things.Enchantments;
 
 /// <summary>
 /// Permanent Sunscorched enchantment ("日炙 / Sunscorched") applied by the Journey event 晒干的月光 (Sun-Dried Moonlight).
-/// Permanently reduces the enchanted card's cost by 1 (min 0). Each time the card enters Hand during combat,
-/// it catches fire via <see cref="ThingsAflame"/> (retains in Hand across turns, extinguishes on play or leaving Hand,
-/// and Exhausts if still Aflame in Hand after <see cref="Ticks"/> other cards are played).
+/// Permanently reduces the enchanted card's cost by 1 (min 0). When the card enters Hand without
+/// <see cref="ThingsAflame"/> during combat, it catches fire via <see cref="ThingsAflame"/> (extinguishes on play
+/// or Exhaust, counts down only while in Hand and Exhausts after <see cref="Ticks"/> other cards are played,
+/// and persists with its remaining count across turns and Draw/Discard piles without forcing Retain).
 /// </summary>
 public sealed class ThingsSunscorched : EnchantmentModel
 {
@@ -43,7 +44,10 @@ public sealed class ThingsSunscorched : EnchantmentModel
 
     public int Ticks => Amount > 0 ? Amount : DefaultTicks;
 
-    public int TicksRemaining => _burning ? _ticksRemaining : 0;
+    public int TicksRemaining =>
+        HasCard && _burning && Card.Affliction is ThingsAflame aflame
+            ? aflame.Amount
+            : 0;
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -52,9 +56,8 @@ public sealed class ThingsSunscorched : EnchantmentModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromAffliction<ThingsAflame>()
+        HoverTipFactory.FromAffliction<ThingsAflame>(Ticks)
             .Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust))
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Retain))
             .DistinctBy(static tip => tip.Id);
 
     protected override void DeepCloneFields()
@@ -87,8 +90,8 @@ public sealed class ThingsSunscorched : EnchantmentModel
     }
 
     private bool HasActiveEnemyAflameController(Player owner) =>
-        owner.Creature.GetPower<ThingsArsonistEmberPower>() is { Active: true, Pending: false }
-        || (owner.Creature.GetPower<ThingsSolarScorchPower>() is { } scorch && HasCard && scorch.OwnsCard(Card));
+        HasCard && (owner.Creature.GetPower<ThingsArsonistEmberPower>()?.OwnsCard(Card) == true
+            || owner.Creature.GetPower<ThingsSolarScorchPower>()?.OwnsCard(Card) == true);
 
     private void ResetBurnState()
     {
@@ -112,13 +115,13 @@ public sealed class ThingsSunscorched : EnchantmentModel
         if (!aflameModel.CanAfflict(Card))
             return;
 
-        await CardCmd.AfflictAndPreview<ThingsAflame>([Card], 1, CardPreviewStyle.None);
-        if (Card.Affliction is ThingsAflame)
+        await CardCmd.AfflictAndPreview<ThingsAflame>([Card], Ticks, CardPreviewStyle.None);
+        if (Card.Affliction is ThingsAflame aflame)
         {
             _burning = true;
-            _ticksRemaining = Ticks;
+            _ticksRemaining = aflame.Amount;
             _pendingExhaustCards.Clear();
-            NAflameCardOverlay.RefreshUrgency(Card, 0f);
+            NAflameCardOverlay.RefreshUrgency(Card, ThingsAflame.GetUrgency(aflame.Amount));
         }
     }
 
@@ -126,6 +129,15 @@ public sealed class ThingsSunscorched : EnchantmentModel
     {
         if (!HasCard || !ReferenceEquals(card, Card))
             return;
+
+        if (card.Affliction is ThingsAflame aflame)
+        {
+            _burning = true;
+            _ticksRemaining = aflame.Amount;
+            _pendingExhaustCards.Clear();
+            NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
+            return;
+        }
 
         await ApplyAflameIfNeededAsync();
     }
@@ -137,34 +149,36 @@ public sealed class ThingsSunscorched : EnchantmentModel
 
         if (card.Pile?.Type == PileType.Hand && oldPileType is not (PileType.Hand or PileType.Play))
         {
-            await ApplyAflameIfNeededAsync();
+            if (card.Affliction is ThingsAflame aflame)
+            {
+                _burning = true;
+                _ticksRemaining = aflame.Amount;
+                _pendingExhaustCards.Clear();
+                NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
+            }
+            else
+            {
+                await ApplyAflameIfNeededAsync();
+            }
             return;
         }
 
-        if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
+        if (!ThingsAflame.IsInCombatCycle(card))
         {
             ResetBurnState();
             if (card.Affliction is ThingsAflame)
             {
                 CardCmd.ClearAffliction(card);
             }
+            return;
         }
-    }
 
-    public override Task BeforeFlush(PlayerChoiceContext choiceContext, Player player)
-    {
-        if (!HasCard || CombatManager.Instance.IsOverOrEnding)
-            return Task.CompletedTask;
-
-        if (player == Card.Owner &&
-            !player.Creature.IsDead &&
-            Card.Pile?.Type == PileType.Hand &&
-            Card.Affliction is ThingsAflame)
+        if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
         {
-            Card.GiveSingleTurnRetain();
+            _pendingExhaustCards.Clear();
+            if (card.Affliction is ThingsAflame aflame)
+                _ticksRemaining = aflame.Amount;
         }
-
-        return Task.CompletedTask;
     }
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -197,23 +211,32 @@ public sealed class ThingsSunscorched : EnchantmentModel
             return;
         }
 
-        if (!_burning || Card.Pile?.Type != PileType.Hand || Card.Affliction is not ThingsAflame)
+        if (!_burning || Card.Pile?.Type != PileType.Hand || Card.Affliction is not ThingsAflame aflame)
             return;
 
         // While Arsonist/Sun Totem's ThingsArsonistEmberPower or Sun-and-Moon's ThingsSolarScorchPower
-        // is actively driving burning-hand countdowns (Active && !Pending), yield so we never double-decrement.
+        // owns this specific Aflame card, yield so we never double-decrement.
         if (HasActiveEnemyAflameController(owner))
             return;
 
         bool shouldExhaustNow = false;
         if (isFirstPlay)
         {
-            _ticksRemaining = Math.Max(0, _ticksRemaining - 1);
-            float urgency = _ticksRemaining <= 1 ? 1.0f : (_ticksRemaining == 2 ? 0.45f : 0.0f);
-            NAflameCardOverlay.RefreshUrgency(Card, urgency);
-
-            if (_ticksRemaining <= 0)
+            int next = Math.Max(0, aflame.Amount - 1);
+            if (next > 0)
             {
+                aflame.Amount = next;
+                _ticksRemaining = next;
+                NAflameCardOverlay.RefreshUrgency(Card, ThingsAflame.GetUrgency(next));
+            }
+            else
+            {
+                // Keep Amount at 1 while waiting for isLastPlay on multi-play cards so card text never flashes 0.
+                if (aflame.Amount != 1)
+                    aflame.Amount = 1;
+                _ticksRemaining = 0;
+                NAflameCardOverlay.RefreshUrgency(Card, ThingsAflame.GetUrgency(1));
+
                 if (isLastPlay)
                     shouldExhaustNow = true;
                 else

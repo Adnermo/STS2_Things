@@ -1,0 +1,128 @@
+{
+  "things_stacked_deck": {
+    "slug": "things_stacked_deck",
+    "status": "FINAL_BESPOKE",
+    "master": "things_stacked_deck_v1_1796405156816.jpg",
+    "bg_rgb": [
+      19,
+      29,
+      31
+    ],
+    "hs": 0.72,
+    "pos": [
+      402,
+      226
+    ],
+    "full_sol": 91.6,
+    "vis_act": 13.46,
+    "cx_pct": 30.83,
+    "xright_pct": 46.05,
+    "ui_leak": 0.0,
+    "sha256": "7015d5bef13367f2111934574406968dd826d60e74a53476d47557a2b02e1b10"
+  },
+  "things_road_not_taken": {
+    "slug": "things_road_not_taken",
+    "status": "FINAL_BESPOKE",
+    "master": "things_road_not_taken_v2_1796408587840.jpg",
+    "bg_rgb": [
+      22,
+      24,
+      37
+    ],
+    "hs": 0.69,
+    "pos": [
+      453,
+      250
+    ],
+    "full_sol": 84.17,
+    "vis_act": 25.38,
+    "cx_pct": 30.9,
+    "xright_pct": 45.78,
+    "ui_leak": 0.0,
+    "sha256": "4545f95513728d9cdd88ba64223fb5f74ad1ed3cd6556a859f5d3ff3e5c7d768"
+  },
+  "things_philosopher_stone_event": {
+    "slug": "things_philosopher_stone_event",
+    "status": "FINAL_BESPOKE",
+    "master": "things_philosopher_stone_event_v1_1796405288854.jpg",
+    "bg_rgb": [
+      21,
+      18,
+      25
+    ],
+    "hs": 0.72,
+    "pos": [
+      370,
+      226
+    ],
+    "full_sol": 87.56,
+    "vis_act": 19.9,
+    "cx_pct": 29.97,
+    "xright_pct": 46.86,
+    "ui_leak": 0.0,
+    "sha256": "a47e79721fc020bdbab87c7c72ead00d13c50f3e22dca1eeea480cc3411b14a6"
+  },
+  "things_gilded_scarab_event": {
+    "slug": "things_gilded_scarab_event",
+    "status": "FINAL_BESPOKE",
+    "master": "things_gilded_scarab_event_v1_1796405427889.jpg",
+    "bg_rgb": [
+      21,
+      20,
+      15
+    ],
+    "hs": 0.66,
+    "pos": [
+      467,
+      274
+    ],
+    "full_sol": 85.13,
+    "vis_act": 23.83,
+    "cx_pct": 30.81,
+    "xright_pct": 46.37,
+    "ui_leak": 0.0,
+    "sha256": "e88ea9d1ee890fe9467eea45855b905e6954d9210b80981c38797166686cd373"
+  },
+  "things_lingering_alembic": {
+    "slug": "things_lingering_alembic",
+    "status": "FINAL_BESPOKE",
+    "master": "things_lingering_alembic_v1_1796405386457.jpg",
+    "bg_rgb": [
+      22,
+      31,
+      36
+    ],
+    "hs": 0.81,
+    "pos": [
+      328,
+      153
+    ],
+    "full_sol": 92.69,
+    "vis_act": 11.72,
+    "cx_pct": 30.78,
+    "xright_pct": 45.12,
+    "ui_leak": 0.0,
+    "sha256": "ab9376777f425526d4f66a7b96f83dc612d7e13f70b349212cd9e9f22065c241"
+  },
+  "things_volunteers_burden": {
+    "slug": "things_volunteers_burden",
+    "status": "FINAL_BESPOKE",
+    "master": "things_volunteers_burden_v1_1796405522905.jpg",
+    "bg_rgb": [
+      16,
+      13,
+      20
+    ],
+    "hs": 0.72,
+    "pos": [
+      491,
+      226
+    ],
+    "full_sol": 85.99,
+    "vis_act": 22.46,
+    "cx_pct": 30.9,
+    "xright_pct": 46.25,
+    "ui_leak": 0.0,
+    "sha256": "6b6e6bfd6537dbec32a8199e1f2a71409a9823c6cdc13c4874c89059c41c4b31"
+  }
+}

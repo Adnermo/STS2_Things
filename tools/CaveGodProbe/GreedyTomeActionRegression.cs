@@ -185,6 +185,9 @@ public partial class CaveGodProbeNode
             foreach (var mode in new[] { FastModeType.Normal, FastModeType.Fast, FastModeType.Instant })
             {
                 var (state, boss) = GreedyTomeScenario(count);
+                int expectedHp = (int)Creature.ScaleHpForMultiplayer(250, state.Encounter, count, state.RunState.CurrentActIndex);
+                Assert(boss.Creature.MaxHp == expectedHp,
+                    $"Initial MaxHp mismatch ({count}P/A0): got {boss.Creature.MaxHp}, expected {expectedHp}");
 
                 // 2. Scene, MouthSocket (SpineBoneNode on mouth_vfx), and animator triggers.
                 var node = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
@@ -232,7 +235,7 @@ public partial class CaveGodProbeNode
                 // Remove test Artifact before move checks so GreedyIndex Frail applies cleanly to every player.
                 await PowerCmd.Remove<ArtifactPower>(p1.Creature);
 
-                // 3a. PageBiteMove: attack @ 0.52s, 22 dmg, +1 random Colorless card to EVERY living player.
+                // 3a. PageBiteMove: attack @ 0.52s, 19 dmg, +1 random Colorless card to EVERY living player.
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -248,7 +251,7 @@ public partial class CaveGodProbeNode
                     Assert(GreedyHitTimes.Count == 1 && GreedyHitClips[0] == "attack" && Math.Abs(GreedyHitTimes[0] - ThingsGreedyTome.PageBiteContact) < 0.025,
                         $"PageBiteMove/{mode}: hit at {GreedyHitClips.FirstOrDefault()}@{GreedyHitTimes.FirstOrDefault():F3}; expected attack@{ThingsGreedyTome.PageBiteContact:F3}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 22, $"PageBiteMove/{count}P: expected 22 dmg");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 19, $"PageBiteMove/{count}P: expected 19 dmg");
                     for (int i = 0; i < state.Players.Count; i++)
                     {
                         var hand = state.Players[i].PlayerCombatState!.Hand.Cards;
@@ -259,7 +262,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "PageBiteMove", hits = GreedyHits.ToArray() });
                 }
 
-                // 3b. SpineSlamMove: slam @ 0.56s, 14 dmg, scaled 16 Block, +1 random Colorless card to EVERY living player.
+                // 3b. SpineSlamMove: slam @ 0.56s, 13 dmg, scaled 16 Block, +1 random Colorless card to EVERY living player.
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -276,7 +279,7 @@ public partial class CaveGodProbeNode
                     Assert(GreedyHitTimes.Count == 1 && GreedyHitClips[0] == "slam" && Math.Abs(GreedyHitTimes[0] - ThingsGreedyTome.SpineSlamContact) < 0.025,
                         $"SpineSlamMove/{mode}: hit at {GreedyHitClips.FirstOrDefault()}@{GreedyHitTimes.FirstOrDefault():F3}; expected slam@{ThingsGreedyTome.SpineSlamContact:F3}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 14, $"SpineSlamMove/{count}P: expected 14 dmg");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 13, $"SpineSlamMove/{count}P: expected 13 dmg");
                     decimal factor = count <= 2 ? count : count * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
                     Assert(GreedyBlockInput == 16 && boss.Creature.Block == (int)(16 * factor),
                         $"SpineSlamMove/{count}P: expected block input 16 -> {(int)(16 * factor)}, got input {GreedyBlockInput} -> {boss.Creature.Block}");
@@ -290,7 +293,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "SpineSlamMove", hits = GreedyHits.ToArray(), block = boss.Creature.Block });
                 }
 
-                // 3c. PaperFlurryMove: 1 native attack command, 3 hits @ [0.42, 0.78, 1.14], 21 total dmg, +1 random Colorless card.
+                // 3c. PaperFlurryMove: 1 native attack command, 3 hits @ [0.42, 0.78, 1.14], 18 total dmg, +1 random Colorless card.
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -311,7 +314,7 @@ public partial class CaveGodProbeNode
                             $"PaperFlurryMove/{mode}: hit {i} at {GreedyHitClips[i]}@{GreedyHitTimes[i]:F3}; expected flurry@{ThingsGreedyTome.PaperFlurryContacts[i]:F3}");
                     }
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 21, $"PaperFlurryMove/{count}P: expected 21 total dmg");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 18, $"PaperFlurryMove/{count}P: expected 18 total dmg");
                     for (int i = 0; i < state.Players.Count; i++)
                     {
                         var hand = state.Players[i].PlayerCombatState!.Hand.Cards;
@@ -347,7 +350,10 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "GreedyIndexMove", release = new { release.clip, release.time } });
                 }
 
-                // 3e. Independent 13-card devour test (combat-only removal, permanent Deck untouched, devour_snap @ 0.36s, +2 Strength).
+                // 3e. Independent 13-card devour test (combat-only removal, permanent Deck untouched, devour_snap @ 0.36s, party-prorated Strength).
+                int expectedFirstDevourStr = count <= 1
+                    ? ThingsGreedyTome.BaseDevourStrengthGain
+                    : (int)Math.Ceiling(1m * ThingsGreedyTome.BaseDevourStrengthGain / count);
                 {
                     await PowerCmd.Remove<StrengthPower>(boss.Creature);
                     Assert(boss.Creature.GetPowerAmount<StrengthPower>() == 0, "Expected 0 baseline Strength before devour test");
@@ -413,8 +419,8 @@ public partial class CaveGodProbeNode
                         "Combat-only devour must NEVER alter player's permanent Deck");
                     Assert(p1Counter.DisplayAmount == 0 && p1Counter.CardsPlayed == 0 && !p1Counter.IsHungryWarning,
                         $"Counter must reset to 0 after 13th card, got {p1Counter.DisplayAmount}");
-                    Assert(boss.Creature.GetPowerAmount<StrengthPower>() == 2,
-                        $"Devouring 13th card must grant +2 Strength on A0, got {boss.Creature.GetPowerAmount<StrengthPower>()}");
+                    Assert(boss.Creature.GetPowerAmount<StrengthPower>() == expectedFirstDevourStr,
+                        $"Devouring 1st 13th card ({count}P A0) must grant +{expectedFirstDevourStr} Strength, got {boss.Creature.GetPowerAmount<StrengthPower>()}");
                     AssertClipCompleted(sprite, "devour_snap", $"DevourSnap/{mode}");
                     results.Add(new { count, mode = mode.ToString(), move = "DevourSnap", snap = new { snapRemove.clip, snapRemove.time } });
                 }
@@ -447,7 +453,7 @@ public partial class CaveGodProbeNode
                     Assert(boss.Creature.GetPowerAmount<StrengthPower>() == 0,
                         "Multi-play 13th card must NOT grant Strength before its final repeat");
 
-                    // Repeat 1 of 2 (final repeat): now devours & grants +2 Strength.
+                    // Repeat 1 of 2 (final repeat): now devours & grants cumulative prorated Strength delta for 2nd devour.
                     var play1 = new CardPlay
                     {
                         Card = multiCard, Player = p1, Target = null, ResultPile = PileType.Discard,
@@ -456,8 +462,11 @@ public partial class CaveGodProbeNode
                     await Hook.AfterCardPlayed(state, Choice, play1);
                     Assert(multiCard.Pile == null && multiCard.HasBeenRemovedFromState,
                         "Multi-play 13th card must be removed on its final repeat");
-                    Assert(boss.Creature.GetPowerAmount<StrengthPower>() == 2,
-                        "Multi-play 13th card must grant +2 Strength once on its final repeat");
+                    int expectedSecondDevourStr = count <= 1
+                        ? ThingsGreedyTome.BaseDevourStrengthGain
+                        : (int)Math.Ceiling(2m * ThingsGreedyTome.BaseDevourStrengthGain / count) - expectedFirstDevourStr;
+                    Assert(boss.Creature.GetPowerAmount<StrengthPower>() == expectedSecondDevourStr,
+                        $"Multi-play 2nd devour ({count}P A0) must grant +{expectedSecondDevourStr} Strength once on its final repeat, got {boss.Creature.GetPowerAmount<StrengthPower>()}");
                 }
 
                 // 3g. Full 5-step deterministic state-machine cycle check.
@@ -531,6 +540,23 @@ public partial class CaveGodProbeNode
                     "Dead Greedy Tome must NOT gain Strength from a lethal 13th card");
                 Assert(!p1.Creature.HasPower<ThingsGreedyCountPower>(),
                     "ThingsGreedyCountPower must be removed when lethal 13th card kills Greedy Tome");
+                DeactivateSyntheticCombat();
+            }
+
+            // 5. Dedicated check: incremental MP devour Strength has NO retroactive spike when teammates die.
+            {
+                var (state4, boss4) = GreedyTomeScenario(4, ascension: 0);
+                MethodInfo consumeDelta = typeof(ThingsGreedyTome).GetMethod(
+                    "ConsumeDevourStrengthDelta", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                int[] first4 = Enumerable.Range(0, 4).Select(_ => (int)consumeDelta.Invoke(boss4, null)!).ToArray();
+                Assert(first4.SequenceEqual([1, 0, 1, 0]),
+                    $"4P A0 first 4 devours expected [1,0,1,0], got [{string.Join(",", first4)}]");
+                // Kill 2 of 4 players -> 5th devour at partySize=2 must grant +1 (not retroactive +3/+5).
+                state4.Players[2].Creature.SetCurrentHpInternal(0);
+                state4.Players[3].Creature.SetCurrentHpInternal(0);
+                int fifthAfterDeaths = (int)consumeDelta.Invoke(boss4, null)!;
+                Assert(fifthAfterDeaths == 1,
+                    $"4P->2P A0 5th devour after 2 deaths expected +1 (no retroactive spike), got +{fifthAfterDeaths}");
                 DeactivateSyntheticCombat();
             }
         }

@@ -163,6 +163,7 @@ public sealed class ThingsJourney : ActModel
         [
             ModelDb.Encounter<ThingsBrakeFiendEncounter>(),
             ModelDb.Encounter<ThingsCoalbellyFurnaceEncounter>(),
+            ModelDb.Encounter<ThingsCorsairGalleonEncounter>(),
         ];
 
     public static IReadOnlyList<EncounterModel> AllCorridorBossEncounters =>
@@ -262,13 +263,38 @@ public sealed class ThingsJourney : ActModel
     /// </summary>
     internal void ReassignDualBosses(Rng rng) => AssignDualBossesCore(rng, forceReassign: true);
 
+    private static bool ContainsEncounter(IReadOnlyList<EncounterModel> bucket, EncounterModel? encounter) =>
+        encounter is not null && bucket.Any(e => e.Id == encounter.Id);
+
+    private void NormalizeSwappedDualBosses(RoomSet rooms)
+    {
+        EncounterModel? boss = RoomSetBossRef(rooms);
+        EncounterModel? second = rooms.SecondBoss;
+        if (boss is null || second is null)
+            return;
+
+        bool bossIsRailOnly = ContainsEncounter(AllRailBossEncounters, boss) &&
+                              !ContainsEncounter(AllCorridorBossEncounters, boss);
+        bool secondIsCorridorOnly = ContainsEncounter(AllCorridorBossEncounters, second) &&
+                                    !ContainsEncounter(AllRailBossEncounters, second);
+        if (bossIsRailOnly && secondIsCorridorOnly)
+        {
+            SetBossEncounter(second);
+            SetSecondBossEncounter(boss);
+        }
+    }
+
     private void AssignDualBossesCore(Rng rng, bool forceReassign)
     {
         AssertMutable();
         if (_rooms is null)
             return;
         if (!forceReassign && HasPopulatedDualBosses(_rooms))
+        {
+            // Normalize ActLikeIt2 A10 Act 3 Fork swaps in place without consuming RNG.
+            NormalizeSwappedDualBosses(_rooms);
             return;
+        }
 
         Rng drawRng = rng ?? new Rng(1337UL);
         EncounterModel[] allJourneyBosses = AllCorridorBossEncounters
@@ -384,7 +410,7 @@ public sealed class ThingsJourney : ActModel
     /// <summary>
     /// Yields Journey's encounter catalog:
     /// - Under <see cref="MonsterEncounterCatalog.IsUnfilteredCatalogScope"/> (Bestiary, Progress, Run History):
-    ///   yields ALL 19 Journey encounters including Train-exclusive regular/elite encounters so every enemy is cataloged.
+    ///   yields ALL 21 Journey encounters including Train-exclusive regular/elite encounters so every enemy is cataloged.
     /// - During normal gameplay <see cref="ActModel.GenerateRooms"/> (<c>!IsUnfilteredCatalogScope</c>):
     ///   excludes Train-exclusive weak/regular/elite encounters so Corridor <see cref="RoomSet"/> rooms never roll
     ///   Train-exclusive encounters (which are drawn strictly by <c>JourneyEncounterRouter</c> on railway nodes),
@@ -421,7 +447,7 @@ public sealed class ThingsJourney : ActModel
         foreach (EncounterModel encounter in YieldBucket(AllCorridorEliteEncounters, unfiltered))
             yield return encounter;
 
-        // Train Elite encounters (1; cataloged when unfiltered)
+        // Train Elite encounters (3; cataloged when unfiltered)
         if (unfiltered)
         {
             foreach (EncounterModel encounter in AllTrainEliteEncounters)

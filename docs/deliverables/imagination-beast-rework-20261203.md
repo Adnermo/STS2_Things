@@ -1,6 +1,6 @@
 # 想象之兽（`ThingsImaginationBeast`）七形态编舞、状态机与第三章 Boss 平衡精修交付
 
-> 交付日期：2026-12-03（精修重制终版） | 目标版本：`v114.0`（同步通过 `v111.1` 双版本编译验证） | 关联纯字符专项：[`imagination-beast-ascii-20261203.md`](imagination-beast-ascii-20261203.md) | 媒体目录：[`docs/previews/`](../previews/)
+> 交付日期：2026-12-03（精修重制终版） | 目标版本：`v114.0`（同步通过 `v111.1` 双版本编译验证） | 关联纯字符专项：[`imagination-beast-ascii-20261203.md`](imagination-beast-ascii-20261203.md) | **后续独立世界与 7 态随机开篇升级（2026-12-04）**：[`imagination-beast-worlds-20261204.md`](imagination-beast-worlds-20261204.md) | 媒体目录：[`docs/previews/`](../previews/)
 
 ---
 

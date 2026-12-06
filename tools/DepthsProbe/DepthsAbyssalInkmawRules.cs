@@ -100,7 +100,7 @@ public partial class DepthsProbeNode
 
             if (players == 1)
             {
-                Assert(boss.Creature.MaxHp == (asc == 0 ? 288 : 316), $"Boss HP mismatch: {boss.Creature.MaxHp}");
+                Assert(boss.Creature.MaxHp == (asc == 0 ? 306 : 336), $"Boss HP mismatch: {boss.Creature.MaxHp}");
                 Assert(left.Creature.MaxHp == (asc == 0 ? 38 : 42), $"Left tentacle HP mismatch: {left.Creature.MaxHp}");
                 Assert(right.Creature.MaxHp == (asc == 0 ? 32 : 36), $"Right tentacle HP mismatch: {right.Creature.MaxHp}");
             }

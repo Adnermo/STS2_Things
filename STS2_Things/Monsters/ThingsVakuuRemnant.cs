@@ -82,7 +82,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     private int _queuedDazed;
     private bool _wasSabotageTouched;
 
-    public static int BaseSoloHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 280, 260);
+    public static int BaseSoloHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 270, 250);
 
     public int PartyCountForHpSplit
     {
@@ -774,12 +774,34 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
 
             if (artifact > 0 && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
             {
-                await PowerCmd.Apply<ArtifactPower>(choiceContext, Creature, artifact, Creature, null);
+                int before = Creature.GetPowerAmount<ArtifactPower>();
+                ArtifactPower? applied = await PowerCmd.Apply<ArtifactPower>(choiceContext, Creature, artifact, Creature, null);
+                if (applied != null && applied.Amount != before + artifact)
+                {
+                    applied.SetAmount(before + artifact, silent: true);
+                }
             }
 
             if (plating > 0 && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
             {
-                await PowerCmd.Apply<PlatingPower>(choiceContext, Creature, plating, Creature, null);
+                int before = Creature.GetPowerAmount<PlatingPower>();
+                PlatingPower? applied = await PowerCmd.Apply<PlatingPower>(choiceContext, Creature, plating, Creature, null);
+                if (applied != null)
+                {
+                    if (applied.Amount != before + plating)
+                    {
+                        applied.SetAmount(before + plating, silent: true);
+                    }
+
+                    // Each Ghost Hand intentionally retains exact un-multiplied Plating rather than
+                    // vanilla's (2N - 1)x multiplayer scaling, so normalize enemy per-turn decay back
+                    // to 1 instead of -Players.Count (preventing instant evaporation in 3P/4P/8P).
+                    if (applied.DynamicVars.TryGetValue("Decrement", out var decrementVar) &&
+                        decrementVar.BaseValue != 1m)
+                    {
+                        decrementVar.BaseValue = 1m;
+                    }
+                }
             }
 
             if (ritual > 0 && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
@@ -824,8 +846,10 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
             {
                 foreach (Creature target in livingPlayers)
                 {
-                    if (!target.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                    if (CombatManager.Instance.IsOverOrEnding)
                         break;
+                    if (!target.IsAlive)
+                        continue;
                     await PowerCmd.Apply<WeakPower>(choiceContext, target, weak, Creature, null);
                 }
             }
@@ -834,8 +858,10 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
             {
                 foreach (Creature target in livingPlayers)
                 {
-                    if (!target.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                    if (CombatManager.Instance.IsOverOrEnding)
                         break;
+                    if (!target.IsAlive)
+                        continue;
                     await PowerCmd.Apply<VulnerablePower>(choiceContext, target, vulnerable, Creature, null);
                 }
             }
@@ -844,8 +870,10 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
             {
                 foreach (Creature target in livingPlayers)
                 {
-                    if (!target.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                    if (CombatManager.Instance.IsOverOrEnding)
                         break;
+                    if (!target.IsAlive)
+                        continue;
                     await PowerCmd.Apply<FrailPower>(choiceContext, target, frail, Creature, null);
                 }
             }
@@ -855,8 +883,10 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
                 HashSet<ulong> delivered = [];
                 foreach (Creature target in livingPlayers)
                 {
-                    if (!target.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                    if (CombatManager.Instance.IsOverOrEnding)
                         break;
+                    if (!target.IsAlive)
+                        continue;
 
                     Player? player = target.Player;
                     if (player == null || player.Creature.IsDead || !delivered.Add(player.NetId))

@@ -111,7 +111,7 @@ public partial class CaveGodProbeNode
         Assert(ResourceLoader.Exists("res://scenes/encounters/things_corridor_mason_encounter.tscn"), "Missing encounter scene");
         Assert(ResourceLoader.Exists("res://scenes/backgrounds/things_corridor_mason_encounter/things_corridor_mason_encounter_background.tscn"), "Missing background scene");
 
-        // 2. Live A0 duo gameplay: 50% cover -> defeat pillar -> teetering (30 intent) -> topple 30 dmg -> slot free -> Mason rebuilds!
+        // 2. Live A0 duo gameplay: 50% cover -> defeat pillar -> teetering (22 intent) -> topple 22 dmg -> slot free -> Mason rebuilds!
         var (state, pillar, mason) = CorridorMasonScenario(playerCount: 1, ascension: 0, seed: "mason-a0-core");
         try
         {
@@ -128,8 +128,10 @@ public partial class CaveGodProbeNode
             pillar.RollMove([player]);
             mason.RollMove([player]);
 
-            Assert(pillar.Creature.MaxHp == 62, $"Expected Pillar A0 HP 62, got {pillar.Creature.MaxHp}");
-            Assert(mason.Creature.MaxHp >= 165 && mason.Creature.MaxHp <= 170, $"Expected Mason A0 HP 165..170, got {mason.Creature.MaxHp}");
+            Assert(pillar.Creature.MaxHp == 54, $"Expected Pillar A0 HP 54, got {pillar.Creature.MaxHp}");
+            Assert(mason.Creature.MaxHp >= 148 && mason.Creature.MaxHp <= 154, $"Expected Mason A0 HP 148..154, got {mason.Creature.MaxHp}");
+            Assert(mason.ChiselStrikeDamage == 15 && mason.MalletFlurryDamage == 8,
+                $"Expected A0 Mason damages ChiselStrike=15, MalletFlurry=8, got {mason.ChiselStrikeDamage}, {mason.MalletFlurryDamage}");
             Assert(pillar.Creature.HasPower<MinionPower>(), "Pillar must have MinionPower");
             Assert(pillar.Creature.HasPower<ThingsCrumblingPillarPower>(), "Pillar must have ThingsCrumblingPillarPower");
             Assert(pillar.NextMove.Id == ThingsCrumblingPillar.StandGuardMoveId, "Pillar must start on STAND_GUARD_MOVE");
@@ -162,25 +164,25 @@ public partial class CaveGodProbeNode
             Assert(pillar.NextMove.Id == ThingsCrumblingPillar.CollapseCrushMoveId, $"Expected COLLAPSE_CRUSH_MOVE, got {pillar.NextMove.Id}");
             var collapseIntent = pillar.NextMove.Intents.OfType<SingleAttackIntent>().Single();
             int intentDmg = collapseIntent.GetSingleDamage([player], pillar.Creature);
-            Assert(intentDmg == 30, $"Expected teetering Pillar intent damage == 30, got {intentDmg}");
+            Assert(intentDmg == 22, $"Expected teetering Pillar intent damage == 22, got {intentDmg}");
 
             // 2d. Mason IMMEDIATELY loses 50% cover once Pillar fractures!
             decimal previewUncovered = Hook.ModifyDamage(state.RunState, state, mason.Creature, player, 20m, ValueProp.Move, null, null, ModifyDamageHookType.All, CardPreviewMode.Normal, out _);
             Assert(previewUncovered == 20m, $"Mason cover must drop immediately when Pillar teeters, got {previewUncovered}");
 
-            // 2e. Enemy Turn 1: Pillar acts FIRST (CollapseCrushMove -> 30 dmg -> removed!), then Mason performs Turn 1 move!
+            // 2e. Enemy Turn 1: Pillar acts FIRST (CollapseCrushMove -> 22 dmg -> removed!), then Mason performs Turn 1 move!
             await CreatureCmd.GainBlock(player, 10m, ValueProp.Move, null);
             int playerHpBefore = player.CurrentHp;
             await pillar.Creature.TakeTurn();
-            Assert(player.Block == 0, $"Expected 10 Block absorbed by 30 collapse, remaining={player.Block}");
-            Assert(playerHpBefore - player.CurrentHp == 20, $"Expected 20 HP lost after 10 Block on 30 collapse, lost {playerHpBefore - player.CurrentHp}");
+            Assert(player.Block == 0, $"Expected 10 Block absorbed by 22 collapse, remaining={player.Block}");
+            Assert(playerHpBefore - player.CurrentHp == 12, $"Expected 12 HP lost after 10 Block on 22 collapse, lost {playerHpBefore - player.CurrentHp}");
             Assert(pillar.HasCollapsed, "Pillar must be marked HasCollapsed");
             Assert(!state.ContainsCreature(pillar.Creature), "Collapsed Pillar must be removed from CombatState.Enemies");
 
             // Mason completes his Turn 1 move (Chisel Strike) -> transitions state machine to PillarCheckBranch!
             await mason.Creature.TakeTurn();
 
-            // 2f. End of Enemy Turn 1 -> Mason rolls Turn 2 intent -> MUST choose REBUILD_PILLAR_MOVE and hoist a 50 HP Pillar!
+            // 2f. End of Enemy Turn 1 -> Mason rolls Turn 2 intent -> MUST choose REBUILD_PILLAR_MOVE and hoist a 44 HP Pillar!
             mason.RollMove([player]);
             Assert(mason.NextMove.Id == ThingsCorridorMason.RebuildPillarMoveId,
                 $"Expected Mason to choose REBUILD_PILLAR_MOVE when pillar is gone, got {mason.NextMove.Id}");
@@ -191,7 +193,7 @@ public partial class CaveGodProbeNode
             Creature? rebuiltCreature = state.Enemies.FirstOrDefault(e => e.Monster is ThingsCrumblingPillar && e.IsAlive);
             Assert(rebuiltCreature != null, "Mason must summon a fresh living ThingsCrumblingPillar");
             Assert(rebuiltCreature!.SlotName == ThingsCorridorMasonEncounter.PillarSlot, $"Rebuilt Pillar slot must be 'pillar', got '{rebuiltCreature.SlotName}'");
-            Assert(rebuiltCreature.MaxHp == 50, $"First rebuilt Pillar HP must be 50, got {rebuiltCreature.MaxHp}");
+            Assert(rebuiltCreature.MaxHp == 44, $"First rebuilt Pillar HP must be 44, got {rebuiltCreature.MaxHp}");
             Assert(rebuiltCreature.HasPower<MinionPower>(), "Rebuilt Pillar must have MinionPower");
             Assert(rebuiltCreature.HasPower<ThingsCrumblingPillarPower>(), "Rebuilt Pillar must have ThingsCrumblingPillarPower");
 
@@ -204,7 +206,7 @@ public partial class CaveGodProbeNode
             decimal previewRecovered = Hook.ModifyDamage(state.RunState, state, mason.Creature, player, 20m, ValueProp.Move, null, null, ModifyDamageHookType.All, CardPreviewMode.Normal, out _);
             Assert(previewRecovered == 10m, $"Rebuilt Pillar must restore 50% cover on Mason, got {previewRecovered}");
 
-            // 2g. Simulate next turn side-switch -> kill rebuilt pillar -> collapse -> second rebuild (40 HP)!
+            // 2g. Simulate next turn side-switch -> kill rebuilt pillar -> collapse -> second rebuild (36 HP)!
             foreach (Creature e in state.Enemies.ToList()) e.OnSideSwitch();
             await CreatureCmd.Damage(Choice, [rebuiltCreature], 999m, ValueProp.Move, player, null, null);
             await rebuiltCreature.TakeTurn();
@@ -213,7 +215,7 @@ public partial class CaveGodProbeNode
             Assert(mason.NextMove.Id == ThingsCorridorMason.RebuildPillarMoveId, "Mason must queue second rebuild");
             await mason.Creature.TakeTurn();
             Creature? rebuilt2 = state.Enemies.FirstOrDefault(e => e.Monster is ThingsCrumblingPillar && e.IsAlive);
-            Assert(rebuilt2 != null && rebuilt2.MaxHp == 40, $"Second rebuilt Pillar HP must be 40, got {rebuilt2?.MaxHp}");
+            Assert(rebuilt2 != null && rebuilt2.MaxHp == 36, $"Second rebuilt Pillar HP must be 36, got {rebuilt2?.MaxHp}");
 
             // 2h. Edge case: Teetering Pillar + Mason dies same turn -> ZERO soft-lock (no combat hold)!
             await CreatureCmd.Damage(Choice, [rebuilt2!], 999m, ValueProp.Move, player, null, null);
@@ -239,11 +241,11 @@ public partial class CaveGodProbeNode
             await pillarA9.AfterAddedToRoom();
             await masonA9.BeforeCombatStart();
             await masonA9.AfterAddedToRoom();
-            Assert(pillarA9.CollapseDamage == 34, $"Expected A9 CollapseDamage 34, got {pillarA9.CollapseDamage}");
+            Assert(pillarA9.CollapseDamage == 26, $"Expected A9 CollapseDamage 26, got {pillarA9.CollapseDamage}");
             Assert(masonA9.ChiselStrikeDamage == 17, $"Expected A9 ChiselStrike 17, got {masonA9.ChiselStrikeDamage}");
-            Assert(masonA9.MalletFlurryDamage == 8, $"Expected A9 MalletFlurry 8, got {masonA9.MalletFlurryDamage}");
-            Assert(pillarA9.MinInitialHp == 68, $"Expected A9 Pillar base HP 68, got {pillarA9.MinInitialHp}");
-            Assert(masonA9.MinInitialHp == 178, $"Expected A9 Mason base HP 178, got {masonA9.MinInitialHp}");
+            Assert(masonA9.MalletFlurryDamage == 9, $"Expected A9 MalletFlurry 9, got {masonA9.MalletFlurryDamage}");
+            Assert(pillarA9.MinInitialHp == 60, $"Expected A9 Pillar base HP 60, got {pillarA9.MinInitialHp}");
+            Assert(masonA9.MinInitialHp == 160, $"Expected A9 Mason base HP 160, got {masonA9.MinInitialHp}");
         }
         finally
         {
@@ -253,16 +255,16 @@ public partial class CaveGodProbeNode
         File.WriteAllText(Path.Combine(output, "summary.json"), JsonSerializer.Serialize(new
         {
             pass = true,
-            a0PillarHp = 62,
-            a0MasonHp = 165,
-            a0CollapseDamage = 30,
-            a9CollapseDamage = 34,
-            rebuildSequenceHp = new[] { 50, 40 },
+            a0PillarHp = 54,
+            a0MasonHp = 148,
+            a0CollapseDamage = 22,
+            a9CollapseDamage = 26,
+            rebuildSequenceHp = new[] { 44, 36 },
             coverReductionPct = 50,
             softLockChecksPassed = true,
         }, new JsonSerializerOptions { WriteIndented = true }));
 
-        GD.Print("ThingsCorridorMason action regression: PASS (cover=50%, teeter->30dmg->collapse->rebuild=50->40, A9+4P OK)");
+        GD.Print("ThingsCorridorMason action regression: PASS (cover=50%, teeter->22dmg->collapse->rebuild=44->36, A9+4P OK)");
     }
 
     private async Task RenderCorridorMasonPreview()
@@ -314,7 +316,7 @@ public partial class CaveGodProbeNode
         var vfxLayer = new Control { Name = "PreviewVfxContainer", MouseFilter = Control.MouseFilterEnum.Ignore };
         room.AddChild(vfxLayer);
 
-        // Bold floating native-style "30" Attack Intent badge positioned cleanly above the enlarged 0.47-scale Marble Column!
+        // Bold floating native-style "22" Attack Intent badge positioned cleanly above the enlarged 0.47-scale Marble Column!
         var intentBadge = new Control
         {
             Name = "TeeterIntentBadge",
@@ -330,7 +332,7 @@ public partial class CaveGodProbeNode
         };
         var intentLabel = new Label
         {
-            Text = "⚔ 30",
+            Text = "⚔ 22",
             Position = new Vector2(-40f, -18f),
             Size = new Vector2(80f, 38f),
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -482,12 +484,12 @@ public partial class CaveGodProbeNode
             PlayClip(masonState, masonSkel, "attack", loop: false);
             await StepSegment("chisel_strike", "残廊石匠 · 石凿重击（正握高举蓄力挥锤）", 1.10f);
 
-            // 3. Player shatters Pillar -> fracture (0.78s) -> teeter_loop (balance-edge cliff physics + RED 30 Intent!)
+            // 3. Player shatters Pillar -> fracture (0.78s) -> teeter_loop (balance-edge cliff physics + RED 22 Intent!)
             PlayClip(pillarState, pillarSkel, "fracture", loop: false, chainLoop: "teeter_loop");
             pillar.Creature.SetCurrentHpInternal(0);
             if (pillarDisplay != null) pillarDisplay.Modulate = new Color(1f, 1f, 1f, 0.0f);
             intentBadge.Visible = true;
-            await StepSegment("pillar_teeter", "大理石柱断裂 · 摇摇欲坠悬停临界（意图 30 伤害）", 1.85f, async t =>
+            await StepSegment("pillar_teeter", "大理石柱断裂 · 摇摇欲坠悬停临界（意图 22 伤害）", 1.85f, async t =>
             {
                 float pulse = 1f + 0.07f * Mathf.Sin(t * 9f);
                 intentBadge.Scale = new Vector2(pulse, pulse);
@@ -500,7 +502,7 @@ public partial class CaveGodProbeNode
             bool vfxSpawned = false;
             int closeIdx = 0;
             float[] closeTimes = [0.26f, 0.46f, 0.60f, 0.80f];
-            await StepSegment("pillar_collapse", "石柱整体加速倾倒 · 撞地炸裂（30 点伤害）!", 1.35f, async t =>
+            await StepSegment("pillar_collapse", "石柱整体加速倾倒 · 撞地炸裂（22 点伤害）!", 1.35f, async t =>
             {
                 if (!vfxSpawned && t >= 0.58f)
                 {
@@ -519,16 +521,16 @@ public partial class CaveGodProbeNode
                 await Task.CompletedTask;
             });
 
-            // 5. Mason `build` (`立柱重修` 1.30s) -> crane hoists & drops a fresh 50 HP Marble Pillar (`summon` 0.95s)!
+            // 5. Mason `build` (`立柱重修` 1.30s) -> crane hoists & drops a fresh 40 HP Marble Pillar (`summon` 0.95s)!
             PlayClip(masonState, masonSkel, "build", loop: false);
             bool pillarRebuilt = false;
-            await StepSegment("mason_rebuild", "残廊石匠 · 立柱重修（蓄力拉吊、重力落柱 50 HP）", 1.50f, async t =>
+            await StepSegment("mason_rebuild", "残廊石匠 · 立柱重修（蓄力拉吊、重力落柱 40 HP）", 1.50f, async t =>
             {
                 if (!pillarRebuilt && t >= 0.52f)
                 {
                     pillarRebuilt = true;
-                    pillar.Creature.SetMaxHpInternal(50);
-                    pillar.Creature.SetCurrentHpInternal(50);
+                    pillar.Creature.SetMaxHpInternal(40);
+                    pillar.Creature.SetCurrentHpInternal(40);
                     if (pillarDisplay != null)
                     {
                         pillarDisplay.Modulate = Colors.White;

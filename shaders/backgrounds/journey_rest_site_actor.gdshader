@@ -34,6 +34,10 @@ uniform float rim_strength : hint_range(0.0, 0.8) = 0.22;
 uniform vec4 bounce_tint : source_color = vec4(1.0, 0.58, 0.22, 1.0);
 uniform float bounce_strength : hint_range(0.0, 0.45) = 0.11;
 
+// Optional calm 4.0s harmonic self-luminous breathing pulse for Defect's Cracked Core glass sphere (0.0 for others)
+uniform float core_glow_strength : hint_range(0.0, 0.8) = 0.0;
+uniform vec4 core_uv_ellipse = vec4(0.351, 0.433, 0.139, 0.092);
+
 const float OMEGA = 1.5707963268; // TAU / 4.0s -> exact seamless 4-second loop
 
 varying vec4 v_modulate;
@@ -69,7 +73,10 @@ void fragment() {
 
 		// Rigid bronze back, arm & rear boot stay excluded cleanly so only free-flying teal cloth ripples
 		float free_tail = smoothstep(cape_body_u0, cape_body_u1, UV.x);
-		float upper_cowl = smoothstep(cape_cowl_v0, cape_cowl_v1, UV.y)
+		float cowl_lo = min(cape_cowl_v0, cape_cowl_v1);
+		float cowl_hi = max(max(cape_cowl_v0, cape_cowl_v1), cowl_lo + 1e-5);
+		float cowl_t = smoothstep(cowl_lo, cowl_hi, UV.y);
+		float upper_cowl = ((cape_cowl_v0 > cape_cowl_v1) ? (1.0 - cowl_t) : cowl_t)
 			* smoothstep(cape_start_u - 0.005, cape_start_u + 0.075, UV.x);
 		float not_body = clamp(free_tail + upper_cowl, 0.0, 1.0);
 
@@ -147,9 +154,23 @@ void fragment() {
 		}
 	}
 
-	// Calm moonlit coastal twilight dimming when campfire & station warmth extinguish
+	// Subtle self-luminous 4.0s harmonic breathing glow strictly inside Defect's translucent cyan Cracked Core
+	float core_emissive = 0.0;
+	if (core_glow_strength > 0.001) {
+		vec2 c_delta = (uv - core_uv_ellipse.xy) / max(core_uv_ellipse.zw, vec2(0.01));
+		float c_mask = 1.0 - smoothstep(0.68, 1.08, length(c_delta));
+		float cyan_chroma = smoothstep(0.06, 0.30, (tex.g * 0.52 + tex.b * 0.66) - tex.r * 0.90);
+		float cyan_luma = smoothstep(0.28, 0.72, max(tex.g, tex.b));
+		float hot_core = smoothstep(0.68, 0.95, (tex.r + tex.g + tex.b) * 0.3333) * smoothstep(0.0, 0.16, tex.b - tex.r + 0.05);
+		core_emissive = c_mask * clamp(cyan_chroma * cyan_luma + hot_core * 0.85, 0.0, 1.0);
+		float core_pulse = 0.5 + 0.5 * sin(t * OMEGA);
+		col += vec3(0.24, 0.82, 1.0) * core_emissive * core_glow_strength * (0.28 + 0.72 * core_pulse);
+	}
+
+	// Calm moonlit coastal twilight dimming when campfire & station warmth extinguish (Cracked Core stays softly self-lit!)
 	vec3 dimmed = col * vec3(0.66, 0.74, 0.87);
-	col = mix(dimmed, col, light_active);
+	float keep_lit = clamp(light_active + core_emissive * 0.82, 0.0, 1.0);
+	col = mix(dimmed, col, keep_lit);
 
 	COLOR = vec4(col, tex.a) * v_modulate;
 }

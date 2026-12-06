@@ -50,6 +50,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     private readonly bool[] _tabDirty = [true, true, true, true];
     private readonly List<SubViewport> _cardViewports = new();
     private readonly List<NCard> _pooledCards = new();
+    private readonly Dictionary<NCard, Action> _pooledCardReadyHandlers = new();
     private readonly List<Control> _hoverTipOwners = new();
     private readonly List<NSelectionReticle> _reticles = new();
     private int _buildingTabIndex = -1;
@@ -1018,13 +1019,31 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 "Disabling restores vanilla music while keeping combat SFX. Can be toggled mid-run."
             ),
             (
+                ThingsModConfig.ActDepthsEnabled,
+                "STS2_THINGS-ACT_DEPTHS_ENABLED.title",
+                "启用第二幕：深处",
+                "Enable Act 2: The Depths",
+                "STS2_THINGS-ACT_DEPTHS_ENABLED.hover.desc",
+                "关闭后，第二幕不再随机进入「深处」（并自动取消「必定遇到深处」与防连歪保底），不影响既有存档。新开局生效。",
+                "Disabling prevents Act 2 from rolling The Depths (and clears Guaranteed Depths / anti-streak pity). Existing saves are unaffected. Applies to new runs."
+            ),
+            (
                 ThingsModConfig.FeatureGuaranteedDepthsEnabled,
                 "STS2_THINGS-FEATURE_GUARANTEED_DEPTHS_ENABLED.title",
                 "必定遇到深处（第二幕）",
                 "Guaranteed Act 2: The Depths",
                 "STS2_THINGS-FEATURE_GUARANTEED_DEPTHS_ENABLED.hover.desc",
-                "开启后，第二幕固定为「深处」，不再与「蜂巢」随机抽取。新开局生效。",
-                "Act 2 is always The Depths instead of rolling against The Hive. Applies to new runs."
+                "开启后，第二幕固定为「深处」，不再与「巢穴」随机抽取（自动开启「启用第二幕：深处」）。新开局生效。",
+                "Act 2 is always The Depths instead of rolling against The Hive (automatically enables The Depths). Applies to new runs."
+            ),
+            (
+                ThingsModConfig.ActJourneyEnabled,
+                "STS2_THINGS-ACT_JOURNEY_ENABLED.title",
+                "启用第三幕：征程",
+                "Enable Act 3: The Journey",
+                "STS2_THINGS-ACT_JOURNEY_ENABLED.hover.desc",
+                "关闭后，第三幕不再随机进入「征程」（并自动取消「必定遇到征程」），不影响既有存档。新开局生效。",
+                "Disabling prevents Act 3 from rolling The Journey (and clears Guaranteed Journey). Existing saves are unaffected. Applies to new runs."
             ),
             (
                 ThingsModConfig.FeatureGuaranteedJourneyEnabled,
@@ -1032,8 +1051,8 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 "必定遇到征程（第三幕）",
                 "Guaranteed Act 3: The Journey",
                 "STS2_THINGS-FEATURE_GUARANTEED_JOURNEY_ENABLED.hover.desc",
-                "开启后，第三幕固定为「征程」，不再与「荣耀」随机抽取。新开局生效。",
-                "Act 3 is always The Journey instead of rolling against Glory. Applies to new runs."
+                "开启后，第三幕固定为「征程」，不再与「荣耀」随机抽取（自动开启「启用第三幕：征程」）。新开局生效。",
+                "Act 3 is always The Journey instead of rolling against Glory (automatically enables The Journey). Applies to new runs."
             ),
             (
                 ThingsModConfig.BossOnlyModBosses,
@@ -1049,9 +1068,27 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 "STS2_THINGS-FEATURE_MERCHANT_BARGAIN_ENABLED.title",
                 "商人猜拳（讨价还价）",
                 "Merchant Rock-Paper-Scissors Bargain",
-                null,
+                "STS2_THINGS-FEATURE_MERCHANT_BARGAIN_ENABLED.hover.desc",
                 "开启后，在商店可与商人进行猜拳讨价还价。",
                 "Enables rock-paper-scissors bargaining with the Merchant."
+            ),
+            (
+                ThingsModConfig.FeatureCrossroadsEnabled,
+                "STS2_THINGS-FEATURE_CROSSROADS_ENABLED.title",
+                "地图金币横路（付费捷径）",
+                "Toll Crossroads (Map Side Paths)",
+                "STS2_THINGS-FEATURE_CROSSROADS_ENABLED.hover.desc",
+                "开启后，每幕地图会生成少量上锁的同层横路，抵达任一端可付费开通（第一至三幕 50 / 75 / 100 金币；新开局生效，不影响既有存档）。",
+                "Spawns a few locked lateral shortcuts per act unlockable with Gold (50 / 75 / 100 in Acts 1 / 2 / 3). Applies to new runs; existing saves keep their ledger."
+            ),
+            (
+                ThingsModConfig.FeatureJourneyCombatPropsEnabled,
+                "STS2_THINGS-FEATURE_JOURNEY_COMBAT_PROPS_ENABLED.title",
+                "征程战场可破坏物件与拾取物",
+                "Journey Destructible Combat Props",
+                "STS2_THINGS-FEATURE_JOURNEY_COMBAT_PROPS_ENABLED.hover.desc",
+                "开启后，第三幕「征程」战斗背景会出现可攻击破坏的物件，击破后掉落金币、药水或临时补给。",
+                "Spawns attackable background props during Act 3 (The Journey) combats that drop gold, potions, or temporary pickups when broken."
             ),
             (
                 ThingsModConfig.FeatureDefensiveEngineGuardsEnabled,
@@ -1070,6 +1107,15 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 "STS2_THINGS-FEATURE_MOBILE_MODE_ENABLED.hover.desc",
                 "开启后为触屏端优化配置页与事件小游戏：显示独立「调参」按钮、支持长按查看说明或调参，并为键鼠小游戏提供触屏按键。",
                 "Adapts mod settings and minigames for touchscreens: shows dedicated Tune buttons, enables long-press for tooltips/tuning, and adds touch buttons to keyboard/mouse minigames."
+            ),
+            (
+                ThingsModConfig.FeatureLowPerfModeEnabled,
+                "STS2_THINGS-FEATURE_LOW_PERF_MODE_ENABLED.title",
+                "低性能模式（第三幕画质节能）",
+                "Low-Performance Mode (Act 3 Visual Optimization)",
+                "STS2_THINGS-FEATURE_LOW_PERF_MODE_ENABLED.hover.desc",
+                "保留全部原画质感与燃蚀透明烧洞，为第三幕「征程」切换轻量着色器、按需懒挂载与按需加载贴图、跳过全屏二次拷贝并适度降低环境粒子密度（移动端自动启用）。仅保存在本地，不影响联机同步。",
+                "Preserves original art and transparent Smoldering burn holes while reducing Act 3 (The Journey) GPU/CPU/VRAM overhead via lightweight shaders, lazy stage mounting and texture loading, skipping full-screen post-process copies, and scaling ambient particles (auto-enabled on mobile GPUs). Local-only; never synced in multiplayer."
             ),
         ];
 
@@ -1363,9 +1409,10 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                     Name = $"CardViewport_{item.Id}",
                     Size = new Vector2I(320, 444),
                     TransparentBg = true,
+                    Disable3D = true,
                     GuiDisableInput = true,
-                    RenderTargetUpdateMode = SubViewport.UpdateMode.WhenParentVisible,
-                    CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.LinearWithMipmaps,
+                    RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+                    CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.Linear,
                 };
                 cardContainer.AddChild(subViewport);
                 _cardViewports.Add(subViewport);
@@ -1379,13 +1426,22 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                     try
                     {
                         nCard.UpdateVisuals(PileType.None, CardPreviewMode.Normal);
+                        if (GodotObject.IsInstanceValid(subViewport))
+                            subViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
                     }
                     catch (Exception)
                     {
                         // Keep best-effort visuals.
                     }
                 }
-                nCard.Ready += UpdateLiveCardVisuals;
+                if (_pooledCardReadyHandlers.TryGetValue(nCard, out Action? previousHandler))
+                {
+                    nCard.Ready -= previousHandler;
+                    _pooledCardReadyHandlers.Remove(nCard);
+                }
+                Action readyHandler = UpdateLiveCardVisuals;
+                _pooledCardReadyHandlers[nCard] = readyHandler;
+                nCard.Ready += readyHandler;
                 subViewport.AddChild(nCard);
                 _pooledCards.Add(nCard);
                 UpdateLiveCardVisuals();
@@ -3538,7 +3594,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     private void SetCardViewportsActive(bool active)
     {
         SubViewport.UpdateMode mode = active
-            ? SubViewport.UpdateMode.WhenParentVisible
+            ? SubViewport.UpdateMode.Once
             : SubViewport.UpdateMode.Disabled;
         foreach (SubViewport vp in _cardViewports)
         {
@@ -3556,7 +3612,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
 
     private void ReturnAllPooledCards()
     {
-        if (_pooledCards.Count == 0)
+        if (_pooledCards.Count == 0 && _pooledCardReadyHandlers.Count == 0)
             return;
 
         List<NCard> snapshot = [.. _pooledCards];
@@ -3564,7 +3620,23 @@ public partial class NThingsSettingsSubmenu : NSubmenu
 
         foreach (NCard card in snapshot)
         {
-            if (!GodotObject.IsInstanceValid(card) || card.IsQueuedForDeletion())
+            bool hasReadyHandler = _pooledCardReadyHandlers.Remove(card, out Action? readyHandler);
+            if (!GodotObject.IsInstanceValid(card))
+                continue;
+
+            if (hasReadyHandler && readyHandler != null)
+            {
+                try
+                {
+                    card.Ready -= readyHandler;
+                }
+                catch (Exception ex)
+                {
+                    _ = ex;
+                }
+            }
+
+            if (card.IsQueuedForDeletion())
                 continue;
 
             try
@@ -3573,9 +3645,10 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 if (parent != null && GodotObject.IsInstanceValid(parent) && !parent.IsInsideTree())
                     parent.RemoveChild(card);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // Fallback to deferred detach below.
+                _ = ex;
             }
 
             NCard captured = card;
@@ -3594,12 +3667,31 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                     {
                         NodePool.Free(captured);
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
+                        _ = ex;
                         captured.QueueFreeSafely();
                     }
                 }
             }).CallDeferred();
+        }
+
+        if (_pooledCardReadyHandlers.Count > 0)
+        {
+            foreach ((NCard strayCard, Action handler) in _pooledCardReadyHandlers)
+            {
+                if (!GodotObject.IsInstanceValid(strayCard))
+                    continue;
+                try
+                {
+                    strayCard.Ready -= handler;
+                }
+                catch (Exception ex)
+                {
+                    _ = ex;
+                }
+            }
+            _pooledCardReadyHandlers.Clear();
         }
     }
 

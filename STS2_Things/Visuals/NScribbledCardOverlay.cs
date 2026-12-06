@@ -71,6 +71,8 @@ public partial class NScribbledCardOverlay : Control
 
     public override void _Process(double delta)
     {
+        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+            return;
         if (!_deterministicTime.HasValue)
             _elapsed += (float)delta;
         UpdateLivingMotion(_deterministicTime ?? _elapsed);

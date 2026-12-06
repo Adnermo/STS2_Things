@@ -342,7 +342,7 @@ public partial class NJourneyRailwayLayer : Node2D
             hash = hash * 31 + corridorBossState;
 
             int defeatedBosses = JourneyRailwayPlan.GetBossesDefeatedInCurrentAct(_run);
-            a10BridgeActive = JourneyRailwayPlan.IsDualBossA10Active(_run) && defeatedBosses == 1;
+            a10BridgeActive = JourneyRailwayPlan.IsA10SecondBossUnlocked(_run);
             hash = hash * 31 + defeatedBosses;
             hash = hash * 31 + (a10BridgeActive ? 1 : 0);
             return hash;
@@ -431,9 +431,8 @@ public partial class NJourneyRailwayLayer : Node2D
             }
         }
 
-        // Pass 5: A10 Twin-Boss celestial unlock bridge when 1 boss has been defeated.
-        if (JourneyRailwayPlan.IsDualBossA10Active(_run) &&
-            JourneyRailwayPlan.GetBossesDefeatedInCurrentAct(_run) == 1)
+        // Pass 5: A10 Twin-Boss celestial unlock bridge once Boss #1 is actually defeated (pre-finished).
+        if (JourneyRailwayPlan.IsA10SecondBossUnlocked(_run))
         {
             DrawA10TwinBossBridge(visitedSet, bgColor, traveledInk);
         }
@@ -1087,6 +1086,16 @@ public partial class NJourneyRailwayLayer : Node2D
                 DrawDiamond(pipPos, pipTan, pipNorm, 3.2f, 2.4f, new Color(CelestialGoldDash, 0.90f * pulse));
             }
         }
+
+        // Subtle defeated cartographic ring at Boss #1 so cleared vs newly unlocked Boss #2 read distinctly
+        // (vanilla NBossMapPoint shades both Traveled and Travelable in the same MapTraveledColor ink).
+        DrawArc(fromBoss, BossBridgeClearance - 10f, 0f, MathF.Tau, 40, new Color(traveledInk, 0.24f), 2.0f, antialiased: true);
+
+        // Pulsing celestial gold unlock halo framing the newly unlocked adjacent Boss #2.
+        float haloRadius = BossBridgeClearance - 4f + 3.5f * MathF.Sin(_bridgePulseTime * 2.4f);
+        DrawArc(toBoss, haloRadius, 0f, MathF.Tau, 48, new Color(CelestialGoldHalo, 0.34f * pulse), 7.5f, antialiased: true);
+        DrawArc(toBoss, haloRadius, 0f, MathF.Tau, 48, new Color(CelestialGoldDash, 0.82f * pulse), 2.2f, antialiased: true);
+        DrawArc(toBoss, haloRadius - 5f, 0f, MathF.Tau, 48, new Color(CelestialMoonHighlight, 0.42f * pulse), 1.0f, antialiased: true);
 
         // Crisp directional chevron pointing into the newly unlocked opposite Boss.
         Vector2 endTan = (curvePts[arcSamples] - curvePts[arcSamples - 2]).Normalized();

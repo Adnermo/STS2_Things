@@ -134,7 +134,7 @@ void fragment() {
 		float luma = dot(base.rgb, vec3(0.299, 0.587, 0.114));
 		float spec_luma = luma * sqrt(max(luma, 0.0));
 		float foot_ao = 1.0 - smoothstep(0.62, 1.0, rel_body.y) * 0.22;
-		float top_catch = smoothstep(0.25, -0.92, rel_body.y);
+		float top_catch = (1.0 - smoothstep(-0.92, 0.25, rel_body.y));
 
 		vec3 lit = base.rgb;
 
@@ -184,7 +184,9 @@ void fragment() {
 			float direct_win = sample_soft_mask_5tap(vec2(room_uv.x, min(room_uv.y, 0.43)), 0.020, 0.032, 3.2);
 			float beam = clamp(pow(clamp(shaft * 2.10 + direct_win * 0.22, 0.0, 1.0), 0.78) * cycle_beam_scale, 0.0, 1.0);
 
-			vec2 screen_ray = normalize(vec2(mood_ray.x * 2.1333, mood_ray.y));
+			vec2 mood_ray_scaled = vec2(mood_ray.x * 2.1333, mood_ray.y);
+			float mood_ray_len = length(mood_ray_scaled);
+			vec2 screen_ray = (mood_ray_len > 0.0001) ? (mood_ray_scaled / mood_ray_len) : normalize(vec2(0.58, 0.81));
 			vec2 light_from = mix(normalize(vec2(-0.58, -0.81)), -screen_ray, dynamic_ray_active);
 			float dir_dot = dot(clamp(rel_body, vec2(-1.2), vec2(1.2)), light_from);
 			float body_lit = smoothstep(-0.95, 0.85, dir_dot);

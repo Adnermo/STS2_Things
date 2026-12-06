@@ -100,6 +100,12 @@ public static class EventSelectionPolicy
         ThingsThreeLyingCrows => ThingsModConfig.EventThreeLyingCrowsEnabled,
         ThingsSilentBanquet => ThingsModConfig.EventSilentBanquetEnabled,
         ThingsBitterQuarrel => ThingsModConfig.EventBitterQuarrelEnabled,
+        ThingsStackedDeck => ThingsModConfig.EventStackedDeckEnabled,
+        ThingsRoadNotTaken => ThingsModConfig.EventRoadNotTakenEnabled,
+        ThingsPhilosopherStoneEvent => ThingsModConfig.EventPhilosopherStoneEventEnabled,
+        ThingsGildedScarabEvent => ThingsModConfig.EventGildedScarabEventEnabled,
+        ThingsLingeringAlembic => ThingsModConfig.EventLingeringAlembicEnabled,
+        ThingsVolunteersBurden => ThingsModConfig.EventVolunteersBurdenEnabled,
         _ => null,
     };
 
@@ -180,6 +186,12 @@ public static class EventSelectionPolicy
         ThingsThreeLyingCrows => ThingsModConfig.EventThreeLyingCrowsWeightPercent,
         ThingsSilentBanquet => ThingsModConfig.EventSilentBanquetWeightPercent,
         ThingsBitterQuarrel => ThingsModConfig.EventBitterQuarrelWeightPercent,
+        ThingsStackedDeck => ThingsModConfig.EventStackedDeckWeightPercent,
+        ThingsRoadNotTaken => ThingsModConfig.EventRoadNotTakenWeightPercent,
+        ThingsPhilosopherStoneEvent => ThingsModConfig.EventPhilosopherStoneEventWeightPercent,
+        ThingsGildedScarabEvent => ThingsModConfig.EventGildedScarabEventWeightPercent,
+        ThingsLingeringAlembic => ThingsModConfig.EventLingeringAlembicWeightPercent,
+        ThingsVolunteersBurden => ThingsModConfig.EventVolunteersBurdenWeightPercent,
         _ => null,
     };
 

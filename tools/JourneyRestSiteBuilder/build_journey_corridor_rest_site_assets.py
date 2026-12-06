@@ -613,93 +613,6 @@ def write_style_comparison(sprites: dict[str, Image.Image], vanilla_dir: Path, o
     sheet.save(out_path)
 
 
-def flatten_regent_corridor_perspective(im: Image.Image) -> Image.Image:
-    """Relax Regent's steep (~38 deg) isometric throne base into the corridor's low (~15 deg) 1-point pitch.
-
-    Uses zero-mean vertical column-shear with premultiplied alpha so vertical stone edges stay strictly
-    plumb, Regent's 4-pointed star mask stays untouched, and the warm terracotta sleeping minion is
-    separated and re-composited undistorted flat on the tile beside the lowered throne base.
-    """
-    arr = np.array(im.convert("RGBA"))
-    h, w, _ = arr.shape
-    r = arr[:, :, 0].astype(np.float32)
-    b = arr[:, :, 2].astype(np.float32)
-    a = arr[:, :, 3]
-    yy, xx = np.mgrid[0:h, 0:w]
-
-    # Isolate the warm terracotta minion from the cool dark-slate throne base
-    minion_core = (a > 10) & (xx > w * 0.62) & (yy > h * 0.78) & ((r - b) > 25.0)
-    minion_dil = np.array(Image.fromarray((minion_core * 255).astype(np.uint8)).filter(ImageFilter.MaxFilter(9))) > 128
-    minion_mask = (a > 10) & (xx > w * 0.60) & (yy > h * 0.77) & (minion_core | (minion_dil & ((r - b) > 6.0)))
-
-    throne_arr = arr.copy()
-    minion_arr = np.zeros_like(arr)
-    minion_arr[minion_mask] = arr[minion_mask]
-    throne_arr[minion_mask] = 0
-    # Inpaint the small curved overlap notch along the throne's right-bottom base directly behind the minion
-    # so lowering/leveling the minion never reveals a translucent bite between throne stone and minion back.
-    if minion_mask.any():
-        mx_cols = np.where(minion_mask.any(axis=0))[0]
-        for cx_i in mx_cols:
-            m_ys = np.where(minion_mask[:, cx_i])[0]
-            top_y = int(m_ys.min())
-            if top_y > 2 and throne_arr[top_y - 1, cx_i, 3] > 200:
-                fill_end = min(h, top_y + 18)
-                src_px = throne_arr[max(0, top_y - 3), cx_i].copy()
-                for fy in range(top_y, fill_end):
-                    # Taper linearly along the throne's rear-right bottom edge
-                    throne_arr[fy, cx_i] = src_px
-
-    pad_t, pad_b = 40, 80
-    ph = h + pad_t + pad_b
-    src = np.zeros((ph, w, 4), dtype=np.float32)
-    src[pad_t : pad_t + h] = throne_arr.astype(np.float32)
-
-    ys, xs = np.mgrid[0:ph, 0:w].astype(np.float32)
-    u = xs / float(w)
-    v = (ys - pad_t) / float(h)
-    u_piv = 0.56
-    dl = np.maximum(0.0, u_piv - u)
-    dr = np.maximum(0.0, u - u_piv)
-
-    # Keep star mask rigid (v < 0.24) while gently flattening armrests & throne base below
-    w_v = np.clip((v - 0.20) / 0.50, 0.0, 1.0)
-    w_v = w_v * w_v * (3.0 - 2.0 * w_v)
-    shift_px = (0.042 - dl * 0.145 - dr * 0.265) * float(h) * w_v
-
-    sy = ys + shift_px
-    sy0 = np.clip(np.floor(sy).astype(np.int32), 0, ph - 2)
-    frac = (sy - sy0)[..., None]
-    valid = (sy >= 0.0) & (sy <= ph - 1.0)
-
-    pm = src.copy()
-    pm[:, :, :3] *= pm[:, :, 3:4] / 255.0
-    xi = xs.astype(np.int32)
-    interp = pm[sy0, xi] * (1.0 - frac) + pm[sy0 + 1, xi] * frac
-    a_out = interp[:, :, 3:4]
-    rgb_out = np.where(a_out > 0.5, interp[:, :, :3] / np.maximum(a_out / 255.0, 1e-4), 0.0)
-
-    warped = np.zeros_like(src)
-    warped[valid, :3] = np.clip(rgb_out[valid], 0.0, 255.0)
-    warped[valid, 3] = np.clip(interp[valid, 3], 0.0, 255.0)
-
-    canvas = Image.fromarray(warped.astype(np.uint8), "RGBA")
-    if minion_mask.any():
-        my, mx = np.where(minion_mask)
-        cx = 0.5 * float(mx.min() + mx.max())
-        cy = 0.5 * float(my.min() + my.max())
-        # Gently level minion (-6 deg CW in PIL) without shearing its segmented body
-        m_im = Image.fromarray(minion_arr, "RGBA").rotate(-6.0, resample=Image.Resampling.BICUBIC, center=(cx, cy))
-        # Snuggle directly against the lowered right-side throne base height with zero gap
-        u_m = cx / float(w)
-        dy_m = int(round(-(0.042 - max(0.0, u_m - u_piv) * 0.265) * float(h) * 0.42)) - 2
-        m_pad = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
-        m_pad.alpha_composite(m_im, (0, pad_t + dy_m))
-        canvas = Image.alpha_composite(canvas, m_pad)
-
-    return trim_and_resize(np.array(canvas, dtype=np.float32) / 255.0, max_dim=640, pad_px=10)
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -771,6 +684,10 @@ def main() -> None:
     defect_im = trim_and_resize(
         defect_rgba, max_dim=640, pad_px=10, extra_pad_right=24, extra_pad_top=36, extra_pad_bottom=28
     )
+    defect_core_raw = SRC_DIR / "defect_cracked_core_raw.png"
+    if defect_core_raw.exists():
+        import journey_core_minion_refine as refine_helper
+        defect_im = refine_helper.apply_corridor_defect_core(defect_im, defect_core_raw)
     defect_im.save(OUT_DIR / "char_defect.png", optimize=True)
 
     necro_standing_path = SRC_DIR / "char_necrobinder_standing_raw.png"
@@ -795,8 +712,17 @@ def main() -> None:
     regent_rgba = _extract_chroma(regent_raw, "green", inner_holes=True, key_thresh=0.18, soft_band=0.18)
     regent_rgba = grade_twilight(regent_rgba, (0.87, 0.88, 0.93), highlight_compress=0.06, sat_scale=0.94)
     regent_im = trim_and_resize(regent_rgba, max_dim=640, pad_px=10)
-    regent_im = flatten_regent_corridor_perspective(regent_im)
+    regent_minion_raw = SRC_DIR / "regent_minion_raw.png"
+    if regent_minion_raw.exists():
+        import journey_core_minion_refine as refine_helper
+        regent_im = refine_helper.apply_corridor_regent_minion(regent_im, regent_minion_raw, _extract_chroma)
     regent_im.save(OUT_DIR / "char_regent.png", optimize=True)
+
+    fool_raw = Image.open(SRC_DIR / "char_fool_raw.png").convert("RGB")
+    fool_rgba = _extract_chroma(fool_raw, "magenta", inner_holes=True, key_thresh=0.18, soft_band=0.18)
+    fool_rgba = grade_twilight(fool_rgba, (0.86, 0.87, 0.91), highlight_compress=0.14, sat_scale=0.92)
+    fool_im = trim_and_resize(fool_rgba, max_dim=540, pad_px=10)
+    fool_im.save(OUT_DIR / "char_fool.png", optimize=True)
 
     sprites = {
         "corridor_hearth": hearth_im,
@@ -806,6 +732,7 @@ def main() -> None:
         "char_necrobinder": necro_im,
         "char_osty": osty_im,
         "char_regent": regent_im,
+        "char_fool": fool_im,
     }
 
     # Print normalized key UV coordinates for Defect cape mask & Necrobinder skull crown calibration

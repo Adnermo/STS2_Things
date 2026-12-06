@@ -39,11 +39,11 @@ uniform vec2 eclipse_sun_pos = vec2(0.375, 0.48);
 uniform float van_gogh_active : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_progress : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
-uniform sampler2D van_gogh_tex : repeat_enable, filter_linear_mipmap;
-uniform sampler2D van_gogh_flow : repeat_enable, filter_linear;
+uniform sampler2D van_gogh_tex : hint_default_black, repeat_enable, filter_linear;
+uniform sampler2D van_gogh_flow : hint_default_black, repeat_enable, filter_linear;
 uniform float van_gogh_has_tex = 0.0;
-uniform sampler2D prev_style_sky_tex : repeat_enable, filter_linear_mipmap;
-uniform sampler2D prev_style_sky_flow : repeat_enable, filter_linear;
+uniform sampler2D prev_style_sky_tex : hint_default_black, repeat_enable, filter_linear;
+uniform sampler2D prev_style_sky_flow : hint_default_black, repeat_enable, filter_linear;
 uniform float prev_style_has_tex = 0.0;
 uniform vec3 style_target_tint = vec3(1.0, 1.0, 1.0);
 uniform vec3 style_prev_tint = vec3(1.0, 1.0, 1.0);
@@ -51,11 +51,18 @@ uniform float style_flow_speed : hint_range(0.0, 4.0) = 1.0;
 uniform float style_prev_flow_speed : hint_range(0.0, 4.0) = 1.0;
 uniform float style_motion_mode : hint_range(0.0, 8.0) = 0.0;
 uniform float style_prev_motion_mode : hint_range(0.0, 8.0) = 0.0;
+uniform float style_full_world : hint_range(0.0, 1.0) = 0.0;
+uniform float style_prev_full_world : hint_range(0.0, 1.0) = 0.0;
 uniform float style_wave_active : hint_range(0.0, 1.0) = 0.0;
 uniform float style_wave_progress : hint_range(0.0, 1.0) = 0.0;
+uniform float style_wave_sdf_mode : hint_range(0.0, 2.0) = 0.0;
 uniform vec2 style_wave_origin = vec2(0.65, 0.50);
 uniform vec3 style_wave_crest_color = vec3(1.00, 0.86, 0.42);
 uniform vec3 style_wave_glow_color = vec3(0.26, 0.62, 1.00);
+
+float safe_atan(float y, float x) {
+	return (max(abs(x), abs(y)) > 0.0001) ? atan(y, x) : 0.0;
+}
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -111,7 +118,7 @@ vec3 star_dust_layer(vec2 uv, float aspect_x, float scale, float t, float drift_
 	}
 	float d = sqrt(d2);
 	float size = mix(0.055, 0.135, fract(presence * 17.31));
-	float core = smoothstep(size, 0.0, d);
+	float core = (1.0 - smoothstep(0.0, size, d));
 	float halo = exp(-d * 18.0) * 0.34;
 	float twinkle = 0.66 + 0.34 * sin(t * mix(1.4, 3.2, rnd.y) + rnd.x * 6.28318);
 	vec3 col = mix(vec3(0.72, 0.86, 1.00), vec3(1.00, 0.94, 0.80), fract(rnd.x * 9.7));
@@ -151,7 +158,7 @@ vec3 star_layer_2x2(vec2 uv, float aspect_x, float scale, float t, float drift_s
 			float d = sqrt(d2);
 			float mag = smoothstep(density_thresh, 0.996, presence);
 			float size = mix(0.048, 0.112, mag);
-			float core = smoothstep(size, 0.0, d);
+			float core = (1.0 - smoothstep(0.0, size, d));
 			float halo = exp(-d * 13.5) * (0.28 + 0.32 * mag);
 
 			float flare = 0.0;
@@ -352,10 +359,10 @@ vec3 render_night_sky(vec2 sky_uv, vec2 moon_p, vec2 sky_aspect, float t) {
 		if (dot(rel_iso, rel_iso) < 0.36) {
 			float along = dot(rel_iso, -dir_iso);
 			float perp = abs(dot(rel_iso, vec2(-dir_iso.y, dir_iso.x)));
-			float tail = smoothstep(0.46, 0.0, along) * step(0.0, along);
+			float tail = (1.0 - smoothstep(0.0, 0.46, along)) * step(0.0, along);
 			float streak = exp(-perp * 82.0) * tail * meteor_life;
 			float tip = exp(-length(rel_iso) * 32.0) * meteor_life;
-			vec3 m_col = mix(vec3(0.76, 0.90, 1.00), vec3(1.00, 0.98, 0.92), smoothstep(0.28, 0.0, along));
+			vec3 m_col = mix(vec3(0.76, 0.90, 1.00), vec3(1.00, 0.98, 0.92), (1.0 - smoothstep(0.0, 0.28, along)));
 			col += m_col * (streak * 1.20 + tip * 1.50) * horizon_fade;
 		}
 	}
@@ -394,9 +401,30 @@ vec3 grade_painted_sky_pair(
 	float twinkle = 0.88 + 0.13 * sin(t * 2.0 + pano_uv.x * 19.0 + pano_uv.y * 12.0)
 	                     + 0.07 * cos(t * 3.3 - pano_uv.x * 29.0);
 
+	// Concentric oil-halo breathing on hero crescent moons & swirling stars (Arch #3 moon, Arch #2 star, Arch #4 moon, Arch #1 star)
+	float hero_ring = 0.0;
+	vec2 m3 = (pano_uv - vec2(0.643, 0.158)) * vec2(2.133333, 1.0);
+	float r3 = length(m3);
+	hero_ring += exp(-r3 * 7.5) * (0.55 + 0.45 * sin(r3 * 46.0 - t * 2.2));
+	vec2 s2 = (pano_uv - vec2(0.417, 0.121)) * vec2(2.133333, 1.0);
+	float r2 = length(s2);
+	hero_ring += exp(-r2 * 9.0) * (0.55 + 0.45 * sin(r2 * 48.0 - t * 2.6 + 1.4));
+	vec2 m4 = (pano_uv - vec2(0.908, 0.129)) * vec2(2.133333, 1.0);
+	float r4 = length(m4);
+	hero_ring += exp(-r4 * 8.5) * (0.55 + 0.45 * sin(r4 * 44.0 - t * 2.0 + 2.8));
+	vec2 s1 = (pano_uv - vec2(0.187, 0.412)) * vec2(2.133333, 1.0);
+	float r1 = length(s1);
+	hero_ring += exp(-r1 * 10.5) * (0.55 + 0.45 * sin(r1 * 50.0 - t * 2.9 + 4.1));
+
 	vec3 shoulder = max(vec3(1.0) - col * 0.74, vec3(0.08));
 	col += vec3(0.26, 0.19, 0.04) * warm_star * shoulder * (0.30 + 0.36 * progress + 0.56 * surge) * twinkle;
+	col += vec3(0.32, 0.25, 0.07) * warm_star * shoulder * min(hero_ring, 1.25) * (0.24 + 0.30 * surge);
 	col += vec3(0.02, 0.07, 0.18) * blue_rich * shoulder * (0.24 + 0.34 * progress);
+
+	// Soft drifting turquoise-mint atmospheric mist rim along the lower horizon ridge (pano_uv.y = 0.36..0.46)
+	float ridge_band = smoothstep(0.35, 0.44, pano_uv.y) * (1.0 - smoothstep(0.455, 0.485, pano_uv.y));
+	float ridge_wave = 0.55 + 0.45 * sin(pano_uv.x * 14.0 - t * 0.95) * cos(pano_uv.x * 23.0 + t * 0.62);
+	col += vec3(0.06, 0.16, 0.17) * shoulder * ridge_band * ridge_wave * (0.24 + 0.18 * progress);
 
 	// Subtle thick-oil ridge catchlight (warm ochre on bright strokes, cool cerulean on cobalt vortices)
 	vec3 ridge_tint = mix(vec3(0.45, 0.76, 1.00), vec3(1.00, 0.88, 0.48), clamp(warm_star * 2.2, 0.0, 1.0)) * style_tint;
@@ -409,11 +437,28 @@ vec3 grade_painted_sky_pair(
 	return clamp(col, vec3(0.0), vec3(1.0));
 }
 
+// Wave-uniform texture selector avoiding duplicate sampler2D-parameter function inlining on D3D12.
+vec4 sample_sky_tex(bool use_prev, vec2 uv) {
+	if (use_prev) {
+		return texture(prev_style_sky_tex, uv);
+	} else {
+		return texture(van_gogh_tex, uv);
+	}
+}
+
+vec4 sample_sky_flow(bool use_prev, vec2 uv) {
+	if (use_prev) {
+		return texture(prev_style_sky_flow, uv);
+	} else {
+		return texture(van_gogh_flow, uv);
+	}
+}
+
 // 7 FPS Stop-Motion Paper-Theatre Sky Backdrop Sampler (V2 Zero-Seam Museum Polish):
 // Eliminates horizontal strip tearing completely; keeps the engraved celestial moon, antique parchment
 // star charts & horizon crisp while breathing gently at 7 FPS with tactile cotton-paper grain & gold-foil twinkle!
 vec3 sample_collage_sky_stopmotion(
-	sampler2D sky_tex,
+	bool use_prev,
 	vec2 uv,
 	vec3 style_tint,
 	float flow_spd,
@@ -435,7 +480,7 @@ vec3 sample_collage_sky_stopmotion(
 	);
 	vec2 sample_uv = clamp(pano_uv + gentle_drift, vec2(0.045, 0.003), vec2(0.955, 0.485));
 
-	vec3 col = texture(sky_tex, sample_uv).rgb * style_tint;
+	vec3 col = sample_sky_tex(use_prev, sample_uv).rgb * style_tint;
 	float grain = hash21(floor(pano_uv * vec2(580.0, 260.0)) + vec2(frame_idx * 17.3, frame_idx * 9.7)) - 0.5;
 	float fiber = value_noise(vec2(pano_uv.x * 130.0 + frame_idx * 1.9, pano_uv.y * 22.0)) - 0.5;
 	col += vec3(0.038, 0.033, 0.024) * grain + vec3(0.020, 0.017, 0.012) * fiber;
@@ -452,7 +497,7 @@ vec3 sample_collage_sky_stopmotion(
 // Keeps Picasso's double-perspective Sun & Crescent Moon face razor-crisp inside Gothic Arch #3
 // with subtle planar stepped drift, linen canvas weave, and diagonal cadmium/cobalt ray shimmer!
 vec3 sample_picasso_sky(
-	sampler2D sky_tex,
+	bool use_prev,
 	vec2 uv,
 	vec3 style_tint,
 	float flow_spd,
@@ -473,7 +518,7 @@ vec3 sample_picasso_sky(
 	);
 	vec2 sample_uv = clamp(pano_uv + gentle_drift, vec2(0.045, 0.003), vec2(0.955, 0.485));
 
-	vec3 col = texture(sky_tex, sample_uv).rgb * style_tint;
+	vec3 col = sample_sky_tex(use_prev, sample_uv).rgb * style_tint;
 	float luma = dot(col, vec3(0.299, 0.587, 0.114));
 	float ink_keep = smoothstep(0.10, 0.20, luma);
 
@@ -483,7 +528,7 @@ vec3 sample_picasso_sky(
 
 	// Radial rotating Cubist Sun-Moon prism beams + diagonal 9 FPS facet shimmer!
 	vec2 sun_rel = (pano_uv - vec2(0.62, 0.22)) * vec2(2.1, 1.0);
-	float sun_ang = atan(sun_rel.y, sun_rel.x);
+	float sun_ang = safe_atan(sun_rel.y, sun_rel.x);
 	float radial_rays = step(0.54, 0.5 + 0.5 * sin(sun_ang * 10.0 - qt * 1.45));
 	float ray_band = 0.5 + 0.5 * sin((pano_uv.x * 11.5 - pano_uv.y * 7.8) - qt * 3.1);
 	float ray_glint = max(step(0.64, ray_band), radial_rays * 0.65) * ink_keep;
@@ -499,8 +544,7 @@ vec3 sample_picasso_sky(
 //   - Delicate Xuan rice-paper mulberry fiber texture + warm breathing cinnabar solar corona at Arch #3 (0.64, 0.21)
 //   - Expressive ink-wash & feibai mist surge crest when Boss casts!
 vec3 sample_inkwash_sky(
-	sampler2D sky_tex,
-	sampler2D sky_flow,
+	bool use_prev,
 	vec2 uv,
 	vec3 style_tint,
 	float flow_spd,
@@ -513,7 +557,7 @@ vec3 sample_inkwash_sky(
 		clamp(uv.y * 1.16 + 0.012, 0.004, 0.475)
 	);
 
-	vec3 flow_sample = texture(sky_flow, pano_uv).rgb;
+	vec3 flow_sample = sample_sky_flow(use_prev, pano_uv).rgb;
 	vec2 flow_dir = flow_sample.rg * 2.0 - 1.0;
 	float coh = flow_sample.b;
 
@@ -531,9 +575,9 @@ vec3 sample_inkwash_sky(
 		vec2 drift_dir = mix(vec2(1.0, 0.0), flow_dir, 0.45) * vec2(0.46875, 1.0);
 		vec2 uv0 = clamp(pano_uv - drift_dir * (p0 - 0.5) * adv_amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
 		vec2 uv1 = clamp(pano_uv - drift_dir * (p1 - 0.5) * adv_amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
-		col = mix(texture(sky_tex, uv1).rgb, texture(sky_tex, uv0).rgb, w0) * style_tint;
+		col = mix(sample_sky_tex(use_prev, uv1).rgb, sample_sky_tex(use_prev, uv0).rgb, w0) * style_tint;
 	} else {
-		col = texture(sky_tex, pano_uv).rgb * style_tint;
+		col = sample_sky_tex(use_prev, pano_uv).rgb * style_tint;
 	}
 
 	// Delicate Xuan mulberry rice-paper texture
@@ -590,8 +634,7 @@ vec3 aero_sky_iridescent(float phase) {
 //   - Sweeping translucent Vista/XMB aurora light ribbons gliding across the sunlit cerulean sky
 //   - Subtle breathing iridescent bubble-sun pulse in Arch #3 + sparkling turquoise ocean glints!
 vec3 sample_aero_sky(
-	sampler2D sky_tex,
-	sampler2D sky_flow,
+	bool use_prev,
 	vec2 uv,
 	vec3 style_tint,
 	float flow_spd,
@@ -604,7 +647,7 @@ vec3 sample_aero_sky(
 		clamp(uv.y * 1.16 + 0.012, 0.004, 0.475)
 	);
 
-	vec3 flow_sample = texture(sky_flow, pano_uv).rgb;
+	vec3 flow_sample = sample_sky_flow(use_prev, pano_uv).rgb;
 	vec2 flow_dir = flow_sample.rg * 2.0 - 1.0;
 	float coh = flow_sample.b;
 
@@ -626,9 +669,9 @@ vec3 sample_aero_sky(
 		vec2 drift_dir = mix(vec2(1.0, 0.0), flow_dir, 0.50) * vec2(0.46875, 1.0);
 		vec2 uv0 = clamp(pano_uv - drift_dir * (p0 - 0.5) * adv_amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
 		vec2 uv1 = clamp(pano_uv - drift_dir * (p1 - 0.5) * adv_amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
-		col = mix(texture(sky_tex, uv1).rgb, texture(sky_tex, uv0).rgb, w0) * style_tint;
+		col = mix(sample_sky_tex(use_prev, uv1).rgb, sample_sky_tex(use_prev, uv0).rgb, w0) * style_tint;
 	} else {
-		col = texture(sky_tex, pano_uv).rgb * style_tint;
+		col = sample_sky_tex(use_prev, pano_uv).rgb * style_tint;
 	}
 
 	vec3 shoulder = max(vec3(1.0) - col * 0.60, vec3(0.16));
@@ -650,7 +693,7 @@ vec3 sample_aero_sky(
 	float sun_core_glow = (exp(-sun_r * 4.4) * 0.24 + exp(-sun_r * 1.75) * 0.10) * sun_breath;
 	float ring_u = (sun_r - 0.145) / 0.024;
 	float bubble_ring = exp(-(ring_u * ring_u)) * sun_breath;
-	float sun_ang = atan(sun_d.y, sun_d.x);
+	float sun_ang = safe_atan(sun_d.y, sun_d.x);
 	vec3 ring_irid = aero_sky_iridescent(sun_ang * 0.32 + spd_t * 0.14);
 	col += vec3(0.76, 0.98, 1.00) * shoulder * sun_core_glow * (0.68 + 0.62 * surge);
 	col += mix(ring_irid, vec3(0.92, 0.99, 1.00), 0.35) * shoulder * bubble_ring * (0.26 + 0.34 * surge);
@@ -699,8 +742,7 @@ vec3 maximalist_sky_jewel_prism(float phase) {
 //   - Soft breathing sunlit radiance & gentle 16-ray golden aura warming the rose window from behind
 //   - Crisp twinkling micro gold-leaf manuscript stars strictly in the deep indigo twilight upper sky!
 vec3 sample_maximalist_sky(
-	sampler2D sky_tex,
-	sampler2D sky_flow,
+	bool use_prev,
 	vec2 uv,
 	vec3 style_tint,
 	float flow_spd,
@@ -713,14 +755,14 @@ vec3 sample_maximalist_sky(
 		clamp(uv.y * 1.16 + 0.012, 0.004, 0.475)
 	);
 
-	vec3 flow_sample = texture(sky_flow, pano_uv).rgb;
+	vec3 flow_sample = sample_sky_flow(use_prev, pano_uv).rgb;
 	vec2 flow_dir = flow_sample.rg * 2.0 - 1.0;
 	float coh = flow_sample.b;
 
 	float spd_t = t * flow_spd;
 	vec2 sun_d = (pano_uv - vec2(0.640, 0.280)) * vec2(2.133333, 1.0);
 	float sun_r = length(sun_d);
-	float sun_ang = atan(sun_d.y, sun_d.x);
+	float sun_ang = safe_atan(sun_d.y, sun_d.x);
 	// Strictly protect the entire Sainte-Chapelle rose window medallion & distant spires from ANY flow smear!
 	float sun_protect = smoothstep(0.20, 0.38, sun_r);
 	float spire_protect = 1.0 - smoothstep(0.28, 0.40, pano_uv.y);
@@ -736,9 +778,9 @@ vec3 sample_maximalist_sky(
 		vec2 drift_dir = mix(vec2(1.0, 0.0), flow_dir, 0.45) * vec2(0.46875, 1.0);
 		vec2 uv0 = clamp(pano_uv - drift_dir * (p0 - 0.5) * adv_amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
 		vec2 uv1 = clamp(pano_uv - drift_dir * (p1 - 0.5) * adv_amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
-		col = mix(texture(sky_tex, uv1).rgb, texture(sky_tex, uv0).rgb, w0) * style_tint;
+		col = mix(sample_sky_tex(use_prev, uv1).rgb, sample_sky_tex(use_prev, uv0).rgb, w0) * style_tint;
 	} else {
-		col = texture(sky_tex, pano_uv).rgb * style_tint;
+		col = sample_sky_tex(use_prev, pano_uv).rgb * style_tint;
 	}
 
 	float sky_luma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -798,8 +840,7 @@ vec3 sample_maximalist_sky(
 //     to animate cosmic nebula currents & Arch #3 rose-astrolabe spoke rotation without smudging glyphs!
 //   - Live falling code-rain streams are rendered cleanly by NAsciiBehindWindowLayer (zero double rain!)
 vec3 sample_ascii_sky(
-	sampler2D sky_tex,
-	sampler2D sky_flow_tex,
+	bool use_prev,
 	vec2 uv,
 	vec3 style_tint,
 	float flow_spd,
@@ -817,8 +858,8 @@ vec3 sample_ascii_sky(
 	float frame_idx = floor(qt * 12.0);
 
 	// Crisp zero-blur glyph sampling + seamless continuous flow field!
-	vec3 col = texture(sky_tex, pano_uv).rgb * style_tint;
-	vec3 flow_s = texture(sky_flow_tex, pano_uv).rgb;
+	vec3 col = sample_sky_tex(use_prev, pano_uv).rgb * style_tint;
+	vec3 flow_s = sample_sky_flow(use_prev, pano_uv).rgb;
 	vec2 flow_dir = flow_s.rg * 2.0 - 1.0;
 	float flow_coh = flow_s.b;
 
@@ -829,7 +870,7 @@ vec3 sample_ascii_sky(
 	vec2 sky_cell = floor(pano_uv * vec2(256.0, 80.0));
 	vec2 sun_d = (pano_uv - vec2(0.640, 0.275)) * vec2(2.133333, 1.0);
 	float sun_r = length(sun_d);
-	float sun_ang = atan(sun_d.y, sun_d.x);
+	float sun_ang = safe_atan(sun_d.y, sun_d.x);
 
 	// 1. Flow-field advected cosmic stained-glass nebula wave (uses ascii_sky_flow.png RG+B!)
 	float astro_protect = smoothstep(0.085, 0.165, sun_r);
@@ -869,35 +910,75 @@ vec3 sample_ascii_sky(
 	return clamp(col, vec3(0.0), vec3(1.0));
 }
 
+// 60 FPS 35mm Documentary Stormy North Atlantic Sky Backdrop Sampler (style_motion_mode == 7.0):
+// Note: Realism uses IsFullWorld = true so fragment() early-discards at full coverage, while
+// non-full-world <-> realism radial waves remain pixel-locked with journey_corridor_lighting.gdshader!
+vec3 sample_realism_sky(
+	bool use_prev,
+	vec2 uv,
+	vec3 style_tint,
+	float flow_spd,
+	float t,
+	float progress,
+	float surge
+) {
+	float spd_t = t * flow_spd;
+	vec2 sample_uv = clamp(uv, vec2(0.001), vec2(0.999));
+	vec3 flow_s = sample_sky_flow(use_prev, sample_uv).rgb;
+	float flow_coh = flow_s.b;
+
+	// Protect lighthouse & dark cliff silhouette on left while letting open storm clouds breathe gently
+	float lh_lock = smoothstep(0.245, 0.262, sample_uv.x) * (1.0 - smoothstep(0.318, 0.338, sample_uv.x))
+	              * smoothstep(0.035, 0.056, sample_uv.y) * (1.0 - smoothstep(0.310, 0.340, sample_uv.y));
+	float drift_x = sin(spd_t * 0.42 + sample_uv.x * 5.5 + sample_uv.y * 8.0) * 0.0010 * (1.0 - lh_lock) * (0.4 + 0.6 * flow_coh);
+	vec3 col = sample_sky_tex(use_prev, clamp(sample_uv + vec2(drift_x, 0.0), vec2(0.001), vec2(0.999))).rgb * style_tint;
+	vec3 shoulder = max(vec3(1.0) - col * 0.62, vec3(0.14));
+
+	// Subtle 24fps 35mm film grain & overcast cloud light breath
+	float cl_n = value_noise(vec2(sample_uv.x * 6.2 - spd_t * 0.055, sample_uv.y * 7.8 + 1.4));
+	col += vec3(0.84, 0.89, 0.93) * shoulder * (cl_n - 0.5) * 0.028 * (1.0 - lh_lock);
+	float film_frame = floor(t * 24.0);
+	float grain = (hash21(floor(sample_uv * vec2(1024.0, 480.0)) + vec2(film_frame * 17.3, film_frame * 31.7)) - 0.5) * 0.024;
+	col += vec3(grain);
+
+	if (surge > 0.01) {
+		float band = smoothstep(0.42, 0.88, sin(sample_uv.x * 10.0 - spd_t * 3.4 + sample_uv.y * 5.0));
+		col += vec3(0.14, 0.17, 0.20) * shoulder * band * surge;
+	}
+
+	return clamp(col, vec3(0.0), vec3(1.0));
+}
+
 // Starry-Nightrider Dual-Phase Sliding UV Flow Advection along real Structure-Tensor Flow Map.
 // Upgraded with:
 //   - Balanced panoramic framing avoiding edge-smear while revealing rolling turquoise Starry Night horizon ridge
 //   - Zero-extra-fetch impasto ridge relief computed directly from dual-phase sample derivative
 //   - Soft filmic highlight shoulder so golden crescent moon & star swirls preserve crisp brushwork without neon clipping!
-vec3 sample_van_gogh_flowing_canvas(vec2 uv, float t, float progress, float surge, out float paint_mask) {
-	if (style_motion_mode > 5.5) {
-		paint_mask = smoothstep(0.0, 0.04, progress);
-		return sample_ascii_sky(van_gogh_tex, van_gogh_flow, uv, style_target_tint, style_flow_speed, t, progress, surge);
+vec3 sample_style_sky_flowing(bool use_prev, vec2 uv, float t, float progress, float surge, out float paint_mask) {
+	float mode = use_prev ? style_prev_motion_mode : style_motion_mode;
+	vec3 tint = use_prev ? style_prev_tint : style_target_tint;
+	float flow_spd = use_prev ? style_prev_flow_speed : style_flow_speed;
+	paint_mask = use_prev ? 1.0 : smoothstep(0.0, 0.04, progress);
+	if (mode > 6.5) {
+		return sample_realism_sky(use_prev, uv, tint, flow_spd, t, progress, surge);
 	}
-	if (style_motion_mode > 4.5) {
-		paint_mask = smoothstep(0.0, 0.04, progress);
-		return sample_maximalist_sky(van_gogh_tex, van_gogh_flow, uv, style_target_tint, style_flow_speed, t, progress, surge);
+	if (mode > 5.5) {
+		return sample_ascii_sky(use_prev, uv, tint, flow_spd, t, progress, surge);
 	}
-	if (style_motion_mode > 3.5) {
-		paint_mask = smoothstep(0.0, 0.04, progress);
-		return sample_aero_sky(van_gogh_tex, van_gogh_flow, uv, style_target_tint, style_flow_speed, t, progress, surge);
+	if (mode > 4.5) {
+		return sample_maximalist_sky(use_prev, uv, tint, flow_spd, t, progress, surge);
 	}
-	if (style_motion_mode > 2.5) {
-		paint_mask = smoothstep(0.0, 0.04, progress);
-		return sample_inkwash_sky(van_gogh_tex, van_gogh_flow, uv, style_target_tint, style_flow_speed, t, progress, surge);
+	if (mode > 3.5) {
+		return sample_aero_sky(use_prev, uv, tint, flow_spd, t, progress, surge);
 	}
-	if (style_motion_mode > 1.5) {
-		paint_mask = smoothstep(0.0, 0.04, progress);
-		return sample_picasso_sky(van_gogh_tex, uv, style_target_tint, style_flow_speed, t, progress, surge);
+	if (mode > 2.5) {
+		return sample_inkwash_sky(use_prev, uv, tint, flow_spd, t, progress, surge);
 	}
-	if (style_motion_mode > 0.5) {
-		paint_mask = smoothstep(0.0, 0.04, progress);
-		return sample_collage_sky_stopmotion(van_gogh_tex, uv, style_target_tint, style_flow_speed, t, progress, surge);
+	if (mode > 1.5) {
+		return sample_picasso_sky(use_prev, uv, tint, flow_spd, t, progress, surge);
+	}
+	if (mode > 0.5) {
+		return sample_collage_sky_stopmotion(use_prev, uv, tint, flow_spd, t, progress, surge);
 	}
 
 	// Frame the Starry Night sky band cleanly inside Gothic windows (0.04..0.46) with gentle parallax & zero border smear;
@@ -907,13 +988,13 @@ vec3 sample_van_gogh_flowing_canvas(vec2 uv, float t, float progress, float surg
 		clamp(uv.y * 1.16 + 0.012, 0.004, 0.475)
 	);
 
-	vec3 flow_sample = texture(van_gogh_flow, pano_uv).rgb;
+	vec3 flow_sample = sample_sky_flow(use_prev, pano_uv).rgb;
 	vec2 flow_dir = (flow_sample.rg * 2.0 - 1.0);
 	float coh = flow_sample.b;
 
 	// Dual-phase sliding UV blending (Starry Nightrider technique: p0 = fract(ph), p1 = fract(ph + 0.5))
 	float phase_jitter = value_noise(pano_uv * vec2(12.0, 7.0)) * 0.42;
-	float speed = (0.22 + 0.16 * progress + 0.38 * surge) * style_flow_speed;
+	float speed = (0.22 + 0.16 * progress + 0.38 * surge) * flow_spd;
 	float ph = t * speed + phase_jitter;
 	float p0 = fract(ph);
 	float p1 = fract(ph + 0.5);
@@ -925,68 +1006,30 @@ vec3 sample_van_gogh_flowing_canvas(vec2 uv, float t, float progress, float surg
 	vec2 uv0 = clamp(pano_uv - flow_dir * aspect_inv * (p0 - 0.5) * amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
 	vec2 uv1 = clamp(pano_uv - flow_dir * aspect_inv * (p1 - 0.5) * amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
 
-	vec3 c0 = texture(van_gogh_tex, uv0).rgb;
-	vec3 c1 = texture(van_gogh_tex, uv1).rgb;
-	vec3 col = grade_painted_sky_pair(pano_uv, c0, c1, w0, coh, style_target_tint, t, progress, surge);
+	vec3 c0 = sample_sky_tex(use_prev, uv0).rgb;
+	vec3 c1 = sample_sky_tex(use_prev, uv1).rgb;
+	vec3 col = grade_painted_sky_pair(pano_uv, c0, c1, w0, coh, tint, t, progress, surge);
 
-	// Organic brushstroke paint-over reveal mask for outdoor sky (0% -> 33% -> 66% -> 100%)
-	float sky_prog = clamp(progress * 2.4, 0.0, 1.0);
-	if (sky_prog >= 0.995) {
-		paint_mask = 1.0;
-	} else {
-		float n_brush = fbm3(pano_uv * vec2(9.0, 5.5) - flow_dir * t * 0.12);
-		float reveal = (1.0 - clamp(uv.y / max(sky_horizon_y, 0.01), 0.0, 1.0)) * 0.42 + coh * 0.24 + n_brush * 0.38;
-		float thresh = mix(1.18, -0.22, sky_prog);
-		paint_mask = smoothstep(thresh - 0.16, thresh + 0.14, reveal) * smoothstep(0.0, 0.03, progress);
+	if (!use_prev) {
+		// Tangential cerulean vortex ridge-sheen reinforces swirling motion even at w0 = 0.5 crossfade!
+		float sky_blue = clamp(col.b - max(col.r, col.g) * 0.68, 0.0, 1.0);
+		float vortex_ripple = sin(dot(pano_uv * vec2(28.0, 16.0), flow_dir) - t * 2.4 * flow_spd);
+		vec3 sky_sh = max(vec3(1.0) - col * 0.74, vec3(0.08));
+		col = clamp(col + vec3(0.04, 0.10, 0.18) * sky_blue * coh * vortex_ripple * sky_sh * (0.22 + 0.16 * surge), vec3(0.0), vec3(1.0));
+
+		// Organic brushstroke paint-over reveal mask for outdoor sky (0% -> 33% -> 66% -> 100%)
+		float sky_prog = clamp(progress * 2.4, 0.0, 1.0);
+		if (sky_prog >= 0.995) {
+			paint_mask = 1.0;
+		} else {
+			float n_brush = fbm3(pano_uv * vec2(9.0, 5.5) - flow_dir * t * 0.12);
+			float reveal = (1.0 - clamp(uv.y / max(sky_horizon_y, 0.01), 0.0, 1.0)) * 0.42 + coh * 0.24 + n_brush * 0.38;
+			float thresh = mix(1.18, -0.22, sky_prog);
+			paint_mask = smoothstep(thresh - 0.16, thresh + 0.14, reveal) * smoothstep(0.0, 0.03, progress);
+		}
 	}
 
 	return col;
-}
-
-vec3 sample_prev_style_sky_flowing(vec2 uv, float t, float progress, float surge) {
-	if (style_prev_motion_mode > 5.5) {
-		return sample_ascii_sky(prev_style_sky_tex, prev_style_sky_flow, uv, style_prev_tint, style_prev_flow_speed, t, progress, surge);
-	}
-	if (style_prev_motion_mode > 4.5) {
-		return sample_maximalist_sky(prev_style_sky_tex, prev_style_sky_flow, uv, style_prev_tint, style_prev_flow_speed, t, progress, surge);
-	}
-	if (style_prev_motion_mode > 3.5) {
-		return sample_aero_sky(prev_style_sky_tex, prev_style_sky_flow, uv, style_prev_tint, style_prev_flow_speed, t, progress, surge);
-	}
-	if (style_prev_motion_mode > 2.5) {
-		return sample_inkwash_sky(prev_style_sky_tex, prev_style_sky_flow, uv, style_prev_tint, style_prev_flow_speed, t, progress, surge);
-	}
-	if (style_prev_motion_mode > 1.5) {
-		return sample_picasso_sky(prev_style_sky_tex, uv, style_prev_tint, style_prev_flow_speed, t, progress, surge);
-	}
-	if (style_prev_motion_mode > 0.5) {
-		return sample_collage_sky_stopmotion(prev_style_sky_tex, uv, style_prev_tint, style_prev_flow_speed, t, progress, surge);
-	}
-
-	vec2 pano_uv = vec2(
-		mix(0.055, 0.945, fract(uv.x + 0.032)),
-		clamp(uv.y * 1.16 + 0.012, 0.004, 0.475)
-	);
-
-	vec3 flow_sample = texture(prev_style_sky_flow, pano_uv).rgb;
-	vec2 flow_dir = (flow_sample.rg * 2.0 - 1.0);
-	float coh = flow_sample.b;
-
-	float phase_jitter = value_noise(pano_uv * vec2(12.0, 7.0)) * 0.42;
-	float speed = (0.22 + 0.16 * progress + 0.38 * surge) * style_prev_flow_speed;
-	float ph = t * speed + phase_jitter;
-	float p0 = fract(ph);
-	float p1 = fract(ph + 0.5);
-	float w0 = 1.0 - abs(2.0 * p0 - 1.0);
-
-	vec2 aspect_inv = vec2(0.46875, 1.0);
-	float amp = (0.0125 + 0.0095 * progress + 0.015 * surge) * (0.42 + 0.72 * coh);
-	vec2 uv0 = clamp(pano_uv - flow_dir * aspect_inv * (p0 - 0.5) * amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
-	vec2 uv1 = clamp(pano_uv - flow_dir * aspect_inv * (p1 - 0.5) * amp, vec2(0.045, 0.003), vec2(0.955, 0.485));
-
-	vec3 c0 = texture(prev_style_sky_tex, uv0).rgb;
-	vec3 c1 = texture(prev_style_sky_tex, uv1).rgb;
-	return grade_painted_sky_pair(pano_uv, c0, c1, w0, coh, style_prev_tint, t, progress, surge);
 }
 
 // Pixel-locked twin of journey_corridor_lighting.gdshader's eval_collage_tear_sd so Gothic window skies
@@ -994,7 +1037,7 @@ vec3 sample_prev_style_sky_flowing(vec2 uv, float t, float progress, float surge
 float eval_sky_collage_tear_sd(vec2 uv, float wp_live, float max_front) {
 	vec2 rel = (uv - style_wave_origin) * vec2(2.133333, 1.0);
 	float r = length(rel);
-	float ang = atan(rel.y, rel.x);
+	float ang = safe_atan(rel.y, rel.x);
 
 	float tab_f = (ang + PI) * (12.0 / TAU);
 	float tab_i = floor(tab_f);
@@ -1049,7 +1092,7 @@ vec3 sample_sky_scrapbook_collar_swatch(vec2 uv, float ang, float sd_inner, floa
 float eval_sky_picasso_prism_sd(vec2 uv, float wp_live, float max_front) {
 	vec2 rel = (uv - style_wave_origin) * vec2(2.133333, 1.0);
 	float r = length(rel);
-	float ang = atan(rel.y, rel.x);
+	float ang = safe_atan(rel.y, rel.x);
 
 	float sec_f = (ang + PI) * (11.0 / TAU);
 	float sec_i = floor(sec_f);
@@ -1103,7 +1146,7 @@ vec3 sample_sky_picasso_collar_swatch(vec2 uv, float ang, float frame_idx) {
 float eval_sky_inkwash_bleed_sd(vec2 uv, float wp, float max_front) {
 	vec2 rel = (uv - style_wave_origin) * vec2(2.133333, 1.0);
 	float r = length(rel);
-	float ang = atan(rel.y, rel.x);
+	float ang = safe_atan(rel.y, rel.x);
 	vec2 rdir = rel / max(r, 0.0001);
 
 	float bloom = sin(ang * 5.0 + wp * 3.6) * 0.056
@@ -1122,7 +1165,7 @@ float eval_sky_inkwash_bleed_sd(vec2 uv, float wp, float max_front) {
 float eval_sky_aero_bubble_sd(vec2 uv, float wp, float max_front) {
 	vec2 rel = (uv - style_wave_origin) * vec2(2.133333, 1.0);
 	float r = length(rel);
-	float ang = atan(rel.y, rel.x);
+	float ang = safe_atan(rel.y, rel.x);
 	vec2 rdir = rel / max(r, 0.0001);
 
 	float swell = sin(ang * 6.0 + wp * 4.2) * 0.044
@@ -1140,7 +1183,7 @@ float eval_sky_aero_bubble_sd(vec2 uv, float wp, float max_front) {
 float eval_sky_maximalist_kaleidoscope_sd(vec2 uv, float wp, float max_front) {
 	vec2 rel = (uv - style_wave_origin) * vec2(2.133333, 1.0);
 	float r = length(rel);
-	float ang = atan(rel.y, rel.x);
+	float ang = safe_atan(rel.y, rel.x);
 	float spin_ang = ang + wp * 0.58;
 
 	float rosette = (cos(8.0 * spin_ang) + 0.45 * cos(16.0 * spin_ang)) * 0.042;
@@ -1166,60 +1209,232 @@ float eval_sky_ascii_compile_sd(vec2 uv, float wp_live, float max_front) {
 	return r_q - (front + cell_lag + block_lag + row_lag);
 }
 
-vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float progress, float surge, out float paint_mask) {
-	if (style_wave_active <= 0.005 || prev_style_has_tex <= 0.5) {
-		return sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-	}
-
-	float wp = clamp(style_wave_progress, 0.0, 1.0);
-	vec2 rel = (corridor_uv - style_wave_origin) * vec2(2.133333, 1.0);
+// Pixel-locked twin of journey_corridor_lighting.gdshader's eval_corridor_realism_aperture_sd!
+float eval_sky_realism_aperture_sd(vec2 uv, float wp, float max_front) {
+	vec2 rel = (uv - style_wave_origin) * vec2(2.133333, 1.0);
 	float r = length(rel);
-	float ang = atan(rel.y, rel.x);
-	vec2 radial_dir = rel / max(r, 0.0001);
+	float ang = (r > 0.0001) ? atan(rel.y, rel.x) : 0.0;
+	float rot_ang = ang + wp * 0.52;
+	float sector = mod(rot_ang + PI, 1.04719755) - 0.52359878;
+	float blade_u = (sector + 0.52359878) / 1.04719755;
+	float r_iris = r * mix(1.0, cos(sector), 0.74);
+	float active_env = smoothstep(0.0, 0.07, wp) * (1.0 - smoothstep(0.92, 1.0, wp));
+	float blade_step = (blade_u - 0.5) * 0.010 * active_env;
+	float front = wp * max_front;
+	return (r_iris + blade_step) - front;
+}
 
-	float max_dx = max(style_wave_origin.x, 1.0 - style_wave_origin.x) * 2.133333;
-	float max_dy = max(style_wave_origin.y, 1.0 - style_wave_origin.y);
-	float max_front = sqrt(max_dx * max_dx + max_dy * max_dy) + 0.24;
+// sample_mode: 0 = target only (unclamped), 1 = prev only (unclamped), 2 = radial wave blend (clamped).
+// Collapses all target/prev sky branches to 1 target + 1 prev call so D3D12 DXIL inlining stays compact.
+vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float progress, float surge, int sample_mode, out float paint_mask) {
+	bool wave_blend = (sample_mode == 2 && style_wave_active > 0.005 && prev_style_has_tex > 0.5);
 
-	bool target_is_ascii = style_motion_mode > 5.5;
-	bool prev_is_ascii = style_prev_motion_mode > 5.5;
-	bool target_is_maximalist = style_motion_mode > 4.5 && style_motion_mode < 5.5;
-	bool prev_is_maximalist = style_prev_motion_mode > 4.5 && style_prev_motion_mode < 5.5;
-	bool target_is_aero = style_motion_mode > 3.5 && style_motion_mode < 4.5;
-	bool prev_is_aero = style_prev_motion_mode > 3.5 && style_prev_motion_mode < 4.5;
-	bool target_is_ink = style_motion_mode > 2.5 && style_motion_mode < 3.5;
-	bool prev_is_ink = style_prev_motion_mode > 2.5 && style_prev_motion_mode < 3.5;
-	bool target_is_picasso = style_motion_mode > 1.5 && style_motion_mode < 2.5;
-	bool prev_is_picasso = style_prev_motion_mode > 1.5 && style_prev_motion_mode < 2.5;
-	bool target_is_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
-	bool prev_is_collage = style_prev_motion_mode > 0.5 && style_prev_motion_mode < 1.5;
-	bool use_ascii_wave = target_is_ascii || (style_motion_mode < 0.5 && prev_is_ascii);
-	bool use_maximalist_wave = !use_ascii_wave && (target_is_maximalist || (style_motion_mode < 0.5 && prev_is_maximalist));
-	bool use_aero_wave = !use_ascii_wave && !use_maximalist_wave && (target_is_aero || (style_motion_mode < 0.5 && prev_is_aero));
-	bool use_inkwash_wave = !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && (target_is_ink || (style_motion_mode < 0.5 && prev_is_ink));
-	bool use_picasso_wave = !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && (target_is_picasso || (style_motion_mode < 0.5 && prev_is_picasso));
-	bool use_collage_wave = !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && !use_picasso_wave && (target_is_collage || (style_motion_mode < 0.5 && prev_is_collage));
-	float wave_env = smoothstep(0.0, 0.04, wp) * (1.0 - smoothstep(0.93, 1.0, wp)) * style_wave_active;
+	float wp = 0.0;
+	vec2 rel = vec2(0.0);
+	float r = 0.0;
+	float ang = 0.0;
+	vec2 radial_dir = vec2(1.0, 0.0);
+	float max_front = 1.0;
+
+	bool target_is_realism = false;
+	bool target_is_ascii = false;
+	bool target_is_maximalist = false;
+	bool target_is_aero = false;
+	bool target_is_ink = false;
+	bool target_is_picasso = false;
+	bool target_is_collage = false;
+	bool use_realism_wave = false;
+	bool use_ascii_wave = false;
+	bool use_maximalist_wave = false;
+	bool use_aero_wave = false;
+	bool use_inkwash_wave = false;
+	bool use_picasso_wave = false;
+	bool use_collage_wave = false;
+	float wave_env = 0.0;
+
+	float sd = 0.0;
+	float target_mask = (sample_mode == 1) ? 0.0 : 1.0;
+	vec2 sample_vg_uv = vg_uv;
+	float wp_live = 0.0;
+	float frame_idx = 0.0;
+	float crest = 0.0;
+	float trailing_wake = 0.0;
+	float halo = 0.0;
 	paint_mask = 1.0;
 
-	if (use_ascii_wave) {
-		float wp_live = mix(wp, floor(wp * 24.0) / 24.0, 0.34);
-		float frame_idx = floor(t * 14.0);
-		float sd = eval_sky_ascii_compile_sd(corridor_uv, wp_live, max_front);
-		float target_mask = 1.0 - smoothstep(-0.0018, 0.0018, sd);
+	// Phase A: compute signed distance, mask, and refracted UV.
+	if (wave_blend) {
+		wp = clamp(style_wave_progress, 0.0, 1.0);
+		rel = (corridor_uv - style_wave_origin) * vec2(2.133333, 1.0);
+		r = length(rel);
+		ang = (r > 0.0001) ? atan(rel.y, rel.x) : 0.0;
+		radial_dir = (r > 0.0001) ? (rel / r) : vec2(1.0, 0.0);
 
-		vec3 col;
-		if (target_mask >= 0.998) {
-			col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-		} else if (target_mask <= 0.002) {
-			col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
+		float max_dx = max(style_wave_origin.x, 1.0 - style_wave_origin.x) * 2.133333;
+		float max_dy = max(style_wave_origin.y, 1.0 - style_wave_origin.y);
+		max_front = sqrt(max_dx * max_dx + max_dy * max_dy) + 0.24;
+
+		target_is_realism = style_motion_mode > 6.5;
+		bool prev_is_realism = style_prev_motion_mode > 6.5;
+		target_is_ascii = style_motion_mode > 5.5 && style_motion_mode < 6.5;
+		bool prev_is_ascii = style_prev_motion_mode > 5.5 && style_prev_motion_mode < 6.5;
+		target_is_maximalist = style_motion_mode > 4.5 && style_motion_mode < 5.5;
+		bool prev_is_maximalist = style_prev_motion_mode > 4.5 && style_prev_motion_mode < 5.5;
+		target_is_aero = style_motion_mode > 3.5 && style_motion_mode < 4.5;
+		bool prev_is_aero = style_prev_motion_mode > 3.5 && style_prev_motion_mode < 4.5;
+		target_is_ink = style_motion_mode > 2.5 && style_motion_mode < 3.5;
+		bool prev_is_ink = style_prev_motion_mode > 2.5 && style_prev_motion_mode < 3.5;
+		target_is_picasso = style_motion_mode > 1.5 && style_motion_mode < 2.5;
+		bool prev_is_picasso = style_prev_motion_mode > 1.5 && style_prev_motion_mode < 2.5;
+		target_is_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
+		bool prev_is_collage = style_prev_motion_mode > 0.5 && style_prev_motion_mode < 1.5;
+		bool sdf_use_prev = (style_wave_sdf_mode >= 0.5 && style_wave_sdf_mode < 1.5);
+		bool sdf_force_starry = (style_wave_sdf_mode >= 1.5);
+		use_realism_wave = !sdf_force_starry && (sdf_use_prev ? prev_is_realism : (target_is_realism || (style_motion_mode < 0.5 && prev_is_realism)));
+		use_ascii_wave = !sdf_force_starry && !use_realism_wave && (sdf_use_prev ? prev_is_ascii : (target_is_ascii || (style_motion_mode < 0.5 && prev_is_ascii)));
+		use_maximalist_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && (sdf_use_prev ? prev_is_maximalist : (target_is_maximalist || (style_motion_mode < 0.5 && prev_is_maximalist)));
+		use_aero_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && (sdf_use_prev ? prev_is_aero : (target_is_aero || (style_motion_mode < 0.5 && prev_is_aero)));
+		use_inkwash_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && (sdf_use_prev ? prev_is_ink : (target_is_ink || (style_motion_mode < 0.5 && prev_is_ink)));
+		use_picasso_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && (sdf_use_prev ? prev_is_picasso : (target_is_picasso || (style_motion_mode < 0.5 && prev_is_picasso)));
+		use_collage_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && !use_picasso_wave && (sdf_use_prev ? prev_is_collage : (target_is_collage || (style_motion_mode < 0.5 && prev_is_collage)));
+		wave_env = smoothstep(0.0, 0.04, wp) * (1.0 - smoothstep(0.93, 1.0, wp)) * style_wave_active;
+
+		if (use_realism_wave) {
+			sd = eval_sky_realism_aperture_sd(corridor_uv, wp, max_front);
+			target_mask = 1.0 - smoothstep(-0.0075, 0.0075, sd);
+			float pinch_u = sd / 0.022;
+			float lens_pinch = exp(-(pinch_u * pinch_u)) * wave_env * (0.0050 * sin(sd * 92.0));
+			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_pinch;
+		} else if (use_ascii_wave) {
+			wp_live = mix(wp, floor(wp * 24.0) / 24.0, 0.34);
+			frame_idx = floor(t * 14.0);
+			sd = eval_sky_ascii_compile_sd(corridor_uv, wp_live, max_front);
+			target_mask = 1.0 - smoothstep(-0.0018, 0.0018, sd);
+		} else if (use_maximalist_wave) {
+			sd = eval_sky_maximalist_kaleidoscope_sd(corridor_uv, wp, max_front);
+			target_mask = 1.0 - smoothstep(-0.012, 0.012, sd);
+			float refr_u = sd / 0.036;
+			float prism_bend = exp(-(refr_u * refr_u)) * wave_env * (0.0085 * sin(sd * 74.0));
+			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * prism_bend;
+		} else if (use_aero_wave) {
+			sd = eval_sky_aero_bubble_sd(corridor_uv, wp, max_front);
+			target_mask = 1.0 - smoothstep(-0.018, 0.018, sd);
+			float refr_u = sd / 0.052;
+			float lens_bend = exp(-(refr_u * refr_u)) * wave_env * (0.016 * sin(sd * 55.0));
+			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_bend;
+		} else if (use_inkwash_wave) {
+			sd = eval_sky_inkwash_bleed_sd(corridor_uv, wp, max_front);
+			target_mask = 1.0 - smoothstep(-0.020, 0.020, sd);
+		} else if (use_picasso_wave) {
+			wp_live = mix(wp, floor(wp * 11.0) / 11.0, 0.36);
+			frame_idx = floor(t * 9.0);
+			sd = eval_sky_picasso_prism_sd(corridor_uv, wp_live, max_front);
+			target_mask = 1.0 - smoothstep(-0.004, 0.004, sd);
+		} else if (use_collage_wave) {
+			wp_live = mix(wp, floor(wp * 13.0) / 13.0, 0.34);
+			frame_idx = floor(t * 7.0);
+			sd = eval_sky_collage_tear_sd(corridor_uv, wp_live, max_front);
+			target_mask = 1.0 - smoothstep(-0.0045, 0.0045, sd);
 		} else {
-			vec3 next_col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-			vec3 prev_col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
-			col = mix(prev_col, next_col, target_mask);
+			float undul = sin(ang * 5.0 + wp * 4.5) * 0.048
+			            + cos(ang * 9.0 - wp * 6.0) * 0.024;
+			float bristle_coarse = (value_noise(corridor_uv * vec2(18.0, 9.0) - radial_dir * wp * 3.2) - 0.5) * 0.085;
+			float bristle_fine = (value_noise(corridor_uv * vec2(38.0, 19.0) - radial_dir * wp * 5.4) - 0.5) * 0.036;
+			float front = wp * max_front;
+			sd = r - (front + undul + bristle_coarse + bristle_fine);
+			float feather = 0.045 + 0.025 * (1.0 - wp);
+			target_mask = 1.0 - smoothstep(-feather, feather, sd);
+			crest = exp(-sd * sd * 92.0) * wave_env;
+			trailing_wake = exp(-sd * sd * 14.0) * (1.0 - smoothstep(-0.02, 0.06, sd)) * wave_env;
+			halo = exp(-sd * sd * 24.0) * wave_env;
+			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * crest * 0.017;
 		}
+	}
 
-		if (wave_env > 0.002) {
+	// Phase B: single unified 8-style sampler call inside a wave-uniform loop (1 inlined copy total).
+	vec3 next_col = vec3(0.0);
+	vec3 prev_col = vec3(0.0);
+	int pass_begin = (sample_mode == 1) ? 1 : 0;
+	int pass_end = (sample_mode == 1 || wave_blend) ? 2 : 1;
+	for (int pass_idx = 0; pass_idx < 2; pass_idx++) {
+		if (pass_idx < pass_begin) {
+			continue;
+		}
+		if (pass_idx >= pass_end) {
+			break;
+		}
+		bool use_prev = (pass_idx == 1);
+		if ((!use_prev && target_mask <= 0.002) || (use_prev && target_mask >= 0.998)) {
+			continue;
+		}
+		float p_mask = 1.0;
+		vec3 sampled = sample_style_sky_flowing(use_prev, sample_vg_uv, t, progress, surge, p_mask);
+		if (use_prev) {
+			prev_col = sampled;
+		} else {
+			next_col = sampled;
+			paint_mask = p_mask;
+		}
+	}
+	vec3 col = (target_mask >= 0.998)
+		? next_col
+		: ((target_mask <= 0.002) ? prev_col : mix(prev_col, next_col, target_mask));
+
+	if (!wave_blend) {
+		return col;
+	}
+
+	// Phase C: frontier collar / rim / shadow overlay.
+	if (wave_env > 0.002) {
+		if (use_realism_wave) {
+			vec3 optical_white = vec3(0.94, 0.97, 0.99);
+			vec3 lens_silver = vec3(0.66, 0.73, 0.79);
+			vec3 iris_bezel = vec3(0.09, 0.11, 0.14);
+			vec3 shoulder = max(vec3(1.0) - col * 0.56, vec3(0.20));
+			float col_luma = dot(col, vec3(0.299, 0.587, 0.114));
+			vec3 cold_mono = vec3(col_luma) * vec3(0.91, 0.95, 0.99);
+
+			float rot_ang = ang + wp * 0.52;
+			float blade_seam = 1.0 - smoothstep(0.014, 0.058, abs(fract((rot_ang + PI) * (6.0 / TAU)) - 0.5));
+
+			float ca_edge = (1.0 - smoothstep(0.0, 0.022, abs(sd))) * wave_env;
+			vec3 ca_fringe = mix(vec3(0.26, 0.44, 0.56), vec3(0.56, 0.42, 0.28), smoothstep(-0.012, 0.012, sd));
+			col += ca_fringe * shoulder * ca_edge * 0.14;
+
+			if (target_is_realism) {
+				float pre_desat = smoothstep(-0.002, 0.012, sd) * (1.0 - smoothstep(0.026, 0.078, sd)) * wave_env;
+				col = mix(col, cold_mono, pre_desat * 0.86);
+
+				float bezel_u = (sd - 0.012) / 0.007;
+				float bezel_sh = exp(-(bezel_u * bezel_u)) * wave_env;
+				col = mix(col, iris_bezel, bezel_sh * 0.44);
+
+				float wake = smoothstep(-0.044, -0.012, sd) * (1.0 - smoothstep(-0.006, 0.002, sd)) * wave_env;
+				col += lens_silver * shoulder * wake * (0.14 + 0.14 * blade_seam);
+
+				float rim_u = sd / 0.0090;
+				float core_u = sd / 0.0036;
+				float flash_rim = exp(-(rim_u * rim_u)) * wave_env;
+				float flash_core = exp(-(core_u * core_u)) * wave_env;
+				col = mix(col, lens_silver, flash_rim * 0.54);
+				col = mix(col, optical_white, clamp(flash_core * (0.78 + 0.22 * blade_seam), 0.0, 0.94));
+			} else {
+				float out_desat = smoothstep(0.004, 0.018, sd) * (1.0 - smoothstep(0.028, 0.072, sd)) * wave_env;
+				col = mix(col, cold_mono, out_desat * 0.72);
+
+				float oil_crest = smoothstep(-0.068, -0.016, sd) * (1.0 - smoothstep(-0.008, 0.004, sd)) * wave_env;
+				float swirl_n = value_noise(rel * 15.0 - vec2(t * 2.8, 0.0));
+				vec3 oil_rim = mix(style_wave_glow_color, style_wave_crest_color, smoothstep(0.28, 0.74, swirl_n));
+				vec3 oil_shoulder = max(vec3(1.0) - col * 0.58, vec3(0.18));
+				col = mix(col, col + oil_rim * oil_shoulder * 0.68, oil_crest * 0.68);
+
+				float rim_u = sd / 0.0085;
+				float core_u = sd / 0.0035;
+				float flash_rim = exp(-(rim_u * rim_u)) * wave_env;
+				float flash_core = exp(-(core_u * core_u)) * wave_env;
+				col = mix(col, optical_white, clamp(flash_rim * 0.44 + flash_core * 0.72, 0.0, 0.90));
+			}
+		} else if (use_ascii_wave) {
 			vec2 cell_id = floor(corridor_uv * vec2(256.0, 80.0));
 			float cell_rnd = hash21(cell_id + vec2(frame_idx * 0.41, 7.9));
 			float spark_rnd = hash21(cell_id + vec2(frame_idx * 0.73, 23.7));
@@ -1282,32 +1497,7 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				vec3 front_col = mix(ansi_cyan, ansi_gold, step(0.55, cell_rnd));
 				col += front_col * shoulder * front_step * scan_slice * 0.74;
 			}
-		}
-
-		return clamp(col, vec3(0.0), vec3(1.0));
-	}
-
-	if (use_maximalist_wave) {
-		float sd = eval_sky_maximalist_kaleidoscope_sd(corridor_uv, wp, max_front);
-		float target_mask = 1.0 - smoothstep(-0.012, 0.012, sd);
-
-		// Gentle Tiffany leaded-crystal lens dispersion & glass refraction (pixel-locked to corridor!)
-		float refr_u = sd / 0.036;
-		float prism_bend = exp(-(refr_u * refr_u)) * wave_env * (0.0085 * sin(sd * 74.0));
-		vec2 sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * prism_bend;
-
-		vec3 col;
-		if (target_mask >= 0.998) {
-			col = sample_van_gogh_flowing_canvas(sample_vg_uv, t, progress, surge, paint_mask);
-		} else if (target_mask <= 0.002) {
-			col = sample_prev_style_sky_flowing(sample_vg_uv, t, progress, surge);
-		} else {
-			vec3 next_col = sample_van_gogh_flowing_canvas(sample_vg_uv, t, progress, surge, paint_mask);
-			vec3 prev_col = sample_prev_style_sky_flowing(sample_vg_uv, t, progress, surge);
-			col = mix(prev_col, next_col, target_mask);
-		}
-
-		if (wave_env > 0.002) {
+		} else if (use_maximalist_wave) {
 			vec3 pale_gold = vec3(1.00, 0.918, 0.627);       // #FFEAA0 slender illuminated-manuscript gold filigree
 			vec3 ivory_spark = vec3(1.00, 0.98, 0.88);
 			vec3 antique_brass = vec3(0.84, 0.67, 0.30);
@@ -1388,31 +1578,7 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				col = mix(col, pale_gold, gold_rim * 0.80);
 				col = mix(col, ivory_spark, core_glint * 0.45);
 			}
-		}
-
-		return clamp(col, vec3(0.0), vec3(1.0));
-	}
-
-	if (use_aero_wave) {
-		float sd = eval_sky_aero_bubble_sd(corridor_uv, wp, max_front);
-		float target_mask = 1.0 - smoothstep(-0.018, 0.018, sd);
-
-		float refr_u = sd / 0.052;
-		float lens_bend = exp(-(refr_u * refr_u)) * wave_env * (0.016 * sin(sd * 55.0));
-		vec2 sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_bend;
-
-		vec3 col;
-		if (target_mask >= 0.998) {
-			col = sample_van_gogh_flowing_canvas(sample_vg_uv, t, progress, surge, paint_mask);
-		} else if (target_mask <= 0.002) {
-			col = sample_prev_style_sky_flowing(sample_vg_uv, t, progress, surge);
-		} else {
-			vec3 next_col = sample_van_gogh_flowing_canvas(sample_vg_uv, t, progress, surge, paint_mask);
-			vec3 prev_col = sample_prev_style_sky_flowing(sample_vg_uv, t, progress, surge);
-			col = mix(prev_col, next_col, target_mask);
-		}
-
-		if (wave_env > 0.002) {
+		} else if (use_aero_wave) {
 			vec3 bubble_white = vec3(0.92, 0.99, 1.00);
 			vec3 irid_prism = aero_sky_iridescent(ang * 0.48 - wp * 1.45 + sd * 6.0);
 			float caustic_n = value_noise(rel * 22.0 + vec2(t * 1.1, -t * 0.75));
@@ -1448,27 +1614,7 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				float pop_rim = exp(-(mem_u * mem_u)) * wave_env;
 				col = mix(col, bubble_white, pop_rim * 0.82);
 			}
-		}
-
-		return clamp(col, vec3(0.0), vec3(1.0));
-	}
-
-	if (use_inkwash_wave) {
-		float sd = eval_sky_inkwash_bleed_sd(corridor_uv, wp, max_front);
-		float target_mask = 1.0 - smoothstep(-0.020, 0.020, sd);
-
-		vec3 col;
-		if (target_mask >= 0.998) {
-			col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-		} else if (target_mask <= 0.002) {
-			col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
-		} else {
-			vec3 next_col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-			vec3 prev_col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
-			col = mix(prev_col, next_col, target_mask);
-		}
-
-		if (wave_env > 0.002) {
+		} else if (use_inkwash_wave) {
 			vec3 sumi_ink = vec3(0.078, 0.090, 0.110);
 			vec3 feibai_ivory = vec3(0.953, 0.925, 0.867);
 			vec3 cinnabar = vec3(0.776, 0.180, 0.133);
@@ -1508,35 +1654,12 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				float ember_band = exp(-(emb_u * emb_u)) * smoothstep(0.58, 0.82, ember_n) * wave_env;
 				col = mix(col, cinnabar, ember_band * 0.76);
 			}
-		}
-
-		return clamp(col, vec3(0.0), vec3(1.0));
-	}
-
-	if (use_picasso_wave) {
-		float wp_live = mix(wp, floor(wp * 11.0) / 11.0, 0.36);
-		float frame_idx = floor(t * 9.0);
-		float sd = eval_sky_picasso_prism_sd(corridor_uv, wp_live, max_front);
-		float target_mask = 1.0 - smoothstep(-0.004, 0.004, sd);
-
-		vec3 col;
-		if (target_mask >= 0.998) {
-			col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-		} else if (target_mask <= 0.002) {
-			col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
-		} else {
-			vec3 next_col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-			vec3 prev_col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
-			col = mix(prev_col, next_col, target_mask);
-		}
-
-		if (wave_env > 0.002) {
-			bool entering_picasso = target_is_picasso;
+		} else if (use_picasso_wave) {
 			float sd_sh = eval_sky_picasso_prism_sd(corridor_uv - vec2(0.007, 0.013), wp_live, max_front);
 			vec3 ink_black = vec3(0.075, 0.082, 0.105);
 
-			if (entering_picasso) {
-				float cast_sh = step(0.0, sd) * smoothstep(0.042, -0.004, sd_sh) * wave_env;
+			if (target_is_picasso) {
+				float cast_sh = step(0.0, sd) * (1.0 - smoothstep(-0.004, 0.042, sd_sh)) * wave_env;
 				col *= 1.0 - cast_sh * 0.58;
 
 				float in_collar = smoothstep(-0.064, -0.056, sd) * (1.0 - smoothstep(-0.012, -0.006, sd)) * wave_env;
@@ -1561,38 +1684,15 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				float fracture_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd - 0.003))) * wave_env;
 				col = mix(col, ink_black, fracture_ink * 0.95);
 			}
-		}
-
-		return clamp(col, vec3(0.0), vec3(1.0));
-	}
-
-	if (use_collage_wave) {
-		float wp_live = mix(wp, floor(wp * 13.0) / 13.0, 0.34);
-		float frame_idx = floor(t * 7.0);
-		float sd = eval_sky_collage_tear_sd(corridor_uv, wp_live, max_front);
-		float target_mask = 1.0 - smoothstep(-0.0045, 0.0045, sd);
-
-		vec3 col;
-		if (target_mask >= 0.998) {
-			col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-		} else if (target_mask <= 0.002) {
-			col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
-		} else {
-			vec3 next_col = sample_van_gogh_flowing_canvas(vg_uv, t, progress, surge, paint_mask);
-			vec3 prev_col = sample_prev_style_sky_flowing(vg_uv, t, progress, surge);
-			col = mix(prev_col, next_col, target_mask);
-		}
-
-		if (wave_env > 0.002) {
-			bool entering_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
+		} else if (use_collage_wave) {
 			float sd_sh = eval_sky_collage_tear_sd(corridor_uv - vec2(0.006, 0.013), wp_live, max_front);
 			float pulp_jitter = (value_noise(corridor_uv * vec2(92.0, 46.0)) - 0.5) * 0.009;
 			float collar_jitter = (value_noise(corridor_uv * vec2(32.0, 16.0) + vec2(9.4, 3.1)) - 0.5) * 0.024;
 			float fiber_grain = (hash21(floor(corridor_uv * vec2(620.0, 290.0)) + vec2(frame_idx * 13.1, 4.7)) - 0.5) * 0.06;
 			vec3 pulp_col = vec3(0.935, 0.895, 0.785) + vec3(fiber_grain);
 
-			if (entering_collage) {
-				float cast_shadow = step(0.0, sd) * smoothstep(0.038, -0.004, sd_sh) * wave_env;
+			if (target_is_collage) {
+				float cast_shadow = step(0.0, sd) * (1.0 - smoothstep(-0.004, 0.038, sd_sh)) * wave_env;
 				col *= 1.0 - cast_shadow * 0.62;
 
 				float collar_w = 0.050 + collar_jitter;
@@ -1635,43 +1735,14 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				                  * (1.0 - smoothstep(0.008 + pulp_jitter, 0.015 + pulp_jitter, sd)) * wave_env;
 				col = mix(col, pulp_col, deckle_pulp * 0.96);
 			}
+		} else {
+			vec3 crest_shoulder = max(vec3(1.0) - col * 0.64, vec3(0.14));
+			col += (style_wave_crest_color * crest * 0.56
+			      + style_wave_glow_color * (trailing_wake * 0.22 + halo * 0.14)) * crest_shoulder;
 		}
-
-		return clamp(col, vec3(0.0), vec3(1.0));
 	}
 
-	float undul = sin(ang * 5.0 + wp * 4.5) * 0.048
-	            + cos(ang * 9.0 - wp * 6.0) * 0.024;
-	float bristle_coarse = (value_noise(corridor_uv * vec2(18.0, 9.0) - radial_dir * wp * 3.2) - 0.5) * 0.085;
-	float bristle_fine = (value_noise(corridor_uv * vec2(38.0, 19.0) - radial_dir * wp * 5.4) - 0.5) * 0.036;
-	float front = wp * max_front;
-	float sd_p = r - (front + undul + bristle_coarse + bristle_fine);
-	float feather = 0.045 + 0.025 * (1.0 - wp);
-	float target_mask_p = 1.0 - smoothstep(-feather, feather, sd_p);
-
-	float crest = exp(-sd_p * sd_p * 92.0) * wave_env;
-	float trailing_wake = exp(-sd_p * sd_p * 14.0) * smoothstep(0.06, -0.02, sd_p) * wave_env;
-	float halo = exp(-sd_p * sd_p * 24.0) * wave_env;
-	vec2 sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * crest * 0.017;
-
-	vec3 col_p;
-	if (target_mask_p >= 0.998) {
-		col_p = sample_van_gogh_flowing_canvas(sample_vg_uv, t, progress, surge, paint_mask);
-	} else if (target_mask_p <= 0.002) {
-		col_p = sample_prev_style_sky_flowing(sample_vg_uv, t, progress, surge);
-	} else {
-		vec3 next_col = sample_van_gogh_flowing_canvas(sample_vg_uv, t, progress, surge, paint_mask);
-		vec3 prev_col = sample_prev_style_sky_flowing(sample_vg_uv, t, progress, surge);
-		col_p = mix(prev_col, next_col, target_mask_p);
-	}
-
-	if (wave_env > 0.002) {
-		vec3 crest_shoulder = max(vec3(1.0) - col_p * 0.64, vec3(0.14));
-		col_p += (style_wave_crest_color * crest * 0.56
-		        + style_wave_glow_color * (trailing_wake * 0.22 + halo * 0.14)) * crest_shoulder;
-	}
-
-	return clamp(col_p, vec3(0.0), vec3(1.0));
+	return clamp(col, vec3(0.0), vec3(1.0));
 }
 
 void fragment() {
@@ -1690,14 +1761,35 @@ void fragment() {
 
 	float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
 
-	// Evaluate Van Gogh Starry Night FIRST so full-coverage stages (Stage 2 & 3) bypass ALL procedural sky ALU!
+	// Full-bleed world fast-path & progressive-opening compatibility:
+	//   - When CorridorInterior covers 100% of the frame opaquely (`style_full_world > 0.5` at progress >= 0.995,
+	//     and either idle or waving from another full world), discard early to save 100% sky ALU!
+	//   - During 0% -> 33% -> 66% -> 100% progressive opening into a full-bleed world, keep rendering the intact
+	//     procedural Act 3 sky behind the unpainted Gothic window cutouts while CorridorInterior paints over them.
+	//   - When waving between Starry Night corridor (window cutouts) and any full-bleed world, render the
+	//     corridor's starry night sky steadily behind the expanding/receding opaque world alpha frontier!
+	bool target_full_w = style_full_world > 0.5;
+	bool prev_full_w = style_prev_full_world > 0.5;
+	bool wave_on = style_wave_active > 0.005 && prev_style_has_tex > 0.5;
 	bool vg_ready = (van_gogh_active > 0.005 && van_gogh_progress > 0.002 && van_gogh_has_tex > 0.5);
+	if (vg_ready && target_full_w && van_gogh_progress >= 0.995 && (!wave_on || prev_full_w)) {
+		discard;
+	}
+
 	float vg_blend = 0.0;
 	vec3 vg_col = vec3(0.0);
-	if (vg_ready) {
-		float vg_mask = 0.0;
+	if (vg_ready && !(target_full_w && !wave_on)) {
 		vec2 vg_uv = vec2(UV.x + scroll_x * parallax_factor, UV.y);
-		vg_col = sample_sky_with_radial_wave(UV, vg_uv, t, clamp(van_gogh_progress, 0.0, 1.0), clamp(van_gogh_surge, 0.0, 1.0), vg_mask);
+		// mode 1: Exiting Starry Night corridor -> Full-bleed world (hold outgoing starry sky alive)
+		// mode 0: Exiting Full-bleed world -> Starry Night corridor (reveal live shimmering starry sky)
+		// mode 2: Standard target or radial wave blend
+		int sky_sample_mode = (target_full_w && wave_on && !prev_full_w)
+			? 1
+			: ((!target_full_w && wave_on && prev_full_w) ? 0 : 2);
+		float vg_mask = 0.0;
+		vg_col = sample_sky_with_radial_wave(
+			UV, vg_uv, t, clamp(van_gogh_progress, 0.0, 1.0), clamp(van_gogh_surge, 0.0, 1.0), sky_sample_mode, vg_mask
+		);
 		vg_blend = clamp(vg_mask * van_gogh_active, 0.0, 1.0);
 	}
 
@@ -1751,7 +1843,7 @@ void fragment() {
 			vec3 shoulder = max(vec3(1.0) - col * 0.42, vec3(0.25));
 			col += halo_col * (sun_inner_corona + sun_outer_glow + sun_ring) * shoulder * sun_visibility * celestial_cycle_active;
 			if (sr < 0.13) {
-				float sun_disc = smoothstep(0.118, 0.088, sr);
+				float sun_disc = (1.0 - smoothstep(0.088, 0.118, sr));
 				float limb_t = smoothstep(0.025, 0.105, sr);
 				vec3 disc_col = mix(disc_core, disc_limb, limb_t * 0.65);
 				col = mix(col, disc_col, sun_disc * sun_visibility * celestial_cycle_active * 0.96);
@@ -1768,7 +1860,7 @@ void fragment() {
 
 			// Sculpted painterly lunar maria strictly inside the Moon disc radius (mr < 0.108)!
 			if (mr < 0.108) {
-				float moon_disc = smoothstep(0.096, 0.078, mr);
+				float moon_disc = (1.0 - smoothstep(0.078, 0.096, mr));
 				float maria_large = fbm3(md * 14.5 + vec2(3.1, 1.7));
 				float maria_fine = value_noise(md * 32.0 + vec2(8.4, 2.9));
 				float maria_mask = smoothstep(0.34, 0.66, maria_large * 0.78 + maria_fine * 0.22);
@@ -1790,10 +1882,10 @@ void fragment() {
 		vec2 sd = (body_uv - eclipse_sun_pos) * sky_aspect;
 		float sr = length(sd);
 
-		float sun_disc = smoothstep(0.148, 0.138, sr);
+		float sun_disc = (1.0 - smoothstep(0.138, 0.148, sr));
 		vec2 occ_off = vec2((1.0 - ep) * 0.29, (1.0 - ep) * -0.05);
 		float mr = length(sd - occ_off);
-		float occ = smoothstep(0.142, 0.118, mr);
+		float occ = (1.0 - smoothstep(0.118, 0.142, mr));
 		float lit_crescent = sun_disc * (1.0 - occ);
 
 		float crimson_shift = smoothstep(0.25, 0.85, ep);
@@ -1812,15 +1904,15 @@ void fragment() {
 		col = mix(col, shadow_core, occ_inside * solar_eclipse_active * 0.98);
 		col = mix(col, disc_col, lit_crescent * solar_eclipse_active * 0.98);
 
-		float bite_rim = sun_disc * smoothstep(0.155, 0.132, mr) * (1.0 - smoothstep(0.132, 0.112, mr));
+		float bite_rim = sun_disc * (1.0 - smoothstep(0.132, 0.155, mr)) * smoothstep(0.112, 0.132, mr);
 		col += vec3(1.00, 0.56, 0.18) * bite_rim * (1.0 - totality * 0.6) * smoothstep(0.05, 0.30, ep) * 0.48 * solar_eclipse_active;
 
 		if (totality > 0.005) {
 			float ring = exp(-abs(sr - 0.144) * 34.0);
-			float ang = atan(sd.y, sd.x);
+			float ang = safe_atan(sd.y, sd.x);
 			float ray_wave = 0.5 + 0.5 * sin(ang * 6.0 + t * 0.85);
 			float ray_wave2 = 0.5 + 0.5 * sin(ang * 6.0 - t * 0.45 + 1.2);
-			float rays = pow(mix(ray_wave, ray_wave2, 0.45), 2.4) * exp(-max(sr - 0.142, 0.0) * 6.8) * smoothstep(0.118, 0.148, sr);
+			float rays = pow(max(mix(ray_wave, ray_wave2, 0.45), 0.0), 2.4) * exp(-max(sr - 0.142, 0.0) * 6.8) * smoothstep(0.118, 0.148, sr);
 			float outer_corona = exp(-max(sr - 0.144, 0.0) * 4.2) * smoothstep(0.125, 0.150, sr);
 
 			vec3 ring_col = vec3(1.00, 0.82, 0.34);
@@ -1830,7 +1922,7 @@ void fragment() {
 				+ mix(flare_col, ring_col, 0.35) * outer_corona * 0.44;
 			col += corona_acc * totality * solar_eclipse_active;
 
-			float black_core = smoothstep(0.138, 0.124, sr);
+			float black_core = (1.0 - smoothstep(0.124, 0.138, sr));
 			col = mix(col, vec3(0.012, 0.010, 0.024), black_core * totality * solar_eclipse_active);
 		}
 	}

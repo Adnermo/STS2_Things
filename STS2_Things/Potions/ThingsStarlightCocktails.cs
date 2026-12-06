@@ -128,7 +128,9 @@ public abstract class ThingsStarlightCocktailBase : ThingsPotionModel
         get
         {
             List<IHoverTip> tips = [];
-            if (BaseSpirit == CocktailBase.TideGin)
+            if (BaseSpirit == CocktailBase.SunRum)
+                tips.Add(HoverTipFactory.ForEnergy(this));
+            else if (BaseSpirit == CocktailBase.TideGin)
                 tips.Add(HoverTipFactory.Static(StaticHoverTip.Block));
 
             switch (Garnish)

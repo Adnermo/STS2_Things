@@ -14,11 +14,11 @@ namespace STS2_Things.Cards;
 /// <summary>
 /// 杂票 (Scrap Ticket) — 1-cost Exhaustible Status card stuffed into the player's hand
 /// by <see cref="Monsters.ThingsTicketInspector"/> when fare-evasion combat breaks out.
-/// If left unplayed in hand at the end of the turn, deducts 30 Gold (clamped to current Gold).
+/// If left unplayed in hand at the end of the turn, deducts 20 Gold (clamped to current Gold).
 /// </summary>
 public sealed class ThingsScrapTicket : ThingsCardModel
 {
-    public const int GoldPenalty = 30;
+    public const int GoldPenalty = 20;
 
     public ThingsScrapTicket()
         : base(1, CardType.Status, CardRarity.Status, TargetType.None)

@@ -25,12 +25,12 @@ public sealed class ThingsRockSnail : DepthsSnail
     }
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
     private int OpeningCrawls => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 1, 2);
-    public int CrawlsRemaining => Creature.GetPower<ThingsRockCrawlStatePower>()?.Remaining ?? OpeningCrawls;
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 31, 24);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 35, 27);
+    public int CrawlsRemaining => TryGetCreature()?.GetPower<ThingsRockCrawlStatePower>()?.Remaining ?? OpeningCrawls;
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 32, 28);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 36, 32);
     private int OpeningShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 5);
     private int CrawlShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 5, 3);
-    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 32, 25);
+    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 28, 26);
 
     public override async Task BeforeCombatStart()
     {

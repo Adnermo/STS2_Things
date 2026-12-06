@@ -21,7 +21,9 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Compatibility;
 using STS2_Things.Monsters;
+using STS2_Things.Platform;
 using STS2_Things.Visuals;
 
 namespace STS2_Things.Features.JourneyProps;
@@ -259,6 +261,9 @@ public sealed class ThingsJourneyPropCombatSession
         ThingsPropInstance? activeProp = ActiveParallelCarProp;
         if (activeProp != null && !activeProp.IsBroken && activeProp.ShadowCreature.IsAlive)
         {
+            if (ThingsCombatPropMonster.IsPeacefulTicketInspection(CombatState))
+                return;
+
             if (activeProp.BoundCreatureNode != null &&
                 activeProp.BoundCreatureNode.TryGetTarget(out NCreature? creatureNode) &&
                 GodotObject.IsInstanceValid(creatureNode))
@@ -617,7 +622,7 @@ public static class ThingsJourneyPropRegistry
     /// </summary>
     public static ThingsJourneyPropCombatSession? EnsureSessionForCombatSetup(CombatState? combatState)
     {
-        if (combatState == null)
+        if (combatState == null || !STS2_Things.Config.ThingsModConfig.JourneyCombatPropsEnabled)
             return null;
 
         if (Sessions.TryGetValue(combatState, out ThingsJourneyPropCombatSession? existing))
@@ -899,7 +904,7 @@ public static class ThingsJourneyPropRegistry
             layer.Contains("_bg_00_c", StringComparison.Ordinal) &&
             (normalized.Contains("things_ticket_inspector_encounter", StringComparison.Ordinal) ||
              normalized.Contains("things_dining_car_waiter_encounter", StringComparison.Ordinal) ||
-             normalized.Contains("things_brake_fiend_encounter", StringComparison.Ordinal)))
+             normalized.Contains("things_teapot_crab_seagull_encounter", StringComparison.Ordinal)))
         {
             sceneKind = JourneyPropSceneKind.TrainParallelForest;
             return true;
@@ -907,6 +912,7 @@ public static class ThingsJourneyPropRegistry
 
         if (normalized.Contains("things_ticket_inspector_encounter", StringComparison.Ordinal) ||
             normalized.Contains("things_dining_car_waiter_encounter", StringComparison.Ordinal) ||
+            normalized.Contains("things_teapot_crab_seagull_encounter", StringComparison.Ordinal) ||
             normalized.Contains("things_brake_fiend_encounter", StringComparison.Ordinal) ||
             normalized.Contains("journey_train_intact", StringComparison.Ordinal) ||
             normalized.Contains("journey_train_snow_forest_intact", StringComparison.Ordinal))
@@ -915,7 +921,8 @@ public static class ThingsJourneyPropRegistry
             return true;
         }
 
-        if (normalized.Contains("journey_train_ruined", StringComparison.Ordinal) ||
+        if (normalized.Contains("things_corsair_galleon_encounter", StringComparison.Ordinal) ||
+            normalized.Contains("journey_train_ruined", StringComparison.Ordinal) ||
             normalized.Contains("journey_train_snow_forest_ruined", StringComparison.Ordinal))
         {
             sceneKind = JourneyPropSceneKind.TrainRuined;
@@ -990,7 +997,7 @@ public static class ThingsJourneyPropRegistry
                 : RollPropSpecs(sceneKind, sessionSeed));
 
         var rng = new Rng(MixHash(sessionSeed, 0x51A7BEEFu));
-        int playerCount = Math.Max(1, combatState.Players.Count);
+        int playerCount = Math.Max(1, MultiplayerCompat.GetEffectivePlayerCount(combatState));
         for (int i = 0; i < chosenSpecs.Count; i++)
         {
             ThingsJourneyPropSpec spec = chosenSpecs[i];
@@ -1078,6 +1085,9 @@ public static class ThingsJourneyPropRegistry
 
     public static void HandlePropDamaged(Creature propCreature, int unblockedDamage)
     {
+        if (ExternalCombatSimulationGuard.IsActive(propCreature))
+            return;
+
         if (TryGetProp(propCreature, out ThingsJourneyPropCombatSession? session, out ThingsPropInstance? prop) &&
             session != null && prop != null)
         {
@@ -1087,6 +1097,9 @@ public static class ThingsJourneyPropRegistry
 
     public static void HandlePropBroken(Creature propCreature, Creature? dealer)
     {
+        if (ExternalCombatSimulationGuard.IsActive(propCreature) || ExternalCombatSimulationGuard.IsActive(dealer))
+            return;
+
         if (TryGetProp(propCreature, out ThingsJourneyPropCombatSession? session, out ThingsPropInstance? prop) &&
             session != null && prop != null)
         {

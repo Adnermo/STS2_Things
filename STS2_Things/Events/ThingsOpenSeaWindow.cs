@@ -87,7 +87,14 @@ public sealed class ThingsOpenSeaWindow : ThingsEventModel
             ? new EventOption(this, HoldCornersAsync, InitialOptionKey("HOLD_CORNERS"))
             : new EventOption(this, null, InitialOptionKey("HOLD_CORNERS_LOCKED"));
 
-        return [windOption, holdOption];
+        List<EventOption> options = [windOption, holdOption];
+        // Zero-softlock fallback when both options are locked (e.g. a co-op peer with no transformable non-Basic or removable cards).
+        if (nonBasicTransformableCount == 0 && !hasRemovable)
+        {
+            options.Add(new EventOption(this, LeaveAsync, InitialOptionKey("LEAVE")));
+        }
+
+        return options;
     }
 
     private bool BeginSettlement()
@@ -181,6 +188,15 @@ public sealed class ThingsOpenSeaWindow : ThingsEventModel
 
         await CardPileCmd.RemoveFromDeck([selected]);
         Finish("HOLD_CORNERS.description");
+    }
+
+    private Task LeaveAsync()
+    {
+        if (IsFinished || _settling)
+            return Task.CompletedTask;
+        _settling = true;
+        Finish("LEAVE.description");
+        return Task.CompletedTask;
     }
 
     private void Finish(string pageSuffix)

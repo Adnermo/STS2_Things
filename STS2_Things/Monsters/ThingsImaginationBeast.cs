@@ -21,10 +21,14 @@ using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Audio;
 using STS2_Things.Cards;
 using STS2_Things.Compatibility;
+using STS2_Things.Config;
 using STS2_Things.Hooks;
 using STS2_Things.Monsters.ImaginationForms;
 using STS2_Things.Platform;
@@ -71,6 +75,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     public const string ImpastoTideMoveId = "IMPASTO_TIDE_MOVE";
     public const string ManicDraftMoveId = "MANIC_DRAFT_MOVE";
 
+    public const string OpeningSelectRouterId = "IMAGINATION_OPENING_SELECT_ROUTER";
     public const string OpeningCompleteRouterId = "IMAGINATION_OPENING_COMPLETE_ROUTER";
     public const string FormSwitchRouterId = "IMAGINATION_FORM_SWITCH_ROUTER";
 
@@ -107,6 +112,12 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     private ImaginationFormRotationBag _formBag = new();
     private int _formSwitchCount;
     private bool _switchedDuringCurrentCycle;
+    private bool _openingEnteredForm;
+    private string? _forcedOpeningFormIdForTest;
+    private bool _realismTriggered;
+    private bool _pendingRealismSwitch;
+    private List<string> _visitedFormIds = new();
+    private bool _deathFlashbackStarted;
 
     public ImaginationBeastPhase Phase => _phase;
     public string OpeningFormId => _openingFormId;
@@ -115,6 +126,30 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     public IReadOnlyList<IImaginationBeastForm> RegisteredForms => _registeredForms;
     public int FormSwitchCount => _formSwitchCount;
     public IReadOnlyList<string> RemainingFormBag => _formBag.RemainingBag;
+    public IReadOnlyList<string> VisitedFormHistory => _visitedFormIds;
+    public bool HasTriggeredRealism => _realismTriggered;
+    public bool HasPendingRealismSwitch => _pendingRealismSwitch;
+
+    private void RecordVisitedForm(string? formId)
+    {
+        if (string.IsNullOrWhiteSpace(formId))
+            return;
+
+        string normalized = formId.Trim();
+        if (_visitedFormIds.Count > 0 &&
+            string.Equals(_visitedFormIds[^1], normalized, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _visitedFormIds.Add(normalized);
+    }
+
+    internal void MarkRealismTriggered()
+    {
+        _realismTriggered = true;
+        _pendingRealismSwitch = false;
+    }
 
     public bool IsStyleNameActive
     {
@@ -124,7 +159,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                 return false;
             if (_phase == ImaginationBeastPhase.FormCycle || _formSwitchCount > 0)
                 return true;
-            ThingsFlowingScribblesPower? scribbles = Creature?.GetPower<ThingsFlowingScribblesPower>();
+            ThingsFlowingScribblesPower? scribbles = TryGetCreature()?.GetPower<ThingsFlowingScribblesPower>();
             return scribbles != null && scribbles.PaintStage >= 1;
         }
     }
@@ -153,49 +188,69 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     protected override string AttackSfx => BrushSweepSfx;
     protected override string CastSfx => RewriteCastSfx;
     public override string HurtSfx => "event:/sfx/enemy/enemy_attacks/owl_magistrate/owl_magistrate_hurt_flying";
-    public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_die";
+    public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/obscura/obscura_buff";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Magic;
+    public override bool CanChangeScale => false;
+    public override bool ShouldFadeAfterDeath => false;
+    public override bool ShouldDisappearFromDoom => false;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 640, 600) + (IsDread() ? 35 : 0);
+        AscensionLevel.ToughEnemies, 550, 515) + (IsDread() ? 25 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     internal int BrushSweepDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 26, 22) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 19, 16) + (IsDread() ? 2 : 0);
 
     internal int RewriteBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 28, 24) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
     internal int RewriteStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 3, 2);
+        AscensionLevel.DeadlyEnemies, 2, 1);
 
     internal int HeavyScribbleCount => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     internal int StarTailSlamDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 14) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 12, 11) + (IsDread() ? 1 : 0);
 
     internal int StarryDelugeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 39, 34) + (IsDread() ? 4 : 0);
+        AscensionLevel.DeadlyEnemies, 29, 25) + (IsDread() ? 3 : 0);
 
     internal int ImpastoTideDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
 
     internal int ImpastoTideBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 22, 18) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 22, 18) + (IsDread() ? 3 : 0);
 
     internal int ManicDraftBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 28, 24) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
-    internal int ManicDraftStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 2) + (IsDread() ? 1 : 0);
+    internal int ManicDraftStrength => 1 + (IsDread() ? 1 : 0);
+
+    internal const string DoodleShaderPath = "res://shaders/monsters/imagination_beast_doodle.gdshader";
+    internal const string DoodleLowPerfShaderPath = "res://shaders/monsters/imagination_beast_doodle_lowperf.gdshader";
+
+    internal static bool SyncDoodleMaterialVariant(ShaderMaterial? mat) =>
+        ThingsPerfProfile.SyncMaterialShaderVariant(mat, DoodleShaderPath, DoodleLowPerfShaderPath);
+
+    internal static void SyncCreatureDoodleShader(NCreature? creatureNode)
+    {
+        if (creatureNode == null || !GodotObject.IsInstanceValid(creatureNode))
+            return;
+
+        if (creatureNode.Visuals?.SpineBody?.GetNormalMaterial() is ShaderMaterial mat &&
+            GodotObject.IsInstanceValid(mat))
+        {
+            SyncDoodleMaterialVariant(mat);
+        }
+    }
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
-        "res://shaders/monsters/imagination_beast_doodle.gdshader",
+        ThingsPerfProfile.IsLowPerfEnabled ? DoodleLowPerfShaderPath : DoodleShaderPath,
         "res://materials/monsters/imagination_beast_doodle.tres",
-        "res://shaders/vfx/ascii_crt_screen_postfx.gdshader",
+        ..(ThingsPerfProfile.IsLowPerfEnabled ? Array.Empty<string>() : ["res://shaders/vfx/ascii_crt_screen_postfx.gdshader"]),
         "res://images/vfx/imagination_beast/ascii/ascii_glyph_ramp.png",
         ModelDb.Power<ThingsFlowingScribblesPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
@@ -211,7 +266,6 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         "res://images/vfx/ui/card/scribbled/scribbled_crescent.png",
     ])
     .Concat(_registeredForms.SelectMany(static form => form.GetAssetPaths()))
-    .Concat(SfxHooks.GetMonsterSoundAssetPaths("gravetide_slug"))
     .Distinct();
 
     protected override void DeepCloneFields()
@@ -222,6 +276,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _moveSetsByFormId = new Dictionary<string, ImaginationFormMoveSet>(_moveSetsByFormId, StringComparer.Ordinal);
         _orderedFormIds = _orderedFormIds.ToArray();
         _formBag = _formBag.Clone();
+        _visitedFormIds = new List<string>(_visitedFormIds);
+        _deathFlashbackStarted = false;
         FormSwitched = null;
     }
 
@@ -238,6 +294,12 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _formBag = new ImaginationFormRotationBag();
         _formSwitchCount = 0;
         _switchedDuringCurrentCycle = false;
+        _openingEnteredForm = false;
+        _forcedOpeningFormIdForTest = null;
+        _realismTriggered = false;
+        _pendingRealismSwitch = false;
+        _visitedFormIds = new List<string>();
+        _deathFlashbackStarted = false;
         FormSwitched = null;
     }
 
@@ -297,11 +359,23 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             return Task.CompletedTask;
         }
 
+        if (!_realismTriggered &&
+            !_pendingRealismSwitch &&
+            Creature.CurrentHp <= Creature.MaxHp / 2 &&
+            _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
+        {
+            _pendingRealismSwitch = true;
+        }
+
         NCreature? bossNode = ResolveSelfCreatureNode();
-        if (bossNode != null)
+        if (bossNode != null && GodotObject.IsInstanceValid(bossNode) && bossNode.IsInsideTree())
         {
             float mode = ActiveForm.CorridorStyle.MotionMode;
-            if (ImaginationCorridorStyleSpec.IsAsciiMotionMode(mode))
+            if (ImaginationCorridorStyleSpec.IsRealismMotionMode(mode))
+            {
+                NRealismBeastTheatreProps.PlayRealismHurtVfx(Creature);
+            }
+            else if (ImaginationCorridorStyleSpec.IsAsciiMotionMode(mode))
             {
                 NAsciiBeastTheatreProps.EnsureAttached(Creature);
                 NAsciiBeastTheatreProps.Find(Creature)?.PlayHurtGlitchShatterVfx();
@@ -334,6 +408,154 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         }
 
         return Task.CompletedTask;
+    }
+
+    public override async Task AfterSideTurnStart(
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        await base.AfterSideTurnStart(side, participants, combatState);
+
+        if (side == CombatSide.Player &&
+            _pendingRealismSwitch &&
+            !_realismTriggered &&
+            Creature != null &&
+            Creature.IsAlive &&
+            !CombatManager.Instance.IsOverOrEnding &&
+            !ExternalCombatSimulationGuard.IsActive(Creature) &&
+            _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
+        {
+            _pendingRealismSwitch = false;
+            _realismTriggered = true;
+            await SwitchToFormAsync(
+                RealismImaginationForm.RealismFormId,
+                triggerRadialWave: true,
+                forceImmediateMove: true);
+        }
+    }
+
+    public static NCreature? ResolveCreatureNodeIncludingDying(Creature? creature)
+    {
+        if (creature == null)
+            return null;
+
+        NCreature? active = Sts2VersionSeam.GetCreatureNode(creature);
+        if (active != null && GodotObject.IsInstanceValid(active))
+            return active;
+
+        NCombatRoom? room = NCombatRoom.Instance;
+        if (room == null || !GodotObject.IsInstanceValid(room))
+            return null;
+
+        return room.RemovingCreatureNodes.FirstOrDefault(
+            n => GodotObject.IsInstanceValid(n) && n.Entity == creature);
+    }
+
+    public bool WillPlayDeathFlashback(bool wasRemovalPrevented)
+    {
+        if (wasRemovalPrevented)
+            return false;
+
+        if (_deathFlashbackStarted)
+            return true;
+
+        if (NonInteractiveMode.IsActive)
+            return false;
+
+        FastModeType fastMode = SaveManager.Instance?.PrefsSave?.FastMode ?? FastModeType.Normal;
+        if (fastMode == FastModeType.Instant)
+            return false;
+
+        return ResolveCreatureNodeIncludingDying(Creature) != null;
+    }
+
+    protected override async Task OnCreatureDeathAsync(
+        PlayerChoiceContext choiceContext,
+        Creature creature,
+        CardModel? source,
+        bool wasRemovalPrevented,
+        float deathAnimLength)
+    {
+        if (creature != Creature || wasRemovalPrevented)
+            return;
+
+        if (_deathFlashbackStarted)
+            return;
+
+        if (!WillPlayDeathFlashback(wasRemovalPrevented))
+        {
+            ImaginationBeastBossMusicController.TriggerDeathFinale(fastMode: false, instantMode: true);
+            return;
+        }
+
+        NCreature? nCreature = ResolveCreatureNodeIncludingDying(Creature);
+        if (nCreature == null || !GodotObject.IsInstanceValid(nCreature))
+        {
+            ImaginationBeastBossMusicController.TriggerDeathFinale(fastMode: false, instantMode: true);
+            return;
+        }
+
+        _deathFlashbackStarted = true;
+
+        NJourneyCorridorBackground? bg = NCombatRoom.Instance?.Background as NJourneyCorridorBackground;
+        if (bg != null && !GodotObject.IsInstanceValid(bg))
+            bg = null;
+
+        Node? vfxParent = NCombatRoom.Instance?.CombatVfxContainer;
+        if (vfxParent != null && !GodotObject.IsInstanceValid(vfxParent))
+            vfxParent = null;
+
+        bool isFast = (SaveManager.Instance?.PrefsSave?.FastMode ?? FastModeType.Normal) == FastModeType.Fast;
+        ImaginationBeastBossMusicController.TriggerDeathFinale(fastMode: isFast, instantMode: false);
+        NImaginationDeathController controller = NImaginationDeathController.Start(
+            nCreature,
+            bg,
+            vfxParent,
+            ActiveFormId,
+            _visitedFormIds,
+            fastMode: isFast,
+            deterministicMode: false);
+
+        bool wasCancelled = false;
+        try
+        {
+            await controller.CompletionTask.WaitAsync(nCreature.DeathAnimCancelToken.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            wasCancelled = true;
+        }
+        catch (ObjectDisposedException)
+        {
+            wasCancelled = true;
+        }
+        finally
+        {
+            if (GodotObject.IsInstanceValid(controller))
+            {
+                controller.FinishAndCleanup(snapBackgroundToCalm: wasCancelled);
+            }
+            else if (bg != null && GodotObject.IsInstanceValid(bg))
+            {
+                // Fallback only if the controller was freed before FinishAndCleanup could reset bg.
+                bg.SetActorShadowAlphaOverride(Creature, null);
+                bg.SetDeathFlashbackCrtCap(null);
+                bg.SetMoodWeights(
+                    new Vector3(1.0f, 0.0f, 0.0f),
+                    JourneySkyMood.Daylight,
+                    instant: wasCancelled,
+                    fadeSeconds: 0.25f,
+                    apply: false);
+                bg.SetImaginationStyleProgress(
+                    ImaginationCorridorStyleSpec.StarryNight,
+                    active: false,
+                    progress: 0f,
+                    surge: 0f,
+                    instant: wasCancelled,
+                    fadeSeconds: 0.25f);
+            }
+        }
     }
 
     private NCreature? ResolveSelfCreatureNode()
@@ -392,11 +614,20 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
 
         if (!_corridorInitialized && scribbles != null)
         {
+            SyncCreatureDoodleShader(ResolveSelfCreatureNode());
             IImaginationBeastForm openingForm = ResolveForm(_openingFormId);
+            RecordVisitedForm(openingForm.FormId);
             scribbles.SetOpeningFormStyle(openingForm.FormId, openingForm.CorridorStyle);
             scribbles.SetPaintStage(0, surge: 0f, instant: true, fadeSeconds: 0f);
-            if (NCombatRoom.Instance?.Background is NJourneyCorridorBackground)
+            if (NCombatRoom.Instance?.Background is NJourneyCorridorBackground corridorBg &&
+                GodotObject.IsInstanceValid(corridorBg))
             {
+                if (!NonInteractiveMode.IsActive)
+                {
+                    corridorBg.PrewarmAllImaginationStyleTextures();
+                    NImaginationDeathVfx.PrewarmTextures();
+                }
+
                 _corridorInitialized = true;
             }
         }
@@ -407,7 +638,9 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     /// mutable <see cref="ThingsImaginationBeast"/> combat instance without mutating canonical
     /// <see cref="ModelDb"/> prototypes or static globals.
     /// </summary>
-    public void ConfigureFormsForTest(IReadOnlyList<IImaginationBeastForm> forms)
+    public void ConfigureFormsForTest(
+        IReadOnlyList<IImaginationBeastForm> forms,
+        string? forcedOpeningFormId = null)
     {
         AssertMutable();
         if (forms == null || forms.Count == 0)
@@ -424,8 +657,13 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                 throw new ArgumentException($"Duplicate FormId '{form.FormId}'.", nameof(forms));
         }
 
+        if (!string.IsNullOrWhiteSpace(forcedOpeningFormId) && !seenIds.Contains(forcedOpeningFormId))
+            throw new ArgumentException($"Forced opening form '{forcedOpeningFormId}' is not registered.", nameof(forcedOpeningFormId));
+
         _registeredForms = forms.ToArray();
+        _forcedOpeningFormIdForTest = string.IsNullOrWhiteSpace(forcedOpeningFormId) ? null : forcedOpeningFormId;
         _corridorInitialized = false;
+        _openingEnteredForm = false;
         ResetStateMachine();
         SetUpForCombat();
 
@@ -448,14 +686,19 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             ? _registeredForms
             : ImaginationBeastFormCatalog.CreateDefaultForms();
 
-        IImaginationBeastForm openingForm = forms.FirstOrDefault(static f => f.IsOpeningForm) ?? forms[0];
+        IImaginationBeastForm? explicitOpeningForm = !string.IsNullOrWhiteSpace(_forcedOpeningFormIdForTest)
+            ? forms.FirstOrDefault(f => string.Equals(f.FormId, _forcedOpeningFormIdForTest, StringComparison.Ordinal))
+            : forms.FirstOrDefault(f => f.IsOpeningForm);
+        IImaginationBeastForm defaultOpeningForm = explicitOpeningForm ?? forms[0];
         var formsById = new Dictionary<string, IImaginationBeastForm>(forms.Count, StringComparer.Ordinal);
         var moveSetsByFormId = new Dictionary<string, ImaginationFormMoveSet>(forms.Count, StringComparer.Ordinal);
         var orderedFormIds = new string[forms.Count];
         var allStates = new List<MonsterState>();
 
+        var openingSelectRouter = new ImaginationFormRouterState(OpeningSelectRouterId, ResolveOpeningFormMove);
         var openingCompleteRouter = new ImaginationFormRouterState(OpeningCompleteRouterId, ResolveAfterOpeningMove);
         var formSwitchRouter = new ImaginationFormRouterState(FormSwitchRouterId, ResolveAfterFormCycleMove);
+        bool anyOpeningMoves = false;
 
         for (int f = 0; f < forms.Count; f++)
         {
@@ -466,10 +709,10 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             ImaginationFormMoveSet moveSet = form.BuildMoveSet(this);
             moveSetsByFormId.Add(form.FormId, moveSet);
 
-            // Wire optional opening sequence (only used by the opening form at combat start).
-            if (string.Equals(form.FormId, openingForm.FormId, StringComparison.Ordinal) &&
-                moveSet.OpeningMoves.Count > 0)
+            // Wire optional opening sequence for ANY form that provides one (e.g. StarryNight's gentle T1–T3 ramp).
+            if (moveSet.OpeningMoves.Count > 0)
             {
+                anyOpeningMoves = true;
                 for (int i = 0; i < moveSet.OpeningMoves.Count; i++)
                 {
                     MoveState move = moveSet.OpeningMoves[i];
@@ -491,9 +734,12 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             }
         }
 
-        ImaginationFormMoveSet openingMoveSet = moveSetsByFormId[openingForm.FormId];
-        bool hasOpeningSequence = openingMoveSet.OpeningMoves.Count > 0;
-        if (hasOpeningSequence)
+        // Use fixed canonical opening whenever a form declares IsOpeningForm (StarryNight 3-turn corridor paint-over)
+        // or a test pins forcedOpeningFormId; after T3, FormSwitchRouter rotates directly via non-repeating GrabBag!
+        bool useRandomOpeningRouter = explicitOpeningForm == null && forms.Count > 1;
+        if (useRandomOpeningRouter)
+            allStates.Add(openingSelectRouter);
+        if (anyOpeningMoves)
             allStates.Add(openingCompleteRouter);
         allStates.Add(formSwitchRouter);
 
@@ -503,19 +749,147 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             _formsById = formsById;
             _moveSetsByFormId = moveSetsByFormId;
             _orderedFormIds = orderedFormIds;
-            _openingFormId = openingForm.FormId;
-            _phase = hasOpeningSequence
-                ? ImaginationBeastPhase.OpeningPaintOver
-                : ImaginationBeastPhase.FormCycle;
+            _openingFormId = defaultOpeningForm.FormId;
+            _phase = ImaginationBeastPhase.OpeningPaintOver;
             _formBag.Reset(_openingFormId, _orderedFormIds);
             _formSwitchCount = 0;
             _switchedDuringCurrentCycle = false;
+            _openingEnteredForm = false;
+            _realismTriggered = false;
+            _pendingRealismSwitch = false;
+            _visitedFormIds.Clear();
+            _deathFlashbackStarted = false;
+            RecordVisitedForm(_openingFormId);
         }
 
-        MonsterState initialState = hasOpeningSequence
-            ? openingMoveSet.OpeningMoves[0]
-            : openingMoveSet.FirstCycleMove;
+        ImaginationFormMoveSet defaultMoveSet = moveSetsByFormId[defaultOpeningForm.FormId];
+        MonsterState initialState = useRandomOpeningRouter
+            ? openingSelectRouter
+            : (defaultMoveSet.OpeningMoves.Count > 0 ? defaultMoveSet.OpeningMoves[0] : defaultMoveSet.FirstCycleMove);
         return new MonsterMoveStateMachine(allStates, initialState);
+    }
+
+    /// <summary>
+    /// Uniformly &amp; deterministically picks the combat's opening form from ALL registered eligible forms
+    /// using the synchronized combat RNG (<c>RunRng.MonsterAi</c>) — Van Gogh is treated identically to all
+    /// other art styles and never forced as the sole opening or transit hub.
+    /// Removes the drawn opening form from Round 1's shuffle bag so all 7 forms appear once before repeating.
+    /// </summary>
+    private string ResolveOpeningFormMove(Creature owner, Rng rng)
+    {
+        if (!IsMutable || _orderedFormIds.Length == 0)
+        {
+            IReadOnlyList<IImaginationBeastForm> protoForms = _registeredForms.Count > 0
+                ? _registeredForms
+                : ImaginationBeastFormCatalog.CreateDefaultForms();
+            ImaginationFormMoveSet protoSet = protoForms[0].BuildMoveSet(this);
+            return protoSet.OpeningMoves.Count > 0 ? protoSet.OpeningMoves[0].Id : protoSet.FirstCycleMove.Id;
+        }
+
+        string chosenId;
+        if (!string.IsNullOrWhiteSpace(_forcedOpeningFormIdForTest) &&
+            _formsById.ContainsKey(_forcedOpeningFormIdForTest))
+        {
+            chosenId = _forcedOpeningFormIdForTest;
+        }
+        else
+        {
+            var eligible = new List<string>(_orderedFormIds.Length);
+            for (int i = 0; i < _orderedFormIds.Length; i++)
+            {
+                string id = _orderedFormIds[i];
+                if (ResolveForm(id).CanEnterForm(this))
+                    eligible.Add(id);
+            }
+
+            if (eligible.Count == 0)
+                chosenId = _orderedFormIds[0];
+            else if (eligible.Count == 1 || rng == null)
+                chosenId = eligible[0];
+            else
+                chosenId = eligible[rng.NextInt(eligible.Count)];
+        }
+
+        IImaginationBeastForm chosenForm = ResolveForm(chosenId);
+        _openingFormId = chosenForm.FormId;
+        _phase = ImaginationBeastPhase.OpeningPaintOver;
+        _openingEnteredForm = false;
+        _switchedDuringCurrentCycle = false;
+        _formSwitchCount = 0;
+        _realismTriggered = false;
+        _pendingRealismSwitch = false;
+        _formBag.Reset(_openingFormId, _orderedFormIds);
+        _visitedFormIds.Clear();
+        RecordVisitedForm(chosenForm.FormId);
+
+        ThingsFlowingScribblesPower? scribbles = Creature?.GetPower<ThingsFlowingScribblesPower>();
+        if (scribbles != null && scribbles.PaintStage == 0)
+        {
+            scribbles.SetOpeningFormStyle(chosenForm.FormId, chosenForm.CorridorStyle);
+        }
+
+        ImaginationFormMoveSet moveSet = _moveSetsByFormId[chosenForm.FormId];
+        return moveSet.OpeningMoves.Count > 0 ? moveSet.OpeningMoves[0].Id : moveSet.FirstCycleMove.Id;
+    }
+
+    /// <summary>
+    /// Advances the 3-turn progressive opening paint-over (<c>0% → 33% → 66% → 100%</c>) when any
+    /// randomly chosen non-Starry form opens combat. No-op once the Boss enters <see cref="ImaginationBeastPhase.FormCycle"/>.
+    /// Fires the opening form's <see cref="IImaginationBeastForm.OnEnterFormAsync"/> &amp; nameplate morph on T1 (<c>stage 1</c>).
+    /// </summary>
+    internal async Task AdvanceOpeningPaintStageIfNeededAsync(
+        int targetStage,
+        float surge = 0.55f,
+        float fadeSeconds = 1.8f)
+    {
+        if (!IsMutable ||
+            _phase != ImaginationBeastPhase.OpeningPaintOver ||
+            Creature == null ||
+            !Creature.IsAlive ||
+            CombatManager.Instance.IsOverOrEnding)
+        {
+            return;
+        }
+
+        ThingsFlowingScribblesPower? scribbles = Creature.GetPower<ThingsFlowingScribblesPower>();
+        if (scribbles == null)
+            return;
+
+        int clamped = Math.Clamp(targetStage, 1, ThingsFlowingScribblesPower.MaxPaintStage);
+        IImaginationBeastForm activeForm = ActiveForm;
+        if (!string.Equals(scribbles.ActiveFormId, activeForm.FormId, StringComparison.Ordinal))
+        {
+            scribbles.SetOpeningFormStyle(activeForm.FormId, activeForm.CorridorStyle);
+        }
+
+        if (scribbles.PaintStage < clamped)
+        {
+            scribbles.SetPaintStage(clamped, surge: surge, instant: false, fadeSeconds: fadeSeconds);
+        }
+
+        if (!_openingEnteredForm && clamped >= 1)
+        {
+            _openingEnteredForm = true;
+            RecordVisitedForm(activeForm.FormId);
+            var enterCtx = new ImaginationFormTransitionContext
+            {
+                Boss = this,
+                ScribblesPower = scribbles,
+                PreviousForm = null,
+                TargetForm = activeForm,
+                Reason = ImaginationFormSwitchReason.CombatStart,
+                TriggerRadialWave = false,
+                WaveOriginCorridorUv = null,
+                FormSwitchCount = _formSwitchCount,
+            };
+            await activeForm.OnEnterFormAsync(enterCtx);
+            NImaginationNameplateController.NotifyBossFormChanged(Creature, activeForm.FormId);
+        }
+
+        if (clamped >= ThingsFlowingScribblesPower.MaxPaintStage)
+        {
+            _phase = ImaginationBeastPhase.FormCycle;
+        }
     }
 
     private string ResolveAfterOpeningMove(Creature owner, Rng rng) =>
@@ -546,10 +920,25 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         // Fallback for headless state-machine-only stepping (OnMovePerformed + RollMove without PerformMove),
         // or forms whose final move delegates switching directly to the router.
         IImaginationBeastForm previousForm = ResolveForm(ActiveFormId);
-        string nextFormId = _formBag.DrawNextForm(_orderedFormIds, rng, id => ResolveForm(id).CanEnterForm(this));
+        string nextFormId;
+        if (_pendingRealismSwitch &&
+            !_realismTriggered &&
+            _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
+        {
+            _pendingRealismSwitch = false;
+            _realismTriggered = true;
+            _formBag.ForceActiveForm(RealismImaginationForm.RealismFormId);
+            nextFormId = RealismImaginationForm.RealismFormId;
+        }
+        else
+        {
+            nextFormId = _formBag.DrawNextForm(_orderedFormIds, rng, id => ResolveForm(id).CanEnterForm(this));
+        }
         IImaginationBeastForm targetForm = ResolveForm(nextFormId);
 
         _formSwitchCount++;
+        RecordVisitedForm(targetForm.FormId);
+        ImaginationBeastBossMusicController.PreloadForm(targetForm.FormId);
         ThingsFlowingScribblesPower? scribbles = Creature?.GetPower<ThingsFlowingScribblesPower>();
         Vector2? waveOrigin = ResolveLiveWaveOrigin();
         if (scribbles != null &&
@@ -599,6 +988,10 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _phase = ImaginationBeastPhase.FormCycle;
 
         ThingsFlowingScribblesPower? scribbles = Creature.GetPower<ThingsFlowingScribblesPower>();
+        if (scribbles != null && scribbles.PaintStage < ThingsFlowingScribblesPower.MaxPaintStage)
+        {
+            scribbles.SetPaintStage(ThingsFlowingScribblesPower.MaxPaintStage, surge: 0.85f, instant: true, fadeSeconds: 0f);
+        }
         if (_orderedFormIds.Length <= 1)
         {
             scribbles?.TriggerPaintSurgePulse(surge: singleFormSurge, decaySeconds: 1.5f);
@@ -606,7 +999,20 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         }
 
         IImaginationBeastForm previousForm = ResolveForm(ActiveFormId);
-        string nextFormId = _formBag.DrawNextForm(_orderedFormIds, RunRng?.MonsterAi, id => ResolveForm(id).CanEnterForm(this));
+        string nextFormId;
+        if (_pendingRealismSwitch &&
+            !_realismTriggered &&
+            _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
+        {
+            _pendingRealismSwitch = false;
+            _realismTriggered = true;
+            _formBag.ForceActiveForm(RealismImaginationForm.RealismFormId);
+            nextFormId = RealismImaginationForm.RealismFormId;
+        }
+        else
+        {
+            nextFormId = _formBag.DrawNextForm(_orderedFormIds, RunRng?.MonsterAi, id => ResolveForm(id).CanEnterForm(this));
+        }
         IImaginationBeastForm targetForm = ResolveForm(nextFormId);
 
         await TransitionToFormCoreAsync(
@@ -663,6 +1069,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         ThingsFlowingScribblesPower? scribbles = Creature?.GetPower<ThingsFlowingScribblesPower>();
         Vector2? waveOrigin = triggerRadialWave ? ResolveLiveWaveOrigin() : null;
         _formSwitchCount++;
+        RecordVisitedForm(targetForm.FormId);
+        ImaginationBeastBossMusicController.PreloadForm(targetForm.FormId);
 
         var ctx = new ImaginationFormTransitionContext
         {

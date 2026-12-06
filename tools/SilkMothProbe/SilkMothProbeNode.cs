@@ -134,7 +134,7 @@ public partial class SilkMothProbeNode : Node
             var s=await Scenario(players:players);
             Assert(s.Encounter.MonstersWithSlots.Count==3,"One moth, one rock snail and one slime snail.");
             Assert(!s.Encounter.IsWeak,"Native regular pool category.");
-            Assert(s.Moth.MinInitialHp==29 && s.Moth.MaxInitialHp==33,"Base HP range.");
+            Assert(s.Moth.MinInitialHp==38 && s.Moth.MaxInitialHp==42,"Base HP range (38..42).");
             Assert(s.Encounter.MonstersWithSlots.All(e=>s.Encounter.Slots.Contains(e.Item2!)),"All slots exist.");
             Assert(s.Moth.NextMove.Id=="WEAVE_MOVE" && s.Moth.NextMove.Intents.Single() is CardDebuffIntent,"Queen's native card-debuff intention.");
             await s.Moth.PerformMove();
@@ -142,13 +142,13 @@ public partial class SilkMothProbeNode : Node
             s.Moth.RollMove(s.Players.Select(p=>p.Creature));
             Assert(s.Moth.NextMove.Id=="SWOOP_MOVE" && s.Moth.NextMove.Intents.Single() is SingleAttackIntent,"Swoop follows weave.");
             int hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();
-            Assert(s.Player.Creature.CurrentHp==hp-12,"Swoop native damage.");
+            Assert(s.Player.Creature.CurrentHp==hp-14,"Swoop native damage (14 A0).");
             s.Moth.RollMove(s.Players.Select(p=>p.Creature));
             Assert(s.Moth.NextMove.Id=="FLUTTER_MOVE" && s.Moth.NextMove.Intents.Single() is MultiAttackIntent,"Native multi-hit intent.");
-            hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();Assert(s.Player.Creature.CurrentHp==hp-8,"Two flutter hits.");
+            hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();Assert(s.Player.Creature.CurrentHp==hp-10,"Two flutter hits (5x2=10 A0).");
             s.Moth.RollMove(s.Players.Select(p=>p.Creature));Assert(s.Moth.NextMove.Id=="WEAVE_MOVE","Repeating cycle.");
         }
-        var tough=await Scenario(ascension:20);Assert(tough.Moth.MinInitialHp==38 && tough.Moth.MaxInitialHp==43,"Ascension HP (38..43).");
+        var tough=await Scenario(ascension:20);Assert(tough.Moth.MinInitialHp==42 && tough.Moth.MaxInitialHp==46,"Ascension HP (42..46).");
         GD.Print("PASS strong moth pools, multiplayer targets, native intents, damage and cycle.");
     }
 

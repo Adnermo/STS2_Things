@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://du5gl3w024fvf"
-path.bptc="res://.godot/imported/seat_back_left.png-2d7c05ec3c03adf4fe462121c2df3575.bptc.ctex"
+path="res://.godot/imported/seat_back_left.png-2d7c05ec3c03adf4fe462121c2df3575.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/rooms/depths_camp/seat_back_left.png"
-dest_files=["res://.godot/imported/seat_back_left.png-2d7c05ec3c03adf4fe462121c2df3575.bptc.ctex"]
+dest_files=["res://.godot/imported/seat_back_left.png-2d7c05ec3c03adf4fe462121c2df3575.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

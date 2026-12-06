@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://8y7w86ptg4h6"
-path.bptc="res://.godot/imported/things_bronze_cauldron_bg.png-cfb0b5040977e249224c4cdf9a735509.bptc.ctex"
+path="res://.godot/imported/things_bronze_cauldron_bg.png-cfb0b5040977e249224c4cdf9a735509.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/events/minigames/things_bronze_cauldron_bg.png"
-dest_files=["res://.godot/imported/things_bronze_cauldron_bg.png-cfb0b5040977e249224c4cdf9a735509.bptc.ctex"]
+dest_files=["res://.godot/imported/things_bronze_cauldron_bg.png-cfb0b5040977e249224c4cdf9a735509.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

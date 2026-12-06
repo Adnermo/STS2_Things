@@ -48,6 +48,8 @@ public sealed class ThingsBloodwingMoth : ThingsSpineMonster
 
     protected override string AssetSlug => "bloodwing_moth";
 
+    public override bool CanChangeScale => false;
+
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 48, 44);
 

@@ -29,11 +29,11 @@ namespace STS2_Things.Monsters;
 /// 月之图腾 (Moon Totem) — Rear totem of the Act 3 "Journey" (征程) duo encounter
 /// <see cref="Encounters.ThingsSunMoonTotemsEncounter"/>.
 /// Deterministic 4-turn cycle:
-///   Starlight Ward (10/12 Block to ALL living enemies) ->
-///   Lunar Gather (10/12 Block) ->
-///   Lunar Nightfall (StarryNight + 10/12 Block + 2/3 Strength + Freeze 2 random Hand cards for 2 plays) ->
-///   Lunar Cleave (13/15 dmg + 1 Weak) -> repeat.
-/// When Sun Totem falls, immediately forces StarryNight and surges (+3/4 Strength, +12/15 Block).
+///   Starlight Ward (6/7 Block to ALL living enemies) ->
+///   Lunar Gather (6/7 Block) ->
+///   Lunar Nightfall (StarryNight + 6/7 Block + 2/3 Strength + Freeze 2 random Hand cards for 2 plays) ->
+///   Lunar Cleave (19/22 base dmg [24/28 w/ Lunar Dominion +3 &amp; Strength] + 1 Weak) -> repeat.
+/// When Sun Totem falls, immediately forces StarryNight and surges (+2/3 Strength, +10/12 Block).
 /// </summary>
 public sealed class ThingsMoonTotem : ThingsSpineMonster
 {
@@ -70,30 +70,30 @@ public sealed class ThingsMoonTotem : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 116, 108);
+        AscensionLevel.ToughEnemies, 96, 88);
 
     public override int MaxInitialHp => MinInitialHp;
 
     private int WardBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 7, 6);
 
     private int GatherBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 7, 6);
 
     private int NightfallBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 7, 6);
 
     private int NightfallStrength => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     private int CleaveDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 15, 13);
+        AscensionLevel.DeadlyEnemies, 22, 19);
 
     private int PartnerFallenStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 4, 3);
+        AscensionLevel.DeadlyEnemies, 3, 2);
 
     private int PartnerFallenBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 15, 12);
+        AscensionLevel.ToughEnemies, 12, 10);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

@@ -248,7 +248,7 @@ public partial class NPicassoBeastTheatreProps : Node2D
             }
         }
 
-        if (!Visible)
+        if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
 
         ApplyPose(_deterministicTime ?? _elapsed);
@@ -355,7 +355,11 @@ public partial class NPicassoBeastTheatreProps : Node2D
         Color charcoal = new(0.08f, 0.09f, 0.12f, 1f);
 
         // 1. Four shifting Synthetic Cubism multi-perspective translucent color planes behind the whale
-        Color[] planeCols = [terracotta, cadmium, cobalt, viridian];
+        Color[] planeCols = _planeColsBuf;
+        planeCols[0] = terracotta;
+        planeCols[1] = cadmium;
+        planeCols[2] = cobalt;
+        planeCols[3] = viridian;
         for (int i = 0; i < 4; i++)
         {
             float baseAng = i * (MathF.PI * 0.5f) + 0.42f + MathF.Floor((qt * 0.32f + facetStepsExtra * 0.06f) * 12f) / 12f * MathF.Tau;
@@ -364,13 +368,11 @@ public partial class NPicassoBeastTheatreProps : Node2D
             float pw = (74f + (i % 2) * 20f) * scale;
             float ph = (52f + ((i + 1) % 2) * 18f) * scale;
             float skew = (i % 2 == 0 ? 18f : -18f) * scale;
-            Vector2[] quad =
-            [
-                center + new Vector2(-pw + skew, -ph),
-                center + new Vector2(pw, -ph * 0.72f),
-                center + new Vector2(pw - skew, ph),
-                center + new Vector2(-pw * 0.86f, ph * 0.78f),
-            ];
+            Vector2[] quad = _planeQuadBuf;
+            quad[0] = center + new Vector2(-pw + skew, -ph);
+            quad[1] = center + new Vector2(pw, -ph * 0.72f);
+            quad[2] = center + new Vector2(pw - skew, ph);
+            quad[3] = center + new Vector2(-pw * 0.86f, ph * 0.78f);
             Color pc = planeCols[i].Lerp(terracotta, hurt * 0.55f);
             DrawColoredPolygon(quad, new Color(pc.R, pc.G, pc.B, (0.24f + 0.16f * pulse) * a));
             DrawPolyline([quad[0], quad[1], quad[2], quad[3], quad[0]],
@@ -397,25 +399,28 @@ public partial class NPicassoBeastTheatreProps : Node2D
             float glintT = 0.5f + 0.5f * MathF.Sin(qt * 4.2f + i * 1.6f);
             Vector2 dPos = p0.Lerp(p1, 0.72f + 0.20f * glintT);
             float dr = (7.5f + 4.5f * glintT + 5.0f * pulse) * bloom;
-            Vector2[] diamond =
-            [
-                dPos + new Vector2(0f, -dr),
-                dPos + new Vector2(dr * 0.72f, 0f),
-                dPos + new Vector2(0f, dr),
-                dPos + new Vector2(-dr * 0.72f, 0f),
-            ];
+            Vector2[] diamond = _diamondBuf;
+            diamond[0] = dPos + new Vector2(0f, -dr);
+            diamond[1] = dPos + new Vector2(dr * 0.72f, 0f);
+            diamond[2] = dPos + new Vector2(0f, dr);
+            diamond[3] = dPos + new Vector2(-dr * 0.72f, 0f);
             DrawColoredPolygon(diamond, new Color(ivory.R, ivory.G, ivory.B, (0.68f + 0.28f * pulse) * a));
             DrawPolyline([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]],
                 new Color(charcoal.R, charcoal.G, charcoal.B, 0.78f * a), 1.5f, true);
         }
     }
 
+    private readonly Vector2[] _planeQuadBuf = new Vector2[4];
+    private readonly Vector2[] _diamondBuf = new Vector2[4];
+    private readonly Vector2[] _draftTriBuf = new Vector2[4];
+    private readonly Color[] _planeColsBuf = new Color[4];
+
     private void DrawDraftTriangle(float radius, float rotation, Color color, float width)
     {
         if (radius < 4f || color.A <= 0.004f)
             return;
 
-        var pts = new Vector2[4];
+        Vector2[] pts = _draftTriBuf;
         for (int i = 0; i < 3; i++)
         {
             float ang = rotation + i * (MathF.Tau / 3f);
@@ -564,11 +569,15 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
     private static readonly Color BlazingIvory = new(0.99f, 0.96f, 0.88f, 1f);
     private static readonly Color CharcoalInk = new(0.10f, 0.10f, 0.12f, 1f);
 
+    private static readonly Color[] ShatterPalette = [Terracotta, CadmiumYellow, CobaltBlue, ViridianTeal, BlazingIvory];
+
     private int _beat;
     private Sprite2D? _slashA;
     private Sprite2D? _slashB;
     private Sprite2D?[] _shards = [];
     private Vector2[] _shardVels = [];
+    private readonly Vector2[] _shatterOuterBuf = new Vector2[10];
+    private readonly Vector2[] _shatterInnerBuf = new Vector2[10];
     private float _elapsed;
     private float _currentT;
     private float? _deterministicProgress;
@@ -827,9 +836,9 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
             float innerR = outerR * Mathf.Lerp(0.32f, 0.56f, sEase);
 
             const int sides = 9;
-            var outerPts = new Vector2[sides + 1];
-            var innerPts = new Vector2[sides + 1];
-            Color[] palette = [Terracotta, CadmiumYellow, CobaltBlue, ViridianTeal, BlazingIvory];
+            Vector2[] outerPts = _shatterOuterBuf;
+            Vector2[] innerPts = _shatterInnerBuf;
+            Color[] palette = ShatterPalette;
 
             for (int i = 0; i <= sides; i++)
             {
@@ -1005,6 +1014,8 @@ public partial class NPicassoPrismLanceVfx : Node2D
     private readonly Sprite2D?[] _impactSprites = new Sprite2D?[10];
     private readonly Vector2[] _impactVels = new Vector2[10];
     private readonly float[] _impactScales = new float[10];
+    private readonly Vector2[] _shockOuterBuf = new Vector2[12];
+    private readonly Vector2[] _shockInnerBuf = new Vector2[12];
     private float _elapsed;
     private float _rawProgress;
     private float _quantizedProgress;
@@ -1231,8 +1242,8 @@ public partial class NPicassoPrismLanceVfx : Node2D
                 const int sides = 11;
                 float outerR = Mathf.Lerp(32f, 178f, impEase);
                 float innerR = outerR * Mathf.Lerp(0.36f, 0.68f, impEase);
-                var outerPts = new Vector2[sides + 1];
-                var innerPts = new Vector2[sides + 1];
+                Vector2[] outerPts = _shockOuterBuf;
+                Vector2[] innerPts = _shockInnerBuf;
 
                 for (int i = 0; i <= sides; i++)
                 {
@@ -1314,6 +1325,7 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
 
     private readonly Sprite2D?[] _shards = new Sprite2D?[8];
     private readonly Vector2[] _vels = new Vector2[8];
+    private readonly Vector2[] _flashPolyBuf = new Vector2[8];
     private float _elapsed;
     private float _currentT;
     private float? _deterministicProgress;
@@ -1472,7 +1484,7 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
             float flashAlpha = (1.0f - t / 0.46f) * 0.90f;
             float r = Mathf.Lerp(24f, 88f, ease);
             const int sides = 7;
-            var poly = new Vector2[sides + 1];
+            Vector2[] poly = _flashPolyBuf;
             for (int i = 0; i <= sides; i++)
             {
                 int idx = i % sides;

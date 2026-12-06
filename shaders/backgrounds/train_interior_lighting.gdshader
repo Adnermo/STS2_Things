@@ -118,7 +118,8 @@ void fragment() {
 		float m_soft;
 		if (emerald_forest_theme > 0.5 && ruined_vista > 0.5) {
 			// OpenDeck has no window mullions (100% open above rail): skip 9-tap mask blur for velvety sun-kissed deck glow + faster GPU!
-			float sun_spread = 0.72 + 0.34 * exp(-pow((UV.x - 0.34) / 0.48, 2.0));
+			float sun_dx = (UV.x - 0.34) / 0.48;
+			float sun_spread = 0.72 + 0.34 * exp(-(sun_dx * sun_dx));
 			m_soft = clamp(sun_spread, 0.0, 1.0);
 		} else {
 			float proj_y = clamp(horizon_y - 0.085 - floor_depth * 0.28, 0.04, horizon_y - 0.02);

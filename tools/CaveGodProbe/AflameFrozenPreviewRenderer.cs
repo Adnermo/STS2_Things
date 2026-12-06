@@ -65,7 +65,7 @@ public partial class CaveGodProbeNode
             await CardPileCmd.Add(cL, PileType.Hand);
             await CardPileCmd.Add(cM, PileType.Hand);
             await CardPileCmd.Add(cR, PileType.Hand);
-            await CardCmd.AfflictAndPreview<ThingsAflame>([cL, cM, cR], 1, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
+            await CardCmd.AfflictAndPreview<ThingsAflame>([cL, cM, cR], ThingsAflame.DefaultEmberPlays, MegaCrit.Sts2.Core.Nodes.CommonUi.CardPreviewStyle.None);
 
             var nL = cardScene.Instantiate<NCard>(); nL.Model = cL; nL.Position = new Vector2(265f, 350f); nL.Scale = new Vector2(1.02f, 1.02f);
             var nM = cardScene.Instantiate<NCard>(); nM.Model = cM; nM.Position = new Vector2(710f, 350f); nM.Scale = new Vector2(1.02f, 1.02f);

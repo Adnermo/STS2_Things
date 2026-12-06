@@ -43,12 +43,23 @@ internal static class CustomMusicPlayPatch
     internal const string AbyssalInkmawTheme =
         "res://music/abyssal_inkmaw/abyssal_inkmaw_boss_theme.wav";
 
+    internal const string SunAndMoonTheme =
+        SunAndMoonBossMusicController.MoonThemePath;
+
+    internal const string ImaginationBeastTheme =
+        ImaginationBeastBossMusicController.StarryNightThemePath;
+
     private static bool _startAfterCombatSetup;
+    private static bool _resumeSunAndMoonLivePhase;
+    private static bool _resumeImaginationLiveState;
     private static string? _pendingTrack;
     private static WeakReference<CombatState>? _pendingCombatState;
 
     internal static string? PendingTrack => _pendingTrack;
     internal static bool SuppressedNativeTrackForModMusic { get; set; }
+
+    internal static void MarkResumeSunAndMoonLivePhase() => _resumeSunAndMoonLivePhase = true;
+    internal static void MarkResumeImaginationLiveState() => _resumeImaginationLiveState = true;
 
     internal static bool TryGetAuthoredVolumeDb(string? customMusic, out float volumeDb)
     {
@@ -58,7 +69,9 @@ internal static class CustomMusicPlayPatch
             string.Equals(customMusic, ScaleBeetleTheme, StringComparison.Ordinal) ||
             string.Equals(customMusic, CaveGodTheme, StringComparison.Ordinal) ||
             string.Equals(customMusic, BowlbugProgenitorTheme, StringComparison.Ordinal) ||
-            string.Equals(customMusic, AbyssalInkmawTheme, StringComparison.Ordinal))
+            string.Equals(customMusic, AbyssalInkmawTheme, StringComparison.Ordinal) ||
+            string.Equals(customMusic, SunAndMoonTheme, StringComparison.Ordinal) ||
+            string.Equals(customMusic, ImaginationBeastTheme, StringComparison.Ordinal))
         {
             // Dedicated Boss WAVs are mastered uniformly to -20.0 dBFS RMS; -4.5 dB aligns
             // playback loudness to ~-24.5 dBFS so combat SFX remain crisp over each Boss theme.
@@ -104,14 +117,32 @@ internal static class CustomMusicPlayPatch
                ReferenceEquals(expected, active);
     }
 
+    internal static bool ConsumeResumeSunAndMoonLivePhase()
+    {
+        bool resume = _resumeSunAndMoonLivePhase;
+        _resumeSunAndMoonLivePhase = false;
+        return resume;
+    }
+
+    internal static bool ConsumeResumeImaginationLiveState()
+    {
+        bool resume = _resumeImaginationLiveState;
+        _resumeImaginationLiveState = false;
+        return resume;
+    }
+
     internal static void StopModMusicImmediate(bool clearSuppressedNativeTrack, bool stopSequentialLoop = false)
     {
         StartAfterCombatSetup = false;
+        _resumeSunAndMoonLivePhase = false;
+        _resumeImaginationLiveState = false;
         if (clearSuppressedNativeTrack)
             SuppressedNativeTrackForModMusic = false;
         if (stopSequentialLoop)
             NativeSfxPlayer.StopSequentialLoop();
         NativeSfxPlayer.StopMusic();
+        SunAndMoonBossMusicController.StopImmediate();
+        ImaginationBeastBossMusicController.StopImmediate();
     }
 
     [HarmonyPrefix]
@@ -136,6 +167,8 @@ internal static class CustomMusicPlayPatch
             SuppressedNativeTrackForModMusic = true;
             __instance.GetNodeOrNull<Node>("Proxy")?.Call("stop_music");
             NativeSfxPlayer.StopMusic();
+            SunAndMoonBossMusicController.StopImmediate();
+            ImaginationBeastBossMusicController.StopImmediate();
             return false;
         }
         catch (Exception ex)
@@ -166,7 +199,9 @@ internal static class CustomMusicStartAfterCombatSetupPatch
         {
             if (!CustomMusicPlayPatch.SuppressedNativeTrackForModMusic ||
                 CustomMusicPlayPatch.StartAfterCombatSetup ||
-                NativeSfxPlayer.ActiveMusicPath != null)
+                NativeSfxPlayer.ActiveMusicPath != null ||
+                SunAndMoonBossMusicController.IsActive ||
+                ImaginationBeastBossMusicController.IsActive)
                 return;
 
             IRunState? runState = RunManager.Instance.DebugOnlyGetState();
@@ -189,7 +224,7 @@ internal static class CustomMusicStartAfterCombatSetupPatch
             // before UpdateTrack applies the new room's Progress parameter.
             CustomMusicPlayPatch.SuppressedNativeTrackForModMusic = false;
             NativeSfxPlayer.StopMusic();
-            if (!(runState!.Act is ThingsDepths && ModMusicPolicy.Enabled))
+            if (!(runState!.Act is (ThingsDepths or ThingsJourney) && ModMusicPolicy.Enabled))
                 __instance.StopCustomMusic();
         }
         catch (Exception ex)
@@ -208,6 +243,8 @@ internal static class CustomMusicStartAfterCombatSetupPatch
                 CustomMusicPlayPatch.StartAfterCombatSetup = false;
                 if (CustomMusicPlayPatch.IsModMusicTrack(NativeSfxPlayer.ActiveMusicPath))
                     NativeSfxPlayer.StopMusic();
+                SunAndMoonBossMusicController.StopImmediate();
+                ImaginationBeastBossMusicController.StopImmediate();
                 return;
             }
 
@@ -216,20 +253,46 @@ internal static class CustomMusicStartAfterCombatSetupPatch
                 if (CustomMusicPlayPatch.StartAfterCombatSetup && !CombatManager.Instance.IsInProgress)
                     CustomMusicPlayPatch.StartAfterCombatSetup = false;
 
-                if (!CombatManager.Instance.IsInProgress &&
-                    CustomMusicPlayPatch.IsModMusicTrack(NativeSfxPlayer.ActiveMusicPath))
+                if (!CombatManager.Instance.IsInProgress)
                 {
-                    NativeSfxPlayer.FadeOutAndStopMusic(CustomMusicPlayPatch.CombatEndFadeOutSeconds);
-                    DepthsActMusicController.NotifyCustomMusicStopped(__instance);
+                    if (CustomMusicPlayPatch.IsModMusicTrack(NativeSfxPlayer.ActiveMusicPath))
+                    {
+                        NativeSfxPlayer.FadeOutAndStopMusic(CustomMusicPlayPatch.CombatEndFadeOutSeconds);
+                        DepthsActMusicController.NotifyCustomMusicStopped(__instance);
+                        JourneyActMusicController.NotifyCustomMusicStopped(__instance);
+                    }
+
+                    // Let victory defeat-stingers finish their natural hall decay inside the boss room;
+                    // non-victory combat ends fade out cleanly, and room exit hard-stops immediately.
+                    if (SunAndMoonBossMusicController.IsActive && !SunAndMoonBossMusicController.IsPlayingDefeatStinger)
+                    {
+                        SunAndMoonBossMusicController.FadeOutAndStop(CustomMusicPlayPatch.CombatEndFadeOutSeconds);
+                        DepthsActMusicController.NotifyCustomMusicStopped(__instance);
+                        JourneyActMusicController.NotifyCustomMusicStopped(__instance);
+                    }
+
+                    if (ImaginationBeastBossMusicController.IsActive && !ImaginationBeastBossMusicController.IsPlayingDefeatStinger)
+                    {
+                        ImaginationBeastBossMusicController.FadeOutAndStop(CustomMusicPlayPatch.CombatEndFadeOutSeconds);
+                        DepthsActMusicController.NotifyCustomMusicStopped(__instance);
+                        JourneyActMusicController.NotifyCustomMusicStopped(__instance);
+                    }
                 }
                 return;
             }
 
             string? pendingTrack = CustomMusicPlayPatch.PendingTrack;
+            bool resumeSunMoon = CustomMusicPlayPatch.ConsumeResumeSunAndMoonLivePhase();
+            bool resumeImagination = CustomMusicPlayPatch.ConsumeResumeImaginationLiveState();
             CustomMusicPlayPatch.StartAfterCombatSetup = false;
             if (CustomMusicPlayPatch.TryGetAuthoredVolumeDb(pendingTrack, out float volumeDb))
             {
-                NativeSfxPlayer.PlayMusic(pendingTrack!, "Master", volumeDb);
+                if (string.Equals(pendingTrack, CustomMusicPlayPatch.SunAndMoonTheme, StringComparison.Ordinal))
+                    SunAndMoonBossMusicController.StartForCombat(volumeDb, resumeLivePhase: resumeSunMoon);
+                else if (string.Equals(pendingTrack, CustomMusicPlayPatch.ImaginationBeastTheme, StringComparison.Ordinal))
+                    ImaginationBeastBossMusicController.StartForCombat(volumeDb, resumeLiveState: resumeImagination);
+                else
+                    NativeSfxPlayer.PlayMusic(pendingTrack!, "Master", volumeDb);
             }
         }
         catch (Exception ex)
@@ -263,8 +326,10 @@ internal static class CustomMusicStopPatch
 internal static class CustomMusicExitTreePatch
 {
     [HarmonyPrefix]
-    private static void Prefix()
+    private static void Prefix(NRunMusicController __instance)
     {
+        if (NRunMusicController.Instance != null && !ReferenceEquals(__instance, NRunMusicController.Instance))
+            return;
         CustomMusicPlayPatch.StopModMusicImmediate(clearSuppressedNativeTrack: true, stopSequentialLoop: true);
     }
 }

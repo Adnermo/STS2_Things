@@ -44,6 +44,9 @@ public partial class NAsciiBeastTheatreProps : Node2D
     private static readonly char[] OscilloscopeChars = ['~', '-', '=', '+', '·', '~', '-', '='];
     private static readonly char[] HarmonicBarGlyphs = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     private static readonly string[] AsciiStrings = BuildAsciiLookup();
+    private static readonly Vector2[] Cp437ElbowBuf = new Vector2[3];
+    private static readonly Vector2[] Cp437DiamondBuf = new Vector2[5];
+    private static readonly Vector2[] Cp437WaveBuf = new Vector2[4];
 
     private Texture2D? _glyphRamp;
     private readonly Vector2[] _oscPts = new Vector2[23];
@@ -498,7 +501,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
             }
         }
 
-        if (Visible)
+        if (Visible && (_deterministicTime.HasValue || IsVisibleInTree()))
         {
             SyncAnchorToSpineChest();
             QueueRedraw();
@@ -823,10 +826,12 @@ public partial class NAsciiBeastTheatreProps : Node2D
 
         void DrawElbow(Vector2 a, Vector2 corner, Vector2 b)
         {
-            Vector2[] pts = [a, corner, b];
-            item.DrawPolyline(pts, outerGlow, glowW, true);
-            item.DrawPolyline(pts, innerGlow, MathF.Max(1.75f, coreW * 1.65f), true);
-            item.DrawPolyline(pts, core, coreW, true);
+            Cp437ElbowBuf[0] = a;
+            Cp437ElbowBuf[1] = corner;
+            Cp437ElbowBuf[2] = b;
+            item.DrawPolyline(Cp437ElbowBuf, outerGlow, glowW, true);
+            item.DrawPolyline(Cp437ElbowBuf, innerGlow, MathF.Max(1.75f, coreW * 1.65f), true);
+            item.DrawPolyline(Cp437ElbowBuf, core, coreW, true);
         }
 
         switch (ch)
@@ -991,16 +996,13 @@ public partial class NAsciiBeastTheatreProps : Node2D
             case '◈':
             {
                 float dr = MathF.Max(3.2f, sizePx * 0.34f);
-                Vector2[] diamond =
-                [
-                    new(0f, -dr),
-                    new(dr, 0f),
-                    new(0f, dr),
-                    new(-dr, 0f),
-                    new(0f, -dr),
-                ];
-                item.DrawPolyline(diamond, outerGlow, glowW * 0.85f, true);
-                item.DrawPolyline(diamond, core, coreW * 0.95f, true);
+                Cp437DiamondBuf[0] = new Vector2(0f, -dr);
+                Cp437DiamondBuf[1] = new Vector2(dr, 0f);
+                Cp437DiamondBuf[2] = new Vector2(0f, dr);
+                Cp437DiamondBuf[3] = new Vector2(-dr, 0f);
+                Cp437DiamondBuf[4] = new Vector2(0f, -dr);
+                item.DrawPolyline(Cp437DiamondBuf, outerGlow, glowW * 0.85f, true);
+                item.DrawPolyline(Cp437DiamondBuf, core, coreW * 0.95f, true);
                 float ir = MathF.Max(1.3f, dr * 0.32f);
                 item.DrawRect(new Rect2(-ir, -ir, ir * 2f, ir * 2f), core);
                 break;
@@ -1037,15 +1039,12 @@ public partial class NAsciiBeastTheatreProps : Node2D
                 for (int wv = -1; wv <= 1; wv += 2)
                 {
                     float yOff = wv * gap * 0.9f;
-                    Vector2[] pts =
-                    [
-                        new(-hw, yOff + gap * 0.45f),
-                        new(-hw * 0.34f, yOff - gap * 0.55f),
-                        new(hw * 0.34f, yOff + gap * 0.55f),
-                        new(hw, yOff - gap * 0.45f),
-                    ];
-                    item.DrawPolyline(pts, outerGlow, glowW * 0.80f, true);
-                    item.DrawPolyline(pts, core, coreW * 0.92f, true);
+                    Cp437WaveBuf[0] = new Vector2(-hw, yOff + gap * 0.45f);
+                    Cp437WaveBuf[1] = new Vector2(-hw * 0.34f, yOff - gap * 0.55f);
+                    Cp437WaveBuf[2] = new Vector2(hw * 0.34f, yOff + gap * 0.55f);
+                    Cp437WaveBuf[3] = new Vector2(hw, yOff - gap * 0.45f);
+                    item.DrawPolyline(Cp437WaveBuf, outerGlow, glowW * 0.80f, true);
+                    item.DrawPolyline(Cp437WaveBuf, core, coreW * 0.92f, true);
                 }
                 break;
             }
@@ -1244,6 +1243,16 @@ public partial class NAsciiBeastTheatreProps : Node2D
         }
     }
 
+    private static Vector2[] _octRingOuterBuf = new Vector2[32];
+    private static Vector2[] _octRingInnerBuf = new Vector2[32];
+
+    private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
+    {
+        if (buf.Length < requiredLen)
+            buf = new Vector2[requiredLen];
+        return buf;
+    }
+
     internal static void DrawConvexOctagonalRing(
         CanvasItem item,
         Vector2 center,
@@ -1258,8 +1267,9 @@ public partial class NAsciiBeastTheatreProps : Node2D
 
         float rOut = MathF.Max(outerRadius, 7.5f);
         float rIn = Godot.Mathf.Clamp(innerRadius, 1.5f, rOut - 5.2f);
-        var outerPts = new Vector2[sides + 1];
-        var innerPts = new Vector2[sides + 1];
+        int count = sides + 1;
+        Vector2[] outerPts = EnsureScratch(ref _octRingOuterBuf, count);
+        Vector2[] innerPts = EnsureScratch(ref _octRingInnerBuf, count);
         for (int i = 0; i <= sides; i++)
         {
             float ang = rotation + (i % sides) * (MathF.Tau / sides);

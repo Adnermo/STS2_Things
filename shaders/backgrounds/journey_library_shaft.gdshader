@@ -14,7 +14,7 @@ render_mode unshaded;
 //     * Each floor hashes (floor_idx, rotation_seed) into an independent random direction (Clockwise vs Counter-Clockwise),
 //       subtle speed factor (0.5x or 1.0x), and staggered initial phase so sconces & ladders glide in contrasting directions!
 
-uniform sampler2D shaft_ring_tex : repeat_enable, filter_linear_mipmap;
+uniform sampler2D shaft_ring_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 
 uniform float time_sec = -1.0;
 uniform float ascent_offset = 0.0;
@@ -64,7 +64,7 @@ void fragment() {
 	float pz = -camera_offset_z + t_hit * dz;
 
 	// Exact cylindrical azimuth angle theta in (-pi, +pi): Left < 0, Center = 0, Right > 0
-	float theta = atan(px, pz);
+	float theta = (px * px + pz * pz > 1e-8) ? atan(px, pz) : 0.0;
 	float theta_turns = theta / TAU;
 
 	// Pure horizontal story coordinate (NO spiral slope!) separated cleanly per floor_idx
@@ -97,13 +97,14 @@ void fragment() {
 	// Crisp shadowed architectural separation groove + stationary recessed antique-brass runner between floors!
 	float in_gap = 1.0 - smoothstep(tier_gap_frac - 0.008, tier_gap_frac + 0.006, story_frac);
 	float gap_pos = clamp(story_frac / max(tier_gap_frac, 0.001), 0.0, 1.0);
-	float brass_runner = exp(-pow((gap_pos - 0.48) / 0.14, 2.0));
+	float brass_d = (gap_pos - 0.48) / 0.14;
+	float brass_runner = exp(-(brass_d * brass_d));
 	float track_shadow = 0.65 + 0.35 * sin(gap_pos * PI);
 	vec3 gap_col = vec3(0.036, 0.023, 0.019) * track_shadow + vec3(0.20, 0.145, 0.075) * brass_runner;
 
 	// Soft recessed contact AO bevel on top & bottom edges of each rotating wooden library tier
 	float bot_bevel = smoothstep(tier_gap_frac, tier_gap_frac + 0.045, story_frac);
-	float top_bevel = smoothstep(1.0, 0.952, story_frac);
+	float top_bevel = 1.0 - smoothstep(0.952, 1.0, story_frac);
 	float edge_ao = mix(0.50, 1.0, bot_bevel) * mix(0.56, 1.0, top_bevel);
 	vec3 surface = mix(ring * edge_ao, gap_col, in_gap);
 
@@ -128,7 +129,8 @@ void fragment() {
 	vec3 final_col = mix(shaded, mist_col, haze);
 
 	// Soft warm overhead light column descending through the hollow cylindrical well
-	float center_well = exp(-pow((UV.x - 0.5) / 0.24, 2.0)) * clamp(1.0 - UV.y * 1.6, 0.0, 1.0);
+	float center_dx = (UV.x - 0.5) / 0.24;
+	float center_well = exp(-(center_dx * center_dx)) * clamp(1.0 - UV.y * 1.6, 0.0, 1.0);
 	final_col += vec3(1.00, 0.84, 0.56) * center_well * 0.15;
 
 	// Subtle contact depth shadow directly behind the left/right foreground wooden columns & balustrade rim

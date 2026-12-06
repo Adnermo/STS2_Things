@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Rooms;
 using STS2_Things.Audio;
+using STS2_Things.Config;
 using STS2_Things.Features.JourneyProps;
 
 namespace STS2_Things.Visuals;
@@ -57,6 +58,7 @@ public partial class NJourneyTrainBackground
         // Wrecked state & continuous smoke/embers:
         public required TextureRect TurretWreckedRect;
         public required ShaderMaterial TurretWreckedMat;
+        public required DirtyShaderCache TurretWreckedCache;
         public required CpuParticles2D WreckSmoke;
         public required CpuParticles2D WreckEmbers;
 
@@ -172,8 +174,9 @@ public partial class NJourneyTrainBackground
                 if (_parallelTurretWreckedTex != null && GodotObject.IsInstanceValid(rig.TurretWreckedRect))
                     rig.TurretWreckedRect.Texture = _parallelTurretWreckedTex;
                 if (_parallelForestNearTex != null)
-                    rig.TurretWreckedMat.SetShaderParameter("forest_canopy_tex", _parallelForestNearTex);
+                    rig.TurretWreckedCache.SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
             }
+            ApplyArmedTrainPerfProfile();
             return;
         }
 
@@ -220,8 +223,8 @@ public partial class NJourneyTrainBackground
             _parallelCombatFxRoot!.AddChild(lockBeam);
 
             // 3) Blown-Off Wrecked Turret Stump (hidden while intact; revealed cleanly on destruction!)
-            ShaderMaterial wreckedMat = CreateTurretShaderMaterial(i, ParallelTurretWidth);
-            wreckedMat.SetShaderParameter("wrecked_progress", 0.0f);
+            (ShaderMaterial wreckedMat, DirtyShaderCache wreckedCache) = CreateTurretShaderMaterial(i, ParallelTurretWidth);
+            wreckedCache.SetFloat(ParamWreckedProgress, 0.0f);
             var wreckedRect = new TextureRect
             {
                 Name = $"ParallelTurretWrecked_{i}",
@@ -297,11 +300,35 @@ public partial class NJourneyTrainBackground
                 LockAimBeam = lockBeam,
                 TurretWreckedRect = wreckedRect,
                 TurretWreckedMat = wreckedMat,
+                TurretWreckedCache = wreckedCache,
                 WreckSmoke = wreckSmoke,
                 WreckEmbers = wreckEmbers,
                 WreckTiltSign = i % 2 == 0 ? -1.0f : 1.0f,
             });
         }
+
+        ApplyArmedTrainPerfProfile();
+    }
+
+    private void ApplyArmedTrainPerfProfile()
+    {
+        for (int i = 0; i < _parallelArmedRigs.Count; i++)
+        {
+            ParallelCarArmedRig rig = _parallelArmedRigs[i];
+            SyncRigWreckSmokeAmount(rig);
+            ThingsPerfProfile.ApplyParticleScale(rig.WreckEmbers, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        }
+    }
+
+    private static void SyncRigWreckSmokeAmount(ParallelCarArmedRig rig)
+    {
+        if (!GodotObject.IsInstanceValid(rig.WreckSmoke) || rig.WreckSmoke.IsQueuedForDeletion())
+            return;
+
+        int baseAmount = rig.IsWrecked ? 30 : (rig.DamageRatio >= 0.40f ? 12 : 28);
+        int targetAmount = ThingsPerfProfile.ScaleParticleAmount(baseAmount, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        if (rig.WreckSmoke.Amount != targetAmount)
+            rig.WreckSmoke.Amount = targetAmount;
     }
 
     private void EnsureParallelCombatFxRoot()
@@ -322,20 +349,21 @@ public partial class NJourneyTrainBackground
         _bgRoot.AddChild(_parallelCombatFxRoot);
     }
 
-    private ShaderMaterial CreateTurretShaderMaterial(int carIndex, float widthRoomPx)
+    private (ShaderMaterial Mat, DirtyShaderCache Cache) CreateTurretShaderMaterial(int carIndex, float widthRoomPx)
     {
         var mat = new ShaderMaterial
         {
             Shader = _parallelCarLightingShader,
             ResourceLocalToScene = true,
         };
-        mat.SetShaderParameter("car_seed", carIndex * 1.73f + 0.91f);
-        mat.SetShaderParameter("is_locomotive", 0.0f);
-        mat.SetShaderParameter("is_caboose", 0.0f);
-        mat.SetShaderParameter("car_room_u_width", widthRoomPx / SegmentNominalWidth);
+        var cache = new DirtyShaderCache(mat);
+        cache.SetFloat(ParamCarSeed, carIndex * 1.73f + 0.91f);
+        cache.SetFloat(ParamIsLocomotive, 0.0f);
+        cache.SetFloat(ParamIsCaboose, 0.0f);
+        cache.SetFloat(ParamCarRoomUWidth, widthRoomPx / SegmentNominalWidth);
         if (_parallelForestNearTex != null)
-            mat.SetShaderParameter("forest_canopy_tex", _parallelForestNearTex);
-        return mat;
+            cache.SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
+        return (mat, cache);
     }
 
     /// <summary>
@@ -755,7 +783,9 @@ public partial class NJourneyTrainBackground
             if (rig.IsWrecked)
             {
                 rig.WreckSmoke.Emitting = true;
-                rig.WreckSmoke.Amount = 30;
+                int targetAmount = ThingsPerfProfile.ScaleParticleAmount(30, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+                if (rig.WreckSmoke.Amount != targetAmount)
+                    rig.WreckSmoke.Amount = targetAmount;
                 rig.WreckSmoke.ScaleAmountMin = 0.72f;
                 rig.WreckSmoke.ScaleAmountMax = 1.78f;
                 rig.WreckSmoke.Color = new Color(0.16f, 0.15f, 0.15f, 0.84f);
@@ -763,7 +793,9 @@ public partial class NJourneyTrainBackground
             else if (rig.DamageRatio >= 0.40f)
             {
                 rig.WreckSmoke.Emitting = true;
-                rig.WreckSmoke.Amount = 12;
+                int targetAmount = ThingsPerfProfile.ScaleParticleAmount(12, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+                if (rig.WreckSmoke.Amount != targetAmount)
+                    rig.WreckSmoke.Amount = targetAmount;
                 rig.WreckSmoke.ScaleAmountMin = 0.36f;
                 rig.WreckSmoke.ScaleAmountMax = 0.82f;
                 rig.WreckSmoke.Color = new Color(0.32f, 0.31f, 0.30f, 0.44f);
@@ -851,13 +883,13 @@ public partial class NJourneyTrainBackground
         carNode.Position += new Vector2(shakeX, sagY + shakeY);
         carNode.RotationDegrees += wreckTiltDeg;
 
-        if (carIndex < _parallelCarMats.Count)
+        if (carIndex < _parallelCarCaches.Count)
         {
-            ShaderMaterial carMat = _parallelCarMats[carIndex];
-            carMat.SetShaderParameter("hit_flash", rig.HitFlash);
-            carMat.SetShaderParameter("target_highlight", rig.TargetHighlight);
-            carMat.SetShaderParameter("damage_ratio", rig.DamageRatio);
-            carMat.SetShaderParameter("wrecked_progress", wreck);
+            DirtyShaderCache carCache = _parallelCarCaches[carIndex];
+            carCache.SetFloat(ParamHitFlash, rig.HitFlash);
+            carCache.SetFloat(ParamTargetHighlight, rig.TargetHighlight);
+            carCache.SetFloat(ParamDamageRatio, rig.DamageRatio);
+            carCache.SetFloat(ParamWreckedProgress, wreck);
         }
 
         float carCenterX = carNode.Position.X + ParallelCarWidth * 0.5f;
@@ -886,7 +918,7 @@ public partial class NJourneyTrainBackground
         {
             float turretRoomUMin = roomUMin + (rig.TurretRoofBaseLocalPos.X / SegmentNominalWidth);
             SyncTurretShaderParams(
-                rig.TurretWreckedMat,
+                rig.TurretWreckedCache,
                 t,
                 travel,
                 dir,
@@ -923,7 +955,7 @@ public partial class NJourneyTrainBackground
     }
 
     private static void SyncTurretShaderParams(
-        ShaderMaterial mat,
+        DirtyShaderCache cache,
         float t,
         float travel,
         float dir,
@@ -935,16 +967,16 @@ public partial class NJourneyTrainBackground
         float damageRatio,
         float wreckedProgress)
     {
-        mat.SetShaderParameter("time_sec", t);
-        mat.SetShaderParameter("travel_offset", travel);
-        mat.SetShaderParameter("motion_direction", dir);
-        mat.SetShaderParameter("car_room_u_min", roomUMin);
-        mat.SetShaderParameter("accel_factor", accelFx);
-        mat.SetShaderParameter("brake_factor", brakeFx);
-        mat.SetShaderParameter("hit_flash", hitFlash);
-        mat.SetShaderParameter("target_highlight", targetHighlight);
-        mat.SetShaderParameter("damage_ratio", damageRatio);
-        mat.SetShaderParameter("wrecked_progress", wreckedProgress);
+        cache.SetFloat(ParamTimeSec, t);
+        cache.SetFloat(ParamTravelOffset, travel);
+        cache.SetFloat(ParamMotionDirection, dir);
+        cache.SetFloat(ParamCarRoomUMin, roomUMin);
+        cache.SetFloat(ParamAccelFactor, accelFx);
+        cache.SetFloat(ParamBrakeFactor, brakeFx);
+        cache.SetFloat(ParamHitFlash, hitFlash);
+        cache.SetFloat(ParamTargetHighlight, targetHighlight);
+        cache.SetFloat(ParamDamageRatio, damageRatio);
+        cache.SetFloat(ParamWreckedProgress, wreckedProgress);
     }
 
     /// <summary>

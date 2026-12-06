@@ -103,7 +103,8 @@ void fragment() {
         float burned = 1.0 - smoothstep(front - 0.05, front + 0.04, diag);
         // Clean sculpted 2-band stylized flame wave front!
         float blaze_outer = smoothstep(front - 0.13, front - 0.02, diag) * (1.0 - smoothstep(front + 0.02, front + 0.11, diag));
-        float blaze_core  = exp(-pow((diag - front) / 0.048, 2.0));
+        float blaze_d = (diag - front) / 0.048;
+        float blaze_core  = exp(-(blaze_d * blaze_d));
         float ash_fade = 1.0 - smoothstep(0.56, 1.0, burn_sweep);
         vec3 coal_bed = mix(vec3(0.11, 0.038, 0.026), vec3(0.98, 0.42, 0.07) * 1.32, smoothstep(0.58, 0.80, plate_field));
         vec3 inc_col = mix(coal_bed, col_tanger * 1.25, blaze_outer * 0.88);

@@ -81,6 +81,9 @@ public partial class CaveGodProbeNode
             "STS2_Things.Map.Journey.JourneyPullNextEventPatch",
             "STS2_Things.Map.Journey.JourneyMapTravelabilityPatch",
             "STS2_Things.Map.Journey.JourneyHorizontalRailTravelPatch",
+            "STS2_Things.Map.Journey.JourneyRewardsProceedPatch",
+            "STS2_Things.Map.Journey.JourneyBossWinTimePatch",
+            "STS2_Things.Map.Journey.JourneyWingedBootsDualBossPatch",
             "STS2_Things.Map.Journey.JourneyMapSetMapVisualPatch",
             "STS2_Things.Map.Journey.JourneyNormalMapPointIconPatch",
             "STS2_Things.Map.Journey.JourneyMapPointHoverTipPatch",
@@ -978,12 +981,48 @@ public partial class CaveGodProbeNode
                 Assert(corrBossNode.State == MapPointState.Travelable, "Corridor RestSite must unlock Corridor Boss");
                 Assert(railBossNode.State != MapPointState.Travelable, "Corridor RestSite must NOT unlock Rail Boss");
 
-                // A10 Order 1: beat Rail Boss first -> Corridor Boss unlocks!
+                // A10 Order 1: beat Rail Boss first -> Corridor Boss unlocks (even if an earlier non-boss node logged RoomType.Boss)!
+                run.AppendToMapPointHistory(MapPointType.Unknown, RoomType.Boss, journey.BossEncounter.Id);
                 run.AddVisitedMapCoord(map.SecondBossMapPoint!.coord);
                 run.AppendToMapPointHistory(MapPointType.Boss, RoomType.Boss, journey.SecondBossEncounter!.Id);
+                Assert(JourneyRailwayPlan.GetBossesDefeatedInCurrentAct(run) == 1,
+                    $"Earlier non-boss RoomType.Boss entry must not inflate terminal boss count (got {JourneyRailwayPlan.GetBossesDefeatedInCurrentAct(run)})");
                 recalc.Invoke(screen, null);
                 Assert(corrBossNode.State == MapPointState.Travelable, "A10 after Rail Boss must unlock Corridor Boss");
                 Assert(railBossNode.State == MapPointState.Traveled, "Rail Boss should be Traveled");
+                var travelFromRail = MapTravel.GetTravelablePointsFrom(run, map.SecondBossMapPoint).ToList();
+                Assert(travelFromRail.Count == 1 && travelFromRail[0].coord == map.BossMapPoint.coord,
+                    "MapTravel.GetTravelablePointsFrom must yield Corridor Boss from Rail Boss on A10");
+
+                // Active (un-finished) Boss #1 CombatRoom must keep bridge locked until MarkPreFinished()
+                MethodInfo isUnlockedMethod = typeof(JourneyRailwayPlan).GetMethod(
+                    "IsA10SecondBossUnlocked", BindingFlags.Static | BindingFlags.NonPublic)!;
+                var activeBossRoom = new CombatRoom(journey.SecondBossEncounter.ToMutable(), run);
+                run.PushRoom(activeBossRoom);
+                Assert(!(bool)isUnlockedMethod.Invoke(null, [run])!,
+                    "A10 bridge/unlocked tip must stay inactive during active Boss #1 combat");
+                activeBossRoom.MarkPreFinished();
+                Assert((bool)isUnlockedMethod.Invoke(null, [run])!,
+                    "A10 bridge/unlocked tip must activate once Boss #1 CombatRoom is pre-finished");
+                run.PopCurrentRoom();
+
+                // After defeating Boss #2 on A10 -> BOTH Traveled, NEITHER Travelable (no loop!)
+                run.AddVisitedMapCoord(map.BossMapPoint.coord);
+                run.AppendToMapPointHistory(MapPointType.Boss, RoomType.Boss, journey.BossEncounter.Id);
+                Assert(JourneyRailwayPlan.GetBossesDefeatedInCurrentAct(run) == 2,
+                    "After beating both A10 bosses, terminal boss count must be 2");
+                recalc.Invoke(screen, null);
+                Assert(corrBossNode.State == MapPointState.Traveled && railBossNode.State == MapPointState.Traveled,
+                    "After A10 Boss #2, both bosses must be Traveled");
+                Assert(!MapTravel.GetTravelablePointsFrom(run, map.BossMapPoint).Any(),
+                    "After A10 Boss #2, MapTravel must not loop back to Rail Boss");
+
+                // Hidden path ticks exist between both bosses in both directions
+                var pathsField = typeof(NMapScreen).GetField("_paths", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var pathsDict = (Dictionary<(MapCoord, MapCoord), IReadOnlyList<TextureRect>>)pathsField.GetValue(screen)!;
+                Assert(pathsDict.ContainsKey((map.BossMapPoint.coord, map.SecondBossMapPoint.coord)) &&
+                       pathsDict.ContainsKey((map.SecondBossMapPoint.coord, map.BossMapPoint.coord)),
+                    "Hidden bidirectional boss-to-boss path ticks must be seeded for TravelToMapCoord");
 
                 // A10 Order 2: beat Corridor Boss first -> Rail Boss unlocks!
                 ((List<MegaCrit.Sts2.Core.Runs.History.MapPointHistoryEntry>)run.MapPointHistory[2]).Clear();
@@ -993,6 +1032,45 @@ public partial class CaveGodProbeNode
                 run.AppendToMapPointHistory(MapPointType.Boss, RoomType.Boss, journey.BossEncounter.Id);
                 recalc.Invoke(screen, null);
                 Assert(railBossNode.State == MapPointState.Travelable, "A10 after Corridor Boss must unlock Rail Boss");
+                var travelFromCorr = MapTravel.GetTravelablePointsFrom(run, map.BossMapPoint).ToList();
+                Assert(travelFromCorr.Count == 1 && travelFromCorr[0].coord == map.SecondBossMapPoint.coord,
+                    "MapTravel.GetTravelablePointsFrom must yield Rail Boss from Corridor Boss on A10");
+
+                // SavedActMap reload between Boss #1 and Boss #2 preserves dual-boss identity and unlock
+                var savedMap = new SavedActMap(MegaCrit.Sts2.Core.Saves.Runs.SerializableActMap.FromActMap(map));
+                Assert(JourneyRailwayPlan.IsJourneyDualBossMap(run, savedMap),
+                    "SavedActMap roundtrip must preserve Journey dual-boss identity");
+
+                // A0-A9 must NOT unlock opposite boss after Boss #1 (both orders)
+                var (runA9, journeyA9, mapA9) = BuildJourneyRun("JOURNEY_TRAVEL_A9", 1, ascension: 9);
+                var screenA9 = MountRealMapScreen(viewport, runA9, mapA9);
+                var corrA9 = (NBossMapPoint)bossField.GetValue(screenA9)!;
+                var railA9 = (NBossMapPoint)secondBossField.GetValue(screenA9)!;
+                runA9.AddVisitedMapCoord(mapA9.BossMapPoint.coord);
+                recalc.Invoke(screenA9, null);
+                Assert(railA9.State != MapPointState.Travelable && corrA9.State == MapPointState.Traveled,
+                    "A9 after Corridor Boss must NOT unlock Rail Boss");
+                runA9.ClearVisitedMapCoordsDebug();
+                runA9.AddVisitedMapCoord(mapA9.SecondBossMapPoint!.coord);
+                recalc.Invoke(screenA9, null);
+                Assert(corrA9.State != MapPointState.Travelable && railA9.State == MapPointState.Traveled,
+                    "A9 after Rail Boss must NOT unlock Corridor Boss");
+                screenA9.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ActiveProbeMapScreen = screen;
+
+                // ActLikeIt2 swapped-boss normalization: swaps in place without advancing RNG
+                journey.SetBossEncounter(ModelDb.Encounter<ThingsSunAndMoonBossEncounter>().ToMutable());
+                journey.SetSecondBossEncounter(ModelDb.Encounter<ThingsImaginationBeastBossEncounter>().ToMutable());
+                var rngProbe = new Rng(12345u);
+                var rngRef = new Rng(12345u);
+                MethodInfo ensureDualMethod = typeof(ThingsJourney).GetMethod(
+                    "EnsureDualBossesAssigned", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                ensureDualMethod.Invoke(journey, [rngProbe]);
+                Assert(journey.BossEncounter is ThingsImaginationBeastBossEncounter &&
+                       journey.SecondBossEncounter is ThingsSunAndMoonBossEncounter &&
+                       rngProbe.NextInt(int.MaxValue) == rngRef.NextInt(int.MaxValue),
+                    "EnsureDualBossesAssigned must normalize swapped dual bosses in place without consuming RNG");
 
                 // Verify NJourneyRailwayLayer attached cleanly with zero queued-for-deletion points
                 var trackLayer = screen.GetNodeOrNull<NJourneyRailwayLayer>("TheMap/Paths/ThingsJourneyRailwayTracks");

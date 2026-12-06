@@ -262,7 +262,7 @@ public partial class NInkWashBeastTheatreProps : Node2D
             }
         }
 
-        if (!Visible)
+        if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
 
         ApplyPose(_deterministicTime ?? _elapsed);
@@ -402,7 +402,7 @@ public partial class NInkWashBeastTheatreProps : Node2D
         {
             float baseAng = spin * (s % 2 == 0 ? 1.15f : -0.95f) + s * (MathF.Tau / 5f);
             const int segs = 12;
-            var pts = new Vector2[segs + 1];
+            Vector2[] pts = _feibaiTrailBuf;
             float rx = rxBase * (0.78f + (s % 3) * 0.14f);
             float ry = ryBase * (0.76f + (s % 2) * 0.16f);
             for (int k = 0; k <= segs; k++)
@@ -445,6 +445,19 @@ public partial class NInkWashBeastTheatreProps : Node2D
         }
     }
 
+    private readonly Vector2[] _feibaiTrailBuf = new Vector2[13];
+    private readonly Vector2[] _orbitOuterBuf = new Vector2[17];
+    private readonly Vector2[] _orbitInnerBuf = new Vector2[17];
+    private static Vector2[] _annularOuterBuf = new Vector2[48];
+    private static Vector2[] _annularInnerBuf = new Vector2[48];
+
+    private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
+    {
+        if (buf.Length < requiredLen)
+            buf = new Vector2[requiredLen];
+        return buf;
+    }
+
     private void DrawInkRibbonOrbit(
         float rx,
         float ry,
@@ -463,8 +476,8 @@ public partial class NInkWashBeastTheatreProps : Node2D
         float cosT = MathF.Cos(tilt);
         float sinT = MathF.Sin(tilt);
         const int steps = 16;
-        var outerPts = new Vector2[steps + 1];
-        var innerPts = new Vector2[steps + 1];
+        Vector2[] outerPts = _orbitOuterBuf;
+        Vector2[] innerPts = _orbitInnerBuf;
 
         for (int i = 0; i <= steps; i++)
         {
@@ -538,8 +551,9 @@ public partial class NInkWashBeastTheatreProps : Node2D
 
         float rOutBase = MathF.Max(outerRadius, 7.0f);
         float rInBase = Mathf.Clamp(innerRadius, 1.5f, rOutBase - 5.0f);
-        var outerPts = new Vector2[segments + 1];
-        var innerPts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] outerPts = EnsureScratch(ref _annularOuterBuf, count);
+        Vector2[] innerPts = EnsureScratch(ref _annularInnerBuf, count);
 
         for (int i = 0; i <= segments; i++)
         {
@@ -995,12 +1009,16 @@ public partial class NInkWashBrushSweepVfx : Node2D
         DrawFeibaiArcBristle(center, radius - 9f, curStart, curEnd, 2.2f * scaleMul * fadeOut + 0.6f, NInkWashBeastTheatreProps.CinnabarRed, 0.64f * fadeOut, 2.4f);
     }
 
+    private readonly Vector2[] _bristleBuf = new Vector2[21];
+    private readonly Vector2[] _ribbonOuterBuf = new Vector2[19];
+    private readonly Vector2[] _ribbonInnerBuf = new Vector2[19];
+
     private void DrawFeibaiArcBristle(Vector2 center, float radius, float a0, float a1, float width, Color color, float alpha, float phaseOff)
     {
         if (width < 0.6f || alpha <= 0.005f)
             return;
         const int steps = 20;
-        var pts = new Vector2[steps + 1];
+        Vector2[] pts = _bristleBuf;
         for (int i = 0; i <= steps; i++)
         {
             float u = i / (float)steps;
@@ -1018,8 +1036,8 @@ public partial class NInkWashBrushSweepVfx : Node2D
             return;
 
         const int steps = 18;
-        var outerPts = new Vector2[steps + 1];
-        var innerPts = new Vector2[steps + 1];
+        Vector2[] outerPts = _ribbonOuterBuf;
+        Vector2[] innerPts = _ribbonInnerBuf;
         for (int i = 0; i <= steps; i++)
         {
             float u = i / (float)steps;
@@ -1488,7 +1506,7 @@ public partial class NInkWashSumiTorrentVfx : Node2D
                 for (int b = 0; b < 3; b++)
                 {
                     const int segs = 24;
-                    var aPts = new Vector2[segs + 1];
+                    Vector2[] aPts = _impactArcBuf;
                     float ar = outerR * (0.88f + b * 0.07f);
                     float a0 = ip * (b % 2 == 0 ? 1.8f : -1.5f) + b * 1.4f;
                     for (int k = 0; k <= segs; k++)
@@ -1528,6 +1546,11 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         }
     }
 
+    private readonly Vector2[] _impactArcBuf = new Vector2[25];
+    private readonly Vector2[] _dragonTopBuf = new Vector2[25];
+    private readonly Vector2[] _dragonBotBuf = new Vector2[25];
+    private readonly Vector2[] _dragonStrandBuf = new Vector2[27];
+
     private void DrawDragonInkRibbon(
         Vector2 p0,
         Vector2 p1,
@@ -1544,8 +1567,8 @@ public partial class NInkWashSumiTorrentVfx : Node2D
             return;
 
         const int steps = 24;
-        var topPts = new Vector2[steps + 1];
-        var botPts = new Vector2[steps + 1];
+        Vector2[] topPts = _dragonTopBuf;
+        Vector2[] botPts = _dragonBotBuf;
         for (int i = 0; i <= steps; i++)
         {
             float s = i / (float)steps;
@@ -1586,7 +1609,7 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         if (width < 0.6f || alpha <= 0.004f)
             return;
         const int steps = 26;
-        var pts = new Vector2[steps + 1];
+        Vector2[] pts = _dragonStrandBuf;
         for (int i = 0; i <= steps; i++)
         {
             float s = i / (float)steps;

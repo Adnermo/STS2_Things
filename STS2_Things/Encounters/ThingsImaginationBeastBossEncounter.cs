@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using STS2_Things.Afflictions;
 using STS2_Things.Cards;
+using STS2_Things.Config;
 using STS2_Things.Monsters;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
@@ -20,6 +22,9 @@ public sealed class ThingsImaginationBeastBossEncounter : ModBossEncounter
     protected override string IconName => "imagination_beast";
 
     public override RoomType RoomType => RoomType.Boss;
+
+    // 想象之兽专属 8 态同相位锁拍自适应 Boss 战曲（8 轨等长 135.574s QOA + 终结尾奏，经 ImaginationBeastBossMusicController 调度）
+    public override string CustomBgm => ConfiguredBgm("res://music/imagination_beast/imagination_beast_boss_theme.wav");
 
     public override bool IsWeak => false;
 
@@ -40,10 +45,18 @@ public sealed class ThingsImaginationBeastBossEncounter : ModBossEncounter
         "res://images/rooms/imagination_beast/van_gogh_starry_flow.png",
         "res://images/rooms/imagination_beast/van_gogh_oil_corridor.png",
         "res://images/rooms/imagination_beast/van_gogh_corridor_flow.png",
-        "res://shaders/backgrounds/journey_sky_backdrop.gdshader",
-        "res://shaders/backgrounds/journey_corridor_lighting.gdshader",
-        "res://shaders/backgrounds/journey_tyndall_rays.gdshader",
-        "res://shaders/monsters/imagination_beast_doodle.gdshader",
+        ThingsPerfProfile.IsLowPerfEnabled
+            ? NJourneyCorridorBackground.MobileSkyBackdropShaderPath
+            : NJourneyCorridorBackground.FullSkyBackdropShaderPath,
+        ThingsPerfProfile.IsLowPerfEnabled
+            ? NJourneyCorridorBackground.MobileCorridorLightingShaderPath
+            : NJourneyCorridorBackground.FullCorridorLightingShaderPath,
+        ThingsPerfProfile.IsLowPerfEnabled
+            ? NJourneyCorridorBackground.TyndallRaysLowPerfShaderPath
+            : NJourneyCorridorBackground.TyndallRaysShaderPath,
+        ThingsPerfProfile.IsLowPerfEnabled
+            ? ThingsImaginationBeast.DoodleLowPerfShaderPath
+            : ThingsImaginationBeast.DoodleShaderPath,
         "res://materials/monsters/imagination_beast_doodle.tres",
         "res://shaders/cards/scribbled_rim.gdshader",
         "res://materials/vfx/ui/card/scribbled/scribbled_rim.tres",
@@ -55,12 +68,13 @@ public sealed class ThingsImaginationBeastBossEncounter : ModBossEncounter
         ModelDb.Affliction<ThingsScribbled>().OverlayPath,
         NScribbledCardOverlay.EffectScenePath,
         ModelDb.Affliction<ThingsAsciiEncoded>().OverlayPath,
-        NAsciiCrtScreenOverlay.ShaderPath,
+        ..(ThingsPerfProfile.IsLowPerfEnabled ? Array.Empty<string>() : [NAsciiCrtScreenOverlay.ShaderPath]),
         ..ImaginationCorridorStyleSpec.Ascii.GetAssetPaths(),
         ModelDb.Card<ThingsDoodleCard>().PortraitPath,
         ModelDb.Power<ThingsFlowingScribblesPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsPurityPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsMaximalismPower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsDisenchantedPower>().ResolvedBigIconPath,
         ..ModelDb.Monster<ThingsImaginationBeast>().AssetPaths,
     ];
 

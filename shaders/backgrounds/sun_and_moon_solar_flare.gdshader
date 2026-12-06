@@ -50,25 +50,29 @@ void fragment() {
 	// 1) Radiant Diagonal Volumetric Sun / Eclipse Corona Lances streaming down from sun_center_uv onto the carriage deck!
 	vec2 rel = (UV - sun_center_uv) * vec2(2.1333, 1.0);
 	float dist = length(rel);
-	float ang = atan(rel.y, rel.x); // Downward fan centered at +PI/2
+	float ang = (dot(rel, rel) > 1e-8) ? atan(rel.y, rel.x) : 0.0; // Downward fan centered at +PI/2
 
 	float down_mask = smoothstep(0.22, 0.48, UV.y) * (1.0 - smoothstep(0.74, 0.89, UV.y));
-	float side_mask = smoothstep(0.08, 0.24, UV.x) * smoothstep(0.92, 0.76, UV.x);
+	float side_mask = smoothstep(0.08, 0.24, UV.x) * (1.0 - smoothstep(0.76, 0.92, UV.x));
 
 	float beam_n1 = vnoise(vec2(ang * 13.0 + ft * 0.85, 1.7));
 	float beam_n2 = vnoise(vec2(ang * 25.0 - ft * 1.35 + 4.2, 3.1));
 	float sun_lances = pow(smoothstep(0.46, 0.88, beam_n1 * 0.58 + beam_n2 * 0.42), 1.55);
 
 	float sweep_ang = 1.5708 + sin(ft * 3.8) * 0.55;
-	float sweep_beam = exp(-pow((ang - sweep_ang) * 7.5, 2.0)) * (0.45 + 0.55 * hit);
+	float sweep_d1 = (ang - sweep_ang) * 7.5;
+	float sweep_beam = exp(-(sweep_d1 * sweep_d1)) * (0.45 + 0.55 * hit);
 	float secondary_ang = 1.5708 - cos(ft * 2.9 + 1.1) * 0.48;
-	float sweep_beam2 = exp(-pow((ang - secondary_ang) * 9.5, 2.0)) * (0.35 + 0.50 * hit);
+	float sweep_d2 = (ang - secondary_ang) * 9.5;
+	float sweep_beam2 = exp(-(sweep_d2 * sweep_d2)) * (0.35 + 0.50 * hit);
 
 	float total_beams = (sun_lances * 0.52 + sweep_beam * 0.75 + sweep_beam2 * 0.55)
 		* exp(-max(dist - 0.18, 0.0) * 1.15) * down_mask * side_mask;
 
 	// 2) Luminous Ground-Contact Ring Pool shimmering crisply right around the heroes' boots!
-	float boot_band = exp(-pow((UV.y - 0.755) / 0.055, 2.0)) * exp(-pow((UV.x - 0.50) / 0.34, 2.0));
+	float boot_dy = (UV.y - 0.755) / 0.055;
+	float boot_dx = (UV.x - 0.50) / 0.34;
+	float boot_band = exp(-(boot_dy * boot_dy)) * exp(-(boot_dx * boot_dx));
 	float ground_ripple = 0.55 + 0.45 * sin(UV.x * 26.0 - ft * 6.5 + sin(UV.y * 20.0) * 1.5);
 	float boot_glow = boot_band * ground_ripple * (0.35 + 0.65 * hit) * side_mask;
 

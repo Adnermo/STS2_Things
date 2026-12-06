@@ -455,7 +455,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             }
         }
 
-        if (!Visible)
+        if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
 
         ApplyPose(_deterministicTime ?? _elapsed);
@@ -563,7 +563,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         for (int sq = 0; sq < 2; sq++)
         {
             float baseAng = octSpin + sq * (MathF.PI * 0.25f);
-            var sqPts = new Vector2[5];
+            Vector2[] sqPts = _octagramSqBuf;
             for (int k = 0; k <= 4; k++)
             {
                 float ang = baseAng + (k % 4) * (MathF.PI * 0.5f);
@@ -634,9 +634,21 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     ///   2. Warm molten burnished-gold mid-halo (<c>width * 2.1</c>, <c>alpha * 0.36</c>)
     ///   3. Razor-clean luminous core (<c>width * 1.0</c>, <c>alpha * 0.92</c>)
     /// </summary>
+    private readonly Vector2[] _octagramSqBuf = new Vector2[5];
+    private static Vector2[] _staticPolyBuf = new Vector2[64];
+    private static Vector2[] _staticRingOuterBuf = new Vector2[64];
+    private static Vector2[] _staticRingInnerBuf = new Vector2[64];
+
+    private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
+    {
+        if (buf.Length < requiredLen)
+            buf = new Vector2[requiredLen];
+        return buf;
+    }
+
     internal static void DrawLuminousPolyline(
         CanvasItem item,
-        Vector2[] pts,
+        ReadOnlySpan<Vector2> pts,
         Color glowColor,
         Color midColor,
         Color coreColor,
@@ -717,7 +729,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         item.DrawArc(center, radius, startAng, endAng, segments, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth, true);
     }
 
-    internal static void DrawAntiqueGoldPolyline(CanvasItem item, Vector2[] pts, float coreWidth, float alpha)
+    internal static void DrawAntiqueGoldPolyline(CanvasItem item, ReadOnlySpan<Vector2> pts, float coreWidth, float alpha)
     {
         if (pts.Length < 2 || alpha <= 0.004f || coreWidth < 0.35f)
             return;
@@ -750,7 +762,8 @@ public partial class NMaximalistBeastTheatreProps : Node2D
 
         float cosR = MathF.Cos(rotation);
         float sinR = MathF.Sin(rotation);
-        var pts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] pts = EnsureScratch(ref _staticPolyBuf, count);
         for (int i = 0; i <= segments; i++)
         {
             float ang = i * (MathF.Tau / segments);
@@ -759,7 +772,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             pts[i] = center + new Vector2(ex * cosR - ey * sinR, ex * sinR + ey * cosR);
         }
 
-        DrawAntiqueGoldPolyline(item, pts, coreWidth, alpha);
+        DrawAntiqueGoldPolyline(item, pts.AsSpan(0, count), coreWidth, alpha);
     }
 
     /// <summary>
@@ -788,7 +801,8 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (alpha <= 0.004f || coreWidth < 0.35f || segments < 6 || rx < 1.5f || ry < 1.5f)
             return;
 
-        var pts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] pts = EnsureScratch(ref _staticPolyBuf, count);
         for (int i = 0; i <= segments; i++)
         {
             float u = i / (float)segments;
@@ -797,7 +811,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             pts[i] = center + fwd * (MathF.Cos(ang) * rx * mod) + perp * (MathF.Sin(ang) * ry * mod);
         }
 
-        DrawLuminousPolyline(item, pts, glowColor, midColor, coreColor, coreWidth, alpha);
+        DrawLuminousPolyline(item, pts.AsSpan(0, count), glowColor, midColor, coreColor, coreWidth, alpha);
     }
 
     /// <summary>
@@ -906,7 +920,8 @@ public partial class NMaximalistBeastTheatreProps : Node2D
 
         float cosR = MathF.Cos(rotation);
         float sinR = MathF.Sin(rotation);
-        var pts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] pts = EnsureScratch(ref _staticPolyBuf, count);
         for (int i = 0; i <= segments; i++)
         {
             float ang = i * (MathF.Tau / segments);
@@ -915,7 +930,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             pts[i] = center + new Vector2(ex * cosR - ey * sinR, ex * sinR + ey * cosR);
         }
 
-        item.DrawPolyline(pts, color, width, true);
+        item.DrawPolyline(pts.AsSpan(0, count), color, width, true);
     }
 
     /// <summary>
@@ -941,7 +956,8 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (color.A <= 0.004f || width < 0.4f || segments < 4 || rx < 1.5f || ry < 1.5f)
             return;
 
-        var pts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] pts = EnsureScratch(ref _staticPolyBuf, count);
         for (int i = 0; i <= segments; i++)
         {
             float u = i / (float)segments;
@@ -950,7 +966,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             pts[i] = center + fwd * (MathF.Cos(ang) * rx * mod) + perp * (MathF.Sin(ang) * ry * mod);
         }
 
-        item.DrawPolyline(pts, color, width, true);
+        item.DrawPolyline(pts.AsSpan(0, count), color, width, true);
     }
 
     /// <summary>
@@ -977,8 +993,9 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         float rxIn = MathF.Max(1.8f, MathF.Min(rxOuter - 5.0f, rxOuter - thick * 0.42f));
         float ryIn = MathF.Max(1.8f, MathF.Min(ryOuter - 5.0f, ryOuter - thick));
 
-        var outerPts = new Vector2[segments + 1];
-        var innerPts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] outerPts = EnsureScratch(ref _staticRingOuterBuf, count);
+        Vector2[] innerPts = EnsureScratch(ref _staticRingInnerBuf, count);
         for (int i = 0; i <= segments; i++)
         {
             float u = i / (float)segments;
@@ -1046,8 +1063,9 @@ public partial class NMaximalistBeastTheatreProps : Node2D
 
         float rOutBase = MathF.Max(outerRadius, 7.0f);
         float rInBase = Mathf.Clamp(innerRadius, 1.5f, rOutBase - 5.0f);
-        var outerPts = new Vector2[segments + 1];
-        var innerPts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] outerPts = EnsureScratch(ref _staticRingOuterBuf, count);
+        Vector2[] innerPts = EnsureScratch(ref _staticRingInnerBuf, count);
 
         for (int i = 0; i <= segments; i++)
         {
@@ -1097,6 +1115,13 @@ public partial class NMaximalistGildedSlashVfx : Node2D
     private float _currentP;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
+    private readonly Vector2[] _coneOuterTopBuf = new Vector2[15];
+    private readonly Vector2[] _coneOuterBotBuf = new Vector2[15];
+    private readonly Vector2[] _coneInnerTopBuf = new Vector2[15];
+    private readonly Vector2[] _coneInnerBotBuf = new Vector2[15];
+    private readonly Vector2[] _carrierSineBuf = new Vector2[35];
+    private readonly Vector2[] _chimeRingBuf = new Vector2[49];
+    private readonly Vector2[] _octPtsBuf = new Vector2[9];
 
     internal void BindSourceBoss(NCreature? bossNode) => _sourceBoss = bossNode;
 
@@ -1229,10 +1254,10 @@ public partial class NMaximalistGildedSlashVfx : Node2D
         {
             // Dual-layer volumetric stained-glass + warm burnished-gold light cone illuminating the cathedral air
             const int coneSteps = 14;
-            var outerTop = new Vector2[coneSteps + 1];
-            var outerBot = new Vector2[coneSteps + 1];
-            var innerTop = new Vector2[coneSteps + 1];
-            var innerBot = new Vector2[coneSteps + 1];
+            Vector2[] outerTop = _coneOuterTopBuf;
+            Vector2[] outerBot = _coneOuterBotBuf;
+            Vector2[] innerTop = _coneInnerTopBuf;
+            Vector2[] innerBot = _coneInnerBotBuf;
             for (int i = 0; i <= coneSteps; i++)
             {
                 float s = i / (float)coneSteps;
@@ -1265,7 +1290,7 @@ public partial class NMaximalistGildedSlashVfx : Node2D
             for (int st = 0; st < 2; st++)
             {
                 const int segs = 34;
-                var pts = new Vector2[segs + 1];
+                Vector2[] pts = _carrierSineBuf;
                 float sign = st == 0 ? 1f : -1f;
                 float freq = st == 0 ? 18.0f : 26.0f;
                 for (int i = 0; i <= segs; i++)
@@ -1400,7 +1425,7 @@ public partial class NMaximalistGildedSlashVfx : Node2D
 
                 // Multi-pass luminous scalloped Gothic rose chime ring
                 const int ringSegs = 48;
-                var chimePts = new Vector2[ringSegs + 1];
+                Vector2[] chimePts = _chimeRingBuf;
                 for (int i = 0; i <= ringSegs; i++)
                 {
                     float ang = i * (MathF.Tau / ringSegs);
@@ -1413,7 +1438,7 @@ public partial class NMaximalistGildedSlashVfx : Node2D
                     1.95f, 0.90f * iFade);
 
                 // Softly glowing inner inscribed 8-sided Gothic octagon
-                var octPts = new Vector2[9];
+                Vector2[] octPts = _octPtsBuf;
                 float octR = rOuter * 0.78f;
                 for (int i = 0; i <= 8; i++)
                 {
@@ -1605,7 +1630,7 @@ public partial class NMaximalistHoardBloomVfx : Node2D
         for (int sq = 0; sq < 2; sq++)
         {
             float baseAng = -spin * 0.90f + sq * (MathF.PI * 0.25f);
-            var sqPts = new Vector2[5];
+            Vector2[] sqPts = _bloomSqBuf;
             for (int k = 0; k <= 4; k++)
             {
                 float ang = baseAng + (k % 4) * (MathF.PI * 0.5f);
@@ -1633,6 +1658,10 @@ public partial class NMaximalistHoardBloomVfx : Node2D
         }
     }
 
+    private readonly Vector2[] _bloomSqBuf = new Vector2[5];
+    private readonly Vector2[] _mandalaOuterBuf = new Vector2[57];
+    private readonly Vector2[] _mandalaInnerBuf = new Vector2[57];
+
     private void DrawCymaticPetalMandala(
         float rOuterBase,
         float rInnerBase,
@@ -1644,8 +1673,8 @@ public partial class NMaximalistHoardBloomVfx : Node2D
         float outlineWidth)
     {
         const int segs = 56;
-        var outerPts = new Vector2[segs + 1];
-        var innerPts = new Vector2[segs + 1];
+        Vector2[] outerPts = _mandalaOuterBuf;
+        Vector2[] innerPts = _mandalaInnerBuf;
 
         for (int i = 0; i <= segs; i++)
         {
@@ -1808,7 +1837,7 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             Color jewelTint = NMaximalistBeastTheatreProps.PickJewelColor(i);
 
             const int segs = 12;
-            var pts = new Vector2[segs + 1];
+            Vector2[] pts = _vortexStreamBuf;
             for (int k = 0; k <= segs; k++)
             {
                 float u = k / (float)segs;
@@ -2134,7 +2163,7 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
 
                 // Smooth 56-segment 3-pass luminous scalloped Gothic rose-window outer rim
                 const int segs = 56;
-                var outerRingPts = new Vector2[segs + 1];
+                Vector2[] outerRingPts = _finaleOuterRingBuf;
                 for (int i = 0; i <= segs; i++)
                 {
                     float ang = i * (MathF.Tau / segs);
@@ -2151,7 +2180,7 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
 
                 // Counter-rotating inner octagonal softly glowing gilded prism frame
                 float octR = outerR * 0.72f;
-                var octPts = new Vector2[9];
+                Vector2[] octPts = _finaleOctBuf;
                 for (int i = 0; i <= 8; i++)
                 {
                     float ang = (i % 8) * (MathF.Tau / 8f) - ip * 1.10f;
@@ -2252,6 +2281,11 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
         }
     }
 
+    private readonly Vector2[] _vortexStreamBuf = new Vector2[13];
+    private readonly Vector2[] _finaleOuterRingBuf = new Vector2[57];
+    private readonly Vector2[] _finaleOctBuf = new Vector2[9];
+    private readonly Vector2[] _harmonicSolidBuf = new Vector2[41];
+
     private void DrawLuminousHarmonicChord(
         Vector2 origin,
         Vector2 fwd,
@@ -2276,7 +2310,7 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
 
         // Solid luminous harmonic wave spanning cleanly from throat through target
         const int solidSegs = 40;
-        var solidPts = new Vector2[solidSegs + 1];
+        Vector2[] solidPts = _harmonicSolidBuf;
         float solidRatio = solidLen / MathF.Max(totalLen, 1f);
         for (int i = 0; i <= solidSegs; i++)
         {

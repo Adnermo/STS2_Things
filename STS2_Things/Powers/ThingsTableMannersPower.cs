@@ -20,10 +20,12 @@ namespace STS2_Things.Powers;
 
 /// <summary>
 /// 餐桌礼仪 (Table Manners) — Innate countdown power on <see cref="ThingsDiningCarWaiter"/>.
-/// Starts at <see cref="ThingsDiningCarWaiter.GetTabThreshold"/> (4 in solo, 3 + livingPlayers in co-op)
+/// Starts at <see cref="ThingsDiningCarWaiter.GetTabThreshold"/> (<c>calm * 3 + 1</c>, where
+/// <c>calm = ceil(livingPlayers / 2)</c>: 1P/2P: 4, 3P/4P: 7, 5P/6P: 10, 7P/8P: 13)
 /// and counts down each time any player plays a <see cref="ThingsDiningDishCard"/>:
-/// - Tasting at least 1 dish during a player turn immediately calms an outraged Waiter,
-///   bowing and downgrading its telegraphed <c>SCALDING_OUTRAGE_MOVE</c> live into a polite course move.
+/// - Tasting at least <see cref="RequiredDishesToCalm"/> dishes (1 in 1P/2P, <c>ceil(livingPlayers / 2)</c>
+///   in 3P+) during a player turn immediately calms an outraged Waiter, bowing and downgrading its
+///   telegraphed <c>SCALDING_OUTRAGE_MOVE</c> live into a polite course move.
 /// - Finishing the full tab triggers <c>BillPending</c>, pulsing red at 0 and snapping the Waiter's
 ///   intent immediately to <c>PRESENT_THE_BILL_MOVE</c>; executing the Bill resets the countdown.
 /// </summary>
@@ -53,6 +55,17 @@ public sealed class ThingsTableMannersPower : ThingsPowerModel
     public override Color AmountLabelColor =>
         IsMutable && _billPending ? _debuffAmountLabelColor : _normalAmountLabelColor;
 
+    public int RequiredDishesToCalm
+    {
+        get
+        {
+            if (!IsMutable || Owner == null || CombatState == null)
+                return 1;
+            int livingPlayers = Math.Max(1, CombatState.Players.Count(p => p.Creature.IsAlive));
+            return ThingsDiningCarWaiter.ComputeRequiredDishesToCalm(livingPlayers);
+        }
+    }
+
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new IntVar("Threshold", ThingsDiningCarWaiter.BaseTabThreshold),
@@ -61,10 +74,12 @@ public sealed class ThingsTableMannersPower : ThingsPowerModel
         new IntVar("BillBlock", ThingsDiningCarWaiter.BaseBillBlock),
         new IntVar("Remaining", ThingsDiningCarWaiter.BaseTabThreshold),
         new IntVar("EatenThisTurn", 0),
+        new IntVar("CalmRequired", 1),
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
     [
+        HoverTipFactory.Static(StaticHoverTip.Block),
         HoverTipFactory.FromPower<WeakPower>(),
         HoverTipFactory.FromPower<StrengthPower>(),
     ];
@@ -78,7 +93,7 @@ public sealed class ThingsTableMannersPower : ThingsPowerModel
                 UpdateDynamicVars();
                 if (_billPending)
                     return $"{Id.Entry}.billReadyDescription";
-                if (_dishesEatenThisTurn > 0)
+                if (_dishesEatenThisTurn >= RequiredDishesToCalm)
                     return $"{Id.Entry}.tastedDescription";
             }
 
@@ -149,7 +164,7 @@ public sealed class ThingsTableMannersPower : ThingsPowerModel
         if (CombatManager.Instance.IsOverOrEnding || Owner == null || Owner.IsDead)
             return;
 
-        if (cardPlay.Card is not ThingsDiningDishCard)
+        if (cardPlay.Card is not ThingsDiningDishCard || !cardPlay.IsFirstInSeries)
             return;
 
         if (Owner.Monster is not ThingsDiningCarWaiter waiter || !waiter.CanServeDishes)
@@ -168,7 +183,7 @@ public sealed class ThingsTableMannersPower : ThingsPowerModel
             await PowerCmd.ModifyAmount(choiceContext, this, -1m, Owner, cardPlay.Card);
             UpdateDynamicVars();
 
-            if (waiter.IsOutraged)
+            if (waiter.IsOutraged && _dishesEatenThisTurn >= RequiredDishesToCalm)
             {
                 await waiter.OnDishTastedAsync();
             }
@@ -240,5 +255,6 @@ public sealed class ThingsTableMannersPower : ThingsPowerModel
         DynamicVars["BillBlock"].BaseValue = waiter?.BillBlock ?? ThingsDiningCarWaiter.BaseBillBlock;
         DynamicVars["Remaining"].BaseValue = RemainingDishesUntilBill;
         DynamicVars["EatenThisTurn"].BaseValue = _dishesEatenThisTurn;
+        DynamicVars["CalmRequired"].BaseValue = RequiredDishesToCalm;
     }
 }

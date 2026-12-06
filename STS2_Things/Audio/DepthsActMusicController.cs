@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
@@ -58,6 +59,8 @@ public sealed partial class DepthsActMusicController : Node
     private static bool _eliteSecondPhase;
     private static bool _syncScheduled;
     private static NRunMusicController? _pendingSyncController;
+    private static int _stopGeneration;
+    private static int _syncGeneration;
 
     private AudioStreamPlayer? _explorePlayer;
     private AudioStreamPlayer? _combatPlayer;
@@ -243,6 +246,9 @@ public sealed partial class DepthsActMusicController : Node
         if (NonInteractiveMode.IsActive)
             return;
 
+        int gen = Interlocked.Increment(ref _stopGeneration);
+        Volatile.Write(ref _syncGeneration, gen);
+
         if (controller != null && GodotObject.IsInstanceValid(controller))
             _pendingSyncController = controller;
 
@@ -255,6 +261,8 @@ public sealed partial class DepthsActMusicController : Node
             NRunMusicController? pending = _pendingSyncController;
             _pendingSyncController = null;
             _syncScheduled = false;
+            if (Volatile.Read(ref _stopGeneration) != Volatile.Read(ref _syncGeneration))
+                return;
             try
             {
                 NRunMusicController? target = pending != null && GodotObject.IsInstanceValid(pending)
@@ -308,14 +316,18 @@ public sealed partial class DepthsActMusicController : Node
     {
         _customEventMusicActive = false;
         _eliteSecondPhase = false;
+        int stopGen = Interlocked.Increment(ref _stopGeneration);
         if (NonInteractiveMode.IsActive)
             return;
 
         Callable.From(() =>
         {
+            if (stopGen != Volatile.Read(ref _stopGeneration))
+                return;
             try
             {
-                _instance?.StopAllImmediate();
+                if (_instance != null && GodotObject.IsInstanceValid(_instance))
+                    _instance.StopAllImmediate();
             }
             catch (Exception ex)
             {
@@ -963,6 +975,8 @@ internal static class DepthsMusicUpdateActPatch
     private static void Postfix(NRunMusicController __instance)
     {
         DepthsActMusicController.NotifyCustomMusicStopped(__instance);
+        JourneyActMusicController.NotifyActMusicUpdated(__instance);
+        JourneyRestSiteMusicController.NotifyActMusicUpdated(__instance);
     }
 }
 
@@ -974,6 +988,8 @@ internal static class DepthsMusicUpdateTrackByRoomTypePatch
     private static void Postfix(NRunMusicController __instance)
     {
         DepthsActMusicController.SyncWithCurrentRun(__instance);
+        JourneyActMusicController.SyncWithCurrentRun(__instance);
+        JourneyRestSiteMusicController.SyncWithCurrentRun(__instance);
     }
 }
 #else
@@ -984,6 +1000,8 @@ internal static class DepthsMusicUpdateTrackPatch
     private static void Postfix(NRunMusicController __instance)
     {
         DepthsActMusicController.SyncWithCurrentRun(__instance);
+        JourneyActMusicController.SyncWithCurrentRun(__instance);
+        JourneyRestSiteMusicController.SyncWithCurrentRun(__instance);
     }
 }
 #endif
@@ -995,6 +1013,8 @@ internal static class DepthsMusicYieldOnCustomPatch
     private static void Postfix(string customMusic)
     {
         DepthsActMusicController.NotifyCustomMusicStarted(customMusic);
+        JourneyActMusicController.NotifyCustomMusicStarted(customMusic);
+        JourneyRestSiteMusicController.NotifyCustomMusicStarted(customMusic);
     }
 }
 
@@ -1005,6 +1025,8 @@ internal static class DepthsMusicResumeAfterCustomPatch
     private static void Postfix(NRunMusicController __instance)
     {
         DepthsActMusicController.NotifyCustomMusicStopped(__instance);
+        JourneyActMusicController.NotifyCustomMusicStopped(__instance);
+        JourneyRestSiteMusicController.NotifyCustomMusicStopped(__instance);
     }
 }
 
@@ -1015,6 +1037,7 @@ internal static class DepthsMusicMerchantTogglePatch
     private static void Postfix(NRunMusicController __instance)
     {
         DepthsActMusicController.SyncWithCurrentRun(__instance);
+        JourneyActMusicController.SyncWithCurrentRun(__instance);
     }
 }
 
@@ -1025,6 +1048,8 @@ internal static class DepthsMusicElitePhasePatch
     private static void Postfix()
     {
         DepthsActMusicController.NotifyEliteSecondPhase();
+        JourneyActMusicController.NotifyEliteSecondPhase();
+        JourneyRestSiteMusicController.NotifyEliteSecondPhase();
     }
 }
 
@@ -1035,6 +1060,8 @@ internal static class DepthsMusicStopPatch
     private static void Postfix()
     {
         DepthsActMusicController.NotifyRunMusicStopped();
+        JourneyActMusicController.NotifyRunMusicStopped();
+        JourneyRestSiteMusicController.NotifyRunMusicStopped();
     }
 }
 
@@ -1042,9 +1069,13 @@ internal static class DepthsMusicStopPatch
 internal static class DepthsMusicExitTreePatch
 {
     [HarmonyPostfix]
-    private static void Postfix()
+    private static void Postfix(NRunMusicController __instance)
     {
+        if (NRunMusicController.Instance != null && !ReferenceEquals(__instance, NRunMusicController.Instance))
+            return;
         DepthsActMusicController.NotifyRunMusicStopped();
+        JourneyActMusicController.NotifyRunMusicStopped();
+        JourneyRestSiteMusicController.NotifyRunMusicStopped();
     }
 }
 

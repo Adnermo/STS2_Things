@@ -47,7 +47,11 @@ public sealed class ThingsUnlitFire : ThingsEventModel
         return Task.CompletedTask;
     }
 
-    public override void CalculateVars() => DynamicVars.Heal.BaseValue = HealRestSiteOption.GetHealAmount(EventOwner);
+    public override void CalculateVars()
+    {
+        if (Owner == null) return;
+        DynamicVars.Heal.BaseValue = HealRestSiteOption.GetHealAmount(EventOwner);
+    }
 
     public override IEnumerable<string> GetAssetPaths(IRunState runState) => base.GetAssetPaths(runState)
         .Concat(NCardSmithVfx.AssetPaths).Distinct();
@@ -84,18 +88,22 @@ public sealed class ThingsUnlitFire : ThingsEventModel
         await RelicCmd.Obtain(ember, EventOwner);
     }
 
+    private void ReturnToInitial() => SetEventState(InitialDescription, GenerateInitialOptions());
+
     private async Task BorrowRestAndSmith()
     {
-        if (IsFinished || !CanMakePlan) return;
+        if (IsFinished) return;
+        if (!CanMakePlan) { ReturnToInitial(); return; }
         var heal = _options.OfType<HealRestSiteOption>().FirstOrDefault(option => option.IsEnabled);
         var smith = _options.OfType<SmithRestSiteOption>().FirstOrDefault(option => option.IsEnabled);
-        if (heal == null && smith == null) return;
+        if (heal == null && smith == null) { ReturnToInitial(); return; }
         if (smith != null && !await smith.OnSelect())
         {
-            SetEventState(InitialDescription, GenerateInitialOptions());
+            ReturnToInitial();
             return;
         }
-        if (IsFinished || !CanMakePlan) return;
+        if (IsFinished) return;
+        if (!CanMakePlan) { ReturnToInitial(); return; }
         await MakePlan(false);
         if (heal != null) await PlayerCmd.MimicRestSiteHeal(EventOwner);
         if (smith != null && LocalContext.IsMe(EventOwner)) await smith.DoLocalPostSelectVfx();
@@ -104,7 +112,8 @@ public sealed class ThingsUnlitFire : ThingsEventModel
 
     private async Task AddFuel()
     {
-        if (IsFinished || !CanMakePlan || EventOwner.Gold < FuelCost) return;
+        if (IsFinished) return;
+        if (!CanMakePlan || EventOwner.Gold < FuelCost) { ReturnToInitial(); return; }
         await PlayerCmd.LoseGold(FuelCost, EventOwner, GoldLossType.Spent);
         await MakePlan(true);
         Finish("FUEL");

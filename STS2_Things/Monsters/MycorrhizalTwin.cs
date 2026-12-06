@@ -21,8 +21,8 @@ namespace STS2_Things.Monsters;
 public abstract class MycorrhizalTwin : ThingsSpineMonster
 {
     public abstract bool IsVanguard { get; }
-    public bool IsFurious => Creature.GetPower<ThingsMycorrhizalFuryPower>() != null;
-    public bool IsRobust => IsFurious || Creature.GetPower<ThingsMycorrhizalBondPower>()?.IsRobust == true;
+    public bool IsFurious => TryGetCreature()?.GetPower<ThingsMycorrhizalFuryPower>() != null;
+    public bool IsRobust => IsFurious || TryGetCreature()?.GetPower<ThingsMycorrhizalBondPower>()?.IsRobust == true;
     public int StrengthGift => IsRobust ? 2 : 1;
     public int ArmorGift => IsRobust ? 3 : 2;
     public int FrailGift => 1;

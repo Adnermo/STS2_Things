@@ -161,7 +161,7 @@ public sealed class ThingsDeconstructed : AfflictionModel
         }
 
         return _fragmentKind == DeconstructedFragmentKind.Portrait
-            ? "保留 · 卡面片"
+            ? "解构 · 卡面片"
             : "解构 · 描述片";
     }
 

@@ -1,0 +1,229 @@
+corsair_bosun_bot.png
+size: 1024,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+coat_torso
+  rotate: false
+  xy: 5, 5
+  size: 196, 428
+  orig: 196, 428
+  offset: 0, 0
+  index: -1
+horn_head
+  rotate: false
+  xy: 211, 5
+  size: 381, 318
+  orig: 381, 318
+  offset: 0, 0
+  index: -1
+stalk_leg
+  rotate: false
+  xy: 602, 5
+  size: 99, 237
+  orig: 99, 237
+  offset: 0, 0
+  index: -1
+sound_wave_c
+  rotate: false
+  xy: 711, 5
+  size: 148, 235
+  orig: 148, 235
+  offset: 0, 0
+  index: -1
+sound_wave_b
+  rotate: false
+  xy: 869, 5
+  size: 130, 204
+  orig: 130, 204
+  offset: 0, 0
+  index: -1
+sound_wave_a
+  rotate: false
+  xy: 5, 443
+  size: 95, 173
+  orig: 95, 173
+  offset: 0, 0
+  index: -1
+horn_glow
+  rotate: false
+  xy: 110, 443
+  size: 119, 161
+  orig: 119, 161
+  offset: 0, 0
+  index: -1
+trolley_arm_back
+  rotate: false
+  xy: 239, 443
+  size: 167, 158
+  orig: 167, 158
+  offset: 0, 0
+  index: -1
+bellows_neck
+  rotate: false
+  xy: 416, 443
+  size: 114, 140
+  orig: 114, 140
+  offset: 0, 0
+  index: -1
+arm_upper
+  rotate: false
+  xy: 540, 443
+  size: 66, 133
+  orig: 66, 133
+  offset: 0, 0
+  index: -1
+ship_bell
+  rotate: false
+  xy: 616, 443
+  size: 70, 118
+  orig: 70, 118
+  offset: 0, 0
+  index: -1
+arm_fore
+  rotate: false
+  xy: 696, 443
+  size: 110, 117
+  orig: 110, 117
+  offset: 0, 0
+  index: -1
+bell_mallet
+  rotate: false
+  xy: 816, 443
+  size: 108, 110
+  orig: 108, 110
+  offset: 0, 0
+  index: -1
+bell_ring_b
+  rotate: false
+  xy: 5, 626
+  size: 89, 102
+  orig: 89, 102
+  offset: 0, 0
+  index: -1
+bell_ring_a
+  rotate: false
+  xy: 104, 626
+  size: 88, 102
+  orig: 88, 102
+  offset: 0, 0
+  index: -1
+trolley_arm
+  rotate: false
+  xy: 202, 626
+  size: 34, 87
+  orig: 34, 87
+  offset: 0, 0
+  index: -1
+pipe_steam_a
+  rotate: false
+  xy: 246, 626
+  size: 95, 86
+  orig: 95, 86
+  offset: 0, 0
+  index: -1
+trolley_wheel
+  rotate: false
+  xy: 351, 626
+  size: 86, 86
+  orig: 86, 86
+  offset: 0, 0
+  index: -1
+pipe_steam_b
+  rotate: false
+  xy: 447, 626
+  size: 88, 84
+  orig: 88, 84
+  offset: 0, 0
+  index: -1
+skids_base
+  rotate: false
+  xy: 545, 626
+  size: 237, 83
+  orig: 237, 83
+  offset: 0, 0
+  index: -1
+jewel_glow
+  rotate: false
+  xy: 792, 626
+  size: 71, 71
+  orig: 71, 71
+  offset: 0, 0
+  index: -1
+whistle_pipes
+  rotate: false
+  xy: 873, 626
+  size: 66, 70
+  orig: 66, 70
+  offset: 0, 0
+  index: -1
+bosun_cap
+  rotate: false
+  xy: 5, 738
+  size: 116, 67
+  orig: 116, 67
+  offset: 0, 0
+  index: -1
+slide_spark_a
+  rotate: false
+  xy: 131, 738
+  size: 100, 66
+  orig: 100, 66
+  offset: 0, 0
+  index: -1
+coat_lining
+  rotate: false
+  xy: 241, 738
+  size: 115, 65
+  orig: 115, 65
+  offset: 0, 0
+  index: -1
+trolley_hook_tip
+  rotate: false
+  xy: 366, 738
+  size: 34, 64
+  orig: 34, 64
+  offset: 0, 0
+  index: -1
+slide_spark_b
+  rotate: false
+  xy: 410, 738
+  size: 80, 63
+  orig: 80, 63
+  offset: 0, 0
+  index: -1
+bell_clapper
+  rotate: false
+  xy: 500, 738
+  size: 24, 61
+  orig: 24, 61
+  offset: 0, 0
+  index: -1
+land_dust_r
+  rotate: false
+  xy: 534, 738
+  size: 166, 58
+  orig: 166, 58
+  offset: 0, 0
+  index: -1
+land_dust_l
+  rotate: false
+  xy: 710, 738
+  size: 165, 58
+  orig: 165, 58
+  offset: 0, 0
+  index: -1
+collar_inner
+  rotate: false
+  xy: 885, 738
+  size: 119, 55
+  orig: 119, 55
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 5, 815
+  size: 186, 52
+  orig: 186, 52
+  offset: 0, 0
+  index: -1

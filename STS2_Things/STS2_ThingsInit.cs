@@ -24,7 +24,7 @@ using STS2_Things.Relics;
 public static class STS2_ThingsInit
 {
     public const string HarmonyId = "Adnermo.STS2_Things";
-    public const string ModVersion = "2.0.13";
+    public const string ModVersion = "3.0.0";
     private static bool _initialized;
     private static AbstractModel[]? _quirkyHopperPolicy;
     private static AbstractModel[]? _spentEmberPolicy;
@@ -43,10 +43,10 @@ public static class STS2_ThingsInit
             var assembly = Assembly.GetExecutingAssembly();
             ScriptManagerBridge.LookupScriptsInAssembly(assembly);
             Sts2VersionSeam.InitializeBeforeModelDatabase();
-            ModCompatibility.Initialize();
             PckIntegrityGuard.TryPinModPck();
 
             ThingsModConfig.Load();
+            ModCompatibility.Initialize();
             MultiplayerConfig.Initialize();
             ModMusicPolicy.Initialize();
             LibraryIntegration.Initialize();
@@ -59,6 +59,7 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<EventCardPool, ThingsDaylight>();
             ModHelper.AddModelToPool<EventCardPool, ThingsNightfall>();
             ModHelper.AddModelToPool<EventCardPool, ThingsBoundFolio>();
+            ModHelper.AddModelToPool<EventCardPool, ThingsPhilosopherStoneCard>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsSoulfyshDisease>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsPackUp>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsDestroyEvidence>();
@@ -153,6 +154,7 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<EventRelicPool, ThingsGildedPass>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsOverrunTicket>();
             ModHelper.AddModelToPool<EventRelicPool, ThingsStarRailTimetable>();
+            ModHelper.AddModelToPool<EventRelicPool, ThingsLingeringStopper>();
 
             // ---- Potion Pool Registration ----
             ModHelper.AddModelToPool<SharedPotionPool, ThingsSealingWax>();

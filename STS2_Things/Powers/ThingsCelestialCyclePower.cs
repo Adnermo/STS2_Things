@@ -61,6 +61,10 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
         _transitionComplete = true;
     }
 
+    private bool CanTransition() =>
+        IsMutable && Owner?.Monster is ThingsMoonCelestial { EnableSunPhaseTransition: true }
+            or ThingsSunCelestial { EnableEclipsePhaseTransition: true };
+
     protected override async Task OnCreatureDeathAsync(
         PlayerChoiceContext choiceContext,
         Creature creature,
@@ -86,7 +90,12 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
             _isTransitioning = true;
             Flash();
             await sun.TriggerEclipsePendingAsync(this);
+            return;
         }
+
+        AssertMutable();
+        _isTransitioning = false;
+        _transitionComplete = true;
     }
 
     public override bool ShouldAllowHitting(Creature creature)
@@ -100,12 +109,12 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
     {
         if (creature != Owner)
             return true;
-        return _transitionComplete;
+        return !(!_transitionComplete && CanTransition());
     }
 
-    public override bool ShouldPowerBeRemovedAfterOwnerDeath() => _transitionComplete;
+    public override bool ShouldPowerBeRemovedAfterOwnerDeath() => !(!_transitionComplete && CanTransition());
 
-    public override bool ShouldStopCombatFromEnding() => !_transitionComplete;
+    public override bool ShouldStopCombatFromEnding() => !_transitionComplete && CanTransition();
 
     public override bool ShouldOwnerDeathTriggerFatal() => false;
 }

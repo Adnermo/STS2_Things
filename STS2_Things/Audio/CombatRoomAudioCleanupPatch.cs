@@ -18,6 +18,8 @@ internal static class CombatRoomExitAudioCleanupPatch
         CustomMusicPlayPatch.StartAfterCombatSetup = false;
         NativeSfxPlayer.StopSequentialLoop();
         NativeSfxPlayer.StopMusic();
+        SunAndMoonBossMusicController.StopImmediate();
+        ImaginationBeastBossMusicController.StopImmediate();
     }
 }
 
@@ -36,7 +38,11 @@ internal static class CombatRoomAudioCleanupPatch
             CustomMusicPlayPatch.StartAfterCombatSetup = false;
         NativeSfxPlayer.StopSequentialLoop();
         if (!CombatManager.Instance.IsInProgress)
+        {
             NativeSfxPlayer.StopMusic();
+            SunAndMoonBossMusicController.StopImmediate();
+            ImaginationBeastBossMusicController.StopImmediate();
+        }
         NativeSfxPlayer.CleanupActivePlayers();
         SfxHooks.ResetDeathSfx();
     }

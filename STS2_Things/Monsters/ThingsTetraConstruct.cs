@@ -33,17 +33,17 @@ namespace STS2_Things.Monsters;
 /// 失败作#C1001 四体 (Failed Subject #C1001: Tetra) -> 失败作#C1000 六体 (Failed Subject #C1000: Hexa).
 /// Act 3 "Journey" (征程) Weak encounter geometric polyhedron construct inspired by STS1 Deca.
 ///
-/// Phase 1 (Tetra, 115 / A7: 125 HP):
-///   - Apex Strike (14 / A9: 16 dmg + 3 / A9: 4 Strength)
-///   - Facet Guard (16 / A7: 20 Block + 5 / A7: 7 Plating)
+/// Phase 1 (Tetra, 66 / A8: 72 HP):
+///   - Apex Strike (18 / A9: 21 dmg + 3 / A9: 4 Strength)
+///   - Facet Guard (8 / A8: 10 Block + 3 / A8: 4 Plating)
 ///
 /// On first defeat:
 ///   - Collapses in place, clears ALL buffs, debuffs, and remaining Block, and queues Refold.
-///   - Next enemy turn extrudes and reforges into Failed Subject #C1000: Hexa (140 / A7: 153 HP).
+///   - Next enemy turn extrudes and reforges into Failed Subject #C1000: Hexa (82 / A8: 90 HP).
 ///
-/// Phase 2 (Hexa, 140 / A7: 153 HP):
-///   - Hexa Crush (17 / A9: 20 dmg + 3 / A9: 4 Strength + 2 Dazed to Draw Pile)
-///   - Hexa Bastion (20 / A7: 24 Block + 7 / A7: 9 Plating + 2 Dazed to Draw Pile)
+/// Phase 2 (Hexa, 82 / A8: 90 HP):
+///   - Hexa Crush (22 / A9: 25 dmg + 3 / A9: 4 Strength + 2 Dazed to Draw Pile)
+///   - Hexa Bastion (10 / A8: 12 Block + 3 / A8: 4 Plating + 2 Dazed to Draw Pile)
 /// </summary>
 public sealed class ThingsTetraConstruct : ThingsSpineMonster
 {
@@ -100,35 +100,35 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
             : base.Title;
 
     public int FirstFormHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 125, 115);
+        AscensionLevel.ToughEnemies, 72, 66);
 
     public int SecondFormHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 153, 140);
+        AscensionLevel.ToughEnemies, 90, 82);
 
     public override int MinInitialHp => FirstFormHp;
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int TetraStrikeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 14);
+        AscensionLevel.DeadlyEnemies, 21, 18);
 
     public int StrikeStrengthGain => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 4, 3);
 
     public int TetraFortifyBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16);
+        AscensionLevel.ToughEnemies, 10, 8);
 
     public int TetraFortifyPlating => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 7, 5);
+        AscensionLevel.ToughEnemies, 4, 3);
 
     public int HexaStrikeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 17);
+        AscensionLevel.DeadlyEnemies, 25, 22);
 
     public int HexaFortifyBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 24, 20);
+        AscensionLevel.ToughEnemies, 12, 10);
 
     public int HexaFortifyPlating => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 9, 7);
+        AscensionLevel.ToughEnemies, 4, 3);
 
     protected override string AttackSfx => _isHexaForm ? HexaAttackSfx : TetraAttackSfx;
     protected override string CastSfx => _isHexaForm ? HexaBuffSfx : TetraBuffSfx;
@@ -324,8 +324,7 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
 
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            await PowerCmd.Apply<PlatingPower>(
-                new ThrowingPlayerChoiceContext(), Creature, TetraFortifyPlating, Creature, null);
+            await ApplyCalibratedPlatingAsync(TetraFortifyPlating);
         }
 
         await FinishMotion("cast", TetraFortifyDuration);
@@ -407,8 +406,7 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
 
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            await PowerCmd.Apply<PlatingPower>(
-                new ThrowingPlayerChoiceContext(), Creature, HexaFortifyPlating, Creature, null);
+            await ApplyCalibratedPlatingAsync(HexaFortifyPlating);
         }
 
         await FinishMotion("cast_hexa", HexaFortifyDuration);
@@ -416,6 +414,42 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await AddDazedToLivingPlayersDrawPileAsync(targets, HexaDazedCount);
+        }
+    }
+
+    private async Task ApplyCalibratedPlatingAsync(int basePlating)
+    {
+        if (basePlating <= 0 || !Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        int rawPlayers = MultiplayerCompat.GetRawPlayerCount(CombatState);
+        int effectivePlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
+        bool isFreshInMultiplayer = Creature.GetPower<PlatingPower>() == null &&
+                                    CombatState != null &&
+                                    (effectivePlayers > 1 || rawPlayers > 1);
+        int desired = basePlating;
+        if (isFreshInMultiplayer && CombatState != null)
+        {
+            // Native PlatingPower scales first application by (2P - 1) (7x in 4P, 15x in 8P).
+            // Recalibrate fresh multiplayer Plating to the native Act Block factor (P * M, 4.8x in 4P Act 3),
+            // honoring MultiplayerCompat effective player count for extended parties (5+ players).
+            decimal scaled = ModelDb.Power<RegenPower>()
+                .GetScaledAmountForMultiplayer(CombatState, Creature, basePlating, Creature, null);
+            if (effectivePlayers != rawPlayers)
+            {
+                scaled = effectivePlayers <= 1
+                    ? basePlating
+                    : scaled * effectivePlayers / rawPlayers;
+            }
+            desired = Math.Max(basePlating, (int)Math.Floor(scaled));
+        }
+
+        int before = Creature.GetPowerAmount<PlatingPower>();
+        PlatingPower? applied = await PowerCmd.Apply<PlatingPower>(
+            new ThrowingPlayerChoiceContext(), Creature, basePlating, Creature, null);
+        if (isFreshInMultiplayer && applied != null && applied.Amount != before + desired)
+        {
+            applied.SetAmount(before + desired, silent: true);
         }
     }
 

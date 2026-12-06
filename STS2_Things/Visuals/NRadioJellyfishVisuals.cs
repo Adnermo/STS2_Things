@@ -1,3 +1,4 @@
+using System;
 using Godot;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -18,7 +19,7 @@ internal static class RadioColors
     };
 }
 
-/// <summary>Two physical glass chambers display the merged programme.</summary>
+/// <summary>Two physical glass chambers reflect live per-turn Attack (left) and Skill (right) counts, plus Power resonance.</summary>
 [GlobalClass]
 public partial class NRadioJellyfishVisuals : NCreatureVisuals
 {
@@ -27,9 +28,9 @@ public partial class NRadioJellyfishVisuals : NCreatureVisuals
     private Sprite2D? _second;
     private int _revision = -1;
     private float _capturePulse;
-    private RadioProgram _cachedProgram;
-    private RadioProgram? _lastActiveProgram;
-    private bool _programCached;
+    private RadioTurnCounts _cachedCounts;
+    private RadioTurnCounts? _lastActiveCounts;
+    private bool _countsCached;
 
     public override void _Ready()
     {
@@ -56,16 +57,16 @@ public partial class NRadioJellyfishVisuals : NCreatureVisuals
         }
         _capturePulse = Mathf.MoveToward(_capturePulse, 0, (float)delta * 2.8f);
 
-        RadioProgram? activeProgram = jelly.ActiveProgram;
-        if (!_programCached || revisionChanged || activeProgram != _lastActiveProgram || (receiver == null && _revision >= 0))
+        RadioTurnCounts? activeCounts = jelly.ActiveCounts;
+        if (!_countsCached || revisionChanged || activeCounts != _lastActiveCounts || (receiver == null && _revision >= 0))
         {
             if (receiver == null)
                 _revision = -1;
-            _lastActiveProgram = activeProgram;
-            _cachedProgram = activeProgram ?? receiver?.GetProgram() ?? default;
-            _programCached = true;
+            _lastActiveCounts = activeCounts;
+            _cachedCounts = activeCounts ?? receiver?.GetTurnCounts() ?? new RadioTurnCounts(0, 0, 0, 1);
+            _countsCached = true;
         }
-        var program = _cachedProgram;
+        RadioTurnCounts counts = _cachedCounts;
         float time = -1;
         float tuningTime = -1;
         using (TrackEntryScope(SpineBody?.TryGetAnimationState()?.GetCurrent(0), out MegaTrackEntry? entry))
@@ -77,20 +78,21 @@ public partial class NRadioJellyfishVisuals : NCreatureVisuals
         }
         if (tuningTime >= 0)
         {
-            // Both chambers brighten with the existing, native power-up pose.
-            SetLight(_first, 3, tuningTime, .50f);
-            SetLight(_second, 3, tuningTime, .50f);
+            // Both chambers brighten with the native power-up pose, tinted by captured card categories.
+            SetLight(_first, counts.AttackMask != 0 ? counts.AttackMask : 3, counts.Attacks, tuningTime, .50f);
+            SetLight(_second, counts.SkillMask != 0 ? counts.SkillMask : 3, counts.Skills, tuningTime, .50f);
             return;
         }
-        SetLight(_first, program.First.Mask, time, .50f);
-        SetLight(_second, program.Second.Mask, time, 1.00f);
+        SetLight(_first, counts.AttackMask, counts.Attacks, time, 1.55f);
+        SetLight(_second, counts.SkillMask, counts.Skills, time, .50f);
     }
 
-    private void SetLight(Sprite2D light, int mask, float time, float release)
+    private void SetLight(Sprite2D light, int mask, int stackCount, float time, float release)
     {
         float flash = time >= 0 ? Math.Max(0, 1 - Math.Abs(time - release) / .19f) : 0;
+        float intensity = Math.Min(0.18f, stackCount * 0.04f);
         Color color = RadioColors.ForMask(mask);
-        color.A = mask == 0 ? 0 : .68f + .18f * _capturePulse + .14f * flash;
+        color.A = mask == 0 ? 0 : Math.Min(1f, .58f + intensity + .18f * _capturePulse + .14f * flash);
         light.Modulate = color;
     }
 }

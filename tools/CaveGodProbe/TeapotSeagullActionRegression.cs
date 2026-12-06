@@ -403,17 +403,17 @@ public partial class CaveGodProbeNode
                     "Suite 1: Soot Seagull starts with ThingsBeakSnatchPower (empty beak, DisplayAmount == 0)");
 
                 Assert(fix.CrabFront.NextMove?.Id == ThingsTeapotHermitCrab.BrewShellMoveId
-                    && fix.CrabFront.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabFront.Creature) == 6
+                    && fix.CrabFront.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabFront.Creature) == 5
                     && fix.CrabFront.NextMove.Intents.Any(i => i is DefendIntent),
-                    $"Suite 1: crab_front Turn 1 intent is BREW_SHELL_MOVE (6 dmg + Defend), got {fix.CrabFront.NextMove?.Id}");
+                    $"Suite 1: crab_front Turn 1 intent is BREW_SHELL_MOVE (5 dmg + Defend), got {fix.CrabFront.NextMove?.Id}");
                 Assert(fix.CrabRear.NextMove?.Id == ThingsTeapotHermitCrab.ClawPinchMoveId
-                    && fix.CrabRear.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabRear.Creature) == 7
+                    && fix.CrabRear.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabRear.Creature) == 6
                     && fix.CrabRear.NextMove.Intents.Any(i => i is DefendIntent),
-                    $"Suite 1: crab_rear Turn 1 intent is CLAW_PINCH_MOVE (7 dmg + Defend), got {fix.CrabRear.NextMove?.Id}");
+                    $"Suite 1: crab_rear Turn 1 intent is CLAW_PINCH_MOVE (6 dmg + Defend), got {fix.CrabRear.NextMove?.Id}");
                 Assert(fix.Seagull.NextMove?.Id == ThingsSootSeagull.SnatchSwoopMoveId
-                    && fix.Seagull.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.Seagull.Creature) == 8
+                    && fix.Seagull.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.Seagull.Creature) == 7
                     && fix.Seagull.NextMove.Intents.Any(i => i is CardDebuffIntent),
-                    $"Suite 1: seagull Turn 1 intent is SNATCH_SWOOP_MOVE (8 dmg + CardDebuffIntent), got {fix.Seagull.NextMove?.Id}");
+                    $"Suite 1: seagull Turn 1 intent is SNATCH_SWOOP_MOVE (7 dmg + CardDebuffIntent), got {fix.Seagull.NextMove?.Id}");
 
                 int deckCountBefore = player.Deck.Cards.Count;
                 CardModel[] deckSnapshotBefore = player.Deck.Cards.ToArray();
@@ -423,10 +423,10 @@ public partial class CaveGodProbeNode
                 int hpBeforeT1 = player.Creature.CurrentHp;
                 await ExecuteTeapotSeagullTurnAsync(fix, drawCardsAtNextPlayerTurn: 5, triggerPlayerTurnStartHooks: false);
 
-                Assert(hpBeforeT1 - player.Creature.CurrentHp == 21,
-                    $"Suite 1: Enemy Turn 1 dealt exact 6 (crab_front) + 7 (crab_rear) + 8 (seagull) = 21 dmg (lost {hpBeforeT1 - player.Creature.CurrentHp})");
-                Assert(fix.CrabFront.Creature.Block == 7 && fix.CrabRear.Creature.Block == 11 && fix.Seagull.Creature.Block == 4,
-                    $"Suite 1: Turn 1 Attack+Defend Block == front 7, rear 4+7=11, gull 4 (front={fix.CrabFront.Creature.Block}, rear={fix.CrabRear.Creature.Block}, gull={fix.Seagull.Creature.Block})");
+                Assert(hpBeforeT1 - player.Creature.CurrentHp == 18,
+                    $"Suite 1: Enemy Turn 1 dealt exact 5 (crab_front) + 6 (crab_rear) + 7 (seagull) = 18 dmg (lost {hpBeforeT1 - player.Creature.CurrentHp})");
+                Assert(fix.CrabFront.Creature.Block == 5 && fix.CrabRear.Creature.Block == 7 && fix.Seagull.Creature.Block == 2,
+                    $"Suite 1: Turn 1 Attack+Defend Block == front 5, rear 2+5=7, gull 2 (front={fix.CrabFront.Creature.Block}, rear={fix.CrabRear.Creature.Block}, gull={fix.Seagull.Creature.Block})");
                 Assert(beakPower!.HasPendingSnatchForPlayer(player) && !beakPower.HasHeldCards && beakPower.DisplayAmount == 0,
                     "Suite 1: SNATCH_SWOOP with empty Hand armed deferred Turn-Start Hand snatch");
 
@@ -445,7 +445,15 @@ public partial class CaveGodProbeNode
                     $"Suite 2: Snatched card '{snatchedCard.Id}' was cleanly removed from Hand combat pile");
                 Assert(beakPower.DisplayAmount == 2 && fix.Seagull.IsHoldingCard,
                     $"Suite 2: DisplayAmount == 2 and IsHoldingCard == true (disp={beakPower.DisplayAmount}, holding={fix.Seagull.IsHoldingCard})");
-                CardHoverTip[] cardTips = beakPower.GetExtraHoverTips().OfType<CardHoverTip>().ToArray();
+                static IEnumerable<IHoverTip> ReadExtraHoverTips(PowerModel power) =>
+#if STS2_V111_1
+                    (IEnumerable<IHoverTip>)typeof(PowerModel)
+                        .GetProperty("ExtraHoverTips", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .GetValue(power)!;
+#else
+                    power.GetExtraHoverTips();
+#endif
+                CardHoverTip[] cardTips = ReadExtraHoverTips(beakPower).OfType<CardHoverTip>().ToArray();
                 Assert(cardTips.Length == 1 && ReferenceEquals(cardTips[0].Card, snatchedCard),
                     "Suite 2: ThingsBeakSnatchPower.ExtraHoverTips exposes the EXACT snatched CardModel");
                 Assert(player.Deck.Cards.Count == deckCountBefore && player.Deck.Cards.SequenceEqual(deckSnapshotBefore),
@@ -463,11 +471,20 @@ public partial class CaveGodProbeNode
                 Assert(beakPower.HasHeldCards && beakPower.DisplayAmount == 1,
                     $"Suite 3: Unpowered non-Attack damage did NOT knock loose (disp={beakPower.DisplayAmount})");
 
+                // Simulated external combat preview damage must NOT decrement hits-to-drop or drop card!
+                using (STS2_Things.Compatibility.ExternalCombatSimulationGuard.BeginSimulatedExternalPreviewForTest())
+                {
+                    CardModel simStrike = fix.State.CreateCard<StrikeIronclad>(player);
+                    await DamageCmd.Attack(6m).FromCard(simStrike, null).Targeting(fix.Seagull.Creature).Execute(Choice);
+                }
+                Assert(beakPower.HasHeldCards && beakPower.DisplayAmount == 1 && !handPile.Cards.Contains(snatchedCard),
+                    $"Suite 3: External preview simulation did NOT decrement hits-to-drop (disp={beakPower.DisplayAmount})");
+
                 // 2nd Attack hit knocks the EXACT card straight back into Hand!
                 CardModel strike2 = fix.State.CreateCard<StrikeIronclad>(player);
                 await DamageCmd.Attack(6m).FromCard(strike2, null).Targeting(fix.Seagull.Creature).Execute(Choice);
                 Assert(!beakPower.HasHeldCards && beakPower.HeldCards.Count == 0 && beakPower.DisplayAmount == 0
-                    && !fix.Seagull.IsHoldingCard && beakPower.GetExtraHoverTips().OfType<CardHoverTip>().Count() == 0,
+                    && !fix.Seagull.IsHoldingCard && ReadExtraHoverTips(beakPower).OfType<CardHoverTip>().Count() == 0,
                     $"Suite 3: 2nd Attack hit knocked card loose (held={beakPower.HeldCards.Count}, disp={beakPower.DisplayAmount}, holding={fix.Seagull.IsHoldingCard})");
                 Assert(handPile.Cards.Contains(snatchedCard) && !snatchedCard.HasBeenRemovedFromState
                     && snatchedCard.Pile?.Type == PileType.Hand,
@@ -513,8 +530,8 @@ public partial class CaveGodProbeNode
                 // Leave card held through Turn 2 SOOT_GALE -> Turn 3 MUST roll BEAK_PECK_MOVE (not SNATCH_SWOOP!)
                 await ExecuteTeapotSeagullTurnAsync(fix, drawCardsAtNextPlayerTurn: 0, triggerPlayerTurnStartHooks: true);
                 Assert(fix.Seagull.NextMove?.Id == ThingsSootSeagull.BeakPeckMoveId
-                    && fix.Seagull.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.Seagull.Creature) == 10,
-                    $"Suite 4: While holding card, Seagull Turn 3 rolls BEAK_PECK_MOVE (10 dmg), got {fix.Seagull.NextMove?.Id}");
+                    && fix.Seagull.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.Seagull.Creature) == 8,
+                    $"Suite 4: While holding card, Seagull Turn 3 rolls BEAK_PECK_MOVE (8 dmg), got {fix.Seagull.NextMove?.Id}");
 
                 // Knock the card loose on Turn 3 -> after BEAK_PECK, Turn 4 MUST re-roll SNATCH_SWOOP_MOVE!
                 CardModel hitA = fix.State.CreateCard<StrikeIronclad>(player);
@@ -575,22 +592,22 @@ public partial class CaveGodProbeNode
             {
                 await StartTeapotSeagullCombatAsync(fix);
 
-                // Turn 1: crab_front BREW_SHELL (6 dmg, +7 self, +4 rear, +4 gull) + crab_rear CLAW_PINCH (7 dmg, +7 self -> 11) + seagull SNATCH_SWOOP (8 dmg)
+                // Turn 1: crab_front BREW_SHELL (5 dmg, +5 self, +2 rear, +2 gull) + crab_rear CLAW_PINCH (6 dmg, +5 self -> 7) + seagull SNATCH_SWOOP (7 dmg)
                 await ExecuteTeapotSeagullTurnAsync(fix, drawCardsAtNextPlayerTurn: 0, triggerPlayerTurnStartHooks: false);
-                Assert(fix.CrabFront.Creature.Block == 7 && fix.CrabFront.IsBoiling,
-                    $"Suite 6: crab_front holds 7 Block (IsBoiling == true, got {fix.CrabFront.Creature.Block})");
-                Assert(fix.CrabRear.Creature.Block == 11 && fix.CrabRear.IsBoiling,
-                    $"Suite 6: crab_rear holds 11 Block (4 ally + 7 Claw Pinch, got {fix.CrabRear.Creature.Block})");
-                Assert(fix.Seagull.Creature.Block == 4,
-                    $"Suite 6: seagull holds 4 Block from front Brew Shell (got {fix.Seagull.Creature.Block})");
+                Assert(fix.CrabFront.Creature.Block == 5 && fix.CrabFront.IsBoiling,
+                    $"Suite 6: crab_front holds 5 Block (IsBoiling == true, got {fix.CrabFront.Creature.Block})");
+                Assert(fix.CrabRear.Creature.Block == 7 && fix.CrabRear.IsBoiling,
+                    $"Suite 6: crab_rear holds 7 Block (2 ally + 5 Claw Pinch, got {fix.CrabRear.Creature.Block})");
+                Assert(fix.Seagull.Creature.Block == 2,
+                    $"Suite 6: seagull holds 2 Block from front Brew Shell (got {fix.Seagull.Creature.Block})");
 
-                // Player Turn 2: Break crab_rear's 11 Block completely down to 0, leaving crab_front's 7 Block intact!
+                // Player Turn 2: Break crab_rear's 7 Block completely down to 0, leaving crab_front's 5 Block intact!
                 CardModel breakerStrike = fix.State.CreateCard<StrikeIronclad>(player);
                 await DamageCmd.Attack(14m).FromCard(breakerStrike, null).Targeting(fix.CrabRear.Creature).Execute(Choice);
                 Assert(fix.CrabRear.Creature.Block == 0 && !fix.CrabRear.IsBoiling,
                     $"Suite 6: Breaking crab_rear's Block cleared it to 0 (Block={fix.CrabRear.Creature.Block})");
-                Assert(fix.CrabFront.Creature.Block == 7 && fix.CrabFront.IsBoiling,
-                    "Suite 6: crab_front's Block remained unbroken (7)");
+                Assert(fix.CrabFront.Creature.Block == 5 && fix.CrabFront.IsBoiling,
+                    "Suite 6: crab_front's Block remained unbroken (5)");
 
                 Assert(fix.CrabFront.NextMove?.Id == ThingsTeapotHermitCrab.ScaldingPourMoveId
                     && fix.CrabFront.NextMove.Intents.OfType<MultiAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabFront.Creature) == 8
@@ -598,18 +615,18 @@ public partial class CaveGodProbeNode
                     && fix.CrabFront.NextMove.Intents.Any(i => i is DebuffIntent),
                     $"Suite 6: crab_front Turn 2 is SCALDING_POUR_MOVE (4x2 + Defend + Debuff, got {fix.CrabFront.NextMove?.Id})");
                 Assert(fix.CrabRear.NextMove?.Id == ThingsTeapotHermitCrab.BrewShellMoveId
-                    && fix.CrabRear.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabRear.Creature) == 6
+                    && fix.CrabRear.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabRear.Creature) == 5
                     && fix.CrabRear.NextMove.Intents.Any(i => i is DefendIntent),
-                    $"Suite 6: crab_rear Turn 2 is BREW_SHELL_MOVE (6 dmg + Defend, got {fix.CrabRear.NextMove?.Id})");
+                    $"Suite 6: crab_rear Turn 2 is BREW_SHELL_MOVE (5 dmg + Defend, got {fix.CrabRear.NextMove?.Id})");
                 Assert(fix.Seagull.NextMove?.Id == ThingsSootSeagull.SootGaleMoveId,
                     $"Suite 6: seagull Turn 2 is SOOT_GALE_MOVE (got {fix.Seagull.NextMove?.Id})");
 
                 // Execute Enemy Turn 2:
                 // - BeforeSideTurnStart: crab_front boils over (+1 Str!), crab_rear gets +0 Str!
-                // - AfterTurnStart: crab_front KEEPS 7 Block via BarricadePower; seagull's 4 Block clears to 0!
-                // - crab_front SCALDING_POUR deals (4+1)*2 = 10 dmg + 6 self Block + 1 Weak!
-                // - crab_rear BREW_SHELL deals 6 dmg + 7 self Block + 4 ally Block!
-                // - seagull SOOT_GALE deals 6 dmg, adds 1 vanilla Soot to Discard, grants +4 Block to all 3 allies!
+                // - AfterTurnStart: crab_front KEEPS 5 Block via BarricadePower; seagull's 2 Block clears to 0!
+                // - crab_front SCALDING_POUR deals (4+1)*2 = 10 dmg + 4 self Block + 1 Weak!
+                // - crab_rear BREW_SHELL deals 5 dmg + 5 self Block + 2 ally Block!
+                // - seagull SOOT_GALE deals 5 dmg, adds 1 vanilla Soot to Discard, grants +3 Block to all 3 allies!
                 int hpBeforeT2 = player.Creature.CurrentHp;
                 int sootBeforeT2 = PileType.Discard.GetPile(player).Cards.Count(c => c is Soot);
 
@@ -619,29 +636,29 @@ public partial class CaveGodProbeNode
                     triggerPlayerTurnStartHooks: false,
                     onAfterEnemyBlockClear: () =>
                     {
-                        Assert(fix.CrabFront.Creature.Block == 7,
-                            $"Suite 6: BarricadePower preserved crab_front's 7 Block across AfterTurnStart (got {fix.CrabFront.Creature.Block})");
+                        Assert(fix.CrabFront.Creature.Block == 5,
+                            $"Suite 6: BarricadePower preserved crab_front's 5 Block across AfterTurnStart (got {fix.CrabFront.Creature.Block})");
                         Assert(fix.CrabFront.Creature.GetPowerAmount<StrengthPower>() == 1,
                             $"Suite 6: BoilingShellPower still boiled over as usual for +1 Strength (Str={fix.CrabFront.Creature.GetPowerAmount<StrengthPower>()})");
                         Assert(fix.CrabRear.Creature.Block == 0 && fix.CrabRear.Creature.GetPowerAmount<StrengthPower>() == 0,
                             $"Suite 6: Broken crab_rear remained at 0 Block and gained 0 Strength (Block={fix.CrabRear.Creature.Block}, Str={fix.CrabRear.Creature.GetPowerAmount<StrengthPower>()})");
                         Assert(fix.Seagull.Creature.Block == 0,
-                            $"Suite 6: Non-Barricade seagull cleared its 4 Block normally at AfterTurnStart (Block={fix.Seagull.Creature.Block})");
+                            $"Suite 6: Non-Barricade seagull cleared its 2 Block normally at AfterTurnStart (Block={fix.Seagull.Creature.Block})");
                     });
 
-                Assert(hpBeforeT2 - player.Creature.CurrentHp == 22,
-                    $"Suite 6: Turn 2 dealt exact (4+1)*2 = 10 (Scalding Pour) + 6 (rear Brew Shell) + 6 (Soot Gale) = 22 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT2 - player.Creature.CurrentHp == 20,
+                    $"Suite 6: Turn 2 dealt exact (4+1)*2 = 10 (Scalding Pour) + 5 (rear Brew Shell) + 5 (Soot Gale) = 20 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
                 Assert(player.Creature.GetPowerAmount<WeakPower>() >= 1,
                     $"Suite 6: Scalding Pour applied WeakPower to player (Weak={player.Creature.GetPowerAmount<WeakPower>()})");
                 int sootAfterT2 = PileType.Discard.GetPile(player).Cards.Count(c => c is Soot);
                 Assert(sootAfterT2 == sootBeforeT2 + 1,
                     $"Suite 6: Soot Gale added exact 1 vanilla Soot card to player's Discard (delta={sootAfterT2 - sootBeforeT2})");
-                Assert(fix.CrabFront.Creature.Block == 21 && fix.CrabRear.Creature.Block == 11 && fix.Seagull.Creature.Block == 8,
-                    $"Suite 6: Turn 2 cumulative Block == front 7(Barricade)+6+4+4=21, rear 7+4=11, gull 4+4=8 (front={fix.CrabFront.Creature.Block}, rear={fix.CrabRear.Creature.Block}, gull={fix.Seagull.Creature.Block})");
+                Assert(fix.CrabFront.Creature.Block == 14 && fix.CrabRear.Creature.Block == 8 && fix.Seagull.Creature.Block == 5,
+                    $"Suite 6: Turn 2 cumulative Block == front 5(Barricade)+4+2+3=14, rear 5+3=8, gull 2+3=5 (front={fix.CrabFront.Creature.Block}, rear={fix.CrabRear.Creature.Block}, gull={fix.Seagull.Creature.Block})");
                 Assert(fix.CrabFront.NextMove?.Id == ThingsTeapotHermitCrab.ClawPinchMoveId
-                    && fix.CrabFront.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabFront.Creature) == 8
+                    && fix.CrabFront.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(fix.State.PlayerCreatures, fix.CrabFront.Creature) == 7
                     && fix.CrabFront.NextMove.Intents.Any(i => i is DefendIntent),
-                    $"Suite 6: crab_front Turn 3 rolls CLAW_PINCH_MOVE (7+1=8 dmg + Defend, got {fix.CrabFront.NextMove?.Id})");
+                    $"Suite 6: crab_front Turn 3 rolls CLAW_PINCH_MOVE (6+1=7 dmg + Defend, got {fix.CrabFront.NextMove?.Id})");
             }
             finally
             {
@@ -660,19 +677,19 @@ public partial class CaveGodProbeNode
                     $"Suite 7: A9+ Teapot Hermit Crab HP range is 54..60 (got {fix.CrabFront.MinInitialHp}..{fix.CrabFront.MaxInitialHp})");
                 Assert(fix.Seagull.MinInitialHp == 62 && fix.Seagull.MaxInitialHp == 68,
                     $"Suite 7: A9+ Soot Seagull HP range is 62..68 (got {fix.Seagull.MinInitialHp}..{fix.Seagull.MaxInitialHp})");
-                Assert(fix.CrabFront.BoilingShellStrength == 2
-                    && fix.CrabFront.BrewShellDamage == 7 && fix.CrabFront.BrewSelfBlock == 9 && fix.CrabFront.BrewAllyBlock == 5
-                    && fix.CrabFront.ScaldingPourDamage == 5 && fix.CrabFront.ScaldingPourBlock == 8
-                    && fix.CrabFront.ClawPinchDamage == 9 && fix.CrabFront.ClawPinchBlock == 9,
-                    "Suite 7: A9+ Crab values match BoilingShell +2, Brew 7dmg+9/5blk, ScaldingPour 5x2+8blk, ClawPinch 9dmg+9blk");
-                Assert(fix.Seagull.SnatchSwoopDamage == 10
-                    && fix.Seagull.SootGaleDamage == 8 && fix.Seagull.SootGaleAllyBlock == 5
-                    && fix.Seagull.BeakPeckDamage == 12,
-                    "Suite 7: A9+ Seagull values match SnatchSwoop 10, SootGale 8 (+5 ally Block), BeakPeck 12");
-                Assert(fix.CrabFront.Creature.GetPowerAmount<ThingsBoilingShellPower>() == 2
+                Assert(fix.CrabFront.BoilingShellStrength == 1
+                    && fix.CrabFront.BrewShellDamage == 6 && fix.CrabFront.BrewSelfBlock == 6 && fix.CrabFront.BrewAllyBlock == 3
+                    && fix.CrabFront.ScaldingPourDamage == 4 && fix.CrabFront.ScaldingPourBlock == 5
+                    && fix.CrabFront.ClawPinchDamage == 8 && fix.CrabFront.ClawPinchBlock == 6,
+                    "Suite 7: A9+ Crab values match BoilingShell +1, Brew 6dmg+6/3blk, ScaldingPour 4x2+5blk, ClawPinch 8dmg+6blk");
+                Assert(fix.Seagull.SnatchSwoopDamage == 9
+                    && fix.Seagull.SootGaleDamage == 7 && fix.Seagull.SootGaleAllyBlock == 4
+                    && fix.Seagull.BeakPeckDamage == 10,
+                    "Suite 7: A9+ Seagull values match SnatchSwoop 9, SootGale 7 (+4 ally Block), BeakPeck 10");
+                Assert(fix.CrabFront.Creature.GetPowerAmount<ThingsBoilingShellPower>() == 1
                     && fix.CrabFront.Creature.HasPower<BarricadePower>()
                     && fix.CrabRear.Creature.HasPower<BarricadePower>(),
-                    $"Suite 7: A9+ both crabs start with Boiling Shell Amount == 2 and innate BarricadePower (got {fix.CrabFront.Creature.GetPowerAmount<ThingsBoilingShellPower>()})");
+                    $"Suite 7: A9+ both crabs start with Boiling Shell Amount == 1 and innate BarricadePower (got {fix.CrabFront.Creature.GetPowerAmount<ThingsBoilingShellPower>()})");
 
                 ThingsBeakSnatchPower beakPower = fix.Seagull.Creature.GetPower<ThingsBeakSnatchPower>()!;
 
@@ -680,8 +697,9 @@ public partial class CaveGodProbeNode
                 await ExecuteTeapotSeagullTurnAsync(fix, drawCardsAtNextPlayerTurn: 5, triggerPlayerTurnStartHooks: true);
 
                 Assert(beakPower.HasHeldCards && beakPower.HeldCards.Count == 4
-                    && beakPower.DisplayAmount == 2 && fix.Seagull.HasHeldCardForAllAlivePlayers,
-                    $"Suite 7: 4P Turn 2 live snatch holds exact 4 cards (1 per player), DisplayAmount == 2 (held={beakPower.HeldCards.Count}, disp={beakPower.DisplayAmount})");
+                    && beakPower.RequiredHitsToDrop == 4 && beakPower.DisplayAmount == 4
+                    && fix.Seagull.HasHeldCardForAllAlivePlayers,
+                    $"Suite 7: 4P Turn 2 live snatch holds exact 4 cards (1 per player), DisplayAmount == 4 (held={beakPower.HeldCards.Count}, req={beakPower.RequiredHitsToDrop}, disp={beakPower.DisplayAmount})");
 
                 var heldByPlayer = new Dictionary<ulong, CardModel>(4);
                 foreach (Player p in fix.State.Players)
@@ -692,15 +710,23 @@ public partial class CaveGodProbeNode
                     heldByPlayer[p.NetId] = owned!;
                 }
 
-                // Hitting Seagull 2 times knocks loose ALL 4 cards and returns EACH card to its EXACT owning player's Hand!
+                // Hitting Seagull 4 times (RequiredHitsToDrop = max(2, livingPlayers)) knocks loose ALL 4 cards and returns EACH card to its EXACT owning player's Hand!
                 CardModel p0Hit1 = fix.State.CreateCard<StrikeIronclad>(fix.State.Players[0]);
                 CardModel p1Hit2 = fix.State.CreateCard<StrikeIronclad>(fix.State.Players[1]);
+                CardModel p2Hit3 = fix.State.CreateCard<StrikeIronclad>(fix.State.Players[2]);
+                CardModel p3Hit4 = fix.State.CreateCard<StrikeIronclad>(fix.State.Players[3]);
                 await DamageCmd.Attack(6m).FromCard(p0Hit1, null).Targeting(fix.Seagull.Creature).Execute(Choice);
-                Assert(beakPower.DisplayAmount == 1 && beakPower.HeldCards.Count == 4,
-                    "Suite 7: 4P 1st Attack hit decrements DisplayAmount 2 -> 1");
+                Assert(beakPower.DisplayAmount == 3 && beakPower.HeldCards.Count == 4,
+                    "Suite 7: 4P 1st Attack hit decrements DisplayAmount 4 -> 3");
                 await DamageCmd.Attack(6m).FromCard(p1Hit2, null).Targeting(fix.Seagull.Creature).Execute(Choice);
+                Assert(beakPower.DisplayAmount == 2 && beakPower.HeldCards.Count == 4,
+                    "Suite 7: 4P 2nd Attack hit decrements DisplayAmount 3 -> 2");
+                await DamageCmd.Attack(6m).FromCard(p2Hit3, null).Targeting(fix.Seagull.Creature).Execute(Choice);
+                Assert(beakPower.DisplayAmount == 1 && beakPower.HeldCards.Count == 4,
+                    "Suite 7: 4P 3rd Attack hit decrements DisplayAmount 2 -> 1");
+                await DamageCmd.Attack(6m).FromCard(p3Hit4, null).Targeting(fix.Seagull.Creature).Execute(Choice);
                 Assert(!beakPower.HasHeldCards && beakPower.HeldCards.Count == 0 && beakPower.DisplayAmount == 0,
-                    "Suite 7: 4P 2nd Attack hit released all 4 held cards");
+                    "Suite 7: 4P 4th Attack hit released all 4 held cards");
 
                 foreach (Player p in fix.State.Players)
                 {
@@ -710,10 +736,10 @@ public partial class CaveGodProbeNode
                         $"Suite 7: Player {p.NetId}'s EXACT snatched card '{expectedCard.Id}' returned to Player {p.NetId}'s Hand");
                 }
 
-                // Enemy Turn 2 (crab_front still has unbroken 4P-scaled Block via Barricade!) -> A9+ Boiling Shell grants exact +2 Strength!
+                // Enemy Turn 2 (crab_front still has unbroken 4P-scaled Block via Barricade!) -> A9+ Boiling Shell grants exact +1 Strength!
                 int frontBlockBeforeTurn2 = fix.CrabFront.Creature.Block;
-                Assert(frontBlockBeforeTurn2 >= 9,
-                    $"Suite 7: A9+ 4P crab_front holds scaled Barricade Block >= 9 before Turn 2 (Block={frontBlockBeforeTurn2})");
+                Assert(frontBlockBeforeTurn2 >= 6,
+                    $"Suite 7: A9+ 4P crab_front holds scaled Barricade Block >= 6 before Turn 2 (Block={frontBlockBeforeTurn2})");
                 await ExecuteTeapotSeagullTurnAsync(
                     fix,
                     drawCardsAtNextPlayerTurn: 0,
@@ -723,8 +749,17 @@ public partial class CaveGodProbeNode
                         Assert(fix.CrabFront.Creature.Block == frontBlockBeforeTurn2,
                             $"Suite 7: A9+ Barricade preserved crab_front's full {frontBlockBeforeTurn2} Block across AfterTurnStart (Block={fix.CrabFront.Creature.Block})");
                     });
-                Assert(fix.CrabFront.Creature.GetPowerAmount<StrengthPower>() == 2,
-                    $"Suite 7: A9+ unbroken crab_front boiled over for exact +2 Strength (Str={fix.CrabFront.Creature.GetPowerAmount<StrengthPower>()})");
+                Assert(fix.CrabFront.Creature.GetPowerAmount<StrengthPower>() == 1,
+                    $"Suite 7: A9+ unbroken crab_front boiled over for exact +1 Strength (Str={fix.CrabFront.Creature.GetPowerAmount<StrengthPower>()})");
+
+                // RequiredHitsToDrop tracks livingPlayers (floored at 2) instead of raw/dead party size
+                fix.State.Players[3].Creature.SetCurrentHpInternal(0);
+                Assert(beakPower.RequiredHitsToDrop == 3,
+                    $"Suite 7: With 3/4 living players, RequiredHitsToDrop == 3 (got {beakPower.RequiredHitsToDrop})");
+                fix.State.Players[2].Creature.SetCurrentHpInternal(0);
+                fix.State.Players[1].Creature.SetCurrentHpInternal(0);
+                Assert(beakPower.RequiredHitsToDrop == 2,
+                    $"Suite 7: With 1/4 living players, RequiredHitsToDrop floors at 2 (got {beakPower.RequiredHitsToDrop})");
             }
             finally
             {

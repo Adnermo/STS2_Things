@@ -389,6 +389,25 @@ internal static class JourneyMapSetMapVisualPatch
         EmitEdgesFrom(map.StartingMapPoint);
         EmitEdgesFrom(map.BossMapPoint);
         EmitEdgesFrom(map.SecondBossMapPoint);
+
+        // Seed invisible path ticks between both side-by-side bosses so NMapScreen.TravelToMapCoord
+        // preserves its standard travel beat when crossing the dynamic A10 unlock bridge.
+        if (plan != null &&
+            JourneyRailwayPlan.IsJourneyDualBossMap(runState, map) &&
+            pointDict.TryGetValue(plan.CorridorBossCoord, out NMapPoint? corridorNode) &&
+            pointDict.TryGetValue(plan.RailBossCoord, out NMapPoint? railNode) &&
+            IsNodeAlive(corridorNode) &&
+            IsNodeAlive(railNode))
+        {
+            Vector2 corridorCenter = GetPointCenter(corridorNode);
+            Vector2 railCenter = GetPointCenter(railNode);
+            (MapCoord, MapCoord) cToR = (plan.CorridorBossCoord, plan.RailBossCoord);
+            (MapCoord, MapCoord) rToC = (plan.RailBossCoord, plan.CorridorBossCoord);
+            if (builtEdges.Add(cToR))
+                pathsDict[cToR] = CreateHiddenPathTicks(corridorCenter, railCenter, pathsContainer, dotTex, traveledCol);
+            if (builtEdges.Add(rToC))
+                pathsDict[rToC] = CreateHiddenPathTicks(railCenter, corridorCenter, pathsContainer, dotTex, traveledCol);
+        }
     }
 
     private static bool IsRailwayOrHiddenBridgeEdge(JourneyRailwayPlan plan, MapCoord from, MapCoord to)
@@ -716,6 +735,8 @@ internal static class JourneyMapPointHoverTipPatch
     private const string RailBossDescKey = "THINGS_JOURNEY.rail_boss.description";
     private const string CorridorBossTitleKey = "THINGS_JOURNEY.corridor_boss.title";
     private const string CorridorBossDescKey = "THINGS_JOURNEY.corridor_boss.description";
+    private const string A10BossUnlockedTitleKey = "THINGS_JOURNEY.a10_boss_unlocked.title";
+    private const string A10BossUnlockedDescKey = "THINGS_JOURNEY.a10_boss_unlocked.description";
 
     private static readonly AccessTools.FieldRef<NMapPoint, IRunState?> RunStateRef =
         AccessTools.FieldRefAccess<NMapPoint, IRunState?>("_runState");
@@ -775,8 +796,14 @@ internal static class JourneyMapPointHoverTipPatch
             EncounterModel? encounter = ResolveBossEncounter(bossPoint, runState, map);
             string bossName = encounter?.Title.GetFormattedText() ?? string.Empty;
 
-            var title = new LocString(ActsTable, isRailBoss ? RailBossTitleKey : CorridorBossTitleKey);
-            var desc = new LocString(ActsTable, isRailBoss ? RailBossDescKey : CorridorBossDescKey);
+            bool isUnlockedSecondBoss = __instance.State == MapPointState.Travelable &&
+                                        JourneyRailwayPlan.IsA10SecondBossUnlocked(runState);
+            var title = new LocString(ActsTable, isUnlockedSecondBoss
+                ? A10BossUnlockedTitleKey
+                : (isRailBoss ? RailBossTitleKey : CorridorBossTitleKey));
+            var desc = new LocString(ActsTable, isUnlockedSecondBoss
+                ? A10BossUnlockedDescKey
+                : (isRailBoss ? RailBossDescKey : CorridorBossDescKey));
             title.Add("BossName", bossName);
             desc.Add("BossName", bossName);
             ShowAlignedHoverTip(__instance, new HoverTip(title, desc));

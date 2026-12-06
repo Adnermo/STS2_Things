@@ -31,37 +31,40 @@ public sealed class ThingsScalePeeler : ThingsSpineMonster
     private const float SiphonPeakMoment = 0.72f;
     private const string StoneImpactSfx = "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_stone";
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 60, 48);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 64, 52);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 72, 66);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 76, 70);
 
-    public int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 6);
-    private int ChiselDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 11);
-    private int ChiselBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 6);
-    private int SlamBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 8);
+    public int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
+    private int ChiselDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 13);
+    private int ChiselBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
+    private int SlamBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 10);
     public int SlamBlockLossDivisor => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 3, 2);
 
     private decimal PlatedSlamDivisor
     {
         get
         {
-            int effPlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
-            if (effPlayers <= 2 || CombatState == null)
+            var combatState = TryGetCombatState();
+            int effPlayers = MultiplayerCompat.GetEffectivePlayerCount(combatState);
+            if (effPlayers <= 2 || combatState == null || TryGetCreature() is not { } creature)
                 return effPlayers;
-            int rawPlayers = Math.Max(1, MultiplayerCompat.GetRawPlayerCount(CombatState));
+            int rawPlayers = Math.Max(1, MultiplayerCompat.GetRawPlayerCount(combatState));
             decimal rawScale = ModelDb.Power<MegaCrit.Sts2.Core.Models.Powers.RegenPower>()
-                .GetScaledAmountForMultiplayer(CombatState, Creature, 1m, Creature, null);
+                .GetScaledAmountForMultiplayer(combatState, creature, 1m, creature, null);
             decimal actFactor = rawScale > 0m ? rawScale / rawPlayers : 1.2m;
             return effPlayers * Math.Max(1m, actFactor);
         }
     }
 
-    public int PlatedSlamBonus => (int)Math.Ceiling((decimal)Creature.Block / PlatedSlamDivisor);
+    public int PlatedSlamBonus => TryGetCreature() is { } creature
+        ? (int)Math.Ceiling((decimal)creature.Block / PlatedSlamDivisor)
+        : 0;
 
     public int PlatedSlamDamage => SlamBaseDamage + PlatedSlamBonus;
 
-    private int ScrapeDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 5);
+    private int ScrapeDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 6);
     private int ScrapeHits => 2;
-    private int ScrapeBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 6);
+    private int ScrapeBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
 
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/burrowing_bug/burrowing_bug_attack";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/burrowing_bug/burrowing_bug_burrow";

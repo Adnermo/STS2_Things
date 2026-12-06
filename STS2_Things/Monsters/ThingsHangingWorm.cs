@@ -41,6 +41,8 @@ public sealed class ThingsHangingWorm : ThingsSpineMonster
     private bool _startWithCurl;
     private bool _useMossSkin;
 
+    public override bool CanChangeScale => false;
+
     public bool StartWithCurl
     {
         get => _startWithCurl;

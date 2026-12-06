@@ -141,7 +141,10 @@ public sealed class ThingsReverseCurrentPower : ThingsPowerModel
             if(targets.Count==0)return;
         }
 
-        await CardCmd.AfflictAndPreview<ThingsUpstreamRecall>(targets,Amount,CardPreviewStyle.None);
+        int displayStrength = CombatState.Players.Count > 1
+            ? Math.Min(MultiplayerStrengthPerPlay, Math.Max(0, Amount))
+            : Amount;
+        await CardCmd.AfflictAndPreview<ThingsUpstreamRecall>(targets,displayStrength,CardPreviewStyle.None);
         foreach(var card in targets)
             if(card.Affliction is ThingsUpstreamRecall)
                 card.InvokeEnergyCostChanged();

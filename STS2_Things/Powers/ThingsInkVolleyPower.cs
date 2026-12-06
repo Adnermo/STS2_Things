@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Powers;
@@ -61,7 +62,7 @@ public sealed class ThingsInkVolleyPower : ThingsPowerModel
 
     public override Task BeforeCardPlayed(CardPlay cardPlay)
     {
-        if (cardPlay.Card.Owner.Creature != Owner || Amount <= 0)
+        if (CombatManager.Instance.IsOverOrEnding || GetCardPlayActor(cardPlay).Creature != Owner || Amount <= 0)
             return Task.CompletedTask;
 
         _trackedPendingPlays.TryGetValue(cardPlay.Card, out int count);
@@ -71,7 +72,7 @@ public sealed class ThingsInkVolleyPower : ThingsPowerModel
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (cardPlay.Card.Owner.Creature != Owner ||
+        if (GetCardPlayActor(cardPlay).Creature != Owner ||
             !_trackedPendingPlays.TryGetValue(cardPlay.Card, out int pending) ||
             pending <= 0)
         {
@@ -90,7 +91,7 @@ public sealed class ThingsInkVolleyPower : ThingsPowerModel
             DynamicVars["CardsLeft"].BaseValue = TriggerThreshold;
             InvokeDisplayAmountChanged();
 
-            if (Owner.IsAlive && CombatState != null && Amount > 0)
+            if (Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding && CombatState != null && Amount > 0)
             {
                 Flash();
                 await CreatureCmd.Damage(

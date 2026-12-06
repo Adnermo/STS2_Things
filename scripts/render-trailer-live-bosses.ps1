@@ -1,0 +1,63 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('v111.1', 'v114.0')][string]$TargetVersion = 'v114.0',
+    [string]$OutputDir = 'build\trailer_live\bosses',
+    [string]$Only = '',
+    [switch]$Smooth60Fps,
+    [switch]$SkipBuild,
+    [ValidateSet('gl_compatibility', 'mobile')][string]$RenderingMethod = 'gl_compatibility'
+)
+$ErrorActionPreference = 'Stop'
+if ($Smooth60Fps -and -not $PSBoundParameters.ContainsKey('OutputDir')) {
+    $OutputDir = 'build\trailer_live\bosses_60fps'
+}
+$taskRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$taskProbe = Join-Path $taskRoot 'tools\CaveGodProbe'
+$taskOutput = if ([IO.Path]::IsPathRooted($OutputDir)) { [IO.Path]::GetFullPath($OutputDir) } else { [IO.Path]::GetFullPath((Join-Path $taskRoot $OutputDir)) }
+New-Item -ItemType Directory -Path $taskOutput -Force | Out-Null
+
+$DataDir = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v114\0e151996c7aa\game\data_sts2_windows_x86_64'
+if (-not (Test-Path -LiteralPath $DataDir -PathType Container)) {
+    $DataDir = 'D:\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64'
+}
+$candidateGamePck = Join-Path (Split-Path $DataDir -Parent) 'SlayTheSpire2.pck'
+if (Test-Path -LiteralPath $candidateGamePck) {
+    $env:THINGS_PROBE_GAME_PCK = $candidateGamePck
+}
+$implDll = Join-Path $taskRoot "build\$TargetVersion\STS2_Things.dll"
+$env:THINGS_PROBE_PCK = Join-Path $taskRoot "build\$TargetVersion\STS2_Things.pck"
+
+$GodotExe = 'D:\Godot\Godot_v4.5.1-stable_mono_win64_console.exe'
+if (-not (Test-Path -LiteralPath $GodotExe -PathType Leaf)) {
+    $GodotExe = $env:GODOT_4_5_1_MONO
+}
+
+if (-not $SkipBuild) {
+    Remove-Item Env:DOTNET_ROOT, Env:DOTNET_MULTILEVEL_LOOKUP -ErrorAction SilentlyContinue
+    & 'C:\Program Files\dotnet\dotnet.exe' build (Join-Path $taskProbe 'CaveGodProbe.csproj') -c Debug --nologo "/p:Sts2TargetVersion=$TargetVersion" "/p:Sts2DataDir=$DataDir" "/p:RuntimeDependencyDir=$DataDir" "/p:ImplementationDll=$implDll"
+    if ($LASTEXITCODE -ne 0) { throw 'CaveGodProbe compile failed.' }
+}
+
+. (Join-Path $PSScriptRoot 'Invoke-GodotProcess.ps1')
+$env:DOTNET_ROOT = Join-Path $taskRoot '.tmp\dotnet9'
+$env:DOTNET_MULTILEVEL_LOOKUP = '0'
+
+$modeFlag = if ($Smooth60Fps) { '--trailer-boss-60fps' } else { '--trailer-boss-capture' }
+$taskArgs = @('--path', $taskProbe, '--rendering-method', $RenderingMethod)
+if ($Smooth60Fps) {
+    $taskArgs += @('--fixed-fps', '60')
+}
+$taskArgs += @('--', $modeFlag, '--trailer-out', $taskOutput)
+if (-not [string]::IsNullOrWhiteSpace($Only)) {
+    $taskArgs += @('--trailer-only', $Only)
+}
+$stdout = Join-Path $taskOutput 'capture.stdout.log'
+$stderr = Join-Path $taskOutput 'capture.stderr.log'
+$run = Start-HeadlessSafeProcess -FilePath $GodotExe -ArgumentList $taskArgs -TimeoutMs 900000 -StdoutPath $stdout -StderrPath $stderr
+if ($run.TimedOut) { throw 'Trailer boss capture timed out.' }
+Get-Content -LiteralPath $stdout -Tail 40
+if ($run.ExitCode -ne 0) {
+    Write-Output '--- STDERR ---'
+    Get-Content -LiteralPath $stderr -TotalCount 60
+    throw "Trailer boss capture failed with exit code $($run.ExitCode)"
+}

@@ -176,8 +176,24 @@ public partial class CaveGodProbeNode
             "Encounter scene + duo slots ('cart', 'waiter')");
         Assert(canonicalEnc.AllPossibleMonsters.Contains(canonicalCart) && canonicalEnc.AllPossibleMonsters.Contains(canonicalWaiter),
             "Encounter AllPossibleMonsters contains ThingsDiningCart and ThingsDiningCarWaiter");
-        Assert(canonicalWaiter.MinInitialHp == 215 && canonicalWaiter.MaxInitialHp == 228, "Waiter A0 HP range is 215-228");
-        Assert(canonicalCart.MinInitialHp == 78 && canonicalCart.MaxInitialHp == 86, "Cart A0 HP range is 78-86");
+        Assert(canonicalWaiter.MinInitialHp == 166 && canonicalWaiter.MaxInitialHp == 176, "Waiter A0 HP range is 166-176");
+        Assert(canonicalCart.MinInitialHp == 46 && canonicalCart.MaxInitialHp == 52, "Cart A0 HP range is 46-52");
+        Assert(ThingsDiningCarWaiter.ComputeTabThreshold(1) == 4
+            && ThingsDiningCarWaiter.ComputeTabThreshold(2) == 4
+            && ThingsDiningCarWaiter.ComputeTabThreshold(3) == 7
+            && ThingsDiningCarWaiter.ComputeTabThreshold(4) == 7
+            && ThingsDiningCarWaiter.ComputeTabThreshold(5) == 10
+            && ThingsDiningCarWaiter.ComputeTabThreshold(6) == 10
+            && ThingsDiningCarWaiter.ComputeTabThreshold(7) == 13
+            && ThingsDiningCarWaiter.ComputeTabThreshold(8) == 13,
+            "ComputeTabThreshold follows calm * 3 + 1 (1P/2P:4, 3P/4P:7, 5P/6P:10, 7P/8P:13)");
+        Assert(ThingsConductorsBento.WaiterHealAmount == 20
+            && ThingsConductorsBento.ComputeScaledWaiterHeal(20m, 1) == 20m
+            && ThingsConductorsBento.ComputeScaledWaiterHeal(20m, 2) == 30m
+            && ThingsConductorsBento.ComputeScaledWaiterHeal(20m, 3) == 40m
+            && ThingsConductorsBento.ComputeScaledWaiterHeal(20m, 4) == 50m
+            && ThingsConductorsBento.ComputeScaledWaiterHeal(20m, 8) == 90m,
+            "Conductor's Bento WaiterHeal scales gently (+50%/extra player: 1P:20, 2P:30, 3P:40, 4P:50, 8P:90)");
         Assert(Math.Abs(canonicalWaiter.HpBarSizeReduction - 84f) < 0.01f, "Waiter HpBarSizeReduction == 84f");
         Assert(Math.Abs(canonicalCart.HpBarSizeReduction - 68f) < 0.01f, "Cart HpBarSizeReduction == 68f");
         Assert(ResourceLoader.Exists("res://scenes/encounters/things_dining_car_waiter_encounter.tscn"), "Encounter .tscn exists");
@@ -234,12 +250,12 @@ public partial class CaveGodProbeNode
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.OpeningServiceMoveId && !waiter.IsOutraged,
                     "Turn 1 intent is OPENING_SERVICE_MOVE and calm");
 
-                // Execute Enemy Turn 1: Cart WARM_PLATTER (+8 Waiter Block, +6 Cart Block) + Waiter OPENING_SERVICE (14 dmg + 12 Block + 2 DISTINCT dishes)!
+                // Execute Enemy Turn 1: Cart WARM_PLATTER (+6 Waiter Block, +5 Cart Block) + Waiter OPENING_SERVICE (12 dmg + 9 Block + 2 DISTINCT dishes)!
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(player.Creature.CurrentHp == 1000 - 14, $"Turn 1 OPENING_SERVICE dealt 14 dmg (HP={player.Creature.CurrentHp})");
-                Assert(cart.Creature.Block == 6, $"Turn 1 Cart WARM_PLATTER gained 6 self Block (Block={cart.Creature.Block})");
-                Assert(waiter.Creature.Block == 8 + 12,
-                    $"Turn 1 Waiter received 8 Cart Block + 12 OPENING_SERVICE Block = 20 (Block={waiter.Creature.Block})");
+                Assert(player.Creature.CurrentHp == 1000 - 12, $"Turn 1 OPENING_SERVICE dealt 12 dmg (HP={player.Creature.CurrentHp})");
+                Assert(cart.Creature.Block == 5, $"Turn 1 Cart WARM_PLATTER gained 5 self Block (Block={cart.Creature.Block})");
+                Assert(waiter.Creature.Block == 6 + 9,
+                    $"Turn 1 Waiter received 6 Cart Block + 9 OPENING_SERVICE Block = 15 (Block={waiter.Creature.Block})");
                 List<ThingsDiningDishCard> t1Dishes = PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().ToList();
                 Assert(t1Dishes.Count == 2 && t1Dishes[0].GetType() != t1Dishes[1].GetType(),
                     $"Turn 1 served 2 DISTINCT dish cards ({string.Join(", ", t1Dishes.Select(d => d.GetType().Name))})");
@@ -257,7 +273,7 @@ public partial class CaveGodProbeNode
                     $"Live downgrade swapped intent immediately to SERVE_NEXT_COURSE_MOVE (got {waiter.NextMove?.Id})");
                 Assert(PileType.Exhaust.GetPile(player).Cards.Contains(t1Dishes[0]), "Played Dish card moved to Exhaust pile");
 
-                // Execute Enemy Turn 2 (Cart +8/+6 Block, Waiter SERVE_NEXT_COURSE 14 dmg + 10 Block + 2 fresh distinct dishes!)
+                // Execute Enemy Turn 2 (Cart +6/+5 Block, Waiter SERVE_NEXT_COURSE 12 dmg + 8 Block + 2 fresh distinct dishes!)
                 if (player.Creature.GetPower<VulnerablePower>() is { } vuln) await PowerCmd.Remove(vuln);
                 if (player.Creature.Block > 0) await CreatureCmd.LoseBlock(Choice, player.Creature, player.Creature.Block, null);
                 int hpBeforeT2 = player.Creature.CurrentHp;
@@ -265,19 +281,19 @@ public partial class CaveGodProbeNode
                 int cartBlockBeforeT2 = cart.Creature.Block;
                 int dishesBeforeT2 = PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count();
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(hpBeforeT2 - player.Creature.CurrentHp == 14,
-                    $"Turn 2 SERVE_NEXT_COURSE dealt exact 14 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
-                Assert(waiter.Creature.Block - waiterBlockBeforeT2 == 8 + 10,
-                    $"Turn 2 Waiter gained 8 Cart + 10 SERVE_NEXT_COURSE = 18 Block (gained {waiter.Creature.Block - waiterBlockBeforeT2})");
-                Assert(cart.Creature.Block - cartBlockBeforeT2 == 6,
-                    $"Turn 2 Cart gained 6 SelfBlock (gained {cart.Creature.Block - cartBlockBeforeT2})");
+                Assert(hpBeforeT2 - player.Creature.CurrentHp == 12,
+                    $"Turn 2 SERVE_NEXT_COURSE dealt exact 12 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
+                Assert(waiter.Creature.Block - waiterBlockBeforeT2 == 6 + 8,
+                    $"Turn 2 Waiter gained 6 Cart + 8 SERVE_NEXT_COURSE = 14 Block (gained {waiter.Creature.Block - waiterBlockBeforeT2})");
+                Assert(cart.Creature.Block - cartBlockBeforeT2 == 5,
+                    $"Turn 2 Cart gained 5 SelfBlock (gained {cart.Creature.Block - cartBlockBeforeT2})");
                 List<ThingsDiningDishCard> t2Dishes = PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().ToList();
                 Assert(t2Dishes.Count == dishesBeforeT2 + 2, $"Turn 2 served 2 more dishes (now {t2Dishes.Count} in Hand)");
                 Assert(manners.DishesEatenThisTurn == 0, "Turn 3 player turn start reset DishesEatenThisTurn to 0");
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.ScaldingOutrageMoveId && waiter.IsOutraged,
                     "Turn 3 rolls SCALDING_OUTRAGE_MOVE again");
 
-                // Live Etiquette Downgrade on Turn 3 (odd polite cycle): Play 1 Dish -> Tab 3->2, swaps to TEA_REFILL_MOVE (10x2)!
+                // Live Etiquette Downgrade on Turn 3 (odd polite cycle): Play 1 Dish -> Tab 3->2, swaps to TEA_REFILL_MOVE (9x2)!
                 await PlayDishCardAsync(t2Dishes[0]);
                 Assert(manners.Amount == 2 && !waiter.IsOutraged && waiter.NextMove?.Id == ThingsDiningCarWaiter.TeaRefillMoveId,
                     $"Turn 3 live downgrade swapped to odd-cycle TEA_REFILL_MOVE (Tab={manners.Amount}, move={waiter.NextMove?.Id})");
@@ -288,8 +304,8 @@ public partial class CaveGodProbeNode
                 if (player.Creature.Block > 0) await CreatureCmd.LoseBlock(Choice, player.Creature, player.Creature.Block, null);
                 int hpBeforeT3 = player.Creature.CurrentHp;
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(hpBeforeT3 - player.Creature.CurrentHp == 20,
-                    $"Turn 3 TEA_REFILL dealt 10x2 = 20 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT3 - player.Creature.CurrentHp == 18,
+                    $"Turn 3 TEA_REFILL dealt 9x2 = 18 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
             }
             finally
             {
@@ -440,21 +456,21 @@ public partial class CaveGodProbeNode
                     "ThingsFlambeCrepe added 1 Burn directly into Hand");
                 Assert(PileType.Exhaust.GetPile(player).Cards.Contains(crepe), "ThingsFlambeCrepe exhausted");
 
-                // (i) ThingsConductorsBento (#6): heals player for 5 HP AND heals living Dining Car Waiter for 30 HP (not Cart)!
+                // (i) ThingsConductorsBento (#6): heals player for 5 HP AND heals living Dining Car Waiter for 20 HP (not Cart)!
                 player.Creature.SetCurrentHpInternal(player.Creature.MaxHp - 20);
                 await DamageCmd.Attack(50m).FromCard(crepe, null).Targeting(waiter.Creature).Execute(Choice);
                 int playerHpBeforeBento = player.Creature.CurrentHp;
                 int waiterHpBeforeBento = waiter.Creature.CurrentHp;
                 int cartHpBeforeBento = cart.Creature.CurrentHp;
                 Assert(playerHpBeforeBento <= player.Creature.MaxHp - 5, "Player is missing at least 5 HP before Conductor's Bento");
-                Assert(waiterHpBeforeBento <= waiter.Creature.MaxHp - 30, "Waiter is missing at least 30 HP before Conductor's Bento");
+                Assert(waiterHpBeforeBento <= waiter.Creature.MaxHp - 20, "Waiter is missing at least 20 HP before Conductor's Bento");
                 await CardPileCmd.AddToCombatAndPreview<ThingsConductorsBento>(player.Creature, PileType.Hand, 1, null);
                 ThingsConductorsBento bento = PileType.Hand.GetPile(player).Cards.OfType<ThingsConductorsBento>().Single();
                 await PlayDishCardAsync(bento);
                 Assert(player.Creature.CurrentHp == playerHpBeforeBento + 5,
                     $"ThingsConductorsBento healed player for +5 HP ({playerHpBeforeBento} -> {player.Creature.CurrentHp})");
-                Assert(waiter.Creature.CurrentHp == waiterHpBeforeBento + 30,
-                    $"ThingsConductorsBento healed Waiter for +30 HP ({waiterHpBeforeBento} -> {waiter.Creature.CurrentHp})");
+                Assert(waiter.Creature.CurrentHp == waiterHpBeforeBento + 20,
+                    $"ThingsConductorsBento healed Waiter for +20 HP ({waiterHpBeforeBento} -> {waiter.Creature.CurrentHp})");
                 Assert(cart.Creature.CurrentHp == cartHpBeforeBento,
                     "ThingsConductorsBento did NOT heal the Dining Cart");
                 Assert(PileType.Exhaust.GetPile(player).Cards.Contains(bento), "ThingsConductorsBento exhausted");
@@ -490,7 +506,7 @@ public partial class CaveGodProbeNode
                 $"Waiter 9-dish menu served ALL 9 distinct dish types across 30 samples (observed={observedDishes.Count})");
         }
 
-        // 3. Outrage Path (Intact Cart, eating 0 dishes on Turn 2 -> SCALDING_OUTRAGE_MOVE: 24 dmg + 2 Weak + +2 Str + 2 fresh dishes!)
+        // 3. Outrage Path (Intact Cart, eating 0 dishes on Turn 2 -> SCALDING_OUTRAGE_MOVE: 20 dmg + 2 Weak + +2 Str + 2 fresh dishes!)
         {
             var (state, cart, waiter) = DiningCarWaiterScenario(playerCount: 1, ascension: 0, seed: "dcw-outrage-path");
             var player = state.Players[0];
@@ -506,8 +522,8 @@ public partial class CaveGodProbeNode
                 int dishesBefore = PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count();
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter); // Eat 0 dishes!
 
-                Assert(hpBefore - player.Creature.CurrentHp == 24,
-                    $"Outrage Path: SCALDING_OUTRAGE dealt 24 dmg (lost {hpBefore - player.Creature.CurrentHp})");
+                Assert(hpBefore - player.Creature.CurrentHp == 20,
+                    $"Outrage Path: SCALDING_OUTRAGE dealt 20 dmg (lost {hpBefore - player.Creature.CurrentHp})");
                 Assert(player.Creature.GetPowerAmount<WeakPower>() == 2,
                     "Outrage Path: applied 2 Weak to player");
                 Assert(waiter.Creature.GetPowerAmount<StrengthPower>() == 2,
@@ -523,7 +539,7 @@ public partial class CaveGodProbeNode
             }
         }
 
-        // 4. Bill Threshold Path (Intact Cart, eating 4 dishes in 1P -> snaps LIVE to PRESENT_THE_BILL_MOVE: 28 dmg + 16 Block + Tab resets to 4!)
+        // 4. Bill Threshold Path (Intact Cart, eating 4 dishes in 1P -> snaps LIVE to PRESENT_THE_BILL_MOVE: 24 dmg + 12 Block + Tab resets to 4!)
         {
             var (state, cart, waiter) = DiningCarWaiterScenario(playerCount: 1, ascension: 0, seed: "dcw-bill-path");
             var player = state.Players[0];
@@ -557,7 +573,7 @@ public partial class CaveGodProbeNode
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.PresentTheBillMoveId,
                     $"Bill Path: intent snapped IMMEDIATELY to PRESENT_THE_BILL_MOVE (got {waiter.NextMove?.Id})");
 
-                // Clear block & Vulnerable before resolving Bill so exact 28 dmg is verified
+                // Clear block & Vulnerable before resolving Bill so exact 24 dmg is verified
                 if (player.Creature.GetPower<VulnerablePower>() is { } vuln) await PowerCmd.Remove(vuln);
                 if (player.Creature.Block > 0) await CreatureCmd.LoseBlock(Choice, player.Creature, player.Creature.Block, null);
                 int hpBeforeBill = player.Creature.CurrentHp;
@@ -565,10 +581,10 @@ public partial class CaveGodProbeNode
                 int dishesBeforeBill = PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count();
 
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(hpBeforeBill - player.Creature.CurrentHp == 28,
-                    $"Bill Path: PRESENT_THE_BILL dealt exact 28 dmg (lost {hpBeforeBill - player.Creature.CurrentHp})");
-                Assert(waiter.Creature.Block - waiterBlockBeforeBill == 8 + 16,
-                    $"Bill Path: Waiter gained 8 Cart + 16 PRESENT_THE_BILL = 24 Block (gained {waiter.Creature.Block - waiterBlockBeforeBill})");
+                Assert(hpBeforeBill - player.Creature.CurrentHp == 24,
+                    $"Bill Path: PRESENT_THE_BILL dealt exact 24 dmg (lost {hpBeforeBill - player.Creature.CurrentHp})");
+                Assert(waiter.Creature.Block - waiterBlockBeforeBill == 6 + 12,
+                    $"Bill Path: Waiter gained 6 Cart + 12 PRESENT_THE_BILL = 18 Block (gained {waiter.Creature.Block - waiterBlockBeforeBill})");
                 Assert(!manners.BillPending && manners.Amount == 4 && manners.DisplayAmount == 4,
                     $"Bill Path: Table Manners cleanly reset back to 4 (Amount={manners.Amount}, Display={manners.DisplayAmount})");
                 Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count() == dishesBeforeBill + 2,
@@ -582,28 +598,28 @@ public partial class CaveGodProbeNode
             }
         }
 
-        // 5. A9+ Ascension Scaling + 4-Player Coop (Tab threshold = 3 + 4 = 7; Cart 10/8 Block; all 4 players receive 2 distinct dishes each!)
+        // 5. A9+ Ascension Scaling + 4-Player Coop (Tab threshold = calm(2) * 3 + 1 = 7; RequiredDishesToCalm = 2; Cart 8/6 Block; all 4 players receive 2 distinct dishes each!)
         {
             var (state, cart, waiter) = DiningCarWaiterScenario(playerCount: 4, ascension: 9, seed: "dcw-a9-4p");
             try
             {
                 await StartDiningCarWaiterCombatAsync(state, cart, waiter);
 
-                Assert(waiter.MinInitialHp == 230 && waiter.MaxInitialHp == 244, "A9+ Waiter HP range is 230-244");
-                Assert(cart.MinInitialHp == 86 && cart.MaxInitialHp == 94, "A9+ Cart HP range is 86-94");
-                Assert(cart.WaiterBlock == 10 && cart.SelfBlock == 8, "A9+ Cart WARM_PLATTER grants 10 Waiter Block / 8 Self Block");
-                Assert(waiter.OpeningDamage == 16 && waiter.OpeningBlock == 16
-                    && waiter.OutrageDamage == 28 && waiter.NextCourseDamage == 16 && waiter.NextCourseBlock == 14
-                    && waiter.TeaRefillDamage == 11 && waiter.BillDamage == 32 && waiter.BillBlock == 20
-                    && waiter.CartlessSlamDamage == 21 && waiter.CartlessSlamBlock == 14,
-                    "A9+ Waiter damage/block scaling matches 16/16, 28, 16/14, 11x2, 32/20, 21/14");
+                Assert(waiter.MinInitialHp == 180 && waiter.MaxInitialHp == 190, "A9+ Waiter HP range is 180-190");
+                Assert(cart.MinInitialHp == 52 && cart.MaxInitialHp == 58, "A9+ Cart HP range is 52-58");
+                Assert(cart.WaiterBlock == 8 && cart.SelfBlock == 6, "A9+ Cart WARM_PLATTER grants 8 Waiter Block / 6 Self Block");
+                Assert(waiter.OpeningDamage == 14 && waiter.OpeningBlock == 12
+                    && waiter.OutrageDamage == 24 && waiter.NextCourseDamage == 14 && waiter.NextCourseBlock == 10
+                    && waiter.TeaRefillDamage == 10 && waiter.BillDamage == 28 && waiter.BillBlock == 15
+                    && waiter.CartlessSlamDamage == 18 && waiter.CartlessSlamBlock == 10,
+                    "A9+ Waiter damage/block scaling matches 14/12, 24, 14/10, 10x2, 28/15, 18/10");
 
                 ThingsTableMannersPower manners = waiter.Creature.GetPower<ThingsTableMannersPower>()!;
-                Assert(manners.Amount == 7 && manners.DisplayAmount == 7,
-                    $"4P Coop Table Manners threshold == 3 + 4 = 7 (got {manners.Amount})");
+                Assert(manners.Amount == 7 && manners.DisplayAmount == 7 && manners.RequiredDishesToCalm == 2,
+                    $"4P Coop Table Manners threshold == calm(2) * 3 + 1 = 7, RequiredDishesToCalm == 2 (got Amount={manners.Amount}, Calm={manners.RequiredDishesToCalm})");
 
-                await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter); // Turn 1 Cart +10/+8 Block (native 4P scaled!) + Waiter serves 2 distinct dishes to ALL 4 players!
-                Assert(cart.Creature.Block >= 8 && waiter.Creature.Block >= 26 && waiter.Creature.Block > cart.Creature.Block * 2,
+                await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter); // Turn 1 Cart +8/+6 Block (native 4P scaled!) + Waiter serves 2 distinct dishes to ALL 4 players!
+                Assert(cart.Creature.Block >= 6 && waiter.Creature.Block >= 20 && waiter.Creature.Block > cart.Creature.Block * 2,
                     $"A9+ 4P Coop Turn 1 Block scaled cleanly: Cart={cart.Creature.Block}, Waiter={waiter.Creature.Block}");
                 foreach (Player p in state.Players)
                 {
@@ -612,7 +628,9 @@ public partial class CaveGodProbeNode
                         $"4P Coop player {p.NetId} received 2 DISTINCT dishes ({string.Join(", ", pDishes.Select(d => d.GetType().Name))})");
                 }
 
-                // Eat 6 dishes across players 1..3 -> Tab 7 -> 1 (not yet Bill); 7th dish by player 4 triggers PRESENT_THE_BILL!
+                // Eat 6 dishes across players 1..3 -> in 4P, 1st dish keeps Waiter Outraged, 2nd dish calms to polite course; Tab 7 -> 1 (not yet Bill); 7th dish by player 4 triggers PRESENT_THE_BILL!
+                Assert(waiter.IsOutraged && waiter.NextMove?.Id == ThingsDiningCarWaiter.ScaldingOutrageMoveId,
+                    "4P Coop Turn 2 starts Outraged before any dish is eaten");
                 for (int i = 0; i < 3; i++)
                 {
                     List<ThingsDiningDishCard> pDishes = PileType.Hand.GetPile(state.Players[i]).Cards
@@ -620,7 +638,17 @@ public partial class CaveGodProbeNode
                         .OrderBy(d => d is ThingsExpressVintage ? 1 : 0)
                         .ToList();
                     await PlayDishCardAsync(pDishes[0]);
+                    if (i == 0)
+                    {
+                        Assert(waiter.IsOutraged && waiter.NextMove?.Id == ThingsDiningCarWaiter.ScaldingOutrageMoveId,
+                            $"4P Coop after 1st dish Waiter remains Outraged (RequiredDishesToCalm=2, move={waiter.NextMove?.Id})");
+                    }
                     await PlayDishCardAsync(pDishes[1]);
+                    if (i == 0)
+                    {
+                        Assert(!waiter.IsOutraged && waiter.NextMove?.Id == ThingsDiningCarWaiter.ServeNextCourseMoveId,
+                            $"4P Coop after 2nd dish Waiter calms to SERVE_NEXT_COURSE_MOVE (move={waiter.NextMove?.Id})");
+                    }
                 }
                 Assert(manners.Amount == 1 && !manners.BillPending,
                     $"4P Coop after 6 dishes: Tab == 1 and BillPending == false (Amount={manners.Amount})");
@@ -653,6 +681,8 @@ public partial class CaveGodProbeNode
                 Assert(cart.Creature.IsDead, "Suite A: Cart destroyed on Turn 1");
                 Assert(!waiter.Creature.HasPower<ThingsTableMannersPower>(),
                     "Suite A: ThingsTableMannersPower immediately REMOVED from Waiter");
+                Assert(waiter.Creature.GetPowerAmount<VulnerablePower>() == ThingsDiningCarWaiter.CartDestroyedVulnerableStacks,
+                    $"Suite A: Waiter self-applied 2 VulnerablePower on Cart destruction (got {waiter.Creature.GetPowerAmount<VulnerablePower>()})");
                 Assert(!waiter.CanServeDishes && waiter.CartDestroyed && !waiter.HasLivingDiningCart,
                     "Suite A: Waiter permanently lost serving ability (CanServeDishes == false)");
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.CartShatteredMoveId && waiter.IsOutraged,
@@ -660,14 +690,16 @@ public partial class CaveGodProbeNode
                 Assert(!waiter.NextMove!.Intents.Any(i => i is StatusIntent),
                     "Suite A: CART_SHATTERED_MOVE advertises ZERO StatusIntent");
 
-                // Execute Enemy Turn 1 (CART_SHATTERED_MOVE): 24 dmg, 2 Weak, +2 Str, 0 dishes!
+                // Execute Enemy Turn 1 (CART_SHATTERED_MOVE): 20 dmg, 2 Weak, +1 Str, 0 dishes!
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(player.Creature.CurrentHp == 1000 - 24,
-                    $"Suite A: Turn 1 CART_SHATTERED dealt 24 dmg (HP={player.Creature.CurrentHp})");
+                Assert(player.Creature.CurrentHp == 1000 - 20,
+                    $"Suite A: Turn 1 CART_SHATTERED dealt 20 dmg (HP={player.Creature.CurrentHp})");
                 Assert(player.Creature.GetPowerAmount<WeakPower>() == 2,
                     "Suite A: Turn 1 CART_SHATTERED applied 2 Weak");
-                Assert(waiter.Creature.GetPowerAmount<StrengthPower>() == 2,
-                    "Suite A: Turn 1 CART_SHATTERED granted +2 Strength");
+                Assert(waiter.Creature.GetPowerAmount<StrengthPower>() == ThingsDiningCarWaiter.CartShatteredStrengthGain,
+                    $"Suite A: Turn 1 CART_SHATTERED granted +1 Strength (got {waiter.Creature.GetPowerAmount<StrengthPower>()})");
+                Assert(waiter.Creature.GetPowerAmount<VulnerablePower>() == 1,
+                    $"Suite A: Waiter Vulnerable ticked 2 -> 1 after Enemy Turn 1 (got {waiter.Creature.GetPowerAmount<VulnerablePower>()})");
                 Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count() == 0,
                     "Suite A: Turn 1 CART_SHATTERED served 0 dishes");
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.CartlessTeaWhipMoveId && !waiter.IsOutraged,
@@ -675,11 +707,13 @@ public partial class CaveGodProbeNode
                 Assert(!waiter.NextMove!.Intents.Any(i => i is StatusIntent),
                     "Suite A: CARTLESS_TEA_WHIP_MOVE advertises ZERO StatusIntent");
 
-                // Execute Enemy Turn 2 (CARTLESS_TEA_WHIP_MOVE): (10 + 2 Str) x 2 = 24 dmg, 0 dishes!
+                // Execute Enemy Turn 2 (CARTLESS_TEA_WHIP_MOVE): (9 + 1 Str) x 2 = 20 dmg, 0 dishes!
                 int hpBeforeT2 = player.Creature.CurrentHp;
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(hpBeforeT2 - player.Creature.CurrentHp == (10 + 2) * 2,
-                    $"Suite A: Turn 2 CARTLESS_TEA_WHIP dealt (10+2)x2 = 24 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT2 - player.Creature.CurrentHp == (9 + 1) * 2,
+                    $"Suite A: Turn 2 CARTLESS_TEA_WHIP dealt (9+1)x2 = 20 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
+                Assert(!waiter.Creature.HasPower<VulnerablePower>(),
+                    $"Suite A: Waiter Vulnerable expired cleanly after Enemy Turn 2 (got {waiter.Creature.GetPowerAmount<VulnerablePower>()})");
                 Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count() == 0,
                     "Suite A: Turn 2 CARTLESS_TEA_WHIP served 0 dishes");
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.CartlessPlatterSlamMoveId,
@@ -687,14 +721,14 @@ public partial class CaveGodProbeNode
                 Assert(!waiter.NextMove!.Intents.Any(i => i is StatusIntent),
                     "Suite A: CARTLESS_PLATTER_SLAM_MOVE advertises ZERO StatusIntent");
 
-                // Execute Enemy Turn 3 (CARTLESS_PLATTER_SLAM_MOVE): (18 + 2 Str) = 20 dmg + 10 Block, 0 dishes!
+                // Execute Enemy Turn 3 (CARTLESS_PLATTER_SLAM_MOVE): (16 + 1 Str) = 17 dmg + 8 Block, 0 dishes!
                 int hpBeforeT3 = player.Creature.CurrentHp;
                 int waiterBlockBeforeT3 = waiter.Creature.Block;
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(hpBeforeT3 - player.Creature.CurrentHp == 18 + 2,
-                    $"Suite A: Turn 3 CARTLESS_PLATTER_SLAM dealt 18+2 = 20 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
-                Assert(waiter.Creature.Block - waiterBlockBeforeT3 == 10,
-                    $"Suite A: Turn 3 CARTLESS_PLATTER_SLAM gained 10 Block (gained {waiter.Creature.Block - waiterBlockBeforeT3})");
+                Assert(hpBeforeT3 - player.Creature.CurrentHp == 16 + 1,
+                    $"Suite A: Turn 3 CARTLESS_PLATTER_SLAM dealt 16+1 = 17 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
+                Assert(waiter.Creature.Block - waiterBlockBeforeT3 == 8,
+                    $"Suite A: Turn 3 CARTLESS_PLATTER_SLAM gained 8 Block (gained {waiter.Creature.Block - waiterBlockBeforeT3})");
                 Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count() == 0,
                     "Suite A: Turn 3 CARTLESS_PLATTER_SLAM served 0 dishes");
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.CartlessTeaWhipMoveId,
@@ -737,6 +771,8 @@ public partial class CaveGodProbeNode
                 Assert(cart.Creature.IsDead, "Suite B: Cart destroyed on Turn 2");
                 Assert(!waiter.Creature.HasPower<ThingsTableMannersPower>(),
                     "Suite B: ThingsTableMannersPower immediately REMOVED on Turn 2 cart destruction");
+                Assert(waiter.Creature.GetPowerAmount<VulnerablePower>() == ThingsDiningCarWaiter.CartDestroyedVulnerableStacks,
+                    $"Suite B: Waiter gained 2 VulnerablePower on Turn 2 cart destruction (got {waiter.Creature.GetPowerAmount<VulnerablePower>()})");
                 Assert(!waiter.CanServeDishes, "Suite B: Waiter CanServeDishes == false");
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.CartShatteredMoveId && waiter.IsOutraged,
                     $"Suite B: Waiter snapped LIVE from polite move to CART_SHATTERED_MOVE (got {waiter.NextMove?.Id})");
@@ -753,8 +789,8 @@ public partial class CaveGodProbeNode
                 if (player.Creature.Block > 0) await CreatureCmd.LoseBlock(Choice, player.Creature, player.Creature.Block, null);
                 int hpBeforeT2 = player.Creature.CurrentHp;
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(hpBeforeT2 - player.Creature.CurrentHp == 24,
-                    $"Suite B: Turn 2 CART_SHATTERED dealt 24 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT2 - player.Creature.CurrentHp == 20,
+                    $"Suite B: Turn 2 CART_SHATTERED dealt 20 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
                 Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count() == 0,
                     "Suite B: Turn 2 CART_SHATTERED served 0 dishes");
                 Assert(waiter.NextMove?.Id == ThingsDiningCarWaiter.CartlessTeaWhipMoveId,
@@ -762,8 +798,8 @@ public partial class CaveGodProbeNode
 
                 int hpBeforeT3 = player.Creature.CurrentHp;
                 await ExecuteDiningCarWaiterTurnAsync(state, cart, waiter);
-                Assert(hpBeforeT3 - player.Creature.CurrentHp == (10 + 2) * 2,
-                    $"Suite B: Turn 3 CARTLESS_TEA_WHIP dealt (10+2)x2 = 24 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT3 - player.Creature.CurrentHp == (9 + 1) * 2,
+                    $"Suite B: Turn 3 CARTLESS_TEA_WHIP dealt (9+1)x2 = 20 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
                 Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsDiningDishCard>().Count() == 0,
                     "Suite B: Turn 3 CARTLESS_TEA_WHIP served 0 dishes");
             }

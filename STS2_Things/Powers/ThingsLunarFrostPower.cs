@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.TestSupport;
 using STS2_Things.Afflictions;
@@ -25,22 +26,24 @@ using STS2_Things.Visuals;
 namespace STS2_Things.Powers;
 
 /// <summary>
-/// 【寒月冰封】 (Lunar Permafrost) — Skill-card hand freeze controller applied by “日与月” ("Sun and Moon")'s 【寒月霜寂】.
+/// 【月霜】 (Lunar Frost) — Hand freeze controller applied by “日与月” ("Sun and Moon")'s 【寒月霜寂】.
 /// Uses <see cref="PowerType.None"/> so Artifact never blocks or wastes charges.
-/// At the player's next turn start after drawing (<see cref="AfterPlayerTurnStartLate"/>), freezes ALL Skill cards
-/// (<see cref="CardType.Skill"/>) in Hand with native <see cref="ThingsFrozen"/> (requiring 2 other card plays to shatter,
-/// retaining across turns via <see cref="BeforeFlush"/>).
-/// Anti-softlock guarantee: if EVERY playable card in Hand is a Skill, deterministically leaves 1 Skill unfrozen so
-/// the player can always play cards to crack and shatter the ice!
+/// At the player's next turn start after drawing (<see cref="AfterPlayerTurnStartLate"/>), randomly afflicts cards
+/// of any type in Hand with native <see cref="ThingsFrozen"/> (requiring 2 other card plays in Hand to shatter)
+/// until at most <c>min(hand.Count - 2, 4)</c> cards in Hand are Frozen, without resetting existing Frozen counts.
+/// Frozen counts persist across turns and Draw/Discard piles without forcing Retain, and only decrement while in Hand.
+/// Anti-softlock guarantee: always leaves at least 1 likely-playable card unfrozen in Hand whenever one exists.
 /// </summary>
 public sealed class ThingsLunarFrostPower : ThingsPowerModel
 {
     public const int DefaultThawPlays = 2;
+    public const int MaxAfflictedCardsInHand = 4;
 
     private bool _pending = true;
     private bool _active;
     private int _pendingThawPlays = DefaultThawPlays;
     private HashSet<CardModel> _frozenCards = [];
+    private Dictionary<CardModel, CardModel> _justFrozenBySourceCard = [];
     private bool _isPulsing;
 
     public override PowerType Type => PowerType.None;
@@ -51,7 +54,7 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
     public bool Active => _active;
     public int PendingThawPlays => _pendingThawPlays;
 
-    public int MaxFrozenRemaining
+    private int MaxFrozenRemainingInHand
     {
         get
         {
@@ -70,6 +73,34 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         }
     }
 
+    public int MaxFrozenRemainingInCycle
+    {
+        get
+        {
+            if (!IsMutable)
+                return 0;
+            PlayerCombatState? pcs = Owner.Player?.PlayerCombatState;
+            if (pcs == null)
+                return 0;
+            int max = 0;
+            foreach (CardModel card in pcs.AllCards)
+            {
+                if (ThingsFrozen.IsInCombatCycle(card) && card.Affliction is ThingsFrozen frozen && frozen.Amount > max)
+                    max = frozen.Amount;
+            }
+            return max;
+        }
+    }
+
+    public int MaxFrozenRemaining
+    {
+        get
+        {
+            int inHand = MaxFrozenRemainingInHand;
+            return inHand > 0 ? inHand : MaxFrozenRemainingInCycle;
+        }
+    }
+
     public override int DisplayAmount
     {
         get
@@ -84,7 +115,7 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
     }
 
     public override Color AmountLabelColor =>
-        MaxFrozenRemaining > 0 ? StsColors.blue : _normalAmountLabelColor;
+        MaxFrozenRemainingInHand > 0 ? StsColors.blue : _normalAmountLabelColor;
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -94,8 +125,7 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromAffliction<ThingsFrozen>()
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Retain))
+        HoverTipFactory.FromAffliction<ThingsFrozen>(DefaultThawPlays)
             .DistinctBy(static tip => tip.Id);
 
     protected override string SmartDescriptionLocKey
@@ -104,7 +134,7 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         {
             if (IsMutable)
                 UpdateDynamicVars();
-            if (!IsMutable || (_pending && CountFrozenCardsInHand() == 0))
+            if (!IsMutable || (_pending && CountFrozenCardsInCycle() == 0))
                 return base.SmartDescriptionLocKey;
             return "THINGS_LUNAR_FROST_POWER.activeDescription";
         }
@@ -128,10 +158,48 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
             applied.ConfigurePending(normalizedThaw);
     }
 
+    public static async Task<bool> FreezeCardNowAsync(
+        PlayerChoiceContext choiceContext,
+        Creature target,
+        CardModel card,
+        CardModel? sourceCard = null,
+        int thawPlays = DefaultThawPlays)
+    {
+        if (!target.IsAlive || CombatManager.Instance.IsOverOrEnding || card.Pile?.Type != PileType.Hand)
+            return false;
+
+        AfflictionModel frozenModel = ModelDb.Affliction<ThingsFrozen>();
+        if (card.Affliction is ThingsFrozen || !frozenModel.CanAfflict(card))
+            return false;
+
+        int normalizedThaw = Math.Max(1, thawPlays);
+        await CardCmd.AfflictAndPreview<ThingsFrozen>([card], normalizedThaw, CardPreviewStyle.None);
+        if (card.Affliction is not ThingsFrozen)
+            return false;
+
+        if (target.GetPower<ThingsLunarFrostPower>() is { } existing)
+        {
+            existing.AdoptImmediateFrozenCard(card, sourceCard);
+        }
+        else
+        {
+            await PowerCmd.Apply<ThingsLunarFrostPower>(choiceContext, target, normalizedThaw, target, sourceCard);
+            if (target.GetPower<ThingsLunarFrostPower>() is { } applied)
+                applied.ConfigureImmediateActive(card, sourceCard, normalizedThaw);
+        }
+
+        NFrozenCardOverlay.RefreshBadge(card);
+        if (TestMode.IsOff && target.CombatState?.IsLiveCombat() == true)
+            SfxCmd.Play("event:/sfx/characters/defect/defect_frost_channel");
+
+        return true;
+    }
+
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
         _frozenCards = [.. _frozenCards];
+        _justFrozenBySourceCard = new Dictionary<CardModel, CardModel>(_justFrozenBySourceCard);
     }
 
     protected override void AfterCloned()
@@ -141,6 +209,7 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         _active = false;
         _pendingThawPlays = DefaultThawPlays;
         _frozenCards = [];
+        _justFrozenBySourceCard = [];
         _isPulsing = false;
     }
 
@@ -150,6 +219,7 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         _active = false;
         _pendingThawPlays = Math.Max(1, Amount > 0 ? Amount : DefaultThawPlays);
         _frozenCards.Clear();
+        _justFrozenBySourceCard.Clear();
         UpdateDynamicVars();
         SyncPulse();
         InvokeDisplayAmountChanged();
@@ -160,8 +230,9 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
     {
         AssertMutable();
         int normalized = Math.Max(1, thawPlays);
+        _pendingThawPlays = _pending ? Math.Max(_pendingThawPlays, normalized) : normalized;
         _pending = true;
-        _pendingThawPlays = Math.Max(_pendingThawPlays, normalized);
+        PruneFrozenCards();
         if (Amount != _pendingThawPlays)
             SetAmount(_pendingThawPlays, silent: true);
         UpdateDynamicVars();
@@ -182,6 +253,81 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         InvokeDisplayAmountChanged();
     }
 
+    private void ConfigureImmediateActive(CardModel card, CardModel? sourceCard, int thawPlays)
+    {
+        AssertMutable();
+        _pending = false;
+        _active = true;
+        _pendingThawPlays = Math.Max(1, thawPlays);
+        _frozenCards.Add(card);
+        if (sourceCard != null)
+            _justFrozenBySourceCard[card] = sourceCard;
+        UpdateDynamicVars();
+        SyncPulse();
+        InvokeDisplayAmountChanged();
+    }
+
+    private void AdoptImmediateFrozenCard(CardModel card, CardModel? sourceCard)
+    {
+        AssertMutable();
+        // Preserve any existing _pending next-turn freeze while immediately tracking this frozen card!
+        _active = true;
+        _frozenCards.Add(card);
+        if (sourceCard != null)
+            _justFrozenBySourceCard[card] = sourceCard;
+        UpdateDynamicVars();
+        SyncPulse();
+        InvokeDisplayAmountChanged();
+        Flash();
+    }
+
+    internal bool IsTrackedFrozenCard(CardModel card) => _frozenCards.Contains(card);
+
+    internal bool ConsumeJustFrozenBySource(CardModel card, CardModel sourceCard)
+    {
+        if (_justFrozenBySourceCard.TryGetValue(card, out CardModel? registeredSource) &&
+            ReferenceEquals(registeredSource, sourceCard))
+        {
+            _justFrozenBySourceCard.Remove(card);
+            return true;
+        }
+        return false;
+    }
+
+    internal void ClearJustFrozenBySource(CardModel sourceCard)
+    {
+        if (_justFrozenBySourceCard.Count == 0)
+            return;
+        foreach (KeyValuePair<CardModel, CardModel> entry in _justFrozenBySourceCard.ToArray())
+        {
+            if (ReferenceEquals(entry.Value, sourceCard))
+                _justFrozenBySourceCard.Remove(entry.Key);
+        }
+    }
+
+    private static bool IsLikelyPlayable(CardModel card) =>
+        card.Type is not (CardType.Curse or CardType.Status) &&
+        !card.Keywords.Contains(CardKeyword.Unplayable);
+
+    private static List<CardModel> SampleDistinct(List<CardModel> pool, int count, Rng rng)
+    {
+        int take = Math.Min(Math.Max(0, count), pool.Count);
+        if (take == 0)
+            return [];
+        if (take == pool.Count)
+            return [.. pool];
+
+        List<CardModel> working = [.. pool];
+        List<CardModel> chosen = new(take);
+        for (int i = 0; i < take; i++)
+        {
+            int idx = rng.NextInt(working.Count);
+            chosen.Add(working[idx]);
+            working.RemoveAt(idx);
+        }
+        return chosen;
+    }
+
     public override async Task AfterPlayerTurnStartLate(PlayerChoiceContext choiceContext, Player player)
     {
         if (player.Creature != Owner || !_pending || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
@@ -190,27 +336,52 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         int thawPlays = Math.Max(1, _pendingThawPlays);
         _pending = false;
         _active = true;
+        PruneFrozenCards();
 
         AfflictionModel frozenModel = ModelDb.Affliction<ThingsFrozen>();
         IReadOnlyList<CardModel> hand = player.PlayerCombatState?.Hand.Cards ?? [];
 
-        List<CardModel> skillCandidates = hand
-            .Where(card => card.Type == CardType.Skill && frozenModel.CanAfflict(card))
+        int targetTotal = Math.Min(Math.Max(0, hand.Count - 2), MaxAfflictedCardsInHand);
+        int alreadyFrozen = hand.Count(static c => c.Affliction is ThingsFrozen);
+        int need = Math.Max(0, targetTotal - alreadyFrozen);
+
+        List<CardModel> candidates = hand
+            .Where(card => card.Affliction == null && frozenModel.CanAfflict(card))
             .ToList();
 
-        // Anti-softlock safeguard: if the player has ZERO non-Skill playable cards in Hand (every card is a Skill or unplayable),
-        // deterministically leave 1 Skill unfrozen so the player can ALWAYS play cards to crack & thaw the rest!
-        bool hasAnyNonSkillPlayable = hand.Any(card =>
-            card.Type != CardType.Skill &&
-            card.Type is not (CardType.Curse or CardType.Status) &&
-            !card.Keywords.Contains(CardKeyword.Unplayable) &&
-            card.Affliction is not ThingsFrozen);
+        Rng rng = player.RunState.Rng.CombatCardSelection;
+        List<CardModel> toFreeze = SampleDistinct(candidates, need, rng);
 
-        List<CardModel> toFreeze = [.. skillCandidates];
-        if (!hasAnyNonSkillPlayable && toFreeze.Count > 0)
+        // Anti-softlock safeguard: if sampling would leave ZERO likely-playable cards unfrozen in Hand,
+        // spare 1 deterministically chosen likely-playable card and swap in an unpicked non-playable candidate if available.
+        if (toFreeze.Count > 0)
         {
-            int sparedIdx = player.RunState.Rng.CombatCardSelection.NextInt(toFreeze.Count);
-            toFreeze.RemoveAt(sparedIdx);
+            bool hasRemainingPlayable = hand.Any(card =>
+                card.Affliction is not ThingsFrozen &&
+                !toFreeze.Any(picked => ReferenceEquals(picked, card)) &&
+                IsLikelyPlayable(card));
+
+            if (!hasRemainingPlayable)
+            {
+                List<CardModel> playableInToFreeze = toFreeze.Where(IsLikelyPlayable).ToList();
+                if (playableInToFreeze.Count > 0)
+                {
+                    CardModel spared = playableInToFreeze[rng.NextInt(playableInToFreeze.Count)];
+                    toFreeze.Remove(spared);
+
+                    List<CardModel> unpickedNonPlayable = candidates
+                        .Where(card =>
+                            !ReferenceEquals(card, spared) &&
+                            !toFreeze.Any(picked => ReferenceEquals(picked, card)) &&
+                            !IsLikelyPlayable(card))
+                        .ToList();
+                    if (unpickedNonPlayable.Count > 0)
+                    {
+                        CardModel replacement = unpickedNonPlayable[rng.NextInt(unpickedNonPlayable.Count)];
+                        toFreeze.Add(replacement);
+                    }
+                }
+            }
         }
 
         if (toFreeze.Count > 0)
@@ -234,11 +405,13 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
             }
         }
 
-        if (CountFrozenCardsInHand() == 0)
+        if (CountFrozenCardsInCycle() == 0)
         {
             _active = false;
+            UpdateDynamicVars();
             SyncPulse();
-            if (Owner.Powers.Contains(this))
+            InvokeDisplayAmountChanged();
+            if (!_pending && Owner.Powers.Contains(this))
                 await PowerCmd.Remove(this);
             return;
         }
@@ -258,14 +431,26 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (_pending || !_active || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
+        if (!_active || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
             return;
 
-        if (GetCardPlayActor(cardPlay) != Owner.Player || cardPlay.PlayIndex != 0)
+        if (GetCardPlayActor(cardPlay) != Owner.Player)
             return;
 
-        // Avoid double-decrement if Moon Totem's ThingsFrostBindPower is also active on the same player.
-        if (Owner.HasPower<ThingsFrostBindPower>())
+        bool isLastPlay = cardPlay.PlayIndex >= cardPlay.PlayCount - 1 ||
+            ThingsGreedyTome.HasPendingTransformAfterPlay(cardPlay.Card);
+
+        if (cardPlay.PlayIndex != 0)
+        {
+            if (isLastPlay)
+                ClearJustFrozenBySource(cardPlay.Card);
+            return;
+        }
+
+        // Avoid double-decrement if Moon Totem's ThingsFrostBindPower is actively running on the same player.
+        // Leave _justFrozenBySourceCard intact on PlayIndex == 0 so ThingsFrostBindPower.AfterCardPlayed can
+        // skip cards newly frozen by this play regardless of hook order (it clears them afterward).
+        if (Owner.GetPower<ThingsFrostBindPower>() is { Active: true })
             return;
 
         PlayerCombatState? pcs = Owner.Player?.PlayerCombatState;
@@ -275,12 +460,23 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
 
         if (frozenCards.Length == 0)
         {
-            if (!_pending && _active)
+            if (isLastPlay)
+                ClearJustFrozenBySource(cardPlay.Card);
+            PruneFrozenCards();
+            if (CountFrozenCardsInCycle() == 0)
             {
                 _active = false;
+                UpdateDynamicVars();
                 SyncPulse();
-                if (Owner.Powers.Contains(this))
+                InvokeDisplayAmountChanged();
+                if (!_pending && Owner.Powers.Contains(this))
                     await PowerCmd.Remove(this);
+            }
+            else
+            {
+                UpdateDynamicVars();
+                SyncPulse();
+                InvokeDisplayAmountChanged();
             }
             return;
         }
@@ -288,6 +484,13 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         bool anyShattered = false;
         foreach (CardModel frozenCard in frozenCards)
         {
+            if (_justFrozenBySourceCard.TryGetValue(frozenCard, out CardModel? sourceCard) &&
+                ReferenceEquals(sourceCard, cardPlay.Card))
+            {
+                // The card play that just applied Frozen (e.g. Tidal Drench) must not count toward thawing itself!
+                _justFrozenBySourceCard.Remove(frozenCard);
+                continue;
+            }
             if (frozenCard.Affliction is not ThingsFrozen frozen)
                 continue;
             int remaining = frozen.Amount - 1;
@@ -301,42 +504,32 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
             {
                 anyShattered = true;
                 _frozenCards.Remove(frozenCard);
+                _justFrozenBySourceCard.Remove(frozenCard);
                 NFrozenCardOverlay.PlayShatter(frozenCard);
                 CardCmd.ClearAffliction(frozenCard);
             }
         }
 
+        if (isLastPlay)
+            ClearJustFrozenBySource(cardPlay.Card);
+
         if (anyShattered && TestMode.IsOff && CombatState.IsLiveCombat())
             SfxCmd.Play(ThingsMoonTotem.ShatterSfx);
 
+        PruneFrozenCards();
         UpdateDynamicVars();
         SyncPulse();
         InvokeDisplayAmountChanged();
 
-        if (!_pending && CountFrozenCardsInHand() == 0)
+        if (CountFrozenCardsInCycle() == 0)
         {
             _active = false;
+            UpdateDynamicVars();
             SyncPulse();
-            if (Owner.Powers.Contains(this))
+            InvokeDisplayAmountChanged();
+            if (!_pending && Owner.Powers.Contains(this))
                 await PowerCmd.Remove(this);
         }
-    }
-
-    public override Task BeforeFlush(PlayerChoiceContext choiceContext, Player player)
-    {
-        if (player.Creature != Owner || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
-            return Task.CompletedTask;
-
-        PlayerCombatState? pcs = player.PlayerCombatState;
-        if (pcs == null)
-            return Task.CompletedTask;
-
-        foreach (CardModel card in pcs.Hand.Cards)
-        {
-            if (card.Affliction is ThingsFrozen)
-                card.GiveSingleTurnRetain();
-        }
-        return Task.CompletedTask;
     }
 
     public override async Task AfterCardChangedPiles(CardModel card, PileType oldPileType, AbstractModel? clonedBy)
@@ -344,14 +537,26 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         if (card.Owner != Owner.Player)
             return;
 
-        if (card.Affliction is ThingsFrozen && card.Pile?.Type is not (PileType.Hand or PileType.Play) && _frozenCards.Remove(card))
-            CardCmd.ClearAffliction(card);
+        if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsFrozen)
+        {
+            NFrozenCardOverlay.RefreshBadge(card);
+        }
+        else if (!ThingsFrozen.IsInCombatCycle(card))
+        {
+            _justFrozenBySourceCard.Remove(card);
+            if (_frozenCards.Remove(card) && card.Affliction is ThingsFrozen)
+                CardCmd.ClearAffliction(card);
+        }
 
-        if (!_pending && _active && !CombatManager.Instance.IsOverOrEnding && !Owner.IsDead && CountFrozenCardsInHand() == 0)
+        PruneFrozenCards();
+
+        if (_active && !CombatManager.Instance.IsOverOrEnding && !Owner.IsDead && CountFrozenCardsInCycle() == 0)
         {
             _active = false;
+            UpdateDynamicVars();
             SyncPulse();
-            if (Owner.Powers.Contains(this))
+            InvokeDisplayAmountChanged();
+            if (!_pending && Owner.Powers.Contains(this))
                 await PowerCmd.Remove(this);
         }
         else if (IsMutable)
@@ -401,7 +606,7 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
 
     public override Task AfterRemoved(Creature oldOwner)
     {
-        ClearAllFrozenCards(oldOwner, playShatter: false);
+        ClearAllFrozenCards(playShatter: false);
         _pending = false;
         _active = false;
         ClearPulse();
@@ -417,7 +622,13 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         return Task.CompletedTask;
     }
 
-    private int CountFrozenCardsInHand()
+    private void PruneFrozenCards()
+    {
+        _frozenCards.RemoveWhere(static c =>
+            !ThingsFrozen.IsInCombatCycle(c) || c.Affliction is not ThingsFrozen);
+    }
+
+    public int CountFrozenCardsInCycle()
     {
         if (!IsMutable)
             return 0;
@@ -425,17 +636,15 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         if (pcs == null)
             return 0;
         int count = 0;
-        foreach (CardModel card in pcs.Hand.Cards)
+        foreach (CardModel card in pcs.AllCards)
         {
-            if (card.Affliction is ThingsFrozen)
+            if (ThingsFrozen.IsInCombatCycle(card) && card.Affliction is ThingsFrozen)
                 count++;
         }
         return count;
     }
 
-    private void ClearAllFrozenCards(bool playShatter) => ClearAllFrozenCards(Owner, playShatter);
-
-    private void ClearAllFrozenCards(Creature? owner, bool playShatter)
+    private void ClearAllFrozenCards(bool playShatter)
     {
         if (_frozenCards.Count == 0)
             return;
@@ -450,11 +659,12 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
         }
 
         _frozenCards.Clear();
+        _justFrozenBySourceCard.Clear();
     }
 
     private void SyncPulse()
     {
-        bool shouldPulse = MaxFrozenRemaining > 0 && Owner.IsAlive;
+        bool shouldPulse = MaxFrozenRemainingInHand > 0 && Owner.IsAlive;
         if (shouldPulse && !_isPulsing)
         {
             _isPulsing = true;
@@ -482,6 +692,6 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
             return;
         DynamicVars["Amount"].BaseValue = DisplayAmount;
         DynamicVars["ThawPlays"].BaseValue = _pendingThawPlays;
-        DynamicVars["FrozenCount"].BaseValue = CountFrozenCardsInHand();
+        DynamicVars["FrozenCount"].BaseValue = CountFrozenCardsInCycle();
     }
 }

@@ -44,13 +44,13 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
         _isAwake = false;
         _hasSummonedBrood = false;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 81, 66);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 78, 70);
     public override int MaxInitialHp => MinInitialHp;
     public override float HpBarSizeReduction => 80;
     private int Plating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 8);
     private int SlumberTurns => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 2, 3);
-    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 12);
-    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 21, 16);
+    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 13);
+    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 21, 18);
     private int CrushBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 6);
     private int RestBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 8);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
@@ -67,8 +67,17 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
     public override async Task AfterAddedToRoom()
     {
         await base.AfterAddedToRoom();
-        await PowerCmd.Apply<PlatingPower>(new ThrowingPlayerChoiceContext(), Creature, Plating, Creature, null);
-        await PowerCmd.Apply<ThingsLeechMotherSlumberPower>(new ThrowingPlayerChoiceContext(), Creature, SlumberTurns, Creature, null);
+        var context = new ThrowingPlayerChoiceContext();
+        bool isFreshInMultiplayer = Creature.GetPower<PlatingPower>() == null && CombatState is { Players.Count: > 1 };
+        int desiredPlating = isFreshInMultiplayer && CombatState != null
+            ? Math.Max(Plating, (int)Math.Floor(ModelDb.Power<RegenPower>()
+                .GetScaledAmountForMultiplayer(CombatState, Creature, Plating, Creature, null)))
+            : Plating;
+        int beforePlating = Creature.GetPowerAmount<PlatingPower>();
+        PlatingPower? appliedPlating = await PowerCmd.Apply<PlatingPower>(context, Creature, Plating, Creature, null);
+        if (isFreshInMultiplayer && appliedPlating != null && appliedPlating.Amount != beforePlating + desiredPlating)
+            appliedPlating.SetAmount(beforePlating + desiredPlating, silent: true);
+        await PowerCmd.Apply<ThingsLeechMotherSlumberPower>(context, Creature, SlumberTurns, Creature, null);
         SfxCmd.PlayLoop(Creature, SleepLoopSfx);
         var marker = Creature.GetCreatureNode()?.GetSpecialNode<Marker2D>("%SleepVfxPos");
         if (marker != null)

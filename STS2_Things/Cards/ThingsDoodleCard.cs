@@ -9,8 +9,8 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.ValueProps;
-using STS2_Things.Afflictions;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
 using STS2_Things.Powers;
@@ -55,8 +55,8 @@ public sealed class ThingsDoodleCard : ThingsCardModel
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
     [
-        ..HoverTipFactory.FromAffliction<ThingsScribbled>(),
         HoverTipFactory.Static(StaticHoverTip.Block),
+        HoverTipFactory.FromPower<VigorPower>(),
     ];
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)

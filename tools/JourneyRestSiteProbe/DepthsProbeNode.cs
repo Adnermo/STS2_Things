@@ -17,10 +17,13 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.addons.mega_text;
 using STS2_Things.Acts;
+using STS2_Things.Audio;
+using STS2_Things.Encounters;
 using STS2_Things.Hooks;
 using STS2_Things.Platform;
 using STS2_Things.Visuals;
@@ -293,41 +296,54 @@ public partial class DepthsProbeNode : Node
         CharacterModel defect = ModelDb.Character<Defect>();
         CharacterModel necro = ModelDb.Character<Necrobinder>();
         CharacterModel regent = ModelDb.Character<Regent>();
-        CharacterModel[] allFive = [ironclad, silent, defect, necro, regent];
+        CharacterModel? fool = ModelDb.AllCharacters.FirstOrDefault(
+            c => string.Equals(c.GetType().Name, "Fool", StringComparison.Ordinal) ||
+                 string.Equals(c.Id.Entry, "FOOL", StringComparison.OrdinalIgnoreCase));
+        CharacterModel[] allFive = fool != null
+            ? [ironclad, silent, defect, necro, regent, fool]
+            : [ironclad, silent, defect, necro, regent];
 
         string mode = (System.Environment.GetEnvironmentVariable("THINGS_REST_SITE_MODE") ?? "all").Trim().ToLowerInvariant();
+        VerifyJourneyRestSiteMusicContract();
         if (mode != "corridor")
         {
+            VerifyDeduplicationAndModOptInContract();
             // 1. Empty station: lit vs lights-out
             await CaptureCaseAsync(output, "journey_empty_lit", [], new Vector2I(1920, 1080), withUi: false, lit: true);
             await CaptureCaseAsync(output, "journey_empty_lights_out", [], new Vector2I(1920, 1080), withUi: false, lit: false);
 
-            // 2. All 5 solo characters with real native RestSiteRoom UI
+            // 2. All official solo characters with real native RestSiteRoom UI
             await CaptureCaseAsync(output, "solo_ironclad", [ironclad], new Vector2I(1920, 1080), withUi: true, lit: true);
             await CaptureCaseAsync(output, "solo_silent", [silent], new Vector2I(1920, 1080), withUi: true, lit: true);
             await CaptureCaseAsync(output, "solo_defect", [defect], new Vector2I(1920, 1080), withUi: true, lit: true);
             await CaptureCaseAsync(output, "solo_necrobinder", [necro], new Vector2I(1920, 1080), withUi: true, lit: true);
             await CaptureCaseAsync(output, "solo_regent", [regent], new Vector2I(1920, 1080), withUi: true, lit: true);
+            if (fool != null)
+                await CaptureCaseAsync(output, "solo_fool", [fool], new Vector2I(1920, 1080), withUi: true, lit: true);
 
-            // 3. Full 5-character hero showcases (lit beauty, with native UI, lights-out twilight)
+            // 3. Full hero showcases (6 official heroes on v114+, 5 on v111.1)
             await CaptureCaseAsync(output, "journey_5p_all_lit", allFive, new Vector2I(1920, 1080), withUi: false, lit: true);
             await CaptureCaseAsync(output, "journey_5p_all_ui", allFive, new Vector2I(1920, 1080), withUi: true, lit: true);
             await CaptureCaseAsync(output, "journey_5p_lights_out", allFive, new Vector2I(1920, 1080), withUi: false, lit: false);
 
             // 4. Multiplayer edge cases: 4P standard, 4P duplicates, 8P stacked extended party (Sts2Unlimited pattern)
             await CaptureCaseAsync(output, "party_4p_standard", [ironclad, silent, defect, necro], new Vector2I(1920, 1080), withUi: true, lit: true);
-            await CaptureCaseAsync(output, "party_4p_duplicates", [ironclad, ironclad, defect, defect], new Vector2I(1920, 1080), withUi: false, lit: true);
-            await CaptureCaseAsync(output, "party_8p_extended", [ironclad, silent, defect, necro, regent, ironclad, silent, defect],
+            await CaptureCaseAsync(output, "party_4p_duplicates", fool != null ? [ironclad, fool, fool, defect] : [ironclad, ironclad, defect, defect], new Vector2I(1920, 1080), withUi: false, lit: true);
+            await CaptureCaseAsync(output, "party_8p_extended", fool != null
+                    ? [ironclad, silent, defect, necro, regent, fool, fool, defect]
+                    : [ironclad, silent, defect, necro, regent, ironclad, silent, defect],
                 new Vector2I(1920, 1080), withUi: false, lit: true, stackedExtended: true);
 
             // 5. Multi-aspect framing verification (21:9 ultrawide + 4:3)
             await CaptureCaseAsync(output, "aspect_21x9_ultrawide", allFive, new Vector2I(2560, 1080), withUi: false, lit: true);
             await CaptureCaseAsync(output, "aspect_4x3", allFive, new Vector2I(1440, 1080), withUi: false, lit: true);
 
-            // 6. Export 60 looping animation frames (4.0s @ 15fps) of the live 5-character coastal station scene!
+            // 6. Export looping animation frames of the live Coastal Station scene!
             string framesDir = Path.Combine(output, "anim_frames");
             Directory.CreateDirectory(framesDir);
-            await CaptureLoopingAnimationFramesAsync(framesDir, allFive, frameCount: 60, durationSec: 4.0f);
+            int animFrames = int.TryParse(System.Environment.GetEnvironmentVariable("THINGS_ANIM_FRAMES"), out int pf) && pf >= 12 ? pf : 60;
+            float animDuration = float.TryParse(System.Environment.GetEnvironmentVariable("THINGS_ANIM_DURATION"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float pd) && pd >= 1.0f ? pd : 4.0f;
+            await CaptureLoopingAnimationFramesAsync(framesDir, allFive, frameCount: animFrames, durationSec: animDuration);
         }
 
         if (mode != "station")
@@ -342,14 +358,16 @@ public partial class DepthsProbeNode : Node
             await CaptureCaseAsync(corridorOut, "corridor_empty_starry", [], new Vector2I(1920, 1080), withUi: false, lit: true, isCorridor: true, corridorMood: JourneySkyMood.StarryNight);
             await CaptureCaseAsync(corridorOut, "corridor_empty_lights_out", [], new Vector2I(1920, 1080), withUi: false, lit: false, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
 
-            // 2. All 5 solo heroes with native RestSiteRoom UI
+            // 2. All official solo heroes with native RestSiteRoom UI
             await CaptureCaseAsync(corridorOut, "corridor_solo_ironclad", [ironclad], new Vector2I(1920, 1080), withUi: true, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
             await CaptureCaseAsync(corridorOut, "corridor_solo_silent", [silent], new Vector2I(1920, 1080), withUi: true, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
             await CaptureCaseAsync(corridorOut, "corridor_solo_defect", [defect], new Vector2I(1920, 1080), withUi: true, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
             await CaptureCaseAsync(corridorOut, "corridor_solo_necrobinder", [necro], new Vector2I(1920, 1080), withUi: true, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
             await CaptureCaseAsync(corridorOut, "corridor_solo_regent", [regent], new Vector2I(1920, 1080), withUi: true, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
+            if (fool != null)
+                await CaptureCaseAsync(corridorOut, "corridor_solo_fool", [fool], new Vector2I(1920, 1080), withUi: true, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
 
-            // 3. Full 5-hero showcases across all 3 moods, native UI safe zone, and serene Lights-Out
+            // 3. Full hero showcases across all 3 moods, native UI safe zone, and serene Lights-Out
             await CaptureCaseAsync(corridorOut, "corridor_5p_daylight", allFive, new Vector2I(1920, 1080), withUi: false, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Daylight);
             await CaptureCaseAsync(corridorOut, "corridor_5p_dusk_lit", allFive, new Vector2I(1920, 1080), withUi: false, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
             await CaptureCaseAsync(corridorOut, "corridor_5p_starry", allFive, new Vector2I(1920, 1080), withUi: false, lit: true, isCorridor: true, corridorMood: JourneySkyMood.StarryNight);
@@ -358,8 +376,10 @@ public partial class DepthsProbeNode : Node
 
             // 4. Multiplayer edge cases: 4P standard, 4P duplicates, 8P stacked extended party
             await CaptureCaseAsync(corridorOut, "corridor_4p_standard", [ironclad, silent, defect, necro], new Vector2I(1920, 1080), withUi: true, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
-            await CaptureCaseAsync(corridorOut, "corridor_4p_duplicates", [ironclad, ironclad, defect, defect], new Vector2I(1920, 1080), withUi: false, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
-            await CaptureCaseAsync(corridorOut, "corridor_8p_extended", [ironclad, silent, defect, necro, regent, ironclad, silent, defect],
+            await CaptureCaseAsync(corridorOut, "corridor_4p_duplicates", fool != null ? [ironclad, fool, fool, defect] : [ironclad, ironclad, defect, defect], new Vector2I(1920, 1080), withUi: false, lit: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
+            await CaptureCaseAsync(corridorOut, "corridor_8p_extended", fool != null
+                    ? [ironclad, silent, defect, necro, regent, fool, fool, defect]
+                    : [ironclad, silent, defect, necro, regent, ironclad, silent, defect],
                 new Vector2I(1920, 1080), withUi: false, lit: true, stackedExtended: true, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
 
             // 5. Multi-aspect framing verification (21:9 ultrawide + 4:3)
@@ -371,7 +391,9 @@ public partial class DepthsProbeNode : Node
             {
                 string cFramesDir = Path.Combine(corridorOut, "anim_frames");
                 Directory.CreateDirectory(cFramesDir);
-                await CaptureLoopingAnimationFramesAsync(cFramesDir, allFive, frameCount: 60, durationSec: 4.0f, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
+                int cAnimFrames = int.TryParse(System.Environment.GetEnvironmentVariable("THINGS_ANIM_FRAMES"), out int cpf) && cpf >= 12 ? cpf : 60;
+                float cAnimDuration = float.TryParse(System.Environment.GetEnvironmentVariable("THINGS_ANIM_DURATION"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cpd) && cpd >= 1.0f ? cpd : 4.0f;
+                await CaptureLoopingAnimationFramesAsync(cFramesDir, allFive, frameCount: cAnimFrames, durationSec: cAnimDuration, isCorridor: true, corridorMood: JourneySkyMood.Dusk);
             }
         }
     }
@@ -397,6 +419,344 @@ public partial class DepthsProbeNode : Node
         System.Reflection.MethodInfo? createBgMethod = AccessTools.Method(typeof(ActModel), nameof(ActModel.CreateRestSiteBackground));
         Assert(createBgMethod != null, "ActModel.CreateRestSiteBackground must exist for Harmony dual-route patch");
         GD.Print("PASS dual-route & deterministic mood contract checks");
+    }
+
+    private void VerifyJourneyRestSiteMusicContract()
+    {
+        // 1. Packed PCK AudioStreamWAV contract (QOA compress/mode=2, hardware Forward loop, native 44.1 kHz stereo)
+        Assert(ResourceLoader.Exists(JourneyRestSiteMusicController.TrackPath),
+            $"Journey rest-site BGM must exist in PCK: {JourneyRestSiteMusicController.TrackPath}");
+        AudioStreamWav? wav = ResourceLoader.Load<AudioStreamWav>(JourneyRestSiteMusicController.TrackPath);
+        Assert(wav != null, "Journey rest-site BGM must load as AudioStreamWav from PCK");
+        if (wav != null)
+        {
+            Assert(wav.Stereo, "Journey rest-site BGM must be stereo");
+            Assert(wav.MixRate == 44100, $"Expected native 44100 Hz sample rate, got {wav.MixRate}");
+            Assert(wav.LoopMode == AudioStreamWav.LoopModeEnum.Forward,
+                $"Expected Forward loop mode, got {wav.LoopMode}");
+            Assert(wav.LoopBegin == 0, $"Expected LoopBegin == 0, got {wav.LoopBegin}");
+            Assert(wav.LoopEnd is 9_399_039 or 9_399_040,
+                $"Expected Godot edit/loop_end=-1 LoopEnd == 9399039 (or 9399040), got {wav.LoopEnd}");
+            Assert(wav.Format == AudioStreamWav.FormatEnum.Qoa,
+                $"Expected Godot QOA compress/mode=2 format in PCK, got {wav.Format}");
+            double lenSec = wav.GetLength();
+            Assert(lenSec is > 212.5 and < 214.0, $"Unexpected rest-site BGM length: {lenSec:F3}s");
+        }
+
+        // 2. Scene eligibility truth table (BOTH Journey rest sites ONLY; non-Journey untouched)
+        Assert(JourneyRestSiteMusicController.ShouldPlayForScene(true, true, true, true, true, false),
+            "Mounted Journey rest site must play BGM when enabled");
+        Assert(JourneyRestSiteMusicController.ShouldPlayForScene(false, true, true, true, true, false),
+            "Explicit Journey rest-site background scene must play BGM");
+        Assert(JourneyRestSiteMusicController.ShouldPlayForScene(true, true, false, false, true, false),
+            "Pre-mount Journey RestSiteRoom must resolve eligible");
+        Assert(!JourneyRestSiteMusicController.ShouldPlayForScene(false, true, true, false, true, false),
+            "Vanilla/non-Journey rest site must NEVER play Journey rest-site BGM");
+        Assert(!JourneyRestSiteMusicController.ShouldPlayForScene(true, true, true, false, true, false),
+            "Journey rest site with overridden non-Journey background must NOT play Journey rest-site BGM");
+        Assert(!JourneyRestSiteMusicController.ShouldPlayForScene(true, false, false, false, true, false),
+            "Non-rest rooms in Journey must NOT play Journey rest-site BGM");
+        Assert(!JourneyRestSiteMusicController.ShouldPlayForScene(true, true, true, true, false, false),
+            "Disabling FeatureCustomBgmEnabled must suppress Journey rest-site BGM");
+        Assert(!JourneyRestSiteMusicController.ShouldPlayForScene(true, true, true, true, true, true),
+            "Higher-priority custom event/boss music must suppress Journey rest-site BGM");
+
+        // 3. Real scene node background detection on BOTH rest-site scenes + negative control
+        Assert(!JourneyRestSiteMusicController.HasJourneyRestSiteBackground(null), "Null room must return false");
+        NRestSiteRoom probeRoom = new();
+        Control bgContainer = new() { Name = "BgContainer" };
+        probeRoom.AddChild(bgContainer);
+        Assert(!JourneyRestSiteMusicController.HasJourneyRestSiteBackground(probeRoom),
+            "Empty BgContainer must not match Journey rest-site music");
+
+        PackedScene? stationPacked = ResourceLoader.Load<PackedScene>("res://scenes/rest_site/things_journey_rest_site.tscn");
+        Assert(stationPacked != null, "Station rest-site scene must load");
+        Control? stationInst = stationPacked?.Instantiate<Control>(PackedScene.GenEditState.Disabled);
+        Assert(stationInst != null, "Station rest-site scene must instantiate");
+        if (stationInst != null)
+        {
+            bgContainer.AddChild(stationInst);
+            Assert(JourneyRestSiteMusicController.HasJourneyRestSiteBackground(probeRoom),
+                "Coastal Station scene must trigger Journey rest-site BGM detection");
+            bgContainer.RemoveChild(stationInst);
+            stationInst.Free();
+        }
+
+        Control? corridorInst = JourneyCorridorRestSitePatch.CreateCorridorRestSiteBackground();
+        Assert(corridorInst != null, "Corridor rest-site scene must instantiate");
+        if (corridorInst != null)
+        {
+            bgContainer.AddChild(corridorInst);
+            Assert(JourneyRestSiteMusicController.HasJourneyRestSiteBackground(probeRoom),
+                "Corridor Sky-Bridge scene must trigger Journey rest-site BGM detection");
+            bgContainer.RemoveChild(corridorInst);
+            corridorInst.Free();
+        }
+
+        probeRoom.Free();
+
+        // 4. Perceptual dB-domain InOutSine fade-in/out curves, -3.50 dB moonlight duck & handover timing
+        Assert(MathF.Abs(JourneyRestSiteMusicController.ResolveActiveTargetGain(true) - 1.0f) < 0.0001f,
+            "Lit campfire target gain must be 1.0");
+        Assert(MathF.Abs(JourneyRestSiteMusicController.ShapeFadeGain(1.0f) - 1.0f) < 0.0001f,
+            "Shaped gain at 1.0 must preserve exact unity");
+        Assert(MathF.Abs(JourneyRestSiteMusicController.ShapeFadeGain(0.0f)) < 0.0001f,
+            "Shaped gain at 0.0 must be silent");
+        float extinguishedShaped = JourneyRestSiteMusicController.ShapeFadeGain(
+            JourneyRestSiteMusicController.ResolveActiveTargetGain(false));
+        float duckDb = Mathf.LinearToDb(extinguishedShaped);
+        Assert(MathF.Abs(duckDb - (-3.5f)) < 0.02f,
+            $"Extinguished moonlight duck expected exact -3.50 dB, got {duckDb:F3} dB");
+
+        float handoverDb = Mathf.LinearToDb(JourneyRestSiteMusicController.ShapeFadeGain(
+            JourneyRestSiteMusicController.FmodRestoreHandoverLevel));
+        Assert(MathF.Abs(handoverDb - (-24.0f)) < 0.05f,
+            $"FMOD handover threshold expected -24.0 dB, got {handoverDb:F2} dB");
+
+        // 4b. Frame-by-frame 60 FPS fade-in envelope (0 -> 1 over 2.20s): monotonic, whisper emergence, zero pop
+        float[] fadeInSamples = JourneyRestSiteMusicController.SampleFadeSegmentLinear(
+            0f, 1f, JourneyRestSiteMusicController.FadeInNormalSec, 133);
+        Assert(fadeInSamples[0] == 0f, "Fade-in must begin at exact 0.0 linear");
+        Assert(fadeInSamples[^1] == 1f, "Fade-in must finish at exact 1.0 linear");
+        float maxInStep = 0f;
+        for (int i = 1; i < fadeInSamples.Length; i++)
+        {
+            Assert(fadeInSamples[i] >= fadeInSamples[i - 1], $"Fade-in must be monotonic at frame {i}");
+            maxInStep = MathF.Max(maxInStep, fadeInSamples[i] - fadeInSamples[i - 1]);
+        }
+        Assert(maxInStep < 0.03f, $"Fade-in max per-frame step too large (audible pop risk): {maxInStep:F4}");
+        float inAtQuarterDb = Mathf.LinearToDb(fadeInSamples[33]); // t = 0.55s
+        float inAtMidDb = Mathf.LinearToDb(fadeInSamples[66]);     // t = 1.10s
+        Assert(inAtQuarterDb is < -34f and > -42f, $"Fade-in @ 0.55s expected whisper (~-38 dB), got {inAtQuarterDb:F1} dB");
+        Assert(inAtMidDb is < -19f and > -26f, $"Fade-in @ 1.10s expected smooth mid bloom (~-22 dB), got {inAtMidDb:F1} dB");
+
+        // 4c. Frame-by-frame 60 FPS exit fade-out envelope (1 -> 0 over 1.35s, synced with 1.10s RoomFadeOut)
+        float[] fadeOutSamples = JourneyRestSiteMusicController.SampleFadeSegmentLinear(
+            1f, 0f, JourneyRestSiteMusicController.ExitFadeNormalSec, 82);
+        Assert(fadeOutSamples[0] == 1f, "Exit fade-out must start at exact 1.0 linear");
+        Assert(fadeOutSamples[^1] == 0f, "Exit fade-out must settle at exact 0.0 linear");
+        float maxOutStep = 0f;
+        for (int i = 1; i < fadeOutSamples.Length; i++)
+        {
+            Assert(fadeOutSamples[i] <= fadeOutSamples[i - 1], $"Fade-out must be monotonic at frame {i}");
+            maxOutStep = MathF.Max(maxOutStep, fadeOutSamples[i - 1] - fadeOutSamples[i]);
+        }
+        Assert(maxOutStep < 0.045f, $"Fade-out max per-frame step too large: {maxOutStep:F4}");
+        float outAtFullBlackDb = Mathf.LinearToDb(fadeOutSamples[66]); // t ≈ 1.10s (end of Normal RoomFadeOut)
+        float outNearTailDb = Mathf.LinearToDb(fadeOutSamples[76]);    // t ≈ 1.27s (80ms before stop)
+        Assert(outAtFullBlackDb < -38f, $"At 1.10s black curtain end, music must already be < -38 dB, got {outAtFullBlackDb:F1} dB");
+        Assert(outNearTailDb < -65f, $"Final 80ms tail must dissolve below -65 dB (zero hard cut), got {outNearTailDb:F1} dB");
+
+        // 4d. Fast/Instant duration scaling & proportional mid-fade interruption continuity
+        Assert(JourneyRestSiteMusicController.ResolveFadeInDuration(FastModeType.Normal) >
+               JourneyRestSiteMusicController.ResolveFadeInDuration(FastModeType.Fast),
+            "Normal fade-in should be longer than Fast fade-in");
+        Assert(JourneyRestSiteMusicController.ResolveFadeInDuration(FastModeType.Fast) >
+               JourneyRestSiteMusicController.ResolveFadeInDuration(FastModeType.Instant),
+            "Fast fade-in should be longer than Instant fade-in");
+        Assert(JourneyRestSiteMusicController.ResolveExitFadeOutDuration(FastModeType.Normal) >
+               JourneyRestSiteMusicController.ResolveExitFadeOutDuration(FastModeType.Fast),
+            "Normal exit fade-out should be longer than Fast exit fade-out");
+        float halfDur = JourneyRestSiteMusicController.ScaleSegmentDuration(0.5f, 0f, 1.35f);
+        Assert(MathF.Abs(halfDur - 0.675f) < 0.01f, $"Half-range interruption duration expected 0.675s, got {halfDur:F3}s");
+        Assert(AccessTools.Method(typeof(RunManager), nameof(RunManager.FadeOut), Type.EmptyTypes) != null,
+            "RunManager.FadeOut() 0-arg Harmony target must exist");
+
+        // 5. FMOD native act-music restoration guard (never revive under custom-BGM Boss or MapRoom)
+        Assert(!JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(null, false),
+            "Null nextRoom must not revive native FMOD");
+        Assert(!JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(new RestSiteRoom(), true),
+            "Active custom music must block native FMOD revive");
+        Assert(!JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(new MapRoom(), false),
+            "MapRoom transition must not prematurely revive native FMOD");
+        Assert(JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(new RestSiteRoom(), false),
+            "Disabling custom BGM inside RestSiteRoom must restore native FMOD");
+        Assert(JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(new TreasureRoom(2), false),
+            "TreasureRoom after Journey rest site must restore native FMOD");
+        Assert(JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(new MerchantRoom(), false),
+            "MerchantRoom after Journey rest site must restore native FMOD");
+
+        EncounterModel sunMoon = (EncounterModel)ModelDb.Encounter<ThingsSunAndMoonBossEncounter>().ToMutable();
+        EncounterModel beast = (EncounterModel)ModelDb.Encounter<ThingsImaginationBeastBossEncounter>().ToMutable();
+        Assert(JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(new CombatRoom(sunMoon, null), false) == !sunMoon.HasBgm,
+            "Sun & Moon boss room must block native FMOD revive whenever custom boss BGM is enabled");
+        Assert(JourneyRestSiteMusicController.ShouldRestoreNativeActMusic(new CombatRoom(beast, null), false) == !beast.HasBgm,
+            "Imagination Beast boss room must block native FMOD revive whenever custom boss BGM is enabled");
+
+        Assert(JourneyRestSiteMusicController.ComputeNativeProgressIndex(null, false, false) == 0, "Null progress -> 0");
+        Assert(JourneyRestSiteMusicController.ComputeNativeProgressIndex(new RestSiteRoom(), false, false) == 3, "RestSite progress -> 3");
+        Assert(JourneyRestSiteMusicController.ComputeNativeProgressIndex(new TreasureRoom(2), false, false) == 5, "Treasure progress -> 5");
+        Assert(JourneyRestSiteMusicController.ComputeNativeProgressIndex(new MerchantRoom(), false, false) == 2, "Shop progress -> 2");
+        Assert(JourneyRestSiteMusicController.ComputeNativeProgressIndex(new MerchantRoom(), false, true) == 9, "Shop+Map progress -> 9");
+
+        // Ensure standalone probe never left an active runtime player behind.
+        Assert(!JourneyRestSiteMusicController.IsActive, "Offscreen probe must not start live rest-site audio playback");
+        GD.Print("PASS Journey dual rest-site BGM asset & controller contract checks");
+    }
+
+    private void VerifyDeduplicationAndModOptInContract()
+    {
+        CharacterModel ironclad = ModelDb.Character<Ironclad>();
+        CharacterModel deprived = ModelDb.Character<Deprived>();
+        string modKey = deprived.Id.Entry;
+
+        JourneyRestSiteLayoutPatch.UnregisterAdaptedCharacter(modKey);
+        try
+        {
+            // 1. Official heroes are adapted on both scenes; unadapted non-standard/mod character defaults hidden.
+            Assert(JourneyRestSiteLayoutPatch.HasAdaptedCharacter(ironclad, isCorridor: false), "Ironclad must be adapted on Station");
+            Assert(JourneyRestSiteLayoutPatch.HasAdaptedCharacter(ironclad, isCorridor: true), "Ironclad must be adapted on Corridor");
+            Assert(!JourneyRestSiteLayoutPatch.HasAdaptedCharacter(deprived, isCorridor: false), "Unadapted mod character must default hidden on Station");
+            Assert(!JourneyRestSiteLayoutPatch.HasAdaptedCharacter(deprived, isCorridor: true), "Unadapted mod character must default hidden on Corridor");
+
+            // 2. Helper building a minimal lightweight room for synthetic policy tests (supports Deprived & duplicate checks)
+            (SubViewport View, NRestSiteRoom Room) BuildSynthetic(IReadOnlyList<CharacterModel> chars, bool isCorridor, Action<NRestSiteCharacter, int>? preLayout = null)
+            {
+                var view = new SubViewport { Size = new Vector2I(1920, 1080), Disable3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled };
+                AddChild(view);
+                var room = new NRestSiteRoom { Name = "RestSiteRoom", Size = new Vector2(1920, 1080) };
+                var bgContainer = new Control { Name = "BgContainer", Position = new Vector2(26, 74), Size = new Vector2(1868, 932) };
+                room.AddChild(bgContainer);
+                Control bg = isCorridor
+                    ? JourneyCorridorRestSitePatch.CreateCorridorRestSiteBackground()!
+                    : ModelDb.Act<ThingsJourney>().CreateRestSiteBackground();
+                bgContainer.AddChild(bg);
+                view.AddChild(room);
+
+                RunState run = CreateJourneyRun(chars, $"policy-{(isCorridor ? "corr" : "stat")}-{chars.Count}");
+                for (int i = 0; i < run.Players.Count; i++)
+                {
+                    var slotCtrl = new Control { Name = $"Character_{i + 1}", Position = new Vector2(625f + i * 120f, 642f), Scale = new Vector2(0.5f, 0.5f) };
+                    bgContainer.AddChild(slotCtrl);
+                    // Build a minimal NRestSiteCharacter-shaped node using Ironclad's scene for unadapted model without crashing if Deprived lacks a rest_site scene
+                    NRestSiteCharacter ch;
+                    if (ResourceLoader.Exists(run.Players[i].Character.RestSiteAnimPath))
+                    {
+                        ch = NRestSiteCharacter.Create(run.Players[i], i);
+                    }
+                    else
+                    {
+                        ch = NRestSiteCharacter.Create(CreateJourneyRun([ironclad], $"tmpl-{i}").Players[0], i);
+                        AccessTools.Property(typeof(NRestSiteCharacter), nameof(NRestSiteCharacter.Player))?.SetValue(ch, run.Players[i]);
+                        AccessTools.Field(typeof(NRestSiteCharacter), "<Player>k__BackingField")?.SetValue(ch, run.Players[i]);
+                    }
+                    slotCtrl.AddChild(ch);
+                    preLayout?.Invoke(ch, i);
+                    room.Characters.Add(ch);
+                }
+
+                JourneyRestSiteLayoutPatch.ApplyJourneyRestSiteLayout(room);
+                return (view, room);
+            }
+
+            void DisposeView(SubViewport v)
+            {
+                RemoveChild(v);
+                v.QueueFree();
+            }
+
+            // 2a. Unadapted mod characters stay hidden on BOTH scenes while remaining in room.Characters; official teammate stays visible
+            foreach (bool isCorr in new[] { false, true })
+            {
+                var (v, r) = BuildSynthetic([deprived, ironclad, deprived], isCorr);
+                try
+                {
+                    Assert(r.Characters.Count == 3, "room.Characters must remain intact for native multiplayer hooks");
+                    Assert(!r.Characters[0].Visible && (string)r.Characters[0].GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "unadapted_mod",
+                        $"First unadapted mod character must be hidden on {(isCorr ? "Corridor" : "Station")}");
+                    Assert(r.Characters[0].GetNodeOrNull<Control>("ControlRoot/Hitbox") is { Visible: false, MouseFilter: Control.MouseFilterEnum.Ignore },
+                        "Hidden unadapted mod character hitbox must be disabled");
+                    Assert(r.Characters[1].Visible && r.Characters[1].GetNodeOrNull<Node2D>("JourneyCustomActor") != null,
+                        $"Official Ironclad beside unadapted mod character must remain visible on {(isCorr ? "Corridor" : "Station")}");
+                    Assert(!r.Characters[2].Visible && (string)r.Characters[2].GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "unadapted_mod",
+                        "Second unadapted mod character must also be hidden");
+                }
+                finally { DisposeView(v); }
+            }
+
+            // 2b. Per-scene opt-in registration (Station only) + deduplication of adapted mod duplicates
+            JourneyRestSiteLayoutPatch.RegisterAdaptedCharacter(
+                modKey,
+                isCorridor: false,
+                viewportAnchor: new Vector2(1510f, 822f),
+                targetHeightPx: 220f,
+                texturePath: "res://images/rooms/journey_rest_site/char_ironclad.png",
+                faceLeft: true);
+
+            Assert(JourneyRestSiteLayoutPatch.HasAdaptedCharacter(deprived, isCorridor: false), "Registered Station mod character must report adapted");
+            Assert(!JourneyRestSiteLayoutPatch.HasAdaptedCharacter(deprived, isCorridor: true), "Station-only registration must NOT leak to Corridor");
+
+            var (vs, rs) = BuildSynthetic([deprived, deprived], isCorridor: false);
+            try
+            {
+                Assert(rs.Characters[0].Visible && rs.Characters[0].GetNodeOrNull<Node2D>("JourneyCustomActor/ActorSprite") != null,
+                    "Adapted mod character #1 must render visibly on Station");
+                Assert(!rs.Characters[1].Visible && (string)rs.Characters[1].GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "duplicate",
+                    "Duplicate adapted mod character #2 must be hidden on Station");
+            }
+            finally { DisposeView(vs); }
+
+            var (vc, rc) = BuildSynthetic([deprived], isCorridor: true);
+            try
+            {
+                Assert(!rc.Characters[0].Visible && (string)rc.Characters[0].GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "unadapted_mod",
+                    "Station-only adapted mod character must stay hidden on Corridor");
+            }
+            finally { DisposeView(vc); }
+
+            // 2c. Broken texture path hides gracefully instead of dropping an unscaled native Spine rig
+            JourneyRestSiteLayoutPatch.RegisterAdaptedCharacter(
+                modKey,
+                isCorridor: true,
+                viewportAnchor: new Vector2(1372f, 822f),
+                texturePath: "res://images/does_not_exist_probe.png");
+            var (vb, rb) = BuildSynthetic([deprived], isCorridor: true);
+            try
+            {
+                Assert(!rb.Characters[0].Visible && (string)rb.Characters[0].GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "missing_texture",
+                    "Adapted mod character with missing texture must hide gracefully");
+            }
+            finally { DisposeView(vb); }
+            JourneyRestSiteLayoutPatch.UnregisterAdaptedCharacter(modKey, isCorridor: true);
+
+            // 2d. Godot node metadata opt-in on Corridor + deduplication
+            var (vm, rm) = BuildSynthetic([deprived, deprived], isCorridor: true, (ch, _) =>
+            {
+                ch.SetMeta(JourneyRestSiteLayoutPatch.CorridorAdaptedMetaKey, true);
+                ch.SetMeta("sts2_things_journey_corridor_anchor", new Vector2(1200f, 820f));
+                ch.SetMeta("sts2_things_journey_corridor_face_left", true);
+            });
+            try
+            {
+                Assert(rm.Characters[0].Visible, "Node-meta opted-in mod character #1 must be visible");
+                Assert(!rm.Characters[1].Visible && (string)rm.Characters[1].GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "duplicate",
+                    "Node-meta opted-in duplicate mod character #2 must be hidden");
+            }
+            finally { DisposeView(vm); }
+
+            // 2e. Dead-first / alive-second duplicate tie-breaker picks the living player
+            var (vd, rd) = BuildSynthetic([ironclad, ironclad], isCorridor: true, (ch, idx) =>
+            {
+                if (idx == 0 && ch.Player?.Creature != null)
+                    ch.Player.Creature.SetCurrentHpInternal(0);
+            });
+            try
+            {
+                Assert(!rd.Characters[0].Visible && (string)rd.Characters[0].GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "duplicate",
+                    "Dead duplicate #1 must be hidden when living duplicate #2 exists");
+                Assert(rd.Characters[1].Visible && rd.Characters[1].GetNodeOrNull<Node2D>("JourneyCustomActor") != null,
+                    "Living duplicate #2 must be chosen as the visible representative");
+            }
+            finally { DisposeView(vd); }
+
+            Assert(JourneyRestSiteLayoutPatch.UnregisterAdaptedCharacter(modKey), "UnregisterAdaptedCharacter should return true");
+            Assert(!JourneyRestSiteLayoutPatch.HasAdaptedCharacter(deprived, isCorridor: false), "Unregistered mod character must revert to hidden");
+            GD.Print("PASS deduplication & opt-in mod adaptation contract checks (Station + Corridor)");
+        }
+        finally
+        {
+            JourneyRestSiteLayoutPatch.UnregisterAdaptedCharacter(modKey);
+        }
     }
 
     private (SubViewport View, NRestSiteRoom Room, Control JourneyBg) BuildJourneyRoomViewport(
@@ -529,26 +889,49 @@ public partial class DepthsProbeNode : Node
             JourneyRestSiteLayoutPatch.ApplyJourneyRestSiteLayout(room);
             Assert(journeyBg.GetNodeOrNull("JourneyRestSiteLayoutApplied") != null, $"Layout marker missing for {seed}");
 
+            int expectedUnique = party.Select(c => c.Id).Distinct().Count();
+            var visibleIds = new HashSet<ModelId>();
             foreach (NRestSiteCharacter ch in room.Characters)
             {
-                Node2D? customRoot = ch.GetNodeOrNull<Node2D>("JourneyCustomActor");
-                Assert(customRoot != null, $"Missing JourneyCustomActor on {ch.Player?.Character?.Id}");
-                Sprite2D? actorSprite = customRoot!.GetNodeOrNull<Sprite2D>("ActorSprite");
-                Assert(actorSprite?.Texture != null, $"Missing ActorSprite texture on {ch.Player?.Character?.Id}");
-                Assert(actorSprite?.Material is ShaderMaterial, $"Missing actor shader on {ch.Player?.Character?.Id}");
-                if (ch.Player?.Character is Necrobinder)
+                ModelId? charId = ch.Player?.Character?.Id;
+                Assert(charId != null, "Rest site character missing Character.Id");
+                if (visibleIds.Add(charId!))
                 {
-                    Sprite2D? necroFire = customRoot!.GetNodeOrNull<Sprite2D>("NecroSoulFire");
-                    Assert(necroFire?.Material is ShaderMaterial, "Missing live animated NecroSoulFire shader on Necrobinder");
-                    Assert(necroFire!.GetIndex() > actorSprite!.GetIndex(), "NecroSoulFire must layer strictly above Necrobinder ActorSprite");
-                    Node2D? ostyRoot = customRoot.GetNodeOrNull<Node2D>("OstyRoot");
-                    Assert(ostyRoot != null, "Missing separated OstyRoot on Necrobinder");
-                    Assert(ostyRoot!.GetNodeOrNull<Sprite2D>("OstySprite")?.Texture != null, "Missing OstySprite texture");
-                    Assert(ostyRoot.GetNodeOrNull<Sprite2D>("OstySoulFire")?.Material is ShaderMaterial, "Missing live animated OstySoulFire shader on Osty");
+                    Assert(ch.Visible, $"Primary representative {charId} must be visible in {seed}");
+                    Node2D? customRoot = ch.GetNodeOrNull<Node2D>("JourneyCustomActor");
+                    Assert(customRoot != null, $"Missing JourneyCustomActor on {charId}");
+                    Sprite2D? actorSprite = customRoot!.GetNodeOrNull<Sprite2D>("ActorSprite");
+                    Assert(actorSprite?.Texture != null, $"Missing ActorSprite texture on {charId}");
+                    Assert(actorSprite?.Material is ShaderMaterial, $"Missing actor shader on {charId}");
+                    if (ch.Player?.Character is Necrobinder)
+                    {
+                        Sprite2D? necroFire = customRoot!.GetNodeOrNull<Sprite2D>("NecroSoulFire");
+                        Assert(necroFire?.Material is ShaderMaterial, "Missing live animated NecroSoulFire shader on Necrobinder");
+                        Assert(necroFire!.GetIndex() > actorSprite!.GetIndex(), "NecroSoulFire must layer strictly above Necrobinder ActorSprite");
+                        Node2D? ostyRoot = customRoot.GetNodeOrNull<Node2D>("OstyRoot");
+                        Assert(ostyRoot != null, "Missing separated OstyRoot on Necrobinder");
+                        Assert(ostyRoot!.GetNodeOrNull<Sprite2D>("OstySprite")?.Texture != null, "Missing OstySprite texture");
+                        Assert(ostyRoot.GetNodeOrNull<Sprite2D>("OstySoulFire")?.Material is ShaderMaterial, "Missing live animated OstySoulFire shader on Osty");
+                    }
+                    if (ch.GetNodeOrNull<Control>("ControlRoot") is { } ctrlRoot)
+                        Assert(ctrlRoot.Scale.X > 0f, $"ControlRoot negative FlipX scale not normalized on {charId}");
                 }
-                if (ch.GetNodeOrNull<Control>("ControlRoot") is { } ctrlRoot)
-                    Assert(ctrlRoot.Scale.X > 0f, $"ControlRoot negative FlipX scale not normalized on {ch.Player?.Character?.Id}");
+                else
+                {
+                    Assert(!ch.Visible, $"Duplicate character {charId} must be hidden in {seed}");
+                    Assert(ch.GetNodeOrNull<Node2D>("JourneyCustomActor") == null, $"Hidden duplicate {charId} should not spawn JourneyCustomActor in {seed}");
+                    Assert(ch.HasMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) &&
+                           (string)ch.GetMeta(JourneyRestSiteLayoutPatch.HiddenReasonMetaKey) == "duplicate",
+                        $"Hidden duplicate {charId} missing duplicate meta reason in {seed}");
+                    if (ch.GetNodeOrNull<Control>("ControlRoot/Hitbox") is { } hiddenHitbox)
+                    {
+                        Assert(!hiddenHitbox.Visible && hiddenHitbox.MouseFilter == Control.MouseFilterEnum.Ignore,
+                            $"Hidden duplicate {charId} hitbox must be disabled in {seed}");
+                    }
+                }
             }
+            Assert(room.Characters.Count(c => c.Visible) == expectedUnique,
+                $"Expected exactly {expectedUnique} visible unique characters in {seed}, got {room.Characters.Count(c => c.Visible)}");
         }
 
         Control lighting = journeyBg.GetNode<Control>("%RestSiteLighting");
@@ -764,6 +1147,15 @@ public partial class DepthsProbeNode : Node
         int warmupFrames = ParseIntEnv("THINGS_REST_VIDEO_WARMUP", 240);
         string? audioPath = System.Environment.GetEnvironmentVariable("THINGS_REST_VIDEO_AUDIO");
         string? stillsDir = System.Environment.GetEnvironmentVariable("THINGS_REST_VIDEO_STILLS_DIR");
+        string sceneMode = (System.Environment.GetEnvironmentVariable("THINGS_REST_VIDEO_SCENE") ?? "station").Trim().ToLowerInvariant();
+        bool isCorridor = string.Equals(sceneMode, "corridor", StringComparison.Ordinal);
+        string moodRaw = (System.Environment.GetEnvironmentVariable("THINGS_REST_VIDEO_MOOD") ?? "dusk").Trim().ToLowerInvariant();
+        JourneySkyMood corridorMood = moodRaw switch
+        {
+            "daylight" or "day" => JourneySkyMood.Daylight,
+            "starry" or "starrynight" or "night" => JourneySkyMood.StarryNight,
+            _ => JourneySkyMood.Dusk,
+        };
 
         int totalFrames = Math.Max(1, (int)Math.Round(durationSec * fps));
         string? outParent = Path.GetDirectoryName(Path.GetFullPath(videoOutPath));
@@ -772,50 +1164,94 @@ public partial class DepthsProbeNode : Node
         if (!string.IsNullOrWhiteSpace(stillsDir))
             Directory.CreateDirectory(stillsDir);
 
-        CharacterModel[] allFive =
-        [
-            ModelDb.Character<Ironclad>(),
-            ModelDb.Character<Silent>(),
-            ModelDb.Character<Defect>(),
-            ModelDb.Character<Necrobinder>(),
-            ModelDb.Character<Regent>(),
-        ];
+        CharacterModel? videoFool = ModelDb.AllCharacters.FirstOrDefault(
+            c => string.Equals(c.GetType().Name, "Fool", StringComparison.Ordinal) ||
+                 string.Equals(c.Id.Entry, "FOOL", StringComparison.OrdinalIgnoreCase));
+        CharacterModel[] allFive = videoFool != null
+            ? [
+                ModelDb.Character<Ironclad>(),
+                ModelDb.Character<Silent>(),
+                ModelDb.Character<Defect>(),
+                ModelDb.Character<Necrobinder>(),
+                ModelDb.Character<Regent>(),
+                videoFool,
+            ]
+            : [
+                ModelDb.Character<Ironclad>(),
+                ModelDb.Character<Silent>(),
+                ModelDb.Character<Defect>(),
+                ModelDb.Character<Necrobinder>(),
+                ModelDb.Character<Regent>(),
+            ];
 
         var (view, room, journeyBg) = BuildJourneyRoomViewport(
             allFive,
-            seed: "ambient-video-5p",
+            seed: isCorridor ? $"ambient-corridor-{moodRaw}-5p" : "ambient-video-5p",
             viewportSize: new Vector2I(width, height),
             withUi: false,
             lit: true,
-            stackedExtended: false);
+            stackedExtended: false,
+            isCorridor: isCorridor,
+            corridorMood: corridorMood);
 
-        // Verify all latest 02:27-03:15 atmospheric scene layers & updated shaders are active!
-        Assert(journeyBg.GetNodeOrNull<TextureRect>("CoastalAtmosphereOverlay")?.Material is ShaderMaterial atmoMat
-               && atmoMat.Shader != null
-               && atmoMat.Shader.Code.Contains("star_point", StringComparison.Ordinal)
-               && atmoMat.Shader.Code.Contains("distant_seabird", StringComparison.Ordinal),
-            "Latest CoastalAtmosphereOverlay shader (stars + gliding seabirds + semaphore mist) missing");
-        Assert(journeyBg.GetNodeOrNull<TextureRect>("DistantSeaBeacon")?.Material is ShaderMaterial,
-            "Latest DistantSeaBeacon missing");
-        Assert(journeyBg.GetNodeOrNull<TextureRect>("SemaphoreSignalLamp")?.Material is ShaderMaterial,
-            "Latest SemaphoreSignalLamp missing");
-        Assert(journeyBg.GetNodeOrNull<TextureRect>("CoastalStationBg")?.Material is ShaderMaterial bgMat
-               && bgMat.Shader != null
-               && bgMat.Shader.Code.Contains("grass_zone", StringComparison.Ordinal)
-               && bgMat.Shader.Code.Contains("cat_sway", StringComparison.Ordinal),
-            "Latest bg_grade shader with grass rustle, telegraph wire sway & lantern shimmer missing");
-        Assert(journeyBg.GetNodeOrNull<TextureRect>("OceanWaterOverlay")?.Material is ShaderMaterial seaMat
-               && seaMat.Shader != null
-               && seaMat.Shader.Code.Contains("dusk_shimmer", StringComparison.Ordinal)
-               && seaMat.Shader.Code.Contains("wet_glint_col", StringComparison.Ordinal),
-            "Latest sea shader with dusk sky reflection & wet-sand shoreline glints missing");
-        Assert(journeyBg.GetNodeOrNull<TextureRect>("RestSiteLighting/BrazierHeatHaze")?.Material is ShaderMaterial hazeMat
-               && hazeMat.Shader != null && hazeMat.Shader.Code.Contains("heat_strength", StringComparison.Ordinal),
-            "Latest BrazierHeatHaze refraction shader missing");
-        Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/BrazierSmoke") != null, "Latest BrazierSmoke missing");
-        Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/CurbFireSheen") != null, "Latest CurbFireSheen missing");
-        Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/LanternMotesNear") != null, "Latest LanternMotesNear missing");
-        Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/LanternMotesFar") != null, "Latest LanternMotesFar missing");
+        if (isCorridor)
+        {
+            // Verify all latest v8 Corridor Sky-Bridge ("断廊悬空云海台") nodes & pure continuous toroidal shaders!
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("CorridorSkybridgeBg")?.Material is ShaderMaterial cBgMat
+                   && cBgMat.Shader != null
+                   && cBgMat.Shader.Code.Contains("banner_zone", StringComparison.Ordinal)
+                   && cBgMat.Shader.Code.Contains("arm_mask", StringComparison.Ordinal),
+                "Latest CorridorSkybridgeBg shader missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("CorridorSkyCloudsOverlay")?.Material is ShaderMaterial cSkyMat
+                   && cSkyMat.Shader != null
+                   && cSkyMat.Shader.Code.Contains("BANK_VEL", StringComparison.Ordinal),
+                "Latest v8 continuous toroidal 7-bank CorridorSkyCloudsOverlay shader missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("CorridorLightShaftsOverlay")?.Material is ShaderMaterial cShaftMat
+                   && cShaftMat.Shader != null
+                   && cShaftMat.Shader.Code.Contains("shaft_beam", StringComparison.Ordinal),
+                "Latest CorridorLightShaftsOverlay shader missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("DistantSpireBeacon")?.Material is ShaderMaterial,
+                "Latest DistantSpireBeacon missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("RestSiteLighting/BrazierHeatHaze")?.Material is ShaderMaterial cHazeMat
+                   && cHazeMat.Shader != null && cHazeMat.Shader.Code.Contains("heat_strength", StringComparison.Ordinal),
+                "Latest Corridor BrazierHeatHaze refraction shader missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/BrazierSmoke") != null, "Corridor BrazierSmoke missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/ParapetFireSheen") != null, "Corridor ParapetFireSheen missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/LanternMotesNear") != null, "Corridor LanternMotesNear missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/LanternMotesFar") != null, "Corridor LanternMotesFar missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("CloudBreezeMotes") != null, "Corridor CloudBreezeMotes missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("SunbeamDustMotes") != null, "Corridor SunbeamDustMotes missing");
+        }
+        else
+        {
+            // Verify all latest 02:27-03:15 atmospheric scene layers & updated shaders are active!
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("CoastalAtmosphereOverlay")?.Material is ShaderMaterial atmoMat
+                   && atmoMat.Shader != null
+                   && atmoMat.Shader.Code.Contains("star_point", StringComparison.Ordinal)
+                   && atmoMat.Shader.Code.Contains("distant_seabird", StringComparison.Ordinal),
+                "Latest CoastalAtmosphereOverlay shader (stars + gliding seabirds + semaphore mist) missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("DistantSeaBeacon")?.Material is ShaderMaterial,
+                "Latest DistantSeaBeacon missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("SemaphoreSignalLamp")?.Material is ShaderMaterial,
+                "Latest SemaphoreSignalLamp missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("CoastalStationBg")?.Material is ShaderMaterial bgMat
+                   && bgMat.Shader != null
+                   && bgMat.Shader.Code.Contains("grass_zone", StringComparison.Ordinal)
+                   && bgMat.Shader.Code.Contains("cat_sway", StringComparison.Ordinal),
+                "Latest bg_grade shader with grass rustle, telegraph wire sway & lantern shimmer missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("OceanWaterOverlay")?.Material is ShaderMaterial seaMat
+                   && seaMat.Shader != null
+                   && (seaMat.Shader.Code.Contains("dusk_shimmer", StringComparison.Ordinal)
+                       || seaMat.Shader.Code.Contains("wave_strength", StringComparison.Ordinal)),
+                "Latest sea shader missing");
+            Assert(journeyBg.GetNodeOrNull<TextureRect>("RestSiteLighting/BrazierHeatHaze")?.Material is ShaderMaterial hazeMat
+                   && hazeMat.Shader != null && hazeMat.Shader.Code.Contains("heat_strength", StringComparison.Ordinal),
+                "Latest BrazierHeatHaze refraction shader missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/BrazierSmoke") != null, "Latest BrazierSmoke missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/CurbFireSheen") != null, "Latest CurbFireSheen missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/LanternMotesNear") != null, "Latest LanternMotesNear missing");
+            Assert(journeyBg.GetNodeOrNull<Node>("RestSiteLighting/LanternMotesFar") != null, "Latest LanternMotesFar missing");
+        }
         foreach (NRestSiteCharacter ch in room.Characters)
         {
             if (ch.Player?.Character is Defect &&

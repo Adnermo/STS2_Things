@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Reflection;
+using LinqExpression = System.Linq.Expressions.Expression;
 using System.Threading.Tasks;
 using Godot;
 using HarmonyLib;
@@ -20,6 +22,7 @@ using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using MegaCrit.Sts2.addons.mega_text;
+using STS2_Things.Compatibility;
 using STS2_Things.Features.JourneyProps;
 using STS2_Things.Monsters;
 using STS2_Things.Visuals;
@@ -155,8 +158,22 @@ internal static class JourneyPropCombatSetupPatch
     [HarmonyPostfix]
     private static void Postfix(CombatState? state)
     {
+        JourneyPropTargetingState.EndTargeting();
         if (state != null)
             ThingsJourneyPropRegistry.EnsureSessionForCombatSetup(state);
+    }
+}
+
+/// <summary>
+/// Clears stale prop-targeting state whenever combat is torn down or reset.
+/// </summary>
+[HarmonyPatch(typeof(CombatManager), nameof(CombatManager.Reset))]
+internal static class JourneyPropCombatResetPatch
+{
+    [HarmonyPostfix]
+    private static void Postfix()
+    {
+        JourneyPropTargetingState.EndTargeting();
     }
 }
 
@@ -499,14 +516,28 @@ internal static class JourneyPropDeepBlueHealthBarPatch
     private static readonly Color DeepBlueMiddleground = new("649FE3");
     private static readonly Color DeepNavyOutline = new("091D3D");
 
-    private static readonly FieldInfo? CreatureField = AccessTools.Field(typeof(NHealthBar), "_creature");
-    private static readonly FieldInfo? HpForegroundField = AccessTools.Field(typeof(NHealthBar), "_hpForeground");
-    private static readonly FieldInfo? HpMiddlegroundField = AccessTools.Field(typeof(NHealthBar), "_hpMiddleground");
-    private static readonly FieldInfo? PoisonForegroundField = AccessTools.Field(typeof(NHealthBar), "_poisonForeground");
-    private static readonly FieldInfo? DoomForegroundField = AccessTools.Field(typeof(NHealthBar), "_doomForeground");
-    private static readonly FieldInfo? BlockContainerField = AccessTools.Field(typeof(NHealthBar), "_blockContainer");
-    private static readonly FieldInfo? BlockOutlineField = AccessTools.Field(typeof(NHealthBar), "_blockOutline");
-    private static readonly FieldInfo? HpLabelField = AccessTools.Field(typeof(NHealthBar), "_hpLabel");
+    private static readonly Func<NHealthBar, Creature?>? GetCreature = CreateFieldGetter<Creature>("_creature");
+    private static readonly Func<NHealthBar, Control?>? GetHpForeground = CreateFieldGetter<Control>("_hpForeground");
+    private static readonly Func<NHealthBar, Control?>? GetHpMiddleground = CreateFieldGetter<Control>("_hpMiddleground");
+    private static readonly Func<NHealthBar, Control?>? GetPoisonForeground = CreateFieldGetter<Control>("_poisonForeground");
+    private static readonly Func<NHealthBar, Control?>? GetDoomForeground = CreateFieldGetter<Control>("_doomForeground");
+    private static readonly Func<NHealthBar, Control?>? GetBlockContainer = CreateFieldGetter<Control>("_blockContainer");
+    private static readonly Func<NHealthBar, Control?>? GetBlockOutline = CreateFieldGetter<Control>("_blockOutline");
+    private static readonly Func<NHealthBar, MegaLabel?>? GetHpLabel = CreateFieldGetter<MegaLabel>("_hpLabel");
+
+    private static Func<NHealthBar, T?>? CreateFieldGetter<T>(string fieldName) where T : class
+    {
+        FieldInfo? field = AccessTools.Field(typeof(NHealthBar), fieldName);
+        if (field == null)
+            return null;
+
+        ParameterExpression instance = LinqExpression.Parameter(typeof(NHealthBar), "bar");
+        MemberExpression access = LinqExpression.Field(instance, field);
+        LinqExpression body = typeof(T).IsAssignableFrom(field.FieldType)
+            ? access
+            : LinqExpression.TypeAs(access, typeof(T));
+        return LinqExpression.Lambda<Func<NHealthBar, T?>>(body, instance).Compile();
+    }
 
     [HarmonyPostfix]
     private static void Postfix(NHealthBar __instance)
@@ -514,31 +545,36 @@ internal static class JourneyPropDeepBlueHealthBarPatch
         if (__instance == null || !GodotObject.IsInstanceValid(__instance))
             return;
 
-        if (CreatureField?.GetValue(__instance) is not Creature creature ||
-            !ThingsJourneyPropRegistry.IsPropCreature(creature))
-        {
+        Creature? creature = GetCreature?.Invoke(__instance);
+        if (creature == null || !ThingsJourneyPropRegistry.IsPropCreature(creature))
             return;
-        }
 
-        if (HpForegroundField?.GetValue(__instance) is Control fg && GodotObject.IsInstanceValid(fg))
+        Control? fg = GetHpForeground?.Invoke(__instance);
+        if (fg != null && GodotObject.IsInstanceValid(fg))
             fg.SelfModulate = DeepBlueForeground;
 
-        if (HpMiddlegroundField?.GetValue(__instance) is Control mg && GodotObject.IsInstanceValid(mg))
+        Control? mg = GetHpMiddleground?.Invoke(__instance);
+        if (mg != null && GodotObject.IsInstanceValid(mg))
             mg.SelfModulate = DeepBlueMiddleground;
 
-        if (PoisonForegroundField?.GetValue(__instance) is Control poison && GodotObject.IsInstanceValid(poison))
+        Control? poison = GetPoisonForeground?.Invoke(__instance);
+        if (poison != null && GodotObject.IsInstanceValid(poison))
             poison.Visible = false;
 
-        if (DoomForegroundField?.GetValue(__instance) is Control doom && GodotObject.IsInstanceValid(doom))
+        Control? doom = GetDoomForeground?.Invoke(__instance);
+        if (doom != null && GodotObject.IsInstanceValid(doom))
             doom.Visible = false;
 
-        if (BlockContainerField?.GetValue(__instance) is Control block && GodotObject.IsInstanceValid(block))
+        Control? block = GetBlockContainer?.Invoke(__instance);
+        if (block != null && GodotObject.IsInstanceValid(block))
             block.Visible = false;
 
-        if (BlockOutlineField?.GetValue(__instance) is Control blockOutline && GodotObject.IsInstanceValid(blockOutline))
+        Control? blockOutline = GetBlockOutline?.Invoke(__instance);
+        if (blockOutline != null && GodotObject.IsInstanceValid(blockOutline))
             blockOutline.Visible = false;
 
-        if (HpLabelField?.GetValue(__instance) is MegaLabel label && GodotObject.IsInstanceValid(label))
+        MegaLabel? label = GetHpLabel?.Invoke(__instance);
+        if (label != null && GodotObject.IsInstanceValid(label))
         {
             label.AddThemeColorOverride(ThemeConstants.Label.FontColor, StsColors.cream);
             label.AddThemeColorOverride(ThemeConstants.Label.FontOutlineColor, DeepNavyOutline);
@@ -594,6 +630,9 @@ internal static class JourneyPropDamageResultPatch
     [HarmonyPostfix]
     private static void Postfix(Creature? dealer, ref Task<IEnumerable<DamageResult>> __result)
     {
+        if (ExternalCombatSimulationGuard.IsActive(dealer))
+            return;
+
         __result = ProcessPropDamageResultsAsync(__result, dealer);
     }
 
@@ -602,6 +641,9 @@ internal static class JourneyPropDamageResultPatch
         Creature? dealer)
     {
         IEnumerable<DamageResult> results = await originalTask;
+        if (ExternalCombatSimulationGuard.IsActive(dealer))
+            return results;
+
         List<DamageResult>? materialized = null;
 
         foreach (DamageResult dr in results)
@@ -622,6 +664,9 @@ internal static class JourneyPropDamageResultPatch
         foreach (DamageResult dr in materialized)
         {
             if (dr == null || !ThingsJourneyPropRegistry.IsPropCreature(dr.Receiver))
+                continue;
+
+            if (ExternalCombatSimulationGuard.IsActive(dr.Receiver))
                 continue;
 
             if (dr.WasTargetKilled && WasTargetKilledBackingField != null)
@@ -738,6 +783,7 @@ internal static class JourneyPropParallelTrainEnemyTurnPatch
     {
         if (side != CombatSide.Enemy ||
             combatState == null ||
+            ExternalCombatSimulationGuard.IsActive(combatState.PlayerCreatures.Count > 0 ? combatState.PlayerCreatures[0] : null) ||
             !ThingsJourneyPropRegistry.TryGetSession(combatState, out ThingsJourneyPropCombatSession? session) ||
             session == null ||
             !session.IsParallelTrainSession)
@@ -751,6 +797,9 @@ internal static class JourneyPropParallelTrainEnemyTurnPatch
     private static async Task WrapBeforeSideTurnEndAsync(Task originalTask, ICombatState combatState)
     {
         await originalTask;
+        if (ExternalCombatSimulationGuard.IsActive(combatState.PlayerCreatures.Count > 0 ? combatState.PlayerCreatures[0] : null))
+            return;
+
         await ThingsJourneyPropRegistry.ExecuteParallelTrainEnemyTurnAsync(combatState);
     }
 }
@@ -766,6 +815,7 @@ internal static class JourneyPropParallelTrainPlayerTurnStartPatch
     {
         if (side != CombatSide.Player ||
             combatState == null ||
+            ExternalCombatSimulationGuard.IsActive(combatState.PlayerCreatures.Count > 0 ? combatState.PlayerCreatures[0] : null) ||
             !ThingsJourneyPropRegistry.TryGetSession(combatState, out ThingsJourneyPropCombatSession? session) ||
             session == null ||
             !session.IsParallelTrainSession)
@@ -779,6 +829,9 @@ internal static class JourneyPropParallelTrainPlayerTurnStartPatch
     private static async Task WrapAfterPlayerTurnStartAsync(Task originalTask, ICombatState combatState)
     {
         await originalTask;
+        if (ExternalCombatSimulationGuard.IsActive(combatState.PlayerCreatures.Count > 0 ? combatState.PlayerCreatures[0] : null))
+            return;
+
         ThingsJourneyPropRegistry.NotifyPlayerTurnStarted(combatState);
     }
 }

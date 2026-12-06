@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
+using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.TestSupport;
 using STS2_Things.Afflictions;
@@ -27,25 +28,28 @@ using STS2_Things.Visuals;
 namespace STS2_Things.Powers;
 
 /// <summary>
-/// 【烈阳灼锋】 (Solar Scorch) — Player-side signature affliction mechanic for “日与月” ("Sun and Moon") — Sun Phase.
-/// Exact Sun/Moon mirror of <see cref="ThingsLunarFrostPower"/> (which freezes all Skill cards):
+/// 【日灼】 (Solar Scorch) — Player-side signature affliction mechanic for “日与月” ("Sun and Moon") — Sun Phase.
+/// Exact Sun/Moon mirror of <see cref="ThingsLunarFrostPower"/>:
 ///   - Queued on the player by <see cref="ThingsSunCelestial"/>'s 【灼锋烙日】 (SCORCHING_HALO_MOVE).
-///   - At the start of the player's next turn (after draw), ignites ALL <see cref="CardType.Attack"/> cards in Hand
-///     with <see cref="ThingsAflame"/> (着火), starting a 3-play ember countdown.
-///   - Playing a burning Attack extinguishes it cleanly; after 3 card plays, any still-burning Attack cards in Hand
-///     burn up and Exhaust! Burning cards retain across turns with their countdown intact.
+///   - At the start of the player's next turn (after draw), randomly ignites cards of any type in Hand
+///     with <see cref="ThingsAflame"/> (着火, default 3-play per-card countdown stored in <see cref="AfflictionModel.Amount"/>)
+///     until at most <c>min(hand.Count - 2, 4)</c> cards in Hand are Aflame, without resetting existing counts or stealing external Aflame cards.
+///   - Playing an owned burning card extinguishes it cleanly; each owned burning card counts down independently only while in Hand
+///     and Exhausts when reaching 0. Burning counts persist across turns and Draw/Discard piles without forcing Retain.
 ///   - Uses <see cref="PowerType.None"/> (matching <see cref="ThingsLunarFrostPower"/> and <see cref="ThingsArsonistEmberPower"/>)
 ///     so starting Artifact does not trivially invalidate the Boss's signature phase mechanic.
 /// </summary>
 public sealed class ThingsSolarScorchPower : ThingsPowerModel
 {
-    public const int DefaultEmberPlays = 3;
+    public const int DefaultEmberPlays = ThingsAflame.DefaultEmberPlays;
+    public const int MaxAfflictedCardsInHand = 4;
 
     private bool _pending = true;
     private bool _active;
-    private int _ticksRemaining = DefaultEmberPlays;
+    private int _pendingEmberPlays = DefaultEmberPlays;
     private HashSet<CardModel> _ignitedCards = [];
-    private HashSet<CardModel> _pendingExhaustCards = [];
+    private Dictionary<CardModel, HashSet<CardModel>> _pendingExhaustByPlayed = [];
+    private Dictionary<CardModel, CardModel> _justIgnitedBySourceCard = [];
     private bool _isPulsing;
 
     public override PowerType Type => PowerType.None;
@@ -54,12 +58,32 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
 
     public bool Pending => _pending;
     public bool Active => _active;
-    public int TicksRemaining => _ticksRemaining;
-    public override int DisplayAmount => _ticksRemaining;
-    public bool OwnsCard(CardModel card) => _active && !_pending && _ignitedCards.Contains(card);
+    public int PendingEmberPlays => _pendingEmberPlays;
+
+    public int TicksRemaining
+    {
+        get
+        {
+            if (!IsMutable)
+                return DefaultEmberPlays;
+            if (HasOwnedAflameInHand(out int handMin))
+                return handMin;
+            if (HasOwnedAflameInCycle(out int cycleMin))
+                return cycleMin;
+            return _pending ? Math.Max(1, _pendingEmberPlays) : 0;
+        }
+    }
+
+    public override int DisplayAmount => TicksRemaining;
+
+    public bool OwnsCard(CardModel card) =>
+        _active &&
+        _ignitedCards.Contains(card) &&
+        ThingsAflame.IsInCombatCycle(card) &&
+        card.Affliction is ThingsAflame;
 
     public override Color AmountLabelColor =>
-        Active && !Pending && TicksRemaining <= 1
+        _active && HasOwnedAflameInHand(out int minHand) && minHand <= 1
             ? _debuffAmountLabelColor
             : _normalAmountLabelColor;
 
@@ -70,9 +94,8 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromAffliction<ThingsAflame>()
+        HoverTipFactory.FromAffliction<ThingsAflame>(DefaultEmberPlays)
             .Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust))
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Retain))
             .DistinctBy(static tip => tip.Id);
 
     protected override string SmartDescriptionLocKey
@@ -84,9 +107,9 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
             if (!IsMutable)
                 return base.SmartDescriptionLocKey;
 
-            return _pending
-                ? base.SmartDescriptionLocKey
-                : "THINGS_SOLAR_SCORCH_POWER.activeDescription";
+            return _active && HasAnyOwnedAflameInCycle()
+                ? "THINGS_SOLAR_SCORCH_POWER.activeDescription"
+                : base.SmartDescriptionLocKey;
         }
     }
 
@@ -106,11 +129,51 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         await PowerCmd.Apply<ThingsSolarScorchPower>(choiceContext, target, plays, applier, null);
     }
 
+    public static async Task<bool> IgniteCardNowAsync(
+        PlayerChoiceContext choiceContext,
+        Creature target,
+        CardModel card,
+        CardModel? sourceCard = null,
+        int emberPlays = DefaultEmberPlays)
+    {
+        if (!target.IsAlive || CombatManager.Instance.IsOverOrEnding || card.Pile?.Type != PileType.Hand)
+            return false;
+
+        AfflictionModel aflameModel = ModelDb.Affliction<ThingsAflame>();
+        if (card.Affliction is ThingsAflame || !aflameModel.CanAfflict(card))
+            return false;
+
+        int plays = Math.Max(1, emberPlays);
+        await CardCmd.AfflictAndPreview<ThingsAflame>([card], plays, CardPreviewStyle.None);
+        if (card.Affliction is not ThingsAflame)
+            return false;
+
+        if (target.GetPower<ThingsSolarScorchPower>() is { } existing)
+        {
+            existing.AdoptImmediateIgnitedCard(card, sourceCard);
+        }
+        else
+        {
+            await PowerCmd.Apply<ThingsSolarScorchPower>(choiceContext, target, plays, target, sourceCard);
+            if (target.GetPower<ThingsSolarScorchPower>() is { } applied)
+                applied.ConfigureImmediateActive(card, sourceCard, plays);
+        }
+
+        NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(plays));
+        if (TestMode.IsOff && target.CombatState?.IsLiveCombat() == true)
+            SfxCmd.Play("event:/sfx/characters/attack_fire");
+
+        return true;
+    }
+
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
         _ignitedCards = [.. _ignitedCards];
-        _pendingExhaustCards = [.. _pendingExhaustCards];
+        _pendingExhaustByPlayed = _pendingExhaustByPlayed.ToDictionary(
+            static entry => entry.Key,
+            static entry => new HashSet<CardModel>(entry.Value));
+        _justIgnitedBySourceCard = new Dictionary<CardModel, CardModel>(_justIgnitedBySourceCard);
     }
 
     protected override void AfterCloned()
@@ -118,9 +181,10 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         base.AfterCloned();
         _pending = true;
         _active = false;
-        _ticksRemaining = DefaultEmberPlays;
+        _pendingEmberPlays = DefaultEmberPlays;
         _ignitedCards = [];
-        _pendingExhaustCards = [];
+        _pendingExhaustByPlayed = [];
+        _justIgnitedBySourceCard = [];
         _isPulsing = false;
     }
 
@@ -128,25 +192,73 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
     {
         _pending = true;
         _active = false;
-        _ticksRemaining = Math.Max(1, Amount > 0 ? Amount : DefaultEmberPlays);
+        _pendingEmberPlays = Math.Max(1, Amount > 0 ? Amount : DefaultEmberPlays);
         _ignitedCards.Clear();
-        _pendingExhaustCards.Clear();
+        _pendingExhaustByPlayed.Clear();
+        _justIgnitedBySourceCard.Clear();
         UpdateDynamicVars();
         SyncWarningPulse();
         InvokeDisplayAmountChanged();
         return Task.CompletedTask;
     }
 
+    private void ConfigureImmediateActive(CardModel card, CardModel? sourceCard, int plays)
+    {
+        AssertMutable();
+        _pending = false;
+        _active = true;
+        _pendingEmberPlays = Math.Max(1, plays);
+        _ignitedCards.Add(card);
+        if (sourceCard != null)
+            _justIgnitedBySourceCard[card] = sourceCard;
+        UpdateDynamicVars();
+        SyncWarningPulse();
+        InvokeDisplayAmountChanged();
+    }
+
+    private void AdoptImmediateIgnitedCard(CardModel card, CardModel? sourceCard)
+    {
+        AssertMutable();
+        // Preserve any existing _pending next-turn ignition while immediately tracking this Aflame card!
+        _active = true;
+        _ignitedCards.Add(card);
+        if (sourceCard != null)
+            _justIgnitedBySourceCard[card] = sourceCard;
+        UpdateDynamicVars();
+        SyncWarningPulse();
+        InvokeDisplayAmountChanged();
+        Flash();
+    }
+
+    private void ClearJustIgnitedBySource(CardModel sourceCard)
+    {
+        if (_justIgnitedBySourceCard.Count == 0)
+            return;
+        foreach (KeyValuePair<CardModel, CardModel> entry in _justIgnitedBySourceCard.ToArray())
+        {
+            if (ReferenceEquals(entry.Value, sourceCard))
+                _justIgnitedBySourceCard.Remove(entry.Key);
+        }
+    }
+
+    private void RemoveFromPendingExhaust(CardModel card)
+    {
+        if (_pendingExhaustByPlayed.Count == 0)
+            return;
+        foreach (HashSet<CardModel> pendingSet in _pendingExhaustByPlayed.Values)
+            pendingSet.Remove(card);
+    }
+
     public void QueueScorch(int emberPlays = DefaultEmberPlays)
     {
         AssertMutable();
-        int plays = Math.Max(1, emberPlays);
         _pending = true;
-        _ticksRemaining = plays;
-        _pendingExhaustCards.Clear();
-        PruneIgnitedCards(includePlayPile: true);
-        if (Amount != plays)
-            SetAmount(plays, silent: true);
+        _pendingEmberPlays = Math.Max(1, emberPlays);
+        PruneIgnitedCards();
+        _active = HasAnyOwnedAflameInCycle();
+        int targetAmount = Math.Max(1, TicksRemaining);
+        if (Amount != targetAmount)
+            SetAmount(targetAmount, silent: true);
         UpdateDynamicVars();
         SyncWarningPulse();
         InvokeDisplayAmountChanged();
@@ -158,55 +270,59 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         if (player.Creature != Owner || !_pending || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
             return;
 
+        int emberPlays = Math.Max(1, _pendingEmberPlays);
         _pending = false;
-        _active = true;
-        _ticksRemaining = Math.Max(1, _ticksRemaining > 0 ? _ticksRemaining : DefaultEmberPlays);
-        _pendingExhaustCards.Clear();
-        PruneIgnitedCards(includePlayPile: false);
-        UpdateDynamicVars();
-        SyncWarningPulse();
-        InvokeDisplayAmountChanged();
+        _pendingExhaustByPlayed.Clear();
+        PruneIgnitedCards();
 
         AfflictionModel aflameModel = ModelDb.Affliction<ThingsAflame>();
         IReadOnlyList<CardModel> handCards = player.PlayerCombatState?.Hand.Cards ?? [];
-        List<CardModel> attacks = handCards
-            .Where(card => card.Type == CardType.Attack && aflameModel.CanAfflict(card))
+
+        int targetTotal = Math.Min(Math.Max(0, handCards.Count - 2), MaxAfflictedCardsInHand);
+        int alreadyAflame = handCards.Count(static c => c.Affliction is ThingsAflame);
+        int need = Math.Max(0, targetTotal - alreadyAflame);
+
+        List<CardModel> candidates = handCards
+            .Where(card => card.Affliction == null && aflameModel.CanAfflict(card))
             .ToList();
 
-        if (attacks.Count > 0)
+        List<CardModel> chosen = SampleDistinct(candidates, need, player.RunState.Rng.CombatCardSelection);
+
+        if (chosen.Count > 0)
         {
-            await CardCmd.AfflictAndPreview<ThingsAflame>(attacks, 1, CardPreviewStyle.None);
-            foreach (CardModel card in attacks)
+            await CardCmd.AfflictAndPreview<ThingsAflame>(chosen, emberPlays, CardPreviewStyle.None);
+            foreach (CardModel card in chosen)
             {
                 if (card.Affliction is ThingsAflame)
+                {
                     _ignitedCards.Add(card);
+                    NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(emberPlays));
+                }
             }
         }
 
-        // Adopt Attack cards already ignited on draw by ThingsSunscorched/ThingsSolarMark so they share this countdown
-        foreach (CardModel card in handCards)
-        {
-            if (card.Type == CardType.Attack && card.Affliction is ThingsAflame)
-                _ignitedCards.Add(card);
-        }
-
-        if (!HasAnyOwnedAflameCard(player.PlayerCombatState, includePlayPile: false))
+        if (!HasAnyOwnedAflameInCycle())
         {
             _active = false;
             _ignitedCards.Clear();
+            UpdateDynamicVars();
             SyncWarningPulse();
-            if (Owner.Powers.Contains(this))
+            InvokeDisplayAmountChanged();
+            if (!_pending && Owner.Powers.Contains(this))
                 await PowerCmd.Remove(this);
             return;
         }
 
+        _active = true;
+        UpdateDynamicVars();
         SyncWarningPulse();
+        InvokeDisplayAmountChanged();
         Flash();
     }
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (!_active || _pending || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
+        if (!_active || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
             return;
         if (GetCardPlayActor(cardPlay) != Owner.Player)
             return;
@@ -218,87 +334,115 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
 
         if (isLastPlay)
         {
-            _ignitedCards.Remove(card);
-            if (card.Affliction is ThingsAflame)
+            _justIgnitedBySourceCard.Remove(card);
+            if (_ignitedCards.Remove(card) && card.Affliction is ThingsAflame)
             {
                 NAflameCardOverlay.PlayExtinguish(card);
                 CardCmd.ClearAffliction(card);
             }
         }
 
-        bool shouldExhaustNow = false;
-        if (isFirstPlay)
+        PlayerCombatState? pcs = Owner.Player?.PlayerCombatState;
+        List<CardModel> toExhaustNow = [];
+
+        if (isFirstPlay && pcs != null)
         {
-            _ticksRemaining = Math.Max(0, _ticksRemaining - 1);
+            foreach (CardModel burning in pcs.Hand.Cards.ToArray())
+            {
+                if (ReferenceEquals(burning, card) || !_ignitedCards.Contains(burning))
+                    continue;
+                if (burning.Affliction is not ThingsAflame aflame)
+                    continue;
+                if (_justIgnitedBySourceCard.TryGetValue(burning, out CardModel? src) && ReferenceEquals(src, card))
+                    continue;
+
+                int next = Math.Max(0, aflame.Amount - 1);
+                if (next > 0)
+                {
+                    aflame.Amount = next;
+                    NAflameCardOverlay.RefreshUrgency(burning, ThingsAflame.GetUrgency(next));
+                }
+                else if (isLastPlay)
+                {
+                    toExhaustNow.Add(burning);
+                }
+                else
+                {
+                    // Keep Amount at 1 while a repeated play resolves so card text does not flash 0 mid-repeat.
+                    if (aflame.Amount != 1)
+                        aflame.Amount = 1;
+                    NAflameCardOverlay.RefreshUrgency(burning, ThingsAflame.GetUrgency(1));
+                    if (!_pendingExhaustByPlayed.TryGetValue(card, out HashSet<CardModel>? pendingSet))
+                    {
+                        pendingSet = [];
+                        _pendingExhaustByPlayed[card] = pendingSet;
+                    }
+                    pendingSet.Add(burning);
+                }
+            }
+        }
+        else if (!isFirstPlay && isLastPlay && _pendingExhaustByPlayed.Remove(card, out HashSet<CardModel>? queued) && pcs != null)
+        {
+            foreach (CardModel burning in pcs.Hand.Cards.ToArray())
+            {
+                if (queued.Contains(burning) &&
+                    _ignitedCards.Contains(burning) &&
+                    burning.Affliction is ThingsAflame)
+                {
+                    toExhaustNow.Add(burning);
+                }
+            }
+        }
+
+        if (isLastPlay)
+        {
+            _pendingExhaustByPlayed.Remove(card);
+            ClearJustIgnitedBySource(card);
+        }
+
+        if (toExhaustNow.Count > 0)
+        {
+            Flash();
+            if (TestMode.IsOff && CombatState.IsLiveCombat())
+            {
+                SfxCmd.Play(ThingsArsonist.FlamethrowerSfx);
+                NCombatRoom.Instance?.CombatVfxContainer.AddChildSafely(NFireBurstVfx.Create(Owner, 0.75f));
+            }
+
+            foreach (CardModel burningCard in toExhaustNow)
+            {
+                if (CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
+                    break;
+
+                _ignitedCards.Remove(burningCard);
+                if (burningCard.Pile?.Type != PileType.Hand || burningCard.Affliction is not ThingsAflame)
+                    continue;
+
+                NAflameCardOverlay.PlayBurnUp(burningCard);
+                CardCmd.ClearAffliction(burningCard);
+                await CardCmd.Exhaust(choiceContext, burningCard);
+            }
+        }
+
+        PruneIgnitedCards();
+        if (isLastPlay)
+        {
+            _active = HasAnyOwnedAflameInCycle();
+            if (!_active)
+                _ignitedCards.Clear();
+
             UpdateDynamicVars();
             SyncWarningPulse();
             InvokeDisplayAmountChanged();
 
-            if (_ticksRemaining <= 0)
-            {
-                if (isLastPlay)
-                    shouldExhaustNow = true;
-                else
-                    _pendingExhaustCards.Add(card);
-            }
-        }
-        else if (isLastPlay && (_pendingExhaustCards.Remove(card) || _ticksRemaining <= 0))
-        {
-            shouldExhaustNow = true;
-        }
-
-        if (shouldExhaustNow)
-        {
-            _active = false;
-            _pendingExhaustCards.Clear();
-            SyncWarningPulse();
-
-            PlayerCombatState? pcs = Owner.Player?.PlayerCombatState;
-            CardModel[] burningCards = pcs?.Hand.Cards
-                .Where(c => c.Affliction is ThingsAflame && _ignitedCards.Contains(c))
-                .ToArray() ?? [];
-
-            if (burningCards.Length > 0)
-            {
-                Flash();
-                if (TestMode.IsOff && CombatState.IsLiveCombat())
-                {
-                    SfxCmd.Play(ThingsArsonist.FlamethrowerSfx);
-                    NCombatRoom.Instance?.CombatVfxContainer.AddChildSafely(NFireBurstVfx.Create(Owner, 0.75f));
-                }
-
-                foreach (CardModel burningCard in burningCards)
-                {
-                    if (CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
-                        break;
-
-                    _ignitedCards.Remove(burningCard);
-                    if (burningCard.Pile?.Type != PileType.Hand || burningCard.Affliction is not ThingsAflame)
-                        continue;
-
-                    NAflameCardOverlay.PlayBurnUp(burningCard);
-                    CardCmd.ClearAffliction(burningCard);
-                    await CardCmd.Exhaust(choiceContext, burningCard);
-                }
-            }
-
-            if (Owner.Powers.Contains(this))
+            if (!_pending && !_active && Owner.Powers.Contains(this))
                 await PowerCmd.Remove(this);
             return;
         }
 
-        if (_ticksRemaining > 0 && isLastPlay)
-        {
-            if (!HasAnyOwnedAflameCard(Owner.Player?.PlayerCombatState, includePlayPile: false))
-            {
-                _active = false;
-                _ignitedCards.Clear();
-                _pendingExhaustCards.Clear();
-                SyncWarningPulse();
-                if (Owner.Powers.Contains(this))
-                    await PowerCmd.Remove(this);
-            }
-        }
+        UpdateDynamicVars();
+        SyncWarningPulse();
+        InvokeDisplayAmountChanged();
     }
 
     public override async Task AfterCardChangedPiles(CardModel card, PileType oldPileType, AbstractModel? clonedBy)
@@ -306,42 +450,39 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         if (card.Owner != Owner.Player)
             return;
 
-        if (card.Pile?.Type is not (PileType.Hand or PileType.Play) && _ignitedCards.Remove(card))
+        if (card.Pile?.Type == PileType.Hand && _ignitedCards.Contains(card) && card.Affliction is ThingsAflame aflame)
         {
-            if (card.Affliction is ThingsAflame)
+            NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
+        }
+        else if (!ThingsAflame.IsInCombatCycle(card))
+        {
+            _justIgnitedBySourceCard.Remove(card);
+            RemoveFromPendingExhaust(card);
+            if (_ignitedCards.Remove(card) && card.Affliction is ThingsAflame)
                 CardCmd.ClearAffliction(card);
         }
 
-        if (_active && !_pending && !CombatManager.Instance.IsOverOrEnding && !Owner.IsDead)
+        PruneIgnitedCards();
+
+        if (_active && !CombatManager.Instance.IsOverOrEnding && !Owner.IsDead && !HasAnyOwnedAflameInCycle())
         {
-            if (!HasAnyOwnedAflameCard(Owner.Player?.PlayerCombatState, includePlayPile: true))
-            {
-                _active = false;
-                _ignitedCards.Clear();
-                _pendingExhaustCards.Clear();
-                SyncWarningPulse();
-                if (Owner.Powers.Contains(this))
-                    await PowerCmd.Remove(this);
-            }
+            _active = false;
+            _ignitedCards.Clear();
+            _pendingExhaustByPlayed.Clear();
+            UpdateDynamicVars();
+            SyncWarningPulse();
+            InvokeDisplayAmountChanged();
+            if (!_pending && Owner.Powers.Contains(this))
+                await PowerCmd.Remove(this);
+            return;
         }
-    }
 
-    public override Task BeforeFlush(PlayerChoiceContext choiceContext, Player player)
-    {
-        if (!_active || player.Creature != Owner || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
-            return Task.CompletedTask;
-
-        PlayerCombatState? pcs = player.PlayerCombatState;
-        if (pcs == null)
-            return Task.CompletedTask;
-
-        PruneIgnitedCards(includePlayPile: false);
-        foreach (CardModel card in pcs.Hand.Cards)
+        if (IsMutable)
         {
-            if (_ignitedCards.Contains(card) && card.Affliction is ThingsAflame)
-                card.GiveSingleTurnRetain();
+            UpdateDynamicVars();
+            SyncWarningPulse();
+            InvokeDisplayAmountChanged();
         }
-        return Task.CompletedTask;
     }
 
     protected override async Task OnCreatureDeathAsync(
@@ -359,7 +500,6 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
             ClearOwnedAflameCards(playExtinguish: false);
             _pending = false;
             _active = false;
-            _pendingExhaustCards.Clear();
             SyncWarningPulse();
             return;
         }
@@ -376,7 +516,6 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
             ClearOwnedAflameCards(playExtinguish: !combatEnding);
             _pending = false;
             _active = false;
-            _pendingExhaustCards.Clear();
             SyncWarningPulse();
             if (Owner.Powers.Contains(this))
                 await PowerCmd.Remove(this);
@@ -388,7 +527,6 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         ClearOwnedAflameCards(playExtinguish: false);
         _pending = false;
         _active = false;
-        _pendingExhaustCards.Clear();
         StopPulseIfNeeded();
         return Task.CompletedTask;
     }
@@ -398,51 +536,102 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         ClearOwnedAflameCards(playExtinguish: false);
         _pending = false;
         _active = false;
-        _pendingExhaustCards.Clear();
         StopPulseIfNeeded();
         return Task.CompletedTask;
     }
 
-    private void PruneIgnitedCards(bool includePlayPile)
+    private static List<CardModel> SampleDistinct(List<CardModel> pool, int count, Rng rng)
     {
-        _ignitedCards.RemoveWhere(c =>
-            c.Affliction is not ThingsAflame ||
-            (includePlayPile
-                ? c.Pile?.Type is not (PileType.Hand or PileType.Play)
-                : c.Pile?.Type != PileType.Hand));
+        int take = Math.Min(Math.Max(0, count), pool.Count);
+        if (take == 0)
+            return [];
+        if (take == pool.Count)
+            return [.. pool];
+
+        List<CardModel> working = [.. pool];
+        List<CardModel> chosen = new(take);
+        for (int i = 0; i < take; i++)
+        {
+            int idx = rng.NextInt(working.Count);
+            chosen.Add(working[idx]);
+            working.RemoveAt(idx);
+        }
+        return chosen;
     }
 
-    private bool HasAnyOwnedAflameCard(PlayerCombatState? pcs, bool includePlayPile)
+    private void PruneIgnitedCards()
     {
-        if (pcs == null || _ignitedCards.Count == 0)
-            return false;
-
-        PruneIgnitedCards(includePlayPile);
-        if (_ignitedCards.Count == 0)
-            return false;
-
-        if (pcs.Hand.Cards.Any(c => c.Affliction is ThingsAflame && _ignitedCards.Contains(c)))
-            return true;
-
-        return includePlayPile &&
-            pcs.PlayPile.Cards.Any(c => c.Affliction is ThingsAflame && _ignitedCards.Contains(c));
+        _ignitedCards.RemoveWhere(static c =>
+            !ThingsAflame.IsInCombatCycle(c) || c.Affliction is not ThingsAflame);
     }
+
+    private bool HasOwnedAflameInHand(out int minRemaining)
+    {
+        minRemaining = int.MaxValue;
+        if (!IsMutable || _ignitedCards.Count == 0)
+        {
+            minRemaining = 0;
+            return false;
+        }
+
+        bool found = false;
+        foreach (CardModel card in _ignitedCards)
+        {
+            if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsAflame aflame)
+            {
+                found = true;
+                if (aflame.Amount < minRemaining)
+                    minRemaining = aflame.Amount;
+            }
+        }
+
+        minRemaining = found ? Math.Max(0, minRemaining) : 0;
+        return found;
+    }
+
+    private bool HasOwnedAflameInCycle(out int minRemaining)
+    {
+        minRemaining = int.MaxValue;
+        if (!IsMutable || _ignitedCards.Count == 0)
+        {
+            minRemaining = 0;
+            return false;
+        }
+
+        bool found = false;
+        foreach (CardModel card in _ignitedCards)
+        {
+            if (ThingsAflame.IsInCombatCycle(card) && card.Affliction is ThingsAflame aflame)
+            {
+                found = true;
+                if (aflame.Amount < minRemaining)
+                    minRemaining = aflame.Amount;
+            }
+        }
+
+        minRemaining = found ? Math.Max(0, minRemaining) : 0;
+        return found;
+    }
+
+    private bool HasAnyOwnedAflameInCycle() => HasOwnedAflameInCycle(out _);
 
     private void ClearOwnedAflameCards(bool playExtinguish)
     {
-        if (_ignitedCards.Count == 0)
-            return;
-
-        foreach (CardModel card in _ignitedCards.ToArray())
+        if (_ignitedCards.Count > 0)
         {
-            if (card.Affliction is not ThingsAflame)
-                continue;
-            if (playExtinguish && card.Pile?.Type == PileType.Hand)
-                NAflameCardOverlay.PlayExtinguish(card);
-            CardCmd.ClearAffliction(card);
+            foreach (CardModel card in _ignitedCards.ToArray())
+            {
+                if (card.Affliction is not ThingsAflame)
+                    continue;
+                if (playExtinguish && card.Pile?.Type == PileType.Hand)
+                    NAflameCardOverlay.PlayExtinguish(card);
+                CardCmd.ClearAffliction(card);
+            }
         }
 
         _ignitedCards.Clear();
+        _pendingExhaustByPlayed.Clear();
+        _justIgnitedBySourceCard.Clear();
     }
 
     private void StopPulseIfNeeded()
@@ -456,7 +645,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
 
     private void SyncWarningPulse()
     {
-        bool shouldPulse = Active && !Pending && TicksRemaining == 1;
+        bool shouldPulse = IsMutable && Owner.IsAlive && _active && HasOwnedAflameInHand(out int minHand) && minHand <= 1;
         if (shouldPulse && !_isPulsing)
         {
             _isPulsing = true;
@@ -468,15 +657,12 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
             StopPulsing();
         }
 
-        if (Owner?.Player?.PlayerCombatState is { } pcs && _ignitedCards.Count > 0)
+        if (IsMutable && Owner.Player?.PlayerCombatState is { } pcs && _ignitedCards.Count > 0)
         {
-            float urgency = Active && !Pending
-                ? TicksRemaining <= 1 ? 1.0f : (TicksRemaining == 2 ? 0.45f : 0.0f)
-                : 0.0f;
             foreach (CardModel card in pcs.Hand.Cards)
             {
-                if (_ignitedCards.Contains(card) && card.Affliction is ThingsAflame)
-                    NAflameCardOverlay.RefreshUrgency(card, urgency);
+                if (_ignitedCards.Contains(card) && card.Affliction is ThingsAflame aflame)
+                    NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
             }
         }
     }
@@ -485,7 +671,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
     {
         if (!IsMutable)
             return;
-        DynamicVars["Amount"].BaseValue = _ticksRemaining;
-        DynamicVars["Ticks"].BaseValue = DefaultEmberPlays;
+        DynamicVars["Amount"].BaseValue = DisplayAmount;
+        DynamicVars["Ticks"].BaseValue = Math.Max(1, _pendingEmberPlays);
     }
 }

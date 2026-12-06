@@ -30,9 +30,9 @@ namespace STS2_Things.Monsters;
 ///   destroying this frame permanently removes Canvas Retreat and immediately wrenches a hidden Portrait
 ///   out of its canvas (stripping Intangible and applying 1 Vulnerable).
 /// - Deterministic 3-turn cycle:
-///   - T1 <c>GILDED_GLAZE</c> (鎏金罩染): 12 (A7+: 15) Block + 1 Strength to Portrait (or self if solo)
-///   - T2 <c>ROTTEN_STILL_LIFE</c> (腐果泼彩): 8 (A9+: 10) dmg + 1 Weak + 1 Frail
-///   - T3 <c>VARNISH_COAT</c> (上光护漆): 8 (A7+: 10) Block to ALL living enemies + 7 (A9+: 9) dmg
+///   - T1 <c>GILDED_GLAZE</c> (鎏金罩染): 10 (A8+: 13) Block + 1 Strength to Portrait (or self if solo)
+///   - T2 <c>ROTTEN_STILL_LIFE</c> (腐果泼彩): 7 (A9+: 8) dmg + 1 Weak + 1 Frail
+///   - T3 <c>VARNISH_COAT</c> (上光护漆): 7 (A8+: 9) Block to ALL living enemies + 6 (A9+: 8) dmg
 /// </summary>
 public sealed class ThingsStillLifeFrame : ThingsSpineMonster
 {
@@ -58,24 +58,24 @@ public sealed class ThingsStillLifeFrame : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Armor;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 66, 58);
+        AscensionLevel.ToughEnemies, 56, 50);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 70, 62);
+        AscensionLevel.ToughEnemies, 60, 54);
 
     public override float HpBarSizeReduction => 68f;
 
     public int GildedGlazeBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 15, 12);
+        AscensionLevel.ToughEnemies, 13, 10);
 
     public int RottenStillLifeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 8);
+        AscensionLevel.DeadlyEnemies, 8, 7);
 
     public int VarnishCoatBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 10, 8);
+        AscensionLevel.ToughEnemies, 9, 7);
 
     public int VarnishCoatDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 9, 7);
+        AscensionLevel.DeadlyEnemies, 8, 6);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

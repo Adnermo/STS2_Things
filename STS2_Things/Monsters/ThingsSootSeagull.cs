@@ -32,16 +32,16 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 煤烟海鸥 (Soot Seagull) — Act 3 "Journey" Vintage Coastal Train regular encounter monster.
 /// Hovering coastal train pest with innate <see cref="ThingsBeakSnatchPower"/> (衔牌窃贼):
-/// - Turn 1 (<c>SNATCH_SWOOP_MOVE</c>): deals 8/10 damage and snatches 1 Hand card per target player
+/// - Turn 1 (<c>SNATCH_SWOOP_MOVE</c>): deals 7/9 damage and snatches 1 Hand card per target player
 ///   (immediately if they hold Retained cards, or deferred live at <c>AfterPlayerTurnStartLate</c> right
 ///   after they draw their Hand), clamping the live <see cref="NCard"/> right inside its beak
 ///   (<c>beak_card</c> -> <c>%StolenCardPos</c>).
-/// - Knock-loose counterplay: hitting the Seagull with 2 Attack hits (or killing it) forces it to
-///   squawk and drop every held card cleanly back into its owner's Hand.
+/// - Knock-loose counterplay: hitting the Seagull with <c>max(2, livingPlayers)</c> Attack hits
+///   (or killing it) forces it to squawk and drop every held card cleanly back into its owner's Hand.
 /// - Smart move flow (<see cref="ConditionalBranchState"/>):
-///   * Turn 1: <c>SNATCH_SWOOP_MOVE</c> -> Turn 2: <c>SOOT_GALE_MOVE</c> (6/8 dmg + 1 vanilla <see cref="Soot"/>
-///     to Discard + 4/5 Block to all alive allies).
-///   * After <c>SOOT_GALE_MOVE</c> or <c>BEAK_PECK_MOVE</c> (10/12 dmg): if any living player is not
+///   * Turn 1: <c>SNATCH_SWOOP_MOVE</c> -> Turn 2: <c>SOOT_GALE_MOVE</c> (5/7 dmg + 1 vanilla <see cref="Soot"/>
+///     to Discard + 3/4 Block to all alive allies).
+///   * After <c>SOOT_GALE_MOVE</c> or <c>BEAK_PECK_MOVE</c> (8/10 dmg): if any living player is not
 ///     currently having a card held in beak, loops back to <c>SNATCH_SWOOP_MOVE</c>; otherwise alternates
 ///     <c>SOOT_GALE_MOVE</c> <-> <c>BEAK_PECK_MOVE</c>.
 /// </summary>
@@ -57,17 +57,17 @@ public sealed class ThingsSootSeagull : ThingsSpineMonster
     public const string SnatchHoldTrigger = "SnatchHold";
     public const string DropTrigger = "Drop";
 
-    public const int BaseSnatchSwoopDamage = 8;
-    public const int AscensionSnatchSwoopDamage = 10;
+    public const int BaseSnatchSwoopDamage = 7;
+    public const int AscensionSnatchSwoopDamage = 9;
 
-    public const int BaseSootGaleDamage = 6;
-    public const int AscensionSootGaleDamage = 8;
+    public const int BaseSootGaleDamage = 5;
+    public const int AscensionSootGaleDamage = 7;
     public const int SootGaleStatusCount = 1;
-    public const int BaseSootGaleAllyBlock = 4;
-    public const int AscensionSootGaleAllyBlock = 5;
+    public const int BaseSootGaleAllyBlock = 3;
+    public const int AscensionSootGaleAllyBlock = 4;
 
-    public const int BaseBeakPeckDamage = 10;
-    public const int AscensionBeakPeckDamage = 12;
+    public const int BaseBeakPeckDamage = 8;
+    public const int AscensionBeakPeckDamage = 10;
 
     internal const string SnatchSfx = "event:/sfx/enemy/enemy_attacks/thieving_hopper/thieving_hopper_steal";
     internal const string DropSfx = "event:/sfx/enemy/enemy_attacks/thieving_hopper/thieving_hopper_hurt_hover";
@@ -87,7 +87,7 @@ public sealed class ThingsSootSeagull : ThingsSpineMonster
     }
 
     public bool HasHeldCardForAllAlivePlayers =>
-        Creature?.GetPower<ThingsBeakSnatchPower>()?.HasHeldCardForAllAlivePlayers(CombatState) ?? false;
+        TryGetCreature()?.GetPower<ThingsBeakSnatchPower>()?.HasHeldCardForAllAlivePlayers(TryGetCombatState()) ?? false;
 
     protected override string AssetSlug => "soot_seagull";
 
@@ -546,6 +546,9 @@ public sealed class ThingsSootSeagull : ThingsSpineMonster
                     if (Creature.IsDead || CombatManager.Instance.IsOverOrEnding)
                         break;
 
+                    if (player.Creature.IsDead)
+                        continue;
+
                     if (beakPower.HasHeldCardForPlayer(player))
                         continue;
 
@@ -577,6 +580,9 @@ public sealed class ThingsSootSeagull : ThingsSpineMonster
             {
                 if (Creature.IsDead || CombatManager.Instance.IsOverOrEnding)
                     break;
+
+                if (player.Creature.IsDead)
+                    continue;
 
                 if (beakPower.HasHeldCardForPlayer(player))
                     continue;

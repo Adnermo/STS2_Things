@@ -149,17 +149,19 @@ public static class NStarryBeastVfx
             return null;
 
         Vector2 pos = ToContainerLocal(container, ResolveBossBoneOrOffset(bossNode, "spine_chest", new Vector2(0f, -320f)));
-        int styleMode = ImaginationCorridorStyleSpec.IsAsciiMotionMode(targetStyle.MotionMode)
-            ? 6
-            : (ImaginationCorridorStyleSpec.IsMaximalistMotionMode(targetStyle.MotionMode)
-                ? 5
-                : (ImaginationCorridorStyleSpec.IsAeroMotionMode(targetStyle.MotionMode)
-                    ? 4
-                    : (ImaginationCorridorStyleSpec.IsInkWashMotionMode(targetStyle.MotionMode)
-                        ? 3
-                        : (ImaginationCorridorStyleSpec.IsPicassoMotionMode(targetStyle.MotionMode)
-                            ? 2
-                            : (ImaginationCorridorStyleSpec.IsCollageMotionMode(targetStyle.MotionMode) ? 1 : 0)))));
+        int styleMode = ImaginationCorridorStyleSpec.IsRealismMotionMode(targetStyle.MotionMode)
+            ? 7
+            : (ImaginationCorridorStyleSpec.IsAsciiMotionMode(targetStyle.MotionMode)
+                ? 6
+                : (ImaginationCorridorStyleSpec.IsMaximalistMotionMode(targetStyle.MotionMode)
+                    ? 5
+                    : (ImaginationCorridorStyleSpec.IsAeroMotionMode(targetStyle.MotionMode)
+                        ? 4
+                        : (ImaginationCorridorStyleSpec.IsInkWashMotionMode(targetStyle.MotionMode)
+                            ? 3
+                            : (ImaginationCorridorStyleSpec.IsPicassoMotionMode(targetStyle.MotionMode)
+                                ? 2
+                                : (ImaginationCorridorStyleSpec.IsCollageMotionMode(targetStyle.MotionMode) ? 1 : 0))))));
         var vfx = NImaginationMorphBurstVfx.Create(pos, styleMode);
         container.AddChild(vfx);
         return vfx;
@@ -212,9 +214,11 @@ public static class NStarryBeastVfx
 
     internal static Vector2 ResolveBossBoneOrOffset(NCreature? bossNode, string boneName, Vector2 fallbackOffset)
     {
-        if (bossNode != null && GodotObject.IsInstanceValid(bossNode))
+        if (bossNode != null && GodotObject.IsInstanceValid(bossNode) && bossNode.IsInsideTree())
         {
-            if (bossNode.Visuals?.SpineBody is { } spine && GodotObject.IsInstanceValid(spine.BoundObject))
+            if (bossNode.Visuals?.SpineBody is { } spine &&
+                GodotObject.IsInstanceValid(spine.BoundObject) &&
+                (spine.BoundObject is not Node spineNode || spineNode.IsInsideTree()))
             {
                 Transform2D? xf = spine.GetGlobalBoneTransform(boneName);
                 if (xf.HasValue && float.IsFinite(xf.Value.Origin.X) && float.IsFinite(xf.Value.Origin.Y))
@@ -503,14 +507,17 @@ public partial class NStarryBrushSlashVfx : Node2D
         }
     }
 
+    private readonly Vector2[] _impastoOuterBuf = new Vector2[19];
+    private readonly Vector2[] _impastoInnerBuf = new Vector2[19];
+
     private void DrawImpastoRibbonArc(Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
     {
         if (maxWidth < 0.8f || alpha <= 0.005f)
             return;
 
         const int steps = 18;
-        var outerPts = new Vector2[steps + 1];
-        var innerPts = new Vector2[steps + 1];
+        Vector2[] outerPts = _impastoOuterBuf;
+        Vector2[] innerPts = _impastoInnerBuf;
         for (int i = 0; i <= steps; i++)
         {
             float u = i / (float)steps;
@@ -543,6 +550,8 @@ public partial class NStarryRewriteVortexVfx : Node2D
     private bool _isShieldMode;
     private float _elapsed;
     private float? _deterministicProgress;
+    private readonly Vector2[] _shieldDashBuf = new Vector2[10];
+    private readonly Vector2[] _spiralArmBuf = new Vector2[14];
 
     public static NStarryRewriteVortexVfx Create(Vector2 localPos, bool isShieldMode)
     {
@@ -606,7 +615,7 @@ public partial class NStarryRewriteVortexVfx : Node2D
                 for (int d = 0; d < dashes; d++)
                 {
                     float a0 = spin + d * (MathF.Tau / dashes);
-                    var pts = new Vector2[10];
+                    Vector2[] pts = _shieldDashBuf;
                     for (int s = 0; s < 10; s++)
                     {
                         float ang = a0 + (s / 9f) * 0.56f;
@@ -640,7 +649,7 @@ public partial class NStarryRewriteVortexVfx : Node2D
             for (int arm = 0; arm < 3; arm++)
             {
                 float baseAng = arm * (MathF.Tau / 3f) + p * 3.4f;
-                var pts = new Vector2[14];
+                Vector2[] pts = _spiralArmBuf;
                 for (int s = 0; s < 14; s++)
                 {
                     float u = s / 13f;
@@ -858,8 +867,8 @@ public partial class NStarryDelugeTorrentVfx : Node2D
             return;
 
         const int steps = 22;
-        var topPts = new Vector2[steps + 1];
-        var botPts = new Vector2[steps + 1];
+        Vector2[] topPts = _torrentTopBuf;
+        Vector2[] botPts = _torrentBotBuf;
         for (int i = 0; i <= steps; i++)
         {
             float s = i / (float)steps;
@@ -884,6 +893,9 @@ public partial class NStarryDelugeTorrentVfx : Node2D
             DrawColoredPolygon([topPts[i], topPts[i + 1], botPts[i + 1], botPts[i]], fill);
         }
     }
+
+    private readonly Vector2[] _torrentTopBuf = new Vector2[23];
+    private readonly Vector2[] _torrentBotBuf = new Vector2[23];
 }
 
 /// <summary>
@@ -967,7 +979,7 @@ public partial class NStarryHurtSplashVfx : Node2D
 /// <see cref="NImaginationBeastFormMorph"/> initiates an inside-out style transformation!
 /// <c>styleMode</c>: 0 = Starry Night, 1 = Collage, 2 = Picasso Cubism, 3 = InkWash (Song-Yuan),
 /// 4 = Frutiger Aero, 5 = Maximalist (Gothic Stained-Glass × Illuminated Manuscript),
-/// 6 = Ascii (Multi-Color ANSI BBS Retro Terminal).
+/// 6 = Ascii (Multi-Color ANSI BBS Retro Terminal), 7 = Realism (35mm Documentary Stormy Atlantic).
 /// </summary>
 public partial class NImaginationMorphBurstVfx : Node2D
 {
@@ -975,6 +987,24 @@ public partial class NImaginationMorphBurstVfx : Node2D
     private static readonly char[] AsciiOuterRingGlyphs = ['@', '#', '▓', '▒', '░', '=', '+', '*', '~', '0', '1'];
     private static readonly char[] AsciiInnerRingGlyphs = ['╬', '═', '0', '1', 'A', 'F', '+', '*', '@', '#'];
     private static readonly char[] AsciiEjectGlyphs = ['@', '#', '%', '*', '0', '1', 'A', 'F', '╬', '═'];
+
+    private static readonly Color[] CubistBurstCols =
+    [
+        NStarryBeastVfx.CubistTerracotta,
+        NStarryBeastVfx.CadmiumGold,
+        NStarryBeastVfx.CobaltBlue,
+        NStarryBeastVfx.CubistTeal,
+    ];
+
+    private readonly Vector2[] _realismHexOuter = new Vector2[7];
+    private readonly Vector2[] _realismHexInner = new Vector2[7];
+    private readonly Vector2[] _realismCornerBuf = new Vector2[3];
+    private readonly Vector2[] _asciiOctBuf = new Vector2[9];
+    private readonly Vector2[] _roseOuterBuf = new Vector2[33];
+    private readonly Vector2[] _roseInnerBuf = new Vector2[33];
+    private readonly Vector2[] _styleArcBuf = new Vector2[29];
+    private readonly Vector2[] _cubistOuterBuf = new Vector2[12];
+    private readonly Vector2[] _cubistInnerBuf = new Vector2[12];
 
     private int _styleMode;
     private float _elapsed;
@@ -1030,7 +1060,94 @@ public partial class NImaginationMorphBurstVfx : Node2D
         float ease = 1.0f - MathF.Pow(1.0f - Godot.Mathf.Clamp(p, 0f, 1f), 2.5f);
         float radius = Godot.Mathf.Lerp(20f, 295f, ease);
 
-        if (_styleMode == 6)
+        if (_styleMode == 7)
+        {
+            // Realism (smooth 60 FPS): crisp 6-blade SLR camera shutter aperture iris + cold North Atlantic sea-spray burst!
+            float outerR = radius;
+            float innerR = outerR * 0.84f;
+            float irisRot = p * 0.56f;
+
+            // 1. Brief clean optical shutter focus-flash veil at ignition (0.00..0.38)
+            float flashEnv = (1.0f - Godot.Mathf.SmoothStep(0.08f, 0.44f, rawP)) * fade;
+            if (flashEnv > 0.01f)
+            {
+                DrawCircle(Vector2.Zero, outerR * 0.86f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.14f * flashEnv));
+                DrawCircle(Vector2.Zero, outerR * 0.46f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.24f * flashEnv));
+            }
+
+            // 2. Expanding 6-blade hexagonal optical aperture iris contour + inner focus ring + blade seam ticks
+            for (int s = 0; s <= 6; s++)
+            {
+                float ang = irisRot + (s % 6) * (MathF.Tau / 6f);
+                float cosA = MathF.Cos(ang);
+                float sinA = MathF.Sin(ang);
+                _realismHexOuter[s] = new Vector2(cosA * outerR, sinA * outerR);
+                _realismHexInner[s] = new Vector2(cosA * innerR, sinA * innerR);
+            }
+
+            DrawPolyline(_realismHexOuter, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.58f * fade), 6.0f * fade + 1.4f, true);
+            DrawPolyline(_realismHexOuter, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.78f * fade), 3.0f * fade + 0.8f, true);
+            DrawPolyline(_realismHexOuter, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.92f * fade), 1.45f, true);
+            DrawPolyline(_realismHexInner, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.StormTeal, 0.48f * fade), 1.6f * fade + 0.6f, true);
+
+            for (int b = 0; b < 6; b++)
+            {
+                float ang = irisRot + b * (MathF.Tau / 6f);
+                Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+                Vector2 tan = new(-dir.Y, dir.X);
+                Vector2 vPt = _realismHexOuter[b];
+                DrawLine(
+                    vPt - tan * 16f * fade,
+                    vPt + tan * 22f * fade + dir * 6f,
+                    NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.72f * fade),
+                    1.5f,
+                    true);
+            }
+
+            // 3. Expanding 35mm documentary viewfinder corner crop marks framing the focus pull
+            float bw = outerR * 0.78f;
+            float bh = outerR * 0.54f;
+            float arm = 24f * (0.65f + 0.35f * fade);
+            Color cCol = NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.62f * fade);
+            _realismCornerBuf[0] = new Vector2(-bw, -bh + arm);
+            _realismCornerBuf[1] = new Vector2(-bw, -bh);
+            _realismCornerBuf[2] = new Vector2(-bw + arm, -bh);
+            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+
+            _realismCornerBuf[0] = new Vector2(bw - arm, -bh);
+            _realismCornerBuf[1] = new Vector2(bw, -bh);
+            _realismCornerBuf[2] = new Vector2(bw, -bh + arm);
+            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+
+            _realismCornerBuf[0] = new Vector2(-bw, bh - arm);
+            _realismCornerBuf[1] = new Vector2(-bw, bh);
+            _realismCornerBuf[2] = new Vector2(-bw + arm, bh);
+            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+
+            _realismCornerBuf[0] = new Vector2(bw - arm, bh);
+            _realismCornerBuf[1] = new Vector2(bw, bh);
+            _realismCornerBuf[2] = new Vector2(bw, bh - arm);
+            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+
+            // 4. 24 ballistic cold Atlantic sea-spray droplets & fine saltwater streaks bursting outward!
+            const int sprayCount = 24;
+            for (int i = 0; i < sprayCount; i++)
+            {
+                float h1 = NRealismTheatreStage.HashUnit(i * 19 + 11);
+                float h2 = NRealismTheatreStage.HashUnit(i * 37 + 5);
+                float ang = i * (MathF.Tau / sprayCount) + (h1 - 0.5f) * 0.24f;
+                Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+                float dist = outerR * (0.86f + h2 * 0.28f);
+                Vector2 sp = dir * dist + new Vector2(0f, rawP * rawP * 42f);
+                float dropAlpha = (0.58f + 0.34f * h2) * fade;
+                Color dCol = (i % 3 == 0)
+                    ? NRealismBeastTheatreProps.SeaFoamWhite
+                    : ((i % 3 == 1) ? NRealismBeastTheatreProps.SeaMistSilver : NRealismBeastTheatreProps.StormTeal);
+                DrawLine(sp - dir * ((14f + h2 * 18f) * fade), sp, NRealismBeastTheatreProps.WithAlpha(dCol, dropAlpha * 0.78f), 1.4f + h2 * 1.1f, true);
+                DrawCircle(sp, (2.0f + h2 * 2.2f) * fade, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, dropAlpha));
+            }
+        }
+        else if (_styleMode == 6)
         {
             // Ascii (14 FPS stepped ANSI BBS octagonal compile shockwave + radiant 01 hex sparks):
             Font? font = NAsciiTheatreStage.GetMonoFont();
@@ -1051,7 +1168,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
             NAsciiBeastTheatreProps.DrawConvexOctagonalRing(
                 this, Vector2.Zero, outerR * 1.03f, outerR * 0.95f,
                 octRot, 8, NAsciiBeastTheatreProps.WithAlpha(NAsciiBeastTheatreProps.AnsiCyan, 0.16f * fade));
-            var octPts = new Vector2[9];
+            Vector2[] octPts = _asciiOctBuf;
             for (int s = 0; s <= 8; s++)
             {
                 float ang = octRot + (s % 8) * (MathF.Tau / 8f);
@@ -1165,8 +1282,8 @@ public partial class NImaginationMorphBurstVfx : Node2D
             float outerR = radius;
             float spinPhase = p * 1.05f;
             const int petals = 32;
-            var outerRosePts = new Vector2[petals + 1];
-            var innerRosePts = new Vector2[petals + 1];
+            Vector2[] outerRosePts = _roseOuterBuf;
+            Vector2[] innerRosePts = _roseInnerBuf;
             float scallopAmp = 9.5f * (1.0f - 0.25f * p);
 
             for (int i = 0; i <= petals; i++)
@@ -1279,7 +1396,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
             const int arcSegs = 28;
             for (int b = 0; b < 4; b++)
             {
-                var pts = new Vector2[arcSegs + 1];
+                Vector2[] pts = _styleArcBuf;
                 float rScale = 0.84f + b * 0.065f;
                 float aStart = p * (b % 2 == 0 ? 1.6f : -1.35f) + b * 0.95f;
                 float aSpan = MathF.Tau * (0.68f + (b % 2) * 0.14f);
@@ -1350,7 +1467,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
             const int arcSegs = 28;
             for (int b = 0; b < 5; b++)
             {
-                var pts = new Vector2[arcSegs + 1];
+                Vector2[] pts = _styleArcBuf;
                 float rScale = 0.86f + b * 0.055f;
                 float aStart = p * (b % 2 == 0 ? 1.5f : -1.3f) + b * 0.85f;
                 float aSpan = MathF.Tau * (0.62f + (b % 3) * 0.11f);
@@ -1397,8 +1514,8 @@ public partial class NImaginationMorphBurstVfx : Node2D
         {
             // Synthetic Cubism: expanding 11-sided leaded stained-glass prism shockwave + angular facet rays
             const int sides = 11;
-            var outerPts = new Vector2[sides + 1];
-            var innerPts = new Vector2[sides + 1];
+            Vector2[] outerPts = _cubistOuterBuf;
+            Vector2[] innerPts = _cubistInnerBuf;
             for (int i = 0; i <= sides; i++)
             {
                 float ang = i * (MathF.Tau / sides) + p * 0.65f;
@@ -1407,7 +1524,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 innerPts[i] = outerPts[i] * 0.88f;
             }
 
-            Color[] cubistCols = [NStarryBeastVfx.CubistTerracotta, NStarryBeastVfx.CadmiumGold, NStarryBeastVfx.CobaltBlue, NStarryBeastVfx.CubistTeal];
+            Color[] cubistCols = CubistBurstCols;
             for (int i = 0; i < sides; i++)
             {
                 Color fc = cubistCols[i % cubistCols.Length];
@@ -1422,7 +1539,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
         {
             // Vintage Scrapbook Collage: jagged torn-parchment burst ring + dashed crimson tailor's stitch ring
             const int teeth = 28;
-            var tornPts = new Vector2[teeth + 1];
+            Vector2[] tornPts = _styleArcBuf;
             for (int i = 0; i <= teeth; i++)
             {
                 float ang = i * (MathF.Tau / teeth) + p * 0.35f;
@@ -1482,6 +1599,27 @@ public partial class NImaginationSonicWaveVfx : Node2D
     private float _elapsed;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
+    private static readonly float[] WaveDelays = [0.00f, 0.09f, 0.18f];
+    private static readonly Color[] PicassoFacetCols =
+    [
+        NStarryBeastVfx.CadmiumGold,
+        NStarryBeastVfx.CobaltBlue,
+        NStarryBeastVfx.CubistTerracotta,
+        NStarryBeastVfx.CubistTeal,
+    ];
+
+    private readonly Vector2[] _realismHexPts = new Vector2[7];
+    private readonly Vector2[] _coneOuterTopBuf = new Vector2[13];
+    private readonly Vector2[] _coneOuterBotBuf = new Vector2[13];
+    private readonly Vector2[] _coneInnerTopBuf = new Vector2[13];
+    private readonly Vector2[] _coneInnerBotBuf = new Vector2[13];
+    private readonly Vector2[] _carrierSineBuf = new Vector2[31];
+    private readonly Vector2[] _inhaleStreamBuf = new Vector2[11];
+    private readonly Vector2[] _finaleChordBuf = new Vector2[35];
+    private readonly Vector2[] _collageRingBuf = new Vector2[29];
+    private readonly Vector2[] _picassoRingOuterBuf = new Vector2[9];
+    private readonly Vector2[] _picassoRingInnerBuf = new Vector2[9];
+    private readonly Vector2[] _impactOctBuf = new Vector2[9];
 
     internal void BindSourceBoss(NCreature? bossNode) => _sourceBoss = bossNode;
 
@@ -1616,6 +1754,12 @@ public partial class NImaginationSonicWaveVfx : Node2D
                 highlight = NAsciiBeastTheatreProps.AnsiWhite;
                 wash = NAsciiBeastTheatreProps.AnsiGold;
                 break;
+            case 7: // Realism: cold North Atlantic sea-foam silver, deep ocean slate & crisp optical shutter white
+                primary = NRealismBeastTheatreProps.SeaFoamWhite;
+                secondary = NRealismBeastTheatreProps.StormTeal;
+                highlight = NRealismBeastTheatreProps.OpticalFlashWhite;
+                wash = NRealismBeastTheatreProps.SeaMistSilver;
+                break;
             default: // 0 = StarryNight: Van Gogh cobalt & gold impasto sonar rings
                 primary = NStarryBeastVfx.CadmiumGold;
                 secondary = NStarryBeastVfx.CobaltBlue;
@@ -1666,10 +1810,10 @@ public partial class NImaginationSonicWaveVfx : Node2D
         if (strandFade > 0.008f && leadU - tailU > 0.04f)
         {
             const int coneSteps = 12;
-            var outerTop = new Vector2[coneSteps + 1];
-            var outerBot = new Vector2[coneSteps + 1];
-            var innerTop = new Vector2[coneSteps + 1];
-            var innerBot = new Vector2[coneSteps + 1];
+            Vector2[] outerTop = _coneOuterTopBuf;
+            Vector2[] outerBot = _coneOuterBotBuf;
+            Vector2[] innerTop = _coneInnerTopBuf;
+            Vector2[] innerBot = _coneInnerBotBuf;
             for (int i = 0; i <= coneSteps; i++)
             {
                 float s = i / (float)coneSteps;
@@ -1700,7 +1844,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
             for (int st = 0; st < 2; st++)
             {
                 const int segs = 30;
-                var pts = new Vector2[segs + 1];
+                Vector2[] pts = _carrierSineBuf;
                 float sign = st == 0 ? 1f : -1f;
                 for (int i = 0; i <= segs; i++)
                 {
@@ -1721,7 +1865,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
         }
 
         // 3. 3 Style-Authentic Multi-Pass Perspective-Tilted Elliptical Sonic Wavefronts racing mouth-to-target!
-        float[] delays = [0.00f, 0.09f, 0.18f];
+        float[] delays = WaveDelays;
         float beatBoost = 1.0f + (_beat % 3) * 0.08f;
         for (int w = 0; w < delays.Length; w++)
         {
@@ -1790,7 +1934,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
             Color sc = (i % 2 == 0) ? primary : secondary;
 
             const int segs = 10;
-            var pts = new Vector2[segs + 1];
+            Vector2[] pts = _inhaleStreamBuf;
             for (int k = 0; k <= segs; k++)
             {
                 float u = k / (float)segs;
@@ -1927,7 +2071,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
         for (int ch = 0; ch < 2; ch++)
         {
             const int segs = 34;
-            var pts = new Vector2[segs + 1];
+            Vector2[] pts = _finaleChordBuf;
             float cycles = ch == 0 ? 3.5f : 5.5f;
             float speed = ch == 0 ? 34f : 44f;
             for (int i = 0; i <= segs; i++)
@@ -2035,7 +2179,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
                     -MathF.PI * 0.60f, MathF.PI * 0.60f, 24, WithAlpha(wash, 0.20f * alpha));
 
                 const int teeth = 28;
-                var pts = new Vector2[teeth + 1];
+                Vector2[] pts = _collageRingBuf;
                 for (int i = 0; i <= teeth; i++)
                 {
                     float ang = i * (MathF.Tau / teeth);
@@ -2062,8 +2206,8 @@ public partial class NImaginationSonicWaveVfx : Node2D
             case 2: // Picasso: geometric octagonal faceted cubist prism soundwave with luminous painted edges
             {
                 const int sides = 8;
-                var outerPts = new Vector2[sides + 1];
-                var innerPts = new Vector2[sides + 1];
+                Vector2[] outerPts = _picassoRingOuterBuf;
+                Vector2[] innerPts = _picassoRingInnerBuf;
                 float spin = phase * 1.2f + ringIndex * 0.35f;
                 float rxSafe = MathF.Max(rx, 8.0f);
                 float rySafe = MathF.Max(ry, 12.0f);
@@ -2080,7 +2224,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
                 }
 
                 // Translucent cubist facet edge blocks (strictly convex quads!)
-                Color[] facets = [NStarryBeastVfx.CadmiumGold, NStarryBeastVfx.CobaltBlue, NStarryBeastVfx.CubistTerracotta, NStarryBeastVfx.CubistTeal];
+                Color[] facets = PicassoFacetCols;
                 for (int i = 0; i < sides; i++)
                 {
                     Color fc = facets[(i + ringIndex) % facets.Length];
@@ -2165,6 +2309,32 @@ public partial class NImaginationSonicWaveVfx : Node2D
                 break;
             }
 
+            case 7: // Realism: crisp perspective-tilted 6-blade optical aperture ring + pressurized Atlantic sea-spray!
+            {
+                NMaximalistBeastTheatreProps.DrawPerspectiveEllipticalBand(
+                    this, center - fwd * 4f, fwd, perp, rx * 1.06f, ry * 1.03f, 10f,
+                    0f, MathF.Tau, 28, WithAlpha(secondary, 0.22f * alpha));
+
+                float spin = phase * 0.95f + ringIndex * 0.42f;
+                for (int i = 0; i <= 6; i++)
+                {
+                    float ang = (i % 6) * (MathF.Tau / 6f) + spin;
+                    _realismHexPts[i] = center + fwd * (MathF.Cos(ang) * rx) + perp * (MathF.Sin(ang) * ry);
+                }
+                DrawPolyline(_realismHexPts, WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.46f * alpha), 3.6f, true);
+                DrawPolyline(_realismHexPts, WithAlpha(primary, 0.84f * alpha), 1.9f, true);
+                DrawPolyline(_realismHexPts, WithAlpha(highlight, 0.90f * alpha), 1.05f, true);
+
+                // Cold sea-spray droplet beads along upper & lower wave crests
+                Vector2 topP = center + perp * ry;
+                Vector2 botP = center - perp * ry;
+                DrawCircle(topP, 5.2f * alpha, WithAlpha(wash, 0.34f * alpha));
+                DrawCircle(topP, 2.4f * alpha, WithAlpha(highlight, 0.90f * alpha));
+                DrawCircle(botP, 4.4f * alpha, WithAlpha(wash, 0.30f * alpha));
+                DrawCircle(botP, 2.0f * alpha, WithAlpha(highlight, 0.86f * alpha));
+                break;
+            }
+
             default: // 0 = StarryNight (and 5 fallback): Van Gogh cobalt & gold luminous impasto sonar rings + glowing stars
             {
                 NMaximalistBeastTheatreProps.DrawPerspectiveEllipticalBand(
@@ -2203,6 +2373,29 @@ public partial class NImaginationSonicWaveVfx : Node2D
             return;
 
         Color coreC = _styleMode == 2 ? NStarryBeastVfx.StarIvory : (_styleMode == 3 ? secondary : highlight);
+        if (_styleMode == 7)
+        {
+            // Realism: crisp 6-blade SLR shutter aperture lock ring + cool silver-slate pressure splash ring!
+            float spin = phase * 0.72f;
+            for (int i = 0; i <= 6; i++)
+            {
+                float ang = (i % 6) * (MathF.Tau / 6f) + spin;
+                _realismHexPts[i] = center + new Vector2(MathF.Cos(ang) * radius, MathF.Sin(ang) * radius);
+            }
+            DrawPolyline(_realismHexPts, WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.52f * alpha), 4.4f, true);
+            DrawPolyline(_realismHexPts, WithAlpha(primary, 0.82f * alpha), 2.1f, true);
+            DrawPolyline(_realismHexPts, WithAlpha(highlight, 0.92f * alpha), 1.15f, true);
+            DrawArc(center, radius * 0.80f, 0f, MathF.Tau, 30, WithAlpha(wash, 0.58f * alpha), 2.2f, true);
+            for (int i = 0; i < 6; i++)
+            {
+                Vector2 pt = _realismHexPts[i];
+                Vector2 dir = (pt - center).LengthSquared() > 1f ? (pt - center).Normalized() : Vector2.Right;
+                DrawLine(pt, pt + dir * (16f * alpha), WithAlpha(highlight, 0.72f * alpha), 1.4f, true);
+                DrawCircle(pt, 2.4f * alpha, WithAlpha(highlight, 0.88f * alpha));
+            }
+            return;
+        }
+
         if (_styleMode == 6)
         {
             Font? font = NAsciiTheatreStage.GetMonoFont();
@@ -2228,7 +2421,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
         if (_styleMode == 2)
         {
             const int sides = 8;
-            var pts = new Vector2[sides + 1];
+            Vector2[] pts = _impactOctBuf;
             for (int i = 0; i <= sides; i++)
             {
                 float ang = (i % sides) * (MathF.Tau / sides) + phase * 1.1f;

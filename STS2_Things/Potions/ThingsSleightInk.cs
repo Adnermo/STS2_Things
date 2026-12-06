@@ -46,7 +46,9 @@ public sealed class ThingsSleightInk : ThingsPotionModel
             return;
 
         NCombatRoom.Instance?.PlaySplashVfx(target, SplashTint);
-        CardSelectorPrefs prefs = new(SelectionScreenPrompt, DynamicVars.Cards.IntValue);
+        var prompt = SelectionScreenPrompt;
+        DynamicVars.AddTo(prompt);
+        CardSelectorPrefs prefs = new(prompt, DynamicVars.Cards.IntValue);
         // Intentionally allows cards that already have Sly (or single-turn Sly): matching localization,
         // selecting them upgrades temporary Sly to combat-long Sly and immediately discards them to trigger Sly.
         List<CardModel> selected = (await CardSelectCmd.FromHand(

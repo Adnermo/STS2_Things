@@ -30,9 +30,9 @@ namespace STS2_Things.Monsters;
 /// Built from leaded European cathedral stained-glass panes and blessed with <see cref="ThingsPrismRefractionPower"/>
 /// (50% chance on receiving an attack to halve it and refract the halved hit to a living ally).
 /// Staggered 3-turn cycle across the trio (phases 0 / 1 / 2):
-///   - Shard Peck   (碎晶啄击): Single Attack 10 (A9+: 12)
-///   - Glass Flurry (彩羽连掠): Multi Attack 4x2 (A9+: 5x2)
-///   - Prism Chime  (折光共鸣): +1 Strength to all living allies + 8 (A7+: 10) Block to self
+///   - Shard Peck   (碎晶啄击): Single Attack 9 (A9+: 11)
+///   - Glass Flurry (彩羽连掠): Multi Attack 3x2 (A9+: 4x2)
+///   - Prism Chime  (折光共鸣): +1 Strength to all living allies + 5 (A8+: 6) Block to self
 /// </summary>
 public sealed class ThingsStainedGlassSparrow : ThingsSpineMonster
 {
@@ -62,23 +62,23 @@ public sealed class ThingsStainedGlassSparrow : ThingsSpineMonster
     }
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 66, 60);
+        AscensionLevel.ToughEnemies, 38, 34);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 70, 64);
+        AscensionLevel.ToughEnemies, 42, 38);
 
     public override float HpBarSizeReduction => 90f;
 
     public int ShardPeckDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 12, 10);
+        AscensionLevel.DeadlyEnemies, 11, 9);
 
     public int GlassFlurryDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 5, 4);
+        AscensionLevel.DeadlyEnemies, 4, 3);
 
     public const int GlassFlurryHits = 2;
 
     public int PrismChimeBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 10, 8);
+        AscensionLevel.ToughEnemies, 6, 5);
 
     public const int PrismChimeStrength = 1;
 

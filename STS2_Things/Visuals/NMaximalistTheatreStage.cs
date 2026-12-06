@@ -282,7 +282,9 @@ public sealed class NMaximalistTheatreStage
         float paintProgress,
         bool waveActive,
         float waveProgress,
-        Vector2 waveOriginUv)
+        Vector2 waveOriginUv,
+        bool isFullWorld = false,
+        int waveSdfMode = 0)
     {
         if (!IsMounted)
             return;
@@ -290,17 +292,24 @@ public sealed class NMaximalistTheatreStage
         bool targetIsMaximalist = ImaginationCorridorStyleSpec.IsMaximalistMotionMode(targetMotionMode);
         bool prevIsMaximalist = ImaginationCorridorStyleSpec.IsMaximalistMotionMode(prevMotionMode);
         bool anyVisible = paintProgress > 0.05f && (targetIsMaximalist || (waveActive && prevIsMaximalist));
-        if (_skyHost != null && GodotObject.IsInstanceValid(_skyHost))
-            _skyHost.Visible = anyVisible;
-        if (_wallHost != null && GodotObject.IsInstanceValid(_wallHost))
-            _wallHost.Visible = anyVisible;
+        bool skyVisible = anyVisible && !isFullWorld;
+        bool wallVisible = anyVisible && (!isFullWorld || waveActive || paintProgress > 0.25f);
+        if (_skyHost != null && GodotObject.IsInstanceValid(_skyHost) && _skyHost.Visible != skyVisible)
+            _skyHost.Visible = skyVisible;
+        if (_wallHost != null && GodotObject.IsInstanceValid(_wallHost) && _wallHost.Visible != wallVisible)
+            _wallHost.Visible = wallVisible;
 
         // Run kaleidoscope rose-window wave-front cascade whenever Maximalist owns the morph frontier!
-        bool maximalistWaveRunning = waveActive && (targetIsMaximalist || (targetMotionMode < 0.5f && prevIsMaximalist));
-        if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost))
+        bool maximalistWaveRunning = waveActive && (waveSdfMode switch
+        {
+            1 => prevIsMaximalist,
+            >= 2 => false,
+            _ => targetIsMaximalist || (targetMotionMode < 0.5f && prevIsMaximalist),
+        });
+        if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != maximalistWaveRunning)
             _waveFrontHost.Visible = maximalistWaveRunning;
 
-        if (!anyVisible && !maximalistWaveRunning)
+        if (!skyVisible && !wallVisible && !maximalistWaveRunning)
             return;
 
         float t = timeSeconds;
@@ -313,25 +322,27 @@ public sealed class NMaximalistTheatreStage
         float targetW = targetIsMaximalist ? 1.0f : 0.0f;
         float prevW = prevIsMaximalist ? 1.0f : 0.0f;
 
-        if (anyVisible)
+        if (skyVisible || wallVisible)
         {
             float layerPresence = waveActive
                 ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.08f, 0.86f, waveProgress))
-                : targetW * Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f);
+                : targetW * (isFullWorld
+                    ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                    : Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f));
 
-            if (_skyBackdropProps != null && GodotObject.IsInstanceValid(_skyBackdropProps))
+            if (skyVisible && _skyBackdropProps != null && GodotObject.IsInstanceValid(_skyBackdropProps))
             {
                 _skyBackdropProps.SyncState(t, layerPresence, hostSize, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress);
             }
 
-            if (_lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
+            if (wallVisible && _lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
             {
-                _lightLayer.SyncState(t, layerPresence, hostSize);
+                _lightLayer.SyncState(t, layerPresence, hostSize, isFullWorld);
             }
 
-            if (_stageProps != null && GodotObject.IsInstanceValid(_stageProps))
+            if (wallVisible && _stageProps != null && GodotObject.IsInstanceValid(_stageProps))
             {
-                _stageProps.SyncState(t, layerPresence, hostSize, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress);
+                _stageProps.SyncState(t, layerPresence, hostSize, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, isFullWorld);
             }
         }
 
@@ -433,7 +444,8 @@ public sealed class NMaximalistTheatreStage
         float maxFront,
         float prevW,
         float targetW,
-        float paintProgress)
+        float paintProgress,
+        bool isFullWorld = false)
     {
         if (waveActive)
         {
@@ -445,7 +457,9 @@ public sealed class NMaximalistTheatreStage
             return Mathf.Lerp(prevW, targetW, crossed);
         }
 
-        return targetW * Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f);
+        return targetW * (isFullWorld
+            ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+            : Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f));
     }
 
     internal static Texture2D? LoadTex(string path) =>
@@ -690,19 +704,72 @@ public partial class NMaximalistStainedLightLayer : Control
     private static readonly Color AmethystBeam = new(0.66f, 0.34f, 0.88f, 1.0f);
     private static readonly Color TurquoiseBeam = new(0.22f, 0.80f, 0.82f, 1.0f);
     private static readonly Color ChampagneGold = new(1.00f, 0.918f, 0.627f, 1.0f);
+    private static readonly Color AntiqueBrass = new(0.88f, 0.72f, 0.36f, 1.0f);
     private static readonly Color AmberFlame = new(1.00f, 0.69f, 0.22f, 1.0f);
     private static readonly Color CandleIvory = new(1.00f, 0.965f, 0.84f, 1.0f);
+    private static readonly Color VelvetStarBlue = new(0.76f, 0.86f, 1.00f, 1.0f);
 
+    // Full-world Baroque Celestial Wunderkammer Rotunda measured feature coordinates (32:15 UV)
+    private static readonly Vector2 FullWorldRoseCenterUv = new(0.359f, 0.166f);
+    private static readonly Vector2 FullWorldFloorRosetteUv = new(0.455f, 0.625f);
+
+    private static readonly (Vector2 Uv, int PaletteIdx, float Phase, float RadiusMul)[] FullWorldCurioGlowSpecs =
+    [
+        (new(0.148f, 0.185f), 0, 0.40f, 1.00f), // left emerald specimen jar
+        (new(0.175f, 0.345f), 1, 1.95f, 0.92f), // left lower amber-emerald specimen shelf
+        (new(0.838f, 0.178f), 2, 3.30f, 1.04f), // right iridescent peacock fan (strictly above Boss y=0.22)
+        (new(0.862f, 0.340f), 3, 4.75f, 0.92f), // right warm amber hourglass/specimen jar (strictly right of Boss x=0.85)
+    ];
+
+    // 14 crisp stars strictly inside the upper midnight-sapphire velvet dome alcove
+    // (x in [0.535, 0.745], y in [0.035, 0.215], clearing curved arch molding & strictly above Boss body y >= 0.22).
+    private static readonly Vector2[] FullWorldDomeStarUvs =
+    [
+        new(0.556f, 0.128f),
+        new(0.578f, 0.094f),
+        new(0.602f, 0.118f),
+        new(0.594f, 0.168f),
+        new(0.618f, 0.194f),
+        new(0.562f, 0.188f),
+        new(0.632f, 0.052f),
+        new(0.658f, 0.078f),
+        new(0.684f, 0.062f),
+        new(0.706f, 0.104f),
+        new(0.674f, 0.146f),
+        new(0.696f, 0.184f),
+        new(0.726f, 0.148f),
+        new(0.648f, 0.122f),
+    ];
+
+    private static readonly (int A, int B)[] FullWorldConstellationEdges =
+    [
+        (0, 1), (1, 2), (2, 3), (3, 4),
+        (6, 7), (7, 8), (8, 9), (7, 10), (10, 11),
+    ];
+
+    private static readonly (Vector2 StartUv, Vector2 EndUv)[] FullWorldMeteorPaths =
+    [
+        (new(0.604f, 0.058f), new(0.702f, 0.142f)),
+        (new(0.692f, 0.066f), new(0.588f, 0.156f)),
+        (new(0.578f, 0.102f), new(0.684f, 0.186f)),
+    ];
+
+    private readonly Vector2[] _starQuadBuf = new Vector2[4];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _octBuf = new Vector2[8];
+    private readonly Vector2[] _flatOctBuf = new Vector2[8];
     private float _t;
     private float _presence;
+    private bool _isFullWorld;
 
     // 4 volumetric god-ray arches + 4 projected rose-window floor caustic pools + 6 pillar lanterns + 4 apex lanterns
     public int EmitterCount => ArchApexXs.Length * 3 + TableLanternXs.Length;
 
-    public void SyncState(float timeSeconds, float presence, Vector2 size)
+    public void SyncState(float timeSeconds, float presence, Vector2 size, bool isFullWorld = false)
     {
         _t = timeSeconds;
         _presence = Mathf.Clamp(presence, 0f, 1f);
+        _isFullWorld = isFullWorld;
         if (Size != size)
             Size = size;
         Visible = _presence > 0.01f;
@@ -719,11 +786,397 @@ public partial class NMaximalistStainedLightLayer : Control
         float w = Size.X;
         float h = Size.Y;
 
+        if (_isFullWorld)
+        {
+            // Baroque Celestial Wunderkammer Rotunda living light suite (100% zero per-frame allocations!):
+            // rotating antique-gold Tiffany rose-window astrolabe, 2 feathered volumetric stained-glass rays +
+            // subtle marble-ring rosette glow (stopping above y = 0.66 HP bars), curio bioluminescence,
+            // 14 twinkling velvet-dome constellations + occasional golden shooting star, and calm gold dust motes.
+            DrawFullWorldStainedGodRaysAndFloorGlow(w, h, a);
+            DrawFullWorldRoseWindowAstrolabe(w, h, a);
+            DrawFullWorldCurioGlowAndDomeStars(w, h, a);
+            DrawFullWorldGoldDustMotes(w, h, a);
+            return;
+        }
+
         DrawVolumetricStainedGodRays(w, h, a);
         DrawProjectedFloorRoseCaustics(w, h, a);
         DrawPillarTableCandlelight(w, h, a);
         DrawHangingArchApexLanterns(w, h, a);
         DrawIlluminatedGoldDustMotes(w, h, a);
+    }
+
+    private void DrawFullWorldRoseWindowAstrolabe(float w, float h, float a)
+    {
+        Vector2 center = new(FullWorldRoseCenterUv.X * w, FullWorldRoseCenterUv.Y * h);
+        float breath = 0.94f + 0.06f * MathF.Sin(_t * 1.18f) + 0.025f * MathF.Cos(_t * 2.12f);
+
+        // Warm golden center sun-orb breathe (alpha ~ 0.14..0.22 core, keeping painted armillary crisp!)
+        DrawCircle(center, h * 0.092f * breath, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.072f * breath * a));
+        DrawCircle(center, h * 0.052f * breath, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.148f * breath * a));
+        DrawCircle(center, h * 0.024f * breath, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.195f * breath, 0.14f, 0.22f) * a));
+
+        // 3 counter-rotating hair-thin antique-gold astrolabe compass arc rings (100% zero-alloc DrawArc/DrawLine)
+        float rInner = 0.095f * h;
+        float rMid = 0.145f * h;
+        float rOuter = 0.188f * h;
+
+        float innerRot = _t * 0.082f;
+        float midRot = -_t * 0.064f;
+        float outerRot = _t * 0.044f;
+
+        float shimmer = 0.90f + 0.10f * MathF.Sin(_t * 1.65f);
+        Color innerCol = new(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.24f * shimmer, 0.22f, 0.36f) * a);
+        Color midCol = new(AntiqueBrass.R, AntiqueBrass.G, AntiqueBrass.B, Mathf.Clamp(0.29f * shimmer, 0.22f, 0.36f) * a);
+        Color outerCol = new(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, Mathf.Clamp(0.32f * shimmer, 0.22f, 0.36f) * a);
+        Color tickCol = new(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, Mathf.Clamp(0.34f * shimmer, 0.22f, 0.36f) * a);
+
+        for (int q = 0; q < 4; q++)
+        {
+            float baseA = q * (MathF.PI * 0.5f);
+            DrawArc(center, rOuter, baseA + outerRot + 0.11f, baseA + outerRot + 1.44f, 28, outerCol, 1.55f, true);
+            DrawArc(center, rMid, baseA + midRot + 0.18f, baseA + midRot + 1.36f, 24, midCol, 1.35f, true);
+            DrawArc(center, rInner, baseA + innerRot + 0.24f, baseA + innerRot + 1.28f, 20, innerCol, 1.15f, true);
+        }
+
+        // Delicate 12 radial compass degree tick marks around the outer & mid rings
+        for (int k = 0; k < 12; k++)
+        {
+            bool isCardinal = (k % 3) == 0;
+            float ta = outerRot + k * (MathF.Tau / 12.0f);
+            Vector2 dir = new(MathF.Cos(ta), MathF.Sin(ta));
+            float tickIn = isCardinal ? 6.5f : 3.6f;
+            float tickOut = isCardinal ? 8.0f : 4.2f;
+            DrawLine(center + dir * (rOuter - tickIn), center + dir * (rOuter + tickOut), tickCol, isCardinal ? 1.45f : 1.10f, true);
+
+            if (isCardinal)
+            {
+                float ma = midRot + k * (MathF.Tau / 12.0f);
+                Vector2 mDir = new(MathF.Cos(ma), MathF.Sin(ma));
+                DrawCircle(center + mDir * rMid, 2.2f, tickCol);
+            }
+        }
+    }
+
+    private void DrawFullWorldStainedGodRaysAndFloorGlow(float w, float h, float a)
+    {
+        // 2 softly feathered volumetric stained-glass god-rays slanting gently down-right from the Tiffany rose window
+        // (0.359, 0.166) across y = 0.14..0.59, keeping Boss silhouette x >= 0.52 completely clear!
+        float sway0 = MathF.Sin(_t * 0.38f + 0.4f) * (w * 0.0032f);
+        float sway1 = MathF.Cos(_t * 0.32f + 1.9f) * (w * 0.0026f);
+        float pulse0 = 0.88f + 0.12f * MathF.Sin(_t * 0.82f + 0.3f);
+        float pulse1 = 0.86f + 0.14f * MathF.Sin(_t * 0.74f + 2.1f);
+
+        // Ray 0: Primary warm amber-gold & emerald stained-glass shaft
+        DrawFeatheredRayZeroAlloc(
+            new Vector2(w * 0.308f, h * 0.142f),
+            new Vector2(w * 0.392f, h * 0.142f),
+            new Vector2(w * 0.494f + sway0, h * 0.588f),
+            new Vector2(w * 0.362f + sway0, h * 0.588f),
+            EmeraldBeam.Lerp(AmberFlame, 0.48f),
+            AmberFlame.Lerp(ChampagneGold, 0.45f),
+            ChampagneGold,
+            0.030f * pulse0 * a,
+            0.044f * pulse0 * a,
+            0.036f * pulse0 * a);
+
+        // Ray 1: Secondary jewel ruby/sapphire shaft grazing down toward the circular marble center ring
+        DrawFeatheredRayZeroAlloc(
+            new Vector2(w * 0.358f, h * 0.166f),
+            new Vector2(w * 0.420f, h * 0.166f),
+            new Vector2(w * 0.510f + sway1, h * 0.582f),
+            new Vector2(w * 0.410f + sway1, h * 0.582f),
+            SapphireBeam.Lerp(RubyCaustic, 0.52f),
+            RubyCaustic.Lerp(RoseGoldBeam, 0.50f),
+            ChampagneGold.Lerp(RoseGoldBeam, 0.35f),
+            0.026f * pulse1 * a,
+            0.036f * pulse1 * a,
+            0.028f * pulse1 * a);
+
+        // Very subtle perspective stained-glass rosette glow on the dark circular marble center ring (0.455, 0.625),
+        // stopping strictly above y = 0.66 so combat floor & white HP text remain razor crisp!
+        const float perspY = 0.27f;
+        float rBreath = 0.94f + 0.06f * MathF.Sin(_t * 0.86f + 0.8f);
+        float slowTwist = MathF.Sin(_t * 0.20f) * 0.08f;
+        Vector2 poolCenter = new(FullWorldFloorRosetteUv.X * w + sway0 * 0.65f, FullWorldFloorRosetteUv.Y * h);
+        float outerRx = h * 0.104f * rBreath;
+        float outerRy = outerRx * perspY; // max ~0.0295*h -> bottom <= 0.655*h < 0.66*h
+
+        FillOctagonZeroAlloc(
+            poolCenter, outerRx, outerRy, slowTwist,
+            new Color(RoseGoldBeam.R, RoseGoldBeam.G, RoseGoldBeam.B, 0.042f * rBreath * a));
+
+        const int petalCount = 8;
+        float rIn = h * 0.030f * rBreath;
+        float rOut = h * 0.088f * rBreath;
+        for (int p = 0; p < petalCount; p++)
+        {
+            float aCenter = slowTwist + p * (MathF.Tau / petalCount);
+            float petalWave = 0.88f + 0.12f * MathF.Sin(_t * 1.25f + p * 0.90f);
+            Color pCol = (p % 4) switch
+            {
+                0 => RubyCaustic,
+                1 => ChampagneGold,
+                2 => EmeraldBeam,
+                _ => SapphireBeam,
+            };
+            float pAlpha = Mathf.Clamp(0.088f * petalWave * rBreath, 0.072f, 0.115f) * a;
+            DrawPerspectiveWedgeZeroAlloc(
+                poolCenter, rIn, rOut, aCenter - 0.26f, aCenter + 0.26f, perspY,
+                new Color(pCol.R, pCol.G, pCol.B, pAlpha));
+        }
+
+        DrawPerspectiveDiamondZeroAlloc(
+            poolCenter, h * 0.022f * rBreath, h * 0.022f * perspY * rBreath,
+            new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.092f * rBreath * a));
+    }
+
+    private void DrawFullWorldCurioGlowAndDomeStars(float w, float h, float a)
+    {
+        // 1. Soft emerald/amber organic breathing halos on the side Wunderkammer specimen jars & peacock fan
+        for (int i = 0; i < FullWorldCurioGlowSpecs.Length; i++)
+        {
+            var (uv, paletteIdx, phase, radMul) = FullWorldCurioGlowSpecs[i];
+            float breath = 0.82f + 0.18f * MathF.Sin(_t * (1.25f + i * 0.19f) + phase)
+                         + 0.05f * MathF.Cos(_t * 2.65f - phase * 1.4f);
+            breath = Mathf.Clamp(breath, 0.68f, 1.12f);
+
+            Color glowCol = paletteIdx switch
+            {
+                0 => EmeraldBeam.Lerp(ChampagneGold, 0.24f),
+                1 => AmberFlame.Lerp(EmeraldBeam, 0.36f),
+                2 => TealBeam.Lerp(EmeraldBeam, 0.56f),
+                _ => AmberFlame.Lerp(ChampagneGold, 0.45f),
+            };
+
+            Vector2 pos = new(uv.X * w, uv.Y * h);
+            float baseR = h * 0.030f * radMul * (0.94f + 0.06f * breath);
+            DrawCircle(pos, baseR, new Color(glowCol.R, glowCol.G, glowCol.B, 0.062f * breath * a));
+            DrawCircle(pos, baseR * 0.56f, new Color(glowCol.R, glowCol.G, glowCol.B, Mathf.Clamp(0.125f * breath, 0.095f, 0.175f) * a));
+            DrawCircle(pos, baseR * 0.22f, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.145f * breath, 0.10f, 0.18f) * a));
+
+            if (breath > 0.96f)
+            {
+                float starEnv = (breath - 0.96f) / 0.16f;
+                DrawStarZeroAlloc(pos, 4.2f * radMul, _t * 0.28f + phase, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.18f * starEnv * a));
+            }
+        }
+
+        // 2. Whisper-thin antique gold-blue constellation filaments in the upper midnight-sapphire velvet dome alcove
+        float filamentBreath = 0.78f + 0.22f * MathF.Sin(_t * 0.95f + 1.1f);
+        Color filamentCol = ChampagneGold.Lerp(VelvetStarBlue, 0.48f);
+        filamentCol.A = 0.088f * filamentBreath * a;
+        for (int e = 0; e < FullWorldConstellationEdges.Length; e++)
+        {
+            var (ia, ib) = FullWorldConstellationEdges[e];
+            Vector2 pa = new(FullWorldDomeStarUvs[ia].X * w, FullWorldDomeStarUvs[ia].Y * h);
+            Vector2 pb = new(FullWorldDomeStarUvs[ib].X * w, FullWorldDomeStarUvs[ib].Y * h);
+            DrawLine(pa, pb, filamentCol, 0.90f, true);
+        }
+
+        // 3. 14 crisp twinkling constellation stars strictly inside x in [0.535, 0.745], y in [0.035, 0.215]
+        for (int s = 0; s < FullWorldDomeStarUvs.Length; s++)
+        {
+            Vector2 uv = FullWorldDomeStarUvs[s];
+            Vector2 pos = new(uv.X * w, uv.Y * h);
+            float phase = s * 1.93f + 0.45f;
+            float wave = 0.5f + 0.5f * MathF.Sin(_t * (1.75f + (s % 5) * 0.46f) + phase);
+            float twinkle = 0.34f + 0.66f * wave * wave;
+            bool isMajor = (s % 3 == 0) || s == 7;
+            Color starCol = (s % 4) switch
+            {
+                0 => ChampagneGold,
+                1 => VelvetStarBlue,
+                2 => CandleIvory,
+                _ => ChampagneGold.Lerp(VelvetStarBlue, 0.42f),
+            };
+
+            float coreR = (isMajor ? 2.15f : 1.45f) * (0.85f + 0.25f * twinkle);
+            DrawCircle(pos, coreR * 3.1f, new Color(starCol.R, starCol.G, starCol.B, (isMajor ? 0.13f : 0.085f) * twinkle * a));
+            if (isMajor || twinkle > 0.66f)
+            {
+                float starR = (isMajor ? 5.6f : 3.6f) * (0.76f + 0.30f * twinkle);
+                DrawStarZeroAlloc(pos, starR, s * 0.38f + _t * 0.14f, new Color(starCol.R, starCol.G, starCol.B, (isMajor ? 0.58f : 0.40f) * twinkle * a));
+            }
+            DrawCircle(pos, coreR, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, (isMajor ? 0.84f : 0.64f) * twinkle * a));
+        }
+
+        // 4. 1 occasional delicate golden shooting star strictly inside the upper midnight-sapphire velvet dome
+        const float meteorPeriod = 11.5f;
+        const float meteorFrac = 0.115f;
+        float cycRaw = _t / meteorPeriod;
+        int cycIdx = Math.Abs((int)MathF.Floor(cycRaw));
+        float cycPhase = cycRaw - MathF.Floor(cycRaw);
+        if (cycPhase < meteorFrac)
+        {
+            float u = cycPhase / meteorFrac;
+            float env = MathF.Sin(u * MathF.PI);
+            var (startUv, endUv) = FullWorldMeteorPaths[cycIdx % FullWorldMeteorPaths.Length];
+            float tailU = MathF.Max(0f, u - 0.24f);
+            Vector2 head = new(Mathf.Lerp(startUv.X, endUv.X, u) * w, Mathf.Lerp(startUv.Y, endUv.Y, u) * h);
+            Vector2 tail = new(Mathf.Lerp(startUv.X, endUv.X, tailU) * w, Mathf.Lerp(startUv.Y, endUv.Y, tailU) * h);
+            Vector2 mid = tail.Lerp(head, 0.55f);
+
+            DrawLine(tail, head, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.26f * env * a), 2.2f, true);
+            DrawLine(mid, head, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.68f * env * a), 1.15f, true);
+            DrawCircle(head, 4.4f, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.28f * env * a));
+            DrawStarZeroAlloc(head, 5.2f * env, u * 1.4f, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.78f * env * a));
+        }
+    }
+
+    private void DrawFeatheredRayZeroAlloc(
+        Vector2 tl,
+        Vector2 tr,
+        Vector2 br,
+        Vector2 bl,
+        Color outerCol,
+        Color midCol,
+        Color coreCol,
+        float outerAlpha,
+        float midAlpha,
+        float coreAlpha)
+    {
+        FillQuadZeroAlloc(tl, tr, br, bl, new Color(outerCol.R, outerCol.G, outerCol.B, outerAlpha));
+        FillQuadZeroAlloc(
+            tl.Lerp(tr, 0.20f), tl.Lerp(tr, 0.80f), bl.Lerp(br, 0.78f), bl.Lerp(br, 0.22f),
+            new Color(midCol.R, midCol.G, midCol.B, midAlpha));
+        FillQuadZeroAlloc(
+            tl.Lerp(tr, 0.38f), tl.Lerp(tr, 0.62f), bl.Lerp(br, 0.61f), bl.Lerp(br, 0.39f),
+            new Color(coreCol.R, coreCol.G, coreCol.B, coreAlpha));
+    }
+
+    private void FillQuadZeroAlloc(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Color color)
+    {
+        if (color.A <= 0.002f)
+            return;
+        _quadBuf[0] = p0;
+        _quadBuf[1] = p1;
+        _quadBuf[2] = p2;
+        _quadBuf[3] = p3;
+        DrawColoredPolygon(_quadBuf, color);
+    }
+
+    private void FillOctagonZeroAlloc(Vector2 center, float rx, float ry, float rotRad, Color color)
+    {
+        if (rx < 5.0f || ry < 2.0f || color.A <= 0.002f)
+            return;
+        for (int i = 0; i < 8; i++)
+        {
+            float ang = rotRad + i * (MathF.Tau / 8.0f);
+            _octBuf[i] = new Vector2(center.X + MathF.Cos(ang) * rx, center.Y + MathF.Sin(ang) * ry);
+        }
+        DrawColoredPolygon(_octBuf, color);
+    }
+
+    private void DrawPerspectiveWedgeZeroAlloc(
+        Vector2 center,
+        float rIn,
+        float rOut,
+        float a0,
+        float a1,
+        float yScale,
+        Color color)
+    {
+        if (rOut - rIn < 5.0f || a1 - a0 <= 0.02f || a1 - a0 >= MathF.PI - 0.05f || color.A <= 0.002f)
+            return;
+
+        float c0 = MathF.Cos(a0);
+        float s0 = MathF.Sin(a0);
+        float c1 = MathF.Cos(a1);
+        float s1 = MathF.Sin(a1);
+
+        _quadBuf[0] = new Vector2(center.X + c0 * rIn, center.Y + s0 * rIn * yScale);
+        _quadBuf[1] = new Vector2(center.X + c0 * rOut, center.Y + s0 * rOut * yScale);
+        _quadBuf[2] = new Vector2(center.X + c1 * rOut, center.Y + s1 * rOut * yScale);
+        _quadBuf[3] = new Vector2(center.X + c1 * rIn, center.Y + s1 * rIn * yScale);
+        DrawColoredPolygon(_quadBuf, color);
+    }
+
+    private void DrawPerspectiveDiamondZeroAlloc(Vector2 center, float rx, float ry, Color color)
+    {
+        if (rx < 3.0f || ry < 1.5f || color.A <= 0.002f)
+            return;
+
+        _quadBuf[0] = new Vector2(center.X - rx, center.Y);
+        _quadBuf[1] = new Vector2(center.X, center.Y - ry);
+        _quadBuf[2] = new Vector2(center.X + rx, center.Y);
+        _quadBuf[3] = new Vector2(center.X, center.Y + ry);
+        DrawColoredPolygon(_quadBuf, color);
+    }
+
+    private void DrawFullWorldGoldDustMotes(float w, float h, float a)
+    {
+        // 44 warm golden candle dust motes rising strictly above the combat floor / HP bars (y = 0.58 -> 0.05),
+        // aligned with curved rotunda baseboard (eff_hor ~ 0.555 + 0.28 * dx^2) & softened across the Boss silhouette.
+        const int dustMoteCount = 44;
+        for (int m = 0; m < dustMoteCount; m++)
+        {
+            float seed = m * 1.6180339f;
+            float speed = 0.030f + (m % 5) * 0.0095f;
+            float cyc = (_t * speed + (seed % 1.0f)) % 1.0f;
+            if (cyc < 0f)
+                cyc += 1.0f;
+
+            float yFrac = Mathf.Lerp(0.58f, 0.05f, cyc);
+            float baseU = ((m * 0.381966f + 0.04f) % 0.84f) + 0.08f;
+            float xFrac = Mathf.Clamp(
+                baseU + MathF.Sin(_t * (0.58f + (m % 4) * 0.16f) + seed * 3.4f) * 0.013f,
+                0.06f, 0.94f);
+
+            float lifeFade = MathF.Sin(cyc * MathF.PI);
+            float twinkle = 0.56f + 0.44f * MathF.Sin(_t * (2.2f + (m % 5) * 0.50f) + seed * 5.7f);
+            float dx = xFrac - 0.5f;
+            float effHor = 0.555f + 0.28f * dx * dx;
+            float floorCalm = yFrac > effHor - 0.055f
+                ? 1.0f - 0.58f * Mathf.SmoothStep(effHor - 0.055f, effHor + 0.025f, yFrac)
+                : 1.0f;
+            float bossCalm = (xFrac > 0.51f && xFrac < 0.86f && yFrac > 0.21f && yFrac < 0.60f) ? 0.28f : 1.0f;
+            float actorCalm = floorCalm * bossCalm;
+            float alpha = lifeFade * twinkle * actorCalm * a;
+            if (alpha <= 0.02f)
+                continue;
+
+            Vector2 pos = new(xFrac * w, yFrac * h);
+            float radius = Mathf.Clamp(1.8f + ((m * 17) % 21) * 0.10f, 1.8f, 3.8f);
+            Color moteCol = (m % 5 == 0) ? AmberFlame.Lerp(ChampagneGold, 0.55f) : ((m % 3 == 0) ? CandleIvory : ChampagneGold);
+            float coreAlpha = (0.40f + (m % 3) * 0.06f) * alpha; // peaks cleanly ~ 0.34..0.52
+
+            DrawCircle(pos, radius * 2.05f, new Color(moteCol.R, moteCol.G, moteCol.B, 0.12f * alpha));
+            DrawCircle(pos, radius, new Color(moteCol.R, moteCol.G, moteCol.B, coreAlpha));
+
+            if (m % 4 == 0 && twinkle > 0.72f)
+            {
+                DrawStarZeroAlloc(
+                    pos,
+                    Mathf.Clamp(radius * 1.20f, 2.2f, 4.1f),
+                    _t * 0.42f + seed,
+                    new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.40f * alpha));
+            }
+        }
+    }
+
+    private void DrawStarZeroAlloc(Vector2 center, float radius, float rotation, Color color)
+    {
+        if (radius < 1f || color.A <= 0.004f)
+            return;
+
+        float cosR = MathF.Cos(rotation);
+        float sinR = MathF.Sin(rotation);
+        Vector2 xAxis = new(cosR, sinR);
+        Vector2 yAxis = new(-sinR, cosR);
+        float sw = radius * 0.28f;
+
+        _starQuadBuf[0] = center + xAxis * radius;
+        _starQuadBuf[1] = center + yAxis * sw;
+        _starQuadBuf[2] = center - xAxis * radius;
+        _starQuadBuf[3] = center - yAxis * sw;
+        DrawColoredPolygon(_starQuadBuf, color);
+
+        _starQuadBuf[0] = center + yAxis * radius;
+        _starQuadBuf[1] = center - xAxis * sw;
+        _starQuadBuf[2] = center - yAxis * radius;
+        _starQuadBuf[3] = center + xAxis * sw;
+        DrawColoredPolygon(_starQuadBuf, color);
     }
 
     private void DrawVolumetricStainedGodRays(float w, float h, float a)
@@ -1038,7 +1491,7 @@ public partial class NMaximalistStainedLightLayer : Control
         if (rx < 5.0f || ry < 2.0f)
             return;
 
-        Vector2[] pts = new Vector2[8];
+        Vector2[] pts = _flatOctBuf;
         for (int i = 0; i < 8; i++)
         {
             float ang = rotRad + i * (MathF.Tau / 8.0f);
@@ -1097,12 +1550,46 @@ public partial class NMaximalistStageProps : Control
         new(0.368f, 0.308f),
     ];
 
+    // Full-world Wunderkammer rotunda butterflies (strictly outside Boss silhouette x in [0.52, 0.85], y in [0.22, 0.60],
+    // and cleanly inside centered 16:9 safe band x in [0.083, 0.917]). Native TextureRect = 256x200 -> ~72..84px!
+    private static readonly (Vector2 Uv, float Scale, float Alpha, float Phase, float Speed, float Amp)[] FullWorldButterflySpecs =
+    [
+        (new(0.245f, 0.255f), 0.31f, 0.78f, 0.55f, 0.92f, 13.0f), // near left curio shelves & rose window
+        (new(0.448f, 0.135f), 0.28f, 0.76f, 2.15f, 1.04f, 11.5f), // grazing golden rose-window edge
+        (new(0.585f, 0.095f), 0.30f, 0.82f, 3.70f, 0.86f, 11.0f), // high in midnight starry velvet dome
+        (new(0.842f, 0.185f), 0.33f, 0.80f, 5.05f, 0.96f,  9.5f), // near right iridescent peacock-fan shelf
+    ];
+
+    private static readonly Vector2[] FullWorldPrismGlintUvs =
+    [
+        new(0.115f, 0.145f),
+        new(0.142f, 0.312f),
+        new(0.218f, 0.108f),
+        new(0.296f, 0.258f),
+        new(0.368f, 0.388f),
+        new(0.432f, 0.124f),
+        new(0.498f, 0.274f),
+        new(0.562f, 0.102f),
+        new(0.570f, 0.125f),
+        new(0.694f, 0.186f),
+        new(0.715f, 0.145f),
+        new(0.824f, 0.118f),
+        new(0.888f, 0.264f),
+        new(0.888f, 0.162f),
+    ];
+
     private static readonly Color ChampagneGold = new(1.00f, 0.918f, 0.627f, 1.0f);
     private static readonly Color IvorySpark = new(1.00f, 0.98f, 0.88f, 1.0f);
+    private static readonly Color PrismSapphire = new(0.56f, 0.78f, 1.00f, 1.0f);
+    private static readonly Color PrismEmerald = new(0.48f, 0.95f, 0.78f, 1.0f);
+    private static readonly Color PrismRose = new(1.00f, 0.68f, 0.72f, 1.0f);
+    private static readonly Color PrismAmethyst = new(0.82f, 0.64f, 1.00f, 1.0f);
 
     private readonly List<ButterflyStageEntry> _entries = new();
+    private readonly Vector2[] _starQuadBuf = new Vector2[4];
     private float _t;
     private float _presence;
+    private bool _isFullWorld;
 
     public int PropCount => _entries.Count;
 
@@ -1168,10 +1655,12 @@ public partial class NMaximalistStageProps : Control
         float maxFront,
         float prevW,
         float targetW,
-        float paintProgress)
+        float paintProgress,
+        bool isFullWorld = false)
     {
         _t = t;
         _presence = Mathf.Clamp(layerPresence, 0f, 1f);
+        _isFullWorld = isFullWorld;
         if (Size != hostSize)
             Size = hostSize;
 
@@ -1181,8 +1670,44 @@ public partial class NMaximalistStageProps : Control
             if (!GodotObject.IsInstanceValid(e.Node))
                 continue;
 
+            if (isFullWorld)
+            {
+                var (fwUv, fwScale, fwAlpha, fwPhase, fwSpeed, fwAmp) = FullWorldButterflySpecs[i % FullWorldButterflySpecs.Length];
+                float fwPresence = NMaximalistTheatreStage.EvaluatePropPresence(
+                    fwUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, true);
+                if (fwPresence <= 0.01f)
+                {
+                    e.Node.Visible = false;
+                    continue;
+                }
+
+                e.Node.Visible = true;
+                float fwEaseScale = fwScale * Mathf.Lerp(0.78f, 1.0f, Mathf.SmoothStep(0f, 1f, fwPresence));
+                Vector2 fwPiv = e.Node.PivotOffset;
+                Vector2 fwBasePos = new(fwUv.X * hostSize.X - fwPiv.X, fwUv.Y * hostSize.Y - fwPiv.Y);
+
+                // Lively figure-8 wing-flutter & subtle gold-prism scale pulse strictly outside the Boss body
+                float fwAng = t * fwSpeed + fwPhase;
+                float fwFigX = MathF.Sin(fwAng) * fwAmp * 1.28f;
+                float fwFigY = MathF.Sin(fwAng * 2.0f) * fwAmp * 0.52f;
+                float fwVx = MathF.Cos(fwAng);
+                e.Node.FlipH = fwVx < 0f;
+
+                float fwWingFlap = 0.72f + 0.28f * MathF.Sin(t * 9.4f + fwPhase * 2.3f);
+                float fwPrismPulse = 0.96f + 0.055f * MathF.Sin(t * 2.75f + fwPhase * 1.5f);
+                float fwShimmer = 0.5f + 0.5f * MathF.Sin(t * 3.4f + fwPhase);
+                e.Node.Position = fwBasePos + new Vector2(fwFigX, fwFigY);
+                e.Node.Rotation = MathF.Cos(fwAng * 2.0f) * 0.14f * (fwVx < 0f ? -1f : 1f);
+                e.Node.Scale = new Vector2(
+                    fwEaseScale * fwPrismPulse * (0.93f + 0.07f * fwWingFlap),
+                    fwEaseScale * fwPrismPulse * fwWingFlap);
+                float alphaOut = Mathf.Clamp(fwAlpha * (0.93f + 0.07f * fwShimmer), 0.72f, 0.84f) * fwPresence;
+                e.Node.Modulate = new Color(1.00f, 0.94f + 0.04f * fwShimmer, 0.80f + 0.12f * fwShimmer, alphaOut);
+                continue;
+            }
+
             float presence = NMaximalistTheatreStage.EvaluatePropPresence(
-                e.BaseUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress);
+                e.BaseUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, isFullWorld);
             if (presence <= 0.01f)
             {
                 e.Node.Visible = false;
@@ -1219,6 +1744,39 @@ public partial class NMaximalistStageProps : Control
         if (a <= 0.01f || Size.X < 100f || Size.Y < 100f)
             return;
 
+        if (_isFullWorld)
+        {
+            // Evenly distributed subtle translucent prism glints across open full-bleed world (zero allocs!)
+            for (int i = 0; i < FullWorldPrismGlintUvs.Length; i++)
+            {
+                Vector2 uv = FullWorldPrismGlintUvs[i];
+                float phase = i * 1.73f;
+                float twinkle = 0.5f + 0.5f * MathF.Sin(_t * (1.85f + (i % 4) * 0.42f) + phase);
+                float sparkEnv = twinkle * twinkle;
+                if (sparkEnv <= 0.10f)
+                    continue;
+
+                Vector2 pos = new(
+                    uv.X * Size.X + MathF.Sin(_t * 0.65f + phase) * 8.0f,
+                    uv.Y * Size.Y + MathF.Cos(_t * 0.78f + phase * 1.3f) * 6.5f);
+                float radius = (3.2f + (i % 3) * 1.35f) * (0.65f + 0.35f * sparkEnv);
+                Color prismCol = (i % 6) switch
+                {
+                    0 => ChampagneGold,
+                    1 => PrismSapphire,
+                    2 => PrismRose,
+                    3 => PrismEmerald,
+                    4 => PrismAmethyst,
+                    _ => IvorySpark,
+                };
+
+                DrawCircle(pos, radius * 2.6f, new Color(prismCol.R, prismCol.G, prismCol.B, 0.065f * sparkEnv * a));
+                DrawStarZeroAlloc(pos, radius, _t * 0.32f + phase, new Color(prismCol.R, prismCol.G, prismCol.B, 0.28f * sparkEnv * a));
+                DrawCircle(pos, radius * 0.36f, new Color(IvorySpark.R, IvorySpark.G, IvorySpark.B, 0.34f * sparkEnv * a));
+            }
+            return;
+        }
+
         // Subtle tiny floating gold-leaf filigree glint sparkles near sunlit upper Gothic arch contours
         for (int i = 0; i < GlintSparkleUvs.Length; i++)
         {
@@ -1241,5 +1799,29 @@ public partial class NMaximalistStageProps : Control
                 _t * 0.38f + phase,
                 new Color(col.R, col.G, col.B, 0.32f * sparkEnv * a));
         }
+    }
+
+    private void DrawStarZeroAlloc(Vector2 center, float radius, float rotation, Color color)
+    {
+        if (radius < 1f || color.A <= 0.004f)
+            return;
+
+        float cosR = MathF.Cos(rotation);
+        float sinR = MathF.Sin(rotation);
+        Vector2 xAxis = new(cosR, sinR);
+        Vector2 yAxis = new(-sinR, cosR);
+        float sw = radius * 0.28f;
+
+        _starQuadBuf[0] = center + xAxis * radius;
+        _starQuadBuf[1] = center + yAxis * sw;
+        _starQuadBuf[2] = center - xAxis * radius;
+        _starQuadBuf[3] = center - yAxis * sw;
+        DrawColoredPolygon(_starQuadBuf, color);
+
+        _starQuadBuf[0] = center + yAxis * radius;
+        _starQuadBuf[1] = center - xAxis * sw;
+        _starQuadBuf[2] = center - yAxis * radius;
+        _starQuadBuf[3] = center + xAxis * sw;
+        DrawColoredPolygon(_starQuadBuf, color);
     }
 }

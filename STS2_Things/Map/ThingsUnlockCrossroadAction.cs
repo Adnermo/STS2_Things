@@ -10,7 +10,9 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Events;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Runs;
@@ -18,7 +20,7 @@ using STS2_Things.Modifiers;
 
 namespace STS2_Things.Map;
 
-public enum CrossroadPurchaseResult { Purchased, AlreadyOpen, Stale, NotAtRoad, InsufficientGold }
+public enum CrossroadPurchaseResult { Purchased, AlreadyOpen, Stale, NotAtRoad, InsufficientGold, DisabledInMultiplayerShop }
 
 public static class Crossroads
 {
@@ -156,6 +158,19 @@ public static class Crossroads
         return false;
     }
 
+    /// <summary>
+    /// Rejects crossroad purchases in multiplayer while inside a merchant room (<see cref="MerchantRoom"/>,
+    /// including Blitz shops, or <see cref="FakeMerchant"/> event rooms) because native merchant purchases
+    /// spend gold immediately on a separate unordered channel from <c>ActionQueueSynchronizer</c>.
+    /// </summary>
+    public static bool IsPurchaseBlockedInCurrentRoom(IRunState? run) =>
+        run is { Players.Count: > 1 } && IsMerchantRoom(run.CurrentRoom);
+
+    public static bool CanPurchase(IRunState? run) => !IsPurchaseBlockedInCurrentRoom(run);
+
+    private static bool IsMerchantRoom(AbstractRoom? room) =>
+        room is MerchantRoom or EventRoom { CanonicalEvent: FakeMerchant };
+
     public static async Task<CrossroadPurchaseResult> Purchase(Player payer, int act, ulong fingerprint, MapCoord from, MapCoord to, int quotedPrice)
     {
         if (payer.RunState is not RunState run || !run.Players.Contains(payer)) return CrossroadPurchaseResult.Stale;
@@ -168,6 +183,7 @@ public static class Crossroads
         var road = plan?.Roads.FirstOrDefault(r => r.Touches(from) && r.Other(from) == to);
         if (road == null) return CrossroadPurchaseResult.Stale;
         if (road.IsOpen) return CrossroadPurchaseResult.AlreadyOpen;
+        if (IsPurchaseBlockedInCurrentRoom(run)) return CrossroadPurchaseResult.DisabledInMultiplayerShop;
         if (run.Map.GetPoint(from) is not { } source || run.Map.GetPoint(to) is not { } destination ||
             source.Children.Contains(destination) || destination.Children.Contains(source)) return CrossroadPurchaseResult.Stale;
         if (run.Players.Any(member => member.Gold < price)) return CrossroadPurchaseResult.InsufficientGold;

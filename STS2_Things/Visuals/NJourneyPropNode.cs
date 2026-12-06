@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.TestSupport;
+using STS2_Things.Config;
 using STS2_Things.Features.JourneyProps;
 
 namespace STS2_Things.Visuals;
@@ -29,6 +30,7 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
     private const float RoomPlateHeight = 1296.0f;
 
     private const string PropLightingShaderPath = "res://shaders/backgrounds/journey_prop_lighting.gdshader";
+    private const string PropLightingLowPerfShaderPath = "res://shaders/backgrounds/journey_prop_lighting_lowperf.gdshader";
     private const string ActorShadowShaderPath = "res://shaders/backgrounds/journey_actor_shadow.gdshader";
 
     private static readonly StringName ParamLightMode = "light_mode";
@@ -104,8 +106,11 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
 #endif
 
     private static Shader? _sharedPropLightShader;
+    private static Shader? _sharedPropLightLowPerfShader;
     private static Shader? _sharedActorShadowShader;
     private static GradientTexture2D? _sharedFallbackShadowTexture;
+
+    private bool _subscribedPerfProfile;
 
     private ThingsPropInstance? _prop;
     private ThingsJourneyPropSpec? _spec;
@@ -226,13 +231,15 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
                 _propLightMat.SetShaderParameter(ParamLightMode, 0);
             }
 
-            if (state.WindowMask != null && !ReferenceEquals(_boundWindowMask, state.WindowMask))
+            if (state.WindowMask != null && GodotObject.IsInstanceValid(state.WindowMask) &&
+                (!GodotObject.IsInstanceValid(_boundWindowMask) || !ReferenceEquals(_boundWindowMask, state.WindowMask)))
             {
                 _boundWindowMask = state.WindowMask;
                 _propLightMat.SetShaderParameter(ParamWindowMask, state.WindowMask);
             }
 
-            if (state.StainedGlassLight != null && !ReferenceEquals(_boundStainedGlassLight, state.StainedGlassLight))
+            if (state.StainedGlassLight != null && GodotObject.IsInstanceValid(state.StainedGlassLight) &&
+                (!GodotObject.IsInstanceValid(_boundStainedGlassLight) || !ReferenceEquals(_boundStainedGlassLight, state.StainedGlassLight)))
             {
                 _boundStainedGlassLight = state.StainedGlassLight;
                 _propLightMat.SetShaderParameter(ParamStainedGlassLight, state.StainedGlassLight);
@@ -284,7 +291,8 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
                 _propLightMat.SetShaderParameter(ParamLightMode, 1);
             }
 
-            if (state.WindowMask != null && !ReferenceEquals(_boundWindowMask, state.WindowMask))
+            if (state.WindowMask != null && GodotObject.IsInstanceValid(state.WindowMask) &&
+                (!GodotObject.IsInstanceValid(_boundWindowMask) || !ReferenceEquals(_boundWindowMask, state.WindowMask)))
             {
                 _boundWindowMask = state.WindowMask;
                 _propLightMat.SetShaderParameter(ParamWindowMask, state.WindowMask);
@@ -299,9 +307,9 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             _propLightMat.SetShaderParameter(ParamRuinedVista, state.IsRuined ? 1.0f : 0.0f);
             _propLightMat.SetShaderParameter(ParamForestTheme, state.ForestTheme);
             _propLightMat.SetShaderParameter(ParamEmeraldForestTheme, state.EmeraldForestTheme);
-            if (state.ForestCanopyTex != null)
+            if (state.ForestCanopyTex != null && GodotObject.IsInstanceValid(state.ForestCanopyTex))
                 _propLightMat.SetShaderParameter(ParamForestCanopyTex, state.ForestCanopyTex);
-            if (state.StoneArchTex != null)
+            if (state.StoneArchTex != null && GodotObject.IsInstanceValid(state.StoneArchTex))
                 _propLightMat.SetShaderParameter(ParamStoneArchTex, state.StoneArchTex);
             _propLightMat.SetShaderParameter(ParamSconceY, state.SconceY);
             _propLightMat.SetShaderParameter(ParamSconceGlowStrength, state.SconceGlowStrength);
@@ -353,7 +361,8 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
                 _propLightMat.SetShaderParameter(ParamSconceXsB, new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
             }
 
-            if (state.WindowMask != null && !ReferenceEquals(_boundWindowMask, state.WindowMask))
+            if (state.WindowMask != null && GodotObject.IsInstanceValid(state.WindowMask) &&
+                (!GodotObject.IsInstanceValid(_boundWindowMask) || !ReferenceEquals(_boundWindowMask, state.WindowMask)))
             {
                 _boundWindowMask = state.WindowMask;
                 _propLightMat.SetShaderParameter(ParamWindowMask, state.WindowMask);
@@ -570,6 +579,11 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
 
     public override void _ExitTree()
     {
+        if (_subscribedPerfProfile)
+        {
+            _subscribedPerfProfile = false;
+            ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+        }
         _recoilTween?.Kill();
         _flashTween?.Kill();
         _barFadeTween?.Kill();
@@ -600,8 +614,18 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
         }
         else
         {
-            _sharedActorShadowShader ??= ResourceLoader.Load<Shader>(ActorShadowShaderPath, null, ResourceLoader.CacheMode.Reuse);
-            if (_sharedActorShadowShader != null)
+            if (_sharedActorShadowShader == null || !GodotObject.IsInstanceValid(_sharedActorShadowShader))
+            {
+                Shader? loadedShadowShader = ResourceLoader.Exists(ActorShadowShaderPath)
+                    ? ResourceLoader.Load<Shader>(ActorShadowShaderPath, null, ResourceLoader.CacheMode.Reuse)
+                    : null;
+                if (loadedShadowShader != null && !GodotObject.IsInstanceValid(loadedShadowShader))
+                    loadedShadowShader = ResourceLoader.Load<Shader>(ActorShadowShaderPath, null, ResourceLoader.CacheMode.Ignore);
+                _sharedActorShadowShader = loadedShadowShader != null && GodotObject.IsInstanceValid(loadedShadowShader)
+                    ? loadedShadowShader
+                    : null;
+            }
+            if (_sharedActorShadowShader != null && GodotObject.IsInstanceValid(_sharedActorShadowShader))
             {
                 float shadowW = MathF.Max(148f, renderedW * (_spec?.ShadowWidthRatio ?? 0.9f) * 2.35f);
                 float shadowH = Math.Clamp(renderedW * 0.62f, 76f, 152f);
@@ -642,8 +666,21 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             }
         }
 
-        _sharedPropLightShader ??= ResourceLoader.Load<Shader>(PropLightingShaderPath, null, ResourceLoader.CacheMode.Reuse);
-        if (_sharedPropLightShader != null)
+        Shader? activePropShader = null;
+        if (ThingsPerfProfile.IsLowPerfEnabled && ResourceLoader.Exists(PropLightingLowPerfShaderPath))
+        {
+            if (_sharedPropLightLowPerfShader == null || !GodotObject.IsInstanceValid(_sharedPropLightLowPerfShader))
+                _sharedPropLightLowPerfShader = ResourceLoader.Load<Shader>(PropLightingLowPerfShaderPath, null, ResourceLoader.CacheMode.Reuse);
+            activePropShader = _sharedPropLightLowPerfShader;
+        }
+        if (activePropShader == null || !GodotObject.IsInstanceValid(activePropShader))
+        {
+            if (_sharedPropLightShader == null || !GodotObject.IsInstanceValid(_sharedPropLightShader))
+                _sharedPropLightShader = ResourceLoader.Load<Shader>(PropLightingShaderPath, null, ResourceLoader.CacheMode.Reuse);
+            activePropShader = _sharedPropLightShader;
+        }
+
+        if (activePropShader != null && GodotObject.IsInstanceValid(activePropShader))
         {
             float uMin = (Position.X - renderedW * 0.5f + RoomPlateWidth * 0.5f) / RoomPlateWidth;
             float vMin = (Position.Y - renderedH + RoomPlateHeight * 0.5f) / RoomPlateHeight;
@@ -651,12 +688,18 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             float vH = renderedH / RoomPlateHeight;
             Color flash = _spec?.FlashTint ?? new Color(1.0f, 0.95f, 0.85f);
 
-            _propLightMat = new ShaderMaterial { Shader = _sharedPropLightShader };
+            _propLightMat = new ShaderMaterial { Shader = activePropShader };
             _propLightMat.SetShaderParameter(ParamPropUvRect, new Vector4(uMin, vMin, uW, vH));
             _propLightMat.SetShaderParameter(ParamFlipX, _flipX ? 1.0f : 0.0f);
             _propLightMat.SetShaderParameter(ParamHitFlash, 0.0f);
             _propLightMat.SetShaderParameter(ParamHitFlashColor, new Vector3(flash.R, flash.G, flash.B));
             _propLightMat.SetShaderParameter(ParamTargetHighlight, 0.0f);
+
+            if (!_subscribedPerfProfile)
+            {
+                _subscribedPerfProfile = true;
+                ThingsPerfProfile.Changed += OnPerfProfileChanged;
+            }
         }
 
         _propSprite = new Sprite2D
@@ -671,6 +714,18 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             Material = _propLightMat,
         };
         AddChild(_propSprite);
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_propLightMat, PropLightingShaderPath, PropLightingLowPerfShaderPath))
+        {
+            _boundLightMode = -1;
+            _boundWindowMask = null;
+            _boundStainedGlassLight = null;
+        }
     }
 
     private void MountDetachedCreatureProxy(ThingsPropInstance propInstance, float renderedW, float renderedH)

@@ -53,7 +53,8 @@ void fragment() {
 	}
 
 	// Wet specular shimmer slowly gliding across painted ink droplets
-	float shimmer = exp(-pow(fract(uv.y * 1.6 - t * 0.30 + uv.x * 0.4) - 0.5, 2.0) / 0.018);
+	float shimmer_d = fract(uv.y * 1.6 - t * 0.30 + uv.x * 0.4) - 0.5;
+	float shimmer = exp(-(shimmer_d * shimmer_d) / 0.018);
 	vec3 splat_col = splat.rgb + vec3(0.09, 0.24, 0.28) * shimmer * splat.a * 0.42;
 	// During persistent Turn-5 ambience (curtain_strength == 0), gently keep the upper-center
 	// intent band and lower-right End Turn button crisp while framing the viewport corners!
@@ -77,7 +78,8 @@ void fragment() {
 
 		// Moving high-pressure spray band following sweep_progress from left to right
 		float band_dist = uv.x - sweep_progress;
-		float leading_jet = exp(-pow(band_dist / 0.14, 2.0));
+		float jet_d = band_dist / 0.14;
+		float leading_jet = exp(-(jet_d * jet_d));
 		float trailing_curtain = (1.0 - smoothstep(-0.04, 0.08, band_dist)) * smoothstep(-0.68, -0.08, band_dist);
 
 		// Bottom hand/deck-zone dark ink wash wave (y = 0.72..1.0)
@@ -94,7 +96,8 @@ void fragment() {
 			0.88
 		);
 
-		float foam_streak = exp(-pow((swirl - 0.64) / 0.075, 2.0));
+		float streak_d = (swirl - 0.64) / 0.075;
+		float foam_streak = exp(-(streak_d * streak_d));
 		curtain_col = mix(vec3(0.025, 0.022, 0.055), vec3(0.11, 0.10, 0.23), swirl);
 		curtain_col = mix(curtain_col, vec3(0.28, 0.72, 0.78), clamp(leading_jet * 0.65 + foam_streak * 0.45, 0.0, 1.0));
 	}
@@ -108,7 +111,8 @@ void fragment() {
 		float diag = (uv.x * 0.62 + uv.y * 0.38) + 0.045 * sin(uv.y * 14.0 - uv.x * 8.0 + t * 5.0);
 		float front = mix(-0.18, 1.32, wash_progress);
 		float remain = smoothstep(front - 0.07, front + 0.045, diag);
-		float foam = exp(-pow((diag - front) / 0.05, 2.0));
+		float foam_d = (diag - front) / 0.05;
+		float foam = exp(-(foam_d * foam_d));
 		out_col = mix(out_col, vec3(0.68, 0.97, 0.95), clamp(foam * 0.95, 0.0, 1.0));
 		out_a *= clamp(remain + foam * 0.80, 0.0, 1.0);
 	}

@@ -40,7 +40,23 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         MeltSpark = 1,
         AshFeedback = 2,
         FrostWind = 3,
+        EclipseUnbinding = 4,
     }
+
+    private readonly record struct UnbindingMoteSeed(
+        bool IsSun,
+        float Delay,
+        float Lifetime,
+        float SpawnPathFrac,
+        float SpawnOffsetY,
+        float DriftX,
+        float RiseY,
+        float SwayAmp,
+        float SwayFreq,
+        float Phase,
+        float Size,
+        float TwinkleFreq,
+        float TintMix);
 
     private readonly record struct BeamPalette(
         Color Outer,
@@ -56,11 +72,17 @@ public partial class NSunAndMoonCelestialVfx : Node2D
     private const float AshFeedbackDuration = 0.72f;
     private const float AshAbsorbProgress = 0.78f;
     private const float FrostWindDuration = 0.42f;
+    private const float EclipseUnbindingDuration = 3.0f;
 
     private const int MeltTailSamples = 12;
     private const int AshTrailSamples = 14;
     private const int FrostRibbonSamples = 14;
+    private const int UnbindingRibbonSamples = 16;
+    private const int UnbindingMoteCount = 28;
+    private const int UnbindingOverlayZIndex = -4;
     private const float TargetChestOffsetY = -88f;
+
+    private static readonly UnbindingMoteSeed[] s_unbindingMotes = BuildUnbindingMoteSeeds();
 
     private static readonly BeamPalette[] s_beamPalettes =
     [
@@ -118,8 +140,6 @@ public partial class NSunAndMoonCelestialVfx : Node2D
     private static CanvasItemMaterial? s_sharedAdditiveMaterial;
 
     // Pre-allocated scratch buffers so _Draw() causes zero heap allocations per frame.
-    private readonly Vector2[] _quadPts = new Vector2[4];
-    private readonly Color[] _quadCols = new Color[4];
     private readonly Vector2[] _triPts = new Vector2[3];
     private readonly Color[] _triCols = new Color[3];
     private readonly Vector2[] _curvePts = new Vector2[16];
@@ -139,6 +159,8 @@ public partial class NSunAndMoonCelestialVfx : Node2D
     private Action? _onImpact;
     private CardModel? _trackedCard;
     private bool _trackBurnHole;
+    private NSunAndMoonBossBackground? _trackedBackground;
+    private Vector2 _splitOriginLocal;
 
     /// <summary>
     /// Spawns a multi-layer tapered celestial beam from <paramref name="originGlobal"/> to
@@ -455,6 +477,113 @@ public partial class NSunAndMoonCelestialVfx : Node2D
     }
 
     /// <summary>
+    /// Spawns the additive Eclipse unbinding finale overlay VFX ("日月解离 · 归序黎明"), tracking
+    /// <see cref="NSunAndMoonBossBackground.GetMoonCenterGlobalPosition"/> and
+    /// <see cref="NSunAndMoonBossBackground.GetSunCenterGlobalPosition"/> each frame while alive.
+    /// </summary>
+    public static void SpawnEclipseUnbindingFinale(NSunAndMoonBossBackground bg, float durationSec = 3.0f)
+    {
+        if (TestMode.IsOn || bg == null || !GodotObject.IsInstanceValid(bg) || !bg.IsInsideTree())
+            return;
+
+        Control? container = ResolveLiveContainer();
+        if (container == null)
+            return;
+
+        Vector2 moonGlobal = bg.GetMoonCenterGlobalPosition();
+        Vector2 sunGlobal = bg.GetSunCenterGlobalPosition();
+        if (!IsFinite(moonGlobal) || !IsFinite(sunGlobal))
+            return;
+
+        Vector2 splitOriginGlobal = (moonGlobal + sunGlobal) * 0.5f;
+        Vector2 moonLocal = ToLocalInContainer(container, moonGlobal);
+        Vector2 sunLocal = ToLocalInContainer(container, sunGlobal);
+        Vector2 splitOriginLocal = ToLocalInContainer(container, splitOriginGlobal);
+        if (!IsFinite(moonLocal) || !IsFinite(sunLocal) || !IsFinite(splitOriginLocal))
+            return;
+
+        var vfx = CreateNode(
+            EffectKind.EclipseUnbinding,
+            moonLocal,
+            sunLocal,
+            MathF.Max(0.4f, durationSec),
+            deterministic: false,
+            initialProgress: 0f);
+        vfx.ZIndex = UnbindingOverlayZIndex;
+        vfx._trackedBackground = bg;
+        vfx._splitOriginLocal = splitOriginLocal;
+        container.AddChildSafely(vfx);
+        vfx.QueueRedraw();
+    }
+
+    /// <summary>
+    /// Mounts a non-expiring deterministic preview of the Eclipse unbinding finale overlay inside
+    /// <paramref name="parent"/> for static and GIF frame loops.
+    /// </summary>
+    public static NSunAndMoonCelestialVfx CreateDeterministicUnbindingPreview(
+        Control parent,
+        Vector2 splitOriginGlobal,
+        Vector2 moonGlobal,
+        Vector2 sunGlobal,
+        float progress01)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+
+        Vector2 safeSplit = IsFinite(splitOriginGlobal) ? splitOriginGlobal : Vector2.Zero;
+        Vector2 safeMoon = IsFinite(moonGlobal) ? moonGlobal : safeSplit;
+        Vector2 safeSun = IsFinite(sunGlobal) ? sunGlobal : safeSplit;
+
+        Vector2 splitLocal = ToLocalInContainer(parent, safeSplit);
+        Vector2 moonLocal = ToLocalInContainer(parent, safeMoon);
+        Vector2 sunLocal = ToLocalInContainer(parent, safeSun);
+
+        var vfx = CreateNode(
+            EffectKind.EclipseUnbinding,
+            moonLocal,
+            sunLocal,
+            EclipseUnbindingDuration,
+            deterministic: true,
+            initialProgress: progress01);
+        vfx.ZIndex = UnbindingOverlayZIndex;
+        vfx._splitOriginLocal = splitLocal;
+        parent.AddChild(vfx);
+        vfx.QueueRedraw();
+        return vfx;
+    }
+
+    /// <summary>
+    /// Updates separating Moon/Sun global coordinates and normalized progress (<c>0..1</c>)
+    /// on a deterministic Eclipse unbinding preview node without auto-freeing.
+    /// </summary>
+    public void UpdateDeterministicUnbinding(Vector2 moonGlobal, Vector2 sunGlobal, float progress01)
+    {
+        _deterministic = true;
+        _progress = Mathf.Clamp(progress01, 0f, 1f);
+        _elapsed = _progress * _duration;
+
+        if (IsFinite(moonGlobal) && IsFinite(sunGlobal))
+        {
+            if (GetParent() is Control parent && GodotObject.IsInstanceValid(parent))
+            {
+                Vector2 moonLocal = ToLocalInContainer(parent, moonGlobal);
+                Vector2 sunLocal = ToLocalInContainer(parent, sunGlobal);
+                if (IsFinite(moonLocal) && IsFinite(sunLocal))
+                {
+                    _originLocal = moonLocal;
+                    _targetLocal = sunLocal;
+                }
+            }
+            else
+            {
+                _originLocal = moonGlobal;
+                _targetLocal = sunGlobal;
+            }
+        }
+
+        QueueRedraw();
+    }
+
+    /// <summary>
     /// Jumps the effect directly to <paramref name="normalizedProgress"/> (<c>0..1</c>) and redraws.
     /// Switches the node into deterministic mode so it never auto-frees.
     /// </summary>
@@ -521,6 +650,9 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             case EffectKind.FrostWind:
                 DrawFrostWind(_progress);
                 break;
+            case EffectKind.EclipseUnbinding:
+                DrawEclipseUnbinding(_progress);
+                break;
         }
     }
 
@@ -581,6 +713,30 @@ public partial class NSunAndMoonCelestialVfx : Node2D
 
     private void UpdateLiveTrackedTarget()
     {
+        if (_kind == EffectKind.EclipseUnbinding)
+        {
+            if (_trackedBackground != null &&
+                GodotObject.IsInstanceValid(_trackedBackground) &&
+                _trackedBackground.IsInsideTree() &&
+                GetParent() is Control host &&
+                GodotObject.IsInstanceValid(host))
+            {
+                Vector2 moonGlobal = _trackedBackground.GetMoonCenterGlobalPosition();
+                Vector2 sunGlobal = _trackedBackground.GetSunCenterGlobalPosition();
+                if (IsFinite(moonGlobal) && IsFinite(sunGlobal))
+                {
+                    Vector2 moonLocal = ToLocalInContainer(host, moonGlobal);
+                    Vector2 sunLocal = ToLocalInContainer(host, sunGlobal);
+                    if (IsFinite(moonLocal) && IsFinite(sunLocal))
+                    {
+                        _originLocal = moonLocal;
+                        _targetLocal = sunLocal;
+                    }
+                }
+            }
+            return;
+        }
+
         if (_trackedCard == null || _impactFired || GetParent() is not Control parent || !GodotObject.IsInstanceValid(parent))
             return;
 
@@ -1219,6 +1375,409 @@ public partial class NSunAndMoonCelestialVfx : Node2D
     }
 
     // =========================================================================
+    // 5. Eclipse Unbinding Finale Overlay ("日月解离 · 归序黎明")
+    // =========================================================================
+
+    private void DrawEclipseUnbinding(float p)
+    {
+        Vector2 moonPos = _originLocal;
+        Vector2 sunPos = _targetLocal;
+        Vector2 midPos = (moonPos + sunPos) * 0.5f;
+        Vector2 spanVec = sunPos - moonPos;
+        float distSq = spanVec.LengthSquared();
+        float dist = distSq > 0.0001f ? MathF.Sqrt(distSq) : 0f;
+
+        Color pearlCore = new(1.00f, 0.99f, 0.95f, 1f);
+        Color pearlMid = new(0.99f, 0.95f, 0.86f, 1f);
+        Color solarOuter = new(0.96f, 0.70f, 0.24f, 1f);
+        Color solarMid = new(1.00f, 0.87f, 0.52f, 1f);
+        Color lunarOuter = new(0.42f, 0.68f, 0.96f, 1f);
+        Color lunarMid = new(0.78f, 0.90f, 1.00f, 1f);
+
+        // 1) Intertwined Dual Optical Tear Ribbons (p ∈ [0.00, 0.42], snapping gently around p ≈ 0.34)
+        if (p <= 0.42f && dist >= 8f)
+        {
+            float u = Mathf.Clamp(p / 0.42f, 0f, 1f);
+            Vector2 perp = new(-spanVec.Y / dist, spanVec.X / dist);
+            float scale = Mathf.Clamp(dist / 640f, 0.25f, 1.35f);
+            float riseEnv = SmoothStep(0.00f, 0.06f, p);
+            float fadeEnv = 1f - SmoothStep(0.28f, 0.42f, p);
+            float ribbonEnv = riseEnv * fadeEnv;
+            float stretchThin = Mathf.Lerp(1.22f, 0.28f, EaseOutCubic(u));
+            float neckStrength = SmoothStep(0.18f, 0.34f, p) * 0.62f;
+            float gapHalf = p >= 0.30f ? SmoothStep(0.30f, 0.42f, p) * 0.44f : 0f;
+
+            if (ribbonEnv > 0.004f)
+            {
+                // Strand 0: pearl-ivory core filament; Strand 1: warm solar gold; Strand 2: cool lunar silver
+                for (int strand = 0; strand < 3; strand++)
+                {
+                    float waveAmp;
+                    float waveFreq;
+                    float wavePhase;
+                    float outerW;
+                    float coreW;
+                    float strandAlpha;
+                    Color leftOuter;
+                    Color rightOuter;
+                    Color leftCore;
+                    Color rightCore;
+
+                    if (strand == 0)
+                    {
+                        waveAmp = 9.5f * scale * (1f - 0.45f * u);
+                        waveFreq = 1.10f;
+                        wavePhase = p * 5.2f;
+                        outerW = 10.5f * stretchThin;
+                        coreW = 2.8f * stretchThin;
+                        strandAlpha = ribbonEnv * 0.96f;
+                        leftOuter = lunarMid.Lerp(pearlMid, 0.55f);
+                        rightOuter = solarMid.Lerp(pearlMid, 0.55f);
+                        leftCore = pearlCore;
+                        rightCore = pearlCore;
+                    }
+                    else if (strand == 1)
+                    {
+                        waveAmp = 23.0f * scale * (1f - 0.35f * u);
+                        waveFreq = 1.65f;
+                        wavePhase = -p * 7.0f + 0.35f;
+                        outerW = 12.0f * stretchThin;
+                        coreW = 2.4f * stretchThin;
+                        strandAlpha = ribbonEnv * 0.84f;
+                        leftOuter = solarOuter.Lerp(pearlMid, 0.25f);
+                        rightOuter = solarOuter;
+                        leftCore = solarMid;
+                        rightCore = pearlCore;
+                    }
+                    else
+                    {
+                        waveAmp = 23.0f * scale * (1f - 0.35f * u);
+                        waveFreq = 1.65f;
+                        wavePhase = -p * 7.0f + 0.35f + MathF.PI;
+                        outerW = 12.0f * stretchThin;
+                        coreW = 2.4f * stretchThin;
+                        strandAlpha = ribbonEnv * 0.84f;
+                        leftOuter = lunarOuter;
+                        rightOuter = lunarOuter.Lerp(pearlMid, 0.25f);
+                        leftCore = pearlCore;
+                        rightCore = lunarMid;
+                    }
+
+                    if (gapHalf <= 0.002f)
+                    {
+                        DrawUnbindingRibbonSpan(
+                            moonPos, sunPos, perp,
+                            0.0f, 1.0f,
+                            waveAmp, waveFreq, wavePhase,
+                            outerW, coreW, strandAlpha, neckStrength,
+                            leftOuter, rightOuter, leftCore, rightCore,
+                            0f);
+                    }
+                    else
+                    {
+                        float leftEnd = 0.5f - gapHalf;
+                        float rightStart = 0.5f + gapHalf;
+                        if (leftEnd > 0.08f)
+                        {
+                            DrawUnbindingRibbonSpan(
+                                moonPos, sunPos, perp,
+                                0.0f, leftEnd,
+                                waveAmp, waveFreq, wavePhase,
+                                outerW, coreW, strandAlpha, neckStrength,
+                                leftOuter, rightOuter, leftCore, rightCore,
+                                gapHalf);
+                        }
+                        if (rightStart < 0.92f)
+                        {
+                            DrawUnbindingRibbonSpan(
+                                moonPos, sunPos, perp,
+                                rightStart, 1.0f,
+                                waveAmp, waveFreq, wavePhase,
+                                outerW, coreW, strandAlpha, neckStrength,
+                                leftOuter, rightOuter, leftCore, rightCore,
+                                gapHalf);
+                        }
+                    }
+
+                    // Delicate diamond glints peeling off the snapping filament tips around p ≈ 0.34
+                    if (p >= 0.29f)
+                    {
+                        float snapU = Mathf.Clamp((p - 0.29f) / 0.13f, 0f, 1f);
+                        float snapEnv = SmoothStep(0f, 0.24f, snapU) * (1f - SmoothStep(0.45f, 1f, snapU));
+                        if (snapEnv > 0.01f)
+                        {
+                            float leftTipS = MathF.Max(0.14f, 0.5f - gapHalf);
+                            float rightTipS = MathF.Min(0.86f, 0.5f + gapHalf);
+                            float tipRise = -snapU * (16f + strand * 7f);
+                            float tipR = (5.4f - strand * 0.7f) * (0.75f + 0.40f * snapEnv);
+
+                            Vector2 lTip = moonPos.Lerp(sunPos, leftTipS)
+                                + perp * (MathF.Sin(leftTipS * MathF.Tau * waveFreq + wavePhase) * waveAmp * MathF.Sin(leftTipS * MathF.PI))
+                                + new Vector2(-snapU * (10f + strand * 5f), tipRise);
+                            Vector2 rTip = moonPos.Lerp(sunPos, rightTipS)
+                                + perp * (MathF.Sin(rightTipS * MathF.Tau * waveFreq + wavePhase) * waveAmp * MathF.Sin(rightTipS * MathF.PI))
+                                + new Vector2(snapU * (10f + strand * 5f), tipRise);
+
+                            DrawDiamondNeedle(lTip, Vector2.Right, tipR * 2.2f, tipR * 0.26f, WithAlpha(lunarMid, 0.78f * snapEnv));
+                            DrawDiamondNeedle(lTip, Vector2.Down, tipR * 1.9f, tipR * 0.24f, WithAlpha(lunarMid, 0.72f * snapEnv));
+                            DrawDiamondNeedle(lTip, Vector2.Right, tipR * 0.75f, tipR * 0.62f, WithAlpha(pearlCore, 0.96f * snapEnv));
+
+                            DrawDiamondNeedle(rTip, Vector2.Right, tipR * 2.2f, tipR * 0.26f, WithAlpha(solarMid, 0.78f * snapEnv));
+                            DrawDiamondNeedle(rTip, Vector2.Down, tipR * 1.9f, tipR * 0.24f, WithAlpha(solarMid, 0.72f * snapEnv));
+                            DrawDiamondNeedle(rTip, Vector2.Right, tipR * 0.75f, tipR * 0.62f, WithAlpha(pearlCore, 0.96f * snapEnv));
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2) Center Astronomical 4-Point Diffraction Star (p ∈ [0.00, 0.28], ZERO circle hoop!)
+        if (p <= 0.28f)
+        {
+            float starU = Mathf.Clamp(p / 0.28f, 0f, 1f);
+            float rise = Mathf.Lerp(0.42f, 1.0f, SmoothStep(0.0f, 0.10f, starU));
+            float decay = MathF.Pow(1f - starU, 1.65f);
+            float starEnv = rise * decay;
+            if (starEnv > 0.004f)
+            {
+                float starScale = 0.60f + 0.56f * EaseOutCubic(starU);
+                DrawUnbindingDiffractionStar(midPos, starScale, starEnv, lunarMid, solarMid, pearlMid, pearlCore);
+            }
+        }
+
+        // 3) 28 Soaring Twin Stardust Motes & Diamond Glints (p ∈ [0.04, 1.00]: 14 lunar silver + 14 solar gold)
+        if (p >= 0.04f)
+        {
+            float halfSpan = MathF.Abs(sunPos.X - moonPos.X) * 0.5f;
+            float refSpan = MathF.Max(halfSpan, 180f);
+            float yScale = Mathf.Clamp(refSpan / 340f, 0.55f, 1.35f);
+            Color lunarIce = new(0.88f, 0.95f, 1.00f, 1f);
+            Color solarHoney = new(0.99f, 0.80f, 0.40f, 1f);
+            Color solarChampagne = new(1.00f, 0.92f, 0.68f, 1f);
+            Vector2 diagA = new(0.70710677f, 0.70710677f);
+            Vector2 diagB = new(0.70710677f, -0.70710677f);
+
+            for (int i = 0; i < s_unbindingMotes.Length; i++)
+            {
+                UnbindingMoteSeed seed = s_unbindingMotes[i];
+                float localT = (p - seed.Delay) / seed.Lifetime;
+                if (localT <= 0f || localT >= 1f)
+                    continue;
+
+                float env = SmoothStep(0.0f, 0.14f, localT) * (1f - SmoothStep(0.56f, 1.0f, localT));
+                if (env <= 0.005f)
+                    continue;
+
+                float sideSign = seed.IsSun ? 1f : -1f;
+                float birthEase = EaseOutCubic(Mathf.Clamp(seed.Delay / 0.36f, 0f, 1f));
+                float spawnX = _splitOriginLocal.X + sideSign * (refSpan * seed.SpawnPathFrac * (0.28f + 0.72f * birthEase));
+                float spawnY = _splitOriginLocal.Y + seed.SpawnOffsetY * yScale;
+
+                float travelEase = 1f - MathF.Pow(1f - localT, 1.85f);
+                float riseEase = localT * (0.45f + 0.55f * travelEase);
+                float sway = MathF.Sin(localT * seed.SwayFreq * MathF.PI + seed.Phase) * seed.SwayAmp * MathF.Sin(localT * MathF.PI);
+
+                Vector2 pos = new(
+                    spawnX + sideSign * seed.DriftX * yScale * travelEase + sway,
+                    spawnY + seed.RiseY * yScale * riseEase);
+
+                float twinkle = 0.56f + 0.44f * MathF.Sin(p * seed.TwinkleFreq * MathF.Tau + seed.Phase);
+                float alpha = env * (0.58f + 0.42f * twinkle);
+                float r = seed.Size * (0.72f + 0.36f * twinkle) * (0.78f + 0.22f * (1f - localT));
+
+                Color outerTint = seed.IsSun
+                    ? solarOuter.Lerp(solarHoney, seed.TintMix)
+                    : lunarOuter.Lerp(lunarMid, seed.TintMix);
+                Color midTint = seed.IsSun
+                    ? solarMid.Lerp(solarChampagne, seed.TintMix)
+                    : lunarMid.Lerp(lunarIce, seed.TintMix);
+
+                // Soft diamond halo (ZERO circles)
+                DrawDiamondNeedle(pos, Vector2.Right, r * 2.15f, r * 1.55f, WithAlpha(outerTint, 0.26f * alpha));
+
+                // Delicate 4-point cross twinkle
+                float crossLen = r * (2.25f + 0.95f * twinkle);
+                DrawDiamondNeedle(pos, Vector2.Right, crossLen, MathF.Max(0.75f, r * 0.24f), WithAlpha(midTint, 0.74f * alpha));
+                DrawDiamondNeedle(pos, Vector2.Down, crossLen * 0.90f, MathF.Max(0.70f, r * 0.22f), WithAlpha(midTint, 0.70f * alpha));
+
+                if (seed.Size >= 6.2f)
+                {
+                    float diagLen = r * (1.25f + 0.45f * twinkle);
+                    DrawDiamondNeedle(pos, diagA, diagLen, MathF.Max(0.55f, r * 0.14f), WithAlpha(pearlCore, 0.44f * alpha));
+                    DrawDiamondNeedle(pos, diagB, diagLen, MathF.Max(0.55f, r * 0.14f), WithAlpha(pearlCore, 0.44f * alpha));
+                }
+
+                // Crisp pinpoint diamond core
+                DrawDiamondNeedle(pos, Vector2.Right, r * 0.80f, r * 0.62f, WithAlpha(pearlCore, 0.98f * alpha));
+            }
+        }
+    }
+
+    private void DrawUnbindingRibbonSpan(
+        Vector2 moonPos,
+        Vector2 sunPos,
+        Vector2 perp,
+        float sStart,
+        float sEnd,
+        float waveAmp,
+        float waveFreq,
+        float wavePhase,
+        float outerHalfWidth,
+        float coreHalfWidth,
+        float env,
+        float neckStrength,
+        Color leftOuter,
+        Color rightOuter,
+        Color leftCore,
+        Color rightCore,
+        float gapHalf)
+    {
+        for (int i = 0; i < UnbindingRibbonSamples; i++)
+        {
+            float frac = (float)i / (UnbindingRibbonSamples - 1);
+            float s = Mathf.Lerp(sStart, sEnd, frac);
+            float archEnv = MathF.Sin(s * MathF.PI);
+            float wave = MathF.Sin(s * MathF.Tau * waveFreq + wavePhase) * waveAmp * archEnv;
+            _curvePts[i] = moonPos.Lerp(sunPos, s) + perp * wave;
+        }
+
+        ComputeCurveNormals(UnbindingRibbonSamples);
+
+        bool hasGap = gapHalf > 0.002f;
+        float tipPinchW = hasGap ? SmoothStep(0.002f, 0.045f, gapHalf) : 0f;
+        for (int i = 0; i < UnbindingRibbonSamples - 1; i++)
+        {
+            float s0 = Mathf.Lerp(sStart, sEnd, (float)i / (UnbindingRibbonSamples - 1));
+            float s1 = Mathf.Lerp(sStart, sEnd, (float)(i + 1) / (UnbindingRibbonSamples - 1));
+
+            float end0 = SmoothStep(0.05f, 0.22f, s0) * SmoothStep(0.05f, 0.22f, 1.0f - s0);
+            float end1 = SmoothStep(0.05f, 0.22f, s1) * SmoothStep(0.05f, 0.22f, 1.0f - s1);
+            if (hasGap)
+            {
+                float tip0 = s0 < 0.5f ? SmoothStep(0f, 0.09f, sEnd - s0) : SmoothStep(0f, 0.09f, s0 - sStart);
+                float tip1 = s1 < 0.5f ? SmoothStep(0f, 0.09f, sEnd - s1) : SmoothStep(0f, 0.09f, s1 - sStart);
+                end0 *= Mathf.Lerp(1.0f, tip0, tipPinchW);
+                end1 *= Mathf.Lerp(1.0f, tip1, tipPinchW);
+            }
+
+            float neck0 = 1.0f - neckStrength * MathF.Sin(s0 * MathF.PI);
+            float neck1 = 1.0f - neckStrength * MathF.Sin(s1 * MathF.PI);
+            float a0 = end0 * env * (0.45f + 0.55f * neck0);
+            float a1 = end1 * env * (0.45f + 0.55f * neck1);
+            if (a0 <= 0.003f && a1 <= 0.003f)
+                continue;
+
+            Color o0 = leftOuter.Lerp(rightOuter, s0);
+            Color o1 = leftOuter.Lerp(rightOuter, s1);
+            Color c0 = leftCore.Lerp(rightCore, s0);
+            Color c1 = leftCore.Lerp(rightCore, s1);
+
+            DrawFeatheredRibbonSegment(
+                _curvePts[i], _curvePts[i + 1],
+                _curveNormals[i], _curveNormals[i + 1],
+                outerHalfWidth * end0 * neck0,
+                outerHalfWidth * end1 * neck1,
+                WithAlpha(o0, 0.34f * a0), WithAlpha(o1, 0.34f * a1),
+                WithAlpha(o0, 0f), WithAlpha(o1, 0f));
+
+            DrawFeatheredRibbonSegment(
+                _curvePts[i], _curvePts[i + 1],
+                _curveNormals[i], _curveNormals[i + 1],
+                coreHalfWidth * end0 * neck0,
+                coreHalfWidth * end1 * neck1,
+                WithAlpha(c0, 0.90f * a0), WithAlpha(c1, 0.90f * a1),
+                WithAlpha(c0, 0f), WithAlpha(c1, 0f));
+        }
+    }
+
+    private void DrawUnbindingDiffractionStar(
+        Vector2 center,
+        float scale,
+        float env,
+        Color lunarTint,
+        Color solarTint,
+        Color pearlMid,
+        Color pearlCore)
+    {
+        float hLen = 215f * scale;
+        float vLen = 138f * scale;
+        float dLen = 84f * scale;
+        Vector2 diagA = new(0.70710677f, 0.70710677f);
+        Vector2 diagB = new(0.70710677f, -0.70710677f);
+
+        // Elongated wide atmospheric streak blades (cool silver bias leftward, warm gold bias rightward)
+        DrawDiamondNeedle(center, Vector2.Right, hLen * 1.18f, 15.0f * env, WithAlpha(pearlMid, 0.28f * env));
+        DrawDiamondNeedle(center + new Vector2(-hLen * 0.30f, 0f), Vector2.Right, hLen * 0.72f, 9.5f * env, WithAlpha(lunarTint, 0.32f * env));
+        DrawDiamondNeedle(center + new Vector2(hLen * 0.30f, 0f), Vector2.Right, hLen * 0.72f, 9.5f * env, WithAlpha(solarTint, 0.34f * env));
+        DrawDiamondNeedle(center, Vector2.Down, vLen * 1.12f, 11.5f * env, WithAlpha(pearlMid, 0.30f * env));
+
+        // Razor-sharp horizontal & vertical primary diffraction needles
+        DrawDiamondNeedle(center, Vector2.Right, hLen * 1.04f, 5.2f * env, WithAlpha(pearlMid, 0.62f * env));
+        DrawDiamondNeedle(center, Vector2.Down, vLen * 1.02f, 4.4f * env, WithAlpha(pearlMid, 0.58f * env));
+        DrawDiamondNeedle(center, Vector2.Right, hLen, 2.3f * env, WithAlpha(pearlCore, 0.98f * env));
+        DrawDiamondNeedle(center, Vector2.Down, vLen, 2.0f * env, WithAlpha(pearlCore, 0.96f * env));
+
+        // Shorter 45-degree diagonal secondary diffraction needles
+        DrawDiamondNeedle(center, diagA, dLen, 4.2f * env, WithAlpha(solarTint, 0.44f * env));
+        DrawDiamondNeedle(center, diagB, dLen, 4.2f * env, WithAlpha(lunarTint, 0.44f * env));
+        DrawDiamondNeedle(center, diagA, dLen * 0.92f, 1.45f * env, WithAlpha(pearlCore, 0.84f * env));
+        DrawDiamondNeedle(center, diagB, dLen * 0.92f, 1.45f * env, WithAlpha(pearlCore, 0.84f * env));
+
+        // Soft multi-stop pearl-gold core diamond (strictly diamond facets, ZERO circle hoop!)
+        float coreS = 0.80f + 0.32f * env;
+        DrawDiamondNeedle(center, Vector2.Right, 42f * coreS, 28f * coreS, WithAlpha(solarTint, 0.24f * env));
+        DrawDiamondNeedle(center, Vector2.Right, 24f * coreS, 16f * coreS, WithAlpha(pearlMid, 0.56f * env));
+        DrawDiamondNeedle(center, Vector2.Right, 10.5f * coreS, 7.5f * coreS, WithAlpha(pearlCore, 1.00f * env));
+    }
+
+    private static UnbindingMoteSeed[] BuildUnbindingMoteSeeds()
+    {
+        var seeds = new UnbindingMoteSeed[UnbindingMoteCount];
+        int perSide = UnbindingMoteCount / 2;
+        for (int i = 0; i < UnbindingMoteCount; i++)
+        {
+            bool isSun = i >= perSide;
+            int localIdx = isSun ? i - perSide : i;
+            float h0 = DetHash01(localIdx * 7 + (isSun ? 101 : 17));
+            float h1 = DetHash01(localIdx * 13 + (isSun ? 211 : 43));
+            float h2 = DetHash01(localIdx * 19 + (isSun ? 307 : 79));
+            float h3 = DetHash01(localIdx * 23 + (isSun ? 409 : 113));
+            float h4 = DetHash01(localIdx * 29 + (isSun ? 503 : 151));
+
+            float baseDelay = 0.04f + (localIdx / (float)(perSide - 1)) * 0.28f;
+            float delay = Mathf.Clamp(baseDelay + (h0 - 0.5f) * 0.04f, 0.04f, 0.36f);
+            float maxLife = 0.99f - delay;
+            float life = MathF.Min(maxLife, Mathf.Lerp(0.46f, 0.72f, h1));
+
+            seeds[i] = new UnbindingMoteSeed(
+                IsSun: isSun,
+                Delay: delay,
+                Lifetime: life,
+                SpawnPathFrac: Mathf.Lerp(0.08f, 0.98f, (localIdx + 0.5f * h2) / perSide),
+                SpawnOffsetY: Mathf.Lerp(-74f, 58f, h3),
+                DriftX: Mathf.Lerp(34f, 205f, h2),
+                RiseY: -Mathf.Lerp(48f, 192f, h4),
+                SwayAmp: Mathf.Lerp(7f, 22f, h0),
+                SwayFreq: Mathf.Lerp(2.1f, 4.9f, h3),
+                Phase: h4 * MathF.Tau + (isSun ? 1.35f : 0.0f),
+                Size: localIdx % 4 == 0 ? Mathf.Lerp(6.2f, 8.6f, h1) : Mathf.Lerp(3.1f, 5.8f, h1),
+                TwinkleFreq: Mathf.Lerp(4.2f, 9.4f, h2),
+                TintMix: h0);
+        }
+
+        return seeds;
+    }
+
+    private static float DetHash01(int seed)
+    {
+        uint x = unchecked((uint)seed) * 0x9E3779B9u + 0x85EBCA6Bu;
+        x = (x ^ (x >> 16)) * 0x85EBCA6Bu;
+        x = (x ^ (x >> 13)) * 0xC2B2AE35u;
+        x ^= x >> 16;
+        return (x & 0x00FFFFFFu) / 16777216.0f;
+    }
+
+    // =========================================================================
     // Low-Level Zero-GC Convex Drawing Primitives
     // =========================================================================
 
@@ -1276,10 +1835,16 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             return;
         }
 
-        // Left feathered half-quad
-        DrawQuad(p0 - n0 * w0, p0, p1, p1 - n1 * w1, edge0, c0, c1, edge1);
+        // Left feathered half-quad (explicit triangles prevent earcut failure on tight curves)
+        Vector2 l0 = p0 - n0 * w0;
+        Vector2 l1 = p1 - n1 * w1;
+        DrawTri(l0, p0, p1, edge0, c0, c1);
+        DrawTri(l0, p1, l1, edge0, c1, edge1);
         // Right feathered half-quad
-        DrawQuad(p0, p0 + n0 * w0, p1 + n1 * w1, p1, c0, edge0, edge1, c1);
+        Vector2 r0 = p0 + n0 * w0;
+        Vector2 r1 = p1 + n1 * w1;
+        DrawTri(p0, r0, r1, c0, edge0, edge1);
+        DrawTri(p0, r1, p1, c0, edge1, c1);
     }
 
     private void DrawDiamondNeedle(Vector2 center, Vector2 unitDir, float halfLength, float halfWidth, Color color)
@@ -1357,28 +1922,31 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         }
     }
 
+    private static readonly Vector2[] s_emptyUvs = [];
+
+    private static bool IsFiniteVec(Vector2 v) => float.IsFinite(v.X) && float.IsFinite(v.Y);
+
     private void DrawQuad(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Color c0, Color c1, Color c2, Color c3)
     {
-        _quadPts[0] = p0;
-        _quadPts[1] = p1;
-        _quadPts[2] = p2;
-        _quadPts[3] = p3;
-        _quadCols[0] = c0;
-        _quadCols[1] = c1;
-        _quadCols[2] = c2;
-        _quadCols[3] = c3;
-        DrawPolygon(_quadPts, _quadCols);
+        DrawTri(p0, p1, p2, c0, c1, c2);
+        DrawTri(p0, p2, p3, c0, c2, c3);
     }
 
     private void DrawTri(Vector2 p0, Vector2 p1, Vector2 p2, Color c0, Color c1, Color c2)
     {
+        if (!IsFiniteVec(p0) || !IsFiniteVec(p1) || !IsFiniteVec(p2))
+            return;
+        float area2 = MathF.Abs((p1 - p0).Cross(p2 - p0));
+        if (!float.IsFinite(area2) || area2 < 0.05f)
+            return;
         _triPts[0] = p0;
         _triPts[1] = p1;
         _triPts[2] = p2;
         _triCols[0] = c0;
         _triCols[1] = c1;
         _triCols[2] = c2;
-        DrawPolygon(_triPts, _triCols);
+        // Bypass Geometry2D::triangulate_polygon so unshifted float32 shoelace area never cancels at large screen coords.
+        DrawPrimitive(_triPts, _triCols, s_emptyUvs);
     }
 
     private static Vector2 EvalQuadBezier(Vector2 p0, Vector2 p1, Vector2 p2, float t)

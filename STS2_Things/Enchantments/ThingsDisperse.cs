@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Saves.Runs;
 
 namespace STS2_Things.Enchantments;
 
@@ -11,6 +12,16 @@ namespace STS2_Things.Enchantments;
 /// </summary>
 public sealed class ThingsDisperse : EnchantmentModel
 {
+    // Registered on a native SavedProperty-supported model (EnchantmentModel) so
+    // ModelIdSerializationCache includes "ThingsEternalKeyword" without triggering unsupported-holder
+    // warnings from third-party save-property patchers on EventModel. Always false so never saved.
+    [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
+    private bool ThingsEternalKeyword
+    {
+        get => false;
+        set { _ = value; }
+    }
+
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         new[] { HoverTipFactory.FromKeyword(CardKeyword.Ethereal) };
 

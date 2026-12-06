@@ -73,9 +73,8 @@ public sealed class ThingsAstrolabeSunFacePower : ThingsPowerModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromAffliction<ThingsAflame>()
+        HoverTipFactory.FromAffliction<ThingsAflame>(ThingsArsonist.EmberTickCount)
             .Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust))
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Retain))
             .Append(HoverTipFactory.FromPower<ThingsAstrolabeMoonFacePower>())
             .DistinctBy(static tip => tip.Id);
 

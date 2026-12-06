@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,17 +8,29 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using STS2_Things.Monsters;
+using STS2_Things.Platform;
 
 namespace STS2_Things.Cards;
 
 /// <summary>
 /// 铁路奶油焗饭 (Conductor's Bento) — 1-cost Coastal-Express Dish token card.
-/// Exhaust, Ethereal. Heal 5 HP and heal the Dining Car Waiter for 30 HP.
+/// Exhaust, Ethereal. Heal 5 HP and heal the Dining Car Waiter for 20 HP (+50% per extra effective player in multiplayer).
 /// </summary>
 public sealed class ThingsConductorsBento : ThingsDiningDishCard
 {
     public const int PlayerHealAmount = 5;
-    public const int WaiterHealAmount = 30;
+    public const int WaiterHealAmount = 20;
+
+    public static decimal ComputeScaledWaiterHeal(decimal baseHeal, int effectivePlayerCount)
+    {
+        int effPlayers = Math.Max(1, effectivePlayerCount);
+        if (effPlayers <= 1)
+            return baseHeal;
+
+        return Math.Round(
+            baseHeal * (1.0m + 0.5m * Math.Max(0, effPlayers - 1)),
+            MidpointRounding.AwayFromZero);
+    }
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -37,9 +50,12 @@ public sealed class ThingsConductorsBento : ThingsDiningDishCard
             List<Creature> livingWaiters = CombatState.Enemies
                 .Where(e => e.IsAlive && e.Monster is ThingsDiningCarWaiter)
                 .ToList();
+            decimal baseHeal = DynamicVars["WaiterHeal"].BaseValue;
+            int effPlayers = Math.Max(1, MultiplayerCompat.GetEffectivePlayerCount(CombatState));
+            decimal scaledHeal = ComputeScaledWaiterHeal(baseHeal, effPlayers);
             foreach (Creature waiter in livingWaiters)
             {
-                await CreatureCmd.Heal(waiter, DynamicVars["WaiterHeal"].BaseValue);
+                await CreatureCmd.Heal(waiter, scaledHeal);
             }
         }
     }

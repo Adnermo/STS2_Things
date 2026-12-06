@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Commands;
@@ -36,6 +37,18 @@ public sealed class ThingsTidalSmugglerTunnel : ThingsEventModel
     public const int OpenAllBonusGold = 25;
     public const int LeaveGold = 40;
     public const int RelicFallbackGold = 100;
+
+    private sealed class RoomTopologySnapshot
+    {
+        public int ActIndex { get; set; } = -1;
+        public int TotalFloor { get; set; } = -1;
+        public MapCoord? Coord { get; set; }
+        public int? NextRowCount { get; set; }
+        public int? NewLinksCount { get; set; }
+        public MapPointType? KeptNodeType { get; set; }
+    }
+
+    private static readonly ConditionalWeakTable<IRunState, RoomTopologySnapshot> RoomSnapshots = new();
 
     private bool _settling;
 
@@ -143,18 +156,38 @@ public sealed class ThingsTidalSmugglerTunnel : ThingsEventModel
         return L10NLookup($"{Id.Entry}.nodeTypes.{key}").GetFormattedText();
     }
 
+    private static RoomTopologySnapshot GetOrResetSnapshot(IRunState runState)
+    {
+        RoomTopologySnapshot snapshot = RoomSnapshots.GetOrCreateValue(runState);
+        MapCoord? coord = runState.CurrentMapCoord;
+        if (snapshot.ActIndex != runState.CurrentActIndex
+            || snapshot.TotalFloor != runState.TotalFloor
+            || snapshot.Coord?.row != coord?.row
+            || snapshot.Coord?.col != coord?.col)
+        {
+            snapshot.ActIndex = runState.CurrentActIndex;
+            snapshot.TotalFloor = runState.TotalFloor;
+            snapshot.Coord = coord;
+            snapshot.NextRowCount = null;
+            snapshot.NewLinksCount = null;
+            snapshot.KeptNodeType = null;
+        }
+
+        return snapshot;
+    }
+
     public override void CalculateVars()
     {
         if (Owner == null)
             return;
 
         IRunState runState = EventOwner.RunState;
-        ((IntVar)DynamicVars["NextRowCount"]).BaseValue = GetNextRowPoints(runState).Count;
-        ((IntVar)DynamicVars["NewLinksCount"]).BaseValue = GetUnconnectedNextRowPoints(runState).Count;
+        RoomTopologySnapshot snapshot = GetOrResetSnapshot(runState);
+        ((IntVar)DynamicVars["NextRowCount"]).BaseValue = snapshot.NextRowCount ?? GetNextRowPoints(runState).Count;
+        ((IntVar)DynamicVars["NewLinksCount"]).BaseValue = snapshot.NewLinksCount ?? GetUnconnectedNextRowPoints(runState).Count;
         MapPoint? survivor = PreviewSurvivorChild(runState);
-        ((StringVar)DynamicVars["KeptNodeType"]).StringValue = survivor != null
-            ? FormatPointTypeLabel(survivor.PointType)
-            : FormatPointTypeLabel(MapPointType.Unknown);
+        MapPointType keptType = survivor?.PointType ?? snapshot.KeptNodeType ?? MapPointType.Unknown;
+        ((StringVar)DynamicVars["KeptNodeType"]).StringValue = FormatPointTypeLabel(keptType);
     }
 
     protected override IReadOnlyList<EventOption> GenerateInitialOptions()
@@ -228,8 +261,11 @@ public sealed class ThingsTidalSmugglerTunnel : ThingsEventModel
             return;
 
         IRunState runState = EventOwner.RunState;
-        int added = GetUnconnectedNextRowPoints(runState).Count;
-        int total = GetNextRowPoints(runState).Count;
+        RoomTopologySnapshot snapshot = GetOrResetSnapshot(runState);
+        snapshot.NewLinksCount ??= GetUnconnectedNextRowPoints(runState).Count;
+        snapshot.NextRowCount ??= GetNextRowPoints(runState).Count;
+        int added = snapshot.NewLinksCount.Value;
+        int total = snapshot.NextRowCount.Value;
 
         if (IsPrimarySharedActor
             && runState.Map is { } map
@@ -260,10 +296,29 @@ public sealed class ThingsTidalSmugglerTunnel : ThingsEventModel
             return;
 
         IRunState runState = EventOwner.RunState;
+        RoomTopologySnapshot snapshot = GetOrResetSnapshot(runState);
         MapPoint? survivor = PreviewSurvivorChild(runState);
-        ((StringVar)DynamicVars["KeptNodeType"]).StringValue = survivor != null
-            ? FormatPointTypeLabel(survivor.PointType)
-            : FormatPointTypeLabel(MapPointType.Unknown);
+        if (survivor != null)
+            snapshot.KeptNodeType ??= survivor.PointType;
+
+        MapPointType? keptType = snapshot.KeptNodeType ?? survivor?.PointType;
+        if (keptType == null
+            && runState.Map is { } fallbackMap
+            && runState.CurrentMapCoord is { } fallbackCoord
+            && fallbackMap.GetPoint(fallbackCoord) is { } fallbackCurrent)
+        {
+            List<MapPoint> forward = fallbackCurrent.Children
+                .Where(c => c.coord.row > fallbackCurrent.coord.row)
+                .ToList();
+            if (forward.Count == 1)
+            {
+                keptType = forward[0].PointType;
+                snapshot.KeptNodeType = keptType;
+            }
+        }
+
+        ((StringVar)DynamicVars["KeptNodeType"]).StringValue =
+            FormatPointTypeLabel(keptType ?? MapPointType.Unknown);
 
         if (IsPrimarySharedActor
             && survivor != null

@@ -181,7 +181,7 @@ public partial class QuirkyHopperProbeNode : Node
             Scenario contract = CreateScenario($"QUIRKY_CONTRACT_A{ascension}", addCurse: false, addFirePotion: false, ascension: ascension);
             ThingsQuirkyHopper hopper = contract.Hopper;
             hopper.SetUpForCombat();
-            Assert(hopper.MinInitialHp == (ascension == 0 ? 68 : 72), $"Quirky Hopper HP mismatch at A{ascension}.");
+            Assert(hopper.MinInitialHp == (ascension == 0 ? 76 : 82), $"Quirky Hopper HP mismatch at A{ascension}.");
             MonsterMoveStateMachine machine = hopper.MoveStateMachine
                 ?? throw new InvalidOperationException("Move state machine was not initialized.");
             string[] ids = machine.States.Keys.OrderBy(id => id, StringComparer.Ordinal).ToArray();
@@ -201,15 +201,15 @@ public partial class QuirkyHopperProbeNode : Node
                 thievery.Intents.Count == 2 &&
                 thievery.Intents[0] is SingleAttackIntent thieveryAttack &&
                 thievery.Intents[1] is CardDebuffIntent &&
-                thieveryAttack.DamageCalc!() == (ascension == 0 ? 15 : 17),
+                thieveryAttack.DamageCalc!() == (ascension == 0 ? 17 : 19),
                 $"Thievery intent mismatch at A{ascension}.");
             Assert(
                 hatTrick.Intents.Single() is SingleAttackIntent hatTrickAttack &&
-                hatTrickAttack.DamageCalc!() == (ascension == 0 ? 19 : 21),
+                hatTrickAttack.DamageCalc!() == (ascension == 0 ? 21 : 23),
                 $"Hat Trick intent mismatch at A{ascension}.");
             Assert(
                 nab.Intents.Single() is SingleAttackIntent nabAttack &&
-                nabAttack.DamageCalc!() == (ascension == 0 ? 13 : 15),
+                nabAttack.DamageCalc!() == (ascension == 0 ? 15 : 17),
                 $"Nab intent mismatch at A{ascension}.");
         }
     }

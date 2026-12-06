@@ -137,7 +137,7 @@ public static class DepthsActPityTracker
 
     internal static bool ShouldHostActivatePity(GameMode gameMode)
     {
-        if (gameMode == GameMode.Daily || ActLikeIt2Compatibility.IsInstalled)
+        if (gameMode == GameMode.Daily || ActLikeIt2Compatibility.IsInstalled || !ThingsModConfig.IsActDepthsEnabled)
             return false;
 
         return IsPityTriggered;
@@ -145,7 +145,7 @@ public static class DepthsActPityTracker
 
     internal static bool ShouldForceDepthsInActRoll(bool isMultiplayer)
     {
-        if (ActLikeIt2Compatibility.IsInstalled)
+        if (ActLikeIt2Compatibility.IsInstalled || !ThingsModConfig.IsActDepthsEnabled)
             return false;
 
         GameMode? activeMode;
@@ -168,7 +168,7 @@ public static class DepthsActPityTracker
 
     internal static void RecordAct2Entry(RunManager runManager, int actIndex)
     {
-        if (actIndex != Act2Index)
+        if (actIndex != Act2Index || !ThingsModConfig.IsActDepthsEnabled)
             return;
 
         bool allowUnsaved;

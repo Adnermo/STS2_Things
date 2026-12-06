@@ -177,8 +177,19 @@ public partial class NImaginationBeastFormMorph : Node
             ascProps?.SetMorphReveal(targetAscii ? 0.0f : 1.0f);
         }
 
-        bool targetStarry = !targetCollage && !targetPicasso && !targetInkWash && !targetAero && !targetMaximalist && !targetAscii;
-        bool prevStarry = !prevCollage && !prevPicasso && !prevInkWash && !prevAero && !prevMaximalist && !prevAscii;
+        bool targetRealism = ImaginationCorridorStyleSpec.IsRealismMotionMode(targetStyle.MotionMode);
+        bool prevRealism = ImaginationCorridorStyleSpec.IsRealismMotionMode(prevStyle.MotionMode);
+        if (targetRealism || prevRealism)
+        {
+            NRealismBeastTheatreProps? rProps = NRealismBeastTheatreProps.SyncOnCreatureNode(
+                creatureNode,
+                active: targetRealism,
+                weight: targetRealism ? 0.0f : 1.0f);
+            rProps?.SetMorphReveal(targetRealism ? 0.0f : 1.0f);
+        }
+
+        bool targetStarry = !targetCollage && !targetPicasso && !targetInkWash && !targetAero && !targetMaximalist && !targetAscii && !targetRealism;
+        bool prevStarry = !prevCollage && !prevPicasso && !prevInkWash && !prevAero && !prevMaximalist && !prevAscii && !prevRealism;
         if (targetStarry || prevStarry)
         {
             NStarryBeastAuraProps? sProps = NStarryBeastAuraProps.SyncOnCreature(
@@ -221,6 +232,7 @@ public partial class NImaginationBeastFormMorph : Node
             NAeroBeastTheatreProps.Find(_creatureNode)?.SetMorphReveal(null);
             NMaximalistBeastTheatreProps.Find(_creatureNode)?.SetMorphReveal(null);
             NAsciiBeastTheatreProps.FindOnNode(_creatureNode)?.SetMorphReveal(null);
+            NRealismBeastTheatreProps.FindOnNode(_creatureNode)?.SetMorphReveal(null);
             _creatureNode.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)
                 ?.SetMorphReveal(null);
         }
@@ -260,6 +272,7 @@ public partial class NImaginationBeastFormMorph : Node
         {
             NAsciiBeastTheatreProps.FindOnNode(_creatureNode)?.SetDeterministicTime(timeSeconds);
             NMaximalistBeastTheatreProps.Find(_creatureNode)?.SetDeterministicTime(timeSeconds);
+            NRealismBeastTheatreProps.FindOnNode(_creatureNode)?.SetDeterministicTime(timeSeconds);
         }
     }
 
@@ -345,7 +358,14 @@ public partial class NImaginationBeastFormMorph : Node
                 weight: targetAscii ? 1.0f : 0.0f);
             ascProps?.SetMorphReveal(null);
 
-            bool targetStarry = !targetCollage && !targetPicasso && !targetInkWash && !targetAero && !targetMaximalist && !targetAscii;
+            bool targetRealism = ImaginationCorridorStyleSpec.IsRealismMotionMode(_targetStyle.MotionMode);
+            NRealismBeastTheatreProps? rProps = NRealismBeastTheatreProps.SyncOnCreatureNode(
+                _creatureNode,
+                active: targetRealism,
+                weight: targetRealism ? 1.0f : 0.0f);
+            rProps?.SetMorphReveal(null);
+
+            bool targetStarry = !targetCollage && !targetPicasso && !targetInkWash && !targetAero && !targetMaximalist && !targetAscii && !targetRealism;
             NStarryBeastAuraProps? sProps = NStarryBeastAuraProps.SyncOnCreature(
                 _creatureNode,
                 active: targetStarry,
@@ -476,6 +496,21 @@ public partial class NImaginationBeastFormMorph : Node
                 }
             }
 
+            NRealismBeastTheatreProps? rProps = NRealismBeastTheatreProps.FindOnNode(_creatureNode);
+            if (rProps != null && GodotObject.IsInstanceValid(rProps))
+            {
+                if (ImaginationCorridorStyleSpec.IsRealismMotionMode(_targetStyle.MotionMode))
+                {
+                    float reveal = Godot.Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
+                    rProps.SetMorphReveal(reveal);
+                }
+                else if (ImaginationCorridorStyleSpec.IsRealismMotionMode(_prevStyle.MotionMode))
+                {
+                    float reveal = 1.0f - Godot.Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
+                    rProps.SetMorphReveal(reveal);
+                }
+            }
+
             NStarryBeastAuraProps? sProps = _creatureNode.GetNodeOrNull<NStarryBeastAuraProps>(
                 NStarryBeastAuraProps.NodeName);
             if (sProps != null && GodotObject.IsInstanceValid(sProps))
@@ -485,13 +520,15 @@ public partial class NImaginationBeastFormMorph : Node
                                     !ImaginationCorridorStyleSpec.IsInkWashMotionMode(_targetStyle.MotionMode) &&
                                     !ImaginationCorridorStyleSpec.IsAeroMotionMode(_targetStyle.MotionMode) &&
                                     !ImaginationCorridorStyleSpec.IsMaximalistMotionMode(_targetStyle.MotionMode) &&
-                                    !ImaginationCorridorStyleSpec.IsAsciiMotionMode(_targetStyle.MotionMode);
+                                    !ImaginationCorridorStyleSpec.IsAsciiMotionMode(_targetStyle.MotionMode) &&
+                                    !ImaginationCorridorStyleSpec.IsRealismMotionMode(_targetStyle.MotionMode);
                 bool prevStarry = !ImaginationCorridorStyleSpec.IsCollageMotionMode(_prevStyle.MotionMode) &&
                                   !ImaginationCorridorStyleSpec.IsPicassoMotionMode(_prevStyle.MotionMode) &&
                                   !ImaginationCorridorStyleSpec.IsInkWashMotionMode(_prevStyle.MotionMode) &&
                                   !ImaginationCorridorStyleSpec.IsAeroMotionMode(_prevStyle.MotionMode) &&
                                   !ImaginationCorridorStyleSpec.IsMaximalistMotionMode(_prevStyle.MotionMode) &&
-                                  !ImaginationCorridorStyleSpec.IsAsciiMotionMode(_prevStyle.MotionMode);
+                                  !ImaginationCorridorStyleSpec.IsAsciiMotionMode(_prevStyle.MotionMode) &&
+                                  !ImaginationCorridorStyleSpec.IsRealismMotionMode(_prevStyle.MotionMode);
                 if (targetStarry)
                 {
                     float reveal = Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);

@@ -20,9 +20,10 @@ namespace STS2_Things.Enchantments;
 
 /// <summary>
 /// Permanent Frozen enchantment ("冻结 / Frozen") applied by the Journey event 漏风的拱窗 (Drafty Window).
-/// Persists in Deck via native <see cref="EnchantmentModel"/> serialization. Each time the enchanted card
-/// enters Hand during combat, it freezes via <see cref="ThingsFrozen"/> (requiring <see cref="ThawPlays"/>
-/// other card plays to shatter while retaining in Hand across turns).
+/// Persists in Deck via native <see cref="EnchantmentModel"/> serialization. When the enchanted card enters
+/// Hand without <see cref="ThingsFrozen"/> during combat, it freezes via <see cref="ThingsFrozen"/> (requiring
+/// <see cref="ThawPlays"/> other card plays while in Hand to shatter). If not yet thawed, it persists with its
+/// remaining count across turns and Draw/Discard piles without forcing Retain.
 /// </summary>
 public sealed class ThingsPermafrost : EnchantmentModel
 {
@@ -36,8 +37,7 @@ public sealed class ThingsPermafrost : EnchantmentModel
         [new IntVar("ThawPlays", DefaultThawPlays)];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromAffliction<ThingsFrozen>()
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Retain))
+        HoverTipFactory.FromAffliction<ThingsFrozen>(ThawPlays)
             .DistinctBy(static tip => tip.Id);
 
     public override void RecalculateValues()
@@ -74,6 +74,12 @@ public sealed class ThingsPermafrost : EnchantmentModel
         if (!HasCard || !ReferenceEquals(card, Card))
             return;
 
+        if (card.Affliction is ThingsFrozen)
+        {
+            NFrozenCardOverlay.RefreshBadge(card);
+            return;
+        }
+
         await ApplyFrozenIfNeededAsync();
     }
 
@@ -84,31 +90,21 @@ public sealed class ThingsPermafrost : EnchantmentModel
 
         if (card.Pile?.Type == PileType.Hand && oldPileType is not (PileType.Hand or PileType.Play))
         {
-            await ApplyFrozenIfNeededAsync();
+            if (card.Affliction is ThingsFrozen)
+            {
+                NFrozenCardOverlay.RefreshBadge(card);
+            }
+            else
+            {
+                await ApplyFrozenIfNeededAsync();
+            }
             return;
         }
 
-        if (card.Affliction is ThingsFrozen &&
-            card.Pile?.Type is not (PileType.Hand or PileType.Play))
+        if (card.Affliction is ThingsFrozen && !ThingsFrozen.IsInCombatCycle(card))
         {
             CardCmd.ClearAffliction(card);
         }
-    }
-
-    public override Task BeforeFlush(PlayerChoiceContext choiceContext, Player player)
-    {
-        if (!HasCard || CombatManager.Instance.IsOverOrEnding)
-            return Task.CompletedTask;
-
-        if (player == Card.Owner &&
-            !player.Creature.IsDead &&
-            Card.Pile?.Type == PileType.Hand &&
-            Card.Affliction is ThingsFrozen { Amount: > 0 })
-        {
-            Card.GiveSingleTurnRetain();
-        }
-
-        return Task.CompletedTask;
     }
 
     public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -127,9 +123,9 @@ public sealed class ThingsPermafrost : EnchantmentModel
             return Task.CompletedTask;
 
         // Moon Totem's ThingsFrostBindPower & Sun-and-Moon's ThingsLunarFrostPower already decrement every ThingsFrozen card in Hand
-        // while actively running (Active && !Pending); skip here so we never double-decrement without blocking during Pending setup.
-        if (owner.Creature.HasPower<ThingsFrostBindPower>()
-            || owner.Creature.GetPower<ThingsLunarFrostPower>() is { Active: true, Pending: false })
+        // while active (even if another freeze is queued Pending for next turn); skip here so we never double-decrement.
+        if (owner.Creature.GetPower<ThingsFrostBindPower>() is { Active: true }
+            || owner.Creature.GetPower<ThingsLunarFrostPower>() is { Active: true })
             return Task.CompletedTask;
 
         int remaining = frozen.Amount - 1;

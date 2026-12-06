@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -50,14 +51,16 @@ public sealed class ThingsBottledEcho : ThingsRelicModel
     {
         get
         {
+            List<IHoverTip> tips = [];
             if (StoredCard != null)
             {
                 CardModel card = CardModel.FromSerializable(StoredCard);
-                yield return HoverTipFactory.FromCard(card);
-                foreach (IHoverTip tip in card.HoverTips) yield return tip;
+                tips.Add(HoverTipFactory.FromCard(card));
+                tips.AddRange(card.HoverTips);
             }
-            yield return HoverTipFactory.FromKeyword(CardKeyword.Exhaust);
-            yield return HoverTipFactory.FromKeyword(CardKeyword.Ethereal);
+            tips.Add(HoverTipFactory.FromKeyword(CardKeyword.Exhaust));
+            tips.Add(HoverTipFactory.FromKeyword(CardKeyword.Ethereal));
+            return IHoverTip.RemoveDupes(tips);
         }
     }
 

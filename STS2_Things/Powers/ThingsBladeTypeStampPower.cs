@@ -20,14 +20,23 @@ namespace STS2_Things.Powers;
 
 /// <summary>
 /// 刃字印 (Blade Glyph) — Vermilion movable-type stamp on <see cref="ThingsMisprintTypeImp"/>.
-/// Whenever this imp receives powered Attack damage during the player's turn, it gains temporary
-/// <see cref="StrengthPower"/> (<see cref="ThingsMisprintTempStrengthPower"/>) until the end of
-/// its next turn. Flips to <see cref="ThingsShieldTypeStampPower"/> at the end of the enemy turn.
+/// Whenever this imp receives powered Attack damage during the player's turn, it gains +2 (A0 &amp; A9+)
+/// temporary <see cref="StrengthPower"/> (<see cref="ThingsMisprintTempStrengthPower"/>) until the end of
+/// its next turn (capped at 3 triggers per turn in both 1P and multiplayer). Flips to
+/// <see cref="ThingsShieldTypeStampPower"/> at the end of the enemy turn.
 /// </summary>
 public sealed class ThingsBladeTypeStampPower : ThingsPowerModel
 {
+    private sealed class Data
+    {
+        public int RoundNumber = -1;
+        public int TriggersThisRound;
+    }
+
     public const int BaseStrengthGain = 2;
-    public const int DeadlyStrengthGain = 3;
+    public const int DeadlyStrengthGain = 2;
+    public const int MaxTriggersPerTurn = 3;
+    public const int MaxTriggersPerTurnMultiplayer = MaxTriggersPerTurn;
 
     public static int StrengthGainPerHit => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, DeadlyStrengthGain, BaseStrengthGain);
@@ -39,6 +48,8 @@ public sealed class ThingsBladeTypeStampPower : ThingsPowerModel
     public override bool AllowNegative => false;
 
     public override bool ShouldScaleInMultiplayer => false;
+
+    protected override object InitInternalData() => new Data();
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
     [
@@ -71,6 +82,18 @@ public sealed class ThingsBladeTypeStampPower : ThingsPowerModel
         {
             return;
         }
+
+        Data data = GetInternalData<Data>();
+        if (data.RoundNumber != CombatState.RoundNumber)
+        {
+            data.RoundNumber = CombatState.RoundNumber;
+            data.TriggersThisRound = 0;
+        }
+        if (data.TriggersThisRound >= MaxTriggersPerTurn)
+        {
+            return;
+        }
+        data.TriggersThisRound++;
 
         Flash();
         NMisprintStampVfx.PlayGlyphTrigger(Owner, isBlade: true);

@@ -10,8 +10,8 @@ using STS2_Things.Monsters;
 namespace STS2_Things.Powers;
 
 /// <summary>
-/// 磐岩护体（Granite Bulwark）：当双臂均未倒下时，活体巨岩本体受到的伤害变为 25%。
-/// 击倒任意一臂会解除本效果，直到巨岩苏醒恢复双臂。
+/// 磐岩护体（Granite Bulwark）：当任意手臂被击倒、活体巨岩处于倒地期间时，本体受到的伤害变为 25%（减少 75%）。
+/// 双臂均健在时无此减伤；苏醒并恢复双臂后解除。
 /// </summary>
 public sealed class ThingsCaveGodAncientCorePower : ThingsPowerModel
 {
@@ -30,7 +30,7 @@ public sealed class ThingsCaveGodAncientCorePower : ThingsPowerModel
     {
         if (target != Owner)
             return 1m;
-        if (Owner.Monster is ThingsCaveGodBody { BothArmsHealthy: false })
+        if (Owner.Monster is ThingsCaveGodBody { IsBulwarkActive: false })
             return 1m;
         return ProtectedDamageMultiplier;
     }

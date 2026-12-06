@@ -113,7 +113,9 @@ public sealed class ThingsStampBookQuest : ThingsCardModel
         }
 
         JourneyRailwayPlan? plan = JourneyRailwayPlan.Resolve(Owner.RunState, Owner.RunState.Map);
-        if (plan != null && plan.IsRailStation(point.coord) && point.coord.row >= plan.StartRow)
+        if (plan != null &&
+            ((plan.IsRailStation(point.coord) && point.coord.row >= plan.StartRow) ||
+             point.coord == plan.RailBossCoord))
         {
             HasRailStamp = true;
         }

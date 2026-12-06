@@ -91,6 +91,7 @@ public partial class TimewarpPocketwatchProbeNode : Node
             await VerifyCustomPowerBadgeHarmonyPatchAsync();
             await VerifyFullClockAndMovesetAsync(ascension: 0, playerCount: 1);
             await VerifyFullClockAndMovesetAsync(ascension: 9, playerCount: 1);
+            await VerifyMidnightDebuffAttenuationAsync();
             await VerifyMultiplayerMidnightAndMovesetAsync();
             await VerifyLethalCard24DoesNotTriggerMidnightAsync();
 
@@ -363,12 +364,12 @@ public partial class TimewarpPocketwatchProbeNode : Node
     {
         bool deadly = ascension >= 4;
         bool tough = ascension >= 7;
-        int expectedHp = tough ? 260 : 240;
-        int expectedStr = deadly ? 6 : 5;
-        int expectedMidnightBlock = deadly ? 45 : 35;
-        int expectedReverbDmg = deadly ? 7 : 6;
-        int expectedRippleBlock = deadly ? 22 : 18;
-        int expectedSlamDmg = deadly ? 26 : 22;
+        int expectedHp = tough ? 234 : 216;
+        int expectedStr = deadly ? 5 : 4;
+        int expectedMidnightBlock = tough ? 34 : 26;
+        int expectedReverbDmg = deadly ? 6 : 5;
+        int expectedRippleBlock = tough ? 18 : 15;
+        int expectedSlamDmg = deadly ? 23 : 19;
 
         var (state, pocketwatch) = CreateScenario(playerCount, ascension, seed: $"timewarp-a{ascension}-{playerCount}p");
         try
@@ -409,15 +410,19 @@ public partial class TimewarpPocketwatchProbeNode : Node
                     $"A{ascension} card {h}: Midnight Strike triggered prematurely!");
             }
 
-            // --- Pre-apply Weak, Vulnerable, Poison, and NEGATIVE Strength BEFORE Card 24 ---
+            // --- Pre-apply Weak(2), Vulnerable(1), Poison(5), NEGATIVE Strength(-4), Doom(25), and Single-stack Confused(1) BEFORE Card 24 ---
             await PowerCmd.Apply<WeakPower>(Choice, pocketwatch.Creature, 2m, p0.Creature, null, silent: true);
-            await PowerCmd.Apply<VulnerablePower>(Choice, pocketwatch.Creature, 2m, p0.Creature, null, silent: true);
+            await PowerCmd.Apply<VulnerablePower>(Choice, pocketwatch.Creature, 1m, p0.Creature, null, silent: true);
             await PowerCmd.Apply<PoisonPower>(Choice, pocketwatch.Creature, 5m, p0.Creature, null, silent: true);
             await PowerCmd.Apply<StrengthPower>(Choice, pocketwatch.Creature, -4m, p0.Creature, null, silent: true);
+            await PowerCmd.Apply<DoomPower>(Choice, pocketwatch.Creature, 25m, p0.Creature, null, silent: true);
+            await PowerCmd.Apply<ConfusedPower>(Choice, pocketwatch.Creature, 1m, p0.Creature, null, silent: true);
             Assert(pocketwatch.Creature.GetPowerAmount<WeakPower>() == 2 &&
-                   pocketwatch.Creature.GetPowerAmount<VulnerablePower>() == 2 &&
+                   pocketwatch.Creature.GetPowerAmount<VulnerablePower>() == 1 &&
                    pocketwatch.Creature.GetPowerAmount<PoisonPower>() == 5 &&
-                   pocketwatch.Creature.GetPowerAmount<StrengthPower>() == -4,
+                   pocketwatch.Creature.GetPowerAmount<StrengthPower>() == -4 &&
+                   pocketwatch.Creature.GetPowerAmount<DoomPower>() == 25 &&
+                   pocketwatch.Creature.HasPower<ConfusedPower>(),
                 $"A{ascension}: failed to set pre-Midnight debuffs");
 
             // --- Card 24: MIDNIGHT STRIKE (23:00 -> 00:00) ---
@@ -430,16 +435,33 @@ public partial class TimewarpPocketwatchProbeNode : Node
             Assert(state.CurrentSide == CombatSide.Player,
                 $"A{ascension} card 24: Midnight Strike MUST NOT force-end the player's turn!");
 
-            // Cleanse check: ALL 4 debuffs stripped BEFORE gaining permanent Strength!
-            Assert(!pocketwatch.Creature.HasPower<WeakPower>(), $"A{ascension}: WeakPower was not cleansed!");
-            Assert(!pocketwatch.Creature.HasPower<VulnerablePower>(), $"A{ascension}: VulnerablePower was not cleansed!");
-            Assert(!pocketwatch.Creature.HasPower<PoisonPower>(), $"A{ascension}: PoisonPower was not cleansed!");
-            Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == expectedStr,
-                $"A{ascension}: expected exact +{expectedStr} Strength (negative Str cleansed first!), got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+            // Attenuation check: counter debuffs halve toward 0 (removed at 0), non-stacking debuffs removed,
+            // Doom stays 100% intact, and negative Strength halves (-4 -> -2) BEFORE gaining permanent Strength!
+            Assert(pocketwatch.Creature.GetPowerAmount<WeakPower>() == 1,
+                $"A{ascension}: WeakPower(2) should halve to 1, got {pocketwatch.Creature.GetPowerAmount<WeakPower>()}");
+            Assert(!pocketwatch.Creature.HasPower<VulnerablePower>(),
+                $"A{ascension}: VulnerablePower(1) should halve to 0 and be removed!");
+            Assert(pocketwatch.Creature.GetPowerAmount<PoisonPower>() == 2,
+                $"A{ascension}: PoisonPower(5) should halve to 2, got {pocketwatch.Creature.GetPowerAmount<PoisonPower>()}");
+            Assert(!pocketwatch.Creature.HasPower<ConfusedPower>(),
+                $"A{ascension}: non-stacking ConfusedPower should be removed at Midnight!");
+            Assert(pocketwatch.Creature.GetPowerAmount<DoomPower>() == 25,
+                $"A{ascension}: DoomPower(25) must stay completely intact, got {pocketwatch.Creature.GetPowerAmount<DoomPower>()}");
+            Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == expectedStr - 2,
+                $"A{ascension}: expected {expectedStr - 2} Strength (-4 halved to -2, then +{expectedStr}), got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
             Assert(pocketwatch.Creature.Block == expectedMidnightBlock,
                 $"A{ascension}: expected {expectedMidnightBlock} Midnight Block, got {pocketwatch.Creature.Block}");
             Assert(CountCardsInDiscard<Dazed>(p0) == 2,
                 $"A{ascension}: expected 2 Dazed in Discard Pile, got {CountCardsInDiscard<Dazed>(p0)}");
+
+            // Normalize residual test debuffs/Strength so the 3-turn moveset math checks exact clean base + Day 1 Strength.
+            if (pocketwatch.Creature.GetPower<WeakPower>() is { } residualWeak)
+                await PowerCmd.Remove(residualWeak);
+            if (pocketwatch.Creature.GetPower<PoisonPower>() is { } residualPoison)
+                await PowerCmd.Remove(residualPoison);
+            if (pocketwatch.Creature.GetPower<DoomPower>() is { } residualDoom)
+                await PowerCmd.Remove(residualDoom);
+            await PowerCmd.Apply<StrengthPower>(Choice, pocketwatch.Creature, 2m, pocketwatch.Creature, null, silent: true);
 
             // --- Card 25 immediately on the SAME player turn -> 01:00! ---
             await PlayCardFromHandAsync<DefendIronclad>(state, p0, null);
@@ -447,7 +469,7 @@ public partial class TimewarpPocketwatchProbeNode : Node
                 $"A{ascension} card 25: player must be able to keep playing immediately (-> 01:00), got {clock.CustomBadgeText}");
 
             // --- Full 3-Turn Moveset Verification (with Day 1 Strength active!) ---
-            // Turn 1: REVERBERATE_MOVE ((6/7 + Str) x 3)
+            // Turn 1: REVERBERATE_MOVE ((5/6 + Str) x 3)
             {
                 p0.Creature.LoseBlockInternal(p0.Creature.Block);
                 int hpBefore = p0.Creature.CurrentHp;
@@ -460,7 +482,7 @@ public partial class TimewarpPocketwatchProbeNode : Node
                     $"A{ascension} T2 move expected TIME_RIPPLE_MOVE, got {pocketwatch.NextMove.Id}");
             }
 
-            // Turn 2: TIME_RIPPLE_MOVE (18/22 Block + 1 Weak + 1 Vuln [+ 1 Frail on A4+])
+            // Turn 2: TIME_RIPPLE_MOVE (15/18 Block + 1 Weak + 1 Vuln [+ 1 Frail on A9+])
             {
                 await RunEnemyTurnAsync(state, pocketwatch);
                 Assert(pocketwatch.Creature.Block == expectedRippleBlock,
@@ -477,7 +499,7 @@ public partial class TimewarpPocketwatchProbeNode : Node
                     $"A{ascension} T3 move expected PENDULUM_SLAM_MOVE, got {pocketwatch.NextMove.Id}");
             }
 
-            // Turn 3: PENDULUM_SLAM_MOVE ((22/26 + Str) with Vulnerable 1.5x -> floor((base+Str)*1.5) + 1 Dazed!)
+            // Turn 3: PENDULUM_SLAM_MOVE ((19/23 + Str) with Vulnerable 1.5x -> floor((base+Str)*1.5) + 1 Dazed!)
             {
                 // Clear Vulnerable on player first so we check exact clean damage math!
                 if (p0.Creature.GetPower<VulnerablePower>() is { } vuln)
@@ -508,8 +530,11 @@ public partial class TimewarpPocketwatchProbeNode : Node
             Assert(clock.CurrentHour == 23 && clock.DaysCompleted == 1,
                 $"A{ascension} card 47: expected 23:00 on Day 2, got {clock.CustomBadgeText} (days={clock.DaysCompleted})");
 
-            // Apply Weak before card 48 to verify Day 2 cleanses debuffs while PRESERVING positive Day 1 Strength!
+            // Apply Weak(1), Poison(10), and Doom(40) before card 48 to verify Day 2 attenuates debuffs
+            // while preserving Doom AND positive Day 1 Strength!
             await PowerCmd.Apply<WeakPower>(Choice, pocketwatch.Creature, 1m, p0.Creature, null, silent: true);
+            await PowerCmd.Apply<PoisonPower>(Choice, pocketwatch.Creature, 10m, p0.Creature, null, silent: true);
+            await PowerCmd.Apply<DoomPower>(Choice, pocketwatch.Creature, 40m, p0.Creature, null, silent: true);
             int dazedBeforeDay2 = CountCardsInDiscard<Dazed>(p0);
 
             await PlayCardFromHandAsync<DefendIronclad>(state, p0, null); // Card 48!
@@ -518,7 +543,11 @@ public partial class TimewarpPocketwatchProbeNode : Node
                    clock.DaysCompleted == 2 && clock.DayCount == 3 && clock.TotalHoursAdvanced == 48,
                 $"A{ascension} card 48: Day 2 Midnight Strike state mismatch");
             Assert(!pocketwatch.Creature.HasPower<WeakPower>(),
-                $"A{ascension} card 48: Day 2 must cleanse WeakPower");
+                $"A{ascension} card 48: Day 2 must remove WeakPower(1)");
+            Assert(pocketwatch.Creature.GetPowerAmount<PoisonPower>() == 5,
+                $"A{ascension} card 48: Day 2 must halve PoisonPower(10) -> 5, got {pocketwatch.Creature.GetPowerAmount<PoisonPower>()}");
+            Assert(pocketwatch.Creature.GetPowerAmount<DoomPower>() == 40,
+                $"A{ascension} card 48: Day 2 must preserve DoomPower(40), got {pocketwatch.Creature.GetPowerAmount<DoomPower>()}");
             Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == expectedStr * 2,
                 $"A{ascension} card 48: Day 2 Strength must stack to {expectedStr * 2}, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
             Assert(pocketwatch.Creature.Block == expectedMidnightBlock,
@@ -531,7 +560,249 @@ public partial class TimewarpPocketwatchProbeNode : Node
             DeactivateSyntheticCombat();
         }
 
-        GD.Print($"  [PASS] Full 48-card dual-day clock + debuff cleanse + 3-turn moveset (A{ascension}, {playerCount}P)");
+        GD.Print($"  [PASS] Full 48-card dual-day clock + debuff attenuation + 3-turn moveset (A{ascension}, {playerCount}P)");
+    }
+
+    private static async Task VerifyMidnightDebuffAttenuationAsync()
+    {
+        static async Task AdvanceCardsAsync(CombatState state, Player player, int count)
+        {
+            state.CurrentSide = CombatSide.Player;
+            for (int i = 0; i < count; i++)
+                await PlayCardFromHandAsync<DefendIronclad>(state, player, null);
+        }
+
+        // Subcase A: Counter debuffs halve toward 0 (10->5->2, 2->1->removed, 1->removed, 5->2->1),
+        // permanent negative Strength (-6 -> -3 before +4 = +1), non-stacking Single debuff removed,
+        // Doom(77) untouched across consecutive Midnights, and positive Strength/ClockPower preserved.
+        {
+            var (state, pocketwatch) = CreateScenario(1, ascension: 0, seed: "timewarp-atten-a");
+            try
+            {
+                await pocketwatch.AfterAddedToRoom();
+                await pocketwatch.BeforeCombatStart();
+                Player p0 = state.Players[0];
+                var clock = pocketwatch.Creature.GetPower<ThingsTimewarpClockPower>()!;
+
+                await AdvanceCardsAsync(state, p0, 23);
+
+                await PowerCmd.Apply<PoisonPower>(Choice, pocketwatch.Creature, 10m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<WeakPower>(Choice, pocketwatch.Creature, 2m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<VulnerablePower>(Choice, pocketwatch.Creature, 1m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<FrailPower>(Choice, pocketwatch.Creature, 5m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<StrengthPower>(Choice, pocketwatch.Creature, -6m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<ConfusedPower>(Choice, pocketwatch.Creature, 1m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<DoomPower>(Choice, pocketwatch.Creature, 77m, p0.Creature, null, silent: true);
+
+                var confused = pocketwatch.Creature.GetPower<ConfusedPower>()!;
+                Assert(confused.StackType == MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Single &&
+                       confused.TypeForCurrentAmount == MegaCrit.Sts2.Core.Entities.Powers.PowerType.Debuff,
+                    "Subcase A: ConfusedPower must be a non-stacking Single debuff.");
+
+                await AdvanceCardsAsync(state, p0, 1); // Day 1 Midnight
+
+                Assert(pocketwatch.Creature.GetPowerAmount<PoisonPower>() == 5,
+                    $"Subcase A D1: Poison 10->5 expected, got {pocketwatch.Creature.GetPowerAmount<PoisonPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<WeakPower>() == 1,
+                    $"Subcase A D1: Weak 2->1 expected, got {pocketwatch.Creature.GetPowerAmount<WeakPower>()}");
+                Assert(!pocketwatch.Creature.HasPower<VulnerablePower>(),
+                    "Subcase A D1: Vulnerable 1->removed expected.");
+                Assert(pocketwatch.Creature.GetPowerAmount<FrailPower>() == 2,
+                    $"Subcase A D1: Frail 5->2 expected, got {pocketwatch.Creature.GetPowerAmount<FrailPower>()}");
+                Assert(!pocketwatch.Creature.HasPower<ConfusedPower>(),
+                    "Subcase A D1: non-stacking ConfusedPower must be removed.");
+                Assert(pocketwatch.Creature.GetPowerAmount<DoomPower>() == 77,
+                    $"Subcase A D1: DoomPower 77 must stay intact, got {pocketwatch.Creature.GetPowerAmount<DoomPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 1,
+                    $"Subcase A D1: Strength -6->-3 then +4 expected 1, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+                Assert(pocketwatch.Creature.GetPower<ThingsTimewarpClockPower>() == clock && clock.DaysCompleted == 1,
+                    "Subcase A D1: ThingsTimewarpClockPower must remain untouched.");
+
+                // Second Midnight on residual stacks: Poison 5->2, Weak 1->removed, Frail 2->1, Doom still 77, positive Str +1 preserved (+4 = +5).
+                await AdvanceCardsAsync(state, p0, 24);
+                Assert(pocketwatch.Creature.GetPowerAmount<PoisonPower>() == 2,
+                    $"Subcase A D2: Poison 5->2 expected, got {pocketwatch.Creature.GetPowerAmount<PoisonPower>()}");
+                Assert(!pocketwatch.Creature.HasPower<WeakPower>(),
+                    "Subcase A D2: Weak 1->removed expected.");
+                Assert(pocketwatch.Creature.GetPowerAmount<FrailPower>() == 1,
+                    $"Subcase A D2: Frail 2->1 expected, got {pocketwatch.Creature.GetPowerAmount<FrailPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<DoomPower>() == 77,
+                    $"Subcase A D2: DoomPower 77 must stay intact, got {pocketwatch.Creature.GetPowerAmount<DoomPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 5,
+                    $"Subcase A D2: positive Strength 1 preserved then +4 expected 5, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // Subcase B: Permanent negative Strength -1 -> removed (0) before +4 Midnight Strength; Doom(1) stays 1.
+        {
+            var (state, pocketwatch) = CreateScenario(1, ascension: 0, seed: "timewarp-atten-b");
+            try
+            {
+                await pocketwatch.AfterAddedToRoom();
+                await pocketwatch.BeforeCombatStart();
+                Player p0 = state.Players[0];
+
+                await AdvanceCardsAsync(state, p0, 23);
+                await PowerCmd.Apply<StrengthPower>(Choice, pocketwatch.Creature, -1m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<DoomPower>(Choice, pocketwatch.Creature, 1m, p0.Creature, null, silent: true);
+
+                await AdvanceCardsAsync(state, p0, 1);
+
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 4,
+                    $"Subcase B: Strength -1->0 then +4 expected 4, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<DoomPower>() == 1,
+                    $"Subcase B: DoomPower(1) must stay 1 (never removed), got {pocketwatch.Creature.GetPowerAmount<DoomPower>()}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // Subcase C: TemporaryStrengthPower debuff alone (DarkShackles 6 on 0 permanent Str -> 3 temp, +1 Str after +4, +4 after expiry).
+        {
+            var (state, pocketwatch) = CreateScenario(1, ascension: 0, seed: "timewarp-atten-c");
+            try
+            {
+                await pocketwatch.AfterAddedToRoom();
+                await pocketwatch.BeforeCombatStart();
+                Player p0 = state.Players[0];
+
+                await AdvanceCardsAsync(state, p0, 23);
+                await PowerCmd.Apply<DarkShacklesPower>(Choice, pocketwatch.Creature, 6m, p0.Creature, null, silent: true);
+                Assert(pocketwatch.Creature.GetPowerAmount<DarkShacklesPower>() == 6 &&
+                       pocketwatch.Creature.GetPowerAmount<StrengthPower>() == -6,
+                    "Subcase C: pre-Midnight DarkShackles(6) should set Strength=-6.");
+
+                await AdvanceCardsAsync(state, p0, 1);
+
+                Assert(pocketwatch.Creature.GetPowerAmount<DarkShacklesPower>() == 3,
+                    $"Subcase C: DarkShackles 6->3 expected, got {pocketwatch.Creature.GetPowerAmount<DarkShacklesPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 1,
+                    $"Subcase C: Strength expected 0-3+4=1 (no double-halving), got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+
+                await Hook.AfterSideTurnEnd(state, CombatSide.Enemy, state.Enemies.ToArray());
+                Assert(!pocketwatch.Creature.HasPower<DarkShacklesPower>() &&
+                       pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 4,
+                    $"Subcase C: post-expiry Strength expected 4 (zero permanent leak), got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // Subcase D: TemporaryStrengthPower debuff (DarkShackles 6) + permanent negative Strength (-4) -> current -10.
+        // Expected: DarkShackles 6->3, permanent -4->-2, attenuated Str = -5, after +4 Midnight Str = -1, post-expiry Str = +2 (-2+4).
+        {
+            var (state, pocketwatch) = CreateScenario(1, ascension: 0, seed: "timewarp-atten-d");
+            try
+            {
+                await pocketwatch.AfterAddedToRoom();
+                await pocketwatch.BeforeCombatStart();
+                Player p0 = state.Players[0];
+
+                await AdvanceCardsAsync(state, p0, 23);
+                await PowerCmd.Apply<StrengthPower>(Choice, pocketwatch.Creature, -4m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<DarkShacklesPower>(Choice, pocketwatch.Creature, 6m, p0.Creature, null, silent: true);
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == -10,
+                    $"Subcase D: pre-Midnight Strength expected -10, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+
+                await AdvanceCardsAsync(state, p0, 1);
+
+                Assert(pocketwatch.Creature.GetPowerAmount<DarkShacklesPower>() == 3,
+                    $"Subcase D: DarkShackles 6->3 expected, got {pocketwatch.Creature.GetPowerAmount<DarkShacklesPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == -1,
+                    $"Subcase D: Strength expected -2-3+4=-1, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+
+                await Hook.AfterSideTurnEnd(state, CombatSide.Enemy, state.Enemies.ToArray());
+                Assert(!pocketwatch.Creature.HasPower<DarkShacklesPower>() &&
+                       pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 2,
+                    $"Subcase D: post-expiry Strength expected -2+4=2 (exact half of -4 + 4), got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // Subcase E: TemporaryStrengthPower debuff (DarkShackles 6) + permanent POSITIVE Strength (+5) -> current -1 (appears negative!).
+        // Expected: positive permanent +5 is NOT halved, DarkShackles 6->3, attenuated Str = +2, after +4 Midnight Str = +6, post-expiry = +9.
+        {
+            var (state, pocketwatch) = CreateScenario(1, ascension: 0, seed: "timewarp-atten-e");
+            try
+            {
+                await pocketwatch.AfterAddedToRoom();
+                await pocketwatch.BeforeCombatStart();
+                Player p0 = state.Players[0];
+
+                await AdvanceCardsAsync(state, p0, 23);
+                await PowerCmd.Apply<StrengthPower>(Choice, pocketwatch.Creature, 5m, pocketwatch.Creature, null, silent: true);
+                await PowerCmd.Apply<DarkShacklesPower>(Choice, pocketwatch.Creature, 6m, p0.Creature, null, silent: true);
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == -1,
+                    $"Subcase E: pre-Midnight Strength expected -1, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+
+                await AdvanceCardsAsync(state, p0, 1);
+
+                Assert(pocketwatch.Creature.GetPowerAmount<DarkShacklesPower>() == 3,
+                    $"Subcase E: DarkShackles 6->3 expected, got {pocketwatch.Creature.GetPowerAmount<DarkShacklesPower>()}");
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 6,
+                    $"Subcase E: Strength expected +5-3+4=6 (positive permanent Str preserved!), got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+
+                await Hook.AfterSideTurnEnd(state, CombatSide.Enemy, state.Enemies.ToArray());
+                Assert(!pocketwatch.Creature.HasPower<DarkShacklesPower>() &&
+                       pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 9,
+                    $"Subcase E: post-expiry Strength expected +5+4=9, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        // Subcase F: Multiple odd/1 TemporaryStrengthPower debuffs (DarkShackles 1 + PiercingWail 5) + permanent negative Strength (-5) -> current -11.
+        // Expected: DarkShackles removed (1->0), PiercingWail 5->2, permanent -5->-2, attenuated Str = -4, after +4 Midnight Str = 0 (removed), post-expiry = +2.
+        {
+            var (state, pocketwatch) = CreateScenario(1, ascension: 0, seed: "timewarp-atten-f");
+            try
+            {
+                await pocketwatch.AfterAddedToRoom();
+                await pocketwatch.BeforeCombatStart();
+                Player p0 = state.Players[0];
+
+                await AdvanceCardsAsync(state, p0, 23);
+                await PowerCmd.Apply<StrengthPower>(Choice, pocketwatch.Creature, -5m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<DarkShacklesPower>(Choice, pocketwatch.Creature, 1m, p0.Creature, null, silent: true);
+                await PowerCmd.Apply<PiercingWailPower>(Choice, pocketwatch.Creature, 5m, p0.Creature, null, silent: true);
+                Assert(pocketwatch.Creature.GetPowerAmount<StrengthPower>() == -11,
+                    $"Subcase F: pre-Midnight Strength expected -11, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+
+                await AdvanceCardsAsync(state, p0, 1);
+
+                Assert(!pocketwatch.Creature.HasPower<DarkShacklesPower>(),
+                    "Subcase F: DarkShackles(1) should halve to 0 and be removed.");
+                Assert(pocketwatch.Creature.GetPowerAmount<PiercingWailPower>() == 2,
+                    $"Subcase F: PiercingWail 5->2 expected, got {pocketwatch.Creature.GetPowerAmount<PiercingWailPower>()}");
+                Assert(!pocketwatch.Creature.HasPower<StrengthPower>() &&
+                       pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 0,
+                    $"Subcase F: Strength expected -2-2+4=0 (removed), got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+
+                await Hook.AfterSideTurnEnd(state, CombatSide.Enemy, state.Enemies.ToArray());
+                Assert(!pocketwatch.Creature.HasPower<PiercingWailPower>() &&
+                       pocketwatch.Creature.GetPowerAmount<StrengthPower>() == 2,
+                    $"Subcase F: post-expiry Strength expected -2+4=2, got {pocketwatch.Creature.GetPowerAmount<StrengthPower>()}");
+            }
+            finally
+            {
+                DeactivateSyntheticCombat();
+            }
+        }
+
+        GD.Print("  [PASS] Midnight debuff attenuation edge cases (counter halving, Single removal, Doom immunity, TempStrength/Strength parity)");
     }
 
     private static async Task VerifyMultiplayerMidnightAndMovesetAsync()
@@ -542,18 +813,37 @@ public partial class TimewarpPocketwatchProbeNode : Node
             await pocketwatch.AfterAddedToRoom();
             await pocketwatch.BeforeCombatStart();
 
+            var clock = pocketwatch.Creature.GetPower<ThingsTimewarpClockPower>()!;
+            Assert(clock.CardsPerHour == 2,
+                $"2P Timewarp clock expected CardsPerHour == 2, got {clock.CardsPerHour}");
+
             Player p0 = state.Players[0];
             Player p1 = state.Players[1];
 
-            // Alternate card plays across both players to reach card 24 -> BOTH alive players receive 2 Dazed!
+            // Alternate card plays across both players: 24 cards advances 12 hours (no premature Midnight Strike in 2P!).
             for (int c = 1; c <= 24; c++)
             {
                 Player actor = (c % 2 == 1) ? p0 : p1;
                 await PlayCardFromHandAsync<DefendIronclad>(state, actor, null);
             }
+            Assert(clock.CurrentHour == 12 && clock.DaysCompleted == 0 &&
+                   CountCardsInDiscard<Dazed>(p0) == 0 && CountCardsInDiscard<Dazed>(p1) == 0,
+                $"2P card 24 must sit at 12:00 with 0 Midnight Strikes (hour={clock.CurrentHour}, days={clock.DaysCompleted})");
 
+            // Cards 25..48 complete 24 hours (24 * 2 = 48 cards in 2P) -> BOTH alive players receive 2 Dazed & Midnight Block scales via ValueProp.Move!
+            for (int c = 25; c <= 48; c++)
+            {
+                Player actor = (c % 2 == 1) ? p0 : p1;
+                await PlayCardFromHandAsync<DefendIronclad>(state, actor, null);
+            }
+
+            Assert(clock.CurrentHour == 0 && clock.DaysCompleted == 1,
+                $"2P card 48 must trigger Day 1 Midnight Strike (hour={clock.CurrentHour}, days={clock.DaysCompleted})");
+            int expected2PMidnightBlock = (int)Hook.ModifyBlock(state, pocketwatch.Creature, clock.MidnightBlockGain, ValueProp.Move, null, null, out _);
+            Assert(pocketwatch.Creature.Block == expected2PMidnightBlock && pocketwatch.Creature.Block > clock.MidnightBlockGain,
+                $"2P Midnight Block must scale natively via ValueProp.Move (expected {expected2PMidnightBlock}, got {pocketwatch.Creature.Block})");
             Assert(CountCardsInDiscard<Dazed>(p0) == 2 && CountCardsInDiscard<Dazed>(p1) == 2,
-                $"2P Midnight Strike must shuffle 2 Dazed into EACH alive player (got p0={CountCardsInDiscard<Dazed>(p0)}, p1={CountCardsInDiscard<Dazed>(p1)})");
+                $"2P Midnight Strike must add 2 Dazed into EACH alive player (got p0={CountCardsInDiscard<Dazed>(p0)}, p1={CountCardsInDiscard<Dazed>(p1)})");
 
             // Skip T1 -> T2 TIME_RIPPLE_MOVE: both players receive Weak + Vulnerable.
             await RunEnemyTurnAsync(state, pocketwatch);

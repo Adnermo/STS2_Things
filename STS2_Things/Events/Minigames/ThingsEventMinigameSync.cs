@@ -677,6 +677,13 @@ public static class ThingsEventMinigameSync
         public BronzeCauldronMinigame? ActiveCauldron;
         public List<ThingsBronzeCauldronPlayerOutcome>? BufferedCauldronFinal;
         public RunLocation BufferedCauldronFinalLocation;
+        private bool _loggedNonHostCauldronAck;
+        private bool _loggedNonHostCauldronFinal;
+
+        private bool IsFromSessionHost(ulong senderId) =>
+            GameService is INetClientGameService client &&
+            client.NetClient is { } netClient &&
+            netClient.HostNetId == senderId;
 
         public void EnsureRunLobbySubscribed()
         {
@@ -691,8 +698,22 @@ public static class ThingsEventMinigameSync
             SubscribedRunLobby = lobby;
             lobby.RemotePlayerDisconnected += HandlePeerDisconnected;
             lobby.PlayerRejoined += HandlePlayerRejoined;
+
+            var connectedIds = new HashSet<ulong>(lobby.Players.Count);
             foreach (RunLobbyPlayer connected in lobby.Players)
+            {
+                connectedIds.Add(connected.id);
                 DisconnectedPeers.Remove(connected.id);
+            }
+
+            foreach (Player player in PlayerCollection.Players)
+            {
+                ulong peerId = player.NetId;
+                if (peerId == LocalPlayerId || connectedIds.Contains(peerId))
+                    continue;
+                DisconnectedPeers.Add(peerId);
+                CancelWaitersForPeer(peerId);
+            }
         }
 
         public void HandleLocalDisconnected(NetErrorInfo _)
@@ -703,6 +724,10 @@ public static class ThingsEventMinigameSync
 
         public void HandleClientConnected(ulong peerId)
         {
+            // Earlier ClientConnected subscribers (e.g. LoadRunLobby/StartRunLobby rejecting with RunInProgress)
+            // can synchronously disconnect the peer before our handler runs; never erase that disconnect mark.
+            if (GameService is INetHostGameService host && !Config.MultiplayerConfig.IsPeerStillConnected(host, peerId))
+                return;
             HandlePeerReconnected(peerId);
         }
 
@@ -848,6 +873,15 @@ public static class ThingsEventMinigameSync
 
         public void HandleCauldronGrabAck(ThingsCauldronGrabAckMessage message, ulong senderId)
         {
+            if (!IsFromSessionHost(senderId))
+            {
+                if (senderId != LocalPlayerId && !_loggedNonHostCauldronAck)
+                {
+                    _loggedNonHostCauldronAck = true;
+                    Log.Warn($"STS2_Things: Ignored Bronze Cauldron grab ack from non-host peer {senderId}.");
+                }
+                return;
+            }
             if (ActiveCauldron == null || ActiveCauldron.IsHostAuthority)
                 return;
             ActiveCauldron.ApplyResolvedGrab(
@@ -860,6 +894,15 @@ public static class ThingsEventMinigameSync
 
         public void HandleCauldronFinal(ThingsCauldronFinalOutcomeMessage message, ulong senderId)
         {
+            if (!IsFromSessionHost(senderId))
+            {
+                if (senderId != LocalPlayerId && !_loggedNonHostCauldronFinal)
+                {
+                    _loggedNonHostCauldronFinal = true;
+                    Log.Warn($"STS2_Things: Ignored Bronze Cauldron final outcome from non-host peer {senderId}.");
+                }
+                return;
+            }
             List<ThingsBronzeCauldronPlayerOutcome> outcomes = message.ToSanitizedOutcomes();
             if (ActiveCauldron != null)
             {

@@ -15,8 +15,11 @@ using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Dread;
 using MegaCrit.Sts2.Core.Models.Dread.Dominions;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Acts;
 using STS2_Things.Encounters;
 using STS2_Things.Monsters;
 using STS2_Things.Powers;
@@ -133,17 +136,9 @@ public sealed class ThingsHumanFaceTowerDominion : DominionModel
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
-        _lastCardType = new Dictionary<ulong, CardType>();
-        _consecutiveCount = new Dictionary<ulong, int>();
-        _triggeredPlayersThisTurn = new HashSet<ulong>();
-    }
-
-    protected override void AfterCloned()
-    {
-        base.AfterCloned();
-        _lastCardType = new Dictionary<ulong, CardType>();
-        _consecutiveCount = new Dictionary<ulong, int>();
-        _triggeredPlayersThisTurn = new HashSet<ulong>();
+        _lastCardType = new Dictionary<ulong, CardType>(_lastCardType);
+        _consecutiveCount = new Dictionary<ulong, int>(_consecutiveCount);
+        _triggeredPlayersThisTurn = new HashSet<ulong>(_triggeredPlayersThisTurn);
     }
 
     public override async Task AfterRoomEntered(AbstractRoom room)
@@ -259,13 +254,7 @@ public sealed class ThingsTheLegacyDominion : DominionModel
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
-        _cardsPlayedThisTurn = new Dictionary<ulong, int>();
-    }
-
-    protected override void AfterCloned()
-    {
-        base.AfterCloned();
-        _cardsPlayedThisTurn = new Dictionary<ulong, int>();
+        _cardsPlayedThisTurn = new Dictionary<ulong, int>(_cardsPlayedThisTurn);
     }
 
     public override async Task AfterRoomEntered(AbstractRoom room)
@@ -333,7 +322,7 @@ public sealed class ThingsImaginationBeastDominion : DominionModel
 public sealed class ThingsSunAndMoonDominion : DominionModel
 {
     public const int EntryArtifactAmount = 1;
-    public const int EntryBlockAmount = 18;
+    public const int EntryBlockAmount = 8;
 
     public override IEnumerable<IHoverTip> ExtraHoverTips =>
         HoverTipFactory.FromPowerWithPowerHoverTips<ArtifactPower>(EntryArtifactAmount)
@@ -349,12 +338,21 @@ public sealed class ThingsSunAndMoonDominion : DominionModel
         if (aliveEnemies.Length == 0)
             return;
 
-        // Grants 1 Artifact + 18 Block on each celestial phase entry (Moon, Sun, Eclipse) without breaking 1x18 Tidal Surge math!
-        await PowerCmd.Apply<ArtifactPower>(new ThrowingPlayerChoiceContext(), aliveEnemies, EntryArtifactAmount, null, null);
+        // Dominions apply in non-boss rooms during Act 3 Dread runs (DreadRunModel clears them on boss room entry).
+        // Grants exact 1 Artifact (no +(P-1) co-op inflation) + 8 Move Block (scales naturally in multiplayer via MultiplayerScalingModel).
+        var ctx = new ThrowingPlayerChoiceContext();
         foreach (Creature enemy in aliveEnemies)
         {
+            if (!enemy.IsAlive)
+                continue;
+            int beforeArtifact = enemy.GetPowerAmount<ArtifactPower>();
+            ArtifactPower? applied = await PowerCmd.Apply<ArtifactPower>(ctx, enemy, EntryArtifactAmount, null, null);
+            if (applied != null && applied.Amount != beforeArtifact + EntryArtifactAmount)
+            {
+                applied.SetAmount(beforeArtifact + EntryArtifactAmount, silent: true);
+            }
             if (enemy.IsAlive)
-                await CreatureCmd.GainBlock(enemy, EntryBlockAmount, ValueProp.Unpowered, null);
+                await CreatureCmd.GainBlock(enemy, EntryBlockAmount, ValueProp.Move, null);
         }
     }
 
@@ -389,9 +387,32 @@ internal static class ThingsEncounterDominionPatch
             ThingsGravetideSlugBossEncounter => ModelDb.Dominion<ThingsGravetideSlugDominion>(),
             ThingsTheLegacyBossEncounter => ModelDb.Dominion<ThingsTheLegacyDominion>(),
             ThingsImaginationBeastBossEncounter => ModelDb.Dominion<ThingsImaginationBeastDominion>(),
-            ThingsSunAndMoonBossEncounter => ModelDb.Dominion<ThingsSunAndMoonDominion>(),
+            ThingsSunAndMoonBossEncounter => ResolveSunAndMoonDominion(),
             _ => null
         };
+    }
+
+    private static DominionModel ResolveSunAndMoonDominion()
+    {
+        // DreadRunModel resolves the Act dominion from (SecondBossEncounter ?? BossEncounter), and
+        // ThingsJourney always assigns SunAndMoon to SecondBossEncounter when both bosses are active.
+        // Deterministically split 50/50 by run seed so ThingsImaginationBeastDominion is reachable too;
+        // outside an active paired ThingsJourney run (e.g., compendium/tests), return SunAndMoon directly.
+        RunState? runState = RunManager.Instance?.DebugOnlyGetState();
+        if (runState != null &&
+            runState.Rng is { } runRng &&
+            runState.CurrentActIndex >= 0 &&
+            runState.CurrentActIndex < runState.Acts.Count &&
+            runState.Acts[runState.CurrentActIndex] is ThingsJourney journey &&
+            journey.BossEncounter is ThingsImaginationBeastBossEncounter &&
+            journey.SecondBossEncounter is ThingsSunAndMoonBossEncounter)
+        {
+            return new Rng(runRng.Seed, "things_journey_dread_dominion").NextBool()
+                ? ModelDb.Dominion<ThingsImaginationBeastDominion>()
+                : ModelDb.Dominion<ThingsSunAndMoonDominion>();
+        }
+
+        return ModelDb.Dominion<ThingsSunAndMoonDominion>();
     }
 }
 

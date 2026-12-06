@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -25,6 +27,7 @@ using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves.Runs;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
@@ -76,7 +79,19 @@ public sealed class ThingsBitterQuarrel : ThingsEventModel
         public bool PowersApplied { get; set; }
     }
 
+    private const string StateEncounterIdKey = "ThingsBitterQuarrel.EncounterId";
+    private const string StateModeKey = "ThingsBitterQuarrel.Mode";
+    private const string StateVictorStrengthKey = "ThingsBitterQuarrel.VictorStrength";
+
+    private sealed class CombatAppliedFlags
+    {
+        public bool HpApplied { get; set; }
+        public bool PowersApplied { get; set; }
+    }
+
     private static readonly ConditionalWeakTable<IRunState, QuarrelCombatModifier> PendingModifiers = new();
+    private static readonly ConditionalWeakTable<EncounterModel, QuarrelCombatModifier> EncounterModifiers = new();
+    private static readonly ConditionalWeakTable<CombatState, CombatAppliedFlags> AppliedCombats = new();
     private static readonly object HookGate = new();
     private static bool _hooksInstalled;
 
@@ -90,6 +105,16 @@ public sealed class ThingsBitterQuarrel : ThingsEventModel
     {
         base.AfterCloned();
         _settling = false;
+    }
+
+    protected override Task BeforeEventStarted(bool isPreFinished)
+    {
+        if (!isPreFinished && Owner != null)
+        {
+            EnsureHooksInstalled();
+            PendingModifiers.Remove(EventOwner.RunState);
+        }
+        return Task.CompletedTask;
     }
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
@@ -196,35 +221,115 @@ public sealed class ThingsBitterQuarrel : ThingsEventModel
         }
     }
 
-    private static void OnCombatSetUp(CombatState state)
+    private static QuarrelCombatModifier? ResolveModifierForCombat(CombatState state)
     {
-        if (!PendingModifiers.TryGetValue(state.RunState, out QuarrelCombatModifier? mod))
-            return;
-
-        if (state.Encounter?.Id != mod.EncounterId)
+        if (state.Encounter != null
+            && EncounterModifiers.TryGetValue(state.Encounter, out QuarrelCombatModifier? encounterMod))
         {
-            PendingModifiers.Remove(state.RunState);
-            return;
+            return encounterMod.EncounterId == state.Encounter.Id ? encounterMod : null;
         }
 
-        if (mod.HpApplied)
+        if (state.RunState == null || !PendingModifiers.TryGetValue(state.RunState, out QuarrelCombatModifier? pending))
+            return null;
+
+        if (state.Encounter == null || state.Encounter.Id != pending.EncounterId)
+        {
+            PendingModifiers.Remove(state.RunState);
+            return null;
+        }
+
+        BindEncounterModifier(state.Encounter, pending);
+        return pending;
+    }
+
+    private static void BindEncounterModifier(EncounterModel encounter, QuarrelCombatModifier modifier)
+    {
+        EncounterModifiers.Remove(encounter);
+        EncounterModifiers.Add(encounter, modifier);
+    }
+
+    private static void WriteModifierState(QuarrelCombatModifier modifier, Dictionary<string, string> state)
+    {
+        state[StateEncounterIdKey] = modifier.EncounterId.Entry;
+        state[StateModeKey] = modifier.Mode.ToString();
+        state[StateVictorStrengthKey] = modifier.VictorStrength.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static bool TryReadModifierState(
+        EncounterModel encounter,
+        Dictionary<string, string>? state,
+        out QuarrelCombatModifier? modifier)
+    {
+        modifier = null;
+        if (state == null
+            || !state.TryGetValue(StateModeKey, out string? modeText)
+            || !Enum.TryParse(modeText, ignoreCase: false, out QuarrelCombatMode mode))
+        {
+            return false;
+        }
+
+        if (state.TryGetValue(StateEncounterIdKey, out string? encounterEntry)
+            && !string.IsNullOrEmpty(encounterEntry)
+            && !string.Equals(encounterEntry, encounter.Id.Entry, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        int victorStrength = OvergrowthVictorStrength;
+        if (state.TryGetValue(StateVictorStrengthKey, out string? strengthText)
+            && int.TryParse(strengthText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsedStrength)
+            && parsedStrength > 0)
+        {
+            victorStrength = parsedStrength;
+        }
+
+        modifier = new QuarrelCombatModifier
+        {
+            EncounterId = encounter.Id,
+            Mode = mode,
+            VictorStrength = victorStrength,
+        };
+        return true;
+    }
+
+    private static void OnCombatSetUp(CombatState state)
+    {
+        QuarrelCombatModifier? mod = ResolveModifierForCombat(state);
+        if (mod == null)
             return;
 
-        ApplyBatteredHp(state, mod);
-        mod.HpApplied = true;
-        if (mod.Mode == QuarrelCombatMode.TwigAmbush)
+        CombatAppliedFlags flags = AppliedCombats.GetOrCreateValue(state);
+        if (!flags.HpApplied)
+        {
+            ApplyBatteredHp(state, mod);
+            flags.HpApplied = true;
+            mod.HpApplied = true;
+        }
+
+        if (mod.Mode == QuarrelCombatMode.TwigAmbush && state.RunState != null)
             PendingModifiers.Remove(state.RunState);
     }
 
     private static void OnCombatBegan(CombatState state)
     {
-        if (!PendingModifiers.TryGetValue(state.RunState, out QuarrelCombatModifier? mod))
+        QuarrelCombatModifier? mod = ResolveModifierForCombat(state);
+        if (state.RunState != null)
+            PendingModifiers.Remove(state.RunState);
+        if (mod == null || state.Encounter?.Id != mod.EncounterId || state.RoundNumber > 1)
             return;
 
-        PendingModifiers.Remove(state.RunState);
-        if (state.Encounter?.Id != mod.EncounterId || mod.PowersApplied)
+        CombatAppliedFlags flags = AppliedCombats.GetOrCreateValue(state);
+        if (!flags.HpApplied)
+        {
+            ApplyBatteredHp(state, mod);
+            flags.HpApplied = true;
+            mod.HpApplied = true;
+        }
+
+        if (mod.Mode == QuarrelCombatMode.TwigAmbush || flags.PowersApplied)
             return;
 
+        flags.PowersApplied = true;
         mod.PowersApplied = true;
         TaskHelper.RunSafely(ApplyStartingPowersAsync(state, mod));
     }
@@ -384,5 +489,88 @@ public sealed class ThingsBitterQuarrel : ThingsEventModel
         ArmCombatModifier(runState, encounter.Id, QuarrelCombatMode.TwigAmbush, IsHiveAct);
         EnterCombatWithoutExitingEvent(encounter, Array.Empty<Reward>(), shouldResumeAfterCombat: false);
         return Task.CompletedTask;
+    }
+
+    [HarmonyPatch(typeof(EncounterModel), nameof(EncounterModel.SaveCustomState))]
+    private static class EncounterSaveCustomStatePatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(EncounterModel __instance, ref Dictionary<string, string> __result)
+        {
+            if (!EncounterModifiers.TryGetValue(__instance, out QuarrelCombatModifier? mod))
+                return;
+
+            __result ??= new Dictionary<string, string>();
+            WriteModifierState(mod, __result);
+        }
+    }
+
+    [HarmonyPatch(typeof(EncounterModel), nameof(EncounterModel.LoadCustomState), typeof(Dictionary<string, string>))]
+    private static class EncounterLoadCustomStatePatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(EncounterModel __instance, Dictionary<string, string>? __0)
+        {
+            if (!TryReadModifierState(__instance, __0, out QuarrelCombatModifier? mod) || mod == null)
+                return;
+
+            EnsureHooksInstalled();
+            BindEncounterModifier(__instance, mod);
+        }
+    }
+
+    [HarmonyPatch(typeof(CombatRoom), nameof(CombatRoom.ToSerializable))]
+    private static class CombatRoomSaveStatePatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(CombatRoom __instance, SerializableRoom __result)
+        {
+            EncounterModel? encounter = __instance.Encounter;
+            if (encounter == null)
+                return;
+
+            QuarrelCombatModifier? mod = null;
+            if (!EncounterModifiers.TryGetValue(encounter, out mod)
+                && __instance.ParentEventId == ModelDb.Event<ThingsBitterQuarrel>().Id
+                && __instance.CombatState?.RunState is { } runState
+                && PendingModifiers.TryGetValue(runState, out QuarrelCombatModifier? pending)
+                && pending.EncounterId == encounter.Id)
+            {
+                mod = pending;
+            }
+
+            if (mod == null)
+                return;
+
+            __result.EncounterState ??= new Dictionary<string, string>();
+            WriteModifierState(mod, __result.EncounterState);
+        }
+    }
+
+    [HarmonyPatch(typeof(CombatRoom), nameof(CombatRoom.FromSerializable), typeof(SerializableRoom), typeof(IRunState))]
+    private static class CombatRoomLoadStatePatch
+    {
+        [HarmonyPostfix]
+        private static void Postfix(SerializableRoom __0, IRunState? __1, CombatRoom __result)
+        {
+            EncounterModel? encounter = __result?.Encounter;
+            if (encounter == null)
+                return;
+
+            if (!EncounterModifiers.TryGetValue(encounter, out QuarrelCombatModifier? mod))
+            {
+                if (!TryReadModifierState(encounter, __0.EncounterState, out mod) || mod == null)
+                    return;
+
+                BindEncounterModifier(encounter, mod);
+            }
+
+            EnsureHooksInstalled();
+            if (__1 != null && !__0.IsPreFinished)
+            {
+                PendingModifiers.Remove(__1);
+                PendingModifiers.Add(__1, mod);
+            }
+        }
     }
 }

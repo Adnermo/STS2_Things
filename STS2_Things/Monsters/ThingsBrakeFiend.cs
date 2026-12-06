@@ -31,21 +31,21 @@ namespace STS2_Things.Monsters;
 /// Coupled directly to <see cref="NJourneyTrainBackground"/> speed, crimson alarm lighting, and a physical
 /// Spine Track 1 chest speedometer needle (<c>gauge_0</c>..<c>gauge_5</c>):
 /// - Innate <see cref="ThingsTrainSpeedPower"/> (疾驰车速, Gears 0–5, starts at Gear 1).
-/// - Every <c>1 + livingPlayers</c> cards played raises Train Speed by +1 Gear.
+/// - Every <c>3 * livingPlayers</c> cards played raises Train Speed by +1 Gear.
 /// - Gear 3–5 (High Speed): all living players draw +1 extra card at turn start, while <c>CHAIN_WHIP_MOVE</c>
 ///   scales live from 2 hits to 3 hits.
-/// - Gear 5 (Redline): immediately triggers Redline Lurch — flings up to 2 random remaining unplayed cards in the
+/// - Gear 5 (Redline): immediately triggers Redline Lurch — flings up to 1 random remaining unplayed card in the
 ///   triggering player's Hand to Discard, flashes the carriage red, and snaps intent LIVE to
 ///   <c>EMERGENCY_BRAKE_MOVE</c> (紧急急刹).
 /// - <c>EMERGENCY_BRAKE_MOVE</c>: yanks the crimson brake lever, slams the coastal train to a screeching halt
-///   with flashing red alarm lights, deals Gear-scaled inertia damage (<c>12 + 4×Gear</c> / A7+ <c>14 + 5×Gear</c>),
+///   with flashing red alarm lights, deals Gear-scaled inertia damage (<c>10 + 3×Gear</c> / A9+ <c>12 + 4×Gear</c>),
 ///   flings any Retained cards in players' Hands to Discard, resets Speed to Gear 0, and vents pressure
 ///   (applying 1 full player turn of <see cref="VulnerablePower"/> to itself!).
 /// - Turn Cycle:
-///   * Turn 1: <c>THROTTLE_SURGE_MOVE</c> (13/15 dmg + 12/16 Block + Speed +1)
-///   * Turn 2: <c>CHAIN_WHIP_MOVE</c> (7/8 × 2 hits, or × 3 hits at Gear >= 3)
-///   * Turn 3 Branch: Gear >= 3 -> <c>EMERGENCY_BRAKE_MOVE</c>; Gear &lt;= 2 -> <c>PRESSURE_STROKE_MOVE</c> (18/21 dmg + +2 Str + Speed +1)
-///   * After Emergency Brake (Gear 0): <c>REPRESSURIZE_MOVE</c> (10/12 dmg + 14/18 Block + sets Speed to Gear 2) -> back to <c>CHAIN_WHIP_MOVE</c>.
+///   * Turn 1: <c>THROTTLE_SURGE_MOVE</c> (11/13 dmg + 10/14 Block + Speed +1)
+///   * Turn 2: <c>CHAIN_WHIP_MOVE</c> (6/7 × 2 hits, or × 3 hits at Gear >= 3)
+///   * Turn 3 Branch: Gear >= 3 -> <c>EMERGENCY_BRAKE_MOVE</c>; Gear &lt;= 2 -> <c>PRESSURE_STROKE_MOVE</c> (16/19 dmg + +2 Str + Speed +1)
+///   * After Emergency Brake (Gear 0): <c>REPRESSURIZE_MOVE</c> (9/11 dmg + 12/15 Block + sets Speed to Gear 2) -> back to <c>CHAIN_WHIP_MOVE</c>.
 /// </summary>
 public sealed class ThingsBrakeFiend : ThingsSpineMonster
 {
@@ -63,32 +63,32 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
     public const int InitialGear = 1;
     public const int HighSpeedGearThreshold = 3;
     public const int MaxGear = 5;
-    public const int RedlineInertiaDiscardCount = 2;
+    public const int RedlineInertiaDiscardCount = 1;
     public const int EmergencyBrakeSelfVulnerable = 1;
 
-    public const int BaseThrottleDamage = 13;
-    public const int AscensionThrottleDamage = 15;
-    public const int BaseThrottleBlock = 12;
-    public const int AscensionThrottleBlock = 16;
+    public const int BaseThrottleDamage = 11;
+    public const int AscensionThrottleDamage = 13;
+    public const int BaseThrottleBlock = 10;
+    public const int AscensionThrottleBlock = 14;
 
-    public const int BaseChainWhipDamage = 7;
-    public const int AscensionChainWhipDamage = 8;
+    public const int BaseChainWhipDamage = 6;
+    public const int AscensionChainWhipDamage = 7;
     public const int BaseChainWhipHits = 2;
     public const int HighSpeedChainWhipHits = 3;
 
-    public const int BasePressureStrokeDamage = 18;
-    public const int AscensionPressureStrokeDamage = 21;
+    public const int BasePressureStrokeDamage = 16;
+    public const int AscensionPressureStrokeDamage = 19;
     public const int PressureStrokeStrengthGain = 2;
 
-    public const int BaseEmergencyBrakeDamage = 12;
-    public const int AscensionEmergencyBrakeDamage = 14;
-    public const int BasePerGearBrakeDamage = 4;
-    public const int AscensionPerGearBrakeDamage = 5;
+    public const int BaseEmergencyBrakeDamage = 10;
+    public const int AscensionEmergencyBrakeDamage = 12;
+    public const int BasePerGearBrakeDamage = 3;
+    public const int AscensionPerGearBrakeDamage = 4;
 
-    public const int BaseRepressurizeDamage = 10;
-    public const int AscensionRepressurizeDamage = 12;
-    public const int BaseRepressurizeBlock = 14;
-    public const int AscensionRepressurizeBlock = 18;
+    public const int BaseRepressurizeDamage = 9;
+    public const int AscensionRepressurizeDamage = 11;
+    public const int BaseRepressurizeBlock = 12;
+    public const int AscensionRepressurizeBlock = 15;
     public const int RepressurizeTargetGear = 2;
 
     private const string ThrottleSteamSfx = "event:/sfx/enemy/enemy_attacks/turret_operator/turret_operator_buff";
@@ -104,7 +104,7 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
     private int _lastGaugeVisual = -1;
     private MoveState? _emergencyBrakeState;
 
-    public int CurrentGear => Creature?.GetPower<ThingsTrainSpeedPower>()?.CurrentGear ?? InitialGear;
+    public int CurrentGear => TryGetCreature()?.GetPower<ThingsTrainSpeedPower>()?.CurrentGear ?? InitialGear;
 
     public bool IsHighSpeed => CurrentGear >= HighSpeedGearThreshold;
 
@@ -113,10 +113,10 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
     protected override string AssetSlug => "brake_fiend";
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 302, 280);
+        AscensionLevel.ToughEnemies, 280, 260);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 316, 294);
+        AscensionLevel.ToughEnemies, 294, 272);
 
     public int ThrottleDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionThrottleDamage, BaseThrottleDamage);
@@ -297,24 +297,32 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
         await CreatureCmd.TriggerAnim(Creature, AlertTrigger, 0.0f);
     }
 
-    public async Task OnGearReachedRedlineFromEnemyAsync()
+    public Task OnGearReachedRedlineFromEnemyAsync()
     {
         if (Creature == null || Creature.IsDead || CombatState == null || CombatManager.Instance.IsOverOrEnding)
-            return;
+            return Task.CompletedTask;
 
         SyncGearVisuals(MaxGear, triggerRedlineWarningFx: true);
         if (_emergencyBrakeState != null && NextMove?.Id != EmergencyBrakeMoveId)
         {
-            SetMoveImmediate(_emergencyBrakeState, forceTransition: true);
-            RefreshDynamicIntents();
+            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
+            {
+                NextMove.FollowUpState = _emergencyBrakeState;
+            }
+            else if (!IsPerformingMove)
+            {
+                SetMoveImmediate(_emergencyBrakeState, forceTransition: true);
+                RefreshDynamicIntents();
+            }
         }
+        return Task.CompletedTask;
     }
 
     /// <summary>
     /// Invoked immediately by <see cref="ThingsTrainSpeedPower"/> whenever Train Speed advances.
     /// Updates live intents, sweeps the Spine Track 1 chest speedometer needle, speeds up the train backdrop,
-    /// and on hitting Gear 5 (Redline) during a player turn triggers Redline Lurch (discards up to 2 random
-    /// remaining unplayed cards from that player's Hand and snaps intent LIVE to <c>EMERGENCY_BRAKE_MOVE</c>).
+    /// and on hitting Gear 5 (Redline) during a player turn triggers Redline Lurch (discards up to 1 random
+    /// remaining unplayed card from that player's Hand and snaps intent LIVE to <c>EMERGENCY_BRAKE_MOVE</c>).
     /// </summary>
     public async Task OnGearChangedAsync(
         int oldGear,
@@ -334,14 +342,21 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             _hasAlertedRedline = true;
             if (_emergencyBrakeState != null && NextMove?.Id != EmergencyBrakeMoveId)
             {
-                SetMoveImmediate(_emergencyBrakeState, forceTransition: true);
+                if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
+                {
+                    NextMove.FollowUpState = _emergencyBrakeState;
+                }
+                else if (!IsPerformingMove)
+                {
+                    SetMoveImmediate(_emergencyBrakeState, forceTransition: true);
+                }
             }
 
             RefreshDynamicIntents();
             SfxCmd.Play(AlarmSirenSfx);
             await CreatureCmd.TriggerAnim(Creature, AlertTrigger, 0.0f);
 
-            // Redline Inertia Hand-Fling: violent overspeed lurch flings up to 2 random unplayed cards in Hand!
+            // Redline Inertia Hand-Fling: violent overspeed lurch flings up to 1 random unplayed card in Hand!
             if (triggeringPlayer != null && triggeringPlayer.Creature.IsAlive)
             {
                 List<CardModel> candidates = PileType.Hand.GetPile(triggeringPlayer).Cards
@@ -399,7 +414,10 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             EmergencyBrakeMoveId,
             EmergencyBrakeMove,
             new SingleAttackIntent(() => CurrentEmergencyBrakeDamage),
-            new DebuffIntent());
+            new DebuffIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
 
         var repressurize = new MoveState(
             RepressurizeMoveId,
@@ -530,11 +548,13 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             .Execute(null);
 
         // Inertia flings any remaining unplayed/Retained cards still held in living players' Hands into Discard!
-        if (CombatState != null)
+        if (Creature.IsAlive && CombatState != null && !CombatManager.Instance.IsOverOrEnding)
         {
             var choiceContext = new ThrowingPlayerChoiceContext();
             foreach (Player player in CombatState.Players)
             {
+                if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                    break;
                 if (!player.Creature.IsAlive)
                     continue;
 

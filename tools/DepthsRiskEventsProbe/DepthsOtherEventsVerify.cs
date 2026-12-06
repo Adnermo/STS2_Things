@@ -537,10 +537,11 @@ public partial class DepthsProbeNode
         Player pSample = runSample.Players[0];
         await CreatureCmd.SetCurrentHp(pSample.Creature, 40);
         var evSample = await Begin<ThingsPotionTasting>(pSample);
-        Assert(evSample.CurrentOptions.Count == 4 && !evSample.CurrentOptions[0].IsLocked
+        Assert(evSample.CurrentOptions.Count == 3 && !evSample.CurrentOptions[0].IsLocked
             && evSample.CurrentOptions[0].TextKey.EndsWith(".SAMPLE", StringComparison.Ordinal)
-            && evSample.CurrentOptions[0].WillKillPlayer == null,
-            "PotionTasting exposes 4 options with free SAMPLE unlocked");
+            && evSample.CurrentOptions[0].WillKillPlayer == null
+            && evSample.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "PotionTasting exposes 3 options with free SAMPLE unlocked and no direct LEAVE");
         await evSample.CurrentOptions[0].Chosen(); // SAMPLE (free 1 random potion)
         Assert(evSample.IsFinished && pSample.Creature.CurrentHp == 40,
             "PotionTasting SAMPLE finishes with 0 HP loss");
@@ -566,29 +567,19 @@ public partial class DepthsProbeNode
             && pBarter.Creature.MaxHp == maxHpBefore,
             "PotionTasting BARTER discards offered potion with 0 MaxHP loss");
 
-        // Under Sozu: Option 0 switches to unlocked WATER (+8 HP), BUY/BARTER locked, LEAVE unlocked
-        RunState runLeave = NewEventTestRun("potion-leave", gold: 0);
-        Player pLeave = runLeave.Players[0];
-        await RelicCmd.Obtain(ModelDb.Relic<Sozu>().ToMutable(), pLeave);
-        await CreatureCmd.SetCurrentHp(pLeave.Creature, 40);
-        var evLeave = await Begin<ThingsPotionTasting>(pLeave);
-        Assert(evLeave.CurrentOptions.Count == 4
-            && !evLeave.CurrentOptions[0].IsLocked
-            && evLeave.CurrentOptions[0].TextKey.EndsWith(".WATER", StringComparison.Ordinal)
-            && evLeave.CurrentOptions[1].IsLocked
-            && evLeave.CurrentOptions[2].IsLocked
-            && !evLeave.CurrentOptions[3].IsLocked
-            && evLeave.CurrentOptions[3].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
-            "PotionTasting switches Option 0 to unlocked WATER and locks BUY/BARTER under Sozu while LEAVE stays unlocked");
-        await evLeave.CurrentOptions[3].Chosen(); // LEAVE
-        Assert(evLeave.IsFinished && pLeave.Creature.CurrentHp == 40 && pLeave.Gold == 0,
-            "PotionTasting LEAVE finishes cleanly under Sozu with HP and Gold unchanged");
-
+        // Under Sozu: Option 0 switches to unlocked WATER (+8 HP), BUY/BARTER locked, no direct LEAVE
         RunState runWater = NewEventTestRun("potion-water", gold: 0);
         Player pWater = runWater.Players[0];
         await RelicCmd.Obtain(ModelDb.Relic<Sozu>().ToMutable(), pWater);
         await CreatureCmd.SetCurrentHp(pWater.Creature, 40);
         var evWater = await Begin<ThingsPotionTasting>(pWater);
+        Assert(evWater.CurrentOptions.Count == 3
+            && !evWater.CurrentOptions[0].IsLocked
+            && evWater.CurrentOptions[0].TextKey.EndsWith(".WATER", StringComparison.Ordinal)
+            && evWater.CurrentOptions[1].IsLocked
+            && evWater.CurrentOptions[2].IsLocked
+            && evWater.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "PotionTasting switches Option 0 to unlocked WATER and locks BUY/BARTER under Sozu without direct LEAVE");
         await evWater.CurrentOptions[0].Chosen(); // WATER (+8 HP)
         Assert(evWater.IsFinished && ThingsPotionTasting.WarmWaterHeal == 8
             && pWater.Creature.CurrentHp == 40 + ThingsPotionTasting.WarmWaterHeal,
@@ -601,9 +592,9 @@ public partial class DepthsProbeNode
         RunState runGate = NewEventTestRun("narrow-gate", gold: 200);
         Player pGate = runGate.Players[0];
         var evGate = await Begin<ThingsNarrowGate>(pGate);
-        Assert(evGate.CurrentOptions.Count == 5 && !evGate.CurrentOptions[3].IsLocked
-            && !evGate.CurrentOptions[4].IsLocked && evGate.CurrentOptions[4].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
-            "NarrowGate shows 3 removable candidates + REROLL + LEAVE");
+        Assert(evGate.CurrentOptions.Count == 4 && !evGate.CurrentOptions[3].IsLocked
+            && evGate.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "NarrowGate shows 3 removable candidates + REROLL with no direct LEAVE");
 
         await evGate.CurrentOptions[3].Chosen(); // 1st reroll (-25G)
         Assert(ThingsNarrowGate.RerollCost == 25 && evGate.GoldOrNull(pGate) == 175
@@ -703,11 +694,15 @@ public partial class DepthsProbeNode
         Player pGate = runGate.Players[0];
         pGate.Creature.SetCurrentHpInternal(1);
         var evGate = await Begin<ThingsNarrowGate>(pGate);
-        Assert(evGate.CurrentOptions.Count == 5 && evGate.CurrentOptions[4].TextKey.EndsWith(".LEAVE", StringComparison.Ordinal),
-            "NarrowGate exposes safe LEAVE at 1 HP");
-        await evGate.CurrentOptions[4].Chosen();
-        Assert(evGate.IsFinished && pGate.Creature.CurrentHp == 1,
-            "NarrowGate low-HP LEAVE finishes cleanly with 1 HP intact");
+        int gate1HpDeckBefore = pGate.Deck.Cards.Count;
+        Assert(evGate.CurrentOptions.Count == 4
+            && !evGate.CurrentOptions[0].IsLocked
+            && evGate.CurrentOptions[0].WillKillPlayer == null
+            && evGate.CurrentOptions.All(o => !o.TextKey.EndsWith(".LEAVE", StringComparison.Ordinal)),
+            "NarrowGate hides direct LEAVE at 1 HP because removal has 0 HP cost");
+        await evGate.CurrentOptions[0].Chosen();
+        Assert(evGate.IsFinished && pGate.Creature.CurrentHp == 1 && pGate.Deck.Cards.Count == gate1HpDeckBefore - 1,
+            "NarrowGate 1 HP card removal finishes safely with 1 HP intact");
 
         RunState runShop = NewEventTestRun("fallback-workshop-1hp", gold: 0);
         Player pShop = runShop.Players[0];

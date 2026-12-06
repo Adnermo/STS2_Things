@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
@@ -128,21 +129,21 @@ public partial class CaveGodProbeNode
         var bgAssets = new BackgroundAssets("things_sun_and_moon_boss_encounter", new Rng(901UL));
         Assert(bgAssets.BgLayers.Count == 1 && bgAssets.FgLayer != null, "SunAndMoon native BackgroundAssets discovery");
 
-        // Verify localized Boss names (杰作 #A0002 日 / 杰作 #A0003 月 / 未竟之作 #A???? 曀), vanilla-style powers & afflictions
+        // Verify localized Boss names (杰作 #A0002 日 / 杰作 #A0003 月 / 未竟之作 #A???? 明), vanilla-style powers & afflictions
         Assert(enc.Title.GetFormattedText() == "杰作 #A0002 日 · #A0003 月", $"[zhs] Unexpected encounter title: {enc.Title.GetFormattedText()}");
         Assert(moonModel.Title.GetFormattedText() == "杰作 #A0003 月", $"[zhs] Unexpected moon title: {moonModel.Title.GetFormattedText()}");
         Assert(sunModel.Title.GetFormattedText() == "杰作 #A0002 日", $"[zhs] Unexpected sun title: {sunModel.Title.GetFormattedText()}");
-        Assert(eclipseModel.Title.GetFormattedText() == "未竟之作 #A???? 曀", $"[zhs] Unexpected eclipse title: {eclipseModel.Title.GetFormattedText()}");
+        Assert(eclipseModel.Title.GetFormattedText() == "未竟之作 #A???? 明", $"[zhs] Unexpected eclipse title: {eclipseModel.Title.GetFormattedText()}");
         Assert(ModelDb.Power<ThingsSyzygyCoronaPower>().Title.GetFormattedText() == "合朔蚀冠", "Unexpected zhs Syzygy Corona title");
         Assert(ModelDb.Affliction<ThingsMelting>().Title.GetFormattedText() == "燃蚀", "Unexpected zhs Melting affliction title");
 
         LocManager.Instance.SetLanguage("eng");
-        Assert(enc.Title.GetFormattedText() == "Masterpieces #A0002 & #A0003", $"[eng] Unexpected encounter title: {enc.Title.GetFormattedText()}");
+        Assert(enc.Title.GetFormattedText() == "Masterpieces #A0002 Sun and #A0003 Moon", $"[eng] Unexpected encounter title: {enc.Title.GetFormattedText()}");
         Assert(moonModel.Title.GetFormattedText() == "Masterpiece #A0003: Moon", $"[eng] Unexpected moon title: {moonModel.Title.GetFormattedText()}");
         Assert(sunModel.Title.GetFormattedText() == "Masterpiece #A0002: Sun", $"[eng] Unexpected sun title: {sunModel.Title.GetFormattedText()}");
-        Assert(eclipseModel.Title.GetFormattedText() == "Unfinished #A????: Eclipse", $"[eng] Unexpected eclipse title: {eclipseModel.Title.GetFormattedText()}");
-        Assert(new LocString("monsters", "THINGS_MOON_CELESTIAL.moves.BLOOD_MOON.title").GetFormattedText() == "Blood Moon Rising",
-            "English Blood Moon title must be renamed to avoid Eclipse collision");
+        Assert(eclipseModel.Title.GetFormattedText() == "Unfinished #A????: Solunar", $"[eng] Unexpected eclipse title: {eclipseModel.Title.GetFormattedText()}");
+        Assert(new LocString("monsters", "THINGS_MOON_CELESTIAL.moves.BLOOD_MOON.title").GetFormattedText() == "Blood Moon",
+            "English Blood Moon title must match polished localization and avoid Eclipse collision");
         Assert(ModelDb.Power<ThingsSyzygyCoronaPower>().Title.GetFormattedText() == "Syzygy Corona", "Unexpected eng Syzygy Corona title");
         Assert(ModelDb.Affliction<ThingsMelting>().Title.GetFormattedText() == "Smoldering", "Unexpected eng Melting affliction title");
         LocManager.Instance.SetLanguage("zhs");
@@ -160,50 +161,74 @@ public partial class CaveGodProbeNode
         };
 
         // =========================================================================
-        // 2) PHASE 1 (MOON): Rebalanced 280 HP + Full 5-Turn Deterministic Cycle (A0, 1P)
+        // 2) PHASE 1 (MOON): 160 HP + Full 5-Turn Deterministic Cycle (A0, 1P)
         // =========================================================================
         var (state0, moon0) = SunAndMoonScenario(playerCount: 1, ascension: 0, seed: "sunmoon-a0-3phase");
         Creature hero0 = state0.Players[0].Creature;
         Player player0 = state0.Players[0];
         await moon0.BeforeCombatStart();
 
-        Assert(moon0.Creature.MaxHp == 280, $"A0 Moon HP expected 280, got {moon0.Creature.MaxHp}");
+        Assert(moon0.Creature.MaxHp == 160, $"A0 Moon HP expected 160, got {moon0.Creature.MaxHp}");
         Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 1, "Combat start must apply 1 Lunar Tide stack");
         Assert(moon0.Creature.HasPower<ThingsCelestialCyclePower>(), "Combat start must apply ThingsCelestialCyclePower");
 
-        // Turn 1: LUNAR_PULL_MOVE (16 dmg + 1 Weak + Tide 1 -> 2)
+        // Turn 1: LUNAR_PULL_MOVE (14 dmg + 1 Weak + Tide 1 -> 2)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.LunarPullMoveId, $"T1 expected LUNAR_PULL_MOVE, got {moon0.NextMove.Id}");
         int hpBeforeT1 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT1 - hero0.CurrentHp == 16, $"T1 LunarPull expected 16 dmg, dealt {hpBeforeT1 - hero0.CurrentHp}");
+        Assert(hpBeforeT1 - hero0.CurrentHp == 14, $"T1 LunarPull expected 14 dmg, dealt {hpBeforeT1 - hero0.CurrentHp}");
         Assert(hero0.GetPowerAmount<WeakPower>() == 1, $"T1 LunarPull expected 1 Weak, got {hero0.GetPowerAmount<WeakPower>()}");
         Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 2, "T1 LunarPull must advance Tide -> 2");
 
-        // Turn 2: TIDAL_SURGE_MOVE (1x15 rapid multi-hit = 15 dmg + 2x Tidal Drench -> Discard + Tide 2 -> 3)
+        // Turn 2: TIDAL_SURGE_MOVE (fixed 2x10 rapid multi-hit = 20 dmg + 2x Tidal Drench -> Discard + Tide 2 -> 3)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.TidalSurgeMoveId, $"T2 expected TIDAL_SURGE_MOVE, got {moon0.NextMove.Id}");
+        Assert(moon0.TidalSurgeDamage == 2 && moon0.TidalSurgeHitCount == 10,
+            $"A0 TidalSurge expected 2x10, got {moon0.TidalSurgeDamage}x{moon0.TidalSurgeHitCount}");
         int hpBeforeT2 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT2 - hero0.CurrentHp == 15, $"T2 TidalSurge expected 1x15=15 dmg, dealt {hpBeforeT2 - hero0.CurrentHp}");
+        Assert(hpBeforeT2 - hero0.CurrentHp == 20, $"T2 TidalSurge expected 2x10=20 dmg, dealt {hpBeforeT2 - hero0.CurrentHp}");
         Assert(player0.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsTidalDrenchCard) == 2,
             "T2 TidalSurge expected 2 Tidal Drench in Discard");
         Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 3, "T2 TidalSurge must advance Tide -> 3");
 
-        // Turn 3: FROST_MOON_MOVE (26 Block + 1 Strength + Lunar Frost queued)
+        // Turn 3: FROST_MOON_MOVE (16 Block + fixed 1 Strength + Lunar Frost queued)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.FrostMoonMoveId, $"T3 expected FROST_MOON_MOVE, got {moon0.NextMove.Id}");
         await moon0.PerformMove();
-        Assert(moon0.Creature.Block == 26, $"T3 FrostMoon expected 26 Block, got {moon0.Creature.Block}");
+        Assert(moon0.Creature.Block == 16, $"T3 FrostMoon expected 16 Block, got {moon0.Creature.Block}");
         Assert(moon0.Creature.GetPowerAmount<StrengthPower>() == 1, $"T3 FrostMoon expected 1 Strength");
         var frostPower = hero0.GetPower<ThingsLunarFrostPower>()!;
         Assert(frostPower != null && frostPower.Pending, "T3 FrostMoon must queue ThingsLunarFrostPower on player");
 
-        // Verify Skill-Only Freezing + Cross-Source Frozen Isolation (pre-frozen external card is NOT stripped on LunarFrost removal!)
+        // Verify Any-Type Freezing (top-up to hand.Count - 2), Anti-Softlock, No Forced Retain, Cross-Turn Discard/Draw Persistence & External Isolation!
         var hand = player0.PlayerCombatState!.Hand;
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
 
+        // Verify Tidal Drench OnPlay while Pending=true freezes 1 random Hand card immediately (2 plays, NOT self-decremented) WITHOUT cancelling Pending!
+        MethodInfo onPlayMethod = typeof(CardModel).GetMethod("OnPlay", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        CardModel drenchPending = state0.CreateCard<ThingsTidalDrenchCard>(player0);
+        CardModel drenchTarget1 = state0.CreateCard<StrikeIronclad>(player0);
+        await CardPileCmd.Add([drenchPending, drenchTarget1], PileType.Hand);
+        CardPlay drenchPendingPlay = MakePlay(drenchPending, player0, null);
+        await (Task)onPlayMethod.Invoke(drenchPending, [new ThrowingPlayerChoiceContext(), drenchPendingPlay])!;
+        await frostPower!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), drenchPendingPlay);
+        Assert(drenchTarget1.Affliction is ThingsFrozen { Amount: 2 },
+            "Playing Tidal Drench must freeze 1 random Hand card at Amount=2 without decrementing from its own play");
+        Assert(frostPower.Pending && frostPower.Active,
+            "Playing Tidal Drench while FrostMoon is pending must preserve Pending=true and set Active=true");
+        CardModel helperPlay = state0.CreateCard<StrikeIronclad>(player0);
+        await frostPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, moon0.Creature));
+        Assert(drenchTarget1.Affliction is ThingsFrozen { Amount: 1 }, "1st subsequent card play must crack Drench-frozen card 2 -> 1");
+        await frostPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, moon0.Creature));
+        Assert(drenchTarget1.Affliction == null && hero0.GetPower<ThingsLunarFrostPower>() == frostPower && frostPower.Pending && !frostPower.Active,
+            "2nd play must thaw Drench-frozen card while keeping pending next-turn FrostMoon power alive");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+
+        // 5-card mixed hand (1 pre-frozen external ThingsFrozen(3) + 4 unfrozen Attacks & Skills) -> tops up to 5 - 2 = 3 total Frozen!
         CardModel atk1 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel atk2 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel externalFrozen = state0.CreateCard<StrikeIronclad>(player0);
@@ -213,34 +238,160 @@ public partial class CaveGodProbeNode
         await CardCmd.AfflictAndPreview<ThingsFrozen>([externalFrozen], 3, CardPreviewStyle.None);
 
         await frostPower!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-        Assert(skl1.Affliction is ThingsFrozen { Amount: 2 } && skl2.Affliction is ThingsFrozen { Amount: 2 },
-            "LunarFrost must freeze ALL Skills in mixed hand");
-        Assert(atk1.Affliction == null && atk2.Affliction == null, "LunarFrost must NOT freeze Attack cards");
+        CardModel[] frostPool = [atk1, atk2, skl1, skl2];
+        CardModel[] newlyFrozen = frostPool.Where(c => c.Affliction is ThingsFrozen).ToArray();
+        CardModel[] unfrozenCards = frostPool.Where(c => c.Affliction == null).ToArray();
+        Assert(newlyFrozen.Length == 2 && unfrozenCards.Length == 2,
+            $"LunarFrost must top up 5-card hand (1 external Frozen) to 3 total Frozen (expected 2 newly frozen + 2 unfrozen, got {newlyFrozen.Length}/{unfrozenCards.Length})");
+        Assert(newlyFrozen.All(c => c.Affliction is ThingsFrozen { Amount: 2 }),
+            "Newly frozen cards must start at Amount=2");
+        Assert(externalFrozen.Affliction is ThingsFrozen { Amount: 3 },
+            "LunarFrost must NOT reset existing external ThingsFrozen Amount");
+        Assert(frostPower.Active && !frostPower.Pending && frostPower.CountFrozenCardsInCycle() == 3,
+            "LunarFrost must track all 3 Frozen cards across combat cycle");
 
-        await frostPower!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(atk1, player0, moon0.Creature));
-        Assert(skl1.Affliction is ThingsFrozen { Amount: 1 }, "1st play must crack frozen Skills to 1");
+        // No forced Retain + cross-turn Discard/Draw persistence (only decrements while in Hand!)
+        CardModel frozenCard = newlyFrozen[0];
+        CardModel otherFrozen = newlyFrozen[1];
+        await frostPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(unfrozenCards[0], player0, moon0.Creature));
+        Assert(frozenCard.Affliction is ThingsFrozen { Amount: 1 } && otherFrozen.Affliction is ThingsFrozen { Amount: 1 },
+            "1st play must crack newly frozen Hand cards 2 -> 1");
+        Assert(externalFrozen.Affliction is ThingsFrozen { Amount: 2 },
+            "External Frozen card currently in Hand must crack 3 -> 2 on play");
+
+        await Hook.BeforeFlush(state0, player0);
+        Assert(!frozenCard.ShouldRetainThisTurn && !otherFrozen.ShouldRetainThisTurn && !externalFrozen.ShouldRetainThisTurn,
+            "LunarFrost must NOT force single-turn Retain at BeforeFlush");
+
+        await CardPileCmd.Add([frozenCard, otherFrozen, externalFrozen], PileType.Discard);
+        Assert(frozenCard.Affliction is ThingsFrozen { Amount: 1 } && hero0.GetPower<ThingsLunarFrostPower>() == frostPower && frostPower.Active,
+            "Moving Frozen cards to Discard must preserve Amount=1 and keep ThingsLunarFrostPower active");
+        Assert(frostPower.MaxFrozenRemaining == 2 && frostPower.CountFrozenCardsInCycle() == 3,
+            $"While Hand has no Frozen cards, MaxFrozenRemaining must fall back to cycle max (2), got {frostPower.MaxFrozenRemaining}");
+
+        await frostPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, moon0.Creature));
+        Assert(frozenCard.Affliction is ThingsFrozen { Amount: 1 } && otherFrozen.Affliction is ThingsFrozen { Amount: 1 } && externalFrozen.Affliction is ThingsFrozen { Amount: 2 },
+            "Playing a card while Frozen cards sit in Discard must NOT decrement their Amount");
+        Assert(hero0.GetPower<ThingsLunarFrostPower>() == frostPower && frostPower.Active,
+            "Playing a card with 0 Frozen in Hand must keep ThingsLunarFrostPower alive while Frozen cards remain in Discard");
+
+        await CardPileCmd.Add(frozenCard, PileType.Draw);
+        Assert(frozenCard.Affliction is ThingsFrozen { Amount: 1 }, "Moving Frozen card Discard -> Draw must preserve Amount=1");
+        await CardPileCmd.Add(frozenCard, PileType.Hand);
+        Assert(frozenCard.Affliction is ThingsFrozen { Amount: 1 } && frostPower.MaxFrozenRemaining == 1,
+            "Returning Frozen card Draw -> Hand must preserve Amount=1 and prioritize Hand max over Discard");
+
+        await frostPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, moon0.Creature));
+        Assert(frozenCard.Affliction == null, "Playing 1 card after redrawing Amount=1 Frozen card must shatter it cleanly");
+        Assert(otherFrozen.Affliction is ThingsFrozen { Amount: 1 } && hero0.GetPower<ThingsLunarFrostPower>() == frostPower,
+            "Other owned Frozen card remaining in Discard must stay at Amount=1 and keep power alive");
+
+        // Power removal clears owned Frozen cards across ALL piles (including Discard) without stripping external ThingsFrozen!
         await PowerCmd.Remove(frostPower!);
-        Assert(skl1.Affliction == null && skl2.Affliction == null, "Removing LunarFrost must clear its owned frozen Skills");
-        Assert(externalFrozen.Affliction is ThingsFrozen, "Removing LunarFrost MUST NOT strip unrelated external ThingsFrozen cards!");
+        Assert(otherFrozen.Affliction == null, "Removing LunarFrost must clear owned Frozen cards even while in Discard");
+        Assert(externalFrozen.Affliction is ThingsFrozen { Amount: 2 },
+            "Removing LunarFrost MUST NOT strip unrelated external ThingsFrozen cards!");
         CardCmd.ClearAffliction(externalFrozen);
 
-        // Turn 4: BLOOD_MOON_MOVE ((9 + 9 + 1) x 2 = 38 dmg; resets Tide -> 1)
+        // Verify anti-softlock safeguard (2 unplayable Wounds + 2 Strikes -> still freezes 2 via swap, leaving >=1 Strike unfrozen!)
+        for (int attempt = 0; attempt < 8; attempt++)
+        {
+            foreach (var existing in hand.Cards.ToArray())
+                await CardPileCmd.Add(existing, PileType.Discard);
+            CardModel w1 = state0.CreateCard<Wound>(player0);
+            CardModel w2 = state0.CreateCard<Wound>(player0);
+            CardModel st1 = state0.CreateCard<StrikeIronclad>(player0);
+            CardModel st2 = state0.CreateCard<StrikeIronclad>(player0);
+            await CardPileCmd.Add([w1, w2, st1, st2], PileType.Hand);
+            await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
+            var softlockFrost = hero0.GetPower<ThingsLunarFrostPower>()!;
+            await softlockFrost.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+            int frozenTotal = new[] { w1, w2, st1, st2 }.Count(c => c.Affliction is ThingsFrozen);
+            Assert(frozenTotal == 2, $"Anti-softlock 4-card hand must still freeze 2 cards via Wound swap, got {frozenTotal}");
+            Assert(st1.Affliction == null || st2.Affliction == null,
+                $"Anti-softlock must leave at least 1 Strike unfrozen (attempt {attempt})");
+            await PowerCmd.Remove(softlockFrost);
+        }
+
+        // Anti-softlock without unpicked non-playable swap candidate (2 afflicted Wounds + 1 lone Strike -> spare the Strike!)
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel wBusy1 = state0.CreateCard<Wound>(player0);
+        CardModel wBusy2 = state0.CreateCard<Wound>(player0);
+        CardModel loneStrike = state0.CreateCard<StrikeIronclad>(player0);
+        await CardPileCmd.Add([wBusy1, wBusy2, loneStrike], PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsAflame>([wBusy1, wBusy2], ThingsAflame.DefaultEmberPlays, CardPreviewStyle.None);
+        await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
+        await hero0.GetPower<ThingsLunarFrostPower>()!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        Assert(loneStrike.Affliction == null && hero0.GetPower<ThingsLunarFrostPower>() == null,
+            "Anti-softlock must spare lone playable card when no unpicked non-playable candidate exists, and remove empty power");
+        CardCmd.ClearAffliction(wBusy1);
+        CardCmd.ClearAffliction(wBusy2);
+
+        // Verify hand.Count <= 2 freezes 0 cards and removes power cleanly!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel pair1 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel pair2 = state0.CreateCard<DefendIronclad>(player0);
+        await CardPileCmd.Add([pair1, pair2], PileType.Hand);
+        await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
+        await hero0.GetPower<ThingsLunarFrostPower>()!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        Assert(pair1.Affliction == null && pair2.Affliction == null && hero0.GetPower<ThingsLunarFrostPower>() == null,
+            "LunarFrost with hand.Count <= 2 must freeze 0 cards and remove power");
+
+        // Verify 10-card Retain hand caps LunarFrost at min(10 - 2, 4) = 4 Frozen cards!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel[] bigFrostHand = Enumerable.Range(0, 10).Select(_ => (CardModel)state0.CreateCard<StrikeIronclad>(player0)).ToArray();
+        await CardPileCmd.Add(bigFrostHand, PileType.Hand);
+        await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
+        var capFrost = hero0.GetPower<ThingsLunarFrostPower>()!;
+        await capFrost.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        int frozenInTen = bigFrostHand.Count(c => c.Affliction is ThingsFrozen);
+        Assert(frozenInTen == ThingsLunarFrostPower.MaxAfflictedCardsInHand,
+            $"LunarFrost 10-card hand must cap at {ThingsLunarFrostPower.MaxAfflictedCardsInHand} Frozen cards, got {frozenInTen}");
+        await PowerCmd.Remove(capFrost);
+
+        // Verify standalone Tidal Drench OnPlay (NO prior ThingsLunarFrostPower): Pending stays false, thaws in 2 other plays & removes power!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel drenchSolo = state0.CreateCard<ThingsTidalDrenchCard>(player0);
+        CardModel soloVictim = state0.CreateCard<DefendIronclad>(player0);
+        await CardPileCmd.Add([drenchSolo, soloVictim], PileType.Hand);
+        CardPlay drenchSoloPlay = MakePlay(drenchSolo, player0, null);
+        await (Task)onPlayMethod.Invoke(drenchSolo, [new ThrowingPlayerChoiceContext(), drenchSoloPlay])!;
+        var soloFrost = hero0.GetPower<ThingsLunarFrostPower>()!;
+        Assert(soloFrost != null && !soloFrost.Pending && soloFrost.Active,
+            "Standalone Tidal Drench must attach active non-pending ThingsLunarFrostPower");
+        await soloFrost!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), drenchSoloPlay);
+        Assert(soloVictim.Affliction is ThingsFrozen { Amount: 2 }, "Standalone Tidal Drench play must leave Frozen at 2");
+        await soloFrost.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, moon0.Creature));
+        await soloFrost.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, moon0.Creature));
+        Assert(soloVictim.Affliction == null && hero0.GetPower<ThingsLunarFrostPower>() == null,
+            "Thawing standalone Tidal Drench card after 2 plays must clear affliction and remove ThingsLunarFrostPower");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        Assert(player0.PlayerCombatState!.AllCards.All(c => c.Affliction == null),
+            "All test cards must have zero lingering afflictions before Moon Turn 4");
+
+        // Turn 4: BLOOD_MOON_MOVE ((6 + 9 + 1) x 2 = 32 dmg; resets Tide -> 1)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.BloodMoonMoveId, $"T4 expected BLOOD_MOON_MOVE, got {moon0.NextMove.Id}");
         hero0.SetCurrentHpInternal(80);
         int hpBeforeT4 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT4 - hero0.CurrentHp == 38, $"T4 BloodMoon expected 38 dmg, dealt {hpBeforeT4 - hero0.CurrentHp}");
+        Assert(hpBeforeT4 - hero0.CurrentHp == 32, $"T4 BloodMoon expected 32 dmg, dealt {hpBeforeT4 - hero0.CurrentHp}");
         Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 1, "T4 BloodMoon must reset Tide -> 1");
 
-        // Turn 5: WANING_EBB_MOVE
+        // Turn 5: WANING_EBB_MOVE (18+1=19 dmg, 12 Block)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.WaningEbbMoveId, $"T5 expected WANING_EBB_MOVE");
         await CreatureCmd.LoseBlock(new ThrowingPlayerChoiceContext(), moon0.Creature, moon0.Creature.Block, null);
         hero0.SetCurrentHpInternal(80);
         int hpBeforeT5 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT5 - hero0.CurrentHp == 21, $"T5 WaningEbb expected 21 dmg, dealt {hpBeforeT5 - hero0.CurrentHp}");
+        Assert(hpBeforeT5 - hero0.CurrentHp == 19, $"T5 WaningEbb expected 19 dmg, dealt {hpBeforeT5 - hero0.CurrentHp}");
+        Assert(moon0.Creature.Block == 12, $"T5 WaningEbb expected 12 Block, got {moon0.Creature.Block}");
 
         // =========================================================================
         // 3) 4-BEAT TRANSITION (PHASE 1 MOON -> DAWN REST -> PHASE 2 COLOSSAL SUN)
@@ -264,7 +415,7 @@ public partial class CaveGodProbeNode
             $"Exactly 1 enemy (ThingsSunCelestial) expected after Sunrise, got {state0.Enemies.Count}");
 
         var sun0 = (ThingsSunCelestial)state0.Enemies[0].Monster!;
-        Assert(sun0.Creature.MaxHp == 300 && sun0.Creature.CurrentHp == 300, $"A0 Sun HP expected 300, got {sun0.Creature.MaxHp}");
+        Assert(sun0.Creature.MaxHp == 190 && sun0.Creature.CurrentHp == 190, $"A0 Sun HP expected 190, got {sun0.Creature.MaxHp}");
         Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 1, "Sun must enter with 1 Solar Corona");
         Assert(sun0.Creature.HasPower<ThingsCelestialCyclePower>(), "Sun must enter with ThingsCelestialCyclePower for Phase 3 relay!");
 
@@ -275,52 +426,189 @@ public partial class CaveGodProbeNode
         if (hero0.GetPower<FrailPower>() is { } fr) await PowerCmd.Remove(fr);
         if (hero0.GetPower<VulnerablePower>() is { } vu) await PowerCmd.Remove(vu);
 
-        // Sun T1: SOLAR_RAY_MOVE (18 dmg + 1 Vuln + Corona 1->2)
+        // Sun T1: SOLAR_RAY_MOVE (16 dmg + 1 Vuln + Corona 1->2)
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.SolarRayMoveId, $"Sun T1 expected SOLAR_RAY_MOVE");
         hero0.SetCurrentHpInternal(80);
         int sunHpT1 = hero0.CurrentHp;
         await sun0.PerformMove();
-        Assert(sunHpT1 - hero0.CurrentHp == 18, $"Sun T1 SolarRay expected 18 dmg, dealt {sunHpT1 - hero0.CurrentHp}");
+        Assert(sunHpT1 - hero0.CurrentHp == 16, $"Sun T1 SolarRay expected 16 dmg, dealt {sunHpT1 - hero0.CurrentHp}");
         Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 2, "Sun T1 must advance Corona -> 2");
 
-        // Sun T2: SOLAR_PROMINENCE_MOVE (4x5=20 + 2 Sunstroke + Corona 2->3)
+        // Sun T2: SOLAR_PROMINENCE_MOVE (3x5=15 + 2 Sunstroke + Corona 2->3)
         if (hero0.GetPower<VulnerablePower>() is { } svuln) await PowerCmd.Remove(svuln);
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.SolarProminenceMoveId, $"Sun T2 expected SOLAR_PROMINENCE_MOVE");
         hero0.SetCurrentHpInternal(80);
         int sunHpT2 = hero0.CurrentHp;
         await sun0.PerformMove();
-        Assert(sunHpT2 - hero0.CurrentHp == 20, $"Sun T2 SolarProminence expected 20 dmg, dealt {sunHpT2 - hero0.CurrentHp}");
+        Assert(sunHpT2 - hero0.CurrentHp == 15, $"Sun T2 SolarProminence expected 15 dmg, dealt {sunHpT2 - hero0.CurrentHp}");
         Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 3, "Sun T2 must advance Corona -> 3");
 
-        // Sun T3: SCORCHING_HALO_MOVE (28 Block + 1 Str + SolarScorch queued)
+        // Sun T3: SCORCHING_HALO_MOVE (22 Block + 1 Str + SolarScorch queued)
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.ScorchingHaloMoveId, $"Sun T3 expected SCORCHING_HALO_MOVE");
         await sun0.PerformMove();
+        Assert(sun0.Creature.Block == 22, $"Sun T3 ScorchingHalo expected 22 Block, got {sun0.Creature.Block}");
         var scorchPower = hero0.GetPower<ThingsSolarScorchPower>()!;
         Assert(scorchPower != null && scorchPower.Pending, "Sun T3 must queue ThingsSolarScorchPower");
 
-        // Verify Attack Ignition + Adoption of already-Aflame Attack
+        // Verify Any-Type Ignition (top-up to hand.Count - 2), External Isolation (NO stealing), No Forced Retain, Cross-Turn Persistence & Per-Card Independent Countdowns!
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         CardModel satk1 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel satk2 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel externalAflame = state0.CreateCard<StrikeIronclad>(player0);
         CardModel sskl1 = state0.CreateCard<DefendIronclad>(player0);
-        await CardPileCmd.Add([satk1, satk2, sskl1], PileType.Hand);
-        await CardCmd.AfflictAndPreview<ThingsAflame>([satk2], 1, CardPreviewStyle.None); // Pre-ignited (e.g. Sunscorched)
-        await scorchPower!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-        Assert(scorchPower!.OwnsCard(satk1) && scorchPower.OwnsCard(satk2) && !scorchPower.OwnsCard(sskl1),
-            "SolarScorch must ignite Attacks AND adopt already-Aflame Attacks while leaving Skills untouched");
-        await PowerCmd.Remove(scorchPower!);
+        CardModel sskl2 = state0.CreateCard<DefendIronclad>(player0);
+        await CardPileCmd.Add([satk1, satk2, externalAflame, sskl1, sskl2], PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsAflame>([externalAflame], 2, CardPreviewStyle.None); // Pre-ignited external (e.g. Sunscorched / SolarMark)
 
-        // Sun T4: ZENITH_BLAZE_MOVE ((10+12+1)*2 = 46 dmg; resets Corona -> 1)
+        await scorchPower!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        CardModel[] scorchPool = [satk1, satk2, sskl1, sskl2];
+        CardModel[] newlyIgnited = scorchPool.Where(c => c.Affliction is ThingsAflame).ToArray();
+        CardModel[] unburnedCards = scorchPool.Where(c => c.Affliction == null).ToArray();
+        Assert(newlyIgnited.Length == 2 && unburnedCards.Length == 2,
+            $"SolarScorch must top up 5-card hand (1 external Aflame) to 3 total Aflame (expected 2 newly ignited + 2 unburned, got {newlyIgnited.Length}/{unburnedCards.Length})");
+        Assert(newlyIgnited.All(c => c.Affliction is ThingsAflame { Amount: 3 } && scorchPower.OwnsCard(c)),
+            "Newly ignited cards must be owned by SolarScorch and start at per-card Amount=3");
+        Assert(!scorchPower.OwnsCard(externalAflame) && externalAflame.Affliction is ThingsAflame { Amount: 2 },
+            "SolarScorch must NOT steal/adopt or reset unrelated external ThingsAflame cards");
+
+        // Play 1 card -> owned cards tick 3 -> 2 while external stays untouched at 2
+        CardModel ownedBurn = newlyIgnited[0];
+        CardModel ownedBurn2 = newlyIgnited[1];
+        await scorchPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(unburnedCards[0], player0, sun0.Creature));
+        Assert(ownedBurn.Affliction is ThingsAflame { Amount: 2 } && ownedBurn2.Affliction is ThingsAflame { Amount: 2 },
+            "1st play must decrement owned Aflame cards 3 -> 2");
+        Assert(externalAflame.Affliction is ThingsAflame { Amount: 2 },
+            "SolarScorch must NOT decrement unrelated external ThingsAflame cards");
+
+        // No forced Retain at BeforeFlush
+        await Hook.BeforeFlush(state0, player0);
+        Assert(!ownedBurn.ShouldRetainThisTurn && !ownedBurn2.ShouldRetainThisTurn,
+            "SolarScorch must NOT force single-turn Retain at BeforeFlush");
+
+        // Discard persistence + QueueScorch non-reset + no off-hand decrement
+        await CardPileCmd.Add([ownedBurn, ownedBurn2, externalAflame], PileType.Discard);
+        Assert(ownedBurn.Affliction is ThingsAflame { Amount: 2 } && hero0.GetPower<ThingsSolarScorchPower>() == scorchPower && scorchPower.Active && scorchPower.TicksRemaining == 2,
+            "Moving owned Aflame cards to Discard must preserve Amount=2 and keep ThingsSolarScorchPower active");
+
+        scorchPower.QueueScorch(3);
+        Assert(scorchPower.Pending && scorchPower.Active && ownedBurn.Affliction is ThingsAflame { Amount: 2 } && ownedBurn2.Affliction is ThingsAflame { Amount: 2 } && scorchPower.TicksRemaining == 2,
+            "QueueScorch(3) must NEVER reset existing burning cards' per-card Amount");
+
+        await scorchPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, sun0.Creature));
+        Assert(ownedBurn.Affliction is ThingsAflame { Amount: 2 } && ownedBurn2.Affliction is ThingsAflame { Amount: 2 },
+            "Playing a card while owned Aflame cards sit in Discard must NOT decrement their Amount");
+
+        // Redraw ownedBurn (Discard -> Draw -> Hand) alongside 3 new cards -> queued scorch tops up 4-card hand to 2 Aflame (1 fresh at Amount=3) WITHOUT resetting ownedBurn (Amount=2)!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        await CardPileCmd.Add(ownedBurn, PileType.Draw);
+        Assert(ownedBurn.Affliction is ThingsAflame { Amount: 2 }, "Moving owned Aflame card Discard -> Draw must preserve Amount=2");
+        await CardPileCmd.Add(ownedBurn, PileType.Hand);
+        CardModel fresh1 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel fresh2 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel fresh3 = state0.CreateCard<Bash>(player0);
+        await CardPileCmd.Add([fresh1, fresh2, fresh3], PileType.Hand);
+        await scorchPower.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        CardModel[] freshIgnited = new[] { fresh1, fresh2, fresh3 }.Where(c => c.Affliction is ThingsAflame).ToArray();
+        Assert(ownedBurn.Affliction is ThingsAflame { Amount: 2 } && freshIgnited.Length == 1 && freshIgnited[0].Affliction is ThingsAflame { Amount: 3 },
+            $"Queued SolarScorch must keep redrawn card at Amount=2 and ignite 1 fresh card at Amount=3 (freshCount={freshIgnited.Length})");
+        CardModel freshBurn = freshIgnited[0];
+        Assert(scorchPower.TicksRemaining == 2, $"TicksRemaining must report min Hand Amount (2), got {scorchPower.TicksRemaining}");
+
+        // 2 plays in Hand: ownedBurn ticks 2 -> 1 -> Exhaust while freshBurn independently ticks 3 -> 2 -> 1 and Discard ownedBurn2 stays at 2!
+        await scorchPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, sun0.Creature));
+        Assert(ownedBurn.Affliction is ThingsAflame { Amount: 1 } && freshBurn.Affliction is ThingsAflame { Amount: 2 } && ownedBurn2.Affliction is ThingsAflame { Amount: 2 } && scorchPower.TicksRemaining == 1,
+            "1st play after redraw must tick ownedBurn 2->1 and freshBurn 3->2 while keeping Discard ownedBurn2 at 2");
+        await scorchPower.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, sun0.Creature));
+        Assert(ownedBurn.Pile?.Type == PileType.Exhaust && ownedBurn.Affliction == null,
+            "2nd play after redraw must Exhaust ownedBurn when its independent Amount hits 0");
+        Assert(freshBurn.Pile?.Type == PileType.Hand && freshBurn.Affliction is ThingsAflame { Amount: 1 } && ownedBurn2.Affliction is ThingsAflame { Amount: 2 } && scorchPower.Active && scorchPower.TicksRemaining == 1,
+            "freshBurn must independently tick 2->1 in Hand and Discard ownedBurn2 must remain at 2 when ownedBurn exhausts");
+
+        await PowerCmd.Remove(scorchPower!);
+        Assert(freshBurn.Affliction == null && ownedBurn2.Affliction == null,
+            "Removing SolarScorch must clear owned Aflame cards across Hand and Discard");
+        Assert(externalAflame.Affliction is ThingsAflame { Amount: 2 },
+            "Removing SolarScorch MUST NOT strip unrelated external ThingsAflame cards");
+        CardCmd.ClearAffliction(externalAflame);
+
+        // Verify hand.Count <= 2 ignites 0 cards and removes power cleanly!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel spair1 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel spair2 = state0.CreateCard<DefendIronclad>(player0);
+        await CardPileCmd.Add([spair1, spair2], PileType.Hand);
+        await ThingsSolarScorchPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, sun0.Creature);
+        await hero0.GetPower<ThingsSolarScorchPower>()!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        Assert(spair1.Affliction == null && spair2.Affliction == null && hero0.GetPower<ThingsSolarScorchPower>() == null,
+            "SolarScorch with hand.Count <= 2 must ignite 0 cards and remove power");
+
+        // Verify 10-card Retain hand caps SolarScorch at min(10 - 2, 4) = 4 Aflame cards!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel[] bigScorchHand = Enumerable.Range(0, 10).Select(_ => (CardModel)state0.CreateCard<StrikeIronclad>(player0)).ToArray();
+        await CardPileCmd.Add(bigScorchHand, PileType.Hand);
+        await ThingsSolarScorchPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, sun0.Creature);
+        var capScorch = hero0.GetPower<ThingsSolarScorchPower>()!;
+        await capScorch.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        int aflameInTen = bigScorchHand.Count(c => c.Affliction is ThingsAflame);
+        Assert(aflameInTen == ThingsSolarScorchPower.MaxAfflictedCardsInHand,
+            $"SolarScorch 10-card hand must cap at {ThingsSolarScorchPower.MaxAfflictedCardsInHand} Aflame cards, got {aflameInTen}");
+        await PowerCmd.Remove(capScorch);
+
+        // Verify standalone Sunstroke OnPlay (NO prior SolarScorch): ignites 1 random Hand card with independent 3-play countdown (excluding itself)!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel sunstroke1 = state0.CreateCard<ThingsSunstrokeCard>(player0);
+        CardModel burnVictim1 = state0.CreateCard<DefendIronclad>(player0);
+        await CardPileCmd.Add([sunstroke1, burnVictim1], PileType.Hand);
+        CardPlay sunstroke1Play = MakePlay(sunstroke1, player0, null);
+        await (Task)onPlayMethod.Invoke(sunstroke1, [new ThrowingPlayerChoiceContext(), sunstroke1Play])!;
+        await CardPileCmd.Add(sunstroke1, PileType.Exhaust);
+        var soloScorch = hero0.GetPower<ThingsSolarScorchPower>()!;
+        Assert(soloScorch != null && !soloScorch.Pending && soloScorch.Active && soloScorch.TicksRemaining == 3,
+            "Standalone Sunstroke must attach active non-pending ThingsSolarScorchPower with 3 ticks");
+        await soloScorch!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), sunstroke1Play);
+        Assert(soloScorch.TicksRemaining == 3 && burnVictim1.Affliction is ThingsAflame { Amount: 3 },
+            "Playing Sunstroke itself must NOT consume 1 tick from its own freshly started 3-play countdown");
+
+        // Advance 2 plays (3 -> 2 -> 1), then play a 2nd Sunstroke on the final tick: old card exhausts, newly ignited card stays at Amount=3!
+        await soloScorch.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, sun0.Creature));
+        Assert(soloScorch.TicksRemaining == 2 && burnVictim1.Affliction is ThingsAflame { Amount: 2 },
+            "After 1 play Sunstroke burnVictim1 must tick 3 -> 2");
+        await soloScorch.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(helperPlay, player0, sun0.Creature));
+        Assert(soloScorch.TicksRemaining == 1 && burnVictim1.Affliction is ThingsAflame { Amount: 1 },
+            "After 2 plays Sunstroke burnVictim1 must tick 2 -> 1");
+        CardModel sunstroke2 = state0.CreateCard<ThingsSunstrokeCard>(player0);
+        CardModel burnVictim2 = state0.CreateCard<Bash>(player0);
+        await CardPileCmd.Add([sunstroke2, burnVictim2], PileType.Hand);
+        CardPlay sunstroke2Play = MakePlay(sunstroke2, player0, null);
+        await (Task)onPlayMethod.Invoke(sunstroke2, [new ThrowingPlayerChoiceContext(), sunstroke2Play])!;
+        await CardPileCmd.Add(sunstroke2, PileType.Exhaust);
+        await soloScorch.AfterCardPlayed(new ThrowingPlayerChoiceContext(), sunstroke2Play);
+        Assert(burnVictim1.Pile?.Type == PileType.Exhaust && burnVictim1.Affliction == null,
+            "Old burning card must Exhaust when Sunstroke triggers final tick");
+        Assert(burnVictim2.Pile?.Type == PileType.Hand && burnVictim2.Affliction is ThingsAflame { Amount: 3 } && soloScorch.Active && soloScorch.TicksRemaining == 3,
+            "Card newly ignited by Sunstroke on the final tick must NOT insta-burn and must stay at Amount=3");
+        await PowerCmd.Remove(soloScorch);
+        Assert(burnVictim2.Affliction == null && hero0.GetPower<ThingsSolarScorchPower>() == null,
+            "Removing SolarScorch must clean up Sunstroke-ignited card");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        Assert(player0.PlayerCombatState!.AllCards.All(c => c.Affliction == null),
+            "All test cards must have zero lingering afflictions before Sun Turn 4");
+
+        // Sun T4: ZENITH_BLAZE_MOVE ((6+12+1)*2 = 38 dmg; resets Corona -> 1)
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.ZenithBlazeMoveId, $"Sun T4 expected ZENITH_BLAZE_MOVE");
         hero0.SetCurrentHpInternal(80);
         int sunHpT4 = hero0.CurrentHp;
         await sun0.PerformMove();
-        Assert(sunHpT4 - hero0.CurrentHp == 46, $"Sun T4 ZenithBlaze expected 46 dmg, dealt {sunHpT4 - hero0.CurrentHp}");
+        Assert(sunHpT4 - hero0.CurrentHp == 38, $"Sun T4 ZenithBlaze expected 38 dmg, dealt {sunHpT4 - hero0.CurrentHp}");
         Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 1, "Sun T4 must reset Corona -> 1");
 
         // =========================================================================
@@ -349,14 +637,14 @@ public partial class CaveGodProbeNode
             $"Exactly 1 enemy (ThingsEclipseCelestial) must remain after convergence, got {state0.Enemies.Count}");
 
         var eclipse0 = (ThingsEclipseCelestial)state0.Enemies[0].Monster!;
-        Assert(eclipse0.Creature.MaxHp == 320 && eclipse0.Creature.CurrentHp == 320, $"A0 Eclipse HP expected 320, got {eclipse0.Creature.MaxHp}");
+        Assert(eclipse0.Creature.MaxHp == 210 && eclipse0.Creature.CurrentHp == 210, $"A0 Eclipse HP expected 210, got {eclipse0.Creature.MaxHp}");
         var syzygy0 = eclipse0.Creature.GetPower<ThingsSyzygyCoronaPower>()!;
         Assert(syzygy0 != null && syzygy0.Amount == 1, "Eclipse must enter combat with 1 ThingsSyzygyCoronaPower stack");
 
         // =========================================================================
         // 6) PHASE 3 (TOTAL SOLAR ECLIPSE): 4-Turn Cycle + Hand Melting Warning & Rescue/Exhaust!
         // =========================================================================
-        // Eclipse T1: TOTALITY_DESCENT_MOVE (18 dmg + 1 Weak + 1 Vuln + 1 TidalDrench + 1 Sunstroke + Syzygy 1 -> 2)
+        // Eclipse T1: TOTALITY_DESCENT_MOVE (15 dmg + 1 Weak + 1 TidalDrench + 1 Sunstroke + Syzygy 1 -> 2; no-op 1 Vuln removed)
         int drenchBeforeE1 = player0.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsTidalDrenchCard);
         int sunstrokeBeforeE1 = player0.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsSunstrokeCard);
         eclipse0.RollMove(state0.Allies);
@@ -364,9 +652,9 @@ public partial class CaveGodProbeNode
         hero0.SetCurrentHpInternal(80);
         int eHpT1 = hero0.CurrentHp;
         await eclipse0.PerformMove();
-        Assert(eHpT1 - hero0.CurrentHp == 18, $"Eclipse T1 expected 18 dmg, dealt {eHpT1 - hero0.CurrentHp}");
-        Assert(hero0.GetPowerAmount<WeakPower>() >= 1 && hero0.GetPowerAmount<VulnerablePower>() >= 1,
-            "Eclipse T1 must apply Weak & Vulnerable");
+        Assert(eHpT1 - hero0.CurrentHp == 15, $"Eclipse T1 expected 15 dmg, dealt {eHpT1 - hero0.CurrentHp}");
+        Assert(hero0.GetPowerAmount<WeakPower>() >= 1 && hero0.GetPowerAmount<VulnerablePower>() == 0,
+            $"Eclipse T1 must apply Weak (no-op Vulnerable removed; got Weak={hero0.GetPowerAmount<WeakPower>()}, Vuln={hero0.GetPowerAmount<VulnerablePower>()})");
         Assert(player0.PlayerCombatState.DiscardPile.Cards.Count(c => c is ThingsTidalDrenchCard) == drenchBeforeE1 + 1
             && player0.PlayerCombatState.DiscardPile.Cards.Count(c => c is ThingsSunstrokeCard) == sunstrokeBeforeE1 + 1,
             "Eclipse T1 must add 1 Tidal Drench + 1 Sunstroke to Discard");
@@ -390,15 +678,15 @@ public partial class CaveGodProbeNode
         Assert(warnedNormal[0].Affliction == null, "Playing a Melting-warned card must rescue it and clear ThingsMelting");
         int blockBeforeFlush0 = eclipse0.Creature.Block;
         await syzygy0.BeforeFlush(new ThrowingPlayerChoiceContext(), player0);
-        Assert(eclipse0.Creature.Block == blockBeforeFlush0 && syzygy0.Amount == 2,
+        Assert(eclipse0.Creature.Block == blockBeforeFlush0 && syzygy0.PendingMeltBlock == 0 && syzygy0.Amount == 2,
             "Rescuing all warned cards must result in 0 melts and 0 empowerment");
 
-        // Eclipse T2: CORONAL_MELT_MOVE (26 Block + 1 Str + queues +1 bonus Melt -> 2 cards warned next turn on A0!)
+        // Eclipse T2: CORONAL_MELT_MOVE (20 Block + 1 Str + queues +1 bonus Melt -> 2 cards warned next turn on A0!)
         await syzygy0.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Enemy, state0.Allies, state0);
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.CoronalMeltMoveId, $"Eclipse T2 expected CORONAL_MELT_MOVE");
         await eclipse0.PerformMove();
-        Assert(eclipse0.Creature.Block == 26, $"Eclipse T2 expected 26 Block, got {eclipse0.Creature.Block}");
+        Assert(eclipse0.Creature.Block == 20, $"Eclipse T2 expected 20 Block, got {eclipse0.Creature.Block}");
         Assert(eclipse0.Creature.GetPowerAmount<StrengthPower>() == 1, $"Eclipse T2 expected 1 Strength");
         Assert(syzygy0.PendingBonusMeltCount == 1, $"A0 Eclipse T2 must queue +1 bonus Melt, got {syzygy0.PendingBonusMeltCount}");
 
@@ -416,7 +704,7 @@ public partial class CaveGodProbeNode
         CardModel[] warnedBonus = hand.Cards.Where(c => c.Affliction is ThingsMelting).ToArray();
         Assert(warnedBonus.Length == 2, $"After CoronalMelt on A0, must warn 2 Hand cards as Melting, got {warnedBonus.Length}");
 
-        // Play warnedBonus[0] to rescue it; leave warnedBonus[1] in Hand to MELT!
+        // Play warnedBonus[0] to rescue it; leave warnedBonus[1] in Hand to MELT (+1 Syzygy -> 3 & +4 deferred Block persisting across ClearBlock!)
         await syzygy0.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(warnedBonus[0], player0, eclipse0.Creature));
         Assert(warnedBonus[0].Affliction == null, "Rescued card must clear ThingsMelting");
         CardModel doomCard = warnedBonus[1];
@@ -425,26 +713,32 @@ public partial class CaveGodProbeNode
         Assert(doomCard.Pile?.Type == PileType.Exhaust && doomCard.Affliction == null,
             $"Unplayed warned card must MELT and Exhaust at turn end (pile={doomCard.Pile?.Type})");
         Assert(syzygy0.Amount == 3, $"Melting 1 card must empower Syzygy 2 -> 3, got {syzygy0.Amount}");
-        Assert(eclipse0.Creature.Block == blockBeforeMelt + 8,
-            $"Melting 1 card on A0 must grant +8 Block (expected {blockBeforeMelt + 8}, got {eclipse0.Creature.Block})");
+        Assert(eclipse0.Creature.Block == blockBeforeMelt && syzygy0.PendingMeltBlock == 4,
+            $"Melting 1 card on A0 must defer +4 Block across ClearBlock (blk={eclipse0.Creature.Block}, pending={syzygy0.PendingMeltBlock})");
+        await eclipse0.Creature.AfterTurnStart(CombatSide.Enemy);
+        await syzygy0.AfterSideTurnStart(CombatSide.Enemy, [eclipse0.Creature], state0);
+        Assert(eclipse0.Creature.Block == 4 && syzygy0.PendingMeltBlock == 0,
+            $"AfterSideTurnStart(Enemy) must grant persisted +4 melt Block after ClearBlock (got blk={eclipse0.Creature.Block}, pending={syzygy0.PendingMeltBlock})");
 
-        // Eclipse T3: CORONAL_MAELSTROM_MOVE ((3 + 1 Str) x 6 = 24 dmg + 1 Drench + 1 Sunstroke)
+        // Eclipse T3: CORONAL_MAELSTROM_MOVE (fixed 15 hits: (2 + 1 Str) x 15 = 3x15 = 45 dmg + 1 Drench + 1 Sunstroke)
         if (hero0.GetPower<VulnerablePower>() is { } evuln) await PowerCmd.Remove(evuln);
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.CoronalMaelstromMoveId, $"Eclipse T3 expected CORONAL_MAELSTROM_MOVE");
+        Assert(eclipse0.CoronalMaelstromDamage == 2 && eclipse0.CoronalMaelstromHitCount == 15,
+            $"A0 CoronalMaelstrom expected base 2x15, got {eclipse0.CoronalMaelstromDamage}x{eclipse0.CoronalMaelstromHitCount}");
         hero0.SetCurrentHpInternal(80);
         int eHpT3 = hero0.CurrentHp;
         await eclipse0.PerformMove();
-        Assert(eHpT3 - hero0.CurrentHp == 24, $"Eclipse T3 CoronalMaelstrom expected (3+1)*6=24 dmg, dealt {eHpT3 - hero0.CurrentHp}");
+        Assert(eHpT3 - hero0.CurrentHp == 45, $"Eclipse T3 CoronalMaelstrom expected (2+1)*15=45 dmg, dealt {eHpT3 - hero0.CurrentHp}");
 
-        // Eclipse T4: DIAMOND_RING_MOVE ((12 + 3*5 + 1 Str) x 2 = 28x2 = 56 dmg; resets Syzygy -> 1; loops to CORONAL_MELT_MOVE!)
+        // Eclipse T4: DIAMOND_RING_MOVE ((6 + 3*4 + 1 Str) x 2 = 19x2 = 38 dmg; resets Syzygy -> 1; loops to CORONAL_MELT_MOVE!)
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.DiamondRingMoveId, $"Eclipse T4 expected DIAMOND_RING_MOVE");
         Assert(eclipse0.IsDiamondRingIntentOrActive, "DiamondRing intent must activate Syzygy Corona bonus damage");
         hero0.SetCurrentHpInternal(80);
         int eHpT4 = hero0.CurrentHp;
         await eclipse0.PerformMove();
-        Assert(eHpT4 - hero0.CurrentHp == 56, $"Eclipse T4 DiamondRing expected (12+15+1)*2=56 dmg, dealt {eHpT4 - hero0.CurrentHp}");
+        Assert(eHpT4 - hero0.CurrentHp == 38, $"Eclipse T4 DiamondRing expected (6+12+1)*2=38 dmg, dealt {eHpT4 - hero0.CurrentHp}");
         Assert(syzygy0.Amount == 1, "DiamondRing must reset Syzygy back to 1");
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.CoronalMeltMoveId,
@@ -461,17 +755,24 @@ public partial class CaveGodProbeNode
         // =========================================================================
         var (state9, moon9) = SunAndMoonScenario(playerCount: 4, ascension: 9, seed: "sunmoon-a9-4p-3phase");
         await moon9.BeforeCombatStart();
-        Assert(moon9.Creature.MaxHp >= 305 * 4, $"A9 4P Moon HP expected >= {305 * 4}, got {moon9.Creature.MaxHp}");
+        Assert(moon9.Creature.MaxHp >= 172 * 4, $"A9 4P Moon HP expected >= {172 * 4}, got {moon9.Creature.MaxHp}");
+        Assert(moon9.FrostMoonStrength == 1, $"A9 Moon FrostMoonStrength must stay fixed at 1, got {moon9.FrostMoonStrength}");
+        Assert(moon9.FrostMoonBlock == 20 && moon9.WaningEbbBlock == 15 && moon9.BloodMoonBaseDamage == 7,
+            $"A9 Moon reduced stats mismatch: FrostBlk={moon9.FrostMoonBlock}, WaningBlk={moon9.WaningEbbBlock}, BloodBase={moon9.BloodMoonBaseDamage}");
 
 #if STS2_V113_1
-        // Verify reworked Dread Dominion grants 1 Artifact + 18 Block (and 0 Strength so 1x18 TidalSurge doesn't explode!)
+        // Verify reworked Dread Dominion grants exact 1 Artifact + 8 Move Block (MP-scaled) + 0 Strength!
+        Assert(ThingsSunAndMoonDominion.EntryBlockAmount == 8,
+            $"ThingsSunAndMoonDominion.EntryBlockAmount expected 8, got {ThingsSunAndMoonDominion.EntryBlockAmount}");
         ((RunState)state9.RunState).SetDominion(ModelDb.Dominion<ThingsSunAndMoonDominion>());
         var dominion = (ThingsSunAndMoonDominion)state9.RunState.Dominion!;
         var afterEnemiesMethod = typeof(ThingsSunAndMoonDominion).GetMethod("AfterEnemiesEnteredCombat", BindingFlags.Instance | BindingFlags.NonPublic)!;
         await (Task)afterEnemiesMethod.Invoke(dominion, [new[] { moon9.Creature }])!;
-        // ArtifactPower natively scales with player count in 4P multiplayer (1 x 4 = 4)!
-        Assert(moon9.Creature.GetPowerAmount<ArtifactPower>() >= 1 && moon9.Creature.Block == 18 && moon9.Creature.GetPowerAmount<StrengthPower>() == 0,
-            $"Reworked Dread Dominion must grant Artifact (>=1, 4P scaled) + 18 Block + 0 Str (got Art={moon9.Creature.GetPowerAmount<ArtifactPower>()}, Blk={moon9.Creature.Block}, Str={moon9.Creature.GetPowerAmount<StrengthPower>()})");
+        Assert(moon9.Creature.GetPowerAmount<ArtifactPower>() == 1 &&
+               moon9.Creature.Block >= ThingsSunAndMoonDominion.EntryBlockAmount * 4 &&
+               moon9.Creature.Block <= 48 &&
+               moon9.Creature.GetPowerAmount<StrengthPower>() == 0,
+            $"Reworked Dread Dominion must grant exact 1 Artifact + 4P-scaled 8 Move Block (32..48) + 0 Str (got Art={moon9.Creature.GetPowerAmount<ArtifactPower>()}, Blk={moon9.Creature.Block}, Str={moon9.Creature.GetPowerAmount<StrengthPower>()})");
 #endif
 
         // Transition Moon -> Sun -> Eclipse on A9 4P
@@ -479,15 +780,22 @@ public partial class CaveGodProbeNode
         await moon9.PerformMove(); // MOON_SET_MOVE
         await moon9.PerformMove(); // DAWN_REST_MOVE -> Sun
         var sun9 = (ThingsSunCelestial)state9.Enemies[0].Monster!;
-        Assert(sun9.Creature.MaxHp >= 325 * 4, $"A9 4P Sun HP expected >= {325 * 4}, got {sun9.Creature.MaxHp}");
+        Assert(sun9.Creature.MaxHp >= 204 * 4, $"A9 4P Sun HP expected >= {204 * 4}, got {sun9.Creature.MaxHp}");
+        Assert(sun9.ScorchingHaloBlock == 26 && sun9.SolarDuskBlock == 21 && sun9.ZenithBlazeBaseDamage == 7,
+            $"A9 Sun reduced stats mismatch: HaloBlk={sun9.ScorchingHaloBlock}, DuskBlk={sun9.SolarDuskBlock}, ZenithBase={sun9.ZenithBlazeBaseDamage}");
 
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), sun9.Creature, 99999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
         await sun9.PerformMove(); // ECLIPSE_CONVERGENCE_MOVE -> Eclipse
         Assert(state9.Enemies.Count == 1 && state9.Enemies[0].Monster is ThingsEclipseCelestial, "A9 4P Eclipse must spawn cleanly");
         var eclipse9 = (ThingsEclipseCelestial)state9.Enemies[0].Monster!;
-        Assert(eclipse9.Creature.MaxHp >= 350 * 4, $"A9 4P Eclipse HP expected >= {350 * 4}, got {eclipse9.Creature.MaxHp}");
+        Assert(eclipse9.Creature.MaxHp >= 224 * 4, $"A9 4P Eclipse HP expected >= {224 * 4}, got {eclipse9.Creature.MaxHp}");
+        Assert(eclipse9.CoronalMeltStrength == 1 && eclipse9.CoronalMeltBlock == 24 && eclipse9.DiamondRingBaseDamage == 7,
+            $"A9 Eclipse reduced stats mismatch: MeltStr={eclipse9.CoronalMeltStrength}, MeltBlk={eclipse9.CoronalMeltBlock}, DiamondBase={eclipse9.DiamondRingBaseDamage}");
+        Assert(moon9.TidalSurgeDamage == 2 && moon9.TidalSurgeHitCount == 10,
+            $"A9 Dread Moon TidalSurge must stay fixed at 2x10, got {moon9.TidalSurgeDamage}x{moon9.TidalSurgeHitCount}");
         Assert(eclipse9.CoronalMeltBonusCards == 2, $"A9 CoronalMeltBonusCards expected 2 (total 3 warned), got {eclipse9.CoronalMeltBonusCards}");
-        Assert(eclipse9.CoronalMaelstromHitCount == 7, $"A9 CoronalMaelstromHitCount expected 7, got {eclipse9.CoronalMaelstromHitCount}");
+        Assert(eclipse9.CoronalMaelstromDamage == 2 && eclipse9.CoronalMaelstromHitCount == 15,
+            $"A9 Dread CoronalMaelstrom must stay fixed at base 2x15, got {eclipse9.CoronalMaelstromDamage}x{eclipse9.CoronalMaelstromHitCount}");
 
         // Verify shared-turn multiplayer Melting warning gives ALL 4 players the bonus count!
         var syz9 = eclipse9.Creature.GetPower<ThingsSyzygyCoronaPower>()!;
@@ -502,6 +810,17 @@ public partial class CaveGodProbeNode
             int warned = mpHand.Cards.Count(c => c.Affliction is ThingsMelting);
             Assert(warned == 3, $"A9 4P player must receive all 3 Melting warnings, got {warned}");
         }
+
+        // Verify 4P melting caps Syzygy gain at +1/round (1 -> 2, no instant lock to 3!) and defers 12 * 6 = 72 Block across ClearBlock!
+        Assert(syz9.MeltEmpowerBlock == 6, $"A9 MeltEmpowerBlock expected 6, got {syz9.MeltEmpowerBlock}");
+        foreach (Player mp in state9.Players)
+            await syz9.BeforeFlush(new ThrowingPlayerChoiceContext(), mp);
+        Assert(syz9.Amount == 2, $"A9 4P melting 12 cards in 1 round must cap Syzygy gain at +1 (1 -> 2), got {syz9.Amount}");
+        Assert(syz9.PendingMeltBlock == 12 * 6, $"A9 4P melting 12 cards expected 72 pending Block, got {syz9.PendingMeltBlock}");
+        await eclipse9.Creature.AfterTurnStart(CombatSide.Enemy);
+        await syz9.AfterSideTurnStart(CombatSide.Enemy, [eclipse9.Creature], state9);
+        Assert(eclipse9.Creature.Block == 72 && syz9.PendingMeltBlock == 0,
+            $"A9 4P AfterSideTurnStart(Enemy) expected 72 persisted Block after ClearBlock, got blk={eclipse9.Creature.Block}, pending={syz9.PendingMeltBlock}");
 
         // 8) Verify Bestiary move filtering hides internal transition states
         var showBestiary = typeof(MonsterModel).GetMethod("ShouldShowMoveInBestiary", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -522,8 +841,8 @@ public partial class CaveGodProbeNode
             $"zhs Moon banner loc mismatch: code='{zhsMoonCode}', title='{zhsMoonTitle}'");
         Assert(zhsSunCode == "#A0002" && zhsSunTitle.Contains("日", StringComparison.Ordinal),
             $"zhs Sun banner loc mismatch: code='{zhsSunCode}', title='{zhsSunTitle}'");
-        Assert(zhsEclCode == "#A????" && zhsEclTitle.Contains("\u66C0", StringComparison.Ordinal),
-            $"zhs Eclipse banner loc mismatch (must contain U+66C0 '曀'): code='{zhsEclCode}', title='{zhsEclTitle}'");
+        Assert(zhsEclCode == "#A????" && zhsEclTitle.Contains("明", StringComparison.Ordinal) && !zhsEclTitle.Contains("\u66C0", StringComparison.Ordinal),
+            $"zhs Eclipse banner loc mismatch (must contain '明'): code='{zhsEclCode}', title='{zhsEclTitle}'");
 
         LocManager.Instance.SetLanguage("eng");
         string engMoonCode = new LocString("monsters", "THINGS_MOON_CELESTIAL.bannerCode").GetFormattedText();
@@ -536,12 +855,208 @@ public partial class CaveGodProbeNode
             $"eng Moon banner loc mismatch: code='{engMoonCode}', title='{engMoonTitle}'");
         Assert(engSunCode == "#A0002" && engSunTitle.Contains("Sun", StringComparison.Ordinal),
             $"eng Sun banner loc mismatch: code='{engSunCode}', title='{engSunTitle}'");
-        Assert(engEclCode == "#A????" && engEclTitle.Contains("Eclipse", StringComparison.Ordinal),
-            $"eng Eclipse banner loc mismatch: code='{engEclCode}', title='{engEclTitle}'");
+        Assert(engEclCode == "#A????" && engEclTitle.Contains("Solunar", StringComparison.Ordinal),
+            $"eng Eclipse banner loc mismatch (must contain 'Solunar'): code='{engEclCode}', title='{engEclTitle}'");
         LocManager.Instance.SetLanguage("zhs");
 
+        // Regression for F2 4495d0e2: NMeltingCardOverlay transient Reparent() (StartCardPlay),
+        // deferred ReloadOverlay() unwrap, same-frame re-affliction, synchronous EnsureUnwrapped (pool return),
+        // plus NSunAndMoonCelestialVfx DrawPrimitive at large screen coords, and F2 455895aa hanging scale & DrawPrimitive.
+        {
+            var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+            var hostVp = new SubViewport
+            {
+                Size = new Vector2I(1600, 1080),
+                Disable3D = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            };
+            var handLayer = new Control { Name = "HandLayer" };
+            var playLayer = new Control { Name = "PlayLayer" };
+            var holder = new Control { Name = "MockCardHolder" };
+            hostVp.AddChild(handLayer);
+            hostVp.AddChild(playLayer);
+            handLayer.AddChild(holder);
+            AddChild(hostVp);
+
+            var pMelt = state9.Players[0];
+            var meltCard = state9.CreateCard<StrikeIronclad>(pMelt);
+            await CardCmd.Afflict<ThingsMelting>(meltCard, 1m);
+            var nCard = cardScene.Instantiate<NCard>();
+            // Capture every scene-unique descendant under NCard.Body BEFORE wrapping (regression for
+            // multiplayer StateDivergence when mods like Sparxie call NCard.GetNode("%EnergyIcon") / "%EnergyLabel").
+            var uniqueBodyNodes = new List<(string Name, Node Node)>();
+            void CollectUnique(Node cur)
+            {
+                if (cur.Owner == nCard && cur.UniqueNameInOwner)
+                    uniqueBodyNodes.Add((cur.Name.ToString(), cur));
+                for (int ci = 0; ci < cur.GetChildCount(); ci++)
+                    CollectUnique(cur.GetChild(ci));
+            }
+            CollectUnique(nCard.GetNode("CardContainer"));
+            Assert(uniqueBodyNodes.Any(u => u.Name == "EnergyIcon") && uniqueBodyNodes.Any(u => u.Name == "EnergyLabel"),
+                "Expected vanilla card.tscn to define scene-unique %EnergyIcon and %EnergyLabel under CardContainer");
+            void AssertAllUniqueNamesResolvable(string stage)
+            {
+                foreach (var (uName, uNode) in uniqueBodyNodes)
+                {
+                    Node? resolved = nCard.GetNodeOrNull($"%{uName}");
+                    Assert(ReferenceEquals(resolved, uNode),
+                        $"NCard unique node %{uName} broken at stage '{stage}' (owner={uNode.Owner?.Name}, unique={uNode.UniqueNameInOwner})");
+                }
+            }
+            AssertAllUniqueNamesResolvable("before-add");
+            nCard.Model = meltCard;
+            holder.AddChild(nCard);
+            for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            nCard.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            NMeltingCardOverlay? ov = null;
+            if (nCard.OverlayContainer != null)
+            {
+                for (int i = 0; i < nCard.OverlayContainer.GetChildCount(); i++)
+                {
+                    if (nCard.OverlayContainer.GetChild(i) is NMeltingCardOverlay found)
+                    {
+                        ov = found;
+                        break;
+                    }
+                }
+            }
+            if (ov == null)
+            {
+                ov = GD.Load<PackedScene>(ModelDb.Affliction<ThingsMelting>().OverlayPath).Instantiate<NMeltingCardOverlay>();
+                (nCard.OverlayContainer ?? (Node)nCard).AddChild(ov);
+            }
+            ov.AttachBurnViewport();
+            for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(ov.IsBurnViewportAttached, "Melting overlay must attach SubViewport host before Reparent test");
+            AssertAllUniqueNamesResolvable("wrapped-in-subviewport");
+
+            // Exact NPlayerHand.StartCardPlay -> holder.Reparent(this) & ReturnHolderToHand sequence
+            holder.Reparent(playLayer);
+            for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(GodotObject.IsInstanceValid(nCard.Body) && !nCard.Body.IsQueuedForDeletion(),
+                "NCard.Body must survive synchronous holder.Reparent without being freed");
+            Assert(GodotObject.IsInstanceValid(nCard.CardHighlight) && !nCard.CardHighlight.IsQueuedForDeletion(),
+                "NCard.CardHighlight must remain alive after holder.Reparent");
+            Assert(ov.IsBurnViewportAttached,
+                "Transient Reparent must keep NMeltingCardOverlay burn viewport attached");
+            AssertAllUniqueNamesResolvable("after-reparent-to-play");
+            nCard.CardHighlight.AnimFlash();
+            nCard.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+
+            holder.Reparent(handLayer);
+            for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(ov.IsBurnViewportAttached && GodotObject.IsInstanceValid(nCard.Body),
+                "Returning holder to hand must keep NCard.Body and burn viewport intact");
+            AssertAllUniqueNamesResolvable("after-return-to-hand");
+
+            // True removal via ClearAffliction + ReloadOverlay -> cleanly unwraps on deferred frame
+            MethodInfo reloadOverlay = typeof(NCard).GetMethod("ReloadOverlay", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            CardCmd.ClearAffliction(meltCard);
+            reloadOverlay.Invoke(nCard, null);
+            for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(GodotObject.IsInstanceValid(nCard.Body) && nCard.Body.GetParent() == nCard,
+                "Clearing ThingsMelting + ReloadOverlay must restore NCard.Body directly under NCard");
+            Assert(nCard.GetNodeOrNull<Node>("MeltingBurnViewportHost") == null &&
+                   nCard.GetNodeOrNull<Node>("MeltingBurnParticlesHost") == null,
+                "Stale burn hosts must be freed after ReloadOverlay unwrap");
+            AssertAllUniqueNamesResolvable("after-reload-overlay-unwrap");
+            nCard.CardHighlight.AnimFlash();
+            nCard.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+
+            // Same-frame clear + re-afflict must not let stale deferred unwrap strip new overlay
+            await CardCmd.Afflict<ThingsMelting>(meltCard, 1m);
+            reloadOverlay.Invoke(nCard, null);
+            for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            CardCmd.ClearAffliction(meltCard);
+            reloadOverlay.Invoke(nCard, null);
+            await CardCmd.Afflict<ThingsMelting>(meltCard, 1m);
+            reloadOverlay.Invoke(nCard, null);
+            for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(GodotObject.IsInstanceValid(nCard.Body) && GodotObject.IsInstanceValid(nCard.CardHighlight),
+                "Same-frame clear + re-afflict must leave NCard.Body & CardHighlight intact");
+            AssertAllUniqueNamesResolvable("after-same-frame-reafflict");
+
+            // Synchronous pool unwrap (CardPoolCleanupGuard -> EnsureUnwrapped)
+            MethodInfo ensureUnwrapped = typeof(NMeltingCardOverlay).GetMethod(
+                "EnsureUnwrapped", BindingFlags.Static | BindingFlags.NonPublic)!;
+            ensureUnwrapped.Invoke(null, [nCard, null]);
+            Assert(nCard.Body.GetParent() == nCard,
+                "EnsureUnwrapped must restore NCard.Body synchronously for NodePool reuse");
+            AssertAllUniqueNamesResolvable("after-ensure-unwrapped-pool-reuse");
+
+            // Large-coordinate FrostWind glint sweep (formerly triggered float32 shoelace triangulation errors)
+            var vfxHost = new Control { Size = new Vector2(1600, 1080) };
+            hostVp.AddChild(vfxHost);
+            float[] sweepProgress = [0.58f, 0.595f, 0.61f, 0.625f, 0.955f, 0.975f, 0.992f];
+            foreach (float prog in sweepProgress)
+            {
+                NSunAndMoonCelestialVfx.SpawnFrostWindDeterministic(vfxHost, new Vector2(960f, 320f), new Vector2(960f, 950f), prog, 0);
+                NSunAndMoonCelestialVfx.SpawnFrostWindDeterministic(vfxHost, new Vector2(960f, 320f), new Vector2(1500f, 980f), prog, 1);
+            }
+            for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            // F2 455895aa: Hanging monsters CanChangeScale==false + non-compounding NHangingCreatureVisuals._Process
+            Assert(!ModelDb.Monster<ThingsBloodwingMoth>().CanChangeScale &&
+                   !ModelDb.Monster<ThingsHangingWorm>().CanChangeScale &&
+                   !ModelDb.Monster<ThingsHangingCocoon>().CanChangeScale,
+                "Branch-hanging monsters must report CanChangeScale == false");
+            var mothVisuals = new NHangingCreatureVisuals
+            {
+                BaseSpineScale = new Vector2(0.32f, 0.32f),
+                DefaultHangHeight = 466f,
+                BestiaryCenterOffsetY = 270f,
+            };
+            var mothBody = new Node2D { Name = "Visuals", UniqueNameInOwner = true, Position = new Vector2(0f, -466f), Scale = new Vector2(0.32f, 0.32f) };
+            var mothBounds = new Control { Name = "Bounds", UniqueNameInOwner = true, OffsetLeft = -145f, OffsetTop = -466f, OffsetRight = 145f, OffsetBottom = -106f };
+            var mothCenter = new Marker2D { Name = "CenterPos", UniqueNameInOwner = true, Position = new Vector2(0f, -290f) };
+            var mothIntent = new Marker2D { Name = "IntentPos", UniqueNameInOwner = true, Position = new Vector2(0f, -514f) };
+            var mothOrb = new Marker2D { Name = "OrbPos", UniqueNameInOwner = true, Position = new Vector2(0f, -436f) };
+            var mothTalk = new Marker2D { Name = "TalkPos", UniqueNameInOwner = true, Position = new Vector2(-150f, -310f) };
+            mothVisuals.AddChild(mothBody);
+            mothVisuals.AddChild(mothBounds);
+            mothVisuals.AddChild(mothCenter);
+            mothVisuals.AddChild(mothIntent);
+            mothVisuals.AddChild(mothOrb);
+            mothVisuals.AddChild(mothTalk);
+            mothBody.Owner = mothVisuals;
+            mothBounds.Owner = mothVisuals;
+            mothCenter.Owner = mothVisuals;
+            mothIntent.Owner = mothVisuals;
+            mothOrb.Owner = mothVisuals;
+            mothTalk.Owner = mothVisuals;
+            hostVp.AddChild(mothVisuals);
+            for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            for (int step = 0; step < 12; step++)
+            {
+                mothVisuals.Scale = new Vector2(1.079527f, 1.079527f);
+                mothVisuals._Process(1.0 / 60.0);
+            }
+            float maxExpectedBodyScale = mothVisuals.BaseSpineScale.X * 1.15f;
+            Assert(mothVisuals.Body != null && mothVisuals.Body.Scale.X <= maxExpectedBodyScale,
+                $"NHangingCreatureVisuals must never compound Scale exponentially (got {mothVisuals.Body?.Scale.X:F4}, max {maxExpectedBodyScale:F4})");
+
+            // Large-coordinate NHangingRangedAttackVfx DrawSafeTriangle via DrawPrimitive (0 triangulation error)
+            var hangVfx = new NHangingRangedAttackVfx();
+            hostVp.AddChild(hangVfx);
+            MethodInfo drawTri = typeof(NHangingRangedAttackVfx).GetMethod("DrawSafeTriangle", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            hangVfx.Draw += () => drawTri.Invoke(hangVfx, [
+                new Vector2(1_000_000f, 1_000_000f),
+                new Vector2(1_000_018f, 1_000_003f),
+                new Vector2(1_000_004f, 1_000_014f),
+                Colors.White,
+            ]);
+            hangVfx.QueueRedraw();
+            for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            hostVp.QueueFree();
+            for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
+
         DeactivateSyntheticCombat();
-        GD.Print("SunAndMoon 3-Phase action regression: PASS (Moon 280 -> Dawn -> Sun 300 -> 2-Beat Eclipse Convergence -> Eclipse 320 + Melting Warning/Rescue/Exhaust + Dread Dominion + TokenCardPool + 4P + Banner Loc OK)");
+        GD.Print("SunAndMoon 3-Phase action regression: PASS (Moon 160 -> Dawn -> Sun 190 -> 2-Beat Eclipse Convergence -> Eclipse 210 + TidalDrench/Sunstroke Afflict + Melting Warning/Rescue/Exhaust + Dread Dominion + TokenCardPool + 4P + Banner Loc OK)");
     }
 
     private async Task RenderSunAndMoonPreview()
@@ -661,11 +1176,30 @@ public partial class CaveGodProbeNode
         Assert(convSpeed < 0.72f, $"EclipseConverging must slow train toward near time-stop, got {convSpeed:F3}");
 
         rig.BeginEclipseMaelstrom(0.75f);
-        rig.PulseEclipseMaelstromHit(0, 6);
+        rig.PulseEclipseMaelstromHit(0, 15);
         Assert(rig.CurrentTidalStage == NSunAndMoonBossBackground.TidalSurgeStage.HoldFlood
             && rig.CurrentSolarFlareStage == NSunAndMoonBossBackground.SolarFlareStage.HoldFlare,
             "Coronal Maelstrom must drive BOTH TidalWave and SolarFlare simultaneously!");
         rig.BeginEclipseMaelstromEnd(1.4f);
+
+        // Verify Moon & Eclipse hurt recoil: random off-center knock + multi-hit clamp + damped spring return to origin!
+        rig.PlayMoonHurt(1.0f);
+        Vector2 moonKick = rig.CurrentMoonHurtOffset;
+        float moonKickLen = moonKick.Length();
+        Assert(moonKickLen > 0.006f && moonKickLen <= 0.032f,
+            $"PlayMoonHurt must knock Moon off-center immediately, got {moonKick} (len={moonKickLen:F4})");
+        rig.PlayEclipseHurt(1.1f);
+        Vector2 eclKick1 = rig.CurrentMoonHurtOffset;
+        float eclDeltaLen = (eclKick1 - moonKick).Length();
+        Assert(float.IsFinite(eclKick1.X) && float.IsFinite(eclKick1.Y) && eclDeltaLen > 0.008f && eclKick1.Length() <= 0.040f,
+            $"PlayEclipseHurt must knock Moon off-center & stay clamped, got {eclKick1} (deltaLen={eclDeltaLen:F4})");
+        await ToSignal(GetTree().CreateTimer(0.08), SceneTreeTimer.SignalName.Timeout);
+        rig.PlayEclipseHurt(1.25f);
+        Assert(rig.CurrentMoonHurtOffset.Length() <= 0.042f,
+            $"Rapid multi-hit PlayEclipseHurt must remain safely clamped, got {rig.CurrentMoonHurtOffset}");
+        await ToSignal(GetTree().CreateTimer(0.95), SceneTreeTimer.SignalName.Timeout);
+        Assert(rig.CurrentMoonHurtOffset.Length() < 0.002f,
+            $"Moon hurt recoil must spring smoothly back to alignment, residual={rig.CurrentMoonHurtOffset.Length():F4}");
 
         // Verify player party rigidly tracks BOTH heavy impact tremor & rail-joint carriage micro-sway (< 0.05px slip!)
         var carriageRoot = rig.GetNode<Control>("CarriageMotionRoot");
@@ -731,10 +1265,114 @@ public partial class CaveGodProbeNode
             $"GetDiamondRingGlobalPosition out of expected sky bounds: {diamondAnchor}");
         Assert(float.IsFinite(eclipseLimb.X) && float.IsFinite(eclipseLimb.Y) && eclipseLimb.Y > diamondAnchor.Y,
             $"GetEclipseLimbGlobalPosition bottom limb mismatch: {eclipseLimb} vs diamond {diamondAnchor}");
+        var eclipseStateDisplay = eclipseNode.GetNode<NCreatureStateDisplay>("%HealthBar");
+        var eclipseNameplate = NEclipseNameplateController.EnsureAttached(eclipseStateDisplay, eclipseCreature)!;
+        Assert(eclipseNameplate != null, "NEclipseNameplateController must attach to Eclipse NCreatureStateDisplay");
+
+        // Verify all 5 seamless 6.50s native nameplate loop phases in zhs & eng + DeathDissolve!
+        eclipseNameplate!.SetDeterministicCycleTime(0.80f, forceZhs: true);
+        Assert(eclipseNameplate.CurrentPhase == EclipseNameplatePhase.HoldMing
+            && eclipseNameplate.CurrentMainText == "未竟之作 #A???? 明"
+            && eclipseNameplate.SplitVisibility <= 0.01f,
+            $"HoldMing zhs mismatch: phase={eclipseNameplate.CurrentPhase}, text='{eclipseNameplate.CurrentMainText}', splitVis={eclipseNameplate.SplitVisibility:F2}");
+
+        eclipseNameplate.SetDeterministicCycleTime(2.50f, forceZhs: true);
+        Assert(eclipseNameplate.CurrentPhase == EclipseNameplatePhase.GlitchOut
+            && !string.IsNullOrEmpty(eclipseNameplate.CurrentMainText),
+            $"GlitchOut zhs mismatch: phase={eclipseNameplate.CurrentPhase}");
+
+        eclipseNameplate.SetDeterministicCycleTime(3.70f, forceZhs: true);
+        Assert(eclipseNameplate.CurrentPhase == EclipseNameplatePhase.SplitHold
+            && eclipseNameplate.LeftSplitText == "杰作 #A0002 日"
+            && eclipseNameplate.RightSplitText == "杰作 #A0003 月"
+            && eclipseNameplate.LeftSplitOffsetX < -20f
+            && eclipseNameplate.RightSplitOffsetX > 20f
+            && eclipseNameplate.SplitVisibility > 0.90f,
+            $"SplitHold zhs mismatch: phase={eclipseNameplate.CurrentPhase}, L='{eclipseNameplate.LeftSplitText}'@{eclipseNameplate.LeftSplitOffsetX:F1}, R='{eclipseNameplate.RightSplitText}'@{eclipseNameplate.RightSplitOffsetX:F1}, vis={eclipseNameplate.SplitVisibility:F2}");
+
+        eclipseNameplate.SetDeterministicCycleTime(5.08f, forceZhs: true);
+        Assert(eclipseNameplate.CurrentPhase == EclipseNameplatePhase.GlitchMerge,
+            $"GlitchMerge zhs mismatch: phase={eclipseNameplate.CurrentPhase}");
+
+        eclipseNameplate.SetDeterministicCycleTime(5.85f, forceZhs: true);
+        Assert(eclipseNameplate.CurrentPhase == EclipseNameplatePhase.Afterglow
+            && eclipseNameplate.CurrentMainText == "未竟之作 #A???? 明",
+            $"Afterglow zhs mismatch: phase={eclipseNameplate.CurrentPhase}, text='{eclipseNameplate.CurrentMainText}'");
+
+        eclipseNameplate.SetDeterministicCycleTime(6.60f, forceZhs: true);
+        Assert(eclipseNameplate.CurrentPhase == EclipseNameplatePhase.HoldMing,
+            $"Nameplate cycle wraparound mismatch at 6.60s: phase={eclipseNameplate.CurrentPhase}");
+
+        eclipseNameplate.SetDeterministicCycleTime(0.50f, forceZhs: false);
+        Assert(eclipseNameplate.CurrentMainText == "Unfinished #A????: Solunar",
+            $"HoldMing eng mismatch: '{eclipseNameplate.CurrentMainText}'");
+        eclipseNameplate.SetDeterministicCycleTime(3.70f, forceZhs: false);
+        Assert(eclipseNameplate.LeftSplitText == "Masterpiece #A0002: Sun"
+            && eclipseNameplate.RightSplitText == "Masterpiece #A0003: Moon"
+            && eclipseNameplate.LeftSplitOffsetX < -40f
+            && eclipseNameplate.RightSplitOffsetX > 40f,
+            $"SplitHold eng mismatch: L='{eclipseNameplate.LeftSplitText}'@{eclipseNameplate.LeftSplitOffsetX:F1}, R='{eclipseNameplate.RightSplitText}'@{eclipseNameplate.RightSplitOffsetX:F1}");
+
+        eclipseNameplate.SetDeterministicDeathProgress(0.65f, forceZhs: true);
+        Assert(eclipseNameplate.CurrentPhase == EclipseNameplatePhase.DeathDissolve,
+            $"DeathDissolve mismatch: phase={eclipseNameplate.CurrentPhase}");
+
+        eclipseNameplate.SetDeterministicCycleTime(0.90f, forceZhs: true);
         await CapturePngAsync(Path.Combine(output, "eclipse_04_totality_4p.png"));
+        await CapturePngAsync(Path.Combine(output, "eclipse_nameplate_ming.png"));
+
+        // Capture the 3 dynamic native HP-bar nameplate loop stills (Glitch -> Split 日/月 -> Merge!)
+        eclipseNameplate.SetDeterministicCycleTime(2.52f, forceZhs: true);
+        await CapturePngAsync(Path.Combine(output, "eclipse_nameplate_glitch.png"));
+        eclipseNameplate.SetDeterministicCycleTime(3.70f, forceZhs: true);
+        await CapturePngAsync(Path.Combine(output, "eclipse_nameplate_split.png"));
+        eclipseNameplate.SetDeterministicCycleTime(5.08f, forceZhs: true);
+        await CapturePngAsync(Path.Combine(output, "eclipse_nameplate_merge.png"));
+        eclipseNameplate.SetDeterministicCycleTime(0.90f, forceZhs: true);
+
+        // Verify & capture 5-Beat Death Finale「日月解离 · 归序黎明」stills!
+        rig.SetDeterministicVisualState(timeSec: 10.10f, travelOffset: 0.22f, moonSpin: 0.30f, sunSpin: 0.35f, eclipseDeathProgress: 0.09f);
+        Assert(rig.IsEclipseDeathActive && MathF.Abs(rig.EclipseDeathProgress - 0.09f) < 0.005f,
+            $"Eclipse death Beat 1 readback mismatch: active={rig.IsEclipseDeathActive}, p={rig.EclipseDeathProgress:F3}");
+        eclipseNameplate.SetDeterministicDeathProgress(0.22f, forceZhs: true);
+        await CapturePngAsync(Path.Combine(output, "eclipse_death_01_shudder.png"));
+
+        rig.SetDeterministicVisualState(timeSec: 10.75f, travelOffset: 0.04f, moonSpin: 0.32f, sunSpin: 0.37f, eclipseDeathProgress: 0.22f);
+        Vector2 splitOriginGlobal = (rig.GetMoonCenterGlobalPosition() + rig.GetSunCenterGlobalPosition()) * 0.5f;
+        var unbindStillFx = NSunAndMoonCelestialVfx.CreateDeterministicUnbindingPreview(
+            world,
+            splitOriginGlobal,
+            rig.GetMoonCenterGlobalPosition(),
+            rig.GetSunCenterGlobalPosition(),
+            progress01: 0.14f);
+        eclipseNameplate.SetDeterministicDeathProgress(0.56f, forceZhs: true);
+        await CapturePngAsync(Path.Combine(output, "eclipse_death_02_unbinding.png"));
+
+        rig.SetDeterministicVisualState(timeSec: 11.95f, travelOffset: 0.05f, moonSpin: 0.36f, sunSpin: 0.41f, eclipseDeathProgress: 0.47f);
+        Assert(rig.LastMoonCenterUv.X < 0.34f && rig.LastSunCenterUv.X > 0.66f,
+            $"Eclipse death Beat 3 twin-star horizontal separation mismatch: moon={rig.LastMoonCenterUv}, sun={rig.LastSunCenterUv}");
+        unbindStillFx.UpdateDeterministicUnbinding(rig.GetMoonCenterGlobalPosition(), rig.GetSunCenterGlobalPosition(), progress01: 0.46f);
+        eclipseNode.Visible = false;
+        await CapturePngAsync(Path.Combine(output, "eclipse_death_03_twin_stars.png"));
+
+        rig.SetDeterministicVisualState(timeSec: 13.05f, travelOffset: 0.08f, moonSpin: 0.40f, sunSpin: 0.45f, eclipseDeathProgress: 0.72f);
+        unbindStillFx.UpdateDeterministicUnbinding(rig.GetMoonCenterGlobalPosition(), rig.GetSunCenterGlobalPosition(), progress01: 0.78f);
+        await CapturePngAsync(Path.Combine(output, "eclipse_death_04_sinking.png"));
+
+        unbindStillFx.QueueFree();
+        rig.SetDeterministicVisualState(timeSec: 14.30f, travelOffset: 0.12f, moonSpin: 0.44f, sunSpin: 0.49f, eclipseDeathProgress: 1.00f);
+        await CapturePngAsync(Path.Combine(output, "eclipse_death_05_dawn_aftermath.png"));
+
+        // Restore live eclipse node & Ming nameplate for remaining stills
+        eclipseNode.Visible = true;
+        eclipseNameplate.SetDeterministicCycleTime(0.90f, forceZhs: true);
+
+        // Still 4b: Eclipse Hurt Recoil — Ring-free pitch-black Moon knocked off-center, flashing the exposed golden crescent & Baily's Beads glint!
+        rig.SetDeterministicVisualState(timeSec: 4.35f, travelOffset: 0.20f, moonRise: 1.0f, moonSpin: 0.28f, hurtFlash: 0.0f, tideFloodLevel: 0f, tideRecede: 0f, tideHitPulse: 0f, deckWetness: 0f, dawnProgress: 1.0f, sunDaylightMix: 1.0f, sunRise: 1.0f, sunSpin: 0.33f, sunLuminance: 1.18f, flareLevel: 0f, flareRecede: 0f, flareHitPulse: 0f, deckHeat: 0f, eclipseMix: 1.0f, eclipseWarning: 0.0f, eclipseConvergence: 1.0f, diamondRingPulse: 0.0f, syzygyLevel: 0.78f, eclipseMelt: 0.0f, cinematicFlash: 0.0f, cinematicVignette: 0.20f, cinematicZoom: 1.0f, cameraShake: 0.0f, moonHurtOffset: new Vector2(-0.020f, 0.015f), sunHurtFlash: 0.78f);
+        await CapturePngAsync(Path.Combine(output, "eclipse_hurt_recoil.png"));
 
         // Still 5: 【日冕熔蚀】 Molten Obsidian-Gold Corona + Live Boss HUD!
-        rig.SetDeterministicVisualState(timeSec: 5.0f, travelOffset: 0.24f, moonRise: 1.0f, moonSpin: 0.31f, tideFloodLevel: 0f, tideRecede: 0f, tideHitPulse: 0f, deckWetness: 0f, dawnProgress: 1.0f, sunDaylightMix: 1.0f, sunRise: 1.0f, sunSpin: 0.36f, sunLuminance: 1.32f, flareLevel: 0f, flareRecede: 0f, flareHitPulse: 0f, deckHeat: 0.55f, eclipseMix: 1.0f, eclipseWarning: 0.0f, eclipseConvergence: 1.0f, diamondRingPulse: 0.0f, syzygyLevel: 0.85f, eclipseMelt: 1.0f, cinematicFlash: 0.0f, cinematicVignette: 0.22f, cinematicZoom: 1.0f);
+        rig.SetDeterministicVisualState(timeSec: 5.0f, travelOffset: 0.24f, moonRise: 1.0f, moonSpin: 0.31f, hurtFlash: 0f, tideFloodLevel: 0f, tideRecede: 0f, tideHitPulse: 0f, deckWetness: 0f, dawnProgress: 1.0f, sunDaylightMix: 1.0f, sunRise: 1.0f, sunSpin: 0.36f, sunLuminance: 1.32f, flareLevel: 0f, flareRecede: 0f, flareHitPulse: 0f, deckHeat: 0.55f, eclipseMix: 1.0f, eclipseWarning: 0.0f, eclipseConvergence: 1.0f, diamondRingPulse: 0.0f, syzygyLevel: 0.85f, eclipseMelt: 1.0f, cinematicFlash: 0.0f, cinematicVignette: 0.22f, cinematicZoom: 1.0f, sunHurtFlash: 0.0f);
         await CapturePngAsync(Path.Combine(output, "eclipse_05_coronal_melt.png"));
 
         // Still 6: 【日冕海啸】 Dual Obsidian-Gold Tidal Wave + Eclipse Sun-Lances (Boss HP bar CLEARLY ABOVE waves!)
@@ -751,7 +1389,7 @@ public partial class CaveGodProbeNode
         var previewBanner = NSunAndMoonArchiveBanner.CreateDeterministicPreview(world, SunAndMoonBannerMode.EclipseFusion, 0.34f, view.Size, forceZhs: true);
         await CapturePngAsync(Path.Combine(output, "eclipse_banner_fusion.png"));
 
-        // Still 9 (NEW A-#5): Museum Archive Banner Resolved (#A???? / 未竟之作 · 曀 — verifies U+66C0 glyph & HUD clearance!)
+        // Still 9 (Archive Banner unit check, updated name #A???? / 未竟之作 · 明; no longer shown on Phase 3 entrance in live combat)
         eclipseNode.Visible = true;
         rig.SetDeterministicVisualState(timeSec: 4.35f, travelOffset: 0.21f, moonRise: 1.0f, moonSpin: 0.29f, tideFloodLevel: 0f, tideRecede: 0f, tideHitPulse: 0f, deckWetness: 0f, strikePulse: 0f, dawnProgress: 1.0f, sunDaylightMix: 1.0f, sunRise: 1.0f, sunSpin: 0.34f, sunLuminance: 1.18f, flareLevel: 0f, flareRecede: 0f, flareHitPulse: 0f, deckHeat: 0f, eclipseMix: 1.0f, eclipseWarning: 0.0f, eclipseConvergence: 1.0f, diamondRingPulse: 0.0f, syzygyLevel: 0.80f, eclipseMelt: 0.0f, cinematicFlash: 0.0f, cinematicVignette: 0.28f, cinematicZoom: 1.0f);
         previewBanner.SetDeterministicProgress(0.62f);
@@ -786,7 +1424,6 @@ public partial class CaveGodProbeNode
             Directory.Delete(animDir, true);
         Directory.CreateDirectory(animDir);
 
-        NSunAndMoonArchiveBanner? animBanner = null;
         var animBeams = new List<NSunAndMoonCelestialVfx>();
         const int totalFrames = 180;
         const float dt = 0.05f;
@@ -898,20 +1535,9 @@ public partial class CaveGodProbeNode
                 cinFlash = strike * 0.34f;
             }
 
-            // Drive Museum Archive Fusion Banner smoothly across Totality transition (f = 78..122)
-            if (f is >= 78 and <= 122)
-            {
-                float bp = (f - 78) / 44.0f;
-                if (animBanner == null)
-                    animBanner = NSunAndMoonArchiveBanner.CreateDeterministicPreview(world, SunAndMoonBannerMode.EclipseFusion, bp, view.Size, forceZhs: true);
-                else
-                    animBanner.SetDeterministicProgress(bp);
-            }
-            else if (animBanner != null)
-            {
-                animBanner.QueueFree();
-                animBanner = null;
-            }
+            // Phase 3 entrance no longer spawns a popup banner; drive the native looping HP-bar nameplate once Totality enters!
+            if (eclipseNode.Visible)
+                eclipseNameplate.SetDeterministicCycleTime(MathF.Max(0f, (f - 90) * dt), forceZhs: true);
 
             rig.SetDeterministicVisualState(
                 timeSec: t, travelOffset: travel, moonRise: moonRise, bloodMoon: 0f, luminance: 1.0f,
@@ -946,7 +1572,6 @@ public partial class CaveGodProbeNode
 
             await CapturePngAsync(Path.Combine(animDir, $"f_{f:D3}.png"));
         }
-        animBanner?.QueueFree();
         foreach (var b in animBeams) b.QueueFree();
         animBeams.Clear();
 
@@ -1031,7 +1656,7 @@ public partial class CaveGodProbeNode
             float travel = 0.20f + t * NSunAndMoonBossBackground.BaseTravelUnitsPerSecond * 0.36f;
             if (f < 34)
             {
-                // 0.0s .. 1.7s: #A0002 + #A0003 slide -> chromatic glitch collapse -> #A???? 未竟之作 · 曀 lock!
+                // 0.0s .. 1.7s: #A0002 + #A0003 slide -> chromatic glitch collapse -> #A???? 未竟之作 · 明 lock!
                 float p = f / 33.0f;
                 stageNodeL.Visible = false;
                 stageNodeR.Visible = false;
@@ -1114,6 +1739,104 @@ public partial class CaveGodProbeNode
         stageOvR.DetachBurnViewport();
         stageNodeL.QueueFree();
         stageNodeR.QueueFree();
+
+        // =========================================================================
+        // 2C) 76-FRAME (4.75s @ 16fps) 5-BEAT DEATH FINALE「日月解离 · 归序黎明」GIF!
+        // =========================================================================
+        string deathDir = Path.Combine(output, "anim_death_finale");
+        if (Directory.Exists(deathDir))
+            Directory.Delete(deathDir, true);
+        Directory.CreateDirectory(deathDir);
+
+        NSunAndMoonCelestialVfx? deathVfx = null;
+        float deathTravel = 0.22f;
+        const int deathFrames = 76;
+        const float deathDt = 1.0f / 16.0f;
+        const float deathMainDur = 4.2f;
+        Vector2 deathOriginGlobal = new(view.Size.X * 0.5f, view.Size.Y * 0.22f);
+        for (int f = 0; f < deathFrames; f++)
+        {
+            float sec = f * deathDt;
+            float p = Mathf.Clamp(sec / deathMainDur, 0f, 1.15f);
+            float speedEst = p < 0.39f ? 0.04f : (p < 0.55f ? Mathf.Lerp(0.04f, 0.24f, (p - 0.39f) / 0.16f) : (p < 0.91f ? Mathf.Lerp(0.24f, 0.80f, (p - 0.55f) / 0.36f) : 0.95f));
+            deathTravel += deathDt * NSunAndMoonBossBackground.BaseTravelUnitsPerSecond * speedEst;
+
+            rig.SetDeterministicVisualState(
+                timeSec: 10.0f + sec,
+                travelOffset: deathTravel,
+                moonSpin: 0.30f + sec * 0.032f,
+                sunSpin: 0.35f + sec * 0.036f,
+                eclipseDeathProgress: p);
+
+            if (sec <= NEclipseNameplateController.DeathDissolveDuration)
+            {
+                eclipseNode.Visible = true;
+                eclipseNameplate.SetDeterministicDeathProgress(sec / NEclipseNameplateController.DeathDissolveDuration, forceZhs: true);
+            }
+            else
+            {
+                eclipseNode.Visible = false;
+            }
+
+            if (p >= 0.13f)
+            {
+                float fxP = Mathf.Clamp((sec - 0.546f) / 3.05f, 0f, 1f);
+                if (fxP < 0.995f)
+                {
+                    if (deathVfx == null)
+                    {
+                        deathOriginGlobal = (rig.GetMoonCenterGlobalPosition() + rig.GetSunCenterGlobalPosition()) * 0.5f;
+                        deathVfx = NSunAndMoonCelestialVfx.CreateDeterministicUnbindingPreview(
+                            world,
+                            deathOriginGlobal,
+                            rig.GetMoonCenterGlobalPosition(),
+                            rig.GetSunCenterGlobalPosition(),
+                            fxP);
+                    }
+                    else
+                    {
+                        deathVfx.UpdateDeterministicUnbinding(
+                            rig.GetMoonCenterGlobalPosition(),
+                            rig.GetSunCenterGlobalPosition(),
+                            fxP);
+                    }
+                }
+                else if (deathVfx != null)
+                {
+                    deathVfx.QueueFree();
+                    deathVfx = null;
+                }
+            }
+
+            await CapturePngAsync(Path.Combine(deathDir, $"f_{f:D3}.png"));
+        }
+        deathVfx?.QueueFree();
+
+        // =========================================================================
+        // 2D) 78-FRAME (6.50s @ 12fps) SEAMLESS NATIVE NAMEPLATE LOOP GIF (明 → 乱码 → 日·月 → 明)!
+        // =========================================================================
+        string npDir = Path.Combine(output, "anim_nameplate_cycle");
+        if (Directory.Exists(npDir))
+            Directory.Delete(npDir, true);
+        Directory.CreateDirectory(npDir);
+
+        eclipseNode.Visible = true;
+        const int npFrames = 78;
+        const float npDt = NEclipseNameplateController.TotalCycleDuration / npFrames;
+        for (int f = 0; f < npFrames; f++)
+        {
+            float cyc = f * npDt;
+            float travel = 0.20f + cyc * NSunAndMoonBossBackground.BaseTravelUnitsPerSecond * 0.36f;
+            rig.SetDeterministicVisualState(
+                timeSec: 4.2f + cyc, travelOffset: travel, moonRise: 1.0f, moonSpin: 0.28f + cyc * 0.015f,
+                tideFloodLevel: 0f, tideRecede: 0f, tideHitPulse: 0f, deckWetness: 0f,
+                dawnProgress: 1.0f, sunDaylightMix: 1.0f, sunRise: 1.0f, sunSpin: 0.33f + cyc * 0.018f,
+                sunLuminance: 1.15f, flareLevel: 0f, flareRecede: 0f, flareHitPulse: 0f, deckHeat: 0f,
+                eclipseMix: 1.0f, eclipseWarning: 0.0f, eclipseConvergence: 1.0f, diamondRingPulse: 0.0f,
+                syzygyLevel: 0.78f, eclipseMelt: 0.0f, cinematicFlash: 0.0f, cinematicVignette: 0.20f, cinematicZoom: 1.0f);
+            eclipseNameplate.SetDeterministicCycleTime(cyc, forceZhs: true);
+            await CapturePngAsync(Path.Combine(npDir, $"f_{f:D3}.png"));
+        }
 
         // Release the combat stage viewport & NCreature listeners before mutating card state for the Melting showcase!
         world.QueueFree();

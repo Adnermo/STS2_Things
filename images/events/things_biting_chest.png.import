@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://yu56ix4a5amt"
-path.bptc="res://.godot/imported/things_biting_chest.png-0bfec1f66ade6a56c8092e23cdf5a340.bptc.ctex"
+path="res://.godot/imported/things_biting_chest.png-0bfec1f66ade6a56c8092e23cdf5a340.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/events/things_biting_chest.png"
-dest_files=["res://.godot/imported/things_biting_chest.png-0bfec1f66ade6a56c8092e23cdf5a340.bptc.ctex"]
+dest_files=["res://.godot/imported/things_biting_chest.png-0bfec1f66ade6a56c8092e23cdf5a340.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

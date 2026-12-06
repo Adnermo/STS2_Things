@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
@@ -16,6 +18,8 @@ namespace STS2_Things.Encounters;
 /// </summary>
 public sealed class ThingsVakuuRemnantElite : EncounterModel
 {
+    private static readonly AsyncLocal<bool> SuppressLiveRunPlayersInBestiary = new();
+
     public override RoomType RoomType => RoomType.Elite;
 
     public override bool HasScene => true;
@@ -26,11 +30,21 @@ public sealed class ThingsVakuuRemnantElite : EncounterModel
 
     public override IEnumerable<MonsterModel> AllPossibleMonsters => [ModelDb.Monster<ThingsVakuuRemnant>()];
 
+    internal static bool EnterNullRunBestiaryScope()
+    {
+        bool previous = SuppressLiveRunPlayersInBestiary.Value;
+        SuppressLiveRunPlayersInBestiary.Value = true;
+        return previous;
+    }
+
+    internal static void ExitNullRunBestiaryScope(bool previous) => SuppressLiveRunPlayersInBestiary.Value = previous;
+
     protected override IReadOnlyList<(MonsterModel, string?)> GenerateMonsters()
     {
-        IReadOnlyList<Player>? players =
-            RunManager.Instance?.DebugOnlyGetState()?.Players ??
-            CombatManager.Instance?.DebugOnlyGetState()?.Players;
+        IReadOnlyList<Player>? players = SuppressLiveRunPlayersInBestiary.Value
+            ? null
+            : RunManager.Instance?.DebugOnlyGetState()?.Players ??
+              CombatManager.Instance?.DebugOnlyGetState()?.Players;
 
         int playerCount = players?.Count ?? 0;
         int handCount = Math.Clamp(playerCount > 0 ? playerCount : 1, 1, Slots.Count);
@@ -91,5 +105,26 @@ public sealed class ThingsVakuuRemnantElite : EncounterModel
         }
 
         return assigned;
+    }
+}
+
+[HarmonyPatch(typeof(EncounterModel), nameof(EncounterModel.GenerateMonstersWithSlots))]
+internal static class VakuuRemnantBestiaryRunScopePatch
+{
+    private static void Prefix(EncounterModel __instance, IRunState runState, out (bool Entered, bool Previous) __state)
+    {
+        __state = default;
+        if (__instance is ThingsVakuuRemnantElite && runState is NullRunState)
+        {
+            __state = (true, ThingsVakuuRemnantElite.EnterNullRunBestiaryScope());
+        }
+    }
+
+    private static void Finalizer((bool Entered, bool Previous) __state)
+    {
+        if (__state.Entered)
+        {
+            ThingsVakuuRemnantElite.ExitNullRunBestiaryScope(__state.Previous);
+        }
     }
 }

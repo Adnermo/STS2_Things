@@ -54,6 +54,10 @@ public partial class NInkBlackoutCardVeil : Control
     private static readonly Color NeutralCostColor = new(0.88f, 0.96f, 0.95f, 0.99f);
     private static readonly Color NeutralCostOutlineColor = new(0.03f, 0.045f, 0.09f, 1.0f);
 
+    private static readonly StringName ParamCardSeed = new("card_seed");
+    private static readonly StringName ParamWashProgress = new("wash_progress");
+    private static readonly StringName ParamDrenchProgress = new("drench_progress");
+
     private static Shader? _cachedShader;
     private static Texture2D? _cachedFrameTexture;
     private static Texture2D? _cachedOrbTexture;
@@ -484,9 +488,9 @@ public partial class NInkBlackoutCardVeil : Control
             ResourceLocalToScene = true,
         };
         float seed = ((_boundModel?.GetHashCode() ?? GetHashCode()) & 0xFFFF) / 65535f;
-        _inkMaterial.SetShaderParameter("card_seed", seed);
-        _inkMaterial.SetShaderParameter("wash_progress", 0f);
-        _inkMaterial.SetShaderParameter("drench_progress", 1f);
+        _inkMaterial.SetShaderParameter(ParamCardSeed, seed);
+        _inkMaterial.SetShaderParameter(ParamWashProgress, 0f);
+        _inkMaterial.SetShaderParameter(ParamDrenchProgress, 1f);
 
         _inkFrame = new TextureRect
         {
@@ -558,10 +562,10 @@ public partial class NInkBlackoutCardVeil : Control
         if (_drenchTween != null && GodotObject.IsInstanceValid(_drenchTween))
             _drenchTween.Kill();
 
-        _inkMaterial.SetShaderParameter("drench_progress", 0.25f);
+        _inkMaterial.SetShaderParameter(ParamDrenchProgress, 0.25f);
         _drenchTween = CreateTween();
         _drenchTween.TweenMethod(
-                Callable.From<float>(v => _inkMaterial?.SetShaderParameter("drench_progress", v)),
+                Callable.From<float>(v => _inkMaterial?.SetShaderParameter(ParamDrenchProgress, v)),
                 0.25f,
                 1.0f,
                 0.24f)
@@ -797,12 +801,12 @@ public partial class NInkBlackoutCardVeil : Control
             _costOrb.Visible = false;
 
         _inkFrame.Visible = true;
-        _inkMaterial.SetShaderParameter("drench_progress", 1f);
-        _inkMaterial.SetShaderParameter("wash_progress", 0f);
+        _inkMaterial.SetShaderParameter(ParamDrenchProgress, 1f);
+        _inkMaterial.SetShaderParameter(ParamWashProgress, 0f);
 
         _washTween = CreateTween();
         _washTween.TweenMethod(
-                Callable.From<float>(v => _inkMaterial?.SetShaderParameter("wash_progress", v)),
+                Callable.From<float>(v => _inkMaterial?.SetShaderParameter(ParamWashProgress, v)),
                 0f,
                 1f,
                 0.62f)
@@ -822,8 +826,8 @@ public partial class NInkBlackoutCardVeil : Control
         // out-of-tree pooled NCard before _Ready() would mask children prematurely during _EnterTree().
         if (IsNodeReady())
             _active = true;
-        _inkMaterial?.SetShaderParameter("wash_progress", 0f);
-        _inkMaterial?.SetShaderParameter("drench_progress", 1f);
+        _inkMaterial?.SetShaderParameter(ParamWashProgress, 0f);
+        _inkMaterial?.SetShaderParameter(ParamDrenchProgress, 1f);
     }
 
     private void KillTweens()

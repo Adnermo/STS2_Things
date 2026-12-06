@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Rooms;
@@ -410,8 +411,8 @@ public partial class ChromaticSlimeProbeNode : Node
         int hpBeforeSlam = sExec.Player.Creature.CurrentHp;
         await RunEnemyTurnAndPrepareNextPlayerTurn(sExec);
         Assert(large.IsAlive && sExec.Room.CombatState.Enemies.Count(c => c.IsAlive) == 1, "Enemy Turn at 1 HP does NOT split.");
-        Assert(hpBeforeSlam - sExec.Player.Creature.CurrentHp == 26,
-            $"CHROMATIC_SLAM_MOVE deals 24 + 2 Str = 26 dmg at A0 (got {hpBeforeSlam - sExec.Player.Creature.CurrentHp}).");
+        Assert(hpBeforeSlam - sExec.Player.Creature.CurrentHp == 28,
+            $"CHROMATIC_SLAM_MOVE deals 26 + 2 Str = 28 dmg at A0 (got {hpBeforeSlam - sExec.Player.Creature.CurrentHp}).");
 
         // Dynamic MaxHp change updates DisplayAmount + tooltip live
         await CreatureCmd.SetMaxHp(large, 100);
@@ -468,8 +469,28 @@ public partial class ChromaticSlimeProbeNode : Node
                 "Medium Crimson receives Chromatic Fission with DisplayAmount == Medium.MaxHp / 3.");
             Assert(right.GetPower<ThingsChromaticFissionPower>()?.DisplayAmount == Math.Max(1, expectedSplitHp / ThingsChromaticFissionPower.SplitHpDivisor),
                 "Medium Azure receives Chromatic Fission with DisplayAmount == Medium.MaxHp / 3.");
-            Assert(left.Monster!.NextMove.Id == "CRIMSON_REND_MOVE" && right.Monster!.NextMove.Id == "TIDE_MIST_MOVE",
-                "Spawned Mediums roll staggered opening moves immediately on Player Turn.");
+            Assert(left.Monster!.NextMove.Id == "STUNNED" && left.Monster.NextMove.Intents.Any(i => i is StunIntent)
+                && right.Monster!.NextMove.Id == "STUNNED" && right.Monster.NextMove.Intents.Any(i => i is StunIntent),
+                $"Player-turn split Mediums must start STUNNED for 1 turn (got left={left.Monster!.NextMove.Id}, right={right.Monster!.NextMove.Id}).");
+
+            // End player turn -> stunned Mediums take turn dealing 0 damage, then resume staggered opening moves next turn.
+            int hpBeforeStunTurn = s.Player.Creature.CurrentHp;
+            s.Room.CombatState.CurrentSide = CombatSide.Enemy;
+            foreach (Creature m in meds)
+            {
+                m.OnSideSwitch();
+                await m.TakeTurn();
+            }
+            Assert(s.Player.Creature.CurrentHp == hpBeforeStunTurn,
+                "Stunned split Mediums must deal 0 damage on the enemy turn immediately after split.");
+            s.Room.CombatState.CurrentSide = CombatSide.Player;
+            foreach (Creature m in meds)
+            {
+                m.OnSideSwitch();
+                m.PrepareForNextTurn([s.Player.Creature]);
+            }
+            Assert(left.Monster.NextMove.Id == "CRIMSON_REND_MOVE" && right.Monster.NextMove.Id == "TIDE_MIST_MOVE",
+                $"Mediums must resume staggered opening moves after stun (got left={left.Monster.NextMove.Id}, right={right.Monster.NextMove.Id}).");
         }
 
         // Case A2: 1-shot burst kill from full HP with Overkill > 5 -> STILL splits into Crimson + Azure at Large.MaxHp / 3!
@@ -621,6 +642,25 @@ public partial class ChromaticSlimeProbeNode : Node
                 $"med_2 Azure spawns 2x Small Azure with exact Medium.MaxHp/2 ({smallHp}).");
             Assert(smalls.All(c => !c.HasPower<ThingsChromaticFissionPower>()),
                 "Terminal Smalls NEVER receive ThingsChromaticFissionPower.");
+            Assert(smalls.All(c => c.Monster!.NextMove.Id == "STUNNED" && c.Monster.NextMove.Intents.Any(i => i is StunIntent)),
+                "Player-turn split Smalls must start STUNNED for 1 turn.");
+            int hpBeforeSmallStunTurn = s.Player.Creature.CurrentHp;
+            s.Room.CombatState.CurrentSide = CombatSide.Enemy;
+            foreach (Creature sm in smalls)
+            {
+                sm.OnSideSwitch();
+                await sm.TakeTurn();
+            }
+            Assert(s.Player.Creature.CurrentHp == hpBeforeSmallStunTurn,
+                "Stunned split Smalls must deal 0 damage on the enemy turn immediately after split.");
+            s.Room.CombatState.CurrentSide = CombatSide.Player;
+            foreach (Creature sm in smalls)
+            {
+                sm.OnSideSwitch();
+                sm.PrepareForNextTurn([s.Player.Creature]);
+            }
+            Assert(smalls.All(c => c.Monster!.NextMove.Id != "STUNNED" && c.Monster.NextMove.Intents.Any()),
+                "Split Smalls must resume normal opening intents on the turn after stun.");
             Assert(!Hook.ShouldStopCombatFromEnding(s.Room.CombatState),
                 "With only terminal Smalls left, no ShouldStopCombatFromEnding power remains.");
 
@@ -800,8 +840,8 @@ public partial class ChromaticSlimeProbeNode : Node
             m.PrepareForNextTurn(s.Players.Select(p => p.Creature));
         }
         Assert(meds.All(m => !m.Monster!.SpawnedThisTurn), "OnSideSwitch clears SpawnedThisTurn.");
-        Assert(meds.All(m => m.Monster!.NextMove != null && !string.IsNullOrEmpty(m.Monster.NextMove.Id) && m.Monster.NextMove.Intents.Any()),
-            "Poison-spawned Mediums roll valid non-empty intents on the next Player Turn.");
+        Assert(meds.All(m => m.Monster!.NextMove != null && m.Monster.NextMove.Id != "STUNNED" && !string.IsNullOrEmpty(m.Monster.NextMove.Id) && m.Monster.NextMove.Intents.Any()),
+            "Poison-spawned Mediums roll valid non-stunned intents on the next Player Turn (no double-stun).");
 
         // Now kill one Medium via Enemy-Turn Poison as well
         Creature medAzure = meds.Single(c => c.Monster is ThingsChromaticSlimeMediumAzure);
@@ -822,8 +862,8 @@ public partial class ChromaticSlimeProbeNode : Node
             sm.OnSideSwitch();
             sm.PrepareForNextTurn(s.Players.Select(p => p.Creature));
         }
-        Assert(smallAzures.All(sm => sm.Monster!.NextMove != null && sm.Monster.NextMove.Intents.Any()),
-            "Poison-spawned Smalls roll valid intents on the next Player Turn.");
+        Assert(smallAzures.All(sm => sm.Monster!.NextMove != null && sm.Monster.NextMove.Id != "STUNNED" && sm.Monster.NextMove.Intents.Any()),
+            "Poison-spawned Smalls roll valid non-stunned intents on the next Player Turn (no double-stun).");
 
         GD.Print("PASS Enemy-Turn Poison death splits (Large -> Medium -> Small), SpawnedThisTurn guard, and next-turn intent rollout.");
     }

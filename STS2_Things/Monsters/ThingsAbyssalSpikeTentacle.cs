@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -80,8 +81,13 @@ public sealed class ThingsAbyssalSpikeTentacle : ThingsAbyssalSmallTentacleBase
             .WithHitFx("vfx/vfx_attack_blunt")
             .Execute(null);
 
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         foreach (Creature target in targets)
         {
+            if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                break;
             if (target.IsAlive)
             {
                 await PowerCmd.Apply<FrailPower>(new ThrowingPlayerChoiceContext(), target, 1m, Creature, null);
@@ -102,7 +108,12 @@ public sealed class ThingsAbyssalSpikeTentacle : ThingsAbyssalSmallTentacleBase
             .WithHitFx("vfx/vfx_attack_slash")
             .Execute(null);
 
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         await WaitForCombatBeatAsync(0.42f);
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
 
         await DamageCmd.Attack(DoubleSlapDamage)
             .FromMonster(this)

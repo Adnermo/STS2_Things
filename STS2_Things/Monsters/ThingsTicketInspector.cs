@@ -32,11 +32,11 @@ namespace STS2_Things.Monsters;
 ///   tipping its conductor cap and escaping to end combat immediately.
 /// - Hostile Enforcement (Triggered immediately if attacked during Turn 1 or Turn 2):
 ///   Flares blazing crimson red and switches intent right away to <c>FARE_EVASION_MOVE</c>
-///   (22/25 dmg + stuffs 3 <see cref="ThingsScrapTicket"/> cards directly into Hand),
-///   then cycles high-pressure enforcement strikes (every hostile attack turn deals >= 20 dmg):
-///   <c>PUNCH_CLIP_MOVE</c> (11x2 / 12x2 + Frail) -> <c>CONDUCTOR_FINING_MOVE</c>
-///   (20/22 dmg + Block + Strength + 2 Scrap Tickets to Discard) ->
-///   <c>EMERGENCY_BRAKE_SLAM_MOVE</c> (28/32 dmg) -> repeat.
+///   (13/15 dmg + stuffs 2 <see cref="ThingsScrapTicket"/> cards directly into Hand),
+///   then cycles enforcement strikes:
+///   <c>PUNCH_CLIP_MOVE</c> (7x2 / 8x2 + Frail) -> <c>CONDUCTOR_FINING_MOVE</c>
+///   (11/13 dmg + 9/12 Block + 1/2 Strength + 2 Scrap Tickets to Discard) ->
+///   <c>EMERGENCY_BRAKE_SLAM_MOVE</c> (16/20 dmg) -> repeat.
 /// </summary>
 public sealed class ThingsTicketInspector : ThingsSpineMonster
 {
@@ -54,7 +54,7 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
 
     public const int PeacefulInspectionTurns = 2;
     public const int FareGoldCost = 150;
-    public const int InitialScrapTickets = 3;
+    public const int InitialScrapTickets = 2;
     public const int RepeatScrapTickets = 2;
     public const int PunchClipHits = 2;
     public const int PunchClipFrailStacks = 1;
@@ -76,31 +76,31 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
     public bool FareCollected => _fareCollected;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 226, 210);
+        AscensionLevel.ToughEnemies, 154, 142);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 238, 222);
+        AscensionLevel.ToughEnemies, 162, 150);
 
     public int CheckBlockAmount => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 18, 14);
+        AscensionLevel.ToughEnemies, 11, 8);
 
     public int FareEvasionDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 25, 22);
+        AscensionLevel.DeadlyEnemies, 15, 13);
 
     public int PunchClipDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 12, 11);
+        AscensionLevel.DeadlyEnemies, 8, 7);
 
     public int ConductorFiningDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 22, 20);
+        AscensionLevel.DeadlyEnemies, 13, 11);
 
     public int ConductorFiningBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16);
+        AscensionLevel.ToughEnemies, 12, 9);
 
     public int ConductorFiningStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 3, 2);
+        AscensionLevel.DeadlyEnemies, 2, 1);
 
     public int EmergencyBrakeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 32, 28);
+        AscensionLevel.DeadlyEnemies, 20, 16);
 
     public override float HpBarSizeReduction => 96f;
 
@@ -183,7 +183,7 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
     /// <summary>
     /// Called immediately by <see cref="ThingsFareInspectionPower"/> when a player attacks the Inspector
     /// during Turn 1 or Turn 2. Switches to crimson hostile stance and flips intent straight to
-    /// <c>FARE_EVASION_MOVE</c> (22/25 dmg + 3 Scrap Tickets into Hand).
+    /// <c>FARE_EVASION_MOVE</c> (13/15 dmg + 2 Scrap Tickets into Hand).
     /// </summary>
     public async Task OnProvokedAsync()
     {
@@ -197,9 +197,19 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
         SfxCmd.Play(AlarmSfx);
         await CreatureCmd.TriggerAnim(Creature, AlertTrigger, 0.0f);
 
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         if (_fareEvasionState != null && NextMove?.Id != FareEvasionMoveId)
         {
-            SetMoveImmediate(_fareEvasionState, forceTransition: true);
+            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId || IsPerformingMove))
+            {
+                NextMove.FollowUpState = _fareEvasionState;
+            }
+            else
+            {
+                SetMoveImmediate(_fareEvasionState, forceTransition: true);
+            }
         }
     }
 
@@ -220,7 +230,10 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
             FareEvasionMoveId,
             FareEvasionMove,
             new SingleAttackIntent(FareEvasionDamage),
-            new StatusIntent(InitialScrapTickets));
+            new StatusIntent(InitialScrapTickets))
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
 
         var punchClip = new MoveState(
             PunchClipMoveId,
@@ -247,7 +260,7 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
         ticketCheck.FollowUpState = collectFare;
         collectFare.FollowUpState = collectFare;
 
-        // Hostile enforcement cycle (every hostile turn attacks for >= 20 base damage!)
+        // Hostile enforcement cycle (13 / 7x2 / 11 / 16 A0 base damage)
         fareEvasion.FollowUpState = punchClip;
         punchClip.FollowUpState = conductorFining;
         conductorFining.FollowUpState = emergencyBrakeSlam;
@@ -282,20 +295,33 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
         if (Creature == null || Creature.IsDead || CombatState == null)
             return;
 
-        // Deduct 150 Gold fare surcharge from every living player (clamped at 0).
-        _fareCollected = true;
-        List<Player> livingPlayers = CombatState.Players
-            .Where(p => p.Creature.IsAlive)
-            .ToList();
+        // Deduct 150 Gold fare surcharge from every living player once per combat (clamped at 0);
+        // skip if Seller (including escaped) already collected the fare while Inspector was stunned.
+        bool alreadyCollected = CombatState.Enemies
+            .Concat(CombatState.EscapedCreatures)
+            .Any(c => (c.Monster is ThingsTicketInspector inspector && inspector.FareCollected)
+                   || (c.Monster is ThingsTicketSeller seller && seller.FareCollected));
 
-        SfxCmd.Play(GoldLargeSfx);
-        foreach (Player player in livingPlayers)
+        if (!alreadyCollected)
         {
-            int fare = Mathf.Min(FareGoldCost, player.Gold);
-            if (fare > 0)
+            _fareCollected = true;
+            List<Player> livingPlayers = CombatState.Players
+                .Where(p => p.Creature.IsAlive)
+                .ToList();
+
+            SfxCmd.Play(GoldLargeSfx);
+            foreach (Player player in livingPlayers)
             {
-                await PlayerCmd.LoseGold(fare, player);
+                int fare = Mathf.Min(FareGoldCost, player.Gold);
+                if (fare > 0)
+                {
+                    await PlayerCmd.LoseGold(fare, player);
+                }
             }
+        }
+        else
+        {
+            SfxCmd.Play(ScanSfx);
         }
 
         await CreatureCmd.TriggerAnim(Creature, FleeTrigger, 0.0f);

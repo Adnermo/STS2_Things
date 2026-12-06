@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Godot;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Context;
@@ -15,6 +14,7 @@ namespace STS2_Things.Visuals;
 public partial class NSilkCastThreads : Node2D
 {
     private const int MaxExtendedTargets = 16;
+    private const float FallbackScanIntervalSec = 0.25f;
 
     [Export(PropertyHint.Range, "0,0.5,0.01")]
     public float ReleaseDelay { get; set; }
@@ -23,9 +23,12 @@ public partial class NSilkCastThreads : Node2D
     private float _time = -1;
     private float _pixel;
     private bool _wasActive;
+    private bool _searchedForTargets;
+    private float _fallbackScanCooldown;
     private int _rawTargetCount;
     private readonly List<Vector2> _targets = [];
     private readonly List<(Vector2 Pos, bool IsLocal)> _candidateTargets = [];
+    private readonly List<NCreature> _cachedFallbackCreatures = [];
     private readonly Vector2[] _strandPoints = new Vector2[33];
     public override void _Ready()
     {
@@ -50,9 +53,22 @@ public partial class NSilkCastThreads : Node2D
                     if (player.Creature.IsAlive && player.Creature.GetCreatureNode() is { } target)
                         _candidateTargets.Add((ToLocal(target.VfxSpawnPosition), LocalContext.IsMe(player)));
                 if (_candidateTargets.Count == 0 && _owner.GetParent() is { } parent)
-                    foreach (var node in parent.FindChildren("*", "", true, false).OfType<NCreature>())
-                        if (node.Entity is { IsPlayer: true, IsAlive: true })
+                {
+                    _fallbackScanCooldown -= (float)delta;
+                    if (!_searchedForTargets || _fallbackScanCooldown <= 0f)
+                    {
+                        _searchedForTargets = true;
+                        _fallbackScanCooldown = FallbackScanIntervalSec;
+                        _cachedFallbackCreatures.Clear();
+                        CollectPlayerCreatures(parent, _cachedFallbackCreatures);
+                    }
+                    for (int i = 0; i < _cachedFallbackCreatures.Count; i++)
+                    {
+                        NCreature node = _cachedFallbackCreatures[i];
+                        if (GodotObject.IsInstanceValid(node) && node.Entity is { IsPlayer: true, IsAlive: true })
                             _candidateTargets.Add((ToLocal(node.VfxSpawnPosition), LocalContext.IsMe(node.Entity)));
+                    }
+                }
             }
             _rawTargetCount = _candidateTargets.Count;
             SelectTargetsForDrawing(_candidateTargets, _targets, MaxExtendedTargets);
@@ -62,10 +78,26 @@ public partial class NSilkCastThreads : Node2D
         {
             _targets.Clear();
             _candidateTargets.Clear();
+            _cachedFallbackCreatures.Clear();
+            _searchedForTargets = false;
+            _fallbackScanCooldown = 0f;
             _rawTargetCount = 0;
             QueueRedraw();
         }
         _wasActive = active;
+    }
+
+    private static void CollectPlayerCreatures(Node root, List<NCreature> destination)
+    {
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            Node child = root.GetChild(i);
+            if (child is NCreature creature && creature.Entity is { IsPlayer: true, IsAlive: true })
+                destination.Add(creature);
+            if (child.GetChildCount() > 0)
+                CollectPlayerCreatures(child, destination);
+        }
     }
     public override void _Draw()
     {

@@ -627,3 +627,93 @@ ascii/eye_iris
   orig: 79, 77
   offset: 0, 0
   index: -1
+
+imagination_beast_realism.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+realism/torso_mesh
+  rotate: false
+  xy: 3, 3
+  size: 1316, 514
+  orig: 1316, 514
+  offset: 0, 0
+  index: -1
+realism/fin_near
+  rotate: false
+  xy: 1325, 3
+  size: 427, 316
+  orig: 427, 316
+  offset: 0, 0
+  index: -1
+realism/jaw_lower
+  rotate: false
+  xy: 3, 523
+  size: 540, 188
+  orig: 540, 188
+  offset: 0, 0
+  index: -1
+realism/mouth_interior
+  rotate: false
+  xy: 549, 523
+  size: 377, 171
+  orig: 377, 171
+  offset: 0, 0
+  index: -1
+realism/fin_far
+  rotate: false
+  xy: 932, 523
+  size: 191, 151
+  orig: 191, 151
+  offset: 0, 0
+  index: -1
+realism/ribbon_cobalt
+  rotate: false
+  xy: 1129, 523
+  size: 520, 136
+  orig: 520, 136
+  offset: 0, 0
+  index: -1
+realism/ribbon_gold
+  rotate: false
+  xy: 3, 717
+  size: 480, 124
+  orig: 480, 124
+  offset: 0, 0
+  index: -1
+realism/ribbon_crimson
+  rotate: false
+  xy: 489, 717
+  size: 420, 112
+  orig: 420, 112
+  offset: 0, 0
+  index: -1
+realism/doodle_star_a
+  rotate: false
+  xy: 915, 717
+  size: 96, 96
+  orig: 96, 96
+  offset: 0, 0
+  index: -1
+realism/doodle_crescent
+  rotate: false
+  xy: 1017, 717
+  size: 88, 88
+  orig: 88, 88
+  offset: 0, 0
+  index: -1
+realism/doodle_star_b
+  rotate: false
+  xy: 1111, 717
+  size: 84, 84
+  orig: 84, 84
+  offset: 0, 0
+  index: -1
+realism/eye_iris
+  rotate: false
+  xy: 1201, 717
+  size: 79, 77
+  orig: 79, 77
+  offset: 0, 0
+  index: -1

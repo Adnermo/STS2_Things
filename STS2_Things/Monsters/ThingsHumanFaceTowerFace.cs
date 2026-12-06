@@ -66,7 +66,7 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
 
     protected override string AssetSlug => "things_human_face_tower_face";
 
-    protected override bool IsMonsterInteractable => IsActiveFace && (!IsRegisteredInCombat || Creature.IsAlive);
+    protected override bool IsMonsterInteractable => IsActiveFace && (!IsRegisteredInCombat || TryGetCreature()?.IsAlive != false);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
         ModelDb.Power<ThingsTowerPivotPower>().ResolvedBigIconPath,

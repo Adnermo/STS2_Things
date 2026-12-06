@@ -310,8 +310,8 @@ public partial class DepthsProbeNode
             int expectedDebris = ascension == 0 ? 2 : 3;
             int expectedBlockPerCard = ascension == 0 ? 10 : 12;
             int expectedStrengthCap = ascension == 0 ? 3 : 4;
-            Assert(maw.MinInitialHp == (ascension == 0 ? 64 : 81) && maw.MaxInitialHp == (ascension == 0 ? 70 : 87),
-                "Cave Maw uses updated 64-70 (A0) / 81-87 (A8+) HP band.");
+            Assert(maw.MinInitialHp == (ascension == 0 ? 74 : 82) && maw.MaxInitialHp == (ascension == 0 ? 80 : 88),
+                "Cave Maw uses updated 74-80 (A0) / 82-88 (A8+) HP band.");
             Assert(ThingsCaveMaw.BlockPerCard == expectedBlockPerCard && ThingsCaveMaw.StrengthPerMeal == expectedStrengthCap &&
                    maw.Creature.GetPower<ThingsCaveMawAppetitePower>()?.DynamicVars["BlockPerCard"].IntValue == expectedBlockPerCard &&
                    maw.Creature.GetPower<ThingsCaveMawAppetitePower>()?.DynamicVars["StrengthCap"].IntValue == expectedStrengthCap,
@@ -326,16 +326,16 @@ public partial class DepthsProbeNode
             }
             maw.RollMove(b.Players.Select(p => p.Creature));
             Assert(maw.NextMove.Id == "DEVOUR_MOVE", "Offer transitions to Devour.");
-            int expectedDevourDamage = ascension == 0 ? 9 : 13;
+            int expectedDevourDamage = ascension == 0 ? 14 : 17;
             Assert(maw.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage([b.Players[0].Creature], maw.Creature) == expectedDevourDamage &&
                    maw.NextMove.Intents.OfType<BuffIntent>().Count() == 1 &&
                    maw.NextMove.Intents.OfType<DefendIntent>().Count() == 1,
-                "Devour advertises SingleAttackIntent(9/13) + BuffIntent + DefendIntent.");
+                "Devour advertises SingleAttackIntent(14/17) + BuffIntent + DefendIntent.");
             await maw.Creature.AfterTurnStart(CombatSide.Enemy);
             int playerHpBefore = b.Players[0].Creature.CurrentHp;
             await maw.PerformMove();
             Assert(playerHpBefore - b.Players[0].Creature.CurrentHp == expectedDevourDamage,
-                "Devour lands its 9/13 light attack before consuming Status cards.");
+                "Devour lands its 14/17 light attack before consuming Status cards.");
             int consumed = players * expectedDebris;
             decimal expectedMealBlock = consumed * expectedBlockPerCard;
             Assert(maw.Creature.Block == expectedMealBlock,
@@ -389,7 +389,7 @@ public partial class DepthsProbeNode
             DeactivateSyntheticCombat();
         }
         Assert(!ModelDb.Card<Debris>().Keywords.Contains(CardKeyword.Retain), "Canonical Debris remains unchanged.");
-        GD.Print("PASS both maw encounters, 64-70/81-87 HP, 9/13 Devour attack, 10/12 Block per Status card, 2/3 Debris, 3/4 Strength cap and canonical-card isolation.");
+        GD.Print("PASS both maw encounters, 74-80/82-88 HP, 14/17 Devour attack, 10/12 Block per Status card, 2/3 Debris, 3/4 Strength cap and canonical-card isolation.");
     }
 
     private static async Task VerifyEliteMechanics()
@@ -401,7 +401,8 @@ public partial class DepthsProbeNode
             var salamander = b.Monster<ThingsReverseSalamander>();
             int expectedBlockPerPlayer = ascension == 0 ? 10 : 14;
             int expectedGrowth = ascension == 0 ? 2 : 3;
-            Assert(salamander.MinInitialHp == (ascension == 0 ? 155 : 173), "Salamander HP is 155 (A0) / 173 (A8+).");
+            int expectedDisplayAmount = players > 1 ? 1 : expectedGrowth;
+            Assert(salamander.MinInitialHp == (ascension == 0 ? 162 : 178), "Salamander HP is 162 (A0) / 178 (A8+).");
             Assert(salamander.GrowthAmount == expectedGrowth, "Salamander GrowthAmount is 2 (A0) / 3 (A9+).");
             Assert(salamander.UnplayedRecallBlock == expectedBlockPerPlayer, "Salamander UnplayedRecallBlock is 10 (A0) / 14 (A8+).");
             var playerCreatures = b.Players.Select(p => p.Creature).ToArray();
@@ -442,8 +443,12 @@ public partial class DepthsProbeNode
                 await p.Creature.AfterTurnStart(CombatSide.Player);
                 await PlayerCmd.SetEnergy(3, p);
                 await Hook.AfterPlayerTurnStart(b.State, Choice, p);
-                Assert(p.PlayerCombatState.Hand.Cards.Count(c => c.Affliction is ThingsUpstreamRecall) == 1,
-                    "Reverse Current offers last turn's played card with UpstreamRecall.");
+                var offeredTurn2 = p.PlayerCombatState.Hand.Cards
+                    .Select(c => c.Affliction)
+                    .OfType<ThingsUpstreamRecall>()
+                    .ToArray();
+                Assert(offeredTurn2.Length == 1 && offeredTurn2[0].Amount == expectedDisplayAmount,
+                    $"Reverse Current offers last turn's played card with UpstreamRecall (Amount={expectedDisplayAmount} for {players}p, got {(offeredTurn2.Length == 1 ? offeredTurn2[0].Amount.ToString() : "count=" + offeredTurn2.Length)}).");
             }
             await SideEnding(b, CombatSide.Player, playerCreatures);
             int expectedTotalBlock = players * expectedBlockPerPlayer;
@@ -551,10 +556,10 @@ public partial class DepthsProbeNode
 
                 await Hook.AfterPlayerTurnStart(b.State, Choice, p);
                 Assert(!p.Creature.HasPower<ThingsReverseSurgePower>(), "Surging marker is consumed after opening draw.");
-                Assert(bash.Affliction is ThingsUpstreamRecall &&
-                       demonForm.Affliction is ThingsUpstreamRecall &&
-                       shockwave.Affliction is ThingsUpstreamRecall,
-                    "Surging Flow afflicts all playable cards in Hand (Attack, Power, Exhaust Skill) with Reflux.");
+                Assert(bash.Affliction is ThingsUpstreamRecall bashRecall && bashRecall.Amount == expectedDisplayAmount &&
+                       demonForm.Affliction is ThingsUpstreamRecall demonRecall && demonRecall.Amount == expectedDisplayAmount &&
+                       shockwave.Affliction is ThingsUpstreamRecall shockRecall && shockRecall.Amount == expectedDisplayAmount,
+                    $"Surging Flow afflicts all playable cards in Hand (Attack, Power, Exhaust Skill) with Reflux (Amount={expectedDisplayAmount} for {players}p).");
                 Assert(wound.Affliction == null, "Surging Flow skips Unplayable cards in Hand.");
                 Assert(bash.EnergyCost.GetWithModifiers(CostModifiers.All) == bash.EnergyCost.Canonical - 1 &&
                        demonForm.EnergyCost.GetWithModifiers(CostModifiers.All) == demonForm.EnergyCost.Canonical - 1 &&
@@ -609,76 +614,263 @@ public partial class DepthsProbeNode
             DeactivateSyntheticCombat();
         }
 
+        await VerifyRadioJellyfishCardCounterMechanics();
+        GD.Print("PASS Reverse Salamander stepped MP cap (1P 2/3, 2P+ +1/player capped at 2/3) & Radio Jellyfish card-type counters + persistent Static Taint.");
+    }
+
+    internal static async Task VerifyRadioJellyfishCardCounterMechanics()
+    {
+        // 1. Solo A0 & A20: unlimited 1:1 counting (Attack -> dmg, Skill -> Block, Power -> persistent Static Taint),
+        //    live intent refresh, turn-start reset, Playback -> Playback -> Tune (also boosted by cards!), and death cleanup.
         foreach (int ascension in new[] { 0, 20 })
         {
             var b = await StrongBattle(ModelDb.Encounter<ThingsRadioJellyfishElite>(), 1, ascension);
             var jelly = b.Monster<ThingsRadioJellyfish>();
+            var reception = jelly.Creature.GetPower<ThingsRadioReceptionPower>()!;
             var player = b.Players[0];
             player.Creature.SetMaxHpInternal(1000);
             player.Creature.SetCurrentHpInternal(1000);
-            int expectedHit = ascension == 0 ? 7 : 8;
-            int expectedSkillBlock = ascension == 0 ? 7 : 8;
-            Assert(jelly.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage([player.Creature], jelly.Creature) == expectedHit,
-                "Radio Jellyfish opening intent reflects 7 (A0) / 8 (A9+) damage.");
-            Assert(jelly.ShieldPerSkill == expectedSkillBlock,
-                "Radio Jellyfish opening ShieldPerSkill reflects 7 (A0) / 8 (A8+) Block.");
+            int baseDmg = ascension == 0 ? 10 : 12;
+            int soloSkill = ascension == 0 ? 4 : 5;
+            int staticPerPower = ascension == 0 ? 2 : 3;
+            int baseTuneBlock = ascension == 0 ? 10 : 14;
 
+            Assert(jelly.NextMove.StateId == ThingsRadioJellyfish.ReplayMoveId,
+                $"Expected opening REPLAY_MOVE, got {jelly.NextMove.StateId}.");
+            Assert(jelly.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage([player.Creature], jelly.Creature) == baseDmg,
+                $"Radio Jellyfish opening intent must reflect {baseDmg} base damage.");
+            Assert(!jelly.NextMove.Intents.OfType<DefendIntent>().Any(),
+                "Radio Jellyfish opening intent must have no DefendIntent before any Skill is played.");
+
+            // Turn 1 (Playback #1): play 3 Attacks, 2 Skills, 1 Power (6 cards total -> NO 2-card cap!)
             b.State.CurrentSide = CombatSide.Player;
             await Hook.BeforeSideTurnStart(b.State, CombatSide.Player, [player.Creature]);
-            await PlayerCmd.SetEnergy(3, player);
-            var skill = player.PlayerCombatState!.AllCards.OfType<DefendIronclad>().First();
-            var attack = player.PlayerCombatState.AllCards.OfType<StrikeIronclad>().First();
-            if (skill.Pile?.Type != PileType.Hand) await CardPileCmd.Add(skill, PileType.Hand);
-            if (attack.Pile?.Type != PileType.Hand) await CardPileCmd.Add(attack, PileType.Hand);
-            await CardCmd.AutoPlay(Choice, skill, null, skipCardPileVisuals: true);
-            await CardCmd.AutoPlay(Choice, attack, jelly.Creature, skipCardPileVisuals: true);
+            await Hook.AfterSideTurnStart(b.State, CombatSide.Player, [player.Creature]);
+            await PlayerCmd.SetEnergy(10, player);
+
+            var strikes = player.PlayerCombatState!.AllCards.OfType<StrikeIronclad>().Take(3).ToList();
+            var defends = player.PlayerCombatState.AllCards.OfType<DefendIronclad>().Take(2).ToList();
+            var inflame = b.State.CreateCard<Inflame>(player);
+            await CardPileCmd.Add(inflame, PileType.Hand);
+            foreach (var c in strikes.Cast<CardModel>().Concat(defends))
+                if (c.Pile?.Type != PileType.Hand) await CardPileCmd.Add(c, PileType.Hand);
+
+            // Prevent Strikes from killing Jellyfish mid-test.
+            jelly.Creature.SetMaxHpInternal(1000);
+            jelly.Creature.SetCurrentHpInternal(1000);
+
+            foreach (var s in strikes)
+                await CardCmd.AutoPlay(Choice, s, jelly.Creature, skipCardPileVisuals: true);
+            Assert(jelly.CurrentAttackBonus == 12, $"3 Attacks in 1P must grant +12 dmg, got {jelly.CurrentAttackBonus}.");
+            Assert(jelly.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage([player.Creature], jelly.Creature) == baseDmg + 12,
+                "Live intent must immediately include +12 Attack boost.");
+
+            foreach (var d in defends)
+                await CardCmd.AutoPlay(Choice, d, null, skipCardPileVisuals: true);
+            Assert(jelly.NextMove.StateId == ThingsRadioJellyfish.ReplayDefendMoveId &&
+                   jelly.NextMove.Intents.OfType<DefendIntent>().Any(),
+                "Playing Skills on Playback must switch to REPLAY_DEFEND_MOVE with DefendIntent.");
+            Assert(jelly.CurrentSkillBlockBonus == soloSkill * 2,
+                $"2 Skills in 1P must grant +{soloSkill * 2} Block, got {jelly.CurrentSkillBlockBonus}.");
+
+            await CardCmd.AutoPlay(Choice, inflame, null, skipCardPileVisuals: true);
+            Assert(player.Creature.GetPowerAmount<ThingsRadioStaticPower>() == staticPerPower,
+                $"Playing 1 Power must inflict {staticPerPower} Static Taint on caster (got {player.Creature.GetPowerAmount<ThingsRadioStaticPower>()}).");
+            int expectedTurn1Dmg = baseDmg + 12 + staticPerPower;
+            Assert(jelly.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage([player.Creature], jelly.Creature) == expectedTurn1Dmg,
+                $"Intent damage must include persistent Static Taint ({expectedTurn1Dmg}).");
+
             await SideEnding(b, CombatSide.Player, [player.Creature]);
             await EndPlayer(b, player);
             await SideEnded(b, CombatSide.Player, [player.Creature]);
 
-            int totalMitigationAndHpBefore = player.Creature.CurrentHp + (int)player.Creature.Block;
+            int beforePool = player.Creature.CurrentHp + (int)player.Creature.Block;
             b.State.CurrentSide = CombatSide.Enemy;
             await jelly.Creature.AfterTurnStart(CombatSide.Enemy);
             await jelly.PerformMove();
-            int totalMitigationAndHpAfter = player.Creature.CurrentHp + (int)player.Creature.Block;
-            Assert(jelly.Creature.Block == expectedSkillBlock,
-                $"Radio Jellyfish Playback grants {expectedSkillBlock} Block for one recorded Skill.");
-            Assert(totalMitigationAndHpBefore - totalMitigationAndHpAfter == expectedHit * 2,
-                $"Radio Jellyfish Playback deals {expectedHit}x2 damage for one recorded Attack plus finale.");
+            int afterPool = player.Creature.CurrentHp + (int)player.Creature.Block;
+            Assert(jelly.Creature.Block == soloSkill * 2,
+                $"Turn 1 Playback expected {soloSkill * 2} Block, got {jelly.Creature.Block}.");
+            Assert(beforePool - afterPool == expectedTurn1Dmg,
+                $"Turn 1 Playback expected {expectedTurn1Dmg} damage, dealt {beforePool - afterPool}.");
+            await Hook.AfterSideTurnEnd(b.State, CombatSide.Enemy, b.Enemies);
+
+            // Static Taint MUST persist past enemy turn end!
+            Assert(player.Creature.GetPowerAmount<ThingsRadioStaticPower>() == staticPerPower,
+                "Static Taint must persist across turns (unlike vanilla temporary TaintedPower).");
+
+            // Turn 2 (Playback #2): counts reset to 0 at player turn start, no cards played -> base dmg + persistent Static Taint only!
+            jelly.Creature.LoseBlockInternal(jelly.Creature.Block);
+            b.State.CurrentSide = CombatSide.Player;
+            await Hook.BeforeSideTurnStart(b.State, CombatSide.Player, [player.Creature]);
+            jelly.RollMove(b.State.PlayerCreatures);
+            await Hook.AfterSideTurnStart(b.State, CombatSide.Player, [player.Creature]);
+            Assert(reception.GetTurnCounts() is { Attacks: 0, Skills: 0, Powers: 0 },
+                "Turn-start reset must clear Attack/Skill/Power counts to 0.");
+            Assert(jelly.NextMove.StateId == ThingsRadioJellyfish.ReplaySecondMoveId,
+                $"Expected REPLAY_SECOND_MOVE on Turn 2, got {jelly.NextMove.StateId}.");
+
+            await SideEnding(b, CombatSide.Player, [player.Creature]);
+            await EndPlayer(b, player);
+            await SideEnded(b, CombatSide.Player, [player.Creature]);
+
+            beforePool = player.Creature.CurrentHp + (int)player.Creature.Block;
+            b.State.CurrentSide = CombatSide.Enemy;
+            await jelly.Creature.AfterTurnStart(CombatSide.Enemy);
+            await jelly.PerformMove();
+            afterPool = player.Creature.CurrentHp + (int)player.Creature.Block;
+            Assert(jelly.Creature.Block == 0 && beforePool - afterPool == baseDmg + staticPerPower,
+                $"Turn 2 (0 cards) must deal {baseDmg + staticPerPower} (base + persistent Static Taint) and 0 Block, got dmg={beforePool - afterPool}, blk={jelly.Creature.Block}.");
+
+            // Turn 3 (Tune In): ALSO responds to played cards (Attack adds bonus AttackIntent, Skill adds Block, Power adds Static Taint)!
+            jelly.Creature.LoseBlockInternal(jelly.Creature.Block);
+            b.State.CurrentSide = CombatSide.Player;
+            await Hook.BeforeSideTurnStart(b.State, CombatSide.Player, [player.Creature]);
+            jelly.RollMove(b.State.PlayerCreatures);
+            await Hook.AfterSideTurnStart(b.State, CombatSide.Player, [player.Creature]);
+            Assert(jelly.NextMove.StateId == ThingsRadioJellyfish.TuneMoveId && jelly.IsTuningTurn,
+                $"Expected TUNE_MOVE on Turn 3, got {jelly.NextMove.StateId}.");
+
+            await PlayerCmd.SetEnergy(10, player);
+            var tuneStrike = b.State.CreateCard<StrikeIronclad>(player);
+            var tuneDefend = b.State.CreateCard<DefendIronclad>(player);
+            var tunePower = b.State.CreateCard<Inflame>(player);
+            await CardPileCmd.Add(tuneStrike, PileType.Hand);
+            await CardPileCmd.Add(tuneDefend, PileType.Hand);
+            await CardPileCmd.Add(tunePower, PileType.Hand);
+            await CardCmd.AutoPlay(Choice, tuneStrike, jelly.Creature, skipCardPileVisuals: true);
+            await CardCmd.AutoPlay(Choice, tuneDefend, null, skipCardPileVisuals: true);
+            await CardCmd.AutoPlay(Choice, tunePower, null, skipCardPileVisuals: true);
+
+            Assert(jelly.NextMove.StateId == ThingsRadioJellyfish.TuneAttackMoveId &&
+                   jelly.NextMove.Intents.OfType<SingleAttackIntent>().Any(),
+                "Playing an Attack on Tune In turn must switch to TUNE_ATTACK_MOVE.");
+            Assert(player.Creature.GetPowerAmount<ThingsRadioStaticPower>() == staticPerPower * 2,
+                "Playing a Power on Tune In turn must stack persistent Static Taint.");
+
+            await SideEnding(b, CombatSide.Player, [player.Creature]);
+            await EndPlayer(b, player);
+            await SideEnded(b, CombatSide.Player, [player.Creature]);
+
+            beforePool = player.Creature.CurrentHp + (int)player.Creature.Block;
+            b.State.CurrentSide = CombatSide.Enemy;
+            await jelly.Creature.AfterTurnStart(CombatSide.Enemy);
+            await jelly.PerformMove();
+            afterPool = player.Creature.CurrentHp + (int)player.Creature.Block;
+            int expectedTuneDmg = 4 + staticPerPower * 2;
+            Assert(beforePool - afterPool == expectedTuneDmg,
+                $"Turn 3 Tune attack expected {expectedTuneDmg} (4 bonus + {staticPerPower * 2} Static Taint), dealt {beforePool - afterPool}.");
+            Assert(jelly.Creature.Block == baseTuneBlock + soloSkill,
+                $"Turn 3 Tune Block expected {baseTuneBlock + soloSkill}, got {jelly.Creature.Block}.");
+            Assert(reception.Amount == 2 && jelly.PlaybackBaseDamage == baseDmg + 2 && jelly.TuneBaseBlock == baseTuneBlock + 2,
+                "Tune In must increment Reception to 2 (+2 base Playback dmg & +2 base Tune Block).");
+
+            // Killing the last Receiver Jellyfish must automatically remove Static Taint from players.
+            await CreatureCmd.Kill(jelly.Creature, force: true);
+            Assert(!player.Creature.HasPower<ThingsRadioStaticPower>(),
+                "Defeating the last Receiver Jellyfish must clear Static Taint from players.");
             DeactivateSyntheticCombat();
         }
-        // 4P Radio Jellyfish attack threshold regression: 1 Attack + 3 Skills on beat 0 must NOT trigger Attack Echo; 2 Attacks + 2 Skills DOES.
+
+        // 2. Multiplayer 4P: 1:1 card trigger with inverse-proportional 1/N gain, AND Static Taint applies ONLY to the caster!
         {
             var b = await StrongBattle(ModelDb.Encounter<ThingsRadioJellyfishElite>(), 4, 0);
             var jelly = b.Monster<ThingsRadioJellyfish>();
+            jelly.Creature.SetMaxHpInternal(5000);
+            jelly.Creature.SetCurrentHpInternal(5000);
+            foreach (var p in b.Players)
+            {
+                p.Creature.SetMaxHpInternal(1000);
+                p.Creature.SetCurrentHpInternal(1000);
+            }
             var reception = jelly.Creature.GetPower<ThingsRadioReceptionPower>()!;
             b.State.CurrentSide = CombatSide.Player;
             await Hook.BeforeSideTurnStart(b.State, CombatSide.Player, b.Players.Select(p => p.Creature).ToArray());
+            await Hook.AfterSideTurnStart(b.State, CombatSide.Player, b.Players.Select(p => p.Creature).ToArray());
+
+            // Player 0 plays 1 Attack -> +1 dmg (4/4 = 1 immediately, 1:1 trigger!)
+            await PlayerCmd.SetEnergy(10, b.Players[0]);
+            var p0Strike = b.Players[0].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
+            if (p0Strike.Pile?.Type != PileType.Hand) await CardPileCmd.Add(p0Strike, PileType.Hand);
+            await CardCmd.AutoPlay(Choice, p0Strike, jelly.Creature, skipCardPileVisuals: true);
+            Assert(jelly.CurrentAttackBonus == 1 && reception.GetTurnCounts().Attacks == 1,
+                $"4P 1 Attack must trigger 1:1 for +1 dmg (4/4), got bonus={jelly.CurrentAttackBonus}.");
+
+            // Player 0 plays 1 Power -> ONLY Player 0 gets 2 Static Taint; Players 1..3 get 0!
+            var p0Power = b.State.CreateCard<Inflame>(b.Players[0]);
+            await CardPileCmd.Add(p0Power, PileType.Hand);
+            await CardCmd.AutoPlay(Choice, p0Power, null, skipCardPileVisuals: true);
+            Assert(b.Players[0].Creature.GetPowerAmount<ThingsRadioStaticPower>() == 2,
+                "4P caster must receive 2 persistent Static Taint.");
+            Assert(b.Players.Skip(1).All(p => !p.Creature.HasPower<ThingsRadioStaticPower>()),
+                "4P teammates who did not play Power cards must NOT receive Static Taint.");
+
+            // Remaining 3 players each play 1 Attack (4 total -> +4 dmg, matching 1P's 1 Attack!) and 1 Skill (4 total -> +4 base Block!)
             for (int i = 0; i < 4; i++)
             {
-                await PlayerCmd.SetEnergy(3, b.Players[i]);
-                var card = i == 0
-                    ? (CardModel)b.Players[i].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First()
-                    : b.Players[i].PlayerCombatState!.AllCards.OfType<DefendIronclad>().First();
-                if (card.Pile?.Type != PileType.Hand) await CardPileCmd.Add(card, PileType.Hand);
-                await CardCmd.AutoPlay(Choice, card, card.Type == CardType.Attack ? jelly.Creature : null, skipCardPileVisuals: true);
+                await PlayerCmd.SetEnergy(10, b.Players[i]);
+                if (i > 0)
+                {
+                    var s = b.Players[i].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
+                    if (s.Pile?.Type != PileType.Hand) await CardPileCmd.Add(s, PileType.Hand);
+                    await CardCmd.AutoPlay(Choice, s, jelly.Creature, skipCardPileVisuals: true);
+                }
+                var d = b.Players[i].PlayerCombatState!.AllCards.OfType<DefendIronclad>().First();
+                if (d.Pile?.Type != PileType.Hand) await CardPileCmd.Add(d, PileType.Hand);
+                await CardCmd.AutoPlay(Choice, d, null, skipCardPileVisuals: true);
             }
-            var prog1 = reception.GetProgram();
-            Assert(prog1.First.AttackThreshold == 2 && !prog1.First.HasAttack && prog1.AttackCount == 1,
-                $"4P Radio Jellyfish 1/4 Attack on beat 0 must not add Attack Echo (threshold={prog1.First.AttackThreshold}, attacks={prog1.AttackCount}).");
-            // Beat 1: 2 players play Attack -> DOES trigger Attack Echo!
-            for (int i = 0; i < 2; i++)
+            Assert(jelly.CurrentAttackBonus == 4 && jelly.CurrentSkillBlockBonus == 4,
+                $"4P 4 Attacks + 4 Skills must yield +4 dmg & +4 base Block (matching 1P's 1+1), got atk={jelly.CurrentAttackBonus}, blk={jelly.CurrentSkillBlockBonus}.");
+
+            // Execute Playback: P0 takes 10+4+2 = 16, while P1..P3 each take 10+4 = 14!
+            int[] beforePools = b.Players.Select(p => p.Creature.CurrentHp + (int)p.Creature.Block).ToArray();
+            b.State.CurrentSide = CombatSide.Enemy;
+            await jelly.Creature.AfterTurnStart(CombatSide.Enemy);
+            await jelly.PerformMove();
+            int p0Lost = beforePools[0] - (b.Players[0].Creature.CurrentHp + (int)b.Players[0].Creature.Block);
+            Assert(p0Lost == 16, $"4P caster with 2 Static Taint must take 16 dmg, got {p0Lost}.");
+            for (int i = 1; i < 4; i++)
             {
-                var atk = b.Players[i].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().Last();
-                if (atk.Pile?.Type != PileType.Hand) await CardPileCmd.Add(atk, PileType.Hand);
-                await CardCmd.AutoPlay(Choice, atk, jelly.Creature, skipCardPileVisuals: true);
+                int piLost = beforePools[i] - (b.Players[i].Creature.CurrentHp + (int)b.Players[i].Creature.Block);
+                Assert(piLost == 14, $"4P clean teammate #{i} must take 14 dmg, got {piLost}.");
             }
-            var prog2 = reception.GetProgram();
-            Assert(prog2.Second.HasAttack && prog2.AttackCount == 2,
-                $"4P Radio Jellyfish 2/4 Attacks on beat 1 must trigger Attack Echo (attacks={prog2.AttackCount}).");
+            Assert(jelly.Creature.Block >= 16, $"4P Skill Block must scale via native ValueProp.Move, got {jelly.Creature.Block}.");
+
+            // Artifact blocks Static Taint naturally.
+            b.State.CurrentSide = CombatSide.Player;
+            await Hook.BeforeSideTurnStart(b.State, CombatSide.Player, b.Players.Select(p => p.Creature).ToArray());
+            await PowerCmd.Apply<ArtifactPower>(Choice, b.Players[1].Creature, 1m, b.Players[1].Creature, null);
+            var p1Power = b.State.CreateCard<Inflame>(b.Players[1]);
+            await CardPileCmd.Add(p1Power, PileType.Hand);
+            await PlayerCmd.SetEnergy(5, b.Players[1]);
+            await CardCmd.AutoPlay(Choice, p1Power, null, skipCardPileVisuals: true);
+            Assert(!b.Players[1].Creature.HasPower<ThingsRadioStaticPower>() && !b.Players[1].Creature.HasPower<ArtifactPower>(),
+                "Artifact must cleanly block Static Taint.");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS Reverse Salamander stepped MP cap (1P 2/3, 2P+ +1/player capped at 2/3) & Radio Jellyfish 1-2P/3-4P attack thresholds.");
+
+        // 3. Inverse-proportional math checks for 1P/2P/3P/4P/8P/16P (monotonic on 1..4P, exact scale invariance at 3 cards/player).
+        Assert(ThingsRadioReceptionPower.ComputeInverseScaledBonus(3, 4, 1) == 12 &&
+               ThingsRadioReceptionPower.ComputeInverseScaledBonus(6, 4, 2) == 12 &&
+               ThingsRadioReceptionPower.ComputeInverseScaledBonus(9, 4, 3) == 12 &&
+               ThingsRadioReceptionPower.ComputeInverseScaledBonus(12, 4, 4) == 12 &&
+               ThingsRadioReceptionPower.ComputeInverseScaledBonus(24, 4, 8) == 12 &&
+               ThingsRadioReceptionPower.ComputeInverseScaledBonus(48, 4, 16) == 12,
+            "Inverse-proportional scaling must keep 3 Attacks/player equal to +12 across 1P..16P.");
+        // 3P strict monotonic check for solo=4: 1->1, 2->3, 3->4, 4->5, 5->7, 6->8
+        int[] p3 = Enumerable.Range(1, 6).Select(k => ThingsRadioReceptionPower.ComputeInverseScaledBonus(k, 4, 3)).ToArray();
+        Assert(p3.SequenceEqual([1, 3, 4, 5, 7, 8]), $"3P attack progression mismatch: [{string.Join(",", p3)}].");
+
+        // 4. Verify Static Taint & Reception power icon textures load & decode cleanly from PCK (no missing_power fallback).
+        foreach (PowerModel power in new PowerModel[] { ModelDb.Power<ThingsRadioReceptionPower>(), ModelDb.Power<ThingsRadioStaticPower>() })
+        {
+            Assert(ResourceLoader.Exists(power.PackedIconPath) && !power.ResolvedBigIconPath.Contains("missing_power"),
+                $"Power icon resource missing for {power.Id}: packed={power.PackedIconPath}, big={power.ResolvedBigIconPath}.");
+            Assert(power.BigIcon is { } big && big.GetSize() == new Vector2(256, 256),
+                $"Power BigIcon for {power.Id} must decode to 256x256.");
+            Assert(power.Icon is { } icon && icon.GetWidth() == 64 && icon.GetHeight() == 64,
+                $"Power packed Icon for {power.Id} must decode to 64x64.");
+        }
     }
 
     private static async Task VerifyBowlbugProgenitorMechanics()

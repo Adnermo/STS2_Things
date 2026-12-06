@@ -99,10 +99,10 @@ public sealed class ThingsSurrender : ThingsCardModel
         }
 
         IReadOnlyList<MonsterState> stateLog = moveStateMachine.StateLog;
-        if (stateLog.Count > 0)
+        for (int i = stateLog.Count - 1; i >= 0; i--)
         {
-            string loggedId = stateLog[stateLog.Count - 1].Id;
-            if (!string.IsNullOrEmpty(loggedId))
+            string loggedId = stateLog[i].Id;
+            if (!string.IsNullOrEmpty(loggedId) && moveStateMachine.States.ContainsKey(loggedId))
                 return loggedId;
         }
 

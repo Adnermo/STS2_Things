@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Compatibility;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
 
@@ -28,12 +29,24 @@ namespace STS2_Things.Powers;
 /// - When <c>SNATCH_SWOOP_MOVE</c> strikes while a player's Hand is empty (normal end-of-turn), arms a
 ///   deferred snatch that executes live at <see cref="AfterPlayerTurnStartLate"/> right after they draw.
 /// - While holding at least 1 card, <see cref="DisplayAmount"/> shows the remaining Attack hits needed
-///   to knock the card loose (starts at <see cref="HitsToDropCard"/> = 2). Dealing 2 Attack hits (or
-///   killing the Seagull) immediately returns every held card straight back into its owner's Hand.
+///   to knock the card loose (starts at <see cref="RequiredHitsToDrop"/> = <c>max(2, livingPlayers)</c>).
+///   Dealing those Attack hits (or killing the Seagull) immediately returns every held card straight back
+///   into its owner's Hand.
 /// </summary>
 public sealed class ThingsBeakSnatchPower : ThingsPowerModel
 {
     public const int HitsToDropCard = 2;
+
+    public int RequiredHitsToDrop
+    {
+        get
+        {
+            if (!IsMutable || Owner == null || CombatState == null)
+                return HitsToDropCard;
+            int livingPlayers = Math.Max(1, CombatState.Players.Count(p => p.Creature.IsAlive));
+            return Math.Max(HitsToDropCard, livingPlayers);
+        }
+    }
 
     private HashSet<ulong> _pendingSnatchPlayerNetIds = [];
     private List<CardModel> _heldCards = [];
@@ -223,7 +236,7 @@ public sealed class ThingsBeakSnatchPower : ThingsPowerModel
             _heldCards.Add(picked);
             if (!wasHolding || _hitsToDrop <= 0)
             {
-                _hitsToDrop = HitsToDropCard;
+                _hitsToDrop = RequiredHitsToDrop;
             }
 
             Flash();
@@ -268,7 +281,8 @@ public sealed class ThingsBeakSnatchPower : ThingsPowerModel
         Creature? dealer,
         CardModel? cardSource)
     {
-        if (!IsMutable || target != Owner || Owner == null || Owner.IsDead || !HasHeldCards)
+        if (!IsMutable || target != Owner || Owner == null || Owner.IsDead || !HasHeldCards ||
+            ExternalCombatSimulationGuard.IsActive(Owner))
             return;
 
         if (!props.IsPoweredAttack() || (result.TotalDamage <= 0 && result.BlockedDamage <= 0))
@@ -290,7 +304,7 @@ public sealed class ThingsBeakSnatchPower : ThingsPowerModel
 
     public override async Task BeforeDeath(Creature creature)
     {
-        if (!IsMutable || creature != Owner)
+        if (!IsMutable || creature != Owner || ExternalCombatSimulationGuard.IsActive(Owner))
             return;
 
         _pendingSnatchPlayerNetIds.Clear();
@@ -401,7 +415,7 @@ public sealed class ThingsBeakSnatchPower : ThingsPowerModel
         if (!IsMutable)
             return;
 
-        DynamicVars["HitsToDrop"].BaseValue = HitsToDropCard;
+        DynamicVars["HitsToDrop"].BaseValue = RequiredHitsToDrop;
         DynamicVars["HitsRemaining"].BaseValue = HitsRemaining;
         DynamicVars["HeldCount"].BaseValue = _heldCards.Count;
     }

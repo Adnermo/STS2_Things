@@ -110,11 +110,15 @@ public partial class LeechMotherProbeNode : Node
     private static async Task AwakenedCombat(int players)
     {
         var f = await Scenario(players, ascension:20);
-        Assert(f.Mother.MinInitialHp == 81, "High ascension reference HP (81).");
+        Assert(f.Mother.MinInitialHp == 78, "High ascension reference HP (78).");
         Assert(f.Mother.Creature.GetPower<ThingsLeechMotherSlumberPower>()?.Amount == 2, "High ascension (A8+) starts with 2 Slumber turns.");
         int platingAmount = f.Mother.Creature.GetPower<PlatingPower>()?.Amount ?? 0;
-        Assert(players == 1 ? platingAmount == 12 : platingAmount >= 24,
-            $"High ascension (A8+) starts with 12 base Plating (players={players}, got {platingAmount}).");
+        int expectedPlating = players == 1
+            ? 12
+            : Math.Max(12, (int)Math.Floor(ModelDb.Power<RegenPower>()
+                .GetScaledAmountForMultiplayer(f.State, f.Mother.Creature, 12m, f.Mother.Creature, null)));
+        Assert(platingAmount == expectedPlating,
+            $"High ascension (A8+) starts with calibrated Plating {expectedPlating} (base 12, players={players}, got {platingAmount}).");
         await CreatureCmd.GainBlock(f.Mother.Creature, 1000, ValueProp.Unpowered, null);
         int hp = f.Mother.Creature.CurrentHp;
         var card = f.State.CreateCard<StrikeIronclad>(f.Players[0]);

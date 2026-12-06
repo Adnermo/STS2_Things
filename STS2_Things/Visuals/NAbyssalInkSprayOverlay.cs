@@ -16,6 +16,12 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
     private const string ShaderPath = "res://shaders/vfx/abyssal_ink_screen_drench.gdshader";
     private const string SplatterTexturePath = "res://images/vfx/abyssal_ink_screen_splatter.png";
 
+    private static readonly StringName ParamSweepProgress = new("sweep_progress");
+    private static readonly StringName ParamCurtainStrength = new("curtain_strength");
+    private static readonly StringName ParamBorderStrength = new("border_strength");
+    private static readonly StringName ParamDripOffset = new("drip_offset");
+    private static readonly StringName ParamWashProgress = new("wash_progress");
+
     private static Shader? _cachedShader;
     private static Texture2D? _cachedSplatter;
     private static NAbyssalInkSprayOverlay? _activeInstance;
@@ -118,11 +124,11 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
         if (_material == null)
             return;
 
-        _material.SetShaderParameter("sweep_progress", -0.20f);
-        _material.SetShaderParameter("curtain_strength", 0.0f);
-        _material.SetShaderParameter("border_strength", 0.0f);
-        _material.SetShaderParameter("drip_offset", 0.0f);
-        _material.SetShaderParameter("wash_progress", 0.0f);
+        _material.SetShaderParameter(ParamSweepProgress, -0.20f);
+        _material.SetShaderParameter(ParamCurtainStrength, 0.0f);
+        _material.SetShaderParameter(ParamBorderStrength, 0.0f);
+        _material.SetShaderParameter(ParamDripOffset, 0.0f);
+        _material.SetShaderParameter(ParamWashProgress, 0.0f);
     }
 
     private void TriggerSweepDrenchInternal()
@@ -132,35 +138,35 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
 
         KillTween();
         _rect.Visible = true;
-        _material.SetShaderParameter("wash_progress", 0.0f);
-        _material.SetShaderParameter("sweep_progress", -0.18f);
-        _material.SetShaderParameter("curtain_strength", 0.0f);
-        _material.SetShaderParameter("border_strength", 0.0f);
-        _material.SetShaderParameter("drip_offset", 0.0f);
+        _material.SetShaderParameter(ParamWashProgress, 0.0f);
+        _material.SetShaderParameter(ParamSweepProgress, -0.18f);
+        _material.SetShaderParameter(ParamCurtainStrength, 0.0f);
+        _material.SetShaderParameter(ParamBorderStrength, 0.0f);
+        _material.SetShaderParameter(ParamDripOffset, 0.0f);
 
         _animTween = CreateTween();
         // 0.00s - 0.52s: wait for Boss wind-up before hydro-ink cannon ignites (`ink_fire_start@0.56s`)
         _animTween.TweenInterval(0.52f);
 
         // 0.52s - 1.48s: sweeping left-to-right viscous ink wall + heavy hand-painted splatters slam screen!
-        _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("sweep_progress", v)), -0.18f, 1.28f, 0.96f)
+        _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamSweepProgress, v)), -0.18f, 1.28f, 0.96f)
             .SetTrans(Tween.TransitionType.Quad)
             .SetEase(Tween.EaseType.InOut);
-        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("curtain_strength", v)), 0.0f, 0.95f, 0.34f)
+        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamCurtainStrength, v)), 0.0f, 0.95f, 0.34f)
             .SetTrans(Tween.TransitionType.Cubic)
             .SetEase(Tween.EaseType.Out);
-        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("border_strength", v)), 0.0f, 0.98f, 0.38f)
+        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamBorderStrength, v)), 0.0f, 0.98f, 0.38f)
             .SetTrans(Tween.TransitionType.Cubic)
             .SetEase(Tween.EaseType.Out);
 
         // 1.48s - 2.65s: viscous gravity drip-down; curtain clears while subtle corner splatter settles!
-        _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("drip_offset", v)), 0.0f, 0.14f, 1.15f)
+        _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamDripOffset, v)), 0.0f, 0.14f, 1.15f)
             .SetTrans(Tween.TransitionType.Sine)
             .SetEase(Tween.EaseType.Out);
-        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("curtain_strength", v)), 0.95f, 0.0f, 0.85f)
+        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamCurtainStrength, v)), 0.95f, 0.0f, 0.85f)
             .SetTrans(Tween.TransitionType.Quad)
             .SetEase(Tween.EaseType.In);
-        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("border_strength", v)), 0.98f, _persistentBorderActive ? 0.52f : 0.30f, 1.05f)
+        _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamBorderStrength, v)), 0.98f, _persistentBorderActive ? 0.52f : 0.30f, 1.05f)
             .SetTrans(Tween.TransitionType.Quad)
             .SetEase(Tween.EaseType.Out);
 
@@ -189,33 +195,33 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
         if (active)
         {
             bool wasVisible = _rect.Visible;
-            float startBorder = wasVisible ? _material.GetShaderParameter("border_strength").AsSingle() : 0.0f;
-            float startCurtain = wasVisible ? _material.GetShaderParameter("curtain_strength").AsSingle() : 0.0f;
-            float startDrip = wasVisible ? _material.GetShaderParameter("drip_offset").AsSingle() : 0.04f;
-            float startSweep = wasVisible ? _material.GetShaderParameter("sweep_progress").AsSingle() : 1.35f;
+            float startBorder = wasVisible ? _material.GetShaderParameter(ParamBorderStrength).AsSingle() : 0.0f;
+            float startCurtain = wasVisible ? _material.GetShaderParameter(ParamCurtainStrength).AsSingle() : 0.0f;
+            float startDrip = wasVisible ? _material.GetShaderParameter(ParamDripOffset).AsSingle() : 0.04f;
+            float startSweep = wasVisible ? _material.GetShaderParameter(ParamSweepProgress).AsSingle() : 1.35f;
 
             _rect.Visible = true;
-            _material.SetShaderParameter("sweep_progress", Mathf.Max(startSweep, 1.35f));
-            _material.SetShaderParameter("wash_progress", 0.0f);
+            _material.SetShaderParameter(ParamSweepProgress, Mathf.Max(startSweep, 1.35f));
+            _material.SetShaderParameter(ParamWashProgress, 0.0f);
             if (!wasVisible)
             {
-                _material.SetShaderParameter("curtain_strength", 0.0f);
-                _material.SetShaderParameter("drip_offset", 0.04f);
+                _material.SetShaderParameter(ParamCurtainStrength, 0.0f);
+                _material.SetShaderParameter(ParamDripOffset, 0.04f);
             }
 
             _animTween = CreateTween();
-            _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("border_strength", v)), startBorder, 0.40f, 0.45f)
+            _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamBorderStrength, v)), startBorder, 0.40f, 0.45f)
                 .SetTrans(Tween.TransitionType.Sine)
                 .SetEase(Tween.EaseType.Out);
             if (startCurtain > 0.001f)
             {
-                _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("curtain_strength", v)), startCurtain, 0.0f, 0.45f)
+                _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamCurtainStrength, v)), startCurtain, 0.0f, 0.45f)
                     .SetTrans(Tween.TransitionType.Quad)
                     .SetEase(Tween.EaseType.In);
             }
             if (wasVisible && startDrip < 0.08f)
             {
-                _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("drip_offset", v)), startDrip, 0.08f, 0.45f)
+                _animTween.Parallel().TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamDripOffset, v)), startDrip, 0.08f, 0.45f)
                     .SetTrans(Tween.TransitionType.Sine)
                     .SetEase(Tween.EaseType.Out);
             }
@@ -228,15 +234,15 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
         _animTween = CreateTween();
         if (washClean)
         {
-            _material.SetShaderParameter("wash_progress", 0.0f);
-            _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("wash_progress", v)), 0.0f, 1.0f, 0.62f)
+            _material.SetShaderParameter(ParamWashProgress, 0.0f);
+            _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamWashProgress, v)), 0.0f, 1.0f, 0.62f)
                 .SetTrans(Tween.TransitionType.Cubic)
                 .SetEase(Tween.EaseType.InOut);
         }
         else
         {
-            float currentBorder = _material.GetShaderParameter("border_strength").AsSingle();
-            _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter("border_strength", v)), currentBorder, 0.0f, 0.40f)
+            float currentBorder = _material.GetShaderParameter(ParamBorderStrength).AsSingle();
+            _animTween.TweenMethod(Callable.From<float>(v => _material?.SetShaderParameter(ParamBorderStrength, v)), currentBorder, 0.0f, 0.40f)
                 .SetTrans(Tween.TransitionType.Quad)
                 .SetEase(Tween.EaseType.In);
         }

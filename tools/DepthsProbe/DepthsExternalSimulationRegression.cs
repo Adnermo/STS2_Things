@@ -118,8 +118,8 @@ internal static class DepthsExternalSimulationRegression
                     "Simulated lethal preview on CaveGodHand must NOT set IsDown.");
                 assert(!body.IsWeakPhase,
                     "Simulated lethal preview on CaveGodHand must NOT expose CaveGodBody core.");
-                assert(body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
-                    "Simulated lethal preview on CaveGodHand must NOT strip Ancient Core Bulwark.");
+                assert(!body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+                    "Simulated lethal preview on CaveGodHand must NOT apply Ancient Core Bulwark.");
             }
 
             assert(!ExternalCombatSimulationGuard.IsActive(body.Creature),
@@ -152,8 +152,9 @@ internal static class DepthsExternalSimulationRegression
 
             assert(left.IsDown,
                 "Real lethal attack on CaveGodHand must set IsDown.");
-            assert(body.IsWeakPhase && body.NextMove.Id == ThingsCaveGodBody.EnrageRecoverId,
-                $"Real arm break while enrage-locked must expose core and lock EnrageRecoverId, got weak={body.IsWeakPhase}, move={body.NextMove.Id}.");
+            assert(body.IsWeakPhase && body.NextMove.Id == ThingsCaveGodBody.EnrageRecoverId &&
+                   body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+                $"Real arm break while enrage-locked must expose core, apply Granite Bulwark, and lock EnrageRecoverId, got weak={body.IsWeakPhase}, move={body.NextMove.Id}.");
         }
         finally
         {

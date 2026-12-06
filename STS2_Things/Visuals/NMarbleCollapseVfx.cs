@@ -51,8 +51,10 @@ public partial class NMarbleCollapseVfx : Node2D
 
     private static ImageTexture GetSoftDustTexture()
     {
-        if (_softDustTex != null)
+        if (_softDustTex != null && GodotObject.IsInstanceValid(_softDustTex))
             return _softDustTex;
+
+        _softDustTex = null;
 
         const int sz = 96;
         var img = Image.CreateEmpty(sz, sz, false, Image.Format.Rgba8);

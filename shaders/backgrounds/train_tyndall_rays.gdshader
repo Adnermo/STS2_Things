@@ -54,7 +54,7 @@ void fragment() {
 
 		float top_f = smoothstep(0.02, 0.14, UV.y);
 		float bot_f = 1.0 - smoothstep(floor_reach_y - 0.36, floor_reach_y, UV.y);
-		float edge_f = smoothstep(0.0, 0.04, UV.x) * smoothstep(1.0, 0.96, UV.x);
+		float edge_f = smoothstep(0.0, 0.04, UV.x) * (1.0 - smoothstep(0.96, 1.0, UV.x));
 		float sky_protect_open = 1.0 - win_blur * 0.88;
 		float hp_protect_open = mix(1.0, 1.0 - smoothstep(0.58, 0.76, UV.y) * 0.82, front_veil_mode);
 
@@ -121,7 +121,7 @@ void fragment() {
 
 		float top_fade = smoothstep(0.02, 0.12, UV.y);
 		float bot_fade = 1.0 - smoothstep(floor_reach_y - 0.34, floor_reach_y, UV.y);
-		float edge_fade = smoothstep(0.0, 0.03, UV.x) * smoothstep(1.0, 0.97, UV.x);
+		float edge_fade = smoothstep(0.0, 0.03, UV.x) * (1.0 - smoothstep(0.97, 1.0, UV.x));
 
 		// Warm coastal sunlit golden-cream (Bay) vs molten Spire twilight amber-rose (Snow) vs sunlit cathedral emerald-gold (Parallel Forest)
 		vec3 sea_beam = mix(vec3(1.00, 0.94, 0.78), vec3(0.88, 0.96, 1.00), 0.18 + 0.18 * ruined_vista);

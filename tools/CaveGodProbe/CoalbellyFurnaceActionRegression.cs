@@ -475,10 +475,12 @@ public partial class CaveGodProbeNode
                 "Suite 0: AllPossibleMonsters contains solely ThingsCoalbellyFurnace");
 
             IReadOnlyList<EncounterModel> trainElites = ThingsJourney.AllTrainEliteEncounters;
-            Check(trainElites.Count == 2 &&
+            var corsairGalleonEnc = ModelDb.Encounter<ThingsCorsairGalleonEncounter>();
+            Check(trainElites.Count == 3 &&
                   trainElites.Any(e => e.Id == brakeFiendEnc.Id) &&
-                  trainElites.Any(e => e.Id == encounter.Id),
-                $"Suite 0: ThingsJourney.AllTrainEliteEncounters count == 2 containing ThingsBrakeFiendEncounter & ThingsCoalbellyFurnaceEncounter (count={trainElites.Count})");
+                  trainElites.Any(e => e.Id == encounter.Id) &&
+                  trainElites.Any(e => e.Id == corsairGalleonEnc.Id),
+                $"Suite 0: ThingsJourney.AllTrainEliteEncounters count == 3 containing ThingsBrakeFiendEncounter, ThingsCoalbellyFurnaceEncounter & ThingsCorsairGalleonEncounter (count={trainElites.Count})");
             Check(!journeyAct.GenerateAllEncounters().Any(e => e.Id == encounter.Id),
                 "Suite 0: Normal Corridor GenerateAllEncounters() does NOT leak ThingsCoalbellyFurnaceEncounter");
             Check(!ModelDb.Act<Glory>().AllEncounters.Any(e => e.Id == encounter.Id),
@@ -748,7 +750,7 @@ public partial class CaveGodProbeNode
             {
                 foreach (int ascension in new[] { 0, 9 })
                 {
-                    bool tough = ascension >= 7;
+                    bool tough = ascension >= 8;
                     bool deadly = ascension >= 9;
 
                     int minHp = tough ? ThingsCoalbellyFurnace.AscensionMinInitialHp : ThingsCoalbellyFurnace.BaseMinInitialHp;
@@ -796,7 +798,7 @@ public partial class CaveGodProbeNode
                                   furnace.NextMove.Intents.Any(i => i is StatusIntent),
                                 $"Suite 1A (A{ascension}): STOKER_SHOVEL advertises {shovelDmg} dmg + Defend + Status");
 
-                            // T1 STOKER_SHOVEL: 14/16 dmg, 18/22 Block, +2 ThingsSlagCoal to Draw Pile
+                            // T1 STOKER_SHOVEL: 12/14 dmg, 15/19 Block, +2 ThingsSlagCoal to Draw Pile
                             int hp0 = player.Creature.CurrentHp;
                             int drawTotal0 = PileType.Draw.GetPile(player).Cards.Count;
                             await StepCoalbellyEnemyTurnAsync(state, furnace);
@@ -877,7 +879,7 @@ public partial class CaveGodProbeNode
                             Check(!string.IsNullOrWhiteSpace(highDesc) && !highDesc.Contains('{') && !highDesc.Contains('}'),
                                 $"Suite 1A (A{ascension}): Redline SmartDescription formats cleanly");
 
-                            // T3 WHISTLE_CANNON: 24/28 dmg, +2 Strength, +2 Slag Coal to Draw Pile, wraps to STOKER_SHOVEL
+                            // T3 WHISTLE_CANNON: 21/25 dmg, +2 Strength, +2 Slag Coal to Draw Pile, wraps to STOKER_SHOVEL
                             Check(furnace.NextMove?.Id == ThingsCoalbellyFurnace.WhistleCannonMoveId,
                                 $"Suite 1A (A{ascension}): T3 intent is WHISTLE_CANNON");
                             int hpBeforeWhistle = player.Creature.CurrentHp;
@@ -1113,7 +1115,7 @@ public partial class CaveGodProbeNode
         GD.Print("[CoalbellyFurnace] Suite 1 (A0 & A9+ Core Mechanics, Blowout, Vent Cursor & No-Op Feed): PASS");
 
         // =========================================================================
-        // SUITE 2 — 4-Player Multiplayer Scaling (MaxPressure = 3 + 4 = 7)
+        // SUITE 2 — 4-Player Multiplayer Scaling (MaxPressure = 2 + 2 * 4 = 10)
         // =========================================================================
         {
             var harmony2 = new Harmony("ThingsCoalbellyFurnace.Suite2");
@@ -1138,12 +1140,12 @@ public partial class CaveGodProbeNode
 
                     var boiler = furnace.Creature.GetPower<ThingsBoilerPressurePower>();
                     Check(boiler != null &&
-                          boiler.MaxPressure == 7 &&
-                          boiler.MaxPressure - 1 == 6 &&
+                          boiler.MaxPressure == 10 &&
+                          boiler.MaxPressure - 1 == 9 &&
                           boiler.CurrentPressure == 1 &&
                           !boiler.IsHighPressure &&
                           !furnace.IsDoorBlownOpen,
-                        $"Suite 2: 4P Boiler Pressure starts at 1/7 (Redline threshold = 6)");
+                        $"Suite 2: 4P Boiler Pressure starts at 1/10 (Redline threshold = 9)");
 
                     // T1 STOKER_SHOVEL: adds 2 ThingsSlagCoal to EACH of the 4 living players (8 total, 2 each!)
                     int[] hpsBefore = state.PlayerCreatures.Select(c => c.CurrentHp).ToArray();
@@ -1167,8 +1169,8 @@ public partial class CaveGodProbeNode
                     Check(furnace.Creature.Block == expectedBlock4P && expectedBlock4P > furnace.StokerShovelBlock,
                         $"Suite 2: 4P STOKER_SHOVEL Block scaled to {expectedBlock4P} (got {furnace.Creature.Block})");
 
-                    // Different players shovel 6 coals (1 -> 2 -> 3 -> 4 -> 5 -> 6 Redline -> 7 Blowout!)
-                    int[] feeders = [0, 1, 2, 3, 0, 1];
+                    // Different players shovel 9 coals (1 -> 2 -> ... -> 9 Redline -> 10 Blowout!)
+                    int[] feeders = [0, 1, 2, 3, 0, 1, 2, 3, 0];
                     for (int step = 0; step < feeders.Length; step++)
                     {
                         int pIdx = feeders[step];
@@ -1191,30 +1193,30 @@ public partial class CaveGodProbeNode
 
                         int expectedPressure = 2 + step;
                         Check(boiler!.CurrentPressure == expectedPressure,
-                            $"Suite 2: Step {step + 1} shared boiler pressure reached {expectedPressure}/7 (got {boiler.CurrentPressure})");
+                            $"Suite 2: Step {step + 1} shared boiler pressure reached {expectedPressure}/10 (got {boiler.CurrentPressure})");
 
-                        if (expectedPressure < 6)
+                        if (expectedPressure < 9)
                         {
                             Check(!furnace.IsHighPressure && !furnace.IsDoorBlownOpen &&
                                   furnace.NextMove!.Intents.OfType<MultiAttackIntent>().Single().Repeats == 2,
-                                $"Suite 2: At {expectedPressure}/7 not yet Redline (CINDER_RAKE == 2 hits)");
+                                $"Suite 2: At {expectedPressure}/10 not yet Redline (CINDER_RAKE == 2 hits)");
                         }
-                        else if (expectedPressure == 6)
+                        else if (expectedPressure == 9)
                         {
                             Check(furnace.IsHighPressure && !furnace.IsDoorBlownOpen &&
                                   furnace.NextMove!.Intents.OfType<MultiAttackIntent>().Single().Repeats == 3,
-                                "Suite 2: At 6/7 (Redline threshold) CINDER_RAKE flipped live to 3 hits without premature blowout");
+                                "Suite 2: At 9/10 (Redline threshold) CINDER_RAKE flipped live to 3 hits without premature blowout");
                         }
                     }
 
-                    // At 7/7: single shared Overpressure Blowout stripped all scaled Block & applied 2 Vulnerable
+                    // At 10/10: single shared Overpressure Blowout stripped all scaled Block & applied 2 Vulnerable
                     Check(furnace.IsDoorBlownOpen &&
                           furnace.Creature.Block == 0 &&
                           furnace.Creature.GetPowerAmount<VulnerablePower>() == ThingsCoalbellyFurnace.BlowoutVulnerableStacks &&
                           furnace.NextMove?.Id == ThingsCoalbellyFurnace.PressureVentMoveId &&
                           furnace.NextMove.Intents.Any(i => i is StunIntent) &&
                           furnace.ResumeAfterVentMoveId == ThingsCoalbellyFurnace.CinderRakeMoveId,
-                        "Suite 2: 4P 7/7 shared Overpressure Blowout stripped all scaled Block, applied 2 Vulnerable & flipped to PRESSURE_VENT");
+                        "Suite 2: 4P 10/10 shared Overpressure Blowout stripped all scaled Block, applied 2 Vulnerable & flipped to PRESSURE_VENT");
 
                     // Extra coal by player[2] while blown open: draws 1 ONLY for player[2], no double blowout
                     Player p2 = state.Players[2];
@@ -1227,7 +1229,7 @@ public partial class CaveGodProbeNode
                           furnace.Creature.GetPowerAmount<VulnerablePower>() == ThingsCoalbellyFurnace.BlowoutVulnerableStacks,
                         "Suite 2: Extra 4P coal during blowout drew 1 only for player[2] without double Vulnerable");
 
-                    // Step PRESSURE_VENT -> 0 dmg to all 4 players, resets 0/7, resumes CINDER_RAKE (2 hits)
+                    // Step PRESSURE_VENT -> 0 dmg to all 4 players, resets 0/10, resumes CINDER_RAKE (2 hits)
                     int[] hpsBeforeVent4P = state.PlayerCreatures.Select(c => c.CurrentHp).ToArray();
                     await StepCoalbellyEnemyTurnAsync(state, furnace);
                     Check(state.PlayerCreatures.Select((c, idx) => c.CurrentHp == hpsBeforeVent4P[idx]).All(ok => ok) &&
@@ -1236,7 +1238,7 @@ public partial class CaveGodProbeNode
                           boiler!.CurrentPressure == 0 &&
                           furnace.NextMove?.Id == ThingsCoalbellyFurnace.CinderRakeMoveId &&
                           furnace.NextMove.Intents.OfType<MultiAttackIntent>().Single().Repeats == 2,
-                        "Suite 2: 4P PRESSURE_VENT dealt 0 dmg, closed door, reset pressure 0/7 & resumed CINDER_RAKE (2 hits)");
+                        "Suite 2: 4P PRESSURE_VENT dealt 0 dmg, closed door, reset pressure 0/10 & resumed CINDER_RAKE (2 hits)");
                 }
                 finally
                 {

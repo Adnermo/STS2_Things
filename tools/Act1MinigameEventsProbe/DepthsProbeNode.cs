@@ -1711,9 +1711,19 @@ public partial class DepthsProbeNode : Node
             await evPurse.CurrentOptions[0].Chosen();
         Assert(evPurse.IsFinished, "EMPTY_PURSE finishes");
         Assert(pPurse.Gold == 0, "EMPTY_PURSE removes ALL gold");
-        Assert(pPurse.Deck.Cards.Count == deckBefore - 2, "EMPTY_PURSE removes 2 cards");
+        Assert(pPurse.Deck.Cards.Count == deckBefore - 1, "EMPTY_PURSE allows removing 1 card (minSelect=1)");
         Assert(pPurse.Relics.Count == relicsBefore + 1 && pPurse.Relics[^1].Rarity == RelicRarity.Rare,
             "EMPTY_PURSE grants 1 Rare Relic");
+
+        RunState runPurseTwo = SetupTestRun("scales-purse-two");
+        Player pPurseTwo = runPurseTwo.Players[0];
+        pPurseTwo.Gold = 275;
+        int deckTwoBefore = pPurseTwo.Deck.Cards.Count;
+        var evPurseTwo = BeginEventForPlayer<ThingsScalesOfVanity>(pPurseTwo, runPurseTwo);
+        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0, pickMax: true)))
+            await evPurseTwo.CurrentOptions[0].Chosen();
+        Assert(evPurseTwo.IsFinished && pPurseTwo.Gold == 0 && pPurseTwo.Deck.Cards.Count == deckTwoBefore - 2,
+            "EMPTY_PURSE allows removing up to 2 cards (maxSelect=2)");
 
         // 2. Option 2 (BLOOD_WEIGHT): 25% current HP damage + pick 1 of 3 Upgraded class Rare cards
         RunState runBlood = SetupTestRun("scales-blood");
@@ -1928,14 +1938,16 @@ public partial class DepthsProbeNode : Node
         Assert(ModelDb.Event<ThingsWallCrackLedger>().IsAllowed(runLedgerCoop),
             "ThingsWallCrackLedger allows co-op when any living teammate remains");
 
-        // 5. ThingsSpikedDoor: co-op AND any living player CurrentHp > 12
+        // 5. ThingsSpikedDoor: co-op AND ALL players alive with CurrentHp > ScapegoatDamage (22),
+        // matching vanilla DenseVegetation / JungleMazeAdventure so shared voting cannot kill a player out of combat.
         RunState runDoor = SetupTestRun("gate-door", playerCount: 2);
-        runDoor.Players[1].Creature.SetCurrentHpInternal(12);
+        runDoor.Players[0].Creature.SetCurrentHpInternal(ThingsSpikedDoor.ScapegoatDamage + 1);
+        runDoor.Players[1].Creature.SetCurrentHpInternal(ThingsSpikedDoor.ScapegoatDamage + 1);
         Assert(ModelDb.Event<ThingsSpikedDoor>().IsAllowed(runDoor),
-            "ThingsSpikedDoor allows co-op when at least one living teammate has HP > 12");
-        runDoor.Players[0].Creature.SetCurrentHpInternal(12);
+            "ThingsSpikedDoor allows co-op when every living player has HP > ScapegoatDamage (22)");
+        runDoor.Players[1].Creature.SetCurrentHpInternal(ThingsSpikedDoor.ScapegoatDamage);
         Assert(!ModelDb.Event<ThingsSpikedDoor>().IsAllowed(runDoor),
-            "ThingsSpikedDoor blocks co-op when NO living player has HP > 12");
+            "ThingsSpikedDoor blocks co-op when ANY player has HP <= ScapegoatDamage (22)");
 
         // 6. ThingsCrowdedWard: healing-only event blocks when all full HP, allows when any <= 75% MaxHP
         RunState runWard = SetupTestRun("gate-ward", playerCount: 2);
@@ -1979,7 +1991,7 @@ public partial class DepthsProbeNode : Node
         Assert(!ModelDb.Event<ThingsMedusa>().IsAllowed(runShop), $"ThingsMedusa blocks Gold < {ThingsMedusa.GoldCost} without PetrifiedToad");
         Assert(ModelDb.Event<ThingsSilveredGallery>().IsAllowed(runShop), "ThingsSilveredGallery allows with cloneable deck (DUPLICATE costs Shame, not HP)");
         Assert(ModelDb.Event<ThingsShadowCloakroom>().IsAllowed(runShop), "ThingsShadowCloakroom allows without ShadowClaimTicket when deck has eligible/swappable cards");
-        Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows any living player (SAMPLE / WATER / LEAVE have 0 HP cost)");
+        Assert(ModelDb.Event<ThingsPotionTasting>().IsAllowed(runShop), "ThingsPotionTasting allows any living player (SAMPLE / WATER have 0 HP cost)");
         Assert(ModelDb.Event<ThingsGrudgeVendingMachine>().IsAllowed(runShop), "ThingsGrudgeVendingMachine allows any living player (KICK_ONCE / COIN_RETURN have 0 HP cost)");
         Assert(!ModelDb.Event<ThingsGildedPress>().IsAllowed(runShop), $"ThingsGildedPress blocks when MaxHP <= {ThingsGildedPress.SealMaxHpLoss} and Gold < {ThingsGildedPress.MoldGoldCost}");
         Assert(!ModelDb.Event<ThingsReturnsCounter>().IsAllowed(runShop), $"ThingsReturnsCounter blocks when MaxHP <= {ThingsReturnsCounter.ReceiptMaxHpLoss}, Gold < {ThingsReturnsCounter.RummageCost}, and no non-Basic cards");
@@ -2411,7 +2423,7 @@ public partial class DepthsProbeNode : Node
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
     }
 
-    private sealed class ProbeCardSelector(int pickIndex = -1, Func<CardModel, bool>? targetPredicate = null) : ICardSelector
+    private sealed class ProbeCardSelector(int pickIndex = -1, Func<CardModel, bool>? targetPredicate = null, bool pickMax = false) : ICardSelector
     {
         public List<CardModel> LastOffered { get; } = [];
         public List<CardModel> LastRewardCards { get; } = [];
@@ -2427,7 +2439,8 @@ public partial class DepthsProbeNode : Node
             }
             if (pickIndex < 0 || pickIndex >= LastOffered.Count)
                 return Task.FromResult<IEnumerable<CardModel>>([]);
-            int count = Math.Min(Math.Max(1, minSelect), LastOffered.Count - pickIndex);
+            int desired = pickMax ? Math.Max(1, maxSelect) : Math.Max(1, minSelect);
+            int count = Math.Min(desired, LastOffered.Count - pickIndex);
             return Task.FromResult<IEnumerable<CardModel>>(LastOffered.Skip(pickIndex).Take(count).ToList());
         }
 

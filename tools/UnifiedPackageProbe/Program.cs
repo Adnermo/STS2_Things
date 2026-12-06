@@ -141,9 +141,9 @@ try
     }
     if (implementationAssembly.GetName().Version != bootstrapAssembly.GetName().Version)
         throw new InvalidOperationException("Bootstrap and implementation versions differ.");
-    if (implementationAssembly.GetName().Version != new Version(2, 0, 13, 0))
+    if (implementationAssembly.GetName().Version != new Version(3, 0, 0, 0))
         throw new InvalidOperationException(
-            $"Expected STS2_Things assembly version 2.0.13.0, got {implementationAssembly.GetName().Version}.");
+            $"Expected STS2_Things assembly version 3.0.0.0, got {implementationAssembly.GetName().Version}.");
 
     var implementationTypes = GetLoadableTypes(implementationAssembly);
     var initializer = implementationAssembly.GetType(
@@ -327,6 +327,7 @@ static bool IsKnownModelBase(MetadataReader metadata, TypeReferenceHandle handle
         "PotionModel" or
         "PowerModel" or
         "RelicModel" or
+        "TemporaryDexterityPower" or
         "TemporaryStrengthPower";
 }
 

@@ -33,8 +33,19 @@ public sealed class ThingsCanvasRetreatPower : ThingsPowerModel
 
     private int _damageTakenThisTurn;
 
-    public static int ComputeTurnThreshold(ICombatState? combatState) =>
-        BaseThreshold * Math.Max(1, combatState?.Players.Count ?? 1);
+    public static int ComputeTurnThreshold(ICombatState? combatState)
+    {
+        if (combatState == null)
+            return BaseThreshold;
+        int effPlayers = Math.Max(1, STS2_Things.Platform.MultiplayerCompat.GetEffectivePlayerCount(combatState));
+        if (effPlayers <= 1)
+            return BaseThreshold;
+        return Math.Max(BaseThreshold, (int)Math.Floor(Creature.ScaleHpForMultiplayer(
+            BaseThreshold,
+            combatState.Encounter,
+            effPlayers,
+            combatState.RunState.CurrentActIndex)));
+    }
 
     public override PowerType Type => PowerType.Buff;
 

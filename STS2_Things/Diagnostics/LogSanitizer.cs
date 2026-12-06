@@ -159,6 +159,7 @@ internal static class LogSanitizer
 
         string value = input.Length > 32_000 ? input[..32_000] : input;
         value = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+
         // Redact before path normalization so escaped quotes in values keep their original meaning.
         if (value.Contains('"') || value.Contains('\''))
         {

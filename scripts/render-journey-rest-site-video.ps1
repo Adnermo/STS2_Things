@@ -19,6 +19,12 @@ param(
 
     [int]$WarmupFrames = 240,
 
+    [ValidateSet('station', 'corridor')]
+    [string]$Scene = 'station',
+
+    [ValidateSet('daylight', 'dusk', 'starry')]
+    [string]$CorridorMood = 'dusk',
+
     [switch]$UseLiveSceneOverride = $false,
 
     [string]$StillsDir = '',
@@ -112,11 +118,13 @@ $env:THINGS_REST_VIDEO_HEIGHT = $Height.ToString([Globalization.CultureInfo]::In
 $env:THINGS_REST_VIDEO_FADE_IN = $FadeInSec.ToString([Globalization.CultureInfo]::InvariantCulture)
 $env:THINGS_REST_VIDEO_FADE_OUT = $FadeOutSec.ToString([Globalization.CultureInfo]::InvariantCulture)
 $env:THINGS_REST_VIDEO_WARMUP = $WarmupFrames.ToString([Globalization.CultureInfo]::InvariantCulture)
+$env:THINGS_REST_VIDEO_SCENE = $Scene
+$env:THINGS_REST_VIDEO_MOOD = $CorridorMood
 $env:THINGS_REST_VIDEO_OVERRIDE_LIVE = if ($UseLiveSceneOverride) { '1' } else { '0' }
 $env:THINGS_REST_VIDEO_STILLS_DIR = if ([string]::IsNullOrWhiteSpace($StillsDir)) { '' } else { [IO.Path]::GetFullPath($StillsDir) }
 
 $quitAfter = [int][Math]::Ceiling($DurationSec * $Fps) + $WarmupFrames + 600
-Write-Host "Rendering Journey coastal rest-site ambient video (${Width}x${Height}@${Fps}fps, ${DurationSec}s) -> $($env:THINGS_REST_VIDEO_OUT)"
+Write-Host "Rendering Journey rest-site ambient video (scene=$Scene, mood=$CorridorMood, ${Width}x${Height}@${Fps}fps, ${DurationSec}s) -> $($env:THINGS_REST_VIDEO_OUT)"
 & $GodotExe --path $ProbeDir --rendering-driver vulkan --fixed-fps $Fps --quit-after $quitAfter
 if ($LASTEXITCODE -ne 0) {
     throw "Journey rest-site video export failed with exit code $LASTEXITCODE"

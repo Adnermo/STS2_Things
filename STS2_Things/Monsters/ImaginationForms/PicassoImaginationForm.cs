@@ -60,22 +60,21 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Picasso;
 
     public static int PerspectiveCleaveDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 9) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
 
     public static int CubistFacetBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 28, 24) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
-    public static int CubistFacetStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    public static int CubistFacetStrength => 1;
 
     public static int CubistFacetDeconstructCount => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 2, 1);
 
     public static int PrismRefractDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 36, 31) + (IsDread() ? 4 : 0);
+        AscensionLevel.DeadlyEnemies, 27, 24) + (IsDread() ? 3 : 0);
 
     public static int PrismRefractBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
@@ -160,6 +159,10 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
                 NStarryBeastVfx.PlaySonicWaveVfx(bossNode, firstTargetNode, styleMode: 2, beat: beat, isFinaleCannon: false);
                 bossNode?.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)
                     ?.TriggerPulse(beat == 0 ? 0.95f : (beat == 1 ? 1.15f : 1.35f));
+                if (beat == 0)
+                {
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
+                }
                 if (beat > 0)
                 {
                     SfxCmd.Play(PerspectiveCleaveSfx);
@@ -192,6 +195,7 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
             bossNode?.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)
                 ?.TriggerPulse(1.35f);
             NPicassoBeastTheatreProps.PlayPrismBurstVfx(bossNode, count: 14);
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
             scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
 
             await CreatureCmd.GainBlock(boss.Creature, CubistFacetBlock, ValueProp.Move, null);
@@ -246,6 +250,7 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f);
             NPicassoBeastTheatreProps.PlayPrismRefractLanceVfx(bossNode, firstTargetNode);
             await DamageCmd.Attack(PrismRefractDamage)
                 .FromMonster(boss)

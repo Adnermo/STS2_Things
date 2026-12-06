@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cfx2nb66nvvog"
-path.bptc="res://.godot/imported/the_legacy_bg_1.png-114e0517bb3da705268fa751d8df2fca.bptc.ctex"
+path="res://.godot/imported/the_legacy_bg_1.png-114e0517bb3da705268fa751d8df2fca.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/backgrounds/the_legacy_bg_1.png"
-dest_files=["res://.godot/imported/the_legacy_bg_1.png-114e0517bb3da705268fa751d8df2fca.bptc.ctex"]
+dest_files=["res://.godot/imported/the_legacy_bg_1.png-114e0517bb3da705268fa751d8df2fca.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

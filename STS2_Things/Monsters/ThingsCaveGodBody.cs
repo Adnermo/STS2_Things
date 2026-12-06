@@ -34,9 +34,10 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 活体巨岩（Living Megalith）的核心：唯一的招式循环持有者，双臂只投射本模型的下一招。
-/// 本体生命条默认可见并可直接受击；当双臂均未倒下时拥有「磐岩护体」（受伤变为 25%），
-/// 击倒任意一臂即解除护体并进入两回合破防窗口；生命降至 50% 时当场卡住阈值并锁定无限血 ∞ 与 ? 意图，
-/// 当回合苏醒为熔岩狂暴姿态（Phase 2）并恢复至精确 50% 生命。
+/// 本体生命条默认可见并可直接受击；双臂均健在时本体正常承受 100% 伤害，
+/// 击倒任意一臂后进入两回合倒地窗口并获得「磐岩护体」（受伤变为 25%），苏醒恢复双臂时解除；
+/// 生命降至 50% 时当场卡住阈值并锁定无限血 ∞ 与 ? 意图，
+/// 当回合苏醒为熔岩狂暴姿态（Phase 2）、恢复双臂（已倒下手臂最大生命 ×1.2）、解除护体并恢复至精确 50% 生命。
 /// </summary>
 public sealed class ThingsCaveGodBody : ThingsMonsterModel
 {
@@ -68,12 +69,13 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
 
     public bool IsEnrageLocked => _isEnrageLocked;
     public bool IsRightLeading => _rightLeads;
-    public int EnrageHpThreshold => ((_savedEnrageMaxHp > 0 ? _savedEnrageMaxHp : Creature.MaxHp) + 1) / 2;
+    public int EnrageHpThreshold => ((_savedEnrageMaxHp > 0 ? _savedEnrageMaxHp : (TryGetCreature()?.MaxHp ?? MaxInitialHp)) + 1) / 2;
     public bool ShouldTriggerEnrage =>
-        Phase == 1 && !IsDefeated && Creature.IsAlive && (_isEnrageLocked || Creature.CurrentHp <= EnrageHpThreshold);
+        Phase == 1 && !IsDefeated && TryGetCreature() is { IsAlive: true } c && (_isEnrageLocked || c.CurrentHp <= EnrageHpThreshold);
     public bool ShouldTremble =>
-        Phase >= 2 && !IsDefeated && !_isEnrageLocked && Creature.IsAlive && Creature.CurrentHp * 5 <= Creature.MaxHp;
+        Phase >= 2 && !IsDefeated && !_isEnrageLocked && TryGetCreature() is { IsAlive: true } c && c.CurrentHp * 5 <= c.MaxHp;
     public bool BothArmsHealthy => LeftHand is { IsDown: false } && RightHand is { IsDown: false };
+    public bool IsBulwarkActive => IsWeakPhase || LeftHand is { IsDown: true } || RightHand is { IsDown: true };
     public bool HasGrabbingHand => Hands.Any(h => h.IsGrabbing);
 
     private string _resumeMove = GrabId;
@@ -121,7 +123,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
     {
         get
         {
-            var enemies = CombatState?.Enemies;
+            var enemies = TryGetCombatState()?.Enemies;
             if (enemies == null)
                 return null;
             foreach (var enemy in enemies)
@@ -137,7 +139,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
     {
         get
         {
-            var enemies = CombatState?.Enemies;
+            var enemies = TryGetCombatState()?.Enemies;
             if (enemies == null)
                 return null;
             foreach (var enemy in enemies)
@@ -148,17 +150,18 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
             return null;
         }
     }
-    private IEnumerable<ThingsCaveGodHand> Hands => CombatState?.Enemies.Select(c => c.Monster).OfType<ThingsCaveGodHand>() ?? [];
+    private IEnumerable<ThingsCaveGodHand> Hands => TryGetCombatState()?.Enemies.Select(c => c.Monster).OfType<ThingsCaveGodHand>() ?? [];
     public NCaveGodBossBackground? Background => (NCombatRoom.Instance?.Background ?? NBestiary.Instance?.Layout)?.GetNodeOrNull<NCaveGodBossBackground>("%CaveGod");
 
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
     public override string DeathSfx => "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_stone";
     protected override string VisualsPath => "res://scenes/creature_visuals/things_cave_god.tscn";
+    public override bool CanChangeScale => false;
     public override bool ShouldFadeAfterDeath => false;
     public override bool ShouldDisappearFromDoom => false;
     public override float DeathAnimLengthOverride => 7.20f;
     public override float HpBarSizeReduction => 120f;
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 244, 226) + (Sts2VersionSeam.IsDread() ? 18 : 0);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 332, 310) + (Sts2VersionSeam.IsDread() ? 24 : 0);
     public override int MaxInitialHp => MinInitialHp;
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
@@ -167,22 +170,15 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath
     ]);
 
-    private static readonly AccessTools.FieldRef<MonsterModel, Creature?>? CreatureFieldRef =
-        AccessTools.Field(typeof(MonsterModel), "_creature") != null
-            ? AccessTools.FieldRefAccess<MonsterModel, Creature?>("_creature")
-            : null;
-
-    private Creature? TryGetCreature() => IsMutable && CreatureFieldRef != null ? CreatureFieldRef(this) : null;
-
     protected override bool IsMonsterInteractable => !IsDefeated && (TryGetCreature() is not { } creature || creature.IsAlive);
     public override bool ShouldAllowHitting(Creature creature) => creature != Creature || (!IsDefeated && Creature.IsAlive);
     public override bool ShouldAllowTargeting(Creature target) => target != Creature || (!IsDefeated && Creature.IsAlive);
 
-    private int JabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
-    private int GuardDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12);
+    private int JabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 8, 7);
+    private int GuardDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 19, 16);
     private int GuardBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 18, 15);
-    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 2 : 0);
-    private int AngrySlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 20, 17) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 11) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    private int AngrySlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 26, 22) + (Sts2VersionSeam.IsDread() ? 2 : 0);
     private int StrengthGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2) + (Sts2VersionSeam.IsDread() ? 1 : 0);
     private bool CanAttack => !IsWeakPhase && !IsDefeated && !_isEnrageLocked && Creature.IsAlive;
 
@@ -436,12 +432,19 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
 
     public async Task EnsureBulwarkPower()
     {
-        if (TryGetCreature() is not { IsAlive: true } creature || IsDefeated || IsWeakPhase || !BothArmsHealthy)
+        if (TryGetCreature() is not { IsAlive: true } creature || IsDefeated)
             return;
-        if (!creature.HasPower<ThingsCaveGodAncientCorePower>())
+        if (IsBulwarkActive)
         {
-            await PowerCmd.Apply<ThingsCaveGodAncientCorePower>(
-                new ThrowingPlayerChoiceContext(), creature, 1m, creature, null);
+            if (!creature.HasPower<ThingsCaveGodAncientCorePower>())
+            {
+                await PowerCmd.Apply<ThingsCaveGodAncientCorePower>(
+                    new ThrowingPlayerChoiceContext(), creature, 1m, creature, null);
+            }
+        }
+        else if (creature.HasPower<ThingsCaveGodAncientCorePower>())
+        {
+            await PowerCmd.Remove<ThingsCaveGodAncientCorePower>(creature);
         }
     }
 
@@ -594,7 +597,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
     {
         if (IsWeakPhase || IsDefeated || !Creature.IsAlive)
         {
-            await PowerCmd.Remove<ThingsCaveGodAncientCorePower>(Creature);
+            await EnsureBulwarkPower();
             ProjectHandIntents();
             return;
         }
@@ -609,7 +612,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
                 SetMoveImmediate(Move(EnrageRecoverId), forceTransition: true);
             ProjectHandIntents();
             await ReleaseCaptives(stun: false);
-            await PowerCmd.Remove<ThingsCaveGodAncientCorePower>(Creature);
+            await EnsureBulwarkPower();
             if (Background != null)
                 await Background.PlayWeakEnterAnim(IsLeftArmBroken);
             return;
@@ -636,7 +639,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
             SetMoveImmediate(Move(Exposed1Id), forceTransition: true);
         ProjectHandIntents();
         await ReleaseCaptives(stun: false);
-        await PowerCmd.Remove<ThingsCaveGodAncientCorePower>(Creature);
+        await EnsureBulwarkPower();
         if (Background != null)
             await Background.PlayWeakEnterAnim(IsLeftArmBroken);
     }
@@ -692,6 +695,8 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
             await ThingsCaveGodHand.ClearDebuffs(hand.Creature);
             await hand.Restore();
         }
+        IsWeakPhase = false;
+        _deferExposure = false;
         await EnsureBulwarkPower();
         SyncTremorVisual();
         await Grow();
@@ -789,7 +794,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
             await EnterEnrageLockAsync();
             return;
         }
-        if (IsWeakPhase && NextMove.Id != EnrageRecoverId && ShouldTriggerEnrage)
+        if (IsWeakPhase && !IsPerformingMove && NextMove.Id != EnrageRecoverId && ShouldTriggerEnrage)
         {
             SetMoveImmediate(Move(EnrageRecoverId), forceTransition: true);
             ProjectHandIntents();

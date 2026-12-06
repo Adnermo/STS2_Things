@@ -1,6 +1,6 @@
 [gd_scene load_steps=8 format=3]
 
-[ext_resource type="Texture2D" path="res://images/rooms/journey_corridor/journey_corridor_ruined_02_fg.png" id="1_fg"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_corridor/journey_corridor_01_fg.png" id="1_fg"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_tyndall_rays.gdshader" id="2_tyndall_shader"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor/journey_corridor_ruined_02_window_mask.png" id="3_mask"]
 [ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="4_dot"]

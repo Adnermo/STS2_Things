@@ -125,9 +125,9 @@ public partial class MycorrhizalTwinsProbeNode : Node
         Assert(s.Tall.StrengthGift==1&&s.Short.ArmorGift==3&&s.Short.FrailGift==1,"Weak attack buff and defense/frail buffs follow form.");
         int weakIntent=((AttackIntent)s.Tall.NextMove.Intents.Single()).GetTotalDamage(s.Players.Select(p=>p.Creature),s.Tall.Creature);
         int hp=s.Player.Creature.CurrentHp;await s.Tall.PerformMove();
-        // Base 14 + 2 Strength = 16; Withered 0.75x = 12!
-        Assert(hp-s.Player.Creature.CurrentHp==weakIntent&&weakIntent==12,
-            $"Swapped weak form scales native damage including accumulated Strength (expected 12, got {weakIntent}).");
+        // Base 16 + 2 Strength = 18; Withered 0.75x = floor(13.5) = 13!
+        Assert(hp-s.Player.Creature.CurrentHp==weakIntent&&weakIntent==13,
+            $"Swapped weak form scales native damage including accumulated Strength (expected 13, got {weakIntent}).");
         await s.Short.PerformMove();
         Assert(s.Player.Creature.GetPower<FrailPower>()?.Amount==1,"Robust shelter applies 1 Frail.");
         s.Short.RollMove(s.Players.Select(p=>p.Creature));

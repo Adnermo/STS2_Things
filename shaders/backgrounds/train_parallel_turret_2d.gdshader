@@ -17,7 +17,12 @@ uniform float wrap_u : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
 	vec2 sample_uv = wrap_u > 0.5 ? vec2(fract(UV.x), clamp(UV.y, 0.002, 0.998)) : UV;
-	vec4 tex = wrap_u > 0.5 ? textureLod(TEXTURE, sample_uv, 0.0) : texture(TEXTURE, sample_uv);
+	vec4 tex;
+	if (wrap_u > 0.5) {
+		tex = textureLod(TEXTURE, sample_uv, 0.0);
+	} else {
+		tex = texture(TEXTURE, sample_uv);
+	}
 	vec4 vcol = COLOR;
 	float out_a = tex.a * vcol.a;
 	if (out_a < 0.008) {
@@ -36,7 +41,7 @@ void fragment() {
 	// 2) Subtle glowing orange barrel heat inside cooling jacket perforations right after firing
 	if (barrel_heat > 0.01) {
 		float heat_flicker = 0.88 + 0.12 * sin(time_sec * 31.0);
-		float is_dark_hole = smoothstep(0.24, 0.06, dot(tex.rgb, vec3(0.299, 0.587, 0.114)));
+		float is_dark_hole = 1.0 - smoothstep(0.06, 0.24, dot(tex.rgb, vec3(0.299, 0.587, 0.114)));
 		float jacket_zone = smoothstep(0.18, 0.34, UV.x) * (1.0 - smoothstep(0.68, 0.82, UV.x))
 			* smoothstep(0.28, 0.42, UV.y) * (1.0 - smoothstep(0.58, 0.72, UV.y));
 		col += vec3(0.95, 0.36, 0.06) * barrel_heat * heat_flicker * jacket_zone * (0.28 + 0.72 * is_dark_hole);

@@ -121,10 +121,10 @@ void fragment() {
 		// 9. Subtle top-left curved glass reflection arc + hairline rim glint
 		vec2 arc_rel = (warped - vec2(-0.18, -0.22)) * vec2(0.86, 1.18);
 		float arc_d = (length(arc_rel) - 0.86) / 0.058;
-		float top_left_sector = smoothstep(0.12, -0.42, warped.x) * smoothstep(0.08, -0.44, warped.y);
+		float top_left_sector = (1.0 - smoothstep(-0.42, 0.12, warped.x)) * (1.0 - smoothstep(-0.44, 0.08, warped.y));
 		float glass_arc = exp(-(arc_d * arc_d)) * top_left_sector * intensity;
 		float inner_glint_u = (sdf + 0.011) / 0.0055;
-		float inner_rim_glint = exp(-(inner_glint_u * inner_glint_u)) * smoothstep(0.35, -0.55, warped.x + warped.y * 0.85) * intensity;
+		float inner_rim_glint = exp(-(inner_glint_u * inner_glint_u)) * (1.0 - smoothstep(-0.55, 0.35, warped.x + warped.y * 0.85)) * intensity;
 		float glass_breath = 0.88 + 0.12 * sin(time_sec * 1.85);
 		col += vec3(0.68, 0.92, 1.00) * (glass_arc * 0.038 + inner_rim_glint * 0.072) * glass_breath;
 
@@ -141,7 +141,7 @@ void fragment() {
 		float inner_rim = exp(-(inner_rim_u * inner_rim_u)) * max(intensity, max(surge * 0.72, degauss * 0.72));
 		float edge_flash_u = (sdf + 0.007) / 0.011;
 		float edge_flash = exp(-(edge_flash_u * edge_flash_u)) * inside_glass * max(surge, degauss * 0.80);
-		float top_left_bevel = 0.72 + 0.28 * smoothstep(0.4, -0.6, warped.x + warped.y);
+		float top_left_bevel = 0.72 + 0.28 * (1.0 - smoothstep(-0.6, 0.4, warped.x + warped.y));
 		vec3 rim_col = mix(vec3(0.22, 0.62, 0.84), vec3(0.18, 0.96, 1.00), max(surge, degauss));
 		vec3 flash_rim_col = mix(vec3(0.14, 0.95, 1.00), vec3(0.28, 1.00, 0.72), 0.35);
 		out_rgb += rim_col * inner_rim * top_left_bevel * (0.34 * glass_breath + 0.48 * max(surge, degauss));

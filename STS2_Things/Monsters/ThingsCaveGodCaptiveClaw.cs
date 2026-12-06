@@ -28,6 +28,7 @@ public sealed class ThingsCaveGodCaptiveClaw : ThingsMonsterModel
 {
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
     public override string DeathSfx => IsSlamResolved ? "" : FmodSfx.blockBreak;
+    public override bool CanChangeScale => false;
     public override bool ShouldFadeAfterDeath => false;
     public override bool ShouldDisappearFromDoom => false;
     public override float DeathAnimLengthOverride => 0.5f;

@@ -80,8 +80,9 @@ public sealed class ThingsGloomPower : ThingsPowerModel
         if (wasRemovalPrevented || creature == Owner || CombatState is not { } combatState)
             return;
 
+        bool combatHeldOpen = combatState.Enemies.Any(e => e.Powers.Any(p => p.ShouldStopCombatFromEnding()));
         bool combatEnding = CombatManager.Instance.IsOverOrEnding ||
-            !combatState.Enemies.Any(e => e.IsAlive && e != creature);
+            (!combatHeldOpen && !combatState.Enemies.Any(e => e.IsAlive && e != creature));
 
         bool lastSnufferDied = creature.Monster is ThingsLanternSnuffer &&
             !combatState.Enemies.Any(e => e.IsAlive && e != creature && e.Monster is ThingsLanternSnuffer);

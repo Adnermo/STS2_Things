@@ -24,25 +24,26 @@ namespace STS2_Things.Monsters;
 /// - Starts with <see cref="MinionPower"/> (defeating Waiter ends combat cleanly) and
 ///   <see cref="ThingsServiceCartPower"/> (餐车供膳).
 /// - Each turn executes <c>WARM_PLATTER_MOVE</c>, steaming silver cloches to grant
-///   <see cref="WaiterBlock"/> (8/10) Block to every living <see cref="ThingsDiningCarWaiter"/>
-///   and <see cref="SelfBlock"/> (6/8) Block to itself.
+///   <see cref="WaiterBlock"/> (6/8) Block to every living <see cref="ThingsDiningCarWaiter"/>
+///   and <see cref="SelfBlock"/> (5/6) Block to itself.
 /// - Destroying the Cart immediately strips Waiter's serving ability and
-///   <see cref="ThingsTableMannersPower"/> permanently, provoking a single cartless outrage strike.
+///   <see cref="ThingsTableMannersPower"/> permanently, inflicts 2 <see cref="VulnerablePower"/>
+///   on Waiter, and provokes a single cartless outrage strike (+1 Strength).
 /// </summary>
 public sealed class ThingsDiningCart : ThingsSpineMonster
 {
     public const string WarmPlatterMoveId = "WARM_PLATTER_MOVE";
 
-    public const int BaseWaiterBlock = 8;
-    public const int AscensionWaiterBlock = 10;
-    public const int BaseSelfBlock = 6;
-    public const int AscensionSelfBlock = 8;
+    public const int BaseWaiterBlock = 6;
+    public const int AscensionWaiterBlock = 8;
+    public const int BaseSelfBlock = 5;
+    public const int AscensionSelfBlock = 6;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 86, 78);
+        AscensionLevel.ToughEnemies, 52, 46);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 94, 86);
+        AscensionLevel.ToughEnemies, 58, 52);
 
     public int WaiterBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, AscensionWaiterBlock, BaseWaiterBlock);

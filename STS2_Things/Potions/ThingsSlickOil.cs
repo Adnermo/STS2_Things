@@ -49,7 +49,9 @@ public sealed class ThingsSlickOil : ThingsPotionModel
         NCombatRoom.Instance?.PlaySplashVfx(target, SplashTint);
         int maxCount = DynamicVars.Cards.IntValue;
 
-        var slyPrefs = new CardSelectorPrefs(SelectionScreenPrompt, 0, maxCount);
+        var slyPrompt = SelectionScreenPrompt;
+        DynamicVars.AddTo(slyPrompt);
+        var slyPrefs = new CardSelectorPrefs(slyPrompt, 0, maxCount);
         IEnumerable<CardModel> slyChosen = await CardSelectCmd.FromHand(
             choiceContext,
             targetPlayer,
@@ -61,7 +63,12 @@ public sealed class ThingsSlickOil : ThingsPotionModel
             CardCmd.ApplySingleTurnSly(card);
         }
 
+        // Finalize Step 1's hand selection before opening Step 2 so NPlayerHand returns
+        // SelectedHandCardContainer cards to CardHolderContainer and unsubscribes Step 1's listener.
+        InvokeExecutionFinished();
+
         var discardPrompt = new LocString("potions", Id.Entry + ".discardSelectionPrompt");
+        DynamicVars.AddTo(discardPrompt);
         var discardPrefs = new CardSelectorPrefs(discardPrompt, 0, maxCount);
         List<CardModel> toDiscard = (await CardSelectCmd.FromHandForDiscard(
             choiceContext,

@@ -1,0 +1,74 @@
+{
+  "pipeline": "Antigravity image-generator (16:9) + isotropic ImageOps.fit (32:15 2048x960)",
+  "worlds": {
+    "collage": {
+      "raw_source": "raw_collage_world_v3_1796383826804.jpg",
+      "raw_size": "1376x768",
+      "crop_centering_y": 0.9,
+      "floor_darken": 0.06,
+      "output_size": "2048x960",
+      "median_luma": 51.13,
+      "floor_median_luma": 67.5
+    },
+    "picasso": {
+      "raw_source": "raw_picasso_world_v2_1796383816679.jpg",
+      "raw_size": "1376x768",
+      "crop_centering_y": 0.96,
+      "floor_darken": 0.04,
+      "output_size": "2048x960",
+      "median_luma": 55.63,
+      "floor_median_luma": 54.32
+    },
+    "inkwash": {
+      "raw_source": "raw_inkwash_world_1796383826369.jpg",
+      "raw_size": "1376x768",
+      "crop_centering_y": 0.6,
+      "floor_darken": 0.18,
+      "output_size": "2048x960",
+      "median_luma": 163.19,
+      "floor_median_luma": 114.74
+    },
+    "aero": {
+      "raw_source": "aero_v6_fusion_balanced_1796394631437.jpg",
+      "raw_size": "1376x768",
+      "crop_centering_y": 1.0,
+      "floor_darken": 0.0,
+      "output_size": "2048x960",
+      "median_luma": 139.99,
+      "floor_median_luma": 126.72
+    },
+    "maximalist": {
+      "raw_source": "raw_maximalist_world_v2_1796383824081.jpg",
+      "raw_size": "1376x768",
+      "crop_centering_y": 0.98,
+      "floor_darken": 0.0,
+      "output_size": "2048x960",
+      "median_luma": 31.8,
+      "floor_median_luma": 32.21
+    },
+    "ascii": {
+      "pipeline": "tools/ImaginationBeastRig/build_ascii_world.py (256x80 exact 8x12 CP437 glyphs)",
+      "output_size": "2048x960"
+    },
+    "realism": {
+      "raw_source": "realism_world_raw.jpg",
+      "raw_size": "1376x768",
+      "crop_centering_y": 0.5,
+      "floor_darken": 0.0,
+      "output_size": "2048x960",
+      "median_luma": 100.16,
+      "floor_median_luma": 81.5,
+      "landmarks": {
+        "lantern_px_x": 595.3,
+        "lantern_px_y": 107.5,
+        "lantern_norm_x": 0.2907,
+        "lantern_norm_y": 0.112,
+        "spire_tip_norm_y": 0.0586,
+        "ocean_horizon_norm_y": 0.3726,
+        "shelf_horizon_px": 519,
+        "shelf_horizon_norm_y": 0.5406,
+        "target_horizon_norm_y": 0.5406
+      }
+    }
+  }
+}

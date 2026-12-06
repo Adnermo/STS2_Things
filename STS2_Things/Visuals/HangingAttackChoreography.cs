@@ -301,12 +301,17 @@ public static class HangingAttackChoreography
             visuals.SpineBody != null &&
             GodotObject.IsInstanceValid(visuals.SpineBody.BoundObject))
         {
+            Vector2? anchorPos = visuals.Body != null && GodotObject.IsInstanceValid(visuals.Body) && visuals.Body.IsInsideTree()
+                ? visuals.Body.GlobalPosition
+                : visuals.GlobalPosition;
+            const float maxMuzzleOffsetSq = 2000f * 2000f;
             foreach (string bone in bones)
             {
                 Transform2D? xf = visuals.SpineBody.GetGlobalBoneTransform(bone);
                 if (xf.HasValue &&
                     float.IsFinite(xf.Value.Origin.X) &&
-                    float.IsFinite(xf.Value.Origin.Y))
+                    float.IsFinite(xf.Value.Origin.Y) &&
+                    (!anchorPos.HasValue || xf.Value.Origin.DistanceSquaredTo(anchorPos.Value) <= maxMuzzleOffsetSq))
                 {
                     return xf.Value.Origin;
                 }
@@ -662,6 +667,13 @@ public static class HangingAttackChoreography
                 SfxCmd.Play(attackSfx);
 
             await CreatureCmd.TriggerAnim(attacker, animTrigger, 0f);
+            if (!GodotObject.IsInstanceValid(visuals))
+            {
+                if (attacker.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+                    await onHitAsync();
+                return;
+            }
+
             if (speedScale > 1.01f && visuals.SpineBody != null && GodotObject.IsInstanceValid(visuals.SpineBody.BoundObject))
             {
                 using (Sts2VersionSeam.TrackEntryScope(visuals.SpineBody.TryGetAnimationState()?.GetCurrent(0), out MegaTrackEntry? track))

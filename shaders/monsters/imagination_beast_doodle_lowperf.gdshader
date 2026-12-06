@@ -1,0 +1,289 @@
+shader_type canvas_item;
+
+// Low-perf Imagination Beast multi-form shader (8 skins + smooth sinusoidal radial morph + lightweight death dissolve).
+// Preserves all 24 desktop uniforms, pure-value artwork fidelity for all 8 skins, cast surge flashes,
+// inside-out radial form transition with luminous crest, and flashback death dissolve without heavy SDF/FBM chains.
+
+uniform float h : hint_range(0.0, 1.0) = 1.0;
+uniform float starry_intensity : hint_range(0.0, 1.0) = 0.0;
+uniform float paint_surge : hint_range(0.0, 1.0) = 0.0;
+uniform float flow_speed : hint_range(0.0, 4.0) = 1.0;
+uniform vec3 style_tint = vec3(1.0, 1.0, 1.0);
+uniform float style_motion_mode : hint_range(0.0, 8.0) = 0.0;
+uniform float time_sec = -1.0;
+
+// --- Inside-out Boss body form-morph uniforms ---
+uniform float morph_active : hint_range(0.0, 1.0) = 0.0;
+uniform float morph_progress : hint_range(0.0, 1.0) = 1.0;
+uniform vec2 morph_origin = vec2(-67.0, -640.0);
+uniform float morph_max_radius = 960.0;
+uniform sampler2D prev_skin_tex : hint_default_black;
+uniform float prev_skin_has_tex : hint_range(0.0, 1.0) = 0.0;
+uniform float prev_motion_mode : hint_range(0.0, 8.0) = 0.0;
+uniform float style_wave_sdf_mode : hint_range(0.0, 2.0) = 0.0;
+uniform vec3 prev_style_tint = vec3(1.0, 1.0, 1.0);
+uniform float prev_flow_speed : hint_range(0.0, 4.0) = 1.0;
+uniform vec3 morph_crest_color = vec3(0.96, 0.91, 0.76);
+uniform vec3 morph_glow_color = vec3(0.76, 0.28, 0.24);
+
+// --- 8-form flashback death animation ("大梦初醒") uniforms ---
+uniform float death_dissolve : hint_range(0.0, 1.0) = 0.0;
+uniform float death_flash : hint_range(0.0, 1.0) = 0.0;
+uniform float death_chroma : hint_range(0.0, 1.0) = 0.0;
+uniform float death_prism : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 death_edge_color : source_color = vec3(1.00, 0.88, 0.50);
+
+varying vec4 modulate_color;
+varying vec2 local_pos;
+
+float hash21(vec2 p) {
+	p = fract(p * vec2(123.34, 456.21));
+	p += dot(p, p + 45.32);
+	return fract(p.x * p.y);
+}
+
+float vnoise(vec2 p) {
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),
+		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x),
+		f.y
+	);
+}
+
+vec3 apply_yiq_hue(vec3 rgb, float hue_h) {
+	if (abs(hue_h - 1.0) < 0.001) {
+		return rgb;
+	}
+	const mat3 rgb_to_yiq = mat3(
+		vec3(0.2989, 0.5959, 0.2115),
+		vec3(0.5870, -0.2774, -0.5229),
+		vec3(0.1140, -0.3216, 0.3114)
+	);
+	const mat3 yiq_to_rgb = mat3(
+		vec3(1.00306144, 0.99925745, 0.99667381),
+		vec3(0.95520474, -0.27176748, -1.10511566),
+		vec3(0.61928336, -0.64648610, 1.70511878)
+	);
+	float angle = (1.0 - hue_h) * 6.283185;
+	float c = cos(angle);
+	float s = sin(angle);
+	mat3 rot = mat3(vec3(1.0, 0.0, 0.0), vec3(0.0, c, -s), vec3(0.0, s, c));
+	return yiq_to_rgb * (rgb_to_yiq * rgb * rot);
+}
+
+// Unified crisp pure-value skin shading for all 8 forms (0:Starry, 1:Collage, 2:Picasso,
+// 3:InkWash, 4:Aero, 5:Maximalist, 6:Ascii, 7:Realism) with authentic cast-surge accents.
+vec4 shade_form_skin(vec4 base, float mode, float surge, vec3 tint, float hue_h) {
+	vec3 rgb = base.rgb;
+	if (mode > 6.5) {
+		// Realism: subtle wet specular rain-glint on cast
+		if (surge > 0.001) {
+			float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+			float wet = smoothstep(0.32, 0.72, luma) * smoothstep(0.88, 0.99, base.a);
+			rgb += vec3(0.82, 0.89, 0.94) * max(vec3(1.0) - rgb * 0.52, vec3(0.18)) * wet * surge * 0.22;
+		}
+	} else if (mode > 5.5) {
+		// Ascii: crisp phosphor cyan/gold edge rim & glyph cast highlight
+		float rim_edge = smoothstep(0.18, 0.72, base.a) * (1.0 - smoothstep(0.82, 0.98, base.a));
+		if (rim_edge > 0.005 || surge > 0.001) {
+			float is_gold_g = smoothstep(0.08, 0.24, rgb.r - rgb.b) * smoothstep(0.05, 0.18, rgb.g - rgb.b);
+			vec3 rim_col = mix(vec3(0.133, 0.949, 1.000), vec3(1.000, 0.941, 0.620), is_gold_g * 0.75);
+			vec3 shoulder = max(vec3(1.0) - rgb * 0.46, vec3(0.22));
+			rgb += rim_col * shoulder * rim_edge * (0.14 + 0.18 * surge);
+			if (surge > 0.001) {
+				float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+				rgb += rim_col * shoulder * smoothstep(0.18, 0.46, luma) * smoothstep(0.88, 0.99, base.a) * surge * 0.16;
+			}
+		}
+	} else if (mode > 2.5 && mode < 3.5) {
+		// InkWash: vermilion seal resonance on cast
+		if (surge > 0.001) {
+			float is_vermilion = smoothstep(0.14, 0.30, rgb.r - max(rgb.g, rgb.b));
+			rgb += vec3(0.24, 0.055, 0.028) * is_vermilion * max(vec3(1.0) - rgb * 0.55, vec3(0.18)) * smoothstep(0.90, 0.99, base.a) * surge * 0.55;
+		}
+	} else if (mode < 0.5) {
+		// Starry Night: warm golden-ochre & chalk brushstroke lift on cast
+		if (surge > 0.001) {
+			float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+			float paint_keep = smoothstep(0.14, 0.22, luma);
+			float is_gold = smoothstep(0.08, 0.22, rgb.r - rgb.b) * smoothstep(0.30, 0.54, rgb.g) * paint_keep;
+			float is_chalk = smoothstep(0.68, 0.86, luma) * (1.0 - smoothstep(0.20, 0.36, abs(rgb.r - rgb.b))) * paint_keep;
+			rgb = mix(rgb, vec3(0.97, 0.86, 0.54), (is_gold * 0.14 + is_chalk * 0.16) * surge);
+		}
+	}
+	// Modes 1 (Collage), 2 (Picasso), 4 (Aero), 5 (Maximalist): pure crisp painted art + hue + tint
+	rgb = apply_yiq_hue(rgb, hue_h);
+	return vec4(clamp(rgb * tint, vec3(0.0), vec3(1.0)), base.a);
+}
+
+// Smooth analytic cosine spectral palette for lightweight death resonance
+vec3 fast_prism_palette(float phase) {
+	return 0.58 + 0.42 * cos(TAU * (phase + vec3(0.00, 0.33, 0.67)));
+}
+
+void vertex() {
+	modulate_color = COLOR;
+	local_pos = VERTEX;
+}
+
+void fragment() {
+	float clock_t = (time_sec >= 0.0 ? time_sec : TIME);
+	vec4 cur_base = texture(TEXTURE, UV);
+	vec4 next_col = shade_form_skin(cur_base, style_motion_mode, paint_surge, style_tint, h);
+
+	// Fast path when no inside-out body form morph is active
+	if (morph_active <= 0.005 || prev_skin_has_tex <= 0.5) {
+		COLOR = next_col * modulate_color;
+	} else {
+		float wp = clamp(morph_progress, 0.0, 1.0);
+		vec2 rel = (local_pos - morph_origin) / max(morph_max_radius, 1.0);
+		vec2 shaped = vec2(rel.x * 0.88, rel.y * 1.12);
+		float r = length(shaped);
+		float ang = (r > 1e-4) ? atan(shaped.y, shaped.x) : 0.0;
+		float wave_env = smoothstep(0.0, 0.05, wp) * (1.0 - smoothstep(0.92, 1.0, wp)) * morph_active;
+
+		vec4 prev_base = texture(prev_skin_tex, UV);
+		vec4 prev_col = shade_form_skin(prev_base, prev_motion_mode, paint_surge, prev_style_tint, h);
+
+		// Pick harmonic count subtly from active/exiting style mode while keeping 1 lightweight sinusoidal radial wave
+		bool sdf_use_prev = (style_wave_sdf_mode >= 0.5 && style_wave_sdf_mode < 1.5);
+		bool sdf_force_starry = (style_wave_sdf_mode >= 1.5);
+		float wave_mode = sdf_force_starry ? 0.0 : (sdf_use_prev ? prev_motion_mode : (style_motion_mode < 0.5 ? prev_motion_mode : style_motion_mode));
+		float speed_k = mix(prev_flow_speed, flow_speed, wp);
+		float lobes = (wave_mode > 6.5) ? 6.0 : ((wave_mode > 4.5 && wave_mode < 5.5) ? 8.0 : 5.0);
+		float amp = (wave_mode > 6.5) ? 0.022 : 0.044;
+
+		float ripple = (
+			sin(ang * lobes + clock_t * (1.6 * max(speed_k, 0.25)) + starry_intensity * 0.8) * 0.65
+			+ cos(ang * (lobes + 4.0) - clock_t * 1.25 + wp * 4.2) * 0.35
+		) * amp;
+
+		float front = wp * 1.16;
+		float sd = r - (front + ripple);
+		float target_mask = 1.0 - smoothstep(-0.024, 0.024, sd);
+		vec4 out_col = mix(prev_col, next_col, target_mask);
+
+		if (wave_env > 0.002 && out_col.a > 0.02) {
+			float body_solid = smoothstep(0.10, 0.55, out_col.a);
+			float sd_glow = sd / 0.052;
+			float sd_core = sd / 0.016;
+			float glow_band = exp(-(sd_glow * sd_glow)) * wave_env * body_solid;
+			float core_rim = exp(-(sd_core * sd_core)) * wave_env * body_solid;
+			vec3 rim_rgb = mix(morph_glow_color, morph_crest_color, smoothstep(-0.04, 0.02, sd));
+			out_col.rgb = mix(out_col.rgb, rim_rgb, glow_band * 0.58);
+			vec3 shoulder = max(vec3(1.12) - out_col.rgb * 0.52, vec3(0.20));
+			out_col.rgb += morph_crest_color * shoulder * core_rim * 0.42;
+		}
+		COLOR = vec4(clamp(out_col.rgb, vec3(0.0), vec3(1.25)), out_col.a) * modulate_color;
+	}
+
+	// --- Lightweight 8-form flashback death post-process (zero cost while alive) ---
+	if (death_dissolve + death_flash + death_chroma + death_prism > 0.0005 && COLOR.a > 0.0005) {
+		float dd = clamp(death_dissolve, 0.0, 1.0);
+		if (dd >= 0.995) {
+			COLOR = vec4(0.0);
+		} else {
+			float dc = clamp(death_chroma, 0.0, 1.0);
+			float dp = clamp(death_prism, 0.0, 1.0);
+			float df = clamp(death_flash, 0.0, 1.0);
+
+			vec2 d_rel = local_pos - morph_origin;
+			float d_len = length(d_rel);
+			float d_ang = (d_len > 1e-4) ? atan(d_rel.y, d_rel.x) : 0.0;
+			float d_radius = max(morph_max_radius * 0.86, 1.0);
+			float d_norm = clamp(d_len / d_radius, 0.0, 1.0);
+
+			bool d_culled = false;
+			float d_mask = 1.0;
+			float d_band = 0.0;
+			float d_hot_lip = 0.0;
+			float d_wake = 0.0;
+			float d_ember_env = 0.0;
+			float d_noise = 0.5;
+			if (dd > 0.001) {
+				float core_stay = 1.0 - d_norm;
+				float ul_bias = clamp((-d_rel.x * 0.55 - d_rel.y * 0.85) / d_radius, -1.0, 1.0);
+				d_noise = vnoise(d_rel * 0.009 + vec2(0.0, clock_t * 0.48)) * 0.72
+					+ (0.5 + 0.5 * sin(d_ang * 7.0 + d_norm * 10.0 - clock_t * 1.4)) * 0.28;
+				float d_field = clamp(core_stay * 0.56 + (ul_bias * 0.5 + 0.5) * 0.14 + d_noise * 0.30, 0.0, 1.0);
+				float cutoff = mix(0.04, 1.06, dd);
+				d_mask = smoothstep(cutoff - 0.080, cutoff + 0.025, d_field);
+				d_wake = smoothstep(cutoff - 0.105, cutoff - 0.030, d_field) * (1.0 - smoothstep(cutoff - 0.020, cutoff + 0.020, d_field));
+				if (d_mask <= 0.001 && d_wake <= 0.001) {
+					d_culled = true;
+				} else {
+					d_ember_env = smoothstep(0.0, 0.04, dd) * (1.0 - smoothstep(0.92, 0.995, dd));
+					d_band = smoothstep(cutoff - 0.018, cutoff + 0.024, d_field) * (1.0 - smoothstep(cutoff + 0.024, cutoff + 0.120, d_field));
+					d_hot_lip = smoothstep(cutoff - 0.012, cutoff + 0.018, d_field) * (1.0 - smoothstep(cutoff + 0.018, cutoff + 0.054, d_field));
+				}
+			}
+
+			if (d_culled) {
+				COLOR = vec4(0.0);
+			} else {
+				vec3 rgb = COLOR.rgb;
+				float out_a = COLOR.a;
+
+				// Lightweight flashback ghost echo & subtle edge chroma fringe (at most 1 extra tap)
+				if (dc > 0.0005) {
+					float body_a = smoothstep(0.08, 0.55, cur_base.a);
+					float edge_f = body_a * (1.0 - smoothstep(0.55, 0.96, cur_base.a));
+					rgb += vec3(0.32, 0.14, 0.34) * edge_f * (dc * 0.65) * modulate_color.rgb;
+					if (prev_skin_has_tex > 0.5) {
+						vec4 prev_g = texture(prev_skin_tex, clamp(UV + vec2(0.0024, -0.0014) * dc, vec2(0.0005), vec2(0.9995)));
+						float ghost_a = smoothstep(0.15, 0.80, prev_g.a) * body_a;
+						vec3 ghost_col = mix(prev_g.rgb * prev_style_tint, death_edge_color, 0.34) * modulate_color.rgb;
+						rgb = mix(rgb, ghost_col, ghost_a * dc * 0.32);
+					}
+				}
+
+				// Analytic spectral resonance shimmer & alpha-edge silhouette rim (0 extra neighbor taps)
+				vec3 prism_col = fast_prism_palette((d_ang + PI) / TAU + d_norm * 0.42 - clock_t * 0.52);
+				if (dp > 0.05) {
+					float dp_vis = dp * smoothstep(0.05, 0.12, dp);
+					float sil_rim = smoothstep(0.08, 0.58, cur_base.a) * (1.0 - smoothstep(0.68, 0.96, cur_base.a));
+					float contour = smoothstep(0.58, 0.96, 0.5 + 0.5 * sin(d_norm * 18.0 - clock_t * 5.2));
+					float core_f = 1.0 - smoothstep(0.0, 0.46, d_norm);
+					vec3 pearl_core = mix(vec3(1.00, 0.97, 0.89), death_edge_color, 0.35) * modulate_color.rgb;
+					float detail_keep = smoothstep(0.05, 0.36, dot(rgb, vec3(0.299, 0.587, 0.114)));
+					vec3 tinted_prism = prism_col * modulate_color.rgb;
+					rgb = mix(rgb, mix(rgb, tinted_prism, 0.55), dp_vis * (0.14 + 0.24 * contour) * (0.30 + 0.70 * detail_keep));
+					rgb = mix(rgb, max(rgb, pearl_core), dp_vis * (core_f * core_f) * 0.34 * (0.28 + 0.72 * detail_keep));
+					rgb = mix(rgb, tinted_prism * 1.18, dp_vis * sil_rim * 0.72);
+				}
+
+				// Warm pearl-gold climax flash
+				if (df > 0.0005) {
+					float luma_f = dot(rgb, vec3(0.299, 0.587, 0.114));
+					float contrast_mask = mix(0.30, 0.92, smoothstep(0.04, 0.52, luma_f));
+					vec3 flash_col = mix(vec3(0.98, 0.96, 0.90), death_edge_color, 0.30) * modulate_color.rgb;
+					rgb = mix(rgb, flash_col, df * contrast_mask * 0.82) + flash_col * (df * df * 0.12 * smoothstep(0.18, 0.85, luma_f));
+				}
+
+				// Luminous gold-turquoise dissolve lip & stardust pinpricks
+				if (dd > 0.001) {
+					float d_pinprick = 0.0;
+					if (d_band > 0.001 || d_hot_lip > 0.001 || d_wake > 0.001) {
+						vec3 warm_gold = mix(death_edge_color, vec3(1.00, 0.84, 0.38), 0.28);
+						vec3 turquoise_prism = mix(vec3(0.20, 0.92, 0.96), prism_col, 0.56);
+						vec3 ember_col = mix(warm_gold, turquoise_prism, clamp(d_noise, 0.0, 1.0)) * 1.18 * modulate_color.rgb;
+						vec3 hot_col = mix(vec3(1.00, 0.97, 0.88), death_edge_color, 0.32) * modulate_color.rgb;
+						rgb = mix(rgb, ember_col, clamp(d_band * 0.92 * d_ember_env, 0.0, 1.0));
+						rgb = min(rgb + hot_col * max(vec3(1.18) - rgb * 0.62, vec3(0.18)) * (d_hot_lip * 0.56 * d_ember_env), vec3(1.22));
+						if (d_wake > 0.001) {
+							float dust_spark = hash21(floor(d_rel * 0.14 + vec2(0.0, clock_t * 8.0)));
+							d_pinprick = smoothstep(0.90, 0.985, dust_spark) * d_wake * d_ember_env;
+							rgb = mix(rgb, min(mix(warm_gold, turquoise_prism, fract(dust_spark * 37.0)) * 1.28 * modulate_color.rgb, vec3(1.28)), d_pinprick);
+						}
+					}
+					out_a *= clamp(d_mask + d_pinprick * 0.85, 0.0, 1.0);
+				}
+
+				COLOR = vec4(rgb, out_a);
+			}
+		}
+	}
+}

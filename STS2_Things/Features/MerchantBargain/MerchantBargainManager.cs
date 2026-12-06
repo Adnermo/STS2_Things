@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Config;
+using STS2_Things.Modifiers;
 using STS2_Things.Platform;
 
 namespace STS2_Things.Features.MerchantBargain;
@@ -22,15 +23,20 @@ internal static class MerchantBargainManager
     private sealed class InventoryState
     {
         public MerchantBargainSession<MerchantEntry> Session { get; } = new();
+        public bool NegotiatedUnderRebate { get; set; }
+        public int NegotiatedRebateGeneration { get; set; }
     }
 
     private sealed class PriceOverride
     {
         public required int Price { get; init; }
+        public bool NegotiatedUnderRebate { get; init; }
     }
 
     private static readonly ConditionalWeakTable<MerchantInventory, InventoryState> InventoryStates = new();
     private static readonly ConditionalWeakTable<MerchantEntry, PriceOverride> PriceOverrides = new();
+    private static readonly ConditionalWeakTable<MerchantEntry, object> BypassInterceptEntries = new();
+    private static readonly object BypassSentinel = new();
 
     internal static bool TryIntercept(
         MerchantEntry entry,
@@ -47,7 +53,8 @@ internal static class MerchantBargainManager
 
         if (InventoryStates.TryGetValue(inventory, out InventoryState? activeState) &&
             activeState.Session.FightInProgress &&
-            !TryGetPriceOverride(entry, out _))
+            !TryGetPriceOverride(entry, out _) &&
+            !BypassInterceptEntries.TryGetValue(entry, out _))
         {
             return true;
         }
@@ -56,7 +63,8 @@ internal static class MerchantBargainManager
 #if STS2_V113_1
             entry is BlitzMerchantEntry ||
 #endif
-            TryGetPriceOverride(entry, out _))
+            TryGetPriceOverride(entry, out _) ||
+            BypassInterceptEntries.TryGetValue(entry, out _))
         {
             return false;
         }
@@ -93,9 +101,10 @@ internal static class MerchantBargainManager
                     entry,
                     inventory,
                     state,
-                    negotiatedPrice);
+                    Math.Min(negotiatedPrice, entry.Cost));
                 return true;
             case MerchantBargainAttemptDisposition.StartFight:
+                CaptureNegotiatedRebate(state, player);
                 result = ResolveFightAndPurchaseAsync(entry, inventory, merchantUi, state);
                 return true;
             default:
@@ -103,17 +112,41 @@ internal static class MerchantBargainManager
         }
     }
 
-    internal static bool TryGetPriceOverride(MerchantEntry entry, out int price)
+    internal static bool TryGetPriceOverride(MerchantEntry entry, out int price) =>
+        TryGetPriceOverrideDetails(entry, out price, out _);
+
+    internal static bool TryGetPriceOverrideDetails(MerchantEntry entry, out int price, out bool negotiatedUnderRebate)
     {
         if (ThingsModConfig.IsEnabled(ThingsModConfig.FeatureMerchantBargainEnabled) &&
             PriceOverrides.TryGetValue(entry, out PriceOverride? priceOverride))
         {
             price = priceOverride.Price;
+            negotiatedUnderRebate = priceOverride.NegotiatedUnderRebate;
             return true;
         }
 
         price = 0;
+        negotiatedUnderRebate = false;
         return false;
+    }
+
+    private static void CaptureNegotiatedRebate(InventoryState state, Player player)
+    {
+        if (ThingsMerchantRebatePricePolicy.TryGetActiveDiscountGeneration(player.RunState, player, out int generation))
+        {
+            state.NegotiatedUnderRebate = true;
+            state.NegotiatedRebateGeneration = generation;
+        }
+        else
+        {
+            ResetNegotiatedRebate(state);
+        }
+    }
+
+    private static void ResetNegotiatedRebate(InventoryState state)
+    {
+        state.NegotiatedUnderRebate = false;
+        state.NegotiatedRebateGeneration = 0;
     }
 
     private static bool IsMerchantContextAlive(NMerchantInventory merchantUi, Player player) =>
@@ -136,6 +169,7 @@ internal static class MerchantBargainManager
             if (!IsMerchantContextAlive(merchantUi, player) || merchantUi.GetTree() is not { } tree)
             {
                 state.Session.ResetFightAfterError(entry);
+                ResetNegotiatedRebate(state);
                 return false;
             }
 
@@ -147,6 +181,7 @@ internal static class MerchantBargainManager
             if (!IsMerchantContextAlive(merchantUi, player))
             {
                 state.Session.ResetFightAfterError(entry);
+                ResetNegotiatedRebate(state);
                 return false;
             }
 
@@ -155,6 +190,7 @@ internal static class MerchantBargainManager
             if (!await overlay.PlayEntrance() || !IsMerchantContextAlive(merchantUi, player))
             {
                 state.Session.ResetFightAfterError(entry);
+                ResetNegotiatedRebate(state);
                 return false;
             }
 
@@ -167,6 +203,7 @@ internal static class MerchantBargainManager
                 if (!await overlay.PlayRound(playerMove, merchantMove) || !IsMerchantContextAlive(merchantUi, player))
                 {
                     state.Session.ResetFightAfterError(entry);
+                    ResetNegotiatedRebate(state);
                     return false;
                 }
                 roundResult = MerchantBargainRules.EvaluateRound(playerMove, merchantMove);
@@ -175,6 +212,7 @@ internal static class MerchantBargainManager
                     if (!await overlay.PlayTie() || !IsMerchantContextAlive(merchantUi, player))
                     {
                         state.Session.ResetFightAfterError(entry);
+                        ResetNegotiatedRebate(state);
                         return false;
                     }
                 }
@@ -185,21 +223,24 @@ internal static class MerchantBargainManager
             if (!await overlay.PlayOutcome(playerWon) || !IsMerchantContextAlive(merchantUi, player))
             {
                 state.Session.ResetFightAfterError(entry);
+                ResetNegotiatedRebate(state);
                 return false;
             }
             if (!await overlay.PlayExit() || !IsMerchantContextAlive(merchantUi, player))
             {
                 state.Session.ResetFightAfterError(entry);
+                ResetNegotiatedRebate(state);
                 return false;
             }
             if (!playerWon)
             {
                 state.Session.MarkFightLost();
+                ResetNegotiatedRebate(state);
                 entry.InvokePurchaseFailed(PurchaseStatus.FailureGold);
                 return false;
             }
 
-            int negotiatedPrice = player.Gold;
+            int negotiatedPrice = Math.Min(player.Gold, entry.Cost);
             state.Session.MarkFightWon(entry, negotiatedPrice);
             return await PurchaseAtNegotiatedPriceAsync(
                 entry,
@@ -210,6 +251,7 @@ internal static class MerchantBargainManager
         catch (Exception exception)
         {
             state.Session.ResetFightAfterError(entry);
+            ResetNegotiatedRebate(state);
             Log.Error($"[STS2_Things] Merchant bargain fight failed: {exception}");
             if (IsMerchantContextAlive(merchantUi, inventory.Player))
             {
@@ -237,7 +279,39 @@ internal static class MerchantBargainManager
         InventoryState state,
         int negotiatedPrice)
     {
-        SetPriceOverride(entry, negotiatedPrice);
+        int currentCost = entry.Cost;
+        if (currentCost <= negotiatedPrice)
+        {
+            BypassInterceptEntries.AddOrUpdate(entry, BypassSentinel);
+            try
+            {
+#if STS2_V113_1
+                bool normalSuccess = await RunManager.Instance.MerchantSynchronizer.PurchaseLocalEntry(entry);
+#else
+                bool normalSuccess = await entry.OnTryPurchaseWrapper(inventory);
+#endif
+                if (normalSuccess)
+                {
+                    state.Session.MarkPurchaseSucceeded();
+                    ResetNegotiatedRebate(state);
+                }
+
+                return normalSuccess;
+            }
+            finally
+            {
+                BypassInterceptEntries.Remove(entry);
+                entry.OnMerchantInventoryUpdated();
+            }
+        }
+
+        int effectivePrice = Math.Min(negotiatedPrice, currentCost);
+        Player? player = inventory.Player;
+        bool negotiatedUnderRebate = state.NegotiatedUnderRebate &&
+            ThingsMerchantRebatePricePolicy.TryGetActiveDiscountGeneration(player?.RunState, player, out int activeGeneration) &&
+            activeGeneration == state.NegotiatedRebateGeneration;
+
+        SetNegotiatedPriceOverride(entry, effectivePrice, negotiatedUnderRebate);
         bool success = false;
         try
         {
@@ -246,7 +320,7 @@ internal static class MerchantBargainManager
             bool announced = false;
             try
             {
-                MerchantBargainSync.AnnouncePrice(synchronizer, entry, negotiatedPrice);
+                MerchantBargainSync.AnnouncePrice(synchronizer, entry, effectivePrice, negotiatedUnderRebate);
                 announced = true;
                 success = await synchronizer.PurchaseLocalEntry(entry);
                 if (!success)
@@ -269,6 +343,7 @@ internal static class MerchantBargainManager
             if (success)
             {
                 state.Session.MarkPurchaseSucceeded();
+                ResetNegotiatedRebate(state);
             }
 
             return success;
@@ -282,10 +357,17 @@ internal static class MerchantBargainManager
 
     internal static void ClearPriceOverride(MerchantEntry entry) => PriceOverrides.Remove(entry);
 
-    internal static void SetPriceOverride(MerchantEntry entry, int price)
+    internal static void SetPriceOverride(MerchantEntry entry, int price) =>
+        SetNegotiatedPriceOverride(entry, price, negotiatedUnderRebate: false);
+
+    internal static void SetNegotiatedPriceOverride(MerchantEntry entry, int price, bool negotiatedUnderRebate)
     {
         PriceOverrides.Remove(entry);
-        PriceOverrides.Add(entry, new PriceOverride { Price = price });
+        PriceOverrides.Add(entry, new PriceOverride
+        {
+            Price = price,
+            NegotiatedUnderRebate = negotiatedUnderRebate,
+        });
     }
 
     private static Rng CreateFightRng(Player player)

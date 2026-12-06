@@ -160,7 +160,8 @@ void fragment() {
 		float beam = clamp(pow(clamp(shaft * 2.05, 0.0, 1.0), 0.78) * cloud_mod * cycle_beam_scale, 0.0, 1.0);
 
 		vec2 rel_body = (SCREEN_UV - actor_center_screen_uv) / max(actor_extent_screen_uv, vec2(0.01));
-		vec2 screen_ray = normalize(vec2(mood_ray.x * 2.1333, mood_ray.y));
+		vec2 raw_screen_ray = vec2(mood_ray.x * 2.1333, mood_ray.y);
+		vec2 screen_ray = (dot(raw_screen_ray, raw_screen_ray) > 1e-8) ? normalize(raw_screen_ray) : vec2(0.0, 1.0);
 		vec2 light_from = mix(normalize(vec2(-0.62, -0.78)), -screen_ray, dynamic_ray_active);
 		float dir_dot = dot(clamp(rel_body, vec2(-1.4), vec2(1.4)), light_from);
 		float body_lit_grad = smoothstep(-0.95, 0.85, dir_dot);

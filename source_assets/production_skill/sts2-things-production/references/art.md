@@ -15,12 +15,13 @@
 
 ## 生图方式与防劣化铁律（不强制绑定 `gpt-image`）
 
-2026-11-15 更新：不再强制要求使用 `gpt-image-2.5-sunburst` 或外部 `imagegen` 接口。默认可使用当前环境内置的 `image-generator` 子代理配合对应资产的专项美术技能（`sts2-monster-art`、`sts2-background-art`、`sts2-card-art`、`sts2-event-art`、`sts2-power-art`、`sts2-curse-art`、`sts2-boss-map-art`）生成与后处理；仅当用户单次明确指定特定外部模型时按该次指定调用。
+2026-11-15 更新：不再强制要求使用 `gpt-image-2.5-sunburst` 或外部 `imagegen` 接口。非事件类资产默认可使用当前环境内置的 `image-generator` 子代理配合对应专项美术技能（`sts2-monster-art`、`sts2-background-art`、`sts2-card-art`、`sts2-power-art`、`sts2-curse-art`、`sts2-boss-map-art`）生成与后处理；**2026-12-04 更新：事件插画默认改走项目自研 Anima 双风格事件 LoRA 管线（见下条 #4 与 `docs/event-art-guidelines.md`），仅当用户明确指定提示词生图时才改用 `image-generator` / 外部生图模型**。
 
 2026-12-01 补强（防劣化红线）：
 1. **严禁 AI 套 AI 连环洗图**：单条生成线至多允许“**1 次干净生成 + 1 次孤立局部修补**”。严禁把半成品/废稿依次串联进第 2、3、4 轮 Img2Img、局部重绘或骨架加噪重洗——叠代超过 2 轮必然丢失线条/材质真值并滑向塑料渐变。连续 2 次不达标立即止损，回退到原始真值或切换另一条独立管线。
 2. **一手真实参考隔离**：参考图只允许来自原版游戏拆包资源（`STS2-V111`）、作者实绘真值图、本项目 Spine/PNG 原始资产或白底硬拼排版线。**严禁**把上一轮 AI 生成图、多轮融合中间图或自造“蓝图稿”喂进下一轮参考或 Canny/Img2Img。
 3. **外部 LoRA / `Anima` 管线严格对齐作者原配方**：使用 `sts2_cardart_anima_v2` 等社区 LoRA 时，权重锁定 `0.70–0.80`（严禁 `>= 0.85` 导致过拟合炸糊）；必须使用原始基础底模（`anima_baseV10.safetensors` / `anima-base-v1.0`），严禁擅自换成二次微调动漫底模（`waiANIMA`、`anima-aesthetic`）、严禁叠加 `highres-aesthetic-boost`、严禁开启 `Canny/Img2Img` 二阶段扩散洗图（仅可作纯像素 ESRGAN 放大或无损缩图）；提示词保持“单行质量标 + 2–3 句紧凑直叙”，严禁 150+ token 堆砌和 `(tag:1.5)` 过载。对于原模组独创怪物（如始源雾菇、猩红蛭）及精确非对称机械结构，优先采用“一手真实素材拼位 + 单步 `image-generator`”对照择优，不迷信单一模型硬猜不认识的概念。
+4. **项目自研事件双风格 Anima LoRA（2026-12-04 起为事件插画默认途径，除非用户指定提示词生图）**：基于 100% 纯原版无黑线 PNG 训练、6 轮盲审通过，同样锁定原始 `anima-base-v1.0.safetensors` + `qwen_3_06b_base` + `qwen_image_vae` 与 **`flow_shift = 1.0`**——**Model A `v5`（`@sts2_ev_min` 极简纯色留白，`ep16`）用 `m=0.88, cfg=3.10, steps=36`**；**Model B `v4-R6`（`@sts2_ev_scenic` 丰富全景渐暗，`ep18`）用 `m=0.825`（景深均衡）/`0.85`（极致 UI 安全）, `cfg=3.15, steps=36`**。**严禁 Danbooru 质量词**（`newest/masterpiece/best quality/safe` 会激活黑描边），**正向提示词严格只写正向视觉**（所有否定词放入 Negative），经 2 阶段 Best-of-3/4 门控后可直出 `1280×704` 和／或过 `4x_foolhardy_Remacri.pth`，并用 `source_assets/event_lora_training/pack_event_3440x1616.py` 打包。涉及模组原创生物且纯文生图 2 轮止损仍偏移时，如实汇报偏差并改用粗灰阶 `img2img` 或经用户确认切换提示词生图。
 
 归档记录与 `manifest.json` 如实标注实际使用的生图管线或模型，不篡改历史资产的原模型记录。Skill 不复制或保存密钥，不把密钥写进提示词、日志、截图、源码或交付包。
 

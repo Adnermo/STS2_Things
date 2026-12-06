@@ -26,18 +26,18 @@ public sealed class ThingsSlimeSnail : DepthsSnail
         _bite = null;
         _repairChoice = null;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 22, 17);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 25, 20);
-    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 9);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 26, 23);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 30, 27);
+    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
     private int RepairShell => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 5);
     private int SpitWeakAmount => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Slime;
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_attack";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/workbug_goop/workbug_goop_die";
 
-    private DepthsSnail? RepairTarget => CombatState.Enemies.Select(c => c.Monster).OfType<DepthsSnail>()
-        .Where(s => s != this && s.Creature.IsAlive && s.HasShell)
-        .OrderBy(s => s.Creature.Block).ThenBy(s => s.Id.Entry, StringComparer.Ordinal).FirstOrDefault();
+    private DepthsSnail? RepairTarget => TryGetCombatState()?.Enemies.Select(c => c.Monster).OfType<DepthsSnail>()
+        .Where(s => s != this && s.TryGetCreature()?.IsAlive == true && s.HasShell)
+        .OrderBy(s => s.TryGetCreature()!.Block).ThenBy(s => s.Id.Entry, StringComparer.Ordinal).FirstOrDefault();
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {

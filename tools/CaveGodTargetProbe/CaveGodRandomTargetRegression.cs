@@ -89,10 +89,10 @@ public partial class CaveGodProbeNode
             {
                 var s = Scenario(count);
                 CardModel card = s.State.CreateCard(ModelDb.Card<Stardust>(), s.State.Players[0]);
-                // Default state: Body and both healthy arms are hittable; Body has Granite Bulwark (25% damage).
-                Assert(s.Body.Creature.IsHittable && s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
-                    "Body must be hittable by default with Granite Bulwark active.");
-                await CheckRandomAttack(s, card, bodyBulwarked: true, s.Left.Creature, s.Right.Creature, s.Body.Creature);
+                // Default state: Body and both healthy arms are hittable; Body takes 100% damage (no Granite Bulwark).
+                Assert(s.Body.Creature.IsHittable && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+                    "Body must be hittable by default WITHOUT Granite Bulwark while both arms are up.");
+                await CheckRandomAttack(s, card, bodyBulwarked: false, s.Left.Creature, s.Right.Creature, s.Body.Creature);
 
                 // Ordinary AOE and explicit targeting retain their native candidate lists.
                 MethodInfo candidates = AccessTools.Method(typeof(AttackCommand), "GetPossibleTargets");
@@ -108,40 +108,38 @@ public partial class CaveGodProbeNode
                 unchanged = (IReadOnlyList<Creature>)candidates.Invoke(explicitTarget, null)!;
                 Assert(unchanged.SequenceEqual([s.Body.Creature]), "Explicit targeting must remain native.");
 
-                // Breaking Left arm removes Granite Bulwark and excludes the downed arm from random hits.
+                // Breaking Left arm applies Granite Bulwark (25% dmg on Body) and excludes the downed arm from random hits.
                 await Hit(s, s.Left.Creature, 100000m);
                 Assert(s.Left.Creature.IsAlive && !s.Left.Creature.IsHittable, "Downed arm is alive but cannot be hit.");
-                Assert(!s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Breaking an arm removes Granite Bulwark.");
-                await CheckRandomAttack(s, card, bodyBulwarked: false, s.Body.Creature, s.Right.Creature);
+                Assert(s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Breaking an arm applies Granite Bulwark to knocked-down Body.");
+                await CheckRandomAttack(s, card, bodyBulwarked: true, s.Body.Creature, s.Right.Creature);
 
-                // Breaking Right arm leaves only the exposed Body hittable at 100% damage.
+                // Breaking Right arm leaves only the knocked-down Body hittable at 25% damage (single Granite Bulwark).
                 await Hit(s, s.Right.Creature, 100000m);
                 Assert(s.Right.Creature.IsAlive && !s.Right.Creature.IsHittable, "Second downed arm cannot be hit.");
-                await CheckRandomAttack(s, card, bodyBulwarked: false, s.Body.Creature);
+                await CheckRandomAttack(s, card, bodyBulwarked: true, s.Body.Creature);
 
-                // Three exposure turns awaken the boss, restoring both arms and Granite Bulwark.
+                // Three exposure turns awaken the boss, restoring both arms and removing Granite Bulwark.
                 for (int i = 0; i < 3; i++) await Act(s);
-                Assert(!s.Body.IsWeakPhase && s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
-                    "Awakening after 3 exposure turns must restore both arms and Granite Bulwark.");
-                await CheckRandomAttack(s, card, bodyBulwarked: true, s.Left.Creature, s.Right.Creature, s.Body.Creature);
+                Assert(!s.Body.IsWeakPhase && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+                    "Awakening after 3 exposure turns must restore both arms and remove Granite Bulwark.");
+                await CheckRandomAttack(s, card, bodyBulwarked: false, s.Left.Creature, s.Right.Creature, s.Body.Creature);
 
                 await CreatureCmd.Stun(s.Left.Creature);
                 Assert(s.Left.Creature.IsHittable, "A normal stun must not exclude a healthy arm.");
-                await CheckRandomAttack(s, card, bodyBulwarked: true, s.Left.Creature, s.Right.Creature, s.Body.Creature);
+                await CheckRandomAttack(s, card, bodyBulwarked: false, s.Left.Creature, s.Right.Creature, s.Body.Creature);
                 DeactivateSyntheticCombat();
 
-                // Execute actual native Stardust OnPlay (6 hits of 5 base damage: 5 on arms, 1 on bulwarked Body).
+                // Execute actual native Stardust OnPlay (6 hits of 5 base damage: full 5 on arms and upright Body).
                 s = Scenario(count);
                 var starHits = (await PlayNativeStardust(s)).Results.SelectMany(r => r).ToArray();
                 Assert(starHits.Length == 6, "Native Stardust must resolve all 6 hits.");
-                int armHitCount = starHits.Count(h => h.Receiver != s.Body.Creature);
-                int bodyHitCount = starHits.Count(h => h.Receiver == s.Body.Creature);
-                Assert(starHits.Sum(h => h.UnblockedDamage) == armHitCount * 5 + bodyHitCount * 1,
-                    "Native Stardust hits must deal 5 to healthy arms and 1 (25%) to bulwarked Body.");
+                Assert(starHits.Sum(h => h.UnblockedDamage) == 6 * 5,
+                    "Native Stardust hits must deal 5 to healthy arms and upright Body.");
                 DeactivateSyntheticCombat();
 
                 // Mid-command arm break: arms start at 2 HP, so the first arm hit breaks an arm,
-                // excludes that arm from remaining hits, and removes Granite Bulwark mid-command.
+                // excludes that arm from remaining hits, and applies Granite Bulwark (5 -> 1) mid-command.
                 s = Scenario(count);
                 s.Left.Creature.SetCurrentHpInternal(2);
                 s.Right.Creature.SetCurrentHpInternal(2);
@@ -153,8 +151,8 @@ public partial class CaveGodProbeNode
                     Creature brokenArm = starHits[firstArmHitIdx].Receiver;
                     Assert(starHits.Skip(firstArmHitIdx + 1).All(h => h.Receiver != brokenArm),
                         "Subsequent hits in the same command must not target an arm that just broke.");
-                    Assert(starHits.Skip(firstArmHitIdx + 1).Where(h => h.Receiver == s.Body.Creature).All(h => h.UnblockedDamage == 5),
-                        "Body hits after mid-command arm break must immediately deal 100% full damage (5).");
+                    Assert(starHits.Skip(firstArmHitIdx + 1).Where(h => h.Receiver == s.Body.Creature).All(h => h.UnblockedDamage == 1),
+                        "Body hits after mid-command arm break must immediately deal 25% bulwarked damage (5 -> 1).");
                 }
                 DeactivateSyntheticCombat();
             }

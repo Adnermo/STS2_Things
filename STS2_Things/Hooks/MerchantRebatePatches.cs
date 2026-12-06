@@ -79,14 +79,15 @@ internal static class MerchantRebatePatches
     [HarmonyPatch(typeof(NPotionHolder), "TargetNode")]
     private static class MerchantRebateTargetNodePatch
     {
-        private static void Prefix(NPotionHolder __instance)
+        private static void Prefix(NPotionHolder __instance, out bool __state)
         {
+            __state = _targetingMerchantsRebate;
             _targetingMerchantsRebate = __instance.Potion?.Model is ThingsMerchantsRebate;
         }
 
-        private static void Postfix(NPotionHolder __instance, ref Task __result)
+        private static void Postfix(NPotionHolder __instance, bool __state, ref Task __result)
         {
-            _targetingMerchantsRebate = false;
+            _targetingMerchantsRebate = __state;
             if (__instance.Potion?.Model is not ThingsMerchantsRebate)
                 return;
 
@@ -117,6 +118,12 @@ internal static class MerchantRebatePatches
                 buttonWasDisabled,
                 screenContext,
                 savedFocusBehavior);
+        }
+
+        [HarmonyFinalizer]
+        private static void Finalizer(bool __state)
+        {
+            _targetingMerchantsRebate = __state;
         }
 
         private static async Task RestoreControllerFocusAfterTargetingAsync(

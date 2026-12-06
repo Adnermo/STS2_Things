@@ -26,13 +26,13 @@ void fragment() {
 
 	vec2 d = (UV - vec2(0.5)) * 2.0;
 	float r = length(d);
-	float edge_win = smoothstep(0.94, 0.18, r);
+	float edge_win = 1.0 - smoothstep(0.18, 0.94, r);
 	if (edge_win <= 0.001) {
 		discard;
 	}
 
 	float core = exp(-(r * r) / (core_radius * core_radius));
-	float halo = pow(smoothstep(0.92, 0.0, r), 2.4) * 0.58;
+	float halo = pow(max(1.0 - smoothstep(0.0, 0.92, r), 0.0), 2.4) * 0.58;
 	// Delicate horizontal coastal-mist optical flare
 	float flare = exp(-(d.y * d.y * 28.0 + d.x * d.x * 2.4)) * flare_strength * edge_win;
 

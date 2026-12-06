@@ -42,7 +42,7 @@ public sealed class ThingsPotionTasting : ThingsEventModel
     public override bool IsAllowed(IRunState runState) =>
         runState.Players.Any(p => !p.Creature.IsDead);
     public override IEnumerable<LocString> GameInfoOptions =>
-        DepthsEventDefaults.DescribeOptions(this, "SAMPLE", "BUY", "BARTER", "WATER", "LEAVE");
+        DepthsEventDefaults.DescribeOptions(this, "SAMPLE", "BUY", "BARTER", "WATER");
 
     private bool CanReceive(PotionModel potion) => Hook.ShouldProcurePotion(EventOwner.RunState,
         EventOwner.Creature.CombatState, potion.ToMutable(), EventOwner);
@@ -102,7 +102,6 @@ public sealed class ThingsPotionTasting : ThingsEventModel
             new EventOption(this, canBuy ? () => Award(2, true, null) : null,
                 InitialOptionKey(!canPair ? "CANNOT_RECEIVE" : canBuy ? "BUY" : "BUY_LOCKED")),
             barterOption,
-            new EventOption(this, Leave, InitialOptionKey("LEAVE")),
         ];
     }
 
@@ -181,13 +180,5 @@ public sealed class ThingsPotionTasting : ThingsEventModel
         _settling = true;
         await CreatureCmd.Heal(EventOwner.Creature, WarmWaterHeal);
         SetEventFinished(L10NLookup("THINGS_POTION_TASTING.pages.WATER.description"));
-    }
-
-    private Task Leave()
-    {
-        if (IsFinished || _settling) return Task.CompletedTask;
-        _settling = true;
-        SetEventFinished(L10NLookup("THINGS_POTION_TASTING.pages.LEAVE.description"));
-        return Task.CompletedTask;
     }
 }

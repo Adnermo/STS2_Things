@@ -120,7 +120,7 @@ public partial class SanguineLeechProbeNode : Node
             string[] cycle=["SIP_MOVE","INFEST_MOVE","SIP_AGAIN_MOVE","CURL_MOVE"];
             foreach (var l in s.Leeches)
             {
-                Assert(l.MinInitialHp==24 && l.MaxInitialHp==28,"A0 HP range.");
+                Assert(l.MinInitialHp==35 && l.MaxInitialHp==39,"A0 HP range (35..39).");
                 for(int turn=0;turn<8;turn++)
                 {
                     var move=l.MoveStateMachine!.RollMove([s.Player.Creature],l.Creature,s.Run.Rng.MonsterAi);
@@ -130,7 +130,7 @@ public partial class SanguineLeechProbeNode : Node
             }
         }
         var high=Scenario(ascension:20);
-        Assert(high.Leeches.All(l=>l.MinInitialHp==31 && l.MaxInitialHp==36),"Tough-enemy HP range (31..36).");
+        Assert(high.Leeches.All(l=>l.MinInitialHp==39 && l.MaxInitialHp==43),"Tough-enemy HP range (39..43).");
         GD.Print("PASS pools, counts, HP and staggered move state machines.");
     }
 
@@ -233,8 +233,8 @@ public partial class SanguineLeechProbeNode : Node
                 int p0HpBefore = s.Players[0].Creature.CurrentHp;
                 int p1HpBefore = s.Players[1].Creature.CurrentHp;
                 await ((MoveState)s.Leeches[0].MoveStateMachine!.States["SIP_MOVE"]).PerformMove(s.Players.Select(p=>p.Creature));
-                Assert(p0HpBefore - s.Players[0].Creature.CurrentHp == 9 + 6 &&
-                       p1HpBefore - s.Players[1].Creature.CurrentHp == 9,
+                Assert(p0HpBefore - s.Players[0].Creature.CurrentHp == 11 + 6 &&
+                       p1HpBefore - s.Players[1].Creature.CurrentHp == 11,
                     $"Blood Taint (+6) must amplify Sip ONLY on tainted holder (p0 loss={p0HpBefore-s.Players[0].Creature.CurrentHp}, p1 loss={p1HpBefore-s.Players[1].Creature.CurrentHp}).");
             }
         }
@@ -290,17 +290,17 @@ public partial class SanguineLeechProbeNode : Node
         foreach(int ascension in new[]{0,20})
         {
             var s=Scenario(ascension:ascension);var l=s.Leeches[0];var enemy=l.Creature;
-            enemy.SetCurrentHpInternal(enemy.MaxHp-12);int playerHp=s.Player.Creature.CurrentHp;
+            enemy.SetCurrentHpInternal(enemy.MaxHp-15);int playerHp=s.Player.Creature.CurrentHp;
             await ((MoveState)l.MoveStateMachine!.States["SIP_MOVE"]).PerformMove([s.Player.Creature]);
-            int damage=ascension==0?9:12;
-            Assert(s.Player.Creature.CurrentHp==playerHp-damage,"Native siphon damage and ascension (9 A0 / 12 A9+).");
-            Assert(enemy.CurrentHp==enemy.MaxHp-12+damage,"Siphon heals actual life damage.");
+            int damage=ascension==0?11:13;
+            Assert(s.Player.Creature.CurrentHp==playerHp-damage,"Native siphon damage and ascension (11 A0 / 13 A9+).");
+            Assert(enemy.CurrentHp==enemy.MaxHp-15+damage,"Siphon heals actual life damage.");
             await CreatureCmd.GainBlock(s.Player.Creature,50,ValueProp.Unpowered,null);
             int hp=enemy.CurrentHp;playerHp=s.Player.Creature.CurrentHp;
             await ((MoveState)l.MoveStateMachine.States["SIP_MOVE"]).PerformMove([s.Player.Creature]);
             Assert(enemy.CurrentHp==hp && s.Player.Creature.CurrentHp==playerHp,"Full block prevents both damage and lifesteal.");
             await ((MoveState)l.MoveStateMachine.States["CURL_MOVE"]).PerformMove([s.Player.Creature]);
-            Assert(enemy.Block==(ascension==0?5:6),"Curl grants 5 (A0) / 6 (A8+) block.");
+            Assert(enemy.Block==(ascension==0?6:8),"Curl grants 6 (A0) / 8 (A8+) block.");
             int parasites=s.Player.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().Count();
             await ((MoveState)l.MoveStateMachine.States["INFEST_MOVE"]).PerformMove([s.Player.Creature]);
             var handParasites=s.Player.PlayerCombatState.Hand.Cards.OfType<ThingsLeechParasite>().ToArray();

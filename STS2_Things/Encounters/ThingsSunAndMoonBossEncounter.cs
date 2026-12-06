@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using STS2_Things.Afflictions;
 using STS2_Things.Cards;
+using STS2_Things.Config;
 using STS2_Things.Monsters;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
@@ -12,12 +13,12 @@ using STS2_Things.Visuals;
 namespace STS2_Things.Encounters;
 
 /// <summary>
-/// 杰作 #A0002 日 · #A0003 月 / 未竟之作 #A???? 曀 — Complete Three-Phase Act 3 "Journey" (征程) Monumental Boss Encounter.
+/// 杰作 #A0002 日 · #A0003 月 / 未竟之作 #A???? 明 — Complete Three-Phase Act 3 "Journey" (征程) Monumental Boss Encounter.
 /// Registered automatically via ModelDb without altering the vanilla Glory act pool.
 /// Players stand centered on the severely wrecked vintage coastal train deck facing:
 ///   - Phase 1 (杰作 #A0003 月) -> Moonset -> serene 1-turn 0-monster Dawn Rest Turn
 ///   - Phase 2 (杰作 #A0002 日) -> Sun dips slightly as the rising Moon slowly merges in front of it
-///   - Phase 3 (未竟之作 #A???? 曀) -> star-studded midday Totality &amp; paper-burning eclipse climax!
+///   - Phase 3 (未竟之作 #A???? 明) -> star-studded midday Totality &amp; paper-burning eclipse climax!
 /// </summary>
 public sealed class ThingsSunAndMoonBossEncounter : ModBossEncounter
 {
@@ -28,6 +29,9 @@ public sealed class ThingsSunAndMoonBossEncounter : ModBossEncounter
     protected override string IconName => "sun_and_moon";
 
     public override RoomType RoomType => RoomType.Boss;
+
+    // 日·月·曀专属多阶段自适应 Boss 战曲（仿原版 FMOD .bank 7 分轨状态机，经 SunAndMoonBossMusicController 调度）
+    public override string CustomBgm => ConfiguredBgm("res://music/sun_and_moon/sun_and_moon_boss_theme.wav");
 
     public override bool IsWeak => false;
 
@@ -62,9 +66,15 @@ public sealed class ThingsSunAndMoonBossEncounter : ModBossEncounter
         "res://images/rooms/journey_train/journey_train_ruined_interior.png",
         "res://images/rooms/journey_train/journey_train_ruined_window_mask.png",
         "res://images/rooms/journey_train/journey_train_ruined_fg.png",
-        "res://shaders/backgrounds/sun_and_moon_sea_backdrop.gdshader",
-        "res://shaders/backgrounds/sun_and_moon_celestial_orb.gdshader",
-        "res://shaders/backgrounds/sun_and_moon_tidal_wave.gdshader",
+        ResolveShaderAssetPath(
+            "res://shaders/backgrounds/sun_and_moon_sea_backdrop.gdshader",
+            "res://shaders/backgrounds/sun_and_moon_sea_backdrop_lowperf.gdshader"),
+        ResolveShaderAssetPath(
+            "res://shaders/backgrounds/sun_and_moon_celestial_orb.gdshader",
+            "res://shaders/backgrounds/sun_and_moon_celestial_orb_lowperf.gdshader"),
+        ResolveShaderAssetPath(
+            "res://shaders/backgrounds/sun_and_moon_tidal_wave.gdshader",
+            "res://shaders/backgrounds/sun_and_moon_tidal_wave_lowperf.gdshader"),
         "res://shaders/backgrounds/sun_and_moon_solar_flare.gdshader",
         "res://shaders/backgrounds/sun_and_moon_train_lighting.gdshader",
         ModelDb.Power<ThingsCelestialCyclePower>().ResolvedBigIconPath,
@@ -87,6 +97,11 @@ public sealed class ThingsSunAndMoonBossEncounter : ModBossEncounter
     .Concat(ModelDb.Monster<ThingsSunCelestial>().AssetPaths)
     .Concat(ModelDb.Monster<ThingsEclipseCelestial>().AssetPaths)
     .Distinct();
+
+    private static string ResolveShaderAssetPath(string standardPath, string lowPerfPath) =>
+        ThingsPerfProfile.IsLowPerfEnabled && ResourceLoader.Exists(lowPerfPath)
+            ? lowPerfPath
+            : standardPath;
 
     protected override IReadOnlyList<(MonsterModel, string?)> GenerateMonsters() =>
         [(ModelDb.Monster<ThingsMoonCelestial>().ToMutable(), BossSlot)];

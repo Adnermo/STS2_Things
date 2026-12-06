@@ -85,6 +85,7 @@ public static class EncounterSelectionPolicy
         ThingsTeapotCrabSeagullEncounter => ThingsModConfig.EncounterTeapotCrabSeagullEnabled,
         ThingsBrakeFiendEncounter => ThingsModConfig.EncounterBrakeFiendEnabled,
         ThingsCoalbellyFurnaceEncounter => ThingsModConfig.EncounterCoalbellyFurnaceEnabled,
+        ThingsCorsairGalleonEncounter => ThingsModConfig.EncounterCorsairGalleonEnabled,
         ThingsEclipseDevourerEncounter => ThingsModConfig.EncounterEclipseDevourerEnabled,
         ThingsVakuuRemnantElite => ThingsModConfig.EncounterVakuuRemnantEnabled,
         ThingsGreedyTomeElite => ThingsModConfig.EncounterGreedyTomeEnabled,
@@ -143,6 +144,7 @@ public static class EncounterSelectionPolicy
         ThingsTeapotCrabSeagullEncounter => ThingsModConfig.EncounterTeapotCrabSeagullWeightPercent,
         ThingsBrakeFiendEncounter => ThingsModConfig.EncounterBrakeFiendWeightPercent,
         ThingsCoalbellyFurnaceEncounter => ThingsModConfig.EncounterCoalbellyFurnaceWeightPercent,
+        ThingsCorsairGalleonEncounter => ThingsModConfig.EncounterCorsairGalleonWeightPercent,
         ThingsEclipseDevourerEncounter => ThingsModConfig.EncounterEclipseDevourerWeightPercent,
         ThingsVakuuRemnantElite => ThingsModConfig.EncounterVakuuRemnantWeightPercent,
         ThingsGreedyTomeElite => ThingsModConfig.EncounterGreedyTomeWeightPercent,
@@ -201,6 +203,7 @@ public static class EncounterSelectionPolicy
         ThingsTeapotCrabSeagullEncounter => ThingsModConfig.EncounterTeapotCrabSeagullStatPercent,
         ThingsBrakeFiendEncounter => ThingsModConfig.EncounterBrakeFiendStatPercent,
         ThingsCoalbellyFurnaceEncounter => ThingsModConfig.EncounterCoalbellyFurnaceStatPercent,
+        ThingsCorsairGalleonEncounter => ThingsModConfig.EncounterCorsairGalleonStatPercent,
         ThingsEclipseDevourerEncounter => ThingsModConfig.EncounterEclipseDevourerStatPercent,
         ThingsVakuuRemnantElite => ThingsModConfig.EncounterVakuuRemnantStatPercent,
         ThingsGreedyTomeElite => ThingsModConfig.EncounterGreedyTomeStatPercent,
@@ -255,6 +258,41 @@ public static class EncounterSelectionPolicy
             if (GetWeight(encounter) is var weight && weight > 0)
                 bag.Add(encounter, weight);
         return bag.Any() ? bag.Grab(rng) : rng.NextItem(candidates);
+    }
+
+    public static bool HasCustomWeights(IReadOnlyList<EncounterModel> candidates)
+    {
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            if (GetWeight(candidates[i]) != 1.0)
+                return true;
+        }
+        return false;
+    }
+
+    public static EncounterModel? PickWeightedNoRepeat(
+        IReadOnlyList<EncounterModel> candidates,
+        Rng rng,
+        ModelId? lastModelId)
+    {
+        if (candidates.Count == 0)
+            return null;
+
+        var bag = new GrabBag<EncounterModel>();
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            double weight = GetWeight(candidates[i]);
+            if (weight > 0.0)
+                bag.Add(candidates[i], weight);
+        }
+
+        if (!bag.Any())
+            return rng.NextItem(candidates);
+
+        return (lastModelId is not null
+                ? bag.Grab(rng, encounter => encounter.Id != lastModelId)
+                : null)
+            ?? bag.Grab(rng);
     }
 
     public static void AddWeighted(GrabBag<EncounterModel> bag, EncounterModel encounter, double weight)

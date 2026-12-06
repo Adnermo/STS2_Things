@@ -1012,9 +1012,15 @@ public sealed class ClamClawMinigame
             return;
 
         if (ThingsEventMinigameSync.IsRunActive)
+        {
+            if (!IsComplete)
+                FinishEarly();
             _completion.TrySetResult(BuildOutcome());
+        }
         else
+        {
             _completion.TrySetCanceled();
+        }
     }
 
     public ThingsClamClawOutcome BuildOutcome() => new(

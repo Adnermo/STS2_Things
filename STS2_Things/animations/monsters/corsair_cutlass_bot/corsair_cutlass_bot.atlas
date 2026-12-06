@@ -1,0 +1,243 @@
+corsair_cutlass_bot.png
+size: 1024,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+slash_arc_a
+  rotate: false
+  xy: 4, 4
+  size: 336, 368
+  orig: 336, 368
+  offset: 0, 0
+  index: -1
+torso_chest
+  rotate: false
+  xy: 348, 4
+  size: 263, 338
+  orig: 263, 338
+  offset: 0, 0
+  index: -1
+cutlass_hand
+  rotate: false
+  xy: 619, 4
+  size: 287, 311
+  orig: 287, 311
+  offset: 0, 0
+  index: -1
+slash_arc_b
+  rotate: false
+  xy: 4, 380
+  size: 328, 304
+  orig: 328, 304
+  offset: 0, 0
+  index: -1
+sash_tail_r
+  rotate: false
+  xy: 340, 380
+  size: 50, 199
+  orig: 50, 199
+  offset: 0, 0
+  index: -1
+peg_leg
+  rotate: false
+  xy: 398, 380
+  size: 107, 182
+  orig: 107, 182
+  offset: 0, 0
+  index: -1
+trolley_rod
+  rotate: false
+  xy: 513, 380
+  size: 94, 177
+  orig: 94, 177
+  offset: 0, 0
+  index: -1
+sash_tail_l
+  rotate: false
+  xy: 615, 380
+  size: 41, 174
+  orig: 41, 174
+  offset: 0, 0
+  index: -1
+leg_r_thigh
+  rotate: false
+  xy: 664, 380
+  size: 103, 142
+  orig: 103, 142
+  offset: 0, 0
+  index: -1
+leg_r_shin
+  rotate: false
+  xy: 775, 380
+  size: 50, 138
+  orig: 50, 138
+  offset: 0, 0
+  index: -1
+arm_r_upper
+  rotate: false
+  xy: 833, 380
+  size: 72, 137
+  orig: 72, 137
+  offset: 0, 0
+  index: -1
+head_cyl
+  rotate: false
+  xy: 913, 380
+  size: 98, 134
+  orig: 98, 134
+  offset: 0, 0
+  index: -1
+guard_glint
+  rotate: false
+  xy: 4, 692
+  size: 128, 128
+  orig: 128, 128
+  offset: 0, 0
+  index: -1
+boarding_hook
+  rotate: false
+  xy: 140, 692
+  size: 93, 123
+  orig: 93, 123
+  offset: 0, 0
+  index: -1
+arm_l_fore
+  rotate: false
+  xy: 241, 692
+  size: 86, 123
+  orig: 86, 123
+  offset: 0, 0
+  index: -1
+arm_l_upper
+  rotate: false
+  xy: 335, 692
+  size: 123, 122
+  orig: 123, 122
+  offset: 0, 0
+  index: -1
+pauldron_r
+  rotate: false
+  xy: 466, 692
+  size: 50, 121
+  orig: 50, 121
+  offset: 0, 0
+  index: -1
+arm_r_fore
+  rotate: false
+  xy: 524, 692
+  size: 103, 120
+  orig: 103, 120
+  offset: 0, 0
+  index: -1
+leg_l_thigh
+  rotate: false
+  xy: 635, 692
+  size: 99, 117
+  orig: 99, 117
+  offset: 0, 0
+  index: -1
+hat_tricorne
+  rotate: false
+  xy: 742, 692
+  size: 157, 94
+  orig: 157, 94
+  offset: 0, 0
+  index: -1
+slide_spark_b
+  rotate: false
+  xy: 907, 692
+  size: 102, 91
+  orig: 102, 91
+  offset: 0, 0
+  index: -1
+slide_spark_a
+  rotate: false
+  xy: 4, 828
+  size: 102, 91
+  orig: 102, 91
+  offset: 0, 0
+  index: -1
+sash_waist
+  rotate: false
+  xy: 114, 828
+  size: 190, 90
+  orig: 190, 90
+  offset: 0, 0
+  index: -1
+dust_puff_a
+  rotate: false
+  xy: 312, 828
+  size: 152, 86
+  orig: 152, 86
+  offset: 0, 0
+  index: -1
+dust_puff_b
+  rotate: false
+  xy: 472, 828
+  size: 152, 86
+  orig: 152, 86
+  offset: 0, 0
+  index: -1
+collar_front
+  rotate: false
+  xy: 632, 828
+  size: 158, 84
+  orig: 158, 84
+  offset: 0, 0
+  index: -1
+pelvis
+  rotate: false
+  xy: 798, 828
+  size: 114, 74
+  orig: 114, 74
+  offset: 0, 0
+  index: -1
+eye_glow
+  rotate: false
+  xy: 920, 828
+  size: 68, 71
+  orig: 68, 71
+  offset: 0, 0
+  index: -1
+trolley_wheel
+  rotate: false
+  xy: 4, 927
+  size: 55, 68
+  orig: 55, 68
+  offset: 0, 0
+  index: -1
+trolley_yoke
+  rotate: false
+  xy: 67, 927
+  size: 25, 62
+  orig: 25, 62
+  offset: 0, 0
+  index: -1
+trolley_hook_tip
+  rotate: false
+  xy: 100, 927
+  size: 31, 58
+  orig: 31, 58
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 139, 927
+  size: 426, 46
+  orig: 426, 46
+  offset: 0, 0
+  index: -1
+foot_r
+  rotate: false
+  xy: 573, 927
+  size: 72, 45
+  orig: 72, 45
+  offset: 0, 0
+  index: -1
+eye_dot
+  rotate: false
+  xy: 653, 927
+  size: 22, 27
+  orig: 22, 27
+  offset: 0, 0
+  index: -1

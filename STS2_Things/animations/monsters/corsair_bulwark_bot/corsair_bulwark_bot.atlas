@@ -1,0 +1,215 @@
+corsair_bulwark_bot.png
+size: 1024,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+oak_shield
+  rotate: false
+  xy: 5, 5
+  size: 255, 507
+  orig: 255, 507
+  offset: 0, 0
+  index: -1
+torso_prism
+  rotate: false
+  xy: 270, 5
+  size: 272, 292
+  orig: 272, 292
+  offset: 0, 0
+  index: -1
+shield_bash_wave
+  rotate: false
+  xy: 552, 5
+  size: 110, 290
+  orig: 110, 290
+  offset: 0, 0
+  index: -1
+ward_ring
+  rotate: false
+  xy: 672, 5
+  size: 167, 180
+  orig: 167, 180
+  offset: 0, 0
+  index: -1
+arm_l_fore
+  rotate: false
+  xy: 849, 5
+  size: 78, 150
+  orig: 78, 150
+  offset: 0, 0
+  index: -1
+clang_sparks_a
+  rotate: false
+  xy: 5, 522
+  size: 142, 148
+  orig: 142, 148
+  offset: 0, 0
+  index: -1
+leg_l_shin
+  rotate: false
+  xy: 157, 522
+  size: 62, 134
+  orig: 62, 134
+  offset: 0, 0
+  index: -1
+clang_sparks_b
+  rotate: false
+  xy: 229, 522
+  size: 140, 132
+  orig: 140, 132
+  offset: 0, 0
+  index: -1
+arm_l_upper
+  rotate: false
+  xy: 379, 522
+  size: 107, 122
+  orig: 107, 122
+  offset: 0, 0
+  index: -1
+pauldron_l
+  rotate: false
+  xy: 496, 522
+  size: 89, 120
+  orig: 89, 120
+  offset: 0, 0
+  index: -1
+leg_r_thigh
+  rotate: false
+  xy: 595, 522
+  size: 84, 120
+  orig: 84, 120
+  offset: 0, 0
+  index: -1
+leg_r_shin
+  rotate: false
+  xy: 689, 522
+  size: 44, 120
+  orig: 44, 120
+  offset: 0, 0
+  index: -1
+leg_l_thigh
+  rotate: false
+  xy: 743, 522
+  size: 113, 108
+  orig: 113, 108
+  offset: 0, 0
+  index: -1
+brass_mallet
+  rotate: false
+  xy: 866, 522
+  size: 151, 98
+  orig: 151, 98
+  offset: 0, 0
+  index: -1
+porthole_glow
+  rotate: false
+  xy: 5, 680
+  size: 85, 97
+  orig: 85, 97
+  offset: 0, 0
+  index: -1
+head_dome
+  rotate: false
+  xy: 100, 680
+  size: 94, 94
+  orig: 94, 94
+  offset: 0, 0
+  index: -1
+arm_r_shield
+  rotate: false
+  xy: 204, 680
+  size: 142, 93
+  orig: 142, 93
+  offset: 0, 0
+  index: -1
+arm_l_fingers
+  rotate: false
+  xy: 356, 680
+  size: 69, 68
+  orig: 69, 68
+  offset: 0, 0
+  index: -1
+trolley_bracket_back
+  rotate: false
+  xy: 435, 680
+  size: 41, 68
+  orig: 41, 68
+  offset: 0, 0
+  index: -1
+pelvis
+  rotate: false
+  xy: 486, 680
+  size: 103, 66
+  orig: 103, 66
+  offset: 0, 0
+  index: -1
+trolley_bracket
+  rotate: false
+  xy: 599, 680
+  size: 35, 57
+  orig: 35, 57
+  offset: 0, 0
+  index: -1
+slide_spark_a
+  rotate: false
+  xy: 644, 680
+  size: 56, 54
+  orig: 56, 54
+  offset: 0, 0
+  index: -1
+trolley_wheel
+  rotate: false
+  xy: 710, 680
+  size: 49, 49
+  orig: 49, 49
+  offset: 0, 0
+  index: -1
+visor_glow
+  rotate: false
+  xy: 769, 680
+  size: 53, 48
+  orig: 53, 48
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 5, 787
+  size: 316, 46
+  orig: 316, 46
+  offset: 0, 0
+  index: -1
+land_dust_r
+  rotate: false
+  xy: 331, 787
+  size: 131, 43
+  orig: 131, 43
+  offset: 0, 0
+  index: -1
+land_dust_l
+  rotate: false
+  xy: 472, 787
+  size: 130, 43
+  orig: 130, 43
+  offset: 0, 0
+  index: -1
+slide_spark_b
+  rotate: false
+  xy: 612, 787
+  size: 85, 39
+  orig: 85, 39
+  offset: 0, 0
+  index: -1
+boot_l
+  rotate: false
+  xy: 707, 787
+  size: 62, 36
+  orig: 62, 36
+  offset: 0, 0
+  index: -1
+boot_r
+  rotate: false
+  xy: 779, 787
+  size: 62, 33
+  orig: 62, 33
+  offset: 0, 0
+  index: -1

@@ -1,0 +1,237 @@
+shader_type canvas_item;
+render_mode blend_mix;
+
+// Low-perf real-time corridor volumetric light integration shader for combat actors (SpineSprite).
+// Reduces raymarch from 8 to 4 IGN-dithered hardware-mipmapped taps while preserving mood,
+// rim/key/shadow/Van Gogh/stained-glass color response and sconce bounce.
+
+uniform sampler2D window_mask_a : hint_default_black, repeat_disable, filter_linear_mipmap;
+uniform sampler2D window_mask_b : hint_default_black, repeat_disable, filter_linear_mipmap;
+uniform sampler2D stained_glass_light_a : hint_default_white, repeat_disable, filter_linear_mipmap;
+uniform sampler2D stained_glass_light_b : hint_default_white, repeat_disable, filter_linear_mipmap;
+uniform float stained_glass_strength : hint_range(0.0, 1.0) = 0.0;
+uniform float refract_pulse : hint_range(0.0, 1.0) = 0.0;
+uniform float has_mask_b = 0.0;
+
+uniform vec2 seg_a_uv_min = vec2(0.0, 0.0);
+uniform vec2 seg_a_uv_size = vec2(1.0, 1.0);
+uniform float seg_b_offset_x = 1.0;
+
+uniform vec2 actor_center_screen_uv = vec2(0.25, 0.62);
+uniform vec2 actor_extent_screen_uv = vec2(0.10, 0.24);
+
+uniform float mood_day : hint_range(0.0, 1.0) = 1.0;
+uniform float mood_dusk : hint_range(0.0, 1.0) = 0.0;
+uniform float mood_night : hint_range(0.0, 1.0) = 0.0;
+uniform float dawn_cool_bias : hint_range(0.0, 1.0) = 0.0;
+uniform float van_gogh_progress : hint_range(0.0, 1.0) = 0.0;
+uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
+uniform vec3 style_actor_shadow_tint = vec3(0.48, 0.60, 0.88);
+uniform vec3 style_actor_key_tint = vec3(1.10, 1.04, 0.86);
+uniform vec3 style_actor_rim_tint = vec3(0.22, 0.17, 0.05);
+
+uniform float time_sec = -1.0;
+uniform float time_offset = 0.0;
+uniform vec2 ray_vector = vec2(0.24, 0.56);
+uniform float dynamic_ray_active = 0.0;
+uniform float cycle_beam_scale : hint_range(0.0, 1.5) = 1.0;
+
+uniform float sconce_y = 0.299;
+uniform vec4 sconce_xs_a = vec4(0.223, 0.277, 0.473, 0.527);
+uniform vec4 sconce_xs_b = vec4(0.723, 0.777, -1.0, -1.0);
+
+uniform float h : hint_range(0.0, 1.0) = 1.0;
+
+varying vec4 modulate_color;
+
+void vertex() {
+	modulate_color = COLOR;
+}
+
+float ign(vec2 px) {
+	return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
+}
+
+float sample_chain_mask_lod(vec2 cuv, float lod) {
+	if (cuv.y < 0.0 || cuv.y > 0.45) {
+		return 0.0;
+	}
+	if (cuv.x >= 0.0 && cuv.x <= 1.0) {
+		return textureLod(window_mask_a, clamp(cuv, vec2(0.002), vec2(0.998)), lod).r;
+	}
+	if (has_mask_b > 0.5) {
+		vec2 buv = vec2(cuv.x - seg_b_offset_x, cuv.y);
+		if (buv.x >= 0.0 && buv.x <= 1.0) {
+			return textureLod(window_mask_b, clamp(buv, vec2(0.002), vec2(0.998)), lod).r;
+		}
+	}
+	return 0.0;
+}
+
+vec3 sample_chain_glass_lod(vec2 cuv, float lod) {
+	if (cuv.y < 0.0 || cuv.y > 0.45) {
+		return vec3(1.0);
+	}
+	if (cuv.x >= 0.0 && cuv.x <= 1.0) {
+		return textureLod(stained_glass_light_a, clamp(cuv, vec2(0.002), vec2(0.998)), lod).rgb;
+	}
+	if (has_mask_b > 0.5) {
+		vec2 buv = vec2(cuv.x - seg_b_offset_x, cuv.y);
+		if (buv.x >= 0.0 && buv.x <= 1.0) {
+			return textureLod(stained_glass_light_b, clamp(buv, vec2(0.002), vec2(0.998)), lod).rgb;
+		}
+	}
+	return vec3(1.0);
+}
+
+float lantern_bounce(vec2 cuv, float sx, float sy) {
+	if (sx < -0.2) {
+		return 0.0;
+	}
+	vec2 d1 = (cuv - vec2(sx, sy)) * vec2(2.1333, 1.0);
+	float r1sq = dot(d1, d1);
+	float g = r1sq < 1.15 ? exp(-sqrt(r1sq) * 4.4) : 0.0;
+	if (has_mask_b > 0.5) {
+		vec2 d2 = (cuv - vec2(sx + seg_b_offset_x, sy)) * vec2(2.1333, 1.0);
+		float r2sq = dot(d2, d2);
+		if (r2sq < 1.15) {
+			g += exp(-sqrt(r2sq) * 4.4);
+		}
+	}
+	return g;
+}
+
+void fragment() {
+	vec4 tex = texture(TEXTURE, UV);
+	vec4 base = tex * modulate_color;
+
+	if (base.a < 0.004) {
+		COLOR = base;
+	} else {
+		float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
+
+		float w_sum = max(mood_day + mood_dusk + mood_night, 0.0001);
+		float wd = mood_day / w_sum;
+		float wk = mood_dusk / w_sum;
+		float wn = mood_night / w_sum;
+		float dawn_k = dawn_cool_bias * dynamic_ray_active;
+
+		vec2 cuv = (SCREEN_UV - seg_a_uv_min) / max(seg_a_uv_size, vec2(0.0001));
+		vec2 static_ray = ray_vector * (wd * vec2(0.94, 0.98) + wk * vec2(1.18, 1.04) + wn * vec2(0.86, 0.96));
+		vec2 mood_ray = mix(static_ray, ray_vector, dynamic_ray_active);
+
+		float inv_ry = 1.0 / max(mood_ray.y, 0.01);
+		float dist_min = max(0.0, (cuv.y - 0.45) * inv_ry);
+		float dist_max = min(1.0, cuv.y * inv_ry);
+		float span = dist_max - dist_min;
+
+		float shaft = 0.0;
+		vec3 glass_accum = vec3(0.0);
+		bool use_stained = stained_glass_strength > 0.005;
+		if (span > 0.001 && cycle_beam_scale > 0.004) {
+			const int STEPS = 4;
+			const float INV_STEPS = 0.25;
+			const float DECAY = 1.55;
+			float jitter = ign(FRAGCOORD.xy) * INV_STEPS;
+			for (int i = 0; i < STEPS; i++) {
+				float dist = dist_min + (float(i) * INV_STEPS + jitter) * span;
+				vec2 suv = cuv - mood_ray * dist;
+				float lod = 3.1 + dist * 2.4;
+				float m = sample_chain_mask_lod(suv, lod);
+				float w = exp(-dist * DECAY) * (1.0 - dist * 0.30);
+				float mw = m * w;
+				shaft += mw;
+				if (use_stained && mw > 0.0005) {
+					glass_accum += sample_chain_glass_lod(suv, 2.3 + dist * 1.8) * mw;
+				}
+			}
+			float norm_s = (span * INV_STEPS) / 0.4408;
+			shaft *= norm_s;
+			if (use_stained) {
+				glass_accum *= norm_s;
+			}
+		}
+
+		float cloud_mod = wk > 0.001 ? mix(1.0, 0.82 + 0.18 * sin(cuv.x * TAU - t * 0.65), wk) : 1.0;
+		float s_clamped = clamp(shaft * 2.05, 0.0, 1.0);
+		float beam = clamp(mix(s_clamped, sqrt(s_clamped), 0.44) * cloud_mod * cycle_beam_scale, 0.0, 1.0);
+
+		vec2 rel_body = (SCREEN_UV - actor_center_screen_uv) / max(actor_extent_screen_uv, vec2(0.01));
+		vec2 raw_screen_ray = vec2(mood_ray.x * 2.1333, mood_ray.y);
+		vec2 screen_ray = (dot(raw_screen_ray, raw_screen_ray) > 1e-8) ? normalize(raw_screen_ray) : vec2(0.0, 1.0);
+		vec2 light_from = mix(normalize(vec2(-0.62, -0.78)), -screen_ray, dynamic_ray_active);
+		float dir_dot = dot(clamp(rel_body, vec2(-1.4), vec2(1.4)), light_from);
+		float body_lit_grad = smoothstep(-0.95, 0.85, dir_dot);
+		float foot_ao = 1.0 - smoothstep(0.45, 1.15, rel_body.y) * 0.20;
+
+		float rim_dir = smoothstep(0.15, 0.92, body_lit_grad) * (0.35 + 0.65 * beam);
+		float key_weight = clamp(beam * 0.74 + body_lit_grad * (0.22 + 0.34 * beam), 0.0, 1.0);
+		float luma = dot(base.rgb, vec3(0.299, 0.587, 0.114));
+		float spec_luma = luma * sqrt(max(luma, 0.0));
+
+		vec3 lit = vec3(0.0);
+		if (wd > 0.001) {
+			vec3 day_lit = base.rgb * mix(vec3(0.74, 0.80, 0.88), vec3(1.16, 1.12, 0.98), key_weight);
+			day_lit += vec3(0.12, 0.11, 0.075) * beam * (0.35 + 0.65 * body_lit_grad);
+			day_lit += vec3(0.14, 0.13, 0.09) * rim_dir * spec_luma * 0.55;
+			lit += day_lit * wd;
+		}
+		if (wk > 0.001) {
+			vec3 d_shadow = mix(vec3(0.55, 0.45, 0.64), vec3(0.60, 0.58, 0.76), dawn_k);
+			vec3 d_key = mix(vec3(1.26, 0.88, 0.62), vec3(1.22, 1.02, 0.84), dawn_k);
+			vec3 d_beam = mix(vec3(0.19, 0.095, 0.040), vec3(0.16, 0.12, 0.08), dawn_k);
+			vec3 d_rim = mix(vec3(0.26, 0.13, 0.045), vec3(0.22, 0.16, 0.10), dawn_k);
+			vec3 dusk_lit = base.rgb * mix(d_shadow, d_key, key_weight);
+			dusk_lit += d_beam * beam * (0.32 + 0.68 * body_lit_grad);
+			dusk_lit += d_rim * rim_dir * spec_luma * 0.65;
+			dusk_lit += vec3(0.020, 0.014, 0.032) * (1.0 - key_weight);
+			lit += dusk_lit * wk;
+		}
+		if (wn > 0.001) {
+			vec3 night_lit = base.rgb * mix(vec3(0.40, 0.49, 0.72), vec3(0.84, 0.96, 1.24), key_weight);
+			night_lit += vec3(0.065, 0.115, 0.210) * beam * (0.35 + 0.65 * body_lit_grad);
+			night_lit += vec3(0.11, 0.17, 0.28) * rim_dir * spec_luma * 0.62;
+			night_lit += vec3(0.012, 0.020, 0.042) * (1.0 - key_weight);
+			lit += night_lit * wn;
+		}
+		lit *= foot_ao;
+
+		float vg_p = clamp(van_gogh_progress, 0.0, 1.0);
+		if (vg_p > 0.005) {
+			float vg_s = clamp(van_gogh_surge, 0.0, 1.0);
+			float vg_k = smoothstep(0.05, 0.85, vg_p);
+			vec3 vg_body = base.rgb * mix(style_actor_shadow_tint, style_actor_key_tint, key_weight);
+			float star_pulse = 0.92 + 0.08 * sin(t * 2.4 + SCREEN_UV.x * 12.0);
+			vg_body += style_actor_rim_tint * (rim_dir * 0.65 + beam * 0.28) * (0.40 + 0.60 * spec_luma) * (1.0 + 0.45 * vg_s) * star_pulse;
+			vg_body += vec3(0.02, 0.05, 0.14) * (1.0 - key_weight);
+			vg_body *= foot_ao;
+			lit = mix(lit, vg_body, vg_k * 0.76);
+		}
+
+		if (use_stained && beam > 0.01 && shaft > 0.002) {
+			vec3 g_col = glass_accum / max(shaft, 0.002);
+			float gl = dot(g_col, vec3(0.299, 0.587, 0.114));
+			vec3 vivid = clamp(mix(vec3(gl), g_col, 1.42), vec3(0.0), vec3(1.35));
+			float stain_k = stained_glass_strength * beam * (0.20 + 0.24 * body_lit_grad) * (1.0 + 0.35 * refract_pulse);
+			lit += vivid * stain_k * (0.28 + 0.42 * spec_luma);
+		}
+
+		float lantern_mood = wd * 0.06 + wk * 0.45 + wn * 0.88;
+		if (lantern_mood > 0.01 && abs(cuv.y - sconce_y) < 0.52) {
+			float flicker = 0.93 + 0.07 * sin(t * 2.3 + cuv.x * TAU * 2.0);
+			float l_acc = 0.0;
+			l_acc += lantern_bounce(cuv, sconce_xs_a.x, sconce_y);
+			l_acc += lantern_bounce(cuv, sconce_xs_a.y, sconce_y);
+			l_acc += lantern_bounce(cuv, sconce_xs_a.z, sconce_y);
+			l_acc += lantern_bounce(cuv, sconce_xs_a.w, sconce_y);
+			l_acc += lantern_bounce(cuv, sconce_xs_b.x, sconce_y);
+			l_acc += lantern_bounce(cuv, sconce_xs_b.y, sconce_y);
+			if (l_acc > 0.001) {
+				vec3 warm_bounce = vec3(1.00, 0.72, 0.36) * clamp(l_acc, 0.0, 1.0) * lantern_mood * flicker * 0.20;
+				lit += warm_bounce * (0.45 + 0.55 * luma);
+			}
+		}
+
+		COLOR = vec4(clamp(lit, vec3(0.0), vec3(1.25)), base.a);
+	}
+}

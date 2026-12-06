@@ -45,41 +45,52 @@ public partial class DepthsProbeNode
                     string text = reflux.HoverTips.OfType<HoverTip>().First().Description;
                     Assert(text.Contains($"[blue]{salamander.GrowthAmount}[/blue]"),
                         "Native Reflux tooltip displays the actual A0/A20 Strength gift.");
-                    Assert(salamander.MinInitialHp == (ascension == 0 ? 155 : 173) &&
+                    Assert(salamander.MinInitialHp == (ascension == 0 ? 162 : 178) &&
                            salamander.GrowthAmount == (ascension == 0 ? 2 : 3) &&
                            salamander.UnplayedRecallBlock == (ascension == 0 ? 10 : 14) &&
                            reflux.DynamicVars["StrengthAmount"].IntValue == salamander.GrowthAmount &&
                            reflux.DynamicVars["UnplayedBlock"].IntValue == salamander.UnplayedRecallBlock,
-                        "Reverse Salamander exposes 155/173 HP, 2/3 Strength, and 10/14 UnplayedBlock.");
+                        "Reverse Salamander exposes 162/178 HP, 2/3 Strength, and 10/14 UnplayedBlock.");
                 }
                 if (creature.Monster is ThingsRadioJellyfish jelly && creature.GetPower<ThingsRadioReceptionPower>() is { } reception)
                 {
                     string text = reception.HoverTips.OfType<HoverTip>().First().Description;
-                    int expectedEcho = ascension == 0 ? 7 : 8;
-                    int expectedBlock = ascension == 0 ? 7 : 8;
-                    Assert(text.Contains("[blue]2[/blue]") &&
-                           text.Contains($"[blue]{expectedEcho}[/blue]") &&
-                           text.Contains($"[blue]{expectedBlock}[/blue]"),
-                        "Native Reception tooltip displays replay damage, skill block, and +2 per stack directly.");
-                    Assert(ThingsRadioJellyfish.BaseEchoDamage == 5 && ThingsRadioJellyfish.BaseSkillBlock == 5,
-                        "Radio Jellyfish base constants restored to 5 damage / 5 skill block.");
-                    Assert(jelly.EchoDamage == (ascension == 0 ? 5 : 6) &&
-                           jelly.ShieldPerSkill == expectedBlock &&
-                           reception.DynamicVars["EchoDamage"].IntValue == expectedEcho &&
-                           reception.DynamicVars["ShieldPerSkill"].IntValue == expectedBlock,
-                        "Radio Jellyfish opening stack yields 7/8 hit damage and 7/8 Block per Skill.");
+                    int expectedBaseDmg = ascension == 0 ? 10 : 12;
+                    int expectedTuneBlock = ascension == 0 ? 10 : 14;
+                    int expectedSoloSkill = ascension == 0 ? 4 : 5;
+                    int expectedStatic = ascension == 0 ? 2 : 3;
+                    string expectedAtkRate = ThingsRadioReceptionPower.FormatPerCardRate(ThingsRadioJellyfish.SoloDamagePerAttack, players);
+                    string expectedSkillRate = ThingsRadioReceptionPower.FormatPerCardRate(expectedSoloSkill, players);
+                    Assert(text.Contains($"[blue]{expectedAtkRate}[/blue]") &&
+                           text.Contains($"[blue]{expectedSkillRate}[/blue]") &&
+                           text.Contains($"[blue]{expectedStatic}[/blue]") &&
+                           text.Contains($"[blue]{players}[/blue]") &&
+                           text.Contains("[blue]2[/blue]"),
+                        $"Native Reception tooltip ({players}P A{ascension}) must display Attack={expectedAtkRate}, Skill={expectedSkillRate}, Static={expectedStatic}, +2/stack. Got: {text}");
+                    Assert(ThingsRadioJellyfish.BasePlaybackDamage == 8 &&
+                           ThingsRadioJellyfish.BaseTuneBlock == 8 &&
+                           ThingsRadioJellyfish.SoloDamagePerAttack == 4 &&
+                           ThingsRadioJellyfish.BaseSoloBlockPerSkill == 4 &&
+                           ThingsRadioJellyfish.BaseStaticTaintPerPower == 2,
+                        "Radio Jellyfish base constants match live card-type counter contract.");
+                    Assert(jelly.PlaybackBaseDamage == expectedBaseDmg &&
+                           jelly.TuneBaseBlock == expectedTuneBlock &&
+                           jelly.SoloBlockPerSkill == expectedSoloSkill &&
+                           jelly.StaticTaintPerPower == expectedStatic &&
+                           reception.DynamicVars["StaticPerPower"].IntValue == expectedStatic,
+                        "Radio Jellyfish opening stack yields 10/12 base Playback dmg, 10/14 Tune Block, 4/5 Skill Block, and 2/3 Static Taint.");
                 }
                 if (creature.Monster is ThingsCaveMaw maw && creature.GetPower<ThingsCaveMawAppetitePower>() is { } appetite)
                 {
                     int expectedBlockPerCard = ascension == 0 ? 10 : 12;
                     int expectedStrengthCap = ascension == 0 ? 3 : 4;
-                    Assert(maw.MinInitialHp == (ascension == 0 ? 64 : 81) &&
-                           maw.MaxInitialHp == (ascension == 0 ? 70 : 87) &&
+                    Assert(maw.MinInitialHp == (ascension == 0 ? 74 : 82) &&
+                           maw.MaxInitialHp == (ascension == 0 ? 80 : 88) &&
                            ThingsCaveMaw.BlockPerCard == expectedBlockPerCard &&
                            appetite.DynamicVars["BlockPerCard"].IntValue == expectedBlockPerCard &&
                            ThingsCaveMaw.StrengthPerMeal == expectedStrengthCap &&
                            appetite.DynamicVars["StrengthCap"].IntValue == expectedStrengthCap,
-                        "Cave Maw balance contract reflects 64-70/81-87 HP, 10/12 Block per Status card, and 3/4 Strength cap.");
+                        "Cave Maw balance contract reflects 74-80/82-88 HP, 10/12 Block per Status card, and 3/4 Strength cap.");
                 }
             }
             var roster = b.Enemies.Select(c => new { monster = c.Monster!.Id.Entry, hp = c.MaxHp,

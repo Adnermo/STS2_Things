@@ -376,8 +376,11 @@ public partial class NJourneyFloorPickupNode : Control
                 node => node is not NCreature nc || !ThingsJourneyPropRegistry.IsPropCreature(nc.Entity));
 
             Node? chosen = await targetManager.SelectionFinished();
-            if (chosen == null || _isCollected || pickup.IsConsumed || _combatState == null)
+            if (chosen == null || !GodotObject.IsInstanceValid(chosen) || !GodotObject.IsInstanceValid(this) ||
+                _isCollected || pickup.IsConsumed || _combatState == null)
+            {
                 return;
+            }
 
             if (!ThingsUseFloorPickupAction.IsInPlayerPlayPhase(_combatState, actor))
                 return;

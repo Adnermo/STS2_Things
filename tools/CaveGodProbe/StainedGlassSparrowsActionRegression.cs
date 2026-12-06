@@ -253,7 +253,7 @@ public partial class CaveGodProbeNode
             for (int i = 0; i < 3; i++)
             {
                 var sp = sparrows[i];
-                Assert(sp.Creature.MaxHp is >= 60 and <= 64, $"A0 sparrow[{i}] HP out of range: {sp.Creature.MaxHp}");
+                Assert(sp.Creature.MaxHp is >= 34 and <= 38, $"A0 sparrow[{i}] HP out of range: {sp.Creature.MaxHp}");
                 var nc = GD.Load<PackedScene>("res://scenes/combat/creature.tscn").Instantiate<NCreature>();
                 typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(nc, sp.Creature);
                 var vis = GD.Load<PackedScene>(visualsPath).Instantiate<NCreatureVisuals>();
@@ -461,29 +461,29 @@ public partial class CaveGodProbeNode
             SparrowHitEvents.Clear();
             SparrowAttackCommands = 0;
 
-            // 7a. sparrow_front: SHARD_PECK (SingleAttack 10, attack clip @ 0.48s)
+            // 7a. sparrow_front: SHARD_PECK (SingleAttack 9, attack clip @ 0.48s)
             int playerHpBeforePeck = player.Creature.CurrentHp;
             await sparrows[0].PerformMove();
-            Assert(playerHpBeforePeck - player.Creature.CurrentHp == 10,
-                $"Shard Peck expected 10 dmg, dealt {playerHpBeforePeck - player.Creature.CurrentHp}");
+            Assert(playerHpBeforePeck - player.Creature.CurrentHp == 9,
+                $"Shard Peck expected 9 dmg, dealt {playerHpBeforePeck - player.Creature.CurrentHp}");
             Assert(SparrowHitEvents.Count == 1 && SparrowHitEvents[0].clip == "attack" &&
                    Math.Abs(SparrowHitEvents[0].time - ThingsStainedGlassSparrow.AttackContact) < 0.05f,
                 $"Shard Peck contact timing mismatch: {string.Join(",", SparrowHitEvents)}");
 
-            // 7b. sparrow_mid: GLASS_FLURRY (MultiAttack 4x2 = 8, flurry clip @ 0.40s)
+            // 7b. sparrow_mid: GLASS_FLURRY (MultiAttack 3x2 = 6, flurry clip @ 0.40s)
             SparrowHitEvents.Clear();
             int playerHpBeforeFlurry = player.Creature.CurrentHp;
             await sparrows[1].PerformMove();
-            Assert(playerHpBeforeFlurry - player.Creature.CurrentHp == 8,
-                $"Glass Flurry expected 4x2=8 dmg, dealt {playerHpBeforeFlurry - player.Creature.CurrentHp}");
+            Assert(playerHpBeforeFlurry - player.Creature.CurrentHp == 6,
+                $"Glass Flurry expected 3x2=6 dmg, dealt {playerHpBeforeFlurry - player.Creature.CurrentHp}");
             Assert(SparrowHitEvents.Count >= 1 && SparrowHitEvents[0].clip == "flurry",
                 $"Glass Flurry animation mismatch: {string.Join(",", SparrowHitEvents)}");
 
-            // 7c. sparrow_rear: PRISM_CHIME (+1 Strength to ALL 3 living sparrows + 8 Block to self!)
+            // 7c. sparrow_rear: PRISM_CHIME (+1 Strength to ALL 3 living sparrows + 5 Block to self!)
             int rearBlockBefore = sparrows[2].Creature.Block;
             await sparrows[2].PerformMove();
-            Assert(sparrows[2].Creature.Block - rearBlockBefore == 8,
-                $"Prism Chime expected +8 Block on caster, got {sparrows[2].Creature.Block - rearBlockBefore}");
+            Assert(sparrows[2].Creature.Block - rearBlockBefore == 5,
+                $"Prism Chime expected +5 Block on caster, got {sparrows[2].Creature.Block - rearBlockBefore}");
             for (int i = 0; i < 3; i++)
             {
                 Assert(sparrows[i].Creature.GetPowerAmount<StrengthPower>() == 1,
@@ -563,9 +563,9 @@ public partial class CaveGodProbeNode
                 var (a9State, a9Sparrows) = StainedGlassSparrowsScenario(playerCount: 4, ascension: 9, seed: "sparrow-a9-mp4");
                 CardModel a9Strike = a9State.Players[0].PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
                 foreach (var sp in a9Sparrows) await sp.BeforeCombatStart();
-                Assert(a9Sparrows[0].MinInitialHp == 66 && a9Sparrows[0].MaxInitialHp == 70,
-                    $"A9 HP expected 66..70, got {a9Sparrows[0].MinInitialHp}..{a9Sparrows[0].MaxInitialHp}");
-                Assert(a9Sparrows[0].ShardPeckDamage == 12 && a9Sparrows[0].GlassFlurryDamage == 5 && a9Sparrows[0].PrismChimeBlock == 10,
+                Assert(a9Sparrows[0].MinInitialHp == 38 && a9Sparrows[0].MaxInitialHp == 42,
+                    $"A9 HP expected 38..42, got {a9Sparrows[0].MinInitialHp}..{a9Sparrows[0].MaxInitialHp}");
+                Assert(a9Sparrows[0].ShardPeckDamage == 11 && a9Sparrows[0].GlassFlurryDamage == 4 && a9Sparrows[0].PrismChimeBlock == 6,
                     $"A9 move scaling mismatch: peck={a9Sparrows[0].ShardPeckDamage}, flurry={a9Sparrows[0].GlassFlurryDamage}, block={a9Sparrows[0].PrismChimeBlock}");
 
                 // Verify deterministic 4-player attack execution
@@ -574,6 +574,95 @@ public partial class CaveGodProbeNode
                     .Targeting(a9Sparrows[0].Creature)
                     .WithNoAttackerAnim()
                     .Execute(Choice);
+            }
+
+            // TEST 11: F2 40dbe1c5 regression — NJourneyCorridorBackground.EnsureStainedGlassBindings recovers cleanly
+            // when CompressedTexture2D / Shader / StainedGlassPane objects are disposed externally (e.g. QuickSL / AssetCache eviction).
+            {
+                const string disposalBgPath = "res://scenes/backgrounds/things_stained_glass_sparrows_weak/things_stained_glass_sparrows_weak_background.tscn";
+                var testBg = GD.Load<PackedScene>(disposalBgPath).Instantiate<NJourneyCorridorBackground>();
+                var testBgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_stained_glass_sparrows_weak/layers/things_stained_glass_sparrows_weak_bg_00_a.tscn").Instantiate<Control>();
+                testBgLayer.Visible = true;
+                testBg.GetNode<Control>("Layer_00").AddChild(testBgLayer);
+                var testFgLayer = GD.Load<PackedScene>("res://scenes/backgrounds/things_stained_glass_sparrows_weak/layers/things_stained_glass_sparrows_weak_fg_a.tscn").Instantiate<Control>();
+                testFgLayer.Visible = true;
+                testBg.GetNode<Control>("Foreground").AddChild(testFgLayer);
+                room.AddChild(testBg);
+                try
+                {
+                    testBg._Process(0.016);
+                    var bgType = typeof(NJourneyCorridorBackground);
+                    var segList = (System.Collections.IList)bgType.GetField("_activeSegmentMasks", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(testBg)!;
+                    Assert(segList.Count >= 1, "TEST 11: expected at least 1 active corridor segment mask.");
+                    object seg0 = segList[0]!;
+                    Type segType = seg0.GetType();
+                    PropertyInfo lightProp = segType.GetProperty("StainedGlassLight")!;
+                    PropertyInfo maskProp = segType.GetProperty("WindowMask")!;
+                    PropertyInfo paneNodeProp = segType.GetProperty("StainedGlassPaneNode")!;
+                    PropertyInfo paneMatProp = segType.GetProperty("StainedGlassPaneMaterial")!;
+                    FieldInfo paneShaderField = bgType.GetField("_stainedGlassPaneShader", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                    var frontVeils = (List<ShaderMaterial>)bgType.GetField("_frontVeilMaterials", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(testBg)!;
+
+                    var origLight = lightProp.GetValue(seg0) as Texture2D;
+                    var origMask = maskProp.GetValue(seg0) as Texture2D;
+                    var origPaneNode = paneNodeProp.GetValue(seg0) as TextureRect;
+                    var origPaneTex = origPaneNode?.Texture;
+                    var origShader = paneShaderField.GetValue(testBg) as Shader;
+                    Assert(origLight != null && GodotObject.IsInstanceValid(origLight), "TEST 11: initial StainedGlassLight invalid.");
+                    Assert(origMask != null && GodotObject.IsInstanceValid(origMask), "TEST 11: initial WindowMask invalid.");
+                    Assert(origPaneNode != null && GodotObject.IsInstanceValid(origPaneNode), "TEST 11: initial StainedGlassPaneNode invalid.");
+                    Assert(origPaneTex != null && GodotObject.IsInstanceValid(origPaneTex), "TEST 11: initial StainedGlassPane texture invalid.");
+                    Assert(origShader != null && GodotObject.IsInstanceValid(origShader), "TEST 11: initial pane shader invalid.");
+
+                    // Simulate external C# disposal of cached CompressedTexture2D & Shader handles (as seen in QuickSL / AssetCache eviction).
+                    origLight!.Dispose();
+                    origMask!.Dispose();
+                    origPaneTex!.Dispose();
+                    origShader!.Dispose();
+                    Assert(!GodotObject.IsInstanceValid(origLight), "TEST 11: StainedGlassLight should report invalid after Dispose().");
+                    Assert(!GodotObject.IsInstanceValid(origMask), "TEST 11: WindowMask should report invalid after Dispose().");
+
+                    // Must recover without throwing ObjectDisposedException across repeated _Process ticks.
+                    testBg._Process(0.016);
+                    testBg._Process(0.016);
+
+                    var recoveredLight = lightProp.GetValue(seg0) as Texture2D;
+                    var recoveredMask = maskProp.GetValue(seg0) as Texture2D;
+                    var recoveredPaneNode = paneNodeProp.GetValue(seg0) as TextureRect;
+                    var recoveredPaneMat = paneMatProp.GetValue(seg0) as ShaderMaterial;
+                    var recoveredShader = paneShaderField.GetValue(testBg) as Shader;
+                    Assert(recoveredLight != null && GodotObject.IsInstanceValid(recoveredLight), "TEST 11: StainedGlassLight did not recover after Dispose().");
+                    Assert(recoveredMask != null && GodotObject.IsInstanceValid(recoveredMask), "TEST 11: WindowMask did not recover after Dispose().");
+                    Assert(recoveredPaneNode != null && GodotObject.IsInstanceValid(recoveredPaneNode) &&
+                           recoveredPaneNode.Texture != null && GodotObject.IsInstanceValid(recoveredPaneNode.Texture),
+                        "TEST 11: StainedGlassPane texture did not recover after Dispose().");
+                    Assert(recoveredPaneMat != null && GodotObject.IsInstanceValid(recoveredPaneMat) &&
+                           recoveredPaneMat.Shader != null && GodotObject.IsInstanceValid(recoveredPaneMat.Shader),
+                        "TEST 11: StainedGlassPane material/shader did not recover after Dispose().");
+                    Assert(recoveredShader != null && GodotObject.IsInstanceValid(recoveredShader), "TEST 11: _stainedGlassPaneShader did not recover after Dispose().");
+
+                    foreach (ShaderMaterial fmat in frontVeils)
+                    {
+                        var veilLight = fmat.GetShaderParameter("stained_glass_light").AsGodotObject() as Texture2D;
+                        var veilMask = fmat.GetShaderParameter("window_mask").AsGodotObject() as Texture2D;
+                        Assert(veilLight != null && GodotObject.IsInstanceValid(veilLight), "TEST 11: front veil stained_glass_light invalid after recovery.");
+                        Assert(veilMask != null && GodotObject.IsInstanceValid(veilMask), "TEST 11: front veil window_mask invalid after recovery.");
+                    }
+
+                    // Also verify freeing the StainedGlassPane node itself cleanly recreates it behind CorridorInterior.
+                    recoveredPaneNode!.Free();
+                    testBg._Process(0.016);
+                    var recreatedPaneNode = paneNodeProp.GetValue(seg0) as TextureRect;
+                    var interiorRect = (TextureRect)segType.GetProperty("InteriorRect")!.GetValue(seg0)!;
+                    Assert(recreatedPaneNode != null && GodotObject.IsInstanceValid(recreatedPaneNode) &&
+                           recreatedPaneNode.GetIndex() < interiorRect.GetIndex(),
+                        "TEST 11: StainedGlassPane was not recreated behind CorridorInterior after Free().");
+                }
+                finally
+                {
+                    testBg.QueueFree();
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
             }
 
             var summary = new
@@ -589,6 +678,7 @@ public partial class CaveGodProbeNode
                 verified_lethal_refract = true,
                 verified_last_survivor_no_refract = true,
                 verified_a9_and_4p_multiplayer = true,
+                verified_stained_glass_disposal_recovery = true,
             };
             File.WriteAllText(Path.Combine(output, "summary.json"),
                 JsonSerializer.Serialize(summary, new JsonSerializerOptions { WriteIndented = true }));

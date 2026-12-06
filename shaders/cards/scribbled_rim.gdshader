@@ -50,13 +50,16 @@ void fragment() {
     // Continuous analytic perimeter coordinates around the card center (C-infinity periodic, zero top-left texture seam!)
     vec2 px_aspect = vec2(1.5, 1.0); // 1320 / 880 canvas aspect for isotropic pixel motion
     vec2 rel = (UV - vec2(0.5)) / vec2(0.33, 0.312);
-    float ang = atan(rel.y, rel.x); // [-pi .. +pi], increases clockwise in screen Y-down coordinates
+    float ang = (dot(rel, rel) > 1e-8) ? atan(rel.y, rel.x) : 0.0; // [-pi .. +pi], increases clockwise in screen Y-down coordinates
     vec2 out_dir = normalize(rel + vec2(0.0001));
     vec2 tan_dir = vec2(-out_dir.y, out_dir.x); // globally smooth clockwise tangent
     float sweep_ang = fract((ang + 2.38761) / 6.2831853); // 0..1 clockwise from top-left energy orb
 
     // Sample tip_freedom from flow_tex (smooth distance ramp from inner card bevel; no wraparound seam)
-    float tip_free_raw = has_flow_tex > 0.5 ? texture(flow_tex, UV).b : 0.0;
+    float tip_free_raw = 0.0;
+    if (has_flow_tex > 0.5) {
+        tip_free_raw = texture(flow_tex, UV).b;
+    }
     float sway_mask = tip_free_raw * tip_free_raw * (3.0 - 2.0 * tip_free_raw);
 
     // 1. Cohesive, Jacobian-safe outer brush-tip sway (pure integer harmonics of `ang` -> zero seam, zero shearing!)
@@ -65,7 +68,7 @@ void fragment() {
     float w_tan = cos(ang * 2.0 - t * 1.85 + UV.x * 2.0) * 0.65
                 + sin(ang * 3.0 - t * 2.4 + UV.y * 2.0) * 0.35;
     // Subtle extra lift on the top-right Van Gogh flame-crest while keeping every painted curl unbroken
-    float crest_boost = 1.0 + 0.25 * smoothstep(0.45, 0.88, UV.x) * smoothstep(0.32, 0.04, UV.y);
+    float crest_boost = 1.0 + 0.25 * smoothstep(0.45, 0.88, UV.x) * (1.0 - smoothstep(0.04, 0.32, UV.y));
 
     vec2 sway_off = (out_dir * (w_rad * 0.82) + tan_dir * (w_tan * 0.48))
                     * (tip_sway_amp * sway_mask * crest_boost);
@@ -76,7 +79,10 @@ void fragment() {
         COLOR = vec4(0.0);
     } else {
         // Sample flow map at `uv_swayed` so brushstroke tangents stay locked to the swayed geometry
-        vec4 fs = has_flow_tex > 0.5 ? texture(flow_tex, uv_swayed) : vec4(0.5, 0.5, 0.0, 0.5);
+        vec4 fs = vec4(0.5, 0.5, 0.0, 0.5);
+        if (has_flow_tex > 0.5) {
+            fs = texture(flow_tex, uv_swayed);
+        }
         vec2 flow_dir = normalize((fs.rg * 2.0 - 1.0) + vec2(0.0001));
         float tip_free = fs.b;
 
@@ -111,13 +117,15 @@ void fragment() {
 
         // 4. Living Impasto Brushstroke Sheen + Dual Orbiting Starlight Comets (100% periodic, zero seam!)
         float stroke_coord = dot((uv_swayed - vec2(0.5)) * vec2(11.0, 16.5), flow_dir);
-        float sheen_wave = pow(0.5 + 0.5 * sin(stroke_coord * 2.2 - t * 3.1 + ang * 2.0), 2.4)
+        float sheen_wave = pow(max(0.5 + 0.5 * sin(stroke_coord * 2.2 - t * 3.1 + ang * 2.0), 0.0), 2.4)
                          * smoothstep(0.16, 0.42, base_luma);
 
         float orbit_a = fract(sweep_ang - t * 0.34);
         float orbit_b = fract(sweep_ang - t * 0.34 + 0.50);
-        float comet_a = exp(-pow(min(orbit_a, 1.0 - orbit_a) * 6.4, 2.0));
-        float comet_b = exp(-pow(min(orbit_b, 1.0 - orbit_b) * 6.8, 2.0));
+        float ca_d = min(orbit_a, 1.0 - orbit_a) * 6.4;
+        float cb_d = min(orbit_b, 1.0 - orbit_b) * 6.8;
+        float comet_a = exp(-(ca_d * ca_d));
+        float comet_b = exp(-(cb_d * cb_d));
 
         // Organic staggered twinkle on the painted buttercream star halos!
         float twinkle = 0.88 + 0.16 * sin(t * 3.4 + ang * 3.0)
@@ -150,7 +158,8 @@ void fragment() {
                 float loop_close = smoothstep(0.78, 0.98, effect_amount);
                 float tail_soft = smoothstep(-0.01, 0.055, sweep_ang + bristle_n * 0.45 + loop_close * 0.10);
                 dissolve = head_mask * tail_soft * smoothstep(0.0, 0.05, effect_amount);
-                float tip_spark = exp(-pow((coord - (front - 0.03)) * 13.0, 2.0)) * smoothstep(0.02, 0.14, effect_amount) * (1.0 - smoothstep(0.88, 0.99, effect_amount));
+                float tip_d = (coord - (front - 0.03)) * 13.0;
+                float tip_spark = exp(-(tip_d * tip_d)) * smoothstep(0.02, 0.14, effect_amount) * (1.0 - smoothstep(0.88, 0.99, effect_amount));
                 col += vec3(1.00, 0.82, 0.28) * tip_spark * 0.85;
             } else if (dissolve_mode < 1.5) {
                 // CERULEAN INK-RINSE (`wash_off`): smooth watercolor wash dissolves cleanly along brushwork

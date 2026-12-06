@@ -26,11 +26,11 @@ public sealed class ThingsChromaticSlimeLarge : ThingsChromaticSlimeBase
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 72, 64);
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 78, 70);
 
-    private int PrismSplashDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 9);
+    private int PrismSplashDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
     private const int PrismSplashSlimedCount = 2;
     private int RefractiveBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 9);
     private int RefractiveStrength => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2);
-    private int ChromaticSlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 31, 24);
+    private int ChromaticSlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 31, 26);
     private const int ChromaticSlamSlimedCount = 1;
 
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/slimed_berserker/slimed_berserker_attack";

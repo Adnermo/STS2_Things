@@ -214,7 +214,7 @@ void fragment() {
 	if (frost > 0.01) {
 		float crystal_n = fbm2(vec2(UV.x * 34.0, UV.y * 28.0));
 		float reach_dist = abs(UV.y - horizon_y);
-		float frost_front = smoothstep(frost * 0.20 + crystal_n * 0.07, frost * 0.02, reach_dist);
+		float frost_front = 1.0 - smoothstep(frost * 0.02, frost * 0.20 + crystal_n * 0.07, reach_dist);
 		float ice_glint = smoothstep(0.46, 0.80, crystal_n) * (0.70 + 0.30 * sin(UV.x * 60.0 + t * 3.0));
 		graded += vec3(0.56, 0.90, 1.00) * frost_front * ice_glint * frost * 0.44;
 	}
@@ -222,7 +222,7 @@ void fragment() {
 	// Grazed molten-gold / silver-champagne sill highlight reusing cached embrasure (zero extra texture taps!)
 	if (near_sill && (scorch > 0.01 || ecl > 0.01) && embrasure > 0.03) {
 		float sill_open = smoothstep(0.04, 0.26, embrasure);
-		float wall_taper = smoothstep(0.28, 0.38, UV.x) * smoothstep(0.76, 0.66, UV.x);
+		float wall_taper = smoothstep(0.28, 0.38, UV.x) * (1.0 - smoothstep(0.66, 0.76, UV.x));
 		if (scorch > 0.01 && wall_taper > 0.002) {
 			float sill_wear = smoothstep(0.24, 0.80, fbm2(vec2(UV.x * 52.0, UV.y * 88.0 + 1.3)));
 			float sill_line = exp(-abs(UV.y - (horizon_y - 0.012)) * 135.0) * sill_open * wall_taper;

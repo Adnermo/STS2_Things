@@ -1189,16 +1189,28 @@ public partial class NHangingRangedAttackVfx : Node2D
         DrawSafeTriangle(a, c, d, color);
     }
 
+    private static readonly Vector2[] s_emptyUvs = [];
+    private readonly Vector2[] _triPts = new Vector2[3];
+    private readonly Color[] _triCols = new Color[3];
+
     private void DrawSafeTriangle(Vector2 a, Vector2 b, Vector2 c, Color color)
     {
-        if (color.A <= 0.004f)
+        if (color.A <= 0.004f || !IsFiniteVec(a) || !IsFiniteVec(b) || !IsFiniteVec(c))
             return;
 
-        // Skip collinear or degenerate subpixel triangles so Godot triangulation never fails.
-        if (MathF.Abs((b - a).Cross(c - a)) < 0.05f)
+        // Skip collinear or degenerate subpixel triangles, and emit via DrawPrimitive so Godot
+        // never runs origin-relative float32 shoelace triangulation at large world coordinates.
+        float area2 = MathF.Abs((b - a).Cross(c - a));
+        if (!float.IsFinite(area2) || area2 < 0.05f)
             return;
 
-        DrawColoredPolygon([a, b, c], color);
+        _triPts[0] = a;
+        _triPts[1] = b;
+        _triPts[2] = c;
+        _triCols[0] = color;
+        _triCols[1] = color;
+        _triCols[2] = color;
+        DrawPrimitive(_triPts, _triCols, s_emptyUvs);
     }
 
     private void DrawAngularShard(Vector2 center, float rot, float rx, float ry, Color fill, Color rim, int vertices = 5)

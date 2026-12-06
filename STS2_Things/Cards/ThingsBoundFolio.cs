@@ -161,7 +161,9 @@ public sealed class ThingsBoundFolio : ThingsCardModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        GetStampHoverTips(BoundStamp);
+        BoundStamp == FolioStamp.VellumFold
+            ? [HoverTipFactory.ForEnergy(this), ..GetStampHoverTips(BoundStamp)]
+            : GetStampHoverTips(BoundStamp);
 
     public static string GetFolioPortraitPath(CardType cardType)
     {
@@ -210,7 +212,11 @@ public sealed class ThingsBoundFolio : ThingsCardModel
         FolioStamp.GiltEdge => [HoverTipFactory.FromPower<VigorPower>()],
         FolioStamp.VellumFold => [HoverTipFactory.FromPower<EnergyNextTurnPower>()],
         FolioStamp.BrassClasp => [HoverTipFactory.FromPower<BlurPower>()],
-        FolioStamp.MarginWard => [HoverTipFactory.FromPower<ThingsMarginWardPower>()],
+        FolioStamp.MarginWard =>
+        [
+            HoverTipFactory.FromPower<ThingsMarginWardPower>(),
+            HoverTipFactory.Static(StaticHoverTip.Block),
+        ],
         FolioStamp.InkVolley => [HoverTipFactory.FromPower<ThingsInkVolleyPower>()],
         FolioStamp.LivingErrata => [HoverTipFactory.FromPower<ThingsLivingErrataPower>()],
         FolioStamp.PlatingSeal => [HoverTipFactory.FromPower<PlatingPower>()],

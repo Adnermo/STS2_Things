@@ -463,6 +463,9 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     private ThingsMinigameUiTheme.NativeProceedButton _finishButton = null!;
 
     private const long RemoteGrabSfxCooldownMs = 150;
+    private const float ControllerAimSpeedPxPerSec = 540f;
+    private const float ControllerAimMaxRadius =
+        BronzeCauldronMinigame.CauldronInnerRadius + BronzeCauldronMinigame.PalmCaptureRadius * 0.35f;
     private const float MobileEffectiveBasinRadius =
         BronzeCauldronMinigame.CauldronInnerRadius + BronzeCauldronMinigame.PalmCaptureRadius + 24f;
     private const float MobileCancelDragRadius =
@@ -481,6 +484,9 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     private bool _mobileAiming;
     private bool _mobileCountdownDragging;
     private bool _mobileDragOutOfBounds;
+    private bool _usedDirectionalNav;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _acceptDeduper;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _cancelDeduper;
     private string _lastFeedbackKey = string.Empty;
     private string _lastFeedbackActor = string.Empty;
     private int _lastFeedbackValue;
@@ -527,14 +533,41 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         return 0.30f;     // ~3.3 Hz for 17+ players
     }
 
+    private static Vector2 ReadControllerAimVector()
+    {
+        Vector2 stick = ThingsMinigameUiTheme.ReadLeftStick(0.20f);
+        bool left = Input.IsKeyPressed(Key.Left)
+            || ThingsMinigameUiTheme.IsInputActionPressedSafe(ThingsMinigameUiTheme.UiLeftAction)
+            || ThingsMinigameUiTheme.IsAnyJoyButtonPressed(JoyButton.DpadLeft);
+        bool right = Input.IsKeyPressed(Key.Right)
+            || ThingsMinigameUiTheme.IsInputActionPressedSafe(ThingsMinigameUiTheme.UiRightAction)
+            || ThingsMinigameUiTheme.IsAnyJoyButtonPressed(JoyButton.DpadRight);
+        bool up = Input.IsKeyPressed(Key.Up)
+            || ThingsMinigameUiTheme.IsInputActionPressedSafe(ThingsMinigameUiTheme.UiUpAction)
+            || ThingsMinigameUiTheme.IsAnyJoyButtonPressed(JoyButton.DpadUp);
+        bool down = Input.IsKeyPressed(Key.Down)
+            || ThingsMinigameUiTheme.IsInputActionPressedSafe(ThingsMinigameUiTheme.UiDownAction)
+            || ThingsMinigameUiTheme.IsAnyJoyButtonPressed(JoyButton.DpadDown);
+
+        float digitalX = (right ? 1f : 0f) - (left ? 1f : 0f);
+        float digitalY = (down ? 1f : 0f) - (up ? 1f : 0f);
+        Vector2 aim = new(
+            digitalX != 0f ? digitalX : stick.X,
+            digitalY != 0f ? digitalY : stick.Y);
+        float len = aim.Length();
+        if (len > 1f)
+            aim /= len;
+        return aim;
+    }
+
     public override void _Process(double delta)
     {
         if (_minigame == null)
             return;
 
-        // Keep host-authoritative countdown, treasure orbit, and timeout finalization running even
-        // while the host peeks at Map/Deck/Pause so remote multiplayer peers never stall.
-        bool advanceWhileHidden = !Visible && _minigame.IsHostAuthority && !_minigame.IsComplete;
+        // Keep countdown, treasure orbit, and (on host) timeout finalization running even while
+        // peeking at Map/Deck/Pause so neither host nor non-host clients stall or phase-shift.
+        bool advanceWhileHidden = !Visible && !_minigame.IsComplete;
         if (!Visible && !advanceWhileHidden)
             return;
 
@@ -543,6 +576,27 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
         if (!Visible)
             return;
+
+        if (!_minigame.IsComplete && _minigame.LocalHand is { } aimHand)
+        {
+            Vector2 aim = ReadControllerAimVector();
+            if (aim.LengthSquared() > 0.0004f)
+            {
+                _usedDirectionalNav = true;
+                float nx = aimHand.X + aim.X * ControllerAimSpeedPxPerSec * dt;
+                float ny = aimHand.Y + aim.Y * ControllerAimSpeedPxPerSec * dt;
+                float dx = nx - BronzeCauldronMinigame.Center;
+                float dy = ny - BronzeCauldronMinigame.Center;
+                float dist = MathF.Sqrt(dx * dx + dy * dy);
+                if (dist > ControllerAimMaxRadius && dist > 0.001f)
+                {
+                    float scale = ControllerAimMaxRadius / dist;
+                    nx = BronzeCauldronMinigame.Center + dx * scale;
+                    ny = BronzeCauldronMinigame.Center + dy * scale;
+                }
+                _minigame.UpdateLocalHandPosition(nx, ny);
+            }
+        }
 
         _handSyncTimer += dt;
         _handHeartbeatTimer += dt;
@@ -582,11 +636,51 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     {
         if (!Visible || _minigame == null)
             return;
-        if (ev is InputEventKey key && key.Pressed && !key.Echo &&
-            (key.Keycode == Key.Space || key.Keycode == Key.Enter) &&
-            _minigame.IsComplete)
+
+        if (ev is InputEventJoypadButton { Pressed: true } ||
+            ev is InputEventJoypadMotion { AxisValue: > 0.25f or < -0.25f })
         {
+            _usedDirectionalNav = true;
+        }
+
+        if (ThingsMinigameUiTheme.IsAcceptPressed(ev) || ThingsMinigameUiTheme.IsKeyboardConfirmKey(ev))
+        {
+            if (_acceptDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_minigame.IsComplete)
+            {
+                _minigame.ConfirmUiExit();
+            }
+            else if (_minigame.Phase == CauldronPhase.Scramble)
+            {
+                TriggerLocalGrab();
+            }
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (_minigame.IsComplete &&
+            (ThingsMinigameUiTheme.IsCancelPressed(ev) || ThingsMinigameUiTheme.IsStartPressed(ev)))
+        {
+            if (_cancelDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
             _minigame.ConfirmUiExit();
+            GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (!_minigame.IsComplete &&
+            (ThingsMinigameUiTheme.TryGetDirectionalStep(ev, out _, out _) ||
+             (ev is InputEventKey dirKey && dirKey.Pressed &&
+              dirKey.Keycode is Key.Left or Key.Right or Key.Up or Key.Down)))
+        {
+            _usedDirectionalNav = true;
             GetViewport().SetInputAsHandled();
         }
     }
@@ -642,6 +736,8 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     private void ResetInteractionState()
     {
         ClearMobileAimState();
+        _acceptDeduper.Reset();
+        _cancelDeduper.Reset();
         if (_finishButton != null && GodotObject.IsInstanceValid(_finishButton))
             _finishButton.ResetInteractionState();
     }
@@ -808,6 +904,9 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         stageInput.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         stageInput.GuiInput += ev =>
         {
+            if (ev is InputEventMouseMotion or InputEventMouseButton)
+                _usedDirectionalNav = false;
+
             if (ThingsModConfig.IsMobileModeEnabled)
             {
                 if (_minigame.IsComplete)
@@ -1177,6 +1276,12 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
         _finishButton.Disabled = !_minigame.IsComplete;
         _finishButton.Active = _minigame.IsComplete;
+        if (_minigame.IsComplete && Visible && IsInsideTree() &&
+            (_usedDirectionalNav || ThingsMinigameUiTheme.IsDirectionalNavigationActive()) &&
+            !_finishButton.HasFocus())
+        {
+            _finishButton.GrabFocus();
+        }
         if (ThingsModConfig.IsMobileModeEnabled)
             ApplyMobileModeUi();
         if (Visible)

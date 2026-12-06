@@ -14,8 +14,8 @@ render_mode unshaded, blend_mix;
 //       and fine gossamer spray wisps gently fading to zero at all edges — zero hard shoreline
 //       contour or cartoon border ring.
 
-uniform float time_sec = -1.0;
-uniform float travel_offset = 0.0;
+uniform highp float time_sec = -1.0;
+uniform highp float travel_offset = 0.0;
 uniform float tide_flow_time = 0.0;
 uniform float tide_flood_level : hint_range(0.0, 1.0) = 0.0;
 uniform float tide_recede : hint_range(0.0, 1.0) = 0.0;
@@ -26,25 +26,31 @@ uniform float frost_chill_mix : hint_range(0.0, 1.0) = 0.0;
 uniform float eclipse_mix : hint_range(0.0, 1.0) = 0.0;
 uniform float horizon_y = 0.472;
 
-float hash21(vec2 p) {
-	p = fract(p * vec2(127.1, 311.7));
-	p += dot(p, p + 34.53);
-	return fract(p.x * p.y);
+const float NOISE_PERIOD = 256.0;
+
+float hash21(highp vec2 p) {
+	highp vec2 w = mod(p, NOISE_PERIOD);
+	highp vec3 p3 = fract(vec3(w.xyx) * vec3(0.1031, 0.1030, 0.0973));
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
 }
 
-vec2 hash22(vec2 p) {
-	vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+vec2 hash22(highp vec2 p) {
+	highp vec2 w = mod(p, NOISE_PERIOD);
+	highp vec3 p3 = fract(vec3(w.xyx) * vec3(0.1031, 0.1030, 0.0973));
 	p3 += dot(p3, p3.yzx + 33.33);
 	return fract((p3.xx + p3.yz) * p3.zy);
 }
 
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
+float vnoise(highp vec2 p) {
+	highp vec2 i = floor(p);
+	vec2 f = vec2(p - i);
+	highp vec2 i0 = mod(i, NOISE_PERIOD);
+	highp vec2 i1 = mod(i0 + 1.0, NOISE_PERIOD);
+	vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
 	return mix(
-		mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-		mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
+		mix(hash21(i0), hash21(vec2(i1.x, i0.y)), u.x),
+		mix(hash21(vec2(i0.x, i1.y)), hash21(i1), u.x),
 		u.y);
 }
 
@@ -146,16 +152,16 @@ void fragment() {
 		float warp_a = (fbm2(vec2(wind_x1 * 0.65, UV.y * 7.0 - ft * 0.55)) - 0.5) * 0.85;
 		float cloud_far = fbm3(vec2(wind_x1 + warp_a, UV.y * 10.5 - ft * 0.72 + 1.4));
 		float crest_far = reach_base * (0.68 + 0.32 * center_lift) * (0.68 + 0.64 * cloud_far);
-		float env_far = smoothstep(crest_far + 0.075, crest_far * 0.12, h_above)
-			* smoothstep(horizon_y + 0.022, horizon_y - 0.012, UV.y);
+		float env_far = (1.0 - smoothstep(crest_far * 0.12, crest_far + 0.075, h_above))
+			* (1.0 - smoothstep(horizon_y - 0.012, horizon_y + 0.022, UV.y));
 		float mist_far = env_far * smoothstep(0.24, 0.78, cloud_far) * 0.56;
 
 		// Soft billowing painterly mist layer 2 (buoyant translucent surge plumes + fine wind-torn spray wisps)
 		float warp_b = (fbm2(vec2(wind_x2 * 0.55 + 3.1, UV.y * 11.0 - ft * 0.95)) - 0.5) * 1.05;
 		float cloud_near = fbm3(vec2(wind_x2 + warp_b, UV.y * 16.0 - ft * 1.18 + 4.7));
 		float plume_reach = reach_base * (0.52 + 0.48 * center_lift) * (0.62 + 0.72 * cloud_near);
-		float env_near = smoothstep(plume_reach + 0.055, plume_reach * 0.06, h_above)
-			* smoothstep(horizon_y + 0.020, horizon_y - 0.008, UV.y);
+		float env_near = (1.0 - smoothstep(plume_reach * 0.06, plume_reach + 0.055, h_above))
+			* (1.0 - smoothstep(horizon_y - 0.008, horizon_y + 0.020, UV.y));
 		float mist_near = env_near * smoothstep(0.32, 0.82, cloud_near) * (0.48 + 0.22 * hit);
 
 		// Delicate fine wind-blown spray filaments skimming just above the agitated horizon
@@ -164,7 +170,7 @@ void fragment() {
 
 		// Soft horizon base hug so mist merges seamlessly with the surging optical sea below
 		float horizon_hug = exp(-h_above * 26.0) * (0.28 + 0.24 * cloud_far);
-		float side_soft = smoothstep(0.02, 0.16, UV.x) * smoothstep(0.98, 0.84, UV.x);
+		float side_soft = smoothstep(0.02, 0.16, UV.x) * (1.0 - smoothstep(0.84, 0.98, UV.x));
 
 		float density = clamp((mist_far + mist_near * 0.82 + spray_band * 0.65 + horizon_hug) * surge_env * side_soft, 0.0, 1.0);
 		if (density < 0.004) {
@@ -173,7 +179,7 @@ void fragment() {
 
 		// Center Moonpath / Eclipse Corona backlit scattering through the mist plumes
 		float cx_back = (UV.x - 0.50) / 0.25;
-		float backlit = exp(-(cx_back * cx_back)) * smoothstep(0.24, 0.02, h_above);
+		float backlit = exp(-(cx_back * cx_back)) * (1.0 - smoothstep(0.02, 0.24, h_above));
 		float top_luma = smoothstep(0.01, 0.13, h_above) * (0.42 + 0.58 * cloud_near);
 
 		vec3 col = mix(mist_deep, mist_mid, smoothstep(0.18, 0.72, cloud_far * 0.55 + cloud_near * 0.45));
@@ -195,7 +201,7 @@ void fragment() {
 			discard;
 		}
 
-		float side_fade = smoothstep(0.05, 0.24, UV.x) * smoothstep(0.95, 0.76, UV.x);
+		float side_fade = smoothstep(0.05, 0.24, UV.x) * (1.0 - smoothstep(0.76, 0.95, UV.x));
 		float x_s = UV.x + travel_offset * 0.18;
 
 		// Smooth gently-undulating reach extent (broad silky feather — ZERO hard scalloped cartoon edge!)
@@ -204,7 +210,7 @@ void fragment() {
 			+ (warp_n - 0.5) * 0.095 * vis_env;
 
 		float back_fade = smoothstep(horizon_y - 0.004, horizon_y + 0.110, UV.y);
-		float front_feather = smoothstep(front_y + 0.115, front_y - 0.115, UV.y);
+		float front_feather = (1.0 - smoothstep(front_y - 0.115, front_y + 0.115, UV.y));
 		float bottom_fade = 1.0 - smoothstep(0.80, 0.97, UV.y);
 		float sheet_env = front_feather * back_fade * bottom_fade * side_fade;
 		if (sheet_env < 0.004) {
@@ -233,7 +239,7 @@ void fragment() {
 		float caustics = 0.0;
 		if (ripple_w > 0.01) {
 			vec2 vor = voronoi_cells(vec2(x_s * px_scale, flow_y * 0.85) + turb, ft * 2.1 + t * 0.35);
-			float caustic_web = pow(max(smoothstep(0.20, 0.015, vor.y), 0.0001), 1.65);
+			float caustic_web = pow(max((1.0 - smoothstep(0.015, 0.20, vor.y)), 0.0001), 1.65);
 			caustics = caustic_web * ripple_w * (0.32 + 0.88 * center_fan);
 		}
 

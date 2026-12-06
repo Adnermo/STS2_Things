@@ -11,9 +11,28 @@ public partial class NSilkUnbindVfx : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         ProcessMode = ProcessModeEnum.Always;
-        var effect = PreloadManager.Cache.GetScene(NSilkCardOverlay.EffectScenePath).Instantiate<Control>();
+        PackedScene? scene = PreloadManager.Cache.GetScene(NSilkCardOverlay.EffectScenePath);
+        if (scene == null || !GodotObject.IsInstanceValid(scene))
+        {
+            scene = ResourceLoader.Exists(NSilkCardOverlay.EffectScenePath)
+                ? ResourceLoader.Load<PackedScene>(NSilkCardOverlay.EffectScenePath)
+                : null;
+        }
+        if (scene == null || !GodotObject.IsInstanceValid(scene))
+        {
+            QueueFree();
+            return;
+        }
+        Node? instantiated = scene.Instantiate();
+        if (instantiated is not Control effect)
+        {
+            if (instantiated != null && GodotObject.IsInstanceValid(instantiated))
+                instantiated.QueueFree();
+            QueueFree();
+            return;
+        }
         AddChild(effect);
-        effect.GetNode<AnimationPlayer>("AnimationPlayer").Play("release");
+        effect.GetNodeOrNull<AnimationPlayer>("AnimationPlayer")?.Play("release");
     }
     public override void _Process(double delta)
     {

@@ -516,9 +516,15 @@ public sealed class ForestPlinkoMinigame
             return;
 
         if (ThingsEventMinigameSync.IsRunActive)
+        {
+            if (!IsComplete)
+                FinishEarly();
             _completion.TrySetResult(BuildOutcome());
+        }
         else
+        {
             _completion.TrySetCanceled();
+        }
     }
 
     public ThingsForestPlinkoOutcome BuildOutcome() => new(

@@ -22,15 +22,15 @@ namespace STS2_Things.Powers;
 
 /// <summary>
 /// Moon-lit dark hemisphere stance on 双面星盘卫 (Twin-Faced Astrolabe): 【静月面 / Moon-Lit Side】.
-/// - Whenever any player plays a Skill card, the Astrolabe gains 4 (A7: 5) Block.
+/// - Whenever any player plays a Skill card, the Astrolabe gains 3 (A8: 4) Block.
 /// - Tracks unblocked HP damage received this turn (scales natively in multiplayer via <see cref="ShouldScaleInMultiplayer"/>).
 ///   Reaching <see cref="PowerModel.Amount"/> force-flips the planetoid back to 【烈日面】 (<see cref="ThingsAstrolabeSunFacePower"/>),
 ///   interrupting its heavy Moon intent!
 /// </summary>
 public sealed class ThingsAstrolabeMoonFacePower : ThingsPowerModel
 {
-    public const int BaseSkillBlock = 4;
-    public const int ToughSkillBlock = 5;
+    public const int BaseSkillBlock = 3;
+    public const int ToughSkillBlock = 4;
 
     private static readonly Color LockedAmountLabelColor = new("8C96A8");
 
@@ -114,7 +114,9 @@ public sealed class ThingsAstrolabeMoonFacePower : ThingsPowerModel
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (!Owner.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Owner.IsAlive || CombatManager.Instance.IsOverOrEnding ||
+            CombatState?.CurrentSide != CombatSide.Player ||
+            STS2_Things.Compatibility.ExternalCombatSimulationGuard.IsActive(Owner))
             return;
 
         if (cardPlay.PlayIndex != 0 || cardPlay.Card.Type != CardType.Skill)

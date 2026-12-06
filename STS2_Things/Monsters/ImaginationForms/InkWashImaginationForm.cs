@@ -58,24 +58,23 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.InkWash;
 
     public static int InkCalligraphyDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 32, 28) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 24, 21) + (IsDread() ? 2 : 0);
 
     public static int InkCalligraphyBlankCount => 2;
 
     public static int CloudBlankBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 30, 26) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 30, 26) + (IsDread() ? 4 : 0);
 
-    public static int CloudBlankStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 2);
+    public static int CloudBlankStrength => 1;
 
     public static int CloudBlankBlankCount => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     public static int WaterfallInkDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 39, 34) + (IsDread() ? 4 : 0);
+        AscensionLevel.DeadlyEnemies, 29, 25) + (IsDread() ? 3 : 0);
 
     public static int WaterfallInkBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
@@ -147,6 +146,7 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
                 NStarryBeastVfx.PlaySonicWaveVfx(bossNode, firstTargetNode, styleMode: 3, beat: 1, isFinaleCannon: false);
                 bossNode?.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)
                     ?.TriggerPulse(1.28f);
+                await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
             })
             .WithHitFx("vfx/vfx_attack_slash")
             .Execute(null);
@@ -174,6 +174,7 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
         {
             bossNode?.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)
                 ?.TriggerPulse(1.35f);
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f);
             scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
 
             await CreatureCmd.GainBlock(boss.Creature, CloudBlankBlock, ValueProp.Move, null);
@@ -231,6 +232,7 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
             NInkWashBeastTheatreProps.PlaySumiTorrentVfx(bossNode, firstTargetNode);
             await DamageCmd.Attack(WaterfallInkDamage)
                 .FromMonster(boss)

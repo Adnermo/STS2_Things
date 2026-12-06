@@ -36,11 +36,11 @@ namespace STS2_Things.Monsters;
 /// - Destroying the last <see cref="ThingsStillLifeFrame"/> permanently strips Canvas Retreat, immediately
 ///   wrenches a hidden Portrait out of its painting, strips <see cref="IntangiblePower"/>, and applies 1 Vulnerable!
 /// - Move cycle:
-///   - T1 <c>PALETTE_CLEAVE</c> (调色刀横劈): 15 (A9+: 17) dmg + 1 Weak
-///   - T2 <c>PIGMENT_DRIP</c> (流彩双斩): 7x2 (A9+: 8x2) dmg + 8 (A7+: 10) Block
-///   - T3 (Still-Life alive) <c>CANVAS_WITHDRAW</c> (敛影入画): 10 (A9+: 12) dmg + retreat into canvas (Intangible 2 -> 1 across next Player Turn)
-///   - T3 (Still-Life dead)  <c>UNBOUND_FRENZY</c> (脱框狂挥): 10x2 (A9+: 11x2) dmg + 2 Strength
-///   - Whenever inside frame: <c>FRAME_BREACH</c> (破框挥刀): 22 (A9+: 25) dmg, bursts out &amp; immediately strips Intangible
+///   - T1 <c>PALETTE_CLEAVE</c> (调色刀横劈): 13 (A9+: 15) dmg + 1 Weak
+///   - T2 <c>PIGMENT_DRIP</c> (流彩双斩): 6x2 (A9+: 7x2) dmg + 7 (A8+: 9) Block
+///   - T3 (Still-Life alive) <c>CANVAS_WITHDRAW</c> (敛影入画): 9 (A9+: 11) dmg + retreat into canvas (Intangible 2 -> 1 across next Player Turn)
+///   - T3 (Still-Life dead)  <c>UNBOUND_FRENZY</c> (脱框狂挥): 9x2 (A9+: 10x2) dmg + 2 Strength
+///   - Whenever inside frame: <c>FRAME_BREACH</c> (破框挥刀): 19 (A9+: 22) dmg, bursts out &amp; immediately strips Intangible
 /// </summary>
 public sealed class ThingsUnframedPortrait : ThingsSpineMonster
 {
@@ -101,30 +101,30 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
     public bool IsInsideFrame => _isInsideFrame;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 212, 195);
+        AscensionLevel.ToughEnemies, 170, 156);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 222, 205);
+        AscensionLevel.ToughEnemies, 178, 164);
 
     public override float HpBarSizeReduction => 36f;
 
     public int PaletteCleaveDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 17, 15);
+        AscensionLevel.DeadlyEnemies, 15, 13);
 
     public int PigmentDripDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7);
+        AscensionLevel.DeadlyEnemies, 7, 6);
 
     public int PigmentDripBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 10, 8);
+        AscensionLevel.ToughEnemies, 9, 7);
 
     public int CanvasWithdrawDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 12, 10);
+        AscensionLevel.DeadlyEnemies, 11, 9);
 
     public int UnboundFrenzyDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 10);
+        AscensionLevel.DeadlyEnemies, 10, 9);
 
     public int FrameBreachDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 25, 22);
+        AscensionLevel.DeadlyEnemies, 22, 19);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
@@ -243,8 +243,9 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
 
     public bool HasLivingStillLifePartner()
     {
-        return CombatState?.Enemies.Any(e =>
-            e != Creature &&
+        var self = TryGetCreature();
+        return self?.CombatState?.Enemies.Any(e =>
+            e != self &&
             e.IsAlive &&
             e.Monster is ThingsStillLifeFrame) == true;
     }
@@ -277,9 +278,16 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
 
         if (_frameBreachState != null)
         {
-            SetMoveImmediate(_frameBreachState, forceTransition: true);
-            if (TestMode.IsOff && CombatState?.IsLiveCombat() == true)
-                RefreshMonsterIntentsUi(Creature);
+            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
+            {
+                NextMove.FollowUpState = _frameBreachState;
+            }
+            else
+            {
+                SetMoveImmediate(_frameBreachState, forceTransition: true);
+                if (TestMode.IsOff && CombatState?.IsLiveCombat() == true)
+                    RefreshMonsterIntentsUi(Creature);
+            }
         }
 
         Creature.GetPower<ThingsCanvasRetreatPower>()?.RefreshDisplay();
@@ -346,18 +354,31 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
             if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
                 return;
 
-            await PowerCmd.Apply<VulnerablePower>(
+            bool hadVulnerable = Creature.HasPower<VulnerablePower>();
+            bool duringEnemyTurn = CombatState?.CurrentSide == CombatSide.Enemy;
+            VulnerablePower? selfVuln = await PowerCmd.Apply<VulnerablePower>(
                 choiceContext,
                 Creature,
                 StillLifeShatterVulnerableStacks,
                 Creature,
                 null);
+            if (duringEnemyTurn && !hadVulnerable && selfVuln != null)
+            {
+                selfVuln.SkipNextDurationTick = true;
+            }
 
             if (_paletteCleaveState != null && NextMove?.Id == FrameBreachMoveId)
             {
                 SetMoveImmediate(_paletteCleaveState, forceTransition: true);
                 if (TestMode.IsOff && CombatState?.IsLiveCombat() == true)
                     RefreshMonsterIntentsUi(Creature);
+            }
+            else if (_paletteCleaveState != null &&
+                     NextMove != null &&
+                     (Creature.IsStunned || NextMove.Id == stunnedMoveId) &&
+                     NextMove.FollowUpState == _frameBreachState)
+            {
+                NextMove.FollowUpState = _paletteCleaveState;
             }
 
             await FinishMotion("emerge_stagger", EmergeStaggerDuration);

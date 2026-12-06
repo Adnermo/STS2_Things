@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using Godot;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Context;
@@ -19,10 +18,12 @@ public partial class NSpongeWaterJet : Node2D
     private const int ExtendedMediumRibbonSegments = 18;
     private const int ExtendedLargeRibbonSegments = 14;
     private const int MaxExtendedJets = 12;
+    private const float FallbackScanIntervalSec = 0.25f;
     private MegaSprite? _spine;
     private NCreature? _owner;
     private readonly List<Vector2> _targets = [];
     private readonly List<(Vector2 Pos, bool IsLocal)> _candidateTargets = [];
+    private readonly List<NCreature> _cachedFallbackCreatures = [];
     private readonly Vector2[] _ribbonPolygon = new Vector2[(RibbonSegments + 1) * 2];
     private readonly Vector2[] _ribbonCell = new Vector2[4];
     private readonly Color[] _ribbonColors = new Color[1];
@@ -31,6 +32,8 @@ public partial class NSpongeWaterJet : Node2D
     private float _time = -1;
     private float _pixel = 1;
     private bool _wasActive;
+    private bool _searchedForTargets;
+    private float _fallbackScanCooldown;
     private const float LaunchTime = ThingsWaterSponge.SprayContact - .14f;
     private const float FinishTime = 1.23f;
     private Vector2 Mouth => new(-9 * _pixel, 0);
@@ -63,9 +66,22 @@ public partial class NSpongeWaterJet : Node2D
                 // Standalone native render fixtures have real NCreature siblings but
                 // no singleton combat room. Keep their projection identical to play.
                 if (_candidateTargets.Count == 0 && _owner.GetParent() is { } parent)
-                    foreach (var node in parent.FindChildren("*", "", true, false).OfType<NCreature>())
-                        if (node.Entity is { IsPlayer: true, IsAlive: true })
+                {
+                    _fallbackScanCooldown -= (float)delta;
+                    if (!_searchedForTargets || _fallbackScanCooldown <= 0f)
+                    {
+                        _searchedForTargets = true;
+                        _fallbackScanCooldown = FallbackScanIntervalSec;
+                        _cachedFallbackCreatures.Clear();
+                        CollectPlayerCreatures(parent, _cachedFallbackCreatures);
+                    }
+                    for (int i = 0; i < _cachedFallbackCreatures.Count; i++)
+                    {
+                        NCreature node = _cachedFallbackCreatures[i];
+                        if (GodotObject.IsInstanceValid(node) && node.Entity is { IsPlayer: true, IsAlive: true })
                             _candidateTargets.Add((ToLocal(node.VfxSpawnPosition), LocalContext.IsMe(node.Entity)));
+                    }
+                }
             }
             _rawTargetCount = _candidateTargets.Count;
             SelectTargetsForDrawing(_candidateTargets, _targets, MaxExtendedJets);
@@ -75,10 +91,26 @@ public partial class NSpongeWaterJet : Node2D
         {
             _targets.Clear();
             _candidateTargets.Clear();
+            _cachedFallbackCreatures.Clear();
+            _searchedForTargets = false;
+            _fallbackScanCooldown = 0f;
             _rawTargetCount = 0;
             QueueRedraw();
         }
         _wasActive = active;
+    }
+
+    private static void CollectPlayerCreatures(Node root, List<NCreature> destination)
+    {
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            Node child = root.GetChild(i);
+            if (child is NCreature creature && creature.Entity is { IsPlayer: true, IsAlive: true })
+                destination.Add(creature);
+            if (child.GetChildCount() > 0)
+                CollectPlayerCreatures(child, destination);
+        }
     }
 
     public override void _Draw()

@@ -206,14 +206,25 @@ public sealed class ThingsAbyssalInkTentacle : ThingsMonsterModel, IAbyssalSynce
             .WithHitFx("vfx/vfx_attack_slash")
             .Execute(null);
 
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         await WaitForCombatBeatAsync(0.46f);
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         await DamageCmd.Attack(WhipLashDamage)
             .FromMonster(this)
             .WithHitFx("vfx/vfx_attack_slash")
             .Execute(null);
 
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         foreach (Creature target in targets)
         {
+            if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+                break;
             if (target.IsAlive)
             {
                 await PowerCmd.Apply<WeakPower>(new ThrowingPlayerChoiceContext(), target, 1m, Creature, null);

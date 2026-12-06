@@ -93,6 +93,14 @@ public partial class NParallelTurret2D : Node2D
     private const float GearYawRatio = 1.4f;
     private const float LightAzimuthRad = -0.56f; // Warm cathedral sunlight from upper-left-front (-32 deg)
 
+    private static readonly StringName ParamWrapU = new("wrap_u");
+    private static readonly StringName ParamTimeSec = new("time_sec");
+    private static readonly StringName ParamSunOpen = new("sun_open");
+    private static readonly StringName ParamDamageRatio = new("damage_ratio");
+    private static readonly StringName ParamTargetHighlight = new("target_highlight");
+    private static readonly StringName ParamHitFlash = new("hit_flash");
+    private static readonly StringName ParamBarrelHeat = new("barrel_heat");
+
     private static Shader? _sharedTurretShader;
     private static Texture2D? _texBase;
     private static Texture2D? _texCupolaWrap;
@@ -561,7 +569,7 @@ public partial class NParallelTurret2D : Node2D
             Shader = _sharedTurretShader,
             ResourceLocalToScene = true,
         };
-        mat.SetShaderParameter("wrap_u", wrapU ? 1.0f : 0.0f);
+        mat.SetShaderParameter(ParamWrapU, wrapU ? 1.0f : 0.0f);
         _allMats.Add(mat);
         return mat;
     }
@@ -1028,35 +1036,54 @@ public partial class NParallelTurret2D : Node2D
             ShaderMaterial mat = _allMats[i];
             if (!GodotObject.IsInstanceValid(mat))
                 continue;
-            mat.SetShaderParameter("time_sec", _timeSec);
-            mat.SetShaderParameter("sun_open", _sunOpen);
-            mat.SetShaderParameter("damage_ratio", _damageRatio);
-            mat.SetShaderParameter("target_highlight", _targetHighlight);
-            mat.SetShaderParameter("hit_flash", _hitFlash);
+            mat.SetShaderParameter(ParamTimeSec, _timeSec);
+            mat.SetShaderParameter(ParamSunOpen, _sunOpen);
+            mat.SetShaderParameter(ParamDamageRatio, _damageRatio);
+            mat.SetShaderParameter(ParamTargetHighlight, _targetHighlight);
+            mat.SetShaderParameter(ParamHitFlash, _hitFlash);
         }
 
         if (_barrelMat != null && GodotObject.IsInstanceValid(_barrelMat))
-            _barrelMat.SetShaderParameter("barrel_heat", _barrelHeat);
+            _barrelMat.SetShaderParameter(ParamBarrelHeat, _barrelHeat);
     }
 
     private static void LoadSharedResources()
     {
-        _sharedTurretShader ??= LoadIfExists<Shader>(Turret2DShaderPath);
-        _texBase ??= LoadIfExists<Texture2D>(BaseTexPath);
-        _texCupolaWrap ??= LoadIfExists<Texture2D>(CupolaWrapTexPath);
-        _texDomeCap ??= LoadIfExists<Texture2D>(DomeCapTexPath);
-        _texGear ??= LoadIfExists<Texture2D>(GearTexPath);
-        _texDrum ??= LoadIfExists<Texture2D>(DrumTexPath);
-        _texLampSide ??= LoadIfExists<Texture2D>(LampSideTexPath);
-        _texLampFront ??= LoadIfExists<Texture2D>(LampFrontTexPath);
-        _texBarrel ??= LoadIfExists<Texture2D>(BarrelTexPath);
-        _texMuzzleFront ??= LoadIfExists<Texture2D>(MuzzleFrontTexPath);
-        _texLight ??= LoadIfExists<Texture2D>("res://images/vfx/light.png");
-        _texDot ??= LoadIfExists<Texture2D>("res://images/vfx/dot.png");
+        EnsureValidResource(ref _sharedTurretShader, Turret2DShaderPath);
+        EnsureValidResource(ref _texBase, BaseTexPath);
+        EnsureValidResource(ref _texCupolaWrap, CupolaWrapTexPath);
+        EnsureValidResource(ref _texDomeCap, DomeCapTexPath);
+        EnsureValidResource(ref _texGear, GearTexPath);
+        EnsureValidResource(ref _texDrum, DrumTexPath);
+        EnsureValidResource(ref _texLampSide, LampSideTexPath);
+        EnsureValidResource(ref _texLampFront, LampFrontTexPath);
+        EnsureValidResource(ref _texBarrel, BarrelTexPath);
+        EnsureValidResource(ref _texMuzzleFront, MuzzleFrontTexPath);
+        EnsureValidResource(ref _texLight, "res://images/vfx/light.png");
+        EnsureValidResource(ref _texDot, "res://images/vfx/dot.png");
     }
 
-    private static T? LoadIfExists<T>(string path) where T : Resource =>
-        ResourceLoader.Exists(path) ? ResourceLoader.Load<T>(path) : null;
+    private static T? EnsureValidResource<T>(ref T? field, string path) where T : Resource
+    {
+        if (field != null && GodotObject.IsInstanceValid(field))
+            return field;
+
+        field = LoadIfExists<T>(path);
+        return field;
+    }
+
+    private static T? LoadIfExists<T>(string path) where T : Resource
+    {
+        if (string.IsNullOrWhiteSpace(path) || !ResourceLoader.Exists(path))
+            return null;
+
+        T? loaded = ResourceLoader.Load<T>(path, cacheMode: ResourceLoader.CacheMode.Reuse);
+        if (loaded != null && GodotObject.IsInstanceValid(loaded))
+            return loaded;
+
+        loaded = ResourceLoader.Load<T>(path, cacheMode: ResourceLoader.CacheMode.Ignore);
+        return loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
+    }
 
     private static float WrapRad(float rad)
     {

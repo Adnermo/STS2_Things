@@ -16,7 +16,11 @@ public sealed class ThingsCaveMawAppetitePower : ThingsPowerModel
     public override PowerStackType StackType => PowerStackType.None;
     public void ShowMeal() => Flash();
     protected override IEnumerable<DynamicVar> CanonicalVars =>
-        [new IntVar("BlockPerCard", ThingsCaveMaw.BaseBlockPerCard), new IntVar("StrengthCap", ThingsCaveMaw.BaseStrengthPerMeal)];
+    [
+        new IntVar("BlockPerCard", ThingsCaveMaw.BaseBlockPerCard),
+        new IntVar("BlockCardCap", ThingsCaveMaw.BaseDebrisCount),
+        new IntVar("StrengthCap", ThingsCaveMaw.BaseStrengthPerMeal),
+    ];
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.FromKeyword(CardKeyword.Exhaust),
          HoverTipFactory.Static(StaticHoverTip.Block),
@@ -27,6 +31,7 @@ public sealed class ThingsCaveMawAppetitePower : ThingsPowerModel
         if (IsMutable)
         {
             DynamicVars["BlockPerCard"].BaseValue = ThingsCaveMaw.BlockPerCard;
+            DynamicVars["BlockCardCap"].BaseValue = ThingsCaveMaw.DebrisCount;
             DynamicVars["StrengthCap"].BaseValue = ThingsCaveMaw.StrengthPerMeal;
         }
         return Task.CompletedTask;

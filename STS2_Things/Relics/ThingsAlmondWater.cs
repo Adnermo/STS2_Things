@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
@@ -33,22 +34,28 @@ public sealed class ThingsAlmondWater : ThingsRelicModel
     public override async Task AfterSideTurnStart(CombatSide side, IReadOnlyList<Creature> participants,
         ICombatState combatState)
     {
-        if (side == Owner.Creature.Side && combatState.RoundNumber == 1)
+        if (side != CombatSide.Player
+            || !participants.Contains(Owner.Creature)
+            || Owner.PlayerCombatState?.TurnNumber != 1
+            || !Owner.Creature.IsAlive
+            || CombatManager.Instance.IsOverOrEnding)
         {
-            Flash();
-            int regenAmount = combatState.Encounter?.RoomType switch
-            {
-                RoomType.Boss => (int)DynamicVars["BossRegen"].BaseValue,
-                RoomType.Elite => (int)DynamicVars["EliteRegen"].BaseValue,
-                _ => (int)DynamicVars["NormalRegen"].BaseValue
-            };
-            await PowerCmd.Apply<RegenPower>(
-                new ThrowingPlayerChoiceContext(),
-                Owner.Creature,
-                regenAmount,
-                Owner.Creature,
-                null
-            );
+            return;
         }
+
+        Flash();
+        int regenAmount = combatState.Encounter?.RoomType switch
+        {
+            RoomType.Boss => (int)DynamicVars["BossRegen"].BaseValue,
+            RoomType.Elite => (int)DynamicVars["EliteRegen"].BaseValue,
+            _ => (int)DynamicVars["NormalRegen"].BaseValue
+        };
+        await PowerCmd.Apply<RegenPower>(
+            new ThrowingPlayerChoiceContext(),
+            Owner.Creature,
+            regenAmount,
+            Owner.Creature,
+            null
+        );
     }
 }

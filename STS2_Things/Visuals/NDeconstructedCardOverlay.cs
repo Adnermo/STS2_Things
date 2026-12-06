@@ -59,9 +59,13 @@ public partial class NDeconstructedCardOverlay : Control
     private float? _deterministicSnapTime;
     private bool _hasCostBadge = true;
     private string _cachedCostText = "1";
+    private NCard? _boundCard;
     private CanvasItem? _boundDescLabel;
     private CanvasItem? _boundPortrait;
     private CanvasItem? _boundAncientPortrait;
+
+    internal bool IsHidingDescription => Visible && _fragmentKind == DeconstructedFragmentKind.Portrait;
+    internal bool IsHidingPortrait => Visible && _fragmentKind != DeconstructedFragmentKind.Portrait;
 
     public override void _Ready()
     {
@@ -103,9 +107,90 @@ public partial class NDeconstructedCardOverlay : Control
         ApplyCubismPose(0f, snapElapsed: 0f);
     }
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        if (!Visible)
+            return;
+
+        if (_fragmentKind == DeconstructedFragmentKind.Portrait)
+        {
+            if (_boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
+                _boundDescLabel.Modulate = new Color(1f, 1f, 1f, 0f);
+        }
+        else
+        {
+            if (_boundPortrait != null && GodotObject.IsInstanceValid(_boundPortrait))
+                _boundPortrait.Modulate = new Color(1f, 1f, 1f, 0f);
+            if (_boundAncientPortrait != null && GodotObject.IsInstanceValid(_boundAncientPortrait))
+                _boundAncientPortrait.Modulate = new Color(1f, 1f, 1f, 0f);
+        }
+    }
+
     public override void _ExitTree()
     {
-        RestoreBoundCardVisuals();
+        NDeconstructedCardOverlay overlay = this;
+        NCard? cardNode = _boundCard;
+        CanvasItem? boundDescLabel = _boundDescLabel;
+        CanvasItem? boundPortrait = _boundPortrait;
+        CanvasItem? boundAncientPortrait = _boundAncientPortrait;
+        if (boundDescLabel == null && boundPortrait == null && boundAncientPortrait == null)
+            return;
+
+        Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(overlay) && overlay.IsInsideTree())
+                return;
+
+            if (boundDescLabel != null && GodotObject.IsInstanceValid(boundDescLabel) &&
+                !NCollagedCardOverlay.HasOtherOverlayHidingDescription(cardNode, overlay))
+            {
+                boundDescLabel.Modulate = Colors.White;
+            }
+
+            if (!HasOtherOverlayHidingPortrait(cardNode, overlay))
+            {
+                if (boundPortrait != null && GodotObject.IsInstanceValid(boundPortrait))
+                    boundPortrait.Modulate = Colors.White;
+                if (boundAncientPortrait != null && GodotObject.IsInstanceValid(boundAncientPortrait))
+                    boundAncientPortrait.Modulate = Colors.White;
+            }
+
+            if (GodotObject.IsInstanceValid(overlay))
+            {
+                if (ReferenceEquals(overlay._boundDescLabel, boundDescLabel))
+                    overlay._boundDescLabel = null;
+                if (ReferenceEquals(overlay._boundPortrait, boundPortrait))
+                    overlay._boundPortrait = null;
+                if (ReferenceEquals(overlay._boundAncientPortrait, boundAncientPortrait))
+                    overlay._boundAncientPortrait = null;
+                if (ReferenceEquals(overlay._boundCard, cardNode))
+                    overlay._boundCard = null;
+            }
+        }).CallDeferred();
+    }
+
+    private static bool HasOtherOverlayHidingPortrait(NCard? cardNode, Node excludingOverlay)
+    {
+        if (cardNode == null || !GodotObject.IsInstanceValid(cardNode) || !cardNode.IsInsideTree())
+            return false;
+
+        Node? overlayContainer = cardNode.OverlayContainer;
+        if (overlayContainer == null || !GodotObject.IsInstanceValid(overlayContainer))
+            return false;
+
+        int childCount = overlayContainer.GetChildCount();
+        for (int i = 0; i < childCount; i++)
+        {
+            Node child = overlayContainer.GetChild(i);
+            if (ReferenceEquals(child, excludingOverlay) || !GodotObject.IsInstanceValid(child) || !child.IsInsideTree())
+                continue;
+
+            if (child is NDeconstructedCardOverlay deconstructed && deconstructed.IsHidingPortrait)
+                return true;
+        }
+
+        return false;
     }
 
     public void RestoreBoundCardVisuals()
@@ -117,6 +202,7 @@ public partial class NDeconstructedCardOverlay : Control
         if (_boundAncientPortrait != null && GodotObject.IsInstanceValid(_boundAncientPortrait))
             _boundAncientPortrait.Modulate = Colors.White;
 
+        _boundCard = null;
         _boundDescLabel = null;
         _boundPortrait = null;
         _boundAncientPortrait = null;
@@ -124,6 +210,9 @@ public partial class NDeconstructedCardOverlay : Control
 
     public override void _Process(double delta)
     {
+        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+            return;
+
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
         {
@@ -154,6 +243,7 @@ public partial class NDeconstructedCardOverlay : Control
         MegaLabel? nativeEnergyLabel)
     {
         _fragmentKind = deconstructed.FragmentKind;
+        _boundCard = cardNode;
         _boundDescLabel = nativeDescLabel;
         _boundPortrait = nativePortrait;
         _boundAncientPortrait = nativeAncientPortrait;

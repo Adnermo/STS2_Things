@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Combat;
@@ -10,6 +11,8 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.TestSupport;
+using STS2_Things.Audio;
+using STS2_Things.Config;
 using STS2_Things.Encounters;
 using STS2_Things.Features.JourneyProps;
 
@@ -62,11 +65,20 @@ public partial class NSunAndMoonBossBackground : Node2D
     private const float FullRisenSunY = 0.152f;
     private const float BaseSunRadiusY = 0.174f;
 
-    // Phase 3 Solar Eclipse (“曀”) convergence & totality geometry
+    // Phase 3 Solar Eclipse (“明” / Solunar) convergence & totality geometry
     private const float WarningSunDipY = 0.164f;
     private const float EclipseCenterY = 0.186f;
     private const float EclipseSunRadiusY = 0.166f;
     private const float EclipseMoonRadiusY = 0.1635f;
+
+    private const string SeaBackdropShaderPath = "res://shaders/backgrounds/sun_and_moon_sea_backdrop.gdshader";
+    private const string SeaBackdropLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_sea_backdrop_lowperf.gdshader";
+    private const string CelestialOrbShaderPath = "res://shaders/backgrounds/sun_and_moon_celestial_orb.gdshader";
+    private const string CelestialOrbLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_celestial_orb_lowperf.gdshader";
+    private const string TidalWaveShaderPath = "res://shaders/backgrounds/sun_and_moon_tidal_wave.gdshader";
+    private const string TidalWaveLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_tidal_wave_lowperf.gdshader";
+    private const float ParticleLowPerfRatio = 0.45f;
+    private const int ParticleMinAmount = 6;
 
     // Pre-cached StringName shader parameter keys (eliminates ~6,000 temporary native StringName allocations/sec at 60 FPS)
     private static readonly StringName ParamTimeSec = "time_sec";
@@ -119,6 +131,12 @@ public partial class NSunAndMoonBossBackground : Node2D
         private readonly Dictionary<StringName, float> _floats = new(36);
         private readonly Dictionary<StringName, Vector2> _vec2s = new(4);
 
+        public void Clear()
+        {
+            _floats.Clear();
+            _vec2s.Clear();
+        }
+
         public void SetFloat(StringName key, float value)
         {
             if (_floats.TryGetValue(key, out float prev) && MathF.Abs(prev - value) <= 1e-5f)
@@ -145,6 +163,7 @@ public partial class NSunAndMoonBossBackground : Node2D
     private const int ForegroundWaveZIndex = -5;
 
     private static NSunAndMoonBossBackground? _activeInstance;
+    private static int _busResetGeneration;
 
     public static NSunAndMoonBossBackground? Current =>
         _activeInstance != null && GodotObject.IsInstanceValid(_activeInstance) && _activeInstance.IsInsideTree()
@@ -244,6 +263,7 @@ public partial class NSunAndMoonBossBackground : Node2D
     private int _lastCreatureCount = -1;
     private int _lastAllyCount = -1;
     private bool _presentationEnded;
+    private bool _perfProfileSubscribed;
 
     private float _elapsedSec;
     private float _travelOffset;
@@ -274,6 +294,8 @@ public partial class NSunAndMoonBossBackground : Node2D
     private int _duckedAudioBusIndex = -1;
     private float _duckedAudioOriginalDb;
     private bool _hasActiveAudioDuck;
+    private int _audioDuckGeneration;
+    private int _audioDuckBusResetGen;
 
     // Phase 1 Moon state
     private CelestialPhase _phase = CelestialPhase.Moon;
@@ -365,10 +387,48 @@ public partial class NSunAndMoonBossBackground : Node2D
     private float _targetEclipseMelt;
     private float _eclipseMeltSpeed = 1.65f;
 
+    // Phase 3 Eclipse 5-beat death finale ("日月解离 · 归序黎明") state
+    private bool _eclipseDeathActive;
+    private float _eclipseDeathElapsed;
+    private float _eclipseDeathDuration = 4.2f;
+    private bool _eclipseDeathSplitFxTriggered;
+    private float? _detEclipseDeathProgress;
+
+    private readonly record struct EclipseDeathFrameState(
+        float MoonRise,
+        float SunRise,
+        Vector2 MoonCenterUv,
+        Vector2 SunCenterUv,
+        float MoonRadiusY,
+        float SunRadiusY,
+        float MoonLuminance,
+        float SunLuminance,
+        float EclipseMix,
+        float EclipseWarning,
+        float DiamondRingPulse,
+        float SyzygyLevel,
+        float EclipseMelt,
+        float DawnProgress,
+        float SunDaylightMix,
+        float StrikePulse,
+        float TrainSpeedScale,
+        float Zoom,
+        float Vignette,
+        float Flash,
+        float Tremor,
+        Color AllyTint,
+        float SconceAlphaScale);
+
     private float _strikePulse;
     private float _hurtFlash;
     private float _moonHurtFlash;
     private float _sunHurtFlash;
+    private Vector2 _moonHurtOffset;
+    private Vector2 _moonHurtVelocity;
+    private Vector2? _detMoonHurtOffset;
+    private float _lastMoonHurtAngle;
+    private bool _hasLastMoonHurtAngle;
+    private uint _moonHurtVisualSeed = 0x51F15EEDu;
     private float _cameraShakeIntensity;
     private Vector2 _lastMoonCenterUv = new(0.50f, FullRisenMoonY);
     private Vector2 _lastSunCenterUv = new(0.50f, FullRisenSunY);
@@ -393,6 +453,10 @@ public partial class NSunAndMoonBossBackground : Node2D
             : (isSun ? _lastSunCenterUv : _lastMoonCenterUv);
         return MapOrbUvToGlobal(uv);
     }
+
+    public Vector2 GetMoonCenterGlobalPosition() => MapOrbUvToGlobal(_lastMoonCenterUv);
+
+    public Vector2 GetSunCenterGlobalPosition() => MapOrbUvToGlobal(_lastSunCenterUv);
 
     public Vector2 GetDiamondRingGlobalPosition()
     {
@@ -458,12 +522,17 @@ public partial class NSunAndMoonBossBackground : Node2D
     public float EclipseWarningMix => _eclipseWarningMix;
     public float SyzygyLevel => _syzygyLevel;
     public float EclipseMeltMix => _eclipseMeltMix;
+    public bool IsEclipseDeathActive => _eclipseDeathActive || _detEclipseDeathProgress.HasValue;
+    public float EclipseDeathProgress => _detEclipseDeathProgress ?? (_eclipseDeathActive ? Mathf.Clamp(_eclipseDeathElapsed / MathF.Max(0.4f, _eclipseDeathDuration), 0f, 1f) : 0f);
+    public Vector2 LastMoonCenterUv => _lastMoonCenterUv;
+    public Vector2 LastSunCenterUv => _lastSunCenterUv;
 
     public float CurrentTravelOffset => _detTravelOffset ?? _travelOffset;
     public float DynamicSpeedScale => _dynamicSpeedScale;
     public Color CurrentAllyAmbientTint => _lastAllyTint.A < 0f ? Colors.White : _lastAllyTint;
     public Vector2 CurrentCarriageMotionLocal => _currentCarriageMotionRig;
     public Vector2 CurrentAllyMotionOffset => _lastAppliedAllyMotionDelta;
+    public Vector2 CurrentMoonHurtOffset => _detMoonHurtOffset ?? _moonHurtOffset;
     public float CinematicZoom => _detZoomScale ?? _cinematicZoom;
     public float CinematicFlashMix => _detFlashMix ?? _cinematicFlashMix;
     public float CinematicVignetteMix => _detVignetteMix ?? _cinematicVignetteMix;
@@ -473,6 +542,11 @@ public partial class NSunAndMoonBossBackground : Node2D
     {
         _activeInstance = this;
         CombatManager.Instance.CombatEnded += OnCombatEnded;
+        if (!_perfProfileSubscribed)
+        {
+            ThingsPerfProfile.Changed += OnPerfProfileChanged;
+            _perfProfileSubscribed = true;
+        }
 
         if (GetParent() is CanvasItem bgRoot)
         {
@@ -543,6 +617,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         _sunRiseProgress = 0.0f;
         _targetSunRise = 0.0f;
 
+        ApplyPerfProfile();
         SyncChamberTransform();
         ApplyFrameUniforms();
         Callable.From(AlignStageAndPlayers).CallDeferred();
@@ -550,6 +625,11 @@ public partial class NSunAndMoonBossBackground : Node2D
 
     public override void _ExitTree()
     {
+        if (_perfProfileSubscribed)
+        {
+            ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+            _perfProfileSubscribed = false;
+        }
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         _presentationEnded = true;
         RestoreAllyAmbientTint();
@@ -559,6 +639,30 @@ public partial class NSunAndMoonBossBackground : Node2D
         _hasSyncedTransform = false;
         if (_activeInstance == this)
             _activeInstance = null;
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+
+        ApplyPerfProfile();
+        if (IsInsideTree() && !_presentationEnded)
+            ApplyFrameUniforms();
+    }
+
+    private void ApplyPerfProfile()
+    {
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_oceanMat, SeaBackdropShaderPath, SeaBackdropLowPerfShaderPath))
+            _oceanCache?.Clear();
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_moonMat, CelestialOrbShaderPath, CelestialOrbLowPerfShaderPath))
+            _moonCache?.Clear();
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_tidalRearMat, TidalWaveShaderPath, TidalWaveLowPerfShaderPath))
+            _tidalRearCache?.Clear();
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_tidalFrontMat, TidalWaveShaderPath, TidalWaveLowPerfShaderPath))
+            _tidalFrontCache?.Clear();
+
+        ThingsPerfProfile.ApplyParticleScaleRecursive(this, ParticleLowPerfRatio, ParticleMinAmount);
     }
 
     public override void _Process(double delta)
@@ -792,6 +896,49 @@ public partial class NSunAndMoonBossBackground : Node2D
         if (_cameraShakeIntensity > 0.001f)
             _cameraShakeIntensity = Mathf.Max(0.0f, _cameraShakeIntensity - dt * 2.8f);
 
+        // Weighty damped-spring orbital recovery after the Moon is knocked off-center by a hit
+        if (_moonHurtOffset.LengthSquared() > 1e-8f || _moonHurtVelocity.LengthSquared() > 1e-7f)
+        {
+            const float stiffness = 78.0f;
+            const float damping = 14.5f; // zeta ≈ 0.82 -> punchy knock, smooth ~0.55s gravitational settle
+            const float maxSubDt = 1.0f / 60.0f;
+            float remaining = dt;
+            while (remaining > 1e-5f)
+            {
+                float step = MathF.Min(remaining, maxSubDt);
+                Vector2 accel = -stiffness * _moonHurtOffset - damping * _moonHurtVelocity;
+                _moonHurtVelocity += accel * step;
+                _moonHurtOffset += _moonHurtVelocity * step;
+                remaining -= step;
+            }
+
+            if (_moonHurtOffset.LengthSquared() <= 1e-8f && _moonHurtVelocity.LengthSquared() <= 1e-7f)
+            {
+                _moonHurtOffset = Vector2.Zero;
+                _moonHurtVelocity = Vector2.Zero;
+            }
+        }
+
+        // Live 5-beat Eclipse death finale choreography ("日月解离 · 归序黎明"): holds serene Beat 5 dawn once p >= 1.0
+        if (_eclipseDeathActive && !_detEclipseDeathProgress.HasValue)
+        {
+            float duration = MathF.Max(0.4f, _eclipseDeathDuration);
+            _eclipseDeathElapsed = MathF.Min(_eclipseDeathElapsed + dt, duration * 2.0f);
+            float deathP = _eclipseDeathElapsed / duration;
+            EclipseDeathFrameState deathState = EvaluateEclipseDeathState(deathP);
+            ApplyEclipseDeathToFields(in deathState, applyShake: true);
+
+            if (!_eclipseDeathSplitFxTriggered && deathP >= 0.13f)
+            {
+                _eclipseDeathSplitFxTriggered = true;
+                NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Short);
+                NSunAndMoonCelestialVfx.SpawnEclipseUnbindingFinale(
+                    this,
+                    durationSec: MathF.Max(2.2f, _eclipseDeathDuration * 0.72f));
+            }
+            return;
+        }
+
         // Dynamic train speed & time-dilation across celestial phases
         if (_dynamicSpeedOverrideTimer > 0.0f)
         {
@@ -890,6 +1037,10 @@ public partial class NSunAndMoonBossBackground : Node2D
             _audioDuckTween.Kill();
         _audioDuckTween = null;
 
+        int instanceGen = ++_audioDuckGeneration;
+        int busResetGen = Volatile.Read(ref _busResetGeneration);
+        _audioDuckBusResetGen = busResetGen;
+
         float originalDb = _hasActiveAudioDuck ? _duckedAudioOriginalDb : AudioServer.GetBusVolumeDb(busIdx);
         _duckedAudioBusIndex = busIdx;
         _duckedAudioOriginalDb = originalDb;
@@ -904,7 +1055,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         Tween tween = CreateTween();
         _audioDuckTween = tween;
         tween.TweenMethod(
-                Callable.From<float>(db => ApplyDuckedBusVolume(busIdx, db)),
+                Callable.From<float>(db => ApplyDuckedBusVolume(busIdx, db, instanceGen, busResetGen)),
                 startDb,
                 targetDuckDb,
                 attackSec)
@@ -912,13 +1063,13 @@ public partial class NSunAndMoonBossBackground : Node2D
             .SetEase(Tween.EaseType.Out);
         tween.TweenInterval(holdSec);
         tween.TweenMethod(
-                Callable.From<float>(db => ApplyDuckedBusVolume(busIdx, db)),
+                Callable.From<float>(db => ApplyDuckedBusVolume(busIdx, db, instanceGen, busResetGen)),
                 targetDuckDb,
                 originalDb,
                 releaseSec)
             .SetTrans(Tween.TransitionType.Sine)
             .SetEase(Tween.EaseType.InOut);
-        tween.TweenCallback(Callable.From(FinishDuckedAudioBus));
+        tween.TweenCallback(Callable.From(() => FinishDuckedAudioBusFromTween(instanceGen, busResetGen)));
     }
 
     private static float ComputeEclipseMixFromConvergence(float convergence)
@@ -944,9 +1095,11 @@ public partial class NSunAndMoonBossBackground : Node2D
 
     public void BeginMoonRise(float durationSec = 2.0f)
     {
+        ResetEclipseDeathState();
         _phase = CelestialPhase.Moon;
         _isDeathRecovering = false;
         _dynamicSpeedOverrideTimer = 0.0f;
+        ResetMoonHurtRecoil();
         _moonRiseProgress = 0.0f;
         _targetMoonRise = 1.0f;
         _moonRiseSpeed = 1.0f / MathF.Max(0.25f, durationSec);
@@ -1061,10 +1214,12 @@ public partial class NSunAndMoonBossBackground : Node2D
         ApplyFrameUniforms();
     }
 
-    public void PlayMoonHurt()
+    public void PlayMoonHurt(float intensity = 1.0f)
     {
+        float scale = Mathf.Clamp(intensity, 0.5f, 1.5f);
         _hurtFlash = 0.0f;
         _moonHurtFlash = 1.0f;
+        TriggerMoonHurtRecoil(baseAmplitude: 0.020f * scale, maxAmplitude: 0.030f);
         ApplyFrameUniforms();
     }
 
@@ -1091,6 +1246,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         _phase = CelestialPhase.MoonSetting;
         _isDeathRecovering = false;
         _dynamicSpeedOverrideTimer = 0.0f;
+        ResetMoonHurtRecoil();
         _targetMoonRise = 0.0f;
         _moonRiseSpeed = 1.0f / MathF.Max(0.3f, durationSec);
         _targetBloodMoon = 0.0f;
@@ -1125,9 +1281,11 @@ public partial class NSunAndMoonBossBackground : Node2D
     /// </summary>
     public void BeginSunRise(float durationSec = 2.8f)
     {
+        ResetEclipseDeathState();
         _phase = CelestialPhase.SunRising;
         _isDeathRecovering = false;
         _dynamicSpeedOverrideTimer = 0.0f;
+        ResetMoonHurtRecoil();
         _moonRiseProgress = 0.0f;
         _targetMoonRise = 0.0f;
         _targetBloodMoon = 0.0f;
@@ -1331,9 +1489,11 @@ public partial class NSunAndMoonBossBackground : Node2D
     /// </summary>
     public void BeginEclipseConvergence(float durationSec = 3.6f)
     {
+        ResetEclipseDeathState();
         _phase = CelestialPhase.EclipseConverging;
         _isDeathRecovering = false;
         _autoDiamondFlashFired = false;
+        ResetMoonHurtRecoil();
         _dynamicSpeedOverrideTimer = 0.0f;
         float dur = MathF.Max(0.4f, durationSec);
         _eclipseConvergenceProgress = 0.0f;
@@ -1523,50 +1683,339 @@ public partial class NSunAndMoonBossBackground : Node2D
         ApplyFrameUniforms();
     }
 
-    public void PlayEclipseHurt()
+    public void PlayEclipseHurt(float intensity = 1.0f)
     {
-        _hurtFlash = 1.0f;
-        _moonHurtFlash = 1.0f;
+        float scale = Mathf.Clamp(intensity, 0.5f, 1.5f);
+        // Keep the eclipsing black Moon pitch-black (no circular lavender hurt ripple over the obsidian disk),
+        // while flashing the exposed golden solar crescent & directional Baily's Beads glint white-hot as the Moon recoils!
+        _hurtFlash = 0.0f;
+        _moonHurtFlash = 0.0f;
         _sunHurtFlash = 1.0f;
+        TriggerMoonHurtRecoil(baseAmplitude: 0.025f * scale, maxAmplitude: 0.038f);
         ApplyFrameUniforms();
     }
 
-    public void BeginEclipseDeathBurst(float durationSec = 2.2f)
+    private float NextVisualRecoilUnit()
     {
-        float dur = MathF.Max(0.4f, durationSec);
+        uint x = _moonHurtVisualSeed ^ (uint)(Time.GetTicksUsec() & 0xFFFFFFFFUL);
+        x += 0x9E3779B9u;
+        x = (x ^ (x >> 16)) * 0x85EBCA6Bu;
+        x = (x ^ (x >> 13)) * 0xC2B2AE35u;
+        x ^= x >> 16;
+        _moonHurtVisualSeed = x;
+        return (x & 0x00FFFFFFu) / 16777216.0f;
+    }
+
+    private void TriggerMoonHurtRecoil(float baseAmplitude, float maxAmplitude, float? explicitAngleRad = null)
+    {
+        float angle;
+        if (explicitAngleRad.HasValue)
+        {
+            angle = explicitAngleRad.Value;
+        }
+        else if (_hasLastMoonHurtAngle && _moonHurtOffset.LengthSquared() > 0.000016f)
+        {
+            // Rapid multi-hit: pick a fresh visual-only direction (75°..285° from previous) without touching RunState RNG!
+            float deltaAngle = NextVisualRecoilUnit() * (210.0f * MathF.PI / 180.0f) + (75.0f * MathF.PI / 180.0f);
+            angle = (_lastMoonHurtAngle + deltaAngle) % MathF.Tau;
+        }
+        else
+        {
+            angle = NextVisualRecoilUnit() * MathF.Tau;
+        }
+
+        _lastMoonHurtAngle = angle;
+        _hasLastMoonHurtAngle = true;
+        Vector2 dir = new(MathF.Cos(angle), MathF.Sin(angle));
+
+        // Immediate hit-frame jolt (46%) + outward impulse velocity so the Moon swings swiftly to apex (~75ms)
+        // then smoothly springs back into exact orbital alignment (~0.55s).
+        _moonHurtOffset += dir * (baseAmplitude * 0.46f);
+        _moonHurtVelocity = _moonHurtVelocity * 0.35f + dir * (baseAmplitude * 9.0f);
+
+        float lenSq = _moonHurtOffset.LengthSquared();
+        if (lenSq > maxAmplitude * maxAmplitude)
+            _moonHurtOffset *= maxAmplitude / MathF.Sqrt(lenSq);
+    }
+
+    private void ResetMoonHurtRecoil()
+    {
+        _moonHurtOffset = Vector2.Zero;
+        _moonHurtVelocity = Vector2.Zero;
+        _detMoonHurtOffset = null;
+        _hasLastMoonHurtAngle = false;
+    }
+
+    private void ResetEclipseDeathState()
+    {
+        _eclipseDeathActive = false;
+        _eclipseDeathElapsed = 0f;
+        _eclipseDeathSplitFxTriggered = false;
+        _detEclipseDeathProgress = null;
+    }
+
+    private static EclipseDeathFrameState EvaluateEclipseDeathState(float rawProgress)
+    {
+        float p = MathF.Max(0.0f, rawProgress);
+
+        // Beat 1 · 失衡骤停 (p ∈ [0.00, 0.13], 0.00–0.55s)
+        if (p < 0.13f)
+        {
+            float t1 = Mathf.Clamp(p / 0.13f, 0.0f, 1.0f);
+            float t1Sq = t1 * t1;
+            float shudderR = Mathf.Lerp(0.005f, 0.022f, t1);
+            float angA = t1 * MathF.Tau * 4.5f;
+            float angB = t1 * MathF.Tau * 9.5f + 0.7f;
+            float harmonicW = 1.0f - Mathf.SmoothStep(0.82f, 1.0f, t1);
+            Vector2 shudderDir = new(
+                MathF.Cos(angA) * (1.0f - 0.28f * harmonicW) + MathF.Cos(angB) * (0.28f * harmonicW),
+                MathF.Sin(angA) * (1.0f - 0.28f * harmonicW) + MathF.Sin(angB) * (0.28f * harmonicW));
+            Vector2 moonCenter = new Vector2(0.50f, EclipseCenterY) + (shudderDir * shudderR) / CelestialAspect;
+            Color tint1 = new Color(0.74f, 0.74f, 0.88f, 1.0f).Lerp(new Color(0.86f, 0.82f, 0.87f, 1.0f), t1Sq);
+
+            return new EclipseDeathFrameState(
+                MoonRise: 1.0f,
+                SunRise: 1.0f,
+                MoonCenterUv: moonCenter,
+                SunCenterUv: new Vector2(0.50f, EclipseCenterY),
+                MoonRadiusY: EclipseMoonRadiusY,
+                SunRadiusY: EclipseSunRadiusY,
+                MoonLuminance: 1.0f,
+                SunLuminance: Mathf.Lerp(1.22f, 1.98f, t1Sq),
+                EclipseMix: 1.0f,
+                EclipseWarning: 0.0f,
+                DiamondRingPulse: Mathf.Lerp(0.0f, 0.42f, t1Sq),
+                SyzygyLevel: Mathf.Lerp(0.75f, 1.0f, t1),
+                EclipseMelt: 0.0f,
+                DawnProgress: 1.0f,
+                SunDaylightMix: 0.28f,
+                StrikePulse: 0.0f,
+                TrainSpeedScale: 0.04f,
+                Zoom: Mathf.Lerp(1.00f, 1.046f, t1),
+                Vignette: Mathf.Lerp(0.20f, 0.44f, t1),
+                Flash: 0.0f,
+                Tremor: Mathf.Lerp(0.32f, 0.74f, t1),
+                AllyTint: tint1,
+                SconceAlphaScale: 1.0f);
+        }
+
+        // Beat 2 · 日月撕裂 (p ∈ [0.13, 0.39], 0.55–1.65s)
+        if (p < 0.39f)
+        {
+            float t2 = (p - 0.13f) / 0.26f;
+            float ease = 1.0f - MathF.Pow(1.0f - t2, 3.2f);
+            float arcSin = MathF.Sin(t2 * MathF.PI);
+            float moonX = Mathf.Lerp(0.50f, 0.315f, ease);
+            float moonY = Mathf.Lerp(EclipseCenterY, 0.156f, ease) - arcSin * 0.018f;
+            float sunX = Mathf.Lerp(0.50f, 0.685f, ease);
+            float sunY = Mathf.Lerp(EclipseCenterY, 0.156f, ease) - arcSin * 0.014f;
+            float flash = MathF.Exp(-t2 * 6.5f) * 0.62f;
+            float tremor = 0.85f * MathF.Exp(-t2 * 4.2f) * (1.0f - Mathf.SmoothStep(0.85f, 1.0f, t2));
+            Color tint2 = new Color(0.86f, 0.82f, 0.87f, 1.0f).Lerp(new Color(0.96f, 0.94f, 0.93f, 1.0f), ease);
+
+            return new EclipseDeathFrameState(
+                MoonRise: 1.0f,
+                SunRise: 1.0f,
+                MoonCenterUv: new Vector2(moonX, moonY),
+                SunCenterUv: new Vector2(sunX, sunY),
+                MoonRadiusY: Mathf.Lerp(EclipseMoonRadiusY, 0.138f, ease),
+                SunRadiusY: Mathf.Lerp(EclipseSunRadiusY, 0.158f, ease),
+                MoonLuminance: Mathf.Lerp(1.0f, 1.32f, ease),
+                SunLuminance: Mathf.Lerp(2.25f, 1.24f, ease),
+                EclipseMix: 1.0f - Mathf.SmoothStep(0.06f, 0.72f, t2),
+                EclipseWarning: 0.0f,
+                DiamondRingPulse: (1.0f - Mathf.SmoothStep(0.0f, 0.36f, t2)) * 0.55f,
+                SyzygyLevel: Mathf.Lerp(1.0f, 0.0f, ease),
+                EclipseMelt: 0.0f,
+                DawnProgress: 1.0f,
+                SunDaylightMix: Mathf.Lerp(0.28f, 0.34f, ease),
+                StrikePulse: 0.0f,
+                TrainSpeedScale: 0.04f,
+                Zoom: Mathf.Lerp(1.046f, 1.032f, t2 * t2),
+                Vignette: Mathf.Lerp(0.44f, 0.26f, t2),
+                Flash: flash,
+                Tremor: tremor,
+                AllyTint: tint2,
+                SconceAlphaScale: Mathf.Lerp(1.0f, 0.78f, ease));
+        }
+
+        // Beat 3 · 双星共悬一瞬 (p ∈ [0.39, 0.55], 1.65–2.30s)
+        if (p < 0.55f)
+        {
+            float t3 = (p - 0.39f) / 0.16f;
+            float floatY = MathF.Sin(t3 * MathF.PI) * 0.0045f;
+            Color tint3 = new Color(0.96f, 0.94f, 0.93f, 1.0f).Lerp(new Color(0.99f, 0.97f, 0.95f, 1.0f), t3);
+
+            return new EclipseDeathFrameState(
+                MoonRise: 1.0f,
+                SunRise: 1.0f,
+                MoonCenterUv: new Vector2(Mathf.Lerp(0.315f, 0.305f, t3), 0.156f - floatY),
+                SunCenterUv: new Vector2(Mathf.Lerp(0.685f, 0.695f, t3), 0.156f - floatY * 0.85f),
+                MoonRadiusY: 0.138f,
+                SunRadiusY: 0.158f,
+                MoonLuminance: Mathf.Lerp(1.32f, 1.28f, t3),
+                SunLuminance: Mathf.Lerp(1.24f, 1.20f, t3),
+                EclipseMix: 0.0f,
+                EclipseWarning: 0.0f,
+                DiamondRingPulse: 0.0f,
+                SyzygyLevel: 0.0f,
+                EclipseMelt: 0.0f,
+                DawnProgress: 1.0f,
+                SunDaylightMix: Mathf.Lerp(0.34f, 0.40f, t3),
+                StrikePulse: 0.0f,
+                TrainSpeedScale: Mathf.Lerp(0.04f, 0.24f, t3),
+                Zoom: Mathf.Lerp(1.032f, 1.014f, t3),
+                Vignette: Mathf.Lerp(0.26f, 0.12f, t3),
+                Flash: 0.0f,
+                Tremor: 0.0f,
+                AllyTint: tint3,
+                SconceAlphaScale: Mathf.Lerp(0.78f, 0.65f, t3));
+        }
+
+        // Beat 4 · 温柔归海 (p ∈ [0.55, 0.91], 2.30–3.82s)
+        if (p < 0.91f)
+        {
+            float t4 = (p - 0.55f) / 0.36f;
+            float sinkEase = t4 * t4 * (3.0f - 2.0f * t4);
+            float riseRemain = 1.0f - sinkEase;
+            Color tint4 = new Color(0.99f, 0.97f, 0.95f, 1.0f).Lerp(Colors.White, sinkEase);
+
+            return new EclipseDeathFrameState(
+                MoonRise: riseRemain,
+                SunRise: riseRemain,
+                MoonCenterUv: new Vector2(Mathf.Lerp(0.305f, 0.282f, sinkEase), Mathf.Lerp(0.156f, SubmergedMoonY, sinkEase)),
+                SunCenterUv: new Vector2(Mathf.Lerp(0.695f, 0.718f, sinkEase), Mathf.Lerp(0.156f, SubmergedSunY, sinkEase)),
+                MoonRadiusY: 0.138f,
+                SunRadiusY: 0.158f,
+                MoonLuminance: Mathf.Lerp(1.28f, 0.96f, sinkEase),
+                SunLuminance: Mathf.Lerp(1.20f, 0.94f, sinkEase),
+                EclipseMix: 0.0f,
+                EclipseWarning: 0.0f,
+                DiamondRingPulse: 0.0f,
+                SyzygyLevel: 0.0f,
+                EclipseMelt: 0.0f,
+                DawnProgress: 1.0f,
+                SunDaylightMix: Mathf.Lerp(0.40f, 0.54f, sinkEase),
+                StrikePulse: 0.0f,
+                TrainSpeedScale: Mathf.Lerp(0.24f, 0.80f, sinkEase),
+                Zoom: Mathf.Lerp(1.014f, 1.00f, sinkEase),
+                Vignette: Mathf.Lerp(0.12f, 0.0f, sinkEase),
+                Flash: 0.0f,
+                Tremor: 0.0f,
+                AllyTint: tint4,
+                SconceAlphaScale: Mathf.Lerp(0.65f, 0.38f, sinkEase));
+        }
+
+        // Beat 5 · 澄明海天与列车复行 (p >= 0.91, 3.82–4.20s+ serene permanent dawn aftermath)
+        float t5 = Mathf.Clamp((p - 0.91f) / 0.09f, 0.0f, 1.0f);
+        float t5Ease = t5 * t5 * (3.0f - 2.0f * t5);
+
+        return new EclipseDeathFrameState(
+            MoonRise: 0.0f,
+            SunRise: 0.0f,
+            MoonCenterUv: new Vector2(0.282f, SubmergedMoonY),
+            SunCenterUv: new Vector2(0.718f, SubmergedSunY),
+            MoonRadiusY: 0.138f,
+            SunRadiusY: 0.158f,
+            MoonLuminance: 0.96f,
+            SunLuminance: 0.94f,
+            EclipseMix: 0.0f,
+            EclipseWarning: 0.0f,
+            DiamondRingPulse: 0.0f,
+            SyzygyLevel: 0.0f,
+            EclipseMelt: 0.0f,
+            DawnProgress: Mathf.Lerp(1.0f, 0.86f, t5),
+            SunDaylightMix: Mathf.Lerp(0.54f, 0.50f, t5),
+            StrikePulse: 0.0f,
+            TrainSpeedScale: Mathf.Lerp(0.80f, 0.95f, t5Ease),
+            Zoom: 1.00f,
+            Vignette: 0.0f,
+            Flash: 0.0f,
+            Tremor: 0.0f,
+            AllyTint: Colors.White,
+            SconceAlphaScale: Mathf.Lerp(0.38f, 0.32f, t5Ease));
+    }
+
+    private void ApplyEclipseDeathToFields(in EclipseDeathFrameState state, bool applyShake)
+    {
         _phase = CelestialPhase.Eclipse;
         _isDeathRecovering = true;
-        _dynamicSpeedOverrideTimer = 0.0f;
-        _diamondRingPulse = 1.0f;
-        _targetDiamondRingPulse = 0.0f;
-        _diamondRingSpeed = 1.25f / dur;
-        _strikePulse = 1.0f;
-        _sunLuminance = 3.2f;
-        _targetSunLuminance = 0.78f;
-        _sunLuminanceSpeed = 2.2f / dur;
+        _moonRiseProgress = state.MoonRise;
+        _targetMoonRise = state.MoonRise;
+        _sunRiseProgress = state.SunRise;
+        _targetSunRise = state.SunRise;
+        _moonLuminance = state.MoonLuminance;
+        _targetLuminance = state.MoonLuminance;
+        _sunLuminance = state.SunLuminance;
+        _targetSunLuminance = state.SunLuminance;
+        _eclipseMix = state.EclipseMix;
+        _targetEclipseMix = state.EclipseMix;
+        _eclipseConvergenceProgress = state.EclipseMix;
+        _targetEclipseConvergence = state.EclipseMix;
+        _eclipseWarningMix = state.EclipseWarning;
+        _targetEclipseWarning = state.EclipseWarning;
+        _diamondRingPulse = state.DiamondRingPulse;
+        _targetDiamondRingPulse = state.DiamondRingPulse;
+        _syzygyLevel = state.SyzygyLevel;
+        _targetSyzygyLevel = state.SyzygyLevel;
+        _eclipseMeltMix = state.EclipseMelt;
+        _targetEclipseMelt = state.EclipseMelt;
+        _dawnProgress = state.DawnProgress;
+        _targetDawnProgress = state.DawnProgress;
+        _sunDaylightMix = state.SunDaylightMix;
+        _targetSunDaylight = state.SunDaylightMix;
+        _strikePulse = state.StrikePulse; // Strictly 0.0f so Phase 1's orange shock_ring never fires!
 
-        _targetEclipseMix = 0.0f;
-        _eclipseMixSpeed = 1.0f / dur;
-        _targetEclipseMelt = 0.0f;
-        _targetEclipseWarning = 0.0f;
-        _targetMoonRise = 0.0f;
-        _moonRiseSpeed = 1.0f / dur;
-        _targetSunRise = 0.0f;
-        _sunRiseSpeed = 1.0f / dur;
-        _targetSunDaylight = 0.30f;
-        _sunDaylightSpeed = 0.45f;
+        _bloodMoonMix = 0.0f;
+        _targetBloodMoon = 0.0f;
+        _frostChillMix = 0.0f;
+        _targetFrostChill = 0.0f;
+        _zenithBlazeMix = 0.0f;
+        _targetZenithBlaze = 0.0f;
+        _solarScorchMix = 0.0f;
+        _targetSolarScorch = 0.0f;
+
+        _dynamicSpeedScale = state.TrainSpeedScale;
+        _targetDynamicSpeedScale = state.TrainSpeedScale;
+        _cinematicZoom = state.Zoom;
+        _cinematicVignetteMix = state.Vignette;
+        _cinematicFlashMix = state.Flash;
+        if (applyShake)
+            _cameraShakeIntensity = state.Tremor;
+
+        _lastMoonCenterUv = state.MoonCenterUv;
+        _lastSunCenterUv = state.SunCenterUv;
+        _lastMoonRadiusY = state.MoonRadiusY;
+        _lastSunRadiusY = state.SunRadiusY;
+    }
+
+    public void BeginEclipseDeathBurst(float durationSec = 4.2f)
+    {
+        _eclipseDeathActive = true;
+        _eclipseDeathElapsed = 0f;
+        _eclipseDeathDuration = MathF.Max(1.0f, durationSec);
+        _eclipseDeathSplitFxTriggered = false;
+        _detEclipseDeathProgress = null;
+        _isDeathRecovering = true;
+        _phase = CelestialPhase.Eclipse;
+        _dynamicSpeedOverrideTimer = 0.0f;
+        ResetMoonHurtRecoil();
+        _hurtFlash = 0.0f;
+        _moonHurtFlash = 0.0f;
+        _sunHurtFlash = 0.0f;
+        _strikePulse = 0.0f;
 
         if (_tidalStage != TidalSurgeStage.Idle)
         {
             _tidalStage = TidalSurgeStage.RecedeOut;
             _tideRecede = MathF.Max(_tideRecede, 0.005f);
-            _tideRecedeDuration = MathF.Min(dur, 0.9f);
+            _tideRecedeDuration = MathF.Min(_eclipseDeathDuration, 0.7f);
         }
         if (_solarFlareStage != SolarFlareStage.Idle)
         {
             _solarFlareStage = SolarFlareStage.FlareOut;
             _flareRecede = MathF.Max(_flareRecede, 0.005f);
-            _flareOutDuration = MathF.Min(dur, 0.9f);
+            _flareOutDuration = MathF.Min(_eclipseDeathDuration, 0.7f);
         }
 
         SetParticlesEmitting(_seaSprayParticles, false);
@@ -1575,8 +2024,12 @@ public partial class NSunAndMoonBossBackground : Node2D
         SetParticlesEmitting(_solarEmberParticles, false);
         SetParticlesEmitting(_eclipseCoronaParticles, false);
 
-        _cameraShakeIntensity = 0.95f;
-        NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Normal);
+        if (TestMode.IsOff)
+            TriggerConvergenceAudioDuck(0.55f);
+
+        EclipseDeathFrameState initial = EvaluateEclipseDeathState(0.0f);
+        ApplyEclipseDeathToFields(in initial, applyShake: true);
+        SyncChamberTransformInternal(force: false);
         ApplyFrameUniforms();
     }
 
@@ -1623,7 +2076,10 @@ public partial class NSunAndMoonBossBackground : Node2D
         float? cinematicFlash = null,
         float? cinematicVignette = null,
         float? cinematicZoom = null,
-        float? cameraShake = null)
+        float? cameraShake = null,
+        Vector2? moonHurtOffset = null,
+        float? sunHurtFlash = null,
+        float? eclipseDeathProgress = null)
     {
         _detTimeSec = timeSec;
         _detTravelOffset = travelOffset;
@@ -1632,6 +2088,10 @@ public partial class NSunAndMoonBossBackground : Node2D
         _detFlashMix = cinematicFlash.HasValue ? Mathf.Clamp(cinematicFlash.Value, 0.0f, 1.0f) : null;
         _detVignetteMix = cinematicVignette.HasValue ? Mathf.Clamp(cinematicVignette.Value, 0.0f, 1.0f) : null;
         _detZoomScale = cinematicZoom.HasValue ? Mathf.Clamp(cinematicZoom.Value, 0.85f, 1.25f) : null;
+        _detMoonHurtOffset = moonHurtOffset;
+        _detEclipseDeathProgress = eclipseDeathProgress.HasValue
+            ? Mathf.Clamp(eclipseDeathProgress.Value, 0.0f, 1.2f)
+            : null;
         if (cameraShake.HasValue)
             _cameraShakeIntensity = Mathf.Clamp(cameraShake.Value, 0.0f, 1.5f);
 
@@ -1708,6 +2168,8 @@ public partial class NSunAndMoonBossBackground : Node2D
             _moonHurtFlash = _hurtFlash;
             _sunHurtFlash = _hurtFlash;
         }
+        if (sunHurtFlash.HasValue)
+            _sunHurtFlash = Mathf.Clamp(sunHurtFlash.Value, 0.0f, 1.0f);
         if (strikePulse.HasValue)
             _strikePulse = Mathf.Clamp(strikePulse.Value, 0.0f, 1.0f);
 
@@ -1833,6 +2295,19 @@ public partial class NSunAndMoonBossBackground : Node2D
             _targetEclipseMelt = _eclipseMeltMix;
         }
 
+        if (_detEclipseDeathProgress.HasValue)
+        {
+            EclipseDeathFrameState ds = EvaluateEclipseDeathState(_detEclipseDeathProgress.Value);
+            ApplyEclipseDeathToFields(in ds, applyShake: !cameraShake.HasValue);
+            if (!hurtFlash.HasValue)
+            {
+                _hurtFlash = 0.0f;
+                _moonHurtFlash = 0.0f;
+            }
+            if (!hurtFlash.HasValue && !sunHurtFlash.HasValue)
+                _sunHurtFlash = 0.0f;
+        }
+
         SyncChamberTransformInternal(force: false);
         ApplyFrameUniforms();
     }
@@ -1844,42 +2319,72 @@ public partial class NSunAndMoonBossBackground : Node2D
         float mSpin = _detMoonSpin ?? _moonSpin;
         float sSpin = _detSunSpin ?? _sunSpin;
 
-        float conv = Mathf.Clamp(_eclipseConvergenceProgress, 0.0f, 1.0f);
-        float convEase = conv * conv * (3.0f - 2.0f * conv);
-        bool isEclipseMotion = _phase >= CelestialPhase.EclipseConverging || conv > 0.0005f || _eclipseMix > 0.0005f;
+        EclipseDeathFrameState? deathState = null;
+        if (_detEclipseDeathProgress.HasValue)
+            deathState = EvaluateEclipseDeathState(_detEclipseDeathProgress.Value);
+        else if (_eclipseDeathActive && !_detTimeSec.HasValue)
+            deathState = EvaluateEclipseDeathState(_eclipseDeathElapsed / MathF.Max(0.4f, _eclipseDeathDuration));
 
-        // Moon vertical kinematics (Phase 1: 0.455 -> 0.150, r = 0.130; Phase 3 Convergence: 0.455 -> 0.186, r = 0.130 -> 0.160)
-        float clampedMoonRise = Mathf.Clamp(_moonRiseProgress, 0.0f, 1.0f);
-        float easedMoonRise = isEclipseMotion
-            ? clampedMoonRise * clampedMoonRise * (3.0f - 2.0f * clampedMoonRise)
-            : 1.0f - MathF.Pow(1.0f - clampedMoonRise, 2.35f);
+        float conv;
+        float easedMoonRise;
+        float easedSunRise;
+        float moonRadius;
+        Vector2 moonCenter;
+        float sunRadius;
+        Vector2 sunCenter;
 
-        // Colossal Sun vertical kinematics (Phase 2: 0.515 -> 0.152, r = 0.174; Beat 1 dip -> 0.164; Phase 3 Convergence -> 0.186, r = 0.174 -> 0.166)
-        float clampedSunRise = Mathf.Clamp(_sunRiseProgress, 0.0f, 1.0f);
-        float easedSunRise = 1.0f - MathF.Pow(1.0f - clampedSunRise, 2.55f);
+        if (deathState.HasValue)
+        {
+            EclipseDeathFrameState ds = deathState.Value;
+            ApplyEclipseDeathToFields(in ds, applyShake: false);
+            conv = ds.EclipseMix;
+            easedMoonRise = ds.MoonRise;
+            easedSunRise = ds.SunRise;
+            moonCenter = ds.MoonCenterUv;
+            moonRadius = ds.MoonRadiusY;
+            sunCenter = ds.SunCenterUv;
+            sunRadius = ds.SunRadiusY;
+        }
+        else
+        {
+            conv = Mathf.Clamp(_eclipseConvergenceProgress, 0.0f, 1.0f);
+            float convEase = conv * conv * (3.0f - 2.0f * conv);
+            bool isEclipseMotion = _phase >= CelestialPhase.EclipseConverging || conv > 0.0005f || _eclipseMix > 0.0005f;
 
-        float eclipseHover = Mathf.Sin(t * 0.64f + 0.4f) * 0.0034f * MathF.Min(easedSunRise, easedMoonRise);
+            // Moon vertical kinematics (Phase 1: 0.455 -> 0.150, r = 0.130; Phase 3 Convergence: 0.455 -> 0.186, r = 0.130 -> 0.160)
+            float clampedMoonRise = Mathf.Clamp(_moonRiseProgress, 0.0f, 1.0f);
+            easedMoonRise = isEclipseMotion
+                ? clampedMoonRise * clampedMoonRise * (3.0f - 2.0f * clampedMoonRise)
+                : 1.0f - MathF.Pow(1.0f - clampedMoonRise, 2.35f);
 
-        float moonHoverW = Mathf.Clamp((easedMoonRise - 0.72f) / 0.28f, 0.0f, 1.0f);
-        float moonHover = Mathf.Lerp(Mathf.Sin(t * 0.88f) * 0.0042f * moonHoverW, eclipseHover, convEase);
-        float moonTargetTopY = isEclipseMotion ? EclipseCenterY : FullRisenMoonY;
-        float moonY = Mathf.Lerp(SubmergedMoonY, moonTargetTopY, easedMoonRise) + moonHover;
-        float baseMoonR = Mathf.Lerp(BaseMoonRadiusY, EclipseMoonRadiusY, convEase);
-        float moonRadius = baseMoonR * (1.0f + 0.055f * _bloodMoonMix * Mathf.Clamp((_moonLuminance - 1.0f) * 0.7f, 0.0f, 1.0f));
-        Vector2 moonCenter = new(0.50f, moonY);
-        _lastMoonCenterUv = moonCenter;
-        _lastMoonRadiusY = moonRadius;
+            // Colossal Sun vertical kinematics (Phase 2: 0.515 -> 0.152, r = 0.174; Beat 1 dip -> 0.164; Phase 3 Convergence -> 0.186, r = 0.174 -> 0.166)
+            float clampedSunRise = Mathf.Clamp(_sunRiseProgress, 0.0f, 1.0f);
+            easedSunRise = 1.0f - MathF.Pow(1.0f - clampedSunRise, 2.55f);
 
-        float sunHoverW = Mathf.Clamp((easedSunRise - 0.72f) / 0.28f, 0.0f, 1.0f);
-        float sunHover = Mathf.Lerp(Mathf.Sin(t * 0.72f + 0.8f) * 0.0046f * sunHoverW, eclipseHover, convEase);
-        float sunBaseY = Mathf.Lerp(SubmergedSunY, FullRisenSunY, easedSunRise);
-        float warnDip = (WarningSunDipY - FullRisenSunY) * _eclipseWarningMix * (1.0f - convEase) * clampedSunRise;
-        float sunY = Mathf.Lerp(sunBaseY, EclipseCenterY, convEase) + warnDip + sunHover;
-        float baseSunR = Mathf.Lerp(BaseSunRadiusY, EclipseSunRadiusY, convEase);
-        float sunRadius = baseSunR * (1.0f + 0.052f * _zenithBlazeMix * Mathf.Clamp((_sunLuminance - 1.0f) * 0.65f, 0.0f, 1.0f) + 0.014f * _diamondRingPulse);
-        Vector2 sunCenter = new(0.50f, sunY);
-        _lastSunCenterUv = sunCenter;
-        _lastSunRadiusY = sunRadius;
+            float eclipseHover = Mathf.Sin(t * 0.64f + 0.4f) * 0.0034f * MathF.Min(easedSunRise, easedMoonRise);
+
+            float moonHoverW = Mathf.Clamp((easedMoonRise - 0.72f) / 0.28f, 0.0f, 1.0f);
+            float moonHover = Mathf.Lerp(Mathf.Sin(t * 0.88f) * 0.0042f * moonHoverW, eclipseHover, convEase);
+            float moonTargetTopY = isEclipseMotion ? EclipseCenterY : FullRisenMoonY;
+            float moonY = Mathf.Lerp(SubmergedMoonY, moonTargetTopY, easedMoonRise) + moonHover;
+            float baseMoonR = Mathf.Lerp(BaseMoonRadiusY, EclipseMoonRadiusY, convEase);
+            moonRadius = baseMoonR * (1.0f + 0.055f * _bloodMoonMix * Mathf.Clamp((_moonLuminance - 1.0f) * 0.7f, 0.0f, 1.0f));
+            Vector2 moonRecoil = _detMoonHurtOffset ?? (_detTimeSec.HasValue ? Vector2.Zero : _moonHurtOffset);
+            moonCenter = new Vector2(0.50f, moonY) + moonRecoil / CelestialAspect;
+            _lastMoonCenterUv = moonCenter;
+            _lastMoonRadiusY = moonRadius;
+
+            float sunHoverW = Mathf.Clamp((easedSunRise - 0.72f) / 0.28f, 0.0f, 1.0f);
+            float sunHover = Mathf.Lerp(Mathf.Sin(t * 0.72f + 0.8f) * 0.0046f * sunHoverW, eclipseHover, convEase);
+            float sunBaseY = Mathf.Lerp(SubmergedSunY, FullRisenSunY, easedSunRise);
+            float warnDip = (WarningSunDipY - FullRisenSunY) * _eclipseWarningMix * (1.0f - convEase) * clampedSunRise;
+            float sunY = Mathf.Lerp(sunBaseY, EclipseCenterY, convEase) + warnDip + sunHover;
+            float baseSunR = Mathf.Lerp(BaseSunRadiusY, EclipseSunRadiusY, convEase);
+            sunRadius = baseSunR * (1.0f + 0.052f * _zenithBlazeMix * Mathf.Clamp((_sunLuminance - 1.0f) * 0.65f, 0.0f, 1.0f) + 0.014f * _diamondRingPulse);
+            sunCenter = new(0.50f, sunY);
+            _lastSunCenterUv = sunCenter;
+            _lastSunRadiusY = sunRadius;
+        }
 
         // Ocean horizon surge synced to 4-state Tidal Surge machine (Moon Tidal Surge & Eclipse Coronal Maelstrom)
         float surgeLift = 0.0f;
@@ -2041,7 +2546,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         {
             float speedFactor = _detTimeSec == null
                 ? Mathf.Clamp(ScrollSpeed * _dynamicSpeedScale, 0.0f, 1.5f)
-                : Mathf.Clamp(ScrollSpeed, 0.0f, 1.5f);
+                : Mathf.Clamp(ScrollSpeed * (deathState.HasValue ? deathState.Value.TrainSpeedScale : 1.0f), 0.0f, 1.5f);
             float offsetY = 0.0f;
             float offsetX = 0.0f;
             float rotDeg = 0.0f;
@@ -2092,6 +2597,8 @@ public partial class NSunAndMoonBossBackground : Node2D
             float dayDim = MathF.Max(1.0f - _sunDaylightMix * 0.72f, _eclipseMix * 0.98f);
             if (_phase == CelestialPhase.EclipseConverging && conv >= 0.90f)
                 dayDim = MathF.Max(dayDim, Mathf.SmoothStep(0.90f, 0.97f, conv) * 1.05f);
+            if (deathState.HasValue)
+                dayDim *= deathState.Value.SconceAlphaScale;
             float baseAlpha = 0.44f + _eclipseMix * 0.24f;
             Color m = _leftLampGlow.Modulate;
             _leftLampGlow.Modulate = new Color(m.R, m.G, m.B, Mathf.Clamp(baseAlpha * flicker * dayDim, 0.0f, 1.0f));
@@ -2137,17 +2644,28 @@ public partial class NSunAndMoonBossBackground : Node2D
         // Hero atmospheric ambient tint (strictly NCreature.Visuals.Modulate only — keeps HP bars/intents crisp white!)
         if (!_presentationEnded)
         {
-            Color allyTint = new Color(0.86f, 0.91f, 1.00f, 1.0f)
-                .Lerp(new Color(0.82f, 0.96f, 1.00f, 1.0f), _frostChillMix * 0.80f)
-                .Lerp(new Color(1.00f, 0.80f, 0.78f, 1.0f), _bloodMoonMix * 0.85f)
-                .Lerp(new Color(0.98f, 0.90f, 0.86f, 1.0f), _dawnProgress * 0.85f)
-                .Lerp(new Color(1.04f, 0.98f, 0.89f, 1.0f), _sunDaylightMix)
-                .Lerp(new Color(1.08f, 1.02f, 0.90f, 1.0f), _zenithBlazeMix * 0.75f)
-                .Lerp(new Color(0.88f, 0.84f, 0.92f, 1.0f), _eclipseWarningMix * (1.0f - _eclipseMix) * 0.85f)
-                .Lerp(new Color(0.76f, 0.75f, 0.87f, 1.0f), _eclipseMix);
-            float flashLift = Mathf.Clamp(_diamondRingPulse * (0.28f + 0.52f * _strikePulse) + effFlash * 0.65f, 0.0f, 0.85f);
-            allyTint = allyTint.Lerp(new Color(1.12f, 1.08f, 0.98f, 1.0f), flashLift);
-            allyTint.A = 1.0f;
+            Color allyTint;
+            if (deathState.HasValue)
+            {
+                allyTint = deathState.Value.AllyTint;
+                if (effFlash > 0.002f)
+                    allyTint = allyTint.Lerp(new Color(1.10f, 1.07f, 0.98f, 1.0f), Mathf.Clamp(effFlash * 0.55f, 0.0f, 0.45f));
+                allyTint.A = 1.0f;
+            }
+            else
+            {
+                allyTint = new Color(0.86f, 0.91f, 1.00f, 1.0f)
+                    .Lerp(new Color(0.82f, 0.96f, 1.00f, 1.0f), _frostChillMix * 0.80f)
+                    .Lerp(new Color(1.00f, 0.80f, 0.78f, 1.0f), _bloodMoonMix * 0.85f)
+                    .Lerp(new Color(0.98f, 0.90f, 0.86f, 1.0f), _dawnProgress * 0.85f)
+                    .Lerp(new Color(1.04f, 0.98f, 0.89f, 1.0f), _sunDaylightMix)
+                    .Lerp(new Color(1.08f, 1.02f, 0.90f, 1.0f), _zenithBlazeMix * 0.75f)
+                    .Lerp(new Color(0.88f, 0.84f, 0.92f, 1.0f), _eclipseWarningMix * (1.0f - _eclipseMix) * 0.85f)
+                    .Lerp(new Color(0.76f, 0.75f, 0.87f, 1.0f), _eclipseMix);
+                float flashLift = Mathf.Clamp(_diamondRingPulse * (0.28f + 0.52f * _strikePulse) + effFlash * 0.65f, 0.0f, 0.85f);
+                allyTint = allyTint.Lerp(new Color(1.12f, 1.08f, 0.98f, 1.0f), flashLift);
+                allyTint.A = 1.0f;
+            }
 
             Control? allyContainer = _cachedAllyContainer != null && GodotObject.IsInstanceValid(_cachedAllyContainer) && _cachedAllyContainer.IsInsideTree()
                 ? _cachedAllyContainer
@@ -2584,6 +3102,9 @@ public partial class NSunAndMoonBossBackground : Node2D
 
     private static int ResolveDuckAudioBusIndex()
     {
+        int sunMoonIdx = SunAndMoonBossMusicController.TryGetActiveDuckBusIndex();
+        if (sunMoonIdx >= 0)
+            return sunMoonIdx;
         int bgmIdx = AudioServer.GetBusIndex("BGM");
         if (bgmIdx >= 0)
             return bgmIdx;
@@ -2593,10 +3114,65 @@ public partial class NSunAndMoonBossBackground : Node2D
         return AudioServer.GetBusIndex("Master");
     }
 
-    private void ApplyDuckedBusVolume(int busIdx, float volumeDb)
+    internal static void CancelActiveAudioDuck(int resetBusIdx = -1)
     {
+        NSunAndMoonBossBackground? active = _activeInstance;
+        if (active != null && GodotObject.IsInstanceValid(active))
+        {
+            if (resetBusIdx >= 0 && active._hasActiveAudioDuck && active._duckedAudioBusIndex == resetBusIdx)
+            {
+                active._audioDuckGeneration++;
+                if (active._audioDuckTween != null && GodotObject.IsInstanceValid(active._audioDuckTween))
+                    active._audioDuckTween.Kill();
+                active._audioDuckTween = null;
+                active._hasActiveAudioDuck = false;
+                active._duckedAudioBusIndex = -1;
+                active._duckedAudioOriginalDb = 0.0f;
+            }
+            else
+            {
+                active.RestoreDuckedAudioBusImmediate();
+            }
+        }
+        Interlocked.Increment(ref _busResetGeneration);
+    }
+
+    private void ApplyDuckedBusVolume(int busIdx, float volumeDb, int instanceGen, int busResetGen)
+    {
+        if (instanceGen != _audioDuckGeneration ||
+            busResetGen != Volatile.Read(ref _busResetGeneration) ||
+            _presentationEnded ||
+            !GodotObject.IsInstanceValid(this) ||
+            !IsInsideTree())
+        {
+            if (instanceGen == _audioDuckGeneration)
+            {
+                if (_audioDuckTween != null && GodotObject.IsInstanceValid(_audioDuckTween))
+                    _audioDuckTween.Kill();
+                _audioDuckTween = null;
+                _hasActiveAudioDuck = false;
+                _duckedAudioBusIndex = -1;
+                _duckedAudioOriginalDb = 0.0f;
+            }
+            return;
+        }
         if (_hasActiveAudioDuck && _duckedAudioBusIndex == busIdx && busIdx >= 0 && busIdx < AudioServer.BusCount)
             AudioServer.SetBusVolumeDb(busIdx, volumeDb);
+    }
+
+    private void FinishDuckedAudioBusFromTween(int instanceGen, int busResetGen)
+    {
+        if (instanceGen != _audioDuckGeneration)
+            return;
+        if (busResetGen != Volatile.Read(ref _busResetGeneration) || _presentationEnded)
+        {
+            _audioDuckTween = null;
+            _hasActiveAudioDuck = false;
+            _duckedAudioBusIndex = -1;
+            _duckedAudioOriginalDb = 0.0f;
+            return;
+        }
+        FinishDuckedAudioBus();
     }
 
     private void FinishDuckedAudioBus()
@@ -2605,7 +3181,8 @@ public partial class NSunAndMoonBossBackground : Node2D
         if (!_hasActiveAudioDuck)
             return;
 
-        if (_duckedAudioBusIndex >= 0 && _duckedAudioBusIndex < AudioServer.BusCount)
+        if (_audioDuckBusResetGen == Volatile.Read(ref _busResetGeneration) &&
+            _duckedAudioBusIndex >= 0 && _duckedAudioBusIndex < AudioServer.BusCount)
             AudioServer.SetBusVolumeDb(_duckedAudioBusIndex, _duckedAudioOriginalDb);
         _hasActiveAudioDuck = false;
         _duckedAudioBusIndex = -1;
@@ -2614,6 +3191,7 @@ public partial class NSunAndMoonBossBackground : Node2D
 
     private void RestoreDuckedAudioBusImmediate()
     {
+        _audioDuckGeneration++;
         if (_audioDuckTween != null && GodotObject.IsInstanceValid(_audioDuckTween))
             _audioDuckTween.Kill();
         FinishDuckedAudioBus();
@@ -2624,6 +3202,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         if (room.Encounter is not ThingsSunAndMoonBossEncounter)
             return;
         _presentationEnded = true;
+        ResetEclipseDeathState();
         _tidalStage = TidalSurgeStage.Idle;
         _tideFloodLevel = 0.0f;
         _tideRecede = 0.0f;
@@ -2636,6 +3215,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         _cinematicFlashMix = 0.0f;
         _cinematicVignetteMix = 0.0f;
         _cameraShakeIntensity = 0.0f;
+        ResetMoonHurtRecoil();
         _detFlashMix = null;
         _detVignetteMix = null;
         _detZoomScale = null;

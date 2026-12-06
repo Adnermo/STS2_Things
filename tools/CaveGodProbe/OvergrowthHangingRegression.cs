@@ -325,7 +325,7 @@ public partial class CaveGodProbeNode
             }
             GD.Print("[OvergrowthHanging] Suite 1 (2x Hanging Worms Weak A0/A9): PASS");
 
-            // Suite 2: Hanging Cocoon Weak (Plating monotonic decay, Harden single-turn Block + 2 Str, Co-op safe)
+            // Suite 2: Hanging Cocoon Weak (no initial Plating buff, Harden single-turn Block + 2 Str, A0 & A8)
             {
                 var state = BuildOvergrowthHangingScenario(encCocoon, playerCount: 1, ascension: 0, seed: "oh-cocoon-a0", out var mons);
                 try
@@ -333,8 +333,8 @@ public partial class CaveGodProbeNode
                     await StartOvergrowthHangingCombatAsync(state, mons);
                     var cocoon = (ThingsHangingCocoon)mons[0];
                     Check(cocoon.Creature.MaxHp is >= 26 and <= 29, $"Suite 2: A0 Cocoon HP in 26..29 ({cocoon.Creature.MaxHp})");
-                    Check(cocoon.Creature.GetPowerAmount<PlatingPower>() == 5,
-                        $"Suite 2: A0 Cocoon starts with Plating 5 (got {cocoon.Creature.GetPowerAmount<PlatingPower>()})");
+                    Check(!cocoon.Creature.HasPower<PlatingPower>() && cocoon.Creature.GetPowerAmount<PlatingPower>() == 0,
+                        $"Suite 2: A0 Cocoon must NOT start with Plating (got {cocoon.Creature.GetPowerAmount<PlatingPower>()})");
                     Check(cocoon.NextMove.Id == "SLAM_MOVE", $"Suite 2: Cocoon starts with SLAM_MOVE ({cocoon.NextMove.Id})");
 
                     int hp0 = state.PlayerCreatures[0].CurrentHp;
@@ -343,14 +343,12 @@ public partial class CaveGodProbeNode
                         $"Suite 2: A0 T1 Slam deals 9 dmg (got {hp0 - state.PlayerCreatures[0].CurrentHp})");
                     Check(cocoon.NextMove.Id == "HARDEN_MOVE", "Suite 2: T2 transitions to HARDEN_MOVE");
 
-                    int platBeforeHarden = cocoon.Creature.GetPowerAmount<PlatingPower>();
                     await StepOvergrowthHangingEnemyTurnAsync(state, mons);
-                    int platAfterHarden = cocoon.Creature.GetPowerAmount<PlatingPower>();
-                    Check(platAfterHarden < platBeforeHarden,
-                        $"Suite 2: Plating decays strictly during Harden (before={platBeforeHarden}, after={platAfterHarden}) — zero runaway!");
+                    Check(!cocoon.Creature.HasPower<PlatingPower>(),
+                        $"Suite 2: Cocoon remains without Plating after Harden (got {cocoon.Creature.GetPowerAmount<PlatingPower>()})");
                     Check(cocoon.Creature.GetPowerAmount<StrengthPower>() == 2,
                         $"Suite 2: Harden granted +2 Strength (got {cocoon.Creature.GetPowerAmount<StrengthPower>()})");
-                    Check(cocoon.Creature.Block >= 5, $"Suite 2: Harden + Plating granted Block (got {cocoon.Creature.Block})");
+                    Check(cocoon.Creature.Block == 5, $"Suite 2: A0 Harden granted exact 5 Block (got {cocoon.Creature.Block})");
 
                     int hp2 = state.PlayerCreatures[0].CurrentHp;
                     await StepOvergrowthHangingEnemyTurnAsync(state, mons);
@@ -361,8 +359,44 @@ public partial class CaveGodProbeNode
                 {
                     DeactivateSyntheticCombat();
                 }
+
+                var stateA8 = BuildOvergrowthHangingScenario(encCocoon, playerCount: 1, ascension: 8, seed: "oh-cocoon-a8", out var monsA8);
+                try
+                {
+                    await StartOvergrowthHangingCombatAsync(stateA8, monsA8);
+                    var cocoonA8 = (ThingsHangingCocoon)monsA8[0];
+                    Check(!cocoonA8.Creature.HasPower<PlatingPower>(),
+                        $"Suite 2: A8 Cocoon must NOT start with Plating (got {cocoonA8.Creature.GetPowerAmount<PlatingPower>()})");
+                    await StepOvergrowthHangingEnemyTurnAsync(stateA8, monsA8);
+                    await StepOvergrowthHangingEnemyTurnAsync(stateA8, monsA8);
+                    Check(cocoonA8.Creature.Block == 6, $"Suite 2: A8 Harden granted exact 6 Block (got {cocoonA8.Creature.Block})");
+                }
+                finally
+                {
+                    DeactivateSyntheticCombat();
+                }
+
+                // Verify NHangingCreatureVisuals elevates %HealthBar to match Bounds.OffsetBottom (same gap as grounded monsters).
+                var origPosField = typeof(NCreatureStateDisplay).GetField("_originalPosition", BindingFlags.Instance | BindingFlags.NonPublic);
+                var alignMethod = typeof(NHangingCreatureVisuals).GetMethod("AlignStateDisplayVertical", BindingFlags.Instance | BindingFlags.NonPublic);
+                Check(alignMethod != null, "Suite 2: NHangingCreatureVisuals.AlignStateDisplayVertical must exist");
+                foreach (var (slug, expectedBottom) in new[] { ("hanging_cocoon", -176f), ("hanging_worm", -196f), ("bloodwing_moth", -106f) })
+                {
+                    var vis = GD.Load<PackedScene>($"res://scenes/creature_visuals/{slug}.tscn").Instantiate<NHangingCreatureVisuals>();
+                    var disp = new NCreatureStateDisplay { Position = new Vector2(0f, 12f) };
+                    origPosField?.SetValue(disp, new Vector2(0f, 12f));
+                    typeof(NCreatureVisuals).GetProperty(nameof(NCreatureVisuals.Bounds))!.SetValue(vis, vis.GetNode<Control>("%Bounds"));
+                    alignMethod!.Invoke(vis, [disp]);
+                    float expectedY = 12f + expectedBottom;
+                    Check(Mathf.IsEqualApprox(disp.Position.Y, expectedY),
+                        $"Suite 2: {slug} %HealthBar Y must elevate to {expectedY} (got {disp.Position.Y})");
+                    Check(origPosField?.GetValue(disp) is Vector2 orig && Mathf.IsEqualApprox(orig.Y, expectedY),
+                        $"Suite 2: {slug} %HealthBar _originalPosition.Y must update to {expectedY}");
+                    disp.Free();
+                    vis.Free();
+                }
             }
-            GD.Print("[OvergrowthHanging] Suite 2 (Hanging Cocoon Weak Plating Decay & Harden): PASS");
+            GD.Print("[OvergrowthHanging] Suite 2 (Hanging Cocoon Weak No Plating, Harden & Elevated HP Bar): PASS");
 
             // Suite 3: Bloodwing Moth Normal (per-turn InvertedSuspend -50%, CocoonWeave AfterBlockCleared, NoRepeatBag, 2p)
             {

@@ -52,6 +52,8 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
 
     private int _pendingBonusMeltCount;
     private int _activeBonusMeltCount;
+    private int _pendingMeltBlock;
+    private bool _awardedSyzygyThisRound;
     private HashSet<CardModel> _meltingCards = [];
 
     public override PowerType Type => PowerType.Buff;
@@ -60,19 +62,20 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
 
     public int PendingBonusMeltCount => _pendingBonusMeltCount;
     public int ActiveBonusMeltCount => _activeBonusMeltCount;
+    public int PendingMeltBlock => _pendingMeltBlock;
     public int CurrentTurnMeltTargetCount => BaseMeltCountPerTurn + _activeBonusMeltCount;
     public int NextTurnMeltTargetCount => BaseMeltCountPerTurn + _pendingBonusMeltCount;
     public int CurrentBonusDamage => Math.Max(0, Amount) * DamagePerCoronaStack;
 
     public int MeltEmpowerBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 10, 8);
+        AscensionLevel.ToughEnemies, 6, 4);
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new IntVar("DamagePerStack", DamagePerCoronaStack),
         new IntVar("BonusDamage", DamagePerCoronaStack),
         new IntVar("MeltCount", BaseMeltCountPerTurn),
-        new IntVar("MeltBlock", 8),
+        new IntVar("MeltBlock", 4),
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
@@ -92,6 +95,8 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
         base.AfterCloned();
         _pendingBonusMeltCount = 0;
         _activeBonusMeltCount = 0;
+        _pendingMeltBlock = 0;
+        _awardedSyzygyThisRound = false;
         _meltingCards = [];
     }
 
@@ -99,6 +104,8 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
     {
         _pendingBonusMeltCount = 0;
         _activeBonusMeltCount = 0;
+        _pendingMeltBlock = 0;
+        _awardedSyzygyThisRound = false;
         _meltingCards.Clear();
         ClampAndSync();
         return Task.CompletedTask;
@@ -170,6 +177,8 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
             // Latch queued bonus once for the shared Player Turn so EVERY player in multiplayer gets the same count!
             _activeBonusMeltCount = _pendingBonusMeltCount;
             _pendingBonusMeltCount = 0;
+            _pendingMeltBlock = 0;
+            _awardedSyzygyThisRound = false;
             SyncDynamicVarsAndBackdrop();
         }
         else if (side == CombatSide.Enemy)
@@ -179,6 +188,24 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
         }
 
         return Task.CompletedTask;
+    }
+
+    public override async Task AfterSideTurnStart(
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        if (side != CombatSide.Enemy || _pendingMeltBlock <= 0)
+            return;
+
+        int pending = _pendingMeltBlock;
+        _pendingMeltBlock = 0;
+        if (!Owner.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        // Deferred from BeforeFlush so enemy-turn ClearBlock() does not immediately wipe melted Block.
+        Flash();
+        await CreatureCmd.GainBlock(Owner, pending, ValueProp.Unpowered, null);
     }
 
     public override async Task AfterPlayerTurnStartLate(PlayerChoiceContext choiceContext, Player player)
@@ -328,8 +355,19 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
 
         if (meltedCount > 0 && Owner.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            SetSyzygyStacks(Amount + meltedCount, flash: true);
-            await CreatureCmd.GainBlock(Owner, meltedCount * MeltEmpowerBlock, ValueProp.Unpowered, null);
+            // Cap melt-sourced Syzygy gain to at most +1 stack per round across all players (prevents instant MP lock).
+            if (!_awardedSyzygyThisRound)
+            {
+                _awardedSyzygyThisRound = true;
+                SetSyzygyStacks(Amount + 1, flash: true);
+            }
+            else
+            {
+                Flash();
+            }
+
+            // Defer actual GainBlock to AfterSideTurnStart(CombatSide.Enemy) right after vanilla Creature.ClearBlock().
+            _pendingMeltBlock += meltedCount * MeltEmpowerBlock;
         }
     }
 
@@ -345,6 +383,8 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
 
         if (creature == Owner)
         {
+            _pendingMeltBlock = 0;
+            _awardedSyzygyThisRound = false;
             ClearOwnedMeltingCards(playStabilize: true);
         }
         else if (creature.Player is { } deadPlayer)
@@ -357,12 +397,16 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
 
     public override Task AfterRemoved(Creature oldOwner)
     {
+        _pendingMeltBlock = 0;
+        _awardedSyzygyThisRound = false;
         ClearOwnedMeltingCards(playStabilize: false);
         return Task.CompletedTask;
     }
 
     public override Task AfterCombatEnd(CombatRoom room)
     {
+        _pendingMeltBlock = 0;
+        _awardedSyzygyThisRound = false;
         ClearOwnedMeltingCards(playStabilize: false);
         return Task.CompletedTask;
     }

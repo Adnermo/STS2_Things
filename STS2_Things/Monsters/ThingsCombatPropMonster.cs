@@ -55,6 +55,8 @@ public sealed class ThingsCombatPropMonster : ThingsMonsterModel
 
     protected override string VisualsPath => PropVisualsScenePath;
 
+    public override bool CanChangeScale => false;
+
     public override bool ShouldShowInCompendium => false;
 
     protected override bool IsMonsterInteractable => !_isBroken && _isActiveTarget;
@@ -103,12 +105,44 @@ public sealed class ThingsCombatPropMonster : ThingsMonsterModel
         }
     }
 
+    internal static bool IsPeacefulTicketInspection(CombatState combatState)
+    {
+        bool hasAliveInspector = false;
+        foreach (Creature enemy in combatState.Enemies)
+        {
+            if (!enemy.IsAlive)
+                continue;
+
+            if (enemy.Monster is ThingsTicketInspector inspector)
+            {
+                if (inspector.IsProvoked)
+                    return false;
+
+                hasAliveInspector = true;
+            }
+            else if (enemy.Monster is ThingsTicketSeller seller)
+            {
+                if (seller.IsProvoked)
+                    return false;
+            }
+            else
+            {
+                return false;
+            }
+        }
+
+        return hasAliveInspector;
+    }
+
     public async Task PerformParallelVolleyAsync(CombatState combatState)
     {
         if (!IsParallelTrainCar || !IsActiveTarget || Creature == null || !Creature.IsAlive)
             return;
 
         if (!CombatManager.Instance.IsInProgress || CombatManager.Instance.IsEnding)
+            return;
+
+        if (IsPeacefulTicketInspection(combatState))
             return;
 
         int hitDamage = MachineGunDamage;

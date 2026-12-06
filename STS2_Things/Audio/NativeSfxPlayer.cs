@@ -18,6 +18,7 @@ namespace STS2_Things.Audio;
 public static class NativeSfxPlayer
 {
     private const int OneShotPoolCapacity = 12;
+    private const int MaxOverflowPlayers = 16;
 
     // 仅缓存短音效（禁止常驻 res://music/... 长曲目），读取前验证 IsInstanceValid 以避免与 PreloadManager 卸载冲突
     private static readonly Dictionary<string, AudioStream> _streamCache = new(StringComparer.Ordinal);
@@ -42,6 +43,7 @@ public static class NativeSfxPlayer
     private static string[]? _seqPaths;
     private static int _seqIndex;
     private static float _seqVolumeDb;
+    private static int _seqGeneration;
 
     static NativeSfxPlayer()
     {
@@ -111,6 +113,30 @@ public static class NativeSfxPlayer
         return EnsureLoopingMusicStream(stream);
     }
 
+    internal static AudioStream? LoadOneShotMusicStream(string resPath)
+    {
+        var stream = LoadStream(resPath, cacheStream: false);
+        return EnsureOneShotMusicStream(stream);
+    }
+
+    internal static AudioStream? EnsureOneShotMusicStream(AudioStream? stream)
+    {
+        if (stream == null || !GodotObject.IsInstanceValid(stream))
+            return null;
+
+        if (stream is AudioStreamWav wav)
+        {
+            if (wav.LoopMode == AudioStreamWav.LoopModeEnum.Disabled)
+                return wav;
+
+            var wavCopy = (AudioStreamWav)wav.Duplicate();
+            wavCopy.LoopMode = AudioStreamWav.LoopModeEnum.Disabled;
+            return wavCopy;
+        }
+
+        return stream;
+    }
+
     internal static AudioStream? EnsureLoopingMusicStream(AudioStream? stream)
     {
         if (stream == null || !GodotObject.IsInstanceValid(stream))
@@ -143,6 +169,11 @@ public static class NativeSfxPlayer
         {
             _musicPlayer.VolumeDb = ResolveMusicVolumeDb(_musicAuthoredVolumeDb);
         }
+
+        SunAndMoonBossMusicController.RefreshVolume();
+        ImaginationBeastBossMusicController.RefreshVolume();
+        JourneyActMusicController.RefreshVolume();
+        JourneyRestSiteMusicController.RefreshVolume();
     }
 
     public static void PlayMusic(string resPath, string bus = "Master", float volumeDb = -6f)
@@ -389,18 +420,25 @@ public static class NativeSfxPlayer
     {
         StopSequentialLoop();
         if (!CanPlayAudio() || paths == null || paths.Length == 0) return;
-        _seqPaths = paths;
+        int gen = Interlocked.Increment(ref _seqGeneration);
+        _seqPaths = (string[])paths.Clone();
         _seqIndex = 0;
         _seqVolumeDb = volumeDb;
-        PlayNextInSequence();
+        PlayNextInSequence(gen);
     }
 
     public static void StopSequentialLoop()
     {
+        int stopGen = Interlocked.Increment(ref _seqGeneration);
+        _seqPaths = null;
+        _seqIndex = 0;
+
         try
         {
             Callable.From(() =>
             {
+                if (stopGen != Volatile.Read(ref _seqGeneration))
+                    return;
                 try
                 {
                     if (_seqLooper != null)
@@ -424,36 +462,56 @@ public static class NativeSfxPlayer
         {
             Log.Warn($"[NativeSfxPlayer] StopSequentialLoop dispatch error: {e.Message}");
         }
-
-        _seqPaths = null;
-        _seqIndex = 0;
     }
 
-    private static void PlayNextInSequence()
+    private static void PlayNextInSequence(int expectedGen, int consecutiveInvalid = 0)
     {
         try
         {
+            if (expectedGen != Volatile.Read(ref _seqGeneration))
+                return;
+
             if (!CanPlayAudio())
             {
-                StopSequentialLoop();
+                if (expectedGen == Volatile.Read(ref _seqGeneration))
+                    StopSequentialLoop();
                 return;
             }
             var paths = _seqPaths;
             if (paths == null || paths.Length == 0)
             {
-                StopSequentialLoop();
+                if (expectedGen == Volatile.Read(ref _seqGeneration))
+                    StopSequentialLoop();
                 return;
             }
 
-            if (_seqIndex >= paths.Length) _seqIndex = 0;
-            var path = paths[_seqIndex];
-            _seqIndex++;
-            if (_seqIndex >= paths.Length) _seqIndex = 0;
-
-            var stream = LoadStream(path, cacheStream: !IsMusicPath(path));
-            if (stream == null)
+            string? selectedPath = null;
+            AudioStream? stream = null;
+            for (int attempt = 0; attempt < paths.Length; attempt++)
             {
-                Log.Warn($"[NativeSfxPlayer] SeqLoop stream is null for {path}");
+                if (expectedGen != Volatile.Read(ref _seqGeneration))
+                    return;
+                if (_seqIndex >= paths.Length) _seqIndex = 0;
+                var candidate = paths[_seqIndex];
+                _seqIndex = (_seqIndex + 1) % paths.Length;
+                if (string.IsNullOrEmpty(candidate))
+                    continue;
+
+                var loaded = LoadStream(candidate, cacheStream: !IsMusicPath(candidate));
+                if (loaded != null && GodotObject.IsInstanceValid(loaded))
+                {
+                    selectedPath = candidate;
+                    stream = loaded;
+                    break;
+                }
+                Log.Warn($"[NativeSfxPlayer] SeqLoop stream is null for {candidate}; advancing.");
+            }
+
+            if (stream == null || selectedPath == null)
+            {
+                Log.Warn("[NativeSfxPlayer] SeqLoop has no playable streams; stopping.");
+                if (expectedGen == Volatile.Read(ref _seqGeneration))
+                    StopSequentialLoop();
                 return;
             }
 
@@ -461,14 +519,27 @@ public static class NativeSfxPlayer
             {
                 try
                 {
-                    if (_seqPaths == null || !CanPlayAudio())
+                    if (expectedGen != Volatile.Read(ref _seqGeneration) || _seqPaths == null || !CanPlayAudio())
                         return;
 
                     AudioStream? liveStream = GodotObject.IsInstanceValid(stream)
                         ? stream
-                        : LoadStream(path, cacheStream: !IsMusicPath(path));
+                        : LoadStream(selectedPath, cacheStream: !IsMusicPath(selectedPath));
                     if (liveStream == null || !GodotObject.IsInstanceValid(liveStream))
+                    {
+                        Log.Warn($"[NativeSfxPlayer] SeqLoop stream became invalid for {selectedPath}; advancing.");
+                        var currentPaths = _seqPaths;
+                        if (currentPaths == null || consecutiveInvalid + 1 >= currentPaths.Length)
+                        {
+                            if (expectedGen == Volatile.Read(ref _seqGeneration))
+                                StopSequentialLoop();
+                        }
+                        else
+                        {
+                            PlayNextInSequence(expectedGen, consecutiveInvalid + 1);
+                        }
                         return;
+                    }
 
                     var tree = Engine.GetMainLoop() as SceneTree;
                     if (tree?.Root == null || !GodotObject.IsInstanceValid(tree.Root)) return;
@@ -486,10 +557,11 @@ public static class NativeSfxPlayer
                     tree.Root.AddChild(looper);
                     looper.Finished += () =>
                     {
-                        if (_seqLooper == looper && _seqPaths != null &&
+                        if (expectedGen == Volatile.Read(ref _seqGeneration) &&
+                            _seqLooper == looper && _seqPaths != null &&
                             GodotObject.IsInstanceValid(_seqLooper) && _seqLooper.IsInsideTree())
                         {
-                            PlayNextInSequence();
+                            PlayNextInSequence(expectedGen);
                         }
                     };
                     looper.Play();
@@ -627,17 +699,21 @@ public static class NativeSfxPlayer
         var wave = Encoding.ASCII.GetString(bytes, 8, 4);
         if (riff != "RIFF" || wave != "WAVE") return null;
         var stream = new AudioStreamWav();
-        var offset = 12;
+        long offset = 12;
         byte[]? dataBytes = null;
-        while (offset < bytes.Length - 8)
+        while (offset <= bytes.Length - 8)
         {
-            var chunkId = Encoding.ASCII.GetString(bytes, offset, 4);
-            var chunkSize = BitConverter.ToInt32(bytes, offset + 4);
+            int chunkOffset = (int)offset;
+            var chunkId = Encoding.ASCII.GetString(bytes, chunkOffset, 4);
+            uint chunkSize = BitConverter.ToUInt32(bytes, chunkOffset + 4);
+            long payloadStart = offset + 8;
+            long remaining = bytes.Length - payloadStart;
             if (chunkId == "fmt ")
             {
-                int channels = BitConverter.ToInt16(bytes, offset + 10);
-                var sampleRate = BitConverter.ToInt32(bytes, offset + 12);
-                int bitsPerSample = BitConverter.ToInt16(bytes, offset + 22);
+                if (chunkSize < 16 || remaining < 16) return null;
+                int channels = BitConverter.ToInt16(bytes, chunkOffset + 10);
+                var sampleRate = BitConverter.ToInt32(bytes, chunkOffset + 12);
+                int bitsPerSample = BitConverter.ToInt16(bytes, chunkOffset + 22);
                 if (bitsPerSample == 32) return null;
                 stream.Format = bitsPerSample switch
                 {
@@ -649,14 +725,17 @@ public static class NativeSfxPlayer
             }
             else if (chunkId == "data")
             {
-                var dataSize = chunkSize;
+                if (chunkSize > (ulong)remaining) return null;
+                int dataSize = (int)chunkSize;
                 dataBytes = new byte[dataSize];
-                Array.Copy(bytes, offset + 8, dataBytes, 0, dataSize);
+                Array.Copy(bytes, (int)payloadStart, dataBytes, 0, dataSize);
                 break;
             }
 
-            offset += 8 + chunkSize;
-            if (chunkSize % 2 == 1) offset++;
+            if (chunkSize > (ulong)remaining)
+                break;
+            offset = payloadStart + chunkSize;
+            if ((chunkSize & 1u) != 0u) offset++;
         }
 
         if (dataBytes == null) return null;
@@ -667,7 +746,7 @@ public static class NativeSfxPlayer
         return stream;
     }
 
-    private static float ResolveMusicVolumeDb(float authoredVolumeDb)
+    internal static float ResolveMusicVolumeDb(float authoredVolumeDb)
     {
         if (SaveManager.Instance?.SettingsSave is not { } settings)
             return authoredVolumeDb;
@@ -818,6 +897,56 @@ public static class NativeSfxPlayer
             return pooled;
         }
 
+        AudioStreamPlayer? reusedOverflow = null;
+        lock (_activePlayersLock)
+        {
+            for (int i = _overflowPlayers.Count - 1; i >= 0; i--)
+            {
+                var candidate = _overflowPlayers[i];
+                if (!GodotObject.IsInstanceValid(candidate) || !candidate.IsInsideTree() || candidate.IsQueuedForDeletion())
+                    _overflowPlayers.RemoveAt(i);
+            }
+
+            if (_overflowPlayers.Count >= MaxOverflowPlayers)
+            {
+                int victimIndex = 0;
+                AudioStreamPlayer victim = _overflowPlayers[0];
+                bool victimPlaying = victim.Playing;
+                float victimDb = victim.VolumeDb;
+                for (int i = 1; i < _overflowPlayers.Count; i++)
+                {
+                    var candidate = _overflowPlayers[i];
+                    bool candidatePlaying = candidate.Playing;
+                    if (victimPlaying && !candidatePlaying)
+                    {
+                        victimIndex = i;
+                        victim = candidate;
+                        victimPlaying = false;
+                        victimDb = candidate.VolumeDb;
+                    }
+                    else if (victimPlaying == candidatePlaying && candidate.VolumeDb < victimDb)
+                    {
+                        victimIndex = i;
+                        victim = candidate;
+                        victimDb = candidate.VolumeDb;
+                    }
+                }
+
+                _overflowPlayers.RemoveAt(victimIndex);
+                _overflowPlayers.Add(victim);
+                reusedOverflow = victim;
+            }
+        }
+
+        if (reusedOverflow != null)
+        {
+            if (reusedOverflow.Playing)
+                reusedOverflow.Stop();
+            reusedOverflow.Stream = null;
+            isPooled = false;
+            return reusedOverflow;
+        }
+
         var overflow = new AudioStreamPlayer();
         overflow.Finished += () => OnOverflowPlayerFinished(overflow);
         overflow.TreeExiting += () => OnOverflowPlayerTreeExiting(overflow);
@@ -834,6 +963,8 @@ public static class NativeSfxPlayer
     {
         if (GodotObject.IsInstanceValid(player))
         {
+            if (player.Playing)
+                return;
             player.Stream = null;
             if (player.IsInsideTree())
                 player.QueueFree();

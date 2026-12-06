@@ -6,6 +6,7 @@ using Godot;
 using MegaCrit.Sts2.Core.Animation;
 using MegaCrit.Sts2.Core.Audio;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -150,6 +151,8 @@ public sealed class ThingsOriginEyeWithTeeth : ThingsMonsterModel
             .WithAttackerFx(null, AttackSfx)
             .WithHitFx("vfx/vfx_attack_slash")
             .Execute(null);
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
         await CardPileCmd.AddToCombatAndPreview<Dazed>(targets, PileType.Discard, DistractDazedCount, null);
     }
 

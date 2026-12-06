@@ -7,9 +7,9 @@ render_mode unshaded, blend_add;
 // while adding Dawn vs Sunset chromatic distinction, richer Noon/Midnight sill presence, and soft
 // Starry Night cerulean-gold bridge rays!
 
-uniform sampler2D window_mask : repeat_enable, filter_linear_mipmap;
-uniform sampler2D left_window_mask : repeat_disable, filter_linear_mipmap;
-uniform sampler2D right_window_mask : repeat_disable, filter_linear_mipmap;
+uniform sampler2D window_mask : hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform sampler2D left_window_mask : hint_default_black, repeat_disable, filter_linear_mipmap;
+uniform sampler2D right_window_mask : hint_default_black, repeat_disable, filter_linear_mipmap;
 uniform float has_left_mask = 0.0;
 uniform float has_right_neighbor = 0.0;
 uniform float dynamic_ray_active = 0.0;
@@ -156,7 +156,7 @@ void fragment() {
 	float top_fade = smoothstep(0.015, 0.11, UV.y);
 	float bot_fade = 1.0 - smoothstep(reach_y - 0.34, reach_y, UV.y);
 	float left_edge = mix(smoothstep(0.0, 0.030, UV.x), 1.0, step(0.5, has_left_mask));
-	float right_edge = mix(smoothstep(1.0, 0.970, UV.x), 1.0, step(0.5, has_right_neighbor));
+	float right_edge = mix((1.0 - smoothstep(0.970, 1.0, UV.x)), 1.0, step(0.5, has_right_neighbor));
 	float edge_fade = left_edge * right_edge;
 
 	vec3 day_col   = vec3(1.00, 0.96, 0.84) * 0.90;

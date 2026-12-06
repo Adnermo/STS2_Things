@@ -34,7 +34,7 @@ namespace STS2_Things.Monsters;
 /// Deterministic 4-turn cycle:
 ///   Ignite Hand (12/14 dmg + Ember Countdown 3 ticks for next turn) ->
 ///   Flame Sweep (16/18 dmg + 2/3 Burns to Discard) ->
-///   Pressurize (14/18 Block + 2/3 Strength + 1 Burn to Discard) ->
+///   Pressurize (12/15 Block + 2/3 Strength + 1 Burn to Discard) ->
 ///   Twin Flameburst (8x2 / 9x2 dmg + 2 Burns to Discard) -> repeat.
 /// </summary>
 public sealed class ThingsArsonist : ThingsSpineMonster
@@ -66,7 +66,7 @@ public sealed class ThingsArsonist : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Armor;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 210, 195);
+        AscensionLevel.ToughEnemies, 195, 180);
 
     public override int MaxInitialHp => MinInitialHp;
 
@@ -80,7 +80,7 @@ public sealed class ThingsArsonist : ThingsSpineMonster
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     private int PressurizeBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 18, 14);
+        AscensionLevel.ToughEnemies, 15, 12);
 
     private int PressurizeStrength => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);

@@ -106,6 +106,8 @@ public sealed class ThingsSoulRoe : ThingsSpineMonster
         }
     }
 
+    internal int IgNormalizedStartPhase => ((_startMovePhase % 3) + 3) % 3;
+
     private Task WaitForPose(string animation, float moment, float fallback)
         => WaitForSpineMomentAsync(animation, moment, fallback);
 

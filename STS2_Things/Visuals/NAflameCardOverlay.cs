@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -18,6 +19,9 @@ public partial class NAflameCardOverlay : Control
     public const string EffectScenePath = "res://scenes/vfx/ui/card/aflame/aflame_card_effect.tscn";
     internal static readonly StringName TransientVfxMetaKey = "things_transient_vfx";
 
+    private const float ParticleLowPerfRatio = 0.38f;
+    private const int ParticleMinAmount = 3;
+
     private static readonly StringName ParamPhaseOffset = "phase_offset";
     private static readonly StringName ParamTimeSec = "time_sec";
     private static readonly StringName ParamUrgency = "urgency";
@@ -30,7 +34,17 @@ public partial class NAflameCardOverlay : Control
     private float _phaseOffset;
     private float _elapsed;
     private float _urgency;
+    private bool _perfProfileSubscribed;
+    private bool _initialized;
     private float? _deterministicTime;
+
+    public override void _EnterTree()
+    {
+        if (!_initialized)
+            return;
+        SubscribePerfProfile();
+        SyncPerfProfile();
+    }
 
     public override void _Ready()
     {
@@ -55,14 +69,66 @@ public partial class NAflameCardOverlay : Control
 
         _cardGlow = effect.GetNodeOrNull<CanvasItem>("card_mask/card_glow");
         _cardVignette = effect.GetNodeOrNull<CanvasItem>("card_mask/card_vignette");
+
+        // Restore urgency visual state when the card overlay is rebuilt (e.g. redrawn into Hand with Amount <= 2).
+        Node? cursor = GetParent();
+        while (cursor != null)
+        {
+            if (cursor is NCard parentCard)
+            {
+                if (parentCard.Model?.Affliction is Afflictions.ThingsAflame aflame)
+                    _urgency = Afflictions.ThingsAflame.GetUrgency(aflame.Amount);
+                break;
+            }
+            cursor = cursor.GetParent();
+        }
+
+        _initialized = true;
+        SubscribePerfProfile();
+        SyncPerfProfile();
         UpdateLivingMotion(0f);
+    }
+
+    public override void _ExitTree()
+    {
+        UnsubscribePerfProfile();
     }
 
     public override void _Process(double delta)
     {
+        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+            return;
         if (!_deterministicTime.HasValue)
             _elapsed += (float)delta;
         UpdateLivingMotion(_deterministicTime ?? _elapsed);
+    }
+
+    private void SubscribePerfProfile()
+    {
+        if (_perfProfileSubscribed)
+            return;
+        _perfProfileSubscribed = true;
+        ThingsPerfProfile.Changed += OnPerfProfileChanged;
+    }
+
+    private void UnsubscribePerfProfile()
+    {
+        if (!_perfProfileSubscribed)
+            return;
+        _perfProfileSubscribed = false;
+        ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SyncPerfProfile();
+    }
+
+    private void SyncPerfProfile()
+    {
+        ThingsPerfProfile.ApplyParticleScaleRecursive(this, ParticleLowPerfRatio, ParticleMinAmount);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -181,6 +247,7 @@ public partial class NAflameCardOverlay : Control
         Control effect = packed.Instantiate<Control>();
         effect.MouseFilter = MouseFilterEnum.Ignore;
         effect.ProcessMode = ProcessModeEnum.Always;
+        ThingsPerfProfile.ApplyParticleScaleRecursive(effect, ParticleLowPerfRatio, ParticleMinAmount);
 
         if (effect.GetNodeOrNull<TextureRect>("card_mask/aflame_surface") is { Material: ShaderMaterial surfMat })
             surfMat.SetShaderParameter(ParamPhaseOffset, inheritedPhase);

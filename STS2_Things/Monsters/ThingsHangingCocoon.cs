@@ -21,8 +21,7 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 倒悬茧 (Hanging Cocoon) — Act 1 Overgrowth weak-encounter heavy silken chrysalis.
-/// Starts combat with vanilla <see cref="PlatingPower"/> (5 A0 / 6 A8, naturally decaying)
-/// and alternates heavy <c>SLAM_MOVE</c> (9 A0 / 10 A9) with <c>HARDEN_MOVE</c>
+/// Alternates heavy <c>SLAM_MOVE</c> (9 A0 / 10 A9) with <c>HARDEN_MOVE</c>
 /// (+5/6 single-turn Block and +2 Strength).
 /// </summary>
 public sealed class ThingsHangingCocoon : ThingsSpineMonster
@@ -30,8 +29,6 @@ public sealed class ThingsHangingCocoon : ThingsSpineMonster
     public const string SlamMoveId = "SLAM_MOVE";
     public const string HardenMoveId = "HARDEN_MOVE";
 
-    public const int BaseInitialPlating = 5;
-    public const int AscensionInitialPlating = 6;
     public const int BaseSlamDamage = 9;
     public const int AscensionSlamDamage = 10;
     public const int BaseHardenBlock = 5;
@@ -40,14 +37,13 @@ public sealed class ThingsHangingCocoon : ThingsSpineMonster
 
     protected override string AssetSlug => "hanging_cocoon";
 
+    public override bool CanChangeScale => false;
+
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 26);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 31, 29);
-
-    public int InitialPlating => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, AscensionInitialPlating, BaseInitialPlating);
 
     public int SlamDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionSlamDamage, BaseSlamDamage);
@@ -65,23 +61,8 @@ public sealed class ThingsHangingCocoon : ThingsSpineMonster
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
-        ModelDb.Power<PlatingPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
     ]).Distinct();
-
-    public override async Task AfterAddedToRoom()
-    {
-        await base.AfterAddedToRoom();
-        if (Creature != null && Creature.IsAlive)
-        {
-            await PowerCmd.Apply<PlatingPower>(
-                new ThrowingPlayerChoiceContext(),
-                Creature,
-                InitialPlating,
-                Creature,
-                null);
-        }
-    }
 
     public override Task BeforeDeath(Creature creature)
     {

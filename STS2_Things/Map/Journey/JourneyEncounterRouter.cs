@@ -96,6 +96,9 @@ public static class JourneyEncounterRouter
 
         if (roomType == RoomType.Elite)
         {
+            if (HasPendingForcedEliteChoice(runState, coord))
+                return false;
+
             IReadOnlyList<EncounterModel> pool = ThingsJourney.GetEnabledTrainEliteEncounters();
             if (pool.Count == 0)
                 return false;
@@ -288,6 +291,45 @@ public static class JourneyEncounterRouter
         return count;
     }
 
+    private static bool HasPendingForcedEliteChoice(RunState runState, MapCoord currentCoord)
+    {
+        if (runState.CurrentActIndex < 0 || runState.CurrentActIndex >= runState.MapPointHistory.Count)
+            return false;
+
+        MapPointHistoryEntry? currentEntry = runState.GetHistoryEntryFor(
+            new MapLocation(currentCoord, runState.CurrentActIndex));
+        IReadOnlyList<MapPointHistoryEntry> actHistory = runState.MapPointHistory[runState.CurrentActIndex];
+
+        for (int i = actHistory.Count - 1; i >= 0; i--)
+        {
+            MapPointHistoryEntry entry = actHistory[i];
+            if (ReferenceEquals(entry, currentEntry))
+                continue;
+
+            for (int r = 0; r < entry.Rooms.Count; r++)
+            {
+                if (entry.Rooms[r].RoomType == RoomType.Elite)
+                    return false;
+            }
+
+            for (int p = 0; p < entry.PlayerStats.Count; p++)
+            {
+                IReadOnlyList<EventOptionHistoryEntry> choices = entry.PlayerStats[p].EventChoices;
+                for (int c = 0; c < choices.Count; c++)
+                {
+                    string? key = choices[c].Title?.LocEntryKey;
+                    if (string.Equals(key, "THINGS_ABRUPT_DECK.pages.INITIAL.options.PICK_UNCOMMON.title", StringComparison.Ordinal) ||
+                        string.Equals(key, "THINGS_ECLIPSED_SUNDIAL.pages.INITIAL.options.FACE_ECLIPSE.title", StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
     private static EncounterModel? PickFromSeededCycle(
         IReadOnlyList<EncounterModel> pool,
         Rng rng,
@@ -305,6 +347,22 @@ public static class JourneyEncounterRouter
 
         int index = Math.Max(0, targetIndex);
         ModelId? lastModelId = null;
+
+        if (EncounterSelectionPolicy.HasCustomWeights(canonicalOrder))
+        {
+            // Match EncounterSelectionPolicy.DrawEncounter for Regular/Elite custom weights:
+            // draw with replacement by WeightPercent while avoiding immediate consecutive repeats.
+            for (int step = 0; step <= index; step++)
+            {
+                EncounterModel? pick = EncounterSelectionPolicy.PickWeightedNoRepeat(canonicalOrder, rng, lastModelId);
+                if (pick is null)
+                    return canonicalOrder[0];
+                if (step == index)
+                    return pick;
+                lastModelId = pick.Id;
+            }
+        }
+
         int produced = 0;
 
         while (true)

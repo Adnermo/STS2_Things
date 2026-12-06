@@ -22,9 +22,9 @@ float shaft_beam(vec2 uv, vec2 origin, float slope_x, float half_w_top, float ha
 	float cx = origin.x + slope_x * dy;
 	float hw = mix(half_w_top, half_w_bot, t);
 	float across = abs(uv.x - cx) / max(hw, 0.001);
-	float profile = smoothstep(1.0, 0.08, across);
+	float profile = 1.0 - smoothstep(0.08, 1.0, across);
 	profile = profile * profile;
-	float along = smoothstep(-0.02, 0.08, dy) * smoothstep(1.0, 0.16, t);
+	float along = smoothstep(-0.02, 0.08, dy) * (1.0 - smoothstep(0.16, 1.0, t));
 	return profile * along;
 }
 
@@ -45,20 +45,20 @@ void fragment() {
 
 	// Subtle horizontal mist veil drifting softly near the base of the colonnade archways
 	vec2 m_d = (UV - vec2(0.675, 0.615)) / vec2(0.14, 0.085);
-	float mist_env = smoothstep(1.0, 0.15, dot(m_d, m_d));
+	float mist_env = 1.0 - smoothstep(0.15, 1.0, dot(m_d, m_d));
 	float mist_wave = 0.55 + 0.45 * sin(UV.x * 38.0 - t * OMEGA + UV.y * 16.0);
 	float mist = mist_env * mist_wave * 0.045;
 
 	// Soft 4-color stained-glass floor caustic pool on the blue-slate deck in front of the near window
 	vec2 c_d = (UV - vec2(0.606, 0.695)) / vec2(0.085, 0.052);
-	float caustic_env = smoothstep(1.0, 0.15, dot(c_d, c_d)) * breath2;
+	float caustic_env = (1.0 - smoothstep(0.15, 1.0, dot(c_d, c_d))) * breath2;
 	vec3 caustic_col = vec3(0.0);
 	if (caustic_env > 0.01) {
 		float drift = sin(t * OMEGA + UV.x * 24.0) * 0.012;
-		float p_rose = smoothstep(0.045, 0.0, length((UV - vec2(0.578 + drift, 0.692)) * vec2(1.0, 1.8)));
-		float p_cyan = smoothstep(0.048, 0.0, length((UV - vec2(0.604 + drift, 0.684)) * vec2(1.0, 1.8)));
-		float p_gold = smoothstep(0.045, 0.0, length((UV - vec2(0.625 + drift, 0.702)) * vec2(1.0, 1.8)));
-		float p_mint = smoothstep(0.042, 0.0, length((UV - vec2(0.596 + drift, 0.712)) * vec2(1.0, 1.8)));
+		float p_rose = 1.0 - smoothstep(0.0, 0.045, length((UV - vec2(0.578 + drift, 0.692)) * vec2(1.0, 1.8)));
+		float p_cyan = 1.0 - smoothstep(0.0, 0.048, length((UV - vec2(0.604 + drift, 0.684)) * vec2(1.0, 1.8)));
+		float p_gold = 1.0 - smoothstep(0.0, 0.045, length((UV - vec2(0.625 + drift, 0.702)) * vec2(1.0, 1.8)));
+		float p_mint = 1.0 - smoothstep(0.0, 0.042, length((UV - vec2(0.596 + drift, 0.712)) * vec2(1.0, 1.8)));
 		caustic_col = (
 			vec3(0.98, 0.48, 0.62) * p_rose +
 			vec3(0.42, 0.78, 1.00) * p_cyan +

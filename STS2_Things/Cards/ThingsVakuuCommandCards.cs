@@ -25,10 +25,13 @@ using STS2_Things.Powers;
 namespace STS2_Things.Cards;
 
 /// <summary>
-/// Shared base for all 27 Monster Command token cards piloted by human players
-/// during the 「我（瓦库之余孽）」 encounter.
-/// Numeric combat effects scale inversely with party size (1/N, rounded away from zero, floor 1)
-/// so multiplayer totals stay balanced across N independent Ghost Hands and N monster energy pools.
+/// Shared base for all 28 Monster Command token cards piloted by human players
+/// during the 「我（瓦库之余孽）」 encounter (29 cards in deck with 2x Throttle).
+/// Party-wide offensive/debuff/status/Strength effects scale inversely with party size
+/// (1/N, rounded away from zero, floor 1) so multiplayer totals stay balanced across N independent
+/// Ghost Hands and N monster energy pools. Unpowered Block, Heal, and un-multiplied Plating stay
+/// at 1x per card because they do not receive vanilla multiplayer scaling and N hands already scale
+/// total defensive output linearly with party size.
 /// </summary>
 public abstract class ThingsVakuuCommandCard(
     int canonicalEnergyCost,
@@ -124,6 +127,31 @@ public abstract class ThingsVakuuCommandCard(
 
         return CreatureCmd.TriggerAnim(hand.Creature, ThingsVakuuRemnant.PlanCardTrigger, 0f);
     }
+
+    protected async Task ApplyHandVulnerableAsync(
+        PlayerChoiceContext choiceContext,
+        Creature handCreature,
+        int amount)
+    {
+        if (amount <= 0 || !handCreature.IsAlive)
+            return;
+
+        bool hadVulnerable = handCreature.HasPower<VulnerablePower>();
+        VulnerablePower? applied = await PowerCmd.Apply<VulnerablePower>(
+            choiceContext,
+            handCreature,
+            amount,
+            Owner.Creature,
+            this);
+        if (!hadVulnerable && applied != null && applied.Amount > 0 && handCreature.Powers.Contains(applied))
+        {
+            // Command cards execute during Phase 2 (after the player's own play phase, while
+            // CombatSide is still Player), so vanilla PowerCmd never sets SkipNextDurationTick
+            // on enemy targets. Skipping the immediately following enemy turn-end tick ensures
+            // newly applied Vulnerable (especially 1-stack in 2P-8P) covers a full player turn.
+            applied.SkipNextDurationTick = true;
+        }
+    }
 }
 
 /// <summary>1. 挥抓 / Swipe — 1 Energy Attack: prepare 5 (A9: 6) damage to ALL players.</summary>
@@ -204,7 +232,7 @@ public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
     {
         int soloDmg = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPrepareDamage, BasePrepareDamage);
         DynamicVars["PrepareDamage"].BaseValue = ScaleInverseForPlayers(soloDmg, playerCount);
-        DynamicVars["PrepareBlock"].BaseValue = ScaleInverseForPlayers(BasePrepareBlock, playerCount);
+        DynamicVars["PrepareBlock"].BaseValue = BasePrepareBlock;
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -260,7 +288,7 @@ public sealed class ThingsVakuuStackedWall : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        DynamicVars["PrepareBlock"].BaseValue = ScaleInverseForPlayers(BasePrepareBlock, playerCount);
+        DynamicVars["PrepareBlock"].BaseValue = BasePrepareBlock;
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -390,7 +418,7 @@ public sealed class ThingsVakuuCardStorm : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>10. 愈合 / Mend — 2 Energy Exhaust Skill: prepare 16 (A9: 18) HP heal for the Hand.</summary>
+/// <summary>10. 愈合 / Mend — 2 Energy Exhaust Skill: prepare 16 (A8: 18) HP heal for the Hand.</summary>
 public sealed class ThingsVakuuSiphonVitality : ThingsVakuuCommandCard
 {
     public const int BasePrepareHeal = 16;
@@ -405,8 +433,8 @@ public sealed class ThingsVakuuSiphonVitality : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPrepareHeal, BasePrepareHeal);
-        DynamicVars["PrepareHeal"].BaseValue = ScaleInverseForPlayers(solo, playerCount);
+        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPrepareHeal, BasePrepareHeal);
+        DynamicVars["PrepareHeal"].BaseValue = solo;
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -471,7 +499,7 @@ public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        DynamicVars["PrepareBlock"].BaseValue = ScaleInverseForPlayers(BasePrepareBlock, playerCount);
+        DynamicVars["PrepareBlock"].BaseValue = BasePrepareBlock;
         DynamicVars["ArtifactAmount"].BaseValue = ScaleInverseForPlayers(BaseArtifactAmount, playerCount);
     }
 
@@ -488,7 +516,7 @@ public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>13. 镀金护甲 / Gilded Armor — 2 Energy Exhaust Skill: prepare 4 (A9: 5) Plating for the Hand.</summary>
+/// <summary>13. 镀金护甲 / Gilded Armor — 2 Energy Exhaust Skill: prepare 4 (A8: 5) Plating for the Hand.</summary>
 public sealed class ThingsVakuuGildedBinding : ThingsVakuuCommandCard
 {
     public const int BasePlatingAmount = 4;
@@ -506,8 +534,8 @@ public sealed class ThingsVakuuGildedBinding : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPlatingAmount, BasePlatingAmount);
-        DynamicVars["PlatingAmount"].BaseValue = ScaleInverseForPlayers(solo, playerCount);
+        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPlatingAmount, BasePlatingAmount);
+        DynamicVars["PlatingAmount"].BaseValue = solo;
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -735,12 +763,10 @@ public sealed class ThingsVakuuExposeFlaw : ThingsVakuuCommandCard
                 this);
             if (hand.Creature.IsAlive)
             {
-                await PowerCmd.Apply<VulnerablePower>(
+                await ApplyHandVulnerableAsync(
                     choiceContext,
                     hand.Creature,
-                    DynamicVars["VulnerableAmount"].IntValue,
-                    Owner.Creature,
-                    this);
+                    DynamicVars["VulnerableAmount"].IntValue);
             }
 
             hand.MarkSabotageTouched();
@@ -807,7 +833,7 @@ public sealed class ThingsVakuuFeedVakuu : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>21. 残影盾 / Blur Guard — 1 Energy Skill: prepare 7 (A9: 9) Block and 1 Blur for the Hand.</summary>
+/// <summary>21. 残影盾 / Blur Guard — 1 Energy Skill: prepare 7 (A8: 9) Block and 1 Blur for the Hand.</summary>
 public sealed class ThingsVakuuFoldedBulwark : ThingsVakuuCommandCard
 {
     public const int BasePrepareBlock = 7;
@@ -830,8 +856,8 @@ public sealed class ThingsVakuuFoldedBulwark : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPrepareBlock, BasePrepareBlock);
-        DynamicVars["PrepareBlock"].BaseValue = ScaleInverseForPlayers(solo, playerCount);
+        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPrepareBlock, BasePrepareBlock);
+        DynamicVars["PrepareBlock"].BaseValue = solo;
         DynamicVars["BlurAmount"].BaseValue = ScaleInverseForPlayers(BaseBlurAmount, playerCount);
     }
 
@@ -848,7 +874,7 @@ public sealed class ThingsVakuuFoldedBulwark : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>22. 铁壁 / Iron Wall — 2 Energy Skill: prepare 18 (A9: 20) Block for the Hand.</summary>
+/// <summary>22. 铁壁 / Iron Wall — 2 Energy Skill: prepare 18 (A8: 20) Block for the Hand.</summary>
 public sealed class ThingsVakuuIronboundStack : ThingsVakuuCommandCard
 {
     public const int BasePrepareBlock = 18;
@@ -864,8 +890,8 @@ public sealed class ThingsVakuuIronboundStack : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPrepareBlock, BasePrepareBlock);
-        DynamicVars["PrepareBlock"].BaseValue = ScaleInverseForPlayers(solo, playerCount);
+        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPrepareBlock, BasePrepareBlock);
+        DynamicVars["PrepareBlock"].BaseValue = solo;
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -925,7 +951,7 @@ public sealed class ThingsVakuuScorchedSurge : ThingsVakuuCommandCard
 
 /// <summary>
 /// 24. 死守 / Last Stand — 2 Energy Exhaust Skill (Short-term buff / Long-term nerf):
-/// Prepare 15 (A9: 18) Block for the Hand; Hand immediately gains Slow and 2 Vulnerable.
+/// Prepare 15 (A8: 18) Block for the Hand; Hand immediately gains Slow and 2 Vulnerable.
 /// </summary>
 public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
 {
@@ -952,8 +978,8 @@ public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        int soloBlock = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPrepareBlock, BasePrepareBlock);
-        DynamicVars["PrepareBlock"].BaseValue = ScaleInverseForPlayers(soloBlock, playerCount);
+        int soloBlock = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPrepareBlock, BasePrepareBlock);
+        DynamicVars["PrepareBlock"].BaseValue = soloBlock;
         DynamicVars["VulnerableAmount"].BaseValue = ScaleInverseForPlayers(BaseVulnerable, playerCount);
     }
 
@@ -969,12 +995,10 @@ public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
 
             if (hand.Creature.IsAlive)
             {
-                await PowerCmd.Apply<VulnerablePower>(
+                await ApplyHandVulnerableAsync(
                     choiceContext,
                     hand.Creature,
-                    DynamicVars["VulnerableAmount"].IntValue,
-                    Owner.Creature,
-                    this);
+                    DynamicVars["VulnerableAmount"].IntValue);
             }
 
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
@@ -1019,12 +1043,18 @@ public sealed class ThingsVakuuOverdrawSurge : ThingsVakuuCommandCard
 
         if (ResolveTargetHand(cardPlay) is { } hand && hand.Creature.IsAlive)
         {
-            await PowerCmd.Apply<ArtifactPower>(
+            int exactArtifact = DynamicVars["ArtifactAmount"].IntValue;
+            int beforeArtifact = hand.Creature.GetPowerAmount<ArtifactPower>();
+            ArtifactPower? appliedArtifact = await PowerCmd.Apply<ArtifactPower>(
                 choiceContext,
                 hand.Creature,
-                DynamicVars["ArtifactAmount"].IntValue,
+                exactArtifact,
                 hand.Creature,
                 this);
+            if (appliedArtifact != null && appliedArtifact.Amount != beforeArtifact + exactArtifact)
+            {
+                appliedArtifact.SetAmount(beforeArtifact + exactArtifact, silent: true);
+            }
             hand.MarkSabotageTouched();
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
             await TriggerHandPlanAnimAsync(hand);
@@ -1101,7 +1131,7 @@ public sealed class ThingsVakuuCoiledRestraint : ThingsVakuuCommandCard
 
 /// <summary>
 /// 27. 撕毁契约 / Broken Pact — 1 Energy Skill (Long-term buff / Short-term nerf):
-/// Hand immediately loses 14 (A9: 12) HP (non-lethal, min 1 HP) and gains 2 Vulnerable;
+/// Hand immediately loses 14 (A8: 12) HP (non-lethal, min 1 HP) and gains 2 Vulnerable;
 /// next turn your base Monster Energy increases by 1, and prepare +1 permanent Strength for the Hand.
 /// </summary>
 public sealed class ThingsVakuuShatteredPact : ThingsVakuuCommandCard
@@ -1130,7 +1160,7 @@ public sealed class ThingsVakuuShatteredPact : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        int soloHpLoss = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionHpLoss, BaseHpLoss);
+        int soloHpLoss = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionHpLoss, BaseHpLoss);
         DynamicVars["HpLoss"].BaseValue = ScaleInverseForPlayers(soloHpLoss, playerCount);
         DynamicVars["VulnerableAmount"].BaseValue = ScaleInverseForPlayers(BaseVulnerableAmount, playerCount);
         DynamicVars["StrengthGain"].BaseValue = ScaleInverseForPlayers(BaseStrengthGain, playerCount);
@@ -1156,12 +1186,10 @@ public sealed class ThingsVakuuShatteredPact : ThingsVakuuCommandCard
 
             if (hand.Creature.IsAlive)
             {
-                await PowerCmd.Apply<VulnerablePower>(
+                await ApplyHandVulnerableAsync(
                     choiceContext,
                     hand.Creature,
-                    DynamicVars["VulnerableAmount"].IntValue,
-                    Owner.Creature,
-                    this);
+                    DynamicVars["VulnerableAmount"].IntValue);
                 hand.QueueStrength(DynamicVars["StrengthGain"].IntValue);
                 Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
                 await TriggerHandPlanAnimAsync(hand);

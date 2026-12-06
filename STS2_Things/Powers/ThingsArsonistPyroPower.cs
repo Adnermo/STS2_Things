@@ -32,7 +32,8 @@ public sealed class ThingsArsonistPyroPower : ThingsPowerModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromAffliction<ThingsAflame>()
+        HoverTipFactory.FromAffliction<ThingsAflame>(ThingsArsonist.EmberTickCount)
+            .Append(HoverTipFactory.FromPower<ThingsArsonistEmberPower>())
             .Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust))
             .Append(HoverTipFactory.FromCard<Burn>())
             .DistinctBy(static tip => tip.Id);

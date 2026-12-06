@@ -104,7 +104,7 @@ public partial class ThingsConfigProbeNode : Node
                 SaveManager.Instance.InitPrefsDataForTest();
                 SaveManager.Instance.SettingsSave.Language = "eng";
                 MegaCrit.Sts2.Core.Localization.LocManager.Initialize();
-                await VerifyPotionPoolGatingAndSealingWaxAsync();
+                await VerifyPotionPoolGatingAndSealingWaxAsync(this);
                 int catalogPotionCount = ThingsSettingsCatalog.Potions.Count;
                 Assert(catalogPotionCount == 25,
                     $"Expected 25 cataloged mod potions, got {catalogPotionCount}.");
@@ -151,6 +151,7 @@ public partial class ThingsConfigProbeNode : Node
             VerifyConflictRule();
             VerifyForceImpliesEnabled();
             VerifyGuaranteedDepths();
+            VerifyGuaranteedJourneyAndNewSystemToggles();
             VerifyDepthsOrderingAndPity();
             VerifyCatalogGating();
             VerifyDepthsEncounterGatingAndFallback();
@@ -164,7 +165,7 @@ public partial class ThingsConfigProbeNode : Node
             VerifyEventGating();
             VerifyEventWeightedShuffleAndShareEstimates();
             VerifyCardPoolGating();
-            await VerifyPotionPoolGatingAndSealingWaxAsync();
+            await VerifyPotionPoolGatingAndSealingWaxAsync(this);
             MultiplayerConfigChecks.Run();
             BugFixRegressions.Run(this);
 
@@ -215,22 +216,24 @@ public partial class ThingsConfigProbeNode : Node
             $"Expected {potionCount + 1} default-enabled entries in Category.Potion (master + {potionCount} potions).");
         Assert(ThingsModConfig.Entries.Count(entry => ThingsModConfig.IsIndividualPotionKey(entry.Key)) == potionCount,
             $"Expected {potionCount} individual potion keys in ThingsModConfig.Entries.");
+        int expectedStatCount = ThingsSettingsCatalog.Bosses.Count + ThingsSettingsCatalog.Encounters.Count;
         ThingsModConfig.Entry[] statEntries = ThingsModConfig.Entries
             .Where(entry => entry.Key.EndsWith("StatPercent", StringComparison.Ordinal)).ToArray();
-        Assert(statEntries.Length == 30 &&
+        Assert(statEntries.Length == expectedStatCount &&
                statEntries.All(entry => entry.Default is 100 && entry.Min == 50 && entry.Max == 300),
-            $"Expected 30 *StatPercent entries (default=100, range 50..300), got {statEntries.Length}.");
+            $"Expected {expectedStatCount} *StatPercent entries (default=100, range 50..300), got {statEntries.Length}.");
         int expectedWeightCount = statEntries.Length + ThingsSettingsCatalog.Events.Count;
         ThingsModConfig.Entry[] weightEntries = ThingsModConfig.Entries
             .Where(entry => entry.Key.EndsWith("WeightPercent", StringComparison.Ordinal)).ToArray();
         Assert(weightEntries.Length == expectedWeightCount &&
                weightEntries.All(entry => entry.Default is 100 && entry.Min == 0 && entry.Max == 1000),
             $"Expected {expectedWeightCount} *WeightPercent entries (default=100, range 0..1000), got {weightEntries.Length}.");
+        int expectedForcedCount = ThingsSettingsCatalog.Bosses.Count;
         ThingsModConfig.Entry[] forcedEntries = ThingsModConfig.Entries
             .Where(entry => entry.Key.EndsWith("Forced", StringComparison.Ordinal)).ToArray();
-        Assert(forcedEntries.Length == 8 &&
+        Assert(forcedEntries.Length == expectedForcedCount &&
                forcedEntries.All(entry => entry.Default is false && !string.IsNullOrEmpty(entry.Slot)),
-            $"Expected 8 *Forced boss entries with slots, got {forcedEntries.Length}.");
+            $"Expected {expectedForcedCount} *Forced boss entries with slots, got {forcedEntries.Length}.");
 
         foreach (ThingsModConfig.Entry entry in ThingsModConfig.Entries)
         {
@@ -523,7 +526,12 @@ public partial class ThingsConfigProbeNode : Node
         const BindingFlags NonPublicStatic = BindingFlags.NonPublic | BindingFlags.Static;
         Assembly implAssembly = typeof(STS2_ThingsInit).Assembly;
         Type catalogPatchType = implAssembly.GetType("STS2_Things.Hooks.DepthsActCatalogPatch", throwOnError: true)!;
-        MethodInfo buildCatalog = catalogPatchType.GetMethod("BuildDeterministicCatalog", NonPublicStatic)!;
+        MethodInfo buildCatalog = catalogPatchType.GetMethod(
+            "BuildDeterministicCatalog",
+            NonPublicStatic,
+            null,
+            [typeof(IEnumerable<ActModel>)],
+            null)!;
         MethodInfo catalogPostfix = catalogPatchType.GetMethod("Postfix", NonPublicStatic)!;
         MethodInfo invalidateActsByIndex = catalogPatchType.GetMethod("InvalidateActsByIndexCache", NonPublicStatic)!;
 
@@ -866,6 +874,123 @@ public partial class ThingsConfigProbeNode : Node
             resetForTest.Invoke(null, null);
             if (File.Exists(pityStatePath))
                 File.Delete(pityStatePath);
+            ResetAll();
+        }
+    }
+
+    private void VerifyGuaranteedJourneyAndNewSystemToggles()
+    {
+        ResetAll();
+        try
+        {
+            // 1. ActDepthsEnabled / ActJourneyEnabled <-> Guaranteed* linkage
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureGuaranteedDepthsEnabled, true);
+            Assert(ThingsModConfig.IsActDepthsEnabled && ThingsModConfig.GuaranteedDepthsEnabled,
+                "Guaranteed Depths must keep ActDepthsEnabled true.");
+            ThingsModConfig.SetValue(ThingsModConfig.ActDepthsEnabled, false);
+            Assert(!ThingsModConfig.IsActDepthsEnabled && !ThingsModConfig.GuaranteedDepthsEnabled,
+                "Disabling ActDepthsEnabled must clear FeatureGuaranteedDepthsEnabled.");
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureGuaranteedDepthsEnabled, true);
+            Assert(ThingsModConfig.IsActDepthsEnabled && ThingsModConfig.GuaranteedDepthsEnabled,
+                "Enabling FeatureGuaranteedDepthsEnabled must auto-enable ActDepthsEnabled.");
+
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureGuaranteedJourneyEnabled, true);
+            Assert(ThingsModConfig.IsActJourneyEnabled && ThingsModConfig.GuaranteedJourneyEnabled,
+                "Guaranteed Journey must keep ActJourneyEnabled true.");
+            ThingsModConfig.SetValue(ThingsModConfig.ActJourneyEnabled, false);
+            Assert(!ThingsModConfig.IsActJourneyEnabled && !ThingsModConfig.GuaranteedJourneyEnabled,
+                "Disabling ActJourneyEnabled must clear FeatureGuaranteedJourneyEnabled.");
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureGuaranteedJourneyEnabled, true);
+            Assert(ThingsModConfig.IsActJourneyEnabled && ThingsModConfig.GuaranteedJourneyEnabled,
+                "Enabling FeatureGuaranteedJourneyEnabled must auto-enable ActJourneyEnabled.");
+
+            // 2. ActModel.GetRandomList honors Guaranteed Journey & Act disable while preserving RNG
+            ResetAll();
+            var baselineRng = new int[48];
+            for (uint seed = 1; seed <= 48; seed++)
+            {
+                var rng = new Rng(seed + 4200);
+                _ = ActModel.GetRandomList(rng, UnlockState.all, isMultiplayer: false).ToList();
+                baselineRng[seed - 1] = rng.NextInt();
+            }
+
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureGuaranteedJourneyEnabled, true);
+            for (uint seed = 1; seed <= 48; seed++)
+            {
+                var rng = new Rng(seed + 4200);
+                List<ActModel> acts = ActModel.GetRandomList(rng, UnlockState.all, isMultiplayer: false).ToList();
+                Assert(acts[2] is STS2_Things.Acts.ThingsJourney,
+                    $"Expected Act 3 ThingsJourney when guaranteed (seed={seed}, got {acts[2].GetType().Name}).");
+                Assert(rng.NextInt() == baselineRng[seed - 1],
+                    $"Guaranteed Journey drifted downstream RNG on seed {seed}.");
+            }
+
+            ThingsModConfig.SetValue(ThingsModConfig.ActDepthsEnabled, false);
+            ThingsModConfig.SetValue(ThingsModConfig.ActJourneyEnabled, false);
+            for (uint seed = 1; seed <= 48; seed++)
+            {
+                var rng = new Rng(seed + 4200);
+                List<ActModel> acts = ActModel.GetRandomList(rng, UnlockState.all, isMultiplayer: false).ToList();
+                Assert(acts[1] is not STS2_Things.Acts.ThingsDepths,
+                    $"ActDepthsEnabled=false leaked ThingsDepths on seed {seed}.");
+                Assert(acts[2] is not STS2_Things.Acts.ThingsJourney,
+                    $"ActJourneyEnabled=false leaked ThingsJourney on seed {seed}.");
+                Assert(rng.NextInt() == baselineRng[seed - 1],
+                    $"Disabling custom acts drifted downstream RNG on seed {seed}.");
+            }
+
+            // 3. Crossroads toggle gates fresh runs without removing model registration
+            ResetAll();
+            RunState runWithCrossroads = RunState.CreateForTest(seed: "cfg-crossroads-on");
+            Assert(STS2_Things.Map.Crossroads.Ledger(runWithCrossroads) is not null,
+                "FeatureCrossroadsEnabled=true must attach ThingsCrossroads ledger.");
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureCrossroadsEnabled, false);
+            RunState runWithoutCrossroads = RunState.CreateForTest(seed: "cfg-crossroads-off");
+            Assert(STS2_Things.Map.Crossroads.Ledger(runWithoutCrossroads) is null,
+                "FeatureCrossroadsEnabled=false must skip attaching ThingsCrossroads ledger.");
+
+            // 4. Journey combat props toggle hot cache
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureJourneyCombatPropsEnabled, false);
+            Assert(!ThingsModConfig.JourneyCombatPropsEnabled,
+                "FeatureJourneyCombatPropsEnabled hot cache did not update to false.");
+
+            // 5. Train encounter custom WeightPercent strongly biases JourneyEncounterRouter.PickFromSeededCycle
+            ResetAll();
+            MethodInfo pickMethod = typeof(STS2_Things.Map.Journey.JourneyEncounterRouter)
+                .GetMethod("PickFromSeededCycle", BindingFlags.NonPublic | BindingFlags.Static)!;
+            IReadOnlyList<EncounterModel> trainElites = STS2_Things.Acts.ThingsJourney.AllTrainEliteEncounters;
+            Assert(trainElites.Count >= 3, $"Expected >= 3 train elites, got {trainElites.Count}.");
+            ThingsModConfig.SetValue(ThingsModConfig.EncounterCorsairGalleonWeightPercent, 1000);
+            int corsairHits = 0;
+            for (uint s = 1; s <= 120; s++)
+            {
+                var picked = (EncounterModel?)pickMethod.Invoke(null, [trainElites, new Rng(s + 9100), 0]);
+                if (picked is STS2_Things.Encounters.ThingsCorsairGalleonEncounter)
+                    corsairHits++;
+            }
+            Assert(corsairHits >= 75,
+                $"Expected CorsairGalleon weight=1000 to dominate train elite draws (>=75/120), got {corsairHits}.");
+
+            // 6. ThingsWeightlessScale ActScopeKeys & Journey Train event UI grouping
+            var scaleItem = ThingsSettingsCatalog.Events
+                .First(e => e.Id == "weightless_scale");
+            Assert(scaleItem.ActScopeKeys.Length == 2 && scaleItem.ActScopeKeys[0] == "journey",
+                $"Expected weightless_scale ActScopeKeys[0] == 'journey', got '{string.Join(",", scaleItem.ActScopeKeys)}'.");
+            int trainGroupCount = ThingsSettingsCatalog.Events
+                .Count(e => e.GroupKey == "THINGS_CFG_ACT_JOURNEY_TRAIN");
+            Assert(trainGroupCount == 9,
+                $"Expected 9 events in THINGS_CFG_ACT_JOURNEY_TRAIN, got {trainGroupCount}.");
+            var postbox = ThingsSettingsCatalog.Events
+                .First(e => e.Id == "sunken_postbox");
+            IReadOnlyList<(string ActScopeKey, double SharePercent)> postboxShares =
+                ThingsSettingsCatalog.EstimateEventSharesByAct(postbox);
+            Assert(postboxShares.Any(s => s.ActScopeKey == "journey_train"),
+                "Expected sunken_postbox EstimateEventSharesByAct to tag its journey scope as 'journey_train'.");
+
+            GD.Print("Guaranteed Journey, Act/Feature toggles & train encounter weights: PASS");
+        }
+        finally
+        {
             ResetAll();
         }
     }
@@ -1476,7 +1601,7 @@ public partial class ThingsConfigProbeNode : Node
         ResetAll();
     }
 
-    private static async System.Threading.Tasks.Task VerifyPotionPoolGatingAndSealingWaxAsync()
+    private static async System.Threading.Tasks.Task VerifyPotionPoolGatingAndSealingWaxAsync(Node host)
     {
         ResetAll();
         var sharedPool = ModelDb.PotionPool<SharedPotionPool>();
@@ -1565,7 +1690,7 @@ public partial class ThingsConfigProbeNode : Node
         await VerifySealingWaxCombatUseAsync(targetAlly: true);
 
         // 5) All 5 class-specific potions: pool unlock patch, config gating, assets, localization, and combat behavior.
-        await VerifyAllFiveClassPotionsAsync();
+        await VerifyAllFiveClassPotionsAsync(host);
 
         // 6) 4 new shared potions: Porcelain Seal, Prism Phial, Hearthside Brew, Cinder Jar.
         await VerifyFourNewSharedPotionsAsync();
@@ -1630,7 +1755,7 @@ public partial class ThingsConfigProbeNode : Node
         return (IDisposable)legacyPush.Invoke(null, [selector, false])!;
     }
 
-    private static async System.Threading.Tasks.Task VerifyAllFiveClassPotionsAsync()
+    private static async System.Threading.Tasks.Task VerifyAllFiveClassPotionsAsync(Node host)
     {
         ResetAll();
         (PotionPoolModel Pool, PotionModel Canonical, string ConfigKey, PotionRarity Rarity, TargetType Target)[] classPotions =
@@ -1706,7 +1831,7 @@ public partial class ThingsConfigProbeNode : Node
 
         // Combat behavior tests for all 5 class potions:
         await VerifyScaldingDraughtCombatAsync();
-        await VerifySlickOilCombatAsync();
+        await VerifySlickOilCombatAsync(host);
         await VerifyVitreousSerumCombatAsync();
         await VerifyKnellOilCombatAsync();
         await VerifySovereignPolishCombatAsync();
@@ -1774,7 +1899,7 @@ public partial class ThingsConfigProbeNode : Node
     }
 
 
-    private static async System.Threading.Tasks.Task VerifySlickOilCombatAsync()
+    private static async System.Threading.Tasks.Task VerifySlickOilCombatAsync(Node host)
     {
         Player actor = Player.CreateForNewRun<Silent>(UnlockState.all, 411UL);
         RunState runState = RunState.CreateForTest([actor], seed: "SLICK_OIL_PROBE");
@@ -1808,6 +1933,8 @@ public partial class ThingsConfigProbeNode : Node
         {
             DeactivateSyntheticCombatForPotion();
         }
+
+        await SlickOilUiRegression.RunAsync(host, ActivateSyntheticCombatForPotion, DeactivateSyntheticCombatForPotion);
     }
 
 

@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://cby8kmuvs6evj"
-path.bptc="res://.godot/imported/things_ant_sorting_table.png-22444afe768953c59c882c53cbd3671b.bptc.ctex"
+path="res://.godot/imported/things_ant_sorting_table.png-22444afe768953c59c882c53cbd3671b.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/events/things_ant_sorting_table.png"
-dest_files=["res://.godot/imported/things_ant_sorting_table.png-22444afe768953c59c882c53cbd3671b.bptc.ctex"]
+dest_files=["res://.godot/imported/things_ant_sorting_table.png-22444afe768953c59c882c53cbd3671b.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

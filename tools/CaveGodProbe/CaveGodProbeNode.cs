@@ -78,6 +78,24 @@ public partial class CaveGodProbeNode : Node
             STS2_Things.Platform.Sts2VersionSeam.InitializeBeforeModelDatabase();
             InitializeModelDb();
             EnsureScriptsLookedUp();
+            if (OS.GetCmdlineUserArgs().Contains("--trailer-live-capture"))
+            {
+                await RenderTrailerLiveCapturesAsync();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--trailer-boss-capture"))
+            {
+                await RenderTrailerBossCapturesAsync();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--trailer-boss-60fps"))
+            {
+                await RenderTrailerBoss60FpsAsync();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--ui-art-review"))
             {
                 await RenderCaveGodUiArt();
@@ -150,6 +168,18 @@ public partial class CaveGodProbeNode : Node
                 GetTree().Quit(0);
                 return;
             }
+            if (OS.GetCmdlineUserArgs().Contains("--imagination-mobile-preview"))
+            {
+                await VerifyImaginationMobileShaders();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--act3-lowperf-compare"))
+            {
+                await VerifyAct3LowPerfCompareAsync();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--imagination-beast-preview"))
             {
                 await RenderImaginationBeastPreview();
@@ -219,6 +249,24 @@ public partial class CaveGodProbeNode : Node
             if (OS.GetCmdlineUserArgs().Contains("--nameplate-preview"))
             {
                 await RenderNameplateShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--worlds-preview"))
+            {
+                await RenderSevenWorldsChainShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--realism-ocean-preview"))
+            {
+                await RenderRealismOceanShowcasePreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--death-preview"))
+            {
+                await RenderDeathFlashbackShowcasePreview();
                 GetTree().Quit(0);
                 return;
             }
@@ -390,6 +438,24 @@ public partial class CaveGodProbeNode : Node
                 GetTree().Quit(0);
                 return;
             }
+            if (OS.GetCmdlineUserArgs().Contains("--corsair-galleon") || OS.GetCmdlineUserArgs().Contains("--corsair-galleon-actions"))
+            {
+                await VerifyCorsairGalleonActions();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--corsair-galleon-preview"))
+            {
+                await RenderCorsairGalleonPreview();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--corsair-galleon-gif"))
+            {
+                await RenderCorsairGalleonGif();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--sun-and-moon-actions"))
             {
                 await VerifySunAndMoonActions();
@@ -472,6 +538,7 @@ public partial class CaveGodProbeNode : Node
             await VerifyHalfHpEnragePaths();
             await VerifySweepCardTheft();
             await VerifyHandLayoutAndZIndex();
+            await VerifyFixedScaleMonstersIgnoreBeetleJuiceShrink();
             GD.Print("CaveGod behavior probe: PASS");
             GetTree().Quit(0);
         }
@@ -527,27 +594,32 @@ public partial class CaveGodProbeNode : Node
         var s = Scenario();
         Assert(!s.Body.IsHealthBarVisible ? false : s.Body.ShouldAllowTargeting(s.Body.Creature) && s.Body.Creature.IsHittable,
             "Body health bar must be visible and directly targetable from Turn 1.");
-        Assert(s.Body.BothArmsHealthy && s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
-            "Body must start with Granite Bulwark while both arms are healthy.");
+        Assert(s.Body.BothArmsHealthy && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+            "Body must start WITHOUT Granite Bulwark while both arms are healthy.");
 
         int hpBefore = s.Body.Creature.CurrentHp;
         await CreatureCmd.Damage(Choice, s.Body.Creature, 20m, ValueProp.Move, s.State.Players[0].Creature);
+        Assert(s.Body.Creature.CurrentHp == hpBefore - 20,
+            $"Upright Body must take 100% powered damage (20 -> 20), lost {hpBefore - s.Body.Creature.CurrentHp}.");
+
+        hpBefore = s.Body.Creature.CurrentHp;
+        await Hit(s, s.Body.Creature, 12m);
+        Assert(s.Body.Creature.CurrentHp == hpBefore - 12,
+            $"Upright Body must take 100% unpowered damage (12 -> 12), lost {hpBefore - s.Body.Creature.CurrentHp}.");
+
+        await Hit(s, s.Left.Creature, 100000m);
+        Assert(s.Body.IsWeakPhase && !s.Body.BothArmsHealthy && s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+            "Breaking either arm must apply Granite Bulwark to the knocked-down Body.");
+
+        hpBefore = s.Body.Creature.CurrentHp;
+        await CreatureCmd.Damage(Choice, s.Body.Creature, 20m, ValueProp.Move, s.State.Players[0].Creature);
         Assert(s.Body.Creature.CurrentHp == hpBefore - 5,
-            $"Bulwarked Body must take 25% powered damage (20 -> 5), lost {hpBefore - s.Body.Creature.CurrentHp}.");
+            $"Knocked-down Body must take 25% powered damage (20 -> 5), lost {hpBefore - s.Body.Creature.CurrentHp}.");
 
         hpBefore = s.Body.Creature.CurrentHp;
         await Hit(s, s.Body.Creature, 12m);
         Assert(s.Body.Creature.CurrentHp == hpBefore - 3,
-            $"Bulwarked Body must take 25% unpowered damage (12 -> 3), lost {hpBefore - s.Body.Creature.CurrentHp}.");
-
-        await Hit(s, s.Left.Creature, 100000m);
-        Assert(s.Body.IsWeakPhase && !s.Body.BothArmsHealthy && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
-            "Breaking either arm must remove Granite Bulwark.");
-
-        hpBefore = s.Body.Creature.CurrentHp;
-        await CreatureCmd.Damage(Choice, s.Body.Creature, 20m, ValueProp.Move, s.State.Players[0].Creature);
-        Assert(s.Body.Creature.CurrentHp == hpBefore - 20,
-            "Exposed Body must take 100% full damage (20 -> 20).");
+            $"Knocked-down Body must take 25% unpowered damage (12 -> 3), lost {hpBefore - s.Body.Creature.CurrentHp}.");
 
         await Act(s);
         Assert(s.Body.IsWeakPhase && s.Body.NextMove.Id == ThingsCaveGodBody.Exposed2Id,
@@ -556,15 +628,101 @@ public partial class CaveGodProbeNode : Node
         Assert(s.Body.IsWeakPhase && s.Body.NextMove.Id == ThingsCaveGodBody.RecoverId,
             "Exposure turn 3 must prepare recovery (WEAK_UNKNOWN_3).");
         await Act(s);
-        Assert(!s.Body.IsWeakPhase && s.Body.BothArmsHealthy && s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
-            "Awakening after 3 exposure turns must restore Granite Bulwark.");
+        Assert(!s.Body.IsWeakPhase && s.Body.BothArmsHealthy && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+            "Awakening after 3 exposure turns must remove Granite Bulwark.");
 
         hpBefore = s.Body.Creature.CurrentHp;
         await CreatureCmd.Damage(Choice, s.Body.Creature, 20m, ValueProp.Move, s.State.Players[0].Creature);
-        Assert(s.Body.Creature.CurrentHp == hpBefore - 5,
-            "Re-bulwarked Body must take 25% damage again.");
+        Assert(s.Body.Creature.CurrentHp == hpBefore - 20,
+            "Recovered upright Body must take 100% damage again.");
         DeactivateSyntheticCombat();
-        GD.Print("PASS default targetable Body HP bar and 25% Granite Bulwark lifecycle");
+        GD.Print("PASS default targetable Body HP bar and inverted knocked-down 25% Granite Bulwark lifecycle");
+    }
+    private static async Task VerifyFixedScaleMonstersIgnoreBeetleJuiceShrink()
+    {
+        MonsterModel[] fixedScaleMonsters =
+        [
+            ModelDb.Monster<ThingsCoalbellyFurnace>(),
+            ModelDb.Monster<ThingsCaveGodBody>(),
+            ModelDb.Monster<ThingsCaveGodLeftHand>(),
+            ModelDb.Monster<ThingsCaveGodRightHand>(),
+            ModelDb.Monster<ThingsCaveGodCaptiveClaw>(),
+            ModelDb.Monster<ThingsCorsairGalleon>(),
+            ModelDb.Monster<ThingsCorsairZipline>(),
+            ModelDb.Monster<ThingsCombatPropMonster>(),
+            ModelDb.Monster<ThingsImaginationBeast>(),
+            ModelDb.Monster<ThingsSunCelestial>(),
+            ModelDb.Monster<ThingsMoonCelestial>(),
+            ModelDb.Monster<ThingsEclipseCelestial>(),
+            ModelDb.Monster<ThingsAbyssalInkmaw>(),
+            ModelDb.Monster<ThingsAbyssalCrushingTentacle>(),
+            ModelDb.Monster<ThingsAbyssalInkTentacle>(),
+            ModelDb.Monster<ThingsAbyssalGlandTentacle>(),
+            ModelDb.Monster<ThingsAbyssalShellTentacle>(),
+            ModelDb.Monster<ThingsAbyssalSpikeTentacle>(),
+            ModelDb.Monster<ThingsHumanFaceTowerWrath>(),
+            ModelDb.Monster<ThingsHumanFaceTowerMockery>(),
+            ModelDb.Monster<ThingsHumanFaceTowerLament>(),
+            ModelDb.Monster<ThingsHumanFaceTowerBastion>(),
+            ModelDb.Monster<ThingsHumanFaceColumn>(),
+            ModelDb.Monster<ThingsCrumblingPillar>(),
+            ModelDb.Monster<ThingsBloodwingMoth>(),
+            ModelDb.Monster<ThingsHangingWorm>(),
+            ModelDb.Monster<ThingsHangingCocoon>(),
+        ];
+        foreach (MonsterModel m in fixedScaleMonsters)
+            Assert(!m.CanChangeScale, $"{m.GetType().Name} must report CanChangeScale == false.");
+        Assert(ModelDb.Monster<ThingsScaleBeetle>().CanChangeScale,
+            "ThingsScaleBeetle must keep CanChangeScale == true.");
+
+        // ShrinkPower (Beetle Juice) must keep its -30% powered attack damage reduction while ScaleTo(0.5f) stays a no-op.
+        var s = Scenario();
+        await PowerCmd.Apply<ShrinkPower>(Choice, s.Body.Creature, 4m, s.State.Players[0].Creature, null);
+        var shrink = s.Body.Creature.GetPower<ShrinkPower>();
+        Assert(shrink != null && shrink.Amount == 4, "Beetle Juice ShrinkPower debuff must still apply.");
+        decimal dmgMult = shrink!.ModifyDamageMultiplicative(
+            s.State.Players[0].Creature, 10m, ValueProp.Move, s.Body.Creature, null, null);
+        Assert(dmgMult == 0.70m, $"ShrinkPower must retain 0.70x (-30%) attack damage multiplier, got {dmgMult}.");
+
+        var node = new NCreature();
+        var visuals = new NCreatureVisuals();
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, s.Body.Creature);
+        typeof(NCreature).GetProperty(nameof(NCreature.Visuals))!.SetValue(node, visuals);
+        node.ScaleTo(0.5f, 0.0);
+        Assert(visuals.Scale.IsEqualApprox(Vector2.One) && Mathf.IsEqualApprox(visuals.DefaultScale, 1f),
+            $"ScaleTo(0.5f) must not visually shrink CanChangeScale==false monster (got scale={visuals.Scale}, default={visuals.DefaultScale}).");
+        node.SetDefaultScaleTo(0.5f, 0.0f);
+        Assert(visuals.Scale.IsEqualApprox(Vector2.One) && Mathf.IsEqualApprox(visuals.DefaultScale, 1f),
+            $"SetDefaultScaleTo(0.5f) must not visually shrink CanChangeScale==false monster (got scale={visuals.Scale}, default={visuals.DefaultScale}).");
+
+        // FixedScaleMonsterSetScaleAndHuePatch must clamp scale to 1f only for CanChangeScale==false monsters,
+        // leaving scalable monsters (ThingsScaleBeetle) and player allies (monumental boss scale) untouched.
+        var patchType = typeof(ThingsCaveGodBody).Assembly.GetType("STS2_Things.Hooks.FixedScaleMonsterSetScaleAndHuePatch");
+        Assert(patchType != null, "FixedScaleMonsterSetScaleAndHuePatch type must exist.");
+        var prefix = patchType!.GetMethod("Prefix", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic);
+        Assert(prefix != null, "FixedScaleMonsterSetScaleAndHuePatch.Prefix must exist.");
+        object[] fixedArgs = [node, 1.12f];
+        prefix!.Invoke(null, fixedArgs);
+        Assert(Mathf.IsEqualApprox((float)fixedArgs[1], 1f),
+            $"FixedScaleMonsterSetScaleAndHuePatch must clamp fixed-scale monster to 1f, got {fixedArgs[1]}.");
+
+        var beetleCreature = s.State.CreateCreature(ModelDb.Monster<ThingsScaleBeetle>().ToMutable(), CombatSide.Enemy, "beetle_scale_test");
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, beetleCreature);
+        object[] beetleArgs = [node, 1.12f];
+        prefix.Invoke(null, beetleArgs);
+        Assert(Mathf.IsEqualApprox((float)beetleArgs[1], 1.12f),
+            $"FixedScaleMonsterSetScaleAndHuePatch must not clamp ThingsScaleBeetle, got {beetleArgs[1]}.");
+
+        typeof(NCreature).GetProperty(nameof(NCreature.Entity))!.SetValue(node, s.State.Players[0].Creature);
+        object[] allyArgs = [node, 0.85f];
+        prefix.Invoke(null, allyArgs);
+        Assert(Mathf.IsEqualApprox((float)allyArgs[1], 0.85f),
+            $"FixedScaleMonsterSetScaleAndHuePatch must not clamp player allies, got {allyArgs[1]}.");
+
+        visuals.Free();
+        node.Free();
+        DeactivateSyntheticCombat();
+        GD.Print($"PASS {fixedScaleMonsters.Length} fixed-scale monsters ignore visual shrink while preserving Beetle Juice -30% damage debuff");
     }
     private static async Task VerifyDefeatCleanse()
     {
@@ -622,7 +780,8 @@ public partial class CaveGodProbeNode : Node
     private static async Task Phase2(Fixture s)
     {
         await Hit(s, s.Left.Creature);
-        int dmg = s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold + 40;
+        // Knocked-down Body has Granite Bulwark (25% damage taken), so scale raw damage x4 to cross 50%.
+        int dmg = (s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold) * 4 + 40;
         await Hit(s, s.Body.Creature, dmg);
         Assert(s.Body.IsEnrageLocked && s.Body.Creature.HpDisplay == HpDisplay.InfiniteWithoutNumbers,
             "Half-HP hit must immediately lock InfiniteWithoutNumbers HP display.");
@@ -673,7 +832,7 @@ public partial class CaveGodProbeNode : Node
             Assert(!s.Body.IsWeakPhase && s.Body.NextMove.Id == ThingsCaveGodBody.GrabId, "Three exposure turns must awaken and resume the interrupted opening move.");
             Assert(s.Left.Creature.CurrentHp == s.Left.Creature.MaxHp && s.Right.Creature.CurrentHp == s.Right.Creature.MaxHp, "Recovery failed to heal arms.");
             Assert(s.Left.ShouldAllowTargeting(s.Left.Creature) && s.Right.ShouldAllowTargeting(s.Right.Creature), "Arms remain untargetable after recovery.");
-            Assert(s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Awakening must restore Granite Bulwark.");
+            Assert(!s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Awakening must remove Granite Bulwark.");
             DeactivateSyntheticCombat();
         }
         GD.Print("PASS both arms: cleanse, retain buffs, negative Strength/Doom, second-arm knockdown cancels weak attack, three-window recovery");
@@ -751,13 +910,13 @@ public partial class CaveGodProbeNode : Node
                 AttackIntent p1Intent = attacker.Monster!.NextMove.Intents.OfType<AttackIntent>().Single();
                 int expectedBase = slot switch
                 {
-                    0 => ascension == 0 ? 9 : 10,
-                    1 => ascension == 0 ? 19 : 21,
-                    2 => ascension == 0 ? 11 : 13,
-                    3 => ascension == 0 ? 12 : 14,
-                    4 => ascension == 0 ? 5 : 6,
-                    5 => ascension == 0 ? 14 : 16,
-                    6 => ascension == 0 ? 12 : 14,
+                    0 => ascension == 0 ? 12 : 14,
+                    1 => ascension == 0 ? 24 : 27,
+                    2 => ascension == 0 ? 14 : 16,
+                    3 => ascension == 0 ? 15 : 17,
+                    4 => ascension == 0 ? 7 : 8,
+                    5 => ascension == 0 ? 17 : 19,
+                    6 => ascension == 0 ? 16 : 19,
                     _ => throw new InvalidOperationException(),
                 };
                 Assert(p1Intent.DamageCalc!() == expectedBase,
@@ -795,7 +954,7 @@ public partial class CaveGodProbeNode : Node
 
             // 1) Crush (Body) -> HeavyPunch (Left + Right 2-segment!)
             Assert(p2.Body.NextMove.Id == ThingsCaveGodBody.CrushId, "Expected CrushId at P2 start.");
-            Assert(p2.Body.NextMove.Intents.OfType<AttackIntent>().Single().DamageCalc!() == 8m, "P2 Crush base per-hit damage must remain 8 on A0.");
+            Assert(p2.Body.NextMove.Intents.OfType<AttackIntent>().Single().DamageCalc!() == 11m, "P2 Crush base per-hit damage must remain 11 on A0.");
             await Act(p2);
 
             foreach (string expectedMove in new[]
@@ -815,12 +974,12 @@ public partial class CaveGodProbeNode : Node
                     $"P2 move {expectedMove}: expected {(isCombo ? 2 : 1)} advertised attackers, got {attackers.Length}.");
                 int expectedP2Base = expectedMove switch
                 {
-                    ThingsCaveGodBody.HeavyPunchId => 11,
-                    ThingsCaveGodBody.GrabId => 6,
-                    ThingsCaveGodBody.AirSlamId => 16,
-                    ThingsCaveGodBody.RockSweepId => 9,
-                    ThingsCaveGodBody.SweepId => 8,
-                    ThingsCaveGodBody.AngrySlamId => 17,
+                    ThingsCaveGodBody.HeavyPunchId => 14,
+                    ThingsCaveGodBody.GrabId => 9,
+                    ThingsCaveGodBody.AirSlamId => 21,
+                    ThingsCaveGodBody.RockSweepId => 12,
+                    ThingsCaveGodBody.SweepId => 11,
+                    ThingsCaveGodBody.AngrySlamId => 22,
                     _ => throw new InvalidOperationException(),
                 };
                 Assert(attackers.All(a => a.Monster!.NextMove.Intents.OfType<AttackIntent>().Single().DamageCalc!() == expectedP2Base),
@@ -884,7 +1043,7 @@ public partial class CaveGodProbeNode : Node
         {
             var s = Scenario(count, ascension);
             int Scale(int hp) => (int)Creature.ScaleHpForMultiplayer(hp, s.State.Encounter, count, s.State.RunState.CurrentActIndex);
-            Assert(s.Body.Creature.MaxHp == Scale(ascension == 0 ? 226 : 244),
+            Assert(s.Body.Creature.MaxHp == Scale(ascension == 0 ? 310 : 332),
                 $"Core MaxHp mismatch ({count}p A{ascension}): got {s.Body.Creature.MaxHp}.");
             Assert(s.Left.Creature.MaxHp == Scale(ascension == 0 ? 68 : 75) && s.Right.Creature.MaxHp == s.Left.Creature.MaxHp,
                 $"Arm 1.5x MaxHp mismatch ({count}p A{ascension}): got {s.Left.Creature.MaxHp}.");
@@ -896,12 +1055,14 @@ public partial class CaveGodProbeNode : Node
             await Hit(s, clawP1);
 
             await Phase2(s);
-            Assert(s.Body.Phase == 2 && s.Body.Creature.MaxHp == Scale(ascension == 0 ? 226 : 244),
+            Assert(s.Body.Phase == 2 && s.Body.Creature.MaxHp == Scale(ascension == 0 ? 310 : 332),
                 "Single honest Boss HP bar must keep its MaxHp across half-HP Phase 2 transition.");
             Assert(!s.Body.ShouldTremble,
                 $"Body must NOT tremble at 50% HP ({s.Body.Creature.CurrentHp}/{s.Body.Creature.MaxHp}).");
-            Assert(s.Left.Creature.MaxHp == Scale(ascension == 0 ? 68 : 75) && s.Right.Creature.MaxHp == s.Left.Creature.MaxHp,
-                "Arms retain 68/75 scaled MaxHp in Phase 2.");
+            int baseArmHp = Scale(ascension == 0 ? 68 : 75);
+            int expectedRegrownLeftHp = ThingsCaveGodHand.ComputeRegrownMaxHp(baseArmHp);
+            Assert(s.Left.Creature.MaxHp == expectedRegrownLeftHp && s.Right.Creature.MaxHp == baseArmHp,
+                $"Downed left arm must regrow x1.2 ({baseArmHp} -> {expectedRegrownLeftHp}, got {s.Left.Creature.MaxHp}) while untouched right arm stays {baseArmHp} (got {s.Right.Creature.MaxHp}).");
 
             await Act(s); // Crush -> HeavyPunch
             await Act(s); // HeavyPunch -> Grab
@@ -910,7 +1071,7 @@ public partial class CaveGodProbeNode : Node
             Assert(clawP2.MaxHp == Scale(ascension == 0 ? 27 : 32),
                 $"Phase 2 CaptiveClaw MaxHp mismatch ({count}p A{ascension}): got {clawP2.MaxHp}.");
             await Hit(s, clawP2);
-            await Hit(s, s.Right.Creature); // Expose core so unpowered damage is 1:1
+            // Both arms remain upright, so Body takes 1:1 unpowered damage.
 
             int thresholdHp = s.Body.Creature.MaxHp / 5;
             await Hit(s, s.Body.Creature, s.Body.Creature.CurrentHp - (thresholdHp + 1));
@@ -924,7 +1085,7 @@ public partial class CaveGodProbeNode : Node
                 $"Body must stop trembling when healed above 20% HP ({s.Body.Creature.CurrentHp}/{s.Body.Creature.MaxHp}).");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS Core (226/244), Arm 1.5x (68/75), Claw P1 (22/27) & P2 (27/32) HP scaling, and <=20% HP critical tremor gate");
+        GD.Print("PASS Core (310/332), Arm 1.5x (68/75), Claw P1 (22/27) & P2 (27/32) HP scaling, and <=20% HP critical tremor gate");
     }
     private static async Task StartCapture(Fixture s, bool phase2 = false)
     {
@@ -1167,8 +1328,10 @@ public partial class CaveGodProbeNode : Node
         Assert(s.Body.Creature.GetPowerAmount<StrengthPower>() == 2, "P1 Guard must grant +2 Strength.");
 
         await PowerCmd.Apply<PoisonPower>(Choice, s.Right.Creature, 999m, s.State.Players[0].Creature, null);
+        int leftBaseHp = s.Left.Creature.MaxHp;
+        int rightBaseHp = s.Right.Creature.MaxHp;
         await Hit(s, s.Left.Creature);
-        await Hit(s, s.Body.Creature, s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold + 25);
+        await Hit(s, s.Body.Creature, (s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold) * 4 + 25);
         Assert(s.Body.IsEnrageLocked && s.Body.NextMove.Id == ThingsCaveGodBody.EnrageRecoverId,
             "Half-HP hit on exposed core must immediately lock EnrageRecoverId.");
         await s.Right.Creature.GetPower<PoisonPower>()!.Trigger();
@@ -1179,9 +1342,12 @@ public partial class CaveGodProbeNode : Node
         foreach (var c in new[] { s.Body.Creature, s.Left.Creature, s.Right.Creature })
             Assert(c.GetPowerAmount<StrengthPower>() == 4, $"Phase 2 awakening must sync Strength=4 across all parts, got {c.GetPowerAmount<StrengthPower>()} on {c.Monster?.Id.Entry}.");
         Assert(!s.Right.Creature.HasPower<PoisonPower>(), "Phase 2 recovery must cleanse arm poison.");
-        Assert(s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Phase 2 awakening must restore Granite Bulwark.");
+        Assert(s.Left.Creature.MaxHp == ThingsCaveGodHand.ComputeRegrownMaxHp(leftBaseHp) &&
+               s.Right.Creature.MaxHp == ThingsCaveGodHand.ComputeRegrownMaxHp(rightBaseHp),
+            "Phase 2 forced awakening must grow MaxHp x1.2 on both arms defeated before recovery.");
+        Assert(!s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Phase 2 awakening must remove Granite Bulwark.");
         DeactivateSyntheticCombat();
-        GD.Print("PASS poison during transition, synced Strength growth across phases, and Granite Bulwark restoration");
+        GD.Print("PASS poison during transition, synced Strength growth, x1.2 arm regrowth, and Granite Bulwark removal");
     }
 
     private static async Task VerifyRepeatedBreakGrowth()
@@ -1189,9 +1355,13 @@ public partial class CaveGodProbeNode : Node
         foreach (int ascension in new[] { 0, 10 })
         {
             var s = Scenario(ascension: ascension);
+            int expectedLeftMaxHp = s.Left.Creature.MaxHp;
+            int initialRightMaxHp = s.Right.Creature.MaxHp;
             for (int cycle = 1; cycle <= 3; cycle++)
             {
                 await Hit(s, s.Left.Creature);
+                // Re-hitting an already-downed arm must never double-queue x1.2 MaxHP growth.
+                await Hit(s, s.Left.Creature, 500m);
                 await Act(s);
                 Assert(s.Body.NextMove.Id == ThingsCaveGodBody.Exposed2Id, "Exposure turn 2 must remain prone (WEAK_PRONE_2).");
                 await Act(s);
@@ -1200,12 +1370,20 @@ public partial class CaveGodProbeNode : Node
                        s.Body.NextMove.Intents.Any(i => i is BuffIntent),
                     "Recovery growth must be telegraphed.");
                 await Act(s);
+                expectedLeftMaxHp = ThingsCaveGodHand.ComputeRegrownMaxHp(expectedLeftMaxHp);
+                Assert(s.Left.Creature.MaxHp == expectedLeftMaxHp && s.Left.Creature.CurrentHp == expectedLeftMaxHp && s.Left.RegrowthCount == cycle,
+                    $"Cycle {cycle} A{ascension}: defeated left arm expected MaxHp={expectedLeftMaxHp}, got {s.Left.Creature.MaxHp} (hp={s.Left.Creature.CurrentHp}, count={s.Left.RegrowthCount}).");
+                Assert(s.Right.Creature.MaxHp == initialRightMaxHp && s.Right.RegrowthCount == 0,
+                    $"Cycle {cycle} A{ascension}: untouched right arm MaxHp must stay {initialRightMaxHp}, got {s.Right.Creature.MaxHp}.");
                 foreach (var c in new[] { s.Body.Creature, s.Left.Creature, s.Right.Creature })
                     Assert(c.GetPowerAmount<StrengthPower>() == cycle * (ascension == 0 ? 2 : 3), "Repeated breaks freeze or duplicate growth.");
             }
+            int[] expectedFinal = ascension == 0 ? [118] : [130]; // 68->82->98->118 | 75->90->108->130
+            Assert(s.Left.Creature.MaxHp == expectedFinal[0],
+                $"A{ascension} 3x compounding regrowth mismatch: expected {expectedFinal[0]}, got {s.Left.Creature.MaxHp}.");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS repeated arm breaks grant consistent +2/+3 recovery growth (A0/A10)");
+        GD.Print("PASS repeated arm breaks grant consistent +2/+3 recovery growth and x1.2 compounding MaxHp (68->82->98->118 / 75->90->108->130)");
     }
 
     private static async Task VerifyStunnedArmGrowth()
@@ -1472,8 +1650,8 @@ public partial class CaveGodProbeNode : Node
             await Hit(s, s.Left.Creature);
             Assert(s.Body.IsWeakPhase, "Core exposed.");
 
-            // Half-HP hit on exposed core immediately locks ∞ + EnrageRecover without dropping Right arm's stolen card
-            await Hit(s, s.Body.Creature, s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold + 20);
+            // Half-HP hit on exposed (bulwarked 25% dmg) core immediately locks ∞ + EnrageRecover without dropping Right arm's stolen card
+            await Hit(s, s.Body.Creature, (s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold) * 4 + 20);
             Assert(s.Body.IsEnrageLocked && s.Body.NextMove.Id == ThingsCaveGodBody.EnrageRecoverId,
                 "Half-HP exposed core must immediately prepare EnrageRecover.");
 
@@ -2118,45 +2296,65 @@ public partial class CaveGodProbeNode : Node
         var s = Scenario(count: 2);
         var leftAging = s.Left.Creature.GetPower<ThingsCaveGodAgingPower>();
         var rightAging = s.Right.Creature.GetPower<ThingsCaveGodAgingPower>();
-        Assert(leftAging != null && leftAging.StackType == MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Single, "Left arm must have Single-stack Aging power.");
-        Assert(rightAging != null && rightAging.StackType == MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Single, "Right arm must have Single-stack Aging power.");
+        Assert(leftAging != null && leftAging.StackType == MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Single, "Left arm must have Single-stack Stone Regrowth power.");
+        Assert(rightAging != null && rightAging.StackType == MegaCrit.Sts2.Core.Entities.Powers.PowerStackType.Single, "Right arm must have Single-stack Stone Regrowth power.");
 
         var p1 = s.State.Players[0];
         var p2 = s.State.Players[1];
         int p1CardsBefore = p1.PlayerCombatState!.Hand.Cards.Count;
         int p2CardsBefore = p2.PlayerCombatState!.Hand.Cards.Count;
+        int leftInitialMaxHp = s.Left.Creature.MaxHp;
+        int rightInitialMaxHp = s.Right.Creature.MaxHp;
 
-        static void AssertLatestStoneArmor(Player player, int expectedCount, string stage)
+        static void AssertNoStoneArmorAdded(Player player, int expectedCount, string stage)
         {
-            Assert(player.PlayerCombatState!.Hand.Cards.Count == expectedCount, $"{stage}: hand count mismatch for {player.Character.Id}.");
-            var card = player.PlayerCombatState.Hand.Cards.Last();
-            Assert(card.Id == ModelDb.Card<StoneArmor>().Id, $"{stage}: added card must be Stone Armor.");
-            Assert(card.EnergyCost.GetResolved() == 0, $"{stage}: Stone Armor cost must be 0.");
+            Assert(player.PlayerCombatState!.Hand.Cards.Count == expectedCount,
+                $"{stage}: hand count must not grow for {player.Character.Id} (expected {expectedCount}, got {player.PlayerCombatState.Hand.Cards.Count}).");
+            Assert(player.PlayerCombatState.Hand.Cards.All(c => c.Id != ModelDb.Card<StoneArmor>().Id),
+                $"{stage}: Stone Armor must no longer be added to Hand.");
         }
 
-        // 1st knockdown: immediately grants 0-cost Stone Armor to every living player!
+        // 1st knockdown: grants NO Stone Armor; applies Granite Bulwark to Body; queues Left arm x1.2 MaxHP growth on recovery.
         await Hit(s, s.Left.Creature, 10000m);
-        Assert(s.Left.IsDown && s.Body.IsWeakPhase, "Left arm must be downed and core exposed.");
-        AssertLatestStoneArmor(p1, p1CardsBefore + 1, "First knockdown P1");
-        AssertLatestStoneArmor(p2, p2CardsBefore + 1, "First knockdown P2");
+        Assert(s.Left.IsDown && s.Body.IsWeakPhase && s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+            "Left arm must be downed and knocked-down Body must gain Granite Bulwark.");
+        Assert(s.Left.Creature.MaxHp == leftInitialMaxHp, "MaxHp growth applies on recovery, not immediately on knockdown.");
+        AssertNoStoneArmorAdded(p1, p1CardsBefore, "First knockdown P1");
+        AssertNoStoneArmorAdded(p2, p2CardsBefore, "First knockdown P2");
 
-        // 2nd knockdown (surviving arm on Exposure Turn 2): ALSO grants 0-cost Stone Armor!
+        // 2nd knockdown (surviving arm on Exposure Turn 2): grants NO Stone Armor; Body keeps single Granite Bulwark.
         await Act(s);
         await Hit(s, s.Right.Creature, 10000m);
-        AssertLatestStoneArmor(p1, p1CardsBefore + 2, "Second knockdown P1");
-        AssertLatestStoneArmor(p2, p2CardsBefore + 2, "Second knockdown P2");
+        Assert(s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Body keeps Granite Bulwark when second arm falls.");
+        AssertNoStoneArmorAdded(p1, p1CardsBefore, "Second knockdown P1");
+        AssertNoStoneArmorAdded(p2, p2CardsBefore, "Second knockdown P2");
 
-        // 3rd knockdown (after recovery on Exposure Turn 3): ALSO grants 0-cost Stone Armor!
+        // Recovery after Exposure Turn 3: BOTH downed arms regrow by x1.2 and heal to full; Body drops Granite Bulwark.
         await Act(s);
         Assert(s.Body.IsWeakPhase && s.Body.NextMove.Id == ThingsCaveGodBody.RecoverId, "Core must advertise recovery on Exposure Turn 3.");
         await Act(s);
-        Assert(!s.Body.IsWeakPhase, "Core must recover after Exposure Turn 3.");
+        int expectedLeft1 = ThingsCaveGodHand.ComputeRegrownMaxHp(leftInitialMaxHp);
+        int expectedRight1 = ThingsCaveGodHand.ComputeRegrownMaxHp(rightInitialMaxHp);
+        Assert(!s.Body.IsWeakPhase && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+            "Core must recover and drop Granite Bulwark after Exposure Turn 3.");
+        Assert(s.Left.Creature.MaxHp == expectedLeft1 && s.Left.Creature.CurrentHp == expectedLeft1,
+            $"Left arm must recover at x1.2 MaxHp ({leftInitialMaxHp} -> {expectedLeft1}), got {s.Left.Creature.CurrentHp}/{s.Left.Creature.MaxHp}.");
+        Assert(s.Right.Creature.MaxHp == expectedRight1 && s.Right.Creature.CurrentHp == expectedRight1,
+            $"Right arm must recover at x1.2 MaxHp ({rightInitialMaxHp} -> {expectedRight1}), got {s.Right.Creature.CurrentHp}/{s.Right.Creature.MaxHp}.");
+
+        // 3rd knockdown (Left only): NO Stone Armor; subsequent recovery grows ONLY Left arm again (compounding x1.2), Right stays unchanged.
         await Hit(s, s.Left.Creature, 10000m);
-        AssertLatestStoneArmor(p1, p1CardsBefore + 3, "Third knockdown P1");
-        AssertLatestStoneArmor(p2, p2CardsBefore + 3, "Third knockdown P2");
+        AssertNoStoneArmorAdded(p1, p1CardsBefore, "Third knockdown P1");
+        AssertNoStoneArmorAdded(p2, p2CardsBefore, "Third knockdown P2");
+        await Act(s);
+        await Act(s);
+        await Act(s);
+        int expectedLeft2 = ThingsCaveGodHand.ComputeRegrownMaxHp(expectedLeft1);
+        Assert(s.Left.Creature.MaxHp == expectedLeft2 && s.Right.Creature.MaxHp == expectedRight1,
+            $"Second Left recovery must compound ({expectedLeft1} -> {expectedLeft2}, got {s.Left.Creature.MaxHp}) while untouched Right stays {expectedRight1} (got {s.Right.Creature.MaxHp}).");
 
         DeactivateSyntheticCombat();
-        GD.Print("PASS Aging power grants 0-cost Stone Armor to every living player on EVERY arm knockdown");
+        GD.Print("PASS Stone Regrowth (no Stone Armor granted; compounding x1.2 MaxHp per defeated arm on recovery)");
     }
 
     private static async Task VerifyHalfHpEnragePaths()
@@ -2166,12 +2364,13 @@ public partial class CaveGodProbeNode : Node
         foreach (int ascension in new[] { 0, 10 })
         {
             var s = Scenario(ascension: ascension);
-            int expectedThreshold = ascension == 0 ? 113 : 122;
+            int expectedThreshold = ascension == 0 ? 155 : 166;
             Assert(s.Body.EnrageHpThreshold == expectedThreshold,
                 $"Expected EnrageHpThreshold={expectedThreshold} at A{ascension}, got {s.Body.EnrageHpThreshold}.");
             Assert(s.Body.Creature.GetPower<ThingsCaveGodMagmaSealPower>()?.Amount == expectedThreshold,
                 $"Body must start with ThingsCaveGodMagmaSealPower={expectedThreshold} at A{ascension}.");
 
+            int rightInitialMaxHp = s.Right.Creature.MaxHp;
             await Hit(s, s.Right.Creature, 20m);
             await Hit(s, s.Body.Creature, 5000m);
 
@@ -2201,8 +2400,9 @@ public partial class CaveGodProbeNode : Node
             Assert(s.Body.Creature.HpDisplay == HpDisplay.Normal && s.Body.Creature.CurrentHp == expectedThreshold &&
                    s.Body.Creature.GetPower<ThingsCaveGodMagmaSealPower>() == null,
                 $"After Phase 2 transition, Body HP must restore to exact 50% ({expectedThreshold}) and remove MagmaCoreSeal, got {s.Body.Creature.CurrentHp} ({s.Body.Creature.HpDisplay}).");
-            Assert(s.Right.Creature.CurrentHp == s.Right.Creature.MaxHp, "ENRAGE_ROAR must heal chipped arms to full.");
-            Assert(s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "ENRAGE_ROAR must ensure Granite Bulwark is active.");
+            Assert(s.Right.Creature.CurrentHp == s.Right.Creature.MaxHp && s.Right.Creature.MaxHp == rightInitialMaxHp,
+                "ENRAGE_ROAR must heal chipped (undefeated) arms to full without growing their MaxHp.");
+            Assert(!s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "ENRAGE_ROAR with both arms upright must not have Granite Bulwark.");
             foreach (var c in new[] { s.Body.Creature, s.Left.Creature, s.Right.Creature })
                 Assert(c.GetPowerAmount<StrengthPower>() == expectedStr, $"ENRAGE_ROAR must grant +{expectedStr} Strength.");
             Assert(s.Body.NextMove.Id == ThingsCaveGodBody.CrushId, "ENRAGE_ROAR must lead into DOUBLE_FIST_CRUSH.");
@@ -2229,23 +2429,27 @@ public partial class CaveGodProbeNode : Node
             await Act(s);
             Assert(s.Body.Phase == 2 && !s.Body.IsWeakPhase && !s.Body.IsEnrageLocked &&
                    s.Body.Creature.HpDisplay == HpDisplay.Normal &&
-                   s.Body.Creature.CurrentHp == 113 &&
+                   s.Body.Creature.CurrentHp == 155 &&
                    s.Body.NextMove.Id == ThingsCaveGodBody.CrushId,
-                "EnrageRecoverId must awaken on that same turn into Phase 2 at 113/226 HP.");
+                "EnrageRecoverId must awaken on that same turn into Phase 2 at 155/310 HP.");
             DeactivateSyntheticCombat();
         }
 
         // Path C: Mid-exposure half-HP hit on Exposure Turn 3 immediately upgrades RecoverId -> EnrageRecoverId + ∞
         {
             var s = Scenario();
+            int leftInitialMaxHp = s.Left.Creature.MaxHp;
+            int rightInitialMaxHp = s.Right.Creature.MaxHp;
             await Hit(s, s.Left.Creature);
             Assert(s.Body.NextMove.Id == ThingsCaveGodBody.Exposed1Id, "Exposure Turn 1 must start on WEAK_PRONE_1.");
+            Assert(s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(), "Knocked-down Body must gain Granite Bulwark.");
             await Act(s);
             Assert(s.Body.NextMove.Id == ThingsCaveGodBody.Exposed2Id, "Above-50% core on Exposure Turn 2 must stay prone (WEAK_PRONE_2).");
             await Act(s);
             Assert(s.Body.NextMove.Id == ThingsCaveGodBody.RecoverId, "Above-50% core on Exposure Turn 3 must prepare WEAK_UNKNOWN_3.");
 
-            int damageToCrossHalf = s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold;
+            // Body has 75% damage reduction while knocked down, so x4 raw damage crosses 50% HP.
+            int damageToCrossHalf = (s.Body.Creature.CurrentHp - s.Body.EnrageHpThreshold) * 4;
             await Hit(s, s.Body.Creature, damageToCrossHalf);
             Assert(s.Body.IsEnrageLocked &&
                    s.Body.Creature.HpDisplay == HpDisplay.InfiniteWithoutNumbers &&
@@ -2255,11 +2459,13 @@ public partial class CaveGodProbeNode : Node
             await Act(s);
             Assert(s.Body.Phase == 2 && !s.Body.IsWeakPhase && !s.Body.IsEnrageLocked &&
                    s.Body.Creature.HpDisplay == HpDisplay.Normal &&
-                   s.Body.Creature.CurrentHp == 113 &&
+                   s.Body.Creature.CurrentHp == 155 &&
                    s.Body.NextMove.Id == ThingsCaveGodBody.CrushId,
-                "ENRAGE_RECOVER must awaken into Phase 2 DOUBLE_FIST_CRUSH at 113/226 HP.");
-            Assert(s.Left.Creature.CurrentHp == s.Left.Creature.MaxHp && s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
-                "ENRAGE_RECOVER must restore downed arm and Granite Bulwark.");
+                "ENRAGE_RECOVER must awaken into Phase 2 DOUBLE_FIST_CRUSH at 155/310 HP.");
+            int expectedLeftRegrown = ThingsCaveGodHand.ComputeRegrownMaxHp(leftInitialMaxHp);
+            Assert(s.Left.Creature.MaxHp == expectedLeftRegrown && s.Left.Creature.CurrentHp == expectedLeftRegrown &&
+                   s.Right.Creature.MaxHp == rightInitialMaxHp && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
+                $"ENRAGE_RECOVER must grow downed Left arm ({leftInitialMaxHp} -> {expectedLeftRegrown}, got {s.Left.Creature.MaxHp}), keep Right at {rightInitialMaxHp}, and remove Granite Bulwark.");
             DeactivateSyntheticCombat();
         }
 
@@ -2277,11 +2483,11 @@ public partial class CaveGodProbeNode : Node
                 "Repeated DoomKill while already enrage-locked must keep Body alive at MaxHp without recursion.");
 
             await Act(s);
-            Assert(s.Body.Phase == 2 && !s.Body.IsEnrageLocked && s.Body.Creature.CurrentHp == 113,
-                "Enrage turn after Doom must awaken cleanly into Phase 2 at 113/226 HP.");
+            Assert(s.Body.Phase == 2 && !s.Body.IsEnrageLocked && s.Body.Creature.CurrentHp == 155,
+                "Enrage turn after Doom must awaken cleanly into Phase 2 at 155/310 HP.");
             DeactivateSyntheticCombat();
         }
 
-        GD.Print("PASS half-HP Phase 2 transition: 50% clamp, WaterfallGiant ∞ bar + ?, 0-damage lock, mid-grab release, arm-break upgrade, Doom lock safety & 113/122 restoration");
+        GD.Print("PASS half-HP Phase 2 transition: 50% clamp, WaterfallGiant ∞ bar + ?, 0-damage lock, mid-grab release, arm-break upgrade, Doom lock safety & 155/166 restoration");
     }
 }

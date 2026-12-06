@@ -300,6 +300,13 @@ public sealed class ThingsChromaticFissionPower : ThingsPowerModel
                 if (child.Monster is ThingsChromaticSlimeBase slime && slime.OpeningBlock > 0)
                     await CreatureCmd.GainBlock(child, slime.OpeningBlock, ValueProp.Move, null, fast: true);
 
+                // Match vanilla InfestedPower / ThingsBowlbugProgenitor turn fairness:
+                // splits triggered during the enemy turn already skip that turn via SpawnedThisTurn,
+                // whereas player-turn kills clear SpawnedThisTurn on side switch and must Stun for 1 turn
+                // so newborn Medium/Small slimes never ambush the player on the same round.
+                if (CombatState.CurrentSide != CombatSide.Enemy && child.IsAlive)
+                    await CreatureCmd.Stun(child, child.Monster?.NextMove?.Id);
+
                 spawnedEntries.Add((child, childStrain.ToString().ToLowerInvariant()));
                 spawnedIndex++;
             }

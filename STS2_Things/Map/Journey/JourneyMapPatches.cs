@@ -253,6 +253,28 @@ internal static class JourneyHorizontalRailTravelPatch
 
         IReadOnlyList<MapCoord>? visited = runState is RunState concrete ? concrete.VisitedMapCoords : null;
 
+        // Keep MapTravel.GetTravelablePointsFrom consistent with JourneyMapTravelabilityPatch
+        // when standing on either terminal Journey boss node (no static Boss <-> SecondBoss DAG edge).
+        ActMap map = runState.Map;
+        bool onBoss = currentPoint.coord == map.BossMapPoint.coord ||
+                      (map.SecondBossMapPoint != null && currentPoint.coord == map.SecondBossMapPoint.coord);
+        if (onBoss)
+        {
+            if (JourneyRailwayPlan.IsDualBossA10Active(runState) &&
+                JourneyRailwayPlan.GetBossesDefeatedInCurrentAct(runState) <= 1 &&
+                JourneyRailwayPlan.GetOtherBossPoint(map, currentPoint.coord) is { } otherBoss &&
+                (visited == null || !visited.Contains(otherBoss.coord)))
+            {
+                __result = [otherBoss];
+            }
+            else
+            {
+                __result = [];
+            }
+
+            return;
+        }
+
         if (Hook.ShouldAllowFreeTravel(runState))
         {
             List<MapPoint>? horizontalRailChildren = null;
@@ -614,6 +636,40 @@ internal static class JourneyPantographPreBossPatch
         {
             __instance.Status = RelicStatus.Active;
         }
+    }
+}
+
+/// <summary>
+/// Prevents <see cref="WingedBoots"/> from consuming a charge when traveling across the
+/// dynamic A10 dual-boss bridge between <c>BossMapPoint</c> and <c>SecondBossMapPoint</c>
+/// (which intentionally have no static edge in the Journey DAG).
+/// </summary>
+[HarmonyPatch(typeof(WingedBoots), nameof(WingedBoots.AfterRoomEntered), [typeof(AbstractRoom)])]
+internal static class JourneyWingedBootsDualBossPatch
+{
+    private static bool Prefix(WingedBoots __instance, ref System.Threading.Tasks.Task __result)
+    {
+        if (__instance.IsUsedUp || __instance.Owner?.RunState is not RunState runState)
+            return true;
+        if (runState.CurrentRoomCount > 1 || runState.VisitedMapCoords.Count <= 1)
+            return true;
+        if (!JourneyRailwayPlan.IsJourneyDualBossMap(runState, runState.Map) ||
+            !JourneyRailwayPlan.IsDualBossA10Active(runState))
+        {
+            return true;
+        }
+
+        IReadOnlyList<MapCoord> visited = runState.VisitedMapCoords;
+        MapCoord prevCoord = visited[visited.Count - 2];
+        MapCoord currCoord = visited[visited.Count - 1];
+        MapPoint? other = JourneyRailwayPlan.GetOtherBossPoint(runState.Map, prevCoord);
+        if (other != null && other.coord == currCoord)
+        {
+            __result = System.Threading.Tasks.Task.CompletedTask;
+            return false;
+        }
+
+        return true;
     }
 }
 

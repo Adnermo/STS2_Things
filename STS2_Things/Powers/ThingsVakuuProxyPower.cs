@@ -441,7 +441,10 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
 
         Flash();
         _lastMonsterPhaseTurnNumber = pcs.TurnNumber;
-        Sts2VersionSeam.CloseOpenCombatCardPileScreen();
+        if (LocalContext.IsMe(player))
+        {
+            Sts2VersionSeam.CloseOpenCombatCardPileScreen();
+        }
 
         // Stash the player's real combat piles untouched (including unplayed Burn / Ethereal / Retain cards).
         CaptureAndClearCombatPiles(pcs, _playerStash);
@@ -480,7 +483,10 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
             return;
         }
 
-        Sts2VersionSeam.CloseOpenCombatCardPileScreen();
+        if (LocalContext.IsMe(player))
+        {
+            Sts2VersionSeam.CloseOpenCombatCardPileScreen();
+        }
 
         // Discard remaining unplayed Monster Command cards into the monster discard pile,
         // and run EndOfTurnCleanup on Monster Command cards only; any non-command real cards

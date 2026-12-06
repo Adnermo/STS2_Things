@@ -11,9 +11,11 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -110,7 +112,7 @@ public partial class CaveGodProbeNode
             astro.Creature.OnSideSwitch();
             astro.RollMove([playerCreature]);
 
-            Assert(astro.Creature.MaxHp == 186, $"Expected A0 HP 186, got {astro.Creature.MaxHp}");
+            Assert(astro.Creature.MaxHp == 176, $"Expected A0 HP 176, got {astro.Creature.MaxHp}");
             Assert(!astro.IsMoonFace, "Must start on Sun-Lit hemisphere");
             Assert(astro.NextMove.Id == ThingsTwinAstrolabe.SolarSearMoveId, $"Expected SOLAR_SEAR_MOVE, got {astro.NextMove.Id}");
             Assert(astro.Creature.HasPower<ThingsAstrolabeSunFacePower>(), "Must have Sun Face power at start");
@@ -136,7 +138,7 @@ public partial class CaveGodProbeNode
             Assert(astro.Creature.Block == 8, $"Expected MoonGlance 8 Block, got {astro.Creature.Block}");
             Assert(astro.IsMoonFace, "MoonGlance recovery must stay on Moon Face");
 
-            // Turn 2: rolls LunarVeilMove (12 dmg + 18 Block + 2 Weak) and naturally flips Moon -> Sun!
+            // Turn 2: rolls LunarVeilMove (11 dmg + 15 Block + 2 Weak) and naturally flips Moon -> Sun!
             astro.Creature.OnSideSwitch();
             await astro.BeforeSideTurnStart(Choice, CombatSide.Player, state.Players.Select(p => p.Creature).ToList(), state);
             Assert(!astro.HasForceFlippedThisTurn, "Player turn start must unlock forced flip");
@@ -144,7 +146,7 @@ public partial class CaveGodProbeNode
             Assert(astro.NextMove.Id == ThingsTwinAstrolabe.LunarVeilMoveId, $"Expected LUNAR_VEIL_MOVE, got {astro.NextMove.Id}");
             hpBefore = playerCreature.CurrentHp;
             await astro.Creature.TakeTurn();
-            Assert(hpBefore - playerCreature.CurrentHp == 12, $"Expected LunarVeil 12 dmg, dealt {hpBefore - playerCreature.CurrentHp}");
+            Assert(hpBefore - playerCreature.CurrentHp == 11, $"Expected LunarVeil 11 dmg, dealt {hpBefore - playerCreature.CurrentHp}");
             Assert(playerCreature.GetPowerAmount<WeakPower>() == ThingsTwinAstrolabe.LunarVeilWeakAmount, "LunarVeil must apply 2 Weak");
             Assert(!astro.IsMoonFace, "LunarVeil must naturally rotate back to Sun Face");
             Assert(ThingsTotemSkyState.GetMood(state) == JourneySkyMood.Daylight, "Sky mood must return to Daylight");
@@ -154,16 +156,104 @@ public partial class CaveGodProbeNode
             DeactivateSyntheticCombat();
         }
 
-        // 3. A9 + 4P scaling check
+        // 3. Sun-Face retaliation Aflame lifecycle: Amount=3, NO forced Retain, Discard persistence, per-card ownership isolation.
+        SaveManager.Instance.InitPrefsDataForTest();
+        SaveManager.Instance.PrefsSave.FastMode = FastModeType.Instant;
+        var aflameHarmony = new Harmony("ThingsTwinAstrolabe.AflameProbe");
+        aflameHarmony.Patch(AccessTools.Method(CombatManager.Instance.StateTracker.GetType(), "NotifyCombatStateChanged"),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SkipGreedyUiNotification)));
+        aflameHarmony.Patch(AccessTools.Method(typeof(Cmd), nameof(Cmd.Wait), [typeof(float), typeof(CancellationToken), typeof(bool)]),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionWait)));
+        aflameHarmony.Patch(AccessTools.Method(typeof(Cmd), nameof(Cmd.CustomScaledWait)),
+            prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionScaledWait)));
+        var (stateAflame, astroAflame) = TwinAstrolabeScenario(playerCount: 1, ascension: 0, seed: "astrolabe-aflame-cycle");
+        try
+        {
+            ActionSprites = [];
+            Player player = stateAflame.Players[0];
+            await astroAflame.BeforeCombatStart();
+            await astroAflame.AfterAddedToRoom();
+            astroAflame.SetUpForCombat();
+
+            foreach (CardModel existing in player.PlayerCombatState!.Hand.Cards.ToArray())
+                await CardPileCmd.Add(existing, PileType.Discard, skipVisuals: true);
+
+            CardModel strike = stateAflame.CreateCard<StrikeIronclad>(player);
+            CardModel astroBurn = stateAflame.CreateCard<DefendIronclad>(player);
+            await CardPileCmd.Add(strike, PileType.Hand, skipVisuals: true);
+            await CardPileCmd.Add(astroBurn, PileType.Hand, skipVisuals: true);
+
+            // Powered attack triggers Sun-Face retaliation ignition at Amount=3 without decrementing on the triggering Strike itself.
+            await CardCmd.AutoPlay(Choice, strike, astroAflame.Creature, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+            Assert(astroBurn.Pile?.Type == PileType.Hand && astroBurn.Affliction is ThingsAflame { Amount: 3 },
+                $"Sun-Face retaliation must afflict ThingsAflame(3) without ticking on trigger card (Pile={astroBurn.Pile?.Type}, Amount={astroBurn.Affliction?.Amount})");
+
+            // Co-existence with ThingsArsonistEmberPower owning a different card: each controller ticks only its own card!
+            CardModel emberBurn = stateAflame.CreateCard<DefendIronclad>(player);
+            await CardPileCmd.Add(emberBurn, PileType.Hand, skipVisuals: true);
+            await ThingsArsonistEmberPower.ApplyOrQueueAsync(Choice, player.Creature, astroAflame.Creature, igniteCardLimit: 1);
+            await Hook.AfterPlayerTurnStart(stateAflame, Choice, player);
+            var ember = player.Creature.GetPower<ThingsArsonistEmberPower>()!;
+            Assert(ember.OwnsCard(emberBurn) && !ember.OwnsCard(astroBurn),
+                "ThingsArsonistEmberPower.OwnsCard must track only its own ignited card");
+
+            CardModel play1 = stateAflame.CreateCard<DefendIronclad>(player);
+            await CardPileCmd.Add(play1, PileType.Hand, skipVisuals: true);
+            await CardCmd.AutoPlay(Choice, play1, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+            Assert(astroBurn.Affliction is ThingsAflame { Amount: 2 } && emberBurn.Affliction is ThingsAflame { Amount: 2 },
+                $"Both controllers must tick their own card 3 -> 2 once (astro={astroBurn.Affliction?.Amount}, ember={emberBurn.Affliction?.Amount})");
+
+            // BeforeFlush must NOT force Retain; flushing to Discard preserves Amount=2 across plays!
+            await Hook.BeforeFlush(stateAflame, player);
+            Assert(!astroBurn.ShouldRetainThisTurn && !emberBurn.ShouldRetainThisTurn,
+                "BeforeFlush must NOT grant forced Retain to Aflame cards");
+            foreach (CardModel toFlush in player.PlayerCombatState.Hand.Cards.Where(c => !c.ShouldRetainThisTurn).ToArray())
+                await CardPileCmd.Add(toFlush, PileType.Discard, skipVisuals: true);
+            player.PlayerCombatState.EndOfTurnCleanup();
+
+            Assert(astroBurn.Pile?.Type == PileType.Discard && astroBurn.Affliction is ThingsAflame { Amount: 2 },
+                $"Astrolabe Aflame card must flush to Discard keeping Amount=2 (Pile={astroBurn.Pile?.Type}, Amount={astroBurn.Affliction?.Amount})");
+            Assert(emberBurn.Pile?.Type == PileType.Discard && emberBurn.Affliction is ThingsAflame { Amount: 2 },
+                $"Ember Aflame card must flush to Discard keeping Amount=2 (Pile={emberBurn.Pile?.Type}, Amount={emberBurn.Affliction?.Amount})");
+
+            CardModel playWhileDiscarded = stateAflame.CreateCard<DefendIronclad>(player);
+            await CardPileCmd.Add(playWhileDiscarded, PileType.Hand, skipVisuals: true);
+            await CardCmd.AutoPlay(Choice, playWhileDiscarded, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+            Assert(astroBurn.Affliction is ThingsAflame { Amount: 2 } && emberBurn.Affliction is ThingsAflame { Amount: 2 },
+                $"Playing while cards wait in Discard must NOT decrement Amount (astro={astroBurn.Affliction?.Amount}, ember={emberBurn.Affliction?.Amount})");
+
+            // Redraw only astroBurn into Hand -> resumes countdown 2 -> 1 -> 0 (Exhaust) while emberBurn remains untouched in Discard.
+            await CardPileCmd.Add(astroBurn, PileType.Hand, skipVisuals: true);
+            CardModel play2 = stateAflame.CreateCard<DefendIronclad>(player);
+            CardModel play3 = stateAflame.CreateCard<DefendIronclad>(player);
+            await CardPileCmd.Add(play2, PileType.Hand, skipVisuals: true);
+            await CardPileCmd.Add(play3, PileType.Hand, skipVisuals: true);
+            await CardCmd.AutoPlay(Choice, play2, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+            Assert(astroBurn.Pile?.Type == PileType.Hand && astroBurn.Affliction is ThingsAflame { Amount: 1 },
+                $"Redrawn Astrolabe Aflame card must decrement 2 -> 1 (Amount={astroBurn.Affliction?.Amount})");
+            await CardCmd.AutoPlay(Choice, play3, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
+            Assert(astroBurn.Pile?.Type == PileType.Exhaust && astroBurn.Affliction == null,
+                $"Redrawn Astrolabe Aflame card must exhaust on 1 -> 0 (Pile={astroBurn.Pile?.Type}, Affliction={astroBurn.Affliction})");
+            Assert(emberBurn.Pile?.Type == PileType.Discard && emberBurn.Affliction is ThingsAflame { Amount: 2 } &&
+                   player.Creature.HasPower<ThingsArsonistEmberPower>(),
+                "Unrelated Ember Aflame card waiting in Discard must stay untouched with power alive");
+        }
+        finally
+        {
+            aflameHarmony.UnpatchAll(aflameHarmony.Id);
+            DeactivateSyntheticCombat();
+        }
+
+        // 4. A9 + 4P scaling check
         var (stateA9, astroA9) = TwinAstrolabeScenario(playerCount: 4, ascension: 9, seed: "astrolabe-a9-4p");
         try
         {
             await astroA9.BeforeCombatStart();
             await astroA9.AfterAddedToRoom();
-            Assert(astroA9.MinInitialHp == 202, $"Expected A9 base HP 202, got {astroA9.MinInitialHp}");
+            Assert(astroA9.MinInitialHp == 192, $"Expected A9 base HP 192, got {astroA9.MinInitialHp}");
             Assert(astroA9.FlipThreshold == 32, $"Expected A9 FlipThreshold 32, got {astroA9.FlipThreshold}");
-            Assert(astroA9.SolarSearDamage == 24, $"Expected A9 SolarSear 24, got {astroA9.SolarSearDamage}");
-            Assert(astroA9.LunarVeilDamage == 14 && astroA9.LunarVeilBlock == 22, "Expected A9 LunarVeil 14 dmg / 22 Block");
+            Assert(astroA9.SolarSearDamage == 21, $"Expected A9 SolarSear 21, got {astroA9.SolarSearDamage}");
+            Assert(astroA9.LunarVeilDamage == 13 && astroA9.LunarVeilBlock == 18, "Expected A9 LunarVeil 13 dmg / 18 Block");
         }
         finally
         {
@@ -173,18 +263,18 @@ public partial class CaveGodProbeNode
         File.WriteAllText(Path.Combine(output, "summary.json"), JsonSerializer.Serialize(new
         {
             pass = true,
-            a0Hp = 186,
-            a9Hp = 202,
+            a0Hp = 176,
+            a9Hp = 192,
             a0FlipThreshold = 28,
             a9FlipThreshold = 32,
-            a0SolarSear = 21,
-            a9SolarSear = 24,
-            a0LunarVeilDmg = 12,
-            a0LunarVeilBlock = 18,
+            a0SolarSear = 18,
+            a9SolarSear = 21,
+            a0LunarVeilDmg = 11,
+            a0LunarVeilBlock = 15,
             skyMoodSync = true,
         }, new JsonSerializerOptions { WriteIndented = true }));
 
-        GD.Print("ThingsTwinAstrolabe action regression: PASS (Sun<->Moon flip=28/32, SolarSear=21/24, LunarVeil=12+18+2Weak, SkySync+A9+4P OK)");
+        GD.Print("ThingsTwinAstrolabe action regression: PASS (Sun<->Moon flip=28/32, SolarSear=18/21, LunarVeil=11+15+2Weak, SkySync+A9+4P OK)");
     }
 
     private async Task RenderTwinAstrolabePreview()

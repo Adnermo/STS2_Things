@@ -29,6 +29,16 @@ public static class ModMusicPolicy
     public static void UpdateParameter(string label, float value)
     {
         Parameters[label] = value;
+        if (string.Equals(label, SunAndMoonBossMusicController.ProgressParameter, StringComparison.Ordinal))
+        {
+            SunAndMoonBossMusicController.ApplyProgressParameter(value);
+            return;
+        }
+        if (string.Equals(label, ImaginationBeastBossMusicController.ProgressParameter, StringComparison.Ordinal))
+        {
+            ImaginationBeastBossMusicController.ApplyProgressParameter(value);
+            return;
+        }
         if (Enabled)
             NRunMusicController.Instance?.UpdateMusicParameter(label, value);
     }
@@ -45,22 +55,38 @@ public static class ModMusicPolicy
     private static void RefreshCurrentCombat()
     {
         DepthsActMusicController.SyncWithCurrentRun(NRunMusicController.Instance);
+        JourneyActMusicController.SyncWithCurrentRun(NRunMusicController.Instance);
+        JourneyRestSiteMusicController.SyncWithCurrentRun(NRunMusicController.Instance);
 
         if (RunManager.Instance.DebugOnlyGetState()?.CurrentRoom is not CombatRoom { Encounter: ModBossEncounter encounter } ||
-            NRunMusicController.Instance is not { } controller)
+            NRunMusicController.Instance is not { } controller ||
+            !GodotObject.IsInstanceValid(controller))
             return;
 
         CustomMusicPlayPatch.StartAfterCombatSetup = false;
         NativeSfxPlayer.StopMusic();
+        SunAndMoonBossMusicController.StopImmediate();
+        ImaginationBeastBossMusicController.StopImmediate();
         if (Enabled && CombatManager.Instance.IsInProgress && encounter.CustomBgm is { Length: > 0 } track)
         {
             controller.PlayCustomMusic(track);
-            foreach ((string label, float value) in Parameters)
+            if (string.Equals(track, CustomMusicPlayPatch.SunAndMoonTheme, StringComparison.Ordinal))
             {
-                const string suffix = "_progress";
-                if (label.EndsWith(suffix, StringComparison.Ordinal) &&
-                    track.EndsWith(label[..^suffix.Length], StringComparison.Ordinal))
-                    controller.UpdateMusicParameter(label, value);
+                CustomMusicPlayPatch.MarkResumeSunAndMoonLivePhase();
+            }
+            else if (string.Equals(track, CustomMusicPlayPatch.ImaginationBeastTheme, StringComparison.Ordinal))
+            {
+                CustomMusicPlayPatch.MarkResumeImaginationLiveState();
+            }
+            else
+            {
+                foreach ((string label, float value) in Parameters)
+                {
+                    const string suffix = "_progress";
+                    if (label.EndsWith(suffix, StringComparison.Ordinal) &&
+                        track.EndsWith(label[..^suffix.Length], StringComparison.Ordinal))
+                        controller.UpdateMusicParameter(label, value);
+                }
             }
         }
         else

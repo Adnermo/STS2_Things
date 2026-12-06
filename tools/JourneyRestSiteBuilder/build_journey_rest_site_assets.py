@@ -997,6 +997,17 @@ def main() -> None:
     sprites["char_ironclad"] = sp_ic
     manifest["sprites"]["char_ironclad"] = {"source": "inscene_ironclad_raw.png", "mode": "inscene_stage_anchored_ecc_grabcut", "size": list(sp_ic.size), "native_vp": ic_meta}
 
+    fool_raw_path = SRC_DIR / "char_fool_raw.png"
+    if fool_raw_path.exists():
+        import build_journey_corridor_rest_site_assets as corr_baker
+        fool_raw = Image.open(fool_raw_path).convert("RGB")
+        fool_rgba = corr_baker._extract_chroma(fool_raw, "magenta", inner_holes=True, key_thresh=0.18, soft_band=0.18)
+        fool_rgba = corr_baker.grade_twilight(fool_rgba, (0.83, 0.86, 0.92), highlight_compress=0.14, sat_scale=0.90)
+        sp_fool = corr_baker.trim_and_resize(fool_rgba, max_dim=620, pad_px=10)
+        sp_fool.save(OUT_DIR / "char_fool.png", optimize=True)
+        sprites["char_fool"] = sp_fool
+        manifest["sprites"]["char_fool"] = {"source": "char_fool_raw.png", "mode": "magenta_chroma_twilight", "size": list(sp_fool.size)}
+
     (SRC_DIR / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
     make_alpha_audit_sheet(sprites, REVIEW_DIR / "alpha_audit_sheet.png")
     make_1080p_mockup(plate, sprites, REVIEW_DIR / "mockup_1080p_ui.png")

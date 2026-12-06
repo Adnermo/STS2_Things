@@ -188,8 +188,8 @@ public partial class CaveGodProbeNode
                 && EncounterSelectionPolicy.GetStatMultiplier(canonicalEnc) > 0m,
                 "Suite 0: EncounterSelectionPolicy reports BrakeFiend available with positive weight and stat multiplier");
 
-            Assert(canonicalFiend.MinInitialHp == 280 && canonicalFiend.MaxInitialHp == 294,
-                $"Suite 0: ThingsBrakeFiend A0 HP range is 280..294 (got {canonicalFiend.MinInitialHp}..{canonicalFiend.MaxInitialHp})");
+            Assert(canonicalFiend.MinInitialHp == 260 && canonicalFiend.MaxInitialHp == 272,
+                $"Suite 0: ThingsBrakeFiend A0 HP range is 260..272 (got {canonicalFiend.MinInitialHp}..{canonicalFiend.MaxInitialHp})");
             Assert(Math.Abs(canonicalFiend.HpBarSizeReduction - 72f) < 0.01f,
                 $"Suite 0: ThingsBrakeFiend HpBarSizeReduction == 72f (got {canonicalFiend.HpBarSizeReduction})");
 
@@ -241,31 +241,34 @@ public partial class CaveGodProbeNode
                 Assert(fiend.NextMove?.Id == ThingsBrakeFiend.ThrottleSurgeMoveId,
                     $"Suite 1: Turn 1 intent is THROTTLE_SURGE_MOVE (got {fiend.NextMove?.Id})");
                 SingleAttackIntent? t1Attack = fiend.NextMove!.Intents.OfType<SingleAttackIntent>().SingleOrDefault();
-                Assert(t1Attack != null && t1Attack.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 13
+                Assert(t1Attack != null && t1Attack.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 11
                     && fiend.NextMove.Intents.Any(i => i is DefendIntent)
                     && fiend.NextMove.Intents.Any(i => i is BuffIntent),
-                    "Suite 1: THROTTLE_SURGE_MOVE advertises 13 dmg + DefendIntent + BuffIntent");
+                    "Suite 1: THROTTLE_SURGE_MOVE advertises 11 dmg + DefendIntent + BuffIntent");
                 Assert(speed!.ModifyHandDraw(player, 5m) == 5m,
                     "Suite 1: Gear 1 ModifyHandDraw(5) == 5 (no High-Speed bonus yet)");
 
-                // Play 1st card -> still Gear 1 (CardsTowardNextGear == 1)
+                // Play 1st & 2nd cards -> still Gear 1 (CardsPerGear == 3 in 1P)
                 await AddAndPlaySkillCardAsync(state, player);
                 Assert(speed.CurrentGear == 1 && speed.DisplayAmount == 1 && speed.CardsTowardNextGear == 1,
                     $"Suite 1: Playing 1st card stays Gear 1 with CardsTowardNextGear == 1 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
+                await AddAndPlaySkillCardAsync(state, player);
+                Assert(speed.CurrentGear == 1 && speed.DisplayAmount == 1 && speed.CardsTowardNextGear == 2,
+                    $"Suite 1: Playing 2nd card stays Gear 1 with CardsTowardNextGear == 2 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
 
-                // Play 2nd card -> immediately advances to Gear 2!
+                // Play 3rd card -> immediately advances to Gear 2!
                 await AddAndPlaySkillCardAsync(state, player);
                 Assert(speed.CurrentGear == 2 && speed.DisplayAmount == 2 && speed.CardsTowardNextGear == 0,
-                    $"Suite 1: Playing 2nd card advances immediately to Gear 2 (gear={speed.CurrentGear}, disp={speed.DisplayAmount}, count={speed.CardsTowardNextGear})");
+                    $"Suite 1: Playing 3rd card advances immediately to Gear 2 (gear={speed.CurrentGear}, disp={speed.DisplayAmount}, count={speed.CardsTowardNextGear})");
 
-                // Execute Enemy Turn 1 (THROTTLE_SURGE_MOVE): exact 13 dmg, 12 Block, Gear 2 -> 3!
+                // Execute Enemy Turn 1 (THROTTLE_SURGE_MOVE): exact 11 dmg, 10 Block, Gear 2 -> 3!
                 ResetCreatureBlock(player.Creature);
                 int hpBeforeT1 = player.Creature.CurrentHp;
                 await ExecuteBrakeFiendTurnAsync(state, fiend);
-                Assert(hpBeforeT1 - player.Creature.CurrentHp == 13,
-                    $"Suite 1: Turn 1 THROTTLE_SURGE dealt exact 13 dmg (lost {hpBeforeT1 - player.Creature.CurrentHp})");
-                Assert(fiend.Creature.Block == 12,
-                    $"Suite 1: Turn 1 THROTTLE_SURGE gained exact 12 Block (Block={fiend.Creature.Block})");
+                Assert(hpBeforeT1 - player.Creature.CurrentHp == 11,
+                    $"Suite 1: Turn 1 THROTTLE_SURGE dealt exact 11 dmg (lost {hpBeforeT1 - player.Creature.CurrentHp})");
+                Assert(fiend.Creature.Block == 10,
+                    $"Suite 1: Turn 1 THROTTLE_SURGE gained exact 10 Block (Block={fiend.Creature.Block})");
                 Assert(speed.CurrentGear == 3 && speed.DisplayAmount == 3 && speed.IsHighSpeed && !speed.IsRedline,
                     $"Suite 1: Turn 1 THROTTLE_SURGE advanced Gear 2 -> 3 (gear={speed.CurrentGear})");
 
@@ -273,8 +276,8 @@ public partial class CaveGodProbeNode
                 Assert(fiend.NextMove?.Id == ThingsBrakeFiend.ChainWhipMoveId,
                     $"Suite 1: Turn 2 rolled CHAIN_WHIP_MOVE (got {fiend.NextMove?.Id})");
                 MultiAttackIntent? t2Whip = fiend.NextMove!.Intents.OfType<MultiAttackIntent>().SingleOrDefault();
-                Assert(t2Whip != null && t2Whip.Repeats == 3 && t2Whip.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 21,
-                    $"Suite 1: Turn 2 CHAIN_WHIP advertises 3 hits (7x3=21) at Gear 3 (repeats={t2Whip?.Repeats})");
+                Assert(t2Whip != null && t2Whip.Repeats == 3 && t2Whip.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 18,
+                    $"Suite 1: Turn 2 CHAIN_WHIP advertises 3 hits (6x3=18) at Gear 3 (repeats={t2Whip?.Repeats})");
                 Assert(speed.ModifyHandDraw(player, 5m) == 6m,
                     $"Suite 1: Gear 3 High-Speed ModifyHandDraw(5) == 6 (got {speed.ModifyHandDraw(player, 5m)})");
             }
@@ -301,26 +304,28 @@ public partial class CaveGodProbeNode
                 Assert(fiend.NextMove?.Id == ThingsBrakeFiend.ChainWhipMoveId,
                     $"Suite 2: Turn 2 rolled CHAIN_WHIP_MOVE (got {fiend.NextMove?.Id})");
                 MultiAttackIntent whipIntent = fiend.NextMove!.Intents.OfType<MultiAttackIntent>().Single();
-                Assert(whipIntent.Repeats == 2 && whipIntent.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 14,
+                Assert(whipIntent.Repeats == 2 && whipIntent.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 12,
                     $"Suite 2: Turn 2 CHAIN_WHIP starts at 2 hits (repeats={whipIntent.Repeats})");
 
-                // Play 2 cards on Turn 2 -> Gear 2 -> 3 -> CHAIN_WHIP live intent IMMEDIATELY updates to 3 hits!
+                // Play 3 cards on Turn 2 -> Gear 2 -> 3 -> CHAIN_WHIP live intent IMMEDIATELY updates to 3 hits!
+                await AddAndPlaySkillCardAsync(state, player);
                 await AddAndPlaySkillCardAsync(state, player);
                 Assert(speed.CurrentGear == 2 && whipIntent.Repeats == 2,
-                    "Suite 2: After 1 card on T2, still Gear 2 with 2 hits");
+                    "Suite 2: After 2 cards on T2, still Gear 2 with 2 hits");
                 await AddAndPlaySkillCardAsync(state, player);
                 Assert(speed.CurrentGear == 3 && speed.DisplayAmount == 3 && speed.IsHighSpeed,
-                    $"Suite 2: After 2nd card on T2, advanced to Gear 3 (gear={speed.CurrentGear})");
+                    $"Suite 2: After 3rd card on T2, advanced to Gear 3 (gear={speed.CurrentGear})");
                 Assert(fiend.NextMove?.Id == ThingsBrakeFiend.ChainWhipMoveId && whipIntent.Repeats == 3,
                     $"Suite 2: CHAIN_WHIP live intent IMMEDIATELY updated 2 -> 3 hits (repeats={whipIntent.Repeats})");
 
-                // Play 2 more cards -> Gear 3 -> 4
+                // Play 3 more cards -> Gear 3 -> 4
+                await AddAndPlaySkillCardAsync(state, player);
                 await AddAndPlaySkillCardAsync(state, player);
                 await AddAndPlaySkillCardAsync(state, player);
                 Assert(speed.CurrentGear == 4 && speed.DisplayAmount == 4 && !speed.IsRedline,
-                    $"Suite 2: After 2 more cards, advanced to Gear 4 (gear={speed.CurrentGear})");
+                    $"Suite 2: After 3 more cards, advanced to Gear 4 (gear={speed.CurrentGear})");
 
-                // Ensure player has >= 4 cards in Hand (put 6 cards in Hand so playing 2 + flinging 2 naturally leaves exact 2 Retained cards for Suite 3!)
+                // Put 6 cards in Hand so playing 3 + flinging 1 naturally leaves exact 2 Retained cards for Suite 3!
                 CardPile handPile = PileType.Hand.GetPile(player);
                 CardPile discardPile = PileType.Discard.GetPile(player);
                 CardModel[] redlineBatch = Enumerable.Range(0, 6)
@@ -333,16 +338,17 @@ public partial class CaveGodProbeNode
                 Assert(handPile.Cards.Count >= 4 && handPile.Cards.Count == 6,
                     $"Suite 2: Prepared Hand with 6 cards (>= 4) before Redline push (count={handPile.Cards.Count})");
 
-                // Play 1st of final 2 cards -> Gear still 4, 5 cards left in Hand
+                // Play first 2 of final 3 cards -> Gear still 4, 4 cards left in Hand
                 await PlayBrakeFiendCardAsync(redlineBatch[0]);
-                Assert(speed.CurrentGear == 4 && speed.CardsTowardNextGear == 1 && handPile.Cards.Count == 5,
-                    $"Suite 2: Card 1 at Gear 4 leaves 5 cards in Hand and Gear 4 (gear={speed.CurrentGear}, hand={handPile.Cards.Count})");
+                await PlayBrakeFiendCardAsync(redlineBatch[1]);
+                Assert(speed.CurrentGear == 4 && speed.CardsTowardNextGear == 2 && handPile.Cards.Count == 4,
+                    $"Suite 2: First 2 cards at Gear 4 leave 4 cards in Hand and Gear 4 (gear={speed.CurrentGear}, hand={handPile.Cards.Count})");
 
-                // Play 2nd card -> Gear 4 -> 5 (REDLINE!)
-                CardModel redlineTriggerCard = redlineBatch[1];
+                // Play 3rd card -> Gear 4 -> 5 (REDLINE!)
+                CardModel redlineTriggerCard = redlineBatch[2];
                 List<CardModel> otherUnplayed = handPile.Cards.Where(c => c != redlineTriggerCard).ToList();
                 int discardBeforeRedline = discardPile.Cards.Count;
-                Assert(otherUnplayed.Count == 4, "Suite 2: 4 other unplayed cards in Hand before Redline trigger");
+                Assert(otherUnplayed.Count == 3, "Suite 2: 3 other unplayed cards in Hand before Redline trigger");
 
                 await PlayBrakeFiendCardAsync(redlineTriggerCard);
 
@@ -352,16 +358,16 @@ public partial class CaveGodProbeNode
                     "Suite 2: Triggering card moved to Discard after AutoPlay");
                 int flungByRedline = otherUnplayed.Count(c => c.Pile?.Type == PileType.Discard);
                 int keptInHand = otherUnplayed.Count(c => c.Pile?.Type == PileType.Hand);
-                Assert(flungByRedline == 2 && keptInHand == 2
+                Assert(flungByRedline == 1 && keptInHand == 2
                     && handPile.Cards.Count == 2
-                    && discardPile.Cards.Count == discardBeforeRedline + 3,
-                    $"Suite 2: Redline Lurch discarded exact 2 random remaining unplayed cards (flung={flungByRedline}, kept={keptInHand}, hand={handPile.Cards.Count})");
+                    && discardPile.Cards.Count == discardBeforeRedline + 2,
+                    $"Suite 2: Redline Lurch discarded exact 1 random remaining unplayed card (flung={flungByRedline}, kept={keptInHand}, hand={handPile.Cards.Count})");
                 Assert(fiend.NextMove?.Id == ThingsBrakeFiend.EmergencyBrakeMoveId,
                     $"Suite 2: Intent SNAPPED LIVE to EMERGENCY_BRAKE_MOVE (got {fiend.NextMove?.Id})");
                 SingleAttackIntent? brakeIntent = fiend.NextMove!.Intents.OfType<SingleAttackIntent>().SingleOrDefault();
-                Assert(brakeIntent != null && brakeIntent.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 32
+                Assert(brakeIntent != null && brakeIntent.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 25
                     && fiend.NextMove.Intents.Any(i => i is DebuffIntent),
-                    $"Suite 2: EMERGENCY_BRAKE_MOVE dynamic intent total damage == 12 + 4*5 = 32 (got {brakeIntent?.GetTotalDamage(state.PlayerCreatures, fiend.Creature)})");
+                    $"Suite 2: EMERGENCY_BRAKE_MOVE dynamic intent total damage == 10 + 3*5 = 25 (got {brakeIntent?.GetTotalDamage(state.PlayerCreatures, fiend.Creature)})");
 
                 // Suite 3 — Emergency Brake Resolution, Retained-Card Fling, Gear Reset to 0, Exact 1-Turn Self-Vulnerable & Repressurize
                 ResetCreatureBlock(player.Creature);
@@ -372,8 +378,8 @@ public partial class CaveGodProbeNode
 
                 await ExecuteBrakeFiendTurnAsync(state, fiend);
 
-                Assert(hpBeforeBrake - player.Creature.CurrentHp == 32,
-                    $"Suite 3: EMERGENCY_BRAKE_MOVE dealt exact 32 dmg (lost {hpBeforeBrake - player.Creature.CurrentHp})");
+                Assert(hpBeforeBrake - player.Creature.CurrentHp == 25,
+                    $"Suite 3: EMERGENCY_BRAKE_MOVE dealt exact 25 dmg (lost {hpBeforeBrake - player.Creature.CurrentHp})");
                 Assert(handPile.Cards.Count == 0 && discardPile.Cards.Count == discardBeforeBrake + 2,
                     $"Suite 3: EMERGENCY_BRAKE_MOVE flung both Retained cards straight to Discard (hand={handPile.Cards.Count}, discardDelta={discardPile.Cards.Count - discardBeforeBrake})");
                 Assert(fiend.Creature.HasPower<ThingsTrainSpeedPower>()
@@ -399,15 +405,15 @@ public partial class CaveGodProbeNode
                 Assert(fiendHpBeforePunish - fiend.Creature.CurrentHp == 15,
                     $"Suite 3: Punish turn 10-dmg Attack dealt exact 1.5x Vulnerable damage = 15 (lost {fiendHpBeforePunish - fiend.Creature.CurrentHp})");
 
-                // Execute Enemy Turn (REPRESSURIZE_MOVE): 10 dmg, 14 Block, Speed 0 -> 2, Vulnerable ticks cleanly down to 0!
+                // Execute Enemy Turn (REPRESSURIZE_MOVE): 9 dmg, 12 Block, Speed 0 -> 2, Vulnerable ticks cleanly down to 0!
                 ResetCreatureBlock(player.Creature);
                 int hpBeforeRepress = player.Creature.CurrentHp;
                 await ExecuteBrakeFiendTurnAsync(state, fiend);
 
-                Assert(hpBeforeRepress - player.Creature.CurrentHp == 10,
-                    $"Suite 3: REPRESSURIZE_MOVE dealt exact 10 dmg (lost {hpBeforeRepress - player.Creature.CurrentHp})");
-                Assert(fiend.Creature.Block == 14,
-                    $"Suite 3: REPRESSURIZE_MOVE gained exact 14 Block (Block={fiend.Creature.Block})");
+                Assert(hpBeforeRepress - player.Creature.CurrentHp == 9,
+                    $"Suite 3: REPRESSURIZE_MOVE dealt exact 9 dmg (lost {hpBeforeRepress - player.Creature.CurrentHp})");
+                Assert(fiend.Creature.Block == 12,
+                    $"Suite 3: REPRESSURIZE_MOVE gained exact 12 Block (Block={fiend.Creature.Block})");
                 Assert(speed.CurrentGear == 2 && speed.DisplayAmount == 2,
                     $"Suite 3: REPRESSURIZE_MOVE set Speed 0 -> 2 (gear={speed.CurrentGear}, disp={speed.DisplayAmount})");
                 Assert(!fiend.Creature.HasPower<VulnerablePower>(),
@@ -437,23 +443,23 @@ public partial class CaveGodProbeNode
                 Assert(fiend.NextMove!.Intents.OfType<MultiAttackIntent>().Single().Repeats == 2,
                     "Suite 4: T2 CHAIN_WHIP_MOVE advertises 2 hits at Gear 2");
 
-                // Play 0 cards on T2 -> CHAIN_WHIP hits 7x2 = 14 dmg, T3 rolls PRESSURE_STROKE_MOVE!
+                // Play 0 cards on T2 -> CHAIN_WHIP hits 6x2 = 12 dmg, T3 rolls PRESSURE_STROKE_MOVE!
                 int hpBeforeT2 = player.Creature.CurrentHp;
                 await ExecuteBrakeFiendTurnAsync(state, fiend);
-                Assert(hpBeforeT2 - player.Creature.CurrentHp == 14,
-                    $"Suite 4: T2 CHAIN_WHIP_MOVE dealt exact 7x2 = 14 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT2 - player.Creature.CurrentHp == 12,
+                    $"Suite 4: T2 CHAIN_WHIP_MOVE dealt exact 6x2 = 12 dmg (lost {hpBeforeT2 - player.Creature.CurrentHp})");
                 Assert(fiend.NextMove?.Id == ThingsBrakeFiend.PressureStrokeMoveId,
                     $"Suite 4: T3 anti-turtle branch rolled PRESSURE_STROKE_MOVE (got {fiend.NextMove?.Id})");
                 SingleAttackIntent? psIntent = fiend.NextMove!.Intents.OfType<SingleAttackIntent>().SingleOrDefault();
-                Assert(psIntent != null && psIntent.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 18
+                Assert(psIntent != null && psIntent.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 16
                     && fiend.NextMove.Intents.Any(i => i is BuffIntent),
-                    $"Suite 4: PRESSURE_STROKE_MOVE advertises 18 dmg + BuffIntent (dmg={psIntent?.GetTotalDamage(state.PlayerCreatures, fiend.Creature)})");
+                    $"Suite 4: PRESSURE_STROKE_MOVE advertises 16 dmg + BuffIntent (dmg={psIntent?.GetTotalDamage(state.PlayerCreatures, fiend.Creature)})");
 
-                // Execute T3 (PRESSURE_STROKE_MOVE): 18 dmg, +2 Strength, Speed 2 -> 3!
+                // Execute T3 (PRESSURE_STROKE_MOVE): 16 dmg, +2 Strength, Speed 2 -> 3!
                 int hpBeforeT3 = player.Creature.CurrentHp;
                 await ExecuteBrakeFiendTurnAsync(state, fiend);
-                Assert(hpBeforeT3 - player.Creature.CurrentHp == 18,
-                    $"Suite 4: T3 PRESSURE_STROKE_MOVE dealt exact 18 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT3 - player.Creature.CurrentHp == 16,
+                    $"Suite 4: T3 PRESSURE_STROKE_MOVE dealt exact 16 dmg (lost {hpBeforeT3 - player.Creature.CurrentHp})");
                 Assert(fiend.Creature.GetPowerAmount<StrengthPower>() == 2,
                     $"Suite 4: T3 PRESSURE_STROKE_MOVE granted +2 Strength (Str={fiend.Creature.GetPowerAmount<StrengthPower>()})");
                 Assert(speed.CurrentGear == 3 && speed.DisplayAmount == 3 && speed.IsHighSpeed,
@@ -473,29 +479,29 @@ public partial class CaveGodProbeNode
                 await StartBrakeFiendCombatAsync(state, fiend);
                 ThingsTrainSpeedPower speed = fiend.Creature.GetPower<ThingsTrainSpeedPower>()!;
 
-                Assert(fiend.MinInitialHp == 302 && fiend.MaxInitialHp == 316,
-                    $"Suite 5: A9+ HP range is 302..316 (got {fiend.MinInitialHp}..{fiend.MaxInitialHp})");
-                Assert(fiend.ThrottleDamage == 15 && fiend.ThrottleBlock == 16
-                    && fiend.ChainWhipDamage == 8
-                    && fiend.PressureStrokeDamage == 21
-                    && fiend.EmergencyBrakeBaseDamage == 14 && fiend.EmergencyBrakePerGearDamage == 5
-                    && fiend.ComputeEmergencyBrakeDamage(5) == 39
-                    && fiend.RepressurizeDamage == 12 && fiend.RepressurizeBlock == 18,
-                    "Suite 5: A9+ values match Throttle 15/16, ChainWhip 8, PressureStroke 21, Brake 14+5*Gear (39 @ Gear 5), Repressurize 12/18");
+                Assert(fiend.MinInitialHp == 280 && fiend.MaxInitialHp == 294,
+                    $"Suite 5: A9+ HP range is 280..294 (got {fiend.MinInitialHp}..{fiend.MaxInitialHp})");
+                Assert(fiend.ThrottleDamage == 13 && fiend.ThrottleBlock == 14
+                    && fiend.ChainWhipDamage == 7
+                    && fiend.PressureStrokeDamage == 19
+                    && fiend.EmergencyBrakeBaseDamage == 12 && fiend.EmergencyBrakePerGearDamage == 4
+                    && fiend.ComputeEmergencyBrakeDamage(5) == 32
+                    && fiend.RepressurizeDamage == 11 && fiend.RepressurizeBlock == 15,
+                    "Suite 5: A9+ values match Throttle 13/14, ChainWhip 7, PressureStroke 19, Brake 12+4*Gear (32 @ Gear 5), Repressurize 11/15");
 
-                // CardsPerGear == 1 + 4 == 5
-                Assert(speed.GetCardsPerGear() == 5,
-                    $"Suite 5: 4P CardsPerGear == 1 + 4 == 5 (got {speed.GetCardsPerGear()})");
-                for (int i = 0; i < 4; i++)
+                // CardsPerGear == 3 * 4 == 12
+                Assert(speed.GetCardsPerGear() == 12,
+                    $"Suite 5: 4P CardsPerGear == 3 * 4 == 12 (got {speed.GetCardsPerGear()})");
+                for (int i = 0; i < 11; i++)
                 {
                     await AddAndPlaySkillCardAsync(state, state.Players[0]);
                 }
-                Assert(speed.CurrentGear == 1 && speed.CardsTowardNextGear == 4,
-                    $"Suite 5: Playing 4 cards in 4P keeps Gear 1 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
+                Assert(speed.CurrentGear == 1 && speed.CardsTowardNextGear == 11,
+                    $"Suite 5: Playing 11 cards in 4P keeps Gear 1 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
 
                 await AddAndPlaySkillCardAsync(state, state.Players[1]);
                 Assert(speed.CurrentGear == 2 && speed.DisplayAmount == 2 && speed.CardsTowardNextGear == 0,
-                    $"Suite 5: 5th card in 4P advances Gear 1 -> 2 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
+                    $"Suite 5: 12th card in 4P advances Gear 1 -> 2 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
 
                 // Execute T1 Throttle Surge -> Gear 2 -> 3; verify ALL 4 living players get ModifyHandDraw(p, 5) == 6!
                 await ExecuteBrakeFiendTurnAsync(state, fiend);
@@ -507,20 +513,20 @@ public partial class CaveGodProbeNode
                         $"Suite 5: Gear 3+ grants Player {p.NetId} ModifyHandDraw(5) == 6 (got {speed.ModifyHandDraw(p, 5m)})");
                 }
 
-                // Advance Gear 3 -> 4 (5 cards), then play 4 cards toward Gear 5
-                for (int i = 0; i < 5; i++)
+                // Advance Gear 3 -> 4 (12 cards), then play 11 cards toward Gear 5
+                for (int i = 0; i < 12; i++)
                 {
                     await AddAndPlaySkillCardAsync(state, state.Players[0]);
                 }
                 Assert(speed.CurrentGear == 4 && speed.CardsTowardNextGear == 0,
-                    $"Suite 5: 5 more cards advanced Gear 3 -> 4 (gear={speed.CurrentGear})");
+                    $"Suite 5: 12 more cards advanced Gear 3 -> 4 (gear={speed.CurrentGear})");
 
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < 11; i++)
                 {
                     await AddAndPlaySkillCardAsync(state, state.Players[0]);
                 }
-                Assert(speed.CurrentGear == 4 && speed.CardsTowardNextGear == 4,
-                    $"Suite 5: 4 cards at Gear 4 primed CardsTowardNextGear == 4 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
+                Assert(speed.CurrentGear == 4 && speed.CardsTowardNextGear == 11,
+                    $"Suite 5: 11 cards at Gear 4 primed CardsTowardNextGear == 11 (gear={speed.CurrentGear}, count={speed.CardsTowardNextGear})");
 
                 // Populate ALL 4 players' Hands, then trigger Gear 4 -> 5 by Player 0 ONLY!
                 CardModel[] p0Cards = Enumerable.Range(0, 5)
@@ -549,14 +555,14 @@ public partial class CaveGodProbeNode
                 await PlayBrakeFiendCardAsync(p0Cards[0]);
 
                 Assert(speed.CurrentGear == 5 && speed.IsRedline && fiend.NextMove?.Id == ThingsBrakeFiend.EmergencyBrakeMoveId,
-                    $"Suite 5: Player 0's 5th card hit Gear 5 REDLINE & snapped to EMERGENCY_BRAKE_MOVE (gear={speed.CurrentGear}, move={fiend.NextMove?.Id})");
+                    $"Suite 5: Player 0's 12th card hit Gear 5 REDLINE & snapped to EMERGENCY_BRAKE_MOVE (gear={speed.CurrentGear}, move={fiend.NextMove?.Id})");
                 SingleAttackIntent brakeIntentA9 = fiend.NextMove!.Intents.OfType<SingleAttackIntent>().Single();
-                Assert(brakeIntentA9.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 39,
-                    $"Suite 5: A9+ Gear 5 EMERGENCY_BRAKE_MOVE dynamic intent == 39 (got {brakeIntentA9.GetTotalDamage(state.PlayerCreatures, fiend.Creature)})");
-                Assert(p0Remaining.Count(c => c.Pile?.Type == PileType.Discard) == 2
-                    && p0Remaining.Count(c => c.Pile?.Type == PileType.Hand) == 2
-                    && PileType.Hand.GetPile(state.Players[0]).Cards.Count == 2,
-                    "Suite 5: Player 0 had exact 2 remaining Hand cards flung to Discard by Redline Lurch");
+                Assert(brakeIntentA9.GetTotalDamage(state.PlayerCreatures, fiend.Creature) == 32,
+                    $"Suite 5: A9+ Gear 5 EMERGENCY_BRAKE_MOVE dynamic intent == 32 (got {brakeIntentA9.GetTotalDamage(state.PlayerCreatures, fiend.Creature)})");
+                Assert(p0Remaining.Count(c => c.Pile?.Type == PileType.Discard) == 1
+                    && p0Remaining.Count(c => c.Pile?.Type == PileType.Hand) == 3
+                    && PileType.Hand.GetPile(state.Players[0]).Cards.Count == 3,
+                    "Suite 5: Player 0 had exact 1 remaining Hand card flung to Discard by Redline Lurch");
 
                 for (int i = 1; i < 4; i++)
                 {
@@ -575,7 +581,7 @@ public partial class CaveGodProbeNode
 
         File.WriteAllText(Path.Combine(output, "checks.json"),
             JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
-        GD.Print($"ThingsBrakeFiend actions regression: PASS ({checks.Count} checks: static & Journey Train Elite routing, T1 Throttle Surge + card-to-gear, live Chain Whip 2->3 & Gear 5 Redline Lurch + intent snap, Emergency Brake 32 dmg + Retained fling + Gear 0 + 1-turn self-Vulnerable + Repressurize, anti-turtle Pressure Stroke, A9+ 4P scaling OK)");
+        GD.Print($"ThingsBrakeFiend actions regression: PASS ({checks.Count} checks: static & Journey Train Elite routing, T1 Throttle Surge + card-to-gear, live Chain Whip 2->3 & Gear 5 Redline Lurch + intent snap, Emergency Brake 25 dmg + Retained fling + Gear 0 + 1-turn self-Vulnerable + Repressurize, anti-turtle Pressure Stroke, A9+ 4P scaling OK)");
     }
 
     private async Task RenderBrakeFiendPreview()

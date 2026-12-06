@@ -22,6 +22,7 @@ public struct ThingsMerchantBargainPriceMessage : INetMessage, IRunLocationTarge
     public RunLocation Location { get; set; }
     public uint EntryId;
     public int Price;
+    public bool NegotiatedUnderRebate;
     public bool ShouldBroadcast => true;
     public NetTransferMode Mode => NetTransferMode.Reliable;
     public LogLevel LogLevel => LogLevel.Debug;
@@ -32,6 +33,7 @@ public struct ThingsMerchantBargainPriceMessage : INetMessage, IRunLocationTarge
         writer.Write(Location);
         writer.WriteUInt(EntryId, 8);
         writer.WriteInt(Price);
+        writer.WriteBool(NegotiatedUnderRebate);
     }
 
     public void Deserialize(PacketReader reader)
@@ -39,6 +41,7 @@ public struct ThingsMerchantBargainPriceMessage : INetMessage, IRunLocationTarge
         Location = reader.Read<RunLocation>();
         EntryId = reader.ReadUInt(8);
         Price = reader.ReadInt();
+        NegotiatedUnderRebate = reader.ReadBool();
     }
 }
 
@@ -68,7 +71,10 @@ internal static class MerchantBargainSync
             }
             if (!entry.IsStocked || message.Price > entry.Cost || message.Price > player.Gold)
                 return;
-            MerchantBargainManager.SetPriceOverride(entry, message.Price);
+            MerchantBargainManager.SetNegotiatedPriceOverride(
+                entry,
+                Math.Min(message.Price, entry.Cost),
+                message.NegotiatedUnderRebate);
         }
     }
 
@@ -89,7 +95,11 @@ internal static class MerchantBargainSync
         States.Remove(synchronizer);
     }
 
-    internal static void AnnouncePrice(MerchantSynchronizer synchronizer, MerchantEntry entry, int price)
+    internal static void AnnouncePrice(
+        MerchantSynchronizer synchronizer,
+        MerchantEntry entry,
+        int price,
+        bool negotiatedUnderRebate = false)
     {
         if (!entry.Id.HasValue || !States.TryGetValue(synchronizer, out var state))
             throw new InvalidOperationException("Native merchant synchronization is not initialized.");
@@ -97,7 +107,8 @@ internal static class MerchantBargainSync
         {
             Location = state.Buffer.CurrentLocation,
             EntryId = entry.Id.Value,
-            Price = price
+            Price = price,
+            NegotiatedUnderRebate = negotiatedUnderRebate
         });
     }
 

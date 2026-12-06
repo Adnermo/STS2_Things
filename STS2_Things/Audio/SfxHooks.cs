@@ -208,6 +208,64 @@ public static class SfxHooks
         }
     }
 
+    /// <summary>
+    /// Catches custom <c>event:/</c> SFX paths that reach <see cref="NAudioManager.PlayOneShot"/>
+    /// directly without hitting <see cref="SfxCmdPlayPatch"/> — e.g. Bestiary previews, the 4-arg
+    /// <see cref="SfxCmd.Play(string, string, float, float)"/> overload, or call sites where an
+    /// earlier transpiler on <c>AttackCommand.ExecuteInternal</c> JIT-inlined
+    /// <see cref="SfxCmd.Play(string, float)"/> before <c>STS2_Things</c> initialized.
+    /// Runs at <see cref="Priority.First"/> ahead of default-priority audio event loggers.
+    /// </summary>
+    [HarmonyPatch(
+        typeof(NAudioManager),
+        nameof(NAudioManager.PlayOneShot),
+        typeof(string),
+        typeof(Dictionary<string, float>),
+        typeof(float))]
+    [HarmonyPriority(Priority.First)]
+    public static class NAudioManagerPlayOneShotPatch
+    {
+        [HarmonyPrefix]
+        public static bool Prefix(string? path, float volume)
+        {
+            if (string.IsNullOrEmpty(path) ||
+                !path.StartsWith("event:/", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            var entries = CustomSfxMonsters.Entries;
+            if (entries.Count == 0) return true;
+
+            foreach (var e in entries)
+            {
+                if (path.IndexOf(e, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;
+
+                bool isDeath = path.EndsWith("_die", StringComparison.OrdinalIgnoreCase);
+                CombatManager? combat = CombatManager.Instance;
+                bool inCombat = combat is { IsInProgress: true };
+                bool combatEnding = combat is { IsEnding: true };
+                bool canPlay = !NonInteractiveMode.IsActive && (isDeath || !inCombat || !combatEnding);
+                if (!canPlay || !float.IsFinite(volume) || volume <= 0f)
+                    return false;
+
+                var nativePath = MapToNativePath(path, e);
+                if (nativePath != null)
+                {
+                    NativeSfxPlayer.Play(
+                        nativePath,
+                        volumeDb: Mathf.LinearToDb(volume),
+                        allowCombatEnding: isDeath || !inCombat);
+                }
+
+                return false;
+            }
+
+            return true;
+        }
+    }
+
     [HarmonyPatch(typeof(SfxCmd), nameof(SfxCmd.PlayDamage))]
     public static class SfxCmdPlayDamagePatch
     {

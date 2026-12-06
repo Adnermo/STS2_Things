@@ -1,0 +1,145 @@
+corsair_zipline.png
+size: 1024,512
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+pedestal_body
+  rotate: false
+  xy: 5, 5
+  size: 171, 224
+  orig: 171, 224
+  offset: 0, 0
+  index: -1
+claw_front_l
+  rotate: false
+  xy: 186, 5
+  size: 98, 182
+  orig: 98, 182
+  offset: 0, 0
+  index: -1
+claw_front_r
+  rotate: false
+  xy: 294, 5
+  size: 122, 170
+  orig: 122, 170
+  offset: 0, 0
+  index: -1
+claw_back_l
+  rotate: false
+  xy: 426, 5
+  size: 110, 158
+  orig: 110, 158
+  offset: 0, 0
+  index: -1
+claw_back_r
+  rotate: false
+  xy: 546, 5
+  size: 53, 111
+  orig: 53, 111
+  offset: 0, 0
+  index: -1
+pulley_spokes
+  rotate: false
+  xy: 609, 5
+  size: 106, 106
+  orig: 106, 106
+  offset: 0, 0
+  index: -1
+pulley_rim_outer
+  rotate: false
+  xy: 725, 5
+  size: 90, 106
+  orig: 90, 106
+  offset: 0, 0
+  index: -1
+spool_drum
+  rotate: false
+  xy: 825, 5
+  size: 129, 83
+  orig: 129, 83
+  offset: 0, 0
+  index: -1
+eye_ring
+  rotate: false
+  xy: 5, 239
+  size: 68, 80
+  orig: 68, 80
+  offset: 0, 0
+  index: -1
+smoke_a
+  rotate: false
+  xy: 83, 239
+  size: 90, 76
+  orig: 90, 76
+  offset: 0, 0
+  index: -1
+smoke_b
+  rotate: false
+  xy: 183, 239
+  size: 74, 66
+  orig: 74, 66
+  offset: 0, 0
+  index: -1
+signal_glow
+  rotate: false
+  xy: 267, 239
+  size: 64, 64
+  orig: 64, 64
+  offset: 0, 0
+  index: -1
+spool_rope_bands
+  rotate: false
+  xy: 341, 239
+  size: 42, 62
+  orig: 42, 62
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 393, 239
+  size: 218, 54
+  orig: 218, 54
+  offset: 0, 0
+  index: -1
+signal_bulb
+  rotate: false
+  xy: 621, 239
+  size: 42, 44
+  orig: 42, 44
+  offset: 0, 0
+  index: -1
+bolt_shard_a
+  rotate: false
+  xy: 673, 239
+  size: 30, 26
+  orig: 30, 26
+  offset: 0, 0
+  index: -1
+spark_c
+  rotate: false
+  xy: 713, 239
+  size: 37, 24
+  orig: 37, 24
+  offset: 0, 0
+  index: -1
+bolt_shard_b
+  rotate: false
+  xy: 760, 239
+  size: 32, 23
+  orig: 32, 23
+  offset: 0, 0
+  index: -1
+spark_a
+  rotate: false
+  xy: 802, 239
+  size: 40, 20
+  orig: 40, 20
+  offset: 0, 0
+  index: -1
+spark_b
+  rotate: false
+  xy: 852, 239
+  size: 35, 20
+  orig: 35, 20
+  offset: 0, 0
+  index: -1

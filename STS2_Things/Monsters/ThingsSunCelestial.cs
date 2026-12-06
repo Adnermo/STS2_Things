@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Audio;
 using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 using STS2_Things.Encounters;
@@ -87,36 +88,36 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     public bool IsZenithBlazeIntentOrActive =>
         _isExecutingZenithBlaze || string.Equals(NextMove?.Id, ZenithBlazeMoveId, StringComparison.Ordinal);
 
-    // Phase 2 tri-phase Boss HP budget (300 A0 / 325 A8 Tough / 350 Dread -> 900 / 980 / 1055 total across Moon+Sun+Eclipse)
+    // Phase 2 tri-phase Boss HP budget (190 A0 / 204 A8 Tough / 216 Dread -> 560 / 600 / 635 total across Moon+Sun+Eclipse)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 325, 300) + (Sts2VersionSeam.IsDread() ? 25 : 0);
+        AscensionLevel.ToughEnemies, 204, 190) + (Sts2VersionSeam.IsDread() ? 12 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int SolarRayDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 21, 18) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 19, 16) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
-    // Multi-hit fiery solar prominence barrage: 4x5 (20) A0 / 4x6 (24) A4+ / 4x7 (28) Dread
-    public int SolarProminenceDamage => 4;
+    // Multi-hit fiery solar prominence barrage: 3x5 (15) A0 / 3x6 (18) A9+ / 3x7 (21) Dread
+    public int SolarProminenceDamage => 3;
 
     public int SolarProminenceHitCount => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 6, 5) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int ScorchingHaloBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 32, 28) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 26, 22) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
     public int ScorchingHaloStrength => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 2, 1);
 
-    // Base damage per hit BEFORE ThingsSolarCoronaPower (+4 * Corona). At Corona 3 (+1/+2 Str) -> 23x2 (46) / 25x2 (50) / 27x2 (54)!
+    // Base damage per hit BEFORE ThingsSolarCoronaPower (+4 * Corona). At Corona 3 (+1/+2 Str) -> 19x2 (38) / 21x2 (42) / 22x2 (44) Dread!
     public int ZenithBlazeBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 10) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int SolarDuskDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 25, 22) + (Sts2VersionSeam.IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 23, 20) + (Sts2VersionSeam.IsDread() ? 3 : 0);
 
     public int SolarDuskBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 26, 22) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 21, 18) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
     protected override string VisualsPath => "res://scenes/creature_visuals/things_sun_celestial.tscn";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
@@ -220,7 +221,20 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
                     NSunAndMoonArchiveBanner.ShowSunReveal();
                     SfxCmd.Play(SunRiseSfx);
                 }
+                SunAndMoonBossMusicController.RequestPhase(
+                    SunAndMoonBossMusicController.BossPhase.Sun,
+                    immediate: true,
+                    crossfadeSec: 0.42f,
+                    useSunriseTransit: SunAndMoonBossMusicController.CurrentPhase == SunAndMoonBossMusicController.BossPhase.DawnHold);
                 await WaitLiveAsync(1.85f);
+            }
+            else if (SunAndMoonBossMusicController.CurrentPhase != SunAndMoonBossMusicController.BossPhase.Sun &&
+                     SunAndMoonBossMusicController.CurrentPhase != SunAndMoonBossMusicController.BossPhase.SyzygyHold)
+            {
+                SunAndMoonBossMusicController.RequestPhase(
+                    SunAndMoonBossMusicController.BossPhase.Sun,
+                    immediate: false,
+                    crossfadeSec: 0.85f);
             }
         }
     }
@@ -307,6 +321,12 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
             bg.SetScorchHaloActive(false);
             bg.BeginEclipseWarning(durationSec: 1.4f);
         }
+
+        SunAndMoonBossMusicController.RequestPhase(
+            SunAndMoonBossMusicController.BossPhase.SyzygyHold,
+            immediate: false,
+            crossfadeSec: 1.15f,
+            mood: SunAndMoonBossMusicController.MoodTint.EclipseWarning);
 
         if (_eclipseConvergenceState != null)
         {
@@ -429,6 +449,12 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
         if (TestMode.IsOff && CombatState.IsLiveCombat())
             SfxCmd.Play(ThingsEclipseCelestial.EclipseConvergeSfx);
 
+        SunAndMoonBossMusicController.RequestPhase(
+            SunAndMoonBossMusicController.BossPhase.SyzygyHold,
+            immediate: true,
+            crossfadeSec: 0.55f,
+            mood: SunAndMoonBossMusicController.MoodTint.Normal);
+
         await WaitLiveAsync(2.30f);
 
         if (TestMode.IsOff && CombatState.IsLiveCombat())
@@ -439,9 +465,13 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
         if (TestMode.IsOff && CombatState.IsLiveCombat())
         {
             NSunAndMoonBossBackground.Current?.TriggerDiamondFlash(0.60f, 0.38f);
-            NSunAndMoonArchiveBanner.ShowEclipseFusionReveal();
             SfxCmd.Play(ThingsEclipseCelestial.EclipseTotalitySfx);
         }
+
+        SunAndMoonBossMusicController.RequestPhase(
+            SunAndMoonBossMusicController.BossPhase.Eclipse,
+            immediate: true,
+            crossfadeSec: 0.045f);
 
         await WaitLiveAsync(0.95f);
 
@@ -457,7 +487,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
         // Release Sun's combat-end hold now that Total Solar Eclipse is live in CombatState.Enemies!
         (_cyclePower ?? Creature.GetPower<ThingsCelestialCyclePower>())?.CompleteTransition();
 
-        if (sunNode != null)
+        if (sunNode != null && Godot.GodotObject.IsInstanceValid(sunNode))
         {
             NCombatRoom.Instance?.RemoveCreatureNode(sunNode);
             sunNode.Visible = false;

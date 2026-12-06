@@ -1,5 +1,7 @@
 #if STS2_V113_1
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
@@ -725,11 +727,20 @@ internal static class FoolArrowTargetabilityPatch
 
         if (impaledOnTarget)
         {
-            while (ArrowCmd.CreatureIsImpaledByPlayersArrow(target, arrowSlot.owner))
+            List<ImpaledPower> impaledPowers = target.GetPowerInstances<ImpaledPower>()
+                .Where(p => p.Applier == arrowSlot.owner.Creature)
+                .ToList();
+            foreach (ImpaledPower power in impaledPowers)
             {
-                await ArrowCmd.DislodgeArrow(target, arrowSlot.owner, context, card);
+                while (power.Arrows.Count > 0)
+                {
+                    await ArrowCmd.DislodgeArrow(combatState, power, context, card);
+                }
+                await power.RemoveIfNoArrows();
             }
-            return;
+
+            if (arrowSlot.Status != ArrowStatus.Away)
+                return;
         }
 
         var transientImpaled = (ImpaledPower)ModelDb.Power<ImpaledPower>().ToMutable();

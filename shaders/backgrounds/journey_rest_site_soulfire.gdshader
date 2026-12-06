@@ -95,7 +95,10 @@ void fragment() {
 	//    Starts completely transparent near the lower skull so her bone cranium shows cleanly through,
 	//    then deepens organically upward with subtle wispy smoke-fire edge texture into full opaque soul-fire.
 	float wisp_jitter = (n1 - 0.42) * 0.042;
-	float skull_fade = smoothstep(base_fade_bot, base_fade_top, UV.y + wisp_jitter);
+	float fade_lo = min(base_fade_top, base_fade_bot);
+	float fade_hi = max(max(base_fade_top, base_fade_bot), fade_lo + 1e-5);
+	float fade_t = smoothstep(fade_lo, fade_hi, UV.y + wisp_jitter);
+	float skull_fade = (base_fade_bot > base_fade_top) ? (1.0 - fade_t) : fade_t;
 	// Smooth cubic easing gives an extra-gentle misty transition over the lower/mid skull before deepening cleanly
 	skull_fade = skull_fade * skull_fade * (3.0 - 2.0 * skull_fade);
 

@@ -57,7 +57,7 @@ public sealed class ThingsQuirkyHopper : ThingsMonsterModel
 
     private bool _isHovering;
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 72, 68);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 82, 76);
 
     public override int MaxInitialHp => MinInitialHp;
 
@@ -102,11 +102,11 @@ public sealed class ThingsQuirkyHopper : ThingsMonsterModel
         ? "event:/sfx/enemy/enemy_attacks/thieving_hopper/thieving_hopper_hurt_hover"
         : base.TakeDamageSfx;
 
-    private int TheftDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 15);
+    private int TheftDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 19, 17);
 
-    private int HatTrickDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 21, 19);
+    private int HatTrickDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 23, 21);
 
-    private int NabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 13);
+    private int NabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 15);
 
     public override async Task AfterAddedToRoom()
     {
@@ -153,6 +153,7 @@ public sealed class ThingsQuirkyHopper : ThingsMonsterModel
         SfxCmd.Play(StealSfx);
 
         var stolenLoot = new List<StolenLoot>();
+        var robbedPlayers = new HashSet<ulong>();
         foreach (Creature target in targets)
         {
             if (target.IsDead)
@@ -161,7 +162,7 @@ public sealed class ThingsQuirkyHopper : ThingsMonsterModel
             }
 
             Player? player = target.Player ?? target.PetOwner;
-            if (player == null)
+            if (player == null || !robbedPlayers.Add(player.NetId))
             {
                 continue;
             }

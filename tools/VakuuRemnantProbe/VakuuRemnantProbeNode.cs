@@ -397,19 +397,19 @@ public partial class VakuuRemnantProbeNode : Node
         // 1P A0 & A8
         Fixture s1A0 = await CreateScenario(players: 1, ascension: 0);
         Assert(s1A0.Hands.Count == 1, "1P spawns 1 Ghost Hand.");
-        Assert(s1A0.Hand.Creature.MaxHp == 260, $"1P A0 MaxHp is 260 (got {s1A0.Hand.Creature.MaxHp}).");
+        Assert(s1A0.Hand.Creature.MaxHp == 250, $"1P A0 MaxHp is 250 (got {s1A0.Hand.Creature.MaxHp}).");
         Assert(s1A0.Hand.Stance == VakuuHandStance.None, "1P Hand has no multiplayer stance.");
         Assert(!s1A0.Hand.Creature.HasPower<ThingsVakuuHandStancePower>(), "1P Hand does not have ThingsVakuuHandStancePower.");
         Assert(s1A0.Hand.BoundPlayerNetId == s1A0.Players[0].NetId, "1P Hand binds to P0.");
 
         Fixture s1A8 = await CreateScenario(players: 1, ascension: 8);
-        Assert(s1A8.Hand.Creature.MaxHp == 280, $"1P A8 MaxHp is 280 (got {s1A8.Hand.Creature.MaxHp}).");
+        Assert(s1A8.Hand.Creature.MaxHp == 270, $"1P A8 MaxHp is 270 (got {s1A8.Hand.Creature.MaxHp}).");
 
         // 2P A0 & A8
         Fixture s2A0 = await CreateScenario(players: 2, ascension: 0);
         Assert(s2A0.Hands.Count == 2, "2P spawns 2 Ghost Hands.");
         int total2A0 = s2A0.Hands.Sum(h => h.Creature.MaxHp);
-        Assert(total2A0 == 624, $"2P A0 total MaxHp is 624 (got {total2A0}: {string.Join(",", s2A0.Hands.Select(h => h.Creature.MaxHp))}).");
+        Assert(total2A0 == 600, $"2P A0 total MaxHp is 600 (got {total2A0}: {string.Join(",", s2A0.Hands.Select(h => h.Creature.MaxHp))}).");
         Assert(s2A0.Hands[0].Stance != VakuuHandStance.None && s2A0.Hands[1].Stance != VakuuHandStance.None, "2P hands have stances.");
         Assert(s2A0.Hands[0].Stance != s2A0.Hands[1].Stance, "2P hands have distinct stances.");
         Assert(s2A0.Hands.All(h => h.Creature.HasPower<ThingsVakuuHandStancePower>()), "2P hands all have Stance power.");
@@ -418,13 +418,13 @@ public partial class VakuuRemnantProbeNode : Node
 
         Fixture s2A8 = await CreateScenario(players: 2, ascension: 8);
         int total2A8 = s2A8.Hands.Sum(h => h.Creature.MaxHp);
-        Assert(total2A8 == 672, $"2P A8 total MaxHp is 672 (got {total2A8}).");
+        Assert(total2A8 == 648, $"2P A8 total MaxHp is 648 (got {total2A8}).");
 
         // 3P A0
         Fixture s3A0 = await CreateScenario(players: 3, ascension: 0);
         Assert(s3A0.Hands.Count == 3, "3P spawns 3 Ghost Hands.");
         int total3A0 = s3A0.Hands.Sum(h => h.Creature.MaxHp);
-        Assert(total3A0 >= 930 && total3A0 <= 945, $"3P A0 total MaxHp matches 3.6x (~936-939, got {total3A0}).");
+        Assert(total3A0 >= 890 && total3A0 <= 905, $"3P A0 total MaxHp matches 3.6x (~894, got {total3A0}).");
         var stances3 = s3A0.Hands.Select(h => h.Stance).ToHashSet();
         Assert(stances3.Count == 3 && stances3.SetEquals([VakuuHandStance.Claw, VakuuHandStance.Bastion, VakuuHandStance.Hex]),
             "3P covers all 3 distinct stances.");
@@ -433,7 +433,7 @@ public partial class VakuuRemnantProbeNode : Node
         Fixture s4A0 = await CreateScenario(players: 4, ascension: 0);
         Assert(s4A0.Hands.Count == 4, "4P spawns 4 Ghost Hands.");
         int total4A0 = s4A0.Hands.Sum(h => h.Creature.MaxHp);
-        Assert(total4A0 == 1248, $"4P A0 total MaxHp is 1248 (got {total4A0}).");
+        Assert(total4A0 == 1208, $"4P A0 total MaxHp is 1208 (got {total4A0}).");
         Assert(s4A0.Hands.Take(3).Select(h => h.Stance).Distinct().Count() == 3, "4P hands 0..2 cover all 3 stances.");
         for (int i = 0; i < 4; i++)
         {
@@ -985,7 +985,8 @@ public partial class VakuuRemnantProbeNode : Node
 
     private static async Task CheckMultiplayerInverseCardScaling()
     {
-        // Verify numeric card values scale inversely with player count (1/N, rounded away from zero, floor 1) across 2P, 3P, 4P!
+        // Verify party-wide effects scale inversely (1/N, rounded away from zero, floor 1), while
+        // Unpowered Block, Heal, and un-multiplied Plating stay unscaled (1x per card) across 2P, 3P, 4P!
         foreach (int partySize in new[] { 2, 3, 4 })
         {
             Fixture s = await CreateScenario(players: partySize, ascension: 0);
@@ -998,22 +999,30 @@ public partial class VakuuRemnantProbeNode : Node
 
             Assert(pcs.AllCards.OfType<ThingsVakuuDeckSlam>().Single().DynamicVars["PrepareDamage"].IntValue == exp(15),
                 $"{partySize}P DeckSlam scales inversely: expected {exp(15)}.");
-            Assert(pcs.AllCards.OfType<ThingsVakuuIronboundStack>().Single().DynamicVars["PrepareBlock"].IntValue == exp(18),
-                $"{partySize}P IronboundStack scales inversely: expected {exp(18)}.");
-            Assert(pcs.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single().DynamicVars["PrepareBlock"].IntValue == exp(7),
-                $"{partySize}P FoldedBulwark Block scales inversely: expected {exp(7)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().Single().DynamicVars["PrepareDamage"].IntValue == exp(7),
+                $"{partySize}P GuardedStrike Damage scales inversely: expected {exp(7)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().Single().DynamicVars["PrepareBlock"].IntValue == 9,
+                $"{partySize}P GuardedStrike Unpowered Block stays unscaled at 9.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuSealedWard>().Single().DynamicVars["PrepareBlock"].IntValue == 7,
+                $"{partySize}P SealedWard Unpowered Block stays unscaled at 7.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuGildedBinding>().Single().DynamicVars["PlatingAmount"].IntValue == 4,
+                $"{partySize}P GildedBinding Plating stays unscaled at 4.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuIronboundStack>().Single().DynamicVars["PrepareBlock"].IntValue == 18,
+                $"{partySize}P IronboundStack Unpowered Block stays unscaled at 18.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single().DynamicVars["PrepareBlock"].IntValue == 7,
+                $"{partySize}P FoldedBulwark Unpowered Block stays unscaled at 7.");
             Assert(pcs.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single().DynamicVars["BlurAmount"].IntValue == 1,
                 $"{partySize}P FoldedBulwark Blur stays 1.");
-            Assert(pcs.AllCards.OfType<ThingsVakuuStackedWall>().Single().DynamicVars["PrepareBlock"].IntValue == exp(10),
-                $"{partySize}P StackedWall scales inversely: expected {exp(10)}.");
-            Assert(pcs.AllCards.OfType<ThingsVakuuSiphonVitality>().Single().DynamicVars["PrepareHeal"].IntValue == exp(16),
-                $"{partySize}P SiphonVitality scales inversely: expected {exp(16)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuStackedWall>().Single().DynamicVars["PrepareBlock"].IntValue == 10,
+                $"{partySize}P StackedWall Unpowered Block stays unscaled at 10.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuSiphonVitality>().Single().DynamicVars["PrepareHeal"].IntValue == 16,
+                $"{partySize}P SiphonVitality Heal stays unscaled at 16.");
             Assert(pcs.AllCards.OfType<ThingsVakuuScorchedSurge>().Single().DynamicVars["TempStrengthGain"].IntValue == exp(4),
                 $"{partySize}P ScorchedSurge TempStrength scales inversely: expected {exp(4)}.");
             Assert(pcs.AllCards.OfType<ThingsVakuuScorchedSurge>().Single().DynamicVars["StrengthLoss"].IntValue == exp(2),
                 $"{partySize}P ScorchedSurge StrengthLoss scales inversely: expected {exp(2)}.");
-            Assert(pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single().DynamicVars["PrepareBlock"].IntValue == exp(15),
-                $"{partySize}P BrittleBastion Block scales inversely: expected {exp(15)}.");
+            Assert(pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single().DynamicVars["PrepareBlock"].IntValue == 15,
+                $"{partySize}P BrittleBastion Unpowered Block stays unscaled at 15.");
             Assert(pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single().DynamicVars["VulnerableAmount"].IntValue == exp(2),
                 $"{partySize}P BrittleBastion Vuln scales inversely: expected {exp(2)}.");
             Assert(pcs.AllCards.OfType<ThingsVakuuCoiledRestraint>().Single().DynamicVars["TempStrengthLoss"].IntValue == exp(6),
@@ -1034,6 +1043,33 @@ public partial class VakuuRemnantProbeNode : Node
                 $"{partySize}P LendEnergy immediate Monster Energy stays 1.");
             Assert(pcs.AllCards.OfType<ThingsVakuuOverdrawSurge>().Single().DynamicVars.Energy.IntValue == 2,
                 $"{partySize}P OverdrawSurge personal immediate Energy stays 2 so net +1 turn burden holds.");
+
+            if (partySize == 2)
+            {
+                // Verify 1-stack Vulnerable applied by ExposeFlaw, BrittleBastion & ShatteredPact during Phase 2
+                // sets SkipNextDurationTick so it survives the immediately following enemy turn-end tick!
+                ThingsVakuuRemnant boundHand = s.Hands.First(h => h.BoundPlayerNetId == p0.NetId);
+                pcs.Energy = 10;
+                CardModel[] vulnCards =
+                [
+                    pcs.AllCards.OfType<ThingsVakuuExposeFlaw>().Single(),
+                    pcs.AllCards.OfType<ThingsVakuuBrittleBastion>().Single(),
+                    pcs.AllCards.OfType<ThingsVakuuShatteredPact>().Single(),
+                ];
+                foreach (CardModel card in vulnCards)
+                {
+                    if (boundHand.Creature.GetPower<VulnerablePower>() is { } oldVuln)
+                        await PowerCmd.Remove(oldVuln);
+                    MoveToHandSilent(pcs, card);
+                    await PlayCommandCardAsync(card, p0, null);
+                    VulnerablePower? appliedVuln = boundHand.Creature.GetPower<VulnerablePower>();
+                    Assert(appliedVuln != null && appliedVuln.Amount == 1 && appliedVuln.SkipNextDurationTick,
+                        $"2P {card.GetType().Name} applied 1 Vulnerable with SkipNextDurationTick=true (amt={appliedVuln?.Amount}, skip={appliedVuln?.SkipNextDurationTick}).");
+                    await Hook.AfterSideTurnEnd(s.State, CombatSide.Enemy, s.State.Enemies.ToArray());
+                    Assert(boundHand.Creature.GetPower<VulnerablePower>() is { Amount: 1, SkipNextDurationTick: false },
+                        $"2P {card.GetType().Name} 1 Vulnerable survived Enemy Turn End for 1 full player turn.");
+                }
+            }
         }
     }
 
@@ -1060,12 +1096,15 @@ public partial class VakuuRemnantProbeNode : Node
         Assert(bastionHand.Creature.Block == 17, $"Bastion stance adds +3 Block (14 -> 17, got {bastionHand.Creature.Block}).");
         Assert(bastionHand.Creature.CurrentHp - bastionHpBefore == 25,
             $"Bastion stance adds +3 Heal (22 -> 25, got {bastionHand.Creature.CurrentHp - bastionHpBefore}).");
-        int expected3PPlating = ((3 - 1) * 2 + 1) * (6 + ThingsVakuuHandStancePower.BastionBlockBonus);
-        Assert(bastionHand.Creature.GetPower<PlatingPower>()?.Amount == expected3PPlating,
-            $"Bastion stance adds +3 Plating (6 -> 9, scaled by vanilla 3P Plating x5 -> {expected3PPlating}, got {bastionHand.Creature.GetPower<PlatingPower>()?.Amount}).");
-        int expected3PArtifact = 1 + (3 - 1);
+        int expected3PPlating = 6 + ThingsVakuuHandStancePower.BastionBlockBonus;
+        PlatingPower? bastionPlating = bastionHand.Creature.GetPower<PlatingPower>();
+        Assert(bastionPlating?.Amount == expected3PPlating,
+            $"Bastion stance adds +3 Plating (6 -> 9, exact un-multiplied in 3P -> {expected3PPlating}, got {bastionPlating?.Amount}).");
+        Assert(!bastionPlating!.DynamicVars.TryGetValue("Decrement", out var platingDec) || platingDec.BaseValue == 1m,
+            $"3P un-multiplied Plating normalizes per-turn decay Decrement to 1 (got {platingDec?.BaseValue}).");
+        const int expected3PArtifact = 1;
         Assert(bastionHand.Creature.GetPower<ArtifactPower>()?.Amount == expected3PArtifact,
-            $"Artifact does not receive Bastion stance bonus (base 1 + vanilla 3P scaling = {expected3PArtifact}, got {bastionHand.Creature.GetPower<ArtifactPower>()?.Amount}).");
+            $"Artifact does not receive Bastion stance bonus and stays exact un-multiplied in 3P ({expected3PArtifact}, got {bastionHand.Creature.GetPower<ArtifactPower>()?.Amount}).");
 
         // Hex stance: +1 Strength, +1 Thorns, +1 Ritual, +1 Weak/Vuln/Frail, +1 Burn/Slimed/Dazed.
         hexHand.QueueStrength(3);
@@ -1177,6 +1216,21 @@ public partial class VakuuRemnantProbeNode : Node
 
     private static async Task CheckAscensionNineCommandScaling()
     {
+        // A8 (ToughEnemies only): Heal, Plating, Block, and self-HP-loss cards scale; DeadlyEnemies cards stay at base!
+        Fixture sA8 = await CreateScenario(players: 1, ascension: 8);
+        Player pA8 = sA8.Player;
+        PlayerCombatState pcsA8 = pA8.PlayerCombatState!;
+        pcsA8.Energy = 0;
+        await EnterMonsterPhaseViaEndTurnActionAsync(pA8);
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuSiphonVitality>().First().DynamicVars["PrepareHeal"].IntValue == 18, "A8 ToughEnemies SiphonVitality = 18.");
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuGildedBinding>().First().DynamicVars["PlatingAmount"].IntValue == 5, "A8 ToughEnemies GildedBinding = 5.");
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuFoldedBulwark>().Single().DynamicVars["PrepareBlock"].IntValue == 9, "A8 ToughEnemies FoldedBulwark Block = 9.");
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuIronboundStack>().Single().DynamicVars["PrepareBlock"].IntValue == 20, "A8 ToughEnemies IronboundStack Block = 20.");
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuBrittleBastion>().Single().DynamicVars["PrepareBlock"].IntValue == 18, "A8 ToughEnemies BrittleBastion Block = 18.");
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuShatteredPact>().Single().DynamicVars["HpLoss"].IntValue == 12, "A8 ToughEnemies ShatteredPact HpLoss = 12.");
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuCasualSwipe>().First().DynamicVars["PrepareDamage"].IntValue == 5, "A8 CasualSwipe stays 5 until A9.");
+        Assert(pcsA8.AllCards.OfType<ThingsVakuuDeckSlam>().First().DynamicVars["PrepareDamage"].IntValue == 15, "A8 DeckSlam stays 15 until A9.");
+
         Fixture s = await CreateScenario(players: 1, ascension: 9);
         Player p = s.Player;
         PlayerCombatState pcs = p.PlayerCombatState!;

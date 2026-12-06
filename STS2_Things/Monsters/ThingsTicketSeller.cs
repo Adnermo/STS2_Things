@@ -33,9 +33,9 @@ namespace STS2_Things.Monsters;
 /// - Duo Provocation: Attacking EITHER the Inspector or the Seller during Turns 1–2 immediately
 ///   provokes BOTH automatons into blazing crimson hostile stance!
 /// - Hostile Support Cycle:
-///   <c>STAMP_SURCHARGE_MOVE</c> (+2/+3 Str to all allies + Block to Inspector, or self + bonus Str if solo) ->
-///   <c>PRINT_SCRAP_TICKETS_MOVE</c> (12/14 dmg + 2 Scrap Tickets to Discard) ->
-///   <c>RING_ALARM_BELL_MOVE</c> (Block to all allies + 1/2 Vulnerable to players) -> repeat.
+///   <c>STAMP_SURCHARGE_MOVE</c> (+1/+2 Str to all allies + 8/11 Block to Inspector, or self + bonus Str if solo) ->
+///   <c>PRINT_SCRAP_TICKETS_MOVE</c> (7/9 dmg + 2 Scrap Tickets to Discard) ->
+///   <c>RING_ALARM_BELL_MOVE</c> (8/10 Block to all allies + 1 Vulnerable to players) -> repeat.
 /// </summary>
 public sealed class ThingsTicketSeller : ThingsSpineMonster
 {
@@ -58,33 +58,36 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
     private const string TicketPrintSfx = "event:/sfx/enemy/enemy_attacks/mechaknight/mechaknight_dash";
 
     private bool _isProvoked;
+    private bool _fareCollected;
     private MoveState? _stampSurchargeState;
 
     public bool IsProvoked => _isProvoked;
 
+    public bool FareCollected => _fareCollected;
+
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 134, 124);
+        AscensionLevel.ToughEnemies, 84, 76);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 144, 134);
+        AscensionLevel.ToughEnemies, 92, 84);
 
     public int PeacefulBlockAmount => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 14, 10);
+        AscensionLevel.ToughEnemies, 8, 6);
 
     public int SurchargeStrengthAmount => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 3, 2);
+        AscensionLevel.DeadlyEnemies, 2, 1);
 
     public int SurchargeAllyBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 18, 14);
+        AscensionLevel.ToughEnemies, 11, 8);
 
     public int PrintAttackDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12);
+        AscensionLevel.DeadlyEnemies, 9, 7);
 
     public int AlarmBellBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16);
+        AscensionLevel.ToughEnemies, 10, 8);
 
     public int AlarmBellVulnerable => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+        AscensionLevel.DeadlyEnemies, 1, 1);
 
     public override float HpBarSizeReduction => 76f;
 
@@ -110,6 +113,7 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
     {
         base.AfterCloned();
         _isProvoked = false;
+        _fareCollected = false;
         _stampSurchargeState = null;
     }
 
@@ -178,9 +182,19 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
         SfxCmd.Play(AlarmBellSfx);
         await CreatureCmd.TriggerAnim(Creature, AlertTrigger, 0.0f);
 
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         if (_stampSurchargeState != null && NextMove?.Id != StampSurchargeMoveId)
         {
-            SetMoveImmediate(_stampSurchargeState, forceTransition: true);
+            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId || IsPerformingMove))
+            {
+                NextMove.FollowUpState = _stampSurchargeState;
+            }
+            else
+            {
+                SetMoveImmediate(_stampSurchargeState, forceTransition: true);
+            }
         }
     }
 
@@ -201,7 +215,10 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
             StampSurchargeMoveId,
             StampSurchargeMove,
             new BuffIntent(),
-            new DefendIntent());
+            new DefendIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
 
         var printScrapTickets = new MoveState(
             PrintScrapTicketsMoveId,
@@ -263,10 +280,12 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
         // if no Inspector already collected it this combat (never double-charges 300G!).
         bool alreadyCollected = CombatState.Enemies
             .Concat(CombatState.EscapedCreatures)
-            .Any(c => c.Monster is ThingsTicketInspector inspector && inspector.FareCollected);
+            .Any(c => (c.Monster is ThingsTicketInspector inspector && inspector.FareCollected)
+                   || (c.Monster is ThingsTicketSeller seller && seller.FareCollected));
 
         if (!alreadyCollected)
         {
+            _fareCollected = true;
             List<Player> livingPlayers = CombatState.Players
                 .Where(p => p.Creature.IsAlive)
                 .ToList();
@@ -304,7 +323,7 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
         Creature? livingInspector = livingAllies.FirstOrDefault(e => e.Monster is ThingsTicketInspector);
         bool soloLastStand = livingInspector == null;
 
-        int strengthGain = soloLastStand ? SurchargeStrengthAmount + 2 : SurchargeStrengthAmount;
+        int strengthGain = soloLastStand ? SurchargeStrengthAmount + 1 : SurchargeStrengthAmount;
         foreach (Creature ally in livingAllies)
         {
             await PowerCmd.Apply<StrengthPower>(

@@ -28,19 +28,21 @@ namespace STS2_Things.Monsters;
 /// Stands behind a destructible <see cref="ThingsDiningCart"/> (特快餐车) that shields Waiter and
 /// supplies two distinct one-cost Coastal-Express Dish cards into every living player's Hand each turn
 /// while tracking <see cref="ThingsTableMannersPower"/> (餐桌礼仪):
-/// - Turn 1 (<c>OPENING_SERVICE_MOVE</c>): 14/16 dmg + 12/16 Block + serves 2 distinct Dishes ->
+/// - Turn 1 (<c>OPENING_SERVICE_MOVE</c>): 12/14 dmg + 9/12 Block + serves 2 distinct Dishes ->
 ///   rolls <c>SCALDING_OUTRAGE_MOVE</c> for Turn 2 so the outrage threat is 100% telegraphed upfront.
-/// - Turn 2+ Default (<c>SCALDING_OUTRAGE_MOVE</c>): 24/28 dmg + 2 Weak + +2 Strength + 2 fresh Dishes.
-/// - Live Etiquette Downgrade: Playing at least 1 Dish card during your turn immediately calms Waiter
-///   (bows and swaps intent live to polite <c>SERVE_NEXT_COURSE_MOVE</c> 14/16 + Block on even cycles,
-///   or <c>TEA_REFILL_MOVE</c> 10x2 / 11x2 on odd cycles).
-/// - Bill Threshold (<c>PRESENT_THE_BILL_MOVE</c>): Finishing the dining tab (4 dishes in 1P,
-///   3 + livingPlayers in Co-op) snaps intent immediately to 28/32 dmg + 16/20 Block, resetting the tab.
+/// - Turn 2+ Default (<c>SCALDING_OUTRAGE_MOVE</c>): 20/24 dmg + 2 Weak + +2 Strength + 2 fresh Dishes.
+/// - Live Etiquette Downgrade: Playing at least <c>ceil(livingPlayers / 2)</c> Dish cards during your turn
+///   immediately calms Waiter (bows and swaps intent live to polite <c>SERVE_NEXT_COURSE_MOVE</c>
+///   12/14 + 8/10 Block on even cycles, or <c>TEA_REFILL_MOVE</c> 9x2 / 10x2 on odd cycles).
+/// - Bill Threshold (<c>PRESENT_THE_BILL_MOVE</c>): Finishing the dining tab
+///   (<c>calm * 3 + 1</c> where <c>calm = ceil(livingPlayers / 2)</c>: 1P/2P: 4, 3P/4P: 7, 5P/6P: 10, 7P/8P: 13)
+///   snaps intent immediately to 24/28 dmg + 12/15 Block, resetting the tab.
 /// - Cart Destroyed: The instant the front-line <see cref="ThingsDiningCart"/> is destroyed, Waiter
-///   permanently loses its serving ability and <see cref="ThingsTableMannersPower"/>, snaps once into
-///   <c>CART_SHATTERED_MOVE</c> (24/28 dmg + 2 Weak + +2 Str, 0 dishes), and then alternates cleanly
-///   between <c>CARTLESS_TEA_WHIP_MOVE</c> (10x2 / 11x2) and <c>CARTLESS_PLATTER_SLAM_MOVE</c>
-///   (18/21 dmg + 10/14 Block) with zero dishes served.
+///   permanently loses its serving ability and <see cref="ThingsTableMannersPower"/>, self-applies
+///   2 <see cref="VulnerablePower"/> (with <c>SkipNextDurationTick</c> if triggered during enemy turn),
+///   snaps once into <c>CART_SHATTERED_MOVE</c> (20/24 dmg + 2 Weak + +1 Str, 0 dishes), and then alternates
+///   cleanly between <c>CARTLESS_TEA_WHIP_MOVE</c> (9x2 / 10x2) and <c>CARTLESS_PLATTER_SLAM_MOVE</c>
+///   (16/18 dmg + 8/10 Block) with zero dishes served.
 /// </summary>
 public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 {
@@ -60,29 +62,31 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 
     public const int BaseTabThreshold = 4;
     public const int ServedDishCount = 2;
-    public const int BaseOpeningDamage = 14;
-    public const int AscensionOpeningDamage = 16;
-    public const int BaseOpeningBlock = 12;
-    public const int AscensionOpeningBlock = 16;
-    public const int BaseOutrageDamage = 24;
-    public const int AscensionOutrageDamage = 28;
+    public const int BaseOpeningDamage = 12;
+    public const int AscensionOpeningDamage = 14;
+    public const int BaseOpeningBlock = 9;
+    public const int AscensionOpeningBlock = 12;
+    public const int BaseOutrageDamage = 20;
+    public const int AscensionOutrageDamage = 24;
     public const int OutrageWeakStacks = 2;
     public const int OutrageStrengthGain = 2;
-    public const int BaseNextCourseDamage = 14;
-    public const int AscensionNextCourseDamage = 16;
-    public const int BaseNextCourseBlock = 10;
-    public const int AscensionNextCourseBlock = 14;
-    public const int BaseTeaRefillDamage = 10;
-    public const int AscensionTeaRefillDamage = 11;
+    public const int CartShatteredStrengthGain = 1;
+    public const int CartDestroyedVulnerableStacks = 2;
+    public const int BaseNextCourseDamage = 12;
+    public const int AscensionNextCourseDamage = 14;
+    public const int BaseNextCourseBlock = 8;
+    public const int AscensionNextCourseBlock = 10;
+    public const int BaseTeaRefillDamage = 9;
+    public const int AscensionTeaRefillDamage = 10;
     public const int TeaRefillHits = 2;
-    public const int BaseBillDamage = 28;
-    public const int AscensionBillDamage = 32;
-    public const int BaseBillBlock = 16;
-    public const int AscensionBillBlock = 20;
-    public const int BaseCartlessSlamDamage = 18;
-    public const int AscensionCartlessSlamDamage = 21;
-    public const int BaseCartlessSlamBlock = 10;
-    public const int AscensionCartlessSlamBlock = 14;
+    public const int BaseBillDamage = 24;
+    public const int AscensionBillDamage = 28;
+    public const int BaseBillBlock = 12;
+    public const int AscensionBillBlock = 15;
+    public const int BaseCartlessSlamDamage = 16;
+    public const int AscensionCartlessSlamDamage = 18;
+    public const int BaseCartlessSlamBlock = 8;
+    public const int AscensionCartlessSlamBlock = 10;
 
     private const string ServeChimeSfx = "event:/sfx/enemy/enemy_attacks/turret_operator/turret_operator_buff";
     private const string OutrageAlarmSfx = "event:/sfx/enemy/enemy_attacks/mechaknight/mechaknight_buff";
@@ -112,10 +116,10 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
     public int PoliteCycleCount => _politeCycleCount;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 230, 215);
+        AscensionLevel.ToughEnemies, 180, 166);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 244, 228);
+        AscensionLevel.ToughEnemies, 190, 176);
 
     public int OpeningDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionOpeningDamage, BaseOpeningDamage);
@@ -182,8 +186,14 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
         ModelDb.Card<MegaCrit.Sts2.Core.Models.Cards.Burn>().PortraitPath,
     ]);
 
+    public static int ComputeRequiredDishesToCalm(int livingPlayerCount)
+    {
+        int clamped = Math.Max(1, livingPlayerCount);
+        return Math.Max(1, (clamped + 1) / 2);
+    }
+
     public static int ComputeTabThreshold(int livingPlayerCount)
-        => 3 + Math.Max(1, livingPlayerCount);
+        => ComputeRequiredDishesToCalm(livingPlayerCount) * 3 + 1;
 
     public int GetTabThreshold()
     {
@@ -318,8 +328,15 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
         _hasAlertedOutrage = false;
         if (NextMove?.Id != PresentTheBillMoveId)
         {
-            SetMoveImmediate(_presentTheBillState, forceTransition: true);
-            Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
+            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
+            {
+                NextMove.FollowUpState = _presentTheBillState;
+            }
+            else if (!IsPerformingMove)
+            {
+                SetMoveImmediate(_presentTheBillState, forceTransition: true);
+                Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
+            }
         }
 
         SfxCmd.Play(BillReadySfx);
@@ -328,17 +345,18 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 
     /// <summary>
     /// Called immediately by <see cref="ThingsServiceCartPower"/> the instant the front-line
-    /// <see cref="ThingsDiningCart"/> is destroyed. Permanently revokes serving ability and removes
-    /// <see cref="ThingsTableMannersPower"/>, snaps intent once to <c>CART_SHATTERED_MOVE</c>
-    /// (zero dishes served), and pops Waiter's cloche in outrage.
+    /// <see cref="ThingsDiningCart"/> is destroyed. Permanently revokes serving ability, removes
+    /// <see cref="ThingsTableMannersPower"/>, self-applies 2 <see cref="VulnerablePower"/>
+    /// (preserving duration via <c>SkipNextDurationTick</c> if triggered during enemy turn),
+    /// snaps intent once to <c>CART_SHATTERED_MOVE</c> (zero dishes served, +1 Strength),
+    /// and pops Waiter's cloche in outrage.
     /// </summary>
     public async Task OnDiningCartDestroyedAsync(PlayerChoiceContext? choiceContext = null)
     {
-        _ = choiceContext;
         if (Creature == null || Creature.IsDead || CombatState == null || CombatManager.Instance.IsOverOrEnding)
             return;
 
-        if (HasLivingDiningCart)
+        if (_cartDestroyed || HasLivingDiningCart)
             return;
 
         _cartDestroyed = true;
@@ -348,12 +366,38 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
             await PowerCmd.Remove(manners);
         }
 
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        bool hadVulnerable = Creature.HasPower<VulnerablePower>();
+        bool duringEnemyTurn = CombatState.CurrentSide == CombatSide.Enemy;
+        VulnerablePower? selfVuln = await PowerCmd.Apply<VulnerablePower>(
+            choiceContext ?? new ThrowingPlayerChoiceContext(),
+            Creature,
+            CartDestroyedVulnerableStacks,
+            Creature,
+            null);
+        if (duringEnemyTurn && !hadVulnerable && selfVuln != null)
+        {
+            selfVuln.SkipNextDurationTick = true;
+        }
+
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
+
         _hasAlertedOutrage = true;
 
         if (_cartShatteredState != null && NextMove?.Id != CartShatteredMoveId)
         {
-            SetMoveImmediate(_cartShatteredState, forceTransition: true);
-            Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
+            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId || IsPerformingMove))
+            {
+                NextMove.FollowUpState = _cartShatteredState;
+            }
+            else
+            {
+                SetMoveImmediate(_cartShatteredState, forceTransition: true);
+                Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
+            }
         }
 
         SfxCmd.Play(OutrageAlarmSfx);
@@ -402,7 +446,10 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
             CartShatteredMove,
             new SingleAttackIntent(OutrageDamage),
             new DebuffIntent(),
-            new BuffIntent());
+            new BuffIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
 
         var cartlessTeaWhip = new MoveState(
             CartlessTeaWhipMoveId,
@@ -638,7 +685,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
             await PowerCmd.Apply<StrengthPower>(
                 new ThrowingPlayerChoiceContext(),
                 Creature,
-                OutrageStrengthGain,
+                CartShatteredStrengthGain,
                 Creature,
                 null);
         }
@@ -695,7 +742,9 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
             return;
 
         List<Creature> livingPlayers = targets
-            .Where(t => t.IsAlive && (t.Player != null || t.PetOwner != null))
+            .Where(t => t.IsAlive && t.IsPlayer && t.Player != null)
+            .GroupBy(t => t.Player!.NetId)
+            .Select(g => g.First())
             .ToList();
         if (livingPlayers.Count == 0)
             return;

@@ -1,6 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Animation;
 using MegaCrit.Sts2.Core.Audio;
-using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Ascension;
@@ -14,45 +16,87 @@ using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
-using static STS2_Things.Platform.Sts2VersionSeam;
 
 namespace STS2_Things.Monsters;
 
 public sealed class ThingsRadioJellyfish : ThingsSpineMonster
 {
-    public const int BaseEchoDamage = 5;
-    public const int BaseSkillBlock = 5;
+    public const int BasePlaybackDamage = 8;
+    public const int BaseTuneBlock = 8;
+    public const int SoloDamagePerAttack = 4;
+    public const int BaseSoloBlockPerSkill = 4;
+    public const int BaseStaticTaintPerPower = 2;
+
+    public const string ReplayMoveId = "REPLAY_MOVE";
+    public const string ReplayDefendMoveId = "REPLAY_DEFEND_MOVE";
+    public const string ReplaySecondMoveId = "REPLAY_SECOND_MOVE";
+    public const string ReplaySecondDefendMoveId = "REPLAY_SECOND_DEFEND_MOVE";
     public const string TuneMoveId = "TUNE_MOVE";
-    private Dictionary<(int Phase, int Program), MoveState>? _replays;
+    public const string TuneAttackMoveId = "TUNE_ATTACK_MOVE";
+
+    private MoveState? _replay;
+    private MoveState? _replayDefend;
+    private MoveState? _replaySecond;
+    private MoveState? _replaySecondDefend;
+    private MoveState? _tune;
+    private MoveState? _tuneAttack;
     private ConditionalBranchState[]? _selectors;
-    public RadioProgram? ActiveProgram { get; private set; }
+
+    public RadioTurnCounts? ActiveCounts { get; private set; }
 
     protected override void AfterCloned()
     {
         base.AfterCloned();
-        _replays = null;
+        _replay = null;
+        _replayDefend = null;
+        _replaySecond = null;
+        _replaySecondDefend = null;
+        _tune = null;
+        _tuneAttack = null;
         _selectors = null;
-        ActiveProgram = null;
+        ActiveCounts = null;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 144, 130);
+
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 164, 148);
     public override int MaxInitialHp => MinInitialHp;
     public override float HpBarSizeReduction => 35f;
-    // Reception adds 2 per stack to both the native intent and actual hit.
-    // One opening stack gives 7/8 damage and 7/8 Block per Skill.
-    public int EchoDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, BaseEchoDamage);
-    public int ShieldPerSkill => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 6, BaseSkillBlock)
-        + (Creature.GetPower<ThingsRadioReceptionPower>()?.ReplayBonus ?? 0);
-    private int TuningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 14, 10);
-    public bool IsTuningTurn => NextMove.StateId == TuneMoveId ||
+
+    public int ReceptionBonus => TryGetCreature()?.GetPower<ThingsRadioReceptionPower>()?.ReplayBonus ?? 0;
+
+    // Opening 1 stack of Reception adds +2 -> Playback starts at 10 (A0) / 12 (A9+), Tune Block starts at 10 (A0) / 14 (A8+).
+    public int PlaybackBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, BasePlaybackDamage) + ReceptionBonus;
+    public int TuneBaseBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, BaseTuneBlock) + ReceptionBonus;
+    public int SoloBlockPerSkill => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 5, BaseSoloBlockPerSkill);
+    public int StaticTaintPerPower => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, BaseStaticTaintPerPower);
+
+    public RadioTurnCounts CurrentCounts =>
+        ActiveCounts ?? TryGetCreature()?.GetPower<ThingsRadioReceptionPower>()?.GetTurnCounts() ?? new RadioTurnCounts(0, 0, 0, 1);
+
+    public int CurrentAttackBonus => CurrentCounts.ComputeAttackBonus(SoloDamagePerAttack);
+    public int CurrentSkillBlockBonus => CurrentCounts.ComputeSkillBlockBonus(SoloBlockPerSkill);
+    public int CurrentPlaybackDamage => PlaybackBaseDamage + CurrentAttackBonus;
+    public int CurrentPlaybackBlock => CurrentSkillBlockBonus;
+    public int CurrentTuneAttackDamage => CurrentAttackBonus;
+    public int CurrentTuneBlock => TuneBaseBlock + CurrentSkillBlockBonus;
+
+    public bool IsTuningTurn => NextMove.StateId is TuneMoveId or TuneAttackMoveId ||
         (NextMove.StateId == MonsterModel.stunnedMoveId &&
-         (NextMove.FollowUpState?.Id ?? NextMove.FollowUpStateId) == TuneMoveId);
+         (NextMove.FollowUpState?.Id ?? NextMove.FollowUpStateId) is TuneMoveId or TuneAttackMoveId or "CHOOSE_TUNE");
+
+    // Safe read-only expression helpers for intentgraph2 live display.
+    internal int IgPlaybackBaseDamage => PlaybackBaseDamage;
+    internal int IgLivePlaybackDamage => CurrentPlaybackDamage;
+
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Slime;
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/soul_fysh/soul_fysh_wave";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/soul_fysh/soul_fysh_intangible";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/obscura/obscura_die";
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
         ModelDb.Power<ThingsRadioReceptionPower>().ResolvedBigIconPath,
-        "res://images/vfx/radio_channel_0.png", "res://images/vfx/radio_channel_1.png"]);
+        ModelDb.Power<ThingsRadioStaticPower>().ResolvedBigIconPath,
+        "res://images/vfx/radio_channel_0.png",
+        "res://images/vfx/radio_channel_1.png",
+    ]);
 
     public override async Task BeforeCombatStart()
     {
@@ -70,138 +114,178 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {
-        // Allocate per instance: mutable monsters must never share a dictionary
-        // copied from the canonical model during asset discovery.
-        // Encode the two replay phases in native state IDs, so the cycle is
-        // included in the game's multiplayer combat state without a local counter.
-        var replays = new Dictionary<(int Phase, int Program), MoveState>();
-        var selectors = new[] { new ConditionalBranchState("CHOOSE_REPLAY"),
-            new ConditionalBranchState("CHOOSE_SECOND_REPLAY") };
+        // Encode all three phases in native state IDs so the cycle stays in multiplayer combat state.
+        var chooseReplay1 = new ConditionalBranchState("CHOOSE_REPLAY");
+        var chooseReplay2 = new ConditionalBranchState("CHOOSE_SECOND_REPLAY");
+        var chooseTune = new ConditionalBranchState("CHOOSE_TUNE");
+
+        var replay = new MoveState(ReplayMoveId, Playback, new SingleAttackIntent(() => CurrentPlaybackDamage))
+        {
+            FollowUpState = chooseReplay2,
+        };
+        var replayDefend = new MoveState(ReplayDefendMoveId, Playback, new SingleAttackIntent(() => CurrentPlaybackDamage), new DefendIntent())
+        {
+            FollowUpState = chooseReplay2,
+        };
+        var replaySecond = new MoveState(ReplaySecondMoveId, Playback, new SingleAttackIntent(() => CurrentPlaybackDamage))
+        {
+            FollowUpState = chooseTune,
+        };
+        var replaySecondDefend = new MoveState(ReplaySecondDefendMoveId, Playback, new SingleAttackIntent(() => CurrentPlaybackDamage), new DefendIntent())
+        {
+            FollowUpState = chooseTune,
+        };
         var tune = new MoveState(TuneMoveId, Tune, new BuffIntent(), new DefendIntent())
         {
-            FollowUpState = selectors[0],
+            FollowUpState = chooseReplay1,
         };
-        for (int phase = 0; phase < 2; phase++)
-            for (int a = 0; a < 4; a++)
-                for (int b = 0; b < 4; b++)
-                {
-                    int key = a | (b << 2);
-                    int hits = 1 + ((a & 1) != 0 ? 1 : 0) + ((b & 1) != 0 ? 1 : 0);
-                    var intents = new List<AbstractIntent>
-                    {
-                        hits == 1 ? new SingleAttackIntent(EchoDamage) : new MultiAttackIntent(EchoDamage, hits),
-                    };
-                    if (((a | b) & 2) != 0) intents.Add(new DefendIntent());
-                    string id = phase == 0 ? $"REPLAY_{a}_{b}_MOVE" : $"REPLAY_SECOND_{a}_{b}_MOVE";
-                    var move = new MoveState(id, Playback, intents.ToArray())
-                    {
-                        FollowUpState = phase == 0 ? selectors[1] : tune,
-                    };
-                    replays.Add((phase, key), move);
-                    selectors[phase].AddState(move, () => CurrentProgram.Key == key);
-                }
-        _replays = replays;
-        _selectors = selectors;
-        ActiveProgram = null;
-        return new MonsterMoveStateMachine([.. replays.Values, .. selectors, tune], replays[(0, 0)]);
+        var tuneAttack = new MoveState(TuneAttackMoveId, Tune, new SingleAttackIntent(() => CurrentTuneAttackDamage), new BuffIntent(), new DefendIntent())
+        {
+            FollowUpState = chooseReplay1,
+        };
+
+        chooseReplay1.AddState(replayDefend, () => CurrentSkillBlockBonus > 0);
+        chooseReplay1.AddState(replay, () => true);
+
+        chooseReplay2.AddState(replaySecondDefend, () => CurrentSkillBlockBonus > 0);
+        chooseReplay2.AddState(replaySecond, () => true);
+
+        chooseTune.AddState(tuneAttack, () => CurrentAttackBonus > 0);
+        chooseTune.AddState(tune, () => true);
+
+        _replay = replay;
+        _replayDefend = replayDefend;
+        _replaySecond = replaySecond;
+        _replaySecondDefend = replaySecondDefend;
+        _tune = tune;
+        _tuneAttack = tuneAttack;
+        _selectors = [chooseReplay1, chooseReplay2, chooseTune];
+        ActiveCounts = null;
+
+        return new MonsterMoveStateMachine(
+            [replay, replayDefend, replaySecond, replaySecondDefend, tune, tuneAttack, chooseReplay1, chooseReplay2, chooseTune],
+            replay);
     }
 
-    public RadioProgram CurrentProgram => ActiveProgram ?? Creature.GetPower<ThingsRadioReceptionPower>()?.GetProgram() ?? default;
-
-    private static int ReplayPhase(string? stateId) => stateId switch
+    private static int CyclePhase(string? stateId) => stateId switch
     {
-        "CHOOSE_REPLAY" or "UNSET_MOVE" => 0,
-        "CHOOSE_SECOND_REPLAY" => 1,
-        { } id when id.StartsWith("REPLAY_SECOND_", StringComparison.Ordinal) => 1,
-        { } id when id.StartsWith("REPLAY_", StringComparison.Ordinal) => 0,
+        "CHOOSE_REPLAY" or "UNSET_MOVE" or ReplayMoveId or ReplayDefendMoveId => 0,
+        "CHOOSE_SECOND_REPLAY" or ReplaySecondMoveId or ReplaySecondDefendMoveId => 1,
+        "CHOOSE_TUNE" or TuneMoveId or TuneAttackMoveId => 2,
         _ => -1,
     };
 
-    public void RefreshReplayState(RadioProgram program, bool refreshIntents = false)
+    public void RefreshMoveState(RadioTurnCounts counts, bool refreshIntents = false)
     {
-        if (_replays == null || _selectors == null || MoveStateMachine == null || !Creature.IsAlive || IsPerformingMove) return;
+        if (_selectors == null || MoveStateMachine == null || !Creature.IsAlive || IsPerformingMove)
+            return;
+
         if (NextMove.StateId == MonsterModel.stunnedMoveId)
         {
-            // Preserve both the stun and its cycle phase, including a pending Tune.
-            int resumePhase = ReplayPhase(NextMove.FollowUpState?.Id ?? NextMove.FollowUpStateId);
-            if (resumePhase >= 0) NextMove.FollowUpState = _selectors[resumePhase];
+            int resumePhase = CyclePhase(NextMove.FollowUpState?.Id ?? NextMove.FollowUpStateId);
+            if (resumePhase >= 0)
+                NextMove.FollowUpState = _selectors[resumePhase];
             return;
         }
-        int phase = ReplayPhase(NextMove.StateId);
-        if (phase < 0) return;
-        var desired = _replays[(phase, program.Key)];
-        if (refreshIntents || !ReferenceEquals(NextMove, desired)) SetMoveImmediate(desired);
+
+        int phase = CyclePhase(NextMove.StateId);
+        if (phase < 0)
+            return;
+
+        bool hasBlockBonus = counts.ComputeSkillBlockBonus(SoloBlockPerSkill) > 0;
+        bool hasAttackBonus = counts.ComputeAttackBonus(SoloDamagePerAttack) > 0;
+        MoveState? desired = phase switch
+        {
+            0 => hasBlockBonus ? _replayDefend : _replay,
+            1 => hasBlockBonus ? _replaySecondDefend : _replaySecond,
+            2 => hasAttackBonus ? _tuneAttack : _tune,
+            _ => null,
+        };
+        if (desired == null)
+            return;
+
+        if (!ReferenceEquals(NextMove, desired))
+            SetMoveImmediate(desired);
+        else if (refreshIntents)
+            Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
     }
 
     private async Task Tune(IReadOnlyList<Creature> targets)
     {
-        await CreatureCmd.TriggerAnim(Creature, CreatureAnimator.powerUpTrigger, 0);
-        await WaitForPose("power_up", .50f, .50f);
-        if (!CanContinue) return;
-        SfxCmd.Play(CastSfx);
-        NRadioWaveVfx.Shield(Creature);
-        await CreatureCmd.GainBlock(Creature, TuningBlock, ValueProp.Move, null);
-        if (!CanContinue) return;
-        await PowerCmd.Apply<ThingsRadioReceptionPower>(new ThrowingPlayerChoiceContext(), Creature, 1, Creature, null);
-        await WaitForPose("power_up", 1.35f, .85f);
+        RadioTurnCounts snapshot = Creature.GetPower<ThingsRadioReceptionPower>()?.GetTurnCounts() ?? new RadioTurnCounts(0, 0, 0, 1);
+        ActiveCounts = snapshot;
+        int bonusDamage = snapshot.ComputeAttackBonus(SoloDamagePerAttack);
+        int totalBlock = TuneBaseBlock + snapshot.ComputeSkillBlockBonus(SoloBlockPerSkill);
+        try
+        {
+            Creature.GetPower<ThingsRadioReceptionPower>()?.ShowReplay();
+            await CreatureCmd.TriggerAnim(Creature, CreatureAnimator.powerUpTrigger, 0);
+            await WaitForPose("power_up", .50f, .50f);
+            if (!CanContinue) return;
+            if (bonusDamage > 0)
+            {
+                await Echo(bonusDamage, finale: false);
+                if (!CanContinue) return;
+            }
+            SfxCmd.Play(CastSfx);
+            NRadioWaveVfx.Shield(Creature);
+            await CreatureCmd.GainBlock(Creature, totalBlock, ValueProp.Move, null);
+            if (!CanContinue) return;
+            await PowerCmd.Apply<ThingsRadioReceptionPower>(new ThrowingPlayerChoiceContext(), Creature, 1, Creature, null);
+            await WaitForPose("power_up", 1.35f, .85f);
+        }
+        finally
+        {
+            ActiveCounts = null;
+            Creature.GetPower<ThingsRadioReceptionPower>()?.ActionFinished();
+        }
     }
 
     private async Task Playback(IReadOnlyList<Creature> targets)
     {
-        var program = Creature.GetPower<ThingsRadioReceptionPower>()?.GetProgram() ?? default;
-        ActiveProgram = program;
-        string animation = $"playback_{program.First.Mask}_{program.Second.Mask}";
+        RadioTurnCounts snapshot = Creature.GetPower<ThingsRadioReceptionPower>()?.GetTurnCounts() ?? new RadioTurnCounts(0, 0, 0, 1);
+        ActiveCounts = snapshot;
+        int firstMask = snapshot.AttackMask;
+        int secondMask = snapshot.SkillMask;
+        string animation = $"playback_{firstMask}_{secondMask}";
+        int totalDamage = PlaybackBaseDamage + snapshot.ComputeAttackBonus(SoloDamagePerAttack);
+        int bonusBlock = snapshot.ComputeSkillBlockBonus(SoloBlockPerSkill);
         try
         {
             Creature.GetPower<ThingsRadioReceptionPower>()?.ShowReplay();
-            await CreatureCmd.TriggerAnim(Creature, $"Replay{program.First.Mask}{program.Second.Mask}", 0);
-            for (int beat = 0; beat < 2; beat++)
+            await CreatureCmd.TriggerAnim(Creature, $"Replay{firstMask}{secondMask}", 0);
+            if (bonusBlock > 0)
             {
-                await WaitForPose(animation, .50f + beat * .50f, .50f);
+                await WaitForPose(animation, .50f, .50f);
                 if (!CanContinue) return;
-                var channel = program.Channel(beat);
-                if (channel.Skills > 0)
-                {
-                    int effectiveSkills = ComputeEffectiveSkillTriggers(channel.Skills);
-                    SfxCmd.Play(CastSfx);
-                    NRadioWaveVfx.Shield(Creature);
-                    await CreatureCmd.GainBlock(Creature, ShieldPerSkill * effectiveSkills, ValueProp.Unpowered, null);
-                }
+                SfxCmd.Play(CastSfx);
+                NRadioWaveVfx.Shield(Creature);
+                await CreatureCmd.GainBlock(Creature, bonusBlock, ValueProp.Move, null);
                 if (!CanContinue) return;
-                if (channel.HasAttack) await Echo(false);
+                await WaitForPose(animation, 1.55f, 1.05f);
             }
-            await WaitForPose(animation, 1.55f, .55f);
+            else
+            {
+                await WaitForPose(animation, 1.55f, 1.00f);
+            }
             if (!CanContinue) return;
-            // A final pulse prevents two Skill openers from cancelling all damage.
-            await Echo(true);
+            await Echo(totalDamage, finale: snapshot.Attacks > 0 || snapshot.Powers > 0);
             if (!CanContinue) return;
             await WaitForPose(animation, 2.3f, 0);
         }
         finally
         {
-            ActiveProgram = null;
-            Creature.GetPower<ThingsRadioReceptionPower>()?.PlaybackFinished();
+            ActiveCounts = null;
+            Creature.GetPower<ThingsRadioReceptionPower>()?.ActionFinished();
         }
-    }
-
-    private int ComputeEffectiveSkillTriggers(int skillCount)
-    {
-        if (!MultiplayerCompat.IsExtendedParty(CombatState))
-            return skillCount;
-
-        int rawPlayers = MultiplayerCompat.GetRawPlayerCount(CombatState);
-        int effectivePlayers = MultiplayerCompat.GetEffectivePlayerCount(CombatState);
-        int normalized = Math.Max(1, (skillCount * effectivePlayers + rawPlayers - 1) / rawPlayers);
-        int cap = Math.Max(MultiplayerCompat.VanillaMaxPlayers, effectivePlayers);
-        return Math.Min(normalized, cap);
     }
 
     private bool CanContinue => Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding;
 
-    private async Task Echo(bool finale)
+    private async Task Echo(int damage, bool finale)
     {
         NRadioWaveVfx.Attack(Creature, finale);
-        await DamageCmd.Attack(EchoDamage).FromMonster(this).WithNoAttackerAnim()
+        await DamageCmd.Attack(damage).FromMonster(this).WithNoAttackerAnim()
             .WithAttackerFx(null, AttackSfx).WithHitFx("vfx/vfx_attack_blunt").Execute(null);
     }
 

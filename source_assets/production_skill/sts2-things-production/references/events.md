@@ -19,16 +19,21 @@
 
 ## 事件插画
 
-2026-11-26 `v0.114.0` 升级更新：以项目 `docs/event-art-guidelines.md` 与 `sts2-event-art` 规范为准——全面对齐《杀戮尖塔 2》`v0.114.0` 原版事件（重点含拇指夹事件 `museum_of_torture.png`、`wood_carvings`、`self_help_book`、`tea_master`、`byrdonis_nest`、`sunken_statue` 等）：
+**2026-12-04 默认生产途径（除非用户明确指定提示词生图）**：所有新建与重绘事件插画**默认走项目自研 Anima 双风格事件 LoRA 管线**（`circlestone-labs/Anima` `anima-base-v1.0`，经本机 `colab.exe` CLI 或 ComfyUI 运行，完整 SHA-256、提示词铁律与 T4 `fp16` 8.3× 加速细则见 `docs/event-art-guidelines.md` 与 `source_assets/event_lora_training/README.md`）：
+- **双档选型**：独立物件／遗物／单焦点微缩舞台选 **Model A `v5`（`@sts2_ev_min` `ep16`，`m=0.88, cfg=3.10, steps=36, shift=1.0`）**；病房、摊位、工坊、走廊、洞穴等连续室内／人物全景选 **Model B `v4-R6`（`@sts2_ev_scenic` `ep18`，`m=0.825` 或 `0.85, cfg=3.15, steps=36, shift=1.0`）**。
+- **提示词铁律**：**禁用 Danbooru 质量词**（防黑描边）；**正向提示词只写正向视觉**（否定词全放 Negative）；暖中性暗底描述防 `R=0`；Model A 独立静物禁用 `arched window / mullions`。
+- **标准流程**：`1024×576` 抽 **3–4 连续固定种子**（写入完整 `PngInfo`）→ **2 阶段门控**（Stage 1 像素：`wcag_min >= 4.5` 对 `#FFF6E2`［优先 `>= 7.0` AAA］、`r0 <= 2%`、`L<3 <= 0.5%`、A `act >= 3.5%`、B 右侧 `det>6% >= 15%`；Stage 2 人工语义／物种／物理复核）→ **`1280×704` 原生高清直出**和／或 **`4x_foolhardy_Remacri.pth`** 纯像素超分 → **`pack_event_3440x1616.py --mode minimal|scenic`** 打包（保留 16 项 `PngInfo`、零 90° 拉丝）→ `scripts/archive/native_event_preview.py` 1080p 中英排版验图 → `scripts/verify_project.py`。Colab 用完须立即 `colab stop` 核验 `0.00/hr`。
+- **例外与止损**：仅当**用户明确指定提示词生图**时改用 `sts2-event-art` + `image-generator` / 外部模型；若模组原创生物或复杂力学经 2 轮 LoRA 仍偏移，如实汇报并改用粗灰阶 `img2img` 或经确认切换备选通道。重绘既有事件前先在暂存目录做新旧对比交付，获准后再覆盖 `images/events/things_*.png`。
+
+沿用 `v0.114.0` 画风与双模式构图基准（细则见 `docs/event-art-guidelines.md`）：
 
 1. **无黑线勾边不透明手绘块面（Lineless Painted Angular Shapes & Crisp Opaque Value Planes）**：
    - 石砖、木器、金属、织物与生物完全靠**明暗体块、冷暖折面、硬朗崩角高光与深色闭塞缝隙**塑形，保留略带卡通感的原版比例与克制哑光笔触。
    - **绝对禁止** Flash 卡通粗黑描边、禁止《暗黑地牢》美漫排线、禁止柔焦喷枪霓虹光晕与 3D 塑料感。
-2. **紧凑微缩主体 + 大面积纯色外围留白（对齐原版比例）**：
-   - `3440 × 1616` 全幅纯色外围占比保持 **`78%–92%`**（目标 `84%–90%`），`16:9` 可见窗有效受光占比保持 **`14%–23%`**（对齐原版中位数 `16.3%`）。
-   - 受光主体重心落于 `x = 28%–33%`，受光右缘严格停在 `x <= 47.2%`，右侧标题／正文／选项区（`x >= 48.6%`）保持 100% 均匀纯色无撞字（`UILeak <= 0.5%`）。
-3. **场景内纯色剪影物品过渡（学原版 `museum_of_torture.png`）**：
-   - 用高度贴合自身题材的前景纯色剪影道具（铁链、缆绳、电缆管道、树枝电线栅栏、天鹅绒幕布、病房挂帘、钟乳石树根、蜂巢拱肋、书架封箱等）自然将紧凑受光场景桥接到外围大片纯色底。
-   - 前景剪影须与外围底色严格同色（打包阶段对近黑剪影平滑抬升至 `bg_rgb` 并对 `16:9 → 3440 × 1616` 四边做 `72–96px` 余弦平滑羽化），**严禁水平/竖直截断线、矩形方框边、通用假山洞钥匙孔框、浅色椭圆光圈及左右镜像拼接缝**。
-4. **单幅参考解耦与双维原生排版验收**：
-   - 拒绝四宫格拼图参考与通用圆形石台克隆（野外/林地类事件勿传带铁链参考，防止串味）；所有成品须经全量总览表（青色 `16:9` 窗 + 橙色 UI 线）与 `scripts/archive/native_event_preview.py` 1080p 原生字体排版核验并归档至 `source_assets/`，最后运行 `scripts/verify_project.py` 验收通过。
+2. **双模式构图与右侧 UI 对比度红线**：
+   - **Style A（极简纯色留白 / `@sts2_ev_min`）**：`3440 × 1616` 全幅纯色外围占比 **`78%–92%`**（目标 `84%–90%`），受光重心 `x = 28%–33%`、右缘 `x <= 47.2%`，右侧 UI 区（`x >= 48.6%`）保持均匀纯色（`UILeak <= 0.5%`）。
+   - **Style B（丰富全景渐暗 / `@sts2_ev_scenic`）**：低明度连续景物自然延展进右侧 UI 区，保证右侧 `wcag_min >= 4.5`（优先 `>= 7.0` AAA）与 `det>6% >= 15%`，无突兀亮斑或硬水平切割线。
+3. **零截断线与自然过渡**：
+   - Model A 走统一 `bg_rgb` 余弦平滑羽化（提示词备选通道配贴题前景纯色剪影道具如铁链、缆绳、挂帘）；Model B 走高斯模糊暗化反射延展。**严禁水平/竖直截断线、矩形方框边、通用假山洞钥匙孔框、浅色椭圆光圈及左右镜像拼接缝**。
+4. **双维原生排版验收（及提示词备选通道防串味）**：
+   - 所有成品须经候选接触表与 `scripts/archive/native_event_preview.py` 1080p 原生字体排版核验并归档至 `source_assets/`，部署后运行 `scripts/verify_project.py` 验收通过。若用户指定提示词生图，仍遵守单幅参考解耦（拒绝四宫格拼图与通用圆形石台克隆）。

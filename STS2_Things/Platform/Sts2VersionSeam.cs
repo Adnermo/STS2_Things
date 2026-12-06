@@ -226,20 +226,84 @@ public static class Sts2VersionSeam
 
         if (modifyDamageHookType.HasFlag(ModifyDamageHookType.Cap))
         {
-            decimal minCap = decimal.MaxValue;
-            foreach (AbstractModel item in runState.IterateHookListeners(combatState))
+            num = ApplyDamageCapWithoutHookReentry(
+                runState, combatState, target, dealer, num, props, cardSource, cardPlay, modifiers: null);
+        }
+
+        return Math.Max(0m, num);
+    }
+
+    /// <summary>
+    /// Evaluates late multiplicative damage modifiers (<c>ModifyDamageMultiplicativeLate</c>, introduced
+    /// in v0.113.1) while skipping <paramref name="skipListener"/>, keeping content-layer powers free of
+    /// version-specific preprocessor directives.
+    /// </summary>
+    public static decimal ApplyDamageMultiplicativeLate(
+        IRunState runState,
+        ICombatState? combatState,
+        AbstractModel? skipListener,
+        Creature? target,
+        decimal amount,
+        ValueProp props,
+        Creature? dealer,
+        CardModel? cardSource,
+        CardPlay? cardPlay)
+    {
+#if STS2_V113_1
+        decimal projected = amount;
+        foreach (AbstractModel listener in runState.IterateHookListeners(combatState))
+        {
+            if (skipListener != null && ReferenceEquals(listener, skipListener))
+                continue;
+            projected *= listener.ModifyDamageMultiplicativeLate(target, projected, props, dealer, cardSource, cardPlay);
+        }
+
+        return projected;
+#else
+        return amount;
+#endif
+    }
+
+    /// <summary>
+    /// Evaluates <see cref="ModifyDamageHookType.Cap"/> listeners directly without re-entering
+    /// Harmony-patched <c>Hook.ModifyDamageInternal</c> (matching vanilla <c>Hook.ModifyDamageInternal</c>
+    /// cap and <paramref name="modifiers"/> semantics across v0.111.1 and v0.114.0 while avoiding
+    /// re-entrant <c>decimal</c> + <c>out</c> DMD trampolines on Android ARM64 Mono interpreter).
+    /// </summary>
+    public static decimal ApplyDamageCapWithoutHookReentry(
+        IRunState? runState,
+        ICombatState? combatState,
+        Creature? target,
+        Creature? dealer,
+        decimal damage,
+        ValueProp props,
+        CardModel? cardSource,
+        CardPlay? cardPlay,
+        List<AbstractModel>? modifiers)
+    {
+        IEnumerable<AbstractModel>? listeners = runState != null
+            ? runState.IterateHookListeners(combatState)
+            : combatState?.IterateHookListeners();
+        if (listeners == null)
+            return damage;
+
+        decimal num = damage;
+        decimal minCap = decimal.MaxValue;
+        foreach (AbstractModel item in listeners)
+        {
+            decimal cap = item.ModifyDamageCap(target, props, dealer, cardSource, cardPlay);
+            if (cap < minCap)
             {
-                decimal cap = item.ModifyDamageCap(target, props, dealer, cardSource, cardPlay);
-                if (cap < minCap)
+                minCap = cap;
+                if (num > cap)
                 {
-                    minCap = cap;
-                    if (num > cap)
-                        num = cap;
+                    num = cap;
+                    modifiers?.Add(item);
                 }
             }
         }
 
-        return Math.Max(0m, num);
+        return num;
     }
 
     private static decimal ApplyPostMultiplicativeAfflictionDamageScaling(
@@ -256,7 +320,7 @@ public static class Sts2VersionSeam
                      encoded.IsInitialized &&
                      encoded.TryGetDamageMode(cardSource, postEnchantDamage, props, target, out AsciiScaleMode mode):
             {
-                int pre = (int)Math.Max(0m, currentDamage);
+                int pre = (int)Math.Clamp(currentDamage, 0m, int.MaxValue);
                 return pre > 0 ? ThingsAsciiEncoded.ComputeScaledValue(pre, mode) : currentDamage;
             }
             case ThingsScribbled scribble
@@ -264,7 +328,7 @@ public static class Sts2VersionSeam
                      scribble.IsInitialized &&
                      scribble.TryGetDamageRatio(cardSource, postEnchantDamage, props, target, out decimal ratio):
             {
-                int pre = (int)Math.Max(0m, currentDamage);
+                int pre = (int)Math.Clamp(currentDamage, 0m, int.MaxValue);
                 return pre > 1 ? ThingsScribbled.ComputeScribbledValue(pre, ratio) : currentDamage;
             }
             default:
@@ -496,7 +560,7 @@ public static class Sts2VersionSeam
         creature.RemoveAllPowersInternalExcept();
 
         var node = GetCreatureNode(creature);
-        if (node != null)
+        if (node != null && GodotObject.IsInstanceValid(node))
         {
             NCombatRoom.Instance?.RemoveCreatureNode(node);
             node.ToggleIsInteractable(on: false);

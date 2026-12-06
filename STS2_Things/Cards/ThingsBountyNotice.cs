@@ -125,8 +125,8 @@ public sealed class ThingsBountyNotice : ThingsCardModel
         if (candidates.Count == 0)
             return false;
 
-        Rng rng = new(Owner, Id, (ulong)(runState.CurrentActIndex + 101));
-        MapPoint chosen = candidates[rng.NextInt(candidates.Count)];
+        MapPoint chosen = FindExistingSharedMark(runState, runState.CurrentActIndex, candidates)
+            ?? candidates[CreateSharedActRng(runState, runState.CurrentActIndex).NextInt(candidates.Count)];
 
         BountyActIndex = runState.CurrentActIndex;
         BountyCol = chosen.coord.col;
@@ -135,6 +135,50 @@ public sealed class ThingsBountyNotice : ThingsCardModel
 
         if (!chosen.Quests.Contains(this))
             chosen.AddQuest(this);
+
+        return true;
+    }
+
+    private Rng CreateSharedActRng(IRunState runState, int actIndex) =>
+        new(runState.Rng.Seed, $"{Id.Entry}:act{actIndex}");
+
+    private MapPoint? FindExistingSharedMark(IRunState runState, int actIndex, List<MapPoint> validCandidates)
+    {
+        // Iterate players in canonical slot order so every peer resolves the exact same target.
+        // Because new marks also use a slot-independent run-seed RNG, concurrent multiplayer choices
+        // remain strictly click-order-independent while aligning cross-floor or carryover holders.
+        foreach (Player player in runState.Players)
+        {
+            foreach (CardModel card in player.Deck.Cards)
+            {
+                if (card is not ThingsBountyNotice other || ReferenceEquals(other, this) || other.BountySettled)
+                    continue;
+                if (!other.HasMarkedCoord || other.BountyActIndex != actIndex)
+                    continue;
+
+                MapPoint? match = validCandidates.FirstOrDefault(
+                    p => p.coord.col == other.BountyCol && p.coord.row == other.BountyRow);
+                if (match != null)
+                    return match;
+            }
+        }
+
+        return null;
+    }
+
+    private bool IsPrimaryActiveEmpowerer(IRunState runState)
+    {
+        foreach (Player player in runState.Players)
+        {
+            if (!player.IsActiveForHooks)
+                continue;
+
+            foreach (CardModel card in player.Deck.Cards)
+            {
+                if (card is ThingsBountyNotice notice && !notice.BountySettled && notice.IsAtMarkedCoord(runState))
+                    return ReferenceEquals(notice, this);
+            }
+        }
 
         return true;
     }
@@ -187,8 +231,8 @@ public sealed class ThingsBountyNotice : ThingsCardModel
             return;
         }
 
-        Rng rng = new(Owner, Id, (ulong)(actIndex + 101));
-        MapPoint chosen = elites[rng.NextInt(elites.Count)];
+        MapPoint chosen = FindExistingSharedMark(Owner.RunState, actIndex, elites)
+            ?? elites[CreateSharedActRng(Owner.RunState, actIndex).NextInt(elites.Count)];
 
         BountyActIndex = actIndex;
         BountyCol = chosen.coord.col;
@@ -241,6 +285,11 @@ public sealed class ThingsBountyNotice : ThingsCardModel
     public override async Task BeforeCombatStart()
     {
         if (Pile?.Type != PileType.Deck || Owner == null || BountySettled || !IsAtMarkedCoord(Owner.RunState))
+            return;
+
+        // When multiple players (or duplicate copies) share the same marked elite,
+        // apply the +20% Max HP / +2 Strength empowerment only once instead of compounding.
+        if (!IsPrimaryActiveEmpowerer(Owner.RunState))
             return;
 
         ICombatState? combatState = Owner.Creature.CombatState;

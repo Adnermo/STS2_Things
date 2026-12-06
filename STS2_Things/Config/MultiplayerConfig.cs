@@ -246,14 +246,54 @@ public static class MultiplayerConfig
         service.SendMessage(snapshot);
     }
 
+    internal static bool IsPeerStillConnected(INetHostGameService host, ulong playerId)
+    {
+        if (playerId == host.NetId)
+            return true;
+        if (host.NetHost is { } netHost)
+        {
+            if (!netHost.IsConnected)
+                return false;
+            foreach (ulong peerId in netHost.ConnectedPeerIds)
+            {
+                if (peerId == playerId)
+                    return true;
+            }
+            return false;
+        }
+
+        if (host is MegaCrit.Sts2.Core.Multiplayer.NetHostGameService netHostService)
+        {
+            foreach (var peer in netHostService.ConnectedPeers)
+            {
+                if (peer.peerId == playerId)
+                    return true;
+            }
+            return false;
+        }
+
+        // Transport-less synthetic INetHostGameService proxies in headless tests have no NetHost.
+        return true;
+    }
+
     private static void SendToJoiningPlayer(ulong playerId)
     {
         if (_service is not { IsConnected: true } service)
             return;
-        if (_depthsPity is { } pityMessage)
-            service.SendMessage(pityMessage, playerId);
-        if (_snapshot is { } snapshot)
-            service.SendMessage(snapshot, playerId);
+        if (service is INetHostGameService host && !IsPeerStillConnected(host, playerId))
+            return;
+        try
+        {
+            if (_depthsPity is { } pityMessage)
+                service.SendMessage(pityMessage, playerId);
+            if (_snapshot is { } snapshot &&
+                (service is not INetHostGameService currentHost || IsPeerStillConnected(currentHost, playerId)))
+                service.SendMessage(snapshot, playerId);
+        }
+        catch (InvalidOperationException ex) when (service is INetHostGameService currentHost && !IsPeerStillConnected(currentHost, playerId))
+        {
+            Log.Warn($"STS2_Things: skipped config sync for peer {playerId} after disconnect: {ex.Message}");
+        }
     }
 
     private static void ReceiveDepthsPity(ThingsDepthsPityMessage message, ulong senderId)

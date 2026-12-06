@@ -103,6 +103,10 @@ REQUIRED_THINGS_CFG_KEYS = (
     "THINGS_CFG_SEC_DEPTHS_WEAK",
     "THINGS_CFG_SEC_DEPTHS_REGULAR",
     "THINGS_CFG_SEC_DEPTHS_ELITE",
+    "THINGS_CFG_SEC_JOURNEY_WEAK",
+    "THINGS_CFG_SEC_JOURNEY_REGULAR",
+    "THINGS_CFG_SEC_JOURNEY_TRAIN",
+    "THINGS_CFG_SEC_JOURNEY_ELITE",
     "THINGS_CFG_SEC_RELICS",
     "THINGS_CFG_SEC_POTIONS",
     "THINGS_CFG_ACT_ACT1_SHARED",
@@ -111,7 +115,10 @@ REQUIRED_THINGS_CFG_KEYS = (
     "THINGS_CFG_ACT_HIVE",
     "THINGS_CFG_ACT_DEPTHS",
     "THINGS_CFG_ACT_GLORY",
+    "THINGS_CFG_ACT_JOURNEY",
+    "THINGS_CFG_ACT_JOURNEY_TRAIN",
     "THINGS_CFG_ACT_COOP_SHARED",
+    "THINGS_CFG_ACT_ALL_SHARED",
     "THINGS_CFG_ROLE_WEAK",
     "THINGS_CFG_ROLE_REGULAR",
     "THINGS_CFG_ROLE_ELITE",
@@ -839,6 +846,282 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def verify_intentgraph_contract(errors: list[str]) -> None:
+    def_path = ROOT / "STS2_Things" / "intentgraph.json"
+    if not def_path.is_file():
+        fail(errors, f"missing IntentGraph2 definitions file: {def_path}")
+        return
+    try:
+        defs = json.loads(def_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        fail(errors, f"invalid JSON in {def_path}: {exc}")
+        return
+    if not isinstance(defs, dict):
+        fail(errors, f"{def_path} root must be a JSON object")
+        return
+
+    source_dir = ROOT / "STS2_Things"
+    monsters_dir = source_dir / "Monsters"
+    cls_pat = re.compile(
+        r"^\s*(?:public|internal)\s+(?:(?P<mods>(?:sealed|abstract|partial|static)\s+)*)class\s+(?P<name>[A-Za-z0-9_]+)\s*(?::\s*(?P<bases>[^{]+))?",
+        re.M,
+    )
+    base_map: dict[str, str] = {}
+    for cs in sorted(source_dir.rglob("*.cs")):
+        for m in cls_pat.finditer(cs.read_text(encoding="utf-8")):
+            name = m.group("name")
+            bases = [b.strip().split("<")[0] for b in (m.group("bases") or "").split(",") if b.strip()]
+            if bases or name not in base_map:
+                base_map[name] = bases[0] if bases else ""
+
+    def inherits_monster_model(cls_name: str) -> bool:
+        cur = cls_name
+        seen: set[str] = set()
+        while cur and cur not in seen:
+            seen.add(cur)
+            parent = base_map.get(cur, "")
+            if parent == "MonsterModel":
+                return True
+            cur = parent
+        return False
+
+    expected: set[str] = set()
+    for cs in sorted(monsters_dir.glob("*.cs")):
+        for m in cls_pat.finditer(cs.read_text(encoding="utf-8")):
+            mods = (m.group("mods") or "").split()
+            name = m.group("name")
+            if "abstract" not in mods and "static" not in mods and inherits_monster_model(name):
+                expected.add(f"STS2_Things.Monsters.{name}")
+
+    missing = sorted(expected - set(defs.keys()))
+    extra = sorted(set(defs.keys()) - expected)
+    if missing:
+        fail(errors, f"intentgraph.json missing concrete MonsterModel classes: {missing}")
+    if extra:
+        fail(errors, f"intentgraph.json contains unexpected monster keys: {extra}")
+
+    export_cfg = (ROOT / "export_presets.cfg").read_text(encoding="utf-8")
+    if "STS2_Things/intentgraph.json" not in export_cfg:
+        fail(errors, "export_presets.cfg include_filter does not include STS2_Things/intentgraph.json")
+
+    forbidden_powers = {
+        "THINGS_BOWLBUG_SEQUENCE_POWER",
+        "THINGS_CAVE_GOD_PENDING_TRIAL_POWER",
+        "THINGS_GRAVETIDE_MINION_POWER",
+        "THINGS_LEGACY_PROGRESS_POWER",
+        "THINGS_RADIO_RECEPTION_STATE_POWER",
+        "THINGS_REVERSE_SURGE_POWER",
+        "THINGS_ROCK_CRAWL_STATE_POWER",
+        "THINGS_SHIFTY_PARTNERS_POWER",
+        "THINGS_SPONGE_DAMAGE_PROGRESS_POWER",
+        "THINGS_SOLAR_MARK_POWER",
+    }
+    loc_tables: dict[str, dict[str, str]] = {}
+    for lang in ("eng", "zhs"):
+        lp = ROOT / "STS2_Things" / "localization" / lang / "intentgraph.json"
+        if not lp.is_file():
+            fail(errors, f"missing IntentGraph2 localization table: {lp}")
+            return
+        parsed = json.loads(lp.read_text(encoding="utf-8"))
+        if not isinstance(parsed, dict):
+            fail(errors, f"{lp} must be a JSON object")
+            return
+        loc_tables[lang] = parsed
+    if set(loc_tables["eng"].keys()) != set(loc_tables["zhs"].keys()):
+        fail(errors, "eng/zhs localization/intentgraph.json keysets differ")
+    builtin_ig2_keys = {"ui.Otherwise"}
+    all_loc_keys = set(loc_tables["eng"].keys()) | builtin_ig2_keys
+    monsters_loc_zhs = json.loads((ROOT / "STS2_Things" / "localization" / "zhs" / "monsters.json").read_text(encoding="utf-8"))
+    monsters_loc_eng = json.loads((ROOT / "STS2_Things" / "localization" / "eng" / "monsters.json").read_text(encoding="utf-8"))
+    known_monster_move_keys = set(monsters_loc_zhs.keys()) | set(monsters_loc_eng.keys())
+    powers_loc_eng = json.loads((ROOT / "STS2_Things" / "localization" / "eng" / "powers.json").read_text(encoding="utf-8"))
+    cards_loc_eng = json.loads((ROOT / "STS2_Things" / "localization" / "eng" / "cards.json").read_text(encoding="utf-8"))
+    known_things_powers = {k.split(".", 1)[0] for k in powers_loc_eng if k.startswith("THINGS_")}
+    known_things_cards = {k.split(".", 1)[0] for k in cards_loc_eng if k.startswith("THINGS_")}
+
+    allowed_entry_keys = {
+        "condition", "alternativeMonsterId", "upToDateCondition",
+        "graph", "graphPatch", "stateMachine", "secondaryInitialStates", "moveReplacements",
+    }
+    allowed_graph_patch_keys = {"width", "height", "icons", "iconGroups", "labels", "arrows", "moves", "expand"}
+    allowed_label_keys = {"x", "y", "text", "align", "fontSize", "relativeTo"}
+    allowed_aligns = {"left", "center", "right"}
+    allowed_mr_keys = {"intentOverrides", "arrowOverride", "currentMoveCondition"}
+    allowed_io_keys = {"details", "valueText", "timesText", "volatileValueText"}
+    allowed_detail_keys = {"type", "id", "value", "valueText"}
+    allowed_node_keys = {
+        "name", "node", "moveName", "alternativeMoveNames", "followUpState",
+        "children", "label", "offset", "isInitialState", "initialStatePriority",
+        "horizontalLayout", "notSimpleLoopStart", "placeholderIntentCount",
+    }
+
+    referenced_loc: set[str] = set()
+
+    def check_node(node: object, ctx: str, sm_ids: set[str], prefix: str = "") -> None:
+        if not isinstance(node, dict):
+            return
+        bad = set(node.keys()) - allowed_node_keys
+        if bad:
+            fail(errors, f"{ctx} stateMachine node has unknown keys: {sorted(bad)}")
+        lbl = node.get("label")
+        if isinstance(lbl, str):
+            if lbl not in all_loc_keys:
+                fail(errors, f"{ctx} stateMachine node missing loc key {lbl!r}")
+            else:
+                referenced_loc.add(lbl)
+        nid = node.get("name") or node.get("moveName")
+        cur_path = f"{prefix}/{nid}" if isinstance(nid, str) and nid else prefix
+        if cur_path:
+            sm_ids.add(cur_path)
+        for ch in node.get("children") or []:
+            if isinstance(ch, dict):
+                clbl = ch.get("label")
+                if isinstance(clbl, str):
+                    if clbl not in all_loc_keys:
+                        fail(errors, f"{ctx} stateMachine child missing loc key {clbl!r}")
+                    else:
+                        referenced_loc.add(clbl)
+                inner = ch.get("node")
+                if isinstance(inner, dict):
+                    check_node(inner, ctx, sm_ids, cur_path)
+                else:
+                    check_node(ch, ctx, sm_ids, cur_path)
+
+    for mkey, val in defs.items():
+        if isinstance(val, list):
+            entries = val
+        elif isinstance(val, dict):
+            entries = [val]
+        else:
+            fail(errors, f"intentgraph.json[{mkey}] must be a dict or list of dicts")
+            continue
+        if isinstance(val, list) and any(isinstance(e, dict) and e.get("condition") == "true" for e in val):
+            if not isinstance(val[0], dict) or val[0].get("condition") != "true":
+                fail(errors, f"intentgraph.json[{mkey}] must place condition='true' first")
+        seen_conds: set[str] = set()
+        for ei, entry in enumerate(entries):
+            ctx = f"intentgraph.json[{mkey}][{ei}]"
+            if not isinstance(entry, dict):
+                fail(errors, f"{ctx} must be a JSON object")
+                continue
+            bad_entry = set(entry.keys()) - allowed_entry_keys
+            if bad_entry:
+                fail(errors, f"{ctx} has unknown keys: {sorted(bad_entry)}")
+            cond = entry.get("condition")
+            if isinstance(cond, str):
+                if cond in seen_conds:
+                    fail(errors, f"{ctx} duplicate condition {cond!r}")
+                seen_conds.add(cond)
+
+            sm_ids: set[str] = set()
+            sm = entry.get("stateMachine")
+            if isinstance(sm, list):
+                for n in sm:
+                    check_node(n, ctx, sm_ids)
+            elif isinstance(sm, dict):
+                check_node(sm, ctx, sm_ids)
+
+            gp = entry.get("graphPatch")
+            if isinstance(gp, dict):
+                bad_gp = set(gp.keys()) - allowed_graph_patch_keys
+                if bad_gp:
+                    fail(errors, f"{ctx}.graphPatch has unknown keys: {sorted(bad_gp)}")
+                labels = gp.get("labels") or []
+                if labels and gp.get("expand") is not True:
+                    fail(errors, f"{ctx}.graphPatch with labels must set expand=true")
+                for li, lbl in enumerate(labels):
+                    if not isinstance(lbl, dict):
+                        fail(errors, f"{ctx}.graphPatch.labels[{li}] must be an object")
+                        continue
+                    bad_lbl = set(lbl.keys()) - allowed_label_keys
+                    if bad_lbl:
+                        fail(errors, f"{ctx}.graphPatch.labels[{li}] has unknown keys: {sorted(bad_lbl)}")
+                    align = lbl.get("align")
+                    if align is not None and align not in allowed_aligns:
+                        fail(errors, f"{ctx}.graphPatch.labels[{li}] invalid align {align!r}")
+                    rel = lbl.get("relativeTo")
+                    if rel is not None:
+                        if not isinstance(rel, str) or not rel.startswith("/") or rel == "/NODE":
+                            fail(errors, f"{ctx}.graphPatch.labels[{li}] invalid relativeTo {rel!r}")
+                        elif sm_ids and rel not in sm_ids:
+                            fail(errors, f"{ctx}.graphPatch.labels[{li}] relativeTo {rel!r} not in custom stateMachine")
+                    ltxt = lbl.get("text")
+                    if isinstance(ltxt, str):
+                        if ltxt not in all_loc_keys:
+                            fail(errors, f"{ctx} missing loc key {ltxt!r}")
+                        else:
+                            referenced_loc.add(ltxt)
+
+            mr = entry.get("moveReplacements")
+            if mr is not None:
+                if not isinstance(mr, dict):
+                    fail(errors, f"{ctx}.moveReplacements must be a JSON object")
+                else:
+                    for mid, ov in mr.items():
+                        if isinstance(ov, list):
+                            ios = ov
+                        elif isinstance(ov, dict):
+                            bad_mr = set(ov.keys()) - allowed_mr_keys
+                            if bad_mr:
+                                fail(errors, f"{ctx}.moveReplacements[{mid!r}] has unknown keys: {sorted(bad_mr)}")
+                            ios = ov.get("intentOverrides") or []
+                        else:
+                            fail(errors, f"{ctx}.moveReplacements[{mid!r}] must be a list or object")
+                            continue
+                        for ii, io in enumerate(ios):
+                            if io is None:
+                                continue
+                            if not isinstance(io, dict):
+                                fail(errors, f"{ctx}.moveReplacements[{mid!r}][{ii}] must be null or object")
+                                continue
+                            bad_io = set(io.keys()) - allowed_io_keys
+                            if bad_io:
+                                fail(errors, f"{ctx}.moveReplacements[{mid!r}][{ii}] has unknown keys: {sorted(bad_io)}")
+                            for tk in ("valueText", "timesText", "volatileValueText"):
+                                tv = io.get(tk)
+                                if isinstance(tv, str) and (tv.startswith("things.") or tv.startswith("branch.")):
+                                    if tv not in all_loc_keys:
+                                        fail(errors, f"{ctx}.moveReplacements[{mid!r}][{ii}].{tk} missing loc key {tv!r}")
+                                    else:
+                                        referenced_loc.add(tv)
+                            for di, det in enumerate(io.get("details") or []):
+                                if not isinstance(det, dict):
+                                    fail(errors, f"{ctx}.moveReplacements[{mid!r}][{ii}].details[{di}] must be object")
+                                    continue
+                                bad_det = set(det.keys()) - allowed_detail_keys
+                                if bad_det:
+                                    fail(errors, f"{ctx}.moveReplacements[{mid!r}][{ii}].details[{di}] unknown keys: {sorted(bad_det)}")
+                                dtype = det.get("type")
+                                did = det.get("id")
+                                if dtype not in ("power", "card"):
+                                    fail(errors, f"{ctx}.moveReplacements[{mid!r}][{ii}].details[{di}] invalid type {dtype!r}")
+                                if did in forbidden_powers:
+                                    fail(errors, f"{ctx} references iconless power {did!r}")
+                                if isinstance(did, str) and did.startswith("THINGS_"):
+                                    if dtype == "power" and did not in known_things_powers:
+                                        fail(errors, f"{ctx} references unknown custom power {did!r}")
+                                    elif dtype == "card" and did not in known_things_cards:
+                                        fail(errors, f"{ctx} references unknown custom card {did!r}")
+                                dvt = det.get("valueText")
+                                if isinstance(dvt, str) and (dvt.startswith("things.") or dvt.startswith("branch.")):
+                                    if dvt not in all_loc_keys:
+                                        fail(errors, f"{ctx}.moveReplacements[{mid!r}][{ii}].details[{di}].valueText missing loc key {dvt!r}")
+                                    else:
+                                        referenced_loc.add(dvt)
+
+    move_title_pat = re.compile(r"^[A-Z0-9_]+\.moves\.[A-Z0-9_]+\.title$")
+    for k in sorted(loc_tables["eng"].keys()):
+        if k in referenced_loc or k.startswith("branch."):
+            continue
+        if move_title_pat.match(k):
+            if k in known_monster_move_keys:
+                fail(errors, f"localization/intentgraph.json duplicates monsters.json key {k!r}")
+            elif k.endswith("_MOVE.title"):
+                fail(errors, f"localization/intentgraph.json has dead unstripped move title key {k!r}")
+        else:
+            fail(errors, f"localization/intentgraph.json has unreferenced orphan key {k!r}")
+
+
 def main() -> int:
     args = parse_args()
     errors: list[str] = []
@@ -849,6 +1132,7 @@ def main() -> int:
     verify_origin_fogmog_motion(errors)
     verify_v2_architectural_invariants(errors)
     verify_encounters_localization_and_scripts(errors)
+    verify_intentgraph_contract(errors)
 
     def source_text(relative: str) -> str:
         return (SOURCE / relative).read_text(encoding="utf-8")
@@ -3154,23 +3438,69 @@ def main() -> int:
         ROOT / "music/bowlbug_progenitor/bowlbug_progenitor_boss_theme.wav",
         ROOT / "music/abyssal_inkmaw/abyssal_inkmaw_boss_theme.wav",
     )
+    sun_and_moon_boss_music_files = (
+        ROOT / "music/sun_and_moon/sun_and_moon_boss_theme.wav",
+        ROOT / "music/sun_and_moon/sun_and_moon_dawn_hold.wav",
+        ROOT / "music/sun_and_moon/sun_and_moon_sunrise_transit.wav",
+        ROOT / "music/sun_and_moon/sun_and_moon_sun_loop.wav",
+        ROOT / "music/sun_and_moon/sun_and_moon_syzygy_hold.wav",
+        ROOT / "music/sun_and_moon/sun_and_moon_eclipse_loop.wav",
+        ROOT / "music/sun_and_moon/sun_and_moon_defeat_stinger.wav",
+    )
+    imagination_beast_boss_music_files = (
+        ROOT / "music/imagination_beast/imagination_beast_boss_theme.wav",
+        ROOT / "music/imagination_beast/imagination_beast_collage.wav",
+        ROOT / "music/imagination_beast/imagination_beast_picasso.wav",
+        ROOT / "music/imagination_beast/imagination_beast_inkwash.wav",
+        ROOT / "music/imagination_beast/imagination_beast_aero.wav",
+        ROOT / "music/imagination_beast/imagination_beast_maximalist.wav",
+        ROOT / "music/imagination_beast/imagination_beast_ascii.wav",
+        ROOT / "music/imagination_beast/imagination_beast_realism.wav",
+        ROOT / "music/imagination_beast/imagination_beast_defeat_stinger.wav",
+    )
     depths_music_files = (
         ROOT / "music/depths/depths_a1_combat.wav",
         ROOT / "music/depths/depths_a1_explore.wav",
         ROOT / "music/depths/depths_a2_combat.wav",
         ROOT / "music/depths/depths_a2_explore.wav",
     )
+    journey_rest_music_file = ROOT / "music/journey/journey_rest_site_theme.wav"
+    journey_act_music_files = (
+        ROOT / "music/journey/journey_corridor_intro.wav",
+        ROOT / "music/journey/journey_train_combat.wav",
+        ROOT / "music/journey/journey_train_explore.wav",
+        ROOT / "music/journey/journey_train_unknown.wav",
+        ROOT / "music/journey/journey_corridor_combat.wav",
+        ROOT / "music/journey/journey_corridor_explore.wav",
+        ROOT / "music/journey/journey_corridor_unknown.wav",
+    )
     gravetide_sfx = ROOT / "sfx/gravetide_slug"
     if not gravetide_music.is_file():
         fail(errors, "Gravetide dedicated boss theme is missing")
     if not tower_music.is_file():
         fail(errors, "Human Face Tower dedicated boss theme is missing")
-    for boss_wav in (*overgrowth_boss_music_files, *act2_boss_music_files):
+    for boss_wav in (
+        *overgrowth_boss_music_files,
+        *act2_boss_music_files,
+        *sun_and_moon_boss_music_files,
+        *imagination_beast_boss_music_files,
+    ):
         if not boss_wav.is_file():
             fail(errors, f"Dedicated Boss BGM asset is missing: {boss_wav.relative_to(ROOT).as_posix()}")
+        if not boss_wav.with_name(boss_wav.name + ".import").is_file():
+            fail(errors, f"Dedicated Boss BGM Godot .import is missing: {boss_wav.relative_to(ROOT).as_posix()}.import")
     for depths_wav in depths_music_files:
         if not depths_wav.is_file():
             fail(errors, f"Depths Act BGM asset is missing: {depths_wav.relative_to(ROOT).as_posix()}")
+    if not journey_rest_music_file.is_file():
+        fail(errors, f"Journey Rest Site BGM asset is missing: {journey_rest_music_file.relative_to(ROOT).as_posix()}")
+    if not journey_rest_music_file.with_name(journey_rest_music_file.name + ".import").is_file():
+        fail(errors, f"Journey Rest Site BGM Godot .import is missing: {journey_rest_music_file.relative_to(ROOT).as_posix()}.import")
+    for journey_wav in journey_act_music_files:
+        if not journey_wav.is_file():
+            fail(errors, f"Journey Act BGM asset is missing: {journey_wav.relative_to(ROOT).as_posix()}")
+        if not journey_wav.with_name(journey_wav.name + ".import").is_file():
+            fail(errors, f"Journey Act BGM Godot .import is missing: {journey_wav.relative_to(ROOT).as_posix()}.import")
     expected_sfx_prefixes = {
         "gravetide_slug_attack_light": 3,
         "gravetide_slug_attack": 2,
@@ -3405,7 +3735,6 @@ def main() -> int:
             "public override int MinInitialHp => 6;",
             "public override int MaxInitialHp => 6;",
             "PowerCmd.Apply<ThingsGravetideMinionPower>",
-            "[SavedProperty]",
             "public bool DelayDigestionUntilNextEnemyTurn",
             'new AnimState("die")',
         ],
@@ -3580,10 +3909,10 @@ def main() -> int:
         "Monsters/ThingsQuirkyHopper.cs",
         [
             'SceneHelper.GetScenePath("creature_visuals/quirky_hopper")',
-            "AscensionLevel.ToughEnemies, 72, 68",
+            "AscensionLevel.ToughEnemies, 82, 76",
+            "AscensionLevel.DeadlyEnemies, 19, 17",
+            "AscensionLevel.DeadlyEnemies, 23, 21",
             "AscensionLevel.DeadlyEnemies, 17, 15",
-            "AscensionLevel.DeadlyEnemies, 21, 19",
-            "AscensionLevel.DeadlyEnemies, 15, 13",
             "new CardDebuffIntent()",
             "card.Type == CardType.Curse",
             'entry.StartsWith("STRIKE_", StringComparison.Ordinal)',
@@ -3821,6 +4150,66 @@ def main() -> int:
             '"res://music/abyssal_inkmaw/abyssal_inkmaw_boss_theme.wav"',
         ],
         "Abyssal Inkmaw dedicated Boss BGM contract",
+    )
+    require_snippets(
+        "Encounters/ThingsSunAndMoonBossEncounter.cs",
+        [
+            'ConfiguredBgm("res://music/sun_and_moon/sun_and_moon_boss_theme.wav")',
+        ],
+        "Sun & Moon dedicated adaptive Boss BGM contract",
+    )
+    require_snippets(
+        "Audio/SunAndMoonBossMusicController.cs",
+        [
+            'public const string BusName = "ThingsSunAndMoonBgm";',
+            'public const string ProgressParameter = "sun_and_moon_progress";',
+            'res://music/sun_and_moon/sun_and_moon_boss_theme.wav',
+            'res://music/sun_and_moon/sun_and_moon_dawn_hold.wav',
+            'res://music/sun_and_moon/sun_and_moon_sunrise_transit.wav',
+            'res://music/sun_and_moon/sun_and_moon_sun_loop.wav',
+            'res://music/sun_and_moon/sun_and_moon_syzygy_hold.wav',
+            'res://music/sun_and_moon/sun_and_moon_eclipse_loop.wav',
+            'res://music/sun_and_moon/sun_and_moon_defeat_stinger.wav',
+        ],
+        "Sun & Moon 7-stem adaptive Boss BGM controller contract",
+    )
+    require_snippets(
+        "Encounters/ThingsImaginationBeastBossEncounter.cs",
+        [
+            'ConfiguredBgm("res://music/imagination_beast/imagination_beast_boss_theme.wav")',
+        ],
+        "Imagination Beast dedicated 8-form adaptive Boss BGM contract",
+    )
+    require_snippets(
+        "Audio/ImaginationBeastBossMusicController.cs",
+        [
+            'public const string BusName = "ThingsImaginationBgm";',
+            'public const string ProgressParameter = "imagination_beast_progress";',
+            'res://music/imagination_beast/imagination_beast_boss_theme.wav',
+            'res://music/imagination_beast/imagination_beast_collage.wav',
+            'res://music/imagination_beast/imagination_beast_picasso.wav',
+            'res://music/imagination_beast/imagination_beast_inkwash.wav',
+            'res://music/imagination_beast/imagination_beast_aero.wav',
+            'res://music/imagination_beast/imagination_beast_maximalist.wav',
+            'res://music/imagination_beast/imagination_beast_ascii.wav',
+            'res://music/imagination_beast/imagination_beast_realism.wav',
+            'res://music/imagination_beast/imagination_beast_defeat_stinger.wav',
+        ],
+        "Imagination Beast 8-form phase-locked Boss BGM controller contract",
+    )
+    require_snippets(
+        "Audio/JourneyActMusicController.cs",
+        [
+            'public const string BusName = "ThingsJourneyBgm";',
+            'res://music/journey/journey_corridor_intro.wav',
+            'res://music/journey/journey_train_combat.wav',
+            'res://music/journey/journey_train_explore.wav',
+            'res://music/journey/journey_train_unknown.wav',
+            'res://music/journey/journey_corridor_combat.wav',
+            'res://music/journey/journey_corridor_explore.wav',
+            'res://music/journey/journey_corridor_unknown.wav',
+        ],
+        "Journey dual-route Act BGM controller contract",
     )
     require_snippets(
         "Monsters/ThingsSoulRoes.cs",

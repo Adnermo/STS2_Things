@@ -30,13 +30,13 @@ public sealed class ThingsCaveMaw : ThingsSpineMonster
     public static int DebrisCount => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, BaseDebrisCount);
     public static int BlockPerCard => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, BaseBlockPerCard);
     public static int StrengthPerMeal => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 4, BaseStrengthPerMeal);
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 81, 64);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 87, 70);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 82, 74);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 88, 80);
     public override float HpBarSizeReduction => 60f;
-    private int InitialPlating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 8);
-    private int DevourDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 9);
-    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 20, 15);
-    private int PressDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 7);
+    private int InitialPlating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 10, 8);
+    private int DevourDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 14);
+    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 25, 22);
+    private int PressDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 10);
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Magic;
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_devour";
@@ -50,7 +50,15 @@ public sealed class ThingsCaveMaw : ThingsSpineMonster
     public override async Task BeforeCombatStart()
     {
         var context = new ThrowingPlayerChoiceContext();
-        await PowerCmd.Apply<PlatingPower>(context, Creature, InitialPlating, Creature, null);
+        bool isFreshInMultiplayer = Creature.GetPower<PlatingPower>() == null && CombatState is { Players.Count: > 1 };
+        int desiredPlating = isFreshInMultiplayer && CombatState != null
+            ? Math.Max(InitialPlating, (int)Math.Floor(ModelDb.Power<RegenPower>()
+                .GetScaledAmountForMultiplayer(CombatState, Creature, InitialPlating, Creature, null)))
+            : InitialPlating;
+        int beforePlating = Creature.GetPowerAmount<PlatingPower>();
+        PlatingPower? appliedPlating = await PowerCmd.Apply<PlatingPower>(context, Creature, InitialPlating, Creature, null);
+        if (isFreshInMultiplayer && appliedPlating != null && appliedPlating.Amount != beforePlating + desiredPlating)
+            appliedPlating.SetAmount(beforePlating + desiredPlating, silent: true);
         await PowerCmd.Apply<ThingsCaveMawAppetitePower>(context, Creature, 1, Creature, null);
     }
 

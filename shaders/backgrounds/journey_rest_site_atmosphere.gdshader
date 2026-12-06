@@ -25,7 +25,7 @@ float star_point(vec2 uv, vec2 pos, float t, float phase, float size_px) {
 // Distant painterly twilight seabird silhouette gliding serenely across the upper-left dusk horizon (exact 4.0s loop)
 float distant_seabird(vec2 uv, float t, float x_start, float x_end, float y_base, float span_px, float wing_h_px, float phase) {
 	float u_t = fract(t * 0.25 + phase);
-	float fade = smoothstep(0.0, 0.20, u_t) * smoothstep(1.0, 0.80, u_t);
+	float fade = smoothstep(0.0, 0.20, u_t) * (1.0 - smoothstep(0.80, 1.0, u_t));
 	if (fade <= 0.002) {
 		return 0.0;
 	}
@@ -40,7 +40,7 @@ float distant_seabird(vec2 uv, float t, float x_start, float x_end, float y_base
 	// Curved coastal gull wing arch flexing gently with each lazy wingbeat
 	float wing_y = (-sin(ax * 3.14159265) * (0.35 + 0.65 * flap) + ax * ax * 0.32) * wing_h_px;
 	float thick = mix(1.35, 0.32, ax);
-	float shape = smoothstep(thick + 0.95, thick * 0.22, abs(d.y - wing_y)) * smoothstep(1.04, 0.82, ax);
+	float shape = (1.0 - smoothstep(thick * 0.22, thick + 0.95, abs(d.y - wing_y))) * (1.0 - smoothstep(0.82, 1.04, ax));
 	return shape * fade;
 }
 
@@ -52,14 +52,14 @@ void fragment() {
 	float accum_a = 0.0;
 
 	// ---- 1) Slow drifting upper twilight cloud wisps (strictly above sea horizon UV.y < 0.245 & left of canopy roof) ----
-	float sky_mask = smoothstep(0.255, 0.165, uv.y) * smoothstep(0.01, 0.07, uv.y) * smoothstep(0.65, 0.48, uv.x);
+	float sky_mask = (1.0 - smoothstep(0.165, 0.255, uv.y)) * smoothstep(0.01, 0.07, uv.y) * (1.0 - smoothstep(0.48, 0.65, uv.x));
 	if (sky_mask > 0.002) {
 		float c1 = sin(uv.x * 18.0 - t * OMEGA + uv.y * 14.0);
 		float c2 = sin(uv.x * 31.0 - t * OMEGA * 2.0 - uv.y * 22.0 + 1.4);
 		float c3 = cos(uv.x * 11.0 - t * OMEGA + uv.y * 36.0 + 2.8);
 		float cloud_wisp = smoothstep(0.28, 0.86, 0.5 + 0.5 * (c1 * 0.46 + c2 * 0.26 + c3 * 0.28));
 		// Warm muted dusk peach-rose near horizon transitioning to soft cool indigo-lavender higher up
-		float near_horizon = smoothstep(0.11, 0.23, uv.y) * smoothstep(0.46, 0.10, uv.x);
+		float near_horizon = smoothstep(0.11, 0.23, uv.y) * (1.0 - smoothstep(0.10, 0.46, uv.x));
 		vec3 wisp_lit = mix(vec3(0.30, 0.36, 0.54), vec3(0.76, 0.52, 0.48), near_horizon * 0.72);
 		vec3 wisp_moon = vec3(0.24, 0.34, 0.52);
 		vec3 wisp_col = mix(wisp_lit, wisp_moon, lights_out);
@@ -101,8 +101,8 @@ void fragment() {
 	// ---- 4) Rolling coastal sea-mist ribbons drifting gently across the distant horizon, seawall, & vanishing tracks ----
 	// Focused cleanly around the far railway vanishing corridor & coastal cliffs (UV.y = 0.22..0.58), fading smoothly out
 	// before foreground beach/platform so characters remain razor-sharp!
-	float mist_y = smoothstep(0.19, 0.30, uv.y) * smoothstep(0.60, 0.34, uv.y);
-	float mist_x = smoothstep(0.12, 0.34, uv.x) * smoothstep(0.76, 0.56, uv.x);
+	float mist_y = smoothstep(0.19, 0.30, uv.y) * (1.0 - smoothstep(0.34, 0.60, uv.y));
+	float mist_x = smoothstep(0.12, 0.34, uv.x) * (1.0 - smoothstep(0.56, 0.76, uv.x));
 	float mist_env = mist_y * mist_x;
 	if (mist_env > 0.002) {
 		float m1 = sin(uv.x * 16.0 - t * OMEGA + sin(uv.y * 20.0) * 1.1);

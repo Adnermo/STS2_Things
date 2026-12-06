@@ -68,7 +68,7 @@ void fragment() {
 	// Subtle hypnotic swirling shimmer along the painted seafoam-cyan vortex strokes in portrait
 	if (portrait_mask > 0.001) {
 		vec2 vp = uv - vec2(0.50, 0.34);
-		float ang = atan(vp.y, vp.x);
+		float ang = (dot(vp, vp) > 1e-8) ? atan(vp.y, vp.x) : 0.0;
 		float rad = length(vp);
 		float vortex_wave = 0.5 + 0.5 * sin(ang * 3.0 - rad * 26.0 + t * 2.4);
 		float cyan_ink = clamp((tex.g + tex.b) * 0.5 - tex.r, 0.0, 1.0);
@@ -87,8 +87,9 @@ void fragment() {
 	}
 
 	// Wet glossy highlight gliding gently down the pitch-black squid-ink drips & blotches
-	float dark_ink = smoothstep(0.14, 0.04, base_luma);
-	float wet_band = exp(-pow(fract(uv.y * 1.45 - t * 0.24 + uv.x * 0.3) - 0.5, 2.0) / 0.012);
+	float dark_ink = 1.0 - smoothstep(0.04, 0.14, base_luma);
+	float wet_d = fract(uv.y * 1.45 - t * 0.24 + uv.x * 0.3) - 0.5;
+	float wet_band = exp(-(wet_d * wet_d) / 0.012);
 	col += vec3(0.11, 0.24, 0.30) * dark_ink * wet_band * 0.55;
 
 	float alpha = tex.a;
@@ -98,7 +99,8 @@ void fragment() {
 		float drip_wave = uv.y - 0.08 * fbm(vec2(uv.x * 8.0 + card_seed * 5.0, 1.3));
 		float front = mix(-0.18, 1.22, drench_progress);
 		float drenched = 1.0 - smoothstep(front - 0.07, front + 0.04, drip_wave);
-		float crest = exp(-pow((drip_wave - front) / 0.045, 2.0));
+		float crest_d = (drip_wave - front) / 0.045;
+		float crest = exp(-(crest_d * crest_d));
 		col = mix(col, vec3(0.32, 0.74, 0.80), crest * 0.50);
 		alpha *= clamp(drenched + crest * 0.45, 0.0, 1.0);
 	}
@@ -108,7 +110,8 @@ void fragment() {
 		float diag = (uv.x * 0.66 + uv.y * 0.74) + 0.055 * sin(uv.x * 16.0 - uv.y * 11.0 + TIME * 4.5);
 		float front = mix(-0.20, 1.58, wash_progress);
 		float remain = smoothstep(front - 0.075, front + 0.05, diag);
-		float foam = exp(-pow((diag - front) / 0.055, 2.0));
+		float foam_d = (diag - front) / 0.055;
+		float foam = exp(-(foam_d * foam_d));
 		float sparkle = smoothstep(0.68, 0.92, vnoise(uv * 28.0 + vec2(TIME * 3.0, -TIME * 2.0)));
 		col = mix(col, vec3(0.66, 0.96, 0.94), clamp(foam * 0.95 + foam * sparkle * 0.35, 0.0, 1.0));
 		alpha *= clamp(remain + foam * 0.85, 0.0, 1.0);

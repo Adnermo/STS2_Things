@@ -2,7 +2,9 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using Godot;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -23,7 +25,16 @@ namespace STS2_Things.Core.Models;
 /// </summary>
 public abstract class ThingsMonsterModel : MonsterModel
 {
+    private static readonly AccessTools.FieldRef<MonsterModel, Creature?>? MonsterCreatureFieldRef =
+        AccessTools.Field(typeof(MonsterModel), "_creature") != null
+            ? AccessTools.FieldRefAccess<MonsterModel, Creature?>("_creature")
+            : null;
+
     private string? _cachedAssetSlug;
+
+    internal Creature? TryGetCreature() => IsMutable && MonsterCreatureFieldRef != null ? MonsterCreatureFieldRef(this) : null;
+
+    internal ICombatState? TryGetCombatState() => TryGetCreature()?.CombatState;
 
     protected virtual string AssetSlug
     {
@@ -167,32 +178,16 @@ public abstract class ThingsMonsterModel : MonsterModel
 
     /// <summary>
     /// Safely removes debuffs from <paramref name="target"/>, refunding paired negative
-    /// <see cref="TemporaryStrengthPower"/> first, matching <see cref="PowerModel.TypeForCurrentAmount"/>,
+    /// temporary stat powers (<see cref="TemporaryStrengthPower"/>, <see cref="TemporaryDexterityPower"/>,
+    /// <see cref="TemporaryFocusPower"/>) first, matching <see cref="PowerModel.TypeForCurrentAmount"/>,
     /// and zeroing <see cref="DoomPower"/> stacks before removal so queued turn listeners cannot
     /// treat a removed Doom instance as active.
     /// </summary>
     public static async Task ClearDebuffsSafelyAsync(Creature target)
     {
-        foreach (TemporaryStrengthPower temporary in target.Powers
-                     .OfType<TemporaryStrengthPower>()
-                     .Where(p => p.TypeForCurrentAmount == PowerType.Debuff)
-                     .ToList())
-        {
-            int refund = temporary.Amount;
-            temporary.SetAmount(0, silent: true);
-            if (target.Powers.Contains(temporary))
-                await PowerCmd.Remove(temporary);
-            if (refund != 0)
-            {
-                await PowerCmd.Apply<StrengthPower>(
-                    new ThrowingPlayerChoiceContext(),
-                    target,
-                    refund,
-                    target,
-                    null,
-                    silent: true);
-            }
-        }
+        await RefundTemporaryStatDebuffsAsync<TemporaryStrengthPower, StrengthPower>(target);
+        await RefundTemporaryStatDebuffsAsync<TemporaryDexterityPower, DexterityPower>(target);
+        await RefundTemporaryStatDebuffsAsync<TemporaryFocusPower, FocusPower>(target);
 
         foreach (PowerModel debuff in target.Powers
                      .Where(p => p.TypeForCurrentAmount == PowerType.Debuff)
@@ -203,6 +198,32 @@ public abstract class ThingsMonsterModel : MonsterModel
             if (debuff is DoomPower)
                 debuff.SetAmount(0, silent: true);
             await PowerCmd.Remove(debuff);
+        }
+    }
+
+    private static async Task RefundTemporaryStatDebuffsAsync<TTempPower, TStatPower>(Creature target)
+        where TTempPower : PowerModel, ITemporaryPower
+        where TStatPower : PowerModel
+    {
+        foreach (TTempPower temporary in target.Powers
+                     .OfType<TTempPower>()
+                     .Where(static p => p.TypeForCurrentAmount == PowerType.Debuff)
+                     .ToList())
+        {
+            int refund = temporary.Amount;
+            temporary.SetAmount(0, silent: true);
+            if (target.Powers.Contains(temporary))
+                await PowerCmd.Remove(temporary);
+            if (refund != 0)
+            {
+                await PowerCmd.Apply<TStatPower>(
+                    new ThrowingPlayerChoiceContext(),
+                    target,
+                    refund,
+                    target,
+                    null,
+                    silent: true);
+            }
         }
     }
 }

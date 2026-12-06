@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
+using STS2_Things.Powers;
 
 namespace STS2_Things.Afflictions;
 
@@ -19,7 +20,11 @@ public sealed class ThingsMelting : AfflictionModel
     public override bool CanAfflictUnplayableCards => true;
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        [HoverTipFactory.FromKeyword(CardKeyword.Exhaust)];
+    [
+        HoverTipFactory.FromKeyword(CardKeyword.Exhaust),
+        HoverTipFactory.FromPower<ThingsSyzygyCoronaPower>(),
+        HoverTipFactory.Static(StaticHoverTip.Block),
+    ];
 
     public override bool CanAfflictCardType(CardType type) => true;
 

@@ -21,8 +21,8 @@ void fragment() {
 	float plume_cx = 0.41 + rise * 0.18 + sin(rise * 6.2 - t * OMEGA * 2.0) * 0.032 * rise;
 	float half_w = mix(0.24, 0.36, rise);
 
-	float horiz = smoothstep(1.0, 0.06, abs(UV.x - plume_cx) / half_w);
-	float vert = smoothstep(0.04, 0.22, rise) * smoothstep(0.96, 0.26, rise);
+	float horiz = 1.0 - smoothstep(0.06, 1.0, abs(UV.x - plume_cx) / half_w);
+	float vert = smoothstep(0.04, 0.22, rise) * (1.0 - smoothstep(0.26, 0.96, rise));
 	float mask = horiz * horiz * vert;
 
 	if (mask <= 0.002) {
@@ -43,7 +43,7 @@ void fragment() {
 	vec3 refracted = texture(screen_texture, sample_uv).rgb;
 
 	// Whisper-subtle warm refractive shimmer directly above the hottest flame tip
-	float warm_air = smoothstep(0.56, 0.14, rise) * mask * (0.45 + 0.55 * w1);
+	float warm_air = (1.0 - smoothstep(0.14, 0.56, rise)) * mask * (0.45 + 0.55 * w1);
 	refracted += vec3(1.0, 0.72, 0.36) * warm_air * 0.024 * heat_strength;
 
 	COLOR = vec4(refracted, smoothstep(0.002, 0.07, mask));

@@ -20,7 +20,7 @@ public enum SunAndMoonBannerMode
 
 /// <summary>
 /// Museum-archive exhibition nameplate reveal matching the Sun &amp; Moon serial aesthetic
-/// (<c>杰作 #A0003 月</c>, <c>杰作 #A0002 日</c>, <c>未竟之作 #A???? 曀</c>).
+/// (<c>杰作 #A0003 月</c>, <c>杰作 #A0002 日</c>, <c>未竟之作 #A???? 明</c>).
 /// Strictly non-blocking (<see cref="Control.MouseFilterEnum.Ignore"/>), rendered via crisp
 /// <c>_Draw()</c> geometry and lightweight <see cref="Label"/> nodes with zero custom shaders
 /// and full deterministic progress stepping for offscreen preview capture.
@@ -170,7 +170,7 @@ public partial class NSunAndMoonArchiveBanner : Control
     /// <summary>Displays the Phase 2 Sun archive banner (<c>#A0002 · 杰作 · 日</c>).</summary>
     public static void ShowSunReveal() => ShowLive(SunAndMoonBannerMode.Sun);
 
-    /// <summary>Displays the Phase 3 Eclipse serial-fusion archive banner (<c>#A???? · 未竟之作 · 曀</c>).</summary>
+    /// <summary>Displays the Phase 3 Eclipse serial-fusion archive banner (<c>#A???? · 未竟之作 · 明</c>).</summary>
     public static void ShowEclipseFusionReveal() => ShowLive(SunAndMoonBannerMode.EclipseFusion);
 
     /// <summary>
@@ -389,8 +389,8 @@ public partial class NSunAndMoonArchiveBanner : Control
                     _honorLocTable);
                 _titleText = ResolveLocOrFallback(
                     "THINGS_ECLIPSE_CELESTIAL.bannerTitle",
-                    "未竟之作 · 曀",
-                    "Unfinished · Eclipse",
+                    "未竟之作 · 明",
+                    "Unfinished · Solunar",
                     _useZhs,
                     _honorLocTable);
                 break;
@@ -723,7 +723,7 @@ public partial class NSunAndMoonArchiveBanner : Control
         }
         else if (p < EclipseHoldEnd)
         {
-            // Phase C [0.44..0.82]: Locked cleanly into #A???? above 未竟之作 · 曀 with glowing embers.
+            // Phase C [0.44..0.82]: Locked cleanly into #A???? above 未竟之作 · 明 with glowing embers.
             float t = (p - EclipseGlitchEnd) / (EclipseHoldEnd - EclipseGlitchEnd);
             float settleFlash = MathF.Exp(-t * 14f) * 0.42f;
 

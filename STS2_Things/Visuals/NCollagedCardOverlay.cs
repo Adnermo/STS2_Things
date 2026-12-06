@@ -67,6 +67,7 @@ public partial class NCollagedCardOverlay : Control
     private string _cachedCostText = string.Empty;
     private Font? _cachedDescFont;
     private Font? _cachedCostFont;
+    private NCard? _boundCard;
     private CanvasItem? _boundDescLabel;
 
     public override void _Ready()
@@ -111,17 +112,76 @@ public partial class NCollagedCardOverlay : Control
         ApplyStopMotionPose(0f, slapElapsed: 0f);
     }
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        if (Visible && _boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
+        {
+            _boundDescLabel.Modulate = new Color(1f, 1f, 1f, 0f);
+        }
+    }
+
     public override void _ExitTree()
     {
-        if (_boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
+        NCollagedCardOverlay overlay = this;
+        NCard? cardNode = _boundCard;
+        CanvasItem? boundDescLabel = _boundDescLabel;
+        if (boundDescLabel == null)
+            return;
+
+        Callable.From(() =>
         {
-            _boundDescLabel.Modulate = Colors.White;
+            if (GodotObject.IsInstanceValid(overlay) && overlay.IsInsideTree())
+                return;
+
+            if (GodotObject.IsInstanceValid(boundDescLabel) &&
+                !HasOtherOverlayHidingDescription(cardNode, overlay))
+            {
+                boundDescLabel.Modulate = Colors.White;
+            }
+
+            if (GodotObject.IsInstanceValid(overlay))
+            {
+                if (ReferenceEquals(overlay._boundDescLabel, boundDescLabel))
+                    overlay._boundDescLabel = null;
+                if (ReferenceEquals(overlay._boundCard, cardNode))
+                    overlay._boundCard = null;
+            }
+        }).CallDeferred();
+    }
+
+    internal static bool HasOtherOverlayHidingDescription(NCard? cardNode, Node excludingOverlay)
+    {
+        if (cardNode == null || !GodotObject.IsInstanceValid(cardNode) || !cardNode.IsInsideTree())
+            return false;
+
+        Node? overlayContainer = cardNode.OverlayContainer;
+        if (overlayContainer == null || !GodotObject.IsInstanceValid(overlayContainer))
+            return false;
+
+        int childCount = overlayContainer.GetChildCount();
+        for (int i = 0; i < childCount; i++)
+        {
+            Node child = overlayContainer.GetChild(i);
+            if (ReferenceEquals(child, excludingOverlay) || !GodotObject.IsInstanceValid(child) || !child.IsInsideTree())
+                continue;
+
+            if ((child is NCollagedCardOverlay collaged && collaged.Visible) ||
+                (child is NBlankSpaceCardOverlay blank && blank.Visible) ||
+                (child is NDeconstructedCardOverlay deconstructed && deconstructed.IsHidingDescription))
+            {
+                return true;
+            }
         }
-        _boundDescLabel = null;
+
+        return false;
     }
 
     public override void _Process(double delta)
     {
+        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+            return;
+
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
         {
@@ -157,6 +217,7 @@ public partial class NCollagedCardOverlay : Control
         _visualVariant = collaged.VisualVariant & 1;
         _descBaseTiltRad = Mathf.DegToRad(collaged.DescTiltDeg);
         _costBaseTiltRad = Mathf.DegToRad(collaged.CostTiltDeg);
+        _boundCard = cardNode;
         _boundDescLabel = nativeDescLabel;
 
         if (_descPaperBg != null && GodotObject.IsInstanceValid(_descPaperBg))

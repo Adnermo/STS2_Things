@@ -27,11 +27,11 @@ uniform float ruined_vista : hint_range(0.0, 1.0) = 0.0;
 uniform float sunbeam_intensity : hint_range(0.0, 1.8) = 1.30;
 uniform float snow_glint_intensity : hint_range(0.0, 1.5) = 1.0;
 
-uniform sampler2D epic_vista_tex : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D far_forest_tex : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D mid_forest_tex : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D stone_arch_tex : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D near_forest_tex : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D epic_vista_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform sampler2D far_forest_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform sampler2D mid_forest_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform sampler2D stone_arch_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform sampler2D near_forest_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
@@ -177,7 +177,8 @@ vec3 render_spire_twilight_sky(vec2 uv, float travel, float t) {
 	if (h_norm < 0.58) {
 		float aur_x = uv.x * 3.1 + travel * 0.041;
 		float wave_y = 0.135 + 0.048 * sin(aur_x * 2.1 + t * 0.14) + 0.030 * cos(aur_x * 4.3 - t * 0.10);
-		float ribbon = exp(-pow((uv.y - wave_y) / 0.058, 2.0)) * smoothstep(0.02, 0.18, h_norm);
+		float ribbon_d = (uv.y - wave_y) / 0.058;
+		float ribbon = exp(-(ribbon_d * ribbon_d)) * smoothstep(0.02, 0.18, h_norm);
 		float shimmer = fbm3(vec2(aur_x * 2.2, uv.y * 6.0 - t * 0.08));
 		vec3 aur_col = mix(vec3(0.56, 0.32, 0.78), vec3(0.32, 0.78, 0.76), smoothstep(0.32, 0.72, shimmer) * (0.38 + 0.30 * sky_mood));
 		col += aur_col * ribbon * smoothstep(0.30, 0.76, shimmer) * mix(0.20, 0.38, sky_mood);
@@ -190,7 +191,7 @@ vec3 render_spire_twilight_sky(vec2 uv, float travel, float t) {
 	col += vec3(1.00, 0.68, 0.34) * sky_sh * exp(-sdist * 4.2) * 0.52;
 	col += vec3(0.98, 0.50, 0.42) * sky_sh * exp(-sdist * 1.45) * 0.28;
 
-	float sdisc = smoothstep(0.048, 0.018, sdist);
+	float sdisc = (1.0 - smoothstep(0.018, 0.048, sdist));
 	col = mix(col, vec3(1.00, 0.93, 0.72), sdisc * 0.94);
 
 	// High rose-gold wispy twilight cirrus streamers
@@ -229,7 +230,7 @@ vec3 composite_twilight_trackside(vec3 bg_col, vec2 uv, float travel) {
 	if (viaduct_strength > 0.01 && uv.y > viaduct_y - 0.032) {
 		float vx = uv.x + travel * 1.05;
 		float pillar_phase = fract(vx / 0.145);
-		float is_pillar = smoothstep(0.11, 0.07, abs(pillar_phase - 0.5));
+		float is_pillar = (1.0 - smoothstep(0.07, 0.11, abs(pillar_phase - 0.5)));
 		float snow_bump = value_noise(vec2(vx * 22.0, 3.4)) * 0.004;
 		float coping_top = viaduct_y - is_pillar * 0.010 - snow_bump;
 		float rail_mask = smoothstep(coping_top - 0.003, coping_top + 0.002, uv.y);
@@ -263,28 +264,28 @@ vec3 composite_twilight_trackside(vec3 bg_col, vec2 uv, float travel) {
 		float wire_sag = 4.0 * wire_span * (1.0 - wire_span);
 		float wire1_y = 0.095 + wire_sag * 0.042;
 		float wire2_y = 0.132 + wire_sag * 0.048;
-		float w1 = smoothstep(0.0018, 0.0005, abs(uv.y - wire1_y));
-		float w2 = smoothstep(0.0016, 0.0005, abs(uv.y - wire2_y));
+		float w1 = (1.0 - smoothstep(0.0005, 0.0018, abs(uv.y - wire1_y)));
+		float w2 = (1.0 - smoothstep(0.0005, 0.0016, abs(uv.y - wire2_y)));
 		float wire_alpha = max(w1, w2 * 0.78) * pole_opacity * 0.50;
 		vec3 wire_col = vec3(0.22, 0.16, 0.28);
 		col = mix(col, wire_col, wire_alpha);
 
 		float pole_half_w = mix(0.0036, 0.0056, smoothstep(0.0, 0.48, uv.y));
-		float mast = smoothstep(pole_half_w + 0.0009, pole_half_w - 0.0005, dist_pole);
+		float mast = (1.0 - smoothstep(pole_half_w - 0.0005, pole_half_w + 0.0009, dist_pole));
 
-		float arm1 = smoothstep(0.021, 0.0185, dist_pole) * smoothstep(0.0038, 0.0018, abs(uv.y - 0.095));
-		float arm2 = smoothstep(0.017, 0.0145, dist_pole) * smoothstep(0.0035, 0.0016, abs(uv.y - 0.132));
+		float arm1 = (1.0 - smoothstep(0.0185, 0.021, dist_pole)) * (1.0 - smoothstep(0.0018, 0.0038, abs(uv.y - 0.095)));
+		float arm2 = (1.0 - smoothstep(0.0145, 0.017, dist_pole)) * (1.0 - smoothstep(0.0016, 0.0035, abs(uv.y - 0.132)));
 		float brace_y = 0.095 + dist_pole * 1.15;
-		float brace = smoothstep(0.013, 0.011, dist_pole) * smoothstep(0.0022, 0.0009, abs(uv.y - brace_y));
+		float brace = (1.0 - smoothstep(0.011, 0.013, dist_pole)) * (1.0 - smoothstep(0.0009, 0.0022, abs(uv.y - brace_y)));
 
-		float snow_arm1 = smoothstep(0.020, 0.017, dist_pole) * smoothstep(0.0028, 0.0009, abs(uv.y - 0.0915));
-		float snow_arm2 = smoothstep(0.016, 0.013, dist_pole) * smoothstep(0.0025, 0.0008, abs(uv.y - 0.1288));
+		float snow_arm1 = (1.0 - smoothstep(0.017, 0.020, dist_pole)) * (1.0 - smoothstep(0.0009, 0.0028, abs(uv.y - 0.0915)));
+		float snow_arm2 = (1.0 - smoothstep(0.013, 0.016, dist_pole)) * (1.0 - smoothstep(0.0008, 0.0025, abs(uv.y - 0.1288)));
 		float snow_cap_mask = max(snow_arm1, snow_arm2);
 
 		float pole_mask = clamp(max(max(mast, arm1), max(arm2, brace * 0.85)), 0.0, 1.0);
 		if (pole_mask > 0.002 || snow_cap_mask > 0.002) {
 			float signed_d = (cell - 0.5) * pole_spacing;
-			float sun_rim = smoothstep(0.0008, -pole_half_w, signed_d) * 0.62;
+			float sun_rim = (1.0 - smoothstep(-pole_half_w, 0.0008, signed_d)) * 0.62;
 			vec3 pole_base = vec3(0.14, 0.10, 0.19);
 			vec3 pole_lit  = vec3(0.68, 0.46, 0.34);
 			vec3 pole_col  = mix(pole_base, pole_lit, sun_rim);

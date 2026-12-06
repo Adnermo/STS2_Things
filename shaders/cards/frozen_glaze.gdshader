@@ -106,12 +106,12 @@ void fragment() {
     float diag = uv.x * 1.10 + uv.y * 0.72;
     float sweep = fract(t * 0.16) * 2.5 - 0.42;
     // Crisp graphic hard-soft ribbon instead of blurry photoreal lens flare
-    float sheen_main = smoothstep(0.055, 0.012, abs(diag - sweep));
-    float sheen_sub  = smoothstep(0.026, 0.008, abs(diag - (sweep - 0.095))) * 0.65;
+    float sheen_main = (1.0 - smoothstep(0.012, 0.055, abs(diag - sweep)));
+    float sheen_sub  = (1.0 - smoothstep(0.008, 0.026, abs(diag - (sweep - 0.095)))) * 0.65;
 
     // Subtle graphic static diagonal translucent ice facet across card
-    float static_facet = smoothstep(0.14, 0.04, abs(uv.x * 0.82 - uv.y * 0.64 + 0.18)) * 0.15
-                       + smoothstep(0.045, 0.015, abs(uv.x * 0.82 - uv.y * 0.64 - 0.18)) * 0.14;
+    float static_facet = (1.0 - smoothstep(0.04, 0.14, abs(uv.x * 0.82 - uv.y * 0.64 + 0.18))) * 0.15
+                       + (1.0 - smoothstep(0.015, 0.045, abs(uv.x * 0.82 - uv.y * 0.64 - 0.18))) * 0.14;
 
     // 4. BOLD, CLEAN STYLIZED ANGULAR ICE FRACTURE PANES (`crack_stage: 0 -> 1`)
     //    Straight-edged polygonal ice shards (minimal warp => clean Mega Crit angular look, NOT chaotic photo spiderweb!)

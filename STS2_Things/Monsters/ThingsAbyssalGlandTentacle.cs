@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -95,6 +96,9 @@ public sealed class ThingsAbyssalGlandTentacle : ThingsAbyssalSmallTentacleBase
             .FromMonster(this)
             .WithHitFx("vfx/vfx_attack_blunt")
             .Execute(null);
+
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+            return;
 
         if (FindBoss() is { } boss && boss.Creature.IsAlive)
         {

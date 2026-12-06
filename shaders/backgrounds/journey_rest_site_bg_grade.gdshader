@@ -17,7 +17,7 @@ const float OMEGA = 1.5707963268; // TAU / 4.0s -> exact seamless 4-second loop
 
 float soft_ellipse(vec2 uv, vec2 center, vec2 radii) {
 	vec2 d = (uv - center) / radii;
-	return smoothstep(1.0, 0.32, dot(d, d));
+	return 1.0 - smoothstep(0.32, 1.0, dot(d, d));
 }
 
 void fragment() {
@@ -33,19 +33,19 @@ void fragment() {
 		vec3 probe = texture(TEXTURE, uv).rgb;
 		float probe_luma = dot(probe, vec3(0.299, 0.587, 0.114));
 		// Restrict strictly to dark foliage silhouettes (never move lit stone plinths or railings!)
-		float is_foliage = smoothstep(0.18, 0.09, probe_luma);
+		float is_foliage = 1.0 - smoothstep(0.09, 0.18, probe_luma);
 		float rustle = (sin(t * OMEGA * 2.0 + uv.y * 44.0 + uv.x * 24.0) * 0.65
 			+ sin(t * OMEGA * 3.0 - uv.y * 68.0) * 0.35) * 0.00125;
 		uv.x += rustle * grass_zone * is_foliage;
 	}
 
 	// 1b) Ultra-subtle coastal wind catenary sway strictly on the overhead dark telegraph wires between poles
-	float wire_span1 = smoothstep(0.558, 0.585, uv.x) * smoothstep(0.662, 0.620, uv.x)
-		* smoothstep(0.015, 0.055, uv.y) * smoothstep(0.205, 0.145, uv.y);
+	float wire_span1 = smoothstep(0.558, 0.585, uv.x) * (1.0 - smoothstep(0.620, 0.662, uv.x))
+		* smoothstep(0.015, 0.055, uv.y) * (1.0 - smoothstep(0.145, 0.205, uv.y));
 	if (wire_span1 > 0.01) {
 		vec3 wprobe = texture(TEXTURE, uv).rgb;
 		float wluma = dot(wprobe, vec3(0.299, 0.587, 0.114));
-		float is_wire = smoothstep(0.20, 0.11, wluma);
+		float is_wire = 1.0 - smoothstep(0.11, 0.20, wluma);
 		float cat_sway = (sin(t * OMEGA + uv.x * 22.0) * 0.72 + sin(t * OMEGA * 2.0) * 0.28) * 0.00115;
 		uv.y += cat_sway * wire_span1 * is_wire;
 	}

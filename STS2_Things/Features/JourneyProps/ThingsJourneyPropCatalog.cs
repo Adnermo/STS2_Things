@@ -167,8 +167,8 @@ public static class ThingsJourneyPropCatalog
     public const int ParallelCarMinHp = 40;
     public const int ParallelCarMaxHp = 50;
     public const int ParallelCarMgDamage = 2;
-    public const int ParallelCarMgBaseHits = 3;
-    public const int ParallelCarMgAscensionHits = 4;
+    public const int ParallelCarMgBaseHits = 2;
+    public const int ParallelCarMgAscensionHits = 3;
 
     public const int FunctionalGoldMin = 12;
     public const int FunctionalGoldMax = 20;
@@ -979,7 +979,7 @@ public static class ThingsJourneyPropCatalog
     // =========================================================================
     // PARALLEL FOREST TRAIN ARMED CARRIAGES (6-CAR ARTICULATED CONSIST)
     // Exclusive destructible building entities for JourneyPropSceneKind.TrainParallelForest.
-    // Mounted with rooftop automatic machine-gun turrets firing 2x3 (2x4 on DeadlyEnemies) each turn;
+    // Mounted with rooftop automatic machine-gun turrets firing 2x2 (2x3 on DeadlyEnemies) each turn;
     // when destroyed, the currently aligned carriage transforms into a charred smoking wreck and drops
     // a Gold Pouch, then after 1-2 turns the consist shifts smoothly to an undamaged armed carriage.
     // =========================================================================

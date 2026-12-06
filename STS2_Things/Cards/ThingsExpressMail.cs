@@ -125,8 +125,8 @@ public sealed class ThingsExpressMail : ThingsCardModel
         if (candidates.Count == 0)
             return false;
 
-        Rng rng = new(Owner, Id, (ulong)(runState.CurrentActIndex + 101));
-        MapPoint chosen = candidates[rng.NextInt(candidates.Count)];
+        MapPoint chosen = FindExistingSharedMark(runState, runState.CurrentActIndex, candidates)
+            ?? candidates[CreateSharedActRng(runState, runState.CurrentActIndex).NextInt(candidates.Count)];
 
         MailActIndex = runState.CurrentActIndex;
         MailCol = chosen.coord.col;
@@ -137,6 +137,33 @@ public sealed class ThingsExpressMail : ThingsCardModel
             chosen.AddQuest(this);
 
         return true;
+    }
+
+    private Rng CreateSharedActRng(IRunState runState, int actIndex) =>
+        new(runState.Rng.Seed, $"{Id.Entry}:act{actIndex}");
+
+    private MapPoint? FindExistingSharedMark(IRunState runState, int actIndex, List<MapPoint> validCandidates)
+    {
+        foreach (Player player in runState.Players)
+        {
+            foreach (CardModel card in player.Deck.Cards)
+            {
+                if (card is not ThingsExpressMail other || ReferenceEquals(other, this) ||
+                    other.DeliveredAtMarkedMerchant || other.PostagePaid)
+                {
+                    continue;
+                }
+                if (!other.HasMarkedCoord || other.MailActIndex != actIndex)
+                    continue;
+
+                MapPoint? match = validCandidates.FirstOrDefault(
+                    p => p.coord.col == other.MailCol && p.coord.row == other.MailRow);
+                if (match != null)
+                    return match;
+            }
+        }
+
+        return null;
     }
 
     private bool IsAtMarkedCoord(IRunState runState) =>
@@ -187,8 +214,8 @@ public sealed class ThingsExpressMail : ThingsCardModel
             return;
         }
 
-        Rng rng = new(Owner, Id, (ulong)(actIndex + 101));
-        MapPoint chosen = shops[rng.NextInt(shops.Count)];
+        MapPoint chosen = FindExistingSharedMark(Owner.RunState, actIndex, shops)
+            ?? shops[CreateSharedActRng(Owner.RunState, actIndex).NextInt(shops.Count)];
 
         MailActIndex = actIndex;
         MailCol = chosen.coord.col;

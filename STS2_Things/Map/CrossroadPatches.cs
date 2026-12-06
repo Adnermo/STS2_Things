@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Runs.History;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Managers;
 using MegaCrit.Sts2.Core.Saves.Runs;
+using STS2_Things.Config;
 using STS2_Things.Modifiers;
 using STS2_Things.Platform;
 
@@ -32,6 +33,8 @@ internal static class CrossroadRunPatch
     private static void Postfix(RunState __result, ThingsCrossroads? __state)
     {
         if (Sts2VersionSeam.IsBlitz(__result))
+            return;
+        if (__state is null && !ThingsModConfig.CrossroadsEnabled)
             return;
 
         Crossroads.Attach(__result, __state ?? (ThingsCrossroads)ModelDb.Modifier<ThingsCrossroads>().ToMutable());

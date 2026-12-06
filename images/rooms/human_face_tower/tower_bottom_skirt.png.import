@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dkh7pfffn2hv3"
-path.bptc="res://.godot/imported/tower_bottom_skirt.png-73bd57aa40550c29219ac1ca50bc6900.bptc.ctex"
+path="res://.godot/imported/tower_bottom_skirt.png-73bd57aa40550c29219ac1ca50bc6900.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/rooms/human_face_tower/tower_bottom_skirt.png"
-dest_files=["res://.godot/imported/tower_bottom_skirt.png-73bd57aa40550c29219ac1ca50bc6900.bptc.ctex"]
+dest_files=["res://.godot/imported/tower_bottom_skirt.png-73bd57aa40550c29219ac1ca50bc6900.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

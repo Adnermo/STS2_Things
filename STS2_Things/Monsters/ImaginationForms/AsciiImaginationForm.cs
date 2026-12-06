@@ -64,19 +64,18 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
     public ImaginationCorridorStyleSpec VisualStyle => CorridorStyle;
 
     public static int AsciiPulseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 15, 13) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
 
     public static int SyntaxCompileBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 28, 24) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
-    public static int SyntaxCompileStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    public static int SyntaxCompileStrength => 1;
 
     public static int TerminalOverflowDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 36, 31) + (IsDread() ? 4 : 0);
+        AscensionLevel.DeadlyEnemies, 27, 24) + (IsDread() ? 3 : 0);
 
     public static int TerminalOverflowBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
 
@@ -180,6 +179,11 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
                     }
                 }
 
+                if (beat == 0)
+                {
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
+                }
+
                 if (beat > 0)
                 {
                     SfxCmd.Play(AsciiPulseSfx);
@@ -204,6 +208,7 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             NAsciiBeastTheatreProps.EnsureAttached(boss.Creature)?.PlaySyntaxCompileBloomVfx();
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
             scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
 
             await CreatureCmd.GainBlock(boss.Creature, SyntaxCompileBlock, ValueProp.Move, null);
@@ -268,6 +273,7 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f);
             await DamageCmd.Attack(TerminalOverflowDamage)
                 .FromMonster(boss)
                 .WithNoAttackerAnim()

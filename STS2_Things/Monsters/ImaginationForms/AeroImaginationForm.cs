@@ -60,22 +60,21 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Aero;
 
     public static int AquaRippleDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 9) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
 
     public static int AquaRippleRevisitVigor => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 4, 3) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 3, 2) + (IsDread() ? 1 : 0);
 
     public static int GlassAuroraBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 32, 28) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 32, 28) + (IsDread() ? 4 : 0);
 
-    public static int GlassAuroraStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    public static int GlassAuroraStrength => 1;
 
     public static int BubbleCascadeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 36, 31) + (IsDread() ? 4 : 0);
+        AscensionLevel.DeadlyEnemies, 27, 24) + (IsDread() ? 3 : 0);
 
     public static int BubbleCascadeBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 22, 18) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 22, 18) + (IsDread() ? 4 : 0);
 
     public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
 
@@ -159,6 +158,11 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
                     NStarryBeastVfx.PlaySonicWaveVfx(bossNode, firstTargetNode, styleMode: 4, beat: beat, isFinaleCannon: false);
                 }
 
+                if (beat == 0)
+                {
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
+                }
+
                 if (beat > 0)
                 {
                     SfxCmd.Play(AquaRippleSfx);
@@ -217,6 +221,7 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
                 NAeroBeastTheatreProps.EnsureAttached(bossNode);
                 NAeroBeastTheatreProps.Find(bossNode)?.PlayAuroraBloomVfx();
             }
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
             scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
 
             await CreatureCmd.GainBlock(boss.Creature, GlassAuroraBlock, ValueProp.Move, null);
@@ -281,6 +286,7 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f);
             if (bossNode != null)
             {
                 Vector2 targetPos = NStarryBeastVfx.ResolveTargetCenter(bossNode, firstTargetNode);

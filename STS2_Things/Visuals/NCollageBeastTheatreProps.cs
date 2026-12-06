@@ -252,7 +252,7 @@ public partial class NCollageBeastTheatreProps : Node2D
             }
         }
 
-        if (!Visible)
+        if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
 
         ApplyPose(_deterministicTime ?? _elapsed);
@@ -758,8 +758,7 @@ public partial class NCollageScissorSnipVfx : Node2D
         DrawColoredPolygon([p1, p2, p4, p5], WithAlpha(CreamSlash, 0.95f * alpha));
         DrawColoredPolygon([p2, p3, p4], WithAlpha(WarmParchment, 0.88f * alpha));
 
-        Vector2[] rim = [p0, p1, p2, p3, p4, p5, p0];
-        DrawPolyline(rim, WithAlpha(SepiaInk, 0.78f * alpha), 2.4f, antialiased: true);
+        DrawPolyline([p0, p1, p2, p3, p4, p5, p0], WithAlpha(SepiaInk, 0.78f * alpha), 2.4f, antialiased: true);
 
         // Bright crisp ivory center highlight line
         DrawLine(center - dir * (halfLen * 0.82f), center + dir * (halfLen * 0.82f), WithAlpha(CreamSlash, 0.96f * alpha), MathF.Max(2.2f, halfWidth * 0.36f), antialiased: true);
@@ -899,6 +898,13 @@ public partial class NCollageCutoutRebindVfx : Node2D
     private readonly Sprite2D?[] _cutouts = new Sprite2D?[6];
     private readonly Vector2[] _burstVels = new Vector2[6];
     private readonly float[] _baseScales = new float[6];
+    private readonly Vector2[] _spineBuf = new Vector2[17];
+    private readonly Vector2[] _topEdgeBuf = new Vector2[17];
+    private readonly Vector2[] _botEdgeBuf = new Vector2[17];
+    private readonly Vector2[] _shadowTopBuf = new Vector2[17];
+    private readonly Vector2[] _shadowBotBuf = new Vector2[17];
+    private readonly Vector2[] _ringOuterBuf = new Vector2[21];
+    private readonly Vector2[] _ringInnerBuf = new Vector2[21];
     private Sprite2D? _impactGearA;
     private Sprite2D? _impactGearB;
     private float _elapsed;
@@ -1104,11 +1110,11 @@ public partial class NCollageCutoutRebindVfx : Node2D
         if (ribbonAlpha > 0.01f && headS - tailS > 0.03f)
         {
             const int segs = 16;
-            var spine = new Vector2[segs + 1];
-            var topEdge = new Vector2[segs + 1];
-            var botEdge = new Vector2[segs + 1];
-            var shadowTop = new Vector2[segs + 1];
-            var shadowBot = new Vector2[segs + 1];
+            Vector2[] spine = _spineBuf;
+            Vector2[] topEdge = _topEdgeBuf;
+            Vector2[] botEdge = _botEdgeBuf;
+            Vector2[] shadowTop = _shadowTopBuf;
+            Vector2[] shadowBot = _shadowBotBuf;
 
             for (int i = 0; i <= segs; i++)
             {
@@ -1169,8 +1175,8 @@ public partial class NCollageCutoutRebindVfx : Node2D
                 const int ringVerts = 20;
                 float outerR = Mathf.Lerp(34f, 168f, impEase);
                 float innerR = MathF.Max(10f, outerR - Mathf.Lerp(26f, 10f, impEase));
-                var outerPts = new Vector2[ringVerts + 1];
-                var innerPts = new Vector2[ringVerts + 1];
+                Vector2[] outerPts = _ringOuterBuf;
+                Vector2[] innerPts = _ringInnerBuf;
 
                 for (int i = 0; i <= ringVerts; i++)
                 {
@@ -1272,6 +1278,8 @@ public partial class NCollageHurtScrapSplashVfx : Node2D
 
     private readonly Sprite2D?[] _clippings = new Sprite2D?[8];
     private readonly Vector2[] _vels = new Vector2[8];
+    private readonly Vector2[] _zigBuf = new Vector2[4];
+    private readonly Vector2[] _puffRingBuf = new Vector2[15];
     private float _elapsed;
     private float _currentT;
     private float? _deterministicProgress;
@@ -1398,13 +1406,11 @@ public partial class NCollageHurtScrapSplashVfx : Node2D
             float rEnd = Mathf.Lerp(64f, 138f + (i % 3) * 18f, ease);
             float zig = (i % 2 == 0 ? 1f : -1f) * 11f;
 
-            Vector2[] pts =
-            [
-                dir * rStart,
-                dir * (rStart + (rMid - rStart) * 0.5f) + perp * zig,
-                dir * rMid - perp * (zig * 0.85f),
-                dir * rEnd + perp * (zig * 0.45f),
-            ];
+            Vector2[] pts = _zigBuf;
+            pts[0] = dir * rStart;
+            pts[1] = dir * (rStart + (rMid - rStart) * 0.5f) + perp * zig;
+            pts[2] = dir * rMid - perp * (zig * 0.85f);
+            pts[3] = dir * rEnd + perp * (zig * 0.45f);
 
             Color lineCol = i % 3 == 0 ? HurtCrimson : (i % 2 == 0 ? ParchmentCream : SepiaInk);
             DrawPolyline(pts, WithAlpha(SepiaInk, 0.58f * alpha), 4.2f, antialiased: true);
@@ -1417,7 +1423,7 @@ public partial class NCollageHurtScrapSplashVfx : Node2D
             float puffAlpha = (1.0f - t / 0.52f) * 0.88f;
             float r = Mathf.Lerp(28f, 94f, ease);
             const int n = 14;
-            var ring = new Vector2[n + 1];
+            Vector2[] ring = _puffRingBuf;
             for (int i = 0; i <= n; i++)
             {
                 int idx = i % n;

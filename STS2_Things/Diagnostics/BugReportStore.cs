@@ -94,9 +94,9 @@ internal sealed class BugReportStore(string directory)
             {
                 return JsonNode.Parse(File.ReadAllText(candidate, Encoding.UTF8)) as JsonObject;
             }
-            catch (System.Text.Json.JsonException)
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
             {
-                // Try backup candidate if primary is torn or invalid JSON.
+                // Try backup candidate if primary is torn, invalid JSON, locked, or unreadable.
             }
         }
         return null;
@@ -237,7 +237,16 @@ internal sealed class BugReportStore(string directory)
             if (!_writing && (_pendingArchiveWrite is not null || _pendingCurrentWrite is not null))
             {
                 _writing = true;
-                _writeTask = Task.Run(WritePending);
+                try
+                {
+                    _writeTask = Task.Run(WritePending);
+                }
+                catch (Exception ex)
+                {
+                    _writing = false;
+                    _writeFailure = ex;
+                    throw;
+                }
             }
             return _writeTask;
         }
@@ -245,43 +254,60 @@ internal sealed class BugReportStore(string directory)
 
     private void WritePending()
     {
-        while (true)
+        bool released = false;
+        try
         {
-            string? archiveJson = null;
-            string? currentJson = null;
-            lock (_writeGate)
+            while (true)
             {
-                if (_pendingArchiveWrite is not null)
+                string? archiveJson = null;
+                string? currentJson = null;
+                lock (_writeGate)
                 {
-                    archiveJson = _pendingArchiveWrite;
-                    _pendingArchiveWrite = null;
+                    if (_pendingArchiveWrite is not null)
+                    {
+                        archiveJson = _pendingArchiveWrite;
+                        _pendingArchiveWrite = null;
+                    }
+                    else if (_pendingCurrentWrite is not null)
+                    {
+                        currentJson = _pendingCurrentWrite;
+                        _pendingCurrentWrite = null;
+                    }
+                    else
+                    {
+                        _writing = false;
+                        released = true;
+                        return;
+                    }
                 }
-                else if (_pendingCurrentWrite is not null)
+                try
                 {
-                    currentJson = _pendingCurrentWrite;
-                    _pendingCurrentWrite = null;
+                    if (archiveJson is not null)
+                    {
+                        WriteAtomic(LastRunPath, archiveJson);
+                    }
+                    else if (currentJson is not null)
+                    {
+                        WriteAtomic(CurrentPath, currentJson);
+                    }
+                    lock (_writeGate) _writeFailure = null;
                 }
-                else
+                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
                 {
-                    _writing = false;
-                    return;
+                    lock (_writeGate) _writeFailure = failure;
                 }
             }
-            try
+        }
+        catch (Exception ex)
+        {
+            lock (_writeGate) _writeFailure = ex;
+            throw;
+        }
+        finally
+        {
+            if (!released)
             {
-                if (archiveJson is not null)
-                {
-                    WriteAtomic(LastRunPath, archiveJson);
-                }
-                else if (currentJson is not null)
-                {
-                    WriteAtomic(CurrentPath, currentJson);
-                }
-                lock (_writeGate) _writeFailure = null;
-            }
-            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-            {
-                lock (_writeGate) _writeFailure = failure;
+                lock (_writeGate) _writing = false;
             }
         }
     }
@@ -313,12 +339,71 @@ internal sealed class BugReportStore(string directory)
 internal sealed record ReportSubmission(bool Success, string? ReportId, string Reason, int Pending);
 
 /// <summary>Each explicit submission has an independent, immutable retry body and ID.</summary>
-internal sealed class BugReportOutbox(string directory, HttpClient client, Uri endpoint)
+internal sealed class BugReportOutbox(string directory, HttpClient client, Uri endpoint, Action<string>? warn = null)
 {
     internal const int MaxBytes = 1_200_000;
+    internal const int MaxLocalReportFiles = 100;
     private readonly SemaphoreSlim _sending = new(1);
     private string PendingDir => Path.Combine(directory, "pending");
-    internal int PendingCount => Directory.Exists(PendingDir) ? Directory.GetFiles(PendingDir, "*.json").Length : 0;
+    private string ReportsDir => Path.Combine(directory, "reports");
+    internal int PendingCount => GetPendingCountSafe();
+
+    internal int GetPendingCountSafe()
+    {
+        try
+        {
+            return Directory.Exists(PendingDir) ? Directory.GetFiles(PendingDir, "*.json").Length : 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            return 0;
+        }
+    }
+
+    private void Warn(string message)
+    {
+        if (warn is not null)
+            warn(message);
+        else
+            System.Diagnostics.Trace.TraceWarning(message);
+    }
+
+    private void PruneOldReports()
+    {
+        try
+        {
+            if (!Directory.Exists(ReportsDir))
+                return;
+            string[] files = Directory.GetFiles(ReportsDir, "*.json");
+            if (files.Length <= MaxLocalReportFiles)
+                return;
+            var ordered = files
+                .Select(path => (Path: path, Timestamp: File.GetLastWriteTimeUtc(path)))
+                .OrderBy(entry => entry.Timestamp)
+                .ThenBy(entry => entry.Path, StringComparer.Ordinal)
+                .ToArray();
+            int toDelete = ordered.Length - MaxLocalReportFiles;
+            for (int i = 0; i < toDelete; i++)
+            {
+                string victim = ordered[i].Path;
+                try
+                {
+                    File.Delete(victim);
+                    string backup = victim + ".backup";
+                    if (File.Exists(backup))
+                        File.Delete(backup);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Warn($"[Things BugReport] Failed to prune old report {Path.GetFileName(victim)}: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Warn($"[Things BugReport] Failed to enumerate reports directory for pruning: {ex.Message}");
+        }
+    }
 
     internal string Enqueue(JsonObject journal, string description)
     {
@@ -356,7 +441,8 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
 
         string complete = payload.ToJsonString();
         // Always preserve the full description/evidence before applying wire-size limits.
-        BugReportStore.WriteAtomic(Path.Combine(directory, "reports", id + ".json"), complete);
+        BugReportStore.WriteAtomic(Path.Combine(ReportsDir, id + ".json"), complete);
+        PruneOldReports();
 
         payload["description"] = normalized;
         if (trimmed.Length > 4000) payload["description_truncated"] = true;
@@ -390,7 +476,8 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
             ["duplicate_of_report_id"] = priorReportId,
             ["run"] = runCopy,
         };
-        BugReportStore.WriteAtomic(Path.Combine(directory, "reports", id + ".local.json"), payload.ToJsonString());
+        BugReportStore.WriteAtomic(Path.Combine(ReportsDir, id + ".local.json"), payload.ToJsonString());
+        PruneOldReports();
         return id;
     }
 
@@ -400,7 +487,7 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
         {
             return BugReportStore.ReadObject(path);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return null;
         }
@@ -556,7 +643,7 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
         try
         {
             Directory.CreateDirectory(PendingDir);
-            Directory.CreateDirectory(Path.Combine(directory, "reports"));
+            Directory.CreateDirectory(ReportsDir);
             // Migration keeps the previous version's unsent report instead of overwriting it.
             string legacy = Path.Combine(directory, "pending-report.json");
             var old = BugReportStore.ReadObject(legacy);
@@ -573,12 +660,27 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
             if (files.Length == 0) return new(true, null, "nothing_pending", PendingCount);
 
             ReportSubmission? last = null;
+            bool skippedOversized = false;
             foreach (string file in files)
             {
                 string body = File.ReadAllText(file, Encoding.UTF8);
-                if (Encoding.UTF8.GetByteCount(body) > MaxBytes)
+                int byteCount = Encoding.UTF8.GetByteCount(body);
+                if (byteCount > MaxBytes)
                 {
-                    return new(false, null, "too_large_saved_locally", PendingCount);
+                    skippedOversized = true;
+                    string reportName = Path.GetFileNameWithoutExtension(file);
+                    string archivedOversized = Path.Combine(ReportsDir, reportName + ".oversized.json");
+                    try
+                    {
+                        File.Move(file, archivedOversized, true);
+                        PruneOldReports();
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Warn($"[Things BugReport] Failed to quarantine oversized pending report {reportName} ({byteCount} bytes): {ex.Message}");
+                    }
+                    Warn($"[Things BugReport] Skipping oversized pending report {reportName} ({byteCount} > {MaxBytes} bytes) to avoid head-of-line blocking.");
+                    continue;
                 }
                 try
                 {
@@ -596,7 +698,8 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
                         return new(false, null, "invalid_receipt", PendingCount);
                     }
                     BugReportStore.WriteAtomic(Path.Combine(directory, "last-receipt.json"), receiptText);
-                    File.Move(file, Path.Combine(directory, "reports", Path.GetFileNameWithoutExtension(file) + ".sent.json"), true);
+                    File.Move(file, Path.Combine(ReportsDir, Path.GetFileNameWithoutExtension(file) + ".sent.json"), true);
+                    PruneOldReports();
                     last = new(true, reportId, "uploaded", PendingCount);
                 }
                 catch (HttpRequestException)
@@ -616,7 +719,11 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
                     return new(false, null, "invalid_receipt", PendingCount);
                 }
             }
-            return last!;
+            if (last is not null)
+                return last;
+            if (skippedOversized)
+                return new(false, null, "too_large_saved_locally", PendingCount);
+            return new(true, null, "nothing_pending", PendingCount);
         }
         finally
         {

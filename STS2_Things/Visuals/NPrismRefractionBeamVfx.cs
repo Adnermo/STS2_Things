@@ -194,13 +194,30 @@ public partial class NPrismRefractionBeamVfx : Node2D
         Advance((float)delta);
     }
 
+    private static Shader? EnsureValidShader(ref Shader? field, string path)
+    {
+        if (field != null && GodotObject.IsInstanceValid(field))
+            return field;
+
+        field = null;
+        if (string.IsNullOrWhiteSpace(path) || !ResourceLoader.Exists(path))
+            return null;
+
+        Shader? loaded = ResourceLoader.Load<Shader>(path, cacheMode: ResourceLoader.CacheMode.Reuse);
+        if (loaded == null || !GodotObject.IsInstanceValid(loaded))
+            loaded = ResourceLoader.Load<Shader>(path, cacheMode: ResourceLoader.CacheMode.Ignore);
+
+        field = loaded != null && GodotObject.IsInstanceValid(loaded) ? loaded : null;
+        return field;
+    }
+
     private void BuildGpuLayers(Vector2 p0, Vector2 p1, Vector2 p2)
     {
-        _beamShader ??= ResourceLoader.Exists(BeamShaderPath) ? GD.Load<Shader>(BeamShaderPath) : null;
-        _burstShader ??= ResourceLoader.Exists(BurstShaderPath) ? GD.Load<Shader>(BurstShaderPath) : null;
+        Shader? beamShader = EnsureValidShader(ref _beamShader, BeamShaderPath);
+        Shader? burstShader = EnsureValidShader(ref _burstShader, BurstShaderPath);
 
         // 1. Continuous GPU chromatic dispersion beam rect framing the quadratic Bezier arc cleanly
-        if (_beamShader != null)
+        if (beamShader != null)
         {
             const float pad = 92f;
             float minX = MathF.Min(p0.X, MathF.Min(p1.X, p2.X)) - pad;
@@ -212,7 +229,7 @@ public partial class NPrismRefractionBeamVfx : Node2D
 
             _beamMat = new ShaderMaterial
             {
-                Shader = _beamShader,
+                Shader = beamShader,
                 ResourceLocalToScene = true,
             };
             _beamMat.SetShaderParameter(ParamP0Uv, (p0 - rectPos) / rectSize);
@@ -234,12 +251,12 @@ public partial class NPrismRefractionBeamVfx : Node2D
         }
 
         // 2. Source deflection rose-window prism burst + Target impact chromatic shockwave
-        if (_burstShader != null)
+        if (burstShader != null)
         {
             const float srcSize = 186f;
             _srcBurstMat = new ShaderMaterial
             {
-                Shader = _burstShader,
+                Shader = burstShader,
                 ResourceLocalToScene = true,
             };
             _srcBurstMat.SetShaderParameter(ParamImpactAngle, (p1 - p0).Angle());
@@ -259,7 +276,7 @@ public partial class NPrismRefractionBeamVfx : Node2D
             const float tgtSize = 236f;
             _tgtBurstMat = new ShaderMaterial
             {
-                Shader = _burstShader,
+                Shader = burstShader,
                 ResourceLocalToScene = true,
             };
             _tgtBurstMat.SetShaderParameter(ParamImpactAngle, _impactAngle);

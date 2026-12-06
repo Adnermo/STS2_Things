@@ -1,7 +1,9 @@
-[gd_scene load_steps=46 format=3]
+[gd_scene load_steps=48 format=3]
 
 [ext_resource type="Texture2D" path="res://images/rooms/journey_rest_site/journey_rest_site_bg.png" id="bg"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_rest_site/journey_rest_site_ocean_mask.png" id="ocean_mask"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_rest_site/journey_rest_site_ocean_sdf.png" id="ocean_sdf"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_rest_site/sea_wave_tile.png" id="wave_tile"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_rest_site_bg_grade.gdshader" id="bg_grade_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_rest_site_sea.gdshader" id="sea_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_rest_site_atmosphere.gdshader" id="atmo_shader"]
@@ -28,6 +30,8 @@ shader_parameter/near_lantern_uv = Vector2(0.812, 0.427)
 [sub_resource type="ShaderMaterial" id="sea_material"]
 shader = ExtResource("sea_shader")
 shader_parameter/ocean_mask_tex = ExtResource("ocean_mask")
+shader_parameter/ocean_sdf_tex = ExtResource("ocean_sdf")
+shader_parameter/wave_tile_tex = ExtResource("wave_tile")
 shader_parameter/time_sec = -1.0
 shader_parameter/wave_strength = 1.05
 shader_parameter/sparkle_strength = 0.90

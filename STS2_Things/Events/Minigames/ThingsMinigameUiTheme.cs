@@ -2,10 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Godot;
+using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using STS2_Things.Audio;
 using STS2_Things.Config;
@@ -33,6 +35,172 @@ internal static partial class ThingsMinigameUiTheme
     public static readonly Color VanillaCream = new(1f, 0.9647f, 0.8863f, 1f);
     public static readonly Color VanillaGold = new(0.9961f, 0.8196f, 0f, 1f);
     public static readonly Color VanillaWarmOutline = new(0.92f, 0.66f, 0.14f, 0.82f);
+    public static readonly Color FocusHighlightColor = new(1f, 0.93f, 0.58f, 0.96f);
+
+    internal static readonly StringName UiAcceptAction = new("ui_accept");
+    internal static readonly StringName UiCancelAction = new("ui_cancel");
+    internal static readonly StringName UiLeftAction = new("ui_left");
+    internal static readonly StringName UiRightAction = new("ui_right");
+    internal static readonly StringName UiUpAction = new("ui_up");
+    internal static readonly StringName UiDownAction = new("ui_down");
+
+    /// <summary>
+    /// Deduplicates a raw key/joypad press paired with STS2's synthetic <see cref="InputEventAction"/>
+    /// forwarded on the same process frame, without suppressing consecutive mouse clicks or same-kind events.
+    /// </summary>
+    internal struct CrossKindInputDeduper
+    {
+        private ulong _lastFrame;
+        private byte _lastKind;
+
+        public bool IsDuplicate(InputEvent ev)
+        {
+            byte kind = ev is InputEventAction ? (byte)2 : (byte)1;
+            ulong frame = Engine.GetProcessFrames();
+            if (frame != 0 && frame == _lastFrame && _lastKind != 0 && _lastKind != kind)
+                return true;
+            _lastFrame = frame;
+            _lastKind = kind;
+            return false;
+        }
+
+        public void Reset()
+        {
+            _lastFrame = 0;
+            _lastKind = 0;
+        }
+    }
+
+    internal static bool IsActionPressedSafe(InputEvent ev, StringName action) =>
+        InputMap.HasAction(action) && ev.IsActionPressed(action);
+
+    internal static bool IsActionReleasedSafe(InputEvent ev, StringName action) =>
+        InputMap.HasAction(action) && ev.IsActionReleased(action);
+
+    internal static bool IsInputActionPressedSafe(StringName action) =>
+        InputMap.HasAction(action) && Input.IsActionPressed(action);
+
+    internal static bool IsDirectionalNavigationActive() =>
+        NControllerManager.Instance?.IsUsingDirectionalNavigation == true;
+
+    internal static bool IsAnyJoyButtonPressed(JoyButton button)
+    {
+        foreach (int device in Input.GetConnectedJoypads())
+        {
+            if (Input.IsJoyButtonPressed(device, button))
+                return true;
+        }
+        return false;
+    }
+
+    internal static Vector2 ReadLeftStick(float deadzone = 0.22f)
+    {
+        Vector2 best = NControllerManager.Instance?.GetLeftAnalogStickDirection() ?? Vector2.Zero;
+        foreach (int device in Input.GetConnectedJoypads())
+        {
+            float x = Input.GetJoyAxis(device, JoyAxis.LeftX);
+            float y = Input.GetJoyAxis(device, JoyAxis.LeftY);
+            if (x * x + y * y > best.LengthSquared())
+                best = new Vector2(x, y);
+        }
+
+        float outX = MathF.Abs(best.X) >= deadzone ? Math.Clamp(best.X, -1f, 1f) : 0f;
+        float outY = MathF.Abs(best.Y) >= deadzone ? Math.Clamp(best.Y, -1f, 1f) : 0f;
+        return new Vector2(outX, outY);
+    }
+
+    internal static bool IsKeyboardConfirmKey(InputEvent ev) =>
+        ev is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Space or Key.Enter or Key.KpEnter };
+
+    internal static bool IsAcceptPressed(InputEvent ev)
+    {
+        if (ev is InputEventMouseButton || ev is InputEventMouseMotion || ev.IsEcho())
+            return false;
+        return IsActionPressedSafe(ev, UiAcceptAction)
+            || IsActionPressedSafe(ev, MegaInput.select)
+            || ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.A };
+    }
+
+    internal static bool IsAcceptReleased(InputEvent ev)
+    {
+        if (ev is InputEventMouseButton || ev is InputEventMouseMotion)
+            return false;
+        return IsActionReleasedSafe(ev, UiAcceptAction)
+            || IsActionReleasedSafe(ev, MegaInput.select)
+            || ev is InputEventJoypadButton { Pressed: false, ButtonIndex: JoyButton.A };
+    }
+
+    internal static bool IsCancelPressed(InputEvent ev)
+    {
+        if (ev is InputEventMouseButton || ev is InputEventMouseMotion || ev.IsEcho())
+            return false;
+        return IsActionPressedSafe(ev, UiCancelAction)
+            || IsActionPressedSafe(ev, MegaInput.cancel)
+            || ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.B };
+    }
+
+    internal static bool IsJoyXPressed(InputEvent ev) =>
+        !ev.IsEcho() && (ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.X }
+            || IsActionPressedSafe(ev, Controller.faceButtonWest));
+
+    internal static bool IsJoyYPressed(InputEvent ev) =>
+        !ev.IsEcho() && (ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Y }
+            || IsActionPressedSafe(ev, Controller.faceButtonNorth));
+
+    internal static bool IsStartPressed(InputEvent ev) =>
+        !ev.IsEcho() && (ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.Start }
+            || IsActionPressedSafe(ev, Controller.startButton));
+
+    internal static bool TryGetDirectionalStep(InputEvent ev, out int dx, out int dy)
+    {
+        dx = 0;
+        dy = 0;
+        if (ev is InputEventMouseButton || ev is InputEventMouseMotion || ev.IsEcho())
+            return false;
+        if (IsActionPressedSafe(ev, UiLeftAction) || ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadLeft })
+        {
+            dx = -1;
+            return true;
+        }
+        if (IsActionPressedSafe(ev, UiRightAction) || ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadRight })
+        {
+            dx = 1;
+            return true;
+        }
+        if (IsActionPressedSafe(ev, UiUpAction) || ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadUp })
+        {
+            dy = -1;
+            return true;
+        }
+        if (IsActionPressedSafe(ev, UiDownAction) || ev is InputEventJoypadButton { Pressed: true, ButtonIndex: JoyButton.DpadDown })
+        {
+            dy = 1;
+            return true;
+        }
+        return false;
+    }
+
+    internal static void DrawFocusBrackets(CanvasItem canvas, Vector2 size, float pad, float armLen, Color color, float width = 2.6f)
+    {
+        float left = -pad;
+        float top = -pad;
+        float right = size.X + pad;
+        float bottom = size.Y + pad;
+        float ax = MathF.Min(armLen, (right - left) * 0.35f);
+        float ay = MathF.Min(armLen, (bottom - top) * 0.42f);
+
+        canvas.DrawLine(new Vector2(left, top), new Vector2(left + ax, top), color, width, true);
+        canvas.DrawLine(new Vector2(left, top), new Vector2(left, top + ay), color, width, true);
+
+        canvas.DrawLine(new Vector2(right, top), new Vector2(right - ax, top), color, width, true);
+        canvas.DrawLine(new Vector2(right, top), new Vector2(right, top + ay), color, width, true);
+
+        canvas.DrawLine(new Vector2(left, bottom), new Vector2(left + ax, bottom), color, width, true);
+        canvas.DrawLine(new Vector2(left, bottom), new Vector2(left, bottom - ay), color, width, true);
+
+        canvas.DrawLine(new Vector2(right, bottom), new Vector2(right - ax, bottom), color, width, true);
+        canvas.DrawLine(new Vector2(right, bottom), new Vector2(right, bottom - ay), color, width, true);
+    }
 
     public static Font? GetTitleFont()
     {
@@ -582,6 +750,7 @@ internal static partial class ThingsMinigameUiTheme
         private bool _isActive;
         private bool _isHovered;
         private bool _isPressedDown;
+        private CrossKindInputDeduper _acceptDeduper;
         private Tween? _scaleTween;
         private Tween? _pulseTween;
 
@@ -614,8 +783,18 @@ internal static partial class ThingsMinigameUiTheme
                     AnimateScale(1.0f);
                 }
                 MouseDefaultCursorShape = value ? CursorShape.Arrow : CursorShape.PointingHand;
+                UpdateFocusMode();
                 RefreshVisual();
+                QueueRedraw();
             }
+        }
+
+        private void UpdateFocusMode()
+        {
+            bool focusable = !_isDisabled && (IsInsideTree() ? IsVisibleInTree() : Visible);
+            FocusMode = focusable ? FocusModeEnum.All : FocusModeEnum.None;
+            if (!focusable && IsInsideTree() && HasFocus())
+                ReleaseFocus();
         }
 
         public bool Active
@@ -640,7 +819,7 @@ internal static partial class ThingsMinigameUiTheme
                 CustomMinimumSize = new Vector2(269f, 108f),
                 PivotOffset = new Vector2(134.5f, 54f),
                 MouseFilter = MouseFilterEnum.Stop,
-                FocusMode = FocusModeEnum.None,
+                FocusMode = FocusModeEnum.All,
                 MouseDefaultCursorShape = CursorShape.PointingHand,
             };
 
@@ -718,30 +897,58 @@ internal static partial class ThingsMinigameUiTheme
             {
                 btn._isHovered = false;
                 btn.RefreshVisual();
-                btn.AnimateScale(1.0f);
+                btn.AnimateScale(btn.IsInsideTree() && btn.HasFocus() && !btn._isDisabled ? 1.05f : 1.0f);
             };
-            btn.Resized += () => btn.PivotOffset = btn.Size * 0.5f;
+            btn.FocusEntered += () =>
+            {
+                btn.RefreshVisual();
+                btn.QueueRedraw();
+                if (!btn._isDisabled)
+                    btn.AnimateScale(btn._isPressedDown ? 0.95f : 1.05f);
+            };
+            btn.FocusExited += () =>
+            {
+                btn.RefreshVisual();
+                btn.QueueRedraw();
+                if (!btn._isHovered)
+                    btn.AnimateScale(1.0f);
+            };
+            btn.Resized += () =>
+            {
+                btn.PivotOffset = btn.Size * 0.5f;
+                btn.QueueRedraw();
+            };
             btn.VisibilityChanged += () =>
             {
+                btn.UpdateFocusMode();
                 if (!btn.IsVisibleInTree())
                     btn.ResetInteractionState();
                 else
                     btn.RefreshVisual();
             };
 
+            btn.UpdateFocusMode();
             btn.RefreshVisual();
             return btn;
         }
 
         public override void _Ready()
         {
+            UpdateFocusMode();
             RefreshVisual();
+        }
+
+        public override void _Draw()
+        {
+            if (!_isDisabled && IsInsideTree() && HasFocus())
+                DrawFocusBrackets(this, Size, pad: 4f, armLen: 22f, FocusHighlightColor, width: 2.8f);
         }
 
         public override void _ExitTree()
         {
             _isPressedDown = false;
             _isHovered = false;
+            _acceptDeduper.Reset();
             _scaleTween?.Kill();
             _pulseTween?.Kill();
         }
@@ -750,11 +957,13 @@ internal static partial class ThingsMinigameUiTheme
         {
             _isPressedDown = false;
             _isHovered = false;
+            _acceptDeduper.Reset();
             _scaleTween?.Kill();
             _pulseTween?.Kill();
             Scale = Vector2.One;
             if (_image != null && GodotObject.IsInstanceValid(_image))
                 RefreshVisual();
+            QueueRedraw();
         }
 
         private void FitLabelFontSize(string text)
@@ -819,6 +1028,8 @@ internal static partial class ThingsMinigameUiTheme
                                 ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
                             Pressed?.Invoke();
                         }
+                        if (GodotObject.IsInstanceValid(this) && IsInsideTree() && HasFocus())
+                            ReleaseFocus();
                         if (wasPressed)
                             AcceptEvent();
                     }
@@ -831,12 +1042,35 @@ internal static partial class ThingsMinigameUiTheme
                         ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
                     AnimateScale(0.95f);
                     Pressed?.Invoke();
+                    if (GodotObject.IsInstanceValid(this) && IsInsideTree() && HasFocus())
+                        ReleaseFocus();
                     AcceptEvent();
                 }
                 else
                 {
                     AnimateScale(_isHovered ? 1.05f : 1.0f);
                 }
+                return;
+            }
+
+            if (IsAcceptPressed(ev))
+            {
+                if (_acceptDeduper.IsDuplicate(ev))
+                {
+                    AcceptEvent();
+                    return;
+                }
+                if (PlayDefaultClickSfx)
+                    ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
+                AnimateScale(0.95f);
+                Pressed?.Invoke();
+                AcceptEvent();
+            }
+            else if (IsAcceptReleased(ev))
+            {
+                bool highlighted = _isHovered || (IsInsideTree() && HasFocus());
+                AnimateScale(highlighted ? 1.05f : 1.0f);
+                AcceptEvent();
             }
         }
 
@@ -862,10 +1096,15 @@ internal static partial class ThingsMinigameUiTheme
                 return;
             }
 
-            _image.SelfModulate = _isHovered ? new Color(1.12f, 1.08f, 1.04f, 1f) : Colors.White;
+            bool focused = IsInsideTree() && HasFocus();
+            _image.SelfModulate = (_isHovered || focused) ? new Color(1.12f, 1.08f, 1.04f, 1f) : Colors.White;
             _label.Modulate = Colors.White;
 
-            if (_isHovered)
+            if (focused)
+            {
+                _outline.SelfModulate = new Color(1f, 0.88f, 0.24f, 0.96f);
+            }
+            else if (_isHovered)
             {
                 _outline.SelfModulate = new Color(1f, 0.80f, 0f, 0.92f);
             }
@@ -905,6 +1144,7 @@ internal static partial class ThingsMinigameUiTheme
         private bool _isHovered;
         private bool _isPressedDown;
         private bool _isHeldDown;
+        private CrossKindInputDeduper _acceptDeduper;
         private Tween? _scaleTween;
 
         public event Action? Pressed;
@@ -937,8 +1177,18 @@ internal static partial class ThingsMinigameUiTheme
                     }
                 }
                 MouseDefaultCursorShape = value ? CursorShape.Arrow : CursorShape.PointingHand;
+                UpdateFocusMode();
                 RefreshVisual();
+                QueueRedraw();
             }
+        }
+
+        private void UpdateFocusMode()
+        {
+            bool focusable = !_isDisabled && (IsInsideTree() ? IsVisibleInTree() : Visible);
+            FocusMode = focusable ? FocusModeEnum.All : FocusModeEnum.None;
+            if (!focusable && IsInsideTree() && HasFocus())
+                ReleaseFocus();
         }
 
         public bool Active
@@ -967,7 +1217,7 @@ internal static partial class ThingsMinigameUiTheme
                 CustomMinimumSize = size,
                 PivotOffset = size * 0.5f,
                 MouseFilter = MouseFilterEnum.Stop,
-                FocusMode = FocusModeEnum.None,
+                FocusMode = FocusModeEnum.All,
                 MouseDefaultCursorShape = CursorShape.PointingHand,
                 _baseTint = baseTint,
                 _activeTint = activeTint,
@@ -1063,23 +1313,59 @@ internal static partial class ThingsMinigameUiTheme
                 btn._isHovered = false;
                 btn.SetHeldDown(false);
                 btn.RefreshVisual();
-                btn.AnimateScale(1.0f);
+                btn.AnimateScale(btn.IsInsideTree() && btn.HasFocus() && !btn._isDisabled ? 1.035f : 1.0f);
             };
-            btn.Resized += () => btn.PivotOffset = btn.Size * 0.5f;
+            btn.FocusEntered += () =>
+            {
+                btn.RefreshVisual();
+                btn.QueueRedraw();
+                if (!btn._isDisabled)
+                    btn.AnimateScale(btn._isPressedDown ? 0.97f : 1.035f);
+            };
+            btn.FocusExited += () =>
+            {
+                btn.SetHeldDown(false);
+                btn.RefreshVisual();
+                btn.QueueRedraw();
+                if (!btn._isHovered)
+                    btn.AnimateScale(1.0f);
+            };
+            btn.Resized += () =>
+            {
+                btn.PivotOffset = btn.Size * 0.5f;
+                btn.QueueRedraw();
+            };
             btn.VisibilityChanged += () =>
             {
+                btn.UpdateFocusMode();
                 if (!btn.IsVisibleInTree())
                     btn.ResetInteractionState();
+                else
+                    btn.RefreshVisual();
             };
 
+            btn.UpdateFocusMode();
             btn.RefreshVisual();
             return btn;
+        }
+
+        public override void _Ready()
+        {
+            UpdateFocusMode();
+            RefreshVisual();
+        }
+
+        public override void _Draw()
+        {
+            if (!_isDisabled && IsInsideTree() && HasFocus())
+                DrawRect(new Rect2(-6f, -6f, Size.X + 12f, Size.Y + 12f), FocusHighlightColor, false, 2.5f, true);
         }
 
         public override void _ExitTree()
         {
             _isPressedDown = false;
             _isHovered = false;
+            _acceptDeduper.Reset();
             SetHeldDown(false);
             _scaleTween?.Kill();
         }
@@ -1088,11 +1374,13 @@ internal static partial class ThingsMinigameUiTheme
         {
             _isPressedDown = false;
             _isHovered = false;
+            _acceptDeduper.Reset();
             SetHeldDown(false);
             _scaleTween?.Kill();
             Scale = Vector2.One;
             if (_bg != null && GodotObject.IsInstanceValid(_bg))
                 RefreshVisual();
+            QueueRedraw();
         }
 
         private void SetHeldDown(bool held)
@@ -1154,6 +1442,8 @@ internal static partial class ThingsMinigameUiTheme
                                 ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
                             Pressed?.Invoke();
                         }
+                        if (GodotObject.IsInstanceValid(this) && IsInsideTree() && HasFocus())
+                            ReleaseFocus();
                         if (wasPressed)
                             AcceptEvent();
                     }
@@ -1167,6 +1457,8 @@ internal static partial class ThingsMinigameUiTheme
                         ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
                     AnimateScale(0.97f);
                     Pressed?.Invoke();
+                    if (GodotObject.IsInstanceValid(this) && IsInsideTree() && HasFocus())
+                        ReleaseFocus();
                     AcceptEvent();
                 }
                 else
@@ -1174,6 +1466,29 @@ internal static partial class ThingsMinigameUiTheme
                     SetHeldDown(false);
                     AnimateScale(_isHovered ? 1.035f : 1.0f);
                 }
+                return;
+            }
+
+            if (IsAcceptPressed(ev))
+            {
+                if (_acceptDeduper.IsDuplicate(ev))
+                {
+                    AcceptEvent();
+                    return;
+                }
+                SetHeldDown(true);
+                if (PlayDefaultClickSfx)
+                    ThingsSfx.PlayUi(ThingsSfx.UiClick, 3.5f);
+                AnimateScale(0.97f);
+                Pressed?.Invoke();
+                AcceptEvent();
+            }
+            else if (IsAcceptReleased(ev))
+            {
+                SetHeldDown(false);
+                bool highlighted = _isHovered || (IsInsideTree() && HasFocus());
+                AnimateScale(highlighted ? 1.035f : 1.0f);
+                AcceptEvent();
             }
         }
 
@@ -1200,16 +1515,19 @@ internal static partial class ThingsMinigameUiTheme
                 return;
             }
 
+            bool focused = IsInsideTree() && HasFocus();
             Color tint = _isActive ? _activeTint : _baseTint;
-            if (_isHovered)
+            if (_isHovered || focused)
                 tint = tint.Lightened(0.14f);
             _bg.SelfModulate = tint;
 
-            _outline.Visible = _isActive || _isHovered;
-            _outline.Modulate = _isActive
-                ? new Color(_outlineColor.R, _outlineColor.G, _outlineColor.B, 0.76f)
-                : new Color(_outlineColor.R, _outlineColor.G, _outlineColor.B, 0.45f);
-            _label.Modulate = _isActive || _isHovered ? Colors.White : new Color(0.94f, 0.90f, 0.80f, 1f);
+            _outline.Visible = _isActive || _isHovered || focused;
+            _outline.Modulate = focused
+                ? FocusHighlightColor
+                : (_isActive
+                    ? new Color(_outlineColor.R, _outlineColor.G, _outlineColor.B, 0.76f)
+                    : new Color(_outlineColor.R, _outlineColor.G, _outlineColor.B, 0.45f));
+            _label.Modulate = (_isActive || _isHovered || focused) ? Colors.White : new Color(0.94f, 0.90f, 0.80f, 1f);
             if (_iconRect != null)
                 _iconRect.Modulate = Colors.White;
         }

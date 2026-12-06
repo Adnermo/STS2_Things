@@ -52,7 +52,8 @@ public sealed class ThingsMarginWardPower : ThingsPowerModel
 
     public override Task BeforeCardPlayed(CardPlay cardPlay)
     {
-        if (cardPlay.Card.Owner.Creature != Owner ||
+        if (CombatManager.Instance.IsOverOrEnding ||
+            GetCardPlayActor(cardPlay).Creature != Owner ||
             _triggeredThisTurn ||
             Amount <= 0 ||
             cardPlay.Card.Rarity == CardRarity.Basic)
@@ -67,10 +68,11 @@ public sealed class ThingsMarginWardPower : ThingsPowerModel
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (cardPlay.Card.Owner.Creature != Owner ||
+        if (GetCardPlayActor(cardPlay).Creature != Owner ||
             !_pendingBlockByCard.Remove(cardPlay.Card, out int blockAmount) ||
             blockAmount <= 0 ||
-            !Owner.IsAlive)
+            !Owner.IsAlive ||
+            CombatManager.Instance.IsOverOrEnding)
         {
             return;
         }

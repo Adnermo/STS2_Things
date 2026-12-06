@@ -18,6 +18,7 @@ public sealed class ThingsPurityPower : ThingsPowerModel
     public const int TurnEndDecrementAmount = 3;
 
     private static int _turnEndHookDepth;
+    private static int _turnEndScopeGeneration;
 
     public static bool IsInTurnEndHook => _turnEndHookDepth > 0;
 
@@ -28,12 +29,18 @@ public sealed class ThingsPurityPower : ThingsPowerModel
 
     internal static void ForceExitTurnEndScope()
     {
-        if (_turnEndHookDepth > 0)
-            _turnEndHookDepth--;
+        _turnEndHookDepth = Math.Max(0, _turnEndHookDepth - 1);
+    }
+
+    internal static void ResetTurnEndScope()
+    {
+        _turnEndHookDepth = 0;
+        _turnEndScopeGeneration++;
     }
 
     internal static async Task ExitTurnEndScopeWhenCompleted(Task? task)
     {
+        int generation = _turnEndScopeGeneration;
         try
         {
             if (task != null)
@@ -41,7 +48,8 @@ public sealed class ThingsPurityPower : ThingsPowerModel
         }
         finally
         {
-            ForceExitTurnEndScope();
+            if (_turnEndScopeGeneration == generation)
+                ForceExitTurnEndScope();
         }
     }
 
@@ -68,7 +76,7 @@ public sealed class ThingsPurityPower : ThingsPowerModel
         PowerModel live = canonicalPower.IsMutable
             ? canonicalPower
             : (target.GetPower(canonicalPower.Id) ?? canonicalPower);
-        if (live.Amount <= 0)
+        if (live.Amount <= 1)
         {
             modifiedAmount = amount;
             return false;

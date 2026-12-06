@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Gold;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.HoverTips;
@@ -180,7 +181,7 @@ public sealed class ThingsSunDriedMoonlight : ThingsEventModel
             return;
         }
 
-        await PlayerCmd.LoseGold(MoonlightGoldCost, player);
+        await PlayerCmd.LoseGold(MoonlightGoldCost, player, GoldLossType.Spent);
         CardCmd.Enchant<Steady>(selected, 1m);
         CardCmd.Preview(selected, 1.4f, CardPreviewStyle.EventLayout);
         Finish("STEEP_MOONLIGHT.description");

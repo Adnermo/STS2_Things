@@ -154,7 +154,9 @@ public sealed class ThingsRealityAlignedHouses : ThingsEventModel
     private async Task WalkAnotherLap()
     {
         AssertMutable();
-        if (IsFinished || _completedLaps >= MaximumLaps) return;
+        if (IsFinished) return;
+        if (EventOwner.Creature.IsDead) { Finish("DEATH"); return; }
+        if (_completedLaps >= MaximumLaps) { Finish("ROAD_END"); return; }
         decimal damage = DynamicVars["RoadHpLoss"].BaseValue;
         decimal gold = DynamicVars.Gold.BaseValue;
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), EventOwner.Creature,

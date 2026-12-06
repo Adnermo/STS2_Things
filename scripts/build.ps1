@@ -329,6 +329,46 @@ if ($LASTEXITCODE -ne 0) {
     throw "Act 2 Boss music build failed with exit code $LASTEXITCODE"
 }
 
+$sunMoonBossMusicBuild = Join-Path $Root 'tools\BossMusic\prepare_sun_and_moon_music.py'
+if (-not (Test-Path -LiteralPath $sunMoonBossMusicBuild -PathType Leaf)) {
+    throw "Sun & Moon Boss music build script was not found: $sunMoonBossMusicBuild"
+}
+Write-Host 'Preparing Act 3 Sun & Moon adaptive multi-phase Boss BGM stems...'
+& $PythonExe -X utf8 $sunMoonBossMusicBuild
+if ($LASTEXITCODE -ne 0) {
+    throw "Sun & Moon Boss music build failed with exit code $LASTEXITCODE"
+}
+
+$imaginationBossMusicBuild = Join-Path $Root 'tools\BossMusic\prepare_imagination_beast_music.py'
+if (-not (Test-Path -LiteralPath $imaginationBossMusicBuild -PathType Leaf)) {
+    throw "Imagination Beast Boss music build script was not found: $imaginationBossMusicBuild"
+}
+Write-Host 'Verifying/preparing Act 3 Imagination Beast 8-form phase-locked Boss BGM stems...'
+& $PythonExe -X utf8 $imaginationBossMusicBuild
+if ($LASTEXITCODE -ne 0) {
+    throw "Imagination Beast Boss music build failed with exit code $LASTEXITCODE"
+}
+
+$journeyRestMusicBuild = Join-Path $Root 'tools\JourneyMusic\prepare_journey_rest_site_music.py'
+if (-not (Test-Path -LiteralPath $journeyRestMusicBuild -PathType Leaf)) {
+    throw "Journey rest-site music build script was not found: $journeyRestMusicBuild"
+}
+Write-Host 'Verifying/preparing Act 3 Journey dual rest-site BGM...'
+& $PythonExe -X utf8 $journeyRestMusicBuild
+if ($LASTEXITCODE -ne 0) {
+    throw "Journey rest-site music build failed with exit code $LASTEXITCODE"
+}
+
+$journeyActMusicBuild = Join-Path $Root 'tools\JourneyMusic\prepare_journey_music.py'
+if (-not (Test-Path -LiteralPath $journeyActMusicBuild -PathType Leaf)) {
+    throw "Journey dual-route Act music build script was not found: $journeyActMusicBuild"
+}
+Write-Host 'Verifying/preparing Act 3 Journey dual-route vanilla-parity Act BGM stems...'
+& $PythonExe -X utf8 $journeyActMusicBuild
+if ($LASTEXITCODE -ne 0) {
+    throw "Journey dual-route Act music build failed with exit code $LASTEXITCODE"
+}
+
 $gravetideAudioAudit = Join-Path $PSScriptRoot 'audit_gravetide_audio_style.py'
 if (-not (Test-Path -LiteralPath $gravetideAudioAudit -PathType Leaf)) {
     throw "Gravetide audio audit script was not found: $gravetideAudioAudit"

@@ -28,6 +28,8 @@ namespace STS2_Things.Powers;
 /// </summary>
 public sealed class ThingsMaximalismPower : ThingsPowerModel
 {
+    public const int MaxTrackedDebuffs = 6;
+
     private Creature? _subscribedOwner;
 
     public override PowerType Type => PowerType.Buff;
@@ -67,16 +69,25 @@ public sealed class ThingsMaximalismPower : ThingsPowerModel
         if (owner == null)
             return 0;
 
-        int count = 0;
+        int buffCount = 0;
+        int debuffCount = 0;
         foreach (PowerModel power in owner.Powers)
         {
             if (power.Target == null && power.Type != PowerType.None && power.IsVisible)
             {
-                count++;
+                if (power.Type == PowerType.Debuff)
+                {
+                    debuffCount++;
+                }
+                else
+                {
+                    buffCount++;
+                }
             }
         }
 
-        return count;
+        // Cap debuff contribution so large multiplayer parties applying 10+ debuffs do not runaway-buff Boss damage/block.
+        return buffCount + Math.Min(debuffCount, MaxTrackedDebuffs);
     }
 
     public int CurrentBonus => IsMutable ? Math.Max(0, Amount) * GetTrackedPowerCount() : 0;

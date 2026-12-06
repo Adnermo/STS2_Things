@@ -97,12 +97,14 @@ public partial class DepthsProbeNode : Node
             await VerifyMockeryEchoExtendedPartyAsync();
             VerifyRadioJellyfishExtendedParty();
             VerifyAbyssalInkmawAndScalePeelerScaling();
+            await VerifyAct2CalibratedInitialPlatingAsync();
             VerifyBronzeCauldronProtocolAndMinigame();
             await VerifyIndividualMinigameRngIsolationAsync();
             VerifyMonumentalAndCaveGodLayouts();
             VerifyCaveGodClusterOffsets();
             VerifyDepthsRestSiteExtendedSeating();
             VerifyBugReportExtendedPartySafety();
+            await VerifyJourneyMultiplayerScalingAsync();
 
             NHoverTipSet.shouldBlockHoverTips = originalHoverBlock;
             modHarmony.UnpatchAll(modHarmony.Id);
@@ -130,7 +132,7 @@ public partial class DepthsProbeNode : Node
             .SetValue(RunManager.Instance, null);
     }
 
-    private static RunState SetupRun(string seed, int playerCount)
+    private static RunState SetupRun(string seed, int playerCount, int ascension = 0)
     {
         ClearRunState();
         List<Player> players = [];
@@ -146,8 +148,9 @@ public partial class DepthsProbeNode : Node
             players.Add(Player.CreateForNewRun(roster[i % roster.Length], UnlockState.all, (ulong)(i + 1)));
 
         List<ActModel> acts = ActModel.GetDefaultList().Select(a => a.ToMutable()).ToList();
-        RunState run = ProbeRuntimeApi.CreateForNewRun(players, acts, [], GameMode.Standard, 0, seed);
+        RunState run = ProbeRuntimeApi.CreateForNewRun(players, acts, [], GameMode.Standard, ascension, seed);
         RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService(), shouldSave: false);
+        typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(ascension));
         LocalContext.NetId = run.Players[0].NetId;
         return run;
     }
@@ -398,11 +401,12 @@ public partial class DepthsProbeNode : Node
 
     private static void VerifyRadioJellyfishExtendedParty()
     {
-        var ch2 = new RadioChannel(Attacks: 1, Skills: 2, AttackThreshold: 1);
-        Assert(ch2.HasAttack, "1-2p RadioChannel with 1 Attack must trigger HasAttack");
-        var ch4Single = new RadioChannel(Attacks: 1, Skills: 3, AttackThreshold: 2);
-        var ch4Pair = new RadioChannel(Attacks: 2, Skills: 2, AttackThreshold: 2);
-        Assert(!ch4Single.HasAttack && ch4Pair.HasAttack, "3-4p RadioChannel requires at least 2 Attacks on a beat to trigger HasAttack");
+        var c1 = new RadioTurnCounts(Attacks: 1, Skills: 1, Powers: 0, LivingPlayers: 1);
+        Assert(c1.ComputeAttackBonus(4) == 4 && c1.ComputeSkillBlockBonus(4) == 4,
+            "1p RadioTurnCounts must yield +4 attack dmg and +4 base skill block per card");
+        var c4 = new RadioTurnCounts(Attacks: 4, Skills: 4, Powers: 0, LivingPlayers: 4);
+        Assert(c4.ComputeAttackBonus(4) == 4 && c4.ComputeSkillBlockBonus(4) == 4,
+            "4p RadioTurnCounts must scale inversely (4/4 = +1 per card)");
 
         RunState run16 = SetupRun("radio-16p", 16);
         CombatState state16 = SetupCombat(run16, ModelDb.Encounter<ThingsRadioJellyfishElite>());
@@ -410,19 +414,33 @@ public partial class DepthsProbeNode : Node
         var power = (ThingsRadioReceptionPower)ModelDb.Power<ThingsRadioReceptionPower>().ToMutable();
         typeof(PowerModel).GetProperty("Owner")!.SetValue(power, jelly);
 
+        Type dataType = typeof(ThingsRadioReceptionPower).GetNestedType("Data", BindingFlags.NonPublic)!;
+        Type countsType = typeof(ThingsRadioReceptionPower).GetNestedType("PlayerCounts", BindingFlags.NonPublic)!;
         object data = typeof(PowerModel).GetMethod("GetInternalData", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .MakeGenericMethod(typeof(ThingsRadioReceptionPower).GetNestedType("Data", BindingFlags.NonPublic)!)
+            .MakeGenericMethod(dataType)
             .Invoke(power, null)!;
-        var records = (Dictionary<ulong, List<CardType>>)data.GetType().GetField("Records")!.GetValue(data)!;
-        records[state16.Players[0].NetId] = [CardType.Attack];
-        RadioProgram prog1 = power.GetProgram();
-        Assert(prog1.First.AttackThreshold == 4, $"16p RadioJellyfish attack threshold must be 4, got {prog1.First.AttackThreshold}");
-        Assert(!prog1.First.HasAttack && prog1.AttackCount == 1, $"1/16 Attack must not trigger extra beat (AttackCount={prog1.AttackCount})");
+        var records = (System.Collections.IDictionary)dataType.GetField("Records")!.GetValue(data)!;
+        for (int i = 0; i < 4; i++)
+        {
+            object entry = Activator.CreateInstance(countsType)!;
+            countsType.GetField("Attacks")!.SetValue(entry, 1);
+            records[state16.Players[i].NetId] = entry;
+        }
+        RadioTurnCounts prog4 = power.GetTurnCounts();
+        Assert(prog4.LivingPlayers == 16 && prog4.Attacks == 4 && prog4.ComputeAttackBonus(4) == 1,
+            $"16p 4 Attacks must yield +1 dmg (4*4/16), got living={prog4.LivingPlayers}, atk={prog4.Attacks}, bonus={prog4.ComputeAttackBonus(4)}");
 
-        for (int i = 1; i < 4; i++)
-            records[state16.Players[i].NetId] = [CardType.Attack];
-        RadioProgram prog4 = power.GetProgram();
-        Assert(prog4.First.HasAttack && prog4.AttackCount == 2, $"4/16 Attacks must trigger extra beat (AttackCount={prog4.AttackCount})");
+        for (int i = 4; i < 16; i++)
+        {
+            object entry = Activator.CreateInstance(countsType)!;
+            countsType.GetField("Attacks")!.SetValue(entry, 3);
+            records[state16.Players[i].NetId] = entry;
+        }
+        for (int i = 0; i < 4; i++)
+            countsType.GetField("Attacks")!.SetValue(records[state16.Players[i].NetId]!, 3);
+        RadioTurnCounts prog48 = power.GetTurnCounts();
+        Assert(prog48.Attacks == 48 && prog48.ComputeAttackBonus(4) == 12,
+            $"16p 48 Attacks (3/player) must match 1p 3 Attacks (+12), got bonus={prog48.ComputeAttackBonus(4)}");
     }
 
     private static void VerifyAbyssalInkmawAndScalePeelerScaling()
@@ -448,6 +466,45 @@ public partial class DepthsProbeNode : Node
         finally
         {
             SetEffectiveOverride(null);
+        }
+    }
+
+    private static async Task VerifyAct2CalibratedInitialPlatingAsync()
+    {
+        // Act 2 (CurrentActIndex = 1, M = 1.2) 4P fresh PlatingPower calibration: floor(base * 4 * 1.2), never raw 7x (2P - 1).
+        (int Ascension, int ExpectedMaw, int RawMaw7x, int ExpectedMother, int RawMother7x)[] cases =
+        [
+            (0, 38, 56, 38, 56),
+            (8, 48, 70, 57, 84),
+        ];
+        try
+        {
+            foreach (var (ascension, expectedMaw, rawMaw7x, expectedMother, rawMother7x) in cases)
+            {
+                RunState mawRun = SetupRun($"act2-plating-maw-a{ascension}", 4, ascension);
+                mawRun.CurrentActIndex = 1;
+                CombatState mawState = SetupCombat(mawRun, ModelDb.Encounter<ThingsCaveMawWeak>());
+                Creature maw = mawState.Enemies.First(e => e.Monster is ThingsCaveMaw);
+                await maw.Monster!.AfterAddedToRoom();
+                await maw.Monster!.BeforeCombatStart();
+                int mawPlating = maw.GetPowerAmount<PlatingPower>();
+                Assert(mawPlating == expectedMaw && mawPlating != rawMaw7x,
+                    $"Act 2 4P A{ascension} ThingsCaveMaw initial Plating expected calibrated {expectedMaw} (not raw 7x {rawMaw7x}), got {mawPlating}");
+
+                RunState motherRun = SetupRun($"act2-plating-mother-a{ascension}", 4, ascension);
+                motherRun.CurrentActIndex = 1;
+                CombatState motherState = SetupCombat(motherRun, ModelDb.Encounter<ThingsLeechMotherEncounter>());
+                Creature mother = motherState.Enemies.First(e => e.Monster is ThingsLeechMother);
+                await mother.Monster!.AfterAddedToRoom();
+                await mother.Monster!.BeforeCombatStart();
+                int motherPlating = mother.GetPowerAmount<PlatingPower>();
+                Assert(motherPlating == expectedMother && motherPlating != rawMother7x,
+                    $"Act 2 4P A{ascension} ThingsLeechMother initial Plating expected calibrated {expectedMother} (not raw 7x {rawMother7x}), got {motherPlating}");
+            }
+        }
+        finally
+        {
+            typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(0));
         }
     }
 
@@ -744,5 +801,59 @@ public partial class DepthsProbeNode : Node
         Type schemaType = modAsm.GetType("STS2_Things.Diagnostics.BugReportSchemaV4", throwOnError: true)!;
         MethodInfo validSnapshot = schemaType.GetMethod("ValidSnapshot", BindingFlags.Static | BindingFlags.NonPublic)!;
         Assert((bool)validSnapshot.Invoke(null, [fakeState])!, "BugReportSchemaV4 must accept 32 players");
+    }
+
+    private static async Task VerifyJourneyMultiplayerScalingAsync()
+    {
+        Assert(ThingsTrainSpeedPower.ComputeCardsPerGear(1) == 3 &&
+               ThingsTrainSpeedPower.ComputeCardsPerGear(4) == 12 &&
+               ThingsTrainSpeedPower.ComputeCardsPerGear(16) == 48,
+            $"TrainSpeed ComputeCardsPerGear(1/4/16) expected 3/12/48, got {ThingsTrainSpeedPower.ComputeCardsPerGear(1)}/{ThingsTrainSpeedPower.ComputeCardsPerGear(4)}/{ThingsTrainSpeedPower.ComputeCardsPerGear(16)}");
+        Assert(ThingsBoilerPressurePower.ComputeMaxPressure(1) == 4 &&
+               ThingsBoilerPressurePower.ComputeMaxPressure(4) == 10 &&
+               ThingsBoilerPressurePower.ComputeMaxPressure(16) == 34,
+            $"BoilerPressure ComputeMaxPressure(1/4/16) expected 4/10/34, got {ThingsBoilerPressurePower.ComputeMaxPressure(1)}/{ThingsBoilerPressurePower.ComputeMaxPressure(4)}/{ThingsBoilerPressurePower.ComputeMaxPressure(16)}");
+        Assert(ThingsVolatileKegPower.ComputeShipBackblastDamage(1) == 24 &&
+               ThingsVolatileKegPower.ComputeShipBackblastDamage(4) == 115 &&
+               ThingsVolatileKegPower.ComputeSplashDamage(1) == 10 &&
+               ThingsVolatileKegPower.ComputeSplashDamage(4) == 48,
+            $"VolatileKeg scaling expected backblast 24/115 & splash 10/48, got {ThingsVolatileKegPower.ComputeShipBackblastDamage(1)}/{ThingsVolatileKegPower.ComputeShipBackblastDamage(4)} & {ThingsVolatileKegPower.ComputeSplashDamage(1)}/{ThingsVolatileKegPower.ComputeSplashDamage(4)}");
+        Assert(ThingsBladeTypeStampPower.MaxTriggersPerTurnMultiplayer == 3,
+            $"BladeTypeStamp MaxTriggersPerTurnMultiplayer expected 3, got {ThingsBladeTypeStampPower.MaxTriggersPerTurnMultiplayer}");
+        Assert(ThingsFlowingScribblesPower.MaxMaximalistDoodleVigorPerRoundMultiplayer == 2,
+            $"FlowingScribbles MaxMaximalistDoodleVigorPerRoundMultiplayer expected 2, got {ThingsFlowingScribblesPower.MaxMaximalistDoodleVigorPerRoundMultiplayer}");
+
+        // Live 16P ThingsTimewarpClockPower: 16 cards per hour (15 keeps 00:00, 16th advances to 01:00).
+        RunState run16 = SetupRun("journey-timewarp-16p", 16);
+        CombatState state16 = SetupCombat(run16, ModelDb.Encounter<ThingsTimewarpPocketwatchEncounter>());
+        Creature watch = state16.Enemies.First(e => e.Monster is ThingsTimewarpPocketwatch);
+        var ctx = new ThrowingPlayerChoiceContext();
+        await PowerCmd.Apply<ThingsTimewarpClockPower>(ctx, watch, 1, watch, null);
+        ThingsTimewarpClockPower? clock = watch.GetPower<ThingsTimewarpClockPower>();
+        Assert(clock != null && clock.CardsPerHour == 16,
+            $"16P Timewarp clock expected CardsPerHour == 16, got {clock?.CardsPerHour}");
+        for (int i = 0; i < 15; i++)
+        {
+            Player p = state16.Players[i];
+            await clock!.AfterCardPlayed(ctx, MakeCardPlay(state16.CreateCard<StrikeIronclad>(p), p, watch));
+        }
+        Assert(clock!.CurrentHour == 0,
+            $"16P Timewarp clock after 15 cards must remain at CurrentHour == 0, got {clock.CurrentHour}");
+        Player p16 = state16.Players[15];
+        await clock.AfterCardPlayed(ctx, MakeCardPlay(state16.CreateCard<StrikeIronclad>(p16), p16, watch));
+        Assert(clock.CurrentHour == 1 && clock.TotalHoursAdvanced == 1,
+            $"16P Timewarp clock after 16th card must advance to CurrentHour == 1, got hour={clock.CurrentHour}, total={clock.TotalHoursAdvanced}");
+
+        // Live 4P A0 ThingsGreedyTome: 4 devours prorate cumulatively to total +2 Str [1,0,1,0] (instead of +8).
+        RunState run4 = SetupRun("journey-greedy-tome-4p", 4);
+        CombatState state4 = SetupCombat(run4, ModelDb.Encounter<ThingsGreedyTomeElite>());
+        ThingsGreedyTome tome = (ThingsGreedyTome)state4.Enemies.First(e => e.Monster is ThingsGreedyTome).Monster!;
+        MethodInfo consumeDelta = typeof(ThingsGreedyTome).GetMethod(
+            "ConsumeDevourStrengthDelta", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        int[] deltas = Enumerable.Range(0, 4)
+            .Select(_ => (int)consumeDelta.Invoke(tome, null)!)
+            .ToArray();
+        Assert(deltas.SequenceEqual([1, 0, 1, 0]) && deltas.Sum() == 2,
+            $"4P A0 Greedy Tome 4 devours expected cumulative +2 Str [1,0,1,0], got [{string.Join(",", deltas)}] (sum={deltas.Sum()})");
     }
 }

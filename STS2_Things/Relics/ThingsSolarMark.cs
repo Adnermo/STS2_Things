@@ -40,9 +40,12 @@ public sealed class ThingsSolarMark : ThingsRelicModel
     public const int IgniteDrawCount = 2;
     public const int EmberTicks = ThingsArsonist.EmberTickCount;
 
+    private const int MaxCloneChainDepth = 16;
+
     private int _lastDrawTurn;
     private int _drawnThisTurn;
     private Dictionary<CardModel, int> _ignitedTicks = [];
+    private HashSet<CardModel> _retiredIgnitedCards = [];
     private Dictionary<CardModel, HashSet<CardModel>> _pendingExhaustByPlayed = [];
 
     public override RelicRarity Rarity => RelicRarity.Event;
@@ -57,22 +60,48 @@ public sealed class ThingsSolarMark : ThingsRelicModel
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         new[] { HoverTipFactory.FromPower<StrengthPower>() }
-            .Concat(HoverTipFactory.FromAffliction<ThingsAflame>())
+            .Concat(HoverTipFactory.FromAffliction<ThingsAflame>(EmberTicks))
             .Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust))
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Retain))
             .DistinctBy(static tip => tip.Id);
 
     private bool IsOddTurn =>
         Owner.PlayerCombatState is { TurnNumber: > 0 and var turn } && (turn % 2 == 1);
 
+    internal bool TracksCard(CardModel card) => _ignitedTicks.ContainsKey(card);
+
     private bool HasActiveEnemyAflameController(CardModel card) =>
-        Owner.Creature.GetPower<ThingsArsonistEmberPower>() is { Active: true, Pending: false }
-        || (Owner.Creature.GetPower<ThingsSolarScorchPower>() is { } scorch && scorch.OwnsCard(card));
+        Owner.Creature.GetPower<ThingsArsonistEmberPower>()?.OwnsCard(card) == true
+        || Owner.Creature.GetPower<ThingsSolarScorchPower>()?.OwnsCard(card) == true;
+
+    private bool HasAnyEnemyAflameSource() =>
+        Owner.Creature.GetPower<ThingsArsonistEmberPower>() != null
+        || Owner.Creature.GetPower<ThingsSolarScorchPower>() != null
+        || Owner.Creature.CombatState?.Enemies.Any(static e => e.IsAlive && e.Monster is ThingsTwinAstrolabe) == true;
+
+    private bool IsTrackedByOtherAflameRelic(CardModel card) =>
+        Owner.Relics.Any(r =>
+            !ReferenceEquals(r, this)
+            && ((r is ThingsEmberLampOil oil && oil.TracksCard(card))
+                || (r is ThingsSolarMark mark && mark.TracksCard(card))));
+
+    private bool IsAncestorTrackedByOtherAflameRelic(CardModel card)
+    {
+        CardModel? ancestor = card.CloneOf;
+        for (int depth = 0; depth < MaxCloneChainDepth && ancestor != null; depth++)
+        {
+            if (IsTrackedByOtherAflameRelic(ancestor))
+                return true;
+            ancestor = ancestor.CloneOf;
+        }
+
+        return false;
+    }
 
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
         _ignitedTicks = new Dictionary<CardModel, int>(_ignitedTicks);
+        _retiredIgnitedCards = [.. _retiredIgnitedCards];
         _pendingExhaustByPlayed = _pendingExhaustByPlayed.ToDictionary(
             static kv => kv.Key,
             static kv => new HashSet<CardModel>(kv.Value));
@@ -84,6 +113,7 @@ public sealed class ThingsSolarMark : ThingsRelicModel
         _lastDrawTurn = 0;
         _drawnThisTurn = 0;
         _ignitedTicks = [];
+        _retiredIgnitedCards = [];
         _pendingExhaustByPlayed = [];
     }
 
@@ -92,8 +122,16 @@ public sealed class ThingsSolarMark : ThingsRelicModel
         _lastDrawTurn = 0;
         _drawnThisTurn = 0;
         _ignitedTicks.Clear();
+        _retiredIgnitedCards.Clear();
         _pendingExhaustByPlayed.Clear();
         Status = RelicStatus.Normal;
+    }
+
+    private void RetireIgnitedCard(CardModel card)
+    {
+        if (_ignitedTicks.Remove(card))
+            _retiredIgnitedCards.Add(card);
+        RemovePendingExhaustCard(card);
     }
 
     public override decimal ModifyHandDraw(Player player, decimal count)
@@ -170,33 +208,20 @@ public sealed class ThingsSolarMark : ThingsRelicModel
         if (!aflameModel.CanAfflict(card))
             return;
 
-        await CardCmd.AfflictAndPreview<ThingsAflame>([card], 1, CardPreviewStyle.None);
-        if (card.Affliction is ThingsAflame)
+        await CardCmd.AfflictAndPreview<ThingsAflame>([card], EmberTicks, CardPreviewStyle.None);
+        if (card.Affliction is ThingsAflame aflame)
         {
-            _ignitedTicks[card] = EmberTicks;
-            NAflameCardOverlay.RefreshUrgency(card, 0f);
+            _ignitedTicks[card] = aflame.Amount;
+            _retiredIgnitedCards.Remove(card);
+            NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
             Flash();
         }
     }
 
-    public override Task BeforeFlush(PlayerChoiceContext choiceContext, Player player)
+    private void RemovePendingExhaustCard(CardModel card)
     {
-        if (player != Owner || CombatManager.Instance.IsOverOrEnding || Owner.Creature.IsDead || _ignitedTicks.Count == 0)
-            return Task.CompletedTask;
-
-        foreach (CardModel card in _ignitedTicks.Keys.ToArray())
-        {
-            if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsAflame)
-            {
-                card.GiveSingleTurnRetain();
-            }
-            else if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
-            {
-                _ignitedTicks.Remove(card);
-            }
-        }
-
-        return Task.CompletedTask;
+        foreach (HashSet<CardModel> queued in _pendingExhaustByPlayed.Values)
+            queued.Remove(card);
     }
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -219,18 +244,17 @@ public sealed class ThingsSolarMark : ThingsRelicModel
                 NAflameCardOverlay.PlayExtinguish(played);
                 CardCmd.ClearAffliction(played);
             }
-            _ignitedTicks.Remove(played);
+            RetireIgnitedCard(played);
         }
-
-        if (Owner.Creature.GetPower<ThingsArsonistEmberPower>() is { Active: true, Pending: false })
-            return;
 
         foreach (CardModel tracked in _ignitedTicks.Keys.ToArray())
         {
             if (ReferenceEquals(tracked, played))
                 continue;
-            if (tracked.Pile?.Type != PileType.Hand || tracked.Affliction is not ThingsAflame)
-                _ignitedTicks.Remove(tracked);
+            if (tracked.Affliction is not ThingsAflame || !ThingsAflame.IsInCombatCycle(tracked))
+            {
+                RetireIgnitedCard(tracked);
+            }
         }
 
         IReadOnlyList<CardModel> handCards = Owner.PlayerCombatState?.Hand.Cards ?? [];
@@ -239,21 +263,29 @@ public sealed class ThingsSolarMark : ThingsRelicModel
         {
             foreach (CardModel burning in handCards)
             {
-                if (ReferenceEquals(burning, played) || HasActiveEnemyAflameController(burning) || !_ignitedTicks.TryGetValue(burning, out int current))
+                if (ReferenceEquals(burning, played) || HasActiveEnemyAflameController(burning) || !_ignitedTicks.ContainsKey(burning))
                     continue;
-                if (burning.Affliction is not ThingsAflame)
+                if (burning.Affliction is not ThingsAflame aflame)
                 {
-                    _ignitedTicks.Remove(burning);
+                    RetireIgnitedCard(burning);
                     continue;
                 }
 
-                int next = Math.Max(0, current - 1);
-                _ignitedTicks[burning] = next;
-                float urgency = next <= 1 ? 1.0f : (next == 2 ? 0.45f : 0.0f);
-                NAflameCardOverlay.RefreshUrgency(burning, urgency);
-
-                if (next <= 0)
+                int next = Math.Max(0, aflame.Amount - 1);
+                if (next > 0)
                 {
+                    aflame.Amount = next;
+                    _ignitedTicks[burning] = next;
+                    NAflameCardOverlay.RefreshUrgency(burning, ThingsAflame.GetUrgency(next));
+                }
+                else
+                {
+                    // Keep Amount at 1 while waiting for isLastPlay on multi-play cards so card text never flashes 0.
+                    if (aflame.Amount != 1)
+                        aflame.Amount = 1;
+                    _ignitedTicks[burning] = 0;
+                    NAflameCardOverlay.RefreshUrgency(burning, ThingsAflame.GetUrgency(1));
+
                     if (isLastPlay)
                     {
                         toExhaustNow.Add(burning);
@@ -295,7 +327,7 @@ public sealed class ThingsSolarMark : ThingsRelicModel
 
         foreach (CardModel burning in toExhaustNow)
         {
-            _ignitedTicks.Remove(burning);
+            RetireIgnitedCard(burning);
             if (CombatManager.Instance.IsOverOrEnding || Owner.Creature.IsDead)
                 break;
             if (burning.Pile?.Type != PileType.Hand || burning.Affliction is not ThingsAflame)
@@ -309,19 +341,108 @@ public sealed class ThingsSolarMark : ThingsRelicModel
 
     public override Task AfterCardChangedPiles(CardModel card, PileType oldPileType, AbstractModel? clonedBy)
     {
-        if (card.Owner != Owner || !_ignitedTicks.ContainsKey(card))
+        if (card.Owner != Owner)
             return Task.CompletedTask;
 
-        if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
+        if (!_ignitedTicks.ContainsKey(card))
         {
-            _ignitedTicks.Remove(card);
+            TryHandleClonedAflameCard(card, oldPileType, clonedBy);
+            return Task.CompletedTask;
+        }
+
+        if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsAflame aflame)
+        {
+            _ignitedTicks[card] = aflame.Amount;
+            NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
+            return Task.CompletedTask;
+        }
+
+        if (!ThingsAflame.IsInCombatCycle(card))
+        {
+            RetireIgnitedCard(card);
             if (card.Affliction is ThingsAflame)
             {
                 CardCmd.ClearAffliction(card);
             }
+            return Task.CompletedTask;
+        }
+
+        if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
+        {
+            RemovePendingExhaustCard(card);
+            if (card.Affliction is ThingsAflame remainingAflame)
+                _ignitedTicks[card] = remainingAflame.Amount;
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Adopts cloned cards carrying a deep-cloned <see cref="ThingsAflame"/> affliction that originated
+    /// from this relic (preserving the clone's remaining countdown so clones never become permanently
+    /// burning orphans). Clears the affliction instead if the clone lands outside the combat cycle (e.g.
+    /// Exhaust, Deck, or Limbo) or combat is ending, and never hijacks <see cref="ThingsSunscorched"/>,
+    /// sibling <see cref="ThingsEmberLampOil"/> cards, or enemy-applied aflame afflictions.
+    /// Note: vanilla combat clone paths (<c>DualWield</c>, <c>Anger</c>, <c>Growth</c>, <c>ThingsPrismPhial</c>)
+    /// pass <c>clonedBy: null</c> with <see cref="CardModel.CloneOf"/> populated; gating on
+    /// <c>clonedBy != null</c>, <c>oldPileType == PileType.None</c> (new add), or
+    /// <c>oldPileType == card.Pile?.Type</c> (in-place <c>CardCmd.Transform</c>) prevents re-adopting
+    /// an extinguished clone on later pile transitions if an enemy re-ignites it.
+    /// </summary>
+    private void TryHandleClonedAflameCard(CardModel card, PileType oldPileType, AbstractModel? clonedBy)
+    {
+        if (card.Affliction is not ThingsAflame aflame || card.Enchantment is ThingsSunscorched)
+            return;
+
+        bool isCloneEntry = clonedBy != null
+            || (card.IsClone && (oldPileType == PileType.None || oldPileType == card.Pile?.Type));
+        if (!isCloneEntry || HasActiveEnemyAflameController(card) || IsTrackedByOtherAflameRelic(card))
+            return;
+
+        bool matchesActive = false;
+        bool matchesRetired = false;
+        CardModel? ancestor = card.CloneOf;
+        for (int depth = 0; depth < MaxCloneChainDepth && ancestor != null; depth++)
+        {
+            if (_ignitedTicks.ContainsKey(ancestor))
+            {
+                matchesActive = true;
+                break;
+            }
+
+            if (_retiredIgnitedCards.Contains(ancestor) && ancestor.Affliction is not ThingsAflame)
+            {
+                matchesRetired = true;
+            }
+
+            ancestor = ancestor.CloneOf;
+        }
+
+        bool matchesUnlinkedClone = clonedBy != null
+            && card.CloneOf == null
+            && (_ignitedTicks.Keys.Any(c => c.Id == card.Id)
+                || _retiredIgnitedCards.Any(c => c.Id == card.Id && c.Affliction is not ThingsAflame));
+
+        if (!matchesActive
+            && !((matchesRetired || matchesUnlinkedClone)
+                && !HasAnyEnemyAflameSource()
+                && !IsAncestorTrackedByOtherAflameRelic(card)))
+        {
+            return;
+        }
+
+        if (CombatManager.Instance.IsOverOrEnding || Owner.Creature.IsDead || !ThingsAflame.IsInCombatCycle(card))
+        {
+            CardCmd.ClearAffliction(card);
+            return;
+        }
+
+        _ignitedTicks[card] = aflame.Amount;
+        _retiredIgnitedCards.Remove(card);
+        if (card.Pile?.Type == PileType.Hand)
+        {
+            NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
+        }
     }
 
     public override Task AfterCombatEnd(CombatRoom room)

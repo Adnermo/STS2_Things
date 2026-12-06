@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Random;
+using STS2_Things.Afflictions;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Potions;
@@ -49,10 +50,12 @@ public sealed class ThingsNegentropy : ThingsPotionModel
 
         NCombatRoom.Instance?.PlaySplashVfx(target, SplashTint);
 
+        // Exclude structural ThingsDeconstructed fragments: CardCmd.Transform does not trigger
+        // AfterCardChangedPiles for replaced cards, which would strand the original card outside combat.
         List<CardModel> handCards = PileType.Hand
             .GetPile(targetPlayer)
             .Cards
-            .Where(static card => card is { IsTransformable: true })
+            .Where(static card => card is { IsTransformable: true } && card.Affliction is not ThingsDeconstructed)
             .ToList();
         if (handCards.Count == 0)
             return;

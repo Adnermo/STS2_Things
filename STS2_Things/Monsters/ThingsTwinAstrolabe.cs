@@ -37,11 +37,11 @@ namespace STS2_Things.Monsters;
 /// A hovering tidally-locked celestial satellite planetoid encased in antique astrolabe orbital rings,
 /// rotating between its scorched Sun-Lit hemisphere (烈日面) and its frozen Moon-Lit hemisphere (静月面):
 /// - Sun-Lit Side (烈日面):
-///     * Heavy intent: 烈日焚斩 (Solar Sear, 21 / A9: 24 dmg), then rotates to Moon-Lit Side.
+///     * Heavy intent: 烈日焚斩 (Solar Sear, 18 / A9: 21 dmg), then rotates to Moon-Lit Side.
 ///     * Passive: First unblocked powered attack HP damage by each player per turn ignites 1 random Hand card (着火).
 /// - Moon-Lit Side (静月面):
-///     * Heavy intent: 静月障幕 (Lunar Veil, 12 / A9: 14 dmg + 18 / A7: 22 Block + 2 Weak), then rotates to Sun-Lit Side.
-///     * Passive: Whenever any player plays a Skill card, gains 4 (A7: 5) Block.
+///     * Heavy intent: 静月障幕 (Lunar Veil, 11 / A9: 13 dmg + 15 / A8: 18 Block + 2 Weak), then rotates to Sun-Lit Side.
+///     * Passive: Whenever any player plays a Skill card, gains 3 (A8: 4) Block.
 /// - Forced Flip Counterplay (强行翻面):
 ///     * Dealing 28 (A9: 32, multiplayer-scaled) unblocked HP damage in a single player turn immediately rotates
 ///       the planetoid to the opposite hemisphere (once per player turn), cancelling its heavy intent into a lighter
@@ -99,7 +99,7 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
     public bool HasForceFlippedThisTurn => _hasForceFlippedThisTurn;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 202, 186);
+        AscensionLevel.ToughEnemies, 192, 176);
 
     public override int MaxInitialHp => MinInitialHp;
 
@@ -107,16 +107,16 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
         AscensionLevel.DeadlyEnemies, DeadlyFlipThreshold, BaseFlipThreshold);
 
     public int SolarSearDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 24, 21);
+        AscensionLevel.DeadlyEnemies, 21, 18);
 
     public int SunGlanceDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 13, 11);
 
     public int LunarVeilDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12);
+        AscensionLevel.DeadlyEnemies, 13, 11);
 
     public int LunarVeilBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 22, 18);
+        AscensionLevel.ToughEnemies, 18, 15);
 
     public int MoonGlanceDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 11, 9);
@@ -445,9 +445,9 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
     // =========================================================================
     // Self-contained Sun-Face retaliation Aflame (着火) lifecycle
     // =========================================================================
-    private static bool HasActiveEnemyAflameController(Creature creature) =>
-        creature.GetPower<ThingsArsonistEmberPower>() is { Active: true, Pending: false } ||
-        creature.GetPower<ThingsSolarScorchPower>() is { Active: true, Pending: false };
+    private static bool HasActiveEnemyAflameController(Creature creature, CardModel card) =>
+        creature.GetPower<ThingsArsonistEmberPower>()?.OwnsCard(card) == true ||
+        creature.GetPower<ThingsSolarScorchPower>()?.OwnsCard(card) == true;
 
     internal async Task IgniteRandomHandCardAsync(Player attacker, CardModel? triggeringCard = null)
     {
@@ -466,7 +466,7 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
             return;
 
         CardModel chosen = candidates[attacker.RunState.Rng.CombatCardSelection.NextInt(candidates.Count)];
-        await CardCmd.AfflictAndPreview<ThingsAflame>([chosen], 1, CardPreviewStyle.None);
+        await CardCmd.AfflictAndPreview<ThingsAflame>([chosen], ThingsArsonist.EmberTickCount, CardPreviewStyle.None);
         if (chosen.Affliction is ThingsAflame)
         {
             _ignitedTicks[chosen] = ThingsArsonist.EmberTickCount;
@@ -479,27 +479,8 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
                 }
                 skipped.Add(chosen);
             }
-            NAflameCardOverlay.RefreshUrgency(chosen, 0f);
+            NAflameCardOverlay.RefreshUrgency(chosen, ThingsAflame.GetUrgency(ThingsArsonist.EmberTickCount));
         }
-    }
-
-    public override Task BeforeFlush(PlayerChoiceContext choiceContext, Player player)
-    {
-        if (_ignitedTicks.Count == 0 || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
-            return Task.CompletedTask;
-
-        foreach (CardModel card in _ignitedTicks.Keys.ToArray())
-        {
-            if (card.Owner != player)
-                continue;
-
-            if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsAflame)
-                card.GiveSingleTurnRetain();
-            else if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
-                _ignitedTicks.Remove(card);
-        }
-
-        return Task.CompletedTask;
     }
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -532,9 +513,6 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
             _ignitedTicks.Remove(played);
         }
 
-        if (HasActiveEnemyAflameController(actor.Creature))
-            return;
-
         List<CardModel> toExhaustNow = [];
         if (isFirstPlay)
         {
@@ -546,32 +524,42 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
                 if (skippedForPlayed != null && skippedForPlayed.Contains(burning))
                     continue;
 
-                if (burning.Pile?.Type != PileType.Hand || burning.Affliction is not ThingsAflame)
+                if (burning.Affliction is not ThingsAflame aflame || !ThingsAflame.IsInCombatCycle(burning))
                 {
                     _ignitedTicks.Remove(burning);
                     continue;
                 }
 
-                int next = Math.Max(0, _ignitedTicks[burning] - 1);
-                _ignitedTicks[burning] = next;
-                float urgency = next <= 1 ? 1.0f : (next == 2 ? 0.45f : 0.0f);
-                NAflameCardOverlay.RefreshUrgency(burning, urgency);
+                if (burning.Pile?.Type != PileType.Hand)
+                    continue;
 
-                if (next <= 0)
+                if (HasActiveEnemyAflameController(actor.Creature, burning))
+                    continue;
+
+                int next = Math.Max(0, aflame.Amount - 1);
+
+                if (next > 0)
                 {
-                    if (isLastPlay)
+                    _ignitedTicks[burning] = next;
+                    aflame.Amount = next;
+                    NAflameCardOverlay.RefreshUrgency(burning, ThingsAflame.GetUrgency(next));
+                }
+                else if (isLastPlay)
+                {
+                    _ignitedTicks[burning] = 0;
+                    toExhaustNow.Add(burning);
+                }
+                else
+                {
+                    _ignitedTicks[burning] = 1;
+                    aflame.Amount = 1;
+                    NAflameCardOverlay.RefreshUrgency(burning, ThingsAflame.GetUrgency(1));
+                    if (!_pendingExhaustByPlayed.TryGetValue(played, out HashSet<CardModel>? queued))
                     {
-                        toExhaustNow.Add(burning);
+                        queued = [];
+                        _pendingExhaustByPlayed[played] = queued;
                     }
-                    else
-                    {
-                        if (!_pendingExhaustByPlayed.TryGetValue(played, out HashSet<CardModel>? queued))
-                        {
-                            queued = [];
-                            _pendingExhaustByPlayed[played] = queued;
-                        }
-                        queued.Add(burning);
-                    }
+                    queued.Add(burning);
                 }
             }
         }
@@ -581,12 +569,16 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
             {
                 if (_ignitedTicks.ContainsKey(burning) &&
                     burning.Pile?.Type == PileType.Hand &&
-                    burning.Affliction is ThingsAflame)
+                    burning.Affliction is ThingsAflame &&
+                    !HasActiveEnemyAflameController(actor.Creature, burning))
                 {
                     toExhaustNow.Add(burning);
                 }
             }
         }
+
+        if (isLastPlay)
+            _pendingExhaustByPlayed.Remove(played);
 
         if (toExhaustNow.Count == 0)
             return;
@@ -616,7 +608,11 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
         if (!_ignitedTicks.ContainsKey(card))
             return Task.CompletedTask;
 
-        if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
+        if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsAflame aflame)
+        {
+            NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(aflame.Amount));
+        }
+        else if (!ThingsAflame.IsInCombatCycle(card))
         {
             _ignitedTicks.Remove(card);
             if (card.Affliction is ThingsAflame)

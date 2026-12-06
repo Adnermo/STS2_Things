@@ -15,6 +15,7 @@ using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Platform;
 using STS2_Things.Visuals;
 
 namespace STS2_Things.Hooks;
@@ -90,18 +91,6 @@ internal static class ScribbledDamageHookPatch
 {
     private readonly record struct ScribbledDamageState(bool Active, decimal Ratio, bool DeferredCap);
 
-    private delegate decimal ModifyDamageInternalDelegate(
-        IRunState runState,
-        ICombatState? combatState,
-        Creature? target,
-        Creature? dealer,
-        decimal damage,
-        ValueProp props,
-        CardModel? cardSource,
-        CardPlay? cardPlay,
-        ModifyDamageHookType modifyDamageHookType,
-        out List<AbstractModel> modifiers);
-
     private static readonly MethodInfo ModifyDamageInternalMethod = AccessTools.DeclaredMethod(
         typeof(Hook),
         "ModifyDamageInternal",
@@ -118,14 +107,7 @@ internal static class ScribbledDamageHookPatch
             typeof(List<AbstractModel>).MakeByRefType(),
         ])!;
 
-    private static ModifyDamageInternalDelegate? _invokeModifyDamageInternal;
-
     internal static bool IsInstalled { get; private set; }
-
-    private static ModifyDamageInternalDelegate InvokeModifyDamageInternal =>
-        _invokeModifyDamageInternal ??= (ModifyDamageInternalDelegate)Delegate.CreateDelegate(
-            typeof(ModifyDamageInternalDelegate),
-            ModifyDamageInternalMethod);
 
     private static MethodBase TargetMethod()
     {
@@ -176,7 +158,7 @@ internal static class ScribbledDamageHookPatch
         if (!__state.Active)
             return;
 
-        int pre = (int)Math.Max(0m, __result);
+        int pre = (int)Math.Clamp(__result, 0m, int.MaxValue);
         if (pre > 1)
         {
             __result = ThingsScribbled.ComputeScribbledValue(pre, __state.Ratio);
@@ -184,7 +166,8 @@ internal static class ScribbledDamageHookPatch
 
         if (__state.DeferredCap)
         {
-            decimal capped = InvokeModifyDamageInternal(
+            modifiers ??= [];
+            __result = Sts2VersionSeam.ApplyDamageCapWithoutHookReentry(
                 runState,
                 combatState,
                 target,
@@ -193,13 +176,7 @@ internal static class ScribbledDamageHookPatch
                 props,
                 cardSource,
                 cardPlay,
-                ModifyDamageHookType.Cap,
-                out List<AbstractModel> capModifiers);
-            __result = capped;
-            if (capModifiers.Count > 0)
-            {
-                modifiers.AddRange(capModifiers);
-            }
+                modifiers);
         }
     }
 }
@@ -300,13 +277,15 @@ internal static class ScribbledPowerAmountHookPatch
     typeof(DynamicVarSet))]
 internal static class ScribbledCardPreviewPatch
 {
+    private readonly record struct PreviewSuppressState(ThingsScribbled? Scribble, bool PrevSuppress);
+
     private static void Prefix(
         CardModel __instance,
         CardPreviewMode previewMode,
         DynamicVarSet dynamicVarSet,
-        out ThingsScribbled? __state)
+        out PreviewSuppressState __state)
     {
-        __state = null;
+        __state = default;
         if (__instance.Affliction is ThingsScribbled scribble &&
             scribble.IsInitialized &&
             ReferenceEquals(dynamicVarSet, __instance.DynamicVars))
@@ -316,8 +295,9 @@ internal static class ScribbledCardPreviewPatch
                 scribble.RestoreUnscribbledStateForPreview(__instance);
             }
 
+            bool prevSuppress = scribble.SuppressHooks;
             scribble.SuppressHooks = true;
-            __state = scribble;
+            __state = new PreviewSuppressState(scribble, prevSuppress);
         }
     }
 
@@ -326,16 +306,16 @@ internal static class ScribbledCardPreviewPatch
         CardPreviewMode previewMode,
         Creature? target,
         DynamicVarSet dynamicVarSet,
-        ThingsScribbled? __state,
+        PreviewSuppressState __state,
         Exception? __exception)
     {
-        if (__state == null)
+        if (__state.Scribble == null)
             return;
 
-        __state.SuppressHooks = false;
-        if (__exception == null && previewMode != CardPreviewMode.Upgrade)
+        __state.Scribble.SuppressHooks = __state.PrevSuppress;
+        if (__exception == null && !__state.PrevSuppress && previewMode != CardPreviewMode.Upgrade)
         {
-            __state.ApplyPreviewPassResults(__instance, previewMode, target, dynamicVarSet);
+            __state.Scribble.ApplyPreviewPassResults(__instance, previewMode, target, dynamicVarSet);
         }
     }
 }

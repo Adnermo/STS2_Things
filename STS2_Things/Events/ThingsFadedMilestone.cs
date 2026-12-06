@@ -137,7 +137,19 @@ public sealed class ThingsFadedMilestone : ThingsEventModel
 
             for (int i = 0; i < slotsToFill && player.HasOpenPotionSlots; i++)
             {
-                PotionModel next = PotionFactory.CreateRandomPotionOutOfCombat(player, Rng, procured);
+                PotionModel? next = PotionFactory.CreateRandomPotionOutOfCombat(player, Rng, procured);
+                next ??= PotionFactory.CreateRandomPotionOutOfCombat(player, Rng);
+                if (next == null)
+                {
+                    List<PotionModel> allOptions = PotionFactory.GetPotionOptions(player)
+                        .OrderBy(static p => p.Id.Entry, StringComparer.Ordinal)
+                        .ToList();
+                    next = allOptions.Count > 0 ? Rng.NextItem(allOptions) : null;
+                }
+
+                if (next == null)
+                    break;
+
                 await PotionCmd.TryToProcure(next.ToMutable(), player);
                 procured.Add(next);
             }

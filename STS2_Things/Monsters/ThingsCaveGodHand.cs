@@ -78,11 +78,22 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
         _ => throw new ArgumentOutOfRangeException(nameof(action), action, null)
     };
 
+    public const decimal RecoveryMaxHpGrowthRate = 0.20m;
+
+    public static int ComputeRegrownMaxHp(int currentMaxHp)
+    {
+        int safeCurrent = Math.Max(1, currentMaxHp);
+        int bonus = Math.Max(1, (int)Math.Round(safeCurrent * RecoveryMaxHpGrowthRate, MidpointRounding.AwayFromZero));
+        return safeCurrent + bonus;
+    }
+
     public abstract bool IsLeft { get; }
     public bool IsDown { get; private set; }
     public bool IsStunned { get; private set; }
     public bool IsGrabbing { get; private set; }
+    public int RegrowthCount { get; private set; }
     private bool _applyingGrowth;
+    private bool _pendingMaxHpGrowth;
     private int _savedPositiveStrength;
     private List<CardModel> _stolenCards = [];
     public IReadOnlyList<CardModel> StolenCards => _stolenCards;
@@ -101,7 +112,9 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
         IsDown = false;
         IsStunned = false;
         IsGrabbing = false;
+        RegrowthCount = 0;
         _applyingGrowth = false;
+        _pendingMaxHpGrowth = false;
         _savedPositiveStrength = 0;
     }
 
@@ -121,7 +134,7 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
     {
         get
         {
-            var enemies = CombatState?.Enemies;
+            var enemies = TryGetCombatState()?.Enemies;
             if (enemies == null)
                 return null;
             foreach (var enemy in enemies)
@@ -132,6 +145,8 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
             return null;
         }
     }
+
+    internal int IgBodyPhase => Body?.Phase ?? 1;
     private NCaveGodBossBackground? Background => Body?.Background;
     private bool CanAct => !IsDown && !IsStunned && Body is { IsDefeated: false, IsEnrageLocked: false };
 
@@ -144,6 +159,7 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
     public override int MaxInitialHp => MinInitialHp;
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
     public override string DeathSfx => "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_stone";
+    public override bool CanChangeScale => false;
     public override bool ShouldFadeAfterDeath => false;
     public override bool ShouldDisappearFromDoom => false;
     public override float DeathAnimLengthOverride => 0f;
@@ -163,12 +179,12 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
         => target == Creature && IsDown ? 0m : 1m;
 
     private int Phase1SingleArmBonus => Body is { Phase: >= 2 } ? 0 : 3;
-    private int SweepDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 8) + Phase1SingleArmBonus;
-    private int CleaveSweepDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 9) + Phase1SingleArmBonus;
-    private int HeavyPunchDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11) + Phase1SingleArmBonus;
-    private int GrabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 6) + Phase1SingleArmBonus;
-    private int SlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 16) + Phase1SingleArmBonus;
-    private int WeakDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 14);
+    private int SweepDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11) + Phase1SingleArmBonus;
+    private int CleaveSweepDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12) + Phase1SingleArmBonus;
+    private int HeavyPunchDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 14) + Phase1SingleArmBonus;
+    private int GrabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 9) + Phase1SingleArmBonus;
+    private int SlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 24, 21) + Phase1SingleArmBonus;
+    private int WeakDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 21, 18);
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {
@@ -233,12 +249,25 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
 
     internal async Task Restore()
     {
+        bool shouldGrowMaxHp = _pendingMaxHpGrowth;
+        _pendingMaxHpGrowth = false;
         IsDown = false;
         IsStunned = false;
         IsGrabbing = false;
+        if (shouldGrowMaxHp && !ExternalCombatSimulationGuard.IsActive(Creature))
+        {
+            int nextMaxHp = ComputeRegrownMaxHp(Creature.MaxHp);
+            if (nextMaxHp > Creature.MaxHp)
+            {
+                await CreatureCmd.SetMaxHp(Creature, nextMaxHp);
+                RegrowthCount++;
+            }
+        }
         if (Creature.CurrentHp < Creature.MaxHp)
             await CreatureCmd.Heal(Creature, Creature.MaxHp - Creature.CurrentHp, playAnim: true);
         await EnsureAgingPower();
+        if (shouldGrowMaxHp)
+            Creature.GetPower<ThingsCaveGodAgingPower>()?.OnArmRecovered();
         if (Body is { } body)
         {
             int bodyStrength = Math.Max(0, body.Creature.GetPower<StrengthPower>()?.Amount ?? 0);
@@ -365,6 +394,7 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
         }
 
         _savedPositiveStrength = Math.Max(_savedPositiveStrength, Creature.GetPower<StrengthPower>()?.Amount ?? 0);
+        _pendingMaxHpGrowth = true;
         bool wasExposed = body.IsWeakPhase;
         await Sts2VersionSeam.DislodgeImpaledArrowsAsync(Creature);
         Disable();
@@ -382,7 +412,10 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
         if (!wasExposed)
             await body.ExposeCore(this);
         else
+        {
+            await body.EnsureBulwarkPower();
             body.RefreshHandIntents();
+        }
     }
 
     public override void BeforeRemovedFromRoom()
@@ -733,6 +766,7 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
             if (Background is { } background)
                 await background.WaitForAttackFrame("grab_player", 1.10f, 1.10f);
             else await Cmd.Wait(1.10f);
+            if (!CanAct || body.IsWeakPhase) return;
             await DamageCmd.Attack(GrabDamage).FromMonster(this)
                 .SpawningHitVfxOnEachCreature()
                 .WithHitFx("vfx/vfx_attack_blunt", tmpSfx: "blunt_attack.mp3")

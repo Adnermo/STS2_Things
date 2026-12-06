@@ -133,11 +133,17 @@ internal static class MobilePauseBugReportPatch
             };
             ConfigSubscriptions.Add(pauseMenu, onConfigChanged);
             ThingsModConfig.Changed += onConfigChanged;
-            pauseMenu.TreeExited += () =>
+            Action? onTreeExited = null;
+            onTreeExited = () =>
             {
                 ThingsModConfig.Changed -= onConfigChanged;
                 ConfigSubscriptions.Remove(pauseMenu);
+                if (onTreeExited is not null && GodotObject.IsInstanceValid(pauseMenu))
+                {
+                    pauseMenu.TreeExited -= onTreeExited;
+                }
             };
+            pauseMenu.TreeExited += onTreeExited;
         }
     }
 
@@ -245,12 +251,22 @@ internal static class MobilePauseBugReportPatch
             NRun.Instance?.GlobalUi?.RelicInventory?.ShowImmediately();
             NRun.Instance?.GlobalUi?.MultiplayerPlayerContainer?.ShowImmediately();
 
-            await pauseMenu.AwaitProcessFrame();
-            await pauseMenu.AwaitProcessFrame();
-            await pauseMenu.AwaitProcessFrame();
+            for (int frame = 0; frame < 3; frame++)
+            {
+                if (!GodotObject.IsInstanceValid(pauseMenu) || !pauseMenu.IsInsideTree())
+                {
+                    hidPauseMenu = false;
+                    return;
+                }
 
-            if (!GodotObject.IsInstanceValid(pauseMenu))
+                await pauseMenu.AwaitProcessFrame();
+            }
+
+            if (!IsPauseMenuStillActive(pauseMenu) || !pauseMenu.IsInsideTree())
+            {
+                hidPauseMenu = false;
                 return;
+            }
 
             Image? image = pauseMenu.GetViewport()?.GetTexture()?.GetImage();
 

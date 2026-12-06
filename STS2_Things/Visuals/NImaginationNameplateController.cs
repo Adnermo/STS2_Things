@@ -3,6 +3,7 @@ using System.Text;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using STS2_Things.Monsters;
 using STS2_Things.Monsters.ImaginationForms;
@@ -30,7 +31,7 @@ public enum NameplateMorphPhase
 /// - Keeps <c>%NameplateContainer</c> permanently visible cleanly ABOVE <c>%HealthBar</c> (so it
 ///   never covers <c>%PowerContainer</c> icons or the HP bar text).
 /// - On every form switch (and periodically cycling between the base title <c>想象之兽</c> and the
-///   active style name <c>星夜之兽 / 拼贴之兽 / 立体之兽 / 水墨之兽 / 千禧之兽 / 极繁之兽 / 字符之兽</c>),
+///   active style name <c>星夜之兽 / 拼贴之兽 / 立体之兽 / 水墨之兽 / 千禧之兽 / 极繁之兽 / 字符之兽 / 现实之兽</c>),
 ///   plays the exact 4-beat glitch-typewriter loop:
 ///     1. <see cref="NameplateMorphPhase.ScrambleOld"/>     — current name mutates into rapid flickering gibberish
 ///     2. <see cref="NameplateMorphPhase.BackspaceDelete"/> — deletes gibberish right-to-left like Backspace with cursor <c>_</c>
@@ -60,6 +61,8 @@ public partial class NImaginationNameplateController : Node
     private const float AboveHpOffsetBottom = -12f;
 
     private static readonly Color BaseNameColor = new(1.00f, 0.965f, 0.886f, 1.0f);
+    private static readonly Color BaseDeathTitleColor = new(0.98f, 0.96f, 0.90f, 1.0f);
+    private static readonly Color BaseDeathTitleOutlineColor = new(0.08f, 0.06f, 0.03f, 0.95f);
     private static readonly Color GlitchTintA = new(0.16f, 0.94f, 1.00f, 1.0f);
     private static readonly Color GlitchTintB = new(1.00f, 0.38f, 0.84f, 1.0f);
     private static readonly Color DefaultOutlineColor = new(0.03f, 0.04f, 0.09f, 0.94f);
@@ -83,6 +86,7 @@ public partial class NImaginationNameplateController : Node
     private float _phaseTimer;
     private float _elapsed;
     private bool _deterministicMode;
+    private bool _suppressedForDeathFlashback;
 
     private string _lastRenderedText = string.Empty;
     private float _baseLabelOffsetLeft = -5f;
@@ -185,8 +189,75 @@ public partial class NImaginationNameplateController : Node
         RenderCurrentFrame(forceUpdate: true);
     }
 
+    public void SetSuppressedForDeathFlashback(bool suppressed)
+    {
+        _suppressedForDeathFlashback = suppressed;
+        if (suppressed)
+        {
+            HideNameplateContainer();
+        }
+        else
+        {
+            ApplyPersistentLayout();
+            RenderCurrentFrame(forceUpdate: true);
+        }
+    }
+
+    public (Vector2 CenterGlobal, Font? Font, int FontSize) CaptureDeathBannerAnchor()
+    {
+        Font? font = null;
+        int fontSize = 22;
+        if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel))
+        {
+            font = _nameplateLabel.LabelSettings?.Font ?? _nameplateLabel.GetThemeFont("font");
+            int resolvedSize = _nameplateLabel.LabelSettings?.FontSize ?? _nameplateLabel.GetThemeFontSize("font_size");
+            if (resolvedSize > 0)
+            {
+                fontSize = resolvedSize;
+            }
+        }
+
+        if (_nameplateContainer != null &&
+            GodotObject.IsInstanceValid(_nameplateContainer) &&
+            _nameplateContainer.IsInsideTree())
+        {
+            Rect2 rect = _nameplateContainer.GetGlobalRect();
+            if (rect.Size.X > 1f && rect.Size.Y > 1f)
+            {
+                return (rect.Position + rect.Size * 0.5f, font, fontSize);
+            }
+        }
+
+        if (_stateDisplay != null &&
+            GodotObject.IsInstanceValid(_stateDisplay) &&
+            _stateDisplay.IsInsideTree())
+        {
+            Rect2 sdRect = _stateDisplay.GetGlobalRect();
+            float centerX = sdRect.Position.X + sdRect.Size.X * 0.5f;
+            float centerY = sdRect.Position.Y + (AboveHpOffsetTop + AboveHpOffsetBottom) * 0.5f;
+            return (new Vector2(centerX, centerY), font, fontSize);
+        }
+
+        return (Vector2.Zero, font, fontSize);
+    }
+
+    private void HideNameplateContainer()
+    {
+        if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
+        {
+            _nameplateContainer.Visible = false;
+            _nameplateContainer.Modulate = new Color(1f, 1f, 1f, 0f);
+        }
+    }
+
     internal void ApplyPersistentLayout()
     {
+        if (_suppressedForDeathFlashback)
+        {
+            HideNameplateContainer();
+            return;
+        }
+
         if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
         {
             _nameplateContainer.Visible = true;
@@ -303,6 +374,12 @@ public partial class NImaginationNameplateController : Node
 
     public override void _Process(double delta)
     {
+        if (_suppressedForDeathFlashback)
+        {
+            HideNameplateContainer();
+            return;
+        }
+
         if (_deterministicMode)
             return;
 
@@ -481,6 +558,12 @@ public partial class NImaginationNameplateController : Node
 
     private void RenderCurrentFrame(bool forceUpdate)
     {
+        if (_suppressedForDeathFlashback)
+        {
+            HideNameplateContainer();
+            return;
+        }
+
         string text = ComputeMorphText(_phase, _phaseTimer, _elapsed, _fromName, _toName);
 
         if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
@@ -542,6 +625,144 @@ public partial class NImaginationNameplateController : Node
         }
     }
 
+    public static string ResolveTitleForStyle(string? styleId)
+    {
+        string? trimmed = styleId?.Trim();
+        bool isBase = string.IsNullOrEmpty(trimmed) ||
+            string.Equals(trimmed, "base", StringComparison.OrdinalIgnoreCase);
+
+        if (isBase)
+        {
+            try
+            {
+                if (LocString.Exists("monsters", "THINGS_IMAGINATION_BEAST.name"))
+                    return new LocString("monsters", "THINGS_IMAGINATION_BEAST.name").GetFormattedText();
+            }
+            catch (Exception)
+            {
+                // Safe fallback when LocManager is not initialized in isolated unit tests.
+            }
+
+            return "想象之兽";
+        }
+
+        string normalized = trimmed!.ToLowerInvariant();
+        try
+        {
+            string key = $"THINGS_IMAGINATION_BEAST.formName.{normalized}";
+            if (LocString.Exists("monsters", key))
+                return new LocString("monsters", key).GetFormattedText();
+            if (LocString.Exists("monsters", "THINGS_IMAGINATION_BEAST.name"))
+                return new LocString("monsters", "THINGS_IMAGINATION_BEAST.name").GetFormattedText();
+        }
+        catch (Exception)
+        {
+            // Safe fallback when LocManager is not initialized in isolated unit tests.
+        }
+
+        return normalized switch
+        {
+            StarryNightImaginationForm.StarryNightFormId => "星夜之兽",
+            CollageImaginationForm.CollageFormId => "拼贴之兽",
+            PicassoImaginationForm.PicassoFormId => "立体之兽",
+            InkWashImaginationForm.InkWashFormId => "水墨之兽",
+            AeroImaginationForm.AeroFormId => "千禧之兽",
+            MaximalistImaginationForm.MaximalistFormId => "极繁之兽",
+            AsciiImaginationForm.AsciiFormId => "字符之兽",
+            RealismImaginationForm.RealismFormId => "现实之兽",
+            _ => "想象之兽",
+        };
+    }
+
+    public static (Color Accent, Color Outline) ResolveColorsForStyle(string? styleId)
+    {
+        string? trimmed = styleId?.Trim();
+        if (string.IsNullOrEmpty(trimmed) ||
+            string.Equals(trimmed, "base", StringComparison.OrdinalIgnoreCase))
+        {
+            return (BaseDeathTitleColor, BaseDeathTitleOutlineColor);
+        }
+
+        string normalized = trimmed.ToLowerInvariant();
+        return (GetStyleAccentColor(normalized), GetStyleOutlineColor(normalized));
+    }
+
+    /// <summary>
+    /// Fast, crisp deterministic ASCII-glitch title transition for the 8-form death flashback banner:
+    /// <c>0..scrambleEnd</c> scrambles <paramref name="fromTitle"/>, <c>scrambleEnd..revealEnd</c>
+    /// progressively reveals <paramref name="toTitle"/> with a glitch head, and <c>revealEnd..1.0</c>
+    /// holds clean <paramref name="toTitle"/>. Zero <see cref="Random"/> state mutation and zero
+    /// intermediate <see cref="StringBuilder"/> heap allocation for titles up to 128 chars.
+    /// </summary>
+    public static string BuildDeterministicGlitchTitle(
+        string fromTitle,
+        string toTitle,
+        float t01,
+        int seed,
+        float scrambleEnd = 0.32f,
+        float revealEnd = 0.72f)
+    {
+        fromTitle ??= string.Empty;
+        toTitle ??= string.Empty;
+        float t = Math.Clamp(t01, 0f, 1f);
+        float safeScrambleEnd = Math.Clamp(scrambleEnd, 0.0001f, 0.9998f);
+        float safeRevealEnd = Math.Clamp(revealEnd, safeScrambleEnd + 0.0001f, 1.0f);
+
+        if (t <= 0f)
+            return fromTitle.Length > 0 ? fromTitle : toTitle;
+        if (t >= safeRevealEnd)
+            return toTitle;
+
+        int tick = seed * 37 + (int)MathF.Floor(t * 28.0f);
+
+        if (t < safeScrambleEnd)
+        {
+            string source = fromTitle.Length > 0 ? fromTitle : toTitle;
+            int len = source.Length;
+            if (len == 0)
+                return string.Empty;
+
+            float u = t / safeScrambleEnd;
+            int corruptedCount = u < 0.45f
+                ? Math.Max(1, (int)MathF.Ceiling((u / 0.45f) * len))
+                : len;
+            int salt = 23 + seed * 11;
+            Span<char> buffer = len <= 128 ? stackalloc char[len] : new char[len];
+            for (int i = 0; i < len; i++)
+            {
+                char ch = source[i];
+                if (ch == ' ')
+                {
+                    buffer[i] = ' ';
+                    continue;
+                }
+
+                bool corrupt = u >= 0.45f || i >= len - corruptedCount;
+                buffer[i] = corrupt ? PickGlitchChar(tick, i, salt) : ch;
+            }
+
+            return new string(buffer);
+        }
+
+        int toLen = toTitle.Length;
+        if (toLen == 0)
+            return string.Empty;
+
+        float revealU = (t - safeScrambleEnd) / (safeRevealEnd - safeScrambleEnd);
+        int resolved = Math.Clamp((int)MathF.Floor(revealU * (toLen + 0.5f)), 0, toLen);
+        int revealSalt = 79 + seed * 13;
+        Span<char> revealBuffer = toLen <= 128 ? stackalloc char[toLen] : new char[toLen];
+        for (int i = 0; i < toLen; i++)
+        {
+            char ch = toTitle[i];
+            revealBuffer[i] = (ch == ' ' || i < resolved)
+                ? ch
+                : PickGlitchChar(tick, i, revealSalt);
+        }
+
+        return new string(revealBuffer);
+    }
+
     public static Color GetStyleAccentColor(string formId) => formId switch
     {
         StarryNightImaginationForm.StarryNightFormId => new Color(0.62f, 0.84f, 1.00f, 1.0f),
@@ -551,6 +772,7 @@ public partial class NImaginationNameplateController : Node
         AeroImaginationForm.AeroFormId => new Color(0.56f, 0.98f, 0.95f, 1.0f),
         MaximalistImaginationForm.MaximalistFormId => new Color(1.00f, 0.88f, 0.44f, 1.0f),
         AsciiImaginationForm.AsciiFormId => new Color(0.24f, 0.98f, 0.72f, 1.0f),
+        RealismImaginationForm.RealismFormId => new Color(0.84f, 0.88f, 0.92f, 1.0f),
         _ => BaseNameColor,
     };
 
@@ -559,6 +781,7 @@ public partial class NImaginationNameplateController : Node
         InkWashImaginationForm.InkWashFormId => new Color(0.42f, 0.08f, 0.07f, 0.95f),
         AeroImaginationForm.AeroFormId => new Color(0.02f, 0.24f, 0.34f, 0.95f),
         AsciiImaginationForm.AsciiFormId => new Color(0.01f, 0.08f, 0.14f, 0.96f),
+        RealismImaginationForm.RealismFormId => new Color(0.05f, 0.06f, 0.08f, 0.96f),
         _ => DefaultOutlineColor,
     };
 }

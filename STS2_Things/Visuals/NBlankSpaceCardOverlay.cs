@@ -58,6 +58,7 @@ public partial class NBlankSpaceCardOverlay : Control
     private string _cachedInkBbcode = string.Empty;
     private Font? _cachedNormalFont;
     private Font? _cachedBoldFont;
+    private NCard? _boundCard;
     private CanvasItem? _boundDescLabel;
 
     public override void _Ready()
@@ -91,18 +92,49 @@ public partial class NBlankSpaceCardOverlay : Control
         ApplyInkWashPose(0f, stampElapsed: 0f);
     }
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        if (Visible && _boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
+        {
+            _boundDescLabel.Modulate = new Color(1f, 1f, 1f, 0f);
+        }
+    }
+
     public override void _ExitTree()
     {
-        if (_boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
-        {
-            _boundDescLabel.Modulate = Colors.White;
-        }
+        NBlankSpaceCardOverlay overlay = this;
+        NCard? cardNode = _boundCard;
+        CanvasItem? boundDescLabel = _boundDescLabel;
+        if (boundDescLabel == null)
+            return;
 
-        _boundDescLabel = null;
+        Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(overlay) && overlay.IsInsideTree())
+                return;
+
+            if (GodotObject.IsInstanceValid(boundDescLabel) &&
+                !NCollagedCardOverlay.HasOtherOverlayHidingDescription(cardNode, overlay))
+            {
+                boundDescLabel.Modulate = Colors.White;
+            }
+
+            if (GodotObject.IsInstanceValid(overlay))
+            {
+                if (ReferenceEquals(overlay._boundDescLabel, boundDescLabel))
+                    overlay._boundDescLabel = null;
+                if (ReferenceEquals(overlay._boundCard, cardNode))
+                    overlay._boundCard = null;
+            }
+        }).CallDeferred();
     }
 
     public override void _Process(double delta)
     {
+        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+            return;
+
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
         {
@@ -133,7 +165,7 @@ public partial class NBlankSpaceCardOverlay : Control
         MegaRichTextLabel? nativeDescLabel,
         Creature? previewTarget = null)
     {
-        _ = cardNode;
+        _boundCard = cardNode;
         _boundDescLabel = nativeDescLabel;
         UpdateChopSealTexture();
 

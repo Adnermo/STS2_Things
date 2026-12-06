@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Animation;
 using MegaCrit.Sts2.Core.Combat;
@@ -15,8 +16,10 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Afflictions;
 using STS2_Things.Compatibility;
 using STS2_Things.Core.Models;
+using STS2_Things.Platform;
 using STS2_Things.Visuals;
 
 namespace STS2_Things.Powers;
@@ -35,7 +38,7 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
     public const string RefractSfx = "event:/sfx/enemy/enemy_attacks/infested_prisms/infested_prisms_buff";
 
     // Guards against any nested refraction regardless of how many sparrows are alive.
-    private static int _refractionDepth;
+    private static readonly AsyncLocal<int> RefractionDepth = new();
 
     // Re-entrancy guard when projecting post-modifier damage across other hook listeners.
     private bool _computingRefractProjection;
@@ -52,9 +55,9 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
         LastRefractedDamageForProbe = 0m;
     }
 
-    private sealed class RefractionState
+    private sealed class ActiveAttackFrame
     {
-        public bool InLiveAttack;
+        public required AttackCommand Command;
         public Creature? ActiveAttacker;
         public CardModel? ActiveCardSource;
         public CardPlay? ActiveCardPlay;
@@ -74,14 +77,75 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
             PendingRefractDamage = 0m;
             PendingRefractProps = default;
         }
+    }
+
+    private sealed class RefractionState
+    {
+        public readonly List<ActiveAttackFrame> ActiveFrames = [];
+
+        public void Push(AttackCommand command)
+        {
+            RemoveCommand(command);
+            ActiveFrames.Add(new ActiveAttackFrame
+            {
+                Command = command,
+                ActiveAttacker = command.Attacker,
+                ActiveCardSource = command.ModelSource as CardModel,
+                ActiveCardPlay = command.CardPlay,
+            });
+        }
+
+        public void RemoveCommand(AttackCommand command)
+        {
+            for (int i = ActiveFrames.Count - 1; i >= 0; i--)
+            {
+                if (ReferenceEquals(ActiveFrames[i].Command, command))
+                {
+                    ActiveFrames.RemoveAt(i);
+                    return;
+                }
+            }
+        }
+
+        public ActiveAttackFrame? FindMatchingFrame(
+            Creature? dealer,
+            CardModel? cardSource,
+            CardPlay? cardPlay)
+        {
+            for (int i = ActiveFrames.Count - 1; i >= 0; i--)
+            {
+                if (MatchesActiveAttack(ActiveFrames[i], dealer, cardSource, cardPlay))
+                    return ActiveFrames[i];
+            }
+            return null;
+        }
+
+        public ActiveAttackFrame? FindMatchingFrameForDamageGiven(
+            Creature? dealer,
+            CardModel? cardSource)
+        {
+            for (int i = ActiveFrames.Count - 1; i >= 0; i--)
+            {
+                ActiveAttackFrame frame = ActiveFrames[i];
+                if (frame.ActiveAttacker != null && dealer != null && dealer != frame.ActiveAttacker)
+                    continue;
+                if (frame.ActiveCardSource != null)
+                {
+                    if (!ReferenceEquals(cardSource, frame.ActiveCardSource))
+                        continue;
+                }
+                else if (cardSource != null)
+                {
+                    continue;
+                }
+                return frame;
+            }
+            return null;
+        }
 
         public void ClearAll()
         {
-            InLiveAttack = false;
-            ActiveAttacker = null;
-            ActiveCardSource = null;
-            ActiveCardPlay = null;
-            ResetHit();
+            ActiveFrames.Clear();
         }
     }
 
@@ -99,23 +163,24 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
 
     protected override object InitInternalData() => new RefractionState();
 
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        _computingRefractProjection = false;
+    }
+
     public override Task BeforeAttack(AttackCommand command)
     {
         if (!IsMutable || Owner == null || !Owner.IsAlive || ExternalCombatSimulationGuard.IsActive(Owner))
             return Task.CompletedTask;
 
-        if (_refractionDepth > 0 || !command.DamageProps.IsPoweredAttack())
+        if (RefractionDepth.Value > 0 || !command.DamageProps.IsPoweredAttack())
             return Task.CompletedTask;
 
         if (command.Attacker == null || command.Attacker.Side == Owner.Side)
             return Task.CompletedTask;
 
-        RefractionState state = GetInternalData<RefractionState>();
-        state.ClearAll();
-        state.InLiveAttack = true;
-        state.ActiveAttacker = command.Attacker;
-        state.ActiveCardSource = command.ModelSource as CardModel;
-        state.ActiveCardPlay = command.CardPlay;
+        GetInternalData<RefractionState>().Push(command);
         return Task.CompletedTask;
     }
 
@@ -130,30 +195,31 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
         if (_computingRefractProjection || target != Owner || !IsMutable || Owner == null || !Owner.IsAlive)
             return 1m;
 
-        if (_refractionDepth > 0 || !props.IsPoweredAttack() || ExternalCombatSimulationGuard.IsActive(Owner))
+        if (RefractionDepth.Value > 0 || !props.IsPoweredAttack() || ExternalCombatSimulationGuard.IsActive(Owner))
             return 1m;
 
-        RefractionState state = GetInternalData<RefractionState>();
-        if (!state.InLiveAttack || !MatchesActiveAttack(state, dealer, cardSource, cardPlay))
+        ActiveAttackFrame? frame = GetInternalData<RefractionState>()
+            .FindMatchingFrame(dealer, cardSource, cardPlay);
+        if (frame == null)
             return 1m;
 
-        if (!state.HasRolledCurrentHit)
+        if (!frame.HasRolledCurrentHit)
         {
-            state.HasRolledCurrentHit = true;
-            RollForCurrentHit(state, dealer);
+            frame.HasRolledCurrentHit = true;
+            RollForCurrentHit(frame, dealer);
         }
 
-        if (!state.RefractActive)
+        if (!frame.RefractActive)
             return 1m;
 
-        if (!state.HasComputedProjectedDamage)
+        if (!frame.HasComputedProjectedDamage)
         {
-            state.HasComputedProjectedDamage = true;
+            frame.HasComputedProjectedDamage = true;
             decimal projected = ComputeProjectedDamage(amount, props, dealer, cardSource, cardPlay);
-            state.PendingRefractDamage = projected > 0m
+            frame.PendingRefractDamage = projected > 0m
                 ? Math.Max(1m, Math.Floor(projected * DamageMultiplier))
                 : 0m;
-            state.PendingRefractProps = props;
+            frame.PendingRefractProps = props;
         }
 
         // Refracting negates all damage to the owner (0 HP loss and 0 Block loss).
@@ -170,11 +236,12 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
         if (_computingRefractProjection || target != Owner || !IsMutable || Owner == null || !Owner.IsAlive)
             return decimal.MaxValue;
 
-        if (_refractionDepth > 0 || !props.IsPoweredAttack() || ExternalCombatSimulationGuard.IsActive(Owner))
+        if (RefractionDepth.Value > 0 || !props.IsPoweredAttack() || ExternalCombatSimulationGuard.IsActive(Owner))
             return decimal.MaxValue;
 
-        RefractionState state = GetInternalData<RefractionState>();
-        if (!state.InLiveAttack || !state.RefractActive || !MatchesActiveAttack(state, dealer, cardSource, cardPlay))
+        ActiveAttackFrame? frame = GetInternalData<RefractionState>()
+            .FindMatchingFrame(dealer, cardSource, cardPlay);
+        if (frame is not { RefractActive: true })
             return decimal.MaxValue;
 
         return 0m;
@@ -191,20 +258,21 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
         if (target != Owner || !IsMutable || Owner == null || ExternalCombatSimulationGuard.IsActive(Owner))
             return;
 
-        if (_refractionDepth > 0 || !props.IsPoweredAttack())
+        if (RefractionDepth.Value > 0 || !props.IsPoweredAttack())
             return;
 
-        RefractionState state = GetInternalData<RefractionState>();
-        if (!state.InLiveAttack)
+        ActiveAttackFrame? frame = GetInternalData<RefractionState>()
+            .FindMatchingFrameForDamageGiven(dealer, cardSource);
+        if (frame == null)
             return;
 
-        bool didRefract = state.RefractActive;
-        decimal refractDamage = state.PendingRefractDamage;
-        Creature? ally = state.RefractAlly;
-        ValueProp srcProps = state.PendingRefractProps;
+        bool didRefract = frame.RefractActive;
+        decimal refractDamage = frame.PendingRefractDamage;
+        Creature? ally = frame.RefractAlly;
+        ValueProp srcProps = frame.PendingRefractProps;
 
         // Reset immediately so subsequent hits of a multi-hit attack each get an independent 50% roll.
-        state.ResetHit();
+        frame.ResetHit();
 
         if (!didRefract || refractDamage <= 0m || CombatManager.Instance.IsOverOrEnding)
             return;
@@ -238,14 +306,15 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
         ValueProp refractProps = ValueProp.Unpowered | (srcProps & ValueProp.Unblockable);
         Creature? refractDealer = dealer is { IsAlive: true } ? dealer : null;
 
-        _refractionDepth++;
+        int depth = RefractionDepth.Value;
+        RefractionDepth.Value = depth + 1;
         try
         {
             await CreatureCmd.Damage(choiceContext, ally, refractDamage, refractProps, refractDealer, null, null);
         }
         finally
         {
-            _refractionDepth--;
+            RefractionDepth.Value = depth;
         }
     }
 
@@ -253,7 +322,7 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
     {
         if (IsMutable && Owner != null && !ExternalCombatSimulationGuard.IsActive(Owner))
         {
-            GetInternalData<RefractionState>().ClearAll();
+            GetInternalData<RefractionState>().RemoveCommand(command);
         }
         return Task.CompletedTask;
     }
@@ -330,64 +399,102 @@ public sealed class ThingsPrismRefractionPower : ThingsPowerModel
                 if (listenerCap < cap)
                     cap = listenerCap;
             }
+            projected = Sts2VersionSeam.ApplyDamageMultiplicativeLate(
+                runState, CombatState, this, Owner, projected, props, dealer, cardSource, cardPlay);
         }
         finally
         {
             _computingRefractProjection = false;
         }
 
+        projected = ApplyPostMultiplicativeAfflictionDamageScaling(
+            Owner, amountBeforeThis, projected, props, cardSource);
+
         if (projected > cap)
             projected = cap;
         return projected > 0m ? projected : 0m;
     }
 
-    private void RollForCurrentHit(RefractionState state, Creature? dealer)
+    private static decimal ApplyPostMultiplicativeAfflictionDamageScaling(
+        Creature? target,
+        decimal inputDamage,
+        decimal currentDamage,
+        ValueProp props,
+        CardModel? cardSource)
+    {
+        switch (cardSource?.Affliction)
+        {
+            case ThingsAsciiEncoded encoded
+                when !encoded.SuppressHooks &&
+                     encoded.IsInitialized &&
+                     encoded.TryGetDamageMode(cardSource, inputDamage, props, target, out AsciiScaleMode mode):
+            {
+                int pre = (int)Math.Clamp(currentDamage, 0m, int.MaxValue);
+                return pre > 0 ? ThingsAsciiEncoded.ComputeScaledValue(pre, mode) : currentDamage;
+            }
+            case ThingsScribbled scribble
+                when !scribble.SuppressHooks &&
+                     scribble.IsInitialized &&
+                     scribble.TryGetDamageRatio(cardSource, inputDamage, props, target, out decimal ratio):
+            {
+                int pre = (int)Math.Clamp(currentDamage, 0m, int.MaxValue);
+                return pre > 1 ? ThingsScribbled.ComputeScribbledValue(pre, ratio) : currentDamage;
+            }
+            default:
+                return currentDamage;
+        }
+    }
+
+    private void RollForCurrentHit(ActiveAttackFrame frame, Creature? dealer)
     {
         var allies = GetLivingTeammates();
         if (allies.Count == 0)
         {
-            state.RefractActive = false;
-            state.RefractAlly = null;
+            frame.RefractActive = false;
+            frame.RefractAlly = null;
             return;
         }
 
         Rng? rng = ResolveSyncedRng(dealer);
         if (rng == null)
         {
-            state.RefractActive = false;
-            state.RefractAlly = null;
+            frame.RefractActive = false;
+            frame.RefractAlly = null;
             return;
         }
 
         TotalRefractionRollsForProbe++;
         if (rng.NextFloat() < TriggerChance)
         {
-            state.RefractActive = true;
-            state.RefractAlly = rng.NextItem(allies);
+            frame.RefractActive = true;
+            frame.RefractAlly = rng.NextItem(allies);
         }
         else
         {
-            state.RefractActive = false;
-            state.RefractAlly = null;
+            frame.RefractActive = false;
+            frame.RefractAlly = null;
         }
     }
 
     private static bool MatchesActiveAttack(
-        RefractionState state,
+        ActiveAttackFrame frame,
         Creature? dealer,
         CardModel? cardSource,
         CardPlay? cardPlay)
     {
-        if (state.ActiveCardPlay != null)
-            return ReferenceEquals(cardPlay, state.ActiveCardPlay);
+        if (frame.ActiveCardPlay != null)
+            return ReferenceEquals(cardPlay, frame.ActiveCardPlay);
 
         if (cardPlay != null)
             return false;
 
-        if (state.ActiveAttacker != null && dealer != null && dealer != state.ActiveAttacker)
+        if (frame.ActiveAttacker != null && dealer != null && dealer != frame.ActiveAttacker)
             return false;
 
-        if (state.ActiveCardSource != null && cardSource != null && !ReferenceEquals(cardSource, state.ActiveCardSource))
+        if (frame.ActiveCardSource != null)
+            return ReferenceEquals(cardSource, frame.ActiveCardSource);
+
+        if (cardSource != null)
             return false;
 
         return true;

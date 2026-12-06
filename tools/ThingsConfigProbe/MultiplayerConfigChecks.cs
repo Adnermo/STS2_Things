@@ -154,14 +154,31 @@ public static class MultiplayerConfigChecks
         outOfRangeStatHigh[statIndex] = 350;
         Assert(!(music with { Values = outOfRangeStatHigh }).IsValid(), "Above-300 stat percent snapshot was accepted.");
         MultiplayerConfig.Clear();
-        var (loadedHost, _) = ConfigNetworkFake.Host();
+        var (loadedHost, loadedHostWire) = ConfigNetworkFake.HostWithTransport();
+        // Simulate vanilla LoadRunLobby/StartRunLobby subscribing before MultiplayerConfig and synchronously
+        // disconnecting a late peer with RunInProgress inside the ClientConnected multicast chain.
+        const ulong rejectedPeerId = 76561198113179780UL;
+        const ulong acceptedPeerId = 76561198131494905UL;
+        loadedHost.ClientConnected += peerId =>
+        {
+            if (peerId == rejectedPeerId)
+                loadedHost.DisconnectClient(peerId, NetError.RunInProgress);
+        };
         MultiplayerConfig.Bind(loadedHost);
         MultiplayerConfig.Bind(loadedHost, lockForLoadedRun: true);
         Assert(MultiplayerConfig.IsLocked, "A reused host service did not lock when resuming a saved run.");
+        int sentBeforeRejected = loadedHostWire.SentTargets.Count;
+        loadedHostWire.RaiseClientConnected(rejectedPeerId);
+        Assert(loadedHostWire.SentTargets.Count == sentBeforeRejected,
+            "Host attempted to sync config to a peer already disconnected synchronously inside ClientConnected.");
+        loadedHostWire.RaiseClientConnected(acceptedPeerId);
+        Assert(loadedHostWire.SentTargets.Skip(sentBeforeRejected).Any(entry =>
+                entry.PeerId == acceptedPeerId && entry.Message is ThingsConfigSnapshotMessage),
+            "Host failed to sync config snapshot to a still-connected joining peer.");
         MultiplayerConfig.Clear();
         Reset();
         ThingsModConfig.Save();
-        GD.Print("Multiplayer config: PASS (authority, packet codec, deterministic rooms, locking, music, rejoin, cleanup, local-file isolation)");
+        GD.Print("Multiplayer config: PASS (authority, packet codec, deterministic rooms, locking, music, rejoin, rejected-peer guard, cleanup, local-file isolation)");
     }
 
     private static void AttachJoin(INetClientGameService service)

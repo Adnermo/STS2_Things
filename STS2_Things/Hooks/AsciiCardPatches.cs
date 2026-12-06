@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Platform;
 using STS2_Things.Visuals;
 
 namespace STS2_Things.Hooks;
@@ -47,18 +48,6 @@ internal static class AsciiDamageHookPatch
 {
     private readonly record struct AsciiDamageState(bool Active, AsciiScaleMode Mode, bool DeferredCap);
 
-    private delegate decimal ModifyDamageInternalDelegate(
-        IRunState runState,
-        ICombatState? combatState,
-        Creature? target,
-        Creature? dealer,
-        decimal damage,
-        ValueProp props,
-        CardModel? cardSource,
-        CardPlay? cardPlay,
-        ModifyDamageHookType modifyDamageHookType,
-        out List<AbstractModel> modifiers);
-
     private static readonly MethodInfo ModifyDamageInternalMethod = AccessTools.DeclaredMethod(
         typeof(Hook),
         "ModifyDamageInternal",
@@ -75,14 +64,7 @@ internal static class AsciiDamageHookPatch
             typeof(List<AbstractModel>).MakeByRefType(),
         ])!;
 
-    private static ModifyDamageInternalDelegate? _invokeModifyDamageInternal;
-
     internal static bool IsInstalled { get; private set; }
-
-    private static ModifyDamageInternalDelegate InvokeModifyDamageInternal =>
-        _invokeModifyDamageInternal ??= (ModifyDamageInternalDelegate)Delegate.CreateDelegate(
-            typeof(ModifyDamageInternalDelegate),
-            ModifyDamageInternalMethod);
 
     private static MethodBase TargetMethod()
     {
@@ -133,7 +115,7 @@ internal static class AsciiDamageHookPatch
         if (!__state.Active)
             return;
 
-        int pre = (int)Math.Max(0m, __result);
+        int pre = (int)Math.Clamp(__result, 0m, int.MaxValue);
         if (pre > 0)
         {
             __result = ThingsAsciiEncoded.ComputeScaledValue(pre, __state.Mode);
@@ -141,7 +123,8 @@ internal static class AsciiDamageHookPatch
 
         if (__state.DeferredCap)
         {
-            decimal capped = InvokeModifyDamageInternal(
+            modifiers ??= [];
+            __result = Sts2VersionSeam.ApplyDamageCapWithoutHookReentry(
                 runState,
                 combatState,
                 target,
@@ -150,13 +133,7 @@ internal static class AsciiDamageHookPatch
                 props,
                 cardSource,
                 cardPlay,
-                ModifyDamageHookType.Cap,
-                out List<AbstractModel> capModifiers);
-            __result = capped;
-            if (capModifiers.Count > 0)
-            {
-                modifiers.AddRange(capModifiers);
-            }
+                modifiers);
         }
     }
 }
@@ -261,13 +238,15 @@ internal static class AsciiPowerAmountHookPatch
     typeof(DynamicVarSet))]
 internal static class AsciiCardPreviewPatch
 {
+    private readonly record struct PreviewSuppressState(ThingsAsciiEncoded? Encoded, bool PrevSuppress);
+
     private static void Prefix(
         CardModel __instance,
         CardPreviewMode previewMode,
         DynamicVarSet dynamicVarSet,
-        out ThingsAsciiEncoded? __state)
+        out PreviewSuppressState __state)
     {
-        __state = null;
+        __state = default;
         if (__instance.Affliction is ThingsAsciiEncoded encoded &&
             encoded.IsInitialized &&
             ReferenceEquals(dynamicVarSet, __instance.DynamicVars))
@@ -277,8 +256,9 @@ internal static class AsciiCardPreviewPatch
                 encoded.RestoreUnscaledStateForPreview(__instance);
             }
 
+            bool prevSuppress = encoded.SuppressHooks;
             encoded.SuppressHooks = true;
-            __state = encoded;
+            __state = new PreviewSuppressState(encoded, prevSuppress);
         }
     }
 
@@ -287,16 +267,16 @@ internal static class AsciiCardPreviewPatch
         CardPreviewMode previewMode,
         Creature? target,
         DynamicVarSet dynamicVarSet,
-        ThingsAsciiEncoded? __state,
+        PreviewSuppressState __state,
         Exception? __exception)
     {
-        if (__state == null)
+        if (__state.Encoded == null)
             return;
 
-        __state.SuppressHooks = false;
-        if (__exception == null && previewMode != CardPreviewMode.Upgrade)
+        __state.Encoded.SuppressHooks = __state.PrevSuppress;
+        if (__exception == null && !__state.PrevSuppress && previewMode != CardPreviewMode.Upgrade)
         {
-            __state.ApplyPreviewPassResults(__instance, previewMode, target, dynamicVarSet);
+            __state.Encoded.ApplyPreviewPassResults(__instance, previewMode, target, dynamicVarSet);
         }
     }
 }

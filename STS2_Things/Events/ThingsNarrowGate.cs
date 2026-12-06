@@ -52,7 +52,7 @@ public sealed class ThingsNarrowGate : ThingsEventModel
     {
         get
         {
-            foreach (var text in DepthsEventDefaults.DescribeOptions(this, "REMOVE_CARD", "REROLL", "LEAVE"))
+            foreach (var text in DepthsEventDefaults.DescribeOptions(this, "REMOVE_CARD", "REROLL"))
             {
                 text.Add("Card", L10NLookup("THINGS_NARROW_GATE.card").GetFormattedText());
                 yield return text;
@@ -82,11 +82,13 @@ public sealed class ThingsNarrowGate : ThingsEventModel
         string reroll = !HasAlternatives ? "NO_ALTERNATIVES" :
             EventOwner.Gold < RerollCost ? "NO_GOLD" : "REROLL";
         var options = new List<EventOption>();
+        bool hasRemovableCandidate = false;
         for (int i = 0; i < CandidateCount; i++)
         {
             var card = Candidates.ElementAtOrDefault(i);
             if (card != null && Removable.Contains(card))
             {
+                hasRemovableCandidate = true;
                 string key = InitialOptionKey("REMOVE_CARD");
                 var title = L10NLookup(key + ".title");
                 var description = L10NLookup(key + ".description");
@@ -99,7 +101,11 @@ public sealed class ThingsNarrowGate : ThingsEventModel
         }
         // Retain this position even when fewer than three cards are eligible.
         options.Add(new EventOption(this, reroll == "REROLL" ? Reroll : null, InitialOptionKey(reroll)));
-        options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        // Zero-softlock fallback only when every other option is locked (e.g. a co-op peer with <=1 / unremovable cards).
+        if (!hasRemovableCandidate && reroll != "REROLL")
+        {
+            options.Add(new EventOption(this, Leave, InitialOptionKey("LEAVE")));
+        }
         return options;
     }
 
@@ -118,7 +124,12 @@ public sealed class ThingsNarrowGate : ThingsEventModel
 
     private async Task Reroll()
     {
-        if (IsFinished || _settling || !HasAlternatives || EventOwner.Gold < RerollCost) return;
+        if (IsFinished || _settling) return;
+        if (!HasAlternatives || EventOwner.Gold < RerollCost || EventOwner.Creature.IsDead)
+        {
+            Refresh();
+            return;
+        }
         _settling = true;
         _rerollCount++;
         var available = Removable;

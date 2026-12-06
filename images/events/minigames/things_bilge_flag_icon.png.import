@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://ckfsre3yrniho"
-path.bptc="res://.godot/imported/things_bilge_flag_icon.png-1d1989ea37e8217050cc3e30b749501e.bptc.ctex"
+path="res://.godot/imported/things_bilge_flag_icon.png-1d1989ea37e8217050cc3e30b749501e.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/events/minigames/things_bilge_flag_icon.png"
-dest_files=["res://.godot/imported/things_bilge_flag_icon.png-1d1989ea37e8217050cc3e30b749501e.bptc.ctex"]
+dest_files=["res://.godot/imported/things_bilge_flag_icon.png-1d1989ea37e8217050cc3e30b749501e.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

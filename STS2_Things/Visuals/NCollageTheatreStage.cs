@@ -69,6 +69,8 @@ public sealed class NCollageTheatreStage
     {
         SkyArmillary,
         SkyCloud,
+        FullWorldCloud,
+        FullWorldArmillary,
         NicheGearLarge,
         NicheGearSmall,
         ArchPendulum,
@@ -80,6 +82,7 @@ public sealed class NCollageTheatreStage
     {
         public required Control Node { get; init; }
         public required PropKind Kind { get; init; }
+        public required int KindIndex { get; init; }
         public required Vector2 BaseUv { get; init; }
         public required Vector2 BaseSize { get; init; }
         public required float BaseAlpha { get; init; }
@@ -102,6 +105,7 @@ public sealed class NCollageTheatreStage
     private Control? _skyHost;
     private Control? _wallHost;
     private Control? _waveFrontHost;
+    private NCollageDustMoteLayer? _dustLayer;
     private Control? _boundSegment;
     private TextureRect? _boundInterior;
     private readonly List<AnimatedProp> _props = new();
@@ -128,6 +132,7 @@ public sealed class NCollageTheatreStage
         _skyHost = null;
         _wallHost = null;
         _waveFrontHost = null;
+        _dustLayer = null;
         _boundSegment = null;
         _boundInterior = null;
         _props.Clear();
@@ -199,6 +204,16 @@ public sealed class NCollageTheatreStage
         corridorSegment.AddChild(_waveFrontHost);
         corridorSegment.MoveChild(_waveFrontHost, Math.Min(corridorSegment.GetChildCount() - 1, _wallHost.GetIndex() + 1));
 
+        _dustLayer = new NCollageDustMoteLayer
+        {
+            Name = "CollageDustMoteLayer",
+            Position = Vector2.Zero,
+            Size = segSize,
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+            Visible = false,
+        };
+        _wallHost.AddChild(_dustLayer);
+
         BuildSkyProps(segSize);
         BuildWallProps(segSize);
         BuildWaveFrontCascade(segSize);
@@ -264,6 +279,48 @@ public sealed class NCollageTheatreStage
         if (_wallHost == null)
             return;
 
+        // 0. Full-world-only background paper sky cutouts inside _wallHost (visible above opaque CorridorInterior,
+        //    strictly behind gears, pendulums, scraps, and combat actors; hidden in legacy corridor mode!)
+        AddProp(
+            _wallHost,
+            CloudStripTexPath,
+            PropKind.FullWorldCloud,
+            kindIndex: 0,
+            baseUv: new Vector2(0.36f, 0.095f),
+            size: new Vector2(256f, 116f),
+            pivotFrac: new Vector2(0.5f, 0.5f),
+            alpha: 0.45f,
+            phase: 0.18f,
+            speed: 0.015f,
+            amp: 4.5f,
+            initiallyVisible: false);
+        AddProp(
+            _wallHost,
+            CloudStripTexPath,
+            PropKind.FullWorldCloud,
+            kindIndex: 1,
+            baseUv: new Vector2(0.72f, 0.170f),
+            size: new Vector2(224f, 102f),
+            pivotFrac: new Vector2(0.5f, 0.5f),
+            alpha: 0.40f,
+            phase: 0.62f,
+            speed: 0.011f,
+            amp: 3.5f,
+            initiallyVisible: false);
+        AddProp(
+            _wallHost,
+            ArmillaryRingTexPath,
+            PropKind.FullWorldArmillary,
+            kindIndex: 0,
+            baseUv: new Vector2(0.185f, 0.215f),
+            size: new Vector2(192f, 192f),
+            pivotFrac: new Vector2(0.5f, 0.5f),
+            alpha: 0.50f,
+            phase: 0.0f,
+            speed: 0.32f,
+            amp: 1.0f,
+            initiallyVisible: false);
+
         // 1. Three interlocking engraved brass + wrought-iron clockwork gear pairs crowning the upper pillar
         //    capitals / flanking the upper shoulder of each armillary niche (NEVER obscuring the stone globe!)
         float[] pillarXs = [0.248f, 0.500f, 0.752f];
@@ -274,6 +331,7 @@ public sealed class NCollageTheatreStage
                 _wallHost,
                 GearLargeTexPath,
                 PropKind.NicheGearLarge,
+                kindIndex: i,
                 baseUv: new Vector2(px - 0.032f, 0.148f),
                 size: new Vector2(114f, 114f),
                 pivotFrac: new Vector2(0.5f, 0.5f),
@@ -285,6 +343,7 @@ public sealed class NCollageTheatreStage
                 _wallHost,
                 GearSmallTexPath,
                 PropKind.NicheGearSmall,
+                kindIndex: i,
                 baseUv: new Vector2(px + 0.024f, 0.168f),
                 size: new Vector2(82f, 82f),
                 pivotFrac: new Vector2(0.5f, 0.5f),
@@ -304,6 +363,7 @@ public sealed class NCollageTheatreStage
                 _wallHost,
                 isMoth ? PendulumMothTexPath : PendulumCharmTexPath,
                 PropKind.ArchPendulum,
+                kindIndex: i,
                 baseUv: new Vector2(archXs[i], 0.018f),
                 size: isMoth ? new Vector2(116f, 206f) : new Vector2(102f, 204f),
                 pivotFrac: new Vector2(0.5f, 0.03f), // pivots cleanly from top masking-tape tab!
@@ -321,6 +381,7 @@ public sealed class NCollageTheatreStage
                 _wallHost,
                 LanternHaloTexPath,
                 PropKind.LanternHalo,
+                kindIndex: i,
                 baseUv: new Vector2(lanternXs[i], 0.300f),
                 size: new Vector2(146f, 146f),
                 pivotFrac: new Vector2(0.5f, 0.5f),
@@ -351,6 +412,7 @@ public sealed class NCollageTheatreStage
                 _wallHost,
                 tex,
                 PropKind.FlutterScrap,
+                kindIndex: i,
                 baseUv: uv,
                 size: sz,
                 pivotFrac: new Vector2(0.5f, 0.5f),
@@ -430,7 +492,9 @@ public sealed class NCollageTheatreStage
         float alpha,
         float phase,
         float speed,
-        float amp)
+        float amp,
+        int kindIndex = 0,
+        bool initiallyVisible = true)
     {
         Texture2D? tex = LoadTex(texPath);
         if (tex == null)
@@ -450,6 +514,7 @@ public sealed class NCollageTheatreStage
             PivotOffset = pivotPx,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Modulate = new Color(1f, 1f, 1f, alpha),
+            Visible = initiallyVisible,
         };
         host.AddChild(rect);
 
@@ -457,6 +522,7 @@ public sealed class NCollageTheatreStage
         {
             Node = rect,
             Kind = kind,
+            KindIndex = kindIndex,
             BaseUv = baseUv,
             BaseSize = size,
             BaseAlpha = alpha,
@@ -477,7 +543,9 @@ public sealed class NCollageTheatreStage
         float paintProgress,
         bool waveActive,
         float waveProgress,
-        Vector2 waveOriginUv)
+        Vector2 waveOriginUv,
+        bool isFullWorld = false,
+        int waveSdfMode = 0)
     {
         if (!IsMounted)
             return;
@@ -485,17 +553,24 @@ public sealed class NCollageTheatreStage
         bool targetIsCollage = ImaginationCorridorStyleSpec.IsCollageMotionMode(targetMotionMode);
         bool prevIsCollage = ImaginationCorridorStyleSpec.IsCollageMotionMode(prevMotionMode);
         bool anyCollageVisible = paintProgress > 0.05f && (targetIsCollage || (waveActive && prevIsCollage));
-        if (_skyHost != null && GodotObject.IsInstanceValid(_skyHost))
-            _skyHost.Visible = anyCollageVisible;
-        if (_wallHost != null && GodotObject.IsInstanceValid(_wallHost))
-            _wallHost.Visible = anyCollageVisible;
+        bool skyVisible = anyCollageVisible && !isFullWorld;
+        bool wallVisible = anyCollageVisible && (!isFullWorld || waveActive || paintProgress > 0.25f);
+        if (_skyHost != null && GodotObject.IsInstanceValid(_skyHost) && _skyHost.Visible != skyVisible)
+            _skyHost.Visible = skyVisible;
+        if (_wallHost != null && GodotObject.IsInstanceValid(_wallHost) && _wallHost.Visible != wallVisible)
+            _wallHost.Visible = wallVisible;
 
         // Collage wave-front cascade owns the wave when entering Collage OR exiting Collage -> Starry Night!
-        bool collageWaveRunning = waveActive && (targetIsCollage || (targetMotionMode < 0.5f && prevIsCollage));
-        if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost))
+        bool collageWaveRunning = waveActive && (waveSdfMode switch
+        {
+            1 => prevIsCollage,
+            >= 2 => false,
+            _ => targetIsCollage || (targetMotionMode < 0.5f && prevIsCollage),
+        });
+        if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != collageWaveRunning)
             _waveFrontHost.Visible = collageWaveRunning;
 
-        if (!anyCollageVisible && !collageWaveRunning)
+        if (!skyVisible && !wallVisible && !collageWaveRunning)
             return;
 
         // Quantized 7 FPS stop-motion paper-theatre clock!
@@ -508,18 +583,111 @@ public sealed class NCollageTheatreStage
         float targetW = targetIsCollage ? 1.0f : 0.0f;
         float prevW = prevIsCollage ? 1.0f : 0.0f;
 
-        if (anyCollageVisible)
+        if (skyVisible || wallVisible)
         {
+            if (_dustLayer != null && GodotObject.IsInstanceValid(_dustLayer))
+            {
+                if (isFullWorld)
+                {
+                    float dustPresence = waveActive
+                        ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.10f, 0.85f, waveProgress))
+                        : targetW * Mathf.SmoothStep(0.25f, 0.90f, paintProgress);
+                    _dustLayer.SyncState(qt, dustPresence, hostSize);
+                }
+                else
+                {
+                    _dustLayer.Visible = false;
+                }
+            }
+
             for (int i = 0; i < _props.Count; i++)
             {
                 AnimatedProp p = _props[i];
                 if (!GodotObject.IsInstanceValid(p.Node))
                     continue;
 
+                bool isFullWorldOnly = p.Kind is PropKind.FullWorldCloud or PropKind.FullWorldArmillary;
+                if (!isFullWorld && isFullWorldOnly)
+                {
+                    p.Node.Visible = false;
+                    continue;
+                }
+
+                Vector2 effectiveUv = p.BaseUv;
+                if (isFullWorld)
+                {
+                    bool enabledInFullWorld = true;
+                    switch (p.Kind)
+                    {
+                        case PropKind.SkyArmillary:
+                        case PropKind.SkyCloud:
+                        case PropKind.LanternHalo:
+                            enabledInFullWorld = false;
+                            break;
+
+                        case PropKind.FullWorldCloud:
+                        {
+                            const float cloudSpan = 0.86f; // emerges behind left velvet curtain [0.10..0.96]
+                            float relU = (p.BaseUv.X - 0.10f + qt * p.Speed) % cloudSpan;
+                            if (relU < 0f)
+                                relU += cloudSpan;
+                            effectiveUv = new Vector2(0.10f + relU, p.BaseUv.Y);
+                            break;
+                        }
+
+                        case PropKind.FullWorldArmillary:
+                            effectiveUv = p.BaseUv;
+                            break;
+
+                        case PropKind.NicheGearLarge:
+                            if (p.KindIndex == 0)
+                                effectiveUv = new Vector2(0.440f, 0.095f);
+                            else
+                                enabledInFullWorld = false;
+                            break;
+
+                        case PropKind.NicheGearSmall:
+                            if (p.KindIndex == 0)
+                                effectiveUv = new Vector2(0.402f, 0.165f);
+                            else if (p.KindIndex == 1)
+                                effectiveUv = new Vector2(0.878f, 0.072f);
+                            else
+                                enabledInFullWorld = false;
+                            break;
+
+                        case PropKind.ArchPendulum:
+                            if (p.KindIndex == 0)
+                                effectiveUv = new Vector2(0.242f, 0.005f);
+                            else if (p.KindIndex == 1)
+                                effectiveUv = new Vector2(0.525f, 0.005f);
+                            else
+                                enabledInFullWorld = false;
+                            break;
+
+                        case PropKind.FlutterScrap:
+                            effectiveUv = p.KindIndex switch
+                            {
+                                0 => new Vector2(0.112f, 0.135f), // pulled inward into centered 16:9 window
+                                3 => new Vector2(0.595f, 0.112f), // clear of painted/ticking gear at (0.440, 0.095) & above Boss
+                                4 => new Vector2(0.485f, 0.145f), // clear of Boss silhouette pocket
+                                6 => new Vector2(0.790f, 0.118f), // clear of Boss silhouette pocket
+                                7 => new Vector2(0.885f, 0.175f), // pulled inward into 16:9 & clear of Boss
+                                _ => p.BaseUv,
+                            };
+                            break;
+                    }
+
+                    if (!enabledInFullWorld)
+                    {
+                        p.Node.Visible = false;
+                        continue;
+                    }
+                }
+
                 float presence;
                 if (waveActive)
                 {
-                    Vector2 rel = new((p.BaseUv.X - waveOriginUv.X) * 2.133333f, p.BaseUv.Y - waveOriginUv.Y);
+                    Vector2 rel = new((effectiveUv.X - waveOriginUv.X) * 2.133333f, effectiveUv.Y - waveOriginUv.Y);
                     float dist = rel.Length();
                     float wpLive = Mathf.Lerp(waveProgress, MathF.Floor(waveProgress * 13.0f) / 13.0f, 0.34f);
                     float front = wpLive * maxFront;
@@ -528,7 +696,9 @@ public sealed class NCollageTheatreStage
                 }
                 else
                 {
-                    presence = targetW * Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f);
+                    presence = targetW * (isFullWorld
+                        ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                        : Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f));
                 }
 
                 if (presence <= 0.01f)
@@ -544,7 +714,7 @@ public sealed class NCollageTheatreStage
                     : Mathf.Lerp(1.15f, 1.0f, (presence - 0.84f) / 0.16f);
 
                 Vector2 pivot = p.Node.PivotOffset;
-                Vector2 basePos = new(p.BaseUv.X * hostSize.X - pivot.X, p.BaseUv.Y * hostSize.Y - pivot.Y);
+                Vector2 basePos = new(effectiveUv.X * hostSize.X - pivot.X, effectiveUv.Y * hostSize.Y - pivot.Y);
 
                 switch (p.Kind)
                 {
@@ -572,22 +742,80 @@ public sealed class NCollageTheatreStage
                         break;
                     }
 
+                    case PropKind.FullWorldCloud:
+                    {
+                        float curtainFade = Mathf.SmoothStep(0.10f, 0.20f, effectiveUv.X)
+                                          * (1.0f - Mathf.SmoothStep(0.87f, 0.96f, effectiveUv.X));
+                        float bobY = MathF.Sin(qt * 1.35f + p.Phase * 6.0f) * p.Amplitude;
+                        float sc = waveActive ? popScale : Mathf.Lerp(0.90f, 1.0f, presence);
+                        p.Node.Position = new Vector2(basePos.X, basePos.Y + bobY);
+                        p.Node.Rotation = MathF.Sin(qt * 0.95f + p.Phase * 4.0f) * 0.016f;
+                        p.Node.Scale = new Vector2(sc, sc);
+                        p.Node.Modulate = new Color(0.88f, 0.83f, 0.74f, p.BaseAlpha * curtainFade * presence);
+                        break;
+                    }
+
+                    case PropKind.FullWorldArmillary:
+                    {
+                        float sc = (waveActive ? popScale : Mathf.Lerp(0.90f, 1.0f, presence))
+                                 * (1.0f + 0.014f * MathF.Sin(qt * 1.4f));
+                        float pulseA = 0.92f + 0.08f * MathF.Sin(qt * 1.6f);
+                        p.Node.Position = basePos;
+                        p.Node.Rotation = qt * p.Speed + p.Phase;
+                        p.Node.Scale = new Vector2(sc, sc);
+                        p.Node.Modulate = new Color(0.92f, 0.84f, 0.68f, p.BaseAlpha * pulseA * presence);
+                        break;
+                    }
+
                     case PropKind.NicheGearLarge:
                     case PropKind.NicheGearSmall:
                     {
                         p.Node.Position = basePos;
-                        p.Node.Rotation = qt * p.Speed + p.Phase;
-                        p.Node.Scale = new Vector2(popScale, popScale);
-                        p.Node.Modulate = new Color(1f, 0.98f, 0.92f, p.BaseAlpha * presence);
+                        if (isFullWorld)
+                        {
+                            float baseSc = waveActive ? popScale : Mathf.Lerp(0.88f, 1.0f, presence);
+                            float gearScale = p.Kind == PropKind.NicheGearLarge
+                                ? 1.32f
+                                : (p.KindIndex == 0 ? 1.48f : 1.34f);
+                            float gearSpeed = p.Kind == PropKind.NicheGearLarge
+                                ? 0.62f
+                                : (p.KindIndex == 0 ? -0.92f : 0.84f);
+                            float gearAlpha = p.Kind == PropKind.NicheGearLarge
+                                ? 0.76f
+                                : (p.KindIndex == 0 ? 0.72f : 0.70f);
+                            Color brassTint = p.Kind == PropKind.NicheGearLarge
+                                ? new Color(0.92f, 0.82f, 0.64f, gearAlpha * presence)
+                                : new Color(0.98f, 0.86f, 0.64f, gearAlpha * presence);
+                            p.Node.Rotation = qt * gearSpeed + p.Phase;
+                            p.Node.Scale = new Vector2(baseSc * gearScale, baseSc * gearScale);
+                            p.Node.Modulate = brassTint;
+                        }
+                        else
+                        {
+                            p.Node.Rotation = qt * p.Speed + p.Phase;
+                            p.Node.Scale = new Vector2(popScale, popScale);
+                            p.Node.Modulate = new Color(1f, 0.98f, 0.92f, p.BaseAlpha * presence);
+                        }
                         break;
                     }
 
                     case PropKind.ArchPendulum:
                     {
                         p.Node.Position = basePos;
-                        p.Node.Rotation = MathF.Sin(qt * p.Speed + p.Phase) * p.Amplitude;
-                        p.Node.Scale = new Vector2(popScale, popScale);
-                        p.Node.Modulate = new Color(1f, 0.98f, 0.93f, p.BaseAlpha * presence);
+                        if (isFullWorld)
+                        {
+                            float baseSc = waveActive ? popScale : Mathf.Lerp(0.88f, 1.0f, presence);
+                            float mobScale = p.KindIndex == 0 ? 0.66f : 0.68f;
+                            p.Node.Rotation = MathF.Sin(qt * p.Speed + p.Phase) * 0.14f; // +/-8 deg stepped sway
+                            p.Node.Scale = new Vector2(baseSc * mobScale, baseSc * mobScale);
+                            p.Node.Modulate = new Color(0.95f, 0.90f, 0.80f, 0.72f * presence);
+                        }
+                        else
+                        {
+                            p.Node.Rotation = MathF.Sin(qt * p.Speed + p.Phase) * p.Amplitude;
+                            p.Node.Scale = new Vector2(popScale, popScale);
+                            p.Node.Modulate = new Color(1f, 0.98f, 0.93f, p.BaseAlpha * presence);
+                        }
                         break;
                     }
 
@@ -607,10 +835,14 @@ public sealed class NCollageTheatreStage
                         float dx = MathF.Sin(ang * 1.15f) * p.Amplitude * 1.25f;
                         float dy = MathF.Cos(ang * 0.85f) * p.Amplitude * 0.82f;
                         float flipY = 0.78f + 0.22f * MathF.Abs(MathF.Cos(ang * 1.35f));
+                        float baseSc = isFullWorld
+                            ? (waveActive ? popScale : Mathf.Lerp(0.84f, 1.0f, presence)) * 0.88f
+                            : popScale;
+                        float alphaMul = isFullWorld ? 0.80f : 1.0f;
                         p.Node.Position = basePos + new Vector2(dx, dy);
                         p.Node.Rotation = MathF.Sin(ang * 1.25f) * 0.52f;
-                        p.Node.Scale = new Vector2(popScale, popScale * flipY);
-                        p.Node.Modulate = new Color(1f, 0.98f, 0.94f, p.BaseAlpha * presence);
+                        p.Node.Scale = new Vector2(baseSc, baseSc * flipY);
+                        p.Node.Modulate = new Color(1f, 0.98f, 0.94f, p.BaseAlpha * alphaMul * presence);
                         break;
                     }
                 }
@@ -693,4 +925,78 @@ public sealed class NCollageTheatreStage
 
     private static Texture2D? LoadTex(string path) =>
         ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+}
+
+/// <summary>
+/// Gentle quantized 7 FPS antique-parchment &amp; warm-brass floating dust motes rendered strictly in
+/// full-bleed Collage diorama mode with zero per-frame heap allocations.
+/// </summary>
+public partial class NCollageDustMoteLayer : Control
+{
+    private static readonly Color ParchmentDust = new(0.98f, 0.93f, 0.81f, 1.0f);
+    private static readonly Color BrassDust = new(0.93f, 0.76f, 0.44f, 1.0f);
+
+    private float _qt;
+    private float _presence;
+    private float _lastDrawQt = float.NaN;
+    private float _lastDrawPresence = -1f;
+
+    public void SyncState(float quantizedTime, float presence, Vector2 size)
+    {
+        _qt = quantizedTime;
+        _presence = Mathf.Clamp(presence, 0f, 1f);
+        bool sizeChanged = Size != size;
+        if (sizeChanged)
+            Size = size;
+        Visible = _presence > 0.01f;
+        if (Visible && (sizeChanged || _qt != _lastDrawQt || MathF.Abs(_presence - _lastDrawPresence) > 0.005f))
+        {
+            _lastDrawQt = _qt;
+            _lastDrawPresence = _presence;
+            QueueRedraw();
+        }
+    }
+
+    public override void _Draw()
+    {
+        float a = _presence;
+        if (a <= 0.01f || Size.X < 100f || Size.Y < 100f)
+            return;
+
+        float w = Size.X;
+        float h = Size.Y;
+        const int moteCount = 28;
+        for (int i = 0; i < moteCount; i++)
+        {
+            float seed = i * 1.6180339f;
+            float speed = 0.024f + (i % 5) * 0.008f;
+            float cyc = (_qt * speed + (seed % 1.0f)) % 1.0f;
+            if (cyc < 0f)
+                cyc += 1.0f;
+
+            float baseU = ((i * 0.381966f + 0.07f) % 0.82f) + 0.09f;
+            float xFrac = Mathf.Clamp(baseU + MathF.Sin(_qt * (0.55f + (i % 3) * 0.22f) + seed * 4.1f) * 0.018f, 0.085f, 0.915f);
+            float yFrac = Mathf.Lerp(0.53f, 0.05f, cyc);
+
+            float life = MathF.Sin(cyc * MathF.PI);
+            float twinkle = 0.64f + 0.36f * MathF.Sin(_qt * (1.8f + (i % 4) * 0.45f) + seed * 6.3f);
+            float actorCalm = 1.0f;
+            if (yFrac > 0.45f && xFrac > 0.16f && xFrac < 0.84f)
+                actorCalm *= Mathf.Lerp(1.0f, 0.48f, Mathf.SmoothStep(0.45f, 0.562f, yFrac));
+            if (xFrac >= 0.52f && xFrac <= 0.85f && yFrac >= 0.22f && yFrac <= 0.53f)
+                actorCalm *= 0.38f;
+
+            float alpha = life * twinkle * actorCalm * a;
+            if (alpha <= 0.02f)
+                continue;
+
+            Vector2 pos = new(xFrac * w, yFrac * h);
+            float radius = 2.2f + (i % 5) * 0.50f;
+            float haloA = (0.11f + (i % 3) * 0.025f) * alpha;
+            float coreA = (0.34f + (i % 3) * 0.07f) * alpha;
+            Color col = (i % 3 == 0) ? BrassDust : ParchmentDust;
+            DrawCircle(pos, radius * 2.15f, new Color(col.R, col.G, col.B, haloA));
+            DrawCircle(pos, radius, new Color(col.R, col.G, col.B, coreA));
+        }
+    }
 }

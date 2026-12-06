@@ -456,9 +456,13 @@ internal static class BugRuntimeFaults
                     }
                     while (Recent.Count > MaxRetainedRecords)
                     {
-                        if (Recent.TryDequeue(out JsonObject? old) && RecordKeys.Remove(old, out string? oldKey))
+                        if (Recent.TryDequeue(out JsonObject? old))
                         {
-                            Repeated.Remove(oldKey);
+                            if (RecordKeys.Remove(old, out string? oldKey))
+                            {
+                                Repeated.Remove(oldKey);
+                            }
+                            UnresolvedHarmonyFrames.Remove(old);
                         }
                     }
                 }

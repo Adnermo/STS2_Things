@@ -28,13 +28,37 @@ namespace STS2_Things.Hooks;
 /// scrap's effect instead of its original <c>OnPlay</c>.
 /// </summary>
 [HarmonyPatch]
+[HarmonyPriority(Priority.Last)]
 internal static class CollagedCardOnPlayPatch
 {
+    private delegate Task CardOnPlayInvoker(CardModel card, PlayerChoiceContext choiceContext, CardPlay cardPlay);
+
+    private static CardOnPlayInvoker? _wrappedExternalOnPlay;
+
     [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "OnPlay")]
     private static extern Task InvokeNativeOnPlay(CardModel card, PlayerChoiceContext choiceContext, CardPlay cardPlay);
 
     private static MethodBase TargetMethod() => AccessTools.AsyncMoveNext(
         AccessTools.DeclaredMethod(typeof(CardModel), nameof(CardModel.OnPlayWrapper)));
+
+    private static bool IsExternalOnPlayWrapper(MethodInfo mi)
+    {
+        if (!mi.IsStatic ||
+            mi.DeclaringType == null ||
+            mi.DeclaringType == typeof(CollagedCardOnPlayPatch) ||
+            mi.DeclaringType.Assembly == typeof(CardModel).Assembly ||
+            mi.ReturnType != typeof(Task) ||
+            mi.Name.IndexOf("OnPlay", StringComparison.Ordinal) < 0)
+        {
+            return false;
+        }
+
+        ParameterInfo[] parameters = mi.GetParameters();
+        return parameters.Length == 3 &&
+               parameters[0].ParameterType == typeof(CardModel) &&
+               parameters[1].ParameterType == typeof(PlayerChoiceContext) &&
+               parameters[2].ParameterType == typeof(CardPlay);
+    }
 
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
@@ -50,19 +74,33 @@ internal static class CollagedCardOnPlayPatch
             return code;
         }
 
-        MethodInfo replacement = AccessTools.DeclaredMethod(
+        MethodInfo nativeReplacement = AccessTools.DeclaredMethod(
             typeof(CollagedCardOnPlayPatch),
             nameof(InvokeOnPlayOrCollage))!;
+        MethodInfo wrappedReplacement = AccessTools.DeclaredMethod(
+            typeof(CollagedCardOnPlayPatch),
+            nameof(InvokeWrappedOnPlayOrCollage))!;
 
         int patched = 0;
         for (int i = 0; i < code.Count; i++)
         {
-            if ((code[i].opcode == OpCodes.Callvirt || code[i].opcode == OpCodes.Call) &&
-                code[i].operand is MethodInfo mi &&
-                mi == nativeOnPlay)
+            if ((code[i].opcode != OpCodes.Callvirt && code[i].opcode != OpCodes.Call) ||
+                code[i].operand is not MethodInfo mi)
+            {
+                continue;
+            }
+
+            if (mi == nativeOnPlay)
             {
                 code[i].opcode = OpCodes.Call;
-                code[i].operand = replacement;
+                code[i].operand = nativeReplacement;
+                patched++;
+            }
+            else if (IsExternalOnPlayWrapper(mi))
+            {
+                _wrappedExternalOnPlay = (CardOnPlayInvoker)Delegate.CreateDelegate(typeof(CardOnPlayInvoker), mi);
+                code[i].opcode = OpCodes.Call;
+                code[i].operand = wrappedReplacement;
                 patched++;
             }
         }
@@ -75,25 +113,51 @@ internal static class CollagedCardOnPlayPatch
         return code;
     }
 
-    private static Task InvokeOnPlayOrCollage(CardModel card, PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    private static bool TryExecuteAfflictedOnPlay(
+        CardModel card,
+        PlayerChoiceContext choiceContext,
+        CardPlay cardPlay,
+        out Task overrideTask)
     {
         if (card.Affliction is ThingsDeconstructed { IsInitialized: true })
         {
             NDeconstructedCardOverlay.PlayAssembleHalfVfx(card);
-            return Task.CompletedTask;
+            overrideTask = Task.CompletedTask;
+            return true;
         }
 
         if (card.Affliction is ThingsCollaged { IsInitialized: true } collaged)
         {
-            return collaged.ExecuteCollageEffectAsync(card, choiceContext, cardPlay);
+            overrideTask = collaged.ExecuteCollageEffectAsync(card, choiceContext, cardPlay);
+            return true;
         }
 
         if (card.Affliction is ThingsBlankSpace { IsInitialized: true } blankSpace)
         {
-            return blankSpace.ExecuteBlankSpaceEffectAsync(card, choiceContext, cardPlay);
+            overrideTask = blankSpace.ExecuteBlankSpaceEffectAsync(card, choiceContext, cardPlay);
+            return true;
         }
 
+        overrideTask = Task.CompletedTask;
+        return false;
+    }
+
+    private static Task InvokeOnPlayOrCollage(CardModel card, PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    {
+        if (TryExecuteAfflictedOnPlay(card, choiceContext, cardPlay, out Task overrideTask))
+            return overrideTask;
+
         return InvokeNativeOnPlay(card, choiceContext, cardPlay);
+    }
+
+    private static Task InvokeWrappedOnPlayOrCollage(CardModel card, PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    {
+        if (TryExecuteAfflictedOnPlay(card, choiceContext, cardPlay, out Task overrideTask))
+            return overrideTask;
+
+        return _wrappedExternalOnPlay is { } hook
+            ? hook(card, choiceContext, cardPlay)
+            : InvokeNativeOnPlay(card, choiceContext, cardPlay);
     }
 }
 

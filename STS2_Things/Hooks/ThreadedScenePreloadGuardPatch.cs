@@ -68,6 +68,7 @@ internal static class ThreadedScenePreloadGuardPatch
     private static readonly string[] ModBackgroundDirPrefixes =
     [
         "things_",
+        "journey_",
         "cave_quartz/",
         "cave_riverbend/",
         "cave_rootfungus/",

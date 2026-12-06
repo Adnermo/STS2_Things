@@ -164,6 +164,7 @@ func _initialize() -> void:
 	_verify_potion_localization("zhs")
 	_verify_event_localization("eng")
 	_verify_event_localization("zhs")
+	_verify_intentgraph_resources()
 	_verify_texture(
 		"res://STS2_Things/animations/monsters/quirky_hopper/quirkyhopper.png",
 		Vector2i(1269, 269),
@@ -204,6 +205,7 @@ func _initialize() -> void:
 	_verify_wav_loop("res://music/depths/depths_a1_explore.wav", 2000000)
 	_verify_wav_loop("res://music/depths/depths_a2_combat.wav", 4000000)
 	_verify_wav_loop("res://music/depths/depths_a2_explore.wav", 1000000)
+	_verify_wav_loop("res://music/journey/journey_rest_site_theme.wav", 9000000)
 	for region in ["overgrowth", "underdocks", "hive", "things_depths", "glory", "things_journey"]:
 		for state in ["locked", "unlocked"]:
 			_verify_texture(
@@ -654,6 +656,33 @@ func _verify_event_narrative_wraps(table: Dictionary, path: String) -> void:
 				"event narrative contains CR or tab characters: %s in %s"
 				% [key_text, path]
 			)
+
+
+func _verify_intentgraph_resources() -> void:
+	var def_path := "res://STS2_Things/intentgraph.json"
+	if not FileAccess.file_exists(def_path):
+		_fail("missing IntentGraph2 definitions in PCK: %s" % def_path)
+	else:
+		var def_file := FileAccess.open(def_path, FileAccess.READ)
+		if def_file == null:
+			_fail("could not open IntentGraph2 definitions in PCK: %s" % def_path)
+		else:
+			var parsed_def: Variant = JSON.parse_string(def_file.get_as_text())
+			if not parsed_def is Dictionary or (parsed_def as Dictionary).is_empty():
+				_fail("IntentGraph2 definitions JSON is invalid or empty: %s" % def_path)
+
+	for language in ["eng", "zhs"]:
+		var loc_path := "res://STS2_Things/localization/%s/intentgraph.json" % language
+		if not FileAccess.file_exists(loc_path):
+			_fail("missing IntentGraph2 localization table in PCK: %s" % loc_path)
+			continue
+		var loc_file := FileAccess.open(loc_path, FileAccess.READ)
+		if loc_file == null:
+			_fail("could not open IntentGraph2 localization table in PCK: %s" % loc_path)
+			continue
+		var parsed_loc: Variant = JSON.parse_string(loc_file.get_as_text())
+		if not parsed_loc is Dictionary or (parsed_loc as Dictionary).is_empty():
+			_fail("IntentGraph2 localization JSON is invalid or empty: %s" % loc_path)
 
 
 func _verify_file(path: String) -> void:

@@ -41,7 +41,7 @@ public sealed class ThingsSharedKettlePower : ThingsPowerModel
 
     public override Task BeforeCardPlayed(CardPlay cardPlay)
     {
-        if (cardPlay.Card.Owner.Creature != Owner)
+        if (CombatManager.Instance.IsOverOrEnding || GetCardPlayActor(cardPlay).Creature != Owner)
             return Task.CompletedTask;
 
         GetInternalData<Data>().AmountsForPlayedCards[cardPlay.Card] = Amount;
@@ -50,9 +50,11 @@ public sealed class ThingsSharedKettlePower : ThingsPowerModel
 
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (cardPlay.Card.Owner.Creature != Owner ||
+        if (GetCardPlayActor(cardPlay).Creature != Owner ||
             !GetInternalData<Data>().AmountsForPlayedCards.Remove(cardPlay.Card, out int blockAmount) ||
             blockAmount <= 0 ||
+            !Owner.IsAlive ||
+            CombatManager.Instance.IsOverOrEnding ||
             Owner.CombatState is not { } combatState)
         {
             return;
@@ -68,7 +70,7 @@ public sealed class ThingsSharedKettlePower : ThingsPowerModel
         Flash();
         foreach (Creature ally in allies)
         {
-            if (ally.IsAlive)
+            if (ally.IsAlive && !CombatManager.Instance.IsOverOrEnding)
             {
                 await CreatureCmd.GainBlock(ally, blockAmount, ValueProp.Unpowered, null, fast: true);
             }
@@ -80,7 +82,7 @@ public sealed class ThingsSharedKettlePower : ThingsPowerModel
         CombatSide side,
         IEnumerable<Creature> participants)
     {
-        if (side == CombatSide.Player && Owner.Powers.Contains(this))
+        if (side == CombatSide.Player && participants.Contains(Owner) && Owner.Powers.Contains(this))
         {
             Flash();
             await PowerCmd.Remove(this);

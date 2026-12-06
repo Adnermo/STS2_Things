@@ -269,6 +269,10 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     private const long WallTickDebounceMs = 50;
     private const long PegDebounceMs = 35;
     private const long BumperDebounceMs = 50;
+    private const float StickStepThreshold = 0.45f;
+    private const float StickInitialRepeatSec = 0.26f;
+    private const float StickRepeatSec = 0.14f;
+    private const long StickActionDedupMs = 120;
 
     private Font? _titleFont;
     private Font? _bodyFont;
@@ -276,6 +280,15 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     private bool _hasOpened;
     private bool _configSubscribed;
     private bool _boardTouchAiming;
+    private bool _usedDirectionalNav;
+    private int _stickHeldDir;
+    private int _motionStickDir;
+    private float _stickRepeatTimer;
+    private long _lastDiscreteDirMs = -StickActionDedupMs;
+    private long _lastStickStepMs = -StickActionDedupMs;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _acceptDeduper;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _dirDeduper;
+    private ThingsMinigameUiTheme.CrossKindInputDeduper _cancelDeduper;
     private string _lastFeedbackKey = string.Empty;
     private int _lastFeedbackValue;
     private long _lastWallTickMs = -WallTickDebounceMs;
@@ -309,45 +322,236 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             ThingsModConfig.Changed += OnConfigChanged;
         }
         ApplyMobileModeUi();
+        ConfigureFocusNeighbors();
     }
 
     public override void _Process(double delta)
     {
         if (!Visible || _minigame == null)
             return;
-        _minigame.Advance((float)delta);
+
+        float dt = (float)delta;
+        if (!_minigame.IsComplete)
+        {
+            float stickX = ThingsMinigameUiTheme.ReadLeftStick(StickStepThreshold).X;
+            int stickDir = stickX <= -StickStepThreshold ? -1 : (stickX >= StickStepThreshold ? 1 : 0);
+            if (stickDir == 0)
+            {
+                _stickHeldDir = 0;
+                _stickRepeatTimer = 0f;
+            }
+            else if (stickDir != _stickHeldDir)
+            {
+                _stickHeldDir = stickDir;
+                _stickRepeatTimer = StickInitialRepeatSec;
+                long now = System.Environment.TickCount64;
+                if (now - _lastDiscreteDirMs > StickActionDedupMs && now - _lastStickStepMs > StickActionDedupMs)
+                {
+                    _usedDirectionalNav = true;
+                    _lastStickStepMs = now;
+                    ClearPinnedHoverTip();
+                    _minigame.SelectSlot(_minigame.SelectedSlot + stickDir);
+                }
+            }
+            else
+            {
+                _stickRepeatTimer -= dt;
+                if (_stickRepeatTimer <= 0f)
+                {
+                    _stickRepeatTimer = StickRepeatSec;
+                    _usedDirectionalNav = true;
+                    _lastStickStepMs = System.Environment.TickCount64;
+                    ClearPinnedHoverTip();
+                    _minigame.SelectSlot(_minigame.SelectedSlot + stickDir);
+                }
+            }
+        }
+        else
+        {
+            _stickHeldDir = 0;
+            _stickRepeatTimer = 0f;
+        }
+
+        _minigame.Advance(dt);
         _boardCanvas.QueueRedraw();
+    }
+
+    private bool TryStepSlotFromEvent(InputEvent ev, int dx)
+    {
+        if (dx == 0 || _minigame.IsComplete)
+            return false;
+        if (_dirDeduper.IsDuplicate(ev))
+            return true;
+
+        long now = System.Environment.TickCount64;
+        if (ev is InputEventAction && dx == _stickHeldDir && now - _lastStickStepMs < StickActionDedupMs)
+            return true;
+
+        _usedDirectionalNav = true;
+        _lastDiscreteDirMs = now;
+        ClearPinnedHoverTip();
+        _minigame.SelectSlot(_minigame.SelectedSlot + dx);
+        return true;
     }
 
     public override void _UnhandledInput(InputEvent ev)
     {
         if (!Visible || _minigame == null)
             return;
+
+        if (ev is InputEventJoypadMotion { Axis: JoyAxis.LeftX } jm)
+        {
+            int dir = jm.AxisValue <= -StickStepThreshold ? -1 : (jm.AxisValue >= StickStepThreshold ? 1 : 0);
+            if (dir == 0)
+            {
+                _motionStickDir = 0;
+                return;
+            }
+            if (dir != _motionStickDir)
+            {
+                _motionStickDir = dir;
+                long now = System.Environment.TickCount64;
+                if (!_minigame.IsComplete &&
+                    now - _lastDiscreteDirMs > StickActionDedupMs &&
+                    now - _lastStickStepMs > StickActionDedupMs)
+                {
+                    _usedDirectionalNav = true;
+                    _lastStickStepMs = now;
+                    ClearPinnedHoverTip();
+                    _minigame.SelectSlot(_minigame.SelectedSlot + dir);
+                }
+                if (!_minigame.IsComplete)
+                    GetViewport().SetInputAsHandled();
+            }
+            return;
+        }
+
+        if (ev is InputEventJoypadButton { Pressed: true })
+            _usedDirectionalNav = true;
+
         if (ev is InputEventKey key && key.Pressed && !key.Echo)
         {
-            if (key.Keycode == Key.Left || key.Keycode == Key.A)
+            if (key.Keycode is Key.Left or Key.A)
             {
-                _minigame.SelectSlot(_minigame.SelectedSlot - 1);
+                if (TryStepSlotFromEvent(ev, -1))
+                    GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (key.Keycode is Key.Right or Key.D)
+            {
+                if (TryStepSlotFromEvent(ev, 1))
+                    GetViewport().SetInputAsHandled();
+                return;
+            }
+        }
+
+        if (ThingsMinigameUiTheme.TryGetDirectionalStep(ev, out int stepX, out _) && stepX != 0)
+        {
+            if (TryStepSlotFromEvent(ev, stepX))
+                GetViewport().SetInputAsHandled();
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsAcceptPressed(ev) || ThingsMinigameUiTheme.IsKeyboardConfirmKey(ev))
+        {
+            if (_acceptDeduper.IsDuplicate(ev))
+            {
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (_minigame.CanDrop())
+            {
+                ClearPinnedHoverTip();
+                _minigame.TryDropSeed();
                 GetViewport().SetInputAsHandled();
             }
-            else if (key.Keycode == Key.Right || key.Keycode == Key.D)
+            else if (_minigame.IsComplete)
             {
-                _minigame.SelectSlot(_minigame.SelectedSlot + 1);
+                ClearPinnedHoverTip();
+                _minigame.ConfirmExit();
                 GetViewport().SetInputAsHandled();
             }
-            else if (key.Keycode == Key.Space || key.Keycode == Key.Enter)
+            return;
+        }
+
+        if (ThingsMinigameUiTheme.IsCancelPressed(ev) || ThingsMinigameUiTheme.IsStartPressed(ev))
+        {
+            if (_cancelDeduper.IsDuplicate(ev))
             {
-                if (_minigame.CanDrop())
-                {
-                    _minigame.TryDropSeed();
-                    GetViewport().SetInputAsHandled();
-                }
-                else if (_minigame.IsComplete)
-                {
-                    _minigame.ConfirmExit();
-                    GetViewport().SetInputAsHandled();
-                }
+                GetViewport().SetInputAsHandled();
+                return;
             }
+            if (_minigame.IsComplete)
+            {
+                ClearPinnedHoverTip();
+                _minigame.ConfirmExit();
+                GetViewport().SetInputAsHandled();
+                return;
+            }
+            if (!_finishButton.Disabled && IsInsideTree())
+            {
+                if (_finishButton.HasFocus())
+                {
+                    if (ThingsMinigameUiTheme.IsStartPressed(ev))
+                    {
+                        ClearPinnedHoverTip();
+                        _minigame.ConfirmExit();
+                    }
+                    else if (!_dropButton.Disabled)
+                    {
+                        _dropButton.GrabFocus();
+                    }
+                }
+                else
+                {
+                    _usedDirectionalNav = true;
+                    _finishButton.GrabFocus();
+                }
+                GetViewport().SetInputAsHandled();
+            }
+        }
+    }
+
+    private void ConfigureFocusNeighbors()
+    {
+        if (!IsInsideTree() || _dropButton == null || _finishButton == null)
+            return;
+
+        NodePath dropPath = _dropButton.GetPath();
+        NodePath finishPath = _finishButton.GetPath();
+
+        NodePath dropTop = dropPath;
+        if (ThingsModConfig.IsMobileModeEnabled && _mobileSlotRow.Visible)
+        {
+            if (!_prevSlotButton.Disabled)
+                dropTop = _prevSlotButton.GetPath();
+            else if (!_nextSlotButton.Disabled)
+                dropTop = _nextSlotButton.GetPath();
+        }
+
+        _dropButton.FocusNeighborLeft = dropPath;
+        _dropButton.FocusNeighborRight = dropPath;
+        _dropButton.FocusNeighborTop = dropTop;
+        _dropButton.FocusNeighborBottom = !_finishButton.Disabled ? finishPath : dropPath;
+
+        _finishButton.FocusNeighborLeft = finishPath;
+        _finishButton.FocusNeighborRight = finishPath;
+        _finishButton.FocusNeighborTop = !_dropButton.Disabled ? dropPath : finishPath;
+        _finishButton.FocusNeighborBottom = finishPath;
+
+        if (_prevSlotButton != null && _nextSlotButton != null)
+        {
+            NodePath prevPath = _prevSlotButton.GetPath();
+            NodePath nextPath = _nextSlotButton.GetPath();
+            _prevSlotButton.FocusNeighborLeft = prevPath;
+            _prevSlotButton.FocusNeighborRight = !_nextSlotButton.Disabled ? nextPath : prevPath;
+            _prevSlotButton.FocusNeighborTop = prevPath;
+            _prevSlotButton.FocusNeighborBottom = !_dropButton.Disabled ? dropPath : prevPath;
+
+            _nextSlotButton.FocusNeighborLeft = !_prevSlotButton.Disabled ? prevPath : nextPath;
+            _nextSlotButton.FocusNeighborRight = nextPath;
+            _nextSlotButton.FocusNeighborTop = nextPath;
+            _nextSlotButton.FocusNeighborBottom = !_dropButton.Disabled ? dropPath : nextPath;
         }
     }
 
@@ -399,6 +603,12 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     private void ResetInteractionState()
     {
         _boardTouchAiming = false;
+        _stickHeldDir = 0;
+        _motionStickDir = 0;
+        _stickRepeatTimer = 0f;
+        _acceptDeduper.Reset();
+        _dirDeduper.Reset();
+        _cancelDeduper.Reset();
         ClearAllHoverTips();
         if (_prevSlotButton != null && GodotObject.IsInstanceValid(_prevSlotButton))
             _prevSlotButton.ResetInteractionState();
@@ -583,6 +793,9 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
         playfield.GuiInput += ev =>
         {
+            if (ev is InputEventMouseMotion or InputEventMouseButton)
+                _usedDirectionalNav = false;
+
             if (ThingsModConfig.IsMobileModeEnabled)
             {
                 if (ev is InputEventMouseButton mb && mb.ButtonIndex == MouseButton.Left)
@@ -789,6 +1002,16 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
         {
             ClearPinnedHoverTip();
             _minigame.TryDropSeed();
+        };
+        _dropButton.GuiInput += ev =>
+        {
+            if (!_minigame.IsComplete &&
+                ThingsMinigameUiTheme.TryGetDirectionalStep(ev, out int dx, out int dy) &&
+                dx != 0 && dy == 0 &&
+                TryStepSlotFromEvent(ev, dx))
+            {
+                _dropButton.AcceptEvent();
+            }
         };
         rightCenter.AddChild(_dropButton);
 
@@ -1069,6 +1292,20 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
                 hasLoot ? "THINGS_FOREST_PLINKO.ui.btnFinishEarly" : "THINGS_FOREST_PLINKO.ui.btnLeaveEmpty");
             _finishButton.Active = false;
             _finishButton.Disabled = _minigame.ActiveBall.Active;
+        }
+
+        ConfigureFocusNeighbors();
+        if (Visible && IsInsideTree() && (_usedDirectionalNav || ThingsMinigameUiTheme.IsDirectionalNavigationActive()))
+        {
+            if (_minigame.IsComplete && !_finishButton.Disabled && !_finishButton.HasFocus())
+            {
+                _finishButton.GrabFocus();
+            }
+            else if (canDrop && !_dropButton.HasFocus() && !_finishButton.HasFocus() &&
+                     !_prevSlotButton.HasFocus() && !_nextSlotButton.HasFocus())
+            {
+                _dropButton.GrabFocus();
+            }
         }
 
         _boardCanvas.QueueRedraw();

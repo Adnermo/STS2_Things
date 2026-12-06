@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Config;
 using STS2_Things.Features.JourneyProps;
 
 namespace STS2_Things.Visuals;
@@ -110,10 +111,12 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private const string SoftDotTexPath = "res://images/vfx/dot.png";
 
     private const string OceanBackdropShaderPath = "res://shaders/backgrounds/train_ocean_backdrop.gdshader";
+    private const string OceanBackdropLowPerfShaderPath = "res://shaders/backgrounds/train_ocean_backdrop_lowperf.gdshader";
     private const string CoastalHorizonPath = "res://images/rooms/journey_train/journey_train_coastal_horizon.png";
     private const string CoastalMidPath = "res://images/rooms/journey_train/journey_train_coastal_mid.png";
     private const string CoastalNearPath = "res://images/rooms/journey_train/journey_train_coastal_near.png";
     private const string SnowForestBackdropShaderPath = "res://shaders/backgrounds/train_snowy_forest_backdrop.gdshader";
+    private const string SnowForestBackdropLowPerfShaderPath = "res://shaders/backgrounds/train_snowy_forest_backdrop_lowperf.gdshader";
     private const string SnowForestEpicVistaPath = "res://images/rooms/journey_train/journey_train_snow_forest_epic_vista.png";
     private const string SnowForestFarPath = "res://images/rooms/journey_train/journey_train_snow_forest_far.png";
     private const string SnowForestMidPath = "res://images/rooms/journey_train/journey_train_snow_forest_mid.png";
@@ -121,7 +124,10 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private const string SnowForestNearPath = "res://images/rooms/journey_train/journey_train_snow_forest_near.png";
 
     private const string ParallelForestBackdropShaderPath = "res://shaders/backgrounds/train_parallel_forest_backdrop.gdshader";
+    private const string ParallelForestBackdropLowPerfShaderPath = "res://shaders/backgrounds/train_parallel_forest_backdrop_lowperf.gdshader";
     private const string ParallelCarLightingShaderPath = "res://shaders/backgrounds/train_parallel_car_lighting.gdshader";
+    private const string TyndallRaysShaderPath = "res://shaders/backgrounds/train_tyndall_rays.gdshader";
+    private const string TyndallRaysLowPerfShaderPath = "res://shaders/backgrounds/train_tyndall_rays_lowperf.gdshader";
     private const string ParallelForestEpicPath = "res://images/rooms/journey_train/journey_train_parallel_forest_epic.png";
     private const string ParallelForestMidPath = "res://images/rooms/journey_train/journey_train_parallel_forest_mid.png";
     private const string ParallelForestNearPath = "res://images/rooms/journey_train/journey_train_parallel_forest_near.png";
@@ -132,9 +138,146 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private const string ParallelCarCaboosePath = "res://images/rooms/journey_train/journey_train_parallel_car_caboose.png";
 
     private const string ActorLightShaderPath = "res://shaders/backgrounds/journey_actor_lighting.gdshader";
+    private const string ActorLightLowPerfShaderPath = "res://shaders/backgrounds/journey_actor_lighting_lowperf.gdshader";
     private const string ActorShadowShaderPath = "res://shaders/backgrounds/journey_actor_shadow.gdshader";
 
+    private const float TrainParticleLowPerfRatio = 0.40f;
+    private const int TrainParticleMinAmount = 4;
+
     private const string ActorShadowNodeName = "ThingsTrainActorShadow";
+
+    // Pre-cached StringName shader parameter keys (eliminates per-frame string->StringName marshaling across all train layers & actors).
+    private static readonly StringName ParamAccelFactor = "accel_factor";
+    private static readonly StringName ParamActorAlpha = "actor_alpha";
+    private static readonly StringName ParamActorCenterScreenUv = "actor_center_screen_uv";
+    private static readonly StringName ParamActorExtentScreenUv = "actor_extent_screen_uv";
+    private static readonly StringName ParamBeamExposure = "beam_exposure";
+    private static readonly StringName ParamBrakeFactor = "brake_factor";
+    private static readonly StringName ParamCarRoomUMin = "car_room_u_min";
+    private static readonly StringName ParamCarRoomUWidth = "car_room_u_width";
+    private static readonly StringName ParamCarSeed = "car_seed";
+    private static readonly StringName ParamCoastalHorizonTex = "coastal_horizon_tex";
+    private static readonly StringName ParamCoastalMidTex = "coastal_mid_tex";
+    private static readonly StringName ParamCoastalNearTex = "coastal_near_tex";
+    private static readonly StringName ParamCoastalSceneryStrength = "coastal_scenery_strength";
+    private static readonly StringName ParamCoastalVoyageOffset = "coastal_voyage_offset";
+    private static readonly StringName ParamCutoffY = "cutoff_y";
+    private static readonly StringName ParamCycleBeamScale = "cycle_beam_scale";
+    private static readonly StringName ParamDamageRatio = "damage_ratio";
+    private static readonly StringName ParamDynamicRayActive = "dynamic_ray_active";
+    private static readonly StringName ParamEmeraldForestTheme = "emerald_forest_theme";
+    private static readonly StringName ParamEpicForestTex = "epic_forest_tex";
+    private static readonly StringName ParamEpicVistaTex = "epic_vista_tex";
+    private static readonly StringName ParamFarForestTex = "far_forest_tex";
+    private static readonly StringName ParamFloorLightStrength = "floor_light_strength";
+    private static readonly StringName ParamForestCanopyTex = "forest_canopy_tex";
+    private static readonly StringName ParamForestTheme = "forest_theme";
+    private static readonly StringName ParamHasMaskB = "has_mask_b";
+    private static readonly StringName ParamHasSkyOccluderMask = "has_sky_occluder_mask";
+    private static readonly StringName ParamHitFlash = "hit_flash";
+    private static readonly StringName ParamHorizonY = "horizon_y";
+    private static readonly StringName ParamIsCaboose = "is_caboose";
+    private static readonly StringName ParamIsLocomotive = "is_locomotive";
+    private static readonly StringName ParamMidForestTex = "mid_forest_tex";
+    private static readonly StringName ParamMoodDay = "mood_day";
+    private static readonly StringName ParamMoodDusk = "mood_dusk";
+    private static readonly StringName ParamMoodNight = "mood_night";
+    private static readonly StringName ParamMotionDirection = "motion_direction";
+    private static readonly StringName ParamNearForestTex = "near_forest_tex";
+    private static readonly StringName ParamParallelTrainGlow = "parallel_train_glow";
+    private static readonly StringName ParamPoleOpacity = "pole_opacity";
+    private static readonly StringName ParamPoleSpacing = "pole_spacing";
+    private static readonly StringName ParamRailStrength = "rail_strength";
+    private static readonly StringName ParamRailY = "rail_y";
+    private static readonly StringName ParamRayIntensity = "ray_intensity";
+    private static readonly StringName ParamRayVector = "ray_vector";
+    private static readonly StringName ParamRuinedVista = "ruined_vista";
+    private static readonly StringName ParamSconceGlowStrength = "sconce_glow_strength";
+    private static readonly StringName ParamSconceXsA = "sconce_xs_a";
+    private static readonly StringName ParamSconceXsB = "sconce_xs_b";
+    private static readonly StringName ParamSconceY = "sconce_y";
+    private static readonly StringName ParamSeaHorizonY = "sea_horizon_y";
+    private static readonly StringName ParamSegAUvMin = "seg_a_uv_min";
+    private static readonly StringName ParamSegAUvSize = "seg_a_uv_size";
+    private static readonly StringName ParamShadowDirX = "shadow_dir_x";
+    private static readonly StringName ParamSkyOccluderMask = "sky_occluder_mask";
+    private static readonly StringName ParamSnowGlintIntensity = "snow_glint_intensity";
+    private static readonly StringName ParamSparkleIntensity = "sparkle_intensity";
+    private static readonly StringName ParamSporeGlintIntensity = "spore_glint_intensity";
+    private static readonly StringName ParamStoneArchTex = "stone_arch_tex";
+    private static readonly StringName ParamSunPos = "sun_pos";
+    private static readonly StringName ParamSunbeamIntensity = "sunbeam_intensity";
+    private static readonly StringName ParamTargetHighlight = "target_highlight";
+    private static readonly StringName ParamTimeSec = "time_sec";
+    private static readonly StringName ParamTravelOffset = "travel_offset";
+    private static readonly StringName ParamViaductStrength = "viaduct_strength";
+    private static readonly StringName ParamViaductY = "viaduct_y";
+    private static readonly StringName ParamWindowMask = "window_mask";
+    private static readonly StringName ParamWindowMaskA = "window_mask_a";
+    private static readonly StringName ParamWreckedProgress = "wrecked_progress";
+
+    private sealed class DirtyShaderCache(ShaderMaterial material)
+    {
+        private readonly Dictionary<StringName, float> _floats = new(16);
+        private readonly Dictionary<StringName, Vector2> _vec2s = new(4);
+        private readonly Dictionary<StringName, Vector4> _vec4s = new(2);
+        private readonly Dictionary<StringName, Texture2D?> _textures = new(6);
+
+        public ShaderMaterial Material => material;
+
+        public void Clear()
+        {
+            _floats.Clear();
+            _vec2s.Clear();
+            _vec4s.Clear();
+            _textures.Clear();
+        }
+
+        public void SetFloat(StringName key, float value)
+        {
+            if (_floats.TryGetValue(key, out float prev) && MathF.Abs(prev - value) <= 1e-5f)
+                return;
+            _floats[key] = value;
+            material.SetShaderParameter(key, value);
+        }
+
+        public void SetVec2(StringName key, Vector2 value)
+        {
+            if (_vec2s.TryGetValue(key, out Vector2 prev) &&
+                MathF.Abs(prev.X - value.X) <= 1e-5f &&
+                MathF.Abs(prev.Y - value.Y) <= 1e-5f)
+            {
+                return;
+            }
+            _vec2s[key] = value;
+            material.SetShaderParameter(key, value);
+        }
+
+        public void SetVec4(StringName key, Vector4 value)
+        {
+            if (_vec4s.TryGetValue(key, out Vector4 prev) &&
+                MathF.Abs(prev.X - value.X) <= 1e-5f &&
+                MathF.Abs(prev.Y - value.Y) <= 1e-5f &&
+                MathF.Abs(prev.Z - value.Z) <= 1e-5f &&
+                MathF.Abs(prev.W - value.W) <= 1e-5f)
+            {
+                return;
+            }
+            _vec4s[key] = value;
+            material.SetShaderParameter(key, value);
+        }
+
+        public void SetTexture(StringName key, Texture2D value)
+        {
+            if (_textures.TryGetValue(key, out Texture2D? prev) && ReferenceEquals(prev, value))
+                return;
+            _textures[key] = value;
+            material.SetShaderParameter(key, value);
+        }
+    }
+
+    private static DirtyShaderCache? SyncShaderCache(DirtyShaderCache? existing, ShaderMaterial? mat) =>
+        mat == null ? null : (existing != null && ReferenceEquals(existing.Material, mat) ? existing : new DirtyShaderCache(mat));
 
     private static readonly Vector2[] IntactLampPositions =
     [
@@ -188,17 +331,22 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     private ColorRect? _oceanBackdrop;
     private ShaderMaterial? _oceanMat;
+    private DirtyShaderCache? _oceanCache;
 
     private Control? _carriageMotionRoot;
     private TextureRect? _interiorPlate;
+    public TextureRect? InteriorPlate => _interiorPlate;
     private ShaderMaterial? _interiorMat;
+    private DirtyShaderCache? _interiorCache;
     private NJourneyPropLayer? _propLayer;
 
     private ColorRect? _tyndallBack;
     private ShaderMaterial? _tyndallBackMat;
+    private DirtyShaderCache? _tyndallBackCache;
 
     private ColorRect? _tyndallFront;
     private ShaderMaterial? _tyndallFrontMat;
+    private DirtyShaderCache? _tyndallFrontCache;
 
     private TextureRect? _bottomShadowLip;
     private CpuParticles2D? _dustMotesBack;
@@ -213,10 +361,12 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private CpuParticles2D? _cabValveSteam;
 
     private Shader? _oceanBackdropShader;
+    private Shader? _oceanBackdropLowPerfShader;
     private Texture2D? _coastalHorizonTex;
     private Texture2D? _coastalMidTex;
     private Texture2D? _coastalNearTex;
     private Shader? _snowForestBackdropShader;
+    private Shader? _snowForestBackdropLowPerfShader;
     private Texture2D? _snowForestEpicVistaTex;
     private Texture2D? _snowForestFarTex;
     private Texture2D? _snowForestMidTex;
@@ -224,6 +374,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private Texture2D? _snowForestNearTex;
 
     private Shader? _parallelForestBackdropShader;
+    private Shader? _parallelForestBackdropLowPerfShader;
     private Shader? _parallelCarLightingShader;
     private Texture2D? _parallelForestEpicTex;
     private Texture2D? _parallelForestMidTex;
@@ -238,6 +389,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private ColorRect? _parallelRailShadow;
     private readonly List<TextureRect> _parallelCarNodes = new();
     private readonly List<ShaderMaterial> _parallelCarMats = new();
+    private readonly List<DirtyShaderCache> _parallelCarCaches = new();
     private readonly List<Control> _parallelCouplerNodes = new();
     private Sprite2D? _parallelLocoHeadlamp;
     private CpuParticles2D? _parallelLocoSteam;
@@ -262,9 +414,13 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private float _parallelChoreoHoldTimer = 4.5f;
 
     private Shader? _actorLightShader;
+    private Shader? _actorLightStandardShader;
+    private Shader? _actorLightLowPerfShader;
     private Shader? _actorShadowShader;
     private Texture2D? _activeWindowMask;
     private readonly List<LitActorBinding> _litActors = new();
+    private readonly List<NCreature> _actorScanBuffer = new();
+    private bool _perfProfileSubscribed;
 
     private TrainDamagePreset _currentPreset;
     private TrainBackdropTheme _currentTheme;
@@ -356,23 +512,31 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         public MegaSprite? SpineBody;
         public Material? OriginalNormalMaterial;
         public ShaderMaterial? BodyMat;
+        public DirtyShaderCache? BodyCache;
         public required ColorRect ShadowRect;
         public required ShaderMaterial ShadowMat;
+        public required DirtyShaderCache ShadowCache;
         public bool UsesShader;
     }
 
     public override void _Ready()
     {
         base._Ready();
+        if (!_perfProfileSubscribed)
+        {
+            ThingsPerfProfile.Changed += OnPerfProfileChanged;
+            _perfProfileSubscribed = true;
+        }
         _currentPreset = InitialPreset;
         _currentTheme = InitialTheme;
         _coastalVoyageOffset = PickDeterministicCoastalVoyageOffset();
         _layer00 = GetNodeOrNull<Control>("Layer_00");
         _foreground = GetNodeOrNull<Control>("Foreground");
-        _actorLightShader = ResourceLoader.Load<Shader>(ActorLightShaderPath);
+        _actorLightShader = ResolveActiveActorLightShader();
         _actorShadowShader = ResourceLoader.Load<Shader>(ActorShadowShaderPath);
 
         TryBindLayers();
+        ApplyPerfProfile();
         CallDeferred(nameof(DeferredPostMountInit));
     }
 
@@ -409,10 +573,107 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     public override void _ExitTree()
     {
+        if (_perfProfileSubscribed)
+        {
+            ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+            _perfProfileSubscribed = false;
+        }
         CleanupArmedParallelTrainSession();
         ClearSpeedAndBrakeOverrides();
         RestoreAndCleanupActorBindings();
+        _actorScanBuffer.Clear();
         base._ExitTree();
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+
+        ApplyPerfProfile();
+        if (_layersBound && IsInsideTree())
+            ApplyFrameUniforms();
+    }
+
+    private static Shader? LoadShaderVariant(
+        string standardPath,
+        string lowPerfPath,
+        ref Shader? standardCache,
+        ref Shader? lowPerfCache)
+    {
+        if (ThingsPerfProfile.IsLowPerfEnabled && ResourceLoader.Exists(lowPerfPath))
+        {
+            if (lowPerfCache == null || !GodotObject.IsInstanceValid(lowPerfCache))
+                lowPerfCache = ResourceLoader.Load<Shader>(lowPerfPath);
+            if (lowPerfCache != null && GodotObject.IsInstanceValid(lowPerfCache))
+                return lowPerfCache;
+        }
+
+        if (standardCache == null || !GodotObject.IsInstanceValid(standardCache))
+            standardCache = ResourceLoader.Load<Shader>(standardPath);
+        return standardCache;
+    }
+
+    private Shader? ResolveActiveActorLightShader() =>
+        LoadShaderVariant(ActorLightShaderPath, ActorLightLowPerfShaderPath, ref _actorLightStandardShader, ref _actorLightLowPerfShader);
+
+    private Shader? ResolveActiveBackdropShader(TrainBackdropTheme theme) => theme switch
+    {
+        TrainBackdropTheme.ParallelForestTrain => LoadShaderVariant(
+            ParallelForestBackdropShaderPath,
+            ParallelForestBackdropLowPerfShaderPath,
+            ref _parallelForestBackdropShader,
+            ref _parallelForestBackdropLowPerfShader),
+        TrainBackdropTheme.SnowyConiferForest => LoadShaderVariant(
+            SnowForestBackdropShaderPath,
+            SnowForestBackdropLowPerfShaderPath,
+            ref _snowForestBackdropShader,
+            ref _snowForestBackdropLowPerfShader),
+        _ => LoadShaderVariant(
+            OceanBackdropShaderPath,
+            OceanBackdropLowPerfShaderPath,
+            ref _oceanBackdropShader,
+            ref _oceanBackdropLowPerfShader),
+    };
+
+    private void ApplyPerfProfile()
+    {
+        _actorLightShader = ResolveActiveActorLightShader();
+
+        bool oceanSwapped =
+            ThingsPerfProfile.SyncMaterialShaderVariant(_oceanMat, OceanBackdropShaderPath, OceanBackdropLowPerfShaderPath) ||
+            ThingsPerfProfile.SyncMaterialShaderVariant(_oceanMat, SnowForestBackdropShaderPath, SnowForestBackdropLowPerfShaderPath) ||
+            ThingsPerfProfile.SyncMaterialShaderVariant(_oceanMat, ParallelForestBackdropShaderPath, ParallelForestBackdropLowPerfShaderPath);
+        if (oceanSwapped)
+            _oceanCache?.Clear();
+
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_tyndallBackMat, TyndallRaysShaderPath, TyndallRaysLowPerfShaderPath))
+            _tyndallBackCache?.Clear();
+
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_tyndallFrontMat, TyndallRaysShaderPath, TyndallRaysLowPerfShaderPath))
+            _tyndallFrontCache?.Clear();
+
+        for (int i = 0; i < _litActors.Count; i++)
+        {
+            LitActorBinding binding = _litActors[i];
+            if (binding.BodyMat != null &&
+                ThingsPerfProfile.SyncMaterialShaderVariant(binding.BodyMat, ActorLightShaderPath, ActorLightLowPerfShaderPath))
+            {
+                binding.BodyCache?.Clear();
+            }
+        }
+
+        ThingsPerfProfile.ApplyParticleScale(_dustMotesBack, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_dustMotesFront, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_cabSteamEmbers, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_cabValveSteam, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelLocoSteam, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelLocoEmbers, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeSparksLeft, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeSparksRight, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeMistLeft, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeMistRight, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ApplyArmedTrainPerfProfile();
     }
 
     private void DeferredPostMountInit()
@@ -860,15 +1121,18 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             {
                 _oceanBackdrop = _bgRoot.GetNodeOrNull<ColorRect>("OceanBackdrop");
                 _oceanMat = _oceanBackdrop?.Material as ShaderMaterial;
+                _oceanCache = SyncShaderCache(_oceanCache, _oceanMat);
 
                 _carriageMotionRoot = _bgRoot.GetNodeOrNull<Control>("CarriageMotionRoot") ?? _bgRoot;
                 _interiorPlate = _carriageMotionRoot.GetNodeOrNull<TextureRect>("TrainInteriorPlate")
                     ?? _bgRoot.GetNodeOrNull<TextureRect>("TrainInteriorPlate");
                 _interiorMat = _interiorPlate?.Material as ShaderMaterial;
+                _interiorCache = SyncShaderCache(_interiorCache, _interiorMat);
 
                 _tyndallBack = _carriageMotionRoot.GetNodeOrNull<ColorRect>("TrainTyndallRaysBack")
                     ?? _bgRoot.GetNodeOrNull<ColorRect>("TrainTyndallRaysBack");
                 _tyndallBackMat = _tyndallBack?.Material as ShaderMaterial;
+                _tyndallBackCache = SyncShaderCache(_tyndallBackCache, _tyndallBackMat);
 
                 _dustMotesBack = _carriageMotionRoot.GetNodeOrNull<CpuParticles2D>("CoastalDustMotesBack")
                     ?? _bgRoot.GetNodeOrNull<CpuParticles2D>("CoastalDustMotesBack");
@@ -900,6 +1164,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             {
                 _tyndallFront = _fgRoot.GetNodeOrNull<ColorRect>("TrainTyndallRaysFront");
                 _tyndallFrontMat = _tyndallFront?.Material as ShaderMaterial;
+                _tyndallFrontCache = SyncShaderCache(_tyndallFrontCache, _tyndallFrontMat);
                 _bottomShadowLip = _fgRoot.GetNodeOrNull<TextureRect>("BottomShadowLip");
                 _dustMotesFront = _fgRoot.GetNodeOrNull<CpuParticles2D>("CoastalDustMotesFront");
             }
@@ -946,7 +1211,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     {
         if (theme == TrainBackdropTheme.SnowyConiferForest)
         {
-            _snowForestBackdropShader ??= ResourceLoader.Load<Shader>(SnowForestBackdropShaderPath);
+            _ = ResolveActiveBackdropShader(theme);
             _snowForestEpicVistaTex ??= LoadTextureIfExists(SnowForestEpicVistaPath);
             _snowForestFarTex ??= LoadTextureIfExists(SnowForestFarPath);
             _snowForestMidTex ??= LoadTextureIfExists(SnowForestMidPath);
@@ -955,7 +1220,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         }
         else if (theme == TrainBackdropTheme.ParallelForestTrain)
         {
-            _parallelForestBackdropShader ??= ResourceLoader.Load<Shader>(ParallelForestBackdropShaderPath);
+            _ = ResolveActiveBackdropShader(theme);
             _parallelCarLightingShader ??= ResourceLoader.Load<Shader>(ParallelCarLightingShaderPath);
             _parallelForestEpicTex ??= LoadTextureIfExists(ParallelForestEpicPath);
             _parallelForestMidTex ??= LoadTextureIfExists(ParallelForestMidPath);
@@ -968,7 +1233,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         }
         else
         {
-            _oceanBackdropShader ??= ResourceLoader.Load<Shader>(OceanBackdropShaderPath);
+            _ = ResolveActiveBackdropShader(theme);
             _coastalHorizonTex ??= LoadTextureIfExists(CoastalHorizonPath);
             _coastalMidTex ??= LoadTextureIfExists(CoastalMidPath);
             _coastalNearTex ??= LoadTextureIfExists(CoastalNearPath);
@@ -1012,70 +1277,73 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
         if (_oceanMat != null)
         {
-            Shader? desiredBackdropShader = isParallelForest
-                ? _parallelForestBackdropShader
-                : (isSnowForest ? _snowForestBackdropShader : _oceanBackdropShader);
+            _oceanCache = SyncShaderCache(_oceanCache, _oceanMat);
+            Shader? desiredBackdropShader = ResolveActiveBackdropShader(_currentTheme);
             if (desiredBackdropShader != null && _oceanMat.Shader != desiredBackdropShader)
+            {
                 _oceanMat.Shader = desiredBackdropShader;
+                _oceanCache!.Clear();
+            }
 
-            _oceanMat.SetShaderParameter("ruined_vista", ruinedVal);
-            _oceanMat.SetShaderParameter("cutoff_y", isParallelForest ? 0.60f : 0.56f);
-            _oceanMat.SetShaderParameter("pole_spacing", 0.62f);
+            DirtyShaderCache oceanCache = _oceanCache!;
+            oceanCache.SetFloat(ParamRuinedVista, ruinedVal);
+            oceanCache.SetFloat(ParamCutoffY, isParallelForest ? 0.60f : 0.56f);
+            oceanCache.SetFloat(ParamPoleSpacing, 0.62f);
             if (windowMaskTex != null)
             {
-                _oceanMat.SetShaderParameter("sky_occluder_mask", windowMaskTex);
-                _oceanMat.SetShaderParameter("has_sky_occluder_mask", 1.0f);
+                oceanCache.SetTexture(ParamSkyOccluderMask, windowMaskTex);
+                oceanCache.SetFloat(ParamHasSkyOccluderMask, 1.0f);
             }
 
             if (isParallelForest)
             {
-                _oceanMat.SetShaderParameter("sun_pos", new Vector2(0.24f, 0.085f));
-                _oceanMat.SetShaderParameter("pole_opacity", 0.30f);
-                _oceanMat.SetShaderParameter("rail_y", 0.557f);
-                _oceanMat.SetShaderParameter("rail_strength", 1.0f);
-                _oceanMat.SetShaderParameter("sunbeam_intensity", isOpenAir ? 1.18f : 1.28f);
-                _oceanMat.SetShaderParameter("spore_glint_intensity", 1.0f);
+                oceanCache.SetVec2(ParamSunPos, new Vector2(0.24f, 0.085f));
+                oceanCache.SetFloat(ParamPoleOpacity, 0.30f);
+                oceanCache.SetFloat(ParamRailY, 0.557f);
+                oceanCache.SetFloat(ParamRailStrength, 1.0f);
+                oceanCache.SetFloat(ParamSunbeamIntensity, isOpenAir ? 1.18f : 1.28f);
+                oceanCache.SetFloat(ParamSporeGlintIntensity, 1.0f);
                 if (_parallelForestEpicTex != null)
-                    _oceanMat.SetShaderParameter("epic_forest_tex", _parallelForestEpicTex);
+                    oceanCache.SetTexture(ParamEpicForestTex, _parallelForestEpicTex);
                 if (_parallelForestMidTex != null)
-                    _oceanMat.SetShaderParameter("mid_forest_tex", _parallelForestMidTex);
+                    oceanCache.SetTexture(ParamMidForestTex, _parallelForestMidTex);
                 if (_parallelForestNearTex != null)
-                    _oceanMat.SetShaderParameter("near_forest_tex", _parallelForestNearTex);
+                    oceanCache.SetTexture(ParamNearForestTex, _parallelForestNearTex);
             }
             else if (isSnowForest)
             {
-                _oceanMat.SetShaderParameter("viaduct_strength", isOpenAir ? 0.84f : 0.0f);
-                _oceanMat.SetShaderParameter("viaduct_y", 0.454f);
-                _oceanMat.SetShaderParameter("sun_pos", new Vector2(0.24f, 0.110f));
-                _oceanMat.SetShaderParameter("pole_opacity", 0.44f);
-                _oceanMat.SetShaderParameter("sunbeam_intensity", isOpenAir ? 1.26f : 1.36f);
-                _oceanMat.SetShaderParameter("snow_glint_intensity", 1.0f);
+                oceanCache.SetFloat(ParamViaductStrength, isOpenAir ? 0.84f : 0.0f);
+                oceanCache.SetFloat(ParamViaductY, 0.454f);
+                oceanCache.SetVec2(ParamSunPos, new Vector2(0.24f, 0.110f));
+                oceanCache.SetFloat(ParamPoleOpacity, 0.44f);
+                oceanCache.SetFloat(ParamSunbeamIntensity, isOpenAir ? 1.26f : 1.36f);
+                oceanCache.SetFloat(ParamSnowGlintIntensity, 1.0f);
                 if (_snowForestEpicVistaTex != null)
-                    _oceanMat.SetShaderParameter("epic_vista_tex", _snowForestEpicVistaTex);
+                    oceanCache.SetTexture(ParamEpicVistaTex, _snowForestEpicVistaTex);
                 if (_snowForestFarTex != null)
-                    _oceanMat.SetShaderParameter("far_forest_tex", _snowForestFarTex);
+                    oceanCache.SetTexture(ParamFarForestTex, _snowForestFarTex);
                 if (_snowForestMidTex != null)
-                    _oceanMat.SetShaderParameter("mid_forest_tex", _snowForestMidTex);
+                    oceanCache.SetTexture(ParamMidForestTex, _snowForestMidTex);
                 if (_snowForestStoneArchTex != null)
-                    _oceanMat.SetShaderParameter("stone_arch_tex", _snowForestStoneArchTex);
+                    oceanCache.SetTexture(ParamStoneArchTex, _snowForestStoneArchTex);
                 if (_snowForestNearTex != null)
-                    _oceanMat.SetShaderParameter("near_forest_tex", _snowForestNearTex);
+                    oceanCache.SetTexture(ParamNearForestTex, _snowForestNearTex);
             }
             else
             {
-                _oceanMat.SetShaderParameter("viaduct_strength", isOpenAir ? 0.84f : 0.0f);
-                _oceanMat.SetShaderParameter("viaduct_y", 0.448f);
-                _oceanMat.SetShaderParameter("sea_horizon_y", 0.224f);
-                _oceanMat.SetShaderParameter("sun_pos", new Vector2(0.30f, 0.125f));
-                _oceanMat.SetShaderParameter("pole_opacity", 0.88f);
-                _oceanMat.SetShaderParameter("sparkle_intensity", 1.05f);
-                _oceanMat.SetShaderParameter("coastal_scenery_strength", 1.0f);
+                oceanCache.SetFloat(ParamViaductStrength, isOpenAir ? 0.84f : 0.0f);
+                oceanCache.SetFloat(ParamViaductY, 0.448f);
+                oceanCache.SetFloat(ParamSeaHorizonY, 0.224f);
+                oceanCache.SetVec2(ParamSunPos, new Vector2(0.30f, 0.125f));
+                oceanCache.SetFloat(ParamPoleOpacity, 0.88f);
+                oceanCache.SetFloat(ParamSparkleIntensity, 1.05f);
+                oceanCache.SetFloat(ParamCoastalSceneryStrength, 1.0f);
                 if (_coastalHorizonTex != null)
-                    _oceanMat.SetShaderParameter("coastal_horizon_tex", _coastalHorizonTex);
+                    oceanCache.SetTexture(ParamCoastalHorizonTex, _coastalHorizonTex);
                 if (_coastalMidTex != null)
-                    _oceanMat.SetShaderParameter("coastal_mid_tex", _coastalMidTex);
+                    oceanCache.SetTexture(ParamCoastalMidTex, _coastalMidTex);
                 if (_coastalNearTex != null)
-                    _oceanMat.SetShaderParameter("coastal_near_tex", _coastalNearTex);
+                    oceanCache.SetTexture(ParamCoastalNearTex, _coastalNearTex);
             }
         }
 
@@ -1087,71 +1355,77 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
         if (_interiorMat != null)
         {
+            _interiorCache = SyncShaderCache(_interiorCache, _interiorMat);
+            DirtyShaderCache interiorCache = _interiorCache!;
             if (windowMaskTex != null)
-                _interiorMat.SetShaderParameter("window_mask", windowMaskTex);
-            _interiorMat.SetShaderParameter("ruined_vista", ruinedVal);
-            _interiorMat.SetShaderParameter("forest_theme", forestVal);
-            _interiorMat.SetShaderParameter("emerald_forest_theme", emeraldVal);
-            _interiorMat.SetShaderParameter("parallel_train_glow", isParallelForest ? 0.65f : 0.0f);
+                interiorCache.SetTexture(ParamWindowMask, windowMaskTex);
+            interiorCache.SetFloat(ParamRuinedVista, ruinedVal);
+            interiorCache.SetFloat(ParamForestTheme, forestVal);
+            interiorCache.SetFloat(ParamEmeraldForestTheme, emeraldVal);
+            interiorCache.SetFloat(ParamParallelTrainGlow, isParallelForest ? 0.65f : 0.0f);
             if (isParallelForest && _parallelForestNearTex != null)
-                _interiorMat.SetShaderParameter("forest_canopy_tex", _parallelForestNearTex);
+                interiorCache.SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
             else if (isSnowForest && _snowForestNearTex != null)
-                _interiorMat.SetShaderParameter("forest_canopy_tex", _snowForestNearTex);
+                interiorCache.SetTexture(ParamForestCanopyTex, _snowForestNearTex);
             if (isSnowForest && _snowForestStoneArchTex != null)
-                _interiorMat.SetShaderParameter("stone_arch_tex", _snowForestStoneArchTex);
+                interiorCache.SetTexture(ParamStoneArchTex, _snowForestStoneArchTex);
 
             if (isLocomotive)
             {
-                _interiorMat.SetShaderParameter("horizon_y", 0.559f);
-                _interiorMat.SetShaderParameter("sconce_y", 0.313f);
-                _interiorMat.SetShaderParameter("sconce_glow_strength", 0.34f);
-                _interiorMat.SetShaderParameter("sconce_xs_a", new Vector4(0.100f, 0.263f, 0.426f, 0.589f));
-                _interiorMat.SetShaderParameter("sconce_xs_b", new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
-                _interiorMat.SetShaderParameter("floor_light_strength", (isSnowForest || isParallelForest) ? 0.26f : 0.22f);
+                interiorCache.SetFloat(ParamHorizonY, 0.559f);
+                interiorCache.SetFloat(ParamSconceY, 0.313f);
+                interiorCache.SetFloat(ParamSconceGlowStrength, 0.34f);
+                interiorCache.SetVec4(ParamSconceXsA, new Vector4(0.100f, 0.263f, 0.426f, 0.589f));
+                interiorCache.SetVec4(ParamSconceXsB, new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
+                interiorCache.SetFloat(ParamFloorLightStrength, (isSnowForest || isParallelForest) ? 0.26f : 0.22f);
             }
             else if (isOpenDeck)
             {
-                _interiorMat.SetShaderParameter("horizon_y", 0.533f);
-                _interiorMat.SetShaderParameter("sconce_y", 0.235f);
-                _interiorMat.SetShaderParameter("sconce_glow_strength", 0.0f);
-                _interiorMat.SetShaderParameter("sconce_xs_a", new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
-                _interiorMat.SetShaderParameter("sconce_xs_b", new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
-                _interiorMat.SetShaderParameter("floor_light_strength", 0.16f);
+                interiorCache.SetFloat(ParamHorizonY, 0.533f);
+                interiorCache.SetFloat(ParamSconceY, 0.235f);
+                interiorCache.SetFloat(ParamSconceGlowStrength, 0.0f);
+                interiorCache.SetVec4(ParamSconceXsA, new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
+                interiorCache.SetVec4(ParamSconceXsB, new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
+                interiorCache.SetFloat(ParamFloorLightStrength, 0.16f);
             }
             else if (isRuined)
             {
-                _interiorMat.SetShaderParameter("horizon_y", 0.472f);
-                _interiorMat.SetShaderParameter("sconce_y", 0.235f);
-                _interiorMat.SetShaderParameter("sconce_glow_strength", 0.36f);
-                _interiorMat.SetShaderParameter("sconce_xs_a", new Vector4(0.216f, -1.0f, -1.0f, -1.0f));
-                _interiorMat.SetShaderParameter("sconce_xs_b", new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
-                _interiorMat.SetShaderParameter("floor_light_strength", (isSnowForest || isParallelForest) ? 0.25f : 0.22f);
+                interiorCache.SetFloat(ParamHorizonY, 0.472f);
+                interiorCache.SetFloat(ParamSconceY, 0.235f);
+                interiorCache.SetFloat(ParamSconceGlowStrength, 0.36f);
+                interiorCache.SetVec4(ParamSconceXsA, new Vector4(0.216f, -1.0f, -1.0f, -1.0f));
+                interiorCache.SetVec4(ParamSconceXsB, new Vector4(-1.0f, -1.0f, -1.0f, -1.0f));
+                interiorCache.SetFloat(ParamFloorLightStrength, (isSnowForest || isParallelForest) ? 0.25f : 0.22f);
             }
             else
             {
-                _interiorMat.SetShaderParameter("horizon_y", 0.472f);
-                _interiorMat.SetShaderParameter("sconce_y", 0.200f);
-                _interiorMat.SetShaderParameter("sconce_glow_strength", 0.44f);
-                _interiorMat.SetShaderParameter("sconce_xs_a", new Vector4(0.166f, 0.333f, 0.500f, 0.666f));
-                _interiorMat.SetShaderParameter("sconce_xs_b", new Vector4(0.833f, -1.0f, -1.0f, -1.0f));
-                _interiorMat.SetShaderParameter("floor_light_strength", (isSnowForest || isParallelForest) ? 0.34f : 0.30f);
+                interiorCache.SetFloat(ParamHorizonY, 0.472f);
+                interiorCache.SetFloat(ParamSconceY, 0.200f);
+                interiorCache.SetFloat(ParamSconceGlowStrength, 0.44f);
+                interiorCache.SetVec4(ParamSconceXsA, new Vector4(0.166f, 0.333f, 0.500f, 0.666f));
+                interiorCache.SetVec4(ParamSconceXsB, new Vector4(0.833f, -1.0f, -1.0f, -1.0f));
+                interiorCache.SetFloat(ParamFloorLightStrength, (isSnowForest || isParallelForest) ? 0.34f : 0.30f);
             }
         }
 
         if (_tyndallBackMat != null)
         {
+            _tyndallBackCache = SyncShaderCache(_tyndallBackCache, _tyndallBackMat);
+            if (ThingsPerfProfile.SyncMaterialShaderVariant(_tyndallBackMat, TyndallRaysShaderPath, TyndallRaysLowPerfShaderPath))
+                _tyndallBackCache!.Clear();
+            DirtyShaderCache tyndallBackCache = _tyndallBackCache!;
             if (windowMaskTex != null)
-                _tyndallBackMat.SetShaderParameter("window_mask", windowMaskTex);
-            _tyndallBackMat.SetShaderParameter("ruined_vista", ruinedVal);
-            _tyndallBackMat.SetShaderParameter("forest_theme", forestVal);
-            _tyndallBackMat.SetShaderParameter("emerald_forest_theme", emeraldVal);
+                tyndallBackCache.SetTexture(ParamWindowMask, windowMaskTex);
+            tyndallBackCache.SetFloat(ParamRuinedVista, ruinedVal);
+            tyndallBackCache.SetFloat(ParamForestTheme, forestVal);
+            tyndallBackCache.SetFloat(ParamEmeraldForestTheme, emeraldVal);
             if (isParallelForest && _parallelForestNearTex != null)
-                _tyndallBackMat.SetShaderParameter("forest_canopy_tex", _parallelForestNearTex);
+                tyndallBackCache.SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
             else if (isSnowForest && _snowForestNearTex != null)
-                _tyndallBackMat.SetShaderParameter("forest_canopy_tex", _snowForestNearTex);
+                tyndallBackCache.SetTexture(ParamForestCanopyTex, _snowForestNearTex);
             if (isSnowForest && _snowForestStoneArchTex != null)
-                _tyndallBackMat.SetShaderParameter("stone_arch_tex", _snowForestStoneArchTex);
-            _tyndallBackMat.SetShaderParameter("ray_intensity", isLocomotive
+                tyndallBackCache.SetTexture(ParamStoneArchTex, _snowForestStoneArchTex);
+            tyndallBackCache.SetFloat(ParamRayIntensity, isLocomotive
                 ? ((isSnowForest || isParallelForest) ? 0.44f : 0.38f)
                 : (isOpenAir
                     ? (isParallelForest ? 0.34f : (isSnowForest ? 0.44f : 0.36f))
@@ -1160,18 +1434,22 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
         if (_tyndallFrontMat != null)
         {
+            _tyndallFrontCache = SyncShaderCache(_tyndallFrontCache, _tyndallFrontMat);
+            if (ThingsPerfProfile.SyncMaterialShaderVariant(_tyndallFrontMat, TyndallRaysShaderPath, TyndallRaysLowPerfShaderPath))
+                _tyndallFrontCache!.Clear();
+            DirtyShaderCache tyndallFrontCache = _tyndallFrontCache!;
             if (windowMaskTex != null)
-                _tyndallFrontMat.SetShaderParameter("window_mask", windowMaskTex);
-            _tyndallFrontMat.SetShaderParameter("ruined_vista", ruinedVal);
-            _tyndallFrontMat.SetShaderParameter("forest_theme", forestVal);
-            _tyndallFrontMat.SetShaderParameter("emerald_forest_theme", emeraldVal);
+                tyndallFrontCache.SetTexture(ParamWindowMask, windowMaskTex);
+            tyndallFrontCache.SetFloat(ParamRuinedVista, ruinedVal);
+            tyndallFrontCache.SetFloat(ParamForestTheme, forestVal);
+            tyndallFrontCache.SetFloat(ParamEmeraldForestTheme, emeraldVal);
             if (isParallelForest && _parallelForestNearTex != null)
-                _tyndallFrontMat.SetShaderParameter("forest_canopy_tex", _parallelForestNearTex);
+                tyndallFrontCache.SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
             else if (isSnowForest && _snowForestNearTex != null)
-                _tyndallFrontMat.SetShaderParameter("forest_canopy_tex", _snowForestNearTex);
+                tyndallFrontCache.SetTexture(ParamForestCanopyTex, _snowForestNearTex);
             if (isSnowForest && _snowForestStoneArchTex != null)
-                _tyndallFrontMat.SetShaderParameter("stone_arch_tex", _snowForestStoneArchTex);
-            _tyndallFrontMat.SetShaderParameter("ray_intensity", isLocomotive
+                tyndallFrontCache.SetTexture(ParamStoneArchTex, _snowForestStoneArchTex);
+            tyndallFrontCache.SetFloat(ParamRayIntensity, isLocomotive
                 ? ((isSnowForest || isParallelForest) ? 0.30f : 0.26f)
                 : (isOpenAir
                     ? (isParallelForest ? 0.24f : (isSnowForest ? 0.32f : 0.28f))
@@ -1244,9 +1522,11 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             foreach (LitActorBinding binding in _litActors)
             {
                 if (binding.BodyMat != null && GodotObject.IsInstanceValid(binding.BodyMat))
-                    binding.BodyMat.SetShaderParameter("window_mask_a", windowMaskTex);
+                    binding.BodyCache?.SetTexture(ParamWindowMaskA, windowMaskTex);
             }
         }
+
+        ApplyPerfProfile();
     }
 
     private void EnsureLocomotiveCabFxNodes()
@@ -1326,6 +1606,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 _carriageMotionRoot.AddChild(_cabSteamEmbers);
             }
         }
+        ThingsPerfProfile.ApplyParticleScale(_cabSteamEmbers, TrainParticleLowPerfRatio, TrainParticleMinAmount);
 
         if (_cabValveSteam == null || !GodotObject.IsInstanceValid(_cabValveSteam))
         {
@@ -1381,6 +1662,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 _carriageMotionRoot.AddChild(_cabValveSteam);
             }
         }
+        ThingsPerfProfile.ApplyParticleScale(_cabValveSteam, TrainParticleLowPerfRatio, TrainParticleMinAmount);
     }
 
     private Texture2D? GetTextureForParallelCarKind(ParallelTrainCarKind kind) => kind switch
@@ -1419,8 +1701,8 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 Texture2D? carTex = GetTextureForParallelCarKind(ParallelConsist[i]);
                 if (carTex != null && GodotObject.IsInstanceValid(_parallelCarNodes[i]))
                     _parallelCarNodes[i].Texture = carTex;
-                if (i < _parallelCarMats.Count && _parallelForestNearTex != null)
-                    _parallelCarMats[i].SetShaderParameter("forest_canopy_tex", _parallelForestNearTex);
+                if (i < _parallelCarCaches.Count && _parallelForestNearTex != null)
+                    _parallelCarCaches[i].SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
             }
             EnsureParallelTrainArmedVisuals();
             return;
@@ -1428,6 +1710,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
         _parallelCarNodes.Clear();
         _parallelCarMats.Clear();
+        _parallelCarCaches.Clear();
         _parallelCouplerNodes.Clear();
         _parallelBrakeGlows.Clear();
 
@@ -1491,12 +1774,13 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 Shader = _parallelCarLightingShader,
                 ResourceLocalToScene = true,
             };
-            carMat.SetShaderParameter("car_seed", i * 1.73f + 0.41f);
-            carMat.SetShaderParameter("is_locomotive", kind == ParallelTrainCarKind.Locomotive ? 1.0f : 0.0f);
-            carMat.SetShaderParameter("is_caboose", kind == ParallelTrainCarKind.ObservationCaboose ? 1.0f : 0.0f);
-            carMat.SetShaderParameter("car_room_u_width", ParallelCarWidth / SegmentNominalWidth);
+            var carCache = new DirtyShaderCache(carMat);
+            carCache.SetFloat(ParamCarSeed, i * 1.73f + 0.41f);
+            carCache.SetFloat(ParamIsLocomotive, kind == ParallelTrainCarKind.Locomotive ? 1.0f : 0.0f);
+            carCache.SetFloat(ParamIsCaboose, kind == ParallelTrainCarKind.ObservationCaboose ? 1.0f : 0.0f);
+            carCache.SetFloat(ParamCarRoomUWidth, ParallelCarWidth / SegmentNominalWidth);
             if (_parallelForestNearTex != null)
-                carMat.SetShaderParameter("forest_canopy_tex", _parallelForestNearTex);
+                carCache.SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
 
             var carRect = new TextureRect
             {
@@ -1512,6 +1796,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             _parallelTrainTrackRoot.AddChild(carRect);
             _parallelCarNodes.Add(carRect);
             _parallelCarMats.Add(carMat);
+            _parallelCarCaches.Add(carCache);
 
             // Attach live Steam Plume, Furnace Embers & Brass Headlamp directly onto the Locomotive (Car 5)!
             if (kind == ParallelTrainCarKind.Locomotive)
@@ -1620,6 +1905,12 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         }
 
         EnsureParallelTrainArmedVisuals();
+        ThingsPerfProfile.ApplyParticleScale(_parallelLocoSteam, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelLocoEmbers, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeSparksLeft, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeSparksRight, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeMistLeft, TrainParticleLowPerfRatio, TrainParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_parallelBrakeMistRight, TrainParticleLowPerfRatio, TrainParticleMinAmount);
     }
 
     private static CpuParticles2D CreateBrakeSparkEmitter(string name, Texture2D dotTex, Vector2 pos) =>
@@ -1791,8 +2082,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             ParallelTrainCarKind.Locomotive => 0.62f,
             _ => 0.20f, // Open RelicFlatbed lets emerald cathedral forest flood our windows!
         };
-        if (_interiorMat != null)
-            _interiorMat.SetShaderParameter("parallel_train_glow", warmCarGlow);
+        _interiorCache?.SetFloat(ParamParallelTrainGlow, warmCarGlow);
 
         // Track closest visible bogie X positions for live braking spark glows
         float nearestCarCenterX = (nearestIdx - activePos) * ParallelCarPitch + breatheX;
@@ -1819,15 +2109,15 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             carNode.RotationDegrees = carRotDeg;
 
             float roomUMin = (leftX + SegmentNominalWidth * 0.5f) / SegmentNominalWidth;
-            if (i < _parallelCarMats.Count)
+            if (i < _parallelCarCaches.Count)
             {
-                ShaderMaterial mat = _parallelCarMats[i];
-                mat.SetShaderParameter("time_sec", t);
-                mat.SetShaderParameter("travel_offset", travel);
-                mat.SetShaderParameter("motion_direction", dir);
-                mat.SetShaderParameter("car_room_u_min", roomUMin);
-                mat.SetShaderParameter("accel_factor", accelFx);
-                mat.SetShaderParameter("brake_factor", brakeFx);
+                DirtyShaderCache carCache = _parallelCarCaches[i];
+                carCache.SetFloat(ParamTimeSec, t);
+                carCache.SetFloat(ParamTravelOffset, travel);
+                carCache.SetFloat(ParamMotionDirection, dir);
+                carCache.SetFloat(ParamCarRoomUMin, roomUMin);
+                carCache.SetFloat(ParamAccelFactor, accelFx);
+                carCache.SetFloat(ParamBrakeFactor, brakeFx);
             }
 
             ApplyArmedParallelCarFrameOverlay(i, t, travel, dir, accelFx, brakeFx, roomUMin);
@@ -1998,37 +2288,37 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         float travel = _deterministicTravelOffset ?? _travelOffset;
         float dir = MotionDirection >= 0.0f ? 1.0f : -1.0f;
 
-        if (_oceanMat != null)
+        if (_oceanCache != null)
         {
-            _oceanMat.SetShaderParameter("time_sec", t);
-            _oceanMat.SetShaderParameter("travel_offset", travel);
-            _oceanMat.SetShaderParameter("motion_direction", dir);
+            _oceanCache.SetFloat(ParamTimeSec, t);
+            _oceanCache.SetFloat(ParamTravelOffset, travel);
+            _oceanCache.SetFloat(ParamMotionDirection, dir);
             if (_currentTheme == TrainBackdropTheme.SparklingBlueSea)
             {
                 float voyageOffset = _deterministicTravelOffset != null ? 0.0f : _coastalVoyageOffset;
-                _oceanMat.SetShaderParameter("coastal_voyage_offset", voyageOffset);
+                _oceanCache.SetFloat(ParamCoastalVoyageOffset, voyageOffset);
             }
         }
 
-        if (_interiorMat != null)
+        if (_interiorCache != null)
         {
-            _interiorMat.SetShaderParameter("time_sec", t);
-            _interiorMat.SetShaderParameter("travel_offset", travel);
-            _interiorMat.SetShaderParameter("motion_direction", dir);
+            _interiorCache.SetFloat(ParamTimeSec, t);
+            _interiorCache.SetFloat(ParamTravelOffset, travel);
+            _interiorCache.SetFloat(ParamMotionDirection, dir);
         }
 
-        if (_tyndallBackMat != null)
+        if (_tyndallBackCache != null)
         {
-            _tyndallBackMat.SetShaderParameter("time_sec", t);
-            _tyndallBackMat.SetShaderParameter("travel_offset", travel);
-            _tyndallBackMat.SetShaderParameter("motion_direction", dir);
+            _tyndallBackCache.SetFloat(ParamTimeSec, t);
+            _tyndallBackCache.SetFloat(ParamTravelOffset, travel);
+            _tyndallBackCache.SetFloat(ParamMotionDirection, dir);
         }
 
-        if (_tyndallFrontMat != null)
+        if (_tyndallFrontCache != null)
         {
-            _tyndallFrontMat.SetShaderParameter("time_sec", t);
-            _tyndallFrontMat.SetShaderParameter("travel_offset", travel);
-            _tyndallFrontMat.SetShaderParameter("motion_direction", dir);
+            _tyndallFrontCache.SetFloat(ParamTimeSec, t);
+            _tyndallFrontCache.SetFloat(ParamTravelOffset, travel);
+            _tyndallFrontCache.SetFloat(ParamMotionDirection, dir);
         }
 
         // Subtle, soothing vintage railway carriage micro-rhythm + speed-gear rattle & emergency brake lurch
@@ -2201,6 +2491,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     private void RefreshActorBindings()
     {
+        _actorLightShader = ResolveActiveActorLightShader();
         if (!EnableActorLightIntegration || _actorLightShader == null || _actorShadowShader == null || !IsInsideTree())
             return;
 
@@ -2219,12 +2510,16 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             }
         }
 
-        var discovered = new List<NCreature>();
-        CollectActiveCreatures(discovered);
+        _actorScanBuffer.Clear();
+        CollectActiveCreatures(_actorScanBuffer);
 
-        foreach (NCreature creature in discovered)
+        foreach (NCreature creature in _actorScanBuffer)
         {
             if (!GodotObject.IsInstanceValid(creature) || !creature.IsInsideTree())
+                continue;
+
+            // The Ironclad Corsair floats outside on the sunlit blue sea with its own keel shadow & wake.
+            if (creature.Entity?.Monster is STS2_Things.Monsters.ThingsCorsairGalleon)
                 continue;
 
             bool alreadyBound = false;
@@ -2249,6 +2544,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             bool canUseShader = spineValid && existingNormal == null;
 
             ShaderMaterial? bodyMat = null;
+            DirtyShaderCache? bodyCache = null;
             if (canUseShader)
             {
                 bodyMat = new ShaderMaterial
@@ -2256,15 +2552,16 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                     Shader = _actorLightShader,
                     ResourceLocalToScene = true,
                 };
+                bodyCache = new DirtyShaderCache(bodyMat);
                 if (_activeWindowMask != null)
-                    bodyMat.SetShaderParameter("window_mask_a", _activeWindowMask);
-                bodyMat.SetShaderParameter("has_mask_b", 0.0f);
-                bodyMat.SetShaderParameter("mood_day", 1.0f);
-                bodyMat.SetShaderParameter("mood_dusk", 0.0f);
-                bodyMat.SetShaderParameter("mood_night", 0.0f);
-                bodyMat.SetShaderParameter("ray_vector", new Vector2(0.22f, 0.56f));
-                bodyMat.SetShaderParameter("dynamic_ray_active", 0.0f);
-                bodyMat.SetShaderParameter("cycle_beam_scale", 0.82f);
+                    bodyCache.SetTexture(ParamWindowMaskA, _activeWindowMask);
+                bodyCache.SetFloat(ParamHasMaskB, 0.0f);
+                bodyCache.SetFloat(ParamMoodDay, 1.0f);
+                bodyCache.SetFloat(ParamMoodDusk, 0.0f);
+                bodyCache.SetFloat(ParamMoodNight, 0.0f);
+                bodyCache.SetVec2(ParamRayVector, new Vector2(0.22f, 0.56f));
+                bodyCache.SetFloat(ParamDynamicRayActive, 0.0f);
+                bodyCache.SetFloat(ParamCycleBeamScale, 0.82f);
                 spineBody!.SetNormalMaterial(bodyMat);
             }
 
@@ -2276,8 +2573,10 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 SpineBody = spineBody,
                 OriginalNormalMaterial = existingNormal,
                 BodyMat = bodyMat,
+                BodyCache = bodyCache,
                 ShadowRect = shadowRect,
                 ShadowMat = shadowMat,
+                ShadowCache = new DirtyShaderCache(shadowMat),
                 UsesShader = canUseShader,
             });
         }
@@ -2344,6 +2643,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
             if (b.UsesShader &&
                 b.BodyMat != null &&
+                b.BodyCache != null &&
                 GodotObject.IsInstanceValid(b.BodyMat) &&
                 IsSpineBodyValid(b.SpineBody))
             {
@@ -2351,15 +2651,15 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 if (b.SpineBody!.GetNormalMaterial() == null)
                     b.SpineBody.SetNormalMaterial(b.BodyMat);
 
-                b.BodyMat.SetShaderParameter("seg_a_uv_min", segUvMin);
-                b.BodyMat.SetShaderParameter("seg_a_uv_size", segUvSize);
-                b.BodyMat.SetShaderParameter("actor_center_screen_uv", centerUv);
-                b.BodyMat.SetShaderParameter("actor_extent_screen_uv", extentUv);
-                b.BodyMat.SetShaderParameter("time_sec", t);
-                b.BodyMat.SetShaderParameter("sconce_y", sconceY);
-                b.BodyMat.SetShaderParameter("sconce_xs_a", sconceA);
-                b.BodyMat.SetShaderParameter("sconce_xs_b", sconceB);
-                b.BodyMat.SetShaderParameter("cycle_beam_scale", (isRuined ? 0.72f : 0.88f) * poleSweep);
+                b.BodyCache.SetVec2(ParamSegAUvMin, segUvMin);
+                b.BodyCache.SetVec2(ParamSegAUvSize, segUvSize);
+                b.BodyCache.SetVec2(ParamActorCenterScreenUv, centerUv);
+                b.BodyCache.SetVec2(ParamActorExtentScreenUv, extentUv);
+                b.BodyCache.SetFloat(ParamTimeSec, t);
+                b.BodyCache.SetFloat(ParamSconceY, sconceY);
+                b.BodyCache.SetVec4(ParamSconceXsA, sconceA);
+                b.BodyCache.SetVec4(ParamSconceXsB, sconceB);
+                b.BodyCache.SetFloat(ParamCycleBeamScale, (isRuined ? 0.72f : 0.88f) * poleSweep);
             }
 
             if (GodotObject.IsInstanceValid(b.ShadowRect) && GodotObject.IsInstanceValid(b.ShadowMat))
@@ -2368,12 +2668,12 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 b.ShadowRect.Visible = visible;
                 if (visible)
                 {
-                    b.ShadowMat.SetShaderParameter("mood_day", 1.0f);
-                    b.ShadowMat.SetShaderParameter("mood_dusk", 0.0f);
-                    b.ShadowMat.SetShaderParameter("mood_night", 0.0f);
-                    b.ShadowMat.SetShaderParameter("shadow_dir_x", 0.42f);
-                    b.ShadowMat.SetShaderParameter("beam_exposure", (isRuined ? 0.80f : 0.62f) * poleSweep);
-                    b.ShadowMat.SetShaderParameter("actor_alpha", b.Creature.Modulate.A * b.Visuals.Modulate.A);
+                    b.ShadowCache.SetFloat(ParamMoodDay, 1.0f);
+                    b.ShadowCache.SetFloat(ParamMoodDusk, 0.0f);
+                    b.ShadowCache.SetFloat(ParamMoodNight, 0.0f);
+                    b.ShadowCache.SetFloat(ParamShadowDirX, 0.42f);
+                    b.ShadowCache.SetFloat(ParamBeamExposure, (isRuined ? 0.80f : 0.62f) * poleSweep);
+                    b.ShadowCache.SetFloat(ParamActorAlpha, b.Creature.Modulate.A * b.Visuals.Modulate.A);
                 }
             }
         }

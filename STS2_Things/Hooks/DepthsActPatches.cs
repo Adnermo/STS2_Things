@@ -152,15 +152,36 @@ internal static class DepthsGuaranteedActPatch
     private static void Postfix(bool isMultiplayer, ref IEnumerable<ActModel> __result)
     {
         if (ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedDepthsEnabled) ||
-            DepthsActPityTracker.ShouldForceDepthsInActRoll(isMultiplayer))
+            (ThingsModConfig.IsActDepthsEnabled && DepthsActPityTracker.ShouldForceDepthsInActRoll(isMultiplayer)))
         {
             ForceDepthsInActList(ref __result);
+        }
+        else if (!ThingsModConfig.IsActDepthsEnabled)
+        {
+            ExcludeActFromList<ThingsDepths>(ref __result, actIndex: 1);
         }
 
         if (ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedJourneyEnabled))
         {
             ForceJourneyInActList(ref __result);
         }
+        else if (!ThingsModConfig.IsActJourneyEnabled)
+        {
+            ExcludeActFromList<ThingsJourney>(ref __result, actIndex: 2);
+        }
+    }
+
+    internal static void ApplyExplicitActSelection(ref IEnumerable<ActModel> acts)
+    {
+        if (ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedDepthsEnabled))
+            ForceDepthsInActList(ref acts);
+        else if (!ThingsModConfig.IsActDepthsEnabled)
+            ExcludeActFromList<ThingsDepths>(ref acts, actIndex: 1);
+
+        if (ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedJourneyEnabled))
+            ForceJourneyInActList(ref acts);
+        else if (!ThingsModConfig.IsActJourneyEnabled)
+            ExcludeActFromList<ThingsJourney>(ref acts, actIndex: 2);
     }
 
     internal static void ApplyExplicitGuaranteedDepths(ref IEnumerable<ActModel> acts)
@@ -229,6 +250,28 @@ internal static class DepthsGuaranteedActPatch
             list[2] = journey;
         }
 
+        acts = list;
+    }
+
+    private static void ExcludeActFromList<TExcludedAct>(ref IEnumerable<ActModel> acts, int actIndex)
+        where TExcludedAct : ActModel
+    {
+        if (acts is null)
+            return;
+
+        List<ActModel> list = acts.ToList();
+        int targetIndex = list.FindIndex(act => act is TExcludedAct);
+        if (targetIndex < 0)
+            return;
+
+        ActModel? fallback = ModelDb.Acts
+            .Where(act => act.Index == actIndex && act is not TExcludedAct)
+            .OrderByDescending(act => act.IsDefault)
+            .FirstOrDefault();
+        if (fallback is null)
+            return;
+
+        list[targetIndex] = fallback;
         acts = list;
     }
 }

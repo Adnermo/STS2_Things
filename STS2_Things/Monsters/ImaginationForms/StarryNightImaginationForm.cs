@@ -93,5 +93,6 @@ public static class ImaginationBeastFormCatalog
         new AeroImaginationForm(),
         new MaximalistImaginationForm(),
         new AsciiImaginationForm(),
+        new RealismImaginationForm(),
     ];
 }

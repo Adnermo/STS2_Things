@@ -68,7 +68,7 @@ void fragment() {
 	float canopy_u = (room_u - UV.y * 0.24) * 0.88 + travel * 0.72;
 	float trunk_a = textureLod(forest_canopy_tex, vec2(canopy_u, 0.46), 6.2).a;
 	float sun_open = 1.0 - smoothstep(0.16, 0.86, trunk_a);
-	float roof_catch = smoothstep(0.54, 0.08, UV.y);
+	float roof_catch = 1.0 - smoothstep(0.08, 0.54, UV.y);
 
 	// Rich readable industrial steel & mahogany tones with gentle warm emerald-gold forest sunlight catch
 	vec3 hull_shade = mix(vec3(0.92, 0.95, 0.94), vec3(1.09, 1.07, 0.98), sun_open);
@@ -118,8 +118,10 @@ void fragment() {
 	// 4) DECELERATING STATE: molten orange-crimson friction glow radiating from cast-iron brake shoes
 	if (brake_factor > 0.01) {
 		float lower_bogie = smoothstep(0.66, 0.80, UV.y) * (1.0 - smoothstep(0.92, 0.99, UV.y));
-		float bogie_l = exp(-pow((UV.x - 0.22) / 0.13, 2.0));
-		float bogie_r = exp(-pow((UV.x - 0.78) / 0.13, 2.0));
+		float bogie_ld = (UV.x - 0.22) / 0.13;
+		float bogie_l = exp(-(bogie_ld * bogie_ld));
+		float bogie_rd = (UV.x - 0.78) / 0.13;
+		float bogie_r = exp(-(bogie_rd * bogie_rd));
 		float bogie_zone = clamp(bogie_l + bogie_r, 0.0, 1.0) * lower_bogie;
 		float spark_flicker = 0.72 + 0.28 * sin(t * 24.0 + UV.x * 35.0 + car_seed * 7.3)
 			* (0.65 + 0.35 * sin(t * 41.0 + car_seed * 2.9));
@@ -150,7 +152,7 @@ void fragment() {
 		col = mix(charred, vec3(0.06, 0.065, 0.07), soot_dark);
 
 		// Subtle crisp rust-soot streaking down from roof blast edge
-		float roof_scorch = smoothstep(0.34, 0.10, UV.y) * smoothstep(0.28, 0.76, soot_field) * wrecked_progress;
+		float roof_scorch = (1.0 - smoothstep(0.10, 0.34, UV.y)) * smoothstep(0.28, 0.76, soot_field) * wrecked_progress;
 		col = mix(col, vec3(0.09, 0.08, 0.075), roof_scorch * 0.34);
 
 		// Fine pinpoint glowing ember cracks strictly inside the roof turret blast crater (ZERO big blurry blobs!)

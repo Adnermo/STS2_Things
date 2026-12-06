@@ -50,7 +50,7 @@ public partial class DepthsProbeNode
             for (int frame = 0; frame < 4; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             foreach (var node in creatures)
             {
-                Assert(node.Entity.MaxHp is >= 34 and <= 40, "A0 column disc HP stays within [34, 40]");
+                Assert(node.Entity.MaxHp is >= 30 and <= 36, "A0 column disc HP stays within [30, 36]");
                 Assert(Mathf.IsEqualApprox(node.Visuals.DefaultScale, 1f) && node.Visuals.Scale.IsEqualApprox(Vector2.One),
                     "Every column disc normalizes back to exact 1.0x scale despite duplicate-monster randomization");
                 Assert(node.Hitbox.Size.IsEqualApprox(new Vector2(420f, 194f)),
@@ -88,6 +88,7 @@ public partial class DepthsProbeNode
             Assert(rebuiltReserves.Length == 3 && rebuiltReserves.All(r => r.GetClass() == "SpineSprite" && GodotObject.IsInstanceValid(r)),
                 "Reserve discs clear and rebuild cleanly as fresh SpineSprites across layer collapse transitions");
             for (int frame = 0; frame < 90; frame++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            foreach (var player in battle.Players) { player.Creature.SetMaxHpInternal(10000); player.Creature.SetCurrentHpInternal(10000); }
             foreach (var entity in battle.Enemies)
             {
                 for (int turn = 0; turn < 4; turn++)

@@ -51,6 +51,7 @@ public sealed class NPicassoTheatreStage
     {
         SkyHalo,
         SkyDove,
+        FullWorldDove,
         PillarPrism,
         ArchMobile,
         FloatFacet,
@@ -60,6 +61,7 @@ public sealed class NPicassoTheatreStage
     {
         public required Control Node { get; init; }
         public required PropKind Kind { get; init; }
+        public required int KindIndex { get; init; }
         public required Vector2 BaseUv { get; init; }
         public required Vector2 BaseSize { get; init; }
         public required float BaseAlpha { get; init; }
@@ -294,6 +296,48 @@ public sealed class NPicassoTheatreStage
                 amp: 0.17f);
         }
 
+        // 2b. Three full-world soaring Cubist doves mounted inside _wallHost (in front of opaque CorridorInterior,
+        //     above _lightLayer, strictly behind combat actors; hidden when !isFullWorld!)
+        AddProp(
+            _wallHost,
+            DoveWingTexPath,
+            PropKind.FullWorldDove,
+            kindIndex: 0,
+            baseUv: new Vector2(0.42f, 0.082f),
+            size: new Vector2(96f, 82f),
+            pivotFrac: new Vector2(0.5f, 0.5f),
+            alpha: 0.84f,
+            phase: 0.15f,
+            speed: 0.032f,
+            amp: 7.5f,
+            initiallyVisible: false);
+        AddProp(
+            _wallHost,
+            DoveWingTexPath,
+            PropKind.FullWorldDove,
+            kindIndex: 1,
+            baseUv: new Vector2(0.64f, 0.156f),
+            size: new Vector2(110f, 94f),
+            pivotFrac: new Vector2(0.5f, 0.5f),
+            alpha: 0.86f,
+            phase: 1.85f,
+            speed: 0.038f,
+            amp: 8.0f,
+            initiallyVisible: false);
+        AddProp(
+            _wallHost,
+            DoveWingTexPath,
+            PropKind.FullWorldDove,
+            kindIndex: 2,
+            baseUv: new Vector2(0.83f, 0.118f),
+            size: new Vector2(86f, 74f),
+            pivotFrac: new Vector2(0.5f, 0.5f),
+            alpha: 0.76f,
+            phase: 3.55f,
+            speed: 0.025f,
+            amp: 6.5f,
+            initiallyVisible: false);
+
         // 3. Eight angular geometric facets & doves hovering in upper cathedral air (strictly y <= 0.34!)
         (string Tex, Vector2 Uv, Vector2 Size)[] facets =
         [
@@ -313,6 +357,7 @@ public sealed class NPicassoTheatreStage
                 _wallHost,
                 tex,
                 PropKind.FloatFacet,
+                kindIndex: i,
                 baseUv: uv,
                 size: sz,
                 pivotFrac: new Vector2(0.5f, 0.5f),
@@ -392,7 +437,9 @@ public sealed class NPicassoTheatreStage
         float alpha,
         float phase,
         float speed,
-        float amp)
+        float amp,
+        int kindIndex = 0,
+        bool initiallyVisible = true)
     {
         Texture2D? tex = LoadTex(texPath);
         if (tex == null)
@@ -412,6 +459,7 @@ public sealed class NPicassoTheatreStage
             PivotOffset = pivotPx,
             MouseFilter = Control.MouseFilterEnum.Ignore,
             Modulate = new Color(1f, 1f, 1f, alpha),
+            Visible = initiallyVisible,
         };
         host.AddChild(rect);
 
@@ -419,6 +467,7 @@ public sealed class NPicassoTheatreStage
         {
             Node = rect,
             Kind = kind,
+            KindIndex = kindIndex,
             BaseUv = baseUv,
             BaseSize = size,
             BaseAlpha = alpha,
@@ -435,7 +484,9 @@ public sealed class NPicassoTheatreStage
         float paintProgress,
         bool waveActive,
         float waveProgress,
-        Vector2 waveOriginUv)
+        Vector2 waveOriginUv,
+        bool isFullWorld = false,
+        int waveSdfMode = 0)
     {
         if (!IsMounted)
             return;
@@ -443,17 +494,24 @@ public sealed class NPicassoTheatreStage
         bool targetIsPicasso = ImaginationCorridorStyleSpec.IsPicassoMotionMode(targetMotionMode);
         bool prevIsPicasso = ImaginationCorridorStyleSpec.IsPicassoMotionMode(prevMotionMode);
         bool anyPicassoVisible = paintProgress > 0.05f && (targetIsPicasso || (waveActive && prevIsPicasso));
-        if (_skyHost != null && GodotObject.IsInstanceValid(_skyHost))
-            _skyHost.Visible = anyPicassoVisible;
-        if (_wallHost != null && GodotObject.IsInstanceValid(_wallHost))
-            _wallHost.Visible = anyPicassoVisible;
+        bool skyVisible = anyPicassoVisible && !isFullWorld;
+        bool wallVisible = anyPicassoVisible && (!isFullWorld || waveActive || paintProgress > 0.25f);
+        if (_skyHost != null && GodotObject.IsInstanceValid(_skyHost) && _skyHost.Visible != skyVisible)
+            _skyHost.Visible = skyVisible;
+        if (_wallHost != null && GodotObject.IsInstanceValid(_wallHost) && _wallHost.Visible != wallVisible)
+            _wallHost.Visible = wallVisible;
 
         // Run prismatic wave-front shard riders whenever Picasso owns the wave frontier!
-        bool picassoWaveRunning = waveActive && (targetIsPicasso || (targetMotionMode < 0.5f && prevIsPicasso));
-        if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost))
+        bool picassoWaveRunning = waveActive && (waveSdfMode switch
+        {
+            1 => prevIsPicasso,
+            >= 2 => false,
+            _ => targetIsPicasso || (targetMotionMode < 0.5f && prevIsPicasso),
+        });
+        if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != picassoWaveRunning)
             _waveFrontHost.Visible = picassoWaveRunning;
 
-        if (!anyPicassoVisible && !picassoWaveRunning)
+        if (!skyVisible && !wallVisible && !picassoWaveRunning)
             return;
 
         float qt = MathF.Floor(timeSeconds * CubismFps) / CubismFps;
@@ -466,14 +524,16 @@ public sealed class NPicassoTheatreStage
         float targetW = targetIsPicasso ? 1.0f : 0.0f;
         float prevW = prevIsPicasso ? 1.0f : 0.0f;
 
-        if (anyPicassoVisible)
+        if (skyVisible || wallVisible)
         {
             if (_lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
             {
                 float layerPresence = waveActive
                     ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.10f, 0.85f, waveProgress))
-                    : targetW * Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f);
-                _lightLayer.SyncState(qt, layerPresence, hostSize);
+                    : targetW * (isFullWorld
+                        ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                        : Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f));
+                _lightLayer.SyncState(qt, layerPresence, hostSize, isFullWorld);
             }
 
             for (int i = 0; i < _props.Count; i++)
@@ -482,10 +542,49 @@ public sealed class NPicassoTheatreStage
                 if (!GodotObject.IsInstanceValid(p.Node))
                     continue;
 
+                if (!isFullWorld && p.Kind == PropKind.FullWorldDove)
+                {
+                    p.Node.Visible = false;
+                    continue;
+                }
+
+                // In full-bleed Cubist world, hide behind-window Arch #3 halo/doves and legacy pillar/arch fixtures;
+                // drive wall-mounted soaring cross-sky doves & relocated floating geometric facets!
+                if (isFullWorld && p.Kind != PropKind.FloatFacet && p.Kind != PropKind.FullWorldDove)
+                {
+                    p.Node.Visible = false;
+                    continue;
+                }
+
+                Vector2 effectiveUv = p.BaseUv;
+                if (isFullWorld)
+                {
+                    if (p.Kind == PropKind.FullWorldDove)
+                    {
+                        const float skyMinX = 0.34f;
+                        const float skySpan = 0.60f; // wraps cleanly across open slate-cobalt sky [0.34..0.94]
+                        float relU = (p.BaseUv.X - skyMinX + timeSeconds * p.Speed) % skySpan;
+                        if (relU < 0f)
+                            relU += skySpan;
+                        effectiveUv = new Vector2(skyMinX + relU, p.BaseUv.Y);
+                    }
+                    else if (p.Kind == PropKind.FloatFacet)
+                    {
+                        effectiveUv = p.KindIndex switch
+                        {
+                            0 => new Vector2(0.112f, 0.168f), // pulled inward into centered 16:9 window
+                            4 => new Vector2(0.510f, 0.115f), // relocated off Boss silhouette zone
+                            6 => new Vector2(0.805f, 0.108f), // relocated off Boss silhouette zone
+                            7 => new Vector2(0.888f, 0.155f), // pulled inward into 16:9 & clear of Boss
+                            _ => p.BaseUv,
+                        };
+                    }
+                }
+
                 float presence;
                 if (waveActive)
                 {
-                    Vector2 rel = new((p.BaseUv.X - waveOriginUv.X) * 2.133333f, p.BaseUv.Y - waveOriginUv.Y);
+                    Vector2 rel = new((effectiveUv.X - waveOriginUv.X) * 2.133333f, effectiveUv.Y - waveOriginUv.Y);
                     float dist = rel.Length();
                     float wpLive = Mathf.Lerp(waveProgress, MathF.Floor(waveProgress * 11.0f) / 11.0f, 0.36f);
                     float front = wpLive * maxFront;
@@ -494,7 +593,9 @@ public sealed class NPicassoTheatreStage
                 }
                 else
                 {
-                    presence = targetW * Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f);
+                    presence = targetW * (isFullWorld
+                        ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                        : Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f));
                 }
 
                 if (presence <= 0.01f)
@@ -509,7 +610,7 @@ public sealed class NPicassoTheatreStage
                     : Mathf.Lerp(1.14f, 1.0f, (presence - 0.82f) / 0.18f);
 
                 Vector2 pivot = p.Node.PivotOffset;
-                Vector2 basePos = new(p.BaseUv.X * hostSize.X - pivot.X, p.BaseUv.Y * hostSize.Y - pivot.Y);
+                Vector2 basePos = new(effectiveUv.X * hostSize.X - pivot.X, effectiveUv.Y * hostSize.Y - pivot.Y);
 
                 switch (p.Kind)
                 {
@@ -538,6 +639,21 @@ public sealed class NPicassoTheatreStage
                         break;
                     }
 
+                    case PropKind.FullWorldDove:
+                    {
+                        float edgeFade = Mathf.SmoothStep(0.34f, 0.40f, effectiveUv.X)
+                                       * (1.0f - Mathf.SmoothStep(0.88f, 0.94f, effectiveUv.X));
+                        float bobY = MathF.Sin(timeSeconds * 2.1f + p.Phase) * p.Amplitude;
+                        float clampedY = Mathf.Clamp(basePos.Y + bobY, 0.068f * hostSize.Y - pivot.Y, 0.185f * hostSize.Y - pivot.Y);
+                        float wingFlap = 0.78f + 0.22f * MathF.Sin(qt * 7.2f + p.Phase * 4.0f);
+                        float baseSc = waveActive ? popScale : Mathf.Lerp(0.86f, 1.0f, presence);
+                        p.Node.Position = new Vector2(basePos.X, clampedY);
+                        p.Node.Rotation = MathF.Sin(qt * 2.4f + p.Phase * 3.0f) * 0.09f;
+                        p.Node.Scale = new Vector2(baseSc, baseSc * wingFlap);
+                        p.Node.Modulate = new Color(1f, 0.98f, 0.94f, p.BaseAlpha * edgeFade * presence);
+                        break;
+                    }
+
                     case PropKind.PillarPrism:
                     {
                         float pulse = 0.94f + 0.08f * MathF.Sin(qt * 2.4f + p.Phase);
@@ -563,10 +679,14 @@ public sealed class NPicassoTheatreStage
                         float dx = MathF.Sin(ang * 1.1f) * p.Amplitude * 1.2f;
                         float dy = MathF.Cos(ang * 0.9f) * p.Amplitude * 0.78f;
                         float planeTilt = 0.80f + 0.20f * MathF.Abs(MathF.Cos(ang * 1.4f));
+                        float baseSc = isFullWorld
+                            ? (waveActive ? popScale : Mathf.Lerp(0.84f, 1.0f, presence)) * 0.86f
+                            : popScale;
+                        float alphaMul = isFullWorld ? 0.78f : 1.0f;
                         p.Node.Position = basePos + new Vector2(dx, dy);
                         p.Node.Rotation = MathF.Sin(ang * 1.15f) * 0.44f;
-                        p.Node.Scale = new Vector2(popScale, popScale * planeTilt);
-                        p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * presence);
+                        p.Node.Scale = new Vector2(baseSc, baseSc * planeTilt);
+                        p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * alphaMul * presence);
                         break;
                     }
                 }
@@ -663,19 +783,37 @@ public partial class NPicassoCubistLightLayer : Control
     private static readonly Color BeamCobalt = new(0.28f, 0.60f, 0.96f, 1.0f);
     private static readonly Color BeamIvory = new(1.00f, 0.96f, 0.84f, 1.0f);
     private static readonly Color DraftInk = new(0.08f, 0.09f, 0.12f, 1.0f);
+    private static readonly Color MoonPaleGold = new(0.98f, 0.90f, 0.60f, 1.0f);
+    private static readonly Color MoonSlateCyan = new(0.52f, 0.72f, 0.78f, 1.0f);
 
+    private readonly Vector2[] _facetBuf = new Vector2[4];
+    private readonly Color[] _prismCols = new Color[4];
+    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly Vector2[] _octFillBuf = new Vector2[8];
+    private readonly Vector2[] _octLineBuf = new Vector2[9];
     private float _qt;
     private float _presence;
+    private bool _isFullWorld;
+    private float _lastDrawQt = float.NaN;
+    private float _lastDrawPresence = -1f;
+    private bool _lastDrawFullWorld;
 
-    public void SyncState(float quantizedTime, float presence, Vector2 size)
+    public void SyncState(float quantizedTime, float presence, Vector2 size, bool isFullWorld = false)
     {
         _qt = quantizedTime;
         _presence = Mathf.Clamp(presence, 0f, 1f);
-        if (Size != size)
+        _isFullWorld = isFullWorld;
+        bool sizeChanged = Size != size;
+        if (sizeChanged)
             Size = size;
         Visible = _presence > 0.01f;
-        if (Visible)
+        if (Visible && (sizeChanged || _qt != _lastDrawQt || _isFullWorld != _lastDrawFullWorld || MathF.Abs(_presence - _lastDrawPresence) > 0.005f))
+        {
+            _lastDrawQt = _qt;
+            _lastDrawPresence = _presence;
+            _lastDrawFullWorld = _isFullWorld;
             QueueRedraw();
+        }
     }
 
     public override void _Draw()
@@ -686,6 +824,13 @@ public partial class NPicassoCubistLightLayer : Control
 
         float w = Size.X;
         float h = Size.Y;
+
+        if (_isFullWorld)
+        {
+            DrawFullWorldMoonlightPrisms(w, h, a);
+            DrawFullWorldCubistDustMotes(w, h, a);
+            return;
+        }
 
         // 1. Diagonal stained-glass prismatic sunbeams slanting from the 4 Gothic lancet arches across the floor
         for (int i = 0; i < ArchXs.Length; i++)
@@ -724,13 +869,11 @@ public partial class NPicassoCubistLightLayer : Control
             Vector2 poolCenter = new(ax + slantDx * 0.78f, h * 0.69f);
             float pw = w * 0.056f;
             float ph = h * 0.044f;
-            Vector2[] floorDiamond =
-            [
-                poolCenter + new Vector2(-pw * 0.65f, -ph),
-                poolCenter + new Vector2(pw * 0.85f, -ph * 0.45f),
-                poolCenter + new Vector2(pw * 0.55f, ph),
-                poolCenter + new Vector2(-pw * 0.90f, ph * 0.40f),
-            ];
+            Vector2[] floorDiamond = _facetBuf;
+            floorDiamond[0] = poolCenter + new Vector2(-pw * 0.65f, -ph);
+            floorDiamond[1] = poolCenter + new Vector2(pw * 0.85f, -ph * 0.45f);
+            floorDiamond[2] = poolCenter + new Vector2(pw * 0.55f, ph);
+            floorDiamond[3] = poolCenter + new Vector2(-pw * 0.90f, ph * 0.40f);
             DrawColoredPolygon(floorDiamond, new Color(beamCol.R, beamCol.G, beamCol.B, 0.11f * shimmer * a));
             DrawPolyline([floorDiamond[0], floorDiamond[1], floorDiamond[2], floorDiamond[3], floorDiamond[0]],
                 new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.16f * shimmer * a), 1.5f, true);
@@ -780,13 +923,152 @@ public partial class NPicassoCubistLightLayer : Control
         }
     }
 
+    private void DrawFullWorldMoonlightPrisms(float w, float h, float a)
+    {
+        // Anchored to painted Cubist crescent moon at (0.399, 0.036); strictly zero heap allocations.
+        float moonX = 0.399f * w;
+        float moonY = 0.036f * h;
+
+        float shiftA = MathF.Sin(_qt * 1.15f) * (w * 0.014f);
+        float shimmerA = 0.78f + 0.22f * MathF.Sin(_qt * 2.10f);
+        float shiftB = MathF.Cos(_qt * 0.92f + 1.4f) * (w * 0.016f);
+        float shimmerB = 0.78f + 0.22f * MathF.Sin(_qt * 1.85f + 2.2f);
+
+        // 1. Warm pale-gold diagonal moonlight prism wedge fanning down-right & fading smoothly to 0 before floor/Boss
+        float goldTopA = 0.124f * shimmerA * a;
+        _facetBuf[0] = new Vector2(moonX - 0.017f * w, moonY - 0.004f * h);
+        _facetBuf[1] = new Vector2(moonX + 0.019f * w, moonY - 0.004f * h);
+        _facetBuf[2] = new Vector2(0.562f * w + shiftA, 0.465f * h);
+        _facetBuf[3] = new Vector2(0.452f * w + shiftA, 0.465f * h);
+        _prismCols[0] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, goldTopA);
+        _prismCols[1] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, goldTopA * 0.88f);
+        _prismCols[2] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, 0.0f);
+        _prismCols[3] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, 0.0f);
+        DrawPolygon(_facetBuf, _prismCols);
+
+        // 2. Cool slate-cyan diagonal prism wedge sweeping wider across upper sky (fades cleanly above Boss body)
+        float cyanTopA = 0.114f * shimmerB * a;
+        _facetBuf[0] = new Vector2(moonX + 0.013f * w, moonY - 0.004f * h);
+        _facetBuf[1] = new Vector2(moonX + 0.050f * w, moonY - 0.004f * h);
+        _facetBuf[2] = new Vector2(0.790f * w + shiftB, 0.395f * h);
+        _facetBuf[3] = new Vector2(0.605f * w + shiftB, 0.395f * h);
+        _prismCols[0] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, cyanTopA);
+        _prismCols[1] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, cyanTopA * 0.84f);
+        _prismCols[2] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, 0.0f);
+        _prismCols[3] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, 0.0f);
+        DrawPolygon(_facetBuf, _prismCols);
+
+        // 3. Four subtle animated charcoal & antique-gold perspective drafting lines snapping at 9 FPS
+        //    strictly across upper angular sky vertices (x = 0.40..0.88, y = 0.04..0.215, above Boss!)
+        float j0 = MathF.Sin(_qt * 1.45f) * 0.010f;
+        float j1 = MathF.Cos(_qt * 1.25f + 1.1f) * 0.011f;
+        float j2 = MathF.Sin(_qt * 1.65f + 2.3f) * 0.009f;
+        float j3 = MathF.Cos(_qt * 1.10f + 3.4f) * 0.010f;
+
+        Vector2 v0a = new(0.404f * w, 0.042f * h);
+        Vector2 v0b = new((0.585f + j0) * w, (0.195f - j0 * 0.4f) * h);
+        DrawLine(v0a, v0b, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.27f * shimmerA * a), 1.6f, true);
+
+        Vector2 v1a = new((0.535f - j1) * w, 0.040f * h);
+        Vector2 v1b = new((0.735f + j1) * w, 0.210f * h);
+        DrawLine(v1a, v1b, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.25f * a), 1.8f, true);
+
+        Vector2 v2a = new((0.618f + j2) * w, 0.142f * h);
+        Vector2 v2b = new(0.865f * w, (0.048f + j2 * 0.6f) * h);
+        DrawLine(v2a, v2b, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.24f * shimmerB * a), 1.5f, true);
+
+        Vector2 v3a = new(0.758f * w, (0.052f - j3 * 0.4f) * h);
+        Vector2 v3b = new((0.878f - j3) * w, 0.205f * h);
+        DrawLine(v3a, v3b, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.22f * a), 1.6f, true);
+
+        // Subtle antique-gold drafting vertex pins
+        DrawCircle(v0b, 2.6f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.28f * shimmerA * a));
+        DrawCircle(v2a, 2.4f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.24f * shimmerB * a));
+    }
+
+    private void DrawFullWorldCubistDustMotes(float w, float h, float a)
+    {
+        // 24 crisp 9 FPS floating angular facet shards & dust motes clamped strictly above eff_hor (zero allocations!)
+        const int moteCount = 24;
+        for (int i = 0; i < moteCount; i++)
+        {
+            float seed = i * 1.6180339f;
+            float speed = 0.026f + (i % 5) * 0.008f;
+            float cyc = (_qt * speed + (seed % 1.0f)) % 1.0f;
+            if (cyc < 0f)
+                cyc += 1.0f;
+
+            float baseU = ((i * 0.381966f + 0.11f) % 0.82f) + 0.09f;
+            float xFrac = Mathf.Clamp(baseU + MathF.Sin(_qt * (0.62f + (i % 3) * 0.24f) + seed * 3.9f) * 0.018f, 0.085f, 0.915f);
+            float yFrac = Mathf.Lerp(0.50f, 0.05f, cyc);
+
+            float life = MathF.Sin(cyc * MathF.PI);
+            float shimmer = 0.64f + 0.36f * MathF.Sin(_qt * (2.1f + (i % 4) * 0.55f) + seed * 5.3f);
+            float actorCalm = 1.0f;
+            if (yFrac > 0.42f && xFrac > 0.16f && xFrac < 0.84f)
+                actorCalm *= Mathf.Lerp(1.0f, 0.48f, Mathf.SmoothStep(0.42f, 0.525f, yFrac));
+            if (xFrac >= 0.52f && xFrac <= 0.85f && yFrac >= 0.22f && yFrac <= 0.50f)
+                actorCalm *= 0.38f;
+
+            float alpha = life * shimmer * actorCalm * a;
+            if (alpha <= 0.02f)
+                continue;
+
+            Vector2 pos = new(xFrac * w, yFrac * h);
+            Color baseCol = (i % 4) switch
+            {
+                0 => BeamGold,
+                1 => BeamIvory,
+                2 => BeamCobalt,
+                _ => BeamTerracotta,
+            };
+
+            float rot = _qt * ((i % 2 == 0) ? 0.65f : -0.58f) + seed * 2.4f;
+            float cosR = MathF.Cos(rot);
+            float sinR = MathF.Sin(rot);
+            Vector2 axis = new(cosR, sinR);
+            Vector2 perp = new(-sinR, cosR);
+
+            int shape = i % 3;
+            if (shape == 0)
+            {
+                // Crisp tilted Cubist diamond facet (r = 5.0..8.75px)
+                float rx = 5.0f + (i % 4) * 1.25f;
+                float ry = rx * 0.62f;
+                _facetBuf[0] = pos + axis * rx;
+                _facetBuf[1] = pos + perp * ry;
+                _facetBuf[2] = pos - axis * rx;
+                _facetBuf[3] = pos - perp * ry;
+                float shardA = (0.33f + ((i / 3) % 3) * 0.06f) * alpha;
+                DrawColoredPolygon(_facetBuf, new Color(baseCol.R, baseCol.G, baseCol.B, shardA));
+            }
+            else if (shape == 1)
+            {
+                // Crisp angular triangular shard fleck (r = 4.6..8.65px)
+                float r = 4.6f + (i % 4) * 1.35f;
+                _triBuf[0] = pos + axis * r;
+                _triBuf[1] = pos - axis * (r * 0.55f) + perp * (r * 0.78f);
+                _triBuf[2] = pos - axis * (r * 0.55f) - perp * (r * 0.72f);
+                float shardA = (0.31f + ((i / 3) % 3) * 0.065f) * alpha;
+                DrawColoredPolygon(_triBuf, new Color(baseCol.R, baseCol.G, baseCol.B, shardA));
+            }
+            else
+            {
+                // Soft miniature gallery dust mote
+                float rad = 2.4f + ((i / 3) % 3) * 0.75f;
+                DrawCircle(pos, rad * 1.95f, new Color(baseCol.R, baseCol.G, baseCol.B, 0.12f * alpha));
+                DrawCircle(pos, rad, new Color(baseCol.R, baseCol.G, baseCol.B, 0.38f * alpha));
+            }
+        }
+    }
+
     private void DrawOctagon(Vector2 center, float radius, float rotation, Color color, bool filled)
     {
         if (radius < 1f || color.A <= 0.003f)
             return;
 
         const int sides = 8;
-        var pts = new Vector2[sides + (filled ? 0 : 1)];
+        Vector2[] pts = filled ? _octFillBuf : _octLineBuf;
         for (int i = 0; i < sides; i++)
         {
             float ang = rotation + i * (MathF.Tau / sides);

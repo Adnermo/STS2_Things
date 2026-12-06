@@ -3,21 +3,20 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dwnvk3lcd2nap"
-path.bptc="res://.godot/imported/things_silt_winch.png-77ad943d9c0e39618a7d222b5702d3fd.bptc.ctex"
+path="res://.godot/imported/things_silt_winch.png-77ad943d9c0e39618a7d222b5702d3fd.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
-"vram_texture": true
+"vram_texture": false
 }
 
 [deps]
 
 source_file="res://images/events/things_silt_winch.png"
-dest_files=["res://.godot/imported/things_silt_winch.png-77ad943d9c0e39618a7d222b5702d3fd.bptc.ctex"]
+dest_files=["res://.godot/imported/things_silt_winch.png-77ad943d9c0e39618a7d222b5702d3fd.ctex"]
 
 [params]
 
-compress/mode=2
-compress/high_quality=true
+compress/mode=0
+compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0

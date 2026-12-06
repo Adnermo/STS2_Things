@@ -28,9 +28,9 @@ uniform float ruined_vista : hint_range(0.0, 1.0) = 0.0;
 uniform float sunbeam_intensity : hint_range(0.0, 1.8) = 1.24;
 uniform float spore_glint_intensity : hint_range(0.0, 1.5) = 1.0;
 
-uniform sampler2D epic_forest_tex : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D mid_forest_tex : source_color, repeat_enable, filter_linear_mipmap;
-uniform sampler2D near_forest_tex : source_color, repeat_enable, filter_linear_mipmap;
+uniform sampler2D epic_forest_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform sampler2D mid_forest_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform sampler2D near_forest_tex : source_color, hint_default_black, repeat_enable, filter_linear_mipmap;
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
@@ -116,7 +116,7 @@ vec3 render_cathedral_forest_sky(vec2 uv, float travel, float t) {
 	col += vec3(1.00, 0.90, 0.54) * sky_sh * exp(-sdist * 4.0) * 0.48;
 	col += vec3(0.84, 0.96, 0.62) * sky_sh * exp(-sdist * 1.40) * 0.26;
 
-	float sdisc = smoothstep(0.050, 0.018, sdist);
+	float sdisc = (1.0 - smoothstep(0.018, 0.050, sdist));
 	col = mix(col, vec3(1.00, 0.97, 0.80), sdisc * 0.92);
 
 	// Soft painterly 2-tone matte-gouache warm forest mist clouds drifting lazily above the towering treetops
@@ -150,16 +150,16 @@ vec3 composite_parallel_railway_bed(vec3 bg_col, vec2 uv, float travel, float su
 		float wire_span = fract(px_world / pole_spacing + 0.5);
 		float wire_sag = 4.0 * wire_span * (1.0 - wire_span);
 		float wire1_y = 0.090 + wire_sag * 0.036;
-		float w1 = smoothstep(0.0016, 0.0004, abs(uv.y - wire1_y));
+		float w1 = (1.0 - smoothstep(0.0004, 0.0016, abs(uv.y - wire1_y)));
 		col = mix(col, vec3(0.12, 0.20, 0.18), w1 * pole_opacity * 0.42);
 
 		float pole_half_w = mix(0.0028, 0.0044, smoothstep(0.0, 0.46, uv.y));
-		float mast = smoothstep(pole_half_w + 0.0008, pole_half_w - 0.0004, dist_pole);
-		float arm1 = smoothstep(0.017, 0.0145, dist_pole) * smoothstep(0.0030, 0.0014, abs(uv.y - 0.090));
+		float mast = (1.0 - smoothstep(pole_half_w - 0.0004, pole_half_w + 0.0008, dist_pole));
+		float arm1 = (1.0 - smoothstep(0.0145, 0.017, dist_pole)) * (1.0 - smoothstep(0.0014, 0.0030, abs(uv.y - 0.090)));
 		float pole_mask = clamp(max(mast, arm1), 0.0, 1.0);
 		if (pole_mask > 0.002) {
 			float signed_d = (cell - 0.5) * pole_spacing;
-			float sun_rim = smoothstep(0.0006, -pole_half_w, signed_d) * 0.58;
+			float sun_rim = (1.0 - smoothstep(-pole_half_w, 0.0006, signed_d)) * 0.58;
 			vec3 pole_col = mix(vec3(0.11, 0.17, 0.15), vec3(0.62, 0.64, 0.38), sun_rim);
 			col = mix(col, pole_col, pole_mask * pole_opacity * mix(0.74, 0.62, ruined_vista));
 		}
@@ -171,10 +171,10 @@ vec3 composite_parallel_railway_bed(vec3 bg_col, vec2 uv, float travel, float su
 		float dy = uv.y - rail_y;
 
 		// Top crisp twin steel rail bar right at rail_y (UV.y = 0.443 -> Y = -74px, exact bogie wheel contact line!)
-		float top_rail = smoothstep(0.0046, 0.0016, abs(dy));
-		float rail_glint = smoothstep(0.0020, 0.0004, abs(dy + 0.0012)) * (0.58 + 0.42 * sun_prox);
+		float top_rail = (1.0 - smoothstep(0.0016, 0.0046, abs(dy)));
+		float rail_glint = (1.0 - smoothstep(0.0004, 0.0020, abs(dy + 0.0012))) * (0.58 + 0.42 * sun_prox);
 		float tie_phase = fract(rx * 26.0);
-		float tie_hit = smoothstep(0.28, 0.12, abs(tie_phase - 0.5));
+		float tie_hit = (1.0 - smoothstep(0.12, 0.28, abs(tie_phase - 0.5)));
 
 		// Ballast & stone viaduct coping beneath the rails
 		float deck_mask = smoothstep(-0.003, 0.003, dy);
@@ -183,7 +183,7 @@ vec3 composite_parallel_railway_bed(vec3 bg_col, vec2 uv, float travel, float su
 			float moss_n = value_noise(vec2(rx * 14.0 + 3.1, uv.y * 18.0));
 			vec3 ballast = mix(vec3(0.13, 0.16, 0.15), vec3(0.22, 0.24, 0.20), stone_n);
 			vec3 tie_col = vec3(0.17, 0.12, 0.09);
-			float tie_band = smoothstep(0.016, 0.002, abs(dy - 0.006)) * tie_hit;
+			float tie_band = (1.0 - smoothstep(0.002, 0.016, abs(dy - 0.006))) * tie_hit;
 			vec3 bed_col = mix(ballast, tie_col, tie_band * 0.78);
 
 			// Weathered mossy stone masonry parapet below dy > 0.014

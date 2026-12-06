@@ -492,30 +492,36 @@ public partial class DepthsProbeNode : Node
         Assert(!aoeAttack.IsValidTarget(activeCar.ShadowCreature), "AoE Attack CANNOT target active parallel car");
         Assert(!darkShackles.IsValidTarget(activeCar.ShadowCreature), "Skill/Debuff CANNOT target active parallel car");
 
-        // Verify native MultiAttackIntent (2x3 base; 2x4 on DeadlyEnemies)
+        // Verify native MultiAttackIntent (2x2 base; 2x3 on DeadlyEnemies)
         Assert(activeCar.PropMonster.NextMove != null, "Active parallel car initialized NextMove");
         MultiAttackIntent mgIntent = activeCar.PropMonster.NextMove!.Intents.OfType<MultiAttackIntent>().Single();
-        Assert(mgIntent.Repeats == 3, $"Base machine gun intent repeats == 3 (got {mgIntent.Repeats})");
-        Assert(mgIntent.GetTotalDamage([p1.Creature], activeCar.ShadowCreature) == 6, "Base machine gun intent total damage == 6 (2x3)");
+        Assert(mgIntent.Repeats == 2, $"Base machine gun intent repeats == 2 (got {mgIntent.Repeats})");
+        Assert(mgIntent.GetTotalDamage([p1.Creature], activeCar.ShadowCreature) == 4, "Base machine gun intent total damage == 4 (2x2)");
 
-        // Execute enemy turn gunfire and verify exact 2x3 damage + Block absorption!
+        // Execute enemy turn gunfire during peaceful Ticket Inspector check -> must hold fire!
         int p1HpBefore = p1.Creature.CurrentHp;
         int p2HpBefore = p2.Creature.CurrentHp;
-        await CreatureCmd.GainBlock(p1.Creature, 4m, ValueProp.Move, null);
-
         int shotsFiredCount = 0;
         session.ParallelCarShotFired += (_, _, _) => shotsFiredCount++;
 
         await ThingsJourneyPropRegistry.ExecuteParallelTrainEnemyTurnAsync(room.CombatState);
-        Assert(shotsFiredCount == 3, $"Enemy turn fired exactly 3 machine-gun shots (got {shotsFiredCount})");
-        Assert(p1.Creature.Block == 0 && p1.Creature.CurrentHp == p1HpBefore - 2, $"P1 with 4 Block took 2 HP from 2x3 volley (lost {p1HpBefore - p1.Creature.CurrentHp})");
-        Assert(p2.Creature.CurrentHp == p2HpBefore - 6, $"Unblocked P2 took exact 6 HP from 2x3 volley (lost {p2HpBefore - p2.Creature.CurrentHp})");
+        Assert(shotsFiredCount == 0 && p1.Creature.CurrentHp == p1HpBefore && p2.Creature.CurrentHp == p2HpBefore,
+            "Parallel car holds fire while Ticket Inspector inspection is still peaceful");
 
-        // Verify Ascension DeadlyEnemies scaling (2x4 = 8 total dmg)
+        // Provoke Ticket Inspector -> enemy turn fires exact 2x2 damage + Block absorption!
+        await ((ThingsTicketInspector)realEnemy.Monster!).OnProvokedAsync();
+        await CreatureCmd.GainBlock(p1.Creature, 2m, ValueProp.Move, null);
+
+        await ThingsJourneyPropRegistry.ExecuteParallelTrainEnemyTurnAsync(room.CombatState);
+        Assert(shotsFiredCount == 2, $"Enemy turn fired exactly 2 machine-gun shots (got {shotsFiredCount})");
+        Assert(p1.Creature.Block == 0 && p1.Creature.CurrentHp == p1HpBefore - 2, $"P1 with 2 Block took 2 HP from 2x2 volley (lost {p1HpBefore - p1.Creature.CurrentHp})");
+        Assert(p2.Creature.CurrentHp == p2HpBefore - 4, $"Unblocked P2 took exact 4 HP from 2x2 volley (lost {p2HpBefore - p2.Creature.CurrentHp})");
+
+        // Verify Ascension DeadlyEnemies scaling (2x3 = 6 total dmg)
         int deadlyAscension = (int)AscensionLevel.DeadlyEnemies;
         typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(deadlyAscension));
-        Assert(activeCar.PropMonster.MachineGunHitCount == 4, $"DeadlyEnemies scales machine gun to 2x4 (got {activeCar.PropMonster.MachineGunHitCount})");
-        Assert(mgIntent.Repeats == 4, "MultiAttackIntent dynamically reflects DeadlyEnemies 2x4");
+        Assert(activeCar.PropMonster.MachineGunHitCount == 3, $"DeadlyEnemies scales machine gun to 2x3 (got {activeCar.PropMonster.MachineGunHitCount})");
+        Assert(mgIntent.Repeats == 3, "MultiAttackIntent dynamically reflects DeadlyEnemies 2x3");
         typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(0));
 
         // Break active car -> must NOT set WasTargetKilled, must drop GoldPouch (12..20), set 1-2 turn cooldown!
@@ -569,7 +575,7 @@ public partial class DepthsProbeNode : Node
         // Next enemy turn resumes firing from the newly aligned carriage!
         int p2BeforeSecondVolley = p2.Creature.CurrentHp;
         await ThingsJourneyPropRegistry.ExecuteParallelTrainEnemyTurnAsync(room.CombatState);
-        Assert(p2.Creature.CurrentHp == p2BeforeSecondVolley - 6, "Newly aligned car fires 2x3 machine-gun volley on next enemy turn");
+        Assert(p2.Creature.CurrentHp == p2BeforeSecondVolley - 4, "Newly aligned car fires 2x2 machine-gun volley on next enemy turn");
 
         // Destroy ALL remaining 5 carriages in sequence; verify it NEVER revisits a wrecked car & goes permanently silent after car 6!
         var brokenIndices = new HashSet<int> { wreckedCarIndex };

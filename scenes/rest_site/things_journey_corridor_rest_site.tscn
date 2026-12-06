@@ -1,7 +1,8 @@
-[gd_scene load_steps=42 format=3]
+[gd_scene load_steps=43 format=3]
 
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/journey_corridor_rest_site_bg.png" id="bg"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/journey_corridor_rest_site_sky_mask.png" id="sky_mask"]
+[ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/cloud_billow_tile.png" id="cloud_tile"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_rest_bg_grade.gdshader" id="bg_grade_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_rest_sky.gdshader" id="sky_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_rest_lightshafts.gdshader" id="shafts_shader"]
@@ -29,6 +30,7 @@ shader_parameter/near_armillary_uv = Vector2(0.8194, 0.5104)
 [sub_resource type="ShaderMaterial" id="sky_material"]
 shader = ExtResource("sky_shader")
 shader_parameter/sky_mask_tex = ExtResource("sky_mask")
+shader_parameter/cloud_tile_tex = ExtResource("cloud_tile")
 shader_parameter/time_sec = -1.0
 shader_parameter/lights_out = 0.0
 shader_parameter/mood_weights = Vector3(0, 1, 0)

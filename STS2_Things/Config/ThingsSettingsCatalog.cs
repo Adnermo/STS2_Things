@@ -447,7 +447,7 @@ public static class ThingsSettingsCatalog
             ThingsModConfig.EncounterUnframedPortraitStatPercent,
             static () => ModelDb.Encounter<ThingsUnframedPortraitEncounter>()),
 
-        // Journey railway train regular encounters (3) + elite (2)
+        // Journey railway train regular encounters (3) + elite (3)
         new(
             "ticket_inspector",
             "THINGS_CFG_SEC_JOURNEY_TRAIN",
@@ -488,6 +488,14 @@ public static class ThingsSettingsCatalog
             ThingsModConfig.EncounterCoalbellyFurnaceWeightPercent,
             ThingsModConfig.EncounterCoalbellyFurnaceStatPercent,
             static () => ModelDb.Encounter<ThingsCoalbellyFurnaceEncounter>()),
+        new(
+            "corsair_galleon",
+            "THINGS_CFG_SEC_JOURNEY_TRAIN",
+            "THINGS_CFG_ROLE_ELITE",
+            ThingsModConfig.EncounterCorsairGalleonEnabled,
+            ThingsModConfig.EncounterCorsairGalleonWeightPercent,
+            ThingsModConfig.EncounterCorsairGalleonStatPercent,
+            static () => ModelDb.Encounter<ThingsCorsairGalleonEncounter>()),
 
         // Journey elite encounters (3)
         new(
@@ -604,6 +612,15 @@ public static class ThingsSettingsCatalog
             IsMinigame: false,
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsBlindCrabInkwell>()),
+        new(
+            "stacked_deck",
+            "THINGS_CFG_ACT_ACT1_SHARED",
+            ThingsModConfig.EventStackedDeckEnabled,
+            ThingsModConfig.EventStackedDeckWeightPercent,
+            ["overgrowth", "underdocks"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsStackedDeck>()),
 
         // Overgrowth (3)
         new(
@@ -736,6 +753,33 @@ public static class ThingsSettingsCatalog
             IsMinigame: false,
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsOverstuffedBrood>()),
+        new(
+            "philosopher_stone_event",
+            "THINGS_CFG_ACT_HIVE",
+            ThingsModConfig.EventPhilosopherStoneEventEnabled,
+            ThingsModConfig.EventPhilosopherStoneEventWeightPercent,
+            ["hive"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsPhilosopherStoneEvent>()),
+        new(
+            "gilded_scarab_event",
+            "THINGS_CFG_ACT_HIVE",
+            ThingsModConfig.EventGildedScarabEventEnabled,
+            ThingsModConfig.EventGildedScarabEventWeightPercent,
+            ["hive"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsGildedScarabEvent>()),
+        new(
+            "lingering_alembic",
+            "THINGS_CFG_ACT_HIVE",
+            ThingsModConfig.EventLingeringAlembicEnabled,
+            ThingsModConfig.EventLingeringAlembicWeightPercent,
+            ["hive", "glory"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsLingeringAlembic>()),
 
         // Depths (21)
         new(
@@ -1096,60 +1140,6 @@ public static class ThingsSettingsCatalog
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsBackwardClock>()),
         new(
-            "luggage_rack",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventLuggageRackEnabled,
-            ThingsModConfig.EventLuggageRackWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsLuggageRack>()),
-        new(
-            "after_hours_galley",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventAfterHoursGalleyEnabled,
-            ThingsModConfig.EventAfterHoursGalleyWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsAfterHoursGalley>()),
-        new(
-            "coal_tender",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventCoalTenderEnabled,
-            ThingsModConfig.EventCoalTenderWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsCoalTender>()),
-        new(
-            "open_sea_window",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventOpenSeaWindowEnabled,
-            ThingsModConfig.EventOpenSeaWindowWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsOpenSeaWindow>()),
-        new(
-            "unclaimed_freight",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventUnclaimedFreightEnabled,
-            ThingsModConfig.EventUnclaimedFreightWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsUnclaimedFreight>()),
-        new(
-            "registered_mail",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventRegisteredMailEnabled,
-            ThingsModConfig.EventRegisteredMailWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsRegisteredMail>()),
-        new(
             "stamp_book",
             "THINGS_CFG_ACT_JOURNEY",
             ThingsModConfig.EventStampBookEventEnabled,
@@ -1168,41 +1158,14 @@ public static class ThingsSettingsCatalog
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsRotatingBindery>()),
         new(
-            "starlight_bar_car",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventStarlightBarCarEnabled,
-            ThingsModConfig.EventStarlightBarCarWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsStarlightBarCar>()),
-        new(
-            "sea_signal_switchbox",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventSeaSignalSwitchboxEnabled,
-            ThingsModConfig.EventSeaSignalSwitchboxWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsSeaSignalSwitchbox>()),
-        new(
             "weightless_scale",
             "THINGS_CFG_ACT_JOURNEY",
             ThingsModConfig.EventWeightlessScaleEnabled,
             ThingsModConfig.EventWeightlessScaleWeightPercent,
-            ["glory", "journey"],
+            ["journey", "glory"],
             IsMinigame: false,
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsWeightlessScale>()),
-        new(
-            "train_auction",
-            "THINGS_CFG_ACT_JOURNEY",
-            ThingsModConfig.EventTrainAuctionEnabled,
-            ThingsModConfig.EventTrainAuctionWeightPercent,
-            ["journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsTrainAuction>()),
         new(
             "corridor_auction",
             "THINGS_CFG_ACT_JOURNEY",
@@ -1213,7 +1176,90 @@ public static class ThingsSettingsCatalog
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsCorridorAuction>()),
 
-        // All-Act Shared Events (4)
+        // Journey Train-Exclusive Events (9; shared w/ SunkenPostbox = 10-event train pool)
+        new(
+            "luggage_rack",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventLuggageRackEnabled,
+            ThingsModConfig.EventLuggageRackWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsLuggageRack>()),
+        new(
+            "after_hours_galley",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventAfterHoursGalleyEnabled,
+            ThingsModConfig.EventAfterHoursGalleyWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsAfterHoursGalley>()),
+        new(
+            "coal_tender",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventCoalTenderEnabled,
+            ThingsModConfig.EventCoalTenderWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsCoalTender>()),
+        new(
+            "open_sea_window",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventOpenSeaWindowEnabled,
+            ThingsModConfig.EventOpenSeaWindowWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsOpenSeaWindow>()),
+        new(
+            "unclaimed_freight",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventUnclaimedFreightEnabled,
+            ThingsModConfig.EventUnclaimedFreightWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsUnclaimedFreight>()),
+        new(
+            "registered_mail",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventRegisteredMailEnabled,
+            ThingsModConfig.EventRegisteredMailWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsRegisteredMail>()),
+        new(
+            "starlight_bar_car",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventStarlightBarCarEnabled,
+            ThingsModConfig.EventStarlightBarCarWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsStarlightBarCar>()),
+        new(
+            "sea_signal_switchbox",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventSeaSignalSwitchboxEnabled,
+            ThingsModConfig.EventSeaSignalSwitchboxWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsSeaSignalSwitchbox>()),
+        new(
+            "train_auction",
+            "THINGS_CFG_ACT_JOURNEY_TRAIN",
+            ThingsModConfig.EventTrainAuctionEnabled,
+            ThingsModConfig.EventTrainAuctionWeightPercent,
+            ["journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsTrainAuction>()),
+
+        // All-Act Shared Events (7)
         new(
             "bounty_poster",
             "THINGS_CFG_ACT_ALL_SHARED",
@@ -1259,6 +1305,24 @@ public static class ThingsSettingsCatalog
             IsMinigame: false,
             IsCoopOnly: true,
             static () => ModelDb.Event<ThingsSilentBanquet>()),
+        new(
+            "road_not_taken",
+            "THINGS_CFG_ACT_ALL_SHARED",
+            ThingsModConfig.EventRoadNotTakenEnabled,
+            ThingsModConfig.EventRoadNotTakenWeightPercent,
+            ["overgrowth", "underdocks", "hive", "depths", "glory", "journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsRoadNotTaken>()),
+        new(
+            "volunteers_burden",
+            "THINGS_CFG_ACT_ALL_SHARED",
+            ThingsModConfig.EventVolunteersBurdenEnabled,
+            ThingsModConfig.EventVolunteersBurdenWeightPercent,
+            ["overgrowth", "underdocks", "hive", "depths", "glory", "journey"],
+            IsMinigame: false,
+            IsCoopOnly: true,
+            static () => ModelDb.Event<ThingsVolunteersBurden>()),
     ];
 
     public static string? ResolveEventBannerPath(EventConfigItem item)
@@ -1306,6 +1370,8 @@ public static class ThingsSettingsCatalog
             return 0.0;
 
         string normalizedActKey = targetActKey.ToLowerInvariant();
+        if (normalizedActKey == "journey_train")
+            normalizedActKey = "journey";
         ActModel? act = ResolveActModel(normalizedActKey);
         if (act is null)
             return 0.0;
@@ -1369,11 +1435,15 @@ public static class ThingsSettingsCatalog
         if (item is null || item.ActScopeKeys.Length == 0)
             return Array.Empty<(string, double)>();
 
+        bool isTrainEvent = ThingsJourney.AllTrainEvents.Any(e => e.Id == item.GetEvent().Id);
         var shares = new (string ActScopeKey, double SharePercent)[item.ActScopeKeys.Length];
         for (int i = 0; i < item.ActScopeKeys.Length; i++)
         {
             string scope = item.ActScopeKeys[i];
-            shares[i] = (scope, EstimateEventSharePercent(item, scope));
+            string displayScope = isTrainEvent && string.Equals(scope, "journey", StringComparison.OrdinalIgnoreCase)
+                ? "journey_train"
+                : scope;
+            shares[i] = (displayScope, EstimateEventSharePercent(item, scope));
         }
 
         return shares;

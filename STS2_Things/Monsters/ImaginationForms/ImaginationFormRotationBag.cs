@@ -9,10 +9,10 @@ namespace STS2_Things.Monsters.ImaginationForms;
 /// 想象之兽 (Beast of Imagination) through its registered painting-style forms.
 ///
 /// Guarantees:
-///   - Starts on the fixed opening form (Starry Night).
+///   - Starts on the combat's opening form (canonically Van Gogh Starry Night's 3-turn corridor paint-over).
 ///   - Consumes zero RNG calls when only 1 form is registered.
-///   - For N &gt;= 2 forms: visits every registered form exactly once per shuffle round,
-///     and strictly never repeats the same form back-to-back (including across round boundaries).
+///   - For N &gt;= 2 forms: visits every remaining form in random order once per shuffle round (never routing back
+///     through Starry Night as a transit hub), and strictly never repeats the same form back-to-back across rounds.
 /// </summary>
 public sealed class ImaginationFormRotationBag
 {
@@ -76,11 +76,12 @@ public sealed class ImaginationFormRotationBag
             return _activeFormId;
         }
 
-        // Remove any stale or currently ineligible IDs from the remaining bag.
+        // Remove only stale IDs no longer registered in orderedFormIds; preserve currently deferred
+        // forms (e.g. Realism before the ≤50% HP trigger) inside this round's bag so they serve as
+        // the Round-1 climax finale once all other non-deferred forms have been visited.
         for (int i = _remainingBag.Count - 1; i >= 0; i--)
         {
-            string id = _remainingBag[i];
-            if (!ContainsId(orderedFormIds, id) || (isEligible != null && !isEligible(id)))
+            if (!ContainsId(orderedFormIds, _remainingBag[i]))
                 _remainingBag.RemoveAt(i);
         }
 
@@ -88,13 +89,11 @@ public sealed class ImaginationFormRotationBag
         {
             for (int i = 0; i < orderedFormIds.Count; i++)
             {
-                string id = orderedFormIds[i];
-                if (isEligible == null || isEligible(id))
-                    _remainingBag.Add(id);
+                _remainingBag.Add(orderedFormIds[i]);
             }
         }
 
-        // Collect all candidates in the remaining bag that differ from the current active form and are eligible.
+        // Primary pass: collect currently eligible forms in the remaining bag that differ from active.
         var eligibleIndices = new List<int>(_remainingBag.Count);
         for (int i = 0; i < _remainingBag.Count; i++)
         {
@@ -106,21 +105,46 @@ public sealed class ImaginationFormRotationBag
             }
         }
 
-        // Edge safeguard (e.g., if only the current or ineligible forms remained in the bag): refill fresh bag.
+        // Deferred-finale fallback: if no eligible form remains in this round's bag, allow drawing
+        // any deferred form left in the current bag (different from active) BEFORE refilling the
+        // next round, so a slow high-HP fight still hits Realism as the Round-1 climax.
+        if (eligibleIndices.Count == 0)
+        {
+            for (int i = 0; i < _remainingBag.Count; i++)
+            {
+                string id = _remainingBag[i];
+                if (!string.Equals(id, _activeFormId, StringComparison.Ordinal))
+                {
+                    eligibleIndices.Add(i);
+                }
+            }
+        }
+
+        // Edge safeguard (e.g. only the current active form remained in the bag): refill a fresh round
+        // bag excluding the active form so we strictly never repeat back-to-back across rounds.
         if (eligibleIndices.Count == 0)
         {
             _remainingBag.Clear();
             for (int i = 0; i < orderedFormIds.Count; i++)
             {
                 string id = orderedFormIds[i];
-                if (!string.Equals(id, _activeFormId, StringComparison.Ordinal) &&
-                    (isEligible == null || isEligible(id)))
+                if (!string.Equals(id, _activeFormId, StringComparison.Ordinal))
                 {
                     _remainingBag.Add(id);
                 }
             }
+
             for (int i = 0; i < _remainingBag.Count; i++)
-                eligibleIndices.Add(i);
+            {
+                if (isEligible == null || isEligible(_remainingBag[i]))
+                    eligibleIndices.Add(i);
+            }
+
+            if (eligibleIndices.Count == 0)
+            {
+                for (int i = 0; i < _remainingBag.Count; i++)
+                    eligibleIndices.Add(i);
+            }
         }
 
         // If no other eligible form exists, stay on the active form without consuming RNG.

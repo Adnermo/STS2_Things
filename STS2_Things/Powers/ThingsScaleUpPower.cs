@@ -75,9 +75,22 @@ public sealed class ThingsScaleUpPower : ThingsPowerModel
     {
         try
         {
+            if (creature.IsMonster && creature.Monster is { CanChangeScale: false })
+                return;
+
             NCreature? node = NCombatRoom.Instance?.GetCreatureNode(creature);
             if (node == null || !GodotObject.IsInstanceValid(node))
                 return;
+
+            if (node.Visuals != null && GodotObject.IsInstanceValid(node.Visuals))
+            {
+                float expected = target * node.Visuals.DefaultScale;
+                if (Mathf.Abs(node.Visuals.Scale.X - expected) <= 0.002f &&
+                    Mathf.Abs(node.Visuals.Scale.Y - expected) <= 0.002f)
+                {
+                    return;
+                }
+            }
 
             node.ScaleTo(target, ScaleTweenDuration);
         }

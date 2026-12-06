@@ -212,6 +212,15 @@ public sealed class JourneyRailwayPlan
         if (Sts2VersionSeam.IsBlitz(runState))
             return false;
 
+        // Vanilla RunManager.GenerateRooms only enables Double Boss on the final act.
+        if (runState != null &&
+            runState.Acts.Count > 0 &&
+            runState.CurrentActIndex >= 0 &&
+            runState.CurrentActIndex != runState.Acts.Count - 1)
+        {
+            return false;
+        }
+
         RunManager? runManager = RunManager.Instance;
         if (runManager is { IsInProgress: true, AscensionManager: not null })
         {
@@ -221,16 +230,26 @@ public sealed class JourneyRailwayPlan
         return Sts2VersionSeam.HasDoubleBossAscension(runState);
     }
 
+    internal static bool IsInActiveBossCombat(IRunState? runState) =>
+        runState?.CurrentRoom is CombatRoom { RoomType: RoomType.Boss, IsPreFinished: false };
+
+    internal static bool IsA10SecondBossUnlocked(IRunState? runState) =>
+        runState != null &&
+        IsDualBossA10Active(runState) &&
+        GetBossesDefeatedInCurrentAct(runState) == 1 &&
+        !IsInActiveBossCombat(runState);
+
     public static int GetBossesDefeatedInCurrentAct(IRunState runState)
     {
+        // Count ONLY terminal boss map points (MapPointType.Boss), never arbitrary event/mod
+        // rooms that happened to push a RoomType.Boss entry earlier in Act 3.
         int historyBossCount = 0;
         if (runState.CurrentActIndex >= 0 && runState.CurrentActIndex < runState.MapPointHistory.Count)
         {
             IReadOnlyList<MapPointHistoryEntry> actHistory = runState.MapPointHistory[runState.CurrentActIndex];
             for (int i = 0; i < actHistory.Count; i++)
             {
-                MapPointHistoryEntry entry = actHistory[i];
-                if (entry.MapPointType == MapPointType.Boss || entry.HasRoomOfType(RoomType.Boss))
+                if (actHistory[i].MapPointType == MapPointType.Boss)
                 {
                     historyBossCount++;
                 }

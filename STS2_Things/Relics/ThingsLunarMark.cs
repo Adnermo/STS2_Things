@@ -36,9 +36,12 @@ public sealed class ThingsLunarMark : ThingsRelicModel
     public const int FreezeDrawCount = 2;
     public const int ThawPlays = ThingsMoonTotem.FrozenThawPlays;
 
+    private const int MaxCloneChainDepth = 16;
+
     private int _lastDrawTurn;
     private int _drawnThisTurn;
     private HashSet<CardModel> _frozenCards = [];
+    private HashSet<CardModel> _retiredFrozenCards = [];
 
     public override RelicRarity Rarity => RelicRarity.Event;
 
@@ -56,21 +59,21 @@ public sealed class ThingsLunarMark : ThingsRelicModel
                 HoverTipFactory.Static(StaticHoverTip.Block),
                 HoverTipFactory.ForEnergy(this),
             }
-            .Concat(HoverTipFactory.FromAffliction<ThingsFrozen>())
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Retain))
+            .Concat(HoverTipFactory.FromAffliction<ThingsFrozen>(ThawPlays))
             .DistinctBy(static tip => tip.Id);
 
     private bool IsEvenTurn =>
         Owner.PlayerCombatState is { TurnNumber: > 0 and var turn } && (turn % 2 == 0);
 
     private bool HasActiveEnemyFrostController() =>
-        Owner.Creature.GetPower<ThingsFrostBindPower>() is { Active: true, Pending: false }
-        || Owner.Creature.GetPower<ThingsLunarFrostPower>() is { Active: true, Pending: false };
+        Owner.Creature.GetPower<ThingsFrostBindPower>() is { Active: true }
+        || Owner.Creature.GetPower<ThingsLunarFrostPower>() is { Active: true };
 
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();
         _frozenCards = [.. _frozenCards];
+        _retiredFrozenCards = [.. _retiredFrozenCards];
     }
 
     protected override void AfterCloned()
@@ -79,6 +82,7 @@ public sealed class ThingsLunarMark : ThingsRelicModel
         _lastDrawTurn = 0;
         _drawnThisTurn = 0;
         _frozenCards = [];
+        _retiredFrozenCards = [];
     }
 
     private void ClearCombatState()
@@ -86,7 +90,14 @@ public sealed class ThingsLunarMark : ThingsRelicModel
         _lastDrawTurn = 0;
         _drawnThisTurn = 0;
         _frozenCards.Clear();
+        _retiredFrozenCards.Clear();
         Status = RelicStatus.Normal;
+    }
+
+    private void RetireFrozenCard(CardModel card)
+    {
+        if (_frozenCards.Remove(card))
+            _retiredFrozenCards.Add(card);
     }
 
     public override Task BeforeHandDraw(Player player, PlayerChoiceContext choiceContext, ICombatState combatState)
@@ -149,29 +160,10 @@ public sealed class ThingsLunarMark : ThingsRelicModel
         if (card.Affliction is ThingsFrozen)
         {
             _frozenCards.Add(card);
+            _retiredFrozenCards.Remove(card);
             NFrozenCardOverlay.RefreshBadge(card);
             Flash();
         }
-    }
-
-    public override Task BeforeFlush(PlayerChoiceContext choiceContext, Player player)
-    {
-        if (player != Owner || CombatManager.Instance.IsOverOrEnding || Owner.Creature.IsDead || _frozenCards.Count == 0)
-            return Task.CompletedTask;
-
-        foreach (CardModel card in _frozenCards.ToArray())
-        {
-            if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsFrozen { Amount: > 0 })
-            {
-                card.GiveSingleTurnRetain();
-            }
-            else if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
-            {
-                _frozenCards.Remove(card);
-            }
-        }
-
-        return Task.CompletedTask;
     }
 
     public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -183,8 +175,8 @@ public sealed class ThingsLunarMark : ThingsRelicModel
             return Task.CompletedTask;
 
         // Moon Totem's ThingsFrostBindPower & Sun-and-Moon's ThingsLunarFrostPower already decrement
-        // every ThingsFrozen card in Hand while actively running (Active && !Pending); skip so we
-        // never double-decrement without blocking during a Pending setup turn.
+        // every ThingsFrozen card in Hand while active (even if another freeze is queued Pending);
+        // skip so we never double-decrement.
         if (HasActiveEnemyFrostController())
             return Task.CompletedTask;
 
@@ -194,11 +186,14 @@ public sealed class ThingsLunarMark : ThingsRelicModel
             if (ReferenceEquals(card, cardPlay.Card))
                 continue;
 
-            if (card.Pile?.Type != PileType.Hand || card.Affliction is not ThingsFrozen frozen)
+            if (card.Affliction is not ThingsFrozen frozen || !ThingsFrozen.IsInCombatCycle(card))
             {
-                _frozenCards.Remove(card);
+                RetireFrozenCard(card);
                 continue;
             }
+
+            if (card.Pile?.Type != PileType.Hand)
+                continue;
 
             // Skip cards with ThingsPermafrost (they manage their own thaw countdown).
             if (card.Enchantment is ThingsPermafrost)
@@ -218,7 +213,7 @@ public sealed class ThingsLunarMark : ThingsRelicModel
             {
                 NFrozenCardOverlay.PlayShatter(card);
                 CardCmd.ClearAffliction(card);
-                _frozenCards.Remove(card);
+                RetireFrozenCard(card);
                 anyShattered = true;
             }
         }
@@ -233,12 +228,24 @@ public sealed class ThingsLunarMark : ThingsRelicModel
 
     public override Task AfterCardChangedPiles(CardModel card, PileType oldPileType, AbstractModel? clonedBy)
     {
-        if (card.Owner != Owner || !_frozenCards.Contains(card))
+        if (card.Owner != Owner)
             return Task.CompletedTask;
 
-        if (card.Pile?.Type is not (PileType.Hand or PileType.Play))
+        if (!_frozenCards.Contains(card))
         {
-            _frozenCards.Remove(card);
+            TryHandleClonedFrozenCard(card, oldPileType, clonedBy);
+            return Task.CompletedTask;
+        }
+
+        if (card.Pile?.Type == PileType.Hand && card.Affliction is ThingsFrozen)
+        {
+            NFrozenCardOverlay.RefreshBadge(card);
+            return Task.CompletedTask;
+        }
+
+        if (!ThingsFrozen.IsInCombatCycle(card))
+        {
+            RetireFrozenCard(card);
             if (card.Affliction is ThingsFrozen)
             {
                 CardCmd.ClearAffliction(card);
@@ -246,6 +253,73 @@ public sealed class ThingsLunarMark : ThingsRelicModel
         }
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Adopts cloned cards carrying a deep-cloned <see cref="ThingsFrozen"/> affliction that originated
+    /// from this relic (preserving the clone's remaining thaw countdown so clones never become permanently
+    /// frozen orphans). Clears the affliction instead if the clone lands outside the combat cycle (e.g.
+    /// Exhaust, Deck, or Limbo) or combat is ending, and leaves <see cref="ThingsPermafrost"/> or
+    /// enemy-controlled frost cards untouched.
+    /// Note: vanilla combat clone paths (<c>DualWield</c>, <c>Anger</c>, <c>Growth</c>, <c>ThingsPrismPhial</c>)
+    /// pass <c>clonedBy: null</c> with <see cref="CardModel.CloneOf"/> populated; gating on
+    /// <c>clonedBy != null</c>, <c>oldPileType == PileType.None</c> (new add), or
+    /// <c>oldPileType == card.Pile?.Type</c> (in-place <c>CardCmd.Transform</c>) prevents re-adopting
+    /// an already-thawed clone on later pile transitions if an enemy re-freezes it.
+    /// </summary>
+    private void TryHandleClonedFrozenCard(CardModel card, PileType oldPileType, AbstractModel? clonedBy)
+    {
+        if (card.Affliction is not ThingsFrozen || card.Enchantment is ThingsPermafrost)
+            return;
+
+        bool isCloneEntry = clonedBy != null
+            || (card.IsClone && (oldPileType == PileType.None || oldPileType == card.Pile?.Type));
+        if (!isCloneEntry)
+            return;
+
+        bool matchesActive = false;
+        bool matchesRetired = false;
+        CardModel? ancestor = card.CloneOf;
+        for (int depth = 0; depth < MaxCloneChainDepth && ancestor != null; depth++)
+        {
+            if (_frozenCards.Contains(ancestor))
+            {
+                matchesActive = true;
+                break;
+            }
+
+            if (_retiredFrozenCards.Contains(ancestor) && ancestor.Affliction is not ThingsFrozen)
+            {
+                matchesRetired = true;
+            }
+
+            ancestor = ancestor.CloneOf;
+        }
+
+        bool matchesUnlinkedClone = clonedBy != null
+            && card.CloneOf == null
+            && (_frozenCards.Any(c => c.Id == card.Id)
+                || _retiredFrozenCards.Any(c => c.Id == card.Id && c.Affliction is not ThingsFrozen));
+
+        // Active-ancestor clones are adopted even if an enemy frost controller is live (AfterCardPlayed
+        // yields while HasActiveEnemyFrostController() is true, avoiding double-decrement, while keeping
+        // the clone thawable if the enemy leaves combat first). Retired/unlinked fallbacks only fire
+        // when no enemy frost controller is active so enemy-applied freezes are never hijacked.
+        if (!matchesActive && !((matchesRetired || matchesUnlinkedClone) && !HasActiveEnemyFrostController()))
+            return;
+
+        if (CombatManager.Instance.IsOverOrEnding || Owner.Creature.IsDead || !ThingsFrozen.IsInCombatCycle(card))
+        {
+            CardCmd.ClearAffliction(card);
+            return;
+        }
+
+        _frozenCards.Add(card);
+        _retiredFrozenCards.Remove(card);
+        if (card.Pile?.Type == PileType.Hand)
+        {
+            NFrozenCardOverlay.RefreshBadge(card);
+        }
     }
 
     public override Task AfterCombatEnd(CombatRoom room)

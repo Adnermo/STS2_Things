@@ -70,21 +70,35 @@ internal static class ActLikeIt2Compatibility
             throw new NotSupportedException("ActLikeIt2 ActRegistry registration API differs from the verified contract.");
         }
 
-        RegisterAct<ThingsDepths>(
-            registerGeneric,
-            optionsType,
-            actNumberProperty,
-            optionDescriptionProperty,
-            DepthsActNumber,
-            "THINGS_DEPTHS.fork_description");
+        bool registerDepths = ThingsModConfig.IsActDepthsEnabled;
+        bool registerJourney = ThingsModConfig.IsActJourneyEnabled;
 
-        RegisterAct<ThingsJourney>(
-            registerGeneric,
-            optionsType,
-            actNumberProperty,
-            optionDescriptionProperty,
-            JourneyActNumber,
-            "THINGS_JOURNEY.fork_description");
+        if (registerDepths)
+        {
+            RegisterAct<ThingsDepths>(
+                registerGeneric,
+                optionsType,
+                actNumberProperty,
+                optionDescriptionProperty,
+                DepthsActNumber,
+                "THINGS_DEPTHS.fork_description");
+        }
+
+        if (registerJourney)
+        {
+            RegisterAct<ThingsJourney>(
+                registerGeneric,
+                optionsType,
+                actNumberProperty,
+                optionDescriptionProperty,
+                JourneyActNumber,
+                "THINGS_JOURNEY.fork_description");
+        }
+
+        if (!registerDepths || !registerJourney)
+        {
+            Log.Info($"STS2_Things: ActLikeIt2 act registration gated by config (Depths={registerDepths}, Journey={registerJourney}).");
+        }
 
         // If ModelDb.InitIds() has already completed (for example in late-load harnesses),
         // force ActRegistry to resolve pending type registrations immediately.
@@ -92,9 +106,9 @@ internal static class ActLikeIt2Compatibility
             "GetRegistrationsForSlot",
             BindingFlags.Public | BindingFlags.Static,
             [typeof(int)]);
-        if (ModelDb.GetByIdOrNull<ActModel>(ModelDb.GetId<ThingsDepths>()) is { Id.Entry.Length: > 0 })
+        if (registerDepths && ModelDb.GetByIdOrNull<ActModel>(ModelDb.GetId<ThingsDepths>()) is { Id.Entry.Length: > 0 })
             getForSlot?.Invoke(null, [DepthsActNumber]);
-        if (ModelDb.GetByIdOrNull<ActModel>(ModelDb.GetId<ThingsJourney>()) is { Id.Entry.Length: > 0 })
+        if (registerJourney && ModelDb.GetByIdOrNull<ActModel>(ModelDb.GetId<ThingsJourney>()) is { Id.Entry.Length: > 0 })
             getForSlot?.Invoke(null, [JourneyActNumber]);
 
         InstallGuaranteedDepthsInterop(assembly, harmony);
@@ -169,7 +183,7 @@ internal static class ActLikeIt2Compatibility
         if (__exception is not null)
             return __exception;
 
-        DepthsGuaranteedActPatch.ApplyExplicitGuaranteedActs(ref __result);
+        DepthsGuaranteedActPatch.ApplyExplicitActSelection(ref __result);
         return null;
     }
 
@@ -180,6 +194,7 @@ internal static class ActLikeIt2Compatibility
             return true;
 
         if (__0 == DepthsActIndex &&
+            ThingsModConfig.IsActDepthsEnabled &&
             ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedDepthsEnabled) &&
             state.Acts.Count > DepthsActIndex &&
             state.Acts[DepthsActIndex] is ThingsDepths)
@@ -191,6 +206,7 @@ internal static class ActLikeIt2Compatibility
         }
 
         if (__0 == JourneyActIndex &&
+            ThingsModConfig.IsActJourneyEnabled &&
             ThingsModConfig.IsEnabled(ThingsModConfig.FeatureGuaranteedJourneyEnabled) &&
             state.Acts.Count > JourneyActIndex &&
             state.Acts[JourneyActIndex] is ThingsJourney)

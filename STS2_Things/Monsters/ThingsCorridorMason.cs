@@ -53,10 +53,10 @@ public sealed class ThingsCorridorMason : ThingsSpineMonster
     public int RebuildCount => _rebuildCount;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 178, 165);
+        AscensionLevel.ToughEnemies, 160, 148);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 184, 170);
+        AscensionLevel.ToughEnemies, 166, 154);
 
     public int ChiselStrikeDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 17, 15);
@@ -64,20 +64,20 @@ public sealed class ThingsCorridorMason : ThingsSpineMonster
     public const int ChiselWeakStacks = 1;
 
     public int MalletFlurryDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7);
+        AscensionLevel.DeadlyEnemies, 9, 8);
 
     public const int MalletFlurryHits = 2;
 
     public int BolsterPillarBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 15, 12);
+        AscensionLevel.ToughEnemies, 12, 10);
 
     public int BolsterSelfBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 10, 8);
 
     public const int BolsterStrengthGain = 2;
 
     public int RebuildSelfBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 10, 8);
 
     public override float HpBarSizeReduction => 48f;
 
@@ -114,12 +114,12 @@ public sealed class ThingsCorridorMason : ThingsSpineMonster
     public int ComputeRebuildPillarHp(int rebuildOrdinal)
     {
         // Progressively lighter rebuilt marble columns so combat has clear forward momentum!
-        // 1st rebuild: 50 (A7+: 55), 2nd rebuild: 40 (A7+: 44), 3rd+: 36 (A7+: 40)
+        // 1st rebuild: 44 (A8+: 48), 2nd rebuild: 36 (A8+: 40), 3rd+: 30 (A8+: 34)
         int baseHp = rebuildOrdinal switch
         {
-            <= 1 => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 55, 50),
-            2 => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 44, 40),
-            _ => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 40, 36),
+            <= 1 => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 48, 44),
+            2 => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 40, 36),
+            _ => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 34, 30),
         };
         return baseHp;
     }
@@ -200,7 +200,7 @@ public sealed class ThingsCorridorMason : ThingsSpineMonster
 
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            IReadOnlyList<Creature> living = targets.Where(t => t.IsAlive).ToList();
+            IReadOnlyList<Creature> living = targets.Where(t => t.IsAlive && t.IsPlayer).ToList();
             if (living.Count > 0)
             {
                 await PowerCmd.Apply<WeakPower>(

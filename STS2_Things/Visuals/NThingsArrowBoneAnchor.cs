@@ -65,11 +65,7 @@ public partial class NThingsArrowBoneAnchor : Node2D
         };
 
         hostParent.AddChildSafely(anchor);
-        if (insertIndex >= 0)
-        {
-            int clamped = Math.Clamp(insertIndex, 0, Math.Max(0, hostParent.GetChildCount() - 1));
-            hostParent.MoveChild(anchor, clamped);
-        }
+        MoveChildSafely(hostParent, anchor, insertIndex);
 
         anchor.SyncNow();
         return anchor;
@@ -100,14 +96,33 @@ public partial class NThingsArrowBoneAnchor : Node2D
         };
 
         hostParent.AddChildSafely(anchor);
-        if (insertIndex >= 0)
-        {
-            int clamped = Math.Clamp(insertIndex, 0, Math.Max(0, hostParent.GetChildCount() - 1));
-            hostParent.MoveChild(anchor, clamped);
-        }
+        MoveChildSafely(hostParent, anchor, insertIndex);
 
         anchor.SyncNow();
         return anchor;
+    }
+
+    private static void MoveChildSafely(Node hostParent, Node child, int insertIndex)
+    {
+        if (insertIndex < 0)
+            return;
+
+        if (child.GetParent() == hostParent)
+        {
+            int clamped = Math.Clamp(insertIndex, 0, Math.Max(0, hostParent.GetChildCount() - 1));
+            hostParent.MoveChild(child, clamped);
+            return;
+        }
+
+        Callable.From(() =>
+        {
+            if (!GodotObject.IsInstanceValid(hostParent) || !GodotObject.IsInstanceValid(child))
+                return;
+            if (child.GetParent() != hostParent)
+                return;
+            int clamped = Math.Clamp(insertIndex, 0, Math.Max(0, hostParent.GetChildCount() - 1));
+            hostParent.MoveChild(child, clamped);
+        }).CallDeferred();
     }
 
     /// <summary>

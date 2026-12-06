@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Audio;
 using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 using STS2_Things.Encounters;
@@ -92,37 +93,35 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     public bool IsBloodMoonIntentOrActive =>
         _isExecutingBloodMoon || string.Equals(NextMove?.Id, BloodMoonMoveId, StringComparison.Ordinal);
 
-    // Phase 1 tri-phase Boss HP budget (280 A0 / 305 A8 Tough / 325 Dread -> 900 / 980 / 1055 total across Moon+Sun+Eclipse)
+    // Phase 1 tri-phase Boss HP budget (160 A0 / 172 A8 Tough / 182 Dread -> 560 / 600 / 635 total across Moon+Sun+Eclipse)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 305, 280) + (Sts2VersionSeam.IsDread() ? 20 : 0);
+        AscensionLevel.ToughEnemies, 172, 160) + (Sts2VersionSeam.IsDread() ? 10 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int LunarPullDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 18, 16) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 16, 14) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
-    // Relentless low-damage multi-hit crashing wave barrage: 1x15 (A0) / 1x16 (A4+) / 1x18 (Dread)!
-    public int TidalSurgeDamage => 1;
+    // Relentless multi-hit crashing wave barrage: fixed 10 hits — starts at 2x10 (20), scales via Frost Moon Strength!
+    public int TidalSurgeDamage => 2;
 
-    public int TidalSurgeHitCount => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 15) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public int TidalSurgeHitCount => 10;
 
     public int FrostMoonBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 30, 26) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 20, 16) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
-    // Balanced against 1x15 / 1x16 multi-hit Tidal Surge: +1 Str (A0 -> T6 2x15=30) / +2 Str (A4+ -> T6 3x16=48)
-    public int FrostMoonStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    // Fixed +1 Strength across all difficulties so fixed 2x10 Tidal Surge scales smoothly (T6 -> 3x10=30).
+    public int FrostMoonStrength => 1;
 
-    // Base damage per hit BEFORE ThingsLunarTidePower (+3 * Tide stacks). At Tide 3 -> 18x2 (A0) / 19x2 (A4+) / 21x2 (Dread)!
+    // Base damage per hit BEFORE ThingsLunarTidePower (+3 * Tide stacks). At Tide 3 + 1 Str -> 16x2 (32) A0 / 17x2 (34) A9+ / 18x2 (36) Dread!
     public int BloodMoonBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 9) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int WaningEbbDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 23, 20) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 20, 18) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public int WaningEbbBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 22, 18) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 15, 12) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
     protected override string VisualsPath => "res://scenes/creature_visuals/things_moon_celestial.tscn";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
@@ -229,7 +228,8 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     {
         if (creature == Creature && delta < 0m && Creature.IsAlive)
         {
-            NSunAndMoonBossBackground.Current?.PlayMoonHurt();
+            float hitScale = Math.Clamp(0.76f + MathF.Sqrt((float)Math.Abs(delta)) * 0.10f, 0.80f, 1.35f);
+            NSunAndMoonBossBackground.Current?.PlayMoonHurt(hitScale);
         }
         return Task.CompletedTask;
     }
@@ -319,6 +319,8 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
             bg.SetBloodMoonState(false, luminance: 0.92f, transitionSpeed: 1.8f);
             bg.SetFrostMoonActive(false);
         }
+
+        SunAndMoonBossMusicController.SetMood(SunAndMoonBossMusicController.MoodTint.MoonSetPending);
 
         if (_moonSetState != null)
         {
@@ -443,6 +445,11 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
         if (TestMode.IsOff && CombatState.IsLiveCombat())
             SfxCmd.Play(MoonSetSfx);
 
+        SunAndMoonBossMusicController.RequestPhase(
+            SunAndMoonBossMusicController.BossPhase.DawnHold,
+            immediate: false,
+            crossfadeSec: 1.55f);
+
         await WaitLiveAsync(1.95f);
 
         _inDawnIntermission = true;
@@ -481,6 +488,12 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
             NSunAndMoonArchiveBanner.ShowSunReveal();
             SfxCmd.Play(ThingsSunCelestial.SunRiseSfx);
         }
+
+        SunAndMoonBossMusicController.RequestPhase(
+            SunAndMoonBossMusicController.BossPhase.Sun,
+            immediate: true,
+            crossfadeSec: 0.42f,
+            useSunriseTransit: true);
 
         await WaitLiveAsync(1.85f);
 

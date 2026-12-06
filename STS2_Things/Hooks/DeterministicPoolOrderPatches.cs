@@ -124,6 +124,12 @@ internal static class DeterministicContentOrder
 
         int sourceCount = GetFastCount(source);
         ConditionalWeakTable<AbstractModel, PoolOrderCache<TModel>.CachedOrder> table = PoolOrderCache<TModel>.Table;
+        if (sourceCount < 0)
+        {
+            table.Remove(pool);
+            return SortBaseThenMods(source);
+        }
+
         if (table.TryGetValue(pool, out PoolOrderCache<TModel>.CachedOrder? cached) &&
             ReferenceEquals(cached.SourceRef, source) &&
             cached.SourceCount == sourceCount)

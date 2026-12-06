@@ -157,11 +157,17 @@ public partial class CaveGodProbeNode
         Assert(canonicalCard.Pool is TokenCardPool, "ThingsScrapTicket uses TokenCardPool");
         Assert(canonicalCard.EnergyCost.Canonical == 1 && canonicalCard.HasTurnEndInHandEffect, "ThingsScrapTicket is 1-cost with TurnEndInHand effect");
         Assert(canonicalCard.CanonicalKeywords.Contains(CardKeyword.Exhaust), "ThingsScrapTicket has Exhaust keyword");
-        Assert(canonicalInspector.FareEvasionDamage >= 20 && canonicalInspector.PunchClipDamage * ThingsTicketInspector.PunchClipHits >= 20
-            && canonicalInspector.ConductorFiningDamage >= 20 && canonicalInspector.EmergencyBrakeDamage >= 20,
-            "All hostile Inspector attacks deal >= 20 damage at A0");
-        Assert(canonicalSeller.MinInitialHp == 124 && canonicalSeller.PrintAttackDamage == 12 && canonicalSeller.SurchargeStrengthAmount == 2,
-            "Seller A0 baseline HP/damage/buff values");
+        Assert(canonicalInspector.MinInitialHp == 142 && canonicalInspector.MaxInitialHp == 150
+            && canonicalInspector.CheckBlockAmount == 8 && canonicalInspector.FareEvasionDamage == 13
+            && canonicalInspector.PunchClipDamage == 7 && canonicalInspector.ConductorFiningDamage == 11
+            && canonicalInspector.ConductorFiningBlock == 9 && canonicalInspector.ConductorFiningStrength == 1
+            && canonicalInspector.EmergencyBrakeDamage == 16,
+            "Inspector A0 baseline HP/damage/block/buff values (142..150 HP, 13 / 7x2 / 11 / 16 dmg)");
+        Assert(canonicalSeller.MinInitialHp == 76 && canonicalSeller.MaxInitialHp == 84
+            && canonicalSeller.PeacefulBlockAmount == 6 && canonicalSeller.PrintAttackDamage == 7
+            && canonicalSeller.SurchargeStrengthAmount == 1 && canonicalSeller.SurchargeAllyBlock == 8
+            && canonicalSeller.AlarmBellBlock == 8 && canonicalSeller.AlarmBellVulnerable == 1,
+            "Seller A0 baseline HP/damage/block/buff values (76..84 HP, 7 dmg, +1 Str)");
 
         // 1. Path A: Peaceful Duo Turns 1 & 2 (player never attacks either automaton) -> deducts exact 150G ONCE & BOTH escape!
         {
@@ -265,19 +271,19 @@ public partial class CaveGodProbeNode
                     && seller.NextMove?.Id == ThingsTicketSeller.StampSurchargeMoveId,
                     "Path B: Intents snapped immediately to FARE_EVASION_MOVE & STAMP_SURCHARGE_MOVE");
 
-                // Enemy Turn 1: Inspector deals 22 + 3 Scrap Tickets to Hand; Seller buffs BOTH (+2 Str) + 14 Block to Inspector!
+                // Enemy Turn 1: Inspector deals 13 + 2 Scrap Tickets to Hand; Seller buffs BOTH (+1 Str) + 8 Block to Inspector!
                 await ExecuteTicketDuoTurnAsync(state, inspector, seller);
                 Assert(player.Creature.CurrentHp == 1000 - inspector.FareEvasionDamage,
                     $"Path B: FARE_EVASION dealt {inspector.FareEvasionDamage} damage (HP={player.Creature.CurrentHp})");
                 var handTickets = PileType.Hand.GetPile(player).Cards.OfType<ThingsScrapTicket>().ToList();
-                Assert(handTickets.Count == 3, $"Path B: Added exact 3 ThingsScrapTicket cards to Hand (got {handTickets.Count})");
+                Assert(handTickets.Count == 2, $"Path B: Added exact 2 ThingsScrapTicket cards to Hand (got {handTickets.Count})");
                 Assert(inspector.Creature.GetPowerAmount<StrengthPower>() == seller.SurchargeStrengthAmount
                     && seller.Creature.GetPowerAmount<StrengthPower>() == seller.SurchargeStrengthAmount,
                     $"Path B: Seller STAMP_SURCHARGE granted +{seller.SurchargeStrengthAmount} Strength to BOTH automatons");
                 Assert(inspector.Creature.Block == seller.SurchargeAllyBlock,
                     $"Path B: Seller STAMP_SURCHARGE granted {seller.SurchargeAllyBlock} Block to Inspector");
 
-                // Path D: Play/Exhaust 1 Scrap Ticket (0G), leave 2 in Hand at Turn End (-60G)!
+                // Path D: Play/Exhaust 1 Scrap Ticket (0G), leave 1 in Hand at Turn End (-20G)!
                 var playedTicket = handTickets[0];
                 await CardCmd.Exhaust(new BlockingPlayerChoiceContext(), playedTicket);
                 Assert(PileType.Exhaust.GetPile(player).Cards.Contains(playedTicket) && player.Gold == 200, "Path D: Exhausted Scrap Ticket costs 0 Gold");
@@ -285,44 +291,44 @@ public partial class CaveGodProbeNode
                 {
                     await remaining.OnTurnEndInHandWrapper(new BlockingPlayerChoiceContext());
                 }
-                Assert(player.Gold == 140, $"Path D: 2 unplayed Scrap Tickets deducted 60 Gold (200 -> {player.Gold})");
+                Assert(player.Gold == 180, $"Path D: 1 unplayed Scrap Ticket deducted 20 Gold (200 -> {player.Gold})");
 
-                // Path E: Enemy Turn 2 -> Inspector PUNCH_CLIP ((11+2)x2 = 26 + 1 Frail), Seller PRINT_SCRAP_TICKETS (12+2 = 14 + 2 Scrap Tickets to Discard)
+                // Path E: Enemy Turn 2 -> Inspector PUNCH_CLIP ((7+1)x2 = 16 + 1 Frail), Seller PRINT_SCRAP_TICKETS (7+1 = 8 + 2 Scrap Tickets to Discard)
                 Assert(inspector.NextMove?.Id == ThingsTicketInspector.PunchClipMoveId
                     && seller.NextMove?.Id == ThingsTicketSeller.PrintScrapTicketsMoveId,
                     "Path E: Turn 2 hostile moves are PUNCH_CLIP & PRINT_SCRAP_TICKETS");
                 int hpBeforeT2 = player.Creature.CurrentHp;
                 await ExecuteTicketDuoTurnAsync(state, inspector, seller);
-                int expectedT2 = (inspector.PunchClipDamage + 2) * ThingsTicketInspector.PunchClipHits + (seller.PrintAttackDamage + 2);
+                int expectedT2 = (inspector.PunchClipDamage + 1) * ThingsTicketInspector.PunchClipHits + (seller.PrintAttackDamage + 1);
                 Assert(hpBeforeT2 - player.Creature.CurrentHp == expectedT2,
                     $"Path E: Duo T2 dealt {expectedT2} dmg (got {hpBeforeT2 - player.Creature.CurrentHp})");
                 Assert(player.Creature.GetPowerAmount<FrailPower>() == ThingsTicketInspector.PunchClipFrailStacks, "Path E: PUNCH_CLIP applied 1 Frail");
                 Assert(PileType.Discard.GetPile(player).Cards.OfType<ThingsScrapTicket>().Count() == ThingsTicketSeller.PrintedScrapTickets,
                     "Path E: Seller PRINT_SCRAP_TICKETS added 2 Scrap Tickets to Discard");
 
-                // Enemy Turn 3 -> Inspector CONDUCTOR_FINING (20+2 = 22 + Block +2 Str + 2 Scrap Tickets), Seller RING_ALARM_BELL (Block both + 1 Vulnerable!)
+                // Enemy Turn 3 -> Inspector CONDUCTOR_FINING (11+1 = 12 + Block +1 Str + 2 Scrap Tickets), Seller RING_ALARM_BELL (Block both + 1 Vulnerable!)
                 Assert(inspector.NextMove?.Id == ThingsTicketInspector.ConductorFiningMoveId
                     && seller.NextMove?.Id == ThingsTicketSeller.RingAlarmBellMoveId,
                     "Path E: Turn 3 hostile moves are CONDUCTOR_FINING & RING_ALARM_BELL");
                 int hpBeforeT3 = player.Creature.CurrentHp;
                 await ExecuteTicketDuoTurnAsync(state, inspector, seller);
-                Assert(hpBeforeT3 - player.Creature.CurrentHp == inspector.ConductorFiningDamage + 2,
-                    $"Path E: CONDUCTOR_FINING dealt {inspector.ConductorFiningDamage + 2} dmg");
-                Assert(inspector.Creature.GetPowerAmount<StrengthPower>() == 4, "Path E: Inspector Strength reached 4");
+                Assert(hpBeforeT3 - player.Creature.CurrentHp == inspector.ConductorFiningDamage + 1,
+                    $"Path E: CONDUCTOR_FINING dealt {inspector.ConductorFiningDamage + 1} dmg");
+                Assert(inspector.Creature.GetPowerAmount<StrengthPower>() == 2, "Path E: Inspector Strength reached 2");
                 Assert(player.Creature.GetPowerAmount<VulnerablePower>() == seller.AlarmBellVulnerable,
                     "Path E: Seller RING_ALARM_BELL applied Vulnerable");
                 Assert(seller.Creature.Block >= seller.AlarmBellBlock, "Path E: Seller RING_ALARM_BELL granted team Block");
                 Assert(PileType.Discard.GetPile(player).Cards.OfType<ThingsScrapTicket>().Count() == 4,
                     "Path E: Discard now holds 4 total Scrap Tickets (2 Seller + 2 Inspector)");
 
-                // Enemy Turn 4 -> Inspector EMERGENCY_BRAKE_SLAM ((28+4)*1.5 Vuln = 48 dmg!), Seller wraps back to STAMP_SURCHARGE!
+                // Enemy Turn 4 -> Inspector EMERGENCY_BRAKE_SLAM ((16+2)*1.5 Vuln = 27 dmg!), Seller wraps back to STAMP_SURCHARGE!
                 Assert(inspector.NextMove?.Id == ThingsTicketInspector.EmergencyBrakeSlamMoveId
                     && seller.NextMove?.Id == ThingsTicketSeller.StampSurchargeMoveId,
                     "Path E: Turn 4 hostile moves are EMERGENCY_BRAKE_SLAM & STAMP_SURCHARGE (wrapped cleanly)");
                 int hpBeforeT4 = player.Creature.CurrentHp;
                 await ExecuteTicketDuoTurnAsync(state, inspector, seller);
-                Assert(hpBeforeT4 - player.Creature.CurrentHp == 48,
-                    $"Path E: Vulnerable EMERGENCY_BRAKE_SLAM dealt 48 dmg (got {hpBeforeT4 - player.Creature.CurrentHp})");
+                Assert(hpBeforeT4 - player.Creature.CurrentHp == 27,
+                    $"Path E: Vulnerable EMERGENCY_BRAKE_SLAM dealt 27 dmg (got {hpBeforeT4 - player.Creature.CurrentHp})");
                 Assert(inspector.NextMove?.Id == ThingsTicketInspector.PunchClipMoveId
                     && seller.NextMove?.Id == ThingsTicketSeller.PrintScrapTicketsMoveId,
                     "Path E: Both cycles wrapped cleanly");
@@ -333,7 +339,7 @@ public partial class CaveGodProbeNode
             }
         }
 
-        // 4. Path C: Attack SELLER on Turn 2 (100% absorbed by Seller's 10 Block!) -> STILL interrupts BOTH EscapeIntents!
+        // 4. Path C: Attack SELLER on Turn 2 (100% absorbed by Seller's 6 Block!) -> STILL interrupts BOTH EscapeIntents!
         {
             var (state, inspector, seller) = TicketInspectorScenario(playerCount: 1, initialGold: 250, ascension: 0, seed: "ti-duo-provoke-seller-t2");
             var player = state.Players[0];
@@ -357,7 +363,7 @@ public partial class CaveGodProbeNode
                 await ExecuteTicketDuoTurnAsync(state, inspector, seller);
                 Assert(player.Gold == 250, "Path C: Zero fare Gold deducted after Turn 2 provocation");
                 Assert(state.ContainsCreature(inspector.Creature) && state.ContainsCreature(seller.Creature), "Path C: Both remained in combat");
-                Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsScrapTicket>().Count() == 3, "Path C: Inspector stuffed 3 Scrap Tickets into Hand");
+                Assert(PileType.Hand.GetPile(player).Cards.OfType<ThingsScrapTicket>().Count() == 2, "Path C: Inspector stuffed 2 Scrap Tickets into Hand");
             }
             finally
             {
@@ -393,12 +399,15 @@ public partial class CaveGodProbeNode
             {
                 await StartTicketDuoCombatAsync(state, inspector, seller);
 
-                Assert(inspector.FareEvasionDamage == 25 && inspector.PunchClipDamage == 12
-                    && inspector.ConductorFiningDamage == 22 && inspector.EmergencyBrakeDamage == 32,
-                    "A9+ Inspector damage scaling: 25 / 12x2 / 22 / 32");
-                Assert(inspector.MinInitialHp == 226 && inspector.CheckBlockAmount == 18, "A9+ Inspector HP & Block scaling");
-                Assert(seller.MinInitialHp == 134 && seller.PeacefulBlockAmount == 14
-                    && seller.SurchargeStrengthAmount == 3 && seller.PrintAttackDamage == 14 && seller.AlarmBellVulnerable == 2,
+                Assert(inspector.FareEvasionDamage == 15 && inspector.PunchClipDamage == 8
+                    && inspector.ConductorFiningDamage == 13 && inspector.EmergencyBrakeDamage == 20,
+                    "A9+ Inspector damage scaling: 15 / 8x2 / 13 / 20");
+                Assert(inspector.MinInitialHp == 154 && inspector.MaxInitialHp == 162 && inspector.CheckBlockAmount == 11
+                    && inspector.ConductorFiningBlock == 12 && inspector.ConductorFiningStrength == 2,
+                    "A9+ Inspector HP, Block & Str scaling");
+                Assert(seller.MinInitialHp == 84 && seller.MaxInitialHp == 92 && seller.PeacefulBlockAmount == 8
+                    && seller.SurchargeStrengthAmount == 2 && seller.SurchargeAllyBlock == 11
+                    && seller.PrintAttackDamage == 9 && seller.AlarmBellBlock == 10 && seller.AlarmBellVulnerable == 1,
                     "A9+ Seller HP/Block/Str/Dmg/Vuln scaling");
 
                 await ExecuteTicketDuoTurnAsync(state, inspector, seller);
@@ -415,7 +424,7 @@ public partial class CaveGodProbeNode
 
         File.WriteAllText(Path.Combine(output, "checks.json"),
             JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
-        GD.Print($"ThingsTicketInspector actions regression: PASS ({checks.Count} duo checks, peaceful=150Gx1+dualEscape, sellerFallback, T1/T2/oneShot duo provoke, -30G/unplayed, A9+4P OK)");
+        GD.Print($"ThingsTicketInspector actions regression: PASS ({checks.Count} duo checks, peaceful=150Gx1+dualEscape, sellerFallback, T1/T2/oneShot duo provoke, -20G/unplayed, A9+4P OK)");
     }
 
     private async Task RenderTicketInspectorPreview()
@@ -628,7 +637,7 @@ public partial class CaveGodProbeNode
                 await Task.CompletedTask;
             });
 
-            // 4. First Hostile Turn: Inspector FARE_EVASION (3x Real Scrap Tickets + Crescent Slash) + Seller STAMP_SURCHARGE (Red Alarm Bell Buff!)
+            // 4. First Hostile Turn: Inspector FARE_EVASION (2x Real Scrap Tickets + Crescent Slash) + Seller STAMP_SURCHARGE (Red Alarm Bell Buff!)
             PlayClip(inspState, inspSkel, "cast", loop: false, chainLoop: "hostile_idle_loop");
             PlayClip(sellState, sellSkel, "power_up", loop: false, chainLoop: "hostile_idle_loop");
             bool savedCast = false;

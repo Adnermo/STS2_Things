@@ -32,7 +32,7 @@ namespace STS2_Things.Monsters;
 /// 残破拱柱 (Crumbling Marble Pillar) — Frontline classical marble column guarding <see cref="ThingsCorridorMason"/>.
 /// - While standing upright: protects Corridor Mason with 50% Attack damage reduction via <see cref="ThingsCrumblingPillarPower"/>.
 /// - When defeated by the player: cracks along its bronze-clamped fault line into a teetering state (<c>teeter_loop</c>),
-///   drops cover immediately, becomes untargetable at 0 HP, and telegraphs a massive 30-damage topple
+///   drops cover immediately, becomes untargetable at 0 HP, and telegraphs a massive 22-damage (A9+: 26) topple
 ///   (<c>COLLAPSE_CRUSH_MOVE</c>) crashing leftward onto the player on the next enemy turn!
 /// - After crashing down, clears itself cleanly from combat so the Mason can hoist a replacement column.
 /// </summary>
@@ -44,7 +44,7 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
     public const string FractureTrigger = "Fracture";
     public const string CollapseTrigger = "Collapse";
 
-    public const int BaseCollapseDamage = 30;
+    public const int BaseCollapseDamage = 22;
     public const float FractureDuration = 0.78f;
     public const float CollapseContact = 0.58f;
     public const float CollapseDuration = 1.35f;
@@ -70,12 +70,12 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
         !_hasCollapsed && !_allMasonsDefeated && (HasLivingMason() || !_hadMasonPartner);
 
     public override int MinInitialHp => _customInitialHp ?? AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 68, 62);
+        AscensionLevel.ToughEnemies, 60, 54);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int CollapseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 34, BaseCollapseDamage);
+        AscensionLevel.DeadlyEnemies, 26, BaseCollapseDamage);
 
     public override float HpBarSizeReduction => 42f;
 
@@ -204,14 +204,28 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
         _isTeetering = true;
 
         // Strip temporary buffs/debuffs (Strength/Weak/Vulnerable/Block) while retaining Minion + Precarious Pillar
-        // so the telegraphed collapse damage reads clean and exact (30 at A0 / 34 at A9+)!
+        // so the telegraphed collapse damage reads clean and exact (22 at A0 / 26 at A9+)!
         if (Creature.Block > 0)
-            await Sts2VersionSeam.LoseBlock(new ThrowingPlayerChoiceContext(), Creature, Creature.Block, Creature);
+        {
+            if (Creature.IsAlive)
+                await Sts2VersionSeam.LoseBlock(new ThrowingPlayerChoiceContext(), Creature, Creature.Block, Creature);
+            if (Creature.Block > 0)
+                Creature.LoseBlockInternal(Creature.Block);
+        }
 
         // Leave ImpaledPower for its own AfterDeath listener (live Fool applier) or RemoveAllPowersAfterDeath
         // (dead Fool applier) so PowerRemoved never fires twice. When the applier is already dead in multiplayer,
         // release the arrow slot silently here so the arrow VFX does not remain stranded on the fractured pillar.
         Sts2VersionSeam.ReleaseDeadApplierImpaledArrows(Creature);
+
+        foreach (TemporaryStrengthPower temporary in Creature.Powers
+                     .OfType<TemporaryStrengthPower>()
+                     .ToList())
+        {
+            temporary.SetAmount(0, silent: true);
+            if (Creature.Powers.Contains(temporary))
+                await PowerCmd.Remove(temporary);
+        }
 
         var toRemove = Creature.Powers
             .Where(p => p != pillarPower
@@ -219,7 +233,13 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
                 && !Sts2VersionSeam.IsImpaledPower(p))
             .ToList();
         foreach (PowerModel power in toRemove)
+        {
+            if (!Creature.Powers.Contains(power))
+                continue;
+            if (power is DoomPower)
+                power.SetAmount(0, silent: true);
             await PowerCmd.Remove(power);
+        }
 
         if (_collapseState != null)
         {
@@ -259,7 +279,7 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
 
     private Task StandGuardMove(IReadOnlyList<Creature> _)
     {
-        // Silent monumental guard while upright — keeps Mason turns crisp and makes the sudden red "30" intent pop!
+        // Silent monumental guard while upright — keeps Mason turns crisp and makes the sudden red "22" intent pop!
         return Task.CompletedTask;
     }
 
@@ -306,7 +326,7 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
         await CreatureCmd.TriggerAnim(Creature, CollapseTrigger, 0f);
         await WaitForCombatBeatAsync(CollapseContact);
 
-        // 2. Impact frame: marble rubble & dust plume VFX + thunderous crash SFX + camera shake + 30 blockable damage!
+        // 2. Impact frame: marble rubble & dust plume VFX + thunderous crash SFX + camera shake + 22 blockable damage!
         //    CRITICAL: Passing dealer: null avoids CreatureCmd.Damage's `dealer.IsDead` early return (Pillar is 0 HP),
         //    while applying the snapshotted combat stat multiplier keeps actual fall damage identical to SingleAttackIntent
         //    and ValueProp.Move still runs target-side Hook.ModifyDamage (Block, Vulnerable, Intangible, Buffer).
@@ -350,6 +370,7 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
 
     private bool HasLivingMason()
     {
-        return CombatState?.Enemies.Any(e => e.IsAlive && e != Creature && e.Monster is ThingsCorridorMason) == true;
+        var self = TryGetCreature();
+        return self?.CombatState?.Enemies.Any(e => e.IsAlive && e != self && e.Monster is ThingsCorridorMason) == true;
     }
 }

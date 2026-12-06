@@ -1,6 +1,6 @@
 # 想象之兽（`ThingsImaginationBeast`）纯字符形态 · 精修重制成品、设计与衍生物全量交付
 
-> 交付日期：2026-12-03（精修重制终版） | 目标版本：`v114.0`（同步通过 `v111.1` 双版本编译验证） | 规范归档：[`docs/deliverables/`](.) | 媒体目录：[`docs/previews/`](../previews/)
+> 交付日期：2026-12-03（精修重制终版） | 目标版本：`v114.0`（同步通过 `v111.1` 双版本编译验证） | **后续独立满画幅世界升级（2026-12-04）**：[`imagination-beast-worlds-20261204.md`](imagination-beast-worlds-20261204.md) | 规范归档：[`docs/deliverables/`](.) | 媒体目录：[`docs/previews/`](../previews/)
 
 ---
 

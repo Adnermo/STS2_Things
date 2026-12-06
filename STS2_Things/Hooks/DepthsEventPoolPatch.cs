@@ -43,7 +43,7 @@ internal static class DepthsEventPool
         model.GetType().Assembly == typeof(ActModel).Assembly;
 
     private static bool IsMultiplayerOnlyEvent(EventModel model) =>
-        model is ThingsBronzeCauldron or ThingsSpikedDoor;
+        model is ThingsBronzeCauldron or ThingsSpikedDoor or ThingsSilentBanquet or ThingsVolunteersBurden;
 
     private static bool IsUsableEvent(EventModel model, RunState runState) =>
         model.IsAllowed(runState) && !runState.VisitedEventIds.Contains(model.Id);
@@ -140,7 +140,7 @@ internal static class DepthsEventPool
             {
                 seedPool.Sort((a, b) => string.CompareOrdinal(a.Id.Entry, b.Id.Entry));
                 RemoveLockedEpochEvents(seedPool, runState.UnlockState);
-                seedPool.UnstableShuffle(new Rng(runState.Rng.Seed, fallbackRngStream));
+                EventSelectionPolicy.WeightedShuffleEvents(seedPool, new Rng(runState.Rng.Seed, fallbackRngStream));
             }
             events.AddRange(seedPool);
             rooms.eventsVisited = 0;

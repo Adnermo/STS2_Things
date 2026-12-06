@@ -1,9 +1,11 @@
-# 第三幕「征程」Boss《杰作 #A0002 日 · #A0003 月》与第三阶段《未竟之作 #A???? 曀》全量精修与 S/A 演出增强交付
+# 第三幕「征程」Boss《杰作 #A0002 日 · #A0003 月》与第三阶段《未竟之作 #A???? 明》全量交付
 
-> **交付日期**：2026-12-04  
+> **最近更新**：2026-12-06（① `月霜` / `日灼` 改为**不限牌种随机补足至 `max(0, 当前手牌数 - 2)` 张**，含 `月霜` 可打牌防死锁；② 全局取消 `冻结` / `着火` 回合末强制 `保留`，改为**附着与逐牌独立计数跨回合、跨弃/抽牌堆保留（仅在手牌时倒数）**，卡面显示 `着火（{Amount}）`；③ 三阶段血量 `200 / 300 / 400` A0、`212 / 313 / 414` A8+、`+15/+20/+25` Dread；④ 同步全仓库 10 处控制器、8 份双语本地化与 5 套回归探针全绿）  
 > **适用目标**：`STS2_Things`（尖塔：琐事）第三幕「征程」Boss 遭遇战 `ThingsSunAndMoonBossEncounter`（`v114.0` + `v111.1` 双版本零警告同步支持）  
 > **核心范围**：
-> 1. **全量更名对齐序列编号体系**：**`杰作 #A0002 日`**（`Masterpiece #A0002: Sun`）、**`杰作 #A0003 月`**（`Masterpiece #A0003: Moon`）、**`未竟之作 #A???? 曀`**（`Unfinished #A????: Eclipse`，`U+66C0`）；
+> 1. **全量更名对齐序列编号体系**：**`杰作 #A0002 日`**（`Masterpiece #A0002: Sun`）、**`杰作 #A0003 月`**（`Masterpiece #A0003: Moon`）、**`未竟之作 #A???? 明`**（`Unfinished #A????: Solunar`，呼应「日 + 月 = 明」）；
+> 2. **5 拍死亡收场动画「日月解离 · 归序黎明」（`4.2s` 主演出 + 澄明黎明尾韵）**：骤停颤裂 → 生光钻石环与白金闪光 + 黑月向左/炽日向右真实几何分离并重现 3D 银蓝环形山满月（中轴螺旋金银光学丝带 + 4 向衍射星芒 + 28 枚升腾双色星尘）→ 左银右金双星共悬与**左银蓝/右暖金双色海面波光倒影** → 温柔双双沉海 → 晴朗拂晓海天与列车恢复巡航（`0.95×`）；
+> 3. **移除阶段 3 登场浮空弹窗，改为原生血条常驻 6.50s 名字循环（`NEclipseNameplateController`）**：严格限定 `ThingsEclipseCelestial`，复用 `NCreatureStateDisplay` 常驻顶部布局（不遮挡血条与能力图标），循环呈现 `未竟之作 #A???? 明`（`2.20s`）→ 零豆腐块乱码（`0.55s`）→ 物理滑裂为左暖金 `杰作 #A0002 日` · 右冷银 `杰作 #A0003 月`（`1.80s`，呼应汉字「明」）→ 滑拢乱码融合回 `明`（`0.75s`）→ 暖白余韵（`1.20s`）；死亡解离时自动切换为**冷银 `月` 向左、暖金 `日` 向右**随双星飘散淡出；保留阶段 1 月与阶段 2 日的一次性登场展牌；
 > 2. **原版极简文风对齐**：全部能力、负面附着（`燃蚀` / `Smoldering`、`着火` / `Aflame`、`冻结` / `Frozen`）、招式名、遭遇战、战败文本与新增馆藏铭牌键（`bannerCode` / `bannerTitle`）全面对齐《杀戮尖塔 2》`v0.114.0` 原版文风；
 > 3. **去卡通海浪与日食 4 处出戏环彻底清理**：删除 `tidal_wave_breaker.png`，改为纯光学涌浪、地平线海雾水汽与柔和甲板焦散；移除 `dr_halo`/`dr_shock`、`sflare_ring`/`hit_ring`、360° 统一粉红塑胶圈与天空 `ecl_ring` 阶跃峰；修复 `日冕燃蚀` 地板淡紫块斑与 `日冕蚀潮` 灰雾圆团；
 > 4. **真实纸张燃蚀穿孔手牌特效（`燃蚀` / `Smoldering`）**：`1.5×` 超采样透明 `SubViewportContainer`（`570×750`）包裹 `NCard.Body`（零嵌套 `CanvasGroup` 冲突），在任意卡面位置烧出真实透明穿孔（`alpha = 0` 直透实机战场），回合末自原孔洞渐进燃尽化灰；
@@ -21,7 +23,54 @@
 
 ## 一、成品展示（实机 Godot 4.5.1 `gl_compatibility` 1080p 渲染）
 
-### 1.1 本轮新增 S / A 级演出增强专场验收
+### 1.0a 最新精修：海面水体接缝根治、光学质感打磨与性能升级（2026-12-05）
+
+- **根因排查与修复**：
+  1. **长局梯形/水平块状切缝（`mobile` / `gl_compatibility` FP16 精度退化）**：原 `travel_offset` / `time_sec` 无界累积传入未标注 `highp` 的 `value_noise` 与 `hash21(p * vec2(127.1, 311.7))`，在 5–15 分钟三阶段战斗后 FP16 ULP 超过有限差分步长 `eps = 0.075` 且 `i * 311.7` 逼近/溢出 `65504`。现全面采用 `highp` 坐标/相位、`mod(..., 256.0)` / `mod(..., TAU_VAL)` 周期包裹与 Dave Hoskins 小常数周期哈希（最大中间值 `< 22,000`，即使 10 小时长局 `t = 36,000s` 亦零溢出、零漂移）。
+  2. **单遍解析梯度 C2 五次 Hermite 旋转噪声（提质 + 降载 `-66.7%`）**：以单遍 `ocean_height_and_grad` 替代 3 次有限差分 `ocean_height` 采样，升级为二阶导数连续的五次 Hermite（`6t⁵-15t⁴+10t³`），3 层各向异性波纹（宽长比约 `1:2.3`）分别离轴旋转 `+19° / -27° / +37°`（第 1 层零额外采样域扭曲第 2 层并带精确雅可比梯度），彻底消除轴对齐水平/放射状网格折痕与椭圆波块；每像素海面噪声哈希由 **`36 → 12`（`-66.7%`）**、三角函数约降 **`58%`**，并以 `sqrt` / 平方乘替代 Fresnel、`sea_t` 与闪烁 `pow()`，泡沫与海雾由 `fbm3` 精简为旋转 `fbm2`。
+  3. **日食底缘细缝消除**：同步 `sun_and_moon_celestial_orb.gdshader` `wave_line` 与 `sun_and_moon_sea_backdrop.gdshader` `split_y` 为完全一致的双谐波公式（`24.0` + `13.5`），并在日食正下方叠加柔暗暮影海雾与左右日冕根部珍珠金水际吻光。
+  4. **全量裁切边界羽化与质感升级**：对 6 处 `sea_t` 条件分支（月/日水下预亮、预警冷蓝暗涌原 `0.72` 16.5% 跳变、日食微光原 `0.52` 硬切、月/日水际项圈）统一在剔除阈值前 `smoothstep` 衰减至 `0`；`ocean_glint_layer` 增加斜切与真实波高 `y` 扭曲消除水平星点条纹；日食海面抬升深蓝靛波谷并加入暮紫玫瑰中调过渡与高架石栏柔和接触阴影。
+  5. **潮汐甲板焦散同步加固**：`sun_and_moon_tidal_wave.gdshader` 同步升级 `highp` 周期五次 C2 噪声。
+
+- **修改前后 5 场景近景对比（含实机截图 vs 10 小时 Vulkan Forward Mobile 压测）**：
+
+![水体修改前后对比图](../previews/sun_and_moon_phase3/water_before_after_comparison.png)
+
+- **全食海面动态波光近景循环 GIF**（78 帧 @ 14fps，4.72 MB）：
+
+![全食海面动态波光循环动画](../previews/sun_and_moon_phase3/water_eclipse_motion.gif)
+
+- **双渲染后端（`Vulkan 1.4.341 Forward Mobile` / `OpenGL 3.3.0 Compatibility`）长局 10h 精度压测合图**：
+
+![海面长局精度压测合图](../previews/sun_and_moon_phase3/water_longrun_precision_sheet.png)
+
+### 1.0 5 拍死亡收场「日月解离 · 归序黎明」与原生血条名牌 6.50s 循环
+
+#### 实机循环动画（均经 FFmpeg 解码抽帧条带目视复核）
+
+- **5 拍死亡收场动画「日月解离 · 归序黎明」**（76 帧 @ 16fps，4.75s，11.22 MB）：
+
+![5拍死亡收场动画：日月解离·归序黎明](../previews/sun_and_moon_phase3/eclipse_death_finale.gif)
+
+- **原生血条常驻名牌 6.50s 无缝循环**（`明 → 乱码 → 日 · 月 → 融合 → 明`｜78 帧 @ 12fps，6.50s，6.68 MB）：
+
+![原生血条名牌6.50s循环动画](../previews/sun_and_moon_phase3/eclipse_nameplate_cycle.gif)
+
+- **1:1 近景 2×2 名牌循环细节合图**（`HoldMing` / `GlitchOut` / `SplitHold` / `GlitchMerge`）：
+
+![原生血条名牌2x2近景合图](../previews/sun_and_moon_phase3/eclipse_nameplate_cycle_sheet.png)
+
+#### 5 拍死亡收场 1080p 定格逐拍验收
+
+| 节拍 | 实机定格 | 光学、VFX 与名牌验收 |
+| --- | --- | --- |
+| **拍 1 · 失衡骤停（`0.00–0.55s`）** | ![死亡拍1骤停颤裂](../previews/sun_and_moon_phase3/eclipse_death_01_shudder.png) | 列车急刹 `0.04×`、BGM 轻压、推镜 `1.046×`；黑月高频随机方向颤动漏出贝利珠裂光，血条名牌同步高频乱码抖动 |
+| **拍 2 · 日月撕裂（`0.55–1.65s`）** | ![死亡拍2日月撕裂](../previews/sun_and_moon_phase3/eclipse_death_02_unbinding.png) | 白金裂解曝光闪光后黑月向左、炽日向右真实几何分离；3 道金银交织螺旋光学丝带 + 中轴 4 向衍射星芒（显式双三角形 0 报错）；名牌同步切换**冷银 `杰作 #A0003 月` 随左月、暖金 `杰作 #A0002 日` 随右日**飘散淡出 |
+| **拍 3 · 双星共悬（`1.65–2.30s`）** | ![死亡拍3双星共悬](../previews/sun_and_moon_phase3/eclipse_death_03_twin_stars.png) | 3D 银蓝环形山满月（左）与炽金太阳（右）短暂对称相望；`sun_and_moon_sea_backdrop.gdshader` 呈现**左银蓝 / 右暖金双色天空光晕与双色海面波光倒影**，28 枚金银星尘缓缓升腾 |
+| **拍 4 · 温柔归海（`2.30–3.82s`）** | ![死亡拍4温柔归海](../previews/sun_and_moon_phase3/eclipse_death_04_sinking.png) | 银月与金日同步缓缓沉入海平线，左月冰青水际弯月面与右日熔金水下余晖自然衔接，零黑烟与廉价圆环 |
+| **拍 5 · 澄明黎明（`3.82s+` 持续至领奖）** | ![死亡拍5澄明黎明](../previews/sun_and_moon_phase3/eclipse_death_05_dawn_aftermath.png) | 晴朗金蓝晨空与扇形黎明丁达尔光束，壁灯温和熄暗，镜头退回 `1.00×`、英雄恢复自然白光，列车恢复 `0.95×` 巡航 |
+
+### 1.1 S / A 级演出增强验收
 
 | 演出模块 | 实机定格 | 构图、字形与锚点验收 |
 | --- | --- | --- |
@@ -44,6 +93,7 @@
 | **节拍 2a：合朔偏食（`EclipseConverging` 62%）** | ![日食偏食合朔](../previews/sun_and_moon_phase3/eclipse_02_partial_merge.png) | 列车渐降至近乎时停 **`0.08×`**，镜头缓推（`1.044×`）；外月晕柔和淡出（`overlap ∈ [0.45, 0.90]`），**3D 银蓝环形山月面保持清晰可辨**地自海面**前方**升起遮挡下沉日轮，仅上缘迎日侧渐起柔和背光暮影与暖金日缘微光 |
 | **节拍 2b：贝利珠与钻石环（91% 重合）** | ![日食钻石环瞬间](../previews/sun_and_moon_phase3/eclipse_03_diamond_ring.png) | 穿过 `0.90` 自动触发柔和平滑白金曝光闪光（非频闪反色）与 2 点钟锋利衍射星芒，午间暮空浮现针尖群星 |
 | **阶段 3 常态：全食四人群像（`Eclipse`）** | ![全食常态 4P](../previews/sun_and_moon_phase3/eclipse_04_totality_4p.png) | **零出戏环 + 深度接地**：纯黑月面直切丝绸珍珠白内日冕与珍珠金日冕粒子；4 名角色染上深靛银全食环境光 `(0.76, 0.75, 0.87)` 真正融入暗化车厢，不再像白昼贴纸；左侧重燃黄铜壁灯 |
+| **受击偏离回正（`PlayEclipseHurt`）** | ![受击月球偏离回正](../previews/sun_and_moon_phase3/eclipse_hurt_recoil.png) | **纯黑月盘零紫色受击圈 + 真实露日新月**：受击时仅月球沿随机 360° 等距方向受冲偏离并经阻尼弹簧顺滑回正；日轮保持锚定，在偏离对侧瞬间露出炽白金日冕新月与定向贝利珠衍射星芒 |
 
 ### 1.4 《未竟之作 #A???? 曀》招牌招式与分层验收
 
@@ -71,7 +121,7 @@
 
 ![S/A 演出增强专场循环动画](../previews/sun_and_moon_phase3/eclipse_cinematic_fx.gif)
 
-### 2.2 日落微降 → 银月合朔（推镜/暗角/闪光/铭牌/延迟转黑）→ 《曀》全招式连播（135 帧 @ 15fps，9.0s，14.10 MB）
+### 2.2 日落微降 → 银月合朔（推镜/暗角/闪光/延迟转黑）→ 《明》全招式连播（135 帧 @ 15fps，9.0s，20.76 MB）
 
 ![日食融合与全招式实机循环动画](../previews/sun_and_moon_phase3/eclipse_convergence_and_moves.gif)
 
@@ -91,6 +141,7 @@
 | **S-#4** | 燃蚀紧迫度动态联动 | `Visuals/NMeltingCardOverlay.cs`<br>`Powers/ThingsSyzygyCoronaPower.cs` | `_Process` 与 `RefreshUrgency` 联动本地玩家能量（`Energy <= 0` → `0.85`、当前牌费不足 → `0.72`）及 `NCombatRoom.Instance.Ui.EndTurnButton` 矩形悬停（`1.00`），驱动烧孔半径微扩（`0.062..0.118`）、呼吸/闪烁频率提速与余烬升温（上限 `1.38`） |
 | **A-#5** | 馆藏编号铭牌 & 血条残影 | **新** `Visuals/NSunAndMoonArchiveBanner.cs`<br>`Visuals/NSunAndMoonProxyVisuals.cs`<br>`localization/{zhs,eng}/monsters.json` | 顶部 `ZIndex = 18` 非阻塞展牌（月/日 `1.85s`，日食融合 `2.55s` 含 `#A0002 + #A0003` 滑入、柔化色差双影、纯 ASCII 坍缩、香槟金浮烬）；`NSunAndMoonProxyVisuals` 仅对 `ThingsEclipseCelestial` 开启 `_Process`，每 `4.6s` 在 `%NameplateLabel` 闪现 `0.13s` 的 `0002` / `0003` 残影并在 `_ExitTree` 复原 |
 | **A-#6** | 天体 ↔ 英雄/手牌空间 VFX | **新** `Visuals/NSunAndMoonCelestialVfx.cs`<br>`Monsters/Things{Moon,Sun,Eclipse}Celestial.cs`<br>`Powers/Things{SyzygyCorona,LunarFrost}Power.cs` | 纯 `_Draw()` 共享 `BlendModeEnum.Add` 材质 + 预分配数组零 GC：7 套光学光束（胸口 `-88px` 命中，`DiamondRingSlash` 源自 `GetDiamondRingGlobalPosition()`）、火星弧线追踪 `GetBurnHoleGlobalPosition(card)`、3 缕灰烬回流触发 `PulseCoronaAbsorb()`、寒月冰蓝霜风丝带 |
+| **受击击退** | 月球受击随机偏离回正 | `Visuals/NSunAndMoonBossBackground.cs`<br>`Monsters/Things{Moon,Eclipse}Celestial.cs` | 阶段 1 `PlayMoonHurt` 与阶段 3 `PlayEclipseHurt` 受扣血触发（伤害开方缩放 `0.80..1.35`）；本地视觉 SplitMix32（绝不触碰 `RunState.Rng` 与 `Random.Shared`）360° 等距方向冲量（连击自动偏转 `75°..285°`）+ 子步阻尼弹簧（`k = 78`, `c = 14.5`, 静止归零零空闲上传）；日食期仅移月球不移日轮、关闭黑月紫色受击波纹仅点亮露出日冕新月 |
 | **色板同步** | 日冕粒子去紫 | `scenes/backgrounds/.../things_sun_and_moon_boss_encounter_background.tscn` | `EclipseCoronaFade` 与 `EclipseCoronaParticles` 统一为珍珠象牙白 → 香槟金 → 余烬琥珀 → 炭灰（保持 0 条静态 `z_index`） |
 
 ---
@@ -112,16 +163,19 @@
 
 | 阶段 | 名称 / 类 | `A0` 血量 | `A8+` 血量 | Dread 额外血量 | 阶段切换节拍 |
 | --- | --- | ---: | ---: | ---: | --- |
-| **Phase 1** | `杰作 #A0003 月`（`ThingsMoonCelestial`） | `280` | `305` | `+20` | 4 拍完整休整（`残月西沉` → `拂晓` 升日） |
-| **Phase 2** | `杰作 #A0002 日`（`ThingsSunCelestial`） | `300` | `325` | `+25` | **2 拍紧迫融合**：`炽日余晖`（`?` 预警）→ `合朔`（`3.6s` 日降月升 + BGM 轻压 + 白金闪光 + 展牌坍缩） |
-| **Phase 3** | `未竟之作 #A???? 曀`（`ThingsEclipseCelestial`） | `320` | `350` | `+30` | 击败即彻底结束战斗，释放 `ThingsCelestialCyclePower` 终局锁 |
-| **总计** | 3 阶段 Boss | **`900`** | **`980`** | **`+75`**（合计 `1055`） | 原生多人倍率与配置缩放 |
+| **Phase 1** | `杰作 #A0003 月`（`ThingsMoonCelestial`） | `200` | `212` | `+15`（`227`） | 4 拍完整休整（`残月西沉` → `拂晓` 升日）；实验体 `111/212/313` 尾数风格上移一档 |
+| **Phase 2** | `杰作 #A0002 日`（`ThingsSunCelestial`） | `300` | `313` | `+20`（`333`） | **2 拍紧迫融合**：`炽日余晖`（`?` 预警）→ `合朔`（`3.6s` 日降月升 + BGM 轻压 + 白金闪光） |
+| **Phase 3** | `未竟之作 #A???? 明`（`ThingsEclipseCelestial`） | `400` | `414` | `+25`（`439`） | 击败触发 5 拍「日月解离 · 归序黎明」收场动画，释放 `ThingsCelestialCyclePower` 终局锁 |
+| **总计** | 3 阶段 Boss | **`900`** | **`939`** | **`+60`**（合计 **`999`**） | 原生多人倍率与配置缩放 |
 
+- **专属状态牌（`1` 费、消耗、`TokenCardPool`）**：
+  - **【潮汐浸没 / Tidal Drench】**：打出时随机使 `1` 张手牌陷入**冻结（`2`）**（不计自身，与待机【寒月冰封】安全共存）；回合末留在手牌获得 `1` 层**脆弱**并消耗。
+  - **【日晒灼雾 / Sunstroke】**：打出时随机使 `1` 张手牌陷入**着火**（`3` 牌倒计时后消耗，不计自身且末跳不秒烧新牌）；回合末留在手牌受到 `5` 点伤害并消耗。
 - **固有被动【合朔蚀冠 / Syzygy Corona】**（初始 `1` 层、上限 `3` 层，每层令【钻石环蚀】每段 `+5`）：每回合抽牌后预警 `1` 张手牌（`日冕燃蚀` 强化后 `A0: 2` / `A4+: 3`），打出或离手立即熄灭清除；回合末未打出经原生 `Hook.BeforeFlush` 燃尽消耗，每张叠加 `+1` 层【合朔蚀冠】与 `+8`（`A8+: +10`）无加成格挡。
 - **确定性 4 回合循环**（T1 后在 T2→T3→T4 循环）：
   - **T1【蚀暗初临】**：`18`（`A4+: 21`，Dread `+2`）+ `1` 虚弱 + `1` 易伤 + `1` 潮汐浸没 + `1` 日晒灼雾 + 蚀冠 `+1`。
   - **T2【日冕燃蚀】**：`26`（`A8+: 30`，Dread `+4`）格挡 + `1`（`A4+: 2`）力量 + 次回合额外【燃蚀】`1`（`A4+: 2`）张。
-  - **T3【日冕蚀潮】**：`3 × 6`（`A4+: 3 × 7`，Dread `+1` 段）+ `1` 潮汐浸没 + `1` 日晒灼雾 + 蚀冠 `+1`。
+  - **T3【日冕蚀潮】**：固定 15 段，基础 `2 × 15`（紧随 T2 `+1`/`+2` 力量后首次实打 **`3 × 15 = 45`** `A0` / **`4 × 15 = 60`** `A4+`；打击节奏 `0.095s`/段、每 `4` 段播一次音效）+ `1` 潮汐浸没 + `1` 日晒灼雾 + 蚀冠 `+1`。（注：Phase 1 月【潮汐涌动】同步为固定 **`2 × 10 = 20`**，吃寒月固定 `+1` 力量后 T6 为全难度 `3 × 10 = 30`。）
   - **T4【钻石环蚀】**：`(12 + 5 × 层数) × 2`（`A4+: (13 + 5 × 层数) × 2`，Dread `+1`/段）+ 重置蚀冠回 `1` 层。
 
 ### 4.3 全链路 GPU / CPU / 带宽性能优化保留项
@@ -145,9 +199,10 @@
 | 验证项 | 目标版本 | 结果 | 关键摘要 |
 | --- | --- | --- | --- |
 | **源码审计 + FMOD 审计** | 公共 | **PASS** | `verify_project.py` + `verify_fmod.py` 0 错误（含背景 `.tscn` 0 静态 `z_index` 检查） |
-| **主程序集 + BaseLib 桥编译** | `v114.0` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `6,048,256` bytes，SHA256 `FE2D278DCD4DF08FD06B57C74F1664734DD304BBB5007A7A182C4B72EED00B32`） |
-| **PCK 资产包** | `v114.0` | **PASS** | `STS2_Things.pck` `792,334,848` bytes，SHA256 `B33B623E46CCAEB03EEA1B028DCEC16FFA686CE63BE7807F8B396CB949370E43`（含最新 `sun_and_moon_celestial_orb.gdshader` 延迟月面转黑曲线、`.tscn` 粒子色板与中英展牌键） |
-| **SavedProperty 缓存 + Harmony 探针** | `v114.0` | **PASS** | `47` 类型契约通过，`Harmony target probe: PASS (2.0.13.0)`（**0 新增 Harmony 补丁**） |
-| **主程序集 + BaseLib 桥 + Harmony 探针** | `v111.1` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `6,001,152` bytes，SHA256 `451E237C68BA00AC03C9ADED1CAC1B1C32F547CB43D22613CE5B61067B41F814`；共享 `STS2_Things.pck` `792,334,848` bytes，SHA256 `B33B623E46CCAEB03EEA1B028DCEC16FFA686CE63BE7807F8B396CB949370E43`），`47` 类型缓存与 `Harmony target probe: PASS (2.0.13.0)` |
-| **三阶段战斗行动与本地化回归探针** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1` 全绿（月→拂晓→日→2 拍合朔→曀、燃蚀预警/抢救/消耗充能、Dread 领主、`TokenCardPool`、4P A9 及中英文 6 项 `bannerCode`/`bannerTitle` 含 `U+66C0`「曀」） |
-| **实机渲染 + 动力学/震动/染色/锚点断言 + 图鉴路由** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1 -RenderPreview` **0 Godot `stderr` 错误**；验证 `DynamicSpeedScale` 减速、角色/车厢冲击震动与轨缝颠簸 `< 0.05px` 刚性同步及零漂移复位、`CurrentAllyAmbientTint` 仅作用于 `Visuals.Modulate`、`CinematicZoom/Vignette` 回读与 2 点钟钻光/日食边缘锚点；产出 **15 张 1080p 静帧**、**312 帧实机动画**（3 条 FFmpeg 循环 GIF 均经解码抽帧条带目视复核）及图鉴渲染 |
+| **主程序集 + BaseLib 桥编译** | `v114.0` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `6,790,144` bytes，SHA256 `9806DAF497A5D635F39FDFC5A38F5E7BABFF505B72D1144D021C59B0BE8E9155`） |
+| **PCK 资产包** | `v114.0` | **PASS** | `STS2_Things.pck` `810,570,664` bytes，SHA256 `C310653ED3A86791652D3CEDA9421D9ADABC0123DEB88220E3CC3CDDD502F364`（全量重导，已打包全部 8 份双语更新后的 `afflictions/powers/relics/cards.json` 与新版海面/天体/潮汐着色器） |
+| **SavedProperty 缓存 + Harmony 探针** | `v114.0` | **PASS** | `47` 类型契约通过，`Harmony target probe: PASS (3.0.0.0)` |
+| **主程序集 + BaseLib 桥 + Harmony 探针** | `v111.1` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `6,742,528` bytes，SHA256 `1F13D796909BAD6EFB8A2661A7A14B52C74B8A9FFEED0369AB253545A51BB4FA`；复用同 SHA256 `STS2_Things.pck`），`47` 类型缓存与 `Harmony target probe: PASS (3.0.0.0)` |
+| **双后端着色器长局压测** | Godot 4.5.1 | **PASS** | `Vulkan 1.4.341 Forward Mobile` 与 `OpenGL 3.3.0 Compatibility` 均 **0 错误**；`t = 6.2s` vs `t = 36,000.2s`（10 小时，`travel = 10,080.7`）中位行/列梯度完全一致（`9.50/0.57` vs `9.43/0.55`） |
+| **全量关联回归探针（5/5）** | `v114.0` | **PASS** | `test-sun-and-moon.ps1`（`hand.Count - 2` 补足、防死锁、跨弃/抽牌堆保留、逐牌倒数、`QueueScorch` 不重置）、`test-arsonist.ps1`、`test-sun-moon-totems.ps1`、`test-twin-astrolabe.ps1`、`test-journey-events.ps1`（`4188` 条断言）全部 **PASS** |
+| **实机渲染 + 全相位水体与动效复核** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1 -RenderPreview` **0 Godot `stderr` 错误（日志文件 0 字节）**；已目视复核全食、月潮涌、预警、日冕漩涡、双星解离、归序黎明与图鉴 1080p 静帧，更新 `water_before_after_comparison.png`、`water_longrun_precision_sheet.png` 及 4 条循环 GIF（含新增 `water_eclipse_motion.gif`，均经解码抽帧条带复核） |

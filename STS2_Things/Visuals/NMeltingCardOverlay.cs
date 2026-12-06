@@ -1,14 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using Godot;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using STS2_Things.Afflictions;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -28,16 +32,21 @@ public partial class NMeltingCardOverlay : Control
     public const string OverlayScenePath = "res://scenes/cards/overlays/afflictions/things_melting.tscn";
     public const string EffectScenePath = "res://scenes/vfx/ui/card/melting/melting_card_effect.tscn";
     public const string BurnShaderPath = "res://shaders/cards/melting_paper_burn.gdshader";
+    public const string BurnLowPerfShaderPath = "res://shaders/cards/melting_paper_burn_lowperf.gdshader";
     public const string BurnMaterialPath = "res://materials/vfx/ui/card/melting/melting_paper_burn.tres";
 
     private const float ViewportVisualWidth = 380f;
     private const float ViewportVisualHeight = 500f;
-    // 1.5x supersampling (570x750) keeps card text & jagged ash edges razor crisp while cutting
-    // SubViewport offscreen fillrate and GPU->CPU burn-away snapshot readback by 44% vs 2x!
-    private const float SupersampleFactor = 1.5f;
-    private const int ViewportRenderWidth = 570;
-    private const int ViewportRenderHeight = 750;
+    // Standard 1.5x supersampling (570x750) keeps card text & jagged ash edges razor crisp;
+    // Low-Perf drops to 1.0x (380x500, -56% fillrate & VRAM) while preserving exact UV/hole alignment.
+    private const float StandardSupersampleFactor = 1.5f;
+    private const float LowPerfSupersampleFactor = 1.0f;
     private const float ViewportAspectRatio = ViewportVisualWidth / ViewportVisualHeight;
+    private const float LiveParticleLowPerfRatio = 0.38f;
+    private const int LiveParticleMinAmount = 4;
+
+    private static readonly ConditionalWeakTable<NCard, NMeltingCardOverlay> s_activeOverlays = new();
+    private static volatile int s_activeOverlayCount;
 
     private const string ViewportHostName = "MeltingBurnViewportHost";
     private const string ParticlesHostName = "MeltingBurnParticlesHost";
@@ -80,14 +89,24 @@ public partial class NMeltingCardOverlay : Control
     private Control? _animDriver;
     private AnimationPlayer? _animPlayer;
 
+    private readonly record struct SubtreeOwnerEntry(Node Node, Node Owner, bool UniqueNameInOwner);
+
     private NCard? _cardNode;
     private Control? _body;
     private Node? _originalBodyOwner;
+    private List<SubtreeOwnerEntry>? _bodySubtreeOwners;
     private Vector2 _originalBodyPosition;
 
     private SubViewportContainer? _viewportHost;
     private SubViewport? _subViewport;
+    private Control? _cardOriginPivot;
     private ShaderMaterial? _burnMat;
+    private NCard? _registeredCard;
+    private bool _subscribedPerfProfile;
+    private int _pendingViewportFrames;
+    private bool _viewportRenderedOnce;
+    private bool _viewportRenderQueued;
+    private ulong _viewportRenderQueuedFrame;
 
     private Control? _particlesHost;
     private Control? _particleEffect;
@@ -131,6 +150,15 @@ public partial class NMeltingCardOverlay : Control
     {
         if (_isReparenting)
             return;
+
+        if (_viewportHost != null && GodotObject.IsInstanceValid(_viewportHost))
+        {
+            if (_cardNode != null && GodotObject.IsInstanceValid(_cardNode))
+                RegisterActiveOverlay(_cardNode);
+            SubscribePerfProfile();
+            SyncPerfProfile();
+            MarkCardContentDirty(1);
+        }
     }
 
     public override void _Ready()
@@ -153,7 +181,36 @@ public partial class NMeltingCardOverlay : Control
         if (_isReparenting)
             return;
 
-        DetachBurnViewport();
+        UnsubscribePerfProfile();
+        UnregisterActiveOverlay();
+
+        SubViewportContainer? viewportHost = _viewportHost;
+        Control? particlesHost = _particlesHost;
+        if (viewportHost == null && particlesHost == null)
+            return;
+
+        NMeltingCardOverlay overlay = this;
+        NCard? cardNode = _cardNode;
+        Control? body = _body;
+        SubViewport? subViewport = _subViewport;
+        Node? originalOwner = _originalBodyOwner;
+        List<SubtreeOwnerEntry>? subtreeOwners = _bodySubtreeOwners;
+        Vector2 originalPos = _originalBodyPosition;
+
+        // Never mutate parent child lists synchronously inside NOTIFICATION_EXIT_TREE:
+        // transient Reparent() calls (such as NPlayerHand.StartCardPlay -> holder.Reparent(this))
+        // invoke _ExitTree while every ancestor still reports IsInsideTree()==true with data.blocked > 0.
+        // Use a standalone Callable so teardown still executes even if this overlay is freed before idle.
+        Callable.From(() => ResolveDeferredExit(
+            overlay,
+            cardNode,
+            body,
+            viewportHost,
+            subViewport,
+            particlesHost,
+            originalOwner,
+            subtreeOwners,
+            originalPos)).CallDeferred();
     }
 
     public override void _Process(double delta)
@@ -166,6 +223,21 @@ public partial class NMeltingCardOverlay : Control
         {
             DetachBurnViewport();
             return;
+        }
+
+        if (!_deterministicTime.HasValue && !_hasDeterministicBurnOverride && !IsVisibleInTree())
+            return;
+
+        if (_viewportRenderQueued && !_viewportRenderedOnce && Engine.GetProcessFrames() > _viewportRenderQueuedFrame)
+        {
+            _viewportRenderQueued = false;
+            _viewportRenderedOnce = true;
+        }
+
+        if (_pendingViewportFrames > 0 && _subViewport != null && GodotObject.IsInstanceValid(_subViewport))
+        {
+            QueueOneShotViewportRender();
+            _pendingViewportFrames--;
         }
 
         if (!_deterministicTime.HasValue)
@@ -181,11 +253,187 @@ public partial class NMeltingCardOverlay : Control
         ApplyAllVisualParameters();
     }
 
+    public void MarkCardContentDirty(int frames = 2)
+    {
+        if (frames <= 0)
+            return;
+
+        if (frames > _pendingViewportFrames)
+            _pendingViewportFrames = frames;
+
+        if ((_deterministicTime.HasValue || _hasDeterministicBurnOverride) &&
+            _subViewport != null &&
+            GodotObject.IsInstanceValid(_subViewport))
+        {
+            QueueOneShotViewportRender();
+        }
+    }
+
+    private void QueueOneShotViewportRender()
+    {
+        if (_subViewport == null || !GodotObject.IsInstanceValid(_subViewport))
+            return;
+
+        _subViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Once;
+        if (!_viewportRenderedOnce && !_viewportRenderQueued)
+        {
+            _viewportRenderQueued = true;
+            _viewportRenderQueuedFrame = Engine.GetProcessFrames();
+        }
+    }
+
+    private bool HasViewportRasterized()
+    {
+        if (_viewportRenderedOnce)
+            return true;
+
+        if (_viewportRenderQueued &&
+            _subViewport != null &&
+            GodotObject.IsInstanceValid(_subViewport) &&
+            _subViewport.IsInsideTree() &&
+            Engine.GetProcessFrames() > _viewportRenderQueuedFrame)
+        {
+            _viewportRenderQueued = false;
+            _viewportRenderedOnce = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void NotifyCardContentChanged(NCard? cardNode)
+    {
+        if (s_activeOverlayCount <= 0 || cardNode == null)
+            return;
+
+        if (s_activeOverlays.TryGetValue(cardNode, out NMeltingCardOverlay? overlay) &&
+            GodotObject.IsInstanceValid(overlay) &&
+            !overlay.IsQueuedForDeletion())
+        {
+            overlay.MarkCardContentDirty(2);
+        }
+    }
+
+    private void RegisterActiveOverlay(NCard cardNode)
+    {
+        if (_registeredCard != null)
+        {
+            if (ReferenceEquals(_registeredCard, cardNode))
+                return;
+            UnregisterActiveOverlay();
+        }
+
+        s_activeOverlays.AddOrUpdate(cardNode, this);
+        _registeredCard = cardNode;
+        s_activeOverlayCount = s_activeOverlayCount + 1;
+    }
+
+    private void UnregisterActiveOverlay()
+    {
+        NCard? registered = _registeredCard;
+        if (registered == null)
+            return;
+
+        _registeredCard = null;
+        if (s_activeOverlays.TryGetValue(registered, out NMeltingCardOverlay? current) && ReferenceEquals(current, this))
+            s_activeOverlays.Remove(registered);
+
+        int next = s_activeOverlayCount - 1;
+        s_activeOverlayCount = next > 0 ? next : 0;
+    }
+
+    private void SubscribePerfProfile()
+    {
+        if (_subscribedPerfProfile)
+            return;
+        _subscribedPerfProfile = true;
+        ThingsPerfProfile.Changed += OnPerfProfileChanged;
+    }
+
+    private void UnsubscribePerfProfile()
+    {
+        if (!_subscribedPerfProfile)
+            return;
+        _subscribedPerfProfile = false;
+        ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SyncPerfProfile();
+    }
+
+    private void SyncPerfProfile()
+    {
+        if (_burnMat != null && GodotObject.IsInstanceValid(_burnMat))
+        {
+            if (ThingsPerfProfile.SyncMaterialShaderVariant(_burnMat, BurnShaderPath, BurnLowPerfShaderPath))
+            {
+                _burnMat.SetShaderParameter(ParamAspectRatio, ViewportAspectRatio);
+                ResetUploadedUniformCache();
+            }
+        }
+
+        ApplyLiveParticleScaling();
+
+        if (_viewportHost != null && GodotObject.IsInstanceValid(_viewportHost) &&
+            _subViewport != null && GodotObject.IsInstanceValid(_subViewport))
+        {
+            (float factor, int renderW, int renderH) = GetViewportRenderMetrics();
+            var targetSizeI = new Vector2I(renderW, renderH);
+            if (_subViewport.Size != targetSizeI)
+            {
+                _subViewport.Size = targetSizeI;
+                var targetSize = new Vector2(renderW, renderH);
+                _viewportHost.Size = targetSize;
+                _viewportHost.CustomMinimumSize = targetSize;
+                _viewportHost.Scale = new Vector2(1f / factor, 1f / factor);
+                if (_cardOriginPivot != null && GodotObject.IsInstanceValid(_cardOriginPivot))
+                {
+                    _cardOriginPivot.Position = new Vector2(renderW * 0.5f, renderH * 0.5f);
+                    _cardOriginPivot.Scale = new Vector2(factor, factor);
+                }
+
+                MarkCardContentDirty(2);
+            }
+        }
+
+        ApplyAllVisualParameters();
+    }
+
+    private void ApplyLiveParticleScaling()
+    {
+        ThingsPerfProfile.ApplyParticleScale(_smokeWisps, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_emberSparks, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(_charAshFlakes, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+    }
+
+    private void ResetUploadedUniformCache()
+    {
+        _lastUploadedCenter = new(-1f, -1f);
+        _lastUploadedRadius = -1f;
+        _lastUploadedHeat = -1f;
+        _lastUploadedSeed = -1f;
+        _lastUploadedTime = -2f;
+    }
+
+    private static (float Factor, int Width, int Height) GetViewportRenderMetrics()
+    {
+        float factor = ThingsPerfProfile.IsLowPerfEnabled ? LowPerfSupersampleFactor : StandardSupersampleFactor;
+        int width = (int)MathF.Round(ViewportVisualWidth * factor);
+        int height = (int)MathF.Round(ViewportVisualHeight * factor);
+        return (factor, width, height);
+    }
+
     public void SetDeterministicTime(float? timeSeconds)
     {
         _deterministicTime = timeSeconds;
         if (!_hasDeterministicBurnOverride)
             SyncStateFromAnimDriver();
+        MarkCardContentDirty(1);
         ApplyAllVisualParameters();
     }
 
@@ -220,6 +468,7 @@ public partial class NMeltingCardOverlay : Control
         if (_viewportHost == null && IsInsideTree() && !IsQueuedForDeletion())
             CallDeferred(nameof(AttachBurnViewport));
 
+        MarkCardContentDirty(1);
         ApplyAllVisualParameters();
     }
 
@@ -331,7 +580,12 @@ public partial class NMeltingCardOverlay : Control
         if (body == null || !GodotObject.IsInstanceValid(body) || body.IsQueuedForDeletion())
             return;
 
-        // Guard against double-wrapping if Body is already owned by another viewport
+        // If an older overlay on the same card queued a deferred unwrap this frame (same-frame
+        // clear + re-afflict), evacuate its stale host before attaching ours.
+        if (body.GetParent() != _cardNode)
+            EnsureUnwrapped(_cardNode, exceptOverlay: this);
+
+        // Guard against double-wrapping if Body is still owned by an unrelated viewport
         if (body.GetParent() != _cardNode)
             return;
 
@@ -348,6 +602,8 @@ public partial class NMeltingCardOverlay : Control
         Node? originalBodyOwner = body.Owner;
         Vector2 originalBodyPos = body.Position;
 
+        (float supersample, int renderWidth, int renderHeight) = GetViewportRenderMetrics();
+
         ShaderMaterial burnMat = CreateBurnShaderMaterial(
             _burnCenterUv,
             _burnSeed,
@@ -362,32 +618,33 @@ public partial class NMeltingCardOverlay : Control
             Stretch = false,
             TextureFilter = TextureFilterEnum.Linear,
             Position = new Vector2(-ViewportVisualWidth * 0.5f, -ViewportVisualHeight * 0.5f),
-            Size = new Vector2(ViewportRenderWidth, ViewportRenderHeight),
-            CustomMinimumSize = new Vector2(ViewportRenderWidth, ViewportRenderHeight),
-            Scale = new Vector2(1f / SupersampleFactor, 1f / SupersampleFactor),
+            Size = new Vector2(renderWidth, renderHeight),
+            CustomMinimumSize = new Vector2(renderWidth, renderHeight),
+            Scale = new Vector2(1f / supersample, 1f / supersample),
             PivotOffset = Vector2.Zero,
             Material = burnMat,
         };
+        viewportHost.SetMeta("things_orig_body_pos", originalBodyPos);
 
         var subViewport = new SubViewport
         {
             Name = "MeltingBurnSubViewport",
-            Size = new Vector2I(ViewportRenderWidth, ViewportRenderHeight),
+            Size = new Vector2I(renderWidth, renderHeight),
             TransparentBg = true,
             Disable3D = true,
             GuiDisableInput = true,
             CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.Linear,
-            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
         };
 
-        // Preserve NCard's exact Control rect (Size / origin) while centering and 2x-supersampling
+        // Preserve NCard's exact Control rect (Size / origin) while centering and supersampling
         // directly on CardOriginPivot (avoids calling SubViewport.CanvasTransform before tree entry).
         var cardOriginPivot = new Control
         {
             Name = "CardOriginPivot",
             MouseFilter = MouseFilterEnum.Ignore,
-            Position = new Vector2(ViewportRenderWidth * 0.5f, ViewportRenderHeight * 0.5f),
-            Scale = new Vector2(SupersampleFactor, SupersampleFactor),
+            Position = new Vector2(renderWidth * 0.5f, renderHeight * 0.5f),
+            Scale = new Vector2(supersample, supersample),
             PivotOffset = Vector2.Zero,
             Size = _cardNode.Size,
         };
@@ -397,12 +654,23 @@ public partial class NMeltingCardOverlay : Control
         _cardNode.AddChild(viewportHost);
         _cardNode.MoveChild(viewportHost, Mathf.Clamp(originalBodyIndex, 0, Math.Max(0, _cardNode.GetChildCount() - 1)));
 
+        // Snapshot Owner + UniqueNameInOwner for the entire Body subtree BEFORE RemoveChild(body):
+        // Godot 4's Node::_clean_up_owner clears data.owner (and unregisters %UniqueName entries such
+        // as %EnergyIcon / %EnergyLabel from NCard's owned_unique_nodes map) on every descendant.
+        List<SubtreeOwnerEntry> subtreeOwners = CaptureSubtreeOwners(body);
+
         _body = body;
         _originalBodyOwner = originalBodyOwner;
+        _bodySubtreeOwners = subtreeOwners;
         _originalBodyPosition = originalBodyPos;
         _viewportHost = viewportHost;
         _subViewport = subViewport;
+        _cardOriginPivot = cardOriginPivot;
         _burnMat = burnMat;
+        _pendingViewportFrames = 2;
+        _viewportRenderedOnce = false;
+        _viewportRenderQueued = IsVisibleInTree();
+        _viewportRenderQueuedFrame = _viewportRenderQueued ? Engine.GetProcessFrames() : 0UL;
 
         _isReparenting = true;
         try
@@ -410,12 +678,7 @@ public partial class NMeltingCardOverlay : Control
             _cardNode.RemoveChild(body);
             cardOriginPivot.AddChild(body);
             body.Position = originalBodyPos;
-            if (originalBodyOwner != null &&
-                GodotObject.IsInstanceValid(originalBodyOwner) &&
-                originalBodyOwner.IsAncestorOf(body))
-            {
-                body.Owner = originalBodyOwner;
-            }
+            RestoreSubtreeOwners(body, primary: subtreeOwners, fallback: null, fallbackRootOwner: originalBodyOwner);
         }
         finally
         {
@@ -435,11 +698,121 @@ public partial class NMeltingCardOverlay : Control
             _cardNode.MoveChild(particlesHost, hostIdx + 1);
 
         _particlesHost = particlesHost;
+        RegisterActiveOverlay(_cardNode);
+        SubscribePerfProfile();
         MountLiveParticles(particlesHost);
         ApplyAllVisualParameters();
     }
 
-    public void DetachBurnViewport()
+    private const int MaxDeferredRestoreRetries = 8;
+
+    private static void ResolveDeferredExit(
+        NMeltingCardOverlay overlay,
+        NCard? cardNode,
+        Control? body,
+        SubViewportContainer? viewportHost,
+        SubViewport? subViewport,
+        Control? particlesHost,
+        Node? originalOwner,
+        IReadOnlyList<SubtreeOwnerEntry>? subtreeOwners,
+        Vector2 originalPos)
+    {
+        bool overlayAlive = GodotObject.IsInstanceValid(overlay) && !overlay.IsQueuedForDeletion();
+        bool cardAlive = cardNode != null && GodotObject.IsInstanceValid(cardNode) && !cardNode.IsQueuedForDeletion();
+        bool hostStillOwnedByOverlay = overlayAlive &&
+            ((viewportHost != null && ReferenceEquals(overlay._viewportHost, viewportHost)) ||
+             (particlesHost != null && ReferenceEquals(overlay._particlesHost, particlesHost)));
+
+        // Transient reparent (e.g. hand -> play drag -> back to hand / play queue): keep the burn
+        // viewport seamlessly attached with its exact burn placement and live animation state.
+        if (hostStillOwnedByOverlay &&
+            cardAlive &&
+            overlay.IsInsideTree() &&
+            cardNode!.IsInsideTree() &&
+            cardNode.OverlayContainer != null &&
+            GodotObject.IsInstanceValid(cardNode.OverlayContainer) &&
+            overlay.GetParent() == cardNode.OverlayContainer &&
+            (!overlay._hadMeltingAfflictionAtAttach || cardNode.Model == null || cardNode.Model.Affliction is ThingsMelting))
+        {
+            overlay.RegisterActiveOverlay(cardNode);
+            overlay.SubscribePerfProfile();
+            overlay.MarkCardContentDirty(1);
+            return;
+        }
+
+        if (hostStillOwnedByOverlay)
+        {
+            // Already running on deferred idle (data.blocked == 0); unwrap directly even if card is detached.
+            overlay.DetachBurnViewport(forceSynchronous: true);
+            return;
+        }
+
+        RestoreCardBodyStatic(
+            cardNode,
+            body,
+            viewportHost,
+            subViewport,
+            particlesHost,
+            originalOwner,
+            originalPos,
+            retryCount: 0,
+            fallbackSubtreeOwners: subtreeOwners);
+    }
+
+    internal static void EnsureUnwrapped(NCard? cardNode, NMeltingCardOverlay? exceptOverlay = null)
+    {
+        if (cardNode == null || !GodotObject.IsInstanceValid(cardNode) || cardNode.IsQueuedForDeletion())
+            return;
+
+        if (cardNode.OverlayContainer is { } overlayContainer && GodotObject.IsInstanceValid(overlayContainer))
+        {
+            for (int i = overlayContainer.GetChildCount() - 1; i >= 0; i--)
+            {
+                if (overlayContainer.GetChild(i) is NMeltingCardOverlay overlay &&
+                    !ReferenceEquals(overlay, exceptOverlay) &&
+                    GodotObject.IsInstanceValid(overlay) &&
+                    (overlay._viewportHost != null || overlay._particlesHost != null))
+                {
+                    overlay.DetachBurnViewport(forceSynchronous: true);
+                }
+            }
+        }
+
+        SubViewportContainer? staleHost = cardNode.GetNodeOrNull<SubViewportContainer>(ViewportHostName);
+        Control? staleParticles = cardNode.GetNodeOrNull<Control>(ParticlesHostName);
+        if (staleHost != null && GodotObject.IsInstanceValid(staleHost) && !staleHost.IsQueuedForDeletion())
+        {
+            if (exceptOverlay != null && ReferenceEquals(exceptOverlay._viewportHost, staleHost))
+                return;
+
+            SubViewport? staleViewport = staleHost.GetNodeOrNull<SubViewport>("MeltingBurnSubViewport");
+            Vector2 origPos = staleHost.HasMeta("things_orig_body_pos")
+                ? staleHost.GetMeta("things_orig_body_pos").AsVector2()
+                : Vector2.Zero;
+            RestoreCardBodyStatic(
+                cardNode,
+                cardNode.Body,
+                staleHost,
+                staleViewport,
+                staleParticles != null && (exceptOverlay == null || !ReferenceEquals(exceptOverlay._particlesHost, staleParticles))
+                    ? staleParticles
+                    : null,
+                cardNode,
+                origPos,
+                retryCount: 0);
+        }
+        else if (staleParticles != null &&
+                 GodotObject.IsInstanceValid(staleParticles) &&
+                 !staleParticles.IsQueuedForDeletion() &&
+                 (exceptOverlay == null || !ReferenceEquals(exceptOverlay._particlesHost, staleParticles)))
+        {
+            CleanupOrphanedHost(cardNode, ParticlesHostName);
+        }
+    }
+
+    public void DetachBurnViewport() => DetachBurnViewport(forceSynchronous: false);
+
+    private void DetachBurnViewport(bool forceSynchronous)
     {
         if (_isReparenting)
             return;
@@ -450,10 +823,15 @@ public partial class NMeltingCardOverlay : Control
         SubViewport? subViewport = _subViewport;
         Control? particlesHost = _particlesHost;
         Node? originalOwner = _originalBodyOwner;
+        List<SubtreeOwnerEntry>? subtreeOwners = _bodySubtreeOwners;
         Vector2 originalPos = _originalBodyPosition;
+
+        UnsubscribePerfProfile();
+        UnregisterActiveOverlay();
 
         _viewportHost = null;
         _subViewport = null;
+        _cardOriginPivot = null;
         _burnMat = null;
         _particlesHost = null;
         _particleEffect = null;
@@ -463,12 +841,13 @@ public partial class NMeltingCardOverlay : Control
         _burnAwayAshBurst = null;
         _quenchSmokePuff = null;
         _body = null;
+        _bodySubtreeOwners = null;
+        _pendingViewportFrames = 0;
+        _viewportRenderedOnce = false;
+        _viewportRenderQueued = false;
+        _viewportRenderQueuedFrame = 0UL;
         _lastRingRadiusPx = -1f;
-        _lastUploadedCenter = new(-1f, -1f);
-        _lastUploadedRadius = -1f;
-        _lastUploadedHeat = -1f;
-        _lastUploadedSeed = -1f;
-        _lastUploadedTime = -2f;
+        ResetUploadedUniformCache();
         _lastSparkAlpha = -1f;
 
         if (viewportHost == null && particlesHost == null)
@@ -478,7 +857,7 @@ public partial class NMeltingCardOverlay : Control
             cardNode != null &&
             GodotObject.IsInstanceValid(cardNode) &&
             !cardNode.IsQueuedForDeletion() &&
-            cardNode.IsInsideTree();
+            (forceSynchronous || cardNode.IsInsideTree());
 
         if (canRestoreSynchronously)
         {
@@ -492,7 +871,9 @@ public partial class NMeltingCardOverlay : Control
                     subViewport,
                     particlesHost,
                     originalOwner,
-                    originalPos);
+                    originalPos,
+                    retryCount: 0,
+                    fallbackSubtreeOwners: subtreeOwners);
             }
             finally
             {
@@ -510,7 +891,9 @@ public partial class NMeltingCardOverlay : Control
                 subViewport,
                 particlesHost,
                 originalOwner,
-                originalPos)).CallDeferred();
+                originalPos,
+                retryCount: 0,
+                fallbackSubtreeOwners: subtreeOwners)).CallDeferred();
         }
     }
 
@@ -521,7 +904,9 @@ public partial class NMeltingCardOverlay : Control
         SubViewport? subViewport,
         Control? particlesHost,
         Node? originalOwner,
-        Vector2 originalPos)
+        Vector2 originalPos,
+        int retryCount = 0,
+        IReadOnlyList<SubtreeOwnerEntry>? fallbackSubtreeOwners = null)
     {
         bool cardAlive = cardNode != null && GodotObject.IsInstanceValid(cardNode) && !cardNode.IsQueuedForDeletion();
         bool bodyAlive = body != null && GodotObject.IsInstanceValid(body) && !body.IsQueuedForDeletion();
@@ -534,29 +919,139 @@ public partial class NMeltingCardOverlay : Control
                 ? viewportHost.GetIndex()
                 : 0;
 
-            body!.GetParent()?.RemoveChild(body);
-            cardNode!.AddChild(body);
-            cardNode.MoveChild(body, Mathf.Clamp(restoreIdx, 0, Math.Max(0, cardNode.GetChildCount() - 1)));
-            body.Position = originalPos;
-
-            if (originalOwner != null &&
-                GodotObject.IsInstanceValid(originalOwner) &&
-                originalOwner.IsAncestorOf(body))
+            List<SubtreeOwnerEntry> liveSubtreeOwners = CaptureSubtreeOwners(body!);
+            Node? bodyParent = body!.GetParent();
+            if (bodyParent != null && bodyParent != cardNode)
+                bodyParent.RemoveChild(body);
+            if (body.GetParent() == null)
+                cardNode!.AddChild(body);
+            if (body.GetParent() == cardNode)
             {
-                body.Owner = originalOwner;
+                cardNode!.MoveChild(body, Mathf.Clamp(restoreIdx, 0, Math.Max(0, cardNode.GetChildCount() - 1)));
+                body.Position = originalPos;
+                RestoreSubtreeOwners(
+                    body,
+                    primary: liveSubtreeOwners,
+                    fallback: fallbackSubtreeOwners,
+                    fallbackRootOwner: originalOwner ?? cardNode);
             }
+        }
+
+        bool bodyStillInsideHost = cardAlive && hostAlive &&
+            ((bodyAlive && viewportHost!.IsAncestorOf(body!)) ||
+             (cardNode!.Body != null && GodotObject.IsInstanceValid(cardNode.Body) && viewportHost!.IsAncestorOf(cardNode.Body)));
+
+        if (bodyStillInsideHost)
+        {
+            // Never QueueFree viewportHost while a live NCard.Body is still parented under it
+            // (e.g. if an ancestor had data.blocked > 0 during RemoveChild); retry deferred.
+            if (retryCount < MaxDeferredRestoreRetries)
+            {
+                Callable.From(() => RestoreCardBodyStatic(
+                    cardNode,
+                    body,
+                    viewportHost,
+                    subViewport,
+                    particlesHost,
+                    originalOwner,
+                    originalPos,
+                    retryCount + 1,
+                    fallbackSubtreeOwners)).CallDeferred();
+            }
+            return;
         }
 
         if (hostAlive && !viewportHost!.IsQueuedForDeletion())
         {
-            viewportHost.GetParent()?.RemoveChild(viewportHost);
-            viewportHost.QueueFree();
+            Node? hostParent = viewportHost.GetParent();
+            if (cardAlive || hostParent == null || hostParent != cardNode)
+            {
+                hostParent?.RemoveChild(viewportHost);
+                viewportHost.QueueFree();
+            }
         }
 
         if (particlesHost != null && GodotObject.IsInstanceValid(particlesHost) && !particlesHost.IsQueuedForDeletion())
         {
-            particlesHost.GetParent()?.RemoveChild(particlesHost);
-            particlesHost.QueueFree();
+            Node? particlesParent = particlesHost.GetParent();
+            if (cardAlive || particlesParent == null || particlesParent != cardNode)
+            {
+                particlesParent?.RemoveChild(particlesHost);
+                particlesHost.QueueFree();
+            }
+        }
+    }
+
+    private static List<SubtreeOwnerEntry> CaptureSubtreeOwners(Node root)
+    {
+        var entries = new List<SubtreeOwnerEntry>(32);
+        CaptureSubtreeOwnersRecursive(root, entries);
+        return entries;
+    }
+
+    private static void CaptureSubtreeOwnersRecursive(Node node, List<SubtreeOwnerEntry> entries)
+    {
+        if (!GodotObject.IsInstanceValid(node) || node.IsQueuedForDeletion())
+            return;
+
+        Node? owner = node.Owner;
+        if (owner != null && GodotObject.IsInstanceValid(owner))
+            entries.Add(new SubtreeOwnerEntry(node, owner, node.UniqueNameInOwner));
+
+        int childCount = node.GetChildCount();
+        for (int i = 0; i < childCount; i++)
+            CaptureSubtreeOwnersRecursive(node.GetChild(i), entries);
+    }
+
+    private static void RestoreSubtreeOwners(
+        Node root,
+        IReadOnlyList<SubtreeOwnerEntry>? primary,
+        IReadOnlyList<SubtreeOwnerEntry>? fallback,
+        Node? fallbackRootOwner)
+    {
+        if (fallback != null)
+            ApplySubtreeOwnerEntries(fallback);
+        if (primary != null)
+            ApplySubtreeOwnerEntries(primary);
+
+        if (GodotObject.IsInstanceValid(root) &&
+            !root.IsQueuedForDeletion() &&
+            root.Owner == null &&
+            fallbackRootOwner != null &&
+            GodotObject.IsInstanceValid(fallbackRootOwner) &&
+            fallbackRootOwner.IsAncestorOf(root))
+        {
+            root.Owner = fallbackRootOwner;
+        }
+    }
+
+    private static void ApplySubtreeOwnerEntries(IReadOnlyList<SubtreeOwnerEntry> entries)
+    {
+        for (int i = 0; i < entries.Count; i++)
+        {
+            SubtreeOwnerEntry entry = entries[i];
+            if (!GodotObject.IsInstanceValid(entry.Node) || entry.Node.IsQueuedForDeletion())
+                continue;
+            if (!GodotObject.IsInstanceValid(entry.Owner) || entry.Owner.IsQueuedForDeletion())
+                continue;
+            if (!entry.Owner.IsAncestorOf(entry.Node))
+                continue;
+
+            if (entry.Node.Owner != entry.Owner)
+                entry.Node.Owner = entry.Owner;
+
+            if (entry.UniqueNameInOwner)
+            {
+                if (!entry.Node.UniqueNameInOwner)
+                {
+                    entry.Node.UniqueNameInOwner = true;
+                }
+                else if (entry.Owner.GetNodeOrNull($"%{entry.Node.Name}") != entry.Node)
+                {
+                    entry.Node.UniqueNameInOwner = false;
+                    entry.Node.UniqueNameInOwner = true;
+                }
+            }
         }
     }
 
@@ -590,6 +1085,7 @@ public partial class NMeltingCardOverlay : Control
         _charAshFlakes = effect.GetNodeOrNull<GpuParticles2D>("CharAshFlakes");
         _burnAwayAshBurst = effect.GetNodeOrNull<GpuParticles2D>("BurnAwayAshBurst");
         _quenchSmokePuff = effect.GetNodeOrNull<GpuParticles2D>("QuenchSmokePuff");
+        ApplyLiveParticleScaling();
     }
 
     private void SyncStateFromAnimDriver()
@@ -728,15 +1224,172 @@ public partial class NMeltingCardOverlay : Control
         {
             ViewportTexture? vpTex = _subViewport.GetTexture();
             Image? img = vpTex?.GetImage();
-            if (img != null && !img.IsEmpty() && img.GetWidth() > 0 && img.GetHeight() > 0)
-                return img;
+            if (img != null)
+            {
+                if (!img.IsEmpty() && img.GetWidth() > 0 && img.GetHeight() > 0 && HasVisiblePixels(img))
+                    return img;
+                img.Dispose();
+            }
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // Fall back cleanly if the viewport has not completed a render pass yet.
+            Log.Debug($"[NMeltingCardOverlay] Viewport snapshot readback skipped: {ex.Message}");
         }
 
         return null;
+    }
+
+    private static bool HasVisiblePixels(Image img)
+    {
+        int w = img.GetWidth();
+        int h = img.GetHeight();
+        if (w <= 0 || h <= 0)
+            return false;
+
+        const int samples = 5;
+        for (int iy = 0; iy < samples; iy++)
+        {
+            int y = Mathf.Clamp((int)(h * (0.20f + 0.15f * iy)), 0, h - 1);
+            for (int ix = 0; ix < samples; ix++)
+            {
+                int x = Mathf.Clamp((int)(w * (0.20f + 0.15f * ix)), 0, w - 1);
+                if (img.GetPixel(x, y).A > 0.01f)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private bool TryTransferFrozenViewportHost(
+        Control targetHost,
+        Vector2 burnCenterUv,
+        float burnSeed,
+        float startRadius,
+        out ShaderMaterial? transientMat)
+    {
+        transientMat = null;
+        if (_isReparenting || !HasViewportRasterized())
+            return false;
+
+        NCard? cardNode = _cardNode;
+        Control? body = _body;
+        SubViewportContainer? viewportHost = _viewportHost;
+        SubViewport? subViewport = _subViewport;
+        Control? particlesHost = _particlesHost;
+        Node? originalOwner = _originalBodyOwner;
+        List<SubtreeOwnerEntry>? subtreeOwners = _bodySubtreeOwners;
+        Vector2 originalPos = _originalBodyPosition;
+
+        if (cardNode == null || !GodotObject.IsInstanceValid(cardNode) || cardNode.IsQueuedForDeletion() || !cardNode.IsInsideTree())
+            return false;
+        if (body == null || !GodotObject.IsInstanceValid(body) || body.IsQueuedForDeletion())
+            return false;
+        if (viewportHost == null || !GodotObject.IsInstanceValid(viewportHost) || viewportHost.IsQueuedForDeletion())
+            return false;
+        if (subViewport == null || !GodotObject.IsInstanceValid(subViewport) || subViewport.IsQueuedForDeletion())
+            return false;
+        if (!subViewport.IsAncestorOf(body))
+            return false;
+
+        // Freeze the already-rendered SubViewport texture before restoring NCard.Body so zero
+        // synchronous GPU->CPU GetImage() readback is required on mobile / tile-based GPUs.
+        subViewport.RenderTargetClearMode = SubViewport.ClearMode.Never;
+        subViewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+
+        _isReparenting = true;
+        try
+        {
+            int restoreIdx = viewportHost.GetParent() == cardNode ? viewportHost.GetIndex() : 0;
+            List<SubtreeOwnerEntry> liveSubtreeOwners = CaptureSubtreeOwners(body);
+            Node? bodyParent = body.GetParent();
+            if (bodyParent != null && bodyParent != cardNode)
+                bodyParent.RemoveChild(body);
+            if (body.GetParent() == null)
+                cardNode.AddChild(body);
+            if (body.GetParent() == cardNode)
+            {
+                cardNode.MoveChild(body, Mathf.Clamp(restoreIdx, 0, Math.Max(0, cardNode.GetChildCount() - 1)));
+                body.Position = originalPos;
+                RestoreSubtreeOwners(
+                    body,
+                    primary: liveSubtreeOwners,
+                    fallback: subtreeOwners,
+                    fallbackRootOwner: originalOwner ?? cardNode);
+            }
+        }
+        finally
+        {
+            _isReparenting = false;
+        }
+
+        bool bodyRestoredCleanly =
+            body.GetParent() == cardNode &&
+            !viewportHost.IsAncestorOf(body) &&
+            (cardNode.Body == null || !GodotObject.IsInstanceValid(cardNode.Body) || !viewportHost.IsAncestorOf(cardNode.Body));
+
+        if (!bodyRestoredCleanly)
+        {
+            subViewport.RenderTargetClearMode = SubViewport.ClearMode.Always;
+            MarkCardContentDirty(1);
+            return false;
+        }
+
+        ShaderMaterial? mat = _burnMat;
+        UnsubscribePerfProfile();
+        UnregisterActiveOverlay();
+
+        _viewportHost = null;
+        _subViewport = null;
+        _cardOriginPivot = null;
+        _burnMat = null;
+        _particlesHost = null;
+        _particleEffect = null;
+        _smokeWisps = null;
+        _emberSparks = null;
+        _charAshFlakes = null;
+        _burnAwayAshBurst = null;
+        _quenchSmokePuff = null;
+        _body = null;
+        _bodySubtreeOwners = null;
+        _pendingViewportFrames = 0;
+        _viewportRenderedOnce = false;
+        _viewportRenderQueued = false;
+        _viewportRenderQueuedFrame = 0UL;
+        _lastRingRadiusPx = -1f;
+        ResetUploadedUniformCache();
+        _lastSparkAlpha = -1f;
+
+        if (particlesHost != null && GodotObject.IsInstanceValid(particlesHost) && !particlesHost.IsQueuedForDeletion())
+        {
+            particlesHost.GetParent()?.RemoveChild(particlesHost);
+            particlesHost.QueueFree();
+        }
+
+        viewportHost.GetParent()?.RemoveChild(viewportHost);
+        viewportHost.Name = "BurningCardFrozenViewport";
+        viewportHost.ProcessMode = ProcessModeEnum.Always;
+        viewportHost.Position = new Vector2(-ViewportVisualWidth * 0.5f, -ViewportVisualHeight * 0.5f);
+
+        if (mat == null || !GodotObject.IsInstanceValid(mat))
+        {
+            mat = CreateBurnShaderMaterial(burnCenterUv, burnSeed, startRadius, emberHeat: 1.05f, timeSec: -1.0f);
+            viewportHost.Material = mat;
+        }
+        else
+        {
+            ThingsPerfProfile.SyncMaterialShaderVariant(mat, BurnShaderPath, BurnLowPerfShaderPath);
+            mat.SetShaderParameter(ParamBurnCenter, burnCenterUv);
+            mat.SetShaderParameter(ParamBurnSeed, burnSeed);
+            mat.SetShaderParameter(ParamBurnRadius, startRadius);
+            mat.SetShaderParameter(ParamEmberHeat, 1.05f);
+            mat.SetShaderParameter(ParamTimeSec, -1.0f);
+            mat.SetShaderParameter(ParamAspectRatio, ViewportAspectRatio);
+        }
+
+        targetHost.AddChild(viewportHost);
+        transientMat = mat;
+        return true;
     }
 
     public static void PlayMeltAway(CardModel card)
@@ -762,7 +1415,6 @@ public partial class NMeltingCardOverlay : Control
             startRadius = 0.078f;
         }
 
-        Image? snapshotImg = existing?.TryCaptureViewportSnapshot();
         Control? vfxContainer = NCombatRoom.Instance?.CombatVfxContainer;
         bool useCombatVfx = vfxContainer != null &&
             GodotObject.IsInstanceValid(vfxContainer) &&
@@ -789,26 +1441,45 @@ public partial class NMeltingCardOverlay : Control
         };
 
         ShaderMaterial? transientMat = null;
-        if (snapshotImg != null)
-        {
-            ImageTexture snapTex = ImageTexture.CreateFromImage(snapshotImg);
-            transientMat = CreateBurnShaderMaterial(burnCenterUv, burnSeed, startRadius, emberHeat: 1.05f, timeSec: -1.0f);
+        bool lowPerfPendingFirstDraw =
+            ThingsPerfProfile.IsLowPerfEnabled &&
+            existing != null &&
+            !existing.HasViewportRasterized();
+        if (lowPerfPendingFirstDraw)
+            existing!.QueueOneShotViewportRender();
 
-            var cardSnapshot = new TextureRect
+        bool transferredFrozenViewport =
+            ThingsPerfProfile.IsLowPerfEnabled &&
+            !lowPerfPendingFirstDraw &&
+            existing != null &&
+            existing.TryTransferFrozenViewportHost(host, burnCenterUv, burnSeed, startRadius, out transientMat);
+
+        if (!transferredFrozenViewport && !lowPerfPendingFirstDraw)
+        {
+            using Image? snapshotImg = existing?.TryCaptureViewportSnapshot();
+            if (snapshotImg != null)
             {
-                Name = "BurningCardSnapshot",
-                MouseFilter = MouseFilterEnum.Ignore,
-                Texture = snapTex,
-                TextureFilter = TextureFilterEnum.Linear,
-                ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
-                StretchMode = TextureRect.StretchModeEnum.Scale,
-                Position = new Vector2(-ViewportVisualWidth * 0.5f, -ViewportVisualHeight * 0.5f),
-                Size = new Vector2(ViewportRenderWidth, ViewportRenderHeight),
-                Scale = new Vector2(1f / SupersampleFactor, 1f / SupersampleFactor),
-                PivotOffset = Vector2.Zero,
-                Material = transientMat,
-            };
-            host.AddChild(cardSnapshot);
+                int snapW = snapshotImg.GetWidth();
+                int snapH = snapshotImg.GetHeight();
+                ImageTexture snapTex = ImageTexture.CreateFromImage(snapshotImg);
+                transientMat = CreateBurnShaderMaterial(burnCenterUv, burnSeed, startRadius, emberHeat: 1.05f, timeSec: -1.0f);
+
+                var cardSnapshot = new TextureRect
+                {
+                    Name = "BurningCardSnapshot",
+                    MouseFilter = MouseFilterEnum.Ignore,
+                    Texture = snapTex,
+                    TextureFilter = TextureFilterEnum.Linear,
+                    ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+                    StretchMode = TextureRect.StretchModeEnum.Scale,
+                    Position = new Vector2(-ViewportVisualWidth * 0.5f, -ViewportVisualHeight * 0.5f),
+                    Size = new Vector2(snapW, snapH),
+                    Scale = new Vector2(ViewportVisualWidth / snapW, ViewportVisualHeight / snapH),
+                    PivotOffset = Vector2.Zero,
+                    Material = transientMat,
+                };
+                host.AddChild(cardSnapshot);
+            }
         }
 
         Control? particleEffect = InstantiateParticleEffect(burnCenterUv, startRadius * ViewportVisualHeight);
@@ -833,39 +1504,29 @@ public partial class NMeltingCardOverlay : Control
 
         if (transientMat != null)
         {
-            float startY = host.Position.Y;
-            Tween? burnTween = host.CreateTween();
-            if (burnTween != null)
+            StartBurnAwayTween(host, transientMat, startRadius, smokeWisps, emberSparks, charAshFlakes, burstAsh);
+        }
+        else if (lowPerfPendingFirstDraw && existing != null)
+        {
+            SceneTreeTimer? retryTimer = host.GetTree()?.CreateTimer(0.0, processAlways: true);
+            if (retryTimer != null)
             {
-                burnTween.SetPauseMode(Tween.TweenPauseMode.Process);
-                burnTween.SetParallel(true);
-                burnTween.TweenMethod(
-                    Callable.From<float>(progress =>
+                retryTimer.Timeout += () =>
+                {
+                    if (!GodotObject.IsInstanceValid(host) || host.IsQueuedForDeletion())
+                        return;
+                    if (!GodotObject.IsInstanceValid(existing) || existing.IsQueuedForDeletion())
+                        return;
+                    if (!existing.TryTransferFrozenViewportHost(host, burnCenterUv, burnSeed, startRadius, out ShaderMaterial? delayedMat) ||
+                        delayedMat == null)
                     {
-                        float eased = progress * progress * (2.2f - 1.2f * progress);
-                        eased = Mathf.Clamp(eased, 0f, 1f);
-                        float radius = Mathf.Lerp(startRadius, 1.46f, eased);
-                        float heat = progress < 0.78f
-                            ? Mathf.Lerp(1.05f, 1.32f, MathF.Sin(progress / 0.78f * MathF.PI))
-                            : Mathf.Lerp(1.05f, 0.25f, (progress - 0.78f) / 0.22f);
+                        return;
+                    }
 
-                        if (GodotObject.IsInstanceValid(transientMat))
-                        {
-                            transientMat.SetShaderParameter(ParamBurnRadius, radius);
-                            transientMat.SetShaderParameter(ParamEmberHeat, heat);
-                        }
-
-                        float ringPx = Mathf.Clamp(radius * ViewportVisualHeight, 14f, 215f);
-                        UpdateParticleRingRadii(smokeWisps, emberSparks, charAshFlakes, burstAsh, ringPx);
-                    }),
-                    0.0f,
-                    1.0f,
-                    1.05);
-
-                burnTween
-                    .TweenProperty(host, "position:y", startY - 14f, 1.05)
-                    .SetTrans(Tween.TransitionType.Sine)
-                    .SetEase(Tween.EaseType.Out);
+                    if (host.GetChildCount() > 1)
+                        host.MoveChild(host.GetChild(host.GetChildCount() - 1), 0);
+                    StartBurnAwayTween(host, delayedMat, startRadius, smokeWisps, emberSparks, charAshFlakes, burstAsh);
+                };
             }
         }
 
@@ -878,6 +1539,51 @@ public partial class NMeltingCardOverlay : Control
                     host.QueueFree();
             };
         }
+    }
+
+    private static void StartBurnAwayTween(
+        Control host,
+        ShaderMaterial transientMat,
+        float startRadius,
+        GpuParticles2D? smokeWisps,
+        GpuParticles2D? emberSparks,
+        GpuParticles2D? charAshFlakes,
+        GpuParticles2D? burstAsh)
+    {
+        float startY = host.Position.Y;
+        Tween? burnTween = host.CreateTween();
+        if (burnTween == null)
+            return;
+
+        burnTween.SetPauseMode(Tween.TweenPauseMode.Process);
+        burnTween.SetParallel(true);
+        burnTween.TweenMethod(
+            Callable.From<float>(progress =>
+            {
+                float eased = progress * progress * (2.2f - 1.2f * progress);
+                eased = Mathf.Clamp(eased, 0f, 1f);
+                float radius = Mathf.Lerp(startRadius, 1.46f, eased);
+                float heat = progress < 0.78f
+                    ? Mathf.Lerp(1.05f, 1.32f, MathF.Sin(progress / 0.78f * MathF.PI))
+                    : Mathf.Lerp(1.05f, 0.25f, (progress - 0.78f) / 0.22f);
+
+                if (GodotObject.IsInstanceValid(transientMat))
+                {
+                    transientMat.SetShaderParameter(ParamBurnRadius, radius);
+                    transientMat.SetShaderParameter(ParamEmberHeat, heat);
+                }
+
+                float ringPx = Mathf.Clamp(radius * ViewportVisualHeight, 14f, 215f);
+                UpdateParticleRingRadii(smokeWisps, emberSparks, charAshFlakes, burstAsh, ringPx);
+            }),
+            0.0f,
+            1.0f,
+            1.05);
+
+        burnTween
+            .TweenProperty(host, "position:y", startY - 14f, 1.05)
+            .SetTrans(Tween.TransitionType.Sine)
+            .SetEase(Tween.EaseType.Out);
     }
 
     public static void PlayStabilize(CardModel card)
@@ -1004,11 +1710,19 @@ public partial class NMeltingCardOverlay : Control
         effect.ProcessMode = ProcessModeEnum.Always;
         effect.Position = BurnUvToCardLocal(burnCenterUv);
 
+        GpuParticles2D? smokeWisps = effect.GetNodeOrNull<GpuParticles2D>("SmokeWisps");
+        GpuParticles2D? emberSparks = effect.GetNodeOrNull<GpuParticles2D>("EmberSparks");
+        GpuParticles2D? charAshFlakes = effect.GetNodeOrNull<GpuParticles2D>("CharAshFlakes");
+        GpuParticles2D? burstAsh = effect.GetNodeOrNull<GpuParticles2D>("BurnAwayAshBurst");
+        ThingsPerfProfile.ApplyParticleScale(smokeWisps, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(emberSparks, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+        ThingsPerfProfile.ApplyParticleScale(charAshFlakes, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+
         UpdateParticleRingRadii(
-            effect.GetNodeOrNull<GpuParticles2D>("SmokeWisps"),
-            effect.GetNodeOrNull<GpuParticles2D>("EmberSparks"),
-            effect.GetNodeOrNull<GpuParticles2D>("CharAshFlakes"),
-            effect.GetNodeOrNull<GpuParticles2D>("BurnAwayAshBurst"),
+            smokeWisps,
+            emberSparks,
+            charAshFlakes,
+            burstAsh,
             Mathf.Clamp(ringRadiusPx, 10f, 210f));
 
         return effect;
@@ -1060,6 +1774,8 @@ public partial class NMeltingCardOverlay : Control
             Shader? shader = GD.Load<Shader>(BurnShaderPath);
             mat = new ShaderMaterial { Shader = shader };
         }
+
+        ThingsPerfProfile.SyncMaterialShaderVariant(mat, BurnShaderPath, BurnLowPerfShaderPath);
 
         mat.SetShaderParameter(ParamBurnCenter, burnCenterUv);
         mat.SetShaderParameter(ParamBurnRadius, burnRadius);
@@ -1162,5 +1878,23 @@ public partial class NMeltingCardOverlay : Control
         }
 
         return null;
+    }
+}
+
+[HarmonyPatch(typeof(NCard), nameof(NCard.UpdateVisuals))]
+internal static class MeltingCardOverlayVisualPatch
+{
+    private static void Postfix(NCard __instance)
+    {
+        NMeltingCardOverlay.NotifyCardContentChanged(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(NCard), "UpdateEnergyCostVisuals")]
+internal static class MeltingCardOverlayEnergyCostPatch
+{
+    private static void Postfix(NCard __instance)
+    {
+        NMeltingCardOverlay.NotifyCardContentChanged(__instance);
     }
 }

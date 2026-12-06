@@ -229,3 +229,22 @@ internal static class ScaleBeetleIntentSyncPatch
         Powers.ThingsScaleUpPower.SyncIntentPositionForNode(__instance, size, duration);
     }
 }
+
+/// <summary>
+/// Prevents <c>NCombatRoom.RandomizeEnemyScalesAndHues()</c> from distorting duplicate monsters
+/// whose <see cref="MegaCrit.Sts2.Core.Models.MonsterModel.CanChangeScale"/> is <c>false</c>
+/// (e.g. twin <see cref="Monsters.ThingsCorsairZipline"/> wall anchors or
+/// <see cref="Monsters.ThingsCombatPropMonster"/> scene props).
+/// </summary>
+[HarmonyPatch(typeof(NCreature), nameof(NCreature.SetScaleAndHue), typeof(float), typeof(float))]
+internal static class FixedScaleMonsterSetScaleAndHuePatch
+{
+    [HarmonyPrefix]
+    private static void Prefix(NCreature __instance, ref float scale)
+    {
+        if (__instance?.Entity is { IsMonster: true, Monster.CanChangeScale: false })
+        {
+            scale = 1f;
+        }
+    }
+}

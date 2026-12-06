@@ -18,17 +18,24 @@ public partial class NRadioCaptureVfx : Node2D
     private float _age;
     private readonly List<Vector2> _trail = [];
 
-    public static void Play(CardModel card, Creature actor, Creature receiver, int beat)
+    public static void Play(CardModel card, Creature actor, Creature receiver, int chamber)
     {
         var room = NCombatRoom.Instance;
-        var socket = receiver.GetCreatureNode()?.Visuals.GetNodeOrNull<Node2D>($"Visuals/Channel{beat}");
+        var socket = receiver.GetCreatureNode()?.Visuals.GetNodeOrNull<Node2D>($"Visuals/Channel{chamber}");
         if (room == null || socket == null) return;
         var from = NCard.FindOnTable(card)?.GlobalPosition ?? actor.GetCreatureNode()?.VfxSpawnPosition;
         if (from == null) return;
+        int colorMask = card.Type switch
+        {
+            CardType.Attack => 1,
+            CardType.Skill => 2,
+            CardType.Power => 3,
+            _ => 0,
+        };
         var effect = new NRadioCaptureVfx
         {
             ProcessPriority = 20, _start = from.Value, _receiver = socket,
-            _color = RadioColors.ForMask(card.Type == CardType.Attack ? 1 : 2),
+            _color = RadioColors.ForMask(colorMask),
         };
         room.CombatVfxContainer.AddChildSafely(effect);
     }

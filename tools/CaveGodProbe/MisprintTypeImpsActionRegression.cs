@@ -510,14 +510,14 @@ public partial class CaveGodProbeNode
             {
                 foreach (int ascension in new[] { 0, 9 })
                 {
-                    int expectedMinHp = ascension >= 9 ? 96 : 88;
-                    int expectedMaxHp = ascension >= 9 ? 102 : 94;
-                    int expectedBladeStr = ascension >= 9 ? 3 : 2;
-                    int expectedShieldBlk = ascension >= 9 ? 5 : 4;
-                    int expectedTypeSlam = ascension >= 9 ? 15 : 13;
-                    int expectedProofDmg = ascension >= 9 ? 8 : 7;
-                    int expectedProofBlk = ascension >= 9 ? 10 : 8;
-                    int expectedInkRollerDmg = ascension >= 9 ? 6 : 5;
+                    int expectedMinHp = ascension >= 9 ? 60 : 54;
+                    int expectedMaxHp = ascension >= 9 ? 64 : 58;
+                    int expectedBladeStr = 2;
+                    int expectedShieldBlk = ascension >= 9 ? 4 : 3;
+                    int expectedTypeSlam = ascension >= 9 ? 13 : 11;
+                    int expectedProofDmg = ascension >= 9 ? 7 : 6;
+                    int expectedProofBlk = ascension >= 9 ? 8 : 6;
+                    int expectedInkRollerDmg = ascension >= 9 ? 5 : 4;
 
                     var (state, front, rear) = BuildMisprintTypeImpsScenario(
                         playerCount: 1,
@@ -547,7 +547,7 @@ public partial class CaveGodProbeNode
                               rear.NextMove.Id == ThingsMisprintTypeImp.ProofPressMoveId,
                             $"Suite 1 (A{ascension}): staggered opening moves (front={front.NextMove.Id}, rear={rear.NextMove.Id})");
 
-                        // Powered Attack #1 hitting Blade-Stamp front -> +2/+3 Temp Strength & Strength
+                        // Powered Attack #1 hitting Blade-Stamp front -> +2 Temp Strength & Strength
                         await DamageCmd.Attack(6m)
                             .FromCard(strike, null)
                             .Targeting(front.Creature)
@@ -557,7 +557,7 @@ public partial class CaveGodProbeNode
                               front.Creature.GetPowerAmount<StrengthPower>() == expectedBladeStr,
                             $"Suite 1 (A{ascension}): 1st powered Attack grants +{expectedBladeStr} TempStr & Str");
 
-                        // Powered Attack #2 stacks cleanly -> +4/+6
+                        // Powered Attack #2 stacks cleanly -> +4
                         await DamageCmd.Attack(6m)
                             .FromCard(strike, null)
                             .Targeting(front.Creature)
@@ -567,13 +567,35 @@ public partial class CaveGodProbeNode
                               front.Creature.GetPowerAmount<StrengthPower>() == expectedBladeStr * 2,
                             $"Suite 1 (A{ascension}): 2nd powered Attack stacks to +{expectedBladeStr * 2} TempStr & Str");
 
-                        // Unpowered damage to Blade-Stamp front does NOT trigger Blade Glyph
+                        // Unpowered damage to Blade-Stamp front does NOT trigger Blade Glyph or consume a cap slot
                         int frontHpBeforeUnp = front.Creature.CurrentHp;
                         await CreatureCmd.Damage(Choice, front.Creature, 5m, ValueProp.Unpowered, player.Creature);
                         Check(frontHpBeforeUnp - front.Creature.CurrentHp == 5 &&
                               front.Creature.GetPowerAmount<ThingsMisprintTempStrengthPower>() == expectedBladeStr * 2 &&
                               front.Creature.GetPowerAmount<StrengthPower>() == expectedBladeStr * 2,
                             $"Suite 1 (A{ascension}): Unpowered damage does NOT trigger Blade Glyph");
+
+                        // Powered Attack #3 reaches solo 1P MaxTriggersPerTurn=3 cap -> +6
+                        Check(ThingsBladeTypeStampPower.MaxTriggersPerTurn == 3,
+                            $"Suite 1 (A{ascension}): MaxTriggersPerTurn == 3");
+                        await DamageCmd.Attack(4m)
+                            .FromCard(strike, null)
+                            .Targeting(front.Creature)
+                            .WithNoAttackerAnim()
+                            .Execute(Choice);
+                        Check(front.Creature.GetPowerAmount<ThingsMisprintTempStrengthPower>() == expectedBladeStr * 3 &&
+                              front.Creature.GetPowerAmount<StrengthPower>() == expectedBladeStr * 3,
+                            $"Suite 1 (A{ascension}): 3rd powered Attack reaches solo cap +{expectedBladeStr * 3} TempStr & Str");
+
+                        // Powered Attack #4 in solo 1P stays capped at 3 procs/turn!
+                        await DamageCmd.Attack(4m)
+                            .FromCard(strike, null)
+                            .Targeting(front.Creature)
+                            .WithNoAttackerAnim()
+                            .Execute(Choice);
+                        Check(front.Creature.GetPowerAmount<ThingsMisprintTempStrengthPower>() == expectedBladeStr * 3 &&
+                              front.Creature.GetPowerAmount<StrengthPower>() == expectedBladeStr * 3,
+                            $"Suite 1 (A{ascension}): 4th powered Attack stays capped at MaxTriggersPerTurn=3 (+{expectedBladeStr * 3}) in solo 1P");
 
                         // Powered Attack hitting Shield-Stamp rear does NOT trigger Blade Glyph
                         await DamageCmd.Attack(6m)
@@ -585,7 +607,7 @@ public partial class CaveGodProbeNode
                               rear.Creature.GetPowerAmount<StrengthPower>() == 0,
                             $"Suite 1 (A{ascension}): Attacking Shield-Stamp rear grants 0 Strength");
 
-                        // Skill card (PlayIndex == 0) grants Shield-Stamp rear +4/+5 Block; Blade-Stamp front gets 0
+                        // Skill card (PlayIndex == 0) grants Shield-Stamp rear +3/+4 Block; Blade-Stamp front gets 0
                         await FireMisprintCardPlayAsync(state, player, defend, playIndex: 0, playCount: 1);
                         Check(rear.Creature.Block == expectedShieldBlk && front.Creature.Block == 0,
                             $"Suite 1 (A{ascension}): Skill PlayIndex=0 grants rear +{expectedShieldBlk} Block (front=0)");
@@ -618,7 +640,7 @@ public partial class CaveGodProbeNode
                             }
                         });
 
-                        int expectedBoostedSlam = expectedTypeSlam + expectedBladeStr * 2;
+                        int expectedBoostedSlam = expectedTypeSlam + expectedBladeStr * 3;
                         Check(frontDealtT1 == expectedBoostedSlam,
                             $"Suite 1 (A{ascension}): T1 front boosted TYPE_SLAM dealt {frontDealtT1} (expected {expectedBoostedSlam})");
                         Check(rearDealtT1 == expectedProofDmg && rear.Creature.Block == expectedProofBlk,
@@ -777,8 +799,8 @@ public partial class CaveGodProbeNode
                               front.Creature.MaxHp > front.MaxInitialHp,
                             $"Suite 2B: 4P HP scaling applied (front={front.Creature.MaxHp}, rear={rear.Creature.MaxHp}, expected {expectedMin4P}..{expectedMax4P})");
                         Check(front.Creature.GetPowerAmount<ThingsBladeTypeStampPower>() == 2 &&
-                              rear.Creature.GetPowerAmount<ThingsShieldTypeStampPower>() == 4,
-                            "Suite 2B: stamp power amounts do NOT scale in 4P multiplayer (Blade=2, Shield=4)");
+                              rear.Creature.GetPowerAmount<ThingsShieldTypeStampPower>() == 3,
+                            "Suite 2B: stamp power amounts do NOT scale in 4P multiplayer (Blade=2, Shield=3)");
 
                         Player p1 = state.Players[0];
                         Player p2 = state.Players[1];
@@ -786,10 +808,12 @@ public partial class CaveGodProbeNode
                         Player p4 = state.Players[3];
                         CardModel p1Atk = p1.PlayerCombatState!.AllCards.First(c => c.Type == CardType.Attack);
                         CardModel p2Atk = p2.PlayerCombatState!.AllCards.First(c => c.Type == CardType.Attack);
+                        CardModel p3Atk = p3.PlayerCombatState!.AllCards.First(c => c.Type == CardType.Attack);
+                        CardModel p4Atk = p4.PlayerCombatState!.AllCards.First(c => c.Type == CardType.Attack);
                         CardModel p3Skill = p3.PlayerCombatState!.AllCards.First(c => c.Type == CardType.Skill);
                         CardModel p4Skill = p4.PlayerCombatState!.AllCards.First(c => c.Type == CardType.Skill);
 
-                        // Attacks from Player 1 and Player 2 both trigger Blade Glyph on front
+                        // Attacks in 4P trigger Blade Glyph up to MaxTriggersPerTurn (3 -> +6 A0) and cap thereafter
                         await DamageCmd.Attack(6m)
                             .FromCard(p1Atk, null)
                             .Targeting(front.Creature)
@@ -808,19 +832,37 @@ public partial class CaveGodProbeNode
                               front.Creature.GetPowerAmount<StrengthPower>() == 4,
                             "Suite 2B: 4P Player 2 attack stacks front Blade Glyph (+4)");
 
-                        // Skills from Player 3 and Player 4 both trigger Shield Glyph on rear (unpowered +4 each)
+                        await DamageCmd.Attack(6m)
+                            .FromCard(p3Atk, null)
+                            .Targeting(front.Creature)
+                            .WithNoAttackerAnim()
+                            .Execute(Choice);
+                        Check(front.Creature.GetPowerAmount<ThingsMisprintTempStrengthPower>() == 6 &&
+                              front.Creature.GetPowerAmount<StrengthPower>() == 6,
+                            "Suite 2B: 4P Player 3 attack stacks front Blade Glyph to multiplayer cap (+6)");
+
+                        await DamageCmd.Attack(6m)
+                            .FromCard(p4Atk, null)
+                            .Targeting(front.Creature)
+                            .WithNoAttackerAnim()
+                            .Execute(Choice);
+                        Check(front.Creature.GetPowerAmount<ThingsMisprintTempStrengthPower>() == 6 &&
+                              front.Creature.GetPowerAmount<StrengthPower>() == 6,
+                            "Suite 2B: 4P Player 4 attack stays capped at MaxTriggersPerTurn=3 (+6)");
+
+                        // Skills from Player 3 and Player 4 both trigger Shield Glyph on rear (unpowered +3 each)
                         await FireMisprintCardPlayAsync(state, p3, p3Skill, playIndex: 0, playCount: 1);
-                        Check(rear.Creature.Block == 4, $"Suite 2B: 4P Player 3 skill grants rear +4 Block (got {rear.Creature.Block})");
+                        Check(rear.Creature.Block == 3, $"Suite 2B: 4P Player 3 skill grants rear +3 Block (got {rear.Creature.Block})");
                         await FireMisprintCardPlayAsync(state, p4, p4Skill, playIndex: 0, playCount: 1);
-                        Check(rear.Creature.Block == 8, $"Suite 2B: 4P Player 4 skill stacks rear Block to 8 (got {rear.Creature.Block})");
+                        Check(rear.Creature.Block == 6, $"Suite 2B: 4P Player 4 skill stacks rear Block to 6 (got {rear.Creature.Block})");
 
                         int[] hpBefore = state.PlayerCreatures.Select(c => c.CurrentHp).ToArray();
                         await StepMisprintEnemyTurnAsync(state, [front, rear]);
-                        // Every living player took front boosted TYPE_SLAM (13+4=17) + rear PROOF_PRESS (7) = 24
+                        // Every living player took front capped boosted TYPE_SLAM (11+6=17) + rear PROOF_PRESS (6) = 23
                         for (int i = 0; i < state.PlayerCreatures.Count; i++)
                         {
                             int lost = hpBefore[i] - state.PlayerCreatures[i].CurrentHp;
-                            Check(lost == 24, $"Suite 2B: 4P player[{i}] took 24 dmg (17+7), got {lost}");
+                            Check(lost == 23, $"Suite 2B: 4P player[{i}] took 23 dmg (17+6), got {lost}");
                         }
 
                         decimal blockFactor = 4m * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);

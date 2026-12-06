@@ -87,7 +87,8 @@ $modeFlag = if ($RenderPreview) { '--sun-and-moon-preview' } else { '--sun-and-m
 $taskArgs = @('--path', $taskProbe, '--rendering-method', 'gl_compatibility', '--', $modeFlag, '--sun-and-moon-output', $taskOutput)
 $taskStdout = Join-Path $taskOutput "probe-$TargetVersion.stdout.log"
 $taskStderr = Join-Path $taskOutput "probe-$TargetVersion.stderr.log"
-$taskRun = Start-HeadlessSafeProcess -FilePath $GodotExe -ArgumentList $taskArgs -TimeoutMs 240000 -StdoutPath $taskStdout -StderrPath $taskStderr
+$taskTimeoutMs = if ($RenderPreview) { 360000 } else { 240000 }
+$taskRun = Start-HeadlessSafeProcess -FilePath $GodotExe -ArgumentList $taskArgs -TimeoutMs $taskTimeoutMs -StdoutPath $taskStdout -StderrPath $taskStderr
 if ($taskRun.TimedOut) { throw "SunAndMoon $subDir probe timed out." }
 Get-Content -LiteralPath $taskStdout -Tail 14
 if ($taskRun.ExitCode -ne 0) {

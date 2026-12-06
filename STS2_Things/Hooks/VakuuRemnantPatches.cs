@@ -469,9 +469,9 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(VoidForm), "OnPlay")]
     private static class VoidFormEnterMonsterPhasePatch
     {
-        private static void Prefix(VoidForm __instance, out bool __state)
+        private static void Prefix(VoidForm __instance, out ulong? __state)
         {
-            __state = false;
+            __state = null;
             Player? owner = __instance.Owner;
             if (owner == null || !ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(owner))
                 return;
@@ -483,18 +483,51 @@ internal static class VakuuRemnantPatches
                 VoidFormInterceptedEndTurn.Remove(owner.NetId);
             }
 
-            __state = true;
+            __state = owner.NetId;
         }
 
-        private static void Postfix(VoidForm __instance, PlayerChoiceContext choiceContext, bool __state, ref Task __result)
+        private static void Postfix(VoidForm __instance, PlayerChoiceContext choiceContext, ref ulong? __state, ref Task __result)
         {
-            if (!__state || __instance.Owner is not { } owner)
+            if (__state is not { } netId)
                 return;
 
-            __result = CompleteVoidFormTransitionAsync(__result, owner, choiceContext);
+            if (__instance.Owner is not { } owner || __result == null)
+            {
+                DecrementVoidFormSuppress(netId);
+                __state = null;
+                return;
+            }
+
+            __result = CompleteVoidFormTransitionAsync(__result, owner, netId, choiceContext);
+            __state = null;
         }
 
-        private static async Task CompleteVoidFormTransitionAsync(Task originalTask, Player owner, PlayerChoiceContext choiceContext)
+        [HarmonyFinalizer]
+        private static void Finalizer(ulong? __state, Exception? __exception)
+        {
+            if (__exception != null && __state is { } netId)
+            {
+                DecrementVoidFormSuppress(netId);
+            }
+        }
+
+        private static bool DecrementVoidFormSuppress(ulong netId)
+        {
+            lock (VoidFormLock)
+            {
+                if (VoidFormSuppressRefCounts.TryGetValue(netId, out int count))
+                {
+                    if (count <= 1)
+                        VoidFormSuppressRefCounts.Remove(netId);
+                    else
+                        VoidFormSuppressRefCounts[netId] = count - 1;
+                }
+
+                return VoidFormInterceptedEndTurn.Remove(netId);
+            }
+        }
+
+        private static async Task CompleteVoidFormTransitionAsync(Task originalTask, Player owner, ulong netId, PlayerChoiceContext choiceContext)
         {
             bool intercepted;
             try
@@ -503,18 +536,7 @@ internal static class VakuuRemnantPatches
             }
             finally
             {
-                lock (VoidFormLock)
-                {
-                    if (VoidFormSuppressRefCounts.TryGetValue(owner.NetId, out int count))
-                    {
-                        if (count <= 1)
-                            VoidFormSuppressRefCounts.Remove(owner.NetId);
-                        else
-                            VoidFormSuppressRefCounts[owner.NetId] = count - 1;
-                    }
-
-                    intercepted = VoidFormInterceptedEndTurn.Remove(owner.NetId);
-                }
+                intercepted = DecrementVoidFormSuppress(netId);
             }
 
             if (intercepted &&

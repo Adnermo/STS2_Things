@@ -13,6 +13,7 @@ param(
     [switch]$RenderBarSwitchbox,
     [switch]$RenderVanillaBatch,
     [switch]$RenderNonTemplateBatch,
+    [switch]$RenderUniqueBatch,
     [int]$TimeoutMs = 120000,
     [string]$GodotExe = ''
 )
@@ -115,6 +116,8 @@ $env:THINGS_VANILLA_BATCH_RENDER = if ($RenderVanillaBatch) { '1' } else { '' }
 $env:THINGS_VANILLA_BATCH_RENDER_ONLY = if ($RenderVanillaBatch) { '1' } else { '' }
 $env:THINGS_NON_TEMPLATE_BATCH_RENDER = if ($RenderNonTemplateBatch) { '1' } else { '' }
 $env:THINGS_NON_TEMPLATE_BATCH_RENDER_ONLY = if ($RenderNonTemplateBatch) { '1' } else { '' }
+$env:THINGS_UNIQUE_BATCH_RENDER = if ($RenderUniqueBatch) { '1' } else { '' }
+$env:THINGS_UNIQUE_BATCH_RENDER_ONLY = if ($RenderUniqueBatch) { '1' } else { '' }
 
 if (Test-Path -LiteralPath (Join-Path $taskRoot '.tmp\dotnet9')) {
     $env:DOTNET_ROOT = Join-Path $taskRoot '.tmp\dotnet9'
@@ -122,7 +125,7 @@ if (Test-Path -LiteralPath (Join-Path $taskRoot '.tmp\dotnet9')) {
     $env:DOTNET_ROLL_FORWARD = 'Major'
 }
 
-$godotArgs = if ($RenderBatch2 -or $RenderQuestSeries -or $RenderBindery -or $RenderBarSwitchbox -or $RenderVanillaBatch -or $RenderNonTemplateBatch) {
+$godotArgs = if ($RenderBatch2 -or $RenderQuestSeries -or $RenderBindery -or $RenderBarSwitchbox -or $RenderVanillaBatch -or $RenderNonTemplateBatch -or $RenderUniqueBatch) {
     @('--path', $probeDir, '--rendering-method', 'gl_compatibility')
 }
 else {

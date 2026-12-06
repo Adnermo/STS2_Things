@@ -23,10 +23,10 @@ namespace STS2_Things.Powers;
 /// <summary>
 /// 疾驰车速 (Express Velocity) — Innate 0–5 gear speedometer power on <see cref="ThingsBrakeFiend"/> (司闸鬼).
 /// - Starts at Gear 1 (0..5 range).
-/// - Every <c>1 + livingPlayers</c> cards played during player turns (2 in 1P, up to 5 in 4P) raises Gear by +1.
+/// - Every <c>3 * livingPlayers</c> cards played during player turns (3 in 1P, 6 in 2P, 9 in 3P, 12 in 4P) raises Gear by +1.
 /// - Gear 3–5 (High Speed): all living players draw +1 extra card at turn start (<see cref="ModifyHandDraw"/>),
 ///   while Brake Fiend's <c>CHAIN_WHIP_MOVE</c> accelerates live from 2 hits to 3 hits.
-/// - Gear 5 (Redline): immediately triggers Redline Lurch — flings up to 2 random remaining unplayed cards from the
+/// - Gear 5 (Redline): immediately triggers Redline Lurch — flings up to 1 random remaining unplayed card from the
 ///   triggering player's Hand to Discard, flashes cabin crimson alarm lights, and snaps Brake Fiend's intent LIVE
 ///   to <c>EMERGENCY_BRAKE_MOVE</c>.
 /// - Live Visual Coupling: every gear change sweeps Brake Fiend's physical chest speedometer needle (Spine Track 1)
@@ -60,11 +60,13 @@ public sealed class ThingsTrainSpeedPower : ThingsPowerModel
         IsMutable && IsRedline ? _debuffAmountLabelColor : _normalAmountLabelColor;
 
     public static int ComputeCardsPerGear(int livingPlayerCount)
-        => 1 + Math.Max(1, livingPlayerCount);
+        => 3 * Math.Max(1, livingPlayerCount);
 
     public int GetCardsPerGear()
     {
-        int livingPlayers = CombatState?.Players.Count(p => p.Creature.IsAlive) ?? 1;
+        int livingPlayers = IsMutable && Owner != null
+            ? (CombatState?.Players.Count(p => p.Creature.IsAlive) ?? 1)
+            : 1;
         return ComputeCardsPerGear(livingPlayers);
     }
 
@@ -167,7 +169,7 @@ public sealed class ThingsTrainSpeedPower : ThingsPowerModel
         if (CombatManager.Instance.IsOverOrEnding || Owner == null || Owner.IsDead)
             return;
 
-        if (CombatState == null || CombatState.CurrentSide != CombatSide.Player)
+        if (CombatState == null || CombatState.CurrentSide != CombatSide.Player || !cardPlay.IsFirstInSeries)
             return;
 
         if (_gear >= ThingsBrakeFiend.MaxGear)
@@ -185,7 +187,7 @@ public sealed class ThingsTrainSpeedPower : ThingsPowerModel
         }
 
         _cardsTowardNextGear = 0;
-        await AdjustGearAsync(choiceContext, +1, triggeringPlayer: cardPlay.Card.Owner, playedCard: cardPlay.Card);
+        await AdjustGearAsync(choiceContext, +1, triggeringPlayer: GetCardPlayActor(cardPlay), playedCard: cardPlay.Card);
     }
 
     /// <summary>

@@ -26,7 +26,7 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
     public const float BiteContact = .46f;
     public const float ParasiteRelease = .62f;
     public const float CurlContact = .38f;
-    public static int CurlBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 6, 5);
+    public static int CurlBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6);
     public const int MaxExtendedParasiteFeedsPerRound = 4;
     public const string ReinfestMoveId = "REINFEST_MOVE";
     private int _openingPhase;
@@ -73,10 +73,10 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         _parasiteEndTurnTriggersThisRound = 0;
         _openingParasitePlayers.Clear();
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 31, 24);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 36, 28);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 39, 35);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 43, 39);
     public override float HpBarSizeReduction => 130f;
-    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 9);
+    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_devour";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_die";

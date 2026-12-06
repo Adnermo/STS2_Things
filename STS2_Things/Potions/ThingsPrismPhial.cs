@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using STS2_Things.Afflictions;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Potions;
@@ -52,11 +53,13 @@ public sealed class ThingsPrismPhial : ThingsPotionModel
         }
 
         NCombatRoom.Instance?.PlaySplashVfx(target, SplashTint);
+        // Exclude structural ThingsDeconstructed fragments so cloning never creates orphaned dead fragments.
+        // CardSelectCmd.FromHand returns empty (and still balances SignalPlayerChoiceBegun/Ended) when no cards match.
         CardModel? selected = (await CardSelectCmd.FromHand(
             choiceContext,
             targetPlayer,
             new CardSelectorPrefs(SelectionScreenPrompt, 1),
-            filter: null,
+            filter: static card => card.Affliction is not ThingsDeconstructed,
             source: this)).FirstOrDefault();
         if (selected is null ||
             CombatManager.Instance.IsOverOrEnding ||

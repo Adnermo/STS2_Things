@@ -1,7 +1,7 @@
 [gd_scene load_steps=16 format=3]
 
-[ext_resource type="Shader" path="res://shaders/backgrounds/journey_sky_backdrop.gdshader" id="1_sky_shader"]
-[ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_lighting.gdshader" id="2_light_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_sky_backdrop_base.gdshader" id="1_sky_shader"]
+[ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_lighting_base.gdshader" id="2_light_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_tyndall_rays.gdshader" id="3_tyndall_shader"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor/journey_corridor_01_interior.png" id="4_interior"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor/journey_corridor_01_window_mask.png" id="5_mask"]

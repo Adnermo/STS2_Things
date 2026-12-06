@@ -365,6 +365,9 @@ public partial class NJourneyPropLayer : Control
         _hasSpawnedForCombat = true;
         ClearVisuals();
 
+        if (!STS2_Things.Config.ThingsModConfig.JourneyCombatPropsEnabled)
+            return;
+
         // Read the authoritative deterministic session created during CombatManager.SetUpCombat
         // (or fall back idempotently to deterministic RollPropSpecs for standalone visual probes).
         // NEVER mutate, downgrade, or drop session props based on local viewport or hitboxes!

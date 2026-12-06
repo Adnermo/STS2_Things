@@ -19,13 +19,17 @@ param(
     [switch]$MaximalistPreview,
     [switch]$AsciiPreview,
     [switch]$AsciiCardPreview,
-    [switch]$NameplatePreview
+    [switch]$NameplatePreview,
+    [switch]$WorldsPreview,
+    [switch]$RealismOceanPreview,
+    [switch]$DeathPreview,
+    [switch]$MobilePreview
 )
 $ErrorActionPreference = 'Stop'
 $taskRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $taskProbe = Join-Path $taskRoot 'tools\CaveGodProbe'
 $taskEvidence = if ([IO.Path]::IsPathRooted($OutputDir)) { [IO.Path]::GetFullPath($OutputDir) } else { [IO.Path]::GetFullPath((Join-Path $taskRoot $OutputDir)) }
-$sub = if ($NameplatePreview) { 'nameplate-preview' } elseif ($AsciiCardPreview) { 'ascii-card-preview' } elseif ($AsciiPreview) { 'ascii-preview' } elseif ($MaximalistPreview) { 'maximalist-preview' } elseif ($AeroPreview) { 'aero-preview' } elseif ($BlankSpaceCardPreview) { 'blankspace-card-preview' } elseif ($InkWashPreview) { 'inkwash-preview' } elseif ($DeconstructedCardPreview) { 'deconstructed-card-preview' } elseif ($PicassoPreview) { 'picasso-preview' } elseif ($CollageCardPreview) { 'collage-card-preview' } elseif ($CollagePreview) { 'collage-preview' } elseif ($CardPreview) { 'card-preview' } elseif ($RenderPreview) { 'preview' } else { 'actions' }
+$sub = if ($MobilePreview) { 'mobile-preview' } elseif ($DeathPreview) { 'death-preview' } elseif ($RealismOceanPreview) { 'realism-ocean-preview' } elseif ($WorldsPreview) { 'worlds-preview' } elseif ($NameplatePreview) { 'nameplate-preview' } elseif ($AsciiCardPreview) { 'ascii-card-preview' } elseif ($AsciiPreview) { 'ascii-preview' } elseif ($MaximalistPreview) { 'maximalist-preview' } elseif ($AeroPreview) { 'aero-preview' } elseif ($BlankSpaceCardPreview) { 'blankspace-card-preview' } elseif ($InkWashPreview) { 'inkwash-preview' } elseif ($DeconstructedCardPreview) { 'deconstructed-card-preview' } elseif ($PicassoPreview) { 'picasso-preview' } elseif ($CollageCardPreview) { 'collage-card-preview' } elseif ($CollagePreview) { 'collage-preview' } elseif ($CardPreview) { 'card-preview' } elseif ($RenderPreview) { 'preview' } else { 'actions' }
 $taskOutput = Join-Path $taskEvidence $sub
 New-Item -ItemType Directory -Path $taskOutput -Force | Out-Null
 
@@ -100,11 +104,11 @@ if ($LASTEXITCODE -ne 0) { throw 'ImaginationBeast probe compile failed.' }
 $env:DOTNET_ROOT = Join-Path $taskRoot '.tmp\dotnet9'
 $env:DOTNET_MULTILEVEL_LOOKUP = '0'
 
-$modeArg = if ($NameplatePreview) { '--nameplate-preview' } elseif ($AsciiCardPreview) { '--ascii-card-preview' } elseif ($AsciiPreview) { '--ascii-preview' } elseif ($MaximalistPreview) { '--maximalist-preview' } elseif ($AeroPreview) { '--aero-preview' } elseif ($BlankSpaceCardPreview) { '--blankspace-card-preview' } elseif ($InkWashPreview) { '--inkwash-preview' } elseif ($DeconstructedCardPreview) { '--deconstructed-card-preview' } elseif ($PicassoPreview) { '--picasso-preview' } elseif ($CollageCardPreview) { '--collage-card-preview' } elseif ($CollagePreview) { '--collage-preview' } elseif ($CardPreview) { '--scribbled-card-preview' } elseif ($RenderPreview) { '--imagination-beast-preview' } else { '--imagination-beast-actions' }
+$modeArg = if ($MobilePreview) { '--imagination-mobile-preview' } elseif ($DeathPreview) { '--death-preview' } elseif ($RealismOceanPreview) { '--realism-ocean-preview' } elseif ($WorldsPreview) { '--worlds-preview' } elseif ($NameplatePreview) { '--nameplate-preview' } elseif ($AsciiCardPreview) { '--ascii-card-preview' } elseif ($AsciiPreview) { '--ascii-preview' } elseif ($MaximalistPreview) { '--maximalist-preview' } elseif ($AeroPreview) { '--aero-preview' } elseif ($BlankSpaceCardPreview) { '--blankspace-card-preview' } elseif ($InkWashPreview) { '--inkwash-preview' } elseif ($DeconstructedCardPreview) { '--deconstructed-card-preview' } elseif ($PicassoPreview) { '--picasso-preview' } elseif ($CollageCardPreview) { '--collage-card-preview' } elseif ($CollagePreview) { '--collage-preview' } elseif ($CardPreview) { '--scribbled-card-preview' } elseif ($RenderPreview) { '--imagination-beast-preview' } else { '--imagination-beast-actions' }
 $taskArgs = @('--path', $taskProbe, '--rendering-method', 'gl_compatibility', '--', $modeArg, '--imagination-beast-output', $taskOutput)
 $taskStdout = Join-Path $taskOutput 'probe.stdout.log'
 $taskStderr = Join-Path $taskOutput 'probe.stderr.log'
-$timeoutMs = if ($NameplatePreview -or $RenderPreview -or $CollagePreview -or $PicassoPreview -or $InkWashPreview -or $AeroPreview -or $MaximalistPreview -or $AsciiPreview -or $AsciiCardPreview) { 300000 } else { 150000 }
+$timeoutMs = if ($DeathPreview -or $RealismOceanPreview -or $WorldsPreview -or $NameplatePreview -or $RenderPreview -or $CollagePreview -or $PicassoPreview -or $InkWashPreview -or $AeroPreview -or $MaximalistPreview -or $AsciiPreview -or $AsciiCardPreview) { 300000 } else { 150000 }
 
 $taskRun = Start-HeadlessSafeProcess -FilePath $GodotExe -ArgumentList $taskArgs -TimeoutMs $timeoutMs -StdoutPath $taskStdout -StderrPath $taskStderr
 if ($taskRun.TimedOut) { throw 'ImaginationBeast probe timed out.' }
@@ -118,7 +122,7 @@ if ($taskErrors) {
     $taskErrors | Select-Object -First 8 | ForEach-Object { Write-Output $_.Line }
     throw "ImaginationBeast probe logged $($taskErrors.Count) errors; see $taskStderr"
 }
-$expectedPass = if ($NameplatePreview) { 'ImaginationBeast nameplate morph showcase render: PASS' } elseif ($AsciiCardPreview) { 'ThingsAsciiEncoded card VFX showcase render: PASS' } elseif ($AsciiPreview) { 'AsciiForm showcase render: PASS' } elseif ($MaximalistPreview) { 'MaximalistForm showcase render: PASS' } elseif ($AeroPreview) { 'AeroForm showcase render: PASS' } elseif ($BlankSpaceCardPreview) { 'ThingsBlankSpace card VFX showcase render: PASS' } elseif ($InkWashPreview) { 'InkWashForm showcase render: PASS' } elseif ($DeconstructedCardPreview) { 'ThingsDeconstructed card VFX showcase render: PASS' } elseif ($PicassoPreview) { 'PicassoForm showcase render: PASS' } elseif ($CollageCardPreview) { 'ThingsCollaged card VFX showcase render: PASS' } elseif ($CollagePreview) { 'CollageForm showcase render: PASS' } elseif ($CardPreview) { 'ThingsScribbled card VFX preview render: PASS' } elseif ($RenderPreview) { 'ThingsImaginationBeast preview render: PASS' } else { 'ThingsImaginationBeast action regression: PASS' }
+$expectedPass = if ($MobilePreview) { 'ImaginationBeast mobile shaders probe: PASS' } elseif ($DeathPreview) { 'DEATH_PREVIEW_OK frames=89' } elseif ($RealismOceanPreview) { 'ImaginationBeast realism ocean loop showcase render: PASS' } elseif ($WorldsPreview) { 'ImaginationBeast seven worlds direct-chain showcase render: PASS' } elseif ($NameplatePreview) { 'ImaginationBeast nameplate morph showcase render: PASS' } elseif ($AsciiCardPreview) { 'ThingsAsciiEncoded card VFX showcase render: PASS' } elseif ($AsciiPreview) { 'AsciiForm showcase render: PASS' } elseif ($MaximalistPreview) { 'MaximalistForm showcase render: PASS' } elseif ($AeroPreview) { 'AeroForm showcase render: PASS' } elseif ($BlankSpaceCardPreview) { 'ThingsBlankSpace card VFX showcase render: PASS' } elseif ($InkWashPreview) { 'InkWashForm showcase render: PASS' } elseif ($DeconstructedCardPreview) { 'ThingsDeconstructed card VFX showcase render: PASS' } elseif ($PicassoPreview) { 'PicassoForm showcase render: PASS' } elseif ($CollageCardPreview) { 'ThingsCollaged card VFX showcase render: PASS' } elseif ($CollagePreview) { 'CollageForm showcase render: PASS' } elseif ($CardPreview) { 'ThingsScribbled card VFX preview render: PASS' } elseif ($RenderPreview) { 'ThingsImaginationBeast preview render: PASS' } else { 'ThingsImaginationBeast action regression: PASS' }
 if (-not (Select-String -LiteralPath $taskStdout -Pattern $expectedPass -Quiet)) {
     throw "ImaginationBeast probe did not report PASS ($expectedPass)."
 }

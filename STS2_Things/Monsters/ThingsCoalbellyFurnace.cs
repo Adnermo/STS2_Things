@@ -34,9 +34,9 @@ namespace STS2_Things.Monsters;
 /// pressure-gauge overlay (<c>gauge_0</c>..<c>gauge_5</c>), and <see cref="NJourneyTrainBackground"/>'s
 /// adjacent parallel steam train choreography:
 /// - Deterministic 3-turn cycle:
-///   * T1 <c>STOKER_SHOVEL</c> (铲煤压盖): 14 (A9+: 16) dmg + 18 (A7+: 22) Block + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
-///   * T2 <c>CINDER_RAKE</c> (灰耙连拍): 8 (A9+: 9) × 2 hits (or × 3 hits while <see cref="IsHighPressure"/>) + raises pressure +1 (clamped at <c>MaxPressure - 1</c>).
-///   * T3 <c>WHISTLE_CANNON</c> (汽笛高压炮): 24 (A9+: 28) dmg + 2 Strength + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
+///   * T1 <c>STOKER_SHOVEL</c> (铲煤压盖): 12 (A9+: 14) dmg + 15 (A8+: 19) Block + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
+///   * T2 <c>CINDER_RAKE</c> (灰耙连拍): 7 (A9+: 8) × 2 hits (or × 3 hits while <see cref="IsHighPressure"/>) + raises pressure +1 (clamped at <c>MaxPressure - 1</c>).
+///   * T3 <c>WHISTLE_CANNON</c> (汽笛高压炮): 21 (A9+: 25) dmg + 2 Strength + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
 /// - Cursor-preserving Overpressure Blowout interrupt:
 ///   * Feeding <see cref="ThingsSlagCoal"/> to hit <see cref="MaxPressure"/> immediately blows open the firebox door
 ///     (<c>blowout -&gt; idle_open</c>), strips ALL Block, applies 2 stacks of native <see cref="VulnerablePower"/>,
@@ -79,25 +79,25 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
     public const int GaugeOverlayTrackId = 1;
     public const int MaxGaugeBucket = 5;
 
-    public const int BaseMinInitialHp = 295;
-    public const int AscensionMinInitialHp = 318;
-    public const int BaseMaxInitialHp = 310;
-    public const int AscensionMaxInitialHp = 334;
+    public const int BaseMinInitialHp = 262;
+    public const int AscensionMinInitialHp = 282;
+    public const int BaseMaxInitialHp = 276;
+    public const int AscensionMaxInitialHp = 296;
 
-    public const int BaseStokerShovelDamage = 14;
-    public const int AscensionStokerShovelDamage = 16;
-    public const int BaseStokerShovelBlock = 18;
-    public const int AscensionStokerShovelBlock = 22;
+    public const int BaseStokerShovelDamage = 12;
+    public const int AscensionStokerShovelDamage = 14;
+    public const int BaseStokerShovelBlock = 15;
+    public const int AscensionStokerShovelBlock = 19;
     public const int StokerShovelCoalCount = 2;
 
-    public const int BaseCinderRakeDamage = 8;
-    public const int AscensionCinderRakeDamage = 9;
+    public const int BaseCinderRakeDamage = 7;
+    public const int AscensionCinderRakeDamage = 8;
     public const int BaseCinderRakeHits = 2;
     public const int HighPressureCinderRakeHits = 3;
     public const int CinderRakePressureGain = 1;
 
-    public const int BaseWhistleCannonDamage = 24;
-    public const int AscensionWhistleCannonDamage = 28;
+    public const int BaseWhistleCannonDamage = 21;
+    public const int AscensionWhistleCannonDamage = 25;
     public const int WhistleCannonStrengthGain = 2;
     public const int WhistleCannonCoalCount = 2;
 
@@ -128,11 +128,11 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
     public string ResumeAfterVentMoveId => _resumeAfterVentMoveId;
 
     public int CurrentPressure =>
-        Creature?.GetPower<ThingsBoilerPressurePower>()?.CurrentPressure ?? InitialPressure;
+        TryGetCreature()?.GetPower<ThingsBoilerPressurePower>()?.CurrentPressure ?? InitialPressure;
 
     public int MaxPressure =>
-        Creature?.GetPower<ThingsBoilerPressurePower>()?.MaxPressure
-        ?? ThingsBoilerPressurePower.ComputeMaxPressure(CombatState);
+        TryGetCreature()?.GetPower<ThingsBoilerPressurePower>()?.MaxPressure
+        ?? ThingsBoilerPressurePower.ComputeMaxPressure(TryGetCombatState());
 
     public bool IsHighPressure => !_isDoorBlownOpen && CurrentPressure >= MaxPressure - 1;
 
@@ -155,6 +155,8 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
 
     public int WhistleCannonDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionWhistleCannonDamage, BaseWhistleCannonDamage);
+
+    public override bool CanChangeScale => false;
 
     public override float HpBarSizeReduction => 10f;
 
@@ -623,7 +625,7 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
 
     private static async Task AddSlagCoalToDrawPilesAsync(IReadOnlyList<Creature> targets, int count)
     {
-        IReadOnlyList<Creature> living = targets.Where(t => t.IsAlive).ToList();
+        IReadOnlyList<Creature> living = targets.Where(t => t.IsAlive && t.IsPlayer).ToList();
         if (living.Count == 0 || count <= 0)
             return;
 

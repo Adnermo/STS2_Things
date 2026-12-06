@@ -36,9 +36,9 @@ namespace STS2_Things.Monsters;
 /// played advances the dial by 1 hour and glides the corridor's 24-hour celestial sky forward,
 /// triggering Midnight Strike every 24 cards without ending the player's turn.
 /// Deterministic 3-turn rotating moveset:
-///   T1 <c>REVERBERATE_MOVE</c>   — 6x3 (A0) / 7x3 (A9+) multi-hit attack.
-///   T2 <c>TIME_RIPPLE_MOVE</c>   — 18 (A0) / 22 (A8+) Block + 1 Weak + 1 Vulnerable (+ 1 Frail on A9+).
-///   T3 <c>PENDULUM_SLAM_MOVE</c> — 22 (A0) / 26 (A9+) heavy strike + 1 <see cref="Dazed"/> into Discard Pile.
+///   T1 <c>REVERBERATE_MOVE</c>   — 5x3 (A0) / 6x3 (A9+) multi-hit attack.
+///   T2 <c>TIME_RIPPLE_MOVE</c>   — 15 (A0) / 18 (A8+) Block + 1 Weak + 1 Vulnerable (+ 1 Frail on A9+).
+///   T3 <c>PENDULUM_SLAM_MOVE</c> — 19 (A0) / 23 (A9+) heavy strike + 1 <see cref="Dazed"/> into Discard Pile.
 /// </summary>
 public sealed class ThingsTimewarpPocketwatch : ThingsSpineMonster
 {
@@ -77,18 +77,18 @@ public sealed class ThingsTimewarpPocketwatch : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Armor;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 260, 240);
+        AscensionLevel.ToughEnemies, 234, 216);
 
     public override int MaxInitialHp => MinInitialHp;
 
     private int ReverberateDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6);
+        AscensionLevel.DeadlyEnemies, 6, 5);
 
     private int TimeRippleBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 22, 18);
+        AscensionLevel.ToughEnemies, 18, 15);
 
     private int PendulumSlamDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 26, 22);
+        AscensionLevel.DeadlyEnemies, 23, 19);
 
     private static bool AppliesFrailOnRipple =>
         AscensionHelper.HasAscension(AscensionLevel.DeadlyEnemies);
@@ -317,7 +317,7 @@ public sealed class ThingsTimewarpPocketwatch : ThingsSpineMonster
 
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            List<Creature> livingTargets = targets.Where(static c => c.IsAlive).ToList();
+            List<Creature> livingTargets = targets.Where(static c => c.IsAlive && c.IsPlayer).ToList();
             if (livingTargets.Count > 0)
             {
                 var choiceContext = new ThrowingPlayerChoiceContext();

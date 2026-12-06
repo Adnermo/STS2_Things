@@ -36,8 +36,10 @@ internal static class MonsterHoverTipLayoutPatch
         if (monster == null || monster.GetType().Assembly != typeof(STS2_ThingsInit).Assembly)
             return __exception;
 
-        if (ActiveTipsField?.GetValue(null) is not Dictionary<Control, NHoverTipSet> activeTips ||
-            !activeTips.TryGetValue(__instance.Hitbox, out NHoverTipSet? tipSet) ||
+        if (__instance.Hitbox is not { } hitbox ||
+            !GodotObject.IsInstanceValid(hitbox) ||
+            ActiveTipsField?.GetValue(null) is not Dictionary<Control, NHoverTipSet> activeTips ||
+            !activeTips.TryGetValue(hitbox, out NHoverTipSet? tipSet) ||
             tipSet == null || !GodotObject.IsInstanceValid(tipSet))
         {
             return __exception;
@@ -65,7 +67,7 @@ internal static class MonsterHoverTipLayoutPatch
             __exception = null;
         }
 
-        Rect2 hitboxRect = __instance.Hitbox.GetGlobalRect();
+        Rect2 hitboxRect = hitbox.GetGlobalRect();
         Vector2 viewport = tipSet.GetViewportRect().Size;
         if (viewport.X <= 0f || viewport.Y <= 0f)
             viewport = new Vector2(1920f, 1080f);

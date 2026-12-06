@@ -431,7 +431,7 @@ public partial class NAeroBeastTheatreProps : Node2D
             }
         }
 
-        if (!Visible)
+        if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
 
         ApplyPose(_deterministicTime ?? _elapsed);
@@ -572,7 +572,7 @@ public partial class NAeroBeastTheatreProps : Node2D
         {
             float baseAng = spin * (s % 2 == 0 ? 1.18f : -0.96f) + s * (MathF.Tau / 5f);
             const int segs = 14;
-            var pts = new Vector2[segs + 1];
+            Vector2[] pts = _auroraTrailBuf;
             float rx = rxBase * (0.78f + (s % 3) * 0.13f);
             float ry = ryBase * (0.76f + (s % 2) * 0.15f);
             for (int k = 0; k <= segs; k++)
@@ -625,6 +625,19 @@ public partial class NAeroBeastTheatreProps : Node2D
         }
     }
 
+    private readonly Vector2[] _auroraTrailBuf = new Vector2[15];
+    private readonly Vector2[] _haloOuterBuf = new Vector2[17];
+    private readonly Vector2[] _haloInnerBuf = new Vector2[17];
+    private static Vector2[] _annularOuterBuf = new Vector2[48];
+    private static Vector2[] _annularInnerBuf = new Vector2[48];
+
+    private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
+    {
+        if (buf.Length < requiredLen)
+            buf = new Vector2[requiredLen];
+        return buf;
+    }
+
     private void DrawAeroHaloRibbon(
         float rx,
         float ry,
@@ -643,8 +656,8 @@ public partial class NAeroBeastTheatreProps : Node2D
         float cosT = MathF.Cos(tilt);
         float sinT = MathF.Sin(tilt);
         const int steps = 16;
-        var outerPts = new Vector2[steps + 1];
-        var innerPts = new Vector2[steps + 1];
+        Vector2[] outerPts = _haloOuterBuf;
+        Vector2[] innerPts = _haloInnerBuf;
 
         for (int i = 0; i <= steps; i++)
         {
@@ -707,8 +720,9 @@ public partial class NAeroBeastTheatreProps : Node2D
 
         float rOutBase = MathF.Max(outerRadius, 7.0f);
         float rInBase = Mathf.Clamp(innerRadius, 1.5f, rOutBase - 5.0f);
-        var outerPts = new Vector2[segments + 1];
-        var innerPts = new Vector2[segments + 1];
+        int count = segments + 1;
+        Vector2[] outerPts = EnsureScratch(ref _annularOuterBuf, count);
+        Vector2[] innerPts = EnsureScratch(ref _annularInnerBuf, count);
 
         for (int i = 0; i <= segments; i++)
         {
@@ -980,13 +994,17 @@ public partial class NAeroAquaSlashVfx : Node2D
         DrawShimmerStrand(center, radius - 8f, curStart, curEnd, 1.8f * scaleMul * fadeOut + 0.5f, NAeroBeastTheatreProps.AeroPearlRose, 0.62f * fadeOut, 2.6f);
     }
 
+    private readonly Vector2[] _shimmerBuf = new Vector2[21];
+    private readonly Vector2[] _aquaOuterBuf = new Vector2[19];
+    private readonly Vector2[] _aquaInnerBuf = new Vector2[19];
+
     private void DrawShimmerStrand(Vector2 center, float radius, float a0, float a1, float width, Color color, float alpha, float phaseOff)
     {
         if (width < 0.6f || alpha <= 0.005f)
             return;
 
         const int steps = 20;
-        var pts = new Vector2[steps + 1];
+        Vector2[] pts = _shimmerBuf;
         for (int i = 0; i <= steps; i++)
         {
             float u = i / (float)steps;
@@ -1005,8 +1023,8 @@ public partial class NAeroAquaSlashVfx : Node2D
             return;
 
         const int steps = 18;
-        var outerPts = new Vector2[steps + 1];
-        var innerPts = new Vector2[steps + 1];
+        Vector2[] outerPts = _aquaOuterBuf;
+        Vector2[] innerPts = _aquaInnerBuf;
         for (int i = 0; i <= steps; i++)
         {
             float u = i / (float)steps;
@@ -1042,6 +1060,7 @@ public partial class NAeroAuroraBloomVfx : Node2D
     private readonly Sprite2D?[] _ribbons = new Sprite2D?[4];
     private readonly Sprite2D?[] _bubbles = new Sprite2D?[8];
     private readonly Vector2[] _bubbleVels = new Vector2[8];
+    private readonly Vector2[] _bloomFilamentBuf = new Vector2[25];
     private float _elapsed;
     private float _currentP;
     private float? _deterministicProgress;
@@ -1210,7 +1229,7 @@ public partial class NAeroAuroraBloomVfx : Node2D
         for (int b = 0; b < 3; b++)
         {
             const int segs = 24;
-            var pts = new Vector2[segs + 1];
+            Vector2[] pts = _bloomFilamentBuf;
             float rScale = 0.78f + b * 0.11f;
             float aStart = p * (b % 2 == 0 ? 1.6f : -1.4f) + b * 1.25f;
             for (int k = 0; k <= segs; k++)
@@ -1569,7 +1588,7 @@ public partial class NAeroTidalPrismVfx : Node2D
                 for (int b = 0; b < 3; b++)
                 {
                     const int segs = 24;
-                    var aPts = new Vector2[segs + 1];
+                    Vector2[] aPts = _impactArcBuf;
                     float ar = outerR * (0.86f + b * 0.07f);
                     float a0 = ip * (b % 2 == 0 ? 1.8f : -1.5f) + b * 1.4f;
                     for (int k = 0; k <= segs; k++)
@@ -1610,6 +1629,11 @@ public partial class NAeroTidalPrismVfx : Node2D
         }
     }
 
+    private readonly Vector2[] _impactArcBuf = new Vector2[25];
+    private readonly Vector2[] _streamTopBuf = new Vector2[25];
+    private readonly Vector2[] _streamBotBuf = new Vector2[25];
+    private readonly Vector2[] _filamentStrandBuf = new Vector2[27];
+
     private void DrawAuroraStreamRibbon(
         Vector2 p0,
         Vector2 p1,
@@ -1626,8 +1650,8 @@ public partial class NAeroTidalPrismVfx : Node2D
             return;
 
         const int steps = 24;
-        var topPts = new Vector2[steps + 1];
-        var botPts = new Vector2[steps + 1];
+        Vector2[] topPts = _streamTopBuf;
+        Vector2[] botPts = _streamBotBuf;
         for (int i = 0; i <= steps; i++)
         {
             float s = i / (float)steps;
@@ -1669,7 +1693,7 @@ public partial class NAeroTidalPrismVfx : Node2D
             return;
 
         const int steps = 26;
-        var pts = new Vector2[steps + 1];
+        Vector2[] pts = _filamentStrandBuf;
         for (int i = 0; i <= steps; i++)
         {
             float s = i / (float)steps;

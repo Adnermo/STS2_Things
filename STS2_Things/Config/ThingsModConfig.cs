@@ -50,10 +50,15 @@ public static class ThingsModConfig
     // ===== 键常量（单一来源：BaseLib 桥属性名、RitsuLib schema 与门控代码都引用这里）=====
     public const string SchemaVersion = "SchemaVersion";
     public const string FeatureCustomBgmEnabled = "FeatureCustomBgmEnabled";
+    public const string ActDepthsEnabled = "ActDepthsEnabled";
     public const string FeatureGuaranteedDepthsEnabled = "FeatureGuaranteedDepthsEnabled";
+    public const string ActJourneyEnabled = "ActJourneyEnabled";
     public const string FeatureGuaranteedJourneyEnabled = "FeatureGuaranteedJourneyEnabled";
+    public const string FeatureCrossroadsEnabled = "FeatureCrossroadsEnabled";
+    public const string FeatureJourneyCombatPropsEnabled = "FeatureJourneyCombatPropsEnabled";
     public const string FeatureDefensiveEngineGuardsEnabled = "FeatureDefensiveEngineGuardsEnabled";
     public const string FeatureMobileModeEnabled = "FeatureMobileModeEnabled";
+    public const string FeatureLowPerfModeEnabled = "FeatureLowPerfModeEnabled";
     public const string BossOnlyModBosses = "BossOnlyModBosses";
     public const string BossOriginFogmogWeightPercent = "BossOriginFogmogWeightPercent";
     public const string BossOriginFogmogStatPercent = "BossOriginFogmogStatPercent";
@@ -223,6 +228,9 @@ public static class ThingsModConfig
     public const string EncounterCoalbellyFurnaceEnabled = "EncounterCoalbellyFurnaceEnabled";
     public const string EncounterCoalbellyFurnaceWeightPercent = "EncounterCoalbellyFurnaceWeightPercent";
     public const string EncounterCoalbellyFurnaceStatPercent = "EncounterCoalbellyFurnaceStatPercent";
+    public const string EncounterCorsairGalleonEnabled = "EncounterCorsairGalleonEnabled";
+    public const string EncounterCorsairGalleonWeightPercent = "EncounterCorsairGalleonWeightPercent";
+    public const string EncounterCorsairGalleonStatPercent = "EncounterCorsairGalleonStatPercent";
     public const string EncounterEclipseDevourerEnabled = "EncounterEclipseDevourerEnabled";
     public const string EncounterEclipseDevourerWeightPercent = "EncounterEclipseDevourerWeightPercent";
     public const string EncounterEclipseDevourerStatPercent = "EncounterEclipseDevourerStatPercent";
@@ -384,6 +392,18 @@ public static class ThingsModConfig
     public const string EventSilentBanquetWeightPercent = "EventSilentBanquetWeightPercent";
     public const string EventBitterQuarrelEnabled = "EventBitterQuarrelEnabled";
     public const string EventBitterQuarrelWeightPercent = "EventBitterQuarrelWeightPercent";
+    public const string EventStackedDeckEnabled = "EventStackedDeckEnabled";
+    public const string EventStackedDeckWeightPercent = "EventStackedDeckWeightPercent";
+    public const string EventRoadNotTakenEnabled = "EventRoadNotTakenEnabled";
+    public const string EventRoadNotTakenWeightPercent = "EventRoadNotTakenWeightPercent";
+    public const string EventPhilosopherStoneEventEnabled = "EventPhilosopherStoneEventEnabled";
+    public const string EventPhilosopherStoneEventWeightPercent = "EventPhilosopherStoneEventWeightPercent";
+    public const string EventGildedScarabEventEnabled = "EventGildedScarabEventEnabled";
+    public const string EventGildedScarabEventWeightPercent = "EventGildedScarabEventWeightPercent";
+    public const string EventLingeringAlembicEnabled = "EventLingeringAlembicEnabled";
+    public const string EventLingeringAlembicWeightPercent = "EventLingeringAlembicWeightPercent";
+    public const string EventVolunteersBurdenEnabled = "EventVolunteersBurdenEnabled";
+    public const string EventVolunteersBurdenWeightPercent = "EventVolunteersBurdenWeightPercent";
 
     // ---- 卡牌 ----
     public const string CardsEnabled = "CardsEnabled";
@@ -442,7 +462,9 @@ public static class ThingsModConfig
     public static readonly IReadOnlyList<Entry> Entries =
     [
         new(FeatureCustomBgmEnabled, Category.Audio, Default: true),
+        new(ActDepthsEnabled, Category.Act, Default: true),
         new(FeatureGuaranteedDepthsEnabled, Category.Act, Default: false),
+        new(ActJourneyEnabled, Category.Act, Default: true),
         new(FeatureGuaranteedJourneyEnabled, Category.Act, Default: false),
         new(BossOnlyModBosses, Category.Boss, Default: false),
         new(BossOriginFogmogEnabled, Category.Boss, Default: true, Slot: SlotOvergrowth),
@@ -605,6 +627,9 @@ public static class ThingsModConfig
         new(EncounterCoalbellyFurnaceEnabled, Category.Encounter, Default: true),
         new(EncounterCoalbellyFurnaceWeightPercent, Category.Encounter, Default: 100),
         new(EncounterCoalbellyFurnaceStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterCorsairGalleonEnabled, Category.Encounter, Default: true),
+        new(EncounterCorsairGalleonWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterCorsairGalleonStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
         new(EncounterEclipseDevourerEnabled, Category.Encounter, Default: true),
         new(EncounterEclipseDevourerWeightPercent, Category.Encounter, Default: 100),
         new(EncounterEclipseDevourerStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
@@ -764,6 +789,18 @@ public static class ThingsModConfig
         new(EventSilentBanquetWeightPercent, Category.Event, Default: 100),
         new(EventBitterQuarrelEnabled, Category.Event, Default: true),
         new(EventBitterQuarrelWeightPercent, Category.Event, Default: 100),
+        new(EventStackedDeckEnabled, Category.Event, Default: true),
+        new(EventStackedDeckWeightPercent, Category.Event, Default: 100),
+        new(EventRoadNotTakenEnabled, Category.Event, Default: true),
+        new(EventRoadNotTakenWeightPercent, Category.Event, Default: 100),
+        new(EventPhilosopherStoneEventEnabled, Category.Event, Default: true),
+        new(EventPhilosopherStoneEventWeightPercent, Category.Event, Default: 100),
+        new(EventGildedScarabEventEnabled, Category.Event, Default: true),
+        new(EventGildedScarabEventWeightPercent, Category.Event, Default: 100),
+        new(EventLingeringAlembicEnabled, Category.Event, Default: true),
+        new(EventLingeringAlembicWeightPercent, Category.Event, Default: 100),
+        new(EventVolunteersBurdenEnabled, Category.Event, Default: true),
+        new(EventVolunteersBurdenWeightPercent, Category.Event, Default: 100),
         new(CardsEnabled, Category.Card, Default: true),
         new(CardCollisionEnabled, Category.Card, Default: true),
         new(CardReuseEnabled, Category.Card, Default: true),
@@ -797,11 +834,14 @@ public static class ThingsModConfig
         new(PotionVenomCatalystEnabled, Category.Potion, Default: true),
         new(PotionMerchantsRebateEnabled, Category.Potion, Default: true),
         new(FeatureMerchantBargainEnabled, Category.Feature, Default: true),
+        new(FeatureCrossroadsEnabled, Category.Feature, Default: true),
+        new(FeatureJourneyCombatPropsEnabled, Category.Feature, Default: true),
         new(NeowRelicCurseRemoverEnabled, Category.NeowRelic, Default: true),
         new(NeowRelicWhiteFlagEnabled, Category.NeowRelic, Default: true),
         new(NeowRelicMagicGloveEnabled, Category.NeowRelic, Default: true),
         new(FeatureDefensiveEngineGuardsEnabled, Category.Stability, Default: true),
         new(FeatureMobileModeEnabled, Category.Feature, Default: false, LocalOnly: true),
+        new(FeatureLowPerfModeEnabled, Category.Feature, Default: false, LocalOnly: true),
     ];
 
     public static IReadOnlyList<Entry> SyncedEntries { get; } =
@@ -823,14 +863,19 @@ public static class ThingsModConfig
     private static volatile bool _allCustomCardsEnabled = true;
     private static volatile bool _allCustomPotionsEnabled = true;
     private static volatile bool _customBgmEnabled = true;
+    private static volatile bool _actDepthsEnabled = true;
     private static volatile bool _guaranteedDepthsEnabled;
+    private static volatile bool _actJourneyEnabled = true;
     private static volatile bool _guaranteedJourneyEnabled;
+    private static volatile bool _crossroadsEnabled = true;
+    private static volatile bool _journeyCombatPropsEnabled = true;
     private static volatile bool _bossOnlyModBosses;
     private static volatile bool _merchantBargainEnabled = true;
     private static volatile bool _cardsEnabled = true;
     private static volatile bool _potionsEnabled = true;
     private static volatile bool _hasAnyMonsterStatOverride;
     private static volatile bool _mobileModeEnabled;
+    private static volatile bool _lowPerfModeEnabled;
 
     public static int Version => Volatile.Read(ref _version);
 
@@ -842,9 +887,17 @@ public static class ThingsModConfig
 
     public static bool CustomBgmEnabled => _customBgmEnabled;
 
+    public static bool IsActDepthsEnabled => _actDepthsEnabled;
+
     public static bool GuaranteedDepthsEnabled => _guaranteedDepthsEnabled;
 
+    public static bool IsActJourneyEnabled => _actJourneyEnabled;
+
     public static bool GuaranteedJourneyEnabled => _guaranteedJourneyEnabled;
+
+    public static bool CrossroadsEnabled => _crossroadsEnabled;
+
+    public static bool JourneyCombatPropsEnabled => _journeyCombatPropsEnabled;
 
     public static bool BossOnlyModBossesEnabled => _bossOnlyModBosses;
 
@@ -853,6 +906,8 @@ public static class ThingsModConfig
     public static bool HasAnyMonsterStatOverride => _hasAnyMonsterStatOverride;
 
     public static bool IsMobileModeEnabled => _mobileModeEnabled;
+
+    public static bool IsLowPerfModeEnabled => _lowPerfModeEnabled;
 
     public static Entry? GetEntry(string key) => EntriesByKey.GetValueOrDefault(key);
 
@@ -931,10 +986,18 @@ public static class ThingsModConfig
             return _defensiveEngineGuardsEnabled;
         if (ReferenceEquals(key, FeatureCustomBgmEnabled))
             return _customBgmEnabled;
+        if (ReferenceEquals(key, ActDepthsEnabled))
+            return _actDepthsEnabled;
         if (ReferenceEquals(key, FeatureGuaranteedDepthsEnabled))
             return _guaranteedDepthsEnabled;
+        if (ReferenceEquals(key, ActJourneyEnabled))
+            return _actJourneyEnabled;
         if (ReferenceEquals(key, FeatureGuaranteedJourneyEnabled))
             return _guaranteedJourneyEnabled;
+        if (ReferenceEquals(key, FeatureCrossroadsEnabled))
+            return _crossroadsEnabled;
+        if (ReferenceEquals(key, FeatureJourneyCombatPropsEnabled))
+            return _journeyCombatPropsEnabled;
         if (ReferenceEquals(key, BossOnlyModBosses))
             return _bossOnlyModBosses;
         if (ReferenceEquals(key, FeatureMerchantBargainEnabled))
@@ -945,6 +1008,8 @@ public static class ThingsModConfig
             return _potionsEnabled;
         if (ReferenceEquals(key, FeatureMobileModeEnabled))
             return _mobileModeEnabled;
+        if (ReferenceEquals(key, FeatureLowPerfModeEnabled))
+            return _lowPerfModeEnabled;
         return GetBoolCore(key);
     }
 
@@ -964,11 +1029,16 @@ public static class ThingsModConfig
     {
         _defensiveEngineGuardsEnabled = GetBoolCore(FeatureDefensiveEngineGuardsEnabled);
         _customBgmEnabled = GetBoolCore(FeatureCustomBgmEnabled);
+        _actDepthsEnabled = GetBoolCore(ActDepthsEnabled);
         _guaranteedDepthsEnabled = GetBoolCore(FeatureGuaranteedDepthsEnabled);
+        _actJourneyEnabled = GetBoolCore(ActJourneyEnabled);
         _guaranteedJourneyEnabled = GetBoolCore(FeatureGuaranteedJourneyEnabled);
+        _crossroadsEnabled = GetBoolCore(FeatureCrossroadsEnabled);
+        _journeyCombatPropsEnabled = GetBoolCore(FeatureJourneyCombatPropsEnabled);
         _bossOnlyModBosses = GetBoolCore(BossOnlyModBosses);
         _merchantBargainEnabled = GetBoolCore(FeatureMerchantBargainEnabled);
         _mobileModeEnabled = GetLocalValue(FeatureMobileModeEnabled) is true;
+        _lowPerfModeEnabled = GetLocalValue(FeatureLowPerfModeEnabled) is true;
         bool cardsEnabled = GetBoolCore(CardsEnabled);
         _cardsEnabled = cardsEnabled;
         _allCustomCardsEnabled = cardsEnabled
@@ -1130,29 +1200,53 @@ public static class ThingsModConfig
             Changed?.Invoke();
     }
 
+    private static readonly object SaveLock = new();
+
     public static void Save()
     {
-        try
+        lock (SaveLock)
         {
-            string directory = Path.GetDirectoryName(ConfigPath)!;
-            Directory.CreateDirectory(directory);
-            var payload = new Dictionary<string, string>(Entries.Count + 1, StringComparer.Ordinal)
+            string? temporary = null;
+            try
             {
-                [SchemaVersion] = CurrentSchemaVersion,
-            };
-            foreach (Entry entry in Entries)
-            {
-                object val = Values.TryGetValue(entry.Key, out object? current) ? current : entry.Default;
-                payload[entry.Key] = Convert.ToString(val, CultureInfo.InvariantCulture)!;
+                string path = ConfigPath;
+                string directory = Path.GetDirectoryName(path)!;
+                Directory.CreateDirectory(directory);
+                var payload = new Dictionary<string, string>(Entries.Count + 1, StringComparer.Ordinal)
+                {
+                    [SchemaVersion] = CurrentSchemaVersion,
+                };
+                foreach (Entry entry in Entries)
+                {
+                    object val = Values.TryGetValue(entry.Key, out object? current) ? current : entry.Default;
+                    payload[entry.Key] = Convert.ToString(val, CultureInfo.InvariantCulture)!;
+                }
+                temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllText(temporary, JsonSerializer.Serialize(payload, JsonOptions));
+                File.Move(temporary, path, overwrite: true);
+                temporary = null;
             }
-            string temporary = ConfigPath + ".things-new";
-            File.WriteAllText(temporary, JsonSerializer.Serialize(payload, JsonOptions));
-            File.Move(temporary, ConfigPath, overwrite: true);
-        }
-        catch (Exception exception)
-        {
-            MegaCrit.Sts2.Core.Logging.Log.Warn(
-                $"STS2_Things config could not be saved: {exception.Message}");
+            catch (Exception ex)
+            {
+                MegaCrit.Sts2.Core.Logging.Log.Warn(
+                    $"STS2_Things config could not be saved: {ex.Message}");
+            }
+            finally
+            {
+                if (temporary != null)
+                {
+                    try
+                    {
+                        if (File.Exists(temporary))
+                            File.Delete(temporary);
+                    }
+                    catch (Exception ex)
+                    {
+                        MegaCrit.Sts2.Core.Logging.Log.Debug(
+                            $"STS2_Things config temp cleanup skipped: {ex.Message}");
+                    }
+                }
+            }
         }
     }
 
@@ -1180,6 +1274,23 @@ public static class ThingsModConfig
         }
         if (!changed)
             return;
+
+        // Disabling an act clears its Guaranteed toggle unless the same batch also explicitly forced it on.
+        if (changes.ContainsKey(ActDepthsEnabled) &&
+            !changes.ContainsKey(FeatureGuaranteedDepthsEnabled) &&
+            Values[ActDepthsEnabled] is false &&
+            Values[FeatureGuaranteedDepthsEnabled] is true)
+        {
+            Values[FeatureGuaranteedDepthsEnabled] = false;
+        }
+        if (changes.ContainsKey(ActJourneyEnabled) &&
+            !changes.ContainsKey(FeatureGuaranteedJourneyEnabled) &&
+            Values[ActJourneyEnabled] is false &&
+            Values[FeatureGuaranteedJourneyEnabled] is true)
+        {
+            Values[FeatureGuaranteedJourneyEnabled] = false;
+        }
+
         ResolveConflicts(logWarnings: true);
         LocalChanged?.Invoke();
         RefreshHotCaches();
@@ -1316,6 +1427,17 @@ public static class ThingsModConfig
                 Values[entry.Key] = true;
                 changed = true;
             }
+        }
+
+        if (Values[FeatureGuaranteedDepthsEnabled] is true && Values[ActDepthsEnabled] is false)
+        {
+            Values[ActDepthsEnabled] = true;
+            changed = true;
+        }
+        if (Values[FeatureGuaranteedJourneyEnabled] is true && Values[ActJourneyEnabled] is false)
+        {
+            Values[ActJourneyEnabled] = true;
+            changed = true;
         }
 
         return changed;

@@ -45,12 +45,17 @@ public sealed class ThingsBoilerPressurePower : ThingsPowerModel
     public override bool ShouldScaleInMultiplayer => false;
 
     public static int ComputeMaxPressure(int playerCount)
-        => 3 + Math.Max(1, playerCount);
+        => 2 + 2 * Math.Max(1, playerCount);
 
     public static int ComputeMaxPressure(ICombatState? combatState)
-        => ComputeMaxPressure(combatState?.Players.Count ?? 1);
+    {
+        if (combatState == null)
+            return ComputeMaxPressure(1);
+        int living = combatState.Players.Count(static p => p.Creature.IsAlive);
+        return ComputeMaxPressure(living > 0 ? living : combatState.Players.Count);
+    }
 
-    public int MaxPressure => ComputeMaxPressure(CombatState);
+    public int MaxPressure => ComputeMaxPressure(IsMutable && Owner != null ? CombatState : null);
 
     public int CurrentPressure => IsMutable ? _pressure : ThingsCoalbellyFurnace.InitialPressure;
 
@@ -80,7 +85,9 @@ public sealed class ThingsBoilerPressurePower : ThingsPowerModel
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
     [
+        HoverTipFactory.Static(StaticHoverTip.Block),
         HoverTipFactory.FromPower<VulnerablePower>(),
+        HoverTipFactory.Static(StaticHoverTip.Stun),
         HoverTipFactory.FromCard<ThingsSlagCoal>(),
     ];
 

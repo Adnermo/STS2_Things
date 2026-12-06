@@ -24,6 +24,7 @@ public sealed class ThingsLeechParasite : ThingsCardModel
     public const int FeedAmount = 2;
     public ThingsLeechParasite() : base(1, CardType.Status, CardRarity.Status, TargetType.None) { }
     public override int MaxUpgradeLevel => 0;
+    public override bool CanBeGeneratedInCombat => false;
     public override CardPoolModel Pool => ModelDb.CardPool<TokenCardPool>();
     protected override string? CustomPortraitPath => "res://images/cards/things_leech_parasite.png";
     public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];

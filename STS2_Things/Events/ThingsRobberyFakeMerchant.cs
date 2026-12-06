@@ -109,7 +109,8 @@ public sealed class ThingsRobberyFakeMerchant : ThingsEventModel
     {
         if (IsFinished || _settling) return;
         _settling = true;
-        await PlayerCmd.GainGold((int)DynamicVars["GoldsCount"].BaseValue, EventOwner);
+        if (!EventOwner.Creature.IsDead)
+            await PlayerCmd.GainGold((int)DynamicVars["GoldsCount"].BaseValue, EventOwner);
         SetEventFinished(L10NLookup("THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description"));
     }
 

@@ -11,7 +11,7 @@
 - 制作或修改怪物、场景、卡牌、能力、事件、地图以及构建交付时，先读取 [个人制作规范 Skill](source_assets/production_skill/sts2-things-production/SKILL.md)，按其中路由读取本轮相关细则。当前用户指令和最新确认优先。
 - 制作或调整怪物原画、画风提示词与骨骼切分前置规范时，先阅读 [怪物画风规范](docs/monster-art-guidelines.md) 与 [sts2-monster-art](file:///C:/Users/adner/.gemini/config/skills/sts2-monster-art/SKILL.md)。
 - 制作或调整战斗背景原画、画风提示词与多画幅站位验收时，先阅读 [战斗背景美术规范](docs/background-art-guidelines.md) 与 [sts2-background-art](file:///C:/Users/adner/.gemini/config/skills/sts2-background-art/SKILL.md)。
-- 制作或调整事件插画、留白与事件界面排版时，先阅读 [事件美术规范](docs/event-art-guidelines.md)，并按其中的构图基准交付。
+- 制作或调整事件插画、留白与事件界面排版时，先阅读 [事件美术规范](docs/event-art-guidelines.md)；**除非用户明确指定提示词生图**，否则默认走项目自研 **Anima 双风格事件 LoRA 管线**（`@sts2_ev_min` v5 / `@sts2_ev_scenic` v4-R6，见 [source_assets/event_lora_training/README.md](source_assets/event_lora_training/README.md)），并按两阶段门控与 `3440 × 1616` 构图基准交付。
 - 制作或调整事件机制、选项、文案时，先阅读 [事件设计规范](docs/event-design-guidelines.md)。
 
 ## 交付规则（每次研发必守）

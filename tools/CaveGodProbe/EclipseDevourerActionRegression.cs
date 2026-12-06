@@ -328,7 +328,7 @@ public partial class CaveGodProbeNode
             {
                 var (state, devourer) = EclipseDevourerScenario(count, ascension: 0, seed: $"eclipse-devourer-{count}-{mode}");
                 decimal blockFactor = count <= 2 ? count : count * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
-                int expectedHp = (int)Creature.ScaleHpForMultiplayer(295, state.Encounter, count, state.RunState.CurrentActIndex);
+                int expectedHp = (int)Creature.ScaleHpForMultiplayer(290, state.Encounter, count, state.RunState.CurrentActIndex);
                 Assert(devourer.Creature.MaxHp == expectedHp,
                     $"Initial MaxHp mismatch ({count}P/A0): got {devourer.Creature.MaxHp}, expected {expectedHp}");
 
@@ -391,7 +391,7 @@ public partial class CaveGodProbeNode
                         $"Player T1 Charging ({count}P/{mode}): StrikeIronclad expected 6*1.5=9 dmg, got {dmgDealt}");
                 }
 
-                // --- Enemy T1: SOLAR_PECK_ONE_MOVE (0->1 [0.38 Dusk], 14 dmg, 14 Block) ---
+                // --- Enemy T1: SOLAR_PECK_ONE_MOVE (0->1 [0.38 Dusk], 16 dmg, 12 Block) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -406,14 +406,14 @@ public partial class CaveGodProbeNode
                         $"T1 SolarPeckOne/{mode}: hit at {EclipseHitClips.FirstOrDefault()}@{EclipseHitTimes.FirstOrDefault():F3}, expected solar_bite@{ThingsEclipseDevourer.SolarBiteRelease:F3}");
                     AssertClipCompleted(sprite, "solar_bite", $"T1_SolarPeckOne/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 14,
-                            $"T1 SolarPeckOne/{count}P: expected 14 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 16,
+                            $"T1 SolarPeckOne/{count}P: expected 16 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(eclipse.EclipseStage == 1 && eclipse.IsCharging && bg.ActiveMood == JourneySkyMood.Dusk,
                         $"T1 SolarPeckOne: expected stage=1, IsCharging=true, Dusk, got stage={eclipse.EclipseStage}, chg={eclipse.IsCharging}, mood={bg.ActiveMood}");
                     bg._Process(2.0);
                     AssertSolarEclipseShaderState(bg, expectedActive: true, expectedProgress: 0.38f, $"T1_After/{count}P/{mode}");
-                    Assert(devourer.Creature.Block == (int)(14 * blockFactor),
-                        $"T1 SolarPeckOne/{count}P: expected Block {(int)(14 * blockFactor)}, got {devourer.Creature.Block}");
+                    Assert(devourer.Creature.Block == (int)(12 * blockFactor),
+                        $"T1 SolarPeckOne/{count}P: expected Block {(int)(12 * blockFactor)}, got {devourer.Creature.Block}");
 
                     await AdvanceEclipseToPlayerTurnAsync(state, devourer);
                     Assert(devourer.NextMove.Id == ThingsEclipseDevourer.SolarPeckTwoMoveId,
@@ -450,7 +450,7 @@ public partial class CaveGodProbeNode
                         $"A1 VIOLATION ({count}P/{mode}): Breaking Block must keep EclipseStage=1 & IsCharging=true");
                 }
 
-                // --- Enemy T2: SOLAR_PECK_TWO_MOVE (1->2 [0.74 Crimson], 16 dmg, 16 Block) ---
+                // --- Enemy T2: SOLAR_PECK_TWO_MOVE (1->2 [0.74 Crimson], 17 dmg, 14 Block) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -465,14 +465,14 @@ public partial class CaveGodProbeNode
                         $"T2 SolarPeckTwo/{mode}: hit at {EclipseHitClips.FirstOrDefault()}@{EclipseHitTimes.FirstOrDefault():F3}");
                     AssertClipCompleted(sprite, "solar_bite", $"T2_SolarPeckTwo/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 16,
-                            $"T2 SolarPeckTwo/{count}P: expected 16 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 17,
+                            $"T2 SolarPeckTwo/{count}P: expected 17 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(eclipse.EclipseStage == 2 && eclipse.IsCharging && bg.ActiveMood == JourneySkyMood.Dusk,
                         $"T2 SolarPeckTwo: expected stage=2, IsCharging=true, Dusk, got stage={eclipse.EclipseStage}, chg={eclipse.IsCharging}, mood={bg.ActiveMood}");
                     bg._Process(2.0);
                     AssertSolarEclipseShaderState(bg, expectedActive: true, expectedProgress: 0.74f, $"T2_After/{count}P/{mode}");
-                    Assert(devourer.Creature.Block == (int)(16 * blockFactor),
-                        $"T2 SolarPeckTwo/{count}P: expected Block {(int)(16 * blockFactor)}, got {devourer.Creature.Block}");
+                    Assert(devourer.Creature.Block == (int)(14 * blockFactor),
+                        $"T2 SolarPeckTwo/{count}P: expected Block {(int)(14 * blockFactor)}, got {devourer.Creature.Block}");
 
                     await AdvanceEclipseToPlayerTurnAsync(state, devourer);
                     Assert(devourer.NextMove.Id == ThingsEclipseDevourer.EclipseDescentMoveId,
@@ -480,7 +480,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 2, move = "SOLAR_PECK_TWO_MOVE", hits = EclipseHits.ToArray() });
                 }
 
-                // --- Enemy T3: ECLIPSE_DESCENT_MOVE (12 dmg BEFORE Str, 2->3 [1.00 Total Eclipse], 18 Block, +5 Str, TotalEclipse(5)) ---
+                // --- Enemy T3: ECLIPSE_DESCENT_MOVE (13 dmg BEFORE Str, 2->3 [1.00 Total Eclipse], 15 Block, +4 Str, TotalEclipse(4)) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -495,20 +495,20 @@ public partial class CaveGodProbeNode
                         $"T3 EclipseDescent/{mode}: hit at {EclipseHitClips.FirstOrDefault()}@{EclipseHitTimes.FirstOrDefault():F3}, expected eclipse_ascend@{ThingsEclipseDevourer.EclipseAscendRelease:F3}");
                     AssertClipCompleted(sprite, "eclipse_ascend", $"T3_EclipseDescent/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 12,
-                            $"T3 EclipseDescent/{count}P: expected exact 12 dmg (before +5 Str), got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 13,
+                            $"T3 EclipseDescent/{count}P: expected exact 13 dmg (before +4 Str), got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(eclipse.EclipseStage == 3 && !eclipse.IsCharging && bg.ActiveMood == JourneySkyMood.StarryNight,
                         $"T3 EclipseDescent: expected stage=3, IsCharging=false, StarryNight, got stage={eclipse.EclipseStage}, chg={eclipse.IsCharging}, mood={bg.ActiveMood}");
                     Assert(MathF.Abs(bg.SolarEclipseProgress - 1.0f) < 0.005f,
                         $"T3 EclipseDescent: expected corridor SolarEclipseProgress==1.0, got {bg.SolarEclipseProgress:F3}");
                     bg._Process(2.0);
                     AssertSolarEclipseShaderState(bg, expectedActive: true, expectedProgress: 1.0f, $"T3_After/{count}P/{mode}");
-                    Assert(devourer.Creature.Block == (int)(18 * blockFactor),
-                        $"T3 EclipseDescent/{count}P: expected Block {(int)(18 * blockFactor)}, got {devourer.Creature.Block}");
-                    Assert(devourer.Creature.GetPowerAmount<StrengthPower>() == 5 && eclipse.EclipseBonusStrength == 5,
-                        $"T3 EclipseDescent: expected Str=5 & EclipseBonus=5, got Str={devourer.Creature.GetPowerAmount<StrengthPower>()}, Bonus={eclipse.EclipseBonusStrength}");
-                    Assert(devourer.Creature.GetPowerAmount<ThingsTotalEclipsePower>() == 5,
-                        $"T3 EclipseDescent: expected ThingsTotalEclipsePower(5), got {devourer.Creature.GetPowerAmount<ThingsTotalEclipsePower>()}");
+                    Assert(devourer.Creature.Block == (int)(15 * blockFactor),
+                        $"T3 EclipseDescent/{count}P: expected Block {(int)(15 * blockFactor)}, got {devourer.Creature.Block}");
+                    Assert(devourer.Creature.GetPowerAmount<StrengthPower>() == 4 && eclipse.EclipseBonusStrength == 4,
+                        $"T3 EclipseDescent: expected Str=4 & EclipseBonus=4, got Str={devourer.Creature.GetPowerAmount<StrengthPower>()}, Bonus={eclipse.EclipseBonusStrength}");
+                    Assert(devourer.Creature.GetPowerAmount<ThingsTotalEclipsePower>() == 4,
+                        $"T3 EclipseDescent: expected ThingsTotalEclipsePower(4), got {devourer.Creature.GetPowerAmount<ThingsTotalEclipsePower>()}");
 
                     await AdvanceEclipseToPlayerTurnAsync(state, devourer);
                     Assert(devourer.NextMove.Id == ThingsEclipseDevourer.EclipseRendMoveId,
@@ -516,7 +516,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 3, move = "ECLIPSE_DESCENT_MOVE", hits = EclipseHits.ToArray() });
                 }
 
-                // --- Player T4 (A2): FULL player Defend (5 Block, NOT halved!) + 1.0x Strike + reactive +5 Corona Block! ---
+                // --- Player T4 (A2): FULL player Defend (5 Block, NOT halved!) + 1.0x Strike + reactive +4 Corona Block! ---
                 {
                     Assert(p0.Creature.Block == 0, "Player T4: player Block must start at 0");
                     await PlayCardFromHandAsync<DefendIronclad>(state, p0, null);
@@ -524,25 +524,25 @@ public partial class CaveGodProbeNode
                         $"A2 VIOLATION ({count}P/{mode}): Player DefendIronclad must grant FULL 5 Block (NOT halved!), got {p0.Creature.Block}");
                     p0.Creature.LoseBlockInternal(p0.Creature.Block);
 
-                    // 1) Blocked hit still triggers ThingsTotalEclipsePower(+5 Corona Block) and deals exact 1.0x (6 dmg)!
+                    // 1) Blocked hit still triggers ThingsTotalEclipsePower(+4 Corona Block) and deals exact 1.0x (6 dmg)!
                     int blockBefore = devourer.Creature.Block;
                     int hpBeforeBlocked = devourer.Creature.CurrentHp;
                     await PlayCardFromHandAsync<StrikeIronclad>(state, p0, devourer.Creature);
-                    Assert(devourer.Creature.CurrentHp == hpBeforeBlocked && devourer.Creature.Block == blockBefore - 6 + 5,
-                        $"Player T4 Blocked Strike ({count}P/{mode}): expected 6 dmg absorbed + 5 Corona Block ({blockBefore - 1}), got block={devourer.Creature.Block}, hpDelta={hpBeforeBlocked - devourer.Creature.CurrentHp}");
+                    Assert(devourer.Creature.CurrentHp == hpBeforeBlocked && devourer.Creature.Block == blockBefore - 6 + 4,
+                        $"Player T4 Blocked Strike ({count}P/{mode}): expected 6 dmg absorbed + 4 Corona Block ({blockBefore - 2}), got block={devourer.Creature.Block}, hpDelta={hpBeforeBlocked - devourer.Creature.CurrentHp}");
 
-                    // 2) Unblocked hit deals exact 6 dmg (1.0x, NOT 1.5x!) AND immediately grants +5 Corona Block!
+                    // 2) Unblocked hit deals exact 6 dmg (1.0x, NOT 1.5x!) AND immediately grants +4 Corona Block!
                     devourer.Creature.LoseBlockInternal(devourer.Creature.Block);
                     int hpBeforeUnblocked = devourer.Creature.CurrentHp;
                     await PlayCardFromHandAsync<StrikeIronclad>(state, p0, devourer.Creature);
                     int dmgDealt = hpBeforeUnblocked - devourer.Creature.CurrentHp;
                     Assert(dmgDealt == 6,
                         $"Player T4 Total Eclipse ({count}P/{mode}): Strike must deal 6 dmg (1.0x, NOT 1.5x!), got {dmgDealt}");
-                    Assert(devourer.Creature.Block == 5,
-                        $"Player T4 Total Eclipse ({count}P/{mode}): ThingsTotalEclipsePower must immediately grant +5 Corona Block, got {devourer.Creature.Block}");
+                    Assert(devourer.Creature.Block == 4,
+                        $"Player T4 Total Eclipse ({count}P/{mode}): ThingsTotalEclipsePower must immediately grant +4 Corona Block, got {devourer.Creature.Block}");
                 }
 
-                // --- Enemy T4: ECLIPSE_REND_MOVE (2 x (11+5) = 32 dmg, 14 Block) ---
+                // --- Enemy T4: ECLIPSE_REND_MOVE (2 x (11+4) = 30 dmg, 12 Block) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -562,10 +562,10 @@ public partial class CaveGodProbeNode
                     }
                     AssertClipCompleted(sprite, "eclipse_rend", $"T4_EclipseRend/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 32,
-                            $"T4 EclipseRend/{count}P: expected 2*(11+5)=32 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
-                    Assert(devourer.Creature.Block == (int)(14 * blockFactor),
-                        $"T4 EclipseRend/{count}P: expected Block {(int)(14 * blockFactor)}, got {devourer.Creature.Block}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 30,
+                            $"T4 EclipseRend/{count}P: expected 2*(11+4)=30 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                    Assert(devourer.Creature.Block == (int)(12 * blockFactor),
+                        $"T4 EclipseRend/{count}P: expected Block {(int)(12 * blockFactor)}, got {devourer.Creature.Block}");
 
                     await AdvanceEclipseToPlayerTurnAsync(state, devourer);
                     Assert(devourer.NextMove.Id == ThingsEclipseDevourer.SolarExhaleMoveId,
@@ -573,7 +573,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 4, move = "ECLIPSE_REND_MOVE", hits = EclipseHits.ToArray() });
                 }
 
-                // --- Enemy T5: SOLAR_EXHALE_MOVE (22+5=27 dmg -> strips TotalEclipse & Eclipse Str, resets 3->0 Daylight!) ---
+                // --- Enemy T5: SOLAR_EXHALE_MOVE (24+4=28 dmg -> strips TotalEclipse & Eclipse Str, resets 3->0 Daylight!) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -588,8 +588,8 @@ public partial class CaveGodProbeNode
                         $"T5 SolarExhale/{mode}: hit at {EclipseHitClips.FirstOrDefault()}@{EclipseHitTimes.FirstOrDefault():F3}, expected solar_exhale@{ThingsEclipseDevourer.SolarExhaleContact:F3}");
                     AssertClipCompleted(sprite, "solar_exhale", $"T5_SolarExhale/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 27,
-                            $"T5 SolarExhale/{count}P: expected 22+5=27 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 28,
+                            $"T5 SolarExhale/{count}P: expected 24+4=28 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(eclipse.EclipseStage == 0 && eclipse.IsCharging && bg.ActiveMood == JourneySkyMood.Daylight,
                         $"T5 SolarExhale: expected reset stage=0, IsCharging=true, Daylight, got stage={eclipse.EclipseStage}, chg={eclipse.IsCharging}, mood={bg.ActiveMood}");
                     Assert(MathF.Abs(bg.SolarEclipseProgress) < 0.005f,
@@ -653,37 +653,37 @@ public partial class CaveGodProbeNode
                 await devourerA9.BeforeCombatStart();
                 var ecA9 = devourerA9.Creature.GetPower<ThingsSolarEclipsePower>()!;
                 Player pA9 = stateA9.Players[0];
-                Assert(devourerA9.Creature.MaxHp == 315, $"A9 MaxHp expected 315, got {devourerA9.Creature.MaxHp}");
+                Assert(devourerA9.Creature.MaxHp == 314, $"A9 MaxHp expected 314, got {devourerA9.Creature.MaxHp}");
 
                 // Inject +3 external Strength NOT tracked by SolarEclipse -> Solar Exhale must preserve exact +3!
                 await PowerCmd.Apply<StrengthPower>(Choice, devourerA9.Creature, 3m, pA9.Creature, null, silent: true);
 
-                // T1: 16 + 3(ext) = 19 dmg, 18 Block
+                // T1: 18 + 3(ext) = 21 dmg, 15 Block
                 int hp = pA9.Creature.CurrentHp;
                 await RunEclipseEnemyTurnAsync(stateA9, devourerA9);
-                Assert(hp - pA9.Creature.CurrentHp == 19, $"A9 T1 dmg expected 19, got {hp - pA9.Creature.CurrentHp}");
-                Assert(devourerA9.Creature.Block == 18, $"A9 T1 Block expected 18, got {devourerA9.Creature.Block}");
+                Assert(hp - pA9.Creature.CurrentHp == 21, $"A9 T1 dmg expected 21, got {hp - pA9.Creature.CurrentHp}");
+                Assert(devourerA9.Creature.Block == 15, $"A9 T1 Block expected 15, got {devourerA9.Creature.Block}");
                 await AdvanceEclipseToPlayerTurnAsync(stateA9, devourerA9);
 
-                // T2: 18 + 3 = 21 dmg, 20 Block
+                // T2: 20 + 3 = 23 dmg, 17 Block
                 hp = pA9.Creature.CurrentHp;
                 await RunEclipseEnemyTurnAsync(stateA9, devourerA9);
-                Assert(hp - pA9.Creature.CurrentHp == 21, $"A9 T2 dmg expected 21, got {hp - pA9.Creature.CurrentHp}");
-                Assert(devourerA9.Creature.Block == 20, $"A9 T2 Block expected 20, got {devourerA9.Creature.Block}");
+                Assert(hp - pA9.Creature.CurrentHp == 23, $"A9 T2 dmg expected 23, got {hp - pA9.Creature.CurrentHp}");
+                Assert(devourerA9.Creature.Block == 17, $"A9 T2 Block expected 17, got {devourerA9.Creature.Block}");
                 await AdvanceEclipseToPlayerTurnAsync(stateA9, devourerA9);
 
-                // T3: 14 + 3 = 17 dmg (before +6 Eclipse Str), 22 Block, Str -> 9 (EclipseBonus=6), TotalEclipse(6)
+                // T3: 16 + 3 = 19 dmg (before +5 Eclipse Str), 19 Block, Str -> 8 (EclipseBonus=5), TotalEclipse(5)
                 hp = pA9.Creature.CurrentHp;
                 await RunEclipseEnemyTurnAsync(stateA9, devourerA9);
-                Assert(hp - pA9.Creature.CurrentHp == 17, $"A9 T3 dmg expected 17, got {hp - pA9.Creature.CurrentHp}");
-                Assert(devourerA9.Creature.Block == 22, $"A9 T3 Block expected 22, got {devourerA9.Creature.Block}");
-                Assert(devourerA9.Creature.GetPowerAmount<StrengthPower>() == 9 && ecA9.EclipseBonusStrength == 6,
+                Assert(hp - pA9.Creature.CurrentHp == 19, $"A9 T3 dmg expected 19, got {hp - pA9.Creature.CurrentHp}");
+                Assert(devourerA9.Creature.Block == 19, $"A9 T3 Block expected 19, got {devourerA9.Creature.Block}");
+                Assert(devourerA9.Creature.GetPowerAmount<StrengthPower>() == 8 && ecA9.EclipseBonusStrength == 5,
                     $"A9 T3 Str mismatch: Str={devourerA9.Creature.GetPowerAmount<StrengthPower>()}, Bonus={ecA9.EclipseBonusStrength}");
-                Assert(devourerA9.Creature.GetPowerAmount<ThingsTotalEclipsePower>() == 6,
-                    $"A9 T3 ThingsTotalEclipsePower expected 6, got {devourerA9.Creature.GetPowerAmount<ThingsTotalEclipsePower>()}");
+                Assert(devourerA9.Creature.GetPowerAmount<ThingsTotalEclipsePower>() == 5,
+                    $"A9 T3 ThingsTotalEclipsePower expected 5, got {devourerA9.Creature.GetPowerAmount<ThingsTotalEclipsePower>()}");
                 await AdvanceEclipseToPlayerTurnAsync(stateA9, devourerA9);
 
-                // Player T4 A9: Full 5 Defend Block + 1.0x Strike (6 dmg) + +6 Corona Block!
+                // Player T4 A9: Full 5 Defend Block + 1.0x Strike (6 dmg) + +5 Corona Block!
                 await PlayCardFromHandAsync<DefendIronclad>(stateA9, pA9, null);
                 Assert(pA9.Creature.Block == 5, $"A9 Player T4 Defend expected full 5 Block, got {pA9.Creature.Block}");
                 pA9.Creature.LoseBlockInternal(pA9.Creature.Block);
@@ -691,22 +691,22 @@ public partial class CaveGodProbeNode
                 devourerA9.Creature.LoseBlockInternal(devourerA9.Creature.Block);
                 int devHpBefore = devourerA9.Creature.CurrentHp;
                 await PlayCardFromHandAsync<StrikeIronclad>(stateA9, pA9, devourerA9.Creature);
-                Assert(devHpBefore - devourerA9.Creature.CurrentHp == 6 && devourerA9.Creature.Block == 6,
-                    $"A9 Player T4 Total Eclipse Strike expected 6 dmg & +6 Corona Block, got dmg={devHpBefore - devourerA9.Creature.CurrentHp}, blk={devourerA9.Creature.Block}");
+                Assert(devHpBefore - devourerA9.Creature.CurrentHp == 6 && devourerA9.Creature.Block == 5,
+                    $"A9 Player T4 Total Eclipse Strike expected 6 dmg & +5 Corona Block, got dmg={devHpBefore - devourerA9.Creature.CurrentHp}, blk={devourerA9.Creature.Block}");
 
-                // T4: (13 + 9) * 2 = 44 dmg, 18 Block
+                // T4: (13 + 8) * 2 = 42 dmg, 15 Block
                 hp = pA9.Creature.CurrentHp;
                 await RunEclipseEnemyTurnAsync(stateA9, devourerA9);
-                Assert(hp - pA9.Creature.CurrentHp == 44, $"A9 T4 dmg expected 44, got {hp - pA9.Creature.CurrentHp}");
-                Assert(devourerA9.Creature.Block == 18, $"A9 T4 Block expected 18, got {devourerA9.Creature.Block}");
+                Assert(hp - pA9.Creature.CurrentHp == 42, $"A9 T4 dmg expected 42, got {hp - pA9.Creature.CurrentHp}");
+                Assert(devourerA9.Creature.Block == 15, $"A9 T4 Block expected 15, got {devourerA9.Creature.Block}");
                 await AdvanceEclipseToPlayerTurnAsync(stateA9, devourerA9);
 
-                // T5: 25 + 9 = 34 dmg -> strips exact 6 Eclipse Str (preserving +3 external Str!), removes TotalEclipse, resets stage 0!
+                // T5: 28 + 8 = 36 dmg -> strips exact 5 Eclipse Str (preserving +3 external Str!), removes TotalEclipse, resets stage 0!
                 hp = pA9.Creature.CurrentHp;
                 await RunEclipseEnemyTurnAsync(stateA9, devourerA9);
-                Assert(hp - pA9.Creature.CurrentHp == 34, $"A9 T5 dmg expected 34, got {hp - pA9.Creature.CurrentHp}");
+                Assert(hp - pA9.Creature.CurrentHp == 36, $"A9 T5 dmg expected 36, got {hp - pA9.Creature.CurrentHp}");
                 Assert(devourerA9.Creature.GetPowerAmount<StrengthPower>() == 3 && ecA9.EclipseBonusStrength == 0,
-                    $"A9 T5 SolarExhale must strip exact 6 Eclipse Str and preserve +3 external Str (got Str={devourerA9.Creature.GetPowerAmount<StrengthPower>()}, Bonus={ecA9.EclipseBonusStrength})");
+                    $"A9 T5 SolarExhale must strip exact 5 Eclipse Str and preserve +3 external Str (got Str={devourerA9.Creature.GetPowerAmount<StrengthPower>()}, Bonus={ecA9.EclipseBonusStrength})");
                 Assert(!devourerA9.Creature.HasPower<ThingsTotalEclipsePower>(), "A9 T5 must remove ThingsTotalEclipsePower");
                 Assert(ecA9.EclipseStage == 0 && ecA9.IsCharging, "A9 T5 must reset to Stage 0 Charging");
 
