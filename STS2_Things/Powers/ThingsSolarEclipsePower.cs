@@ -59,7 +59,6 @@ public sealed class ThingsSolarEclipsePower : ThingsPowerModel
     [
         HoverTipFactory.FromPower<ThingsTotalEclipsePower>(),
         HoverTipFactory.FromPower<StrengthPower>(),
-        HoverTipFactory.Static(StaticHoverTip.Block),
     ];
 
     protected override string SmartDescriptionLocKey

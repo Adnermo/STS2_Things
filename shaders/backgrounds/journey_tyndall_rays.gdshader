@@ -105,33 +105,49 @@ void fragment() {
 	vec3 glass_accum = vec3(0.0);
 	bool use_stained = stained_glass_strength > 0.005;
 	if (span > 0.001) {
-		// 12 (Back) / 6 (Front Veil) IGN-dithered hardware-mipmapped taps -> 25% faster, silky zero-banding!
-		int steps = front_veil_mode > 0.5 ? 6 : 12;
+		// 8 (Back) / 4 (Front Veil) IGN-dithered hardware-mipmapped taps with incremental exponential decay!
+		int steps = front_veil_mode > 0.5 ? 4 : 8;
 		float inv_steps = 1.0 / float(steps);
 		float jitter = ign(FRAGCOORD.xy) * inv_steps;
-		float step_weight_scale = span * inv_steps;
+		float dist_step = span * inv_steps;
+		float dist = dist_min + jitter * span;
+		vec2 march_ray_step = march_ray * dist_step;
+		vec2 sample_uv = UV - march_ray * dist;
+		float w_exp = exp(-dist * decay_rate);
+		float w_step_mul = exp(-dist_step * decay_rate);
+		float lod_slope = 2.5 + 1.3 * zenith_soft;
+		float color_lod_slope = 2.2 + 1.0 * zenith_soft;
+		bool single_segment = (has_left_mask < 0.5 && has_right_neighbor < 0.5);
 
-		for (int i = 0; i < 12; i++) {
+		for (int i = 0; i < 8; i++) {
 			if (i >= steps) {
 				break;
 			}
-			float dist = dist_min + (float(i) * inv_steps + jitter) * span;
-			vec2 sample_uv = UV - march_ray * dist;
-
-			float lod = 2.95 + dist * (2.5 + 1.3 * zenith_soft);
-			float m = sample_window_chained_lod(sample_uv, lod);
-			float w = exp(-dist * decay_rate) * (1.0 - dist * 0.45);
+			float lod = 2.95 + dist * lod_slope;
+			float m = 0.0;
+			if (single_segment) {
+				if (sample_uv.y >= 0.0 && sample_uv.y <= 0.45 && sample_uv.x >= 0.0 && sample_uv.x <= 1.0) {
+					float sill_soft = (1.0 - smoothstep(0.27, 0.43, sample_uv.y) * 0.45) * (1.0 - smoothstep(0.40, 0.45, sample_uv.y));
+					m = textureLod(window_mask, clamp(sample_uv, vec2(0.002, 0.002), vec2(0.998, 0.998)), lod).r * sill_soft;
+				}
+			} else {
+				m = sample_window_chained_lod(sample_uv, lod);
+			}
+			float w = w_exp * (1.0 - dist * 0.45);
 			float mw = m * w;
 			shaft += mw;
 			if (use_stained && mw > 0.0005 && sample_uv.x >= 0.0 && sample_uv.x <= 1.0) {
-				float color_lod = 2.4 + dist * (2.2 + 1.0 * zenith_soft);
+				float color_lod = 2.4 + dist * color_lod_slope;
 				vec3 gcol = textureLod(stained_glass_light, clamp(sample_uv, vec2(0.002), vec2(0.998)), color_lod).rgb;
 				glass_accum += gcol * mw;
 			}
+			dist += dist_step;
+			sample_uv -= march_ray_step;
+			w_exp *= w_step_mul;
 		}
 		float e_r = exp(-decay_rate);
 		float norm_int = (1.0 - e_r) / decay_rate - 0.45 * ((1.0 - e_r * (1.0 + decay_rate)) / (decay_rate * decay_rate));
-		float norm_scale = step_weight_scale / max(norm_int, 0.05);
+		float norm_scale = dist_step / max(norm_int, 0.05);
 		shaft *= norm_scale;
 		if (use_stained) {
 			glass_accum *= norm_scale;

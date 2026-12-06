@@ -659,7 +659,7 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.009, 0.009, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            if (wave_env > 0.002 && out_col.a > 0.02) {
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.095) {
                 float body_solid = smoothstep(0.10, 0.55, out_col.a);
                 // Subtle +/-2px optical R/B chromatic-aberration micro-split strictly along the thin 0.025-wide shutter rim!
                 float ca_band = (1.0 - smoothstep(0.0, 0.025, abs(sd))) * wave_env * body_solid;
@@ -731,7 +731,7 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.0020, 0.0020, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            if (wave_env > 0.002 && out_col.a > 0.02) {
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.090) {
                 float body_solid = smoothstep(0.10, 0.55, out_col.a);
                 vec2 cell_id = floor(px / vec2(10.0, 14.0));
                 float cell_rnd = hash21(cell_id + vec2(frame_idx * 0.41, 7.9));
@@ -802,7 +802,7 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.013, 0.013, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            if (wave_env > 0.002 && out_col.a > 0.02) {
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.110) {
                 float body_solid = smoothstep(0.10, 0.55, out_col.a);
                 vec3 pale_gold = vec3(1.00, 0.918, 0.627);       // #FFEAA0 slender illuminated-manuscript gold filigree
                 vec3 ivory_spark = vec3(1.00, 0.98, 0.88);
@@ -893,7 +893,7 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.022, 0.022, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            if (wave_env > 0.002 && out_col.a > 0.02) {
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.135) {
                 float body_solid = smoothstep(0.10, 0.55, out_col.a);
                 vec3 bubble_white = vec3(0.92, 0.99, 1.00);
                 vec3 irid_prism = aero_iridescent_film(ang * 0.48 - wp * 1.45 + sd * 6.5);
@@ -942,7 +942,7 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.024, 0.024, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            if (wave_env > 0.002 && out_col.a > 0.02) {
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.145) {
                 float body_solid = smoothstep(0.10, 0.55, out_col.a);
                 vec3 sumi_ink = vec3(0.078, 0.090, 0.110);    // #14171C charred ink crest
                 vec3 feibai_ivory = vec3(0.953, 0.925, 0.867); // #F3ECDD flying-white bristles
@@ -997,46 +997,54 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.006, 0.006, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            if (wave_env > 0.002 && out_col.a > 0.02) {
+            float pic_sh_band = (shaped_len < 0.15) ? 0.34 : 0.22;
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < pic_sh_band) {
                 bool entering_picasso = target_is_picasso;
-                float sd_sh = eval_whale_picasso_prism_sd(shaped - vec2(0.012, 0.018), wp_live);
                 float body_solid = smoothstep(0.10, 0.55, out_col.a);
                 vec3 ink_black = vec3(0.075, 0.082, 0.105);
 
                 if (entering_picasso) {
                     // 1. Crisp angular drop shadow cast by advancing Cubist planes onto old skin!
-                    float cast_sh = step(0.0, sd) * (1.0 - smoothstep(-0.004, 0.058, sd_sh)) * wave_env * body_solid;
-                    out_col.rgb *= 1.0 - cast_sh * 0.58;
-
-                    // 2. Bold Synthetic Cubism geometric color-plane collar directly inside the prism edge (-0.088 .. -0.014)
-                    float in_collar = smoothstep(-0.092, -0.082, sd) * (1.0 - smoothstep(-0.018, -0.010, sd)) * wave_env * body_solid;
-                    if (in_collar > 0.005) {
-                        vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
-                        out_col.rgb = mix(out_col.rgb, facet_col, in_collar * 0.94);
+                    if (sd >= 0.0) {
+                        float sd_sh = eval_whale_picasso_prism_sd(shaped - vec2(0.012, 0.018), wp_live);
+                        float cast_sh = (1.0 - smoothstep(-0.004, 0.058, sd_sh)) * wave_env * body_solid;
+                        out_col.rgb *= 1.0 - cast_sh * 0.58;
                     }
+                    if (sd > -0.108 && sd < 0.024) {
+                        // 2. Bold Synthetic Cubism geometric color-plane collar directly inside the prism edge (-0.088 .. -0.014)
+                        float in_collar = smoothstep(-0.092, -0.082, sd) * (1.0 - smoothstep(-0.018, -0.010, sd)) * wave_env * body_solid;
+                        if (in_collar > 0.005) {
+                            vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
+                            out_col.rgb = mix(out_col.rgb, facet_col, in_collar * 0.94);
+                        }
 
-                    // 3. Razor-crisp bold charcoal-black outline on BOTH edges of the cubist collar!
-                    float outer_ink = (1.0 - smoothstep(0.006, 0.018, abs(sd + 0.004))) * wave_env * body_solid;
-                    float inner_ink = (1.0 - smoothstep(0.004, 0.012, abs(sd + 0.086))) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
+                        // 3. Razor-crisp bold charcoal-black outline on BOTH edges of the cubist collar!
+                        float outer_ink = (1.0 - smoothstep(0.006, 0.018, abs(sd + 0.004))) * wave_env * body_solid;
+                        float inner_ink = (1.0 - smoothstep(0.004, 0.012, abs(sd + 0.086))) * wave_env * body_solid;
+                        out_col.rgb = mix(out_col.rgb, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
+                    }
                 } else {
                     // Exiting Picasso -> Starry Night: geometric facets shatter outward, revealing swirling golden-cobalt impasto!
-                    float inner_sh = step(sd, 0.0) * smoothstep(-0.056, 0.004, sd_sh) * wave_env * body_solid;
-                    out_col.rgb *= 1.0 - inner_sh * 0.54;
-
-                    float oil_crest = smoothstep(-0.086, -0.022, sd) * (1.0 - smoothstep(-0.014, 0.002, sd)) * wave_env * body_solid;
-                    float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
-                    vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
-                    out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
-
-                    float out_collar = smoothstep(0.010, 0.018, sd) * (1.0 - smoothstep(0.072, 0.082, sd)) * wave_env * body_solid;
-                    if (out_collar > 0.005) {
-                        vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
-                        out_col.rgb = mix(out_col.rgb, facet_col, out_collar * 0.92);
+                    if (sd <= 0.0) {
+                        float sd_sh = eval_whale_picasso_prism_sd(shaped - vec2(0.012, 0.018), wp_live);
+                        float inner_sh = smoothstep(-0.056, 0.004, sd_sh) * wave_env * body_solid;
+                        out_col.rgb *= 1.0 - inner_sh * 0.54;
                     }
+                    if (sd > -0.095 && sd < 0.092) {
+                        float oil_crest = smoothstep(-0.086, -0.022, sd) * (1.0 - smoothstep(-0.014, 0.002, sd)) * wave_env * body_solid;
+                        float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
+                        vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
+                        out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
 
-                    float fracture_ink = (1.0 - smoothstep(0.005, 0.017, abs(sd - 0.005))) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, ink_black, fracture_ink * 0.95);
+                        float out_collar = smoothstep(0.010, 0.018, sd) * (1.0 - smoothstep(0.072, 0.082, sd)) * wave_env * body_solid;
+                        if (out_collar > 0.005) {
+                            vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
+                            out_col.rgb = mix(out_col.rgb, facet_col, out_collar * 0.92);
+                        }
+
+                        float fracture_ink = (1.0 - smoothstep(0.005, 0.017, abs(sd - 0.005))) * wave_env * body_solid;
+                        out_col.rgb = mix(out_col.rgb, ink_black, fracture_ink * 0.95);
+                    }
                 }
             }
 
@@ -1048,74 +1056,88 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.008, 0.008, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            if (wave_env > 0.002 && out_col.a > 0.02) {
+            float col_sh_band = (shaped_len < 0.15) ? 0.34 : 0.22;
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < col_sh_band) {
                 bool entering_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
-                float sd_sh = eval_whale_tear_sd(shaped - vec2(0.011, 0.020), wp_live);
-                float pulp_jitter = (vnoise(shaped * 54.0) - 0.5) * 0.014;
-                float collar_jitter = (vnoise(shaped * 22.0 + vec2(7.3, 4.1)) - 0.5) * 0.026;
-                float fiber_grain = (hash21(floor(shaped * 360.0) + vec2(frame_idx * 11.3, 3.7)) - 0.5) * 0.06;
-                vec3 pulp_col = vec3(0.95, 0.90, 0.79) + vec3(fiber_grain);
                 float body_solid = smoothstep(0.10, 0.55, out_col.a);
 
                 if (entering_collage) {
                     // 1. Cast drop shadow thrown by advancing thick cardstock onto outer Starry Night oil skin!
-                    float cast_shadow = step(0.0, sd) * (1.0 - smoothstep(-0.006, 0.060, sd_sh)) * wave_env * body_solid;
-                    out_col.rgb *= 1.0 - cast_shadow * 0.62;
-
-                    // 2. Stitched 4-material Victorian scrapbook collar glued inside the advancing tear (-0.078 .. -0.016)
-                    float collar_w = 0.072 + collar_jitter;
-                    float in_collar = smoothstep(-collar_w - 0.006, -collar_w + 0.006, sd)
-                                    * (1.0 - smoothstep(-0.018, -0.008, sd)) * wave_env * body_solid;
-                    float collar_inner_sh = smoothstep(-collar_w - 0.032, -collar_w - 0.003, sd)
-                                          * (1.0 - smoothstep(-collar_w - 0.003, -collar_w + 0.006, sd)) * wave_env * body_solid;
-                    out_col.rgb *= 1.0 - collar_inner_sh * 0.40;
-                    if (in_collar > 0.005) {
-                        vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd + collar_w, frame_idx);
-                        float inner_pulp = smoothstep(-collar_w - 0.005, -collar_w + 0.005, sd)
-                                         * (1.0 - smoothstep(-collar_w + 0.009, -collar_w + 0.018, sd));
-                        swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
-                        out_col.rgb = mix(out_col.rgb, swatch, in_collar);
+                    if (sd >= 0.0) {
+                        float sd_sh = eval_whale_tear_sd(shaped - vec2(0.011, 0.020), wp_live);
+                        float cast_shadow = (1.0 - smoothstep(-0.006, 0.060, sd_sh)) * wave_env * body_solid;
+                        out_col.rgb *= 1.0 - cast_shadow * 0.62;
                     }
+                    if (sd > -0.130 && sd < 0.022) {
+                        float pulp_jitter = (vnoise(shaped * 54.0) - 0.5) * 0.014;
+                        float collar_jitter = (vnoise(shaped * 22.0 + vec2(7.3, 4.1)) - 0.5) * 0.026;
+                        float fiber_grain = (hash21(floor(shaped * 360.0) + vec2(frame_idx * 11.3, 3.7)) - 0.5) * 0.06;
+                        vec3 pulp_col = vec3(0.95, 0.90, 0.79) + vec3(fiber_grain);
 
-                    // 3. Raw exposed cotton-pulp deckle lip right on the jagged tear line (-0.022 .. +0.007)
-                    float deckle_pulp = smoothstep(-0.022 + pulp_jitter, -0.011 + pulp_jitter, sd)
-                                      * (1.0 - smoothstep(0.002 + pulp_jitter * 0.4, 0.008 + pulp_jitter * 0.4, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.96);
+                        // 2. Stitched 4-material Victorian scrapbook collar glued inside the advancing tear (-0.078 .. -0.016)
+                        float collar_w = 0.072 + collar_jitter;
+                        float in_collar = smoothstep(-collar_w - 0.006, -collar_w + 0.006, sd)
+                                        * (1.0 - smoothstep(-0.018, -0.008, sd)) * wave_env * body_solid;
+                        float collar_inner_sh = smoothstep(-collar_w - 0.032, -collar_w - 0.003, sd)
+                                              * (1.0 - smoothstep(-collar_w - 0.003, -collar_w + 0.006, sd)) * wave_env * body_solid;
+                        out_col.rgb *= 1.0 - collar_inner_sh * 0.40;
+                        if (in_collar > 0.005) {
+                            vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd + collar_w, frame_idx);
+                            float inner_pulp = smoothstep(-collar_w - 0.005, -collar_w + 0.005, sd)
+                                             * (1.0 - smoothstep(-collar_w + 0.009, -collar_w + 0.018, sd));
+                            swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
+                            out_col.rgb = mix(out_col.rgb, swatch, in_collar);
+                        }
 
-                    // 4. Translucent masking-tape tabs bridging across the whale's transforming seam!
-                    float tape_slot = abs(fract((ang + PI) * (7.0 / TAU) + 0.18) - 0.5);
-                    float tape_ang = 1.0 - smoothstep(0.068, 0.092, tape_slot);
-                    float tape_rad = smoothstep(-0.095, -0.080, sd) * (1.0 - smoothstep(-0.008, 0.008, sd));
-                    float tape_mask = tape_ang * tape_rad * wave_env * body_solid;
-                    if (tape_mask > 0.005) {
-                        vec3 tape_col = vec3(0.88, 0.81, 0.60) + vec3(fiber_grain * 0.7);
-                        out_col.rgb = mix(out_col.rgb, tape_col, tape_mask * 0.66);
+                        // 3. Raw exposed cotton-pulp deckle lip right on the jagged tear line (-0.022 .. +0.007)
+                        float deckle_pulp = smoothstep(-0.022 + pulp_jitter, -0.011 + pulp_jitter, sd)
+                                          * (1.0 - smoothstep(0.002 + pulp_jitter * 0.4, 0.008 + pulp_jitter * 0.4, sd)) * wave_env * body_solid;
+                        out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.96);
+
+                        // 4. Translucent masking-tape tabs bridging across the whale's transforming seam!
+                        float tape_slot = abs(fract((ang + PI) * (7.0 / TAU) + 0.18) - 0.5);
+                        float tape_ang = 1.0 - smoothstep(0.068, 0.092, tape_slot);
+                        float tape_rad = smoothstep(-0.095, -0.080, sd) * (1.0 - smoothstep(-0.008, 0.008, sd));
+                        float tape_mask = tape_ang * tape_rad * wave_env * body_solid;
+                        if (tape_mask > 0.005) {
+                            vec3 tape_col = vec3(0.88, 0.81, 0.60) + vec3(fiber_grain * 0.7);
+                            out_col.rgb = mix(out_col.rgb, tape_col, tape_mask * 0.66);
+                        }
                     }
                 } else {
                     // Exiting Collage -> Starry Night: Collage cardstock rips open from inside the whale's chest,
                     // casting an inward overhang shadow onto the revealed Starry Night impasto oil skin!
-                    float inner_sh = step(sd, 0.0) * smoothstep(-0.058, 0.006, sd_sh) * wave_env * body_solid;
-                    out_col.rgb *= 1.0 - inner_sh * 0.56;
-
-                    // Luminous golden-cobalt impasto oil surge crest blooming right behind the peeling paper lip!
-                    float oil_crest = smoothstep(-0.088, -0.024, sd) * (1.0 - smoothstep(-0.016, 0.002, sd)) * wave_env * body_solid;
-                    float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
-                    vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
-                    out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
-
-                    // Receding scrapbook backing collar on the curling outer Collage paper (+0.016 .. +0.072)
-                    float collar_w = 0.066 + collar_jitter;
-                    float out_collar = smoothstep(0.010, 0.020, sd)
-                                     * (1.0 - smoothstep(collar_w - 0.006, collar_w + 0.006, sd)) * wave_env * body_solid;
-                    if (out_collar > 0.005) {
-                        vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd - 0.016, frame_idx);
-                        out_col.rgb = mix(out_col.rgb, swatch, out_collar * 0.90);
+                    if (sd <= 0.0) {
+                        float sd_sh = eval_whale_tear_sd(shaped - vec2(0.011, 0.020), wp_live);
+                        float inner_sh = smoothstep(-0.058, 0.006, sd_sh) * wave_env * body_solid;
+                        out_col.rgb *= 1.0 - inner_sh * 0.56;
                     }
+                    if (sd > -0.100 && sd < 0.098) {
+                        float pulp_jitter = (vnoise(shaped * 54.0) - 0.5) * 0.014;
+                        float collar_jitter = (vnoise(shaped * 22.0 + vec2(7.3, 4.1)) - 0.5) * 0.026;
+                        float fiber_grain = (hash21(floor(shaped * 360.0) + vec2(frame_idx * 11.3, 3.7)) - 0.5) * 0.06;
+                        vec3 pulp_col = vec3(0.95, 0.90, 0.79) + vec3(fiber_grain);
 
-                    // Raw torn cotton-pulp deckle lip on the peeling cardstock edge (-0.005 .. +0.022)
-                    float deckle_pulp = smoothstep(-0.006 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
-                                      * (1.0 - smoothstep(0.012 + pulp_jitter, 0.023 + pulp_jitter, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.95);
+                        // Luminous golden-cobalt impasto oil surge crest blooming right behind the peeling paper lip!
+                        float oil_crest = smoothstep(-0.088, -0.024, sd) * (1.0 - smoothstep(-0.016, 0.002, sd)) * wave_env * body_solid;
+                        float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
+                        vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
+                        out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
+
+                        // Receding scrapbook backing collar on the curling outer Collage paper (+0.016 .. +0.072)
+                        float collar_w = 0.066 + collar_jitter;
+                        float out_collar = smoothstep(0.010, 0.020, sd)
+                                         * (1.0 - smoothstep(collar_w - 0.006, collar_w + 0.006, sd)) * wave_env * body_solid;
+                        if (out_collar > 0.005) {
+                            vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd - 0.016, frame_idx);
+                            out_col.rgb = mix(out_col.rgb, swatch, out_collar * 0.90);
+                        }
+
+                        // Raw torn cotton-pulp deckle lip on the peeling cardstock edge (-0.005 .. +0.022)
+                        float deckle_pulp = smoothstep(-0.006 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
+                                          * (1.0 - smoothstep(0.012 + pulp_jitter, 0.023 + pulp_jitter, sd)) * wave_env * body_solid;
+                        out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.95);
+                    }
                 }
             }
 
@@ -1129,11 +1151,13 @@ void fragment() {
             float target_mask = 1.0 - smoothstep(-0.035, 0.035, sd);
             vec4 out_col = mix(prev_col, next_col, target_mask);
 
-            float body_solid = smoothstep(0.10, 0.55, out_col.a);
-            float sd_u = sd / 0.048;
-            float crest = exp(-(sd_u * sd_u)) * wave_env * body_solid;
-            vec3 crest_rgb = mix(morph_glow_color, morph_crest_color, smoothstep(-0.04, 0.02, sd));
-            out_col.rgb = mix(out_col.rgb, crest_rgb, crest * 0.65);
+            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.16) {
+                float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                float sd_u = sd / 0.048;
+                float crest = exp(-(sd_u * sd_u)) * wave_env * body_solid;
+                vec3 crest_rgb = mix(morph_glow_color, morph_crest_color, smoothstep(-0.04, 0.02, sd));
+                out_col.rgb = mix(out_col.rgb, crest_rgb, crest * 0.65);
+            }
             COLOR = out_col * modulate_color;
         }
     }

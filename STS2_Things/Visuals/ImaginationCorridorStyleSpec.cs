@@ -336,7 +336,7 @@ public sealed record ImaginationCorridorStyleSpec
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (!string.IsNullOrWhiteSpace(SkyPanoramaTexPath) && seen.Add(SkyPanoramaTexPath))
             yield return SkyPanoramaTexPath;
-        if (!string.IsNullOrWhiteSpace(SkyFlowTexPath) && seen.Add(SkyFlowTexPath))
+        if (!IsFullWorld && !string.IsNullOrWhiteSpace(SkyFlowTexPath) && seen.Add(SkyFlowTexPath))
             yield return SkyFlowTexPath;
         if (!string.IsNullOrWhiteSpace(CorridorTexPath) && seen.Add(CorridorTexPath))
             yield return CorridorTexPath;
@@ -350,7 +350,7 @@ public sealed record ImaginationCorridorStyleSpec
 
     public bool HasValidTextures =>
         !string.IsNullOrWhiteSpace(SkyPanoramaTexPath) &&
-        !string.IsNullOrWhiteSpace(SkyFlowTexPath) &&
+        (IsFullWorld || !string.IsNullOrWhiteSpace(SkyFlowTexPath)) &&
         !string.IsNullOrWhiteSpace(CorridorTexPath) &&
         !string.IsNullOrWhiteSpace(CorridorFlowTexPath);
 }

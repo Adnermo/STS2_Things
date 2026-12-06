@@ -264,7 +264,7 @@ public partial class CaveGodProbeNode
                     whaleMat.SetShaderParameter("time_sec", 2.5f);
                     bg._Process(0.016);
                     await WaitRenderFrames(3);
-                    Assert(interiorMat.Shader!.ResourcePath == "res://shaders/backgrounds/journey_corridor_lighting.gdshader",
+                    Assert(interiorMat.Shader!.ResourcePath == "res://shaders/backgrounds/journey_corridor_steady_starry.gdshader",
                         $"IB std corridor shader mismatch: {interiorMat.Shader.ResourcePath}");
                     Assert(tyndallMat?.Shader?.ResourcePath == "res://shaders/backgrounds/journey_tyndall_rays.gdshader",
                         $"IB std tyndall shader mismatch: {tyndallMat?.Shader?.ResourcePath}");
@@ -326,8 +326,8 @@ public partial class CaveGodProbeNode
                         "res://shaders/monsters/imagination_beast_doodle.gdshader",
                         "res://shaders/monsters/imagination_beast_doodle_lowperf.gdshader");
                     await WaitRenderFrames(2);
-                    Assert(interiorMat.Shader!.ResourcePath == "res://shaders/backgrounds/journey_corridor_lighting.gdshader",
-                        "IB live toggle OFF failed to restore full corridor shader.");
+                    Assert(interiorMat.Shader!.ResourcePath == "res://shaders/backgrounds/journey_corridor_steady_starry.gdshader",
+                        $"IB live toggle OFF failed to restore full corridor shader (got {interiorMat.Shader.ResourcePath}).");
                     Assert(tyndallMat?.Shader?.ResourcePath == "res://shaders/backgrounds/journey_tyndall_rays.gdshader",
                         "IB live toggle OFF failed to restore full tyndall shader.");
                     if (motes != null)

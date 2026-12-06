@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using STS2_Things.Afflictions;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -38,6 +39,19 @@ public partial class NAsciiCardOverlay : Control
     private const float CardWidth = 300f;
     private const float CardHeight = 422f;
     private const float TerminalFps = 10.0f;
+    private const float PillScanFpsNormal = 15.0f;
+    private const float PillScanFpsLowPerf = 10.0f;
+
+    internal static readonly StringName ThemePanel = "panel";
+    internal static readonly StringName ThemeFont = "font";
+    internal static readonly StringName ThemeFontSize = "font_size";
+    internal static readonly StringName ThemeFontColor = "font_color";
+    internal static readonly StringName ThemeFontOutlineColor = "font_outline_color";
+    internal static readonly StringName ThemeOutlineSize = "outline_size";
+
+    private static string? _cachedBadgeLang;
+    private static string? _cachedHeadBadge;
+    private static string? _cachedTailBadge;
 
     internal static readonly Color OkPrimary = new(0.165f, 0.949f, 0.573f, 1.0f);       // #2AF292 phosphor emerald
     internal static readonly Color OkSecondary = new(0.086f, 0.933f, 1.000f, 1.0f);     // #16EEFF electric cyan
@@ -71,6 +85,29 @@ public partial class NAsciiCardOverlay : Control
     private AsciiOrderVisualState _baseState = AsciiOrderVisualState.ReadyOk;
     private string _baseBadgeText = "[01 · OK]";
     private Font? _cachedFont;
+    private Font? _appliedBadgeFont;
+    private bool _visibilityHooked;
+
+    // Pre-built badge cursor strings & measured widths (updated only on SyncFromCard / state / font change).
+    private string _metricsCanonicalBadge = string.Empty;
+    private AsciiOrderVisualState _metricsState = (AsciiOrderVisualState)(-1);
+    private Font? _metricsFont;
+    private string _cachedBadgeCursorOn = string.Empty;
+    private string _cachedBadgeCursorOff = string.Empty;
+    private float _cachedPillWidth = 114f;
+
+    // Quantized visual cache to eliminate per-frame theme overrides, HarfBuzz sizing, relayouts, and redraws.
+    private bool _hasAppliedVisualState;
+    private AsciiOrderVisualState _lastEffectiveState;
+    private string _lastCanonicalBadge = string.Empty;
+    private bool _lastCursorOn;
+    private float _lastQt = float.NaN;
+    private int _lastErrTick = int.MinValue;
+    private float _lastErrRatio = float.NaN;
+    private float _lastPillWidth = float.NaN;
+    private Vector2 _lastPillSize = new(-1f, -1f);
+    private int _lastScanTick = int.MinValue;
+    private bool _lastScanLowPerf;
 
     public int LastSyncedOrderIndex { get; private set; }
     public bool LastSyncedOutOfOrder { get; private set; }
@@ -81,13 +118,47 @@ public partial class NAsciiCardOverlay : Control
         MouseFilter = MouseFilterEnum.Ignore;
         _phaseOffset = ((GetInstanceId() * 2654435761UL) % 10000UL) / 10000.0f * MathF.Tau;
         EnsureVisualNodes();
-        ApplyVisualState(0f);
+        ApplyVisualState(_deterministicTime ?? 0f, force: true);
+        SyncProcessState();
+    }
+
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        if (!_visibilityHooked)
+        {
+            VisibilityChanged += SyncProcessState;
+            _visibilityHooked = true;
+        }
+        SyncProcessState();
+    }
+
+    public override void _ExitTree()
+    {
+        if (_visibilityHooked)
+        {
+            VisibilityChanged -= SyncProcessState;
+            _visibilityHooked = false;
+        }
+        SetProcess(false);
+        base._ExitTree();
+    }
+
+    private void SyncProcessState()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        bool shouldProcess = Visible && !_deterministicTime.HasValue && IsVisibleInTree();
+        SetProcess(shouldProcess);
     }
 
     public override void _Process(double delta)
     {
-        if (!Visible)
+        if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
+        {
+            SetProcess(false);
             return;
+        }
 
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
@@ -99,20 +170,22 @@ public partial class NAsciiCardOverlay : Control
             }
         }
 
-        ApplyVisualState(_deterministicTime ?? _elapsed);
+        ApplyVisualState(_deterministicTime ?? _elapsed, force: false);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
     {
         _deterministicTime = timeSeconds;
-        ApplyVisualState(timeSeconds ?? _elapsed);
+        SyncProcessState();
+        ApplyVisualState(timeSeconds ?? _elapsed, force: true);
     }
 
     public void TriggerSyntaxErrorFlash(float durationSeconds = 0.55f)
     {
         _syntaxErrorFlashDuration = MathF.Max(0.15f, durationSeconds);
         _syntaxErrorFlashTimer = _syntaxErrorFlashDuration;
-        ApplyVisualState(_deterministicTime ?? _elapsed);
+        SyncProcessState();
+        ApplyVisualState(_deterministicTime ?? _elapsed, force: true);
     }
 
     /// <summary>
@@ -126,6 +199,7 @@ public partial class NAsciiCardOverlay : Control
         if (previewMode == CardPreviewMode.Upgrade || card.Affliction is not ThingsAsciiEncoded encoded)
         {
             Visible = false;
+            SetProcess(false);
             return;
         }
 
@@ -160,7 +234,11 @@ public partial class NAsciiCardOverlay : Control
         _baseBadgeText = badgeText;
         LastBadgeText = _syntaxErrorFlashTimer > 0f ? FormatScaleBadge(isHeadDouble: false) : badgeText;
 
-        ApplyVisualState(_deterministicTime ?? _elapsed);
+        EnsureBadgeMetrics(
+            _syntaxErrorFlashTimer > 0f ? FormatSyntaxErrorBadge() : badgeText,
+            _syntaxErrorFlashTimer > 0f ? AsciiOrderVisualState.SyntaxError : state);
+        SyncProcessState();
+        ApplyVisualState(_deterministicTime ?? _elapsed, force: true);
     }
 
     private void EnsureVisualNodes()
@@ -230,7 +308,7 @@ public partial class NAsciiCardOverlay : Control
                     ZIndex = 6,
                     MouseFilter = MouseFilterEnum.Ignore,
                 };
-                _badgePill.AddThemeStyleboxOverride("panel", _badgeStyle);
+                _badgePill.AddThemeStyleboxOverride(ThemePanel, _badgeStyle);
 
                 _badgeLabel = new Label
                 {
@@ -240,18 +318,21 @@ public partial class NAsciiCardOverlay : Control
                     MouseFilter = MouseFilterEnum.Ignore,
                     Text = FormatBadgeWithCursor(_baseBadgeText, cursorOn: true),
                 };
-                _badgeLabel.AddThemeFontSizeOverride("font_size", 15);
-                _badgeLabel.AddThemeColorOverride("font_color", OkText);
-                _badgeLabel.AddThemeColorOverride("font_outline_color", new Color(0.01f, 0.02f, 0.05f, 0.96f));
-                _badgeLabel.AddThemeConstantOverride("outline_size", 2);
+                _badgeLabel.AddThemeFontSizeOverride(ThemeFontSize, 15);
+                _badgeLabel.AddThemeColorOverride(ThemeFontColor, OkText);
+                _badgeLabel.AddThemeColorOverride(ThemeFontOutlineColor, new Color(0.01f, 0.02f, 0.05f, 0.96f));
+                _badgeLabel.AddThemeConstantOverride(ThemeOutlineSize, 2);
+                _appliedBadgeFont = null;
                 EnsureMonoFont();
                 _badgePill.AddChild(_badgeLabel);
                 _effectRoot.AddChild(_badgePill);
             }
             else
             {
-                _badgeStyle = _badgePill.GetThemeStylebox("panel") as StyleBoxFlat;
+                _badgeStyle = _badgePill.GetThemeStylebox(ThemePanel) as StyleBoxFlat;
                 _badgeLabel = _badgePill.GetNodeOrNull<Label>("BadgeLabel");
+                _appliedBadgeFont = null;
+                EnsureMonoFont();
             }
         }
 
@@ -279,13 +360,32 @@ public partial class NAsciiCardOverlay : Control
         }
 
         if (_cachedFont != null && GodotObject.IsInstanceValid(_cachedFont) &&
-            _badgeLabel != null && GodotObject.IsInstanceValid(_badgeLabel))
+            _badgeLabel != null && GodotObject.IsInstanceValid(_badgeLabel) &&
+            !ReferenceEquals(_appliedBadgeFont, _cachedFont))
         {
-            _badgeLabel.AddThemeFontOverride("font", _cachedFont);
+            _badgeLabel.AddThemeFontOverride(ThemeFont, _cachedFont);
+            _appliedBadgeFont = _cachedFont;
         }
     }
 
-    private void ApplyVisualState(float t)
+    private void EnsureBadgeMetrics(string canonicalBadge, AsciiOrderVisualState state)
+    {
+        if (_metricsState == state &&
+            ReferenceEquals(_metricsFont, _cachedFont) &&
+            string.Equals(_metricsCanonicalBadge, canonicalBadge, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _metricsCanonicalBadge = canonicalBadge;
+        _metricsState = state;
+        _metricsFont = _cachedFont;
+        _cachedBadgeCursorOn = FormatBadgeWithCursor(canonicalBadge, cursorOn: true);
+        _cachedBadgeCursorOff = FormatBadgeWithCursor(canonicalBadge, cursorOn: false);
+        _cachedPillWidth = MeasureBadgePillWidth(_cachedFont, canonicalBadge, state, _cachedBadgeCursorOn);
+    }
+
+    private void ApplyVisualState(float t, bool force)
     {
         bool flashingError = _syntaxErrorFlashTimer > 0f;
         AsciiOrderVisualState effectiveState = flashingError ? AsciiOrderVisualState.SyntaxError : _baseState;
@@ -296,19 +396,38 @@ public partial class NAsciiCardOverlay : Control
         float cursorPeriod = effectiveState == AsciiOrderVisualState.SyntaxError ? 0.25f : 0.50f;
         float cursorCycle = ((t + 0.22f) % cursorPeriod + cursorPeriod) % cursorPeriod;
         bool cursorOn = cursorCycle < cursorPeriod * 0.60f;
-        string renderedBadge = FormatBadgeWithCursor(canonicalBadge, cursorOn);
 
         float phaseTerm = _deterministicTime.HasValue ? 0.0f : _phaseOffset;
         float qt = MathF.Floor((t + phaseTerm) * TerminalFps) / TerminalFps;
-        float pulse = 0.5f + 0.5f * MathF.Sin(qt * 2.6f);
-        float glitchX = 0f;
+        int errTick = 0;
         float errRatio = 0f;
         if (effectiveState == AsciiOrderVisualState.SyntaxError)
         {
             errRatio = flashingError ? Godot.Mathf.Clamp(_syntaxErrorFlashTimer / _syntaxErrorFlashDuration, 0f, 1f) : 0.72f;
-            float jitterStep = MathF.Sin(MathF.Floor(t * 18.0f) * 19.37f);
-            glitchX = jitterStep * 4.5f * errRatio;
+            errTick = (int)MathF.Floor(t * 18.0f);
         }
+
+        bool stateChanged = !_hasAppliedVisualState || effectiveState != _lastEffectiveState;
+        bool badgeChanged = stateChanged || !string.Equals(canonicalBadge, _lastCanonicalBadge, StringComparison.Ordinal);
+        if (force || badgeChanged || _cachedFont == null || !GodotObject.IsInstanceValid(_cachedFont))
+        {
+            EnsureMonoFont();
+            EnsureBadgeMetrics(canonicalBadge, effectiveState);
+        }
+
+        float pillWidth = _cachedPillWidth;
+        bool errChanged = effectiveState == AsciiOrderVisualState.SyntaxError &&
+                          (errTick != _lastErrTick || MathF.Abs(errRatio - _lastErrRatio) > 0.02f);
+        bool frameDirty = force || stateChanged || qt != _lastQt || errChanged || pillWidth != _lastPillWidth;
+        bool cursorDirty = force || badgeChanged || cursorOn != _lastCursorOn;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float scanFps = lowPerf ? PillScanFpsLowPerf : PillScanFpsNormal;
+        int scanTick = (int)MathF.Floor(t * scanFps);
+        bool scanDirty = force || frameDirty || scanTick != _lastScanTick || lowPerf != _lastScanLowPerf;
+
+        if (!frameDirty && !cursorDirty && !scanDirty)
+            return;
 
         Color primary;
         Color secondary;
@@ -332,57 +451,101 @@ public partial class NAsciiCardOverlay : Control
                 break;
         }
 
-        EnsureMonoFont();
-        float pillWidth = MeasureBadgePillWidth(_cachedFont, canonicalBadge, effectiveState);
-
-        if (_frameDraw != null && GodotObject.IsInstanceValid(_frameDraw))
+        if (cursorDirty && _badgeLabel != null && GodotObject.IsInstanceValid(_badgeLabel))
         {
-            _frameDraw.UpdateState(effectiveState, primary, secondary, pulse, glitchX, qt, errRatio, pillWidth);
-        }
-
-        if (_badgeLabel != null && GodotObject.IsInstanceValid(_badgeLabel))
-        {
-            if (_badgeLabel.Text != renderedBadge)
+            string renderedBadge = cursorOn ? _cachedBadgeCursorOn : _cachedBadgeCursorOff;
+            if (!string.Equals(_badgeLabel.Text, renderedBadge, StringComparison.Ordinal))
             {
                 _badgeLabel.Text = renderedBadge;
             }
-            _badgeLabel.AddThemeColorOverride("font_color", textCol);
         }
 
-        if (_badgeStyle != null)
+        if ((force || stateChanged) && _badgeLabel != null && GodotObject.IsInstanceValid(_badgeLabel))
         {
-            Color borderCol = primary.Lerp(secondary, pulse * 0.30f);
-            _badgeStyle.BorderColor = borderCol;
-            _badgeStyle.ShadowColor = new Color(secondary.R, secondary.G, secondary.B, effectiveState == AsciiOrderVisualState.WaitOutOfOrder ? (0.16f + pulse * 0.14f) : (0.30f + pulse * 0.24f));
+            _badgeLabel.AddThemeColorOverride(ThemeFontColor, textCol);
         }
 
-        if (_badgePill != null && GodotObject.IsInstanceValid(_badgePill))
+        float pulse = 0.5f + 0.5f * MathF.Sin(qt * 2.6f);
+        const float pillHeight = 29f;
+
+        if (frameDirty)
         {
-            const float pillHeight = 29f;
-            float bobY = effectiveState == AsciiOrderVisualState.SyntaxError
-                ? 0f
-                : MathF.Sin(qt * 2.2f) * 1.1f;
+            float glitchX = effectiveState == AsciiOrderVisualState.SyntaxError
+                ? MathF.Sin(errTick * 19.37f) * 4.5f * errRatio
+                : 0f;
 
-            Vector2 pillPos = new(CardWidth + 8f - pillWidth + glitchX, -17f + bobY);
-            Vector2 pillSize = new(pillWidth, pillHeight);
-            _badgePill.CustomMinimumSize = pillSize;
-            _badgePill.Size = pillSize;
-            _badgePill.Position = pillPos;
+            if (_frameDraw != null && GodotObject.IsInstanceValid(_frameDraw))
+            {
+                _frameDraw.UpdateState(effectiveState, primary, secondary, pulse, glitchX, qt, errRatio, pillWidth);
+            }
 
-            if (_pillScanOverlay != null && GodotObject.IsInstanceValid(_pillScanOverlay))
+            if (_badgeStyle != null)
+            {
+                Color borderCol = primary.Lerp(secondary, pulse * 0.30f);
+                _badgeStyle.BorderColor = borderCol;
+                _badgeStyle.ShadowColor = new Color(
+                    secondary.R,
+                    secondary.G,
+                    secondary.B,
+                    effectiveState == AsciiOrderVisualState.WaitOutOfOrder
+                        ? (0.16f + pulse * 0.14f)
+                        : (0.30f + pulse * 0.24f));
+            }
+
+            if (_badgePill != null && GodotObject.IsInstanceValid(_badgePill))
+            {
+                float bobY = effectiveState == AsciiOrderVisualState.SyntaxError
+                    ? 0f
+                    : MathF.Sin(qt * 2.2f) * 1.1f;
+
+                Vector2 pillPos = new(CardWidth + 8f - pillWidth + glitchX, -17f + bobY);
+                Vector2 pillSize = new(pillWidth, pillHeight);
+                if (pillSize != _lastPillSize)
+                {
+                    _badgePill.CustomMinimumSize = pillSize;
+                    _badgePill.Size = pillSize;
+                    if (_pillScanOverlay != null && GodotObject.IsInstanceValid(_pillScanOverlay))
+                    {
+                        _pillScanOverlay.Size = pillSize;
+                    }
+                    _lastPillSize = pillSize;
+                }
+
+                _badgePill.Position = pillPos;
+                if (_pillScanOverlay != null && GodotObject.IsInstanceValid(_pillScanOverlay))
+                {
+                    _pillScanOverlay.Position = pillPos;
+                }
+            }
+        }
+
+        if (scanDirty && _pillScanOverlay != null && GodotObject.IsInstanceValid(_pillScanOverlay))
+        {
+            if (force || _pillScanOverlay.IsVisibleInTree())
             {
                 float scanSeed = _deterministicTime.HasValue ? 0.22f : (_phaseOffset * 0.15915f);
                 float scanU = ((t * 0.56f + scanSeed) % 1.0f + 1.0f) % 1.0f;
-                _pillScanOverlay.Position = pillPos;
-                _pillScanOverlay.Size = pillSize;
-                _pillScanOverlay.UpdateScan(primary, secondary, scanU, pulse, effectiveState == AsciiOrderVisualState.SyntaxError);
+                _pillScanOverlay.UpdateScan(primary, secondary, scanU, pulse, effectiveState == AsciiOrderVisualState.SyntaxError, force);
             }
         }
+
+        _hasAppliedVisualState = true;
+        _lastEffectiveState = effectiveState;
+        _lastCanonicalBadge = canonicalBadge;
+        _lastCursorOn = cursorOn;
+        _lastQt = qt;
+        _lastErrTick = errTick;
+        _lastErrRatio = errRatio;
+        _lastPillWidth = pillWidth;
+        _lastScanTick = scanTick;
+        _lastScanLowPerf = lowPerf;
     }
 
-    internal static float MeasureBadgePillWidth(Font? font, string canonicalBadge, AsciiOrderVisualState state)
+    internal static float MeasureBadgePillWidth(Font? font, string canonicalBadge, AsciiOrderVisualState state) =>
+        MeasureBadgePillWidth(font, canonicalBadge, state, FormatBadgeWithCursor(canonicalBadge, cursorOn: true));
+
+    private static float MeasureBadgePillWidth(Font? font, string canonicalBadge, AsciiOrderVisualState state, string sample)
     {
-        string sample = FormatBadgeWithCursor(canonicalBadge, cursorOn: true);
         float minW = state switch
         {
             AsciiOrderVisualState.SyntaxError => 148f,
@@ -403,13 +566,12 @@ public partial class NAsciiCardOverlay : Control
         if (string.IsNullOrEmpty(canonicalBadge))
             return cursorOn ? "_" : " ";
 
-        char cursorChar = cursorOn ? '_' : ' ';
         if (canonicalBadge.EndsWith(']'))
         {
-            return string.Concat(canonicalBadge.AsSpan(0, canonicalBadge.Length - 1), cursorChar.ToString(), "]");
+            return string.Concat(canonicalBadge.AsSpan(0, canonicalBadge.Length - 1), cursorOn ? "_]" : " ]");
         }
 
-        return canonicalBadge + cursorChar;
+        return string.Concat(canonicalBadge, cursorOn ? "_" : " ");
     }
 
     /// <summary>
@@ -429,10 +591,13 @@ public partial class NAsciiCardOverlay : Control
         _refreshingHand = true;
         try
         {
-            ThingsAsciiEncoded.SyncHandScaling(player, refreshVisuals: false);
+            // Single mode-sync pass (no duplicate preview), followed by one preview pass + one UpdateVisuals pass.
+            ThingsAsciiEncoded.SyncHandScalingModesOnly(player);
             pcs.RecalculateCardValues();
-            foreach (CardModel card in pcs.Hand.Cards)
+            System.Collections.Generic.IReadOnlyList<CardModel> handCards = pcs.Hand.Cards;
+            for (int i = 0; i < handCards.Count; i++)
             {
+                CardModel card = handCards[i];
                 card.DynamicVars.ClearPreview();
                 card.UpdateDynamicVarPreview(CardPreviewMode.Normal, card.CurrentTarget, card.DynamicVars);
 
@@ -441,6 +606,14 @@ public partial class NAsciiCardOverlay : Control
                     cardNode.IsNodeReady())
                 {
                     cardNode.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+                    if (card.Affliction is ThingsAsciiEncoded encoded)
+                    {
+                        encoded.MarkSyncedForHand(handCards.Count, visualsUpdated: true);
+                    }
+                }
+                else if (card.Affliction is ThingsAsciiEncoded encoded)
+                {
+                    encoded.MarkSyncedForHand(handCards.Count, visualsUpdated: false);
                 }
             }
         }
@@ -502,8 +675,10 @@ public partial class NAsciiCardOverlay : Control
 
     private static NAsciiCardOverlay? FindOverlayInSubtree(Node root)
     {
-        foreach (Node child in root.GetChildren())
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++)
         {
+            Node child = root.GetChild(i);
             if (child is NAsciiCardOverlay found && GodotObject.IsInstanceValid(found))
                 return found;
 
@@ -516,12 +691,25 @@ public partial class NAsciiCardOverlay : Control
 
     internal static string FormatScaleBadge(bool isHeadDouble)
     {
+        string lang = LocManager.Instance?.Language ?? string.Empty;
+        if (!string.Equals(_cachedBadgeLang, lang, StringComparison.Ordinal))
+        {
+            _cachedBadgeLang = lang;
+            _cachedHeadBadge = null;
+            _cachedTailBadge = null;
+        }
+
+        ref string? slot = ref (isHeadDouble ? ref _cachedHeadBadge : ref _cachedTailBadge);
+        if (slot != null)
+            return slot;
+
         string key = isHeadDouble ? "THINGS_ASCII_ENCODED.badge.head" : "THINGS_ASCII_ENCODED.badge.tail";
         string fallback = isHeadDouble ? "[×2]" : "[÷2]";
         string text = LocString.Exists("afflictions", key)
             ? new LocString("afflictions", key).GetRawText()
             : fallback;
-        return string.IsNullOrWhiteSpace(text) ? fallback : text;
+        slot = string.IsNullOrWhiteSpace(text) ? fallback : text;
+        return slot;
     }
 
     internal static string FormatOrderBadge(int orderIndex, bool isOutOfOrder) =>
@@ -542,8 +730,11 @@ internal sealed partial class NAsciiPillScanOverlay : Control
     private float _pulse;
     private bool _isError;
 
-    public void UpdateScan(Color primary, Color secondary, float scanU, float pulse, bool isError)
+    public void UpdateScan(Color primary, Color secondary, float scanU, float pulse, bool isError, bool force = false)
     {
+        if (!force && !IsVisibleInTree())
+            return;
+
         _primary = primary;
         _secondary = secondary;
         _scanU = Godot.Mathf.Clamp(scanU, 0f, 1f);
@@ -587,6 +778,17 @@ internal sealed partial class NAsciiCardFrameDraw : Control
 {
     private static readonly char[] ErrorSparkChars = ['!', '?', '#', 'E', 'R', '░'];
     private static readonly char[] WaitSpinnerChars = ['|', '/', '-', '\\'];
+    private static readonly float[] OkFracs = [0.18f, 0.34f, 0.50f, 0.66f, 0.82f];
+    private static readonly char[] OkChars = ['·', '═', '●', '═', '·'];
+    private static readonly float[] WaitFracs = [0.20f, 0.36f, 0.50f, 0.64f, 0.80f];
+    private static readonly float[] ErrFracs = [0.22f, 0.36f, 0.50f, 0.64f, 0.78f];
+    private static readonly char[] ErrChars = ['!', '═', 'X', '═', '!'];
+    private static readonly float[] SideFracs = [0.30f, 0.52f, 0.74f];
+    private static readonly char[] SideCharsWait = ['·', '·', '·'];
+    private static readonly char[] SideCharsActive = ['·', '─', '·'];
+
+    private readonly float[] _sliceYsScratch = new float[4];
+    private readonly Vector2[] _rimSparksScratch = new Vector2[10];
 
     private AsciiOrderVisualState _state = AsciiOrderVisualState.ReadyOk;
     private Color _primary = NAsciiCardOverlay.OkPrimary;
@@ -709,14 +911,12 @@ internal sealed partial class NAsciiCardFrameDraw : Control
             DrawLine(new Vector2(tX0, top), new Vector2(tX1, top), NAsciiBeastTheatreProps.WithAlpha(_primary, 0.78f), 2.2f, true);
 
             // Active status pips along bottom rail: · ═ ● ═ ·
-            float[] okFracs = [0.18f, 0.34f, 0.50f, 0.66f, 0.82f];
-            char[] okChars = ['·', '═', '●', '═', '·'];
-            for (int i = 0; i < okFracs.Length; i++)
+            for (int i = 0; i < OkFracs.Length; i++)
             {
-                float bx = Godot.Mathf.Lerp(botStartX, botEndX, okFracs[i]);
-                float distToChase = MathF.Abs(okFracs[i] - chaseU);
+                float bx = Godot.Mathf.Lerp(botStartX, botEndX, OkFracs[i]);
+                float distToChase = MathF.Abs(OkFracs[i] - chaseU);
                 bool lit = distToChase < 0.14f || (i == 2 && _pulse > 0.52f);
-                char ch = okChars[i];
+                char ch = OkChars[i];
                 Color pipCol = ch == '●' ? _primary : _secondary;
                 NAsciiBeastTheatreProps.DrawRotatedGlyph(
                     this, font, ch, new Vector2(bx, bottom), 0f, ch == '●' ? 13 : (lit ? 13 : 11),
@@ -728,10 +928,9 @@ internal sealed partial class NAsciiCardFrameDraw : Control
         {
             // Restrained standby bottom rail: · ○ [spinner] ○ ·
             int spinIdx = Math.Abs((int)MathF.Floor(MathF.Max(0f, _qt) * 6.0f)) % WaitSpinnerChars.Length;
-            float[] waitFracs = [0.20f, 0.36f, 0.50f, 0.64f, 0.80f];
-            for (int i = 0; i < waitFracs.Length; i++)
+            for (int i = 0; i < WaitFracs.Length; i++)
             {
-                float bx = Godot.Mathf.Lerp(botStartX, botEndX, waitFracs[i]);
+                float bx = Godot.Mathf.Lerp(botStartX, botEndX, WaitFracs[i]);
                 char ch = i switch
                 {
                     1 or 3 => '○',
@@ -748,24 +947,21 @@ internal sealed partial class NAsciiCardFrameDraw : Control
         else
         {
             // Error rail ticks
-            float[] errFracs = [0.22f, 0.36f, 0.50f, 0.64f, 0.78f];
-            char[] errChars = ['!', '═', 'X', '═', '!'];
-            for (int i = 0; i < errFracs.Length; i++)
+            for (int i = 0; i < ErrFracs.Length; i++)
             {
-                float bx = Godot.Mathf.Lerp(botStartX, botEndX, errFracs[i]);
+                float bx = Godot.Mathf.Lerp(botStartX, botEndX, ErrFracs[i]);
                 NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                    this, font, errChars[i], new Vector2(bx, bottom), 0f, 13,
+                    this, font, ErrChars[i], new Vector2(bx, bottom), 0f, 13,
                     _primary, coreWhite, 0.94f, 1.0f, 0.08f);
             }
         }
 
         // Right & Left vertical rail ticks (· ─ ·)
         int sideTick = ((int)MathF.Floor(MathF.Max(0f, _qt) * 6.0f)) % 3;
-        float[] sideFracs = [0.30f, 0.52f, 0.74f];
-        char[] sideChars = isWait ? ['·', '·', '·'] : ['·', '─', '·'];
-        for (int i = 0; i < sideFracs.Length; i++)
+        char[] sideChars = isWait ? SideCharsWait : SideCharsActive;
+        for (int i = 0; i < SideFracs.Length; i++)
         {
-            float ry = Godot.Mathf.Lerp(top + 86f, bottom - arm - 18f, sideFracs[i]);
+            float ry = Godot.Mathf.Lerp(top + 86f, bottom - arm - 18f, SideFracs[i]);
             bool lit = isOk && i == sideTick;
             float baseSideAlpha = isWait ? 0.44f : (lit ? 0.92f : 0.62f);
             NAsciiBeastTheatreProps.DrawRotatedGlyph(
@@ -785,11 +981,14 @@ internal sealed partial class NAsciiCardFrameDraw : Control
             int step = (int)MathF.Floor(MathF.Max(0f, _qt) * 14f);
 
             // Crisp horizontal RGB-split glitch slice ribbons flashing along outer card margins
-            float[] sliceYs = [top + 106f, top + 194f, top + 286f, bottom - 56f];
-            for (int s = 0; s < sliceYs.Length; s++)
+            _sliceYsScratch[0] = top + 106f;
+            _sliceYsScratch[1] = top + 194f;
+            _sliceYsScratch[2] = top + 286f;
+            _sliceYsScratch[3] = bottom - 56f;
+            for (int s = 0; s < _sliceYsScratch.Length; s++)
             {
                 bool onLeft = (s & 1) == 0;
-                float sliceY = sliceYs[s] + MathF.Sin(step * 4.9f + s * 2.1f) * 3.0f;
+                float sliceY = _sliceYsScratch[s] + MathF.Sin(step * 4.9f + s * 2.1f) * 3.0f;
                 float sliceW = 24f + ((s + step) % 3) * 9f;
                 float baseX = onLeft ? (left - sliceW + 8f) : (right - 8f);
                 float shift = 3.8f * errBoost;
@@ -798,23 +997,20 @@ internal sealed partial class NAsciiCardFrameDraw : Control
                 DrawRect(new Rect2(baseX, sliceY - 0.5f, sliceW * 0.85f, 1.4f), NAsciiBeastTheatreProps.WithAlpha(NAsciiBeastTheatreProps.AnsiWhite, 0.88f * errBoost));
             }
 
-            Vector2[] rimSparks =
-            [
-                new(left - 16f, top + 116f),
-                new(left - 20f, top + 244f),
-                new(left - 14f, bottom - 42f),
-                new(right + 16f, top + 84f),
-                new(right + 20f, top + 206f),
-                new(right + 16f, bottom - 68f),
-                new(left + 74f, bottom + 14f),
-                new(right - 78f, bottom + 14f),
-                new(left + 118f, top - 14f),
-                new(right + 16f, top - 16f),
-            ];
-            for (int i = 0; i < rimSparks.Length; i++)
+            _rimSparksScratch[0] = new(left - 16f, top + 116f);
+            _rimSparksScratch[1] = new(left - 20f, top + 244f);
+            _rimSparksScratch[2] = new(left - 14f, bottom - 42f);
+            _rimSparksScratch[3] = new(right + 16f, top + 84f);
+            _rimSparksScratch[4] = new(right + 20f, top + 206f);
+            _rimSparksScratch[5] = new(right + 16f, bottom - 68f);
+            _rimSparksScratch[6] = new(left + 74f, bottom + 14f);
+            _rimSparksScratch[7] = new(right - 78f, bottom + 14f);
+            _rimSparksScratch[8] = new(left + 118f, top - 14f);
+            _rimSparksScratch[9] = new(right + 16f, top - 16f);
+            for (int i = 0; i < _rimSparksScratch.Length; i++)
             {
                 float jitter = MathF.Sin(step * 5.7f + i * 2.9f) * 3.5f;
-                Vector2 sp = rimSparks[i] + new Vector2(jitter, MathF.Cos(step * 3.1f + i) * 2.0f);
+                Vector2 sp = _rimSparksScratch[i] + new Vector2(jitter, MathF.Cos(step * 3.1f + i) * 2.0f);
                 char ch = ErrorSparkChars[(i + step) % ErrorSparkChars.Length];
                 Color sc = (i % 2 == 0) ? _primary : _secondary;
                 NAsciiBeastTheatreProps.DrawRotatedGlyph(
@@ -1019,7 +1215,7 @@ public sealed partial class NAsciiCardFlashVfx : Control
             Size = new Vector2(pillW, 29f),
             MouseFilter = MouseFilterEnum.Ignore,
         };
-        pill.AddThemeStyleboxOverride("panel", style);
+        pill.AddThemeStyleboxOverride(NAsciiCardOverlay.ThemePanel, style);
 
         var label = new Label
         {
@@ -1028,13 +1224,13 @@ public sealed partial class NAsciiCardFlashVfx : Control
             MouseFilter = MouseFilterEnum.Ignore,
             Text = NAsciiCardOverlay.FormatBadgeWithCursor(badgeText, cursorOn: true),
         };
-        label.AddThemeFontSizeOverride("font_size", 15);
-        label.AddThemeColorOverride("font_color", textCol);
-        label.AddThemeColorOverride("font_outline_color", new Color(0.01f, 0.02f, 0.05f, 0.96f));
-        label.AddThemeConstantOverride("outline_size", 2);
+        label.AddThemeFontSizeOverride(NAsciiCardOverlay.ThemeFontSize, 15);
+        label.AddThemeColorOverride(NAsciiCardOverlay.ThemeFontColor, textCol);
+        label.AddThemeColorOverride(NAsciiCardOverlay.ThemeFontOutlineColor, new Color(0.01f, 0.02f, 0.05f, 0.96f));
+        label.AddThemeConstantOverride(NAsciiCardOverlay.ThemeOutlineSize, 2);
         if (monoFont != null && GodotObject.IsInstanceValid(monoFont))
         {
-            label.AddThemeFontOverride("font", monoFont);
+            label.AddThemeFontOverride(NAsciiCardOverlay.ThemeFont, monoFont);
         }
         pill.AddChild(label);
         wrap.AddChild(pill);

@@ -118,6 +118,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     private bool _pendingRealismSwitch;
     private List<string> _visitedFormIds = new();
     private bool _deathFlashbackStarted;
+    private bool _defeatStingerPrewarmed;
 
     public ImaginationBeastPhase Phase => _phase;
     public string OpeningFormId => _openingFormId;
@@ -278,6 +279,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _formBag = _formBag.Clone();
         _visitedFormIds = new List<string>(_visitedFormIds);
         _deathFlashbackStarted = false;
+        _defeatStingerPrewarmed = false;
         FormSwitched = null;
     }
 
@@ -300,6 +302,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _pendingRealismSwitch = false;
         _visitedFormIds = new List<string>();
         _deathFlashbackStarted = false;
+        _defeatStingerPrewarmed = false;
         FormSwitched = null;
     }
 
@@ -365,6 +368,16 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
         {
             _pendingRealismSwitch = true;
+            // Preload Realism BGM immediately (a full turn before the shutter morph) without touching RNG.
+            ImaginationBeastBossMusicController.PreloadForm(RealismImaginationForm.RealismFormId);
+        }
+
+        if (!_defeatStingerPrewarmed &&
+            Creature.MaxHp > 0 &&
+            Creature.CurrentHp * 100m <= Creature.MaxHp * 35m)
+        {
+            _defeatStingerPrewarmed = true;
+            ImaginationBeastBossMusicController.PreloadDefeatStinger();
         }
 
         NCreature? bossNode = ResolveSelfCreatureNode();
@@ -432,6 +445,69 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                 RealismImaginationForm.RealismFormId,
                 triggerRadialWave: true,
                 forceImmediateMove: true);
+        }
+        else if (Creature != null &&
+                 Creature.IsAlive &&
+                 !CombatManager.Instance.IsOverOrEnding &&
+                 !ExternalCombatSimulationGuard.IsActive(Creature))
+        {
+            PreloadDeterministicNextFormMusic();
+        }
+    }
+
+    /// <summary>
+    /// Pre-requests the upcoming form's BGM thread-load early whenever the next form is already
+    /// uniquely determined (pending Realism climax or a single remaining candidate in the rotation bag).
+    /// Pure presentation hint: never mutates <see cref="_formBag"/> and never touches RNG.
+    /// </summary>
+    private void PreloadDeterministicNextFormMusic()
+    {
+        if (_orderedFormIds.Length <= 1)
+            return;
+
+        if (_pendingRealismSwitch &&
+            !_realismTriggered &&
+            _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
+        {
+            ImaginationBeastBossMusicController.PreloadForm(RealismImaginationForm.RealismFormId);
+            return;
+        }
+
+        IReadOnlyList<string> remaining = _formBag.RemainingBag;
+        if (remaining.Count == 0)
+            return;
+
+        string activeId = ActiveFormId;
+        string? soleEligible = null;
+        int eligibleCount = 0;
+        string? soleFallback = null;
+        int fallbackCount = 0;
+
+        for (int i = 0; i < remaining.Count; i++)
+        {
+            string id = remaining[i];
+            if (string.Equals(id, activeId, StringComparison.Ordinal) || !_formsById.TryGetValue(id, out IImaginationBeastForm? form))
+                continue;
+
+            fallbackCount++;
+            soleFallback = id;
+
+            if (form.CanEnterForm(this))
+            {
+                eligibleCount++;
+                soleEligible = id;
+                if (eligibleCount > 1)
+                    return;
+            }
+        }
+
+        if (eligibleCount == 1 && soleEligible != null)
+        {
+            ImaginationBeastBossMusicController.PreloadForm(soleEligible);
+        }
+        else if (eligibleCount == 0 && fallbackCount == 1 && soleFallback != null)
+        {
+            ImaginationBeastBossMusicController.PreloadForm(soleFallback);
         }
     }
 
@@ -625,7 +701,10 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                 if (!NonInteractiveMode.IsActive)
                 {
                     corridorBg.PrewarmAllImaginationStyleTextures();
-                    NImaginationDeathVfx.PrewarmTextures();
+                    if (!ThingsPerfProfile.IsLowPerfEnabled)
+                    {
+                        NImaginationDeathVfx.PrewarmTextures();
+                    }
                 }
 
                 _corridorInitialized = true;
@@ -759,6 +838,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             _pendingRealismSwitch = false;
             _visitedFormIds.Clear();
             _deathFlashbackStarted = false;
+            _defeatStingerPrewarmed = false;
             RecordVisitedForm(_openingFormId);
         }
 

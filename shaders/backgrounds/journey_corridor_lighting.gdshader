@@ -28,6 +28,8 @@ uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D van_gogh_oil_corridor : hint_default_black, repeat_disable, filter_linear;
 uniform sampler2D van_gogh_corridor_flow : hint_default_black, repeat_disable, filter_linear;
 uniform float van_gogh_has_tex = 0.0;
+uniform sampler2D realism_noise_lut : hint_default_white, repeat_enable, filter_linear;
+uniform float realism_has_noise_lut = 0.0;
 uniform sampler2D prev_style_corridor : hint_default_black, repeat_disable, filter_linear;
 uniform sampler2D prev_style_flow : hint_default_black, repeat_disable, filter_linear;
 uniform float prev_style_has_tex = 0.0;
@@ -112,6 +114,12 @@ float vg_vnoise(vec2 p) {
 		mix(vg_hash21(i), vg_hash21(i + vec2(1.0, 0.0)), u.x),
 		mix(vg_hash21(i + vec2(0.0, 1.0)), vg_hash21(i + vec2(1.0, 1.0)), u.x),
 		u.y);
+}
+
+float realism_vnoise(vec2 p) {
+	// Keep transition uber-shader compact (avoid 50x inlined dual-branch VGPR bloat);
+	// realism_noise_lut is baked with exact vg_hash21 so steady_realism matches seamlessly.
+	return vg_vnoise(p);
 }
 
 vec3 grade_painted_corridor_pair(
@@ -227,10 +235,15 @@ vec3 sample_collage_corridor_stopmotion(
 	out float coh,
 	out float paint_order
 ) {
-	vec4 fs = sample_corr_flow(use_prev, uv);
-	flow_dir = fs.rg * 2.0 - 1.0;
-	coh = fs.b;
-	paint_order = fs.a;
+	flow_dir = vec2(1.0, 0.0);
+	coh = 0.5;
+	paint_order = 1.0;
+	if (progress < 0.995 || surge > 0.01) {
+		vec4 fs = sample_corr_flow(use_prev, uv);
+		flow_dir = fs.rg * 2.0 - 1.0;
+		coh = fs.b;
+		paint_order = fs.a;
+	}
 
 	float eff_hor = is_full_world ? 0.562 : horizon_y;
 	float eff_floor = is_full_world ? smoothstep(eff_hor - 0.020, eff_hor + 0.045, uv.y) : is_floor;
@@ -360,10 +373,15 @@ vec3 sample_picasso_corridor(
 	out float coh,
 	out float paint_order
 ) {
-	vec4 fs = sample_corr_flow(use_prev, uv);
-	flow_dir = fs.rg * 2.0 - 1.0;
-	coh = fs.b;
-	paint_order = fs.a;
+	flow_dir = vec2(1.0, 0.0);
+	coh = 0.5;
+	paint_order = 1.0;
+	if (progress < 0.995 || surge > 0.01) {
+		vec4 fs = sample_corr_flow(use_prev, uv);
+		flow_dir = fs.rg * 2.0 - 1.0;
+		coh = fs.b;
+		paint_order = fs.a;
+	}
 
 	float eff_hor = is_full_world ? 0.526 : horizon_y;
 	float eff_floor = is_full_world ? smoothstep(eff_hor - 0.016, eff_hor + 0.036, uv.y) : is_floor;
@@ -487,14 +505,19 @@ vec3 sample_inkwash_corridor(
 	out float coh,
 	out float paint_order
 ) {
-	vec4 fs = sample_corr_flow(use_prev, uv);
-	flow_dir = fs.rg * 2.0 - 1.0;
-	coh = fs.b;
-	paint_order = fs.a;
-
 	float eff_hor = is_full_world ? 0.530 : horizon_y;
 	float eff_floor = is_full_world ? smoothstep(eff_hor - 0.025, eff_hor + 0.050, uv.y) : is_floor;
 	float eff_depth = is_full_world ? clamp((uv.y - eff_hor) / max(1.0 - eff_hor, 0.01), 0.0, 1.0) : floor_depth;
+
+	flow_dir = vec2(1.0, 0.0);
+	coh = 0.5;
+	paint_order = 1.0;
+	if (eff_floor > 0.0001 || progress < 0.995 || surge > 0.01) {
+		vec4 fs = sample_corr_flow(use_prev, uv);
+		flow_dir = fs.rg * 2.0 - 1.0;
+		coh = fs.b;
+		paint_order = fs.a;
+	}
 
 	// Mist-blended mountain valley band & wet-ink river drift softly at 60 FPS while crags & pine stay razor-steady!
 	float mist_center = is_full_world ? 0.515 : (horizon_y + 0.042);
@@ -646,11 +669,6 @@ vec3 sample_aero_corridor(
 	out float coh,
 	out float paint_order
 ) {
-	vec4 fs = sample_corr_flow(use_prev, uv);
-	flow_dir = fs.rg * 2.0 - 1.0;
-	coh = fs.b;
-	paint_order = fs.a;
-
 	float eff_hor = is_full_world ? 0.542 : horizon_y;
 	float eff_floor = is_full_world ? smoothstep(eff_hor - 0.012, eff_hor + 0.032, uv.y) : is_floor;
 	float eff_depth = is_full_world ? clamp((uv.y - eff_hor) / max(1.0 - eff_hor, 0.01), 0.0, 1.0) : floor_depth;
@@ -661,6 +679,15 @@ vec3 sample_aero_corridor(
 	if (is_full_world && uv.x > 0.72 && uv.x < 0.82 && uv.y < 0.60) {
 		vec2 dol_d = (uv - vec2(0.768, 0.542)) * vec2(26.0, 20.0);
 		water_env *= smoothstep(0.55, 1.45, length(dol_d));
+	}
+	flow_dir = vec2(1.0, 0.0);
+	coh = 0.5;
+	paint_order = 1.0;
+	if (water_env > 0.004 || progress < 0.995 || surge > 0.01) {
+		vec4 fs = sample_corr_flow(use_prev, uv);
+		flow_dir = fs.rg * 2.0 - 1.0;
+		coh = fs.b;
+		paint_order = fs.a;
 	}
 	vec2 sample_uv = uv;
 	if (water_env > 0.004) {
@@ -834,10 +861,15 @@ vec3 sample_maximalist_corridor(
 	out float coh,
 	out float paint_order
 ) {
-	vec4 fs = sample_corr_flow(use_prev, uv);
-	flow_dir = fs.rg * 2.0 - 1.0;
-	coh = fs.b;
-	paint_order = fs.a;
+	flow_dir = vec2(1.0, 0.0);
+	coh = 0.5;
+	paint_order = 1.0;
+	if (progress < 0.995 || surge > 0.01) {
+		vec4 fs = sample_corr_flow(use_prev, uv);
+		flow_dir = fs.rg * 2.0 - 1.0;
+		coh = fs.b;
+		paint_order = fs.a;
+	}
 
 	float rot_dx = uv.x - 0.5;
 	float eff_hor = is_full_world ? (0.555 + 0.28 * rot_dx * rot_dx) : horizon_y;
@@ -1228,29 +1260,29 @@ float realism_swash_env(float p, out float rush, out float impact_pk, out float 
 
 // 2-octave rotated value noise for organic wave domain warping & soft surf breakup (grid-free!)
 float realism_fbm2(vec2 p) {
-	float v = vg_vnoise(p) * 0.64;
+	float v = realism_vnoise(p) * 0.64;
 	p = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80) * 2.04 + vec2(17.3, 31.7);
-	v += vg_vnoise(p) * 0.36;
+	v += realism_vnoise(p) * 0.36;
 	return v;
 }
 
 // 4-octave rotated choppy ocean fBM (3-4-5 orthonormal rotation per octave -> zero grid alignment!)
 float realism_fbm4(vec2 p) {
-	float v = vg_vnoise(p) * 0.500;
+	float v = realism_vnoise(p) * 0.500;
 	p = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80) * 2.03 + vec2(13.7, 29.1);
-	v += vg_vnoise(p) * 0.265;
+	v += realism_vnoise(p) * 0.265;
 	p = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80) * 2.05 + vec2(41.2, 11.9);
-	v += vg_vnoise(p) * 0.145;
+	v += realism_vnoise(p) * 0.145;
 	p = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80) * 2.02 + vec2(7.9, 53.4);
-	v += vg_vnoise(p) * 0.090;
+	v += realism_vnoise(p) * 0.090;
 	return v;
 }
 
 // Stretched cellular ridged foam-webbing (aerated lacy North Atlantic spume net over dark teal water!)
 float realism_spume_web(vec2 p) {
-	float n0 = 1.0 - abs(2.0 * vg_vnoise(p) - 1.0);
+	float n0 = 1.0 - abs(2.0 * realism_vnoise(p) - 1.0);
 	vec2 p1 = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80) * 2.18 + vec2(19.4, 8.6);
-	float n1 = 1.0 - abs(2.0 * vg_vnoise(p1) - 1.0);
+	float n1 = 1.0 - abs(2.0 * realism_vnoise(p1) - 1.0);
 	return clamp(n0 * n0 * 0.58 + (n0 * n1) * 0.42, 0.0, 1.0);
 }
 
@@ -1261,14 +1293,7 @@ float realism_spire_guard(vec2 p) {
 }
 
 // Two-tier catadioptric Fresnel volumetric Mie scatter lobe (tight tungsten core + wide soft rain-mist halo)
-float realism_fresnel_beam(vec2 d_lh, float dir_sign, float pitch, float abs_sx, float rain_mist, out float halo_val) {
-	halo_val = 0.0;
-	vec2 cone_dir = normalize(vec2(dir_sign, pitch));
-	float along = dot(d_lh, cone_dir);
-	if (along <= 0.008) {
-		return 0.0;
-	}
-	float perp = abs(dot(d_lh, vec2(-cone_dir.y, cone_dir.x)));
+float realism_fresnel_beam_eval(float along, float perp, float abs_sx, float rain_mist, out float halo_val) {
 	float reach_k = 1.02 / max(abs_sx, 0.34);
 	float start_fade = smoothstep(0.008, 0.044, along);
 	// Tier 1: tighter collimated warm tungsten Fresnel core shaft
@@ -1282,11 +1307,10 @@ float realism_fresnel_beam(vec2 d_lh, float dir_sign, float pitch, float abs_sx,
 	return core;
 }
 
-// Composites one surging translucent seawater swash sheet, domain-warped perforated lacy bubble web,
-// glassy retreating sky mirror, stretched drainage micro-bubbles & crisp 1-2px beaded leading meniscus
-// onto the flat wet basalt shelf (returns sheet water coverage for specular lighthouse reflection coupling).
-float realism_apply_swash_train(
-	inout vec3 col,
+// Evaluates one surging translucent seawater swash sheet as an exact scalar-transmittance affine
+// Porter-Duff operator (`output_col = out_k * input_col + out_p`) so both B-over-A and A-over-B
+// composite orders can be blended from at most 1 evaluation per train (eliminates duplicate 4x loop!).
+float realism_eval_swash_train(
 	bool use_prev,
 	vec2 uv,
 	vec3 style_tint,
@@ -1300,8 +1324,12 @@ float realism_apply_swash_train(
 	float retreat,
 	float life,
 	float seed_off,
-	float strength
+	float strength,
+	out float out_k,
+	out vec3 out_p
 ) {
+	out_k = 1.0;
+	out_p = vec3(0.0);
 	if (life <= 0.002 || on_shelf <= 0.002) {
 		return 0.0;
 	}
@@ -1313,10 +1341,12 @@ float realism_apply_swash_train(
 	// Grounding contact shadow directly ahead of the advancing foam lip on the wet dark basalt
 	float sh_ahead = smoothstep(-0.0046, -0.0012, d) * (1.0 - smoothstep(-0.0008, 0.0012, d))
 	               * life * on_shelf * (0.45 + 0.55 * rush);
-	col *= 1.0 - sh_ahead * 0.28 * strength;
+	float k = 1.0 - sh_ahead * 0.28 * strength;
+	vec3 p = vec3(0.0);
 
 	float sm = smoothstep(-0.0016, 0.0022, d) * on_shelf * life;
 	if (sm <= 0.001) {
+		out_k = k;
 		return 0.0;
 	}
 
@@ -1334,7 +1364,7 @@ float realism_apply_swash_train(
 	// Glassy cold Atlantic slate-teal translucent water body reflecting overcast storm sky
 	float body_span = max(reach_max * max(env, 0.16), 0.008);
 	float body_grad = clamp(d / body_span, 0.0, 1.0);
-	float sheet_rip = vg_vnoise(vec2(uv.x * 64.0 + spd_t * 0.95 + seed_off, (uv.y - env * reach_max * 0.65) * 155.0));
+	float sheet_rip = realism_vnoise(vec2(uv.x * 64.0 + spd_t * 0.95 + seed_off, (uv.y - env * reach_max * 0.65) * 155.0));
 	vec3 water_tint = mix(
 		vec3(0.265, 0.358, 0.364),
 		vec3(0.470, 0.545, 0.560),
@@ -1345,7 +1375,9 @@ float realism_apply_swash_train(
 	float thin_film = retreat * (1.0 - body_grad * 0.55) * (0.55 + 0.45 * smoothstep(0.22, 0.78, sheet_rip));
 	sheet_base = mix(sheet_base, vec3(0.635, 0.700, 0.725) * style_tint, clamp(thin_film * 0.36, 0.0, 0.38));
 	float water_alpha = clamp(sm * (0.28 + 0.34 * env + 0.16 * rush) * strength, 0.0, 0.78);
-	col = mix(col, sheet_base, water_alpha);
+	float inv_wa = 1.0 - water_alpha;
+	k *= inv_wa;
+	p = p * inv_wa + sheet_base * water_alpha;
 
 	// Domain-warped high-frequency cellular perforated foam web (advances shoreward on run-up, stretches on retreat!)
 	vec2 web_warp = vec2(
@@ -1359,46 +1391,72 @@ float realism_apply_swash_train(
 	);
 	float fweb = realism_spume_web(web_uv);
 	float fweb_hi = realism_spume_web(web_uv * 2.15 + vec2(4.7, -2.9));
-	float fweb2 = vg_vnoise(web_uv * 2.65 + vec2(5.3, 1.7));
+	float fweb2 = realism_vnoise(web_uv * 2.65 + vec2(5.3, 1.7));
 	float perf_cell = smoothstep(0.28 + 0.18 * retreat, 0.78, fweb * 0.58 + fweb_hi * 0.42);
 	float trail_fade = 0.45 + 0.55 * (1.0 - smoothstep(0.004, max(reach_max * 0.96, 0.012), d));
 	float web_lo = 0.40 - 0.14 * rush - 0.08 * surge;
 	float web_cov = smoothstep(web_lo, 0.80, fweb * 0.56 + fweb_hi * 0.24 + fweb2 * 0.32) * (0.38 + 0.62 * perf_cell);
 	float trail_amt = clamp(sm * web_cov * trail_fade * (0.34 + 0.44 * rush + 0.24 * env) * strength, 0.0, 0.82);
-	col = mix(col, vec3(0.755, 0.805, 0.822) * style_tint, trail_amt);
+	float inv_ta = 1.0 - trail_amt;
+	k *= inv_ta;
+	p = p * inv_ta + (vec3(0.755, 0.805, 0.822) * style_tint) * trail_amt;
 
 	// Stretched seaward-draining micro-bubble filaments during retreat (dn; monotonic -y drift, zero reversal!)
 	if (retreat > 0.01) {
 		vec2 dr_uv = vec2(uv.x * 195.0 + seed_off + web_warp.x * 2.2, (uv.y + spd_t * 0.018) * 76.0);
 		float dr_fil = realism_spume_web(dr_uv);
-		float dr_speck = vg_vnoise(vec2(uv.x * 310.0 + seed_off, (uv.y + spd_t * 0.024) * 145.0));
-		float dr_amt = sm * retreat * smoothstep(0.56, 0.88, dr_fil * 0.65 + dr_speck * 0.35)
-		             * trail_fade * (1.0 - trail_amt * 0.55) * 0.40 * strength;
-		col = mix(col, vec3(0.805, 0.850, 0.868) * style_tint, clamp(dr_amt, 0.0, 0.46));
+		float dr_speck = realism_vnoise(vec2(uv.x * 310.0 + seed_off, (uv.y + spd_t * 0.024) * 145.0));
+		float dr_amt = clamp(
+			sm * retreat * smoothstep(0.56, 0.88, dr_fil * 0.65 + dr_speck * 0.35)
+			* trail_fade * (1.0 - trail_amt * 0.55) * 0.40 * strength,
+			0.0,
+			0.46
+		);
+		float inv_da = 1.0 - dr_amt;
+		k *= inv_da;
+		p = p * inv_da + (vec3(0.805, 0.850, 0.868) * style_tint) * dr_amt;
 	}
 
 	// Jagged lacy bright foam leading lip (lip_w ~ 0.006..0.013 UV; thick on rush, beaded on retreat)
-	float lip_jit = vg_vnoise(vec2(uv.x * 92.0 - spd_t * 0.36 + seed_off, 9.2));
-	float lip_w = 0.0058 + 0.0074 * (0.35 + 0.65 * rush) * (0.58 + 0.42 * lip_jit);
-	float lip_band = smoothstep(-0.0012, 0.0018, d) * (1.0 - smoothstep(lip_w * 0.30, lip_w, d));
-	float lip_lace = smoothstep(0.16, 0.68, fweb * 0.50 + fweb_hi * 0.22 + fweb2 * 0.42 + rush * 0.24);
-	float lip_amt = clamp(lip_band * lip_lace * on_shelf * life * (0.52 + 0.48 * rush + 0.18 * env + 0.14 * surge) * strength, 0.0, 0.94);
-	col = mix(col, vec3(0.875, 0.908, 0.925) * style_tint, lip_amt);
+	float lip_amt = 0.0;
+	if (d < 0.0135) {
+		float lip_jit = realism_vnoise(vec2(uv.x * 92.0 - spd_t * 0.36 + seed_off, 9.2));
+		float lip_w = 0.0058 + 0.0074 * (0.35 + 0.65 * rush) * (0.58 + 0.42 * lip_jit);
+		float lip_band = smoothstep(-0.0012, 0.0018, d) * (1.0 - smoothstep(lip_w * 0.30, lip_w, d));
+		if (lip_band > 0.0001) {
+			float lip_lace = smoothstep(0.16, 0.68, fweb * 0.50 + fweb_hi * 0.22 + fweb2 * 0.42 + rush * 0.24);
+			lip_amt = clamp(lip_band * lip_lace * on_shelf * life * (0.52 + 0.48 * rush + 0.18 * env + 0.14 * surge) * strength, 0.0, 0.94);
+			float inv_la = 1.0 - lip_amt;
+			k *= inv_la;
+			p = p * inv_la + (vec3(0.875, 0.908, 0.925) * style_tint) * lip_amt;
+		}
+	}
 
 	// Fine bubbling speckle grit directly behind the leading meniscus
 	float grit_band = smoothstep(0.0008, 0.0026, d) * (1.0 - smoothstep(0.0055, 0.0125, d));
-	float grit_n = vg_vnoise(vec2(uv.x * 340.0 + web_warp.x * 3.0 + seed_off, (uv.y - env * reach_max * 0.72) * 380.0));
-	float grit_amt = clamp(grit_band * smoothstep(0.60, 0.88, grit_n) * on_shelf * life * (0.50 + 0.45 * rush) * strength, 0.0, 0.72);
-	col = mix(col, vec3(0.910, 0.938, 0.952) * style_tint, grit_amt);
+	if (grit_band > 0.0001) {
+		float grit_n = realism_vnoise(vec2(uv.x * 340.0 + web_warp.x * 3.0 + seed_off, (uv.y - env * reach_max * 0.72) * 380.0));
+		float grit_amt = clamp(grit_band * smoothstep(0.60, 0.88, grit_n) * on_shelf * life * (0.50 + 0.45 * rush) * strength, 0.0, 0.72);
+		float inv_ga = 1.0 - grit_amt;
+		k *= inv_ga;
+		p = p * inv_ga + (vec3(0.910, 0.938, 0.952) * style_tint) * grit_amt;
+	}
 
 	// Crisp 1-2px bright beaded leading meniscus right along the advancing/retreating edge (d ~ 0)
-	float bead_n = vg_vnoise(vec2(uv.x * 260.0 + seed_off - spd_t * 0.42, uv.y * 320.0));
-	float bead_n2 = vg_vnoise(vec2(uv.x * 420.0 + seed_off * 1.7 + spd_t * 0.25, 14.6));
+	float meniscus_amt = 0.0;
 	float meniscus_band = smoothstep(-0.0005, 0.0007, d) * (1.0 - smoothstep(0.0012, 0.0026, d));
-	float meniscus_bead = smoothstep(0.24 - 0.12 * rush, 0.76, bead_n * 0.60 + bead_n2 * 0.40 + 0.16 * rush);
-	float meniscus_amt = clamp(meniscus_band * meniscus_bead * on_shelf * life * (0.72 + 0.28 * rush + 0.15 * retreat) * strength, 0.0, 0.96);
-	col = mix(col, vec3(0.935, 0.956, 0.968) * style_tint, meniscus_amt);
+	if (meniscus_band > 0.0001) {
+		float bead_n = realism_vnoise(vec2(uv.x * 260.0 + seed_off - spd_t * 0.42, uv.y * 320.0));
+		float bead_n2 = realism_vnoise(vec2(uv.x * 420.0 + seed_off * 1.7 + spd_t * 0.25, 14.6));
+		float meniscus_bead = smoothstep(0.24 - 0.12 * rush, 0.76, bead_n * 0.60 + bead_n2 * 0.40 + 0.16 * rush);
+		meniscus_amt = clamp(meniscus_band * meniscus_bead * on_shelf * life * (0.72 + 0.28 * rush + 0.15 * retreat) * strength, 0.0, 0.96);
+		float inv_ma = 1.0 - meniscus_amt;
+		k *= inv_ma;
+		p = p * inv_ma + (vec3(0.935, 0.956, 0.968) * style_tint) * meniscus_amt;
+	}
 
+	out_k = k;
+	out_p = p;
 	return water_alpha * (1.0 - max(lip_amt, meniscus_amt) * 0.65);
 }
 
@@ -1480,8 +1538,8 @@ vec3 sample_realism_corridor(
 	vec2 uv_off = vec2(0.0);
 	if (uv.y > 0.585) {
 		float low_calm = smoothstep(0.585, 0.635, uv.y) * (1.0 - smoothstep(0.70, 0.98, shelf_depth) * 0.45) * (0.35 + 0.65 * hp_bar_calm);
-		float r_n = vg_vnoise(vec2(uv.x * 42.0 - spd_t * 2.15 + uv.y * 18.0, uv.y * 108.0 + spd_t * 0.95)) - 0.5;
-		float r_n2 = vg_vnoise(vec2(uv.x * 74.0 - spd_t * 2.85 - uv.y * 22.0 + 7.3, uv.y * 156.0 + spd_t * 1.25)) - 0.5;
+		float r_n = realism_vnoise(vec2(uv.x * 42.0 - spd_t * 2.15 + uv.y * 18.0, uv.y * 108.0 + spd_t * 0.95)) - 0.5;
+		float r_n2 = realism_vnoise(vec2(uv.x * 74.0 - spd_t * 2.85 - uv.y * 22.0 + 7.3, uv.y * 156.0 + spd_t * 1.25)) - 0.5;
 		uv_off += vec2((r_n * 0.65 + r_n2 * 0.35) * 0.00048, (r_n * 0.45 - r_n2 * 0.55) * 0.00038) * low_calm;
 	}
 
@@ -1606,8 +1664,8 @@ vec3 sample_realism_corridor(
 		float chop = chop_a * 0.58 + chop_b * 0.42;
 
 		float chop_dz = (realism_fbm2(chop_uv_a + vec2(0.0, 0.16)) - realism_fbm2(chop_uv_a - vec2(0.0, 0.16))) * 1.45
-		              + (vg_vnoise(chop_uv_b + vec2(0.0, 0.24)) - vg_vnoise(chop_uv_b - vec2(0.0, 0.24))) * 0.95;
-		float chop_dx = (vg_vnoise(chop_uv_a + vec2(0.22, 0.0)) - vg_vnoise(chop_uv_a - vec2(0.22, 0.0))) * 0.55;
+		              + (realism_vnoise(chop_uv_b + vec2(0.0, 0.24)) - realism_vnoise(chop_uv_b - vec2(0.0, 0.24))) * 0.95;
+		float chop_dx = (realism_vnoise(chop_uv_a + vec2(0.22, 0.0)) - realism_vnoise(chop_uv_a - vec2(0.22, 0.0))) * 0.55;
 		float pyr_peak = (1.0 - abs(2.0 * chop_a - 1.0)) * 0.55 + (1.0 - abs(2.0 * chop_b - 1.0)) * 0.45;
 
 		float wave_h_raw = clamp(
@@ -1722,7 +1780,7 @@ vec3 sample_realism_corridor(
 		if (spindrift_src > 0.005) {
 			vec2 spin_uv = vec2(persp_x * 6.2 - spd_t * 2.45, (persp_z - persp_x * 0.14) * 34.0 + spd_t * 0.42);
 			float spin_str = realism_fbm2(spin_uv);
-			float spin_hi = vg_vnoise(vec2(persp_x * 14.5 - spd_t * 3.80, (persp_z - persp_x * 0.14) * 58.0));
+			float spin_hi = realism_vnoise(vec2(persp_x * 14.5 - spd_t * 3.80, (persp_z - persp_x * 0.14) * 58.0));
 			float spin_fil = smoothstep(0.46, 0.88, spin_str * 0.65 + spin_hi * 0.35);
 			float spindrift = spindrift_src * spin_fil * (0.28 + 0.72 * aa_near) * (1.0 - whitecap * 0.55)
 			                * (1.0 - boss_box * 0.58) * (0.32 + 0.16 * surge);
@@ -1736,8 +1794,8 @@ vec3 sample_realism_corridor(
 		if (aa_cap > 0.002) {
 			vec2 cap_uv = vec2(persp_x * 26.0 - spd_t * 2.15, persp_z * 38.0 + spd_t * 1.45);
 			float cap_n0 = realism_fbm2(cap_uv + vec2(chop_dx * 0.85, chop_dz * 0.65));
-			float cap_dz = vg_vnoise(cap_uv + vec2(0.0, 0.28)) - vg_vnoise(cap_uv - vec2(0.0, 0.28));
-			float cap_dx = vg_vnoise(cap_uv * 1.35 + vec2(0.26, 0.0)) - vg_vnoise(cap_uv * 1.35 - vec2(0.26, 0.0));
+			float cap_dz = realism_vnoise(cap_uv + vec2(0.0, 0.28)) - realism_vnoise(cap_uv - vec2(0.0, 0.28));
+			float cap_dx = realism_vnoise(cap_uv * 1.35 + vec2(0.26, 0.0)) - realism_vnoise(cap_uv * 1.35 - vec2(0.26, 0.0));
 			float cap_relief = (cap_n0 - 0.5) * 0.18 + cap_dz * 0.16;
 			sea_col *= 1.0 + cap_relief * aa_cap * (1.0 - whitecap * 0.62);
 			float cap_tilt = smoothstep(0.24, 0.66, -cap_dz * 1.15 + cap_dx * 0.45 + (cap_n0 - 0.5) * 0.55);
@@ -1814,7 +1872,7 @@ vec3 sample_realism_corridor(
 			float lh_clear = 1.0 - smoothstep(0.248, 0.262, uv.x) * (1.0 - smoothstep(0.318, 0.334, uv.x))
 			                     * (1.0 - smoothstep(0.295, 0.332, uv.y));
 			float spray_ceil = smoothstep(0.305, 0.345, uv.y) * (1.0 - smoothstep(shelf_y - 0.004, shelf_y + 0.010, uv.y));
-			float crag_var = 0.70 + 0.30 * vg_vnoise(vec2(uv.x * 26.0, 4.1));
+			float crag_var = 0.70 + 0.30 * realism_vnoise(vec2(uv.x * 26.0, 4.1));
 			float nose_exp = 0.78 + 0.32 * smoothstep(0.20, 0.42, uv.x);
 
 			// (a) Boiling frothy rebound foam cushion pulsing at the cliff waterline foot
@@ -1829,15 +1887,20 @@ vec3 sample_realism_corridor(
 			float drainA = smoothstep(0.18, 0.34, pA) * (1.0 - smoothstep(0.46, 0.90, pA));
 			float drainB = smoothstep(0.18, 0.34, pB) * (1.0 - smoothstep(0.46, 0.90, pB));
 			float rock_face = smoothstep(0.14, 0.52, rock_lock) * smoothstep(0.36, 0.86, cliff_impact) * lh_clear * spray_ceil;
-			if (rock_face > 0.005) {
-				float jx = (vg_vnoise(uv * vec2(110.0, 26.0)) - 0.5) * 0.32;
-				float strA = vg_vnoise(vec2(uv.x * 185.0 + jx, (uv.y - pA * 0.18) * 22.0));
-				float brkA = realism_fbm2(vec2(uv.x * 120.0, (uv.y - pA * 0.14) * 64.0 + 5.2));
-				float rivA = smoothstep(0.62, 0.92, strA * 0.72 + brkA * 0.44) * smoothstep(0.44, 0.82, strA) * drainA;
-
-				float strB = vg_vnoise(vec2(uv.x * 172.0 - jx + 11.3, (uv.y - pB * 0.16) * 24.0));
-				float brkB = realism_fbm2(vec2(uv.x * 112.0 + 6.1, (uv.y - pB * 0.12) * 60.0));
-				float rivB = smoothstep(0.64, 0.92, strB * 0.72 + brkB * 0.44) * smoothstep(0.46, 0.82, strB) * drainB * 0.74;
+			if (rock_face > 0.005 && (drainA > 0.001 || drainB > 0.001)) {
+				float jx = (realism_vnoise(uv * vec2(110.0, 26.0)) - 0.5) * 0.32;
+				float rivA = 0.0;
+				if (drainA > 0.001) {
+					float strA = realism_vnoise(vec2(uv.x * 185.0 + jx, (uv.y - pA * 0.18) * 22.0));
+					float brkA = realism_fbm2(vec2(uv.x * 120.0, (uv.y - pA * 0.14) * 64.0 + 5.2));
+					rivA = smoothstep(0.62, 0.92, strA * 0.72 + brkA * 0.44) * smoothstep(0.44, 0.82, strA) * drainA;
+				}
+				float rivB = 0.0;
+				if (drainB > 0.001) {
+					float strB = realism_vnoise(vec2(uv.x * 172.0 - jx + 11.3, (uv.y - pB * 0.16) * 24.0));
+					float brkB = realism_fbm2(vec2(uv.x * 112.0 + 6.1, (uv.y - pB * 0.12) * 60.0));
+					rivB = smoothstep(0.64, 0.92, strB * 0.72 + brkB * 0.44) * smoothstep(0.46, 0.82, strB) * drainB * 0.74;
+				}
 
 				float riv = clamp(max(rivA, rivB) * rock_face * (0.82 + 0.30 * surge), 0.0, 1.0);
 				float wet_rock = clamp(max(drainA, drainB * 0.80) * rock_face, 0.0, 1.0);
@@ -1849,20 +1912,28 @@ vec3 sample_realism_corridor(
 				col = mix(col, vec3(0.815, 0.860, 0.882) * style_tint, riv * 0.62);
 			}
 
-			// (c) Crisp shattered 1/1000s-shutter upward-erupting breaker spray plume (zero at p=0 & p=1 -> zero pop!)
-			float plume_nA = realism_fbm4(vec2(uv.x * 58.0 + pA * 0.95, (uv.y + pA * 0.155) * 44.0));
-			float spray_nA = vg_vnoise(vec2(uv.x * 165.0 + pA * 1.80, (uv.y + pA * 0.22) * 115.0));
-			float plume_nB = realism_fbm4(vec2(uv.x * 62.0 + pB * 0.85 + 11.3, (uv.y + pB * 0.135) * 48.0));
-			float spray_nB = vg_vnoise(vec2(uv.x * 158.0 + pB * 1.60 + 7.4, (uv.y + pB * 0.19) * 110.0));
-			float shredA = plume_nA * 0.68 + spray_nA * 0.38;
-			float shredB = plume_nB * 0.68 + spray_nB * 0.38;
-			float reach_impA = smoothstep(0.92 - impA * (0.76 + 0.14 * surge), 1.02 - impA * 0.38, cliff_impact + (shredA - 0.46) * 0.40);
-			float reach_impB = smoothstep(0.94 - impB * (0.64 + 0.12 * surge), 1.02 - impB * 0.30, cliff_impact + (shredB - 0.46) * 0.38);
-			float erupt_A = impA * reach_impA * smoothstep(0.32, 0.78, shredA);
-			float erupt_B = impB * reach_impB * smoothstep(0.34, 0.80, shredB) * 0.76;
+			// (c) Crisp shattered 1/1000s-shutter upward-erupting breaker spray plume (gated on active impA/impB!)
+			float erupt_A = 0.0;
+			if (impA > 0.001) {
+				float plume_nA = realism_fbm4(vec2(uv.x * 58.0 + pA * 0.95, (uv.y + pA * 0.155) * 44.0));
+				float spray_nA = realism_vnoise(vec2(uv.x * 165.0 + pA * 1.80, (uv.y + pA * 0.22) * 115.0));
+				float shredA = plume_nA * 0.68 + spray_nA * 0.38;
+				float reach_impA = smoothstep(0.92 - impA * (0.76 + 0.14 * surge), 1.02 - impA * 0.38, cliff_impact + (shredA - 0.46) * 0.40);
+				erupt_A = impA * reach_impA * smoothstep(0.32, 0.78, shredA);
+			}
+			float erupt_B = 0.0;
+			if (impB > 0.001) {
+				float plume_nB = realism_fbm4(vec2(uv.x * 62.0 + pB * 0.85 + 11.3, (uv.y + pB * 0.135) * 48.0));
+				float spray_nB = realism_vnoise(vec2(uv.x * 158.0 + pB * 1.60 + 7.4, (uv.y + pB * 0.19) * 110.0));
+				float shredB = plume_nB * 0.68 + spray_nB * 0.38;
+				float reach_impB = smoothstep(0.94 - impB * (0.64 + 0.12 * surge), 1.02 - impB * 0.30, cliff_impact + (shredB - 0.46) * 0.38);
+				erupt_B = impB * reach_impB * smoothstep(0.34, 0.80, shredB) * 0.76;
+			}
 			float erupt = clamp(max(erupt_A, erupt_B) * crag_var * nose_exp * lh_clear * spray_ceil * (1.0 + 0.38 * surge), 0.0, 1.0);
-			vec3 burst_col = mix(vec3(0.715, 0.772, 0.800), vec3(0.882, 0.914, 0.930), smoothstep(0.28, 0.78, erupt)) * style_tint;
-			col = mix(col, burst_col, clamp(erupt * 0.88, 0.0, 0.94));
+			if (erupt > 0.0005) {
+				vec3 burst_col = mix(vec3(0.715, 0.772, 0.800), vec3(0.882, 0.914, 0.930), smoothstep(0.28, 0.78, erupt)) * style_tint;
+				col = mix(col, burst_col, clamp(erupt * 0.88, 0.0, 0.94));
+			}
 		}
 
 		// =========================================================================
@@ -1870,16 +1941,16 @@ vec3 sample_realism_corridor(
 		// =========================================================================
 		if (in_swash_zone) {
 			// Organic scalloped shoreline tongues driven by continuous spd_t noise (ZERO fract() pops, ZERO ruler edge!)
-			float sc_macroA = vg_vnoise(vec2(uv.x * 6.4 - spd_t * 0.055, 2.3));
-			float sc_medA   = vg_vnoise(vec2(uv.x * 16.0 - spd_t * 0.18, 7.1));
-			float sc_fineA  = vg_vnoise(vec2(uv.x * 44.0 - spd_t * 0.28, 13.7));
-			float sc_microA = vg_vnoise(vec2(uv.x * 114.0 + (sc_medA - 0.5) * 1.45 - spd_t * 0.34, 21.3)) - 0.5;
+			float sc_macroA = realism_vnoise(vec2(uv.x * 6.4 - spd_t * 0.055, 2.3));
+			float sc_medA   = realism_vnoise(vec2(uv.x * 16.0 - spd_t * 0.18, 7.1));
+			float sc_fineA  = realism_vnoise(vec2(uv.x * 44.0 - spd_t * 0.28, 13.7));
+			float sc_microA = realism_vnoise(vec2(uv.x * 114.0 + (sc_medA - 0.5) * 1.45 - spd_t * 0.34, 21.3)) - 0.5;
 			float scallopA  = sc_macroA * 0.44 + sc_medA * 0.38 + sc_fineA * 0.18;
 
-			float sc_macroB = vg_vnoise(vec2(uv.x * 7.2 - spd_t * 0.048 + 14.2, 5.9));
-			float sc_medB   = vg_vnoise(vec2(uv.x * 18.0 - spd_t * 0.16 + 8.3, 11.4));
-			float sc_fineB  = vg_vnoise(vec2(uv.x * 46.0 - spd_t * 0.24 + 3.7, 17.2));
-			float sc_microB = vg_vnoise(vec2(uv.x * 118.0 + (sc_medB - 0.5) * 1.45 - spd_t * 0.30 + 6.9, 25.8)) - 0.5;
+			float sc_macroB = realism_vnoise(vec2(uv.x * 7.2 - spd_t * 0.048 + 14.2, 5.9));
+			float sc_medB   = realism_vnoise(vec2(uv.x * 18.0 - spd_t * 0.16 + 8.3, 11.4));
+			float sc_fineB  = realism_vnoise(vec2(uv.x * 46.0 - spd_t * 0.24 + 3.7, 17.2));
+			float sc_microB = realism_vnoise(vec2(uv.x * 118.0 + (sc_medB - 0.5) * 1.45 - spd_t * 0.30 + 6.9, 25.8)) - 0.5;
 			float scallopB  = sc_macroB * 0.44 + sc_medB * 0.38 + sc_fineB * 0.18;
 
 			float rim_sc = sc_macroA * 0.32 + sc_medA * 0.40 + sc_fineB * 0.28 - 0.46;
@@ -1908,7 +1979,7 @@ vec3 sample_realism_corridor(
 				float tooth_mask = smoothstep(0.56, 0.82, rock_tooth) * rim_band;
 				col *= 1.0 - tooth_mask * 0.34 * (1.0 - max(rushA, rushB) * 0.65);
 				float rim_foam_n = realism_spume_web(vec2(uv.x * 72.0 + spd_t * 0.62, uv.y * 150.0));
-				float rim_foam_hi = vg_vnoise(vec2(uv.x * 165.0 - spd_t * 0.38, uv.y * 220.0));
+				float rim_foam_hi = realism_vnoise(vec2(uv.x * 165.0 - spd_t * 0.38, uv.y * 220.0));
 				float rim_foam = rim_band * (1.0 - tooth_mask * 0.78)
 				               * smoothstep(0.22, 0.72, rim_foam_n * 0.72 + rim_foam_hi * 0.34)
 				               * (0.58 + 0.32 * max(envA, envB));
@@ -1926,11 +1997,11 @@ vec3 sample_realism_corridor(
 			               * smoothstep(-0.004, 0.008, uv.y - frontB) * soak_decB * (1.0 - u_rB * 0.25);
 			wet_slick = clamp(max(wet_memA, wet_memB * 0.88), 0.0, 1.0) * on_shelf;
 			if (wet_slick > 0.003) {
-				float slick_tex = vg_vnoise(vec2(uv.x * 68.0, uv.y * 145.0));
+				float slick_tex = realism_vnoise(vec2(uv.x * 68.0, uv.y * 145.0));
 				float slick_var = wet_slick * (0.82 + 0.18 * slick_tex);
 				col *= mix(1.0, 0.72, slick_var);
 				float sky_gap = 0.75 + 0.40 * smoothstep(0.32, 0.56, uv.x) * (1.0 - smoothstep(0.68, 0.90, uv.x));
-				float slick_rip = 0.68 + 0.32 * smoothstep(0.25, 0.82, vg_vnoise(vec2(uv.x * 46.0 - spd_t * 0.45, uv.y * 110.0 + spd_t * 0.18)));
+				float slick_rip = 0.68 + 0.32 * smoothstep(0.25, 0.82, realism_vnoise(vec2(uv.x * 46.0 - spd_t * 0.45, uv.y * 110.0 + spd_t * 0.18)));
 				col = mix(col, vec3(0.540, 0.610, 0.640) * style_tint, slick_var * slick_rip * sky_gap * 0.21);
 				// Faint cool blue-silver overcast bounce on the wet dark basalt mirror slick during sheet lightning
 				if (lt_flash > 0.002) {
@@ -1939,26 +2010,21 @@ vec3 sample_realism_corridor(
 				}
 			}
 
-			// (c) Staggered dual-train translucent seawater sheets (C1 smooth blend eliminates rushB > rushA Z-order pop!)
-			// Dynamic-bound loop keeps 1 call site instead of 8 unrolled copies for fast D3D12 DXIL compilation.
+			// (c) Staggered dual-train translucent seawater sheets: exact affine Porter-Duff composite!
+			// Evaluates Train A and Train B at most once each (1 call site in 2-iter loop -> zero duplicate 4x cost!).
 			float b_on_top = smoothstep(-0.18, 0.18, rushB - rushA);
-			vec3 col_ba = col;
-			vec3 col_ab = col;
-			float s_ba = 0.0;
-			float s_ab = 0.0;
-			int sw_end = (b_on_top > 0.001) ? 4 : 2;
-			for (int sw_i = 0; sw_i < 4; sw_i++) {
-				if (sw_i >= sw_end) {
-					break;
-				}
-				bool is_ab = (sw_i >= 2);
-				if (!is_ab && b_on_top >= 0.999) {
-					continue;
-				}
-				bool use_b = (sw_i == 0 || sw_i == 3);
-				vec3 tmp_col = is_ab ? col_ab : col_ba;
-				float s_val = realism_apply_swash_train(
-					tmp_col, use_prev, uv, style_tint, spd_t, surge, on_shelf,
+			float kA = 1.0;
+			vec3 pA_col = vec3(0.0);
+			float sA = 0.0;
+			float kB = 1.0;
+			vec3 pB_col = vec3(0.0);
+			float sB = 0.0;
+			for (int sw_i = 0; sw_i < 2; sw_i++) {
+				bool use_b = (sw_i == 1);
+				float k_val = 1.0;
+				vec3 p_val = vec3(0.0);
+				float s_val = realism_eval_swash_train(
+					use_prev, uv, style_tint, spd_t, surge, on_shelf,
 					use_b ? frontB : frontA,
 					use_b ? envB : envA,
 					use_b ? reachB_max : reachA_max,
@@ -1966,46 +2032,56 @@ vec3 sample_realism_corridor(
 					use_b ? retB : retA,
 					use_b ? lifeB : lifeA,
 					use_b ? 17.4 : 0.0,
-					use_b ? 0.88 : 1.00
+					use_b ? 0.88 : 1.00,
+					k_val, p_val
 				);
-				if (is_ab) {
-					col_ab = tmp_col;
-					s_ab = max(s_ab, s_val);
+				if (use_b) {
+					kB = k_val;
+					pB_col = p_val;
+					sB = s_val;
 				} else {
-					col_ba = tmp_col;
-					s_ba = max(s_ba, s_val);
+					kA = k_val;
+					pA_col = p_val;
+					sA = s_val;
 				}
 			}
-			if (b_on_top <= 0.001) {
-				col = col_ba;
-				swash_sheet_amt = clamp(s_ba, 0.0, 1.0);
-			} else if (b_on_top >= 0.999) {
-				col = col_ab;
-				swash_sheet_amt = clamp(s_ab, 0.0, 1.0);
-			} else {
-				col = mix(col_ba, col_ab, b_on_top);
-				swash_sheet_amt = clamp(mix(s_ba, s_ab, b_on_top), 0.0, 1.0);
-			}
+			vec3 over_ba = kA * pB_col + pA_col;
+			vec3 over_ab = kB * pA_col + pB_col;
+			vec3 over_p = (b_on_top <= 0.001) ? over_ba : ((b_on_top >= 0.999) ? over_ab : mix(over_ba, over_ab, b_on_top));
+			col = col * (kA * kB) + over_p;
+			swash_sheet_amt = clamp(max(sA, sB), 0.0, 1.0);
 
-			// (d) Shelf-rim rolling breaker slap lip along y = 0.5406 (uv.y in [0.518, 0.558])
-			if (uv.y > 0.518 && uv.y < 0.558) {
-				float slap_cyA = shelf_y - 0.0068 + smoothstep(0.02, 0.24, pA) * 0.0145 + (sc_medA - 0.5) * 0.0048;
-				float slap_cyB = shelf_y - 0.0062 + smoothstep(0.02, 0.24, pB) * 0.0128 + (sc_medB - 0.5) * 0.0044;
-				float roll_hA = 0.0064 + 0.0048 * rushA + 0.0022 * surge;
-				float roll_hB = 0.0056 + 0.0040 * rushB + 0.0018 * surge;
+			// (d) Shelf-rim rolling breaker slap lip along y = 0.5406 (gated on active rushA/rushB!)
+			if (uv.y > 0.518 && uv.y < 0.558 && (rushA > 0.001 || rushB > 0.001)) {
+				float slapA = 0.0;
+				float slap_sh_a = 0.0;
+				if (rushA > 0.001) {
+					float slap_cyA = shelf_y - 0.0068 + smoothstep(0.02, 0.24, pA) * 0.0145 + (sc_medA - 0.5) * 0.0048;
+					float roll_hA = 0.0064 + 0.0048 * rushA + 0.0022 * surge;
+					float u_sA = (uv.y - slap_cyA) / roll_hA;
+					if (abs(u_sA) < 3.0) {
+						float roll_nA = realism_fbm4(vec2(uv.x * 68.0 + spd_t * 0.95, (uv.y - pA * 0.09) * 145.0));
+						slapA = exp(-(u_sA * u_sA)) * rushA * smoothstep(0.20, 0.68, roll_nA);
+					}
+					float sh_uA = (uv.y - (slap_cyA + roll_hA * 0.90)) / (roll_hA * 0.60);
+					slap_sh_a = exp(-(sh_uA * sh_uA)) * rushA;
+				}
+				float slapB = 0.0;
+				float slap_sh_b = 0.0;
+				if (rushB > 0.001) {
+					float slap_cyB = shelf_y - 0.0062 + smoothstep(0.02, 0.24, pB) * 0.0128 + (sc_medB - 0.5) * 0.0044;
+					float roll_hB = 0.0056 + 0.0040 * rushB + 0.0018 * surge;
+					float u_sB = (uv.y - slap_cyB) / roll_hB;
+					if (abs(u_sB) < 3.0) {
+						float roll_nB = realism_fbm4(vec2(uv.x * 72.0 + spd_t * 0.88 + 12.7, (uv.y - pB * 0.08) * 150.0));
+						slapB = exp(-(u_sB * u_sB)) * rushB * smoothstep(0.22, 0.70, roll_nB) * 0.80;
+					}
+					float sh_uB = (uv.y - (slap_cyB + roll_hB * 0.90)) / (roll_hB * 0.60);
+					slap_sh_b = exp(-(sh_uB * sh_uB)) * rushB * 0.78;
+				}
 
-				float u_sA = (uv.y - slap_cyA) / roll_hA;
-				float u_sB = (uv.y - slap_cyB) / roll_hB;
-				float roll_nA = realism_fbm4(vec2(uv.x * 68.0 + spd_t * 0.95, (uv.y - pA * 0.09) * 145.0));
-				float roll_nB = realism_fbm4(vec2(uv.x * 72.0 + spd_t * 0.88 + 12.7, (uv.y - pB * 0.08) * 150.0));
-
-				float slapA = exp(-(u_sA * u_sA)) * rushA * smoothstep(0.20, 0.68, roll_nA);
-				float slapB = exp(-(u_sB * u_sB)) * rushB * smoothstep(0.22, 0.70, roll_nB) * 0.80;
 				float slap_tot = clamp(max(slapA, slapB) * (1.05 + 0.36 * surge), 0.0, 1.0);
-
-				float sh_uA = (uv.y - (slap_cyA + roll_hA * 0.90)) / (roll_hA * 0.60);
-				float sh_uB = (uv.y - (slap_cyB + roll_hB * 0.90)) / (roll_hB * 0.60);
-				float slap_sh = clamp(max(exp(-(sh_uA * sh_uA)) * rushA, exp(-(sh_uB * sh_uB)) * rushB * 0.78), 0.0, 1.0);
+				float slap_sh = clamp(max(slap_sh_a, slap_sh_b), 0.0, 1.0);
 				col *= 1.0 - slap_sh * (1.0 - slap_tot) * 0.28;
 
 				vec3 slap_col = mix(vec3(0.765, 0.816, 0.836), vec3(0.892, 0.922, 0.936), smoothstep(0.22, 0.74, slap_tot)) * style_tint;
@@ -2031,26 +2107,50 @@ vec3 sample_realism_corridor(
 		float right_w = vis_r + vis_l * 0.42;
 		float left_w = vis_l + vis_r * 0.42;
 		if (right_w > 0.002 || left_w > 0.002) {
-			float rain_mist = 0.76 + 0.24 * realism_fbm2(vec2(uv.x * 16.0 - spd_t * 0.65, uv.y * 12.0 + spd_t * 0.95));
-			float beam_core = 0.0;
-			float beam_halo = 0.0;
+			float along_r = 0.0;
+			float perp_r = 0.0;
+			bool in_r = false;
 			if (right_w > 0.002 && d_lh.x > -0.02) {
-				float h_r = 0.0;
 				float pitch_r = mix(0.055, 0.096, 0.5 + 0.5 * beam_cz);
-				float c_r = realism_fresnel_beam(d_lh, 1.0, pitch_r, abs_sx, rain_mist, h_r);
-				beam_core += c_r * right_w;
-				beam_halo += h_r * (vis_r + vis_l * 0.48);
+				vec2 dir_r = normalize(vec2(1.0, pitch_r));
+				along_r = dot(d_lh, dir_r);
+				if (along_r > 0.008) {
+					perp_r = abs(dot(d_lh, vec2(-dir_r.y, dir_r.x)));
+					in_r = perp_r < (0.024 + along_r * 0.225) * 2.8;
+				}
 			}
+			float along_l = 0.0;
+			float perp_l = 0.0;
+			bool in_l = false;
 			if (left_w > 0.002 && d_lh.x < 0.02) {
-				float h_l = 0.0;
 				float pitch_l = mix(0.055, 0.096, 0.5 - 0.5 * beam_cz);
-				float c_l = realism_fresnel_beam(d_lh, -1.0, pitch_l, abs_sx, rain_mist, h_l);
-				beam_core += c_l * left_w;
-				beam_halo += h_l * (vis_l + vis_r * 0.48);
+				vec2 dir_l = normalize(vec2(-1.0, pitch_l));
+				along_l = dot(d_lh, dir_l);
+				if (along_l > 0.008) {
+					perp_l = abs(dot(d_lh, vec2(-dir_l.y, dir_l.x)));
+					in_l = perp_l < (0.024 + along_l * 0.225) * 2.8;
+				}
 			}
-			float beam_gate = (1.0 - shelf_mask) * (1.0 - boss_box * 0.54);
-			col += (vec3(1.00, 0.82, 0.46) * beam_core * (0.210 + 0.088 * surge)
-			      + vec3(0.98, 0.78, 0.44) * beam_halo * (0.095 + 0.045 * surge)) * shoulder * beam_gate;
+			if (in_r || in_l) {
+				float rain_mist = 0.76 + 0.24 * realism_fbm2(vec2(uv.x * 16.0 - spd_t * 0.65, uv.y * 12.0 + spd_t * 0.95));
+				float beam_core = 0.0;
+				float beam_halo = 0.0;
+				if (in_r) {
+					float h_r = 0.0;
+					float c_r = realism_fresnel_beam_eval(along_r, perp_r, abs_sx, rain_mist, h_r);
+					beam_core += c_r * right_w;
+					beam_halo += h_r * (vis_r + vis_l * 0.48);
+				}
+				if (in_l) {
+					float h_l = 0.0;
+					float c_l = realism_fresnel_beam_eval(along_l, perp_l, abs_sx, rain_mist, h_l);
+					beam_core += c_l * left_w;
+					beam_halo += h_l * (vis_l + vis_r * 0.48);
+				}
+				float beam_gate = (1.0 - shelf_mask) * (1.0 - boss_box * 0.54);
+				col += (vec3(1.00, 0.82, 0.46) * beam_core * (0.210 + 0.088 * surge)
+				      + vec3(0.98, 0.78, 0.44) * beam_halo * (0.095 + 0.045 * surge)) * shoulder * beam_gate;
+			}
 		}
 
 		// Warm tungsten lighthouse lantern core pulse + symmetric forward/back-scatter Mie bloom at (0.2907, 0.1120)
@@ -2103,12 +2203,12 @@ vec3 sample_realism_corridor(
 			float cat_env = gust_patch * pool_mask * hp_bar_calm;
 			if (cat_env > 0.002) {
 				vec2 cat_p = vec2(sh_x * 24.0 + sh_z * 9.5 - spd_t * 3.25, sh_z * 48.0 - sh_x * 6.0 + spd_t * 1.40);
-				float cat_warp = (vg_vnoise(cat_p * 0.28 + vec2(3.7, 8.2)) - 0.5) * 1.85;
-				float oct1 = vg_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65));
-				float oct1_d = vg_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65 + 0.26)) - oct1;
+				float cat_warp = (realism_vnoise(cat_p * 0.28 + vec2(3.7, 8.2)) - 0.5) * 1.85;
+				float oct1 = realism_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65));
+				float oct1_d = realism_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65 + 0.26)) - oct1;
 				vec2 cat_p2 = vec2(sh_x * 46.0 - sh_z * 11.0 - spd_t * 4.40 + 11.4, sh_z * 86.0 + sh_x * 8.0 + spd_t * 1.95);
-				float oct2 = vg_vnoise(cat_p2);
-				float oct2_d = vg_vnoise(cat_p2 + vec2(0.0, 0.30)) - oct2;
+				float oct2 = realism_vnoise(cat_p2);
+				float oct2_d = realism_vnoise(cat_p2 + vec2(0.0, 0.30)) - oct2;
 				float cat_slope = oct1_d * 1.55 + oct2_d * 0.92;
 				float cat_hi = smoothstep(0.06, 0.42, -cat_slope) * (0.45 + 0.55 * smoothstep(0.32, 0.78, oct1 * 0.64 + oct2 * 0.36));
 				float cat_lo = smoothstep(0.08, 0.44, cat_slope);
@@ -2533,9 +2633,11 @@ vec3 sample_corridor_with_radial_wave(
 			// 35MM camera shutter / 6-blade optical aperture focus-pull wave
 			sd = eval_corridor_realism_aperture_sd(uv, wp, max_front);
 			target_mask = 1.0 - smoothstep(-0.0075, 0.0075, sd);
-			float pinch_u = sd / 0.022;
-			float lens_pinch = exp(-(pinch_u * pinch_u)) * wave_env * (0.0050 * sin(sd * 92.0));
-			sample_uv = clamp(uv - radial_dir * vec2(0.46875, 1.0) * lens_pinch, vec2(0.001), vec2(0.999));
+			if (abs(sd) < 0.075) {
+				float pinch_u = sd / 0.022;
+				float lens_pinch = exp(-(pinch_u * pinch_u)) * wave_env * (0.0050 * sin(sd * 92.0));
+				sample_uv = clamp(uv - radial_dir * vec2(0.46875, 1.0) * lens_pinch, vec2(0.001), vec2(0.999));
+			}
 		} else if (use_ascii_wave) {
 			// Razor-sharp stepped terminal compiler wave (pixel-locked with sky)
 			wp_live = mix(wp, floor(wp * 24.0) / 24.0, 0.34);
@@ -2546,16 +2648,20 @@ vec3 sample_corridor_with_radial_wave(
 			// 8-fold Gothic kaleidoscope rose-window wave
 			sd = eval_corridor_maximalist_kaleidoscope_sd(uv, wp, max_front);
 			target_mask = 1.0 - smoothstep(-0.012, 0.012, sd);
-			float refr_u = sd / 0.036;
-			float prism_bend = exp(-(refr_u * refr_u)) * wave_env * (0.0085 * sin(sd * 74.0));
-			sample_uv = clamp(uv - radial_dir * vec2(0.46875, 1.0) * prism_bend, vec2(0.001), vec2(0.999));
+			if (abs(sd) < 0.12) {
+				float refr_u = sd / 0.036;
+				float prism_bend = exp(-(refr_u * refr_u)) * wave_env * (0.0085 * sin(sd * 74.0));
+				sample_uv = clamp(uv - radial_dir * vec2(0.46875, 1.0) * prism_bend, vec2(0.001), vec2(0.999));
+			}
 		} else if (use_aero_wave) {
 			// Frutiger Aero soap-bubble & frosted-glass refraction wave
 			sd = eval_corr_aero_bubble_sd(uv, wp, max_front);
 			target_mask = 1.0 - smoothstep(-0.018, 0.018, sd);
-			float refr_u = sd / 0.052;
-			float lens_bend = exp(-(refr_u * refr_u)) * wave_env * (0.016 * sin(sd * 55.0));
-			sample_uv = clamp(uv - radial_dir * vec2(0.46875, 1.0) * lens_bend, vec2(0.001), vec2(0.999));
+			if (abs(sd) < 0.17) {
+				float refr_u = sd / 0.052;
+				float lens_bend = exp(-(refr_u * refr_u)) * wave_env * (0.016 * sin(sd * 55.0));
+				sample_uv = clamp(uv - radial_dir * vec2(0.46875, 1.0) * lens_bend, vec2(0.001), vec2(0.999));
+			}
 		} else if (use_inkwash_wave) {
 			// Capillary xuan-paper ink-bleed wave
 			sd = eval_inkwash_bleed_sd(uv, wp, max_front);
@@ -2624,9 +2730,10 @@ vec3 sample_corridor_with_radial_wave(
 		? next_col
 		: ((target_mask <= 0.002) ? prev_col : mix(prev_col, next_col, target_mask));
 
-	// Phase C: frontier collar / rim / shadow overlay.
+	// Phase C: frontier collar / rim / shadow overlay (strictly band-guarded per style so ~90%+ pixels skip collar ALU!).
 	if (wave_env > 0.002) {
 		if (use_realism_wave) {
+			if (abs(sd) < 0.10) {
 			vec3 optical_white = vec3(0.94, 0.97, 0.99);
 			vec3 lens_silver = vec3(0.66, 0.73, 0.79);
 			vec3 iris_bezel = vec3(0.09, 0.11, 0.14);
@@ -2680,7 +2787,9 @@ vec3 sample_corridor_with_radial_wave(
 				float flash_core = exp(-(core_u * core_u)) * wave_env;
 				col = mix(col, optical_white, clamp(flash_rim * 0.44 + flash_core * 0.72, 0.0, 0.90));
 			}
+			}
 		} else if (use_ascii_wave) {
+			if (abs(sd) < 0.085) {
 			vec2 cell_id = floor(uv * vec2(256.0, 80.0));
 			float cell_rnd = vg_hash21(cell_id + vec2(frame_idx * 0.41, 7.9));
 			float spark_rnd = vg_hash21(cell_id + vec2(frame_idx * 0.73, 23.7));
@@ -2743,7 +2852,9 @@ vec3 sample_corridor_with_radial_wave(
 				vec3 front_col = mix(ansi_cyan, ansi_gold, step(0.55, cell_rnd));
 				col += front_col * shoulder * front_step * scan_slice * 0.74;
 			}
+			}
 		} else if (use_maximalist_wave) {
+			if (abs(sd) < 0.095) {
 			vec3 pale_gold = vec3(1.00, 0.918, 0.627);       // #FFEAA0 slender illuminated-manuscript gold filigree
 			vec3 ivory_spark = vec3(1.00, 0.98, 0.88);
 			vec3 antique_brass = vec3(0.84, 0.67, 0.30);
@@ -2825,7 +2936,9 @@ vec3 sample_corridor_with_radial_wave(
 				col = mix(col, pale_gold, gold_rim * 0.80);
 				col = mix(col, ivory_spark, core_glint * 0.45);
 			}
+			}
 		} else if (use_aero_wave) {
+			if (abs(sd) < 0.11) {
 			vec3 bubble_white = vec3(0.92, 0.99, 1.00);
 			vec3 irid_prism = aero_corr_iridescent(ang * 0.48 - wp * 1.45 + sd * 6.0);
 			float caustic_n = vg_vnoise(rel * 22.0 + vec2(t * 1.1, -t * 0.75));
@@ -2866,7 +2979,9 @@ vec3 sample_corridor_with_radial_wave(
 				float pop_rim = exp(-(mem_u * mem_u)) * wave_env;
 				col = mix(col, bubble_white, pop_rim * 0.82);
 			}
+			}
 		} else if (use_inkwash_wave) {
+			if (abs(sd) < 0.125) {
 			vec3 sumi_ink = vec3(0.078, 0.090, 0.110);     // #14171C charred sumi ink crest
 			vec3 feibai_ivory = vec3(0.953, 0.925, 0.867); // #F3ECDD flying-white bristles
 			vec3 cinnabar = vec3(0.776, 0.180, 0.133);     // #C62E22 vermilion seal embers
@@ -2911,103 +3026,127 @@ vec3 sample_corridor_with_radial_wave(
 				float ember_band = exp(-(emb_u * emb_u)) * smoothstep(0.58, 0.82, ember_n) * wave_env;
 				col = mix(col, cinnabar, ember_band * 0.76);
 			}
+			}
 		} else if (use_picasso_wave) {
-			float sd_sh = eval_picasso_prism_sd(uv - vec2(0.007, 0.013), wp_live, max_front);
+			// Widen shadow band near wave origin (r < 0.15) for discontinuous shard_lag (0.095) + poly_ridge angular jump.
+			float pic_sh_band = (r < 0.15) ? 0.34 : 0.20;
 			vec3 ink_black = vec3(0.075, 0.082, 0.105);
 
 			if (target_is_picasso) {
 				// 1. Hard geometric plane drop shadow cast onto outgoing corridor
-				float cast_sh = step(0.0, sd) * (1.0 - smoothstep(-0.004, 0.042, sd_sh)) * wave_env;
-				col *= 1.0 - cast_sh * 0.58;
-
-				// 2. Bold Synthetic Cubism color-plane prism collar (-0.062 .. -0.009)
-				float in_collar = smoothstep(-0.064, -0.056, sd) * (1.0 - smoothstep(-0.012, -0.006, sd)) * wave_env;
-				if (in_collar > 0.005) {
-					vec3 facet_col = sample_picasso_collar_swatch(uv, ang, frame_idx);
-					col = mix(col, facet_col, in_collar * 0.94);
+				if (sd >= 0.0 && sd < pic_sh_band) {
+					float sd_sh = eval_picasso_prism_sd(uv - vec2(0.007, 0.013), wp_live, max_front);
+					float cast_sh = (1.0 - smoothstep(-0.004, 0.042, sd_sh)) * wave_env;
+					col *= 1.0 - cast_sh * 0.58;
 				}
+				if (sd > -0.078 && sd < 0.018) {
+					// 2. Bold Synthetic Cubism color-plane prism collar (-0.062 .. -0.009)
+					float in_collar = smoothstep(-0.064, -0.056, sd) * (1.0 - smoothstep(-0.012, -0.006, sd)) * wave_env;
+					if (in_collar > 0.005) {
+						vec3 facet_col = sample_picasso_collar_swatch(uv, ang, frame_idx);
+						col = mix(col, facet_col, in_collar * 0.94);
+					}
 
-				// 3. Razor-sharp charcoal architectural borders flanking the advancing cubist prism belt!
-				float outer_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd + 0.003))) * wave_env;
-				float inner_ink = (1.0 - smoothstep(0.002, 0.008, abs(sd + 0.060))) * wave_env;
-				col = mix(col, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
+					// 3. Razor-sharp charcoal architectural borders flanking the advancing cubist prism belt!
+					float outer_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd + 0.003))) * wave_env;
+					float inner_ink = (1.0 - smoothstep(0.002, 0.008, abs(sd + 0.060))) * wave_env;
+					col = mix(col, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
+				}
 			} else {
 				// Exiting Picasso -> Starry Night: geometric facets shatter open to reveal swirling oil sky/stone!
-				float inner_sh = step(sd, 0.0) * smoothstep(-0.038, 0.004, sd_sh) * wave_env;
-				col *= 1.0 - inner_sh * 0.54;
-
-				float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(0.050, 0.058, sd)) * wave_env;
-				if (out_collar > 0.005) {
-					vec3 facet_col = sample_picasso_collar_swatch(uv, ang, frame_idx);
-					col = mix(col, facet_col, out_collar * 0.92);
+				if (sd <= 0.0 && sd > -pic_sh_band) {
+					float sd_sh = eval_picasso_prism_sd(uv - vec2(0.007, 0.013), wp_live, max_front);
+					float inner_sh = smoothstep(-0.038, 0.004, sd_sh) * wave_env;
+					col *= 1.0 - inner_sh * 0.54;
 				}
+				if (sd > -0.018 && sd < 0.068) {
+					float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(0.050, 0.058, sd)) * wave_env;
+					if (out_collar > 0.005) {
+						vec3 facet_col = sample_picasso_collar_swatch(uv, ang, frame_idx);
+						col = mix(col, facet_col, out_collar * 0.92);
+					}
 
-				float fracture_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd - 0.003))) * wave_env;
-				col = mix(col, ink_black, fracture_ink * 0.95);
+					float fracture_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd - 0.003))) * wave_env;
+					col = mix(col, ink_black, fracture_ink * 0.95);
+				}
 			}
 		} else if (use_collage_wave) {
-			// Physical top-left stage light drop shadow cast by the thicker cardstock layer onto the canvas below!
-			float sd_sh = eval_collage_tear_sd(uv - vec2(0.006, 0.013), wp_live, max_front);
-			float pulp_jitter = (vg_vnoise(uv * vec2(92.0, 46.0)) - 0.5) * 0.009;
-			float collar_jitter = (vg_vnoise(uv * vec2(32.0, 16.0) + vec2(9.4, 3.1)) - 0.5) * 0.024;
-			float fiber_grain = (vg_hash21(floor(uv * vec2(620.0, 290.0)) + vec2(frame_idx * 13.1, 4.7)) - 0.5) * 0.06;
-			vec3 pulp_col = vec3(0.935, 0.895, 0.785) + vec3(fiber_grain);
+			// Physical top-left stage light drop shadow (widen guard near origin for patch_lag 0.088 + deckle + facet jump).
+			float col_sh_band = (r < 0.15) ? 0.36 : 0.24;
 
 			if (target_is_collage) {
 				// 1. Dark sepia drop shadow cast ONTO old Starry Night right outside the overhanging torn paper!
-				float cast_shadow = step(0.0, sd) * (1.0 - smoothstep(-0.004, 0.038, sd_sh)) * wave_env;
-				col *= 1.0 - cast_shadow * 0.62;
-
-				// 2. Stepped overlapping scrapbook collar glued right inside the advancing tear (-0.056 .. -0.012)!
-				float collar_w = 0.050 + collar_jitter;
-				float in_collar = smoothstep(-collar_w - 0.004, -collar_w + 0.004, sd) * (1.0 - smoothstep(-0.011, -0.005, sd)) * wave_env;
-				// Subtle shadow cast by the scrapbook collar onto the newly revealed Collage corridor behind it!
-				float collar_inner_shadow = smoothstep(-collar_w - 0.022, -collar_w - 0.002, sd) * (1.0 - smoothstep(-collar_w - 0.002, -collar_w + 0.004, sd)) * wave_env;
-				col *= 1.0 - collar_inner_shadow * 0.40;
-				if (in_collar > 0.005) {
-					vec3 swatch = sample_scrapbook_collar_swatch(uv, ang, sd + collar_w, frame_idx);
-					// Inner 2.5px raw cream deckle lip on the trailing edge of the glued scrapbook collar too!
-					float inner_pulp = smoothstep(-collar_w - 0.003, -collar_w + 0.003, sd) * (1.0 - smoothstep(-collar_w + 0.005, -collar_w + 0.011, sd));
-					swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
-					col = mix(col, swatch, in_collar);
+				if (sd >= 0.0 && sd < col_sh_band) {
+					float sd_sh = eval_collage_tear_sd(uv - vec2(0.006, 0.013), wp_live, max_front);
+					float cast_shadow = (1.0 - smoothstep(-0.004, 0.038, sd_sh)) * wave_env;
+					col *= 1.0 - cast_shadow * 0.62;
 				}
+				if (sd > -0.095 && sd < 0.018) {
+					float pulp_jitter = (vg_vnoise(uv * vec2(92.0, 46.0)) - 0.5) * 0.009;
+					float collar_jitter = (vg_vnoise(uv * vec2(32.0, 16.0) + vec2(9.4, 3.1)) - 0.5) * 0.024;
+					float fiber_grain = (vg_hash21(floor(uv * vec2(620.0, 290.0)) + vec2(frame_idx * 13.1, 4.7)) - 0.5) * 0.06;
+					vec3 pulp_col = vec3(0.935, 0.895, 0.785) + vec3(fiber_grain);
 
-				// 3. Exposed raw torn cotton-paper pulp deckle edge right along the cutting frontier (-0.014 .. +0.004)!
-				float deckle_pulp = smoothstep(-0.015 + pulp_jitter, -0.008 + pulp_jitter, sd)
-				                  * (1.0 - smoothstep(0.001 + pulp_jitter * 0.4, 0.005 + pulp_jitter * 0.4, sd)) * wave_env;
-				col = mix(col, pulp_col, deckle_pulp * 0.96);
+					// 2. Stepped overlapping scrapbook collar glued right inside the advancing tear (-0.056 .. -0.012)!
+					float collar_w = 0.050 + collar_jitter;
+					float in_collar = smoothstep(-collar_w - 0.004, -collar_w + 0.004, sd) * (1.0 - smoothstep(-0.011, -0.005, sd)) * wave_env;
+					// Subtle shadow cast by the scrapbook collar onto the newly revealed Collage corridor behind it!
+					float collar_inner_shadow = smoothstep(-collar_w - 0.022, -collar_w - 0.002, sd) * (1.0 - smoothstep(-collar_w - 0.002, -collar_w + 0.004, sd)) * wave_env;
+					col *= 1.0 - collar_inner_shadow * 0.40;
+					if (in_collar > 0.005) {
+						vec3 swatch = sample_scrapbook_collar_swatch(uv, ang, sd + collar_w, frame_idx);
+						// Inner 2.5px raw cream deckle lip on the trailing edge of the glued scrapbook collar too!
+						float inner_pulp = smoothstep(-collar_w - 0.003, -collar_w + 0.003, sd) * (1.0 - smoothstep(-collar_w + 0.005, -collar_w + 0.011, sd));
+						swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
+						col = mix(col, swatch, in_collar);
+					}
 
-				// 4. Translucent aged masking-tape tabs bridging across the scrapbook collar at 9 angular tabs!
-				float tape_slot = abs(fract((ang + PI) * (9.0 / TAU) + 0.25) - 0.5);
-				float tape_ang_mask = 1.0 - smoothstep(0.055, 0.072, tape_slot);
-				float tape_rad_mask = smoothstep(-0.068, -0.058, sd) * (1.0 - smoothstep(-0.006, 0.004, sd));
-				float tape_mask = tape_ang_mask * tape_rad_mask * wave_env;
-				if (tape_mask > 0.005) {
-					vec3 tape_col = vec3(0.87, 0.80, 0.59) + vec3(fiber_grain * 0.7);
-					col = mix(col, tape_col, tape_mask * 0.62);
+					// 3. Exposed raw torn cotton-paper pulp deckle edge right along the cutting frontier (-0.014 .. +0.004)!
+					float deckle_pulp = smoothstep(-0.015 + pulp_jitter, -0.008 + pulp_jitter, sd)
+					                  * (1.0 - smoothstep(0.001 + pulp_jitter * 0.4, 0.005 + pulp_jitter * 0.4, sd)) * wave_env;
+					col = mix(col, pulp_col, deckle_pulp * 0.96);
+
+					// 4. Translucent aged masking-tape tabs bridging across the scrapbook collar at 9 angular tabs!
+					float tape_slot = abs(fract((ang + PI) * (9.0 / TAU) + 0.25) - 0.5);
+					float tape_ang_mask = 1.0 - smoothstep(0.055, 0.072, tape_slot);
+					float tape_rad_mask = smoothstep(-0.068, -0.058, sd) * (1.0 - smoothstep(-0.006, 0.004, sd));
+					float tape_mask = tape_ang_mask * tape_rad_mask * wave_env;
+					if (tape_mask > 0.005) {
+						vec3 tape_col = vec3(0.87, 0.80, 0.59) + vec3(fiber_grain * 0.7);
+						col = mix(col, tape_col, tape_mask * 0.62);
+					}
 				}
 			} else {
 				// Exiting Collage -> Starry Night: Collage cardstock rips open & curls back, casting a dark
 				// paper overhang shadow INWARD onto the revealed Starry Night oil canvas underneath!
-				float inner_shadow = step(sd, 0.0) * smoothstep(-0.036, 0.004, sd_sh) * wave_env;
-				col *= 1.0 - inner_shadow * 0.58;
-
-				// Torn scrapbook backing collar on the receding Collage paper edge (+0.012 .. +0.054)
-				float collar_w = 0.046 + collar_jitter;
-				float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(collar_w - 0.004, collar_w + 0.004, sd)) * wave_env;
-				if (out_collar > 0.005) {
-					vec3 swatch = sample_scrapbook_collar_swatch(uv, ang, collar_w - sd, frame_idx);
-					float outer_pulp = smoothstep(collar_w - 0.011, collar_w - 0.005, sd) * (1.0 - smoothstep(collar_w - 0.003, collar_w + 0.003, sd));
-					swatch = mix(swatch, pulp_col, outer_pulp * 0.85);
-					col = mix(col, swatch, out_collar);
+				if (sd <= 0.0 && sd > -col_sh_band) {
+					float sd_sh = eval_collage_tear_sd(uv - vec2(0.006, 0.013), wp_live, max_front);
+					float inner_shadow = smoothstep(-0.036, 0.004, sd_sh) * wave_env;
+					col *= 1.0 - inner_shadow * 0.58;
 				}
+				if (sd > -0.018 && sd < 0.072) {
+					float pulp_jitter = (vg_vnoise(uv * vec2(92.0, 46.0)) - 0.5) * 0.009;
+					float collar_jitter = (vg_vnoise(uv * vec2(32.0, 16.0) + vec2(9.4, 3.1)) - 0.5) * 0.024;
+					float fiber_grain = (vg_hash21(floor(uv * vec2(620.0, 290.0)) + vec2(frame_idx * 13.1, 4.7)) - 0.5) * 0.06;
+					vec3 pulp_col = vec3(0.935, 0.895, 0.785) + vec3(fiber_grain);
 
-				// Raw cream torn cotton-paper pulp lip along the tearing edge (-0.003 .. +0.014)
-				float deckle_pulp = smoothstep(-0.004 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
-				                  * (1.0 - smoothstep(0.008 + pulp_jitter, 0.015 + pulp_jitter, sd)) * wave_env;
-				col = mix(col, pulp_col, deckle_pulp * 0.96);
+					// Torn scrapbook backing collar on the receding Collage paper edge (+0.012 .. +0.054)
+					float collar_w = 0.046 + collar_jitter;
+					float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(collar_w - 0.004, collar_w + 0.004, sd)) * wave_env;
+					if (out_collar > 0.005) {
+						vec3 swatch = sample_scrapbook_collar_swatch(uv, ang, collar_w - sd, frame_idx);
+						float outer_pulp = smoothstep(collar_w - 0.011, collar_w - 0.005, sd) * (1.0 - smoothstep(collar_w - 0.003, collar_w + 0.003, sd));
+						swatch = mix(swatch, pulp_col, outer_pulp * 0.85);
+						col = mix(col, swatch, out_collar);
+					}
+
+					// Raw cream torn cotton-paper pulp lip along the tearing edge (-0.003 .. +0.014)
+					float deckle_pulp = smoothstep(-0.004 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
+					                  * (1.0 - smoothstep(0.008 + pulp_jitter, 0.015 + pulp_jitter, sd)) * wave_env;
+					col = mix(col, pulp_col, deckle_pulp * 0.96);
+				}
 			}
-		} else {
+		} else if (abs(sd) < 0.85) {
 			vec3 crest_shoulder = max(vec3(1.0) - col * 0.64, vec3(0.14));
 			col += (style_wave_crest_color * crest * 0.56
 			      + style_wave_glow_color * (trailing_wake * 0.22 + halo * 0.14)) * crest_shoulder;
@@ -3030,14 +3169,18 @@ float vg_brush_ripple(vec2 uv, vec2 dir, float t) {
 }
 
 void fragment() {
-	vec4 tex = texture(TEXTURE, UV);
 	float vg_p = clamp(van_gogh_progress, 0.0, 1.0);
 	float vg_s = clamp(van_gogh_surge, 0.0, 1.0);
 	bool vg_enabled = (vg_p > 0.005 && van_gogh_has_tex > 0.5);
 	bool wave_on = (style_wave_active > 0.005 && prev_style_has_tex > 0.5);
 	bool any_full_world = vg_enabled && (style_full_world > 0.5 || (wave_on && style_prev_full_world > 0.5));
-	if (tex.a < 0.004 && !any_full_world) {
-		discard;
+	bool skip_base_tex = vg_enabled && style_full_world > 0.5 && vg_p >= 0.995 && (!wave_on || style_prev_full_world > 0.5);
+	vec4 tex = vec4(0.0, 0.0, 0.0, 1.0);
+	if (!skip_base_tex) {
+		tex = texture(TEXTURE, UV);
+		if (tex.a < 0.004 && !any_full_world) {
+			discard;
+		}
 	}
 
 	float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
@@ -3056,14 +3199,61 @@ void fragment() {
 
 	bool vg_full_oil = false;
 	if (vg_enabled) {
-		vg_oil_wall = sample_corridor_with_radial_wave(
-			UV, t, vg_p, vg_s, is_floor, floor_depth, vg_flow_dir, vg_coh, vg_paint_order, vg_wave_mask
-		);
-
 		if (vg_p >= 0.995) {
+			vg_oil_wall = sample_corridor_with_radial_wave(
+				UV, t, vg_p, vg_s, is_floor, floor_depth, vg_flow_dir, vg_coh, vg_paint_order, vg_wave_mask
+			);
 			// Full Stage 3 fast-path: skip ALL underlying stone grading, floor pools, and 7 lantern loops (>50% ALU win!)
 			vg_full_oil = true;
+		} else if (!wave_on) {
+			// Exact T1-T2 paint_order pre-test: ripple is in [-0.5, +0.5], so unpainted stone skips the full world shader,
+			// and pixels outside the active frontier band skip vg_brush_ripple() completely!
+			vec4 pre_fs = texture(van_gogh_corridor_flow, UV);
+			bool is_realism_mode = style_motion_mode > 6.5;
+			vg_flow_dir = is_realism_mode ? vec2(-0.78, 0.14) : (pre_fs.rg * 2.0 - 1.0);
+			vg_coh = is_realism_mode ? pre_fs.r : pre_fs.b;
+			vg_paint_order = pre_fs.a;
+
+			float front = vg_p * 1.02;
+			float ripple_amp = 0.032 * (0.40 + 0.60 * vg_coh) + 0.016 * vg_s;
+			float max_shift = 0.5 * ripple_amp + 0.001;
+
+			if (vg_p >= 0.04 && vg_paint_order <= front - 0.017 - max_shift) {
+				oil_paint_mix = 1.0;
+				vg_oil_wall = sample_corridor_with_radial_wave(
+					UV, t, vg_p, vg_s, is_floor, floor_depth, vg_flow_dir, vg_coh, vg_paint_order, vg_wave_mask
+				);
+				vg_full_oil = true;
+			} else if (vg_p <= 0.955 && vg_paint_order >= front + 0.105 + max_shift) {
+				// Pure unpainted stone region ahead of wet glaze: skip both vg_brush_ripple and world shader!
+			} else {
+				float ripple = vg_brush_ripple(UV, vg_flow_dir, t);
+				float active_mid = smoothstep(0.01, 0.07, vg_p) * (1.0 - smoothstep(0.94, 0.995, vg_p));
+				float order_live = vg_paint_order + ripple * ripple_amp;
+
+				if (vg_p <= 0.955 && vg_paint_order >= front + 0.017 + max_shift) {
+					pre_wet_glaze = (1.0 - smoothstep(front, front + 0.105, order_live)) * active_mid;
+				} else {
+					oil_paint_mix = (1.0 - smoothstep(front - 0.017, front + 0.017, order_live)) * smoothstep(0.0, 0.04, vg_p);
+					oil_paint_mix = mix(oil_paint_mix, 1.0, smoothstep(0.955, 0.995, vg_p));
+					if (oil_paint_mix > 0.0001) {
+						vg_oil_wall = sample_corridor_with_radial_wave(
+							UV, t, vg_p, vg_s, is_floor, floor_depth, vg_flow_dir, vg_coh, vg_paint_order, vg_wave_mask
+						);
+					}
+					if (oil_paint_mix >= 0.998) {
+						vg_full_oil = true;
+					} else {
+						pre_wet_glaze = (1.0 - smoothstep(front, front + 0.105, order_live)) * (1.0 - oil_paint_mix) * active_mid;
+						float edge_band = oil_paint_mix * (1.0 - oil_paint_mix) * 4.0;
+						bristle_rim = edge_band * active_mid * clamp(0.45 + 0.95 * (ripple + 0.30), 0.0, 1.0) * (0.45 + 0.55 * vg_coh);
+					}
+				}
+			}
 		} else {
+			vg_oil_wall = sample_corridor_with_radial_wave(
+				UV, t, vg_p, vg_s, is_floor, floor_depth, vg_flow_dir, vg_coh, vg_paint_order, vg_wave_mask
+			);
 			float ripple = vg_brush_ripple(UV, vg_flow_dir, t);
 			float front = vg_p * 1.02;
 			float active_mid = smoothstep(0.01, 0.07, vg_p) * (1.0 - smoothstep(0.94, 0.995, vg_p));

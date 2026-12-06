@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
@@ -36,6 +37,9 @@ public partial class NCollagedCardOverlay : Control
     private const float StopMotionFps = 6.0f;
     private const float SlapDurationSec = 0.28f;
 
+    private static readonly Dictionary<string, Texture2D?> TexCache = new(StringComparer.Ordinal);
+    private static readonly Regex BbcodeTagRegex = new(@"\[[^\]]+\]", RegexOptions.Compiled);
+
     private Control? _effectRoot;
     private Control? _descPatchRoot;
     private TextureRect? _descPaperBg;
@@ -60,6 +64,9 @@ public partial class NCollagedCardOverlay : Control
     private float _phaseOffset;
     private float _elapsed;
     private float _slapTimer;
+    private float _lastQt = float.NaN;
+    private bool _lastSlapComplete;
+    private bool _visibilityHooked;
     private float? _deterministicTime;
     private float? _deterministicSlapTime;
     private bool _hasCostPatch = true;
@@ -109,12 +116,19 @@ public partial class NCollagedCardOverlay : Control
         if (_moteBottomRight != null) _moteBottomRightBase = _moteBottomRight.Position;
 
         _slapTimer = 0f;
-        ApplyStopMotionPose(0f, slapElapsed: 0f);
+        ApplyStopMotionPose(0f, slapElapsed: 0f, force: true);
+        SyncProcessState();
     }
 
     public override void _EnterTree()
     {
         base._EnterTree();
+        if (!_visibilityHooked)
+        {
+            VisibilityChanged += SyncProcessState;
+            _visibilityHooked = true;
+        }
+        SyncProcessState();
         if (Visible && _boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
         {
             _boundDescLabel.Modulate = new Color(1f, 1f, 1f, 0f);
@@ -123,6 +137,13 @@ public partial class NCollagedCardOverlay : Control
 
     public override void _ExitTree()
     {
+        if (_visibilityHooked)
+        {
+            VisibilityChanged -= SyncProcessState;
+            _visibilityHooked = false;
+        }
+        SetProcess(false);
+
         NCollagedCardOverlay overlay = this;
         NCard? cardNode = _boundCard;
         CanvasItem? boundDescLabel = _boundDescLabel;
@@ -177,10 +198,20 @@ public partial class NCollagedCardOverlay : Control
         return false;
     }
 
+    private void SyncProcessState()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SetProcess(Visible && !_deterministicTime.HasValue && IsVisibleInTree());
+    }
+
     public override void _Process(double delta)
     {
-        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+        if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
+        {
+            SetProcess(false);
             return;
+        }
 
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
@@ -191,14 +222,15 @@ public partial class NCollagedCardOverlay : Control
 
         float t = _deterministicTime ?? _elapsed;
         float slapT = _deterministicSlapTime ?? (_deterministicTime.HasValue ? SlapDurationSec : _slapTimer);
-        ApplyStopMotionPose(t, slapT);
+        ApplyStopMotionPose(t, slapT, force: false);
     }
 
     public void SetDeterministicTime(float? timeSeconds, float? slapElapsed = null)
     {
         _deterministicTime = timeSeconds;
         _deterministicSlapTime = slapElapsed;
-        ApplyStopMotionPose(timeSeconds ?? _elapsed, slapElapsed ?? SlapDurationSec);
+        SyncProcessState();
+        ApplyStopMotionPose(timeSeconds ?? _elapsed, slapElapsed ?? SlapDurationSec, force: true);
     }
 
     /// <summary>
@@ -318,13 +350,20 @@ public partial class NCollagedCardOverlay : Control
             _costLabel.Text = _cachedCostText;
         }
 
-        ApplyStopMotionPose(_deterministicTime ?? _elapsed, _deterministicTime.HasValue ? SlapDurationSec : _slapTimer);
+        SyncProcessState();
+        ApplyStopMotionPose(_deterministicTime ?? _elapsed, _deterministicTime.HasValue ? SlapDurationSec : _slapTimer, force: true);
     }
 
-    private void ApplyStopMotionPose(float t, float slapElapsed)
+    private void ApplyStopMotionPose(float t, float slapElapsed, bool force)
     {
         // Quantized 6 FPS stop-motion clock so paper scraps feel physically hand-animated & alive!
         float qt = MathF.Floor((t + _phaseOffset) * StopMotionFps) / StopMotionFps;
+        bool slapComplete = slapElapsed >= SlapDurationSec;
+        if (!force && slapComplete && _lastSlapComplete && qt == _lastQt)
+            return;
+
+        _lastQt = qt;
+        _lastSlapComplete = slapComplete;
 
         // Slap-paste stepped entry (0 -> 0.28s): description slaps first, cost slaps 0.06s later!
         float descSlap = Mathf.Clamp(slapElapsed / 0.18f, 0f, 1f);
@@ -432,9 +471,10 @@ public partial class NCollagedCardOverlay : Control
         NCollagedCardOverlay? existing = null;
         if (hasValidOverlay)
         {
-            foreach (Node child in overlayContainer!.GetChildren())
+            int childCount = overlayContainer!.GetChildCount();
+            for (int i = 0; i < childCount; i++)
             {
-                if (child is NCollagedCardOverlay found && GodotObject.IsInstanceValid(found))
+                if (overlayContainer.GetChild(i) is NCollagedCardOverlay found && GodotObject.IsInstanceValid(found))
                 {
                     existing = found;
                     break;
@@ -486,12 +526,22 @@ public partial class NCollagedCardOverlay : Control
         }
     }
 
-    internal static Texture2D? LoadTex(string path) =>
-        ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+    internal static Texture2D? LoadTex(string path)
+    {
+        if (TexCache.TryGetValue(path, out Texture2D? cached) &&
+            (cached == null || GodotObject.IsInstanceValid(cached)))
+        {
+            return cached;
+        }
+
+        Texture2D? loaded = ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+        TexCache[path] = loaded;
+        return loaded;
+    }
 
     internal static int ChooseScrapFontSize(string bbcode)
     {
-        string plain = Regex.Replace(bbcode, @"\[[^\]]+\]", string.Empty);
+        string plain = BbcodeTagRegex.Replace(bbcode, string.Empty);
         int maxWeightedLineWidth = 0;
         foreach (string line in plain.Split('\n'))
         {
@@ -540,6 +590,7 @@ public partial class NCollagedPeelOffVfx : Control
     private float _costTilt;
     private bool _harvestTowardBoss;
     private float _elapsed;
+    private float _lastQProgress = float.NaN;
     private float? _deterministicProgress;
 
     public static NCollagedPeelOffVfx Create(
@@ -720,7 +771,7 @@ public partial class NCollagedPeelOffVfx : Control
             vfx._confettiVels[i] = vels[i];
         }
 
-        vfx.EvaluatePose(0f);
+        vfx.EvaluatePose(0f, force: true);
         return vfx;
     }
 
@@ -729,7 +780,7 @@ public partial class NCollagedPeelOffVfx : Control
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            EvaluatePose(_deterministicProgress.Value);
+            EvaluatePose(_deterministicProgress.Value, force: true);
         }
     }
 
@@ -746,13 +797,16 @@ public partial class NCollagedPeelOffVfx : Control
             return;
         }
 
-        EvaluatePose(progress);
+        EvaluatePose(progress, force: false);
     }
 
-    private void EvaluatePose(float progress)
+    private void EvaluatePose(float progress, bool force)
     {
         // Quantize to 10 FPS stepped stop-motion so paper-flutter reads crisply like Gekidan Inu Curry cutouts!
         float qProgress = MathF.Floor(progress * (DurationSec * PeelStopMotionFps)) / (DurationSec * PeelStopMotionFps);
+        if (!force && qProgress == _lastQProgress)
+            return;
+        _lastQProgress = qProgress;
         float t = Mathf.Clamp(qProgress, 0f, 1f);
 
         // Phase 1 (0..0.16): tape pops loose with slight lift; Phase 2 (0.16..1.0): swaying paper flutter downward!

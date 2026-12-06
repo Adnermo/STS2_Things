@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -25,6 +26,13 @@ public partial class NStarryBeastAuraProps : Node2D
     private static readonly Color StarIvory = new(1.00f, 0.97f, 0.84f, 1.0f);
     private static readonly Color HurtVermilion = new(0.96f, 0.36f, 0.24f, 1.0f);
 
+    private readonly Vector2[] _ellipse28Buf = new Vector2[28];
+    private readonly Vector2[] _ellipse24Buf = new Vector2[24];
+    private readonly Vector2[] _ellipse20Buf = new Vector2[20];
+    private Vector2[]? _ellipseFallbackBuf;
+    private readonly Vector2[] _dashPtsBuf = new Vector2[10];
+    private readonly Vector2[] _starQuadBuf = new Vector2[4];
+
     private float _elapsed;
     private float _visibilityAlpha;
     private float? _morphRevealOverride;
@@ -34,6 +42,15 @@ public partial class NStarryBeastAuraProps : Node2D
     private float _pulseEnergy;
     private float _spinOffset;
     private float _hurtFlash;
+    private float _lowPerfRedrawAccum;
+    private bool _lastDrawLowPerf;
+    private bool _forceNextDraw;
+
+    public NStarryBeastAuraProps()
+    {
+        Visible = false;
+        SetProcess(false);
+    }
 
     public bool IsStarryAuraActive => _active;
 
@@ -86,11 +103,39 @@ public partial class NStarryBeastAuraProps : Node2D
 
     public override void _Ready()
     {
-        QueueRedraw();
+        SyncProcessState();
+        if (Visible)
+        {
+            _forceNextDraw = false;
+            QueueRedraw();
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        SetProcess(false);
+        base._ExitTree();
+    }
+
+    private bool ShouldProcess()
+    {
+        if (_deterministicTime.HasValue)
+            return false;
+        if (_morphRevealOverride.HasValue)
+            return _morphRevealOverride.Value > 0.01f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+        return _active || _visibilityAlpha > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+    }
+
+    private void SyncProcessState()
+    {
+        bool want = ShouldProcess();
+        if (IsProcessing() != want)
+            SetProcess(want);
     }
 
     public void SetAuraActive(bool active, float strength01 = 1.0f)
     {
+        bool activeChanged = _active != active;
         _active = active;
         if (_morphRevealOverride.HasValue)
         {
@@ -101,12 +146,27 @@ public partial class NStarryBeastAuraProps : Node2D
         if (_deterministicTime.HasValue)
         {
             _visibilityAlpha = active ? Mathf.Clamp(strength01, 0f, 1f) : 0f;
-            Visible = _visibilityAlpha > 0.01f;
-            QueueRedraw();
+            bool wantVis = _visibilityAlpha > 0.01f;
+            if (Visible != wantVis)
+                Visible = wantVis;
+            SyncProcessState();
+            if (wantVis)
+                QueueRedraw();
+            return;
         }
-        else if (active && !Visible)
+
+        bool becameVisible = false;
+        if (active && !Visible)
         {
             Visible = true;
+            becameVisible = true;
+        }
+        if (activeChanged || becameVisible)
+            _forceNextDraw = true;
+        SyncProcessState();
+        if (becameVisible)
+        {
+            _lowPerfRedrawAccum = 0f;
             QueueRedraw();
         }
     }
@@ -125,8 +185,13 @@ public partial class NStarryBeastAuraProps : Node2D
         else
         {
             _visibilityAlpha = _active ? 1f : 0f;
-            Visible = _visibilityAlpha > 0.01f;
-            QueueRedraw();
+            bool wantVis = _visibilityAlpha > 0.01f;
+            if (Visible != wantVis)
+                Visible = wantVis;
+            _forceNextDraw = wantVis;
+            SyncProcessState();
+            if (wantVis)
+                QueueRedraw();
         }
     }
 
@@ -139,14 +204,23 @@ public partial class NStarryBeastAuraProps : Node2D
             _hurtFlash = MathF.Max(_hurtFlash, Mathf.Clamp(clamped, 0.35f, 1.0f));
         }
 
-        QueueRedraw();
+        _forceNextDraw = true;
+        _lowPerfRedrawAccum = 0f;
+        SyncProcessState();
+        if (Visible)
+            QueueRedraw();
     }
 
     private void ApplyMorphRevealState(float reveal01)
     {
         _visibilityAlpha = reveal01;
-        Visible = reveal01 > 0.01f;
-        QueueRedraw();
+        bool wantVis = reveal01 > 0.01f;
+        if (Visible != wantVis)
+            Visible = wantVis;
+        _forceNextDraw = wantVis;
+        SyncProcessState();
+        if (wantVis)
+            QueueRedraw();
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -155,43 +229,101 @@ public partial class NStarryBeastAuraProps : Node2D
         if (timeSeconds.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride ?? (_active ? 1f : 0f);
-            Visible = _visibilityAlpha > 0.01f;
-            QueueRedraw();
+            bool wantVis = _visibilityAlpha > 0.01f;
+            if (Visible != wantVis)
+                Visible = wantVis;
+            SyncProcessState();
+            if (wantVis)
+                QueueRedraw();
+        }
+        else
+        {
+            _forceNextDraw = true;
+            SyncProcessState();
         }
     }
 
     public override void _Process(double delta)
     {
-        float dt = (float)delta;
-        if (!_deterministicTime.HasValue)
+        if (_deterministicTime.HasValue)
         {
-            _elapsed += dt;
-            if (_pulseEnergy > 0.001f)
-            {
-                _spinOffset += dt * _pulseEnergy * 2.4f;
-                _pulseEnergy = Mathf.MoveToward(_pulseEnergy, 0f, dt * 1.9f);
-            }
-            if (_hurtFlash > 0.001f)
-            {
-                _hurtFlash = Mathf.MoveToward(_hurtFlash, 0f, dt * 3.4f);
-            }
-
-            if (_morphRevealOverride.HasValue)
-            {
-                _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
-            }
-            else
-            {
-                float target = _active ? 1f : 0f;
-                _visibilityAlpha = Mathf.MoveToward(_visibilityAlpha, target, dt * 3.0f);
-                Visible = _visibilityAlpha > 0.005f;
-            }
+            SyncProcessState();
+            return;
         }
 
-        if (!Visible)
+        float dt = (float)delta;
+        _elapsed += dt;
+        if (_pulseEnergy > 0.001f)
+        {
+            _spinOffset += dt * _pulseEnergy * 2.4f;
+            _pulseEnergy = Mathf.MoveToward(_pulseEnergy, 0f, dt * 1.9f);
+            if (_pulseEnergy <= 0.001f)
+                _pulseEnergy = 0f;
+        }
+        else
+        {
+            _pulseEnergy = 0f;
+        }
+
+        if (_hurtFlash > 0.001f)
+        {
+            _hurtFlash = Mathf.MoveToward(_hurtFlash, 0f, dt * 3.4f);
+            if (_hurtFlash <= 0.001f)
+                _hurtFlash = 0f;
+        }
+        else
+        {
+            _hurtFlash = 0f;
+        }
+
+        bool wantVis;
+        if (_morphRevealOverride.HasValue)
+        {
+            _visibilityAlpha = _morphRevealOverride.Value;
+            wantVis = _visibilityAlpha > 0.01f;
+        }
+        else
+        {
+            float target = _active ? 1f : 0f;
+            _visibilityAlpha = Mathf.MoveToward(_visibilityAlpha, target, dt * 3.0f);
+            if (!_active && _visibilityAlpha <= 0.001f)
+                _visibilityAlpha = 0f;
+            wantVis = _visibilityAlpha > 0.005f;
+        }
+
+        bool becameVisible = wantVis && !Visible;
+        if (Visible != wantVis)
+            Visible = wantVis;
+
+        if (!wantVis)
+        {
+            _lowPerfRedrawAccum = 0f;
+            _forceNextDraw = false;
+            SyncProcessState();
+            return;
+        }
+
+        if (!IsVisibleInTree())
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (lowPerf)
+        {
+            const float lowPerfInterval = 1f / 30f;
+            _lowPerfRedrawAccum += dt;
+            if (!becameVisible && !_forceNextDraw && _lastDrawLowPerf && _lowPerfRedrawAccum < lowPerfInterval)
+                return;
+            _lowPerfRedrawAccum = _lowPerfRedrawAccum >= lowPerfInterval
+                ? MathF.Min(_lowPerfRedrawAccum - lowPerfInterval, lowPerfInterval)
+                : 0f;
+        }
+        else
+        {
+            _lowPerfRedrawAccum = 0f;
+        }
+
+        _lastDrawLowPerf = lowPerf;
+        _forceNextDraw = false;
         QueueRedraw();
     }
 
@@ -201,6 +333,7 @@ public partial class NStarryBeastAuraProps : Node2D
         if (a <= 0.005f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float t = _deterministicTime ?? _elapsed;
         float pulse = _pulseEnergy;
         float bloom = _morphRevealOverride.HasValue ? Mathf.Lerp(0.22f, 1.0f, a) : (0.76f + 0.24f * a);
@@ -222,7 +355,7 @@ public partial class NStarryBeastAuraProps : Node2D
             ry: ryBase * 1.02f,
             tilt: -0.09f,
             spin: baseSpin,
-            dashCount: 11,
+            dashCount: lowPerf ? 8 : 11,
             arcSpan: 0.36f,
             width: 5.5f + 2.0f * pulse,
             color: CobaltStroke.Lerp(CeruleanStroke, 0.45f),
@@ -235,7 +368,7 @@ public partial class NStarryBeastAuraProps : Node2D
             ry: ryBase * 0.80f,
             tilt: 0.07f,
             spin: -baseSpin * 1.35f + 0.9f,
-            dashCount: 9,
+            dashCount: lowPerf ? 7 : 9,
             arcSpan: 0.42f,
             width: 4.4f + 1.8f * pulse,
             color: CeruleanStroke.Lerp(CadmiumGold, 0.38f + 0.35f * pulse).Lerp(HurtVermilion, _hurtFlash * 0.55f),
@@ -248,7 +381,7 @@ public partial class NStarryBeastAuraProps : Node2D
             ry: ryBase * 0.62f,
             tilt: -0.05f,
             spin: baseSpin * 1.85f + 2.1f,
-            dashCount: 7,
+            dashCount: lowPerf ? 5 : 7,
             arcSpan: 0.48f,
             width: 3.4f + 1.4f * pulse,
             color: CadmiumGold.Lerp(StarIvory, 0.32f).Lerp(HurtVermilion, _hurtFlash * 0.42f),
@@ -257,7 +390,8 @@ public partial class NStarryBeastAuraProps : Node2D
             wavePhase: 3.1f);
 
         // 3. Orbiting hand-painted twinkling chalk stars & golden halo aureoles
-        const int starCount = 6;
+        int starCount = lowPerf ? 5 : 6;
+        int starArcSegs = lowPerf ? 12 : 16;
         for (int i = 0; i < starCount; i++)
         {
             float fi = i;
@@ -271,12 +405,12 @@ public partial class NStarryBeastAuraProps : Node2D
 
             // Warm Van Gogh concentric ochre aureole ring around each star
             DrawCircle(pos, starRadius * 2.15f, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, 0.14f * twinkle * a));
-            DrawArc(pos, starRadius * 1.55f, 0f, MathF.Tau, 16, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, 0.36f * twinkle * a), 1.6f, true);
+            DrawArc(pos, starRadius * 1.55f, 0f, MathF.Tau, starArcSegs, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, 0.36f * twinkle * a), 1.6f, true);
             DrawStarBurst(pos, starRadius, t * (i % 2 == 0 ? 0.8f : -0.7f) + fi, StarIvory, CadmiumGold, (0.88f * twinkle) * a);
         }
 
         // 4. Buoyant rising impasto paint motes & drifting stardust wake
-        const int moteCount = 14;
+        int moteCount = lowPerf ? 9 : 14;
         for (int i = 0; i < moteCount; i++)
         {
             float seed = i * 1.6180339f;
@@ -299,12 +433,29 @@ public partial class NStarryBeastAuraProps : Node2D
         }
     }
 
+    private Vector2[] GetEllipseBuffer(int segments)
+    {
+        switch (segments)
+        {
+            case 28:
+                return _ellipse28Buf;
+            case 24:
+                return _ellipse24Buf;
+            case 20:
+                return _ellipse20Buf;
+            default:
+                if (_ellipseFallbackBuf == null || _ellipseFallbackBuf.Length != segments)
+                    _ellipseFallbackBuf = new Vector2[segments];
+                return _ellipseFallbackBuf;
+        }
+    }
+
     private void DrawEllipseFilled(Vector2 center, float rx, float ry, Color color, int segments)
     {
         if (rx < 1f || ry < 1f || color.A <= 0.002f)
             return;
 
-        var pts = new Vector2[segments];
+        Vector2[] pts = GetEllipseBuffer(segments);
         for (int i = 0; i < segments; i++)
         {
             float ang = i * (MathF.Tau / segments);
@@ -333,7 +484,7 @@ public partial class NStarryBeastAuraProps : Node2D
         float cosT = MathF.Cos(tilt);
         float sinT = MathF.Sin(tilt);
         const int segs = 9;
-        var pts = new Vector2[segs + 1];
+        Vector2[] pts = _dashPtsBuf;
 
         for (int d = 0; d < dashCount; d++)
         {
@@ -366,16 +517,35 @@ public partial class NStarryBeastAuraProps : Node2D
         float sinR = MathF.Sin(rotation);
         Vector2 xAxis = new(cosR, sinR);
         Vector2 yAxis = new(-sinR, cosR);
+        Vector2[] q = _starQuadBuf;
 
         Color glow = new(glowColor.R, glowColor.G, glowColor.B, alpha * 0.72f);
         float gw = radius * 0.30f;
-        DrawColoredPolygon([center + xAxis * radius, center + yAxis * gw, center - xAxis * radius, center - yAxis * gw], glow);
-        DrawColoredPolygon([center + yAxis * radius, center - xAxis * gw, center - yAxis * radius, center + xAxis * gw], glow);
+        q[0] = center + xAxis * radius;
+        q[1] = center + yAxis * gw;
+        q[2] = center - xAxis * radius;
+        q[3] = center - yAxis * gw;
+        DrawColoredPolygon(q, glow);
+
+        q[0] = center + yAxis * radius;
+        q[1] = center - xAxis * gw;
+        q[2] = center - yAxis * radius;
+        q[3] = center + xAxis * gw;
+        DrawColoredPolygon(q, glow);
 
         Color core = new(coreColor.R, coreColor.G, coreColor.B, alpha);
         float cr = radius * 0.62f;
         float cw = radius * 0.22f;
-        DrawColoredPolygon([center + xAxis * cr, center + yAxis * cw, center - xAxis * cr, center - yAxis * cw], core);
-        DrawColoredPolygon([center + yAxis * cr, center - xAxis * cw, center - yAxis * cr, center + xAxis * cw], core);
+        q[0] = center + xAxis * cr;
+        q[1] = center + yAxis * cw;
+        q[2] = center - xAxis * cr;
+        q[3] = center - yAxis * cw;
+        DrawColoredPolygon(q, core);
+
+        q[0] = center + yAxis * cr;
+        q[1] = center - xAxis * cw;
+        q[2] = center - yAxis * cr;
+        q[3] = center + xAxis * cw;
+        DrawColoredPolygon(q, core);
     }
 }

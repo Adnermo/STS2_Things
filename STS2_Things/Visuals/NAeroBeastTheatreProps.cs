@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -55,6 +56,8 @@ public partial class NAeroBeastTheatreProps : Node2D
     private float _hurtFlash;
     private int _slashParity;
     private float _lastSlashElapsed = -10f;
+    private int _lastLowPerfTick30 = int.MinValue;
+    private bool _lastLowPerfEnabled;
 
     public bool IsAeroAuraActive => _active;
 
@@ -145,6 +148,8 @@ public partial class NAeroBeastTheatreProps : Node2D
     {
         BuildSprites();
         ApplyPose(_deterministicTime ?? _elapsed);
+        SetVisibleGuarded(_visibilityAlpha > 0.005f);
+        SyncProcessState();
     }
 
     private void BuildSprites()
@@ -188,6 +193,29 @@ public partial class NAeroBeastTheatreProps : Node2D
         return sprite;
     }
 
+    private void SetVisibleGuarded(bool want)
+    {
+        if (Visible != want)
+            Visible = want;
+    }
+
+    private bool ShouldProcess()
+    {
+        if (_deterministicTime.HasValue)
+            return false;
+        if (_morphRevealOverride.HasValue)
+            return _morphRevealOverride.Value > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+        float target = _active ? _targetWeight : 0f;
+        return target > 0.001f || _visibilityAlpha > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+    }
+
+    private void SyncProcessState()
+    {
+        bool want = ShouldProcess();
+        if (IsProcessing() != want)
+            SetProcess(want);
+    }
+
     public void SetAeroWeight(float weight)
     {
         float clamped = Mathf.Clamp(weight, 0f, 1f);
@@ -198,28 +226,33 @@ public partial class NAeroBeastTheatreProps : Node2D
     {
         _active = active;
         _targetWeight = active ? Mathf.Clamp(strength01, 0f, 1f) : 0f;
+        _lastLowPerfTick30 = int.MinValue;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
+            SyncProcessState();
             return;
         }
 
         if (_deterministicTime.HasValue)
         {
             _visibilityAlpha = _targetWeight;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
             ApplyPose(_deterministicTime.Value);
         }
         else if (active && _targetWeight > 0.01f && !Visible)
         {
-            Visible = true;
+            SetVisibleGuarded(true);
         }
+
+        SyncProcessState();
     }
 
     public void TriggerPulse(float intensity = 1.0f, bool isHurt = false)
     {
         float clamped = Mathf.Clamp(intensity, 0.1f, 1.6f);
         _pulseEnergy = Mathf.Clamp(Mathf.Max(_pulseEnergy, clamped), 0f, 1.6f);
+        _lastLowPerfTick30 = int.MinValue;
         if (isHurt)
         {
             _hurtFlash = Mathf.Clamp(Mathf.Max(_hurtFlash, clamped), 0f, 1.5f);
@@ -229,11 +262,14 @@ public partial class NAeroBeastTheatreProps : Node2D
         {
             ApplyPose(_deterministicTime ?? _elapsed);
         }
+
+        SyncProcessState();
     }
 
     public void SetMorphReveal(float? reveal01)
     {
         _morphRevealOverride = reveal01.HasValue ? Mathf.Clamp(reveal01.Value, 0f, 1f) : null;
+        _lastLowPerfTick30 = int.MinValue;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
@@ -241,27 +277,32 @@ public partial class NAeroBeastTheatreProps : Node2D
         else
         {
             _visibilityAlpha = _active ? _targetWeight : 0f;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
             ApplyPose(_deterministicTime ?? _elapsed);
         }
+
+        SyncProcessState();
     }
 
     private void ApplyMorphRevealState(float reveal01)
     {
         _visibilityAlpha = reveal01;
-        Visible = reveal01 > 0.01f;
+        SetVisibleGuarded(reveal01 > 0.01f);
         ApplyPose(_deterministicTime ?? _elapsed);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
     {
         _deterministicTime = timeSeconds;
+        _lastLowPerfTick30 = int.MinValue;
         if (timeSeconds.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride ?? (_active ? _targetWeight : 0f);
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
             ApplyPose(timeSeconds.Value);
         }
+
+        SyncProcessState();
     }
 
     /// <summary>
@@ -421,18 +462,40 @@ public partial class NAeroBeastTheatreProps : Node2D
             if (_morphRevealOverride.HasValue)
             {
                 _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
+                SetVisibleGuarded(_visibilityAlpha > 0.01f);
             }
             else
             {
                 float target = _active ? _targetWeight : 0f;
                 _visibilityAlpha = Mathf.MoveToward(_visibilityAlpha, target, dt * 3.0f);
-                Visible = _visibilityAlpha > 0.005f;
+                if (target <= 0.001f && _visibilityAlpha <= 0.001f)
+                    _visibilityAlpha = 0f;
+                SetVisibleGuarded(_visibilityAlpha > 0.005f);
             }
+        }
+
+        if (!ShouldProcess())
+        {
+            SetProcess(false);
+            return;
         }
 
         if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (lowPerf && !_deterministicTime.HasValue)
+        {
+            int tick30 = (int)MathF.Floor(_elapsed * 30.0f);
+            if (_lastLowPerfEnabled && tick30 == _lastLowPerfTick30)
+                return;
+            _lastLowPerfTick30 = tick30;
+        }
+        else if (_lastLowPerfEnabled != lowPerf)
+        {
+            _lastLowPerfTick30 = int.MinValue;
+        }
+        _lastLowPerfEnabled = lowPerf;
 
         ApplyPose(_deterministicTime ?? _elapsed);
     }
@@ -545,27 +608,30 @@ public partial class NAeroBeastTheatreProps : Node2D
         float ryBase = 136f * scale * breathe;
 
         // 1. Subtle soft translucent aqua-caustic & Vista-aurora halo arcs behind the Boss
-        //    (strictly convex 4-vertex quad strips with rIn <= rOut - 5f, alpha 0.14..0.28!)
+        //    (all 4 ribbons = 64 convex quads batched into ONE single CanvasItemAddTriangleArray draw call!)
         float spin = t * 0.38f + _spinOffset * 0.68f;
-        DrawAeroHaloRibbon(
+        _haloBatchVertCount = 0;
+        _haloBatchIndexCount = 0;
+        AppendAeroHaloRibbon(
             rxBase * 1.04f, ryBase * 1.00f, tilt: -0.07f,
             startAng: spin, arcSpan: 2.40f, maxHalfWidth: 15f * bloom,
             color: AeroAqua, alpha: Mathf.Min(0.28f, (0.16f + 0.09f * pulse) * a), time: t, waveFreq: 4.0f);
-        DrawAeroHaloRibbon(
+        AppendAeroHaloRibbon(
             rxBase * 1.02f, ryBase * 0.98f, tilt: -0.07f,
             startAng: spin + MathF.PI, arcSpan: 2.20f, maxHalfWidth: 13f * bloom,
             color: AeroLime, alpha: Mathf.Min(0.26f, (0.14f + 0.08f * pulse) * a), time: t + 1.2f, waveFreq: 3.5f);
-        DrawAeroHaloRibbon(
+        AppendAeroHaloRibbon(
             rxBase * 0.86f, ryBase * 0.82f, tilt: 0.06f,
             startAng: -spin * 1.25f + 0.7f, arcSpan: 2.55f, maxHalfWidth: 10f * bloom,
             color: AeroCrystalWhite, alpha: Mathf.Min(0.28f, (0.18f + 0.09f * pulse) * a), time: t + 2.1f, waveFreq: 5.0f);
 
         Color rimCol = AeroPearlRose.Lerp(AeroAqua, 0.35f + 0.35f * MathF.Sin(t * 1.6f));
         float rimAlpha = Mathf.Min(0.32f, (0.15f + 0.12f * pulse + 0.14f * hurt) * a);
-        DrawAeroHaloRibbon(
+        AppendAeroHaloRibbon(
             rxBase * 0.73f, ryBase * 0.70f, tilt: -0.04f,
             startAng: spin * 1.55f + 1.8f, arcSpan: 2.30f, maxHalfWidth: (7.0f + 3.5f * pulse) * bloom,
             color: rimCol, alpha: rimAlpha, time: t + 0.8f, waveFreq: 6.0f);
+        FlushAeroHaloRibbonBatch();
 
         // 2. Delicate tapered luminous cyan/lime/pearl-rose aurora polylines (width 1.8..3.8px)
         for (int s = 0; s < 5; s++)
@@ -594,7 +660,9 @@ public partial class NAeroBeastTheatreProps : Node2D
         }
 
         // 3. Buoyant rising micro soap-bubbles & sparkling 4-point star lens glints
-        const int moteCount = 14;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        int moteCount = lowPerf ? 9 : 14;
+        int bubbleArcPts = lowPerf ? 12 : 16;
         for (int i = 0; i < moteCount; i++)
         {
             float seed = i * 1.6180339f;
@@ -619,26 +687,37 @@ public partial class NAeroBeastTheatreProps : Node2D
             {
                 Color bCol = (i % 2 == 0) ? AeroAqua : AeroPearlRose;
                 DrawCircle(mPos, sz, WithAlpha(bCol, 0.18f * fade * a));
-                DrawArc(mPos, sz, 0f, MathF.Tau, 16, WithAlpha(AeroCrystalWhite, 0.68f * fade * a), 1.6f, true);
+                DrawArc(mPos, sz, 0f, MathF.Tau, bubbleArcPts, WithAlpha(AeroCrystalWhite, 0.68f * fade * a), 1.6f, true);
                 DrawCircle(mPos + new Vector2(-sz * 0.32f, -sz * 0.32f), sz * 0.26f, WithAlpha(AeroCrystalWhite, 0.85f * fade * a));
             }
         }
     }
 
+    private const int HaloRibbonSteps = 16;
+    private const int HaloRibbonVertsPerRibbon = (HaloRibbonSteps + 1) * 2;
+    private const int HaloRibbonIndicesPerRibbon = HaloRibbonSteps * 6;
     private readonly Vector2[] _auroraTrailBuf = new Vector2[15];
-    private readonly Vector2[] _haloOuterBuf = new Vector2[17];
-    private readonly Vector2[] _haloInnerBuf = new Vector2[17];
+    private readonly Vector2[] _haloBatchVerts = new Vector2[4 * HaloRibbonVertsPerRibbon];
+    private readonly Color[] _haloBatchCols = new Color[4 * HaloRibbonVertsPerRibbon];
+    private readonly int[] _haloBatchIndices = new int[4 * HaloRibbonIndicesPerRibbon];
+    private int _haloBatchVertCount;
+    private int _haloBatchIndexCount;
+
+    private static readonly Vector2[] DropletQuadBuf = new Vector2[4];
     private static Vector2[] _annularOuterBuf = new Vector2[48];
     private static Vector2[] _annularInnerBuf = new Vector2[48];
+    private static Vector2[] _stripVertsBuf = new Vector2[96];
+    private static Color[] _stripColsBuf = new Color[96];
+    private static int[] _stripIndicesBuf = new int[288];
 
-    private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
+    private static T[] EnsureScratch<T>(ref T[] buf, int requiredLen)
     {
         if (buf.Length < requiredLen)
-            buf = new Vector2[requiredLen];
+            buf = new T[requiredLen];
         return buf;
     }
 
-    private void DrawAeroHaloRibbon(
+    private void AppendAeroHaloRibbon(
         float rx,
         float ry,
         float tilt,
@@ -655,9 +734,10 @@ public partial class NAeroBeastTheatreProps : Node2D
 
         float cosT = MathF.Cos(tilt);
         float sinT = MathF.Sin(tilt);
-        const int steps = 16;
-        Vector2[] outerPts = _haloOuterBuf;
-        Vector2[] innerPts = _haloInnerBuf;
+        const int steps = HaloRibbonSteps;
+        Color fill = WithAlpha(color, alpha);
+        int baseVert = _haloBatchVertCount;
+        int v = baseVert;
 
         for (int i = 0; i <= steps; i++)
         {
@@ -676,15 +756,93 @@ public partial class NAeroBeastTheatreProps : Node2D
             float rOut = rCenter + hw;
             float rIn = MathF.Min(rCenter - hw, rOut - 5.0f);
             rIn = MathF.Max(2.0f, rIn);
-            outerPts[i] = radial * rOut;
-            innerPts[i] = radial * rIn;
+            _haloBatchVerts[v] = radial * rOut;
+            _haloBatchCols[v] = fill;
+            _haloBatchVerts[v + 1] = radial * rIn;
+            _haloBatchCols[v + 1] = fill;
+            v += 2;
         }
 
-        Color fill = WithAlpha(color, alpha);
+        int idx = _haloBatchIndexCount;
         for (int i = 0; i < steps; i++)
         {
-            DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], fill);
+            int o0 = baseVert + i * 2;
+            int i0 = o0 + 1;
+            int o1 = o0 + 2;
+            int i1 = o0 + 3;
+            _haloBatchIndices[idx++] = o0;
+            _haloBatchIndices[idx++] = o1;
+            _haloBatchIndices[idx++] = i1;
+            _haloBatchIndices[idx++] = o0;
+            _haloBatchIndices[idx++] = i1;
+            _haloBatchIndices[idx++] = i0;
         }
+
+        _haloBatchVertCount = v;
+        _haloBatchIndexCount = idx;
+    }
+
+    private void FlushAeroHaloRibbonBatch()
+    {
+        if (_haloBatchIndexCount < 3 || _haloBatchVertCount < 3)
+            return;
+
+        RenderingServer.CanvasItemAddTriangleArray(
+            GetCanvasItem(),
+            _haloBatchIndices.AsSpan(0, _haloBatchIndexCount),
+            _haloBatchVerts.AsSpan(0, _haloBatchVertCount),
+            _haloBatchCols.AsSpan(0, _haloBatchVertCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
+        _haloBatchVertCount = 0;
+        _haloBatchIndexCount = 0;
+    }
+
+    internal static void DrawQuadStripBatched(CanvasItem item, Vector2[] outerPts, Vector2[] innerPts, int segments, Color fill)
+    {
+        if (segments < 1 || fill.A <= 0.002f)
+            return;
+
+        int vertCount = (segments + 1) * 2;
+        int indexCount = segments * 6;
+        Vector2[] verts = EnsureScratch(ref _stripVertsBuf, vertCount);
+        Color[] cols = EnsureScratch(ref _stripColsBuf, vertCount);
+        int[] indices = EnsureScratch(ref _stripIndicesBuf, indexCount);
+
+        for (int i = 0; i <= segments; i++)
+        {
+            int v = i * 2;
+            verts[v] = outerPts[i];
+            cols[v] = fill;
+            verts[v + 1] = innerPts[i];
+            cols[v + 1] = fill;
+        }
+
+        for (int i = 0; i < segments; i++)
+        {
+            int o0 = i * 2;
+            int idx = i * 6;
+            indices[idx] = o0;
+            indices[idx + 1] = o0 + 2;
+            indices[idx + 2] = o0 + 3;
+            indices[idx + 3] = o0;
+            indices[idx + 4] = o0 + 3;
+            indices[idx + 5] = o0 + 1;
+        }
+
+        RenderingServer.CanvasItemAddTriangleArray(
+            item.GetCanvasItem(),
+            indices.AsSpan(0, indexCount),
+            verts.AsSpan(0, vertCount),
+            cols.AsSpan(0, vertCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
     }
 
     internal static void DrawCrystalDroplet(CanvasItem item, Vector2 center, Vector2 dir, float length, float halfWidth, Color color)
@@ -695,11 +853,11 @@ public partial class NAeroBeastTheatreProps : Node2D
         Vector2 d = dir.LengthSquared() > 0.0001f ? dir.Normalized() : Vector2.Right;
         Vector2 p = new(-d.Y, d.X);
         // Strictly convex teardrop kite quad
-        Vector2 head = center + d * (length * 0.56f);
-        Vector2 left = center + d * (length * 0.14f) + p * halfWidth;
-        Vector2 tail = center - d * (length * 0.76f);
-        Vector2 right = center + d * (length * 0.14f) - p * halfWidth;
-        item.DrawColoredPolygon([head, left, tail, right], color);
+        DropletQuadBuf[0] = center + d * (length * 0.56f);
+        DropletQuadBuf[1] = center + d * (length * 0.14f) + p * halfWidth;
+        DropletQuadBuf[2] = center - d * (length * 0.76f);
+        DropletQuadBuf[3] = center + d * (length * 0.14f) - p * halfWidth;
+        item.DrawColoredPolygon(DropletQuadBuf, color);
     }
 
     internal static void DrawConvexAnnularRing(
@@ -736,10 +894,7 @@ public partial class NAeroBeastTheatreProps : Node2D
             innerPts[i] = center + dir * rIn;
         }
 
-        for (int i = 0; i < segments; i++)
-        {
-            item.DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], color);
-        }
+        DrawQuadStripBatched(item, outerPts, innerPts, segments, color);
     }
 
     internal static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, Mathf.Clamp(a, 0f, 1f));
@@ -772,6 +927,11 @@ public partial class NAeroAquaSlashVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -864,7 +1024,9 @@ public partial class NAeroAquaSlashVfx : Node2D
             float tA = Mathf.Clamp(p / 0.56f, 0f, 1f);
             float easeA = 1.0f - MathF.Pow(1.0f - tA, 2.5f);
             float aA = Mathf.SmoothStep(0f, 0.12f, tA) * (1.0f - Mathf.SmoothStep(0.54f, 1.0f, tA));
-            _slashA.Visible = aA > 0.01f;
+            bool wantVisA = aA > 0.01f;
+            if (_slashA.Visible != wantVisA)
+                _slashA.Visible = wantVisA;
             _slashA.Position = new Vector2(Mathf.Lerp(92f * sign, -82f * sign, easeA), Mathf.Lerp(-82f, 70f, easeA));
             _slashA.Rotation = Mathf.Lerp(-0.88f * sign, 0.64f * sign, easeA);
             float sc = Mathf.Lerp(0.72f, 1.24f, easeA) * climaxMul;
@@ -878,7 +1040,9 @@ public partial class NAeroAquaSlashVfx : Node2D
             float tB = Mathf.Clamp((p - 0.14f) / 0.58f, 0f, 1f);
             float easeB = 1.0f - MathF.Pow(1.0f - tB, 2.5f);
             float aB = p >= 0.14f ? Mathf.SmoothStep(0f, 0.12f, tB) * (1.0f - Mathf.SmoothStep(0.56f, 1.0f, tB)) : 0f;
-            _slashB.Visible = aB > 0.01f;
+            bool wantVisB = aB > 0.01f;
+            if (_slashB.Visible != wantVisB)
+                _slashB.Visible = wantVisB;
             _slashB.Position = new Vector2(Mathf.Lerp(-94f * sign, 92f * sign, easeB), Mathf.Lerp(74f, -78f, easeB));
             _slashB.Rotation = Mathf.Lerp(1.05f * sign, -0.58f * sign, easeB);
             float sc = Mathf.Lerp(0.76f, 1.32f, easeB) * climaxMul;
@@ -890,14 +1054,16 @@ public partial class NAeroAquaSlashVfx : Node2D
         float bT = Mathf.Clamp((p - 0.10f) / 0.90f, 0f, 1f);
         float bEase = 1.0f - MathF.Pow(1.0f - bT, 2.2f);
         float bAlpha = bT > 0.01f ? Mathf.SmoothStep(0f, 0.12f, bT) * (1.0f - Mathf.SmoothStep(0.52f, 1.0f, bT)) : 0f;
+        bool wantBubbleVis = bAlpha > 0.01f;
         for (int i = 0; i < _bubbles.Length; i++)
         {
             Sprite2D? sp = _bubbles[i];
             if (sp == null || !GodotObject.IsInstanceValid(sp))
                 continue;
 
-            sp.Visible = bAlpha > 0.01f;
-            if (!sp.Visible)
+            if (sp.Visible != wantBubbleVis)
+                sp.Visible = wantBubbleVis;
+            if (!wantBubbleVis)
                 continue;
 
             Vector2 v = _bubbleVels[i];
@@ -1041,10 +1207,7 @@ public partial class NAeroAquaSlashVfx : Node2D
         }
 
         Color fill = NAeroBeastTheatreProps.WithAlpha(color, alpha);
-        for (int i = 0; i < steps; i++)
-        {
-            DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], fill);
-        }
+        NAeroBeastTheatreProps.DrawQuadStripBatched(this, outerPts, innerPts, steps, fill);
     }
 }
 
@@ -1071,6 +1234,11 @@ public partial class NAeroAuroraBloomVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1290,6 +1458,11 @@ public partial class NAeroTidalPrismVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1432,10 +1605,12 @@ public partial class NAeroTidalPrismVfx : Node2D
         float iEase = 1.0f - MathF.Pow(1.0f - ip, 2.5f);
         float iFade = arrived ? (1.0f - Mathf.SmoothStep(0.50f, 1.0f, ip)) : 0f;
 
+        bool wantImpactVis = arrived && iFade > 0.01f;
         if (_haloImpact != null && GodotObject.IsInstanceValid(_haloImpact))
         {
-            _haloImpact.Visible = arrived && iFade > 0.01f;
-            if (_haloImpact.Visible)
+            if (_haloImpact.Visible != wantImpactVis)
+                _haloImpact.Visible = wantImpactVis;
+            if (wantImpactVis)
             {
                 float sc = Mathf.Lerp(0.48f, 1.66f, iEase);
                 _haloImpact.Position = _to;
@@ -1447,8 +1622,9 @@ public partial class NAeroTidalPrismVfx : Node2D
 
         if (_orbImpact != null && GodotObject.IsInstanceValid(_orbImpact))
         {
-            _orbImpact.Visible = arrived && iFade > 0.01f;
-            if (_orbImpact.Visible)
+            if (_orbImpact.Visible != wantImpactVis)
+                _orbImpact.Visible = wantImpactVis;
+            if (wantImpactVis)
             {
                 float sc = ip < 0.20f
                     ? Mathf.Lerp(0.28f, 0.62f, ip / 0.20f)
@@ -1475,7 +1651,8 @@ public partial class NAeroTidalPrismVfx : Node2D
             float frac = (i + 0.5f) / _streamSchool.Length;
             float u = Mathf.Lerp(sTail, sHead, frac);
             bool vis = sHead - sTail > 0.05f && sFade > 0.01f && u > 0.02f && u < 0.98f;
-            scSp.Visible = vis;
+            if (scSp.Visible != vis)
+                scSp.Visible = vis;
             if (!vis)
                 continue;
 
@@ -1511,8 +1688,9 @@ public partial class NAeroTidalPrismVfx : Node2D
             if (sp == null || !GodotObject.IsInstanceValid(sp))
                 continue;
 
-            sp.Visible = arrived && iFade > 0.01f;
-            if (!sp.Visible)
+            if (sp.Visible != wantImpactVis)
+                sp.Visible = wantImpactVis;
+            if (!wantImpactVis)
                 continue;
 
             Vector2 v = _burstVels[i];
@@ -1671,10 +1849,7 @@ public partial class NAeroTidalPrismVfx : Node2D
         }
 
         Color fill = NAeroBeastTheatreProps.WithAlpha(color, alpha);
-        for (int i = 0; i < steps; i++)
-        {
-            DrawColoredPolygon([topPts[i], topPts[i + 1], botPts[i + 1], botPts[i]], fill);
-        }
+        NAeroBeastTheatreProps.DrawQuadStripBatched(this, topPts, botPts, steps, fill);
     }
 
     private void DrawAuroraFilamentStrand(
@@ -1731,6 +1906,11 @@ public partial class NAeroHurtBubbleSplashVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 

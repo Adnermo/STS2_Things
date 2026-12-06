@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
@@ -6,6 +7,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using STS2_Things.Config;
 using STS2_Things.Platform;
 using static STS2_Things.Platform.Sts2VersionSeam;
 
@@ -44,9 +46,11 @@ public partial class NAsciiBeastTheatreProps : Node2D
     private static readonly char[] OscilloscopeChars = ['~', '-', '=', '+', '·', '~', '-', '='];
     private static readonly char[] HarmonicBarGlyphs = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
     private static readonly string[] AsciiStrings = BuildAsciiLookup();
+    private static readonly Dictionary<char, string> NonAsciiCharStrings = new(32);
     private static readonly Vector2[] Cp437ElbowBuf = new Vector2[3];
     private static readonly Vector2[] Cp437DiamondBuf = new Vector2[5];
     private static readonly Vector2[] Cp437WaveBuf = new Vector2[4];
+    private static readonly Vector2[] QuadBuf = new Vector2[4];
 
     private Texture2D? _glyphRamp;
     private readonly Vector2[] _oscPts = new Vector2[23];
@@ -58,6 +62,30 @@ public partial class NAsciiBeastTheatreProps : Node2D
     private float _pulseEnergy;
     private float _spinOffset;
     private float _hurtRecoil;
+    private int _lastDrawTick = int.MinValue;
+    private float _lastDrawFps;
+    private float _lastDrawAlpha = -1f;
+    private float _lastDrawPulse = -1f;
+    private float _lastDrawHurt = -1f;
+    private bool _lastDrawLowPerf;
+
+    public NAsciiBeastTheatreProps()
+    {
+        SetProcess(false);
+    }
+
+    private static string GetCachedCharString(char ch)
+    {
+        if (ch < 128)
+            return AsciiStrings[ch];
+        if (NonAsciiCharStrings.TryGetValue(ch, out string? cached))
+            return cached;
+        if (NonAsciiCharStrings.Count >= 512)
+            NonAsciiCharStrings.Clear();
+        string created = ch.ToString();
+        NonAsciiCharStrings[ch] = created;
+        return created;
+    }
 
     private static string[] BuildAsciiLookup()
     {
@@ -146,8 +174,14 @@ public partial class NAsciiBeastTheatreProps : Node2D
         float w = active ? 1.0f : 0.0f;
         existing._asciiWeight = w;
         existing._visibilityAlpha = w;
-        existing.Visible = w > 0.01f;
-        existing.QueueRedraw();
+        bool wantVisible = w > 0.01f;
+        if (existing.Visible != wantVisible)
+            existing.Visible = wantVisible;
+        existing.SyncProcessState();
+        if (wantVisible)
+            existing.MarkDirtyAndRedraw();
+        else
+            existing._lastDrawTick = int.MinValue;
         return existing;
     }
 
@@ -215,49 +249,98 @@ public partial class NAsciiBeastTheatreProps : Node2D
     public override void _Ready()
     {
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
+        SyncProcessState();
+        if (Visible)
+            MarkDirtyAndRedraw();
+    }
+
+    public override void _ExitTree()
+    {
+        SetProcess(false);
+        base._ExitTree();
+    }
+
+    private bool ShouldProcess()
+    {
+        if (_deterministicTime.HasValue)
+            return false;
+        if (_morphRevealOverride.HasValue)
+            return _morphRevealOverride.Value > 0.01f || _pulseEnergy > 0.001f || _hurtRecoil > 0.001f;
+        return _asciiWeight > 0.001f || _visibilityAlpha > 0.001f || _pulseEnergy > 0.001f || _hurtRecoil > 0.001f;
+    }
+
+    private void SyncProcessState()
+    {
+        bool want = ShouldProcess();
+        if (IsProcessing() != want)
+            SetProcess(want);
+    }
+
+    private void MarkDirtyAndRedraw()
+    {
+        _lastDrawTick = int.MinValue;
         QueueRedraw();
     }
 
     public void SetAsciiWeight(float weight)
     {
-        _asciiWeight = Godot.Mathf.Clamp(weight, 0f, 1f);
+        float clamped = Godot.Mathf.Clamp(weight, 0f, 1f);
+        float prevWeight = _asciiWeight;
+        _asciiWeight = clamped;
         if (_morphRevealOverride.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride.Value;
-            Visible = _visibilityAlpha > 0.01f;
-            QueueRedraw();
+            bool wantVis = _visibilityAlpha > 0.01f;
+            if (Visible != wantVis)
+                Visible = wantVis;
+            SyncProcessState();
+            if (wantVis && MathF.Abs(prevWeight - clamped) > 0.002f)
+                MarkDirtyAndRedraw();
             return;
         }
 
         if (_deterministicTime.HasValue || !IsInsideTree())
         {
             _visibilityAlpha = _asciiWeight;
-            Visible = _visibilityAlpha > 0.01f;
-            QueueRedraw();
+            bool wantVis = _visibilityAlpha > 0.01f;
+            if (Visible != wantVis)
+                Visible = wantVis;
+            SyncProcessState();
+            if (wantVis)
+                MarkDirtyAndRedraw();
+            else
+                _lastDrawTick = int.MinValue;
             return;
         }
 
+        bool becameVisible = false;
         if (_asciiWeight > 0.01f && !Visible)
         {
             Visible = true;
+            becameVisible = true;
         }
-        QueueRedraw();
+        SyncProcessState();
+        if (becameVisible || (Visible && MathF.Abs(prevWeight - clamped) > 0.005f))
+        {
+            MarkDirtyAndRedraw();
+        }
     }
 
     public void SetMorphReveal(float? reveal01)
     {
-        _morphRevealOverride = reveal01.HasValue ? Godot.Mathf.Clamp(reveal01.Value, 0f, 1f) : null;
-        if (_morphRevealOverride.HasValue)
-        {
-            _visibilityAlpha = _morphRevealOverride.Value;
-            Visible = _visibilityAlpha > 0.01f;
-        }
-        else
-        {
-            _visibilityAlpha = _asciiWeight;
-            Visible = _visibilityAlpha > 0.01f;
-        }
-        QueueRedraw();
+        float? clamped = reveal01.HasValue ? Godot.Mathf.Clamp(reveal01.Value, 0f, 1f) : null;
+        bool changed = _morphRevealOverride != clamped;
+        _morphRevealOverride = clamped;
+        _visibilityAlpha = _morphRevealOverride ?? _asciiWeight;
+        bool wantVis = _visibilityAlpha > 0.01f;
+        bool visChanged = Visible != wantVis;
+        if (visChanged)
+            Visible = wantVis;
+        SyncProcessState();
+        if (wantVis && (changed || visChanged || _deterministicTime.HasValue))
+            MarkDirtyAndRedraw();
+        else if (!wantVis)
+            _lastDrawTick = int.MinValue;
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -267,8 +350,19 @@ public partial class NAsciiBeastTheatreProps : Node2D
         {
             SyncAnchorToSpineChest();
             _visibilityAlpha = _morphRevealOverride ?? _asciiWeight;
-            Visible = _visibilityAlpha > 0.01f;
-            QueueRedraw();
+            bool wantVis = _visibilityAlpha > 0.01f;
+            if (Visible != wantVis)
+                Visible = wantVis;
+            SyncProcessState();
+            if (wantVis)
+                MarkDirtyAndRedraw();
+            else
+                _lastDrawTick = int.MinValue;
+        }
+        else
+        {
+            _lastDrawTick = int.MinValue;
+            SyncProcessState();
         }
     }
 
@@ -276,10 +370,11 @@ public partial class NAsciiBeastTheatreProps : Node2D
     {
         _pulseEnergy = Godot.Mathf.Clamp(pulseEnergy, 0f, 1.65f);
         _hurtRecoil = Godot.Mathf.Clamp(hurtRecoil, 0f, 1.5f);
+        SyncProcessState();
         if (Visible)
         {
             SyncAnchorToSpineChest();
-            QueueRedraw();
+            MarkDirtyAndRedraw();
         }
     }
 
@@ -304,10 +399,11 @@ public partial class NAsciiBeastTheatreProps : Node2D
         {
             _spinOffset += 0.22f * Godot.Mathf.Clamp(clamped, 0.3f, 1.5f);
         }
+        SyncProcessState();
         if (Visible)
         {
             SyncAnchorToSpineChest();
-            QueueRedraw();
+            MarkDirtyAndRedraw();
         }
     }
 
@@ -316,10 +412,11 @@ public partial class NAsciiBeastTheatreProps : Node2D
         float clamped = Godot.Mathf.Clamp(intensity, 0.2f, 1.5f);
         _hurtRecoil = Godot.Mathf.Clamp(MathF.Max(_hurtRecoil, clamped), 0f, 1.5f);
         _pulseEnergy = Godot.Mathf.Clamp(MathF.Max(_pulseEnergy, clamped * 0.88f), 0f, 1.65f);
+        SyncProcessState();
         if (Visible)
         {
             SyncAnchorToSpineChest();
-            QueueRedraw();
+            MarkDirtyAndRedraw();
         }
     }
 
@@ -466,43 +563,91 @@ public partial class NAsciiBeastTheatreProps : Node2D
 
     public override void _Process(double delta)
     {
-        float dt = (float)delta;
-        if (!_deterministicTime.HasValue)
+        if (_deterministicTime.HasValue)
         {
-            _elapsed += dt;
-            if (_pulseEnergy > 0.001f)
-            {
-                _spinOffset += dt * _pulseEnergy * 1.35f;
-                _pulseEnergy = Godot.Mathf.MoveToward(_pulseEnergy, 0f, dt * 1.80f);
-            }
-            else
-            {
-                _pulseEnergy = 0f;
-            }
-
-            if (_hurtRecoil > 0.001f)
-            {
-                _hurtRecoil = Godot.Mathf.MoveToward(_hurtRecoil, 0f, dt * 3.00f);
-            }
-            else
-            {
-                _hurtRecoil = 0f;
-            }
-
-            if (_morphRevealOverride.HasValue)
-            {
-                _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
-            }
-            else
-            {
-                _visibilityAlpha = Godot.Mathf.MoveToward(_visibilityAlpha, _asciiWeight, dt * 3.2f);
-                Visible = _visibilityAlpha > 0.005f;
-            }
+            SyncProcessState();
+            return;
         }
 
-        if (Visible && (_deterministicTime.HasValue || IsVisibleInTree()))
+        float dt = (float)delta;
+        _elapsed += dt;
+        if (_pulseEnergy > 0.001f)
         {
+            _spinOffset += dt * _pulseEnergy * 1.35f;
+            _pulseEnergy = Godot.Mathf.MoveToward(_pulseEnergy, 0f, dt * 1.80f);
+            if (_pulseEnergy <= 0.001f)
+                _pulseEnergy = 0f;
+        }
+        else
+        {
+            _pulseEnergy = 0f;
+        }
+
+        if (_hurtRecoil > 0.001f)
+        {
+            _hurtRecoil = Godot.Mathf.MoveToward(_hurtRecoil, 0f, dt * 3.00f);
+            if (_hurtRecoil <= 0.001f)
+                _hurtRecoil = 0f;
+        }
+        else
+        {
+            _hurtRecoil = 0f;
+        }
+
+        bool wantVisible;
+        if (_morphRevealOverride.HasValue)
+        {
+            _visibilityAlpha = _morphRevealOverride.Value;
+            wantVisible = _visibilityAlpha > 0.01f;
+        }
+        else
+        {
+            _visibilityAlpha = Godot.Mathf.MoveToward(_visibilityAlpha, _asciiWeight, dt * 3.2f);
+            if (_asciiWeight <= 0.001f && _visibilityAlpha <= 0.001f)
+                _visibilityAlpha = 0f;
+            wantVisible = _visibilityAlpha > 0.005f;
+        }
+
+        bool becameVisible = wantVisible && !Visible;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+
+        if (!wantVisible)
+        {
+            _lastDrawTick = int.MinValue;
+            SyncProcessState();
+            return;
+        }
+
+        if (!IsVisibleInTree())
+            return;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        bool highEnergy = _pulseEnergy > 0.05f ||
+            _hurtRecoil > 0.05f ||
+            MathF.Abs(_visibilityAlpha - _asciiWeight) > 0.02f ||
+            _morphRevealOverride.HasValue;
+        float targetFps = lowPerf
+            ? (highEnergy ? 15f : 10f)
+            : (highEnergy ? 24f : 12f);
+        int tick = (int)MathF.Floor(_elapsed * targetFps);
+
+        bool needsRedraw = becameVisible ||
+            tick != _lastDrawTick ||
+            targetFps != _lastDrawFps ||
+            lowPerf != _lastDrawLowPerf ||
+            MathF.Abs(_visibilityAlpha - _lastDrawAlpha) > 0.025f ||
+            MathF.Abs(_pulseEnergy - _lastDrawPulse) > 0.08f ||
+            MathF.Abs(_hurtRecoil - _lastDrawHurt) > 0.08f;
+
+        if (needsRedraw)
+        {
+            _lastDrawTick = tick;
+            _lastDrawFps = targetFps;
+            _lastDrawLowPerf = lowPerf;
+            _lastDrawAlpha = _visibilityAlpha;
+            _lastDrawPulse = _pulseEnergy;
+            _lastDrawHurt = _hurtRecoil;
             SyncAnchorToSpineChest();
             QueueRedraw();
         }
@@ -514,6 +659,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
         if (a <= 0.008f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
         Font? font = NAsciiTheatreStage.GetMonoFont();
         float t = _deterministicTime ?? _elapsed;
@@ -545,6 +691,8 @@ public partial class NAsciiBeastTheatreProps : Node2D
         {
             char ch = InnerRimGlyphs[i];
             if (ch == ' ')
+                continue;
+            if (lowPerf && ch == '·')
                 continue;
 
             float ang = rimSpin + i * (MathF.Tau / rimLen);
@@ -617,6 +765,8 @@ public partial class NAsciiBeastTheatreProps : Node2D
         for (int i = 0; i < outerLen; i++)
         {
             char ch = OuterConstellationGlyphs[i];
+            if (lowPerf && ch == '·')
+                continue;
             float ang = outerSpin + i * (MathF.Tau / outerLen);
             Vector2 pos = new(MathF.Cos(ang) * outerR, MathF.Sin(ang) * outerR);
             float tangentRot = ang + MathF.PI * 0.5f;
@@ -654,7 +804,8 @@ public partial class NAsciiBeastTheatreProps : Node2D
             }
             Color oscLineCol = hurt > 0.15f ? AnsiMagenta : AnsiCyan.Lerp(AnsiEmerald, 0.40f);
             DrawPolyline(_oscPts, WithAlpha(oscLineCol, (0.24f + 0.16f * pulse) * a), 1.35f, true);
-            for (int i = 0; i < oscCols; i += 2)
+            int oscStep = lowPerf ? 4 : 2;
+            for (int i = 0; i < oscCols; i += oscStep)
             {
                 float u = i / (float)(oscCols - 1);
                 float env = MathF.Sin(u * MathF.PI);
@@ -696,7 +847,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
         // 6. Sculptural Unicode Block-Bar Whale-Song Harmonic Wave (▁▂▃▄▅▆▇█) nestled gently along
         //    the lower ventral arc — authentic ANSI character craft reacting to breathing & TriggerPulse!
         {
-            const int harmCols = 17;
+            int harmCols = lowPerf ? 11 : 17;
             float harmSpan = 166f * scale;
             float harmBaseY = 178f * scale * breathe;
             for (int i = 0; i < harmCols; i++)
@@ -722,7 +873,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
         }
 
         // 7. Slowly drifting luminous orbital data-rune motes (@ # 0 1 ~ * + ◈) behind the whale
-        const int moteCount = 20;
+        int moteCount = lowPerf ? 12 : 20;
         int step12 = (int)MathF.Floor(MathF.Max(0f, t) * 12f);
         for (int i = 0; i < moteCount; i++)
         {
@@ -800,45 +951,62 @@ public partial class NAsciiBeastTheatreProps : Node2D
         float sizePx,
         Color glowCol,
         Color coreCol,
-        float alpha)
+        float alpha) =>
+        DrawProceduralCp437GlyphAt(item, ch, Vector2.Zero, sizePx, glowCol, coreCol, alpha, suppressInnerGlow: false, simplifyBloom: false);
+
+    private static void DrawProceduralCp437GlyphAt(
+        CanvasItem item,
+        char ch,
+        Vector2 offset,
+        float sizePx,
+        Color glowCol,
+        Color coreCol,
+        float alpha,
+        bool suppressInnerGlow,
+        bool simplifyBloom)
     {
         if (alpha <= 0.004f || sizePx < 4f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float cw = sizePx * 0.58f;
         float chH = sizePx * 0.76f;
         float hw = cw * 0.5f;
         float hh = chH * 0.5f;
-        float glowW = MathF.Max(3.2f, sizePx * 0.21f);
+        float glowW = MathF.Max(3.0f, sizePx * 0.19f);
         float coreW = MathF.Max(1.30f, sizePx * 0.090f);
         float gap = MathF.Max(1.60f, sizePx * 0.112f);
 
-        Color outerGlow = WithAlpha(glowCol, 0.34f * alpha);
-        Color innerGlow = WithAlpha(glowCol.Lerp(coreCol, 0.35f), 0.60f * alpha);
+        bool singlePass = simplifyBloom || alpha < 0.25f || (lowPerf && sizePx <= 12f);
+        bool allowInnerGlow = !suppressInnerGlow && !simplifyBloom && alpha >= (lowPerf ? 0.42f : 0.24f);
+        Color blendedGlow = WithAlpha(glowCol.Lerp(coreCol, 0.18f), 0.52f * alpha);
         Color core = WithAlpha(coreCol, 0.98f * alpha);
 
         void DrawBar(Vector2 p0, Vector2 p1)
         {
-            item.DrawLine(p0, p1, outerGlow, glowW, true);
-            item.DrawLine(p0, p1, innerGlow, MathF.Max(1.75f, coreW * 1.65f), true);
-            item.DrawLine(p0, p1, core, coreW, true);
+            Vector2 a = offset + p0;
+            Vector2 b = offset + p1;
+            if (!singlePass)
+                item.DrawLine(a, b, blendedGlow, glowW, true);
+            item.DrawLine(a, b, core, coreW, true);
         }
 
         void DrawElbow(Vector2 a, Vector2 corner, Vector2 b)
         {
-            Cp437ElbowBuf[0] = a;
-            Cp437ElbowBuf[1] = corner;
-            Cp437ElbowBuf[2] = b;
-            item.DrawPolyline(Cp437ElbowBuf, outerGlow, glowW, true);
-            item.DrawPolyline(Cp437ElbowBuf, innerGlow, MathF.Max(1.75f, coreW * 1.65f), true);
+            Cp437ElbowBuf[0] = offset + a;
+            Cp437ElbowBuf[1] = offset + corner;
+            Cp437ElbowBuf[2] = offset + b;
+            if (!singlePass)
+                item.DrawPolyline(Cp437ElbowBuf, blendedGlow, glowW, true);
             item.DrawPolyline(Cp437ElbowBuf, core, coreW, true);
         }
 
         switch (ch)
         {
             case '█':
-                NAsciiTheatreStage.DrawSmoothGlow(item, Vector2.Zero, sizePx * 0.72f, glowCol, 0.24f * alpha);
-                item.DrawRect(new Rect2(-hw * 0.88f, -hh * 0.90f, cw * 0.88f, chH * 0.90f), core);
+                if (allowInnerGlow)
+                    NAsciiTheatreStage.DrawSmoothGlow(item, offset, sizePx * 0.72f, glowCol, 0.24f * alpha);
+                item.DrawRect(new Rect2(offset.X - hw * 0.88f, offset.Y - hh * 0.90f, cw * 0.88f, chH * 0.90f), core);
                 break;
 
             case '▁':
@@ -853,32 +1021,48 @@ public partial class NAsciiBeastTheatreProps : Node2D
                 float bh = MathF.Max(1.6f, chH * 0.90f * frac);
                 float bw = cw * 0.84f;
                 float topY = hh * 0.90f - bh;
-                NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(0f, topY + bh * 0.5f), sizePx * 0.56f, glowCol, 0.20f * alpha);
-                item.DrawRect(new Rect2(-bw * 0.5f, topY, bw, bh), core);
+                if (allowInnerGlow)
+                    NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(offset.X, offset.Y + topY + bh * 0.5f), sizePx * 0.56f, glowCol, 0.20f * alpha);
+                item.DrawRect(new Rect2(offset.X - bw * 0.5f, offset.Y + topY, bw, bh), core);
                 break;
             }
 
             case '▀':
-                NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(0f, -hh * 0.45f), sizePx * 0.56f, glowCol, 0.20f * alpha);
-                item.DrawRect(new Rect2(-hw * 0.88f, -hh * 0.90f, cw * 0.88f, chH * 0.45f), core);
+                if (allowInnerGlow)
+                    NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(offset.X, offset.Y - hh * 0.45f), sizePx * 0.56f, glowCol, 0.20f * alpha);
+                item.DrawRect(new Rect2(offset.X - hw * 0.88f, offset.Y - hh * 0.90f, cw * 0.88f, chH * 0.45f), core);
                 break;
 
             case '▌':
-                NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(-hw * 0.44f, 0f), sizePx * 0.56f, glowCol, 0.20f * alpha);
-                item.DrawRect(new Rect2(-hw * 0.88f, -hh * 0.90f, cw * 0.44f, chH * 0.90f), core);
+                if (allowInnerGlow)
+                    NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(offset.X - hw * 0.44f, offset.Y), sizePx * 0.56f, glowCol, 0.20f * alpha);
+                item.DrawRect(new Rect2(offset.X - hw * 0.88f, offset.Y - hh * 0.90f, cw * 0.44f, chH * 0.90f), core);
                 break;
 
             case '▐':
-                NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(hw * 0.44f, 0f), sizePx * 0.56f, glowCol, 0.20f * alpha);
-                item.DrawRect(new Rect2(0f, -hh * 0.90f, cw * 0.44f, chH * 0.90f), core);
+                if (allowInnerGlow)
+                    NAsciiTheatreStage.DrawSmoothGlow(item, new Vector2(offset.X + hw * 0.44f, offset.Y), sizePx * 0.56f, glowCol, 0.20f * alpha);
+                item.DrawRect(new Rect2(offset.X, offset.Y - hh * 0.90f, cw * 0.44f, chH * 0.90f), core);
                 break;
 
             case '▓':
             case '▒':
             case '░':
             {
-                float backA = ch == '▓' ? 0.20f : (ch == '▒' ? 0.14f : 0.09f);
-                NAsciiTheatreStage.DrawSmoothGlow(item, Vector2.Zero, sizePx * 0.65f, glowCol, backA * alpha);
+                if (allowInnerGlow)
+                {
+                    float backA = ch == '▓' ? 0.20f : (ch == '▒' ? 0.14f : 0.09f);
+                    NAsciiTheatreStage.DrawSmoothGlow(item, offset, sizePx * 0.65f, glowCol, backA * alpha);
+                }
+                if (lowPerf && ch == '▓')
+                {
+                    // Compact stippled approximation in LowPerf (3 rects instead of 9)
+                    item.DrawRect(new Rect2(offset.X - hw * 0.86f, offset.Y - hh * 0.88f, cw * 0.86f, chH * 0.88f), WithAlpha(coreCol, 0.72f * alpha));
+                    float barH = MathF.Max(1.2f, chH * 0.22f);
+                    item.DrawRect(new Rect2(offset.X - hw * 0.80f, offset.Y - hh * 0.70f, cw * 0.56f, barH), core);
+                    item.DrawRect(new Rect2(offset.X - hw * 0.22f, offset.Y + hh * 0.16f, cw * 0.56f, barH), core);
+                    break;
+                }
                 const int cols = 3;
                 const int rows = 4;
                 float cellW = cw / cols;
@@ -897,8 +1081,8 @@ public partial class NAsciiBeastTheatreProps : Node2D
                         if (!filled)
                             continue;
 
-                        float rx = -hw + c * cellW + pad;
-                        float ry = -hh + r * cellH + pad;
+                        float rx = offset.X - hw + c * cellW + pad;
+                        float ry = offset.Y - hh + r * cellH + pad;
                         float rw = MathF.Max(1.2f, cellW - pad * 2f);
                         float rh = MathF.Max(1.2f, cellH - pad * 2f);
                         item.DrawRect(new Rect2(rx, ry, rw, rh), core);
@@ -988,49 +1172,56 @@ public partial class NAsciiBeastTheatreProps : Node2D
             case '·':
             {
                 float dotR = MathF.Max(1.5f, sizePx * 0.100f);
-                NAsciiTheatreStage.DrawSmoothGlow(item, Vector2.Zero, dotR * 3.0f, glowCol, 0.36f * alpha);
-                item.DrawRect(new Rect2(-dotR, -dotR, dotR * 2f, dotR * 2f), core);
+                if (allowInnerGlow)
+                    NAsciiTheatreStage.DrawSmoothGlow(item, offset, dotR * 3.0f, glowCol, 0.36f * alpha);
+                item.DrawRect(new Rect2(offset.X - dotR, offset.Y - dotR, dotR * 2f, dotR * 2f), core);
                 break;
             }
 
             case '◈':
             {
                 float dr = MathF.Max(3.2f, sizePx * 0.34f);
-                Cp437DiamondBuf[0] = new Vector2(0f, -dr);
-                Cp437DiamondBuf[1] = new Vector2(dr, 0f);
-                Cp437DiamondBuf[2] = new Vector2(0f, dr);
-                Cp437DiamondBuf[3] = new Vector2(-dr, 0f);
-                Cp437DiamondBuf[4] = new Vector2(0f, -dr);
-                item.DrawPolyline(Cp437DiamondBuf, outerGlow, glowW * 0.85f, true);
+                Cp437DiamondBuf[0] = new Vector2(offset.X, offset.Y - dr);
+                Cp437DiamondBuf[1] = new Vector2(offset.X + dr, offset.Y);
+                Cp437DiamondBuf[2] = new Vector2(offset.X, offset.Y + dr);
+                Cp437DiamondBuf[3] = new Vector2(offset.X - dr, offset.Y);
+                Cp437DiamondBuf[4] = new Vector2(offset.X, offset.Y - dr);
+                if (!singlePass)
+                    item.DrawPolyline(Cp437DiamondBuf, blendedGlow, glowW * 0.85f, true);
                 item.DrawPolyline(Cp437DiamondBuf, core, coreW * 0.95f, true);
                 float ir = MathF.Max(1.3f, dr * 0.32f);
-                item.DrawRect(new Rect2(-ir, -ir, ir * 2f, ir * 2f), core);
+                item.DrawRect(new Rect2(offset.X - ir, offset.Y - ir, ir * 2f, ir * 2f), core);
                 break;
             }
 
             case '◎':
             {
                 float rOut = MathF.Max(3.6f, sizePx * 0.36f);
-                item.DrawArc(Vector2.Zero, rOut, 0f, MathF.Tau, 18, outerGlow, glowW * 0.85f, true);
-                item.DrawArc(Vector2.Zero, rOut, 0f, MathF.Tau, 18, core, coreW * 0.92f, true);
+                int arcSegs = lowPerf ? 12 : 16;
+                if (!singlePass)
+                    item.DrawArc(offset, rOut, 0f, MathF.Tau, arcSegs, blendedGlow, glowW * 0.85f, true);
+                item.DrawArc(offset, rOut, 0f, MathF.Tau, arcSegs, core, coreW * 0.92f, true);
                 float dotR = MathF.Max(1.4f, rOut * 0.34f);
-                item.DrawCircle(Vector2.Zero, dotR, core);
+                item.DrawCircle(offset, dotR, core);
                 break;
             }
 
             case '○':
             {
                 float rOut = MathF.Max(3.0f, sizePx * 0.28f);
-                item.DrawArc(Vector2.Zero, rOut, 0f, MathF.Tau, 16, outerGlow, glowW * 0.80f, true);
-                item.DrawArc(Vector2.Zero, rOut, 0f, MathF.Tau, 16, core, coreW * 0.92f, true);
+                int arcSegs = lowPerf ? 12 : 14;
+                if (!singlePass)
+                    item.DrawArc(offset, rOut, 0f, MathF.Tau, arcSegs, blendedGlow, glowW * 0.80f, true);
+                item.DrawArc(offset, rOut, 0f, MathF.Tau, arcSegs, core, coreW * 0.92f, true);
                 break;
             }
 
             case '●':
             {
                 float rDot = MathF.Max(2.2f, sizePx * 0.23f);
-                NAsciiTheatreStage.DrawSmoothGlow(item, Vector2.Zero, rDot * 2.5f, glowCol, 0.55f * alpha);
-                item.DrawCircle(Vector2.Zero, rDot, core);
+                if (allowInnerGlow)
+                    NAsciiTheatreStage.DrawSmoothGlow(item, offset, rDot * 2.5f, glowCol, 0.55f * alpha);
+                item.DrawCircle(offset, rDot, core);
                 break;
             }
 
@@ -1038,12 +1229,13 @@ public partial class NAsciiBeastTheatreProps : Node2D
             {
                 for (int wv = -1; wv <= 1; wv += 2)
                 {
-                    float yOff = wv * gap * 0.9f;
-                    Cp437WaveBuf[0] = new Vector2(-hw, yOff + gap * 0.45f);
-                    Cp437WaveBuf[1] = new Vector2(-hw * 0.34f, yOff - gap * 0.55f);
-                    Cp437WaveBuf[2] = new Vector2(hw * 0.34f, yOff + gap * 0.55f);
-                    Cp437WaveBuf[3] = new Vector2(hw, yOff - gap * 0.45f);
-                    item.DrawPolyline(Cp437WaveBuf, outerGlow, glowW * 0.80f, true);
+                    float yOff = offset.Y + wv * gap * 0.9f;
+                    Cp437WaveBuf[0] = new Vector2(offset.X - hw, yOff + gap * 0.45f);
+                    Cp437WaveBuf[1] = new Vector2(offset.X - hw * 0.34f, yOff - gap * 0.55f);
+                    Cp437WaveBuf[2] = new Vector2(offset.X + hw * 0.34f, yOff + gap * 0.55f);
+                    Cp437WaveBuf[3] = new Vector2(offset.X + hw, yOff - gap * 0.45f);
+                    if (!singlePass)
+                        item.DrawPolyline(Cp437WaveBuf, blendedGlow, glowW * 0.80f, true);
                     item.DrawPolyline(Cp437WaveBuf, core, coreW * 0.92f, true);
                 }
                 break;
@@ -1070,7 +1262,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
 
     /// <summary>
     /// Draws a single centered glowing monospace character rotated cleanly at <paramref name="pos"/>
-    /// using smooth Gaussian phosphor bloom + razor-sharp core, resetting canvas transform afterward.
+    /// using smooth Gaussian phosphor bloom + razor-sharp core, skipping canvas transforms when axis-aligned.
     /// </summary>
     internal static void DrawRotatedGlyph(
         CanvasItem item,
@@ -1083,43 +1275,81 @@ public partial class NAsciiBeastTheatreProps : Node2D
         Color coreCol,
         float alpha,
         float scale = 1.0f,
-        float haloStrength = 0.14f)
+        float haloStrength = 0.14f) =>
+        DrawRotatedGlyphCore(item, font, ch, pos, rot, fontSize, glowCol, coreCol, alpha, scale, haloStrength, simplifyBloom: false);
+
+    internal static void DrawRotatedGlyphCore(
+        CanvasItem item,
+        Font? font,
+        char ch,
+        Vector2 pos,
+        float rot,
+        int fontSize,
+        Color glowCol,
+        Color coreCol,
+        float alpha,
+        float scale,
+        float haloStrength,
+        bool simplifyBloom)
     {
         if (alpha <= 0.005f || fontSize < 4 || scale <= 0.05f || ch == ' ')
             return;
 
-        item.DrawSetTransform(pos, rot, new Vector2(scale, scale));
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        bool needsTransform = MathF.Abs(rot) >= 0.002f || MathF.Abs(scale - 1.0f) >= 0.002f;
+        Vector2 drawOrigin = needsTransform ? Vector2.Zero : pos;
+        if (needsTransform)
+            item.DrawSetTransform(pos, rot, new Vector2(scale, scale));
 
-        if (haloStrength > 0.004f)
+        float haloAlpha = haloStrength * 0.48f * alpha;
+        bool drewHalo = !simplifyBloom && haloStrength > 0.004f && haloAlpha > (lowPerf ? 0.045f : 0.022f);
+        if (drewHalo)
         {
-            NAsciiTheatreStage.DrawSmoothGlow(item, Vector2.Zero, fontSize * 0.78f, glowCol, haloStrength * 0.48f * alpha);
+            NAsciiTheatreStage.DrawSmoothGlow(item, drawOrigin, fontSize * 0.78f, glowCol, haloAlpha);
         }
 
         if (IsProceduralCp437(ch))
         {
-            DrawProceduralCp437Glyph(item, ch, fontSize, glowCol, coreCol, alpha);
+            DrawProceduralCp437GlyphAt(item, ch, drawOrigin, fontSize, glowCol, coreCol, alpha, suppressInnerGlow: drewHalo, simplifyBloom: simplifyBloom);
         }
         else if (font != null)
         {
-            char safeCh = (ch >= 33 && ch <= 126) || font.HasChar(ch) ? ch : '+';
-            string s = safeCh < 128 ? AsciiStrings[safeCh] : safeCh.ToString();
-            Vector2 sz = font.GetStringSize(s, HorizontalAlignment.Left, -1f, fontSize);
-            float ascent = font.GetAscent(fontSize);
-            Vector2 org = new(-sz.X * 0.5f, ascent * 0.36f);
+            char safeCh = (ch >= 33 && ch <= 126) || NAsciiTheatreStage.GetCachedHasChar(font, ch) ? ch : '+';
+            string s = GetCachedCharString(safeCh);
+            Vector2 sz = NAsciiTheatreStage.GetCachedStringSize(font, s, fontSize);
+            float ascent = NAsciiTheatreStage.GetCachedAscent(font, fontSize);
+            Vector2 org = new(drawOrigin.X - sz.X * 0.5f, drawOrigin.Y + ascent * 0.36f);
 
-            int outerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.32f), 3, 8);
-            int innerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.15f), 2, 4);
-            item.DrawStringOutline(font, org, s, HorizontalAlignment.Left, -1f, fontSize, outerOutline, WithAlpha(glowCol, 0.34f * alpha));
-            item.DrawStringOutline(font, org, s, HorizontalAlignment.Left, -1f, fontSize, innerOutline, WithAlpha(glowCol.Lerp(coreCol, 0.32f), 0.60f * alpha));
+            bool singleString =
+                alpha < 0.25f ||
+                (simplifyBloom && haloStrength <= 0.004f) ||
+                (lowPerf && (alpha < 0.45f || fontSize <= 12 || simplifyBloom));
+
+            if (!singleString)
+            {
+                if (!lowPerf && !simplifyBloom && fontSize >= 22 && alpha >= 0.65f && haloStrength >= 0.14f)
+                {
+                    int outerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.32f), 3, 8);
+                    int innerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.15f), 2, 4);
+                    item.DrawStringOutline(font, org, s, HorizontalAlignment.Left, -1f, fontSize, outerOutline, WithAlpha(glowCol, 0.34f * alpha));
+                    item.DrawStringOutline(font, org, s, HorizontalAlignment.Left, -1f, fontSize, innerOutline, WithAlpha(glowCol.Lerp(coreCol, 0.32f), 0.60f * alpha));
+                }
+                else
+                {
+                    int mergedOutline = Math.Clamp((int)MathF.Round(fontSize * 0.24f), 2, 7);
+                    item.DrawStringOutline(font, org, s, HorizontalAlignment.Left, -1f, fontSize, mergedOutline, WithAlpha(glowCol.Lerp(coreCol, 0.16f), 0.56f * alpha));
+                }
+            }
             item.DrawString(font, org, s, HorizontalAlignment.Left, -1f, fontSize, WithAlpha(coreCol, 0.98f * alpha));
         }
         else
         {
             float half = fontSize * 0.32f;
-            item.DrawRect(new Rect2(-half, -half, half * 2f, half * 2f), WithAlpha(coreCol, 0.92f * alpha));
+            item.DrawRect(new Rect2(drawOrigin.X - half, drawOrigin.Y - half, half * 2f, half * 2f), WithAlpha(coreCol, 0.92f * alpha));
         }
 
-        item.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        if (needsTransform)
+            item.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     /// <summary>
@@ -1160,17 +1390,36 @@ public partial class NAsciiBeastTheatreProps : Node2D
         if (font == null)
             return;
 
-        item.DrawSetTransform(centerPos, 0f, new Vector2(scale, scale));
-        Vector2 sz = font.GetStringSize(text, HorizontalAlignment.Left, -1f, fontSize);
-        float ascent = font.GetAscent(fontSize);
-        Vector2 org = new(-sz.X * 0.5f, ascent * 0.36f);
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        bool needsTransform = MathF.Abs(scale - 1.0f) >= 0.002f;
+        Vector2 drawOrigin = needsTransform ? Vector2.Zero : centerPos;
+        if (needsTransform)
+            item.DrawSetTransform(centerPos, 0f, new Vector2(scale, scale));
 
-        int outerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.34f), 3, 9);
-        int innerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.16f), 2, 4);
-        item.DrawStringOutline(font, org, text, HorizontalAlignment.Left, -1f, fontSize, outerOutline, WithAlpha(glowCol, 0.38f * alpha));
-        item.DrawStringOutline(font, org, text, HorizontalAlignment.Left, -1f, fontSize, innerOutline, WithAlpha(glowCol.Lerp(coreCol, 0.32f), 0.64f * alpha));
+        Vector2 sz = NAsciiTheatreStage.GetCachedStringSize(font, text, fontSize);
+        float ascent = NAsciiTheatreStage.GetCachedAscent(font, fontSize);
+        Vector2 org = new(drawOrigin.X - sz.X * 0.5f, drawOrigin.Y + ascent * 0.36f);
+
+        bool singleString = alpha < 0.25f || (lowPerf && fontSize <= 12);
+        if (!singleString)
+        {
+            if (!lowPerf && fontSize >= 22 && alpha >= 0.70f)
+            {
+                int outerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.34f), 3, 9);
+                int innerOutline = Math.Clamp((int)MathF.Round(fontSize * 0.16f), 2, 4);
+                item.DrawStringOutline(font, org, text, HorizontalAlignment.Left, -1f, fontSize, outerOutline, WithAlpha(glowCol, 0.38f * alpha));
+                item.DrawStringOutline(font, org, text, HorizontalAlignment.Left, -1f, fontSize, innerOutline, WithAlpha(glowCol.Lerp(coreCol, 0.32f), 0.64f * alpha));
+            }
+            else
+            {
+                int mergedOutline = Math.Clamp((int)MathF.Round(fontSize * 0.25f), 2, 7);
+                item.DrawStringOutline(font, org, text, HorizontalAlignment.Left, -1f, fontSize, mergedOutline, WithAlpha(glowCol.Lerp(coreCol, 0.18f), 0.60f * alpha));
+            }
+        }
         item.DrawString(font, org, text, HorizontalAlignment.Left, -1f, fontSize, WithAlpha(coreCol, 0.98f * alpha));
-        item.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+
+        if (needsTransform)
+            item.DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
     /// <summary>
@@ -1233,12 +1482,18 @@ public partial class NAsciiBeastTheatreProps : Node2D
                 Vector2 corner = center + xAxis * (sx * radius) + yAxis * (sy * radius);
                 Vector2 pX = corner - xAxis * (sx * arm);
                 Vector2 pY = corner - yAxis * (sy * arm);
-                NMaximalistBeastTheatreProps.DrawLuminousPolyline(item, [pX, corner, pY], glowColor, glowColor, coreColor, coreWidth, alpha);
+                Cp437ElbowBuf[0] = pX;
+                Cp437ElbowBuf[1] = corner;
+                Cp437ElbowBuf[2] = pY;
+                NMaximalistBeastTheatreProps.DrawLuminousPolyline(item, Cp437ElbowBuf, glowColor, glowColor, coreColor, coreWidth, alpha);
 
                 Vector2 inCorner = center + xAxis * (sx * (radius - 6.5f)) + yAxis * (sy * (radius - 6.5f));
                 Vector2 inPx = inCorner - xAxis * (sx * (arm * 0.78f));
                 Vector2 inPy = inCorner - yAxis * (sy * (arm * 0.78f));
-                item.DrawPolyline([inPx, inCorner, inPy], WithAlpha(coreColor, alpha * 0.65f), MathF.Max(0.9f, coreWidth * 0.65f), true);
+                Cp437ElbowBuf[0] = inPx;
+                Cp437ElbowBuf[1] = inCorner;
+                Cp437ElbowBuf[2] = inPy;
+                item.DrawPolyline(Cp437ElbowBuf, WithAlpha(coreColor, alpha * 0.65f), MathF.Max(0.9f, coreWidth * 0.65f), true);
             }
         }
     }
@@ -1280,7 +1535,11 @@ public partial class NAsciiBeastTheatreProps : Node2D
 
         for (int i = 0; i < sides; i++)
         {
-            item.DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], color);
+            QuadBuf[0] = outerPts[i];
+            QuadBuf[1] = outerPts[i + 1];
+            QuadBuf[2] = innerPts[i + 1];
+            QuadBuf[3] = innerPts[i];
+            item.DrawColoredPolygon(QuadBuf, color);
         }
     }
 
@@ -1312,22 +1571,44 @@ public partial class NAsciiSonicPulseVfx : Node2D
     private readonly Vector2[] _ribbonBot = new Vector2[22];
     private Vector2 _from;
     private Vector2 _to;
+    private Vector2 _cachedMouthLocal;
     private int _beat;
     private float _elapsed;
     private float _currentP;
+    private int _lastDrawTick = int.MinValue;
+    private bool _lastDrawLowPerf;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
     private Texture2D? _glyphRamp;
 
-    public void BindSourceBoss(NCreature? bossNode) => _sourceBoss = bossNode;
+    public void BindSourceBoss(NCreature? bossNode)
+    {
+        _sourceBoss = bossNode;
+        if (IsInsideTree())
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+    }
+
+    public override void _Ready()
+    {
+        _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        SetProcess(!_deterministicProgress.HasValue);
+    }
 
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
+            if (IsInsideTree())
+                _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+            _lastDrawTick = int.MinValue;
             QueueRedraw();
+        }
+        else
+        {
+            _lastDrawTick = int.MinValue;
         }
     }
 
@@ -1347,6 +1628,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
             ProcessMode = ProcessModeEnum.Always,
             _from = fromLocal,
             _to = toLocal,
+            _cachedMouthLocal = fromLocal,
             _beat = beat & 1,
         };
         vfx.QueueRedraw();
@@ -1359,7 +1641,10 @@ public partial class NAsciiSonicPulseVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
         _elapsed += (float)delta;
         float progress = _elapsed / DurationSec;
@@ -1370,7 +1655,19 @@ public partial class NAsciiSonicPulseVfx : Node2D
         }
 
         _currentP = Godot.Mathf.Clamp(progress, 0f, 1f);
-        QueueRedraw();
+        if (!IsVisibleInTree())
+            return;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float targetFps = lowPerf ? 15f : 30f;
+        int tick = (int)MathF.Floor(_elapsed * targetFps);
+        if (tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
+        {
+            _lastDrawTick = tick;
+            _lastDrawLowPerf = lowPerf;
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+            QueueRedraw();
+        }
     }
 
     public override void _Draw()
@@ -1380,9 +1677,10 @@ public partial class NAsciiSonicPulseVfx : Node2D
         if (masterFade <= 0.005f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
         Font? font = NAsciiTheatreStage.GetMonoFont();
-        Vector2 mouthNow = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        Vector2 mouthNow = _cachedMouthLocal;
         Vector2 delta = _to - mouthNow;
         float dist = MathF.Max(delta.Length(), 32f);
         Vector2 fwd = delta / dist;
@@ -1457,9 +1755,9 @@ public partial class NAsciiSonicPulseVfx : Node2D
             NMaximalistBeastTheatreProps.DrawLuminousPolyline(this, _ribbonBot, secondary, primary, coreCol, 1.15f, 0.32f * strandFade);
 
             int step14 = (int)MathF.Floor(p * 14f);
+            int streamChars = lowPerf ? 12 : 18;
             for (int st = 0; st < 2; st++)
             {
-                const int streamChars = 18;
                 float sign = st == 0 ? 1f : -1f;
                 Color stGlow = st == 0 ? primary : secondary;
                 Color stCore = st == 0 ? coreCol : secondary.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.54f);
@@ -1518,7 +1816,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
             float rx = ry * 0.31f;
 
             // Layer C (Trailing wake): ~ ≈ ·
-            const int wakeSlots = 9;
+            int wakeSlots = lowPerf ? 6 : 9;
             for (int g = 0; g < wakeSlots; g++)
             {
                 float frac = g / (float)(wakeSlots - 1);
@@ -1533,7 +1831,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
             }
 
             // Layer B (Mid tone): @ # % ░ *
-            const int midSlots = 13;
+            int midSlots = lowPerf ? 9 : 13;
             for (int g = 0; g < midSlots; g++)
             {
                 float frac = g / (float)(midSlots - 1);
@@ -1550,7 +1848,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
             }
 
             // Layer A (Leading crest): > ) * >
-            const int leadSlots = 15;
+            int leadSlots = lowPerf ? 10 : 15;
             for (int g = 0; g < leadSlots; g++)
             {
                 float frac = g / (float)(leadSlots - 1);
@@ -1581,7 +1879,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
                     primary, secondary, coreCol, 1.3f * iFade, 0.42f * iFade);
 
                 // Expanding circular crown of 28 radially rotated glowing characters (@ # % ░ * + = ·)
-                const int crownCount = 28;
+                int crownCount = lowPerf ? 18 : 28;
                 for (int i = 0; i < crownCount; i++)
                 {
                     float ang = i * (MathF.Tau / crownCount) + ip * 0.85f;
@@ -1607,7 +1905,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
                 NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, '┘', _to + new Vector2(snapR, snapR * 0.92f), 0f, 24, primary, coreCol, 0.96f * bBlink * iFade, 1.0f, 0.14f);
 
                 // 20 phosphor shockwave burst sparks racing outward with brief trail streaks
-                const int sparkCount = 20;
+                int sparkCount = lowPerf ? 12 : 20;
                 for (int i = 0; i < sparkCount; i++)
                 {
                     float fi = i;
@@ -1653,13 +1951,22 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
     private readonly Vector2[] _octPts = new Vector2[9];
     private float _elapsed;
     private float _currentP;
+    private int _lastDrawTick = int.MinValue;
+    private bool _lastDrawLowPerf;
     private float? _deterministicProgress;
     private Texture2D? _glyphRamp;
     private NAsciiSyntaxCompileForegroundLayer? _fgLayer;
 
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
+
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lastDrawTick = int.MinValue;
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
@@ -1720,7 +2027,10 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
         _elapsed += (float)delta;
         float progress = _elapsed / DurationSec;
@@ -1736,11 +2046,22 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
         }
 
         _currentP = Godot.Mathf.Clamp(progress, 0f, 1f);
-        if (_fgLayer != null && GodotObject.IsInstanceValid(_fgLayer))
+        if (!IsVisibleInTree())
+            return;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float targetFps = lowPerf ? 15f : 24f;
+        int tick = (int)MathF.Floor(_elapsed * targetFps);
+        if (tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
         {
-            _fgLayer.SyncProgress(_currentP);
+            _lastDrawTick = tick;
+            _lastDrawLowPerf = lowPerf;
+            if (_fgLayer != null && GodotObject.IsInstanceValid(_fgLayer))
+            {
+                _fgLayer.SyncProgress(_currentP);
+            }
+            QueueRedraw();
         }
-        QueueRedraw();
     }
 
     public override void _Draw()
@@ -1842,7 +2163,7 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
         }
 
         // 3. Outer Ring (r ~ 318px, clockwise): 40 tangent-rotated emerald-cyan & gold characters (╬ ═ ═ ░ ▒ ▓ ▒ ░ ═ ═)
-        const int outerSlots = 40;
+        int outerSlots = ThingsPerfProfile.IsLowPerfEnabled ? 24 : 40;
         int cursorSlot = ((int)MathF.Floor(p * 28f)) % outerSlots;
         for (int i = 0; i < outerSlots; i++)
         {
@@ -1872,6 +2193,11 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
     private sealed partial class NAsciiSyntaxCompileForegroundLayer : Node2D
     {
         private float _p;
+
+        public NAsciiSyntaxCompileForegroundLayer()
+        {
+            SetProcess(false);
+        }
 
         public void SyncProgress(float p)
         {
@@ -1933,7 +2259,7 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
                     railCol, NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiWhite,
                     1.2f, 0.42f * a);
 
-                const int runesPerPillar = 8;
+                int runesPerPillar = ThingsPerfProfile.IsLowPerfEnabled ? 5 : 8;
                 for (int r = 0; r < runesPerPillar; r++)
                 {
                     float flow = ((r / (float)runesPerPillar) + p * 0.72f) % 1.0f;
@@ -1997,21 +2323,41 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
     private readonly Vector2[] _octGatePts = new Vector2[9];
     private Vector2 _from;
     private Vector2 _to;
+    private Vector2 _cachedMouthLocal;
     private float _elapsed;
     private float _currentP;
+    private int _lastDrawTick = int.MinValue;
+    private int _lastDrawPhase = -1;
+    private bool _lastDrawLowPerf;
     private bool _impactShakeFired;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
     private Texture2D? _glyphRamp;
 
-    public void BindSourceBoss(NCreature? bossNode) => _sourceBoss = bossNode;
+    public void BindSourceBoss(NCreature? bossNode)
+    {
+        _sourceBoss = bossNode;
+        if (IsInsideTree())
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+    }
+
+    public override void _Ready()
+    {
+        _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        SetProcess(!_deterministicProgress.HasValue);
+    }
 
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lastDrawTick = int.MinValue;
+        _lastDrawPhase = -1;
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
+            if (IsInsideTree())
+                _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
             QueueRedraw();
         }
     }
@@ -2032,6 +2378,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             ProcessMode = ProcessModeEnum.Always,
             _from = fromLocal,
             _to = toLocal,
+            _cachedMouthLocal = fromLocal,
         };
         vfx.QueueRedraw();
         return vfx;
@@ -2040,7 +2387,10 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
         _elapsed += (float)delta;
         float progress = _elapsed / DurationSec;
@@ -2058,14 +2408,28 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
         }
 
         _currentP = Godot.Mathf.Clamp(progress, 0f, 1f);
-        QueueRedraw();
+        if (!IsVisibleInTree())
+            return;
+
+        int phase = _currentP < Phase1End ? 0 : (_currentP < Phase2End ? 1 : 2);
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float targetFps = lowPerf ? 15f : (phase == 1 ? 28f : 24f);
+        int tick = (int)MathF.Floor(_elapsed * targetFps);
+        if (phase != _lastDrawPhase || tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
+        {
+            _lastDrawPhase = phase;
+            _lastDrawTick = tick;
+            _lastDrawLowPerf = lowPerf;
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+            QueueRedraw();
+        }
     }
 
     public override void _Draw()
     {
         float p = _currentP;
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
-        Vector2 mouthNow = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        Vector2 mouthNow = _cachedMouthLocal;
         Vector2 delta = _to - mouthNow;
         float dist = MathF.Max(delta.Length(), 48f);
         Vector2 fwd = delta / dist;
@@ -2093,6 +2457,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
         if (fadeIn <= 0.005f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         Font? font = NAsciiTheatreStage.GetMonoFont();
         float accel = cp * cp;
 
@@ -2105,7 +2470,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             (0.42f + 0.42f * cp) * fadeIn);
 
         // 1. 24 elongated radial suction streams whipping into the roaring throat along tightening spiral paths!
-        const int streamCount = 24;
+        int streamCount = lowPerf ? 14 : 24;
         for (int s = 0; s < streamCount; s++)
         {
             Color armTint = (s % 5) switch
@@ -2169,7 +2534,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiGold, NAsciiBeastTheatreProps.AnsiWhite,
             0.95f, 0.24f * fadeIn);
 
-        const int innerArrowCount = 20;
+        int innerArrowCount = lowPerf ? 12 : 20;
         for (int i = 0; i < innerArrowCount; i++)
         {
             float ang = i * (MathF.Tau / innerArrowCount) + cp * 1.35f;
@@ -2182,7 +2547,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
                 ac, NAsciiBeastTheatreProps.AnsiWhite, (0.72f + 0.28f * cp) * fadeIn, 1.0f, 0.12f);
         }
 
-        const int outerArrowCount = 24;
+        int outerArrowCount = lowPerf ? 14 : 24;
         for (int i = 0; i < outerArrowCount; i++)
         {
             float ang = i * (MathF.Tau / outerArrowCount) - cp * 0.95f;
@@ -2236,6 +2601,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
         if (beamEnv <= 0.004f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         Font? font = NAsciiTheatreStage.GetMonoFont();
         float reach = 1.0f - MathF.Pow(1.0f - Godot.Mathf.Clamp(bp / 0.14f, 0f, 1f), 3.0f);
         float solidLen = (dist + 22f) * reach;
@@ -2292,8 +2658,8 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
                 1.65f, 0.56f * beamEnv);
         }
 
-        // 2. Back Half of 6 propagating perspective octagon & glyph shock-gates racing along the beam
-        const int ringCount = 6;
+        // 2. Back Half of propagating perspective octagon & glyph shock-gates racing along the beam
+        int ringCount = lowPerf ? 4 : 6;
         for (int r = 0; r < ringCount; r++)
         {
             float u = (bp * 1.42f + r * (1.0f / ringCount)) % 1.04f;
@@ -2434,7 +2800,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             }
 
             // 6c. 30 orbiting bold glowing @ # ▓ ▒ ░ + * characters spinning around the hollow aperture
-            const int orbitCount = 30;
+            int orbitCount = lowPerf ? 20 : 30;
             for (int i = 0; i < orbitCount; i++)
             {
                 float ang = i * (MathF.Tau / orbitCount) + ip * 1.45f;
@@ -2448,24 +2814,24 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
                     _ => NAsciiBeastTheatreProps.AnsiGold,
                 };
                 bool bold = ch is '@' or '#' or '▓';
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
+                NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                     this, font, ch, oPos, tangentRot, bold ? 21 : 18,
                     glowC, bold ? NAsciiBeastTheatreProps.AnsiWhite : glowC.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.52f),
-                    0.96f * iFade, 1.0f, bold ? 0.14f : 0.10f);
+                    0.96f * iFade, 1.0f, bold ? 0.14f : 0.10f, simplifyBloom: !bold);
             }
 
             // Secondary inner hollow counter-rotating shimmer ring
             float innerR = outerR * 0.80f;
-            const int innerCount = 20;
+            int innerCount = lowPerf ? 12 : 20;
             for (int i = 0; i < innerCount; i++)
             {
                 float ang = i * (MathF.Tau / innerCount) - ip * 1.95f;
                 Vector2 oPos = _to + new Vector2(MathF.Cos(ang) * innerR, MathF.Sin(ang) * innerR);
                 char ch = EllipseRingGlyphs[i % EllipseRingGlyphs.Length];
                 Color glowC = (i % 2 == 0) ? NAsciiBeastTheatreProps.AnsiGold : NAsciiBeastTheatreProps.AnsiCyan;
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
+                NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                     this, font, ch, oPos, ang + MathF.PI * 0.5f, 14,
-                    glowC, glowC.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.45f), 0.74f * iFade, 1.0f, 0.08f);
+                    glowC, glowC.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.45f), 0.74f * iFade, 1.0f, 0.08f, simplifyBloom: true);
             }
 
             // 6d. Pure floating calligraphic ANSI impact crest above impact crown (ZERO dark HUD rectangle!)
@@ -2476,7 +2842,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
                 NAsciiBeastTheatreProps.AnsiWhite, 0.92f * iFade, 1.0f, 0.14f);
 
             // 20 scattering phosphor impact characters bursting cleanly outward
-            const int burstCount = 20;
+            int burstCount = lowPerf ? 12 : 20;
             for (int i = 0; i < burstCount; i++)
             {
                 float fi = i;
@@ -2560,13 +2926,15 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
         if (totalLen < 24f || pattern.Length == 0)
             return;
 
-        int count = Math.Clamp((int)MathF.Floor((totalLen - 22f) / stepPx), 1, 76);
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float effStepPx = lowPerf ? stepPx * 1.45f : stepPx;
+        int count = Math.Clamp((int)MathF.Floor((totalLen - 22f) / effStepPx), 1, lowPerf ? 52 : 76);
         int scrollIdx = (int)MathF.Floor(bp * scrollSpeedChars);
-        float subShift = (bp * scrollSpeedChars - scrollIdx) * stepPx;
+        float subShift = (bp * scrollSpeedChars - scrollIdx) * effStepPx;
 
         for (int i = 0; i < count; i++)
         {
-            float d = 22f + i * stepPx + subShift;
+            float d = 22f + i * effStepPx + subShift;
             if (d >= totalLen)
                 break;
 
@@ -2589,9 +2957,10 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             float waveOff = MathF.Sin(u * waveCycles * MathF.Tau + wavePhase) * waveAmp * startFade;
             Vector2 pos = mouthNow + fwd * d + perp * (lateralBase + waveOff);
             Color gCol = ((i + scrollIdx) % 4 < 2) ? glowA : glowB;
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
+            // Plasma beam ribbons already paint continuous outer bloom across the full shaft, so skip per-char outer halo!
+            NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                 this, font, ch, pos, uprightAngle, fontSize,
-                gCol, coreCol, cAlpha, 1.0f, haloStrength);
+                gCol, coreCol, cAlpha, 1.0f, haloStrength, simplifyBloom: true);
         }
     }
 
@@ -2612,7 +2981,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
         if (alpha <= 0.008f)
             return;
 
-        const int glyphSlots = 22;
+        int glyphSlots = ThingsPerfProfile.IsLowPerfEnabled ? 14 : 22;
         for (int i = 0; i < glyphSlots; i++)
         {
             float phi = i * (MathF.Tau / glyphSlots) + spinPhase;
@@ -2638,9 +3007,9 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             char ch = EllipseRingGlyphs[i % EllipseRingGlyphs.Length];
             int fs = isFront ? 17 : 14;
 
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
+            NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                 this, font, ch, pos, rot, fs,
-                glowCol, coreCol, depthAlpha, depthScale, isFront ? 0.12f : 0.06f);
+                glowCol, coreCol, depthAlpha, depthScale, isFront ? 0.12f : 0.0f, simplifyBloom: !isFront);
         }
     }
 
@@ -2650,6 +3019,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
         if (fade <= 0.005f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         Font? font = NAsciiTheatreStage.GetMonoFont();
         float solidLen = dist + 18f;
         float featherLen = 142f;
@@ -2673,7 +3043,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiWhite,
             1.15f * fade, 0.34f * fade);
 
-        const int echoSlots = 24;
+        int echoSlots = lowPerf ? 14 : 24;
         for (int i = 0; i < echoSlots; i++)
         {
             float ang = i * (MathF.Tau / echoSlots) + ap * 0.9f;
@@ -2691,7 +3061,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             0.38f * fade);
 
         // 3. Rich post-blast hex matrix waterfall over target _to
-        const int wfCols = 10;
+        int wfCols = lowPerf ? 6 : 10;
         const int wfRows = 5;
         int flickerStep = (int)MathF.Floor(ap * 14f);
         for (int c = 0; c < wfCols; c++)
@@ -2719,7 +3089,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
         }
 
         // 4. 36 drifting phosphor cinders along the beam wake & impact zone
-        const int emberCount = 36;
+        int emberCount = lowPerf ? 20 : 36;
         for (int i = 0; i < emberCount; i++)
         {
             float u = (i + 0.5f) / emberCount;
@@ -2766,12 +3136,21 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
 
     private float _elapsed;
     private float _currentP;
+    private int _lastDrawTick = int.MinValue;
+    private bool _lastDrawLowPerf;
     private float? _deterministicProgress;
     private Texture2D? _glyphRamp;
+
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
 
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lastDrawTick = int.MinValue;
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
@@ -2795,7 +3174,10 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
         _elapsed += (float)delta;
         float progress = _elapsed / DurationSec;
@@ -2806,7 +3188,18 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
         }
 
         _currentP = Godot.Mathf.Clamp(progress, 0f, 1f);
-        QueueRedraw();
+        if (!IsVisibleInTree())
+            return;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float targetFps = lowPerf ? 15f : 24f;
+        int tick = (int)MathF.Floor(_elapsed * targetFps);
+        if (tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
+        {
+            _lastDrawTick = tick;
+            _lastDrawLowPerf = lowPerf;
+            QueueRedraw();
+        }
     }
 
     public override void _Draw()
@@ -2816,6 +3209,7 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
         if (alpha <= 0.008f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
         Font? font = NAsciiTheatreStage.GetMonoFont();
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.3f);
@@ -2844,12 +3238,18 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
                 float rgbSplit = 6.5f + 5.5f * (1.0f - p);
                 string line = ErrorTearLines[b];
 
-                NAsciiBeastTheatreProps.DrawGlowingGlyph(
-                    this, font, line, new Vector2(xCenter - rgbSplit, y), 17,
-                    NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.72f * tearFade);
-                NAsciiBeastTheatreProps.DrawGlowingGlyph(
-                    this, font, line, new Vector2(xCenter + rgbSplit, y), 17,
-                    NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiMagenta, 0.72f * tearFade);
+                if (!lowPerf || (b & 1) == 0)
+                {
+                    NAsciiBeastTheatreProps.DrawGlowingGlyph(
+                        this, font, line, new Vector2(xCenter - rgbSplit, y), 17,
+                        NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.72f * tearFade);
+                }
+                if (!lowPerf || (b & 1) == 1)
+                {
+                    NAsciiBeastTheatreProps.DrawGlowingGlyph(
+                        this, font, line, new Vector2(xCenter + rgbSplit, y), 17,
+                        NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiMagenta, 0.72f * tearFade);
+                }
                 NAsciiBeastTheatreProps.DrawGlowingGlyph(
                     this, font, line, new Vector2(xCenter, y), 17,
                     NAsciiBeastTheatreProps.AnsiGold, NAsciiBeastTheatreProps.AnsiWhite, 0.98f * tearFade);
@@ -2859,23 +3259,23 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
         // 2. Expanding RGB-split circular character error ring (18 tangent-rotated error glyphs)
         float rOut = Godot.Mathf.Lerp(34f, 158f, ease);
         Vector2 rgbOff = new(5.4f * (1.0f - p), 0f);
-        const int ringGlyphs = 18;
+        int ringGlyphs = lowPerf ? 12 : 18;
         for (int i = 0; i < ringGlyphs; i++)
         {
             float ang = i * (MathF.Tau / ringGlyphs) + p * 0.90f;
             Vector2 pt = new(MathF.Cos(ang) * rOut, MathF.Sin(ang) * rOut);
             float rot = ang + MathF.PI * 0.5f;
             char ch = GlitchShards[i % GlitchShards.Length];
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
+            NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                 this, font, ch, pt - rgbOff, rot, 16,
-                NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.56f * alpha, 1.0f, 0.06f);
+                NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.56f * alpha, 1.0f, 0.0f, simplifyBloom: true);
             NAsciiBeastTheatreProps.DrawRotatedGlyph(
                 this, font, ch, pt + rgbOff, rot, 16,
                 NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiWhite, 0.90f * alpha, 1.0f, 0.10f);
         }
 
         // 3. 28 spinning/falling kinetic phosphor glyph shrapnel (@ # % ▓ ▒ ░) with chromatic ghost echoes
-        const int fragCount = 28;
+        int fragCount = lowPerf ? 16 : 28;
         for (int i = 0; i < fragCount; i++)
         {
             float fi = i;
@@ -2896,12 +3296,15 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
             float rot = p * ((i % 2 == 0) ? 4.8f : -4.8f) + fi * 0.7f;
             Vector2 ghostShift = new(4.0f * (1.0f - p * 0.5f), 0f);
 
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
+            NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                 this, font, ch, pos - ghostShift, rot, fs,
-                NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.44f * alpha, 1.0f, 0.0f);
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                this, font, ch, pos + ghostShift, rot, fs,
-                NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiMagenta, 0.44f * alpha, 1.0f, 0.0f);
+                NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.44f * alpha, 1.0f, 0.0f, simplifyBloom: true);
+            if (!lowPerf)
+            {
+                NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
+                    this, font, ch, pos + ghostShift, rot, fs,
+                    NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiMagenta, 0.44f * alpha, 1.0f, 0.0f, simplifyBloom: true);
+            }
             NAsciiBeastTheatreProps.DrawRotatedGlyph(
                 this, font, ch, pos, rot, fs,
                 fc, fc.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.45f), 0.96f * alpha, 1.0f, 0.12f);

@@ -93,21 +93,31 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         new IntVar("Ticks", DefaultEmberPlays),
     ];
 
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromAffliction<ThingsAflame>(DefaultEmberPlays)
-            .Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust))
-            .DistinctBy(static tip => tip.Id);
+    protected override IEnumerable<IHoverTip> ExtraHoverTips
+    {
+        get
+        {
+            IEnumerable<IHoverTip> tips = HoverTipFactory.FromAffliction<ThingsAflame>(DefaultEmberPlays);
+            if (IsMutable && _active && HasAnyOwnedAflameInCycle())
+            {
+                tips = tips.Append(HoverTipFactory.FromKeyword(CardKeyword.Exhaust));
+            }
+            return tips.DistinctBy(static tip => tip.Id);
+        }
+    }
 
     protected override string SmartDescriptionLocKey
     {
         get
         {
-            if (IsMutable)
-                UpdateDynamicVars();
             if (!IsMutable)
                 return base.SmartDescriptionLocKey;
 
-            return _active && HasAnyOwnedAflameInCycle()
+            UpdateDynamicVars();
+            bool hasAflame = _active && HasAnyOwnedAflameInCycle();
+            if (_pending && hasAflame)
+                return "THINGS_SOLAR_SCORCH_POWER.activePendingDescription";
+            return hasAflame
                 ? "THINGS_SOLAR_SCORCH_POWER.activeDescription"
                 : base.SmartDescriptionLocKey;
         }

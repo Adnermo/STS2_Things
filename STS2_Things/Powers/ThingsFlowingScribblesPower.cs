@@ -91,6 +91,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
     private Dictionary<Player, CollageScrapKind> _lastCollageScrapByPlayer = new();
     private HashSet<CardModel> _harvestedThisTurn = new();
     private bool _visualCleanupHandled;
+    private Tween? _whalePaintSurgeTween;
 
     public override PowerType Type => PowerType.Buff;
 
@@ -138,19 +139,70 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         new IntVar("StrengthGain", HarvestStrengthGain),
     ];
 
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        ..HoverTipFactory.FromAffliction<ThingsScribbled>(),
-        ..HoverTipFactory.FromAffliction<ThingsCollaged>(),
-        ..HoverTipFactory.FromAffliction<ThingsDeconstructed>(),
-        ..HoverTipFactory.FromAffliction<ThingsBlankSpace>(),
-        ..HoverTipFactory.FromAffliction<ThingsAsciiEncoded>(),
-        HoverTipFactory.FromPower<ThingsPurityPower>(),
-        HoverTipFactory.FromPower<ThingsMaximalismPower>(),
-        HoverTipFactory.FromPower<ThingsDisenchantedPower>(),
-        HoverTipFactory.Static(StaticHoverTip.Block),
-        HoverTipFactory.FromPower<StrengthPower>(),
-    ];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips
+    {
+        get
+        {
+            if (!IsMutable)
+                return [];
+
+            IEnumerable<IHoverTip> tips = _activeFormId switch
+            {
+                CollageImaginationForm.CollageFormId =>
+                [
+                    ..HoverTipFactory.FromAffliction<ThingsCollaged>(),
+                    HoverTipFactory.Static(StaticHoverTip.Block),
+                    HoverTipFactory.FromPower<StrengthPower>(),
+                ],
+                PicassoImaginationForm.PicassoFormId => HoverTipFactory.FromAffliction<ThingsDeconstructed>(),
+                InkWashImaginationForm.InkWashFormId => HoverTipFactory.FromAffliction<ThingsBlankSpace>(),
+                AeroImaginationForm.AeroFormId => Owner?.HasPower<ThingsPurityPower>() == true
+                    ? [HoverTipFactory.FromPower<ThingsPurityPower>(), HoverTipFactory.FromPower<VigorPower>()]
+                    : [HoverTipFactory.FromPower<ThingsPurityPower>()],
+                MaximalistImaginationForm.MaximalistFormId =>
+                [
+                    HoverTipFactory.FromPower<ThingsMaximalismPower>(),
+                    HoverTipFactory.FromPower<StrengthPower>(),
+                ],
+                AsciiImaginationForm.AsciiFormId => HoverTipFactory.FromAffliction<ThingsAsciiEncoded>(),
+                RealismImaginationForm.RealismFormId => [HoverTipFactory.FromPower<ThingsDisenchantedPower>()],
+                _ =>
+                [
+                    ..HoverTipFactory.FromAffliction<ThingsScribbled>(),
+                    HoverTipFactory.Static(StaticHoverTip.Block),
+                    HoverTipFactory.FromPower<StrengthPower>(),
+                ],
+            };
+
+            return tips.DistinctBy(static tip => tip.Id);
+        }
+    }
+
+    protected override string SmartDescriptionLocKey
+    {
+        get
+        {
+            if (!IsMutable)
+                return base.SmartDescriptionLocKey;
+
+            UpdateDynamicVars();
+            return _activeFormId switch
+            {
+                CollageImaginationForm.CollageFormId => $"{Id.Entry}.collageDescription",
+                PicassoImaginationForm.PicassoFormId => $"{Id.Entry}.picassoDescription",
+                InkWashImaginationForm.InkWashFormId => $"{Id.Entry}.inkwashDescription",
+                AeroImaginationForm.AeroFormId => Owner?.HasPower<ThingsPurityPower>() == true
+                    ? $"{Id.Entry}.aeroRevisitDescription"
+                    : $"{Id.Entry}.aeroDescription",
+                MaximalistImaginationForm.MaximalistFormId => $"{Id.Entry}.maximalistDescription",
+                AsciiImaginationForm.AsciiFormId => $"{Id.Entry}.asciiDescription",
+                RealismImaginationForm.RealismFormId => $"{Id.Entry}.realismDescription",
+                _ => _paintStage >= MaxPaintStage
+                    ? $"{Id.Entry}.starryDescription"
+                    : base.SmartDescriptionLocKey,
+            };
+        }
+    }
 
     public static float GetStageProgress(int stage) => Math.Clamp(stage, 0, MaxPaintStage) switch
     {
@@ -195,6 +247,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             kvp => new List<CollageScrapKind>(kvp.Value));
         _lastCollageScrapByPlayer = new Dictionary<Player, CollageScrapKind>(_lastCollageScrapByPlayer);
         _harvestedThisTurn = new HashSet<CardModel>(_harvestedThisTurn);
+        _whalePaintSurgeTween = null;
     }
 
     protected override void AfterCloned()
@@ -223,6 +276,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _lastCollageScrapByPlayer = new Dictionary<Player, CollageScrapKind>();
         _harvestedThisTurn = new HashSet<CardModel>();
         _visualCleanupHandled = false;
+        _whalePaintSurgeTween = null;
     }
 
     public override Task AfterApplied(Creature? applier, CardModel? cardSource)
@@ -269,6 +323,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         _activeFormId = string.IsNullOrWhiteSpace(formId) ? style.StyleId : formId;
         _activeStyle = style;
         _formSwitchCount = 0;
+        UpdateDynamicVars();
         SyncMonsterVisuals(style, active: _paintStage > 0, progress: _currentVanGoghProgress, surge: 0f);
     }
 
@@ -362,7 +417,9 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             surge: surge,
             previousStyle: previousStyle,
             triggerRadialMorph: triggerRadialWave && !instant,
-            morphWaveDurationSeconds: waveDurationSeconds);
+            morphWaveDurationSeconds: waveDurationSeconds,
+            instant: instant,
+            surgeDecaySeconds: 1.6f);
 
         if (!instant)
         {
@@ -605,7 +662,10 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
     /// <see cref="ThingsAsciiEncoded"/> and immediately synchronizes leftmost (<c>×2</c>, cost ≤ 3)
     /// vs trailing (<c>÷2</c>) scaling across the entire Hand.
     /// </summary>
-    public async Task<bool> ApplyAsciiEncodingToWholeHandAsync(Player player)
+    public Task<bool> ApplyAsciiEncodingToWholeHandAsync(Player player) =>
+        ApplyAsciiEncodingToWholeHandInternalAsync(player, syncNow: true);
+
+    private async Task<bool> ApplyAsciiEncodingToWholeHandInternalAsync(Player player, bool syncNow)
     {
         if (!Owner.IsAlive || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead || !IsAsciiFormActive)
             return false;
@@ -625,7 +685,10 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             afflictedAny = true;
         }
 
-        ThingsAsciiEncoded.SyncHandScaling(player);
+        if (syncNow)
+        {
+            ThingsAsciiEncoded.SyncHandScaling(player);
+        }
         return afflictedAny;
     }
 
@@ -763,7 +826,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
 
             if (isAsciiFormActive)
             {
-                if (await ApplyAsciiEncodingToWholeHandAsync(player))
+                if (await ApplyAsciiEncodingToWholeHandInternalAsync(player, syncNow: false))
                 {
                     anyAfflicted = true;
                     afflictedAscii = true;
@@ -895,11 +958,19 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
 
             if (anyAfflicted)
             {
-                pcs.RecalculateCardValues();
                 if (afflictedAscii)
                 {
+                    // RefreshHandOverlays already runs SyncHandScalingModesOnly + RecalculateCardValues + single preview/visual pass.
                     NAsciiCardOverlay.RefreshHandOverlays(player);
                 }
+                else
+                {
+                    pcs.RecalculateCardValues();
+                }
+            }
+            else if (isAsciiFormActive)
+            {
+                ThingsAsciiEncoded.SyncHandScaling(player);
             }
         }
 
@@ -979,14 +1050,19 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             card.Pile?.Type == PileType.Hand &&
             card.Owner is { Creature.IsDead: false } asciiOwner)
         {
+            bool afflicted = false;
             if (!HasAnyStyleAffliction(card) &&
                 card.Affliction == null &&
                 ModelDb.Affliction<ThingsAsciiEncoded>().CanAfflict(card))
             {
                 await CardCmd.Afflict<ThingsAsciiEncoded>(card, 1m);
+                afflicted = true;
             }
 
-            ThingsAsciiEncoded.SyncHandScaling(asciiOwner);
+            if (afflicted || ThingsAsciiEncoded.HasCalculatedEncodedCardInHand(asciiOwner))
+            {
+                ThingsAsciiEncoded.SyncHandScaling(asciiOwner);
+            }
             return;
         }
 
@@ -1038,8 +1114,21 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (pcs == null)
             return;
 
+        IReadOnlyList<CardModel> handCards = pcs.Hand.Cards;
+        bool hasAny = false;
+        for (int i = 0; i < handCards.Count; i++)
+        {
+            if (handCards[i].Affliction is ThingsAsciiEncoded)
+            {
+                hasAny = true;
+                break;
+            }
+        }
+        if (!hasAny)
+            return;
+
         bool clearedAny = false;
-        foreach (CardModel card in pcs.Hand.Cards.ToArray())
+        foreach (CardModel card in handCards.ToArray())
         {
             if (card.Affliction is ThingsAsciiEncoded)
             {
@@ -1131,6 +1220,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
 
     private async Task CleanupDoodleStateAsync(Creature? owner, bool deferVisualReset)
     {
+        KillWhalePaintSurgeTween();
         _pendingHarvestBlock = 0;
         ClearAllPendingQueues();
         _collageScrapBagByPlayer.Clear();
@@ -1235,14 +1325,14 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
                 }
             }
 
-            if (clearedAnyForPlayer)
-            {
-                pcs.RecalculateCardValues();
-            }
-
             if (clearedAsciiForPlayer)
             {
+                // RefreshHandOverlays already runs SyncHandScalingModesOnly + RecalculateCardValues + single preview/visual pass.
                 NAsciiCardOverlay.RefreshHandOverlays(player);
+            }
+            else if (clearedAnyForPlayer)
+            {
+                pcs.RecalculateCardValues();
             }
         }
     }
@@ -1281,7 +1371,23 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             bg.SetImaginationStyleProgress(_activeStyle, active, progress, surge, instant, fadeSeconds, surgeDecaySeconds);
         }
 
-        SyncMonsterVisuals(_activeStyle, active, progress, surge, ownerOverride: ownerOverride);
+        SyncMonsterVisuals(
+            _activeStyle,
+            active,
+            progress,
+            surge,
+            instant: instant,
+            surgeDecaySeconds: surgeDecaySeconds,
+            ownerOverride: ownerOverride);
+    }
+
+    private void KillWhalePaintSurgeTween()
+    {
+        if (_whalePaintSurgeTween != null && GodotObject.IsInstanceValid(_whalePaintSurgeTween))
+        {
+            _whalePaintSurgeTween.Kill();
+        }
+        _whalePaintSurgeTween = null;
     }
 
     private void SyncMonsterVisuals(
@@ -1292,6 +1398,8 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         ImaginationCorridorStyleSpec? previousStyle = null,
         bool triggerRadialMorph = false,
         float morphWaveDurationSeconds = 1.35f,
+        bool instant = false,
+        float surgeDecaySeconds = 1.6f,
         Creature? ownerOverride = null)
     {
         Creature? targetOwner = ownerOverride ?? (IsMutable ? Owner : null);
@@ -1318,9 +1426,39 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         if (spineBody.GetNormalMaterial() is ShaderMaterial whaleMat &&
             GodotObject.IsInstanceValid(whaleMat))
         {
+            KillWhalePaintSurgeTween();
+            float clampedSurge = active ? Math.Clamp(surge, 0f, 1f) : 0f;
             ThingsImaginationBeast.SyncDoodleMaterialVariant(whaleMat);
             whaleMat.SetShaderParameter(ParamStarryIntensity, active ? progress : 0f);
-            whaleMat.SetShaderParameter(ParamPaintSurge, active ? surge : 0f);
+            whaleMat.SetShaderParameter(ParamPaintSurge, clampedSurge);
+            if (clampedSurge > 0.001f && !instant && surgeDecaySeconds > 0.001f && creatureNode.IsInsideTree())
+            {
+                Tween tween = creatureNode.CreateTween();
+                tween.TweenMethod(
+                    Callable.From<float>(u =>
+                    {
+                        if (GodotObject.IsInstanceValid(whaleMat))
+                        {
+                            float smooth = 1f - u * u * (3f - 2f * u);
+                            whaleMat.SetShaderParameter(ParamPaintSurge, clampedSurge * smooth);
+                        }
+                    }),
+                    0.0f,
+                    1.0f,
+                    surgeDecaySeconds);
+                tween.Finished += () =>
+                {
+                    if (GodotObject.IsInstanceValid(whaleMat))
+                    {
+                        whaleMat.SetShaderParameter(ParamPaintSurge, 0f);
+                    }
+                    if (ReferenceEquals(_whalePaintSurgeTween, tween))
+                    {
+                        _whalePaintSurgeTween = null;
+                    }
+                };
+                _whalePaintSurgeTween = tween;
+            }
             whaleMat.SetShaderParameter(ParamStyleTint, active
                 ? ImaginationCorridorStyleSpec.ColorToVec3(style.MonsterStyleTint)
                 : Vector3.One);

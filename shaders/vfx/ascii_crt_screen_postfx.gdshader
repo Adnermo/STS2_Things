@@ -56,16 +56,20 @@ void fragment() {
 		// 4. Radial peripheral RGB phosphor fringing + localized degauss split (center combat text stays crisp!)
 		float edge_chroma = 0.0024 * r2 * intensity;
 		float ring_chroma = 0.0045 * degauss_ring + 0.0014 * surge * r2;
-		vec2 chroma_off = (sample_uv - 0.5) * edge_chroma + vec2(ring_chroma, 0.0);
-		vec2 uv_r = clamp(sample_uv + chroma_off, vec2(0.001), vec2(0.999));
 		vec2 uv_g = clamp(sample_uv, vec2(0.001), vec2(0.999));
-		vec2 uv_b = clamp(sample_uv - chroma_off, vec2(0.001), vec2(0.999));
-
-		vec3 col = vec3(
-			texture(screen_texture, uv_r).r,
-			texture(screen_texture, uv_g).g,
-			texture(screen_texture, uv_b).b
-		);
+		vec3 col;
+		if (edge_chroma + ring_chroma < 0.0004 && degauss <= 0.001) {
+			col = texture(screen_texture, uv_g).rgb;
+		} else {
+			vec2 chroma_off = (sample_uv - 0.5) * edge_chroma + vec2(ring_chroma, 0.0);
+			vec2 uv_r = clamp(sample_uv + chroma_off, vec2(0.001), vec2(0.999));
+			vec2 uv_b = clamp(sample_uv - chroma_off, vec2(0.001), vec2(0.999));
+			col = vec3(
+				texture(screen_texture, uv_r).r,
+				texture(screen_texture, uv_g).g,
+				texture(screen_texture, uv_b).b
+			);
+		}
 
 		// 5. True 5-tap CRT phosphor halation bloom on luminous ANSI cyan/gold/emerald characters!
 		if (intensity > 0.05) {

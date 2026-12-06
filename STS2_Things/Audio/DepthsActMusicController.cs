@@ -821,6 +821,9 @@ public sealed partial class DepthsActMusicController : Node
 
         try
         {
+            if (ResourceLoader.HasCached(path))
+                return;
+
             ResourceLoader.ThreadLoadStatus existing = ResourceLoader.LoadThreadedGetStatus(path);
             if (existing == ResourceLoader.ThreadLoadStatus.InProgress ||
                 existing == ResourceLoader.ThreadLoadStatus.Loaded)

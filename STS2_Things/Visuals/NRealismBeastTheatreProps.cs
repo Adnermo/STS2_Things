@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using STS2_Things.Config;
 using STS2_Things.Platform;
 using static STS2_Things.Platform.Sts2VersionSeam;
 
@@ -46,6 +47,18 @@ public partial class NRealismBeastTheatreProps : Node2D
     private float? _deterministicTime;
     private float _pulseEnergy;
     private float _hurtRecoil;
+    private float _redrawAccum;
+    private bool _lastLowPerf;
+
+    private readonly NRealismTheatreStage.PuffQuadBatch _softMistBatch = new(12);
+    private readonly NRealismTheatreStage.PuffQuadBatch _sprayPlumeBatch = new(12);
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(256, 512);
+    private readonly Vector2[] _rainPtsThin = new Vector2[18 * 2];
+    private readonly Color[] _rainColsThin = new Color[18];
+    private readonly Vector2[] _rainPtsMed = new Vector2[18 * 2];
+    private readonly Color[] _rainColsMed = new Color[18];
+    private readonly Vector2[] _dripPts = new Vector2[10 * 2];
+    private readonly Color[] _dripCols = new Color[10];
 
     public bool IsRealismPropsActive => _realismWeight > 0.02f;
 
@@ -214,7 +227,9 @@ public partial class NRealismBeastTheatreProps : Node2D
         float w = active ? 1.0f : 0.0f;
         existing._realismWeight = w;
         existing._visibilityAlpha = w;
-        existing.Visible = w > 0.01f;
+        existing.SetVisibleIfChanged(w > 0.01f);
+        existing._redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
+        existing.UpdateProcessingState();
         existing.QueueRedraw();
         return existing;
     }
@@ -309,18 +324,49 @@ public partial class NRealismBeastTheatreProps : Node2D
         return null;
     }
 
+    private void SetVisibleIfChanged(bool wantVisible)
+    {
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+    }
+
+    private bool ShouldSleep()
+    {
+        float target = _morphRevealOverride ?? _realismWeight;
+        if (_deterministicTime.HasValue)
+            return !Visible && target <= 0.001f && _visibilityAlpha <= 0.001f;
+
+        return target <= 0.001f &&
+               _visibilityAlpha <= 0.001f &&
+               _pulseEnergy <= 0.001f &&
+               _hurtRecoil <= 0.001f;
+    }
+
+    private void UpdateProcessingState()
+    {
+        bool shouldRun = !ShouldSleep();
+        if (IsProcessing() != shouldRun)
+            SetProcess(shouldRun);
+    }
+
     public override void _Ready()
     {
-        QueueRedraw();
+        _lastLowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
+        UpdateProcessingState();
+        if (Visible)
+            QueueRedraw();
     }
 
     public void SetRealismWeight(float weight)
     {
         _realismWeight = Godot.Mathf.Clamp(weight, 0f, 1f);
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
         if (_morphRevealOverride.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride.Value;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleIfChanged(_visibilityAlpha > 0.01f);
+            UpdateProcessingState();
             QueueRedraw();
             return;
         }
@@ -328,13 +374,15 @@ public partial class NRealismBeastTheatreProps : Node2D
         if (_deterministicTime.HasValue || !IsInsideTree())
         {
             _visibilityAlpha = _realismWeight;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleIfChanged(_visibilityAlpha > 0.01f);
+            UpdateProcessingState();
             QueueRedraw();
             return;
         }
 
-        if (_realismWeight > 0.01f && !Visible)
-            Visible = true;
+        if (_realismWeight > 0.01f)
+            SetVisibleIfChanged(true);
+        UpdateProcessingState();
         QueueRedraw();
     }
 
@@ -342,26 +390,35 @@ public partial class NRealismBeastTheatreProps : Node2D
     {
         _morphRevealOverride = reveal01.HasValue ? Godot.Mathf.Clamp(reveal01.Value, 0f, 1f) : null;
         _visibilityAlpha = _morphRevealOverride ?? _realismWeight;
-        Visible = _visibilityAlpha > 0.01f;
+        SetVisibleIfChanged(_visibilityAlpha > 0.01f);
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
+        UpdateProcessingState();
         QueueRedraw();
     }
 
     public void SetDeterministicTime(float? timeSeconds)
     {
         _deterministicTime = timeSeconds;
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
         if (timeSeconds.HasValue)
         {
             SyncAnchorToSpineChest();
             _visibilityAlpha = _morphRevealOverride ?? _realismWeight;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleIfChanged(_visibilityAlpha > 0.01f);
+            UpdateProcessingState();
             QueueRedraw();
+            return;
         }
+
+        UpdateProcessingState();
     }
 
     public void TriggerPulse(float strength = 1.0f)
     {
         float clamped = Godot.Mathf.Clamp(strength, 0.1f, 1.65f);
         _pulseEnergy = Godot.Mathf.Clamp(MathF.Max(_pulseEnergy, clamped), 0f, 1.65f);
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
+        UpdateProcessingState();
         if (Visible)
         {
             SyncAnchorToSpineChest();
@@ -374,6 +431,8 @@ public partial class NRealismBeastTheatreProps : Node2D
         float clamped = Godot.Mathf.Clamp(intensity, 0.2f, 1.5f);
         _hurtRecoil = Godot.Mathf.Clamp(MathF.Max(_hurtRecoil, clamped), 0f, 1.5f);
         _pulseEnergy = Godot.Mathf.Clamp(MathF.Max(_pulseEnergy, clamped * 0.85f), 0f, 1.65f);
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
+        UpdateProcessingState();
         if (Visible)
         {
             SyncAnchorToSpineChest();
@@ -395,6 +454,7 @@ public partial class NRealismBeastTheatreProps : Node2D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        bool wasVisible = Visible;
         if (!_deterministicTime.HasValue)
         {
             _elapsed += dt;
@@ -411,17 +471,38 @@ public partial class NRealismBeastTheatreProps : Node2D
             if (_morphRevealOverride.HasValue)
             {
                 _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
+                SetVisibleIfChanged(_visibilityAlpha > 0.01f);
             }
             else
             {
                 _visibilityAlpha = Godot.Mathf.MoveToward(_visibilityAlpha, _realismWeight, dt * 3.2f);
-                Visible = _visibilityAlpha > 0.005f;
+                SetVisibleIfChanged(_visibilityAlpha > 0.005f);
             }
+        }
+
+        if (ShouldSleep())
+        {
+            SetVisibleIfChanged(false);
+            SetProcess(false);
+            return;
         }
 
         if (Visible)
         {
+            bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+            if (!_deterministicTime.HasValue && lowPerf && lowPerf == _lastLowPerf && wasVisible)
+            {
+                _redrawAccum += dt;
+                if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                    return;
+                _redrawAccum = 0f;
+            }
+            else
+            {
+                _redrawAccum = 0f;
+                _lastLowPerf = lowPerf;
+            }
+
             SyncAnchorToSpineChest();
             QueueRedraw();
         }
@@ -434,7 +515,7 @@ public partial class NRealismBeastTheatreProps : Node2D
             return;
 
         // Strictly photorealistic grounded North Atlantic sea-spray mist & rain shedding off the whale's wet flanks
-        // (ZERO glowing magic halos, ZERO arcane circles, ZERO hard polygon edges, ZERO per-frame allocations!)
+        // Batched via PuffQuadBatch + DrawMultilineColors + CanvasTriBatch (6 icalls vs 63, ZERO DrawSetTransform!)
         float t = _deterministicTime ?? _elapsed;
         float mistClock = _deterministicTime ?? _mistPhase;
         float rainClock = _deterministicTime ?? _rainPhase;
@@ -442,12 +523,16 @@ public partial class NRealismBeastTheatreProps : Node2D
         float pulse = Godot.Mathf.Clamp(_pulseEnergy, 0f, 1.65f);
         float hurt = Godot.Mathf.Clamp(_hurtRecoil, 0f, 1.5f);
         float spread = _morphRevealOverride.HasValue ? Godot.Mathf.Lerp(0.32f, 1.0f, a) : 1.0f;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
 
-        ImageTexture softMistTex = NRealismTheatreStage.GetSoftMistTexture();
-        ImageTexture sprayPlumeTex = NRealismTheatreStage.GetSprayPlumeTexture();
+        Rid canvasRid = GetCanvasItem();
+        Rid softMistRid = NRealismTheatreStage.GetSoftMistTextureRid();
+        Rid sprayPlumeRid = NRealismTheatreStage.GetSprayPlumeTextureRid();
 
-        // 1. 8 cold translucent feathered sea-spray mist wisps drifting downwind off the humpback whale's flanks & fluke
-        const int mistCount = 8;
+        // 1. 8 (Low-Perf: 5) cold translucent feathered sea-spray mist wisps -> 2 batched icalls!
+        _softMistBatch.Clear();
+        _sprayPlumeBatch.Clear();
+        int mistCount = lowPerf ? 5 : 8;
         for (int i = 0; i < mistCount; i++)
         {
             float h1 = NRealismTheatreStage.HashUnit(i * 23 + 7);
@@ -468,17 +553,20 @@ public partial class NRealismBeastTheatreProps : Node2D
             float rx = (46f + (i % 3) * 18f) * (0.76f + 0.48f * cyc) * 1.32f * stretch * spread;
             float ry = (13f + (i % 2) * 7f) * (0.84f + 0.34f * cyc) * 1.55f * spread;
             float rot = 0.12f + (h1 - 0.5f) * 0.22f + cyc * 0.09f;
+            Vector2 center = new(cx, cy);
 
-            DrawSetTransform(new Vector2(cx, cy), rot, Vector2.One);
-            DrawTextureRect(softMistTex, new Rect2(-rx * 1.18f, -ry * 1.20f, rx * 2.36f, ry * 2.40f), false,
+            _softMistBatch.Add(canvasRid, softMistRid, center, rx * 1.18f, ry * 1.20f, rot,
                 WithAlpha(SeaMistSilver, mistAlpha * 0.48f));
-            DrawTextureRect(sprayPlumeTex, new Rect2(-rx, -ry, rx * 2.0f, ry * 2.0f), false,
+            _sprayPlumeBatch.Add(canvasRid, sprayPlumeRid, center, rx, ry, rot,
                 WithAlpha(SeaMistSilver, mistAlpha));
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        _softMistBatch.Flush(canvasRid, softMistRid);
+        _sprayPlumeBatch.Flush(canvasRid, sprayPlumeRid);
 
-        // 2. 18 fine slanting rain droplets drifting past the whale's wet flanks (matching coastal storm wind!)
-        const int rainCount = 18;
+        // 2. 18 (Low-Perf: 10) fine slanting rain droplets -> 2 DrawMultilineColors icalls!
+        int rainCount = lowPerf ? 10 : 18;
+        int thinCount = 0;
+        int medCount = 0;
         for (int i = 0; i < rainCount; i++)
         {
             float h1 = NRealismTheatreStage.HashUnit(i * 31 + 11);
@@ -498,11 +586,30 @@ public partial class NRealismBeastTheatreProps : Node2D
             float len = (16f + h3 * 16f) * (1.0f + 0.24f * MathF.Min(pulse, 1.2f));
             Vector2 p0 = new(x, y);
             Vector2 p1 = new(x + len * 0.37f, y + len * 0.93f);
-            DrawLine(p0, p1, WithAlpha(SeaMistSilver, dropAlpha), 1.05f + h3 * 0.45f, true);
+            Color col = WithAlpha(SeaMistSilver, dropAlpha);
+            if (h3 < 0.5f)
+            {
+                _rainPtsThin[thinCount * 2] = p0;
+                _rainPtsThin[thinCount * 2 + 1] = p1;
+                _rainColsThin[thinCount++] = col;
+            }
+            else
+            {
+                _rainPtsMed[medCount * 2] = p0;
+                _rainPtsMed[medCount * 2 + 1] = p1;
+                _rainColsMed[medCount++] = col;
+            }
         }
+        if (thinCount > 0)
+            DrawMultilineColors(_rainPtsThin.AsSpan(0, thinCount * 2), _rainColsThin.AsSpan(0, thinCount), 1.16f, true);
+        if (medCount > 0)
+            DrawMultilineColors(_rainPtsMed.AsSpan(0, medCount * 2), _rainColsMed.AsSpan(0, medCount), 1.39f, true);
 
-        // 3. 10 cold seawater drip beads shedding downward off the wet pectoral fins & belly under gravity
-        const int dripCount = 10;
+        // 3. 10 (Low-Perf: 6) cold seawater drip beads -> 1 DrawMultilineColors + 1 CanvasTriBatch icall!
+        int dripCount = lowPerf ? 6 : 10;
+        int dripLineCount = 0;
+        _triBatch.Clear();
+        float tailBoost = 1.0f + 0.28f * MathF.Min(pulse + hurt * 0.5f, 1.2f);
         for (int i = 0; i < dripCount; i++)
         {
             float h1 = NRealismTheatreStage.HashUnit(i * 37 + 5);
@@ -519,15 +626,14 @@ public partial class NRealismBeastTheatreProps : Node2D
             float y = (Godot.Mathf.Lerp(-24f, 88f, h2) + cyc * cyc * 145f) * spread;
             Vector2 pos = new(x, y);
             float r = (1.8f + h2 * 1.7f) * (1.0f - 0.35f * cyc);
-            float tailBoost = 1.0f + 0.28f * MathF.Min(pulse + hurt * 0.5f, 1.2f);
-            DrawLine(
-                pos + new Vector2(-3.5f * cyc * tailBoost, -10.0f * cyc * tailBoost),
-                pos,
-                WithAlpha(SeaMistSilver, beadAlpha * 0.65f),
-                1.15f,
-                true);
-            DrawCircle(pos, r, WithAlpha(SeaFoamWhite, beadAlpha));
+            _dripPts[dripLineCount * 2] = pos + new Vector2(-3.5f * cyc * tailBoost, -10.0f * cyc * tailBoost);
+            _dripPts[dripLineCount * 2 + 1] = pos;
+            _dripCols[dripLineCount++] = WithAlpha(SeaMistSilver, beadAlpha * 0.65f);
+            _triBatch.AddDisc(canvasRid, pos, r, WithAlpha(SeaFoamWhite, beadAlpha), 10);
         }
+        if (dripLineCount > 0)
+            DrawMultilineColors(_dripPts.AsSpan(0, dripLineCount * 2), _dripCols.AsSpan(0, dripLineCount), 1.15f, true);
+        _triBatch.Flush(canvasRid);
     }
 
     internal static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, Godot.Mathf.Clamp(a, 0f, 1f));
@@ -545,8 +651,10 @@ public partial class NRealismShutterLockVfx : Node2D
 
     private readonly Vector2[] _hexPts = new Vector2[HexSegs + 1];
     private readonly Vector2[] _cornerBuf = new Vector2[3];
+    private readonly Vector2[] _reticlePts = new Vector2[8];
 
     private float _elapsed;
+    private float _redrawAccum;
     private float? _deterministicProgress;
 
     public static NRealismShutterLockVfx Create(Vector2 localPos)
@@ -563,19 +671,32 @@ public partial class NRealismShutterLockVfx : Node2D
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
+        }
+
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
         }
 
         QueueRedraw();
@@ -645,14 +766,19 @@ public partial class NRealismShutterLockVfx : Node2D
         _cornerBuf[2] = new Vector2(halfW, halfH - arm);
         DrawPolyline(_cornerBuf, drawCol, bw, true);
 
-        // Minimalist SLR optical center autofocus reticle ticks
+        // Minimalist SLR optical center autofocus reticle ticks -> 1 DrawMultiline icall
         float cGap = 9f;
         float cLen = 19f;
         Color retCol = NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, (0.58f + 0.36f * lockFlash) * fadeOut);
-        DrawLine(new Vector2(-cLen, 0f), new Vector2(-cGap, 0f), retCol, 1.5f, true);
-        DrawLine(new Vector2(cGap, 0f), new Vector2(cLen, 0f), retCol, 1.5f, true);
-        DrawLine(new Vector2(0f, -cLen), new Vector2(0f, -cGap), retCol, 1.5f, true);
-        DrawLine(new Vector2(0f, cGap), new Vector2(0f, cLen), retCol, 1.5f, true);
+        _reticlePts[0] = new Vector2(-cLen, 0f);
+        _reticlePts[1] = new Vector2(-cGap, 0f);
+        _reticlePts[2] = new Vector2(cGap, 0f);
+        _reticlePts[3] = new Vector2(cLen, 0f);
+        _reticlePts[4] = new Vector2(0f, -cLen);
+        _reticlePts[5] = new Vector2(0f, -cGap);
+        _reticlePts[6] = new Vector2(0f, cGap);
+        _reticlePts[7] = new Vector2(0f, cLen);
+        DrawMultiline(_reticlePts, retCol, 1.5f, true);
         DrawArc(Vector2.Zero, 26f + 6f * (1f - snapEase), 0f, MathF.Tau, 24, retCol, 1.25f, true);
     }
 }
@@ -667,14 +793,22 @@ public partial class NRealismSlamVfx : Node2D
     private const float StandardDurationSec = 0.66f;
     private const float BreachDurationSec = 0.86f;
     private const int ArcSteps = 18;
+    private const int MaxDrops = 34;
 
     private readonly Vector2[] _outerArc = new Vector2[ArcSteps + 1];
     private readonly Vector2[] _innerArc = new Vector2[ArcSteps + 1];
-    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _dropPtsThin = new Vector2[MaxDrops * 2];
+    private readonly Color[] _dropColsThin = new Color[MaxDrops];
+    private readonly Vector2[] _dropPtsMed = new Vector2[MaxDrops * 2];
+    private readonly Color[] _dropColsMed = new Color[MaxDrops];
+    private readonly NRealismTheatreStage.PuffQuadBatch _softMistBatch = new(12);
+    private readonly NRealismTheatreStage.PuffQuadBatch _sprayPlumeBatch = new(12);
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
 
     private bool _isFinaleBreach;
     private int _variantSeed;
     private float _elapsed;
+    private float _redrawAccum;
     private float? _deterministicProgress;
 
     public static NRealismSlamVfx Create(Vector2 localPos, bool isFinaleBreach, int variantSeed = 0)
@@ -693,20 +827,33 @@ public partial class NRealismSlamVfx : Node2D
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float dur = _isFinaleBreach ? BreachDurationSec : StandardDurationSec;
         if (_elapsed >= dur)
         {
             this.QueueFreeSafely();
             return;
+        }
+
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
         }
 
         QueueRedraw();
@@ -722,24 +869,29 @@ public partial class NRealismSlamVfx : Node2D
 
         float scale = _isFinaleBreach ? 1.38f : 1.0f;
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.5f);
+        Rid canvasRid = GetCanvasItem();
 
-        // 1. Expanding wet-basalt ground impact splash rings beneath target feet
+        // 1. Expanding wet-basalt ground impact splash rings + 2. Water-arc shockwaves -> 1 CanvasTriBatch icall!
+        _triBatch.Clear();
         Vector2 footPos = new(0f, 92f);
-        DrawSetTransform(footPos, 0f, new Vector2(1.0f, 0.26f));
         float ringR = Godot.Mathf.Lerp(26f, 195f * scale, ease);
-        DrawArc(Vector2.Zero, ringR, 0f, MathF.Tau, 30,
-            NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.DeepAtlantic, 0.56f * fadeOut), 8.5f * fadeOut * scale + 1.5f, true);
-        DrawArc(Vector2.Zero, ringR * 0.88f, 0f, MathF.Tau, 28,
-            NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, 0.78f * fadeOut), 4.2f * fadeOut * scale + 1.0f, true);
+        _triBatch.AddFeatheredEllipticalArc(
+            canvasRid, footPos, ringR, 0.26f, 0f, MathF.Tau, 30,
+            NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.DeepAtlantic, 0.56f * fadeOut),
+            8.5f * fadeOut * scale + 1.5f);
+        _triBatch.AddFeatheredEllipticalArc(
+            canvasRid, footPos, ringR * 0.88f, 0.26f, 0f, MathF.Tau, 28,
+            NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, 0.78f * fadeOut),
+            4.2f * fadeOut * scale + 1.0f);
         if (_isFinaleBreach)
         {
             float outerRingR = Godot.Mathf.Lerp(42f, 255f, ease);
-            DrawArc(Vector2.Zero, outerRingR, 0f, MathF.Tau, 32,
-                NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.54f * fadeOut), 5.0f * fadeOut + 1.0f, true);
+            _triBatch.AddFeatheredEllipticalArc(
+                canvasRid, footPos, outerRingR, 0.26f, 0f, MathF.Tau, 32,
+                NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.54f * fadeOut),
+                5.0f * fadeOut + 1.0f);
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
-        // 2. Pressurized dark North Atlantic water-arc shockwave crashing diagonally onto target!
         float headT = Godot.Mathf.Clamp(p / 0.32f, 0f, 1f);
         float headEase = 1.0f - MathF.Pow(1.0f - headT, 3.0f);
         float tailT = Godot.Mathf.Clamp((p - 0.16f) / 0.72f, 0f, 1f);
@@ -754,21 +906,23 @@ public partial class NRealismSlamVfx : Node2D
         {
             Vector2 arcCenter = new(32f * scale, 48f);
             float baseR = 148f * scale;
-            DrawWaterRibbonArc(arcCenter, baseR, curStart, curEnd, 42f * scale * fadeOut, NRealismBeastTheatreProps.DeepAtlantic, 0.72f * fadeOut, p);
-            DrawWaterRibbonArc(arcCenter, baseR + 6f * scale, curStart, curEnd, 26f * scale * fadeOut, NRealismBeastTheatreProps.StormTeal, 0.82f * fadeOut, p + 0.4f);
-            DrawWaterRibbonArc(arcCenter, baseR + 14f * scale, curStart, curEnd, 11f * scale * fadeOut, NRealismBeastTheatreProps.SeaFoamWhite, 0.90f * fadeOut, p + 0.8f);
+            AddWaterRibbonArc(canvasRid, arcCenter, baseR, curStart, curEnd, 42f * scale * fadeOut, NRealismBeastTheatreProps.DeepAtlantic, 0.72f * fadeOut, p);
+            AddWaterRibbonArc(canvasRid, arcCenter, baseR + 6f * scale, curStart, curEnd, 26f * scale * fadeOut, NRealismBeastTheatreProps.StormTeal, 0.82f * fadeOut, p + 0.4f);
+            AddWaterRibbonArc(canvasRid, arcCenter, baseR + 14f * scale, curStart, curEnd, 11f * scale * fadeOut, NRealismBeastTheatreProps.SeaFoamWhite, 0.90f * fadeOut, p + 0.8f);
 
             if (_isFinaleBreach)
             {
-                // Secondary massive breaking breach crest curling overhead
-                DrawWaterRibbonArc(arcCenter + new Vector2(-18f, -22f), baseR * 1.20f, curStart, curEnd, 34f * fadeOut, NRealismBeastTheatreProps.DeepAtlantic, 0.56f * fadeOut, p + 0.2f);
-                DrawWaterRibbonArc(arcCenter + new Vector2(-18f, -22f), baseR * 1.24f, curStart, curEnd, 14f * fadeOut, NRealismBeastTheatreProps.SeaFoamWhite, 0.86f * fadeOut, p + 0.6f);
+                AddWaterRibbonArc(canvasRid, arcCenter + new Vector2(-18f, -22f), baseR * 1.20f, curStart, curEnd, 34f * fadeOut, NRealismBeastTheatreProps.DeepAtlantic, 0.56f * fadeOut, p + 0.2f);
+                AddWaterRibbonArc(canvasRid, arcCenter + new Vector2(-18f, -22f), baseR * 1.24f, curStart, curEnd, 14f * fadeOut, NRealismBeastTheatreProps.SeaFoamWhite, 0.86f * fadeOut, p + 0.6f);
             }
         }
+        _triBatch.Flush(canvasRid);
 
-        // 3. Billowing feathered cold saltwater mist clouds erupting from the impact base (cached radial/plume textures)
-        ImageTexture softMistTex = NRealismTheatreStage.GetSoftMistTexture();
-        ImageTexture sprayPlumeTex = NRealismTheatreStage.GetSprayPlumeTexture();
+        // 3. Billowing feathered cold saltwater mist clouds -> 2 PuffQuadBatch icalls (ZERO DrawSetTransform!)
+        Rid softMistRid = NRealismTheatreStage.GetSoftMistTextureRid();
+        Rid sprayPlumeRid = NRealismTheatreStage.GetSprayPlumeTextureRid();
+        _softMistBatch.Clear();
+        _sprayPlumeBatch.Clear();
         int mistCount = _isFinaleBreach ? 9 : 6;
         for (int i = 0; i < mistCount; i++)
         {
@@ -780,31 +934,35 @@ public partial class NRealismSlamVfx : Node2D
             float ry = (16f + h1 * 14f) * scale * (0.72f + 0.48f * ease) * 1.58f;
             float rot = (h1 - 0.5f) * 0.52f + 0.14f * ease;
             float mAlpha = (0.17f + 0.09f * h2) * fadeOut;
+            Vector2 center = new(spreadX, riseY);
 
-            DrawSetTransform(new Vector2(spreadX, riseY), rot, Vector2.One);
-            DrawTextureRect(softMistTex, new Rect2(-rx * 1.18f, -ry * 1.18f, rx * 2.36f, ry * 2.36f), false,
+            _softMistBatch.Add(canvasRid, softMistRid, center, rx * 1.18f, ry * 1.18f, rot,
                 NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, mAlpha * 0.46f));
-            DrawTextureRect(sprayPlumeTex, new Rect2(-rx, -ry, rx * 2.0f, ry * 2.0f), false,
+            _sprayPlumeBatch.Add(canvasRid, sprayPlumeRid, center, rx, ry, rot,
                 NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, mAlpha * 1.12f));
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        _softMistBatch.Flush(canvasRid, softMistRid);
+        _sprayPlumeBatch.Flush(canvasRid, sprayPlumeRid);
 
-        // 4. Ballistic ocean-spray droplets & pressurized cold seawater streaks under realistic gravity
+        // 4. Ballistic ocean-spray droplets & pressurized cold seawater streaks -> 2 DrawMultilineColors + 1 CanvasTriBatch!
         int dropCount = _isFinaleBreach ? 34 : 22;
+        int thinCount = 0;
+        int medCount = 0;
+        _triBatch.Clear();
+        const float gravity = 430f;
+        float tSim = p * dur;
         for (int i = 0; i < dropCount; i++)
         {
             float h1 = NRealismTheatreStage.HashUnit(i * 19 + _variantSeed * 23 + 3);
             float h2 = NRealismTheatreStage.HashUnit(i * 37 + _variantSeed * 17 + 9);
             float h3 = NRealismTheatreStage.HashUnit(i * 59 + _variantSeed * 11 + 15);
 
-            // Fountain-like upward/outward splash fan [-PI*0.92 .. -PI*0.08]
             float ang = Godot.Mathf.Lerp(-MathF.PI * 0.94f, -MathF.PI * 0.06f, h1);
             float speed = (118f + h2 * 185f) * scale;
-            float vx = MathF.Cos(ang) * speed;
-            float vy = MathF.Sin(ang) * speed;
-            const float gravity = 430f;
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            float vx = cosA * speed;
+            float vy = sinA * speed;
 
-            float tSim = p * dur;
             Vector2 pos = new(vx * tSim, 54f + vy * tSim + 0.5f * gravity * tSim * tSim);
             Vector2 vel = new(vx, vy + gravity * tSim);
             Vector2 vDir = vel.LengthSquared() > 1f ? vel.Normalized() : Vector2.Up;
@@ -814,13 +972,32 @@ public partial class NRealismSlamVfx : Node2D
             Color dCol = (i % 3 == 0)
                 ? NRealismBeastTheatreProps.SeaFoamWhite
                 : ((i % 3 == 1) ? NRealismBeastTheatreProps.SeaMistSilver : NRealismBeastTheatreProps.StormTeal);
+            Color sCol = NRealismBeastTheatreProps.WithAlpha(dCol, dropAlpha * 0.82f);
 
-            DrawLine(pos - vDir * streakLen, pos, NRealismBeastTheatreProps.WithAlpha(dCol, dropAlpha * 0.82f), (1.8f + h3 * 1.8f) * fadeOut + 0.5f, true);
-            DrawCircle(pos, (2.2f + h3 * 2.8f) * scale * fadeOut, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, dropAlpha));
+            if (h3 < 0.5f)
+            {
+                _dropPtsThin[thinCount * 2] = pos - vDir * streakLen;
+                _dropPtsThin[thinCount * 2 + 1] = pos;
+                _dropColsThin[thinCount++] = sCol;
+            }
+            else
+            {
+                _dropPtsMed[medCount * 2] = pos - vDir * streakLen;
+                _dropPtsMed[medCount * 2 + 1] = pos;
+                _dropColsMed[medCount++] = sCol;
+            }
+
+            _triBatch.AddDisc(canvasRid, pos, (2.2f + h3 * 2.8f) * scale * fadeOut,
+                NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, dropAlpha), 10);
         }
+        if (thinCount > 0)
+            DrawMultilineColors(_dropPtsThin.AsSpan(0, thinCount * 2), _dropColsThin.AsSpan(0, thinCount), 2.25f * fadeOut + 0.5f, true);
+        if (medCount > 0)
+            DrawMultilineColors(_dropPtsMed.AsSpan(0, medCount * 2), _dropColsMed.AsSpan(0, medCount), 3.15f * fadeOut + 0.5f, true);
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawWaterRibbonArc(Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha, float phase)
+    private void AddWaterRibbonArc(Rid canvasRid, Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha, float phase)
     {
         if (maxWidth < 0.8f || alpha <= 0.005f)
             return;
@@ -832,21 +1009,14 @@ public partial class NRealismSlamVfx : Node2D
             float taper = MathF.Sin(u * MathF.PI);
             float halfW = maxWidth * 0.5f * (0.16f + 0.84f * MathF.Pow(taper, 0.70f));
             float chop = MathF.Sin(u * 14f - phase * 10f) * 4.5f;
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dir = new(cosA, sinA);
             float rMid = MathF.Max(halfW + 4f, radius + chop);
             _outerArc[i] = center + dir * (rMid + halfW);
             _innerArc[i] = center + dir * (rMid - halfW);
         }
 
-        Color fill = NRealismBeastTheatreProps.WithAlpha(color, alpha);
-        for (int i = 0; i < ArcSteps; i++)
-        {
-            _quadBuf[0] = _outerArc[i];
-            _quadBuf[1] = _outerArc[i + 1];
-            _quadBuf[2] = _innerArc[i + 1];
-            _quadBuf[3] = _innerArc[i];
-            DrawColoredPolygon(_quadBuf, fill);
-        }
+        _triBatch.AddQuadStrip(canvasRid, _outerArc, _innerArc, ArcSteps, NRealismBeastTheatreProps.WithAlpha(color, alpha));
     }
 }
 
@@ -859,14 +1029,20 @@ public partial class NRealismTideVfx : Node2D
 {
     private const float DurationSec = 0.60f;
     private const int SheetSteps = 18;
+    private const int SprayCount = 16;
 
     private readonly Vector2[] _topPts = new Vector2[SheetSteps + 1];
     private readonly Vector2[] _botPts = new Vector2[SheetSteps + 1];
-    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _dropPtsThin = new Vector2[SprayCount * 2];
+    private readonly Color[] _dropColsThin = new Color[SprayCount];
+    private readonly Vector2[] _dropPtsMed = new Vector2[SprayCount * 2];
+    private readonly Color[] _dropColsMed = new Color[SprayCount];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(512, 1536);
 
     private int _beat;
     private int _variantSeed;
     private float _elapsed;
+    private float _redrawAccum;
     private float? _deterministicProgress;
 
     public static NRealismTideVfx Create(Vector2 localPos, int beat, int variantSeed = 0)
@@ -885,19 +1061,32 @@ public partial class NRealismTideVfx : Node2D
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
+        }
+
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
         }
 
         QueueRedraw();
@@ -910,6 +1099,7 @@ public partial class NRealismTideVfx : Node2D
         if (fadeOut <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
         // Beat 0: right-to-left storm surge (-1); Beat 1: back-lash left-to-right (+1)
         float sweepDir = _beat == 0 ? -1.0f : 1.0f;
         float slantY = _beat == 0 ? -0.18f : 0.16f;
@@ -924,35 +1114,58 @@ public partial class NRealismTideVfx : Node2D
         float curTailX = Godot.Mathf.Lerp(xStart, xEnd, tailEase);
         float curHeadX = Godot.Mathf.Lerp(xStart, xEnd, headEase);
 
+        _triBatch.Clear();
         if (MathF.Abs(curHeadX - curTailX) > 6f)
         {
-            DrawWaveSheet(curTailX, curHeadX, slantY, 34f * fadeOut, 6f, NRealismBeastTheatreProps.DeepAtlantic, 0.72f * fadeOut, p);
-            DrawWaveSheet(curTailX, curHeadX, slantY, 21f * fadeOut, 0f, NRealismBeastTheatreProps.StormTeal, 0.84f * fadeOut, p + 0.35f);
-            DrawWaveSheet(curTailX, curHeadX, slantY, 8.5f * fadeOut, -8f, NRealismBeastTheatreProps.SeaFoamWhite, 0.92f * fadeOut, p + 0.70f);
+            AddWaveSheet(canvasRid, curTailX, curHeadX, slantY, 34f * fadeOut, 6f, NRealismBeastTheatreProps.DeepAtlantic, 0.72f * fadeOut, p);
+            AddWaveSheet(canvasRid, curTailX, curHeadX, slantY, 21f * fadeOut, 0f, NRealismBeastTheatreProps.StormTeal, 0.84f * fadeOut, p + 0.35f);
+            AddWaveSheet(canvasRid, curTailX, curHeadX, slantY, 8.5f * fadeOut, -8f, NRealismBeastTheatreProps.SeaFoamWhite, 0.92f * fadeOut, p + 0.70f);
         }
+        _triBatch.Flush(canvasRid);
 
-        // Fast horizontal-whipped saltwater spray streaks & cold splash droplets across the target
-        const int sprayCount = 16;
-        for (int i = 0; i < sprayCount; i++)
+        // Fast horizontal-whipped saltwater spray streaks & cold splash droplets -> 2 DrawMultilineColors + 1 CanvasTriBatch!
+        Vector2 dir = new Vector2(sweepDir, slantY + 0.14f * p).Normalized();
+        float travelEase = 1.0f - (1.0f - p) * (1.0f - p);
+        int thinCount = 0;
+        int medCount = 0;
+        _triBatch.Clear();
+        for (int i = 0; i < SprayCount; i++)
         {
             float h1 = NRealismTheatreStage.HashUnit(i * 23 + _beat * 41 + _variantSeed * 7 + 5);
             float h2 = NRealismTheatreStage.HashUnit(i * 43 + _beat * 19 + _variantSeed * 11 + 13);
             float h3 = NRealismTheatreStage.HashUnit(i * 61 + _beat * 31 + 3);
 
-            float travel = Godot.Mathf.Lerp(-140f, 185f + h2 * 70f, 1.0f - (1.0f - p) * (1.0f - p)) * sweepDir;
+            float travel = Godot.Mathf.Lerp(-140f, 185f + h2 * 70f, travelEase) * sweepDir;
             float yOff = Godot.Mathf.Lerp(-82f, 78f, h1) + travel * slantY + p * p * 36f;
             Vector2 pos = new(travel, yOff);
-            Vector2 dir = new Vector2(sweepDir, slantY + 0.14f * p).Normalized();
 
             float len = (18f + h3 * 26f) * fadeOut;
             float alpha = (0.58f + 0.34f * h3) * fadeOut;
             Color c = (i % 2 == 0) ? NRealismBeastTheatreProps.SeaFoamWhite : NRealismBeastTheatreProps.SeaMistSilver;
-            DrawLine(pos - dir * len, pos, NRealismBeastTheatreProps.WithAlpha(c, alpha * 0.82f), 1.6f + h3 * 1.4f, true);
-            DrawCircle(pos, (1.8f + h3 * 2.0f) * fadeOut, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, alpha));
+            Color sCol = NRealismBeastTheatreProps.WithAlpha(c, alpha * 0.82f);
+            if (h3 < 0.5f)
+            {
+                _dropPtsThin[thinCount * 2] = pos - dir * len;
+                _dropPtsThin[thinCount * 2 + 1] = pos;
+                _dropColsThin[thinCount++] = sCol;
+            }
+            else
+            {
+                _dropPtsMed[medCount * 2] = pos - dir * len;
+                _dropPtsMed[medCount * 2 + 1] = pos;
+                _dropColsMed[medCount++] = sCol;
+            }
+            _triBatch.AddDisc(canvasRid, pos, (1.8f + h3 * 2.0f) * fadeOut,
+                NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, alpha), 10);
         }
+        if (thinCount > 0)
+            DrawMultilineColors(_dropPtsThin.AsSpan(0, thinCount * 2), _dropColsThin.AsSpan(0, thinCount), 1.95f, true);
+        if (medCount > 0)
+            DrawMultilineColors(_dropPtsMed.AsSpan(0, medCount * 2), _dropColsMed.AsSpan(0, medCount), 2.65f, true);
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawWaveSheet(float x0, float x1, float slantY, float maxHeight, float yBias, Color color, float alpha, float phase)
+    private void AddWaveSheet(Rid canvasRid, float x0, float x1, float slantY, float maxHeight, float yBias, Color color, float alpha, float phase)
     {
         if (maxHeight < 0.8f || alpha <= 0.005f)
             return;
@@ -969,15 +1182,7 @@ public partial class NRealismTideVfx : Node2D
             _botPts[i] = new Vector2(x, cy + halfH);
         }
 
-        Color fill = NRealismBeastTheatreProps.WithAlpha(color, alpha);
-        for (int i = 0; i < SheetSteps; i++)
-        {
-            _quadBuf[0] = _topPts[i];
-            _quadBuf[1] = _topPts[i + 1];
-            _quadBuf[2] = _botPts[i + 1];
-            _quadBuf[3] = _botPts[i];
-            DrawColoredPolygon(_quadBuf, fill);
-        }
+        _triBatch.AddQuadStrip(canvasRid, _topPts, _botPts, SheetSteps, NRealismBeastTheatreProps.WithAlpha(color, alpha));
     }
 }
 
@@ -989,8 +1194,18 @@ public partial class NRealismTideVfx : Node2D
 public partial class NRealismHurtVfx : Node2D
 {
     private const float DurationSec = 0.48f;
+    private const int DropCount = 20;
+
+    private readonly Vector2[] _dropPtsThin = new Vector2[DropCount * 2];
+    private readonly Color[] _dropColsThin = new Color[DropCount];
+    private readonly Vector2[] _dropPtsMed = new Vector2[DropCount * 2];
+    private readonly Color[] _dropColsMed = new Color[DropCount];
+    private readonly NRealismTheatreStage.PuffQuadBatch _softMistBatch = new(8);
+    private readonly NRealismTheatreStage.PuffQuadBatch _sprayPlumeBatch = new(8);
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(320, 960);
 
     private float _elapsed;
+    private float _redrawAccum;
     private float? _deterministicProgress;
 
     public static NRealismHurtVfx Create(Vector2 localPos)
@@ -1007,19 +1222,32 @@ public partial class NRealismHurtVfx : Node2D
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Godot.Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
+        }
+
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
         }
 
         QueueRedraw();
@@ -1033,6 +1261,7 @@ public partial class NRealismHurtVfx : Node2D
             return;
 
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.4f);
+        Rid canvasRid = GetCanvasItem();
 
         // 1. Subtle pressurized cold saltwater impact mist ring
         DrawArc(
@@ -1045,41 +1274,47 @@ public partial class NRealismHurtVfx : Node2D
             4.2f * fade + 0.8f,
             true);
 
-        // 2. 6 feathered cold saltwater mist puffs scattering outward (cached radial/plume textures)
-        ImageTexture softMistTex = NRealismTheatreStage.GetSoftMistTexture();
-        ImageTexture sprayPlumeTex = NRealismTheatreStage.GetSprayPlumeTexture();
+        // 2. 6 feathered cold saltwater mist puffs scattering outward -> 2 PuffQuadBatch icalls!
+        Rid softMistRid = NRealismTheatreStage.GetSoftMistTextureRid();
+        Rid sprayPlumeRid = NRealismTheatreStage.GetSprayPlumeTextureRid();
+        _softMistBatch.Clear();
+        _sprayPlumeBatch.Clear();
         const int mistCount = 6;
+        float rx = 24f * (0.74f + 0.54f * ease) * 1.42f;
+        float ry = 13f * (0.74f + 0.46f * ease) * 1.65f;
+        Color softCol = NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.09f * fade);
+        Color plumeCol = NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.20f * fade);
         for (int i = 0; i < mistCount; i++)
         {
             float ang = i * (MathF.Tau / mistCount) + 0.25f;
             float dist = (38f + (i % 3) * 26f) * ease;
-            Vector2 c = new(MathF.Cos(ang) * dist, MathF.Sin(ang) * dist + p * p * 22f);
-            float rx = 24f * (0.74f + 0.54f * ease) * 1.42f;
-            float ry = 13f * (0.74f + 0.46f * ease) * 1.65f;
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 c = new(cosA * dist, sinA * dist + p * p * 22f);
             float rot = ang + 0.18f * ease;
 
-            DrawSetTransform(c, rot, Vector2.One);
-            DrawTextureRect(softMistTex, new Rect2(-rx * 1.15f, -ry * 1.15f, rx * 2.30f, ry * 2.30f), false,
-                NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.09f * fade));
-            DrawTextureRect(sprayPlumeTex, new Rect2(-rx, -ry, rx * 2.0f, ry * 2.0f), false,
-                NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.20f * fade));
+            _softMistBatch.Add(canvasRid, softMistRid, c, rx * 1.15f, ry * 1.15f, rot, softCol);
+            _sprayPlumeBatch.Add(canvasRid, sprayPlumeRid, c, rx, ry, rot, plumeCol);
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        _softMistBatch.Flush(canvasRid, softMistRid);
+        _sprayPlumeBatch.Flush(canvasRid, sprayPlumeRid);
 
-        // 3. 20 realistic ballistic saltwater droplets & fine spray streaks under gravity
-        const int dropCount = 20;
+        // 3. 20 realistic ballistic saltwater droplets & fine spray streaks -> 2 DrawMultilineColors + 1 CanvasTriBatch!
         float tSim = p * DurationSec;
         const float gravity = 390f;
-        for (int i = 0; i < dropCount; i++)
+        int thinCount = 0;
+        int medCount = 0;
+        _triBatch.Clear();
+        for (int i = 0; i < DropCount; i++)
         {
             float h1 = NRealismTheatreStage.HashUnit(i * 19 + 7);
             float h2 = NRealismTheatreStage.HashUnit(i * 37 + 13);
             float h3 = NRealismTheatreStage.HashUnit(i * 53 + 29);
 
-            float ang = i * (MathF.Tau / dropCount) + (h1 - 0.5f) * 0.34f;
+            float ang = i * (MathF.Tau / DropCount) + (h1 - 0.5f) * 0.34f;
             float speed = 130f + h2 * 165f;
-            float vx = MathF.Cos(ang) * speed;
-            float vy = MathF.Sin(ang) * speed - 40f;
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            float vx = cosA * speed;
+            float vy = sinA * speed - 40f;
 
             Vector2 pos = new(vx * tSim, vy * tSim + 0.5f * gravity * tSim * tSim);
             Vector2 vel = new(vx, vy + gravity * tSim);
@@ -1090,9 +1325,27 @@ public partial class NRealismHurtVfx : Node2D
             Color col = (i % 3 == 0)
                 ? NRealismBeastTheatreProps.SeaFoamWhite
                 : ((i % 3 == 1) ? NRealismBeastTheatreProps.SeaMistSilver : NRealismBeastTheatreProps.StormTeal);
+            Color sCol = NRealismBeastTheatreProps.WithAlpha(col, alpha * 0.80f);
+            if (h3 < 0.5f)
+            {
+                _dropPtsThin[thinCount * 2] = pos - vDir * streakLen;
+                _dropPtsThin[thinCount * 2 + 1] = pos;
+                _dropColsThin[thinCount++] = sCol;
+            }
+            else
+            {
+                _dropPtsMed[medCount * 2] = pos - vDir * streakLen;
+                _dropPtsMed[medCount * 2 + 1] = pos;
+                _dropColsMed[medCount++] = sCol;
+            }
 
-            DrawLine(pos - vDir * streakLen, pos, NRealismBeastTheatreProps.WithAlpha(col, alpha * 0.80f), 1.5f + h3 * 1.4f, true);
-            DrawCircle(pos, (2.0f + h3 * 2.2f) * fade, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, alpha));
+            _triBatch.AddDisc(canvasRid, pos, (2.0f + h3 * 2.2f) * fade,
+                NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, alpha), 10);
         }
+        if (thinCount > 0)
+            DrawMultilineColors(_dropPtsThin.AsSpan(0, thinCount * 2), _dropColsThin.AsSpan(0, thinCount), 1.85f, true);
+        if (medCount > 0)
+            DrawMultilineColors(_dropPtsMed.AsSpan(0, medCount * 2), _dropColsMed.AsSpan(0, medCount), 2.55f, true);
+        _triBatch.Flush(canvasRid);
     }
 }

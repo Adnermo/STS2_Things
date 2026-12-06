@@ -129,6 +129,32 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
     private Texture2D? _boundWindowMask;
     private Texture2D? _boundStainedGlassLight;
     private int _boundLightMode = -1;
+    private bool _hasCorridorLightCache;
+    private float _lastMoodDay;
+    private float _lastMoodDusk;
+    private float _lastMoodNight;
+    private float _lastDawnCoolBias;
+    private float _lastEclipseProgress;
+    private float _lastVanGoghProgress;
+    private float _lastVanGoghSurge;
+    private float _lastStainedGlassStrength;
+    private float _lastRefractPulse;
+    private Vector2 _lastRayVector;
+    private float _lastDynamicRayActive;
+    private float _lastCycleBeamScale;
+    private float _lastSconceY;
+    private Vector4 _lastSconceXsA;
+    private Vector4 _lastSconceXsB;
+    private float _lastTimeSec;
+    private bool _hasShadowLightCache;
+    private float _lastShadowMoodDay;
+    private float _lastShadowMoodDusk;
+    private float _lastShadowMoodNight;
+    private float _lastShadowVanGoghProgress;
+    private float _lastShadowExposure;
+    private float _lastShadowDirX;
+    private float _lastShadowCycleScale;
+    private float _lastShadowActorAlpha;
     private Vector2 _baseSpriteScale = Vector2.One;
     private Vector2 _renderedSize = new(140f, 180f);
     private Color _ambientTint = Colors.White;
@@ -218,6 +244,14 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
         }
     }
 
+    private static bool PropParamChanged(float a, float b) => MathF.Abs(a - b) > 1e-5f;
+    private static bool PropParamChanged(Vector2 a, Vector2 b) => a.DistanceSquaredTo(b) > 1e-10f;
+    private static bool PropParamChanged(Vector4 a, Vector4 b) =>
+        MathF.Abs(a.X - b.X) > 1e-5f ||
+        MathF.Abs(a.Y - b.Y) > 1e-5f ||
+        MathF.Abs(a.Z - b.Z) > 1e-5f ||
+        MathF.Abs(a.W - b.W) > 1e-5f;
+
     public void ApplyCorridorLighting(in JourneyCorridorLightingState state)
     {
         if (_isBrokenVisual)
@@ -228,6 +262,7 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             if (_boundLightMode != 0)
             {
                 _boundLightMode = 0;
+                _hasCorridorLightCache = false;
                 _propLightMat.SetShaderParameter(ParamLightMode, 0);
             }
 
@@ -245,36 +280,41 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
                 _propLightMat.SetShaderParameter(ParamStainedGlassLight, state.StainedGlassLight);
             }
 
-            _propLightMat.SetShaderParameter(ParamMoodDay, state.MoodDay);
-            _propLightMat.SetShaderParameter(ParamMoodDusk, state.MoodDusk);
-            _propLightMat.SetShaderParameter(ParamMoodNight, state.MoodNight);
-            _propLightMat.SetShaderParameter(ParamDawnCoolBias, state.DawnCoolBias);
-            _propLightMat.SetShaderParameter(ParamEclipseProgress, state.EclipseProgress);
-            _propLightMat.SetShaderParameter(ParamVanGoghProgress, state.VanGoghProgress);
-            _propLightMat.SetShaderParameter(ParamVanGoghSurge, state.VanGoghSurge);
-            _propLightMat.SetShaderParameter(ParamStainedGlassStrength, state.StainedGlassStrength);
-            _propLightMat.SetShaderParameter(ParamRefractPulse, state.RefractPulse);
-            _propLightMat.SetShaderParameter(ParamRayVector, state.RayVector);
-            _propLightMat.SetShaderParameter(ParamDynamicRayActive, state.DynamicRayActive);
-            _propLightMat.SetShaderParameter(ParamCycleBeamScale, state.CycleBeamScale);
-            _propLightMat.SetShaderParameter(ParamSconceY, state.SconceY);
-            _propLightMat.SetShaderParameter(ParamSconceXsA, state.SconceXsA);
-            _propLightMat.SetShaderParameter(ParamSconceXsB, state.SconceXsB);
-            _propLightMat.SetShaderParameter(ParamTimeSec, state.TimeSec);
+            bool init = !_hasCorridorLightCache;
+            if (init || PropParamChanged(_lastMoodDay, state.MoodDay)) { _lastMoodDay = state.MoodDay; _propLightMat.SetShaderParameter(ParamMoodDay, state.MoodDay); }
+            if (init || PropParamChanged(_lastMoodDusk, state.MoodDusk)) { _lastMoodDusk = state.MoodDusk; _propLightMat.SetShaderParameter(ParamMoodDusk, state.MoodDusk); }
+            if (init || PropParamChanged(_lastMoodNight, state.MoodNight)) { _lastMoodNight = state.MoodNight; _propLightMat.SetShaderParameter(ParamMoodNight, state.MoodNight); }
+            if (init || PropParamChanged(_lastDawnCoolBias, state.DawnCoolBias)) { _lastDawnCoolBias = state.DawnCoolBias; _propLightMat.SetShaderParameter(ParamDawnCoolBias, state.DawnCoolBias); }
+            if (init || PropParamChanged(_lastEclipseProgress, state.EclipseProgress)) { _lastEclipseProgress = state.EclipseProgress; _propLightMat.SetShaderParameter(ParamEclipseProgress, state.EclipseProgress); }
+            if (init || PropParamChanged(_lastVanGoghProgress, state.VanGoghProgress)) { _lastVanGoghProgress = state.VanGoghProgress; _propLightMat.SetShaderParameter(ParamVanGoghProgress, state.VanGoghProgress); }
+            if (init || PropParamChanged(_lastVanGoghSurge, state.VanGoghSurge)) { _lastVanGoghSurge = state.VanGoghSurge; _propLightMat.SetShaderParameter(ParamVanGoghSurge, state.VanGoghSurge); }
+            if (init || PropParamChanged(_lastStainedGlassStrength, state.StainedGlassStrength)) { _lastStainedGlassStrength = state.StainedGlassStrength; _propLightMat.SetShaderParameter(ParamStainedGlassStrength, state.StainedGlassStrength); }
+            if (init || PropParamChanged(_lastRefractPulse, state.RefractPulse)) { _lastRefractPulse = state.RefractPulse; _propLightMat.SetShaderParameter(ParamRefractPulse, state.RefractPulse); }
+            if (init || PropParamChanged(_lastRayVector, state.RayVector)) { _lastRayVector = state.RayVector; _propLightMat.SetShaderParameter(ParamRayVector, state.RayVector); }
+            if (init || PropParamChanged(_lastDynamicRayActive, state.DynamicRayActive)) { _lastDynamicRayActive = state.DynamicRayActive; _propLightMat.SetShaderParameter(ParamDynamicRayActive, state.DynamicRayActive); }
+            if (init || PropParamChanged(_lastCycleBeamScale, state.CycleBeamScale)) { _lastCycleBeamScale = state.CycleBeamScale; _propLightMat.SetShaderParameter(ParamCycleBeamScale, state.CycleBeamScale); }
+            if (init || PropParamChanged(_lastSconceY, state.SconceY)) { _lastSconceY = state.SconceY; _propLightMat.SetShaderParameter(ParamSconceY, state.SconceY); }
+            if (init || PropParamChanged(_lastSconceXsA, state.SconceXsA)) { _lastSconceXsA = state.SconceXsA; _propLightMat.SetShaderParameter(ParamSconceXsA, state.SconceXsA); }
+            if (init || PropParamChanged(_lastSconceXsB, state.SconceXsB)) { _lastSconceXsB = state.SconceXsB; _propLightMat.SetShaderParameter(ParamSconceXsB, state.SconceXsB); }
+            if (init || PropParamChanged(_lastTimeSec, state.TimeSec)) { _lastTimeSec = state.TimeSec; _propLightMat.SetShaderParameter(ParamTimeSec, state.TimeSec); }
+            _hasCorridorLightCache = true;
         }
 
         if (_shadowMat != null && GodotObject.IsInstanceValid(_shadowMat))
         {
             float exposure = Mathf.Clamp(0.32f + 0.52f * state.CycleBeamScale, 0.24f, 0.92f);
             float cycleScale = Mathf.Clamp(0.40f + 0.65f * state.CycleBeamScale, 0.34f, 1.05f);
-            _shadowMat.SetShaderParameter(ParamMoodDay, state.MoodDay);
-            _shadowMat.SetShaderParameter(ParamMoodDusk, state.MoodDusk);
-            _shadowMat.SetShaderParameter(ParamMoodNight, state.MoodNight);
-            _shadowMat.SetShaderParameter(ParamVanGoghProgress, state.VanGoghProgress);
-            _shadowMat.SetShaderParameter(ParamBeamExposure, exposure);
-            _shadowMat.SetShaderParameter(ParamShadowDirX, Mathf.Clamp(state.ShadowDirX, -1.15f, 1.15f));
-            _shadowMat.SetShaderParameter(ParamShadowCycleScale, cycleScale);
-            _shadowMat.SetShaderParameter(ParamActorAlpha, _shadowAlpha);
+            float clampedShadowDirX = Mathf.Clamp(state.ShadowDirX, -1.15f, 1.15f);
+            bool initShadow = !_hasShadowLightCache;
+            if (initShadow || PropParamChanged(_lastShadowMoodDay, state.MoodDay)) { _lastShadowMoodDay = state.MoodDay; _shadowMat.SetShaderParameter(ParamMoodDay, state.MoodDay); }
+            if (initShadow || PropParamChanged(_lastShadowMoodDusk, state.MoodDusk)) { _lastShadowMoodDusk = state.MoodDusk; _shadowMat.SetShaderParameter(ParamMoodDusk, state.MoodDusk); }
+            if (initShadow || PropParamChanged(_lastShadowMoodNight, state.MoodNight)) { _lastShadowMoodNight = state.MoodNight; _shadowMat.SetShaderParameter(ParamMoodNight, state.MoodNight); }
+            if (initShadow || PropParamChanged(_lastShadowVanGoghProgress, state.VanGoghProgress)) { _lastShadowVanGoghProgress = state.VanGoghProgress; _shadowMat.SetShaderParameter(ParamVanGoghProgress, state.VanGoghProgress); }
+            if (initShadow || PropParamChanged(_lastShadowExposure, exposure)) { _lastShadowExposure = exposure; _shadowMat.SetShaderParameter(ParamBeamExposure, exposure); }
+            if (initShadow || PropParamChanged(_lastShadowDirX, clampedShadowDirX)) { _lastShadowDirX = clampedShadowDirX; _shadowMat.SetShaderParameter(ParamShadowDirX, clampedShadowDirX); }
+            if (initShadow || PropParamChanged(_lastShadowCycleScale, cycleScale)) { _lastShadowCycleScale = cycleScale; _shadowMat.SetShaderParameter(ParamShadowCycleScale, cycleScale); }
+            if (initShadow || PropParamChanged(_lastShadowActorAlpha, _shadowAlpha)) { _lastShadowActorAlpha = _shadowAlpha; _shadowMat.SetShaderParameter(ParamActorAlpha, _shadowAlpha); }
+            _hasShadowLightCache = true;
         }
     }
 
@@ -288,6 +328,7 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             if (_boundLightMode != 1)
             {
                 _boundLightMode = 1;
+                _hasCorridorLightCache = false;
                 _propLightMat.SetShaderParameter(ParamLightMode, 1);
             }
 
@@ -330,6 +371,7 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
                 poleSweep = 1.0f - MathF.Exp(-(dist * dist) / 0.0020f) * 0.28f;
             }
 
+            _hasShadowLightCache = false;
             _shadowMat.SetShaderParameter(ParamMoodDay, 1.0f);
             _shadowMat.SetShaderParameter(ParamMoodDusk, 0.0f);
             _shadowMat.SetShaderParameter(ParamMoodNight, 0.0f);
@@ -352,6 +394,7 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             if (modeChanged)
             {
                 _boundLightMode = 2;
+                _hasCorridorLightCache = false;
                 _propLightMat.SetShaderParameter(ParamLightMode, 2);
                 _propLightMat.SetShaderParameter(ParamMotionDirection, state.MotionDirection);
                 _propLightMat.SetShaderParameter(ParamPoleSpacing, state.PoleSpacing);
@@ -398,6 +441,7 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
             float wk = Mathf.Clamp(MathF.Max(MathF.Max(state.DawnProgress * (1.0f - state.SunDaylightMix * 0.65f), state.BloodMoonMix * 0.85f) * (1.0f - ecl), ecl * 0.28f), 0.0f, 1.0f);
             float wn = Mathf.Clamp(MathF.Max(1.0f - wd * 0.90f - wk * 0.65f, ecl * 0.92f), 0.08f, 1.0f);
 
+            _hasShadowLightCache = false;
             _shadowMat.SetShaderParameter(ParamMoodDay, wd);
             _shadowMat.SetShaderParameter(ParamMoodDusk, wk);
             _shadowMat.SetShaderParameter(ParamMoodNight, wn);
@@ -630,7 +674,8 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
                 float shadowW = MathF.Max(148f, renderedW * (_spec?.ShadowWidthRatio ?? 0.9f) * 2.35f);
                 float shadowH = Math.Clamp(renderedW * 0.62f, 76f, 152f);
                 _shadowMat = new ShaderMaterial { Shader = _sharedActorShadowShader };
-                _shadowMat.SetShaderParameter(ParamMoodDay, 1.0f);
+                _hasShadowLightCache = false;
+            _shadowMat.SetShaderParameter(ParamMoodDay, 1.0f);
                 _shadowMat.SetShaderParameter(ParamMoodDusk, 0.0f);
                 _shadowMat.SetShaderParameter(ParamMoodNight, 0.0f);
                 _shadowMat.SetShaderParameter(ParamVanGoghProgress, 0.0f);
@@ -723,6 +768,8 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
         if (ThingsPerfProfile.SyncMaterialShaderVariant(_propLightMat, PropLightingShaderPath, PropLightingLowPerfShaderPath))
         {
             _boundLightMode = -1;
+            _hasCorridorLightCache = false;
+            _hasShadowLightCache = false;
             _boundWindowMask = null;
             _boundStainedGlassLight = null;
         }
@@ -987,6 +1034,7 @@ public partial class NJourneyPropNode : Control, IJourneyPropVisualTarget
         else if (_shadowMat != null && GodotObject.IsInstanceValid(_shadowMat))
         {
             _shadowAlpha = 0f;
+            _hasShadowLightCache = false;
             Tween shadowTween = CreateTween();
             shadowTween.TweenProperty(_shadowMat, "shader_parameter/actor_alpha", 0.0f, 0.28)
                 .SetEase(Tween.EaseType.Out);

@@ -77,12 +77,8 @@ public sealed class ThingsTableMannersPower : ThingsPowerModel
         new IntVar("CalmRequired", 1),
     ];
 
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        HoverTipFactory.Static(StaticHoverTip.Block),
-        HoverTipFactory.FromPower<WeakPower>(),
-        HoverTipFactory.FromPower<StrengthPower>(),
-    ];
+    // Move outcomes (Block/Weak/Strength) are shown directly on The Bill / Flip Table! intents.
+    protected override IEnumerable<IHoverTip> ExtraHoverTips => [];
 
     protected override string SmartDescriptionLocKey
     {

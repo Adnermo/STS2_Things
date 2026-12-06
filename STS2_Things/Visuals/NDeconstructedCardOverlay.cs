@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Models;
@@ -31,6 +32,8 @@ public partial class NDeconstructedCardOverlay : Control
     private const float CubismFps = 8.0f;
     private const float SnapInDurationSec = 0.28f;
 
+    private static readonly Dictionary<string, Texture2D?> TexCache = new(StringComparer.Ordinal);
+
     private Control? _effectRoot;
     private Control? _descVoidRoot;
     private Label? _descVoidBadge;
@@ -55,6 +58,9 @@ public partial class NDeconstructedCardOverlay : Control
     private float _phaseOffset;
     private float _elapsed;
     private float _snapTimer;
+    private float _lastQt = float.NaN;
+    private bool _lastSnapComplete;
+    private bool _visibilityHooked;
     private float? _deterministicTime;
     private float? _deterministicSnapTime;
     private bool _hasCostBadge = true;
@@ -104,12 +110,19 @@ public partial class NDeconstructedCardOverlay : Control
         if (_moteBottomRight != null) _moteBottomRightBase = _moteBottomRight.Position;
 
         _snapTimer = 0f;
-        ApplyCubismPose(0f, snapElapsed: 0f);
+        ApplyCubismPose(0f, snapElapsed: 0f, force: true);
+        SyncProcessState();
     }
 
     public override void _EnterTree()
     {
         base._EnterTree();
+        if (!_visibilityHooked)
+        {
+            VisibilityChanged += SyncProcessState;
+            _visibilityHooked = true;
+        }
+        SyncProcessState();
         if (!Visible)
             return;
 
@@ -129,6 +142,13 @@ public partial class NDeconstructedCardOverlay : Control
 
     public override void _ExitTree()
     {
+        if (_visibilityHooked)
+        {
+            VisibilityChanged -= SyncProcessState;
+            _visibilityHooked = false;
+        }
+        SetProcess(false);
+
         NDeconstructedCardOverlay overlay = this;
         NCard? cardNode = _boundCard;
         CanvasItem? boundDescLabel = _boundDescLabel;
@@ -208,10 +228,20 @@ public partial class NDeconstructedCardOverlay : Control
         _boundAncientPortrait = null;
     }
 
+    private void SyncProcessState()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SetProcess(Visible && !_deterministicTime.HasValue && IsVisibleInTree());
+    }
+
     public override void _Process(double delta)
     {
-        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+        if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
+        {
+            SetProcess(false);
             return;
+        }
 
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
@@ -222,14 +252,15 @@ public partial class NDeconstructedCardOverlay : Control
 
         float t = _deterministicTime ?? _elapsed;
         float snapT = _deterministicSnapTime ?? (_deterministicTime.HasValue ? SnapInDurationSec : _snapTimer);
-        ApplyCubismPose(t, snapT);
+        ApplyCubismPose(t, snapT, force: false);
     }
 
     public void SetDeterministicTime(float? timeSeconds, float? snapElapsed = null)
     {
         _deterministicTime = timeSeconds;
         _deterministicSnapTime = snapElapsed;
-        ApplyCubismPose(timeSeconds ?? _elapsed, snapElapsed ?? SnapInDurationSec);
+        SyncProcessState();
+        ApplyCubismPose(timeSeconds ?? _elapsed, snapElapsed ?? SnapInDurationSec, force: true);
     }
 
     public void SyncFromCard(
@@ -374,12 +405,19 @@ public partial class NDeconstructedCardOverlay : Control
             _costLabel.Text = _cachedCostText;
         }
 
-        ApplyCubismPose(_deterministicTime ?? _elapsed, _deterministicTime.HasValue ? SnapInDurationSec : _snapTimer);
+        SyncProcessState();
+        ApplyCubismPose(_deterministicTime ?? _elapsed, _deterministicTime.HasValue ? SnapInDurationSec : _snapTimer, force: true);
     }
 
-    private void ApplyCubismPose(float t, float snapElapsed)
+    private void ApplyCubismPose(float t, float snapElapsed, bool force)
     {
         float qt = MathF.Floor((t + _phaseOffset) * CubismFps) / CubismFps;
+        bool snapComplete = snapElapsed >= SnapInDurationSec;
+        if (!force && snapComplete && _lastSnapComplete && qt == _lastQt)
+            return;
+
+        _lastQt = qt;
+        _lastSnapComplete = snapComplete;
         float snap = Mathf.Clamp(snapElapsed / 0.18f, 0f, 1f);
         float snapScale = snap < 0.55f
             ? Mathf.Lerp(1.24f, 0.96f, snap / 0.55f)
@@ -476,8 +514,18 @@ public partial class NDeconstructedCardOverlay : Control
         container.AddChild(vfx);
     }
 
-    internal static Texture2D? LoadTex(string path) =>
-        ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+    internal static Texture2D? LoadTex(string path)
+    {
+        if (TexCache.TryGetValue(path, out Texture2D? cached) &&
+            (cached == null || GodotObject.IsInstanceValid(cached)))
+        {
+            return cached;
+        }
+
+        Texture2D? loaded = ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+        TexCache[path] = loaded;
+        return loaded;
+    }
 }
 
 /// <summary>

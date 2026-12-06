@@ -137,19 +137,24 @@ void fragment() {
 			const int STEPS = 8;
 			const float INV_STEPS = 1.0 / 8.0;
 			const float DECAY = 1.55;
+			float dist_step = span * INV_STEPS;
+			float dist = dist_min + 0.5 * dist_step;
+			float w_exp = exp(-dist * DECAY);
+			float w_step_mul = exp(-dist_step * DECAY);
 			for (int i = 0; i < STEPS; i++) {
-				float dist = dist_min + (float(i) + 0.5) * INV_STEPS * span;
 				vec2 suv = cuv - mood_ray * dist;
 				float lod = 2.6 + dist * 2.4;
 				float m = sample_chain_mask_lod(suv, lod);
-				float w = exp(-dist * DECAY) * (1.0 - dist * 0.30);
+				float w = w_exp * (1.0 - dist * 0.30);
 				float mw = m * w;
 				shaft += mw;
 				if (use_stained && mw > 0.0005) {
 					glass_accum += sample_chain_glass_lod(suv, 1.8 + dist * 1.8) * mw;
 				}
+				dist += dist_step;
+				w_exp *= w_step_mul;
 			}
-			float norm_s = (span * INV_STEPS) / 0.4408;
+			float norm_s = dist_step / 0.4408;
 			shaft *= norm_s;
 			if (use_stained) {
 				glass_accum *= norm_s;
@@ -223,7 +228,7 @@ void fragment() {
 		}
 
 		float lantern_mood = wd * 0.06 + wk * 0.45 + wn * 0.88;
-		if (lantern_mood > 0.01 && abs(cuv.y - sconce_y) < 0.52) {
+		if (cycle_beam_scale > 0.004 && lantern_mood > 0.01 && abs(cuv.y - sconce_y) < 0.52) {
 			float flicker = 0.93 + 0.07 * sin(t * 2.3 + cuv.x * TAU * 2.0);
 			float l_acc = 0.0;
 			l_acc += lantern_bounce(cuv, sconce_xs_a.x, sconce_y);

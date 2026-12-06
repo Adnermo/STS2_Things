@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -21,6 +22,7 @@ public partial class NScribbledCardOverlay : Control
     private static readonly StringName ParamPhaseOffset = "phase_offset";
     private static readonly StringName ParamTimeSec = "time_sec";
 
+    private Control? _effectRoot;
     private ShaderMaterial? _rimMaterial;
     private CanvasItem? _cardGlow;
     private CanvasItem? _cardVignette;
@@ -28,6 +30,7 @@ public partial class NScribbledCardOverlay : Control
     private Control? _starBottomLeft;
     private Control? _crescentBottomRight;
     private Control? _starMidLeft;
+    private bool _subscribedPerfChanged;
 
     private Vector2 _starTopRightBase;
     private Vector2 _starBottomLeftBase;
@@ -38,6 +41,23 @@ public partial class NScribbledCardOverlay : Control
     private float _elapsed;
     private float? _deterministicTime;
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        EnsurePerfSubscribed();
+        ApplyPerfProfile();
+    }
+
+    public override void _ExitTree()
+    {
+        if (_subscribedPerfChanged)
+        {
+            ThingsPerfProfile.Changed -= ApplyPerfProfile;
+            _subscribedPerfChanged = false;
+        }
+        base._ExitTree();
+    }
+
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
@@ -45,6 +65,7 @@ public partial class NScribbledCardOverlay : Control
         _phaseOffset = ((GetInstanceId() * 2654435761UL) % 10000UL) / 10000.0f * MathF.Tau;
 
         Control? effect = GetNodeOrNull<Control>("ScribbledEffect");
+        _effectRoot = effect;
         if (effect == null)
             return;
 
@@ -66,7 +87,25 @@ public partial class NScribbledCardOverlay : Control
         if (_crescentBottomRight != null) _crescentBottomRightBase = _crescentBottomRight.Position;
         if (_starMidLeft != null) _starMidLeftBase = _starMidLeft.Position;
 
+        EnsurePerfSubscribed();
+        ApplyPerfProfile();
         UpdateLivingMotion(0f);
+    }
+
+    private void EnsurePerfSubscribed()
+    {
+        if (_subscribedPerfChanged || !IsInsideTree())
+            return;
+        ThingsPerfProfile.Changed += ApplyPerfProfile;
+        _subscribedPerfChanged = true;
+    }
+
+    private void ApplyPerfProfile()
+    {
+        if (_effectRoot != null && GodotObject.IsInstanceValid(_effectRoot))
+        {
+            ThingsPerfProfile.ApplyParticleScaleRecursive(_effectRoot, lowPerfRatio: 0.40f, minAmount: 4);
+        }
     }
 
     public override void _Process(double delta)
@@ -170,9 +209,10 @@ public partial class NScribbledCardOverlay : Control
         float inheritedPhase = 0f;
         if (hasValidOverlayContainer)
         {
-            foreach (Node child in overlayContainer!.GetChildren())
+            int childCount = overlayContainer!.GetChildCount();
+            for (int i = 0; i < childCount; i++)
             {
-                if (child is NScribbledCardOverlay existing && GodotObject.IsInstanceValid(existing))
+                if (overlayContainer.GetChild(i) is NScribbledCardOverlay existing && GodotObject.IsInstanceValid(existing))
                 {
                     inheritedPhase = existing._phaseOffset;
                     break;
@@ -183,6 +223,7 @@ public partial class NScribbledCardOverlay : Control
         Control effect = packed.Instantiate<Control>();
         effect.MouseFilter = MouseFilterEnum.Ignore;
         effect.ProcessMode = ProcessModeEnum.Always;
+        ThingsPerfProfile.ApplyParticleScaleRecursive(effect, lowPerfRatio: 0.40f, minAmount: 4);
 
         Node cleanupTarget;
         if (useCombatVfx)

@@ -644,7 +644,7 @@ public sealed partial class JourneyActMusicController : Node
 
         StopDeck(_deckA);
         StopDeck(_deckB);
-        _threadedRequestedPaths.Clear();
+        DrainThreadedPreloads();
         UpdateBusFilter(force: true);
 
         if (clearFmodSuppressed)
@@ -895,29 +895,88 @@ public sealed partial class JourneyActMusicController : Node
         deck.VolumeDb = -80f;
     }
 
+    private void DrainThreadedPreloads()
+    {
+        if (_threadedRequestedPaths.Count == 0)
+            return;
+
+        List<string>? stillInProgress = null;
+        foreach (string path in _threadedRequestedPaths)
+        {
+            try
+            {
+                ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+                if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+                    _ = ResourceLoader.LoadThreadedGet(path);
+                else if (status == ResourceLoader.ThreadLoadStatus.InProgress)
+                    (stillInProgress ??= []).Add(path);
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[JourneyActMusicController] Threaded preload drain skipped for {path}: {ex.Message}");
+            }
+        }
+
+        _threadedRequestedPaths.Clear();
+        if (stillInProgress != null)
+        {
+            foreach (string path in stillInProgress)
+                _threadedRequestedPaths.Add(path);
+        }
+    }
+
     private void RequestThreadedPreload(string path)
     {
-        if (string.IsNullOrEmpty(path) || _threadedRequestedPaths.Contains(path))
+        if (string.IsNullOrEmpty(path) || _threadedRequestedPaths.Contains(path) || !ResourceLoader.Exists(path))
             return;
-        if (!ResourceLoader.Exists(path))
-            return;
-        Error err = ResourceLoader.LoadThreadedRequest(path, "AudioStream", useSubThreads: false, ResourceLoader.CacheMode.Reuse);
-        if (err == Error.Ok)
-            _threadedRequestedPaths.Add(path);
+
+        try
+        {
+            if (ResourceLoader.HasCached(path))
+                return;
+
+            ResourceLoader.ThreadLoadStatus existing = ResourceLoader.LoadThreadedGetStatus(path);
+            if (existing == ResourceLoader.ThreadLoadStatus.InProgress ||
+                existing == ResourceLoader.ThreadLoadStatus.Loaded)
+            {
+                _threadedRequestedPaths.Add(path);
+                return;
+            }
+
+            Error err = ResourceLoader.LoadThreadedRequest(path, "", useSubThreads: false, ResourceLoader.CacheMode.Reuse);
+            if (err == Error.Ok)
+                _threadedRequestedPaths.Add(path);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[JourneyActMusicController] Threaded preload request failed for {path}: {ex.Message}");
+        }
     }
 
     private AudioStream? LoadStemStream(string path)
     {
         if (_threadedRequestedPaths.Remove(path))
         {
-            var status = ResourceLoader.LoadThreadedGetStatus(path);
-            if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+            try
             {
-                Resource? res = ResourceLoader.LoadThreadedGet(path);
-                if (res is AudioStream stream)
-                    return NativeSfxPlayer.EnsureLoopingMusicStream(stream);
+                ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+                if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+                {
+                    Resource? res = ResourceLoader.LoadThreadedGet(path);
+                    if (res is AudioStream stream && IsInstanceValid(stream))
+                        return NativeSfxPlayer.EnsureLoopingMusicStream(stream);
+                }
+                else if (status == ResourceLoader.ThreadLoadStatus.InProgress)
+                {
+                    _threadedRequestedPaths.Add(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[JourneyActMusicController] Threaded consume failed for {path}: {ex.Message}");
             }
         }
+
         return NativeSfxPlayer.LoadLoopingMusicStream(path);
     }
 

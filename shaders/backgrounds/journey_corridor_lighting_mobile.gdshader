@@ -251,14 +251,18 @@ vec3 grade_mobile_style_sample(
 }
 
 void fragment() {
-	vec4 tex = texture(TEXTURE, UV);
 	float vg_p = clamp(van_gogh_progress, 0.0, 1.0);
 	float vg_s = clamp(van_gogh_surge, 0.0, 1.0);
 	bool vg_enabled = (vg_p > 0.005 && van_gogh_has_tex > 0.5);
 	bool wave_on = (style_wave_active > 0.005 && prev_style_has_tex > 0.5);
 	bool any_full_world = vg_enabled && (style_full_world > 0.5 || (wave_on && style_prev_full_world > 0.5));
-	if (tex.a < 0.004 && !any_full_world) {
-		discard;
+	bool skip_base_tex = vg_enabled && style_full_world > 0.5 && vg_p >= 0.995 && (!wave_on || style_prev_full_world > 0.5);
+	vec4 tex = vec4(0.0, 0.0, 0.0, 1.0);
+	if (!skip_base_tex) {
+		tex = texture(TEXTURE, UV);
+		if (tex.a < 0.004 && !any_full_world) {
+			discard;
+		}
 	}
 
 	float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
@@ -276,6 +280,41 @@ void fragment() {
 	bool vg_full_oil = false;
 
 	if (vg_enabled) {
+		bool need_style_sample = true;
+		vec4 prefetched_flow = vec4(0.5, 0.5, 0.5, 1.0);
+		bool has_prefetched_flow = false;
+		if (!wave_on && vg_p < 0.995) {
+			prefetched_flow = texture(van_gogh_corridor_flow, UV);
+			has_prefetched_flow = true;
+			vg_coh = prefetched_flow.b;
+			vg_paint_order = prefetched_flow.a;
+			float front = vg_p * 1.02;
+			float ripple_amp = 0.028 * (0.40 + 0.60 * vg_coh) + 0.014 * vg_s;
+			float max_shift = 0.45 * ripple_amp + 0.001;
+			if (vg_p >= 0.04 && vg_paint_order <= front - 0.018 - max_shift) {
+				oil_paint_mix = 1.0;
+				vg_full_oil = true;
+			} else if (vg_p <= 0.955 && vg_paint_order >= front + 0.105 + max_shift) {
+				need_style_sample = false;
+			} else {
+				float ripple = sin(UV.x * 46.0 - t * 1.1) * cos(UV.y * 28.0 + t * 0.8) * 0.45;
+				float active_mid = smoothstep(0.01, 0.07, vg_p) * (1.0 - smoothstep(0.94, 0.995, vg_p));
+				float order_live = vg_paint_order + ripple * ripple_amp;
+				oil_paint_mix = (1.0 - smoothstep(front - 0.018, front + 0.018, order_live)) * smoothstep(0.0, 0.04, vg_p);
+				oil_paint_mix = mix(oil_paint_mix, 1.0, smoothstep(0.955, 0.995, vg_p));
+				if (oil_paint_mix >= 0.998) {
+					vg_full_oil = true;
+				} else {
+					pre_wet_glaze = (1.0 - smoothstep(front, front + 0.105, order_live)) * (1.0 - oil_paint_mix) * active_mid;
+					float edge_band = oil_paint_mix * (1.0 - oil_paint_mix) * 4.0;
+					bristle_rim = edge_band * active_mid * clamp(0.50 + 0.70 * ripple, 0.0, 1.0) * (0.45 + 0.55 * vg_coh);
+					if (oil_paint_mix <= 0.0001) {
+						need_style_sample = false;
+					}
+				}
+			}
+		}
+
 		float wp = clamp(style_wave_progress, 0.0, 1.0);
 		float target_mask = 1.0;
 		float wave_env = 0.0;
@@ -311,8 +350,10 @@ void fragment() {
 				sd = r - (wp * max_front + undul);
 				float feather = 0.036 + 0.020 * (1.0 - wp);
 				target_mask = 1.0 - smoothstep(-feather, feather, sd);
-				float crest_push = exp(-(sd * sd) * 84.0) * wave_env * 0.012;
-				sample_uv = clamp(UV - radial_dir * vec2(0.46875, 1.0) * crest_push, vec2(0.001), vec2(0.999));
+				if (abs(sd) < 0.35) {
+					float crest_push = exp(-(sd * sd) * 84.0) * wave_env * 0.012;
+					sample_uv = clamp(UV - radial_dir * vec2(0.46875, 1.0) * crest_push, vec2(0.001), vec2(0.999));
+				}
 			}
 			vg_wave_mask = target_mask;
 		}
@@ -320,8 +361,14 @@ void fragment() {
 		// Direct unrolled sampling (ZERO loops, ZERO ternary sampler selectors for Adreno GLES 3.00!)
 		vec3 next_col = vec3(0.0);
 		vec3 prev_col = vec3(0.0);
-		if (target_mask > 0.002) {
-			vec4 f_next = texture(van_gogh_corridor_flow, sample_uv);
+		if (need_style_sample && target_mask > 0.002) {
+			bool next_uses_flow = (style_motion_mode <= 0.5) || (style_motion_mode > 4.5 && style_motion_mode <= 5.5) || vg_p < 0.995;
+			vec4 f_next = vec4(0.5, 0.5, 0.5, 1.0);
+			if (has_prefetched_flow) {
+				f_next = prefetched_flow;
+			} else if (next_uses_flow) {
+				f_next = texture(van_gogh_corridor_flow, sample_uv);
+			}
 			vg_coh = f_next.b;
 			vg_paint_order = f_next.a;
 			vec2 uv_n = compute_mobile_style_uv(sample_uv, f_next, style_motion_mode, style_flow_speed, t, vg_s, is_floor);
@@ -329,7 +376,11 @@ void fragment() {
 			next_col = grade_mobile_style_sample(raw_n, f_next, sample_uv, style_motion_mode, style_flow_speed, t, vg_p, vg_s, is_floor, floor_depth, style_target_tint);
 		}
 		if (wave_on && target_mask < 0.998) {
-			vec4 f_prev = texture(prev_style_flow, sample_uv);
+			bool prev_uses_flow = (style_prev_motion_mode <= 0.5) || (style_prev_motion_mode > 4.5 && style_prev_motion_mode <= 5.5);
+			vec4 f_prev = vec4(0.5, 0.5, 0.5, 1.0);
+			if (prev_uses_flow) {
+				f_prev = texture(prev_style_flow, sample_uv);
+			}
 			vec2 uv_p = compute_mobile_style_uv(sample_uv, f_prev, style_prev_motion_mode, style_prev_flow_speed, t, vg_s, is_floor);
 			vec3 raw_p = texture(prev_style_corridor, uv_p).rgb;
 			prev_col = grade_mobile_style_sample(raw_p, f_prev, sample_uv, style_prev_motion_mode, style_prev_flow_speed, t, vg_p, vg_s, is_floor, floor_depth, style_prev_tint);
@@ -340,17 +391,19 @@ void fragment() {
 			: (target_mask >= 0.998 ? next_col : (target_mask <= 0.002 ? prev_col : mix(prev_col, next_col, target_mask)));
 
 		if (wave_on && wave_env > 0.002) {
-			vec3 crest_sh = max(vec3(1.0) - vg_oil_wall * 0.62, vec3(0.16));
 			if (use_realism_wave) {
-				float w_luma = dot(vg_oil_wall, vec3(0.299, 0.587, 0.114));
-				vec3 cold_mono = vec3(w_luma) * vec3(0.91, 0.95, 0.99);
-				float desat_band = smoothstep(0.0, 0.014, sd) * (1.0 - smoothstep(0.026, 0.072, sd)) * wave_env;
-				vg_oil_wall = mix(vg_oil_wall, cold_mono, desat_band * (target_is_realism ? 0.82 : 0.55));
-				float rim_u = sd / 0.010;
-				float rim = exp(-(rim_u * rim_u)) * wave_env;
-				float blade = 1.0 - smoothstep(0.02, 0.07, abs(fract((ang + wp * 0.52 + PI) * (6.0 / TAU)) - 0.5));
-				vg_oil_wall = mix(vg_oil_wall, vec3(0.92, 0.96, 0.99), clamp(rim * (0.72 + 0.24 * blade), 0.0, 0.92));
-			} else {
+				if (abs(sd) < 0.095) {
+					float w_luma = dot(vg_oil_wall, vec3(0.299, 0.587, 0.114));
+					vec3 cold_mono = vec3(w_luma) * vec3(0.91, 0.95, 0.99);
+					float desat_band = smoothstep(0.0, 0.014, sd) * (1.0 - smoothstep(0.026, 0.072, sd)) * wave_env;
+					vg_oil_wall = mix(vg_oil_wall, cold_mono, desat_band * (target_is_realism ? 0.82 : 0.55));
+					float rim_u = sd / 0.010;
+					float rim = exp(-(rim_u * rim_u)) * wave_env;
+					float blade = 1.0 - smoothstep(0.02, 0.07, abs(fract((ang + wp * 0.52 + PI) * (6.0 / TAU)) - 0.5));
+					vg_oil_wall = mix(vg_oil_wall, vec3(0.92, 0.96, 0.99), clamp(rim * (0.72 + 0.24 * blade), 0.0, 0.92));
+				}
+			} else if (abs(sd) < 0.80) {
+				vec3 crest_sh = max(vec3(1.0) - vg_oil_wall * 0.62, vec3(0.16));
 				float crest = exp(-(sd * sd) * 90.0) * wave_env;
 				float wake = exp(-(sd * sd) * 16.0) * (1.0 - smoothstep(-0.02, 0.06, sd)) * wave_env;
 				vg_oil_wall += (style_wave_crest_color * crest * 0.56 + style_wave_glow_color * wake * 0.24) * crest_sh;
@@ -360,7 +413,7 @@ void fragment() {
 
 		if (vg_p >= 0.995) {
 			vg_full_oil = true;
-		} else {
+		} else if (wave_on) {
 			float ripple = sin(UV.x * 46.0 - t * 1.1) * cos(UV.y * 28.0 + t * 0.8) * 0.45;
 			float front = vg_p * 1.02;
 			float active_mid = smoothstep(0.01, 0.07, vg_p) * (1.0 - smoothstep(0.94, 0.995, vg_p));

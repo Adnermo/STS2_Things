@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
-using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
@@ -13,6 +12,7 @@ using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Runs.History;
 using MegaCrit.Sts2.Core.Saves.Runs;
@@ -179,7 +179,10 @@ public sealed class ThingsRoadNotTaken : ThingsEventModel
                     CardModel preview = (CardModel)canonical.ToMutable();
                     preview.Owner = player;
                     if (preview.IsUpgradable)
+                    {
                         preview.UpgradeInternal();
+                        preview.FinalizeUpgradeInternal();
+                    }
                     _recoveryPreviews.Add(preview);
                 }
             }
@@ -204,11 +207,14 @@ public sealed class ThingsRoadNotTaken : ThingsEventModel
         try
         {
             CardModel card = CardModel.FromSerializable(serialized);
-            if (card.Type is not (CardType.Attack or CardType.Skill or CardType.Power))
+            if (card is DeprecatedCard || card.Type is not (CardType.Attack or CardType.Skill or CardType.Power))
                 return null;
             card.Owner = player;
             if (card.IsUpgradable)
+            {
                 card.UpgradeInternal();
+                card.FinalizeUpgradeInternal();
+            }
             return card;
         }
         catch (Exception)
@@ -323,16 +329,16 @@ public sealed class ThingsRoadNotTaken : ThingsEventModel
             return;
         }
 
-        CardSelectorPrefs prefs = new(L10NLookup($"{Id.Entry}.prompts.RECOVER_SKIPPED"), 1)
-        {
-            Cancelable = true,
-            RequireManualConfirmation = true,
-        };
-        CardModel? picked = (await CardSelectCmd.FromSimpleGrid(
+        // Native 3-card horizontal selection screen (supports single-click pick + real Skip button to cancel back).
+        // NSimpleCardSelectScreen ignores CardSelectorPrefs.Cancelable completely.
+        IReadOnlyList<CardModel> choices = _recoveryPreviews.Count <= RecoveryChoiceCount
+            ? _recoveryPreviews
+            : _recoveryPreviews.Take(RecoveryChoiceCount).ToList();
+        CardModel? picked = await CardSelectCmd.FromChooseACardScreen(
             new BlockingPlayerChoiceContext(),
-            _recoveryPreviews,
+            choices,
             EventOwner,
-            prefs)).FirstOrDefault();
+            canSkip: true);
         if (picked == null || EventOwner.Creature.IsDead)
         {
             CancelToInitial();
@@ -346,10 +352,23 @@ public sealed class ThingsRoadNotTaken : ThingsEventModel
     {
         Player player = EventOwner;
         CardModel granted = player.RunState.CreateCard(pickedPreview.CanonicalInstance, player);
+        if (pickedPreview.Enchantment != null)
+        {
+            SerializableEnchantment savedEnchant = pickedPreview.Enchantment.ToSerializable();
+            granted.EnchantInternal(EnchantmentModel.FromSerializable(savedEnchant), savedEnchant.Amount);
+            granted.Enchantment?.ModifyCard();
+            granted.FinalizeUpgradeInternal();
+        }
         while (granted.CurrentUpgradeLevel < pickedPreview.CurrentUpgradeLevel && granted.IsUpgradable)
+        {
             granted.UpgradeInternal();
+            granted.FinalizeUpgradeInternal();
+        }
         if (granted.IsUpgradable && !granted.IsUpgraded)
+        {
             granted.UpgradeInternal();
+            granted.FinalizeUpgradeInternal();
+        }
 
         CardPileAddResult result = await CardPileCmd.Add(granted, PileType.Deck);
         CardCmd.PreviewCardPileAdd(result);

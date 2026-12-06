@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using STS2_Things.Config;
 using STS2_Things.Monsters;
 
 namespace STS2_Things.Visuals;
@@ -330,6 +331,8 @@ public static class NStarryBeastVfx
         return container != null ? container.GetGlobalRect().GetCenter() : Vector2.Zero;
     }
 
+    private static readonly Vector2[] StarQuadBuf = new Vector2[4];
+
     internal static void DrawFourPointStar(CanvasItem item, Vector2 center, float radius, float rotation, Color color)
     {
         if (radius < 1f || color.A <= 0.004f)
@@ -340,13 +343,38 @@ public static class NStarryBeastVfx
         Vector2 xAxis = new(cosR, sinR);
         Vector2 yAxis = new(-sinR, cosR);
         float w = radius * 0.28f;
-        // Two strictly convex crossing diamond spikes (zero concave triangulation risk!)
-        item.DrawColoredPolygon(
-            [center + xAxis * radius, center + yAxis * w, center - xAxis * radius, center - yAxis * w],
-            color);
-        item.DrawColoredPolygon(
-            [center + yAxis * radius, center - xAxis * w, center - yAxis * radius, center + xAxis * w],
-            color);
+        // Two strictly convex crossing diamond spikes (zero concave triangulation risk, zero heap alloc!)
+        StarQuadBuf[0] = center + xAxis * radius;
+        StarQuadBuf[1] = center + yAxis * w;
+        StarQuadBuf[2] = center - xAxis * radius;
+        StarQuadBuf[3] = center - yAxis * w;
+        item.DrawColoredPolygon(StarQuadBuf, color);
+
+        StarQuadBuf[0] = center + yAxis * radius;
+        StarQuadBuf[1] = center - xAxis * w;
+        StarQuadBuf[2] = center - yAxis * radius;
+        StarQuadBuf[3] = center + xAxis * w;
+        item.DrawColoredPolygon(StarQuadBuf, color);
+    }
+
+    internal static bool ShouldStepLowPerfRedraw(float dt, ref float accum, ref bool lastLowPerf)
+    {
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (!lowPerf)
+        {
+            accum = 0f;
+            lastLowPerf = false;
+            return true;
+        }
+
+        const float interval = 1f / 30f;
+        accum += dt;
+        if (lastLowPerf && accum < interval)
+            return false;
+
+        accum = accum >= interval ? MathF.Min(accum - interval, interval) : 0f;
+        lastLowPerf = true;
+        return true;
     }
 }
 
@@ -362,6 +390,8 @@ public partial class NStarryBrushSlashVfx : Node2D
     private bool _isTailWave;
     private bool _isImpastoBeat;
     private float _elapsed;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public static NStarryBrushSlashVfx Create(Vector2 localPos, int beat = 0, bool isTailWave = false, bool isImpastoBeat = false)
@@ -377,25 +407,37 @@ public partial class NStarryBrushSlashVfx : Node2D
         };
     }
 
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
+
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lowPerfAccum = 0f;
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
         }
 
-        QueueRedraw();
+        if (IsVisibleInTree() && NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            QueueRedraw();
     }
 
     public override void _Draw()
@@ -509,6 +551,7 @@ public partial class NStarryBrushSlashVfx : Node2D
 
     private readonly Vector2[] _impastoOuterBuf = new Vector2[19];
     private readonly Vector2[] _impastoInnerBuf = new Vector2[19];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
 
     private void DrawImpastoRibbonArc(Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
     {
@@ -532,9 +575,14 @@ public partial class NStarryBrushSlashVfx : Node2D
         }
 
         Color fill = new(color.R, color.G, color.B, alpha);
+        Vector2[] q = _quadBuf;
         for (int i = 0; i < steps; i++)
         {
-            DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], fill);
+            q[0] = outerPts[i];
+            q[1] = outerPts[i + 1];
+            q[2] = innerPts[i + 1];
+            q[3] = innerPts[i];
+            DrawColoredPolygon(q, fill);
         }
     }
 }
@@ -549,6 +597,8 @@ public partial class NStarryRewriteVortexVfx : Node2D
 
     private bool _isShieldMode;
     private float _elapsed;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
     private readonly Vector2[] _shieldDashBuf = new Vector2[10];
     private readonly Vector2[] _spiralArmBuf = new Vector2[14];
@@ -564,25 +614,37 @@ public partial class NStarryRewriteVortexVfx : Node2D
         };
     }
 
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
+
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lowPerfAccum = 0f;
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
         }
 
-        QueueRedraw();
+        if (IsVisibleInTree() && NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            QueueRedraw();
     }
 
     public override void _Draw()
@@ -686,6 +748,8 @@ public partial class NStarryDelugeChargeVfx : Node2D
     private const float DurationSec = 0.46f;
 
     private float _elapsed;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public static NStarryDelugeChargeVfx Create(Vector2 localPos)
@@ -698,25 +762,37 @@ public partial class NStarryDelugeChargeVfx : Node2D
         };
     }
 
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
+
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lowPerfAccum = 0f;
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
         }
 
-        QueueRedraw();
+        if (IsVisibleInTree() && NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            QueueRedraw();
     }
 
     public override void _Draw()
@@ -760,6 +836,8 @@ public partial class NStarryDelugeTorrentVfx : Node2D
     private Vector2 _from;
     private Vector2 _to;
     private float _elapsed;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public static NStarryDelugeTorrentVfx Create(Vector2 fromLocal, Vector2 toLocal)
@@ -774,25 +852,37 @@ public partial class NStarryDelugeTorrentVfx : Node2D
         };
     }
 
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
+
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lowPerfAccum = 0f;
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
         }
 
-        QueueRedraw();
+        if (IsVisibleInTree() && NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            QueueRedraw();
     }
 
     public override void _Draw()
@@ -888,14 +978,20 @@ public partial class NStarryDelugeTorrentVfx : Node2D
         }
 
         Color fill = new(color.R, color.G, color.B, alpha);
+        Vector2[] q = _quadBuf;
         for (int i = 0; i < steps; i++)
         {
-            DrawColoredPolygon([topPts[i], topPts[i + 1], botPts[i + 1], botPts[i]], fill);
+            q[0] = topPts[i];
+            q[1] = topPts[i + 1];
+            q[2] = botPts[i + 1];
+            q[3] = botPts[i];
+            DrawColoredPolygon(q, fill);
         }
     }
 
     private readonly Vector2[] _torrentTopBuf = new Vector2[23];
     private readonly Vector2[] _torrentBotBuf = new Vector2[23];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
 }
 
 /// <summary>
@@ -906,6 +1002,8 @@ public partial class NStarryHurtSplashVfx : Node2D
     private const float DurationSec = 0.54f;
 
     private float _elapsed;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public static NStarryHurtSplashVfx Create(Vector2 localPos)
@@ -918,25 +1016,37 @@ public partial class NStarryHurtSplashVfx : Node2D
         };
     }
 
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
+
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lowPerfAccum = 0f;
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
         }
 
-        QueueRedraw();
+        if (IsVisibleInTree() && NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            QueueRedraw();
     }
 
     public override void _Draw()
@@ -987,6 +1097,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
     private static readonly char[] AsciiOuterRingGlyphs = ['@', '#', '▓', '▒', '░', '=', '+', '*', '~', '0', '1'];
     private static readonly char[] AsciiInnerRingGlyphs = ['╬', '═', '0', '1', 'A', 'F', '+', '*', '@', '#'];
     private static readonly char[] AsciiEjectGlyphs = ['@', '#', '%', '*', '0', '1', 'A', 'F', '╬', '═'];
+    private static readonly string[] AsciiBurstHexTokens = ["01", "0xFF", ">>", "10", "[OK]"];
 
     private static readonly Color[] CubistBurstCols =
     [
@@ -1005,9 +1116,13 @@ public partial class NImaginationMorphBurstVfx : Node2D
     private readonly Vector2[] _styleArcBuf = new Vector2[29];
     private readonly Vector2[] _cubistOuterBuf = new Vector2[12];
     private readonly Vector2[] _cubistInnerBuf = new Vector2[12];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
 
     private int _styleMode;
     private float _elapsed;
+    private int _lastAsciiTick = int.MinValue;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public static NImaginationMorphBurstVfx Create(Vector2 localPos, int styleMode)
@@ -1021,25 +1136,54 @@ public partial class NImaginationMorphBurstVfx : Node2D
         };
     }
 
+    public override void _Ready()
+    {
+        SetProcess(!_deterministicProgress.HasValue);
+    }
+
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lastAsciiTick = int.MinValue;
+        _lowPerfAccum = 0f;
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         if (_elapsed >= DurationSec)
         {
             this.QueueFreeSafely();
             return;
         }
 
-        QueueRedraw();
+        if (!IsVisibleInTree())
+            return;
+
+        if (_styleMode == 6)
+        {
+            bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+            int tick = (int)MathF.Floor(_elapsed * (lowPerf ? 15f : 24f));
+            if (tick != _lastAsciiTick || lowPerf != _lastLowPerf)
+            {
+                _lastAsciiTick = tick;
+                _lastLowPerf = lowPerf;
+                QueueRedraw();
+            }
+            return;
+        }
+
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            QueueRedraw();
     }
 
     public override void _Draw()
@@ -1150,6 +1294,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
         else if (_styleMode == 6)
         {
             // Ascii (14 FPS stepped ANSI BBS octagonal compile shockwave + radiant 01 hex sparks):
+            bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
             Font? font = NAsciiTheatreStage.GetMonoFont();
             float outerR = radius;
             float innerR = radius * 0.72f;
@@ -1189,7 +1334,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 1.65f, 0.72f * fade);
 
             // 2. Outer expanding ring of 36 tangent-rotated glowing CP437/hex glyphs (@ # ▓ ▒ ░ = + * ~ 0 1)
-            const int outerSlots = 36;
+            int outerSlots = lowPerf ? 24 : 36;
             for (int i = 0; i < outerSlots; i++)
             {
                 float ang = i * (MathF.Tau / outerSlots) + spinPhase * 0.56f;
@@ -1213,7 +1358,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
             }
 
             // 3. Inner counter-rotating circular ring of 24 tangent-rotated glowing characters (╬ ═ 0 1 A F + * @ #)
-            const int innerSlots = 24;
+            int innerSlots = lowPerf ? 16 : 24;
             for (int i = 0; i < innerSlots; i++)
             {
                 float ang = i * (MathF.Tau / innerSlots) - spinPhase * 0.82f;
@@ -1235,8 +1380,8 @@ public partial class NImaginationMorphBurstVfx : Node2D
             NAsciiBeastTheatreProps.DrawRotatedTextRow(this, font, "═╝", new Vector2(br, br * 0.78f), 0f, 22, 13.5f, NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiWhite, 0.92f * fade, 1.0f, 0.10f);
 
             // 5. 32 radially ejected radiant 01 / hex sparks & emerald-cyan-gold phosphor streaks!
-            string[] burstHexTokens = ["01", "0xFF", ">>", "10", "[OK]"];
-            const int ejectCount = 32;
+            string[] burstHexTokens = AsciiBurstHexTokens;
+            int ejectCount = lowPerf ? 20 : 32;
             for (int i = 0; i < ejectCount; i++)
             {
                 float fi = i;
@@ -1299,12 +1444,15 @@ public partial class NImaginationMorphBurstVfx : Node2D
             }
 
             // 1. Ethereal translucent stained-glass prism veil (strictly convex quads, alpha 0.16!)
+            Vector2[] q = _quadBuf;
             for (int i = 0; i < petals; i++)
             {
                 Color jc = NMaximalistBeastTheatreProps.PickJewelColor(i / 2);
-                DrawColoredPolygon(
-                    [outerRosePts[i], outerRosePts[i + 1], innerRosePts[i + 1], innerRosePts[i]],
-                    NMaximalistBeastTheatreProps.WithAlpha(jc, 0.16f * fade));
+                q[0] = outerRosePts[i];
+                q[1] = outerRosePts[i + 1];
+                q[2] = innerRosePts[i + 1];
+                q[3] = innerRosePts[i];
+                DrawColoredPolygon(q, NMaximalistBeastTheatreProps.WithAlpha(jc, 0.16f * fade));
             }
 
             // 2. Multi-pass luminous antique-gold rose-window contours + 16 softly glowing astrolabe ticks
@@ -1343,9 +1491,11 @@ public partial class NImaginationMorphBurstVfx : Node2D
                     Color rayCol = (r % 2 == 0)
                         ? NMaximalistBeastTheatreProps.BurnishedGold
                         : NMaximalistBeastTheatreProps.GildedIvory;
-                    DrawColoredPolygon(
-                        [axis * rayLen, perp * rayW, -axis * (rayLen * 0.16f), -perp * rayW],
-                        NMaximalistBeastTheatreProps.WithAlpha(rayCol, 0.18f * flashAlpha));
+                    q[0] = axis * rayLen;
+                    q[1] = perp * rayW;
+                    q[2] = -axis * (rayLen * 0.16f);
+                    q[3] = -perp * rayW;
+                    DrawColoredPolygon(q, NMaximalistBeastTheatreProps.WithAlpha(rayCol, 0.18f * flashAlpha));
                 }
             }
 
@@ -1525,10 +1675,15 @@ public partial class NImaginationMorphBurstVfx : Node2D
             }
 
             Color[] cubistCols = CubistBurstCols;
+            Vector2[] q = _quadBuf;
             for (int i = 0; i < sides; i++)
             {
                 Color fc = cubistCols[i % cubistCols.Length];
-                DrawColoredPolygon([innerPts[i], outerPts[i], outerPts[i + 1], innerPts[i + 1]], new Color(fc.R, fc.G, fc.B, 0.62f * fade));
+                q[0] = innerPts[i];
+                q[1] = outerPts[i];
+                q[2] = outerPts[i + 1];
+                q[3] = innerPts[i + 1];
+                DrawColoredPolygon(q, new Color(fc.R, fc.G, fc.B, 0.62f * fade));
                 Vector2 dir = outerPts[i].Normalized();
                 DrawLine(outerPts[i], outerPts[i] + dir * (28f * fade), new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.72f * fade), 2.2f, true);
             }
@@ -1593,10 +1748,14 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
     private Vector2 _from;
     private Vector2 _to;
+    private Vector2 _cachedMouthLocal;
     private int _styleMode;
     private int _beat;
     private bool _isFinaleCannon;
     private float _elapsed;
+    private int _lastAsciiTick = int.MinValue;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
     private static readonly float[] WaveDelays = [0.00f, 0.09f, 0.18f];
@@ -1620,8 +1779,20 @@ public partial class NImaginationSonicWaveVfx : Node2D
     private readonly Vector2[] _picassoRingOuterBuf = new Vector2[9];
     private readonly Vector2[] _picassoRingInnerBuf = new Vector2[9];
     private readonly Vector2[] _impactOctBuf = new Vector2[9];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
 
-    internal void BindSourceBoss(NCreature? bossNode) => _sourceBoss = bossNode;
+    internal void BindSourceBoss(NCreature? bossNode)
+    {
+        _sourceBoss = bossNode;
+        if (IsInsideTree())
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+    }
+
+    public override void _Ready()
+    {
+        _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        SetProcess(!_deterministicProgress.HasValue);
+    }
 
     public static NImaginationSonicWaveVfx Create(
         Vector2 fromLocal,
@@ -1644,6 +1815,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
             ProcessMode = ProcessModeEnum.Always,
             _from = fromLocal,
             _to = toLocal,
+            _cachedMouthLocal = fromLocal,
             _styleMode = styleMode,
             _beat = beat,
             _isFinaleCannon = isFinaleCannon,
@@ -1653,15 +1825,24 @@ public partial class NImaginationSonicWaveVfx : Node2D
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
+        _lastAsciiTick = int.MinValue;
+        _lowPerfAccum = 0f;
+        if (_deterministicProgress.HasValue && IsInsideTree())
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
         QueueRedraw();
     }
 
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float dur = _isFinaleCannon ? FinaleDurationSec : PulseDurationSec;
         if (_elapsed >= dur)
         {
@@ -1669,7 +1850,28 @@ public partial class NImaginationSonicWaveVfx : Node2D
             return;
         }
 
-        QueueRedraw();
+        if (!IsVisibleInTree())
+            return;
+
+        if (_styleMode == 6)
+        {
+            bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+            int tick = (int)MathF.Floor(_elapsed * (lowPerf ? 15f : 24f));
+            if (tick != _lastAsciiTick || lowPerf != _lastLowPerf)
+            {
+                _lastAsciiTick = tick;
+                _lastLowPerf = lowPerf;
+                _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+                QueueRedraw();
+            }
+            return;
+        }
+
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+        {
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+            QueueRedraw();
+        }
     }
 
     public override void _Draw()
@@ -1687,7 +1889,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
         };
         p = Mathf.Clamp(p, 0f, 1f);
 
-        Vector2 mouthNow = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        Vector2 mouthNow = _cachedMouthLocal;
         Vector2 originForDir = _isFinaleCannon ? mouthNow : _from;
         Vector2 delta = _to - originForDir;
         float dist = MathF.Max(delta.Length(), 48f);
@@ -1828,16 +2030,22 @@ public partial class NImaginationSonicWaveVfx : Node2D
                 innerBot[i] = c - perp * innerH;
             }
 
+            Vector2[] q = _quadBuf;
             for (int i = 0; i < coneSteps; i++)
             {
                 float sMid = (i + 0.5f) / coneSteps;
                 float sliceEnv = MathF.Pow(MathF.Sin(sMid * MathF.PI), 0.75f);
-                DrawColoredPolygon(
-                    [outerTop[i], outerTop[i + 1], outerBot[i + 1], outerBot[i]],
-                    WithAlpha(wash, 0.070f * sliceEnv * strandFade));
-                DrawColoredPolygon(
-                    [innerTop[i], innerTop[i + 1], innerBot[i + 1], innerBot[i]],
-                    WithAlpha(primary, 0.090f * sliceEnv * strandFade));
+                q[0] = outerTop[i];
+                q[1] = outerTop[i + 1];
+                q[2] = outerBot[i + 1];
+                q[3] = outerBot[i];
+                DrawColoredPolygon(q, WithAlpha(wash, 0.070f * sliceEnv * strandFade));
+
+                q[0] = innerTop[i];
+                q[1] = innerTop[i + 1];
+                q[2] = innerBot[i + 1];
+                q[3] = innerBot[i];
+                DrawColoredPolygon(q, WithAlpha(primary, 0.090f * sliceEnv * strandFade));
             }
 
             Color ribbonCore = _styleMode is 2 or 3 ? secondary : highlight;
@@ -2225,10 +2433,15 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
                 // Translucent cubist facet edge blocks (strictly convex quads!)
                 Color[] facets = PicassoFacetCols;
+                Vector2[] q = _quadBuf;
                 for (int i = 0; i < sides; i++)
                 {
                     Color fc = facets[(i + ringIndex) % facets.Length];
-                    DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], WithAlpha(fc, 0.24f * alpha));
+                    q[0] = outerPts[i];
+                    q[1] = outerPts[i + 1];
+                    q[2] = innerPts[i + 1];
+                    q[3] = innerPts[i];
+                    DrawColoredPolygon(q, WithAlpha(fc, 0.24f * alpha));
                 }
 
                 NMaximalistBeastTheatreProps.DrawLuminousPolyline(this, outerPts, secondary, primary, highlight, 2.2f, 0.90f * alpha);

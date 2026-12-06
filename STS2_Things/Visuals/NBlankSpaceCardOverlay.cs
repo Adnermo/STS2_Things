@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
@@ -35,6 +36,9 @@ public partial class NBlankSpaceCardOverlay : Control
     private const float StampDurationSec = 0.32f;
     private const float SealBaseRotationRad = -0.07f; // ~ -4 deg colophon chop tilt
 
+    private static readonly Dictionary<string, Texture2D?> TexCache = new(StringComparer.Ordinal);
+    private static readonly Regex BbcodeTagRegex = new(@"\[[^\]]+\]", RegexOptions.Compiled);
+
     private Control? _effectRoot;
     private TextureRect? _mistVignette;
     private Control? _washPanelRoot;
@@ -52,6 +56,7 @@ public partial class NBlankSpaceCardOverlay : Control
     private float _phaseOffset;
     private float _elapsed;
     private float _stampTimer;
+    private bool _visibilityHooked;
     private float? _deterministicTime;
     private float? _deterministicStampTime;
     private bool _useChineseSeal = true;
@@ -90,11 +95,18 @@ public partial class NBlankSpaceCardOverlay : Control
         UpdateChopSealTexture();
         _stampTimer = 0f;
         ApplyInkWashPose(0f, stampElapsed: 0f);
+        SyncProcessState();
     }
 
     public override void _EnterTree()
     {
         base._EnterTree();
+        if (!_visibilityHooked)
+        {
+            VisibilityChanged += SyncProcessState;
+            _visibilityHooked = true;
+        }
+        SyncProcessState();
         if (Visible && _boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
         {
             _boundDescLabel.Modulate = new Color(1f, 1f, 1f, 0f);
@@ -103,6 +115,13 @@ public partial class NBlankSpaceCardOverlay : Control
 
     public override void _ExitTree()
     {
+        if (_visibilityHooked)
+        {
+            VisibilityChanged -= SyncProcessState;
+            _visibilityHooked = false;
+        }
+        SetProcess(false);
+
         NBlankSpaceCardOverlay overlay = this;
         NCard? cardNode = _boundCard;
         CanvasItem? boundDescLabel = _boundDescLabel;
@@ -130,10 +149,20 @@ public partial class NBlankSpaceCardOverlay : Control
         }).CallDeferred();
     }
 
+    private void SyncProcessState()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SetProcess(Visible && !_deterministicTime.HasValue && IsVisibleInTree());
+    }
+
     public override void _Process(double delta)
     {
-        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+        if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
+        {
+            SetProcess(false);
             return;
+        }
 
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
@@ -151,6 +180,7 @@ public partial class NBlankSpaceCardOverlay : Control
     {
         _deterministicTime = timeSeconds;
         _deterministicStampTime = stampElapsed;
+        SyncProcessState();
         ApplyInkWashPose(timeSeconds ?? _elapsed, stampElapsed ?? StampDurationSec);
     }
 
@@ -226,6 +256,7 @@ public partial class NBlankSpaceCardOverlay : Control
             _washPanelRoot.PivotOffset = _washBaseSize * 0.5f;
         }
 
+        SyncProcessState();
         float t = _deterministicTime ?? _elapsed;
         float stampT = _deterministicStampTime ?? (_deterministicTime.HasValue ? StampDurationSec : _stampTimer);
         ApplyInkWashPose(t, stampT);
@@ -327,9 +358,10 @@ public partial class NBlankSpaceCardOverlay : Control
         NBlankSpaceCardOverlay? existing = null;
         if (hasValidOverlay)
         {
-            foreach (Node child in overlayContainer!.GetChildren())
+            int childCount = overlayContainer!.GetChildCount();
+            for (int i = 0; i < childCount; i++)
             {
-                if (child is NBlankSpaceCardOverlay found && GodotObject.IsInstanceValid(found))
+                if (overlayContainer.GetChild(i) is NBlankSpaceCardOverlay found && GodotObject.IsInstanceValid(found))
                 {
                     existing = found;
                     break;
@@ -393,12 +425,22 @@ public partial class NBlankSpaceCardOverlay : Control
                lang.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
     }
 
-    internal static Texture2D? LoadTex(string path) =>
-        ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+    internal static Texture2D? LoadTex(string path)
+    {
+        if (TexCache.TryGetValue(path, out Texture2D? cached) &&
+            (cached == null || GodotObject.IsInstanceValid(cached)))
+        {
+            return cached;
+        }
+
+        Texture2D? loaded = ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+        TexCache[path] = loaded;
+        return loaded;
+    }
 
     internal static int ChooseCalligraphyFontSize(string bbcode)
     {
-        string plain = Regex.Replace(bbcode, @"\[[^\]]+\]", string.Empty);
+        string plain = BbcodeTagRegex.Replace(bbcode, string.Empty);
         int weighted = 0;
         foreach (char ch in plain)
         {

@@ -41,6 +41,14 @@ public partial class NCollageBeastTheatreProps : Node2D
     private float _pulseSpeedSpin;
     private float _hurtFlash;
 
+    private bool _hasPoseCache;
+    private float _lastPoseQt = float.NaN;
+    private float _lastPoseQSpin = float.NaN;
+    private float _lastPoseAlpha = float.NaN;
+    private float _lastPosePulse = float.NaN;
+    private float _lastPoseHurt = float.NaN;
+    private bool _lastPoseMorphMode;
+
     public bool IsCollageAuraActive => _active;
 
     public static NCollageBeastTheatreProps? SyncOnCreature(NCreature creatureNode, bool active, float strength01 = 1.0f)
@@ -93,7 +101,9 @@ public partial class NCollageBeastTheatreProps : Node2D
     public override void _Ready()
     {
         BuildSprites();
-        ApplyPose(0f);
+        ApplyPose(0f, force: true);
+        SetVisibleGuarded(_visibilityAlpha > 0.005f);
+        SyncProcessState();
     }
 
     private void BuildSprites()
@@ -133,25 +143,50 @@ public partial class NCollageBeastTheatreProps : Node2D
         return sprite;
     }
 
+    private void SetVisibleGuarded(bool want)
+    {
+        if (Visible != want)
+            Visible = want;
+    }
+
+    private bool ShouldProcess()
+    {
+        if (_deterministicTime.HasValue)
+            return false;
+        if (_morphRevealOverride.HasValue)
+            return _morphRevealOverride.Value > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+        return _active || _visibilityAlpha > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+    }
+
+    private void SyncProcessState()
+    {
+        bool want = ShouldProcess();
+        if (IsProcessing() != want)
+            SetProcess(want);
+    }
+
     public void SetAuraActive(bool active, float strength01 = 1.0f)
     {
         _active = active;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
+            SyncProcessState();
             return;
         }
 
         if (_deterministicTime.HasValue)
         {
             _visibilityAlpha = active ? Mathf.Clamp(strength01, 0f, 1f) : 0f;
-            Visible = _visibilityAlpha > 0.01f;
-            ApplyPose(_deterministicTime.Value);
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
+            ApplyPose(_deterministicTime.Value, force: true);
         }
         else if (active && !Visible)
         {
-            Visible = true;
+            SetVisibleGuarded(true);
         }
+
+        SyncProcessState();
     }
 
     /// <summary>
@@ -171,8 +206,10 @@ public partial class NCollageBeastTheatreProps : Node2D
 
         if (Visible)
         {
-            ApplyPose(_deterministicTime ?? _elapsed);
+            ApplyPose(_deterministicTime ?? _elapsed, force: true);
         }
+
+        SyncProcessState();
     }
 
     /// <summary>
@@ -191,16 +228,18 @@ public partial class NCollageBeastTheatreProps : Node2D
         else
         {
             _visibilityAlpha = _active ? 1f : 0f;
-            Visible = _visibilityAlpha > 0.01f;
-            ApplyPose(_deterministicTime ?? _elapsed);
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
+            ApplyPose(_deterministicTime ?? _elapsed, force: true);
         }
+
+        SyncProcessState();
     }
 
     private void ApplyMorphRevealState(float reveal01)
     {
         _visibilityAlpha = reveal01;
-        Visible = reveal01 > 0.01f;
-        ApplyPose(_deterministicTime ?? _elapsed);
+        SetVisibleGuarded(reveal01 > 0.01f);
+        ApplyPose(_deterministicTime ?? _elapsed, force: true);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -209,9 +248,11 @@ public partial class NCollageBeastTheatreProps : Node2D
         if (timeSeconds.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride ?? (_active ? 1f : 0f);
-            Visible = _visibilityAlpha > 0.01f;
-            ApplyPose(timeSeconds.Value);
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
+            ApplyPose(timeSeconds.Value, force: true);
         }
+
+        SyncProcessState();
     }
 
     public override void _Process(double delta)
@@ -242,29 +283,58 @@ public partial class NCollageBeastTheatreProps : Node2D
             if (_morphRevealOverride.HasValue)
             {
                 _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
+                SetVisibleGuarded(_visibilityAlpha > 0.01f);
             }
             else
             {
                 float target = _active ? 1f : 0f;
                 _visibilityAlpha = Mathf.MoveToward(_visibilityAlpha, target, dt * 3.2f);
-                Visible = _visibilityAlpha > 0.005f;
+                if (!_active && _visibilityAlpha <= 0.001f)
+                    _visibilityAlpha = 0f;
+                SetVisibleGuarded(_visibilityAlpha > 0.005f);
             }
+        }
+
+        if (!ShouldProcess())
+        {
+            SetProcess(false);
+            return;
         }
 
         if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
 
-        ApplyPose(_deterministicTime ?? _elapsed);
+        ApplyPose(_deterministicTime ?? _elapsed, force: false);
     }
 
-    private void ApplyPose(float t)
+    private void ApplyPose(float t, bool force = false)
     {
         float qt = MathF.Floor(t * StopMotionFps) / StopMotionFps;
         float qSpin = MathF.Floor(_pulseSpeedSpin * StopMotionFps) / StopMotionFps;
         float a = _visibilityAlpha;
         float pulseLevel = Mathf.Clamp(_pulseEnergy, 0f, 1.5f);
         float hurtLevel = Mathf.Clamp(_hurtFlash, 0f, 1.5f);
+        bool morphMode = _morphRevealOverride.HasValue;
+
+        if (!force &&
+            _hasPoseCache &&
+            qt == _lastPoseQt &&
+            qSpin == _lastPoseQSpin &&
+            morphMode == _lastPoseMorphMode &&
+            MathF.Abs(a - _lastPoseAlpha) <= 0.0005f &&
+            MathF.Abs(pulseLevel - _lastPosePulse) <= 0.0005f &&
+            MathF.Abs(hurtLevel - _lastPoseHurt) <= 0.0005f)
+        {
+            return;
+        }
+
+        _hasPoseCache = true;
+        _lastPoseQt = qt;
+        _lastPoseQSpin = qSpin;
+        _lastPoseAlpha = a;
+        _lastPosePulse = pulseLevel;
+        _lastPoseHurt = hurtLevel;
+        _lastPoseMorphMode = morphMode;
         float pulseScalePop = 1.0f + 0.12f * Mathf.Clamp(pulseLevel, 0f, 1.25f);
         float pulseRadialKick = 1.0f + 0.10f * Mathf.Clamp(pulseLevel, 0f, 1.25f);
 
@@ -472,8 +542,12 @@ public partial class NCollageScissorSnipVfx : Node2D
     private Sprite2D? _bottomBlade;
     private Sprite2D?[] _scraps = [];
     private Vector2[] _scrapVels = [];
+    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _outlineBuf = new Vector2[7];
     private float _elapsed;
     private float _currentT;
+    private float _lastEvalT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -481,7 +555,12 @@ public partial class NCollageScissorSnipVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -589,10 +668,13 @@ public partial class NCollageScissorSnipVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float qt = MathF.Floor(progress * (DurationSec * SnipFps)) / (DurationSec * SnipFps);
         float t = Mathf.Clamp(qt, 0f, 1f);
+        if (!force && t == _lastEvalT)
+            return;
+        _lastEvalT = t;
         _currentT = t;
 
         bool isHeavyBeat = _beat != 0;
@@ -649,8 +731,10 @@ public partial class NCollageScissorSnipVfx : Node2D
             if (sp == null || !GodotObject.IsInstanceValid(sp))
                 continue;
 
-            sp.Visible = burstT > 0.01f;
-            if (!sp.Visible)
+            bool wantVisible = burstT > 0.01f;
+            if (sp.Visible != wantVisible)
+                sp.Visible = wantVisible;
+            if (!wantVisible)
                 continue;
 
             Vector2 v = _scrapVels[i];
@@ -754,11 +838,16 @@ public partial class NCollageScissorSnipVfx : Node2D
         Vector2 p5 = center - dir * (halfLen * 0.30f) - perp * (halfWidth * 1.05f);
 
         // Two convex quads (left half + right half) avoid any polygon triangulation glitches
-        DrawColoredPolygon([p0, p1, p5], WithAlpha(WarmParchment, 0.88f * alpha));
-        DrawColoredPolygon([p1, p2, p4, p5], WithAlpha(CreamSlash, 0.95f * alpha));
-        DrawColoredPolygon([p2, p3, p4], WithAlpha(WarmParchment, 0.88f * alpha));
+        _triBuf[0] = p0; _triBuf[1] = p1; _triBuf[2] = p5;
+        DrawColoredPolygon(_triBuf, WithAlpha(WarmParchment, 0.88f * alpha));
+        _quadBuf[0] = p1; _quadBuf[1] = p2; _quadBuf[2] = p4; _quadBuf[3] = p5;
+        DrawColoredPolygon(_quadBuf, WithAlpha(CreamSlash, 0.95f * alpha));
+        _triBuf[0] = p2; _triBuf[1] = p3; _triBuf[2] = p4;
+        DrawColoredPolygon(_triBuf, WithAlpha(WarmParchment, 0.88f * alpha));
 
-        DrawPolyline([p0, p1, p2, p3, p4, p5, p0], WithAlpha(SepiaInk, 0.78f * alpha), 2.4f, antialiased: true);
+        _outlineBuf[0] = p0; _outlineBuf[1] = p1; _outlineBuf[2] = p2; _outlineBuf[3] = p3;
+        _outlineBuf[4] = p4; _outlineBuf[5] = p5; _outlineBuf[6] = p0;
+        DrawPolyline(_outlineBuf, WithAlpha(SepiaInk, 0.78f * alpha), 2.4f, antialiased: true);
 
         // Bright crisp ivory center highlight line
         DrawLine(center - dir * (halfLen * 0.82f), center + dir * (halfLen * 0.82f), WithAlpha(CreamSlash, 0.96f * alpha), MathF.Max(2.2f, halfWidth * 0.36f), antialiased: true);
@@ -778,6 +867,7 @@ public partial class NCollageScrapBurstVfx : Node2D
     private Sprite2D?[] _scraps = [];
     private Vector2[] _vels = [];
     private float _elapsed;
+    private float _lastEvalT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -785,7 +875,12 @@ public partial class NCollageScrapBurstVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -848,10 +943,13 @@ public partial class NCollageScrapBurstVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float qt = MathF.Floor(progress * (DurationSec * BurstFps)) / (DurationSec * BurstFps);
         float t = Mathf.Clamp(qt, 0f, 1f);
+        if (!force && t == _lastEvalT)
+            return;
+        _lastEvalT = t;
         float ease = 1.0f - MathF.Pow(1.0f - t, 2.2f);
         float alpha = 1.0f - Mathf.SmoothStep(0.56f, 1.0f, t);
 
@@ -905,12 +1003,16 @@ public partial class NCollageCutoutRebindVfx : Node2D
     private readonly Vector2[] _shadowBotBuf = new Vector2[17];
     private readonly Vector2[] _ringOuterBuf = new Vector2[21];
     private readonly Vector2[] _ringInnerBuf = new Vector2[21];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _triBuf = new Vector2[3];
     private Sprite2D? _impactGearA;
     private Sprite2D? _impactGearB;
     private float _elapsed;
     private float _rawProgress;
     private float _quantizedProgress;
     private float _frameIndex;
+    private float _lastPostFlashFrame = float.NaN;
+    private float _lastPostFlashImpT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -918,7 +1020,12 @@ public partial class NCollageCutoutRebindVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1016,21 +1123,37 @@ public partial class NCollageCutoutRebindVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float p = Mathf.Clamp(progress, 0f, 1f);
         float totalFrames = DurationSec * WaveFps;
         float frame = MathF.Floor(p * totalFrames);
         float qt = Mathf.Clamp(frame / totalFrames, 0f, 1f);
 
+        bool arrived = p >= ArrivalProgress;
+        float impRaw = arrived ? Mathf.Clamp((p - ArrivalProgress) / (1.0f - ArrivalProgress), 0f, 1f) : 0f;
+        float impT = arrived
+            ? QuantizePhase(impRaw, 7f)
+            : 0f;
+
+        if (!force && arrived && impRaw >= 0.34f && frame == _lastPostFlashFrame && impT == _lastPostFlashImpT)
+            return;
+
+        if (arrived && impRaw >= 0.34f)
+        {
+            _lastPostFlashFrame = frame;
+            _lastPostFlashImpT = impT;
+        }
+        else
+        {
+            _lastPostFlashFrame = float.NaN;
+            _lastPostFlashImpT = float.NaN;
+        }
+
         _rawProgress = p;
         _quantizedProgress = qt;
         _frameIndex = frame;
 
-        bool arrived = p >= ArrivalProgress;
-        float impT = arrived
-            ? QuantizePhase((p - ArrivalProgress) / (1.0f - ArrivalProgress), 7f)
-            : 0f;
         float impEase = 1.0f - MathF.Pow(1.0f - impT, 2.2f);
         float cutoutFade = arrived ? (1.0f - Mathf.SmoothStep(0.56f, 1.0f, impT)) : Mathf.SmoothStep(0f, 0.08f, p);
 
@@ -1051,7 +1174,9 @@ public partial class NCollageCutoutRebindVfx : Node2D
                 Vector2 normal = new(-tangent.Y, tangent.X);
                 float waveBob = MathF.Sin(s * MathF.PI * 3f + i * 1.5f) * (18f + (i % 2) * 10f);
 
-                sp.Visible = s > 0.01f;
+                bool wantVis = s > 0.01f;
+                if (sp.Visible != wantVis)
+                    sp.Visible = wantVis;
                 sp.Position = curvePos + normal * waveBob;
                 sp.Rotation = (i % 2 == 0 ? 1f : -1f) * (waveProgress * 4.8f + i * 0.8f);
                 float flip = 0.72f + 0.28f * MathF.Abs(MathF.Cos(waveProgress * 7.5f + i));
@@ -1062,7 +1187,9 @@ public partial class NCollageCutoutRebindVfx : Node2D
             {
                 Vector2 v = _burstVels[i];
                 float sway = MathF.Sin(impT * 9.0f + i * 1.6f) * 20f;
-                sp.Visible = cutoutFade > 0.01f;
+                bool wantVis = cutoutFade > 0.01f;
+                if (sp.Visible != wantVis)
+                    sp.Visible = wantVis;
                 sp.Position = _delta + new Vector2(v.X * impEase + sway, v.Y * impEase + 135f * impT * impT);
                 sp.Rotation = (i % 2 == 0 ? 1f : -1f) * (2.6f + impT * (4.4f + i * 0.45f));
                 float tumble = 0.65f + 0.35f * MathF.Abs(MathF.Cos(impT * 8.0f + i));
@@ -1075,10 +1202,12 @@ public partial class NCollageCutoutRebindVfx : Node2D
             ? Mathf.SmoothStep(0f, 0.14f, impT + 0.12f) * (1.0f - Mathf.SmoothStep(0.58f, 1.0f, impT))
             : 0f;
         float gearPop = Mathf.Lerp(0.45f, 1.08f, impEase);
+        bool wantGearVis = arrived && gearAlpha > 0.01f;
 
         if (_impactGearA != null && GodotObject.IsInstanceValid(_impactGearA))
         {
-            _impactGearA.Visible = arrived && gearAlpha > 0.01f;
+            if (_impactGearA.Visible != wantGearVis)
+                _impactGearA.Visible = wantGearVis;
             _impactGearA.Position = _delta + new Vector2(-46f, -34f) * (0.72f + 0.55f * impEase);
             _impactGearA.Rotation = impT * 4.6f;
             _impactGearA.Scale = new Vector2(0.38f, 0.38f) * gearPop;
@@ -1087,7 +1216,8 @@ public partial class NCollageCutoutRebindVfx : Node2D
 
         if (_impactGearB != null && GodotObject.IsInstanceValid(_impactGearB))
         {
-            _impactGearB.Visible = arrived && gearAlpha > 0.01f;
+            if (_impactGearB.Visible != wantGearVis)
+                _impactGearB.Visible = wantGearVis;
             _impactGearB.Position = _delta + new Vector2(52f, 30f) * (0.72f + 0.55f * impEase);
             _impactGearB.Rotation = -impT * 5.8f;
             _impactGearB.Scale = new Vector2(0.42f, 0.42f) * gearPop;
@@ -1139,9 +1269,11 @@ public partial class NCollageCutoutRebindVfx : Node2D
             // Sepia drop-shadow + torn parchment ribbon quads
             for (int i = 0; i < segs; i++)
             {
-                DrawColoredPolygon([shadowTop[i], shadowTop[i + 1], shadowBot[i + 1], shadowBot[i]], WithAlpha(SepiaInk, 0.26f * ribbonAlpha));
+                _quadBuf[0] = shadowTop[i]; _quadBuf[1] = shadowTop[i + 1]; _quadBuf[2] = shadowBot[i + 1]; _quadBuf[3] = shadowBot[i];
+                DrawColoredPolygon(_quadBuf, WithAlpha(SepiaInk, 0.26f * ribbonAlpha));
                 Color paperCol = i % 2 == 0 ? ParchmentCream : AgedPaper;
-                DrawColoredPolygon([topEdge[i], topEdge[i + 1], botEdge[i + 1], botEdge[i]], WithAlpha(paperCol, 0.90f * ribbonAlpha));
+                _quadBuf[0] = topEdge[i]; _quadBuf[1] = topEdge[i + 1]; _quadBuf[2] = botEdge[i + 1]; _quadBuf[3] = botEdge[i];
+                DrawColoredPolygon(_quadBuf, WithAlpha(paperCol, 0.90f * ribbonAlpha));
             }
 
             // Deckle sepia ink edges
@@ -1193,7 +1325,8 @@ public partial class NCollageCutoutRebindVfx : Node2D
                 for (int i = 0; i < ringVerts; i++)
                 {
                     Color segCol = i % 3 == 0 ? AgedPaper : ParchmentCream;
-                    DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], WithAlpha(segCol, 0.88f * ringAlpha));
+                    _quadBuf[0] = outerPts[i]; _quadBuf[1] = outerPts[i + 1]; _quadBuf[2] = innerPts[i + 1]; _quadBuf[3] = innerPts[i];
+                    DrawColoredPolygon(_quadBuf, WithAlpha(segCol, 0.88f * ringAlpha));
                 }
 
                 DrawPolyline(outerPts, WithAlpha(SepiaInk, 0.86f * ringAlpha), 2.8f, antialiased: true);
@@ -1210,7 +1343,8 @@ public partial class NCollageCutoutRebindVfx : Node2D
                         float r = Mathf.Lerp(38f, 92f, impRaw / 0.34f) * (k % 2 == 0 ? 1.0f : 0.72f);
                         Vector2 pA = _delta + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * r;
                         Vector2 pB = _delta + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * (r * 0.56f);
-                        DrawColoredPolygon([_delta, pA, pB], WithAlpha(k % 2 == 0 ? ParchmentCream : BrassGold, flashAlpha));
+                        _triBuf[0] = _delta; _triBuf[1] = pA; _triBuf[2] = pB;
+                        DrawColoredPolygon(_triBuf, WithAlpha(k % 2 == 0 ? ParchmentCream : BrassGold, flashAlpha));
                     }
                 }
             }
@@ -1282,6 +1416,7 @@ public partial class NCollageHurtScrapSplashVfx : Node2D
     private readonly Vector2[] _puffRingBuf = new Vector2[15];
     private float _elapsed;
     private float _currentT;
+    private float _lastEvalT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1289,7 +1424,12 @@ public partial class NCollageHurtScrapSplashVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1354,11 +1494,14 @@ public partial class NCollageHurtScrapSplashVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float steps = DurationSec * HurtFps;
         float qt = MathF.Floor(Mathf.Clamp(progress, 0f, 1f) * steps) / steps;
         float t = Mathf.Clamp(qt, 0f, 1f);
+        if (!force && t == _lastEvalT)
+            return;
+        _lastEvalT = t;
         _currentT = t;
 
         float ease = 1.0f - MathF.Pow(1.0f - t, 2.3f);

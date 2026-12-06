@@ -121,6 +121,14 @@ public sealed partial class ImaginationBeastBossMusicController : Node
     private float _stingerFlashbackEndSec;
     private float _stingerDuckGain = 1f;
 
+    // Pending non-blocking threaded form transition (latest wins; polled in _Process without blocking frame 0)
+    private string? _pendingFormId;
+    private string? _pendingFormPath;
+    private float _pendingXfadeDurationSec;
+    private bool _pendingIsSessionStart;
+    private bool _pendingSkipStarryIntro;
+    private bool _defeatStingerPrewarmed;
+
     public static bool IsActive => _active;
     public static bool IsPlayingDefeatStinger => _active && _playingDefeatStinger;
     public static bool IsFadingOut => _active && _fadingOut;
@@ -270,6 +278,23 @@ public sealed partial class ImaginationBeastBossMusicController : Node
     }
 
     /// <summary>
+    /// One-shot non-blocking hint to background-load the defeat stinger once boss HP drops below ~35%.
+    /// </summary>
+    internal static void PreloadDefeatStinger()
+    {
+        if (NonInteractiveMode.IsActive || !ModMusicPolicy.Enabled || !_active)
+            return;
+
+        int gen = Volatile.Read(ref _sessionGeneration);
+        DispatchOnMainThread(() =>
+        {
+            if (gen != Volatile.Read(ref _sessionGeneration) || !_active || _instance == null || !IsInstanceValid(_instance))
+                return;
+            _instance.RequestDefeatStingerPrewarm();
+        });
+    }
+
+    /// <summary>
     /// Seamless same-beat vertical style morph triggered on the exact frame the radial style-wave
     /// (or Realism's 6-blade optical shutter wave) starts radiating outward.
     /// </summary>
@@ -340,6 +365,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
                 return;
             }
 
+            _instance.ClearPendingFormTransition();
             _instance._masterFadingOut = true;
             _instance._masterFadeSpeed = 1f / durationSeconds;
             _instance.SetProcess(true);
@@ -568,28 +594,48 @@ public sealed partial class ImaginationBeastBossMusicController : Node
         _fadingOut = false;
         _stingerBgGain = 1f;
         _stingerDuckGain = 1f;
+        _defeatStingerPrewarmed = false;
+        ClearPendingFormTransition();
 
         _activeFormOnDeck = startFormId;
-        AudioStream? stream = LoadFormStream(startFormId);
-        if (stream == null)
+        SetPaintFilterTarget(startPaintStage, instant: true, fadeSeconds: 0f);
+
+        TryAcquireFormStreamNonBlocking(startFormId, out string path, out AudioStream? stream, out bool isInProgress);
+        if (stream != null)
         {
-            Log.Warn($"[ImaginationBeastBossMusicController] Failed to load opening stream for form '{startFormId}'.");
-            _active = false;
+            StartOpeningDeck(startFormId, stream, skipStarryIntro);
+            SetProcess(false);
             return;
         }
 
-        SetPaintFilterTarget(startPaintStage, instant: true, fadeSeconds: 0f);
+        if (isInProgress)
+        {
+            _pendingFormId = startFormId;
+            _pendingFormPath = path;
+            _pendingXfadeDurationSec = 0f;
+            _pendingIsSessionStart = true;
+            _pendingSkipStarryIntro = skipStarryIntro;
+            SetProcess(true);
+            return;
+        }
 
+        Log.Warn($"[ImaginationBeastBossMusicController] Failed to load opening stream for form '{startFormId}'.");
+        _active = false;
+        SetProcess(false);
+    }
+
+    private void StartOpeningDeck(string formId, AudioStream stream, bool skipStarryIntro)
+    {
+        _foregroundDeck = 0;
+        _activeFormOnDeck = formId;
         AudioStreamPlayer fg = _deckA!;
         fg.Stream = stream;
         fg.StreamPaused = false;
-        float startPos = (skipStarryIntro && string.Equals(startFormId, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal))
+        float startPos = (skipStarryIntro && string.Equals(formId, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal))
             ? StarryNightIntroSec
             : 0f;
         fg.Play(startPos);
-
         UpdateAllDeckVolumes();
-        SetProcess(false);
     }
 
     private string _activeFormOnDeck = ImaginationCorridorStyleSpec.StarryNightStyleId;
@@ -623,25 +669,62 @@ public sealed partial class ImaginationBeastBossMusicController : Node
     private void MorphToFormAtSameBeat(string targetFormId, float xfadeDurationSec)
     {
         if (_masterFadingOut || _stingerActive)
+        {
+            ClearPendingFormTransition();
             return;
+        }
 
         // Entering any cycled art style guarantees full 100% unfiltered clarity.
         SetPaintFilterTarget(ThingsFlowingScribblesPower.MaxPaintStage, instant: false, fadeSeconds: 0.45f);
 
-        // Prewarm the small 290 KiB defeat stinger once Realism enters or form cycling is active.
+        // Prewarm the small 290 KiB defeat stinger once Realism enters (one-shot guarded).
         if (string.Equals(targetFormId, ImaginationCorridorStyleSpec.RealismStyleId, StringComparison.Ordinal))
-            RequestThreadedPreload(DefeatStingerPath);
+            RequestDefeatStingerPrewarm();
 
-        if (string.Equals(targetFormId, _activeFormOnDeck, StringComparison.Ordinal))
-            return;
-
-        AudioStream? nextStream = LoadFormStream(targetFormId);
-        if (nextStream == null)
+        AudioStreamPlayer? currentFg = GetForegroundDeck();
+        bool alreadyResidentTarget = string.Equals(targetFormId, _activeFormOnDeck, StringComparison.Ordinal) &&
+                                     currentFg != null && IsInstanceValid(currentFg) && currentFg.Stream != null;
+        if (alreadyResidentTarget)
         {
-            Log.Warn($"[ImaginationBeastBossMusicController] Missing stream for form '{targetFormId}'; keeping '{_activeFormOnDeck}'.");
+            ClearPendingFormTransition();
             return;
         }
 
+        if (_pendingFormPath != null && string.Equals(_pendingFormId, targetFormId, StringComparison.Ordinal))
+        {
+            _pendingXfadeDurationSec = xfadeDurationSec;
+            _pendingIsSessionStart = false;
+            _pendingSkipStarryIntro = false;
+            SetProcess(true);
+            return;
+        }
+
+        TryAcquireFormStreamNonBlocking(targetFormId, out string path, out AudioStream? nextStream, out bool isInProgress);
+        if (nextStream != null)
+        {
+            ClearPendingFormTransition();
+            ApplyCrossfadeToForm(targetFormId, nextStream, xfadeDurationSec);
+            return;
+        }
+
+        if (isInProgress)
+        {
+            // Latest-wins non-blocking transition: poll in _Process until Loaded, then crossfade at live beat phase.
+            _pendingFormId = targetFormId;
+            _pendingFormPath = path;
+            _pendingXfadeDurationSec = xfadeDurationSec;
+            _pendingIsSessionStart = false;
+            _pendingSkipStarryIntro = false;
+            SetProcess(true);
+            return;
+        }
+
+        ClearPendingFormTransition();
+        Log.Warn($"[ImaginationBeastBossMusicController] Missing stream for form '{targetFormId}'; keeping '{_activeFormOnDeck}'.");
+    }
+
+    private void ApplyCrossfadeToForm(string targetFormId, AudioStream nextStream, float xfadeDurationSec)
+    {
         AudioStreamPlayer prevDeck = GetForegroundDeck()!;
         float loopPosSec = ReadCurrentLoopPhaseSec(prevDeck, _activeFormOnDeck);
         bool targetIsStarry = string.Equals(targetFormId, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal);
@@ -707,6 +790,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
 
     private void StartDeathStinger(bool fastMode, bool instantMode)
     {
+        ClearPendingFormTransition();
         SetPaintFilterTarget(ThingsFlowingScribblesPower.MaxPaintStage, instant: true, fadeSeconds: 0f);
         ResetBusVolume();
 
@@ -748,6 +832,24 @@ public sealed partial class ImaginationBeastBossMusicController : Node
 
         float dt = MathF.Min(0.1f, MathF.Max(0f, (float)delta));
         bool needsMoreFrames = false;
+
+        // 0. Non-blocking poll for pending background-loaded 5 MiB QOA form stream
+        if (_pendingFormPath != null)
+        {
+            if (_masterFadingOut || _stingerActive)
+            {
+                ClearPendingFormTransition();
+            }
+            else
+            {
+                PollPendingFormTransition(ref needsMoreFrames);
+                if (!_active)
+                {
+                    SetProcess(false);
+                    return;
+                }
+            }
+        }
 
         // 1. Equal-power A/B vertical style crossfade
         if (_xfadeActive)
@@ -901,6 +1003,8 @@ public sealed partial class ImaginationBeastBossMusicController : Node
         _xfadeActive = false;
         _stingerActive = false;
         _masterFadingOut = false;
+        _defeatStingerPrewarmed = false;
+        ClearPendingFormTransition();
         _curCutoffHz = MaxCutoffHz;
         _targetCutoffHz = MaxCutoffHz;
         UpdateBusFilter(force: true);
@@ -911,6 +1015,8 @@ public sealed partial class ImaginationBeastBossMusicController : Node
 
     private void ReleaseAllStreams()
     {
+        ClearPendingFormTransition();
+        _defeatStingerPrewarmed = false;
         StopDeck(_deckA);
         StopDeck(_deckB);
         StopDeck(_stingerDeck);
@@ -937,6 +1043,9 @@ public sealed partial class ImaginationBeastBossMusicController : Node
 
         try
         {
+            if (ResourceLoader.HasCached(path))
+                return;
+
             ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
             if (status == ResourceLoader.ThreadLoadStatus.InProgress ||
                 status == ResourceLoader.ThreadLoadStatus.Loaded)
@@ -954,6 +1063,175 @@ public sealed partial class ImaginationBeastBossMusicController : Node
         }
     }
 
+    private void RequestDefeatStingerPrewarm()
+    {
+        if (_defeatStingerPrewarmed)
+            return;
+        _defeatStingerPrewarmed = true;
+        RequestThreadedPreload(DefeatStingerPath);
+    }
+
+    private void ClearPendingFormTransition()
+    {
+        _pendingFormId = null;
+        _pendingFormPath = null;
+        _pendingXfadeDurationSec = 0f;
+        _pendingIsSessionStart = false;
+        _pendingSkipStarryIntro = false;
+    }
+
+    private void PollPendingFormTransition(ref bool needsMoreFrames)
+    {
+        string? pendingPath = _pendingFormPath;
+        string? pendingFormId = _pendingFormId;
+        if (string.IsNullOrEmpty(pendingPath) || string.IsNullOrEmpty(pendingFormId))
+        {
+            ClearPendingFormTransition();
+            return;
+        }
+
+        ResourceLoader.ThreadLoadStatus status;
+        try
+        {
+            status = ResourceLoader.LoadThreadedGetStatus(pendingPath);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[ImaginationBeastBossMusicController] Threaded status poll failed for {pendingPath}: {ex.Message}");
+            status = ResourceLoader.ThreadLoadStatus.Failed;
+        }
+
+        if (status == ResourceLoader.ThreadLoadStatus.InProgress)
+        {
+            needsMoreFrames = true;
+            return;
+        }
+
+        float xfadeSec = _pendingXfadeDurationSec;
+        bool isSessionStart = _pendingIsSessionStart;
+        bool skipIntro = _pendingSkipStarryIntro;
+        ClearPendingFormTransition();
+        _threadedRequestedPaths.Remove(pendingPath);
+
+        AudioStream? stream = null;
+        if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+        {
+            try
+            {
+                stream = WrapLoadedFormStream(pendingFormId, ResourceLoader.LoadThreadedGet(pendingPath) as AudioStream);
+            }
+            catch (Exception ex)
+            {
+                Log.Warn($"[ImaginationBeastBossMusicController] Threaded consume failed for {pendingPath}: {ex.Message}");
+            }
+        }
+
+        if (stream == null)
+        {
+            stream = LoadFormStreamSyncFallback(pendingFormId, pendingPath);
+        }
+
+        if (stream == null)
+        {
+            if (isSessionStart)
+            {
+                Log.Warn($"[ImaginationBeastBossMusicController] Failed to load opening stream for form '{pendingFormId}'.");
+                _active = false;
+            }
+            else
+            {
+                Log.Warn($"[ImaginationBeastBossMusicController] Missing stream for form '{pendingFormId}'; keeping '{_activeFormOnDeck}'.");
+            }
+            return;
+        }
+
+        if (isSessionStart)
+        {
+            StartOpeningDeck(pendingFormId, stream, skipIntro);
+        }
+        else
+        {
+            ApplyCrossfadeToForm(pendingFormId, stream, xfadeSec);
+            if (_xfadeActive)
+                needsMoreFrames = true;
+        }
+    }
+
+    private void TryAcquireFormStreamNonBlocking(
+        string formId,
+        out string path,
+        out AudioStream? stream,
+        out bool isInProgress)
+    {
+        path = ResolveTrackPath(formId);
+        stream = null;
+        isInProgress = false;
+
+        if (string.IsNullOrEmpty(path) || !ResourceLoader.Exists(path))
+            return;
+
+        try
+        {
+            ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+            if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+            {
+                _threadedRequestedPaths.Remove(path);
+                stream = WrapLoadedFormStream(formId, ResourceLoader.LoadThreadedGet(path) as AudioStream);
+                if (stream != null)
+                    return;
+            }
+            else if (status == ResourceLoader.ThreadLoadStatus.InProgress)
+            {
+                _threadedRequestedPaths.Add(path);
+                isInProgress = true;
+                return;
+            }
+            else if (status == ResourceLoader.ThreadLoadStatus.InvalidResource)
+            {
+                RequestThreadedPreload(path);
+                ResourceLoader.ThreadLoadStatus postStatus = ResourceLoader.LoadThreadedGetStatus(path);
+                if (postStatus == ResourceLoader.ThreadLoadStatus.InProgress)
+                {
+                    isInProgress = true;
+                    return;
+                }
+                if (postStatus == ResourceLoader.ThreadLoadStatus.Loaded)
+                {
+                    _threadedRequestedPaths.Remove(path);
+                    stream = WrapLoadedFormStream(formId, ResourceLoader.LoadThreadedGet(path) as AudioStream);
+                    if (stream != null)
+                        return;
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[ImaginationBeastBossMusicController] Non-blocking stream probe failed for {path}: {ex.Message}");
+        }
+
+        _threadedRequestedPaths.Remove(path);
+        stream = LoadFormStreamSyncFallback(formId, path);
+    }
+
+    private static AudioStream? WrapLoadedFormStream(string formId, AudioStream? raw)
+    {
+        if (raw == null || !IsInstanceValid(raw))
+            return null;
+
+        AudioStream? looping = NativeSfxPlayer.EnsureLoopingMusicStream(raw);
+        if (string.Equals(formId, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal))
+            return EnsureStarryIntroLoopPoint(looping);
+        return looping;
+    }
+
+    private static AudioStream? LoadFormStreamSyncFallback(string formId, string path)
+    {
+        AudioStream? stream = NativeSfxPlayer.LoadLoopingMusicStream(path);
+        if (string.Equals(formId, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal))
+            return EnsureStarryIntroLoopPoint(stream);
+        return stream;
+    }
+
     private AudioStream? ConsumeThreadedOrLoad(string path, bool loop)
     {
         if (_threadedRequestedPaths.Remove(path))
@@ -961,9 +1239,16 @@ public sealed partial class ImaginationBeastBossMusicController : Node
             try
             {
                 ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
-                if (status == ResourceLoader.ThreadLoadStatus.Loaded ||
-                    status == ResourceLoader.ThreadLoadStatus.InProgress)
+                if (status == ResourceLoader.ThreadLoadStatus.Loaded)
                 {
+                    if (ResourceLoader.LoadThreadedGet(path) is AudioStream threaded && IsInstanceValid(threaded))
+                        return loop
+                            ? NativeSfxPlayer.EnsureLoopingMusicStream(threaded)
+                            : NativeSfxPlayer.EnsureOneShotMusicStream(threaded);
+                }
+                else if (status == ResourceLoader.ThreadLoadStatus.InProgress)
+                {
+                    // One-shot small stinger fallback (290 KiB): only reached if boss died before prewarm completed.
                     if (ResourceLoader.LoadThreadedGet(path) is AudioStream threaded && IsInstanceValid(threaded))
                         return loop
                             ? NativeSfxPlayer.EnsureLoopingMusicStream(threaded)
@@ -979,15 +1264,6 @@ public sealed partial class ImaginationBeastBossMusicController : Node
         return loop
             ? NativeSfxPlayer.LoadLoopingMusicStream(path)
             : NativeSfxPlayer.LoadOneShotMusicStream(path);
-    }
-
-    private AudioStream? LoadFormStream(string formId)
-    {
-        string path = ResolveTrackPath(formId);
-        AudioStream? stream = ConsumeThreadedOrLoad(path, loop: true);
-        if (string.Equals(formId, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal))
-            return EnsureStarryIntroLoopPoint(stream);
-        return stream;
     }
 
     private static AudioStream? EnsureStarryIntroLoopPoint(AudioStream? stream)

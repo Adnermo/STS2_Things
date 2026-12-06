@@ -82,9 +82,9 @@ public sealed class ThingsTrainSpeedPower : ThingsPowerModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        HoverTipFactory.FromPower<VulnerablePower>(),
-    ];
+        IsMutable && _gear == 0
+            ? []
+            : [HoverTipFactory.FromPower<VulnerablePower>()];
 
     protected override string SmartDescriptionLocKey
     {

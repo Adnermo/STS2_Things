@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -62,9 +63,14 @@ public sealed class NRealismTheatreStage
     internal static readonly Color OpticalFlashWhite = new(0.95f, 0.98f, 1.00f, 1.0f);
     internal static readonly Color ShutterDarkSlate = new(0.11f, 0.14f, 0.18f, 1.0f);
 
+    // Shared 30 FPS redraw interval used in Low-Perf mode (mobile / tile GPUs / user toggle)
+    internal const float LowPerfRedrawInterval = 1.0f / 30.0f;
+
     // One-time statically cached procedural feathered radial textures -> ZERO per-frame _Draw() GC allocations!
     private static ImageTexture? _softMistTex;
+    private static Rid _softMistTexRid;
     private static ImageTexture? _sprayPlumeTex;
+    private static Rid _sprayPlumeTexRid;
 
     private Control? _skyHost;
     private Control? _wallHost;
@@ -280,17 +286,24 @@ public sealed class NRealismTheatreStage
         if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != _waveActive)
             _waveFrontHost.Visible = _waveActive;
 
+        bool forceImmediate = _deterministicTime.HasValue;
         float t = _deterministicTime ?? _lastTimeSec;
         Vector2 hostSize = _wallHost!.Size;
 
-        if (showStage && _atmosphereLayer != null && GodotObject.IsInstanceValid(_atmosphereLayer))
+        if (_atmosphereLayer != null && GodotObject.IsInstanceValid(_atmosphereLayer))
         {
-            _atmosphereLayer.SyncState(t, _stageWeight, hostSize);
+            if (showStage)
+                _atmosphereLayer.SyncState(t, _stageWeight, hostSize, forceImmediate);
+            else
+                _atmosphereLayer.MarkHidden();
         }
 
-        if (_waveActive && _waveFrontLayer != null && GodotObject.IsInstanceValid(_waveFrontLayer))
+        if (_waveFrontLayer != null && GodotObject.IsInstanceValid(_waveFrontLayer))
         {
-            _waveFrontLayer.SyncState(t, _waveProgress, _waveOriginUv, _waveEntering, hostSize);
+            if (_waveActive)
+                _waveFrontLayer.SyncState(t, _waveProgress, _waveOriginUv, _waveEntering, hostSize, forceImmediate);
+            else
+                _waveFrontLayer.MarkHidden();
         }
     }
 
@@ -320,11 +333,46 @@ public sealed class NRealismTheatreStage
         Wrap01(t / SwellPeriod + 0.50f - (1.0f - xNorm) * 0.44f + 0.08f * MathF.Sin(xNorm * 7.5f));
 
     /// <summary>
+    /// Precomputed per-frame trigonometric parameters for the rotating dual-sided Fresnel lighthouse beam
+    /// so <see cref="EvaluateLighthouseBeamWarmth(float, float, in LighthouseBeamFrameParams)"/> avoids
+    /// recomputing <c>Sin</c>/<c>Cos</c>/<c>SmoothStep</c> ~145x per frame.
+    /// </summary>
+    internal readonly struct LighthouseBeamFrameParams
+    {
+        public readonly float SideVis;
+        public readonly float DirSign;
+        public readonly float ReachRate;
+        public readonly float ReachRateSec;
+        public readonly float CoreScatterGain;
+        public readonly bool HasSideBeam;
+
+        public LighthouseBeamFrameParams(float t)
+        {
+            float theta = t * (MathF.Tau / LighthousePeriod);
+            (float sx, float cz) = MathF.SinCos(theta);
+            float absSx = MathF.Abs(sx);
+            SideVis = Godot.Mathf.SmoothStep(0.10f, 0.52f, absSx);
+            HasSideBeam = SideVis > 0.004f;
+            DirSign = sx >= 0.0f ? 1.0f : -1.0f;
+            ReachRate = 1.24f / MathF.Max(absSx, 0.36f);
+            ReachRateSec = ReachRate * 1.12f;
+            float facingFlare = Godot.Mathf.SmoothStep(-0.18f, 0.96f, MathF.Abs(cz));
+            CoreScatterGain = (0.42f + 0.58f * facingFlare) * 0.85f;
+        }
+    }
+
+    /// <summary>
     /// Evaluates subtle warm tungsten illumination [0..1] inside the rotating dual-sided Fresnel
     /// lighthouse beam cone (<c>LighthousePeriod = 7.5s</c>, <c>LighthousePos = (0.2907, 0.1120)</c>)
     /// matching <c>sample_realism_corridor()</c> in GLSL so rain streaks catch the sweeping beam.
     /// </summary>
-    internal static float EvaluateLighthouseBeamWarmth(float ux, float uy, float t)
+    internal static float EvaluateLighthouseBeamWarmth(float ux, float uy, float t) =>
+        EvaluateLighthouseBeamWarmth(ux, uy, new LighthouseBeamFrameParams(t));
+
+    /// <summary>
+    /// Mathematically identical overload reusing hoisted <see cref="LighthouseBeamFrameParams"/>.
+    /// </summary>
+    internal static float EvaluateLighthouseBeamWarmth(float ux, float uy, in LighthouseBeamFrameParams bp)
     {
         if (uy >= ShelfY + 0.015f)
             return 0.0f;
@@ -332,19 +380,13 @@ public sealed class NRealismTheatreStage
         float dx = (ux - LighthousePos.X) * 2.133333f;
         float dy = uy - LighthousePos.Y;
 
-        float theta = t * (MathF.Tau / LighthousePeriod);
-        float sx = MathF.Sin(theta);
-        float absSx = MathF.Abs(sx);
-        float cz = MathF.Cos(theta);
-
         float beam = 0.0f;
-        float sideVis = Godot.Mathf.SmoothStep(0.10f, 0.52f, absSx);
-        if (sideVis > 0.004f)
+        if (bp.HasSideBeam)
         {
             const float tiltY = 0.082f;
             const float invLen = 0.996655f; // 1 / sqrt(1 + 0.082^2)
-            float dirSign = sx >= 0.0f ? 1.0f : -1.0f;
-            float reachRate = 1.24f / MathF.Max(absSx, 0.36f);
+            float dirSign = bp.DirSign;
+            float sideVis = bp.SideVis;
 
             // Primary forward Fresnel lobe
             float alongP = (dx * dirSign + dy * tiltY) * invLen;
@@ -354,7 +396,7 @@ public sealed class NRealismTheatreStage
                 float coneW = 0.018f + alongP * 0.182f;
                 float wu = perpP / coneW;
                 float prof = MathF.Exp(-(wu * wu) * 1.38f);
-                float reach = MathF.Exp(-alongP * reachRate) * Godot.Mathf.SmoothStep(0.010f, 0.050f, alongP);
+                float reach = MathF.Exp(-alongP * bp.ReachRate) * FastSmoothStep(0.010f, 0.050f, alongP);
                 beam = MathF.Max(beam, prof * reach * sideVis);
             }
 
@@ -366,7 +408,7 @@ public sealed class NRealismTheatreStage
                 float coneW = 0.018f + alongS * 0.182f;
                 float wu = perpS / coneW;
                 float prof = MathF.Exp(-(wu * wu) * 1.42f);
-                float reach = MathF.Exp(-alongS * (reachRate * 1.12f)) * Godot.Mathf.SmoothStep(0.010f, 0.050f, alongS);
+                float reach = MathF.Exp(-alongS * bp.ReachRateSec) * FastSmoothStep(0.010f, 0.050f, alongS);
                 beam = MathF.Max(beam, prof * reach * sideVis * 0.64f);
             }
         }
@@ -376,16 +418,26 @@ public sealed class NRealismTheatreStage
         if (r2 < 0.052f)
         {
             float r = MathF.Sqrt(r2);
-            float facingFlare = Godot.Mathf.SmoothStep(-0.18f, 0.96f, MathF.Abs(cz));
-            float coreScatter = MathF.Exp(-r * 13.0f) * (0.42f + 0.58f * facingFlare) * 0.85f;
+            float coreScatter = MathF.Exp(-r * 13.0f) * bp.CoreScatterGain;
             beam = MathF.Max(beam, coreScatter);
         }
 
-        float aboveShelf = 1.0f - Godot.Mathf.SmoothStep(ShelfY - 0.025f, ShelfY + 0.015f, uy);
-        return Godot.Mathf.Clamp(beam * aboveShelf, 0.0f, 1.0f);
+        float aboveShelf = 1.0f - FastSmoothStep(ShelfY - 0.025f, ShelfY + 0.015f, uy);
+        float res = beam * aboveShelf;
+        return res <= 0f ? 0f : (res >= 1f ? 1f : res);
     }
 
-    internal static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, Godot.Mathf.Clamp(a, 0f, 1f));
+    private static float FastSmoothStep(float edge0, float edge1, float x)
+    {
+        float t = (x - edge0) / (edge1 - edge0);
+        if (t <= 0f)
+            return 0f;
+        if (t >= 1f)
+            return 1f;
+        return t * t * (3.0f - 2.0f * t);
+    }
+
+    internal static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, a <= 0f ? 0f : (a >= 1f ? 1f : a));
 
     internal static float HashUnit(int n)
     {
@@ -393,16 +445,26 @@ public sealed class NRealismTheatreStage
         return v - MathF.Floor(v);
     }
 
+    // Fast uniform xxHash32-style integer 2D lattice hash (ZERO MathF.Sin / MathF.Floor!)
     private static float Hash2D(int ix, int iy, int seed)
     {
-        float v = MathF.Sin(ix * 127.1f + iy * 311.7f + seed * 74.7f) * 43758.5453123f;
-        return v - MathF.Floor(v);
+        unchecked
+        {
+            uint h = (uint)ix * 374761393u + (uint)iy * 668265263u + (uint)seed * 1442695041u;
+            h = (h ^ (h >> 13)) * 1274126177u;
+            h ^= h >> 16;
+            return (h & 0x00FFFFFFu) * (1.0f / 16777216.0f);
+        }
     }
 
     private static float ValueNoise2D(float x, float y, int seed)
     {
-        int ix = (int)MathF.Floor(x);
-        int iy = (int)MathF.Floor(y);
+        int ix = (int)x;
+        if (x < ix)
+            ix--;
+        int iy = (int)y;
+        if (y < iy)
+            iy--;
         float fx = x - ix;
         float fy = y - iy;
         float ux = fx * fx * (3.0f - 2.0f * fx);
@@ -411,7 +473,9 @@ public sealed class NRealismTheatreStage
         float b = Hash2D(ix + 1, iy, seed);
         float c = Hash2D(ix, iy + 1, seed);
         float d = Hash2D(ix + 1, iy + 1, seed);
-        return Godot.Mathf.Lerp(Godot.Mathf.Lerp(a, b, ux), Godot.Mathf.Lerp(c, d, ux), uy);
+        float ab = a + (b - a) * ux;
+        float cd = c + (d - c) * ux;
+        return ab + (cd - ab) * uy;
     }
 
     internal static void EnsureProceduralTextures()
@@ -420,43 +484,71 @@ public sealed class NRealismTheatreStage
         _ = GetSprayPlumeTexture();
     }
 
-    private static byte ToChannelByte(float value) =>
-        (byte)Math.Clamp((int)MathF.Round(Godot.Mathf.Clamp(value, 0f, 1f) * 255f), 0, 255);
+    private static byte ToChannelByte(float value)
+    {
+        if (value <= 0f)
+            return 0;
+        if (value >= 1f)
+            return 255;
+        return (byte)(int)(value * 255f + 0.5f);
+    }
 
     internal static ImageTexture GetSoftMistTexture()
     {
         if (_softMistTex != null && GodotObject.IsInstanceValid(_softMistTex))
             return _softMistTex;
 
+        // 4-way quadrant symmetry over 96x96 -> 4x fewer Sqrt/Exp evaluations, 100% bit-identical soft Gaussian mist!
         const int sz = 96;
+        const int halfSz = sz / 2;
         byte[] bytes = new byte[sz * sz * 4];
-        int p = 0;
-        float half = (sz - 1) * 0.5f;
-        for (int y = 0; y < sz; y++)
+        const float half = (sz - 1) * 0.5f;
+        const float invHalf = 1.0f / half;
+
+        for (int y = 0; y < halfSz; y++)
         {
-            float dy = (y - half) / half;
-            for (int x = 0; x < sz; x++)
+            float dy = (y - half) * invHalf;
+            float dy2 = dy * dy;
+            int rowTop = y * sz * 4;
+            int rowBot = (sz - 1 - y) * sz * 4;
+
+            for (int x = 0; x < halfSz; x++)
             {
-                float dx = (x - half) / half;
-                float r2 = dx * dx + dy * dy;
-                float alpha = 0f;
+                float dx = (x - half) * invHalf;
+                float r2 = dx * dx + dy2;
+                byte ab = 0;
                 if (r2 < 1.0f)
                 {
                     float r = MathF.Sqrt(r2);
                     float edge = 1.0f - r;
                     float smooth = edge * edge * (3.0f - 2.0f * edge);
-                    alpha = smooth * smooth * MathF.Exp(-r2 * 0.85f);
+                    ab = ToChannelByte(smooth * smooth * MathF.Exp(-r2 * 0.85f));
                 }
-                bytes[p++] = 255;
-                bytes[p++] = 255;
-                bytes[p++] = 255;
-                bytes[p++] = ToChannelByte(alpha);
+
+                int offL = x * 4;
+                int offR = (sz - 1 - x) * 4;
+                int p0 = rowTop + offL;
+                int p1 = rowTop + offR;
+                int p2 = rowBot + offL;
+                int p3 = rowBot + offR;
+                bytes[p0] = 255; bytes[p0 + 1] = 255; bytes[p0 + 2] = 255; bytes[p0 + 3] = ab;
+                bytes[p1] = 255; bytes[p1 + 1] = 255; bytes[p1 + 2] = 255; bytes[p1 + 3] = ab;
+                bytes[p2] = 255; bytes[p2 + 1] = 255; bytes[p2 + 2] = 255; bytes[p2 + 3] = ab;
+                bytes[p3] = 255; bytes[p3 + 1] = 255; bytes[p3 + 2] = 255; bytes[p3 + 3] = ab;
             }
         }
 
         using Image img = Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes);
         _softMistTex = ImageTexture.CreateFromImage(img);
+        _softMistTexRid = _softMistTex.GetRid();
         return _softMistTex;
+    }
+
+    internal static Rid GetSoftMistTextureRid()
+    {
+        if (_softMistTex == null || !GodotObject.IsInstanceValid(_softMistTex) || !_softMistTexRid.IsValid)
+            _ = GetSoftMistTexture();
+        return _softMistTexRid;
     }
 
     internal static ImageTexture GetSprayPlumeTexture()
@@ -464,10 +556,14 @@ public sealed class NRealismTheatreStage
         if (_sprayPlumeTex != null && GodotObject.IsInstanceValid(_sprayPlumeTex))
             return _sprayPlumeTex;
 
+        // Sharp 128x128 organic rotated 4-octave fBM + 2-octave domain warp + shredded vertical filaments.
+        // Uses fast integer lattice hashing (0 MathF.Sin calls, down from ~379,520!) + cached across all fights.
         const int sz = 128;
         byte[] bytes = new byte[sz * sz * 4];
         int p = 0;
-        float half = (sz - 1) * 0.5f;
+        const float half = (sz - 1) * 0.5f;
+        const float invHalf = 1.0f / half;
+        const float invSzM1 = 1.0f / (sz - 1);
 
         // Exact 3-4-5 orthogonal rotation matrix eliminates axis-aligned value-noise grid banding
         const float rotC = 0.8f;
@@ -475,11 +571,17 @@ public sealed class NRealismTheatreStage
 
         for (int y = 0; y < sz; y++)
         {
-            float dy = (y - half) / half;
+            float dy = (y - half) * invHalf;
+            float dy2 = dy * dy;
+            float ny = y * invSzM1;
+            float nyWarpA = ny * 3.6f + 4.2f;
+            float nyWarpB = ny * 6.8f + 2.5f;
+            float dyShade = dy * 0.025f;
+
             for (int x = 0; x < sz; x++)
             {
-                float dx = (x - half) / half;
-                float r2 = dx * dx + dy * dy;
+                float dx = (x - half) * invHalf;
+                float r2 = dx * dx + dy2;
                 if (r2 >= 0.9216f) // r >= 0.96 hard zero cutoff
                 {
                     bytes[p++] = 255;
@@ -490,20 +592,21 @@ public sealed class NRealismTheatreStage
                 }
 
                 float r = MathF.Sqrt(r2);
-                float nx = (dx + 1.0f) * 0.5f;
-                float ny = (dy + 1.0f) * 0.5f;
+                float nx = x * invSzM1;
 
                 // 2-octave organic domain warp breaks circular contour into ragged documentary spray
-                float warpA = ValueNoise2D(nx * 3.6f + 1.7f, ny * 3.6f + 4.2f, 13) - 0.5f;
-                float warpB = ValueNoise2D(nx * 7.4f + 6.1f, ny * 6.8f + 2.5f, 19) - 0.5f;
+                float warpA = ValueNoise2D(nx * 3.6f + 1.7f, nyWarpA, 13) - 0.5f;
+                float warpB = ValueNoise2D(nx * 7.4f + 6.1f, nyWarpB, 19) - 0.5f;
                 float wx = nx + warpA * 0.16f + warpB * 0.07f;
                 float wy = ny + warpB * 0.14f - warpA * 0.06f;
 
-                float rWarped = Godot.Mathf.Clamp(r + (warpA * 0.36f + warpB * 0.20f) * MathF.Max(0.18f, r), 0f, 1f);
+                float rWarped = r + (warpA * 0.36f + warpB * 0.20f) * (r > 0.18f ? r : 0.18f);
+                if (rWarped < 0f) rWarped = 0f;
+                else if (rWarped > 1f) rWarped = 1f;
                 float edge = 1.0f - rWarped;
                 float radialEnv = edge * edge * (3.0f - 2.0f * edge);
                 // Hard outer safety feather strictly to 0.0 at r = 0.96 (zero square border clipping!)
-                float borderFade = 1.0f - Godot.Mathf.SmoothStep(0.66f, 0.96f, r);
+                float borderFade = 1.0f - FastSmoothStep(0.66f, 0.96f, r);
 
                 // 4-octave rotated value noise (fBM)
                 float ox = wx * 4.0f + 2.1f;
@@ -528,26 +631,721 @@ public sealed class NRealismTheatreStage
                 float filCoarse = ValueNoise2D(wx * 12.2f + 3.1f, wy * 3.8f + 1.4f, 131);
                 float filFine = ValueNoise2D(wx * 24.5f + 8.7f, wy * 7.2f + 5.2f, 173);
                 float filRaw = filCoarse * 0.62f + filFine * 0.38f;
-                float filamentMask = 0.22f + 0.78f * Godot.Mathf.SmoothStep(0.20f, 0.82f, filRaw);
+                float filamentMask = 0.22f + 0.78f * FastSmoothStep(0.20f, 0.82f, filRaw);
 
-                float frothMask = 0.18f + 0.82f * Godot.Mathf.SmoothStep(0.24f, 0.80f, fbm);
+                float frothMask = 0.18f + 0.82f * FastSmoothStep(0.24f, 0.80f, fbm);
                 // Lower solid radial core (~0.28f) lets ragged rotated fBM + filaments dominate the plume body
                 float alpha = radialEnv * radialEnv * 0.28f + radialEnv * frothMask * filamentMask * 0.82f;
                 alpha *= borderFade * MathF.Exp(-r2 * 0.50f);
 
                 // Subtle sky-lit top bias + frothy micro-relief without flat cartoonish shading
-                float shade = Godot.Mathf.Clamp(0.86f + 0.12f * fbm + 0.03f * filFine - dy * 0.025f, 0.80f, 1.0f);
+                float shade = 0.86f + 0.12f * fbm + 0.03f * filFine - dyShade;
+                if (shade < 0.80f) shade = 0.80f;
+                else if (shade > 1.0f) shade = 1.0f;
                 byte shadeByte = ToChannelByte(shade);
                 bytes[p++] = shadeByte;
                 bytes[p++] = shadeByte;
-                bytes[p++] = ToChannelByte(MathF.Min(1.0f, shade * 1.012f));
+                bytes[p++] = ToChannelByte(shade * 1.012f);
                 bytes[p++] = ToChannelByte(alpha);
             }
         }
 
         using Image img = Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes);
         _sprayPlumeTex = ImageTexture.CreateFromImage(img);
+        _sprayPlumeTexRid = _sprayPlumeTex.GetRid();
         return _sprayPlumeTex;
+    }
+
+    internal static Rid GetSprayPlumeTextureRid()
+    {
+        if (_sprayPlumeTex == null || !GodotObject.IsInstanceValid(_sprayPlumeTex) || !_sprayPlumeTexRid.IsValid)
+            _ = GetSprayPlumeTexture();
+        return _sprayPlumeTexRid;
+    }
+
+    /// <summary>
+    /// Zero-allocation reusable rotated textured-quad batcher backed by
+    /// <see cref="RenderingServer.CanvasItemAddTriangleArray"/>. UVs and quad indices are populated once
+    /// at construction so each rotated puff costs only 4 vertex writes + 4 color writes and ZERO
+    /// <c>DrawSetTransform</c> state breaks!
+    /// </summary>
+    internal sealed class PuffQuadBatch
+    {
+        private readonly Vector2[] _pts;
+        private readonly Vector2[] _uvs;
+        private readonly Color[] _cols;
+        private readonly int[] _indices;
+        private readonly int _maxQuads;
+        private int _quadCount;
+
+        public PuffQuadBatch(int maxQuads = 128)
+        {
+            _maxQuads = Math.Max(8, maxQuads);
+            _pts = new Vector2[_maxQuads * 4];
+            _uvs = new Vector2[_maxQuads * 4];
+            _cols = new Color[_maxQuads * 4];
+            _indices = new int[_maxQuads * 6];
+            for (int i = 0; i < _maxQuads; i++)
+            {
+                int vb = i * 4;
+                _uvs[vb] = new Vector2(0f, 0f);
+                _uvs[vb + 1] = new Vector2(1f, 0f);
+                _uvs[vb + 2] = new Vector2(1f, 1f);
+                _uvs[vb + 3] = new Vector2(0f, 1f);
+
+                int ib = i * 6;
+                _indices[ib] = vb;
+                _indices[ib + 1] = vb + 1;
+                _indices[ib + 2] = vb + 2;
+                _indices[ib + 3] = vb;
+                _indices[ib + 4] = vb + 2;
+                _indices[ib + 5] = vb + 3;
+            }
+        }
+
+        public bool HasPending => _quadCount > 0;
+
+        public void Clear() => _quadCount = 0;
+
+        public void Add(Rid canvasRid, Rid texRid, Vector2 center, float rx, float ry, float rotRad, Color color)
+        {
+            if (color.A <= 0.004f || rx < 0.5f || ry < 0.5f)
+                return;
+
+            if (_quadCount >= _maxQuads)
+                Flush(canvasRid, texRid);
+
+            float axX, axY, ayX, ayY;
+            if (rotRad == 0f)
+            {
+                axX = rx;
+                axY = 0f;
+                ayX = 0f;
+                ayY = ry;
+            }
+            else
+            {
+                (float sinR, float cosR) = MathF.SinCos(rotRad);
+                axX = cosR * rx;
+                axY = sinR * rx;
+                ayX = -sinR * ry;
+                ayY = cosR * ry;
+            }
+
+            float cx = center.X;
+            float cy = center.Y;
+            int vb = _quadCount * 4;
+            _pts[vb] = new Vector2(cx - axX - ayX, cy - axY - ayY);
+            _pts[vb + 1] = new Vector2(cx + axX - ayX, cy + axY - ayY);
+            _pts[vb + 2] = new Vector2(cx + axX + ayX, cy + axY + ayY);
+            _pts[vb + 3] = new Vector2(cx - axX + ayX, cy - axY + ayY);
+            _cols[vb] = color;
+            _cols[vb + 1] = color;
+            _cols[vb + 2] = color;
+            _cols[vb + 3] = color;
+            _quadCount++;
+        }
+
+        public void Flush(Rid canvasRid, Rid texRid)
+        {
+            if (_quadCount > 0 && canvasRid.IsValid && texRid.IsValid)
+            {
+                RenderingServer.CanvasItemAddTriangleArray(
+                    canvasRid,
+                    _indices.AsSpan(0, _quadCount * 6),
+                    _pts.AsSpan(0, _quadCount * 4),
+                    _cols.AsSpan(0, _quadCount * 4),
+                    _uvs.AsSpan(0, _quadCount * 4),
+                    ReadOnlySpan<int>.Empty,
+                    ReadOnlySpan<float>.Empty,
+                    texRid,
+                    -1);
+            }
+
+            _quadCount = 0;
+        }
+    }
+
+    /// <summary>
+    /// Zero-allocation reusable untextured triangle batcher backed by
+    /// <see cref="RenderingServer.CanvasItemAddTriangleArray"/> for quads, discs, octagons, 4-point stars,
+    /// quad strips, and energy-conserving AA-feathered elliptical arcs / tapered polyline ribbons.
+    /// Shared across Worlds 5 &amp; 7 stage and creature prop renderers in strict painter's order.
+    /// </summary>
+    internal sealed class CanvasTriBatch
+    {
+        private readonly Vector2[] _pts;
+        private readonly Color[] _cols;
+        private readonly int[] _indices;
+        private readonly int _maxVerts;
+        private readonly int _maxIndices;
+        private int _vertCount;
+        private int _idxCount;
+
+        public CanvasTriBatch(int maxVerts = 4096, int maxIndices = 18432)
+        {
+            _maxVerts = Math.Max(64, maxVerts);
+            _maxIndices = Math.Max(192, maxIndices);
+            _pts = new Vector2[_maxVerts];
+            _cols = new Color[_maxVerts];
+            _indices = new int[_maxIndices];
+        }
+
+        public void Clear()
+        {
+            _vertCount = 0;
+            _idxCount = 0;
+        }
+
+        private void EnsureCapacity(Rid canvasRid, int needVerts, int needIndices)
+        {
+            if (_vertCount + needVerts > _maxVerts || _idxCount + needIndices > _maxIndices)
+                Flush(canvasRid);
+        }
+
+        public void Flush(Rid canvasRid)
+        {
+            if (_idxCount >= 3 && _vertCount >= 3 && canvasRid.IsValid)
+            {
+                RenderingServer.CanvasItemAddTriangleArray(
+                    canvasRid,
+                    _indices.AsSpan(0, _idxCount),
+                    _pts.AsSpan(0, _vertCount),
+                    _cols.AsSpan(0, _vertCount),
+                    ReadOnlySpan<Vector2>.Empty,
+                    ReadOnlySpan<int>.Empty,
+                    ReadOnlySpan<float>.Empty,
+                    default,
+                    -1);
+            }
+
+            _vertCount = 0;
+            _idxCount = 0;
+        }
+
+        public void AddQuad(Rid canvasRid, Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Color color)
+        {
+            if (color.A <= 0.002f)
+                return;
+
+            EnsureCapacity(canvasRid, 4, 6);
+            int vb = _vertCount;
+            _pts[vb] = p0;
+            _pts[vb + 1] = p1;
+            _pts[vb + 2] = p2;
+            _pts[vb + 3] = p3;
+            _cols[vb] = color;
+            _cols[vb + 1] = color;
+            _cols[vb + 2] = color;
+            _cols[vb + 3] = color;
+            _vertCount = vb + 4;
+
+            int ib = _idxCount;
+            _indices[ib] = vb;
+            _indices[ib + 1] = vb + 1;
+            _indices[ib + 2] = vb + 2;
+            _indices[ib + 3] = vb;
+            _indices[ib + 4] = vb + 2;
+            _indices[ib + 5] = vb + 3;
+            _idxCount = ib + 6;
+        }
+
+        public void AddFourPointStar(Rid canvasRid, Vector2 center, float radius, float rotation, Color color)
+        {
+            if (radius < 1f || color.A <= 0.004f)
+                return;
+
+            (float sinR, float cosR) = MathF.SinCos(rotation);
+            float xrX = cosR * radius;
+            float xrY = sinR * radius;
+            float yrX = -sinR * radius;
+            float yrY = cosR * radius;
+            float sw = radius * 0.28f;
+            float xwX = cosR * sw;
+            float xwY = sinR * sw;
+            float ywX = -sinR * sw;
+            float ywY = cosR * sw;
+
+            float cx = center.X;
+            float cy = center.Y;
+            EnsureCapacity(canvasRid, 8, 12);
+            int vb = _vertCount;
+            _pts[vb] = new Vector2(cx + xrX, cy + xrY);
+            _pts[vb + 1] = new Vector2(cx + ywX, cy + ywY);
+            _pts[vb + 2] = new Vector2(cx - xrX, cy - xrY);
+            _pts[vb + 3] = new Vector2(cx - ywX, cy - ywY);
+            _pts[vb + 4] = new Vector2(cx + yrX, cy + yrY);
+            _pts[vb + 5] = new Vector2(cx - xwX, cy - xwY);
+            _pts[vb + 6] = new Vector2(cx - yrX, cy - yrY);
+            _pts[vb + 7] = new Vector2(cx + xwX, cy + xwY);
+            for (int k = 0; k < 8; k++)
+                _cols[vb + k] = color;
+            _vertCount = vb + 8;
+
+            int ib = _idxCount;
+            _indices[ib] = vb;
+            _indices[ib + 1] = vb + 1;
+            _indices[ib + 2] = vb + 2;
+            _indices[ib + 3] = vb;
+            _indices[ib + 4] = vb + 2;
+            _indices[ib + 5] = vb + 3;
+            _indices[ib + 6] = vb + 4;
+            _indices[ib + 7] = vb + 5;
+            _indices[ib + 8] = vb + 6;
+            _indices[ib + 9] = vb + 4;
+            _indices[ib + 10] = vb + 6;
+            _indices[ib + 11] = vb + 7;
+            _idxCount = ib + 12;
+        }
+
+        public void AddDisc(Rid canvasRid, Vector2 center, float radius, Color color, int segments = 0)
+        {
+            if (radius <= 0.20f || color.A <= 0.002f)
+                return;
+
+            int segs = segments > 0
+                ? segments
+                : (radius <= 2.5f ? 8 : (radius <= 7.5f ? 12 : (radius <= 20f ? 18 : (radius <= 60f ? 28 : 40))));
+            int maxSegs = Math.Min(_maxVerts - 1, _maxIndices / 3);
+            if (segs > maxSegs)
+                segs = maxSegs;
+            if (segs < 4)
+                return;
+
+            EnsureCapacity(canvasRid, segs + 1, segs * 3);
+            int vb = _vertCount;
+            _pts[vb] = center;
+            _cols[vb] = color;
+
+            (float stepS, float stepC) = MathF.SinCos(MathF.Tau / segs);
+            float rx = radius;
+            float ry = 0f;
+            float cx = center.X;
+            float cy = center.Y;
+            for (int i = 0; i < segs; i++)
+            {
+                _pts[vb + 1 + i] = new Vector2(cx + rx, cy + ry);
+                _cols[vb + 1 + i] = color;
+                float nx = rx * stepC - ry * stepS;
+                ry = rx * stepS + ry * stepC;
+                rx = nx;
+            }
+            _vertCount = vb + segs + 1;
+
+            int ib = _idxCount;
+            for (int i = 0; i < segs; i++)
+            {
+                _indices[ib++] = vb;
+                _indices[ib++] = vb + 1 + i;
+                _indices[ib++] = vb + 1 + (i + 1 < segs ? i + 1 : 0);
+            }
+            _idxCount = ib;
+        }
+
+        public void AddOctagon(Rid canvasRid, Vector2 center, float rx, float ry, float rotRad, Color color)
+        {
+            if (rx < 5.0f || ry < 2.0f || color.A <= 0.002f)
+                return;
+
+            const int segs = 8;
+            EnsureCapacity(canvasRid, segs + 1, segs * 3);
+            int vb = _vertCount;
+            _pts[vb] = center;
+            _cols[vb] = color;
+
+            (float stepS, float stepC) = MathF.SinCos(MathF.Tau / segs);
+            (float sinA, float cosA) = MathF.SinCos(rotRad);
+            float cx = center.X;
+            float cy = center.Y;
+            for (int i = 0; i < segs; i++)
+            {
+                _pts[vb + 1 + i] = new Vector2(cx + cosA * rx, cy + sinA * ry);
+                _cols[vb + 1 + i] = color;
+                float nCos = cosA * stepC - sinA * stepS;
+                sinA = cosA * stepS + sinA * stepC;
+                cosA = nCos;
+            }
+            _vertCount = vb + segs + 1;
+
+            int ib = _idxCount;
+            for (int i = 0; i < segs; i++)
+            {
+                _indices[ib++] = vb;
+                _indices[ib++] = vb + 1 + i;
+                _indices[ib++] = vb + 1 + (i + 1 < segs ? i + 1 : 0);
+            }
+            _idxCount = ib;
+        }
+
+        public void AddQuadStrip(Rid canvasRid, ReadOnlySpan<Vector2> outerPts, ReadOnlySpan<Vector2> innerPts, int segments, Color color)
+        {
+            if (segments < 1 || color.A <= 0.002f)
+                return;
+
+            int maxSegs = Math.Min((_maxVerts / 2) - 1, _maxIndices / 6);
+            int start = 0;
+            while (start < segments)
+            {
+                int chunk = Math.Min(segments - start, maxSegs);
+                int rings = chunk + 1;
+                EnsureCapacity(canvasRid, rings * 2, chunk * 6);
+                int vb = _vertCount;
+                for (int i = 0; i < rings; i++)
+                {
+                    int v = vb + i * 2;
+                    _pts[v] = outerPts[start + i];
+                    _pts[v + 1] = innerPts[start + i];
+                    _cols[v] = color;
+                    _cols[v + 1] = color;
+                }
+                _vertCount = vb + rings * 2;
+
+                int ib = _idxCount;
+                for (int i = 0; i < chunk; i++)
+                {
+                    int v0 = vb + i * 2;
+                    int v1 = v0 + 2;
+                    _indices[ib++] = v0;
+                    _indices[ib++] = v1;
+                    _indices[ib++] = v1 + 1;
+                    _indices[ib++] = v0;
+                    _indices[ib++] = v1 + 1;
+                    _indices[ib++] = v0 + 1;
+                }
+                _idxCount = ib;
+                start += chunk;
+            }
+        }
+
+        public void AddFeatheredSegment(Rid canvasRid, Vector2 p0, Vector2 p1, float width, Color color)
+        {
+            if (width <= 0.05f || color.A <= 0.002f)
+                return;
+
+            float dx = p1.X - p0.X;
+            float dy = p1.Y - p0.Y;
+            float lenSq = dx * dx + dy * dy;
+            if (lenSq < 1e-6f)
+                return;
+
+            float invLen = 1.0f / MathF.Sqrt(lenSq);
+            float nx = -dy * invLen;
+            float ny = dx * invLen;
+
+            const float feather = 0.78f;
+            float coreHalf;
+            float peakA;
+            if (width >= feather)
+            {
+                coreHalf = (width - feather) * 0.5f;
+                peakA = color.A;
+            }
+            else
+            {
+                coreHalf = 0f;
+                peakA = color.A * (width / feather);
+            }
+
+            float outerOff = coreHalf + feather;
+            Color zeroCol = new(color.R, color.G, color.B, 0f);
+            Color coreCol = new(color.R, color.G, color.B, peakA);
+
+            EnsureCapacity(canvasRid, 8, 18);
+            int vb = _vertCount;
+            _pts[vb] = new Vector2(p0.X - nx * outerOff, p0.Y - ny * outerOff);
+            _pts[vb + 1] = new Vector2(p0.X - nx * coreHalf, p0.Y - ny * coreHalf);
+            _pts[vb + 2] = new Vector2(p0.X + nx * coreHalf, p0.Y + ny * coreHalf);
+            _pts[vb + 3] = new Vector2(p0.X + nx * outerOff, p0.Y + ny * outerOff);
+            _pts[vb + 4] = new Vector2(p1.X - nx * outerOff, p1.Y - ny * outerOff);
+            _pts[vb + 5] = new Vector2(p1.X - nx * coreHalf, p1.Y - ny * coreHalf);
+            _pts[vb + 6] = new Vector2(p1.X + nx * coreHalf, p1.Y + ny * coreHalf);
+            _pts[vb + 7] = new Vector2(p1.X + nx * outerOff, p1.Y + ny * outerOff);
+
+            _cols[vb] = zeroCol;
+            _cols[vb + 1] = coreCol;
+            _cols[vb + 2] = coreCol;
+            _cols[vb + 3] = zeroCol;
+            _cols[vb + 4] = zeroCol;
+            _cols[vb + 5] = coreCol;
+            _cols[vb + 6] = coreCol;
+            _cols[vb + 7] = zeroCol;
+            _vertCount = vb + 8;
+
+            EmitFeatheredQuadBand(vb, vb + 4);
+        }
+
+        public void AddFeatheredEllipticalArc(
+            Rid canvasRid,
+            Vector2 center,
+            float radius,
+            float squashY,
+            float startAng,
+            float endAng,
+            int segments,
+            Color color,
+            float strokeW)
+        {
+            if (segments < 2 || radius <= 0.5f || squashY <= 0.01f || strokeW <= 0.05f || color.A <= 0.002f)
+                return;
+
+            int maxSegs = Math.Min((_maxVerts / 4) - 1, _maxIndices / 18);
+            int segs = Math.Min(segments, maxSegs);
+            int rings = segs + 1;
+            EnsureCapacity(canvasRid, rings * 4, segs * 18);
+
+            const float feather = 0.78f;
+            float hw = strokeW * 0.5f;
+            float cx = center.X;
+            float cy = center.Y;
+            float span = endAng - startAng;
+            float stepAng = span / segs;
+            (float stepS, float stepC) = MathF.SinCos(stepAng);
+            (float sa, float ca) = MathF.SinCos(startAng);
+            Color zeroCol = new(color.R, color.G, color.B, 0f);
+
+            int vb = _vertCount;
+            for (int i = 0; i < rings; i++)
+            {
+                float px = cx + ca * radius;
+                float py = cy + sa * radius * squashY;
+
+                float nx = ca * squashY;
+                float ny = sa;
+                float nLen = MathF.Sqrt(nx * nx + ny * ny);
+                float invN = nLen > 1e-5f ? 1.0f / nLen : 1.0f;
+                nx *= invN;
+                ny *= invN;
+
+                // Match anisotropic vertical stroke foreshortening of DrawSetTransform(scale=(1, squashY)) + DrawArc
+                float radX = ca * hw;
+                float radY = sa * hw * squashY;
+                float thick = 2.0f * MathF.Abs(radX * nx + radY * ny);
+                float coreHalf;
+                float peakA;
+                if (thick >= feather)
+                {
+                    coreHalf = (thick - feather) * 0.5f;
+                    peakA = color.A;
+                }
+                else
+                {
+                    coreHalf = 0f;
+                    peakA = color.A * (thick / feather);
+                }
+
+                float outerOff = coreHalf + feather;
+                Color coreCol = new(color.R, color.G, color.B, peakA);
+
+                int rBase = vb + i * 4;
+                _pts[rBase] = new Vector2(px - nx * outerOff, py - ny * outerOff);
+                _pts[rBase + 1] = new Vector2(px - nx * coreHalf, py - ny * coreHalf);
+                _pts[rBase + 2] = new Vector2(px + nx * coreHalf, py + ny * coreHalf);
+                _pts[rBase + 3] = new Vector2(px + nx * outerOff, py + ny * outerOff);
+                _cols[rBase] = zeroCol;
+                _cols[rBase + 1] = coreCol;
+                _cols[rBase + 2] = coreCol;
+                _cols[rBase + 3] = zeroCol;
+
+                float nCa = ca * stepC - sa * stepS;
+                sa = ca * stepS + sa * stepC;
+                ca = nCa;
+            }
+            _vertCount = vb + rings * 4;
+
+            for (int i = 0; i < segs; i++)
+                EmitFeatheredQuadBand(vb + i * 4, vb + (i + 1) * 4);
+        }
+
+        public static void ComputePolylineNormals(ReadOnlySpan<Vector2> pts, Span<Vector2> normals, int count)
+        {
+            if (count < 2)
+                return;
+
+            Vector2 lastNormal = Vector2.Up;
+            for (int k = 0; k < count; k++)
+            {
+                float tx = 0f;
+                float ty = 0f;
+                if (k > 0)
+                {
+                    float dx = pts[k].X - pts[k - 1].X;
+                    float dy = pts[k].Y - pts[k - 1].Y;
+                    float lSq = dx * dx + dy * dy;
+                    if (lSq > 1e-8f)
+                    {
+                        float inv = 1.0f / MathF.Sqrt(lSq);
+                        tx += dx * inv;
+                        ty += dy * inv;
+                    }
+                }
+                if (k + 1 < count)
+                {
+                    float dx = pts[k + 1].X - pts[k].X;
+                    float dy = pts[k + 1].Y - pts[k].Y;
+                    float lSq = dx * dx + dy * dy;
+                    if (lSq > 1e-8f)
+                    {
+                        float inv = 1.0f / MathF.Sqrt(lSq);
+                        tx += dx * inv;
+                        ty += dy * inv;
+                    }
+                }
+
+                float tSq = tx * tx + ty * ty;
+                if (tSq > 1e-8f)
+                {
+                    float invT = 1.0f / MathF.Sqrt(tSq);
+                    lastNormal = new Vector2(-ty * invT, tx * invT);
+                }
+
+                normals[k] = lastNormal;
+            }
+        }
+
+        public void AddFeatheredPolylineRibbon(
+            Rid canvasRid,
+            ReadOnlySpan<Vector2> pts,
+            ReadOnlySpan<Vector2> normals,
+            ReadOnlySpan<float> widths,
+            ReadOnlySpan<Color> colors,
+            int count)
+        {
+            if (count < 2)
+                return;
+
+            int segs = count - 1;
+            int maxSegs = Math.Min((_maxVerts / 4) - 1, _maxIndices / 18);
+            const float feather = 0.80f;
+
+            int start = 0;
+            while (start < segs)
+            {
+                int chunk = Math.Min(segs - start, maxSegs);
+                int rings = chunk + 1;
+                EnsureCapacity(canvasRid, rings * 4, chunk * 18);
+
+                int vb = _vertCount;
+                for (int i = 0; i < rings; i++)
+                {
+                    int k = start + i;
+                    float w = widths[k];
+                    Color col = colors[k];
+                    float coreHalf;
+                    float peakA;
+                    if (w >= feather)
+                    {
+                        coreHalf = (w - feather) * 0.5f;
+                        peakA = col.A;
+                    }
+                    else
+                    {
+                        coreHalf = 0f;
+                        peakA = w > 0f ? col.A * (w / feather) : 0f;
+                    }
+
+                    float outerOff = coreHalf + feather;
+                    Vector2 p = pts[k];
+                    Vector2 n = normals[k];
+                    Color zeroCol = new(col.R, col.G, col.B, 0f);
+                    Color coreCol = new(col.R, col.G, col.B, peakA);
+
+                    int rBase = vb + i * 4;
+                    _pts[rBase] = new Vector2(p.X - n.X * outerOff, p.Y - n.Y * outerOff);
+                    _pts[rBase + 1] = new Vector2(p.X - n.X * coreHalf, p.Y - n.Y * coreHalf);
+                    _pts[rBase + 2] = new Vector2(p.X + n.X * coreHalf, p.Y + n.Y * coreHalf);
+                    _pts[rBase + 3] = new Vector2(p.X + n.X * outerOff, p.Y + n.Y * outerOff);
+                    _cols[rBase] = zeroCol;
+                    _cols[rBase + 1] = coreCol;
+                    _cols[rBase + 2] = coreCol;
+                    _cols[rBase + 3] = zeroCol;
+                }
+                _vertCount = vb + rings * 4;
+
+                for (int i = 0; i < chunk; i++)
+                    EmitFeatheredQuadBand(vb + i * 4, vb + (i + 1) * 4);
+
+                start += chunk;
+            }
+        }
+
+        public void AddFeatheredPolylineUniform(
+            Rid canvasRid,
+            ReadOnlySpan<Vector2> pts,
+            ReadOnlySpan<Vector2> normals,
+            int count,
+            float width,
+            Color color)
+        {
+            if (count < 2 || width <= 0.05f || color.A <= 0.002f)
+                return;
+
+            int segs = count - 1;
+            const float feather = 0.78f;
+            float coreHalf;
+            float peakA;
+            if (width >= feather)
+            {
+                coreHalf = (width - feather) * 0.5f;
+                peakA = color.A;
+            }
+            else
+            {
+                coreHalf = 0f;
+                peakA = color.A * (width / feather);
+            }
+
+            float outerOff = coreHalf + feather;
+            Color zeroCol = new(color.R, color.G, color.B, 0f);
+            Color coreCol = new(color.R, color.G, color.B, peakA);
+
+            EnsureCapacity(canvasRid, count * 4, segs * 18);
+            int vb = _vertCount;
+            for (int k = 0; k < count; k++)
+            {
+                Vector2 p = pts[k];
+                Vector2 n = normals[k];
+                int rBase = vb + k * 4;
+                _pts[rBase] = new Vector2(p.X - n.X * outerOff, p.Y - n.Y * outerOff);
+                _pts[rBase + 1] = new Vector2(p.X - n.X * coreHalf, p.Y - n.Y * coreHalf);
+                _pts[rBase + 2] = new Vector2(p.X + n.X * coreHalf, p.Y + n.Y * coreHalf);
+                _pts[rBase + 3] = new Vector2(p.X + n.X * outerOff, p.Y + n.Y * outerOff);
+                _cols[rBase] = zeroCol;
+                _cols[rBase + 1] = coreCol;
+                _cols[rBase + 2] = coreCol;
+                _cols[rBase + 3] = zeroCol;
+            }
+            _vertCount = vb + count * 4;
+
+            for (int i = 0; i < segs; i++)
+                EmitFeatheredQuadBand(vb + i * 4, vb + (i + 1) * 4);
+        }
+
+        private void EmitFeatheredQuadBand(int r0, int r1)
+        {
+            int ib = _idxCount;
+            // Inner AA fringe (0-1)
+            _indices[ib++] = r0;
+            _indices[ib++] = r0 + 1;
+            _indices[ib++] = r1 + 1;
+            _indices[ib++] = r0;
+            _indices[ib++] = r1 + 1;
+            _indices[ib++] = r1;
+            // Core (1-2)
+            _indices[ib++] = r0 + 1;
+            _indices[ib++] = r0 + 2;
+            _indices[ib++] = r1 + 2;
+            _indices[ib++] = r0 + 1;
+            _indices[ib++] = r1 + 2;
+            _indices[ib++] = r1 + 1;
+            // Outer AA fringe (2-3)
+            _indices[ib++] = r0 + 2;
+            _indices[ib++] = r0 + 3;
+            _indices[ib++] = r1 + 3;
+            _indices[ib++] = r0 + 2;
+            _indices[ib++] = r1 + 3;
+            _indices[ib++] = r1 + 2;
+            _idxCount = ib;
+        }
     }
 }
 
@@ -799,9 +1597,134 @@ public partial class NRealismAtmosphereLayer : Control
     }
 
     private const int RainCount = 138;
+    private const int LowPerfRainCount = 76; // ~55% rain density in Low-Perf mode
+    private const int RainBucketCount = 6;   // tier0, tier1, tier2-tail, tier2-head, tier3-tail, tier3-head
+    private const int RainBucketCap = 48;    // max per tier bucket <= 42
     private const int RippleCount = 32;
+    private const int LowPerfRippleCount = 18; // ~56% ripple density in Low-Perf mode
     private const int ViewfinderBracketCount = 4;
     private const int RimWispSegmentCount = 14;
+    private const int MaxDropletBatchSegs = 80;
+
+    private readonly struct RainDropStatic
+    {
+        public readonly int Tier;
+        public readonly float H1;
+        public readonly float H2;
+        public readonly float Speed;
+        public readonly float StreakLenBase;
+        public readonly float TierAlpha;
+
+        public RainDropStatic(int i)
+        {
+            int bucket = i % 10;
+            Tier = bucket <= 2 ? 0 : (bucket <= 5 ? 1 : (bucket <= 8 ? 2 : 3));
+            H1 = NRealismTheatreStage.HashUnit(i * 23 + 13);
+            H2 = NRealismTheatreStage.HashUnit(i * 41 + 29);
+            float h3 = NRealismTheatreStage.HashUnit(i * 67 + 5);
+            int cycles = Tier switch
+            {
+                0 => h3 < 0.55f ? 3 : 4,
+                1 => h3 < 0.50f ? 4 : 5,
+                2 => h3 < 0.50f ? 5 : 6,
+                _ => h3 < 0.45f ? 6 : 7,
+            };
+            Speed = cycles / NRealismTheatreStage.SwellPeriod;
+            StreakLenBase = Tier switch
+            {
+                0 => 16f + h3 * 9f,
+                1 => 26f + h3 * 12f,
+                2 => 38f + h3 * 15f,
+                _ => 54f + h3 * 19f,
+            };
+            TierAlpha = Tier switch
+            {
+                0 => 0.095f,
+                1 => 0.145f,
+                2 => 0.195f,
+                _ => 0.255f,
+            };
+        }
+    }
+
+    private readonly struct RippleStatic
+    {
+        public readonly float H1;
+        public readonly float H2;
+        public readonly int CyclesPerLoop;
+        public readonly float Speed;
+
+        public RippleStatic(int i)
+        {
+            H1 = NRealismTheatreStage.HashUnit(i * 31 + 11);
+            H2 = NRealismTheatreStage.HashUnit(i * 47 + 23);
+            CyclesPerLoop = (i % 3 == 0) ? 3 : 2;
+            Speed = CyclesPerLoop / NRealismTheatreStage.SwellPeriod;
+        }
+    }
+
+    private readonly struct PinJetSample
+    {
+        public readonly float Cx;
+        public readonly float Cy;
+        public readonly float Jc;
+        public readonly float Depth01;
+        public readonly float PerspScale;
+        public readonly float BaseSilver;
+        public readonly float HpCalm;
+        public readonly float H2;
+        public readonly int DropIdx;
+        public readonly int RippleIdx;
+
+        public PinJetSample(float cx, float cy, float jc, float depth01, float perspScale, float baseSilver, float hpCalm, float h2, int dropIdx, int rippleIdx)
+        {
+            Cx = cx;
+            Cy = cy;
+            Jc = jc;
+            Depth01 = depth01;
+            PerspScale = perspScale;
+            BaseSilver = baseSilver;
+            HpCalm = hpCalm;
+            H2 = h2;
+            DropIdx = dropIdx;
+            RippleIdx = rippleIdx;
+        }
+    }
+
+    private readonly struct LensBeadSample
+    {
+        public readonly float Cx;
+        public readonly float Cy;
+        public readonly float R;
+        public readonly float Alpha;
+
+        public LensBeadSample(float cx, float cy, float r, float alpha)
+        {
+            Cx = cx;
+            Cy = cy;
+            R = r;
+            Alpha = alpha;
+        }
+    }
+
+    private static readonly RainDropStatic[] RainDrops = BuildRainDrops();
+    private static readonly RippleStatic[] Ripples = BuildRipples();
+
+    private static RainDropStatic[] BuildRainDrops()
+    {
+        var arr = new RainDropStatic[RainCount];
+        for (int i = 0; i < RainCount; i++)
+            arr[i] = new RainDropStatic(i);
+        return arr;
+    }
+
+    private static RippleStatic[] BuildRipples()
+    {
+        var arr = new RippleStatic[RippleCount];
+        for (int i = 0; i < RippleCount; i++)
+            arr[i] = new RippleStatic(i);
+        return arr;
+    }
 
     // 3 broad drifting diagonal squall-veil rain curtains aligned with wind slant (0.37, 0.93),
     // strictly above ShelfY (0.5406) and clear of the Boss silhouette box x in [0.52, 0.85], y in [0.22, 0.60].
@@ -879,14 +1802,35 @@ public partial class NRealismAtmosphereLayer : Control
         new(0.938f, 0.482f, 46f, 32f, 16f, 0.085f, true,  1999),
     ];
 
-    // Preallocated scratch buffers -> ZERO per-frame GC allocations in _Draw()!
-    private readonly Vector2[] _cornerBuf = new Vector2[3];
+    // Preallocated scratch & batch buffers -> ZERO per-frame GC allocations in _Draw()!
     private readonly Vector2[] _wispBuf = new Vector2[5];
     private readonly Vector2[] _gullBuf = new Vector2[7];
+    private readonly Vector2[] _gullNormBuf = new Vector2[7];
     private readonly PlumeSample[] _plumeBuf = new PlumeSample[8];
+    private readonly PinJetSample[] _pinJetBuf = new PinJetSample[RippleCount];
+    private readonly LensBeadSample[] _lensBeadBuf = new LensBeadSample[12];
+    private readonly Vector2[] _rainPts = new Vector2[RainBucketCount * RainBucketCap * 2];
+    private readonly Color[] _rainCols = new Color[RainBucketCount * RainBucketCap];
+    private readonly int[] _rainCounts = new int[RainBucketCount];
+    private readonly Vector2[] _dropPtsThin = new Vector2[MaxDropletBatchSegs * 2];
+    private readonly Color[] _dropColsThin = new Color[MaxDropletBatchSegs];
+    private readonly Vector2[] _dropPtsMed = new Vector2[MaxDropletBatchSegs * 2];
+    private readonly Color[] _dropColsMed = new Color[MaxDropletBatchSegs];
+    private readonly Vector2[] _rimLinePts = new Vector2[RimWispSegmentCount * 4 * 2];
+    private readonly Color[] _rimLineCols = new Color[RimWispSegmentCount * 4];
+    private readonly Vector2[] _vfBracketPts = new Vector2[16];
+    private readonly Vector2[] _vfTickPts = new Vector2[6];
+    private readonly NRealismTheatreStage.PuffQuadBatch _softMistBatch = new(96);
+    private readonly NRealismTheatreStage.PuffQuadBatch _sprayPlumeBatch = new(128);
+    private readonly NRealismTheatreStage.PuffQuadBatch _sprayShadowBatch = new(64);
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(4096, 18432);
 
     private float _t;
     private float _presence;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastDrawnPresence;
+    private bool _lastDrawnLowPerf;
 
     public int EmitterCount =>
         RainCount +
@@ -899,15 +1843,62 @@ public partial class NRealismAtmosphereLayer : Control
         LensMicroBeads.Length +
         ViewfinderBracketCount;
 
-    public void SyncState(float timeSeconds, float presence, Vector2 size)
+    public override void _Ready()
+    {
+        // Driven exclusively via SyncState() from NRealismTheatreStage.PushCurrentState().
+        SetProcess(false);
+        SetPhysicsProcess(false);
+    }
+
+    internal void MarkHidden()
+    {
+        _presence = 0f;
+        _hasDrawnFrame = false;
+        if (Visible)
+            Visible = false;
+    }
+
+    public void SyncState(float timeSeconds, float presence, Vector2 size) =>
+        SyncState(timeSeconds, presence, size, forceImmediate: true);
+
+    internal void SyncState(float timeSeconds, float presence, Vector2 size, bool forceImmediate)
     {
         _t = timeSeconds;
         _presence = Godot.Mathf.Clamp(presence, 0f, 1f);
-        if (Size != size)
+        bool sizeChanged = Size != size;
+        if (sizeChanged)
             Size = size;
-        Visible = _presence > 0.01f;
-        if (Visible)
-            QueueRedraw();
+
+        bool wantVisible = _presence > 0.01f;
+        bool becameVisible = wantVisible && !Visible;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+
+        if (!wantVisible)
+        {
+            _hasDrawnFrame = false;
+            return;
+        }
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (!forceImmediate &&
+            lowPerf &&
+            _hasDrawnFrame &&
+            !becameVisible &&
+            !sizeChanged &&
+            lowPerf == _lastDrawnLowPerf &&
+            timeSeconds >= _lastDrawnTime &&
+            (timeSeconds - _lastDrawnTime) < (NRealismTheatreStage.LowPerfRedrawInterval - 0.0005f) &&
+            MathF.Abs(_presence - _lastDrawnPresence) <= 0.02f)
+        {
+            return;
+        }
+
+        _hasDrawnFrame = true;
+        _lastDrawnTime = timeSeconds;
+        _lastDrawnPresence = _presence;
+        _lastDrawnLowPerf = lowPerf;
+        QueueRedraw();
     }
 
     public override void _Draw()
@@ -920,28 +1911,38 @@ public partial class NRealismAtmosphereLayer : Control
         float h = Size.Y;
         // Normalizes 1920x1080 screen-pixel height budgets onto the 2764.8x1296 nominal corridor segment
         float pxScale = h / 1080.0f;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        Rid canvasRid = GetCanvasItem();
 
-        ImageTexture softMistTex = NRealismTheatreStage.GetSoftMistTexture();
-        ImageTexture sprayPlumeTex = NRealismTheatreStage.GetSprayPlumeTexture();
+        Rid softMistRid = NRealismTheatreStage.GetSoftMistTextureRid();
+        Rid sprayPlumeRid = NRealismTheatreStage.GetSprayPlumeTextureRid();
+        var beamParams = new NRealismTheatreStage.LighthouseBeamFrameParams(_t);
 
-        DrawOrganicWaveImpactMist(w, h, a, pxScale, softMistTex, sprayPlumeTex);
-        DrawStormSeabirds(w, h, a, pxScale);
-        DrawCliffBreakerGeysers(w, h, a, pxScale, softMistTex, sprayPlumeTex);
-        DrawBasaltShelfSlapSplashes(w, h, a, pxScale, softMistTex, sprayPlumeTex);
-        DrawBasaltRainRipples(w, h, a, pxScale);
-        DrawSquallRainCurtains(w, h, a, pxScale, softMistTex);
-        DrawSlantingAtlanticRain(w, h, a, pxScale);
-        DrawLensRainMicroBeads(w, h, a, pxScale, softMistTex);
+        DrawOrganicWaveImpactMist(canvasRid, w, h, a, pxScale, lowPerf, softMistRid, sprayPlumeRid);
+        DrawStormSeabirds(canvasRid, w, h, a, pxScale, in beamParams);
+        DrawCliffBreakerGeysers(canvasRid, w, h, a, pxScale, lowPerf, softMistRid, sprayPlumeRid);
+        DrawBasaltShelfSlapSplashes(canvasRid, w, h, a, pxScale, lowPerf, softMistRid, sprayPlumeRid);
+        DrawBasaltRainRipples(canvasRid, w, h, a, pxScale, lowPerf);
+        DrawSquallRainCurtains(canvasRid, w, h, a, pxScale, softMistRid, in beamParams);
+        DrawSlantingAtlanticRain(w, h, a, pxScale, lowPerf, in beamParams);
+        DrawLensRainMicroBeads(canvasRid, w, h, a, pxScale, lowPerf, softMistRid);
         DrawViewfinderHairlines(w, h, a, pxScale);
     }
 
-    private void DrawPuff(ImageTexture tex, Vector2 center, float rx, float ry, float rotRad, Color color)
+    private static void AddPuff(
+        NRealismTheatreStage.PuffQuadBatch batch,
+        Rid canvasRid,
+        Rid texRid,
+        Vector2 center,
+        float rx,
+        float ry,
+        float rotRad,
+        Color color)
     {
         if (color.A <= 0.004f || rx < 1.5f || ry < 1.5f)
             return;
 
-        DrawSetTransform(center, rotRad, Vector2.One);
-        DrawTextureRect(tex, new Rect2(-rx, -ry, rx * 2.0f, ry * 2.0f), false, color);
+        batch.Add(canvasRid, texRid, center, rx, ry, rotRad, color);
     }
 
     /// <summary>
@@ -1005,17 +2006,22 @@ public partial class NRealismAtmosphereLayer : Control
     }
 
     private void DrawOrganicWaveImpactMist(
+        Rid canvasRid,
         float w,
         float h,
         float a,
         float pxScale,
-        ImageTexture softMistTex,
-        ImageTexture sprayPlumeTex)
+        bool lowPerf,
+        Rid softMistRid,
+        Rid sprayPlumeRid)
     {
         // Strictly C∞ wrap-safe two-layer mist architecture (ZERO 30-62px backward jump teleports!):
         //   (1) Continuous ambient cliff mist driven solely by smooth periodic sin/cos(TAU * _t / SwellPeriod) sway
         //   (2) Wave-coupled drifting spray-mist puffs whose alpha strictly reaches 0.0f at BOTH u = 0 and u = 1.
+        // Batched into 2 single CanvasItemAddTriangleArray calls (softMist + sprayPlume), ZERO DrawSetTransform!
         float omega = MathF.Tau * (_t / NRealismTheatreStage.SwellPeriod);
+        _softMistBatch.Clear();
+        _sprayPlumeBatch.Clear();
 
         for (int i = 0; i < OrganicMistClusters.Length; i++)
         {
@@ -1050,7 +2056,7 @@ public partial class NRealismAtmosphereLayer : Control
                     float ry = rBase * (0.80f + 0.16f * hA2);
                     float rot = -0.14f + 0.34f * hA3 + 0.07f * MathF.Sin(omega + phaseY);
                     float ambAlpha = m.BaseAlpha * (0.20f + 0.08f * breathe) * clearMask * a;
-                    DrawPuff(softMistTex, new Vector2(cx, cy), rx, ry, rot,
+                    AddPuff(_softMistBatch, canvasRid, softMistRid, new Vector2(cx, cy), rx, ry, rot,
                         NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaMistSilver, ambAlpha));
                 }
             }
@@ -1061,6 +2067,10 @@ public partial class NRealismAtmosphereLayer : Control
 
             for (int k = 0; k < 3; k++)
             {
+                // Low-Perf: ~56% total mist puffs while preserving ambient haze + drifting silhouettes across all clusters
+                if (lowPerf && !((k == 0 && (i % 3 != 2)) || (k == 1 && (i & 1) == 0)))
+                    continue;
+
                 bool isSecondary = k == 2;
                 float p = isSecondary ? pB : pA;
                 float pStart = isSecondary ? 0.04f : (0.04f + k * 0.055f);
@@ -1105,19 +2115,29 @@ public partial class NRealismAtmosphereLayer : Control
                     ? NRealismTheatreStage.SeaMistGrey.Lerp(NRealismTheatreStage.SeaSprayBright, 0.36f * env)
                     : NRealismTheatreStage.SeaMistSilver;
 
-                DrawPuff(k == 1 ? sprayPlumeTex : softMistTex, new Vector2(cx, cy), rx, ry, rot,
-                    NRealismTheatreStage.WithAlpha(tint, alpha));
+                if (k == 1)
+                    AddPuff(_sprayPlumeBatch, canvasRid, sprayPlumeRid, new Vector2(cx, cy), rx, ry, rot, NRealismTheatreStage.WithAlpha(tint, alpha));
+                else
+                    AddPuff(_softMistBatch, canvasRid, softMistRid, new Vector2(cx, cy), rx, ry, rot, NRealismTheatreStage.WithAlpha(tint, alpha));
             }
         }
 
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        _softMistBatch.Flush(canvasRid, softMistRid);
+        _sprayPlumeBatch.Flush(canvasRid, sprayPlumeRid);
     }
 
-    private void DrawStormSeabirds(float w, float h, float a, float pxScale)
+    private void DrawStormSeabirds(
+        Rid canvasRid,
+        float w,
+        float h,
+        float a,
+        float pxScale,
+        in NRealismTheatreStage.LighthouseBeamFrameParams beamParams)
     {
         // 4 distant storm-tossed North Atlantic seabirds (gulls / petrels) using real 2-segment
-        // swept-back gull-wing kinematics (raised inner dihedral arm + bent drooping primary wingtips,
-        // asymmetric flap-then-soar cadence, subtle banking roll — strictly ZERO cartoon V-shapes!).
+        // swept-back gull-wing kinematics (batched into 1 AA triangle-array icall!).
+        _triBatch.Clear();
+
         for (int i = 0; i < StormGulls.Length; i++)
         {
             GullSpec g = StormGulls[i];
@@ -1170,20 +2190,21 @@ public partial class NRealismAtmosphereLayer : Control
             float rightScale = 1.0f + 0.24f * bank;
             float slopePitch = MathF.Cos(dipPhase) * 0.16f * flightSign;
             float rollRad = bank * 0.30f + slopePitch;
-            float cosR = MathF.Cos(rollRad);
-            float sinR = MathF.Sin(rollRad);
+            (float sinR, float cosR) = MathF.SinCos(rollRad);
+            (float sinIn, float cosIn) = MathF.SinCos(innerAng);
+            (float sinOut, float cosOut) = MathF.SinCos(outerAng);
 
-            float lxWrist = -MathF.Cos(innerAng) * armLen * leftScale;
-            float lyWrist = MathF.Sin(innerAng) * armLen;
-            float lxTip = lxWrist - MathF.Cos(outerAng) * tipLen * leftScale;
-            float lyTip = lyWrist + MathF.Sin(outerAng) * tipLen;
+            float lxWrist = -cosIn * armLen * leftScale;
+            float lyWrist = sinIn * armLen;
+            float lxTip = lxWrist - cosOut * tipLen * leftScale;
+            float lyTip = lyWrist + sinOut * tipLen;
             float lxMid = Godot.Mathf.Lerp(lxWrist, lxTip, 0.52f);
             float lyMid = Godot.Mathf.Lerp(lyWrist, lyTip, 0.52f) - halfSpan * 0.06f * (1.0f - 0.5f * flapWindow);
 
-            float rxWrist = MathF.Cos(innerAng) * armLen * rightScale;
-            float ryWrist = MathF.Sin(innerAng) * armLen;
-            float rxTip = rxWrist + MathF.Cos(outerAng) * tipLen * rightScale;
-            float ryTip = ryWrist + MathF.Sin(outerAng) * tipLen;
+            float rxWrist = cosIn * armLen * rightScale;
+            float ryWrist = sinIn * armLen;
+            float rxTip = rxWrist + cosOut * tipLen * rightScale;
+            float ryTip = ryWrist + sinOut * tipLen;
             float rxMid = Godot.Mathf.Lerp(rxWrist, rxTip, 0.52f);
             float ryMid = Godot.Mathf.Lerp(ryWrist, ryTip, 0.52f) - halfSpan * 0.06f * (1.0f - 0.5f * flapWindow);
 
@@ -1199,7 +2220,7 @@ public partial class NRealismAtmosphereLayer : Control
 
             // Muted atmospheric perspective (farther smaller gulls blend slightly closer to overcast sea haze)
             Color wingCol = NRealismTheatreStage.GullSlateDark.Lerp(NRealismTheatreStage.SeaMistSilver, (1.0f - size01) * 0.34f);
-            float beamWarm = NRealismTheatreStage.EvaluateLighthouseBeamWarmth(ux, uy, _t);
+            float beamWarm = NRealismTheatreStage.EvaluateLighthouseBeamWarmth(ux, uy, in beamParams);
             if (beamWarm > 0.02f)
                 wingCol = wingCol.Lerp(NRealismTheatreStage.LighthouseTungsten, beamWarm * 0.28f);
 
@@ -1207,52 +2228,95 @@ public partial class NRealismAtmosphereLayer : Control
             float armStroke = (1.50f + 0.45f * size01) * pxScale;
 
             // Subtle pale-belly underside catchlight right under torso
-            Vector2 bodyDir = new Vector2(flightSign * cosR, flightSign * sinR);
+            Vector2 bodyDir = new(flightSign * cosR, flightSign * sinR);
             float bodyHalf = halfSpan * 0.24f;
             Vector2 bellyShift = new(0f, (0.78f + 0.25f * size01) * pxScale);
-            DrawLine(
+            _triBatch.AddFeatheredSegment(
+                canvasRid,
                 _gullBuf[3] - bodyDir * (bodyHalf * 0.75f) + bellyShift,
                 _gullBuf[3] + bodyDir * (bodyHalf * 0.85f) + bellyShift,
-                NRealismTheatreStage.WithAlpha(NRealismTheatreStage.GullBellyPale, alpha * 0.48f),
                 (0.95f + 0.25f * size01) * pxScale,
-                true);
+                NRealismTheatreStage.WithAlpha(NRealismTheatreStage.GullBellyPale, alpha * 0.48f));
 
             // Tapered 2-segment swept gull wings + denser inner arm + tiny fuselage silhouette
             Color drawWing = NRealismTheatreStage.WithAlpha(wingCol, alpha);
-            DrawPolyline(_gullBuf, drawWing, tipStroke, true);
-            DrawLine(_gullBuf[2], _gullBuf[3], drawWing, armStroke, true);
-            DrawLine(_gullBuf[3], _gullBuf[4], drawWing, armStroke, true);
-            DrawLine(
+            NRealismTheatreStage.CanvasTriBatch.ComputePolylineNormals(_gullBuf, _gullNormBuf, 7);
+            _triBatch.AddFeatheredPolylineUniform(canvasRid, _gullBuf, _gullNormBuf, 7, tipStroke, drawWing);
+            _triBatch.AddFeatheredSegment(canvasRid, _gullBuf[2], _gullBuf[3], armStroke, drawWing);
+            _triBatch.AddFeatheredSegment(canvasRid, _gullBuf[3], _gullBuf[4], armStroke, drawWing);
+            _triBatch.AddFeatheredSegment(
+                canvasRid,
                 _gullBuf[3] - bodyDir * bodyHalf,
                 _gullBuf[3] + bodyDir * (bodyHalf * 1.15f),
-                NRealismTheatreStage.WithAlpha(wingCol, alpha * 1.05f),
                 armStroke * 0.96f,
-                true);
+                NRealismTheatreStage.WithAlpha(wingCol, alpha * 1.05f));
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
     private void DrawCliffBreakerGeysers(
+        Rid canvasRid,
         float w,
         float h,
         float a,
         float pxScale,
-        ImageTexture softMistTex,
-        ImageTexture sprayPlumeTex)
+        bool lowPerf,
+        Rid softMistRid,
+        Rid sprayPlumeRid)
     {
-        for (int i = 0; i < CliffGeysers.Length; i++)
-        {
-            GeyserSpec g = CliffGeysers[i];
-            float pA = NRealismTheatreStage.WavePhaseA(g.Ux, _t);
-            float pB = NRealismTheatreStage.WavePhaseB(g.Ux, _t);
-
-            // Secondary lighter breaker (WavePhaseB, 0.58x scale) rendered behind primary heroic slam
-            DrawGeyserEruption(g, pB, 0.58f, 0.72f, 1009, w, h, a, pxScale, softMistTex, sprayPlumeTex);
-            // Primary heavy North Atlantic breaker (WavePhaseA, 1.00x scale)
-            DrawGeyserEruption(g, pA, 1.00f, 1.00f, 0, w, h, a, pxScale, softMistTex, sprayPlumeTex);
-        }
+        // Pass 1: all secondary lighter breakers (WavePhaseB, 0.58x scale) batched strictly behind primary slams
+        DrawGeyserPhaseBatch(canvasRid, isSecondary: true, 0.58f, 0.72f, 1009, w, h, a, pxScale, lowPerf, softMistRid, sprayPlumeRid);
+        // Pass 2: all primary heavy North Atlantic breakers (WavePhaseA, 1.00x scale)
+        DrawGeyserPhaseBatch(canvasRid, isSecondary: false, 1.00f, 1.00f, 0, w, h, a, pxScale, lowPerf, softMistRid, sprayPlumeRid);
     }
 
-    private void DrawGeyserEruption(
+    private void DrawGeyserPhaseBatch(
+        Rid canvasRid,
+        bool isSecondary,
+        float scale,
+        float alphaMul,
+        int seedOffset,
+        float w,
+        float h,
+        float a,
+        float pxScale,
+        bool lowPerf,
+        Rid softMistRid,
+        Rid sprayPlumeRid)
+    {
+        _sprayShadowBatch.Clear();
+        _softMistBatch.Clear();
+        _sprayPlumeBatch.Clear();
+        _triBatch.Clear();
+        int thinCount = 0;
+        int medCount = 0;
+
+        for (int i = 0; i < CliffGeysers.Length; i++)
+        {
+            ref readonly GeyserSpec g = ref CliffGeysers[i];
+            float p = isSecondary
+                ? NRealismTheatreStage.WavePhaseB(g.Ux, _t)
+                : NRealismTheatreStage.WavePhaseA(g.Ux, _t);
+            CollectGeyserEruption(
+                canvasRid, in g, p, scale, alphaMul, seedOffset, w, h, a, pxScale, lowPerf,
+                softMistRid, sprayPlumeRid, ref thinCount, ref medCount);
+        }
+
+        // Strict painter's order across all 4 geysers in this phase:
+        // (1+2a) rock slaps & slate undersides -> (2b) backlit soft mist veil -> (2b+2c) bright crests & spindrift -> (3) droplets
+        _sprayShadowBatch.Flush(canvasRid, sprayPlumeRid);
+        _softMistBatch.Flush(canvasRid, softMistRid);
+        _sprayPlumeBatch.Flush(canvasRid, sprayPlumeRid);
+        if (thinCount > 0)
+            DrawMultilineColors(_dropPtsThin.AsSpan(0, thinCount * 2), _dropColsThin.AsSpan(0, thinCount), 0.98f * pxScale, true);
+        if (medCount > 0)
+            DrawMultilineColors(_dropPtsMed.AsSpan(0, medCount * 2), _dropColsMed.AsSpan(0, medCount), 1.24f * pxScale, true);
+        _triBatch.Flush(canvasRid);
+    }
+
+    private void CollectGeyserEruption(
+        Rid canvasRid,
         in GeyserSpec g,
         float p,
         float scale,
@@ -1262,8 +2326,11 @@ public partial class NRealismAtmosphereLayer : Control
         float h,
         float a,
         float pxScale,
-        ImageTexture softMistTex,
-        ImageTexture sprayPlumeTex)
+        bool lowPerf,
+        Rid softMistRid,
+        Rid sprayPlumeRid,
+        ref int thinCount,
+        ref int medCount)
     {
         // Active eruption spans p in [0.03, 0.78] so wrap 0.999 -> 0.000 is 100% continuous (zero pop!)
         if (p <= 0.025f || p >= 0.79f)
@@ -1302,18 +2369,17 @@ public partial class NRealismAtmosphereLayer : Control
                 float burstAlpha = Godot.Mathf.Clamp(g.BaseAlpha * (b == 1 ? 1.12f : 0.86f), 0.18f, 0.48f) * alphaMul * slapEnv * clear * a;
 
                 // Subtle cool slate shadowed base beneath bright whitewater impact core
-                DrawPuff(sprayPlumeTex, new Vector2(bx - rx * 0.06f, by + ry * 0.22f), rx * 1.04f, ry * 0.86f, rot,
+                AddPuff(_sprayShadowBatch, canvasRid, sprayPlumeRid, new Vector2(bx - rx * 0.06f, by + ry * 0.22f), rx * 1.04f, ry * 0.86f, rot,
                     NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayShadowSlate, burstAlpha * 0.38f));
-                DrawPuff(sprayPlumeTex, new Vector2(bx, by), rx, ry, rot,
+                AddPuff(_sprayShadowBatch, canvasRid, sprayPlumeRid, new Vector2(bx, by), rx, ry, rot,
                     NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaSprayBright, burstAlpha));
             }
         }
 
-        // 2. Ballistic billowing mist-plume fan (5..7 overlapping shredded spray plumes)
-        //    Launching upward with decelerating gravity (vy*u - 0.5*g*u^2), shearing rightward on storm wind (+vx*u).
-        //    Collected into preallocated _plumeBuf (zero GC) so ALL cool slate undersides paint strictly behind sky-lit crests!
+        // 2. Ballistic billowing mist-plume fan (5..7 overlapping shredded spray plumes; ~55% in Low-Perf)
         int sampleCount = 0;
-        int plumeLimit = Math.Min(g.PlumeCount, _plumeBuf.Length);
+        int rawPlumeLimit = lowPerf ? Math.Max(3, (g.PlumeCount * 55 + 50) / 100) : g.PlumeCount;
+        int plumeLimit = Math.Min(rawPlumeLimit, _plumeBuf.Length);
         for (int j = 0; j < plumeLimit; j++)
         {
             int pid = seedBase + j * 73 + 31;
@@ -1327,7 +2393,7 @@ public partial class NRealismAtmosphereLayer : Control
             if (u <= 0.0f || u >= 1.0f)
                 continue;
 
-            float fanFrac = g.PlumeCount > 1 ? (float)j / (g.PlumeCount - 1) : 0.5f;
+            float fanFrac = plumeLimit > 1 ? (float)j / (plumeLimit - 1) : 0.5f;
             float centerBias = 1.0f - 0.34f * MathF.Abs(fanFrac * 2.0f - 1.0f);
 
             float apexH = g.PeakHeightPx * scale * (0.60f + 0.28f * h2) * centerBias;
@@ -1335,7 +2401,6 @@ public partial class NRealismAtmosphereLayer : Control
             float grav = 2.0f * apexH / (uApex * uApex);
             float vy = grav * uApex;
             float rawRise = vy * u - 0.5f * grav * u * u;
-            // Subtle updraft buoyancy keeps aerosolized sea-spray drifting just above the surf as it shears downwind
             float risePx = MathF.Max(-4.0f * scale, rawRise + 0.14f * apexH * u * u);
 
             float heightRatio = Godot.Mathf.Clamp(risePx / MathF.Max(1.0f, g.PeakHeightPx * scale), 0f, 1.2f);
@@ -1353,12 +2418,10 @@ public partial class NRealismAtmosphereLayer : Control
             float rEnd = (21.0f + g.PeakHeightPx * 0.195f + h3 * 8.5f) * scale * pxScale;
             float rad = Godot.Mathf.Lerp(rStart, rEnd, growT);
 
-            // Wind-sheared anisotropic billow (taller during initial jet, elongated downwind as it evaporates)
             float rx = rad * Godot.Mathf.Lerp(0.90f, 1.46f, u);
             float ry = rad * Godot.Mathf.Lerp(1.16f, 0.78f, u);
             float rot = 0.16f + 0.36f * u + (fanFrac - 0.5f) * 0.42f + (h1 - 0.5f) * 0.90f;
 
-            // Guard left-fan plume body & feathered margin cleanly clear of white stone lighthouse tower (x < 0.318, y < 0.33)
             float marginX = MathF.Min(0.016f, (rx / w) * 0.45f);
             float marginY = MathF.Min(0.016f, (ry / h) * 0.45f);
             float towerClear = MathF.Min(
@@ -1383,7 +2446,7 @@ public partial class NRealismAtmosphereLayer : Control
             _plumeBuf[sampleCount++] = new PlumeSample(px, py, rad, rx, ry, rot, u, coreAlpha, h1, h2, h3);
         }
 
-        // (2a) Cool dark-slate shadowed underside layer beneath bright crests for genuine 3D documentary volume
+        // (2a) Cool dark-slate shadowed underside layer beneath bright crests
         for (int s = 0; s < sampleCount; s++)
         {
             ref readonly PlumeSample ps = ref _plumeBuf[s];
@@ -1391,7 +2454,7 @@ public partial class NRealismAtmosphereLayer : Control
             if (shadeAlpha <= 0.004f)
                 continue;
 
-            DrawPuff(sprayPlumeTex,
+            AddPuff(_sprayShadowBatch, canvasRid, sprayPlumeRid,
                 new Vector2(ps.Px - ps.Rx * 0.07f, ps.Py + ps.Ry * 0.25f),
                 ps.Rx * 1.05f, ps.Ry * 0.90f, ps.Rot * 0.85f,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayShadowSlate, shadeAlpha));
@@ -1405,11 +2468,11 @@ public partial class NRealismAtmosphereLayer : Control
                 NRealismTheatreStage.SeaMistSilver,
                 Godot.Mathf.SmoothStep(0.18f, 0.84f, ps.U));
 
-            DrawPuff(softMistTex,
+            AddPuff(_softMistBatch, canvasRid, softMistRid,
                 new Vector2(ps.Px, ps.Py),
                 ps.Rx * 1.24f, ps.Ry * 1.18f, ps.Rot * 0.55f,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaMistGrey, ps.CoreAlpha * 0.26f));
-            DrawPuff(sprayPlumeTex,
+            AddPuff(_sprayPlumeBatch, canvasRid, sprayPlumeRid,
                 new Vector2(ps.Px + ps.Rx * 0.03f, ps.Py - ps.Ry * 0.05f),
                 ps.Rx, ps.Ry, ps.Rot,
                 NRealismTheatreStage.WithAlpha(sprayTint, ps.CoreAlpha * 1.08f));
@@ -1439,20 +2502,18 @@ public partial class NRealismAtmosphereLayer : Control
                 continue;
 
             float wispRy = ps.Rad * Godot.Mathf.Lerp(0.35f, 0.46f, wispU);
-            float wispRx = wispRy * (2.25f + 0.35f * ps.H1); // rx / ry ~= 2.4
+            float wispRx = wispRy * (2.25f + 0.35f * ps.H1);
             float wispRot = 0.05f + 0.11f * wispU + (ps.H3 - 0.5f) * 0.08f;
             float wispAlpha = ps.CoreAlpha * 0.54f * wispEnv * wClear;
             Color wispTint = NRealismTheatreStage.SeaSprayBright.Lerp(NRealismTheatreStage.SeaMistSilver, 0.52f);
 
-            DrawPuff(sprayPlumeTex, new Vector2(wx, wy), wispRx, wispRy, wispRot,
+            AddPuff(_sprayPlumeBatch, canvasRid, sprayPlumeRid, new Vector2(wx, wy), wispRx, wispRy, wispRot,
                 NRealismTheatreStage.WithAlpha(wispTint, wispAlpha));
         }
 
-        // Reset transform back to canvas pixel space before drawing ballistic water droplets!
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
-
-        // 3. 16..20 crisp tiny ballistic water droplets arcing up and raining back down into the surf
-        for (int d = 0; d < g.DropletCount; d++)
+        // 3. 16..20 crisp tiny ballistic water droplets arcing up and raining back down into the surf (~55% in Low-Perf)
+        int dropLimit = lowPerf ? Math.Max(6, (g.DropletCount * 55 + 50) / 100) : g.DropletCount;
+        for (int d = 0; d < dropLimit; d++)
         {
             int did = seedBase + d * 97 + 211;
             float h1 = NRealismTheatreStage.HashUnit(did + 3);
@@ -1494,7 +2555,6 @@ public partial class NRealismAtmosphereLayer : Control
             if (dropAlpha <= 0.015f)
                 continue;
 
-            // Motion-blurred tangent along instantaneous parabolic trajectory (35mm 1/250s shutter look)
             float vxInst = fanVx + windVx + windAx * u;
             float vyInst = -(vy - grav * u);
             float vLen = MathF.Sqrt(vxInst * vxInst + vyInst * vyInst);
@@ -1506,27 +2566,48 @@ public partial class NRealismAtmosphereLayer : Control
                 float invV = 1.0f / vLen;
                 float streakLen = (2.4f + 4.4f * h3) * MathF.Max(0.65f, scale) * pxScale;
                 Vector2 tail = new(dx - vxInst * invV * streakLen, dy - vyInst * invV * streakLen);
-                DrawLine(tail, pos, NRealismTheatreStage.WithAlpha(dropCol, dropAlpha * 0.62f), (0.85f + 0.50f * h3) * pxScale, true);
+                Color streakCol = NRealismTheatreStage.WithAlpha(dropCol, dropAlpha * 0.62f);
+                if (h3 < 0.5f)
+                {
+                    if (thinCount < MaxDropletBatchSegs)
+                    {
+                        _dropPtsThin[thinCount * 2] = tail;
+                        _dropPtsThin[thinCount * 2 + 1] = pos;
+                        _dropColsThin[thinCount++] = streakCol;
+                    }
+                }
+                else if (medCount < MaxDropletBatchSegs)
+                {
+                    _dropPtsMed[medCount * 2] = tail;
+                    _dropPtsMed[medCount * 2 + 1] = pos;
+                    _dropColsMed[medCount++] = streakCol;
+                }
             }
 
             float beadR = (0.95f + 1.15f * h3) * MathF.Max(0.68f, scale) * pxScale;
-            DrawCircle(pos, beadR, NRealismTheatreStage.WithAlpha(dropCol, dropAlpha));
+            _triBatch.AddDisc(canvasRid, pos, beadR, NRealismTheatreStage.WithAlpha(dropCol, dropAlpha), 8);
         }
     }
 
     private void DrawBasaltShelfSlapSplashes(
+        Rid canvasRid,
         float w,
         float h,
         float a,
         float pxScale,
-        ImageTexture softMistTex,
-        ImageTexture sprayPlumeTex)
+        bool lowPerf,
+        Rid softMistRid,
+        Rid sprayPlumeRid)
     {
         float shelfY = NRealismTheatreStage.ShelfY * h;
+        _sprayPlumeBatch.Clear();
 
         // 1. Subtle thin translucent lacy horizontal mist wisps hugging the surging wave rim along y = 0.5406f
         for (int s = 0; s < RimWispSegmentCount; s++)
         {
+            if (lowPerf && (s % 5 == 1 || s % 5 == 3))
+                continue;
+
             float frac = (s + 0.5f) / RimWispSegmentCount;
             float ux = Godot.Mathf.Lerp(0.065f, 0.935f, frac);
             float pA = NRealismTheatreStage.WavePhaseA(ux, _t);
@@ -1554,15 +2635,18 @@ public partial class NRealismAtmosphereLayer : Control
             float rot = (h1 - 0.5f) * 0.045f;
             float wispAlpha = (0.14f + 0.10f * h2) * rimEnergy * bossAtten * a;
 
-            DrawPuff(sprayPlumeTex, new Vector2(cx, cy), rx, ry, rot,
+            AddPuff(_sprayPlumeBatch, canvasRid, sprayPlumeRid, new Vector2(cx, cy), rx, ry, rot,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaSprayBright, wispAlpha));
         }
+        _sprayPlumeBatch.Flush(canvasRid, sprayPlumeRid);
 
-        // Reset transform before drawing fine broken lacy surf-rim polyline highlights
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
-
+        // Fine broken lacy surf-rim polyline highlights -> 1 DrawMultilineColors call!
+        int rimSegCount = 0;
         for (int s = 0; s < RimWispSegmentCount; s++)
         {
+            if (lowPerf && (s % 5 == 1 || s % 5 == 3))
+                continue;
+
             float frac = (s + 0.5f) / RimWispSegmentCount;
             float ux = Godot.Mathf.Lerp(0.07f, 0.93f, frac);
             float pA = NRealismTheatreStage.WavePhaseA(ux, _t);
@@ -1579,28 +2663,69 @@ public partial class NRealismAtmosphereLayer : Control
             float cx = ux * w;
             for (int k = 0; k < 5; k++)
             {
-                float kf = (float)k / 4.0f;
+                float kf = k * 0.25f;
                 float arch = MathF.Sin(kf * MathF.PI);
                 float jitter = (NRealismTheatreStage.HashUnit(s * 131 + k * 29 + 5) - 0.5f) * 2.4f * pxScale;
                 _wispBuf[k] = new Vector2(cx + (kf - 0.5f) * spanPx, shelfY - arch * liftMax + jitter);
             }
-            float lineAlpha = (underBoss ? 0.13f : 0.24f) * crestEnv * a;
-            DrawPolyline(_wispBuf, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaSprayBright, lineAlpha), 1.20f * pxScale, true);
+            Color lineCol = NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaSprayBright, (underBoss ? 0.13f : 0.24f) * crestEnv * a);
+            for (int k = 0; k < 4; k++)
+            {
+                _rimLinePts[rimSegCount * 2] = _wispBuf[k];
+                _rimLinePts[rimSegCount * 2 + 1] = _wispBuf[k + 1];
+                _rimLineCols[rimSegCount++] = lineCol;
+            }
         }
+        if (rimSegCount > 0)
+            DrawMultilineColors(_rimLinePts.AsSpan(0, rimSegCount * 2), _rimLineCols.AsSpan(0, rimSegCount), 1.20f * pxScale, true);
 
-        // 2. 6 staggered ballistic basalt-shelf edge slap splashes (0.09, 0.24, 0.39, 0.55, 0.72, 0.89)
-        for (int i = 0; i < ShelfSplashes.Length; i++)
-        {
-            ShelfSplashSpec sp = ShelfSplashes[i];
-            float pA = NRealismTheatreStage.WavePhaseA(sp.Ux, _t);
-            float pB = NRealismTheatreStage.WavePhaseB(sp.Ux, _t);
-
-            DrawShelfSplashBurst(sp, pB, 0.60f, 0.66f, 2027, w, shelfY, a, pxScale, softMistTex, sprayPlumeTex);
-            DrawShelfSplashBurst(sp, pA, 1.00f, 1.00f, 0, w, shelfY, a, pxScale, softMistTex, sprayPlumeTex);
-        }
+        // 2. 6 staggered ballistic basalt-shelf edge slap splashes batched per phase (WavePhaseB behind WavePhaseA)
+        DrawShelfSplashPhaseBatch(canvasRid, isSecondary: true, 0.60f, 0.66f, 2027, w, shelfY, a, pxScale, lowPerf, softMistRid, sprayPlumeRid);
+        DrawShelfSplashPhaseBatch(canvasRid, isSecondary: false, 1.00f, 1.00f, 0, w, shelfY, a, pxScale, lowPerf, softMistRid, sprayPlumeRid);
     }
 
-    private void DrawShelfSplashBurst(
+    private void DrawShelfSplashPhaseBatch(
+        Rid canvasRid,
+        bool isSecondary,
+        float scale,
+        float alphaMul,
+        int seedOffset,
+        float w,
+        float shelfY,
+        float a,
+        float pxScale,
+        bool lowPerf,
+        Rid softMistRid,
+        Rid sprayPlumeRid)
+    {
+        _softMistBatch.Clear();
+        _sprayPlumeBatch.Clear();
+        _triBatch.Clear();
+        int thinCount = 0;
+        int medCount = 0;
+
+        for (int i = 0; i < ShelfSplashes.Length; i++)
+        {
+            ref readonly ShelfSplashSpec sp = ref ShelfSplashes[i];
+            float p = isSecondary
+                ? NRealismTheatreStage.WavePhaseB(sp.Ux, _t)
+                : NRealismTheatreStage.WavePhaseA(sp.Ux, _t);
+            CollectShelfSplashBurst(
+                canvasRid, in sp, p, scale, alphaMul, seedOffset, w, shelfY, a, pxScale, lowPerf,
+                softMistRid, sprayPlumeRid, ref thinCount, ref medCount);
+        }
+
+        _softMistBatch.Flush(canvasRid, softMistRid);
+        _sprayPlumeBatch.Flush(canvasRid, sprayPlumeRid);
+        if (thinCount > 0)
+            DrawMultilineColors(_dropPtsThin.AsSpan(0, thinCount * 2), _dropColsThin.AsSpan(0, thinCount), 0.89f * pxScale, true);
+        if (medCount > 0)
+            DrawMultilineColors(_dropPtsMed.AsSpan(0, medCount * 2), _dropColsMed.AsSpan(0, medCount), 1.07f * pxScale, true);
+        _triBatch.Flush(canvasRid);
+    }
+
+    private void CollectShelfSplashBurst(
+        Rid canvasRid,
         in ShelfSplashSpec sp,
         float p,
         float scale,
@@ -1610,8 +2735,11 @@ public partial class NRealismAtmosphereLayer : Control
         float shelfY,
         float a,
         float pxScale,
-        ImageTexture softMistTex,
-        ImageTexture sprayPlumeTex)
+        bool lowPerf,
+        Rid softMistRid,
+        Rid sprayPlumeRid,
+        ref int thinCount,
+        ref int medCount)
     {
         if (p <= 0.02f || p >= 0.46f)
             return;
@@ -1620,7 +2748,6 @@ public partial class NRealismAtmosphereLayer : Control
         int seedBase = sp.Seed + seedOffset;
         float uNorm = (p - 0.02f) / 0.44f;
 
-        // Compact white-silver spray arc kicking up off the dark basalt edge (peaking sharply near p ~= 0.13)
         float slapRise = Godot.Mathf.SmoothStep(0.02f, 0.125f, p);
         float slapFall = 1.0f - Godot.Mathf.SmoothStep(0.14f, 0.46f, p);
         float burstEnv = slapRise * slapFall;
@@ -1629,13 +2756,14 @@ public partial class NRealismAtmosphereLayer : Control
         {
             float baseRx = sp.SpreadPx * scale * (0.78f + 0.58f * uNorm) * pxScale;
             float baseRy = (5.0f + sp.PeakHeightPx * 0.22f * burstEnv) * scale * pxScale;
-            DrawPuff(softMistTex,
+            AddPuff(_softMistBatch, canvasRid, softMistRid,
                 new Vector2(baseX + uNorm * 14.0f * scale * pxScale, shelfY - baseRy * 0.45f),
                 baseRx * 1.25f, baseRy * 1.15f, 0.04f,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaMistGrey, sp.BaseAlpha * 0.40f * alphaMul * burstEnv * a));
         }
 
-        for (int j = 0; j < sp.PuffCount; j++)
+        int puffLimit = lowPerf ? Math.Max(2, (sp.PuffCount * 55 + 50) / 100) : sp.PuffCount;
+        for (int j = 0; j < puffLimit; j++)
         {
             int pid = seedBase + j * 43 + 11;
             float h1 = NRealismTheatreStage.HashUnit(pid + 3);
@@ -1648,7 +2776,7 @@ public partial class NRealismAtmosphereLayer : Control
             if (u <= 0.0f || u >= 1.0f)
                 continue;
 
-            float fanFrac = sp.PuffCount > 1 ? (float)j / (sp.PuffCount - 1) : 0.5f;
+            float fanFrac = puffLimit > 1 ? (float)j / (puffLimit - 1) : 0.5f;
             float archBias = 1.0f - 0.32f * MathF.Abs(fanFrac * 2.0f - 1.0f);
             float apexH = sp.PeakHeightPx * scale * (0.58f + 0.30f * h2) * archBias;
             float uApex = 0.40f + h3 * 0.08f;
@@ -1674,13 +2802,11 @@ public partial class NRealismAtmosphereLayer : Control
             float puffAlpha = sp.BaseAlpha * (0.76f + 0.28f * archBias) * alphaMul * puffEnv * a;
             Color tint = NRealismTheatreStage.SeaSprayBright.Lerp(NRealismTheatreStage.SeaMistSilver, u * 0.72f);
 
-            DrawPuff(sprayPlumeTex, new Vector2(px, py), rx, ry, rot, NRealismTheatreStage.WithAlpha(tint, puffAlpha));
+            AddPuff(_sprayPlumeBatch, canvasRid, sprayPlumeRid, new Vector2(px, py), rx, ry, rot, NRealismTheatreStage.WithAlpha(tint, puffAlpha));
         }
 
-        // Reset transform back to canvas pixel space before drawing leaping shelf droplets!
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
-
-        for (int d = 0; d < sp.DropletCount; d++)
+        int dropLimit = lowPerf ? Math.Max(4, (sp.DropletCount * 55 + 50) / 100) : sp.DropletCount;
+        for (int d = 0; d < dropLimit; d++)
         {
             int did = seedBase + d * 79 + 157;
             float h1 = NRealismTheatreStage.HashUnit(did + 5);
@@ -1724,30 +2850,44 @@ public partial class NRealismAtmosphereLayer : Control
                 float invV = 1.0f / vLen;
                 float streakLen = (sp.UnderBoss ? 1.8f : 2.2f + 2.8f * h3) * MathF.Max(0.65f, scale) * pxScale;
                 Vector2 tail = new(dx - vxInst * invV * streakLen, dy - vyInst * invV * streakLen);
-                DrawLine(tail, pos, NRealismTheatreStage.WithAlpha(dropCol, dropAlpha * 0.58f), (0.80f + 0.35f * h3) * pxScale, true);
+                Color streakCol = NRealismTheatreStage.WithAlpha(dropCol, dropAlpha * 0.58f);
+                if (h3 < 0.5f)
+                {
+                    if (thinCount < MaxDropletBatchSegs)
+                    {
+                        _dropPtsThin[thinCount * 2] = tail;
+                        _dropPtsThin[thinCount * 2 + 1] = pos;
+                        _dropColsThin[thinCount++] = streakCol;
+                    }
+                }
+                else if (medCount < MaxDropletBatchSegs)
+                {
+                    _dropPtsMed[medCount * 2] = tail;
+                    _dropPtsMed[medCount * 2 + 1] = pos;
+                    _dropColsMed[medCount++] = streakCol;
+                }
             }
 
             float beadR = (sp.UnderBoss ? 0.85f + 0.55f * h3 : 0.95f + 0.85f * h3) * MathF.Max(0.68f, scale) * pxScale;
-            DrawCircle(pos, beadR, NRealismTheatreStage.WithAlpha(dropCol, dropAlpha));
+            _triBatch.AddDisc(canvasRid, pos, beadR, NRealismTheatreStage.WithAlpha(dropCol, dropAlpha), 8);
         }
     }
 
-    private void DrawBasaltRainRipples(float w, float h, float a, float pxScale)
+    private void DrawBasaltRainRipples(Rid canvasRid, float w, float h, float a, float pxScale, bool lowPerf)
     {
-        // 32 flat perspective dual-ring ripples + dark trough shadow rings + early vertical pin-jet bounce crowns
-        // across the wet basalt shelf (ux in [0.085, 0.915], uy in [0.590, 0.882]), strictly scaled by pxScale.
-        // Integer cycles over SwellPeriod (4.20s) keep 4.20s showcase loops 100% seamless with zero pop!
-        for (int i = 0; i < RippleCount; i++)
-        {
-            float h1 = NRealismTheatreStage.HashUnit(i * 31 + 11);
-            float h2 = NRealismTheatreStage.HashUnit(i * 47 + 23);
+        // 32 (Low-Perf: 18) flat perspective dual-ring ripples + dark trough shadow rings + early pin-jet bounce crowns,
+        // batched into AA-feathered elliptical triangle strips (ZERO DrawSetTransform pipeline breaks!).
+        int count = lowPerf ? LowPerfRippleCount : RippleCount;
+        int pinJetCount = 0;
+        _triBatch.Clear();
 
-            int cyclesPerLoop = (i % 3 == 0) ? 3 : 2; // 0.476 Hz / 0.714 Hz organic rainfall cadence
-            float speed = cyclesPerLoop / NRealismTheatreStage.SwellPeriod;
-            float phase = _t * speed + h1 * 4.7f;
+        for (int i = 0; i < count; i++)
+        {
+            ref readonly RippleStatic rs = ref Ripples[i];
+            float phase = _t * rs.Speed + rs.H1 * 4.7f;
             int rawIdx = (int)MathF.Floor(phase);
             float cyc = phase - rawIdx;
-            int dropIdx = ((rawIdx % cyclesPerLoop) + cyclesPerLoop) % cyclesPerLoop;
+            int dropIdx = ((rawIdx % rs.CyclesPerLoop) + rs.CyclesPerLoop) % rs.CyclesPerLoop;
 
             float ux = 0.085f + NRealismTheatreStage.HashUnit(dropIdx * 73 + i * 17 + 3) * 0.830f;
             float uy = 0.590f + NRealismTheatreStage.HashUnit(dropIdx * 97 + i * 29 + 9) * 0.292f;
@@ -1756,149 +2896,125 @@ public partial class NRealismAtmosphereLayer : Control
             float heroHpCalm = EvaluateRectBoxAttenuation(ux, uy, 0.14f, 0.48f, 0.68f, 0.82f, 0.025f, 0.38f);
             float bossHpCalm = EvaluateRectBoxAttenuation(ux, uy, 0.47f, 0.89f, 0.68f, 0.78f, 0.025f, 0.38f);
             float hpCalm = MathF.Min(heroHpCalm, bossHpCalm);
+            float baseSilver = Godot.Mathf.Lerp(0.21f, 0.31f, depth01 * 0.72f + rs.H2 * 0.28f);
+            float cx = ux * w;
+            float cy = uy * h;
+
+            if (cyc < 0.22f && cyc > 0.002f)
+            {
+                _pinJetBuf[pinJetCount++] = new PinJetSample(
+                    cx, cy, cyc / 0.22f, depth01,
+                    Godot.Mathf.Lerp(0.64f, 1.24f, depth01),
+                    baseSilver, hpCalm, rs.H2, dropIdx, i);
+            }
 
             float env = Godot.Mathf.SmoothStep(0.0f, 0.08f, cyc) * (1.0f - Godot.Mathf.SmoothStep(0.44f, 1.0f, cyc));
-            float baseSilver = Godot.Mathf.Lerp(0.21f, 0.31f, depth01 * 0.72f + h2 * 0.28f);
             float rippleAlpha = baseSilver * env * hpCalm * a;
             if (rippleAlpha <= 0.008f)
                 continue;
 
             float perspScale = Godot.Mathf.Lerp(0.62f, 1.26f, depth01);
             float expandEase = 1.0f - (1.0f - cyc) * (1.0f - cyc);
-            float radius = Godot.Mathf.Lerp(3.6f, 22.0f + h2 * 6.5f, expandEase) * perspScale * pxScale;
+            float radius = Godot.Mathf.Lerp(3.6f, 22.0f + rs.H2 * 6.5f, expandEase) * perspScale * pxScale;
             float squashY = Godot.Mathf.Lerp(0.19f, 0.27f, depth01);
             float strokeW = Godot.Mathf.Lerp(1.65f, 0.85f, cyc) * pxScale;
-
-            DrawSetTransform(new Vector2(ux * w, uy * h), 0f, new Vector2(1.0f, squashY));
+            Vector2 center = new(cx, cy);
 
             // Faint dark trough shadow ring tucked just inside the raised specular water crest
             float troughAlpha = 0.11f * (0.80f + 0.26f * depth01) * env * hpCalm * a;
             if (radius > 3.0f * pxScale)
             {
-                DrawArc(
-                    Vector2.Zero,
-                    radius * 0.89f,
-                    0f,
-                    MathF.Tau,
-                    20,
+                _triBatch.AddFeatheredEllipticalArc(
+                    canvasRid, center, radius * 0.89f, squashY, 0f, MathF.Tau, 20,
                     NRealismTheatreStage.WithAlpha(NRealismTheatreStage.RippleTroughDark, troughAlpha),
-                    MathF.Max(0.85f * pxScale, strokeW * 1.28f),
-                    true);
+                    MathF.Max(0.85f * pxScale, strokeW * 1.28f));
             }
 
             // Crisp outer concentric cool-silver ripple ring + slightly brighter sky-facing back-rim arc
-            DrawArc(
-                Vector2.Zero,
-                radius,
-                0f,
-                MathF.Tau,
-                22,
+            _triBatch.AddFeatheredEllipticalArc(
+                canvasRid, center, radius, squashY, 0f, MathF.Tau, 22,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.BasaltRippleSilver, rippleAlpha * 0.76f),
-                strokeW,
-                true);
-            DrawArc(
-                Vector2.Zero,
-                radius,
-                MathF.PI * 1.06f,
-                MathF.PI * 1.94f,
-                14,
+                strokeW);
+            _triBatch.AddFeatheredEllipticalArc(
+                canvasRid, center, radius, squashY, MathF.PI * 1.06f, MathF.PI * 1.94f, 14,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayDropletWhite, rippleAlpha),
-                strokeW * 1.05f,
-                true);
+                strokeW * 1.05f);
 
             // Crisp secondary inner concentric splash ring
             if (cyc > 0.06f && cyc < 0.72f && radius > 6.0f * pxScale)
             {
                 float innerT = (cyc - 0.06f) / 0.66f;
                 float innerAlpha = rippleAlpha * (1.0f - innerT) * 0.62f;
-                DrawArc(
-                    Vector2.Zero,
-                    radius * 0.56f,
-                    0f,
-                    MathF.Tau,
-                    18,
+                _triBatch.AddFeatheredEllipticalArc(
+                    canvasRid, center, radius * 0.56f, squashY, 0f, MathF.Tau, 18,
                     NRealismTheatreStage.WithAlpha(NRealismTheatreStage.StormSilver, innerAlpha),
-                    Godot.Mathf.Lerp(1.25f, 0.70f, innerT) * pxScale,
-                    true);
+                    Godot.Mathf.Lerp(1.25f, 0.70f, innerT) * pxScale);
             }
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
 
-        // Pass 2 (unsquashed canvas pixel space): tiny vertical impact pin-jet & 2-3 micro-droplet bounce crown during cyc < 0.22
-        for (int i = 0; i < RippleCount; i++)
+        // Pass 2 (unsquashed canvas pixel space): cached early pin-jets & 2-3 micro-droplet bounce crowns
+        for (int p = 0; p < pinJetCount; p++)
         {
-            float h1 = NRealismTheatreStage.HashUnit(i * 31 + 11);
-            int cyclesPerLoop = (i % 3 == 0) ? 3 : 2;
-            float speed = cyclesPerLoop / NRealismTheatreStage.SwellPeriod;
-            float phase = _t * speed + h1 * 4.7f;
-            int rawIdx = (int)MathF.Floor(phase);
-            float cyc = phase - rawIdx;
-            if (cyc >= 0.22f || cyc <= 0.002f)
-                continue;
+            ref readonly PinJetSample pj = ref _pinJetBuf[p];
 
-            int dropIdx = ((rawIdx % cyclesPerLoop) + cyclesPerLoop) % cyclesPerLoop;
-            float h2 = NRealismTheatreStage.HashUnit(i * 47 + 23);
-            float ux = 0.085f + NRealismTheatreStage.HashUnit(dropIdx * 73 + i * 17 + 3) * 0.830f;
-            float uy = 0.590f + NRealismTheatreStage.HashUnit(dropIdx * 97 + i * 29 + 9) * 0.292f;
-
-            float depth01 = Godot.Mathf.Clamp((uy - NRealismTheatreStage.ShelfY) / (1.0f - NRealismTheatreStage.ShelfY), 0f, 1f);
-            float heroHpCalm = EvaluateRectBoxAttenuation(ux, uy, 0.14f, 0.48f, 0.68f, 0.82f, 0.025f, 0.38f);
-            float bossHpCalm = EvaluateRectBoxAttenuation(ux, uy, 0.47f, 0.89f, 0.68f, 0.78f, 0.025f, 0.38f);
-            float hpCalm = MathF.Min(heroHpCalm, bossHpCalm);
-
-            float jc = cyc / 0.22f;
-            float perspScale = Godot.Mathf.Lerp(0.64f, 1.24f, depth01);
-            float baseSilver = Godot.Mathf.Lerp(0.21f, 0.31f, depth01 * 0.72f + h2 * 0.28f);
-            float cx = ux * w;
-            float cy = uy * h;
-
-            // Vertical Worthington impact pin-jet rising and collapsing cleanly
-            float jetEnv = MathF.Sin(jc * MathF.PI);
-            float jetAlpha = baseSilver * 1.18f * jetEnv * hpCalm * a;
+            float jetEnv = MathF.Sin(pj.Jc * MathF.PI);
+            float jetAlpha = pj.BaseSilver * 1.18f * jetEnv * pj.HpCalm * a;
             if (jetAlpha > 0.01f)
             {
-                float jetH = (4.6f + h2 * 4.4f) * perspScale * pxScale * MathF.Sin(MathF.Min(1.0f, jc * 1.12f) * MathF.PI);
-                Vector2 tip = new(cx, cy - jetH);
-                DrawLine(
-                    new Vector2(cx, cy),
+                float jetH = (4.6f + pj.H2 * 4.4f) * pj.PerspScale * pxScale * MathF.Sin(MathF.Min(1.0f, pj.Jc * 1.12f) * MathF.PI);
+                Vector2 tip = new(pj.Cx, pj.Cy - jetH);
+                _triBatch.AddFeatheredSegment(
+                    canvasRid,
+                    new Vector2(pj.Cx, pj.Cy),
                     tip,
-                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayDropletWhite, jetAlpha),
-                    (1.00f + 0.35f * depth01) * pxScale,
-                    true);
-                DrawCircle(tip, (0.85f + 0.28f * depth01) * perspScale * pxScale,
-                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayDropletWhite, jetAlpha * 1.05f));
+                    (1.00f + 0.35f * pj.Depth01) * pxScale,
+                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayDropletWhite, jetAlpha));
+                _triBatch.AddDisc(
+                    canvasRid,
+                    tip,
+                    (0.85f + 0.28f * pj.Depth01) * pj.PerspScale * pxScale,
+                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayDropletWhite, jetAlpha * 1.05f),
+                    8);
             }
 
-            // 2-3 arcing micro-droplet bounce crown beads
-            int crownN = (i & 1) == 0 ? 3 : 2;
-            float crownEnv = Godot.Mathf.SmoothStep(0.0f, 0.16f, jc) * (1.0f - Godot.Mathf.SmoothStep(0.62f, 1.0f, jc));
-            float crownAlpha = baseSilver * 1.06f * crownEnv * hpCalm * a;
+            int crownN = (pj.RippleIdx & 1) == 0 ? 3 : 2;
+            float crownEnv = Godot.Mathf.SmoothStep(0.0f, 0.16f, pj.Jc) * (1.0f - Godot.Mathf.SmoothStep(0.62f, 1.0f, pj.Jc));
+            float crownAlpha = pj.BaseSilver * 1.06f * crownEnv * pj.HpCalm * a;
             if (crownAlpha <= 0.01f)
                 continue;
 
+            Color crownCol = NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayDropletWhite, crownAlpha);
             for (int c = 0; c < crownN; c++)
             {
                 float side = crownN == 2 ? (c == 0 ? -1.0f : 1.0f) : (c - 1.0f);
-                float ch = NRealismTheatreStage.HashUnit(dropIdx * 41 + i * 23 + c * 13);
-                float bx = cx + (side * (2.4f + 6.4f * jc) + (ch - 0.5f) * 2.2f * jc) * perspScale * pxScale;
+                float ch = NRealismTheatreStage.HashUnit(pj.DropIdx * 41 + pj.RippleIdx * 23 + c * 13);
+                float bx = pj.Cx + (side * (2.4f + 6.4f * pj.Jc) + (ch - 0.5f) * 2.2f * pj.Jc) * pj.PerspScale * pxScale;
                 float peakY = (c == 1 && crownN == 3 ? 8.2f : 5.0f) + ch * 3.0f;
-                float by = cy - (4.0f * jc * (1.0f - jc) * peakY) * perspScale * pxScale;
-                float beadR = (0.72f + 0.36f * depth01) * (1.0f - 0.32f * jc) * perspScale * pxScale;
-                DrawCircle(new Vector2(bx, by), beadR,
-                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SprayDropletWhite, crownAlpha));
+                float by = pj.Cy - (4.0f * pj.Jc * (1.0f - pj.Jc) * peakY) * pj.PerspScale * pxScale;
+                float beadR = (0.72f + 0.36f * pj.Depth01) * (1.0f - 0.32f * pj.Jc) * pj.PerspScale * pxScale;
+                _triBatch.AddDisc(canvasRid, new Vector2(bx, by), beadR, crownCol, 8);
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawSquallRainCurtains(float w, float h, float a, float pxScale, ImageTexture softMistTex)
+    private void DrawSquallRainCurtains(
+        Rid canvasRid,
+        float w,
+        float h,
+        float a,
+        float pxScale,
+        Rid softMistRid,
+        in NRealismTheatreStage.LighthouseBeamFrameParams beamParams)
     {
-        // 3 broad, soft drifting diagonal squall-veil rain curtains aligned with wind slant (0.37, 0.93),
-        // strictly above ShelfY (0.5406) and clear of Boss silhouette box x in [0.52, 0.85], y in [0.22, 0.60].
-        // Local +Y rotated by -atan2(0.37, 0.93) maps cleanly onto (+0.37, +0.93) down-and-right in Godot 2D.
+        // 3 broad, soft drifting diagonal squall-veil rain curtains aligned with wind slant (0.37, 0.93) -> 1 batch!
         const float windRotRad = -0.3786f;
+        _softMistBatch.Clear();
+
         for (int i = 0; i < SquallCurtains.Length; i++)
         {
-            SquallCurtainSpec sc = SquallCurtains[i];
+            ref readonly SquallCurtainSpec sc = ref SquallCurtains[i];
             float u = NRealismTheatreStage.Wrap01(_t / NRealismTheatreStage.SwellPeriod + sc.PhaseOff);
             float env = Godot.Mathf.SmoothStep(0.0f, 0.28f, u) * (1.0f - Godot.Mathf.SmoothStep(0.68f, 1.0f, u));
             if (env <= 0.008f)
@@ -1907,7 +3023,6 @@ public partial class NRealismAtmosphereLayer : Control
             float ux = Godot.Mathf.Lerp(sc.UxStart, sc.UxEnd, u);
             float uy = sc.Uy + MathF.Sin(u * MathF.Tau + i * 1.7f) * 0.008f;
 
-            // Keep curtain strictly clear of Boss silhouette box and softly tempered over lighthouse tower stonework
             float bossClear = EvaluateBossClearMask(ux, uy);
             if (bossClear <= 0.02f)
                 continue;
@@ -1918,63 +3033,53 @@ public partial class NRealismAtmosphereLayer : Control
                 continue;
 
             Color tint = NRealismTheatreStage.SeaMistSilver;
-            float beamWarm = NRealismTheatreStage.EvaluateLighthouseBeamWarmth(ux, uy, _t);
+            float beamWarm = NRealismTheatreStage.EvaluateLighthouseBeamWarmth(ux, uy, in beamParams);
             if (beamWarm > 0.01f)
                 tint = tint.Lerp(NRealismTheatreStage.LighthouseTungsten, beamWarm * 0.26f);
 
-            DrawPuff(softMistTex,
+            AddPuff(_softMistBatch, canvasRid, softMistRid,
                 new Vector2(ux * w, uy * h),
                 sc.RxPx * pxScale,
                 sc.RyPx * pxScale,
                 windRotRad,
                 NRealismTheatreStage.WithAlpha(tint, alpha));
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+
+        _softMistBatch.Flush(canvasRid, softMistRid);
     }
 
-    private void DrawSlantingAtlanticRain(float w, float h, float a, float pxScale)
+    private void DrawSlantingAtlanticRain(
+        float w,
+        float h,
+        float a,
+        float pxScale,
+        bool lowPerf,
+        in NRealismTheatreStage.LighthouseBeamFrameParams beamParams)
     {
-        // 138 cool-silver slanting North Atlantic rain streaks across 4 parallax tiers (scaled by pxScale),
-        // with soft-tail -> crisp-head 2-segment taper on near drops, smooth top/bottom/horizontal-wrap fades
-        // (zero pop-in/out!), and subtle warm tungsten tinting through the rotating 7.5s dual-sided Fresnel beam.
+        // 138 (Low-Perf: 76) cool-silver slanting North Atlantic rain streaks across 4 parallax tiers,
+        // batched by exact stroke width into up to 6 native DrawMultilineColors(..., antialiased: true) icalls!
         const float windSlopeX = 0.40f;
-        for (int i = 0; i < RainCount; i++)
+        float invW = 1.0f / w;
+        float invH = 1.0f / h;
+        Array.Clear(_rainCounts, 0, RainBucketCount);
+
+        int count = lowPerf ? LowPerfRainCount : RainCount;
+        for (int i = 0; i < count; i++)
         {
-            int bucket = i % 10;
-            int tier = bucket <= 2 ? 0 : (bucket <= 5 ? 1 : (bucket <= 8 ? 2 : 3));
-            float h1 = NRealismTheatreStage.HashUnit(i * 23 + 13);
-            float h2 = NRealismTheatreStage.HashUnit(i * 41 + 29);
-            float h3 = NRealismTheatreStage.HashUnit(i * 67 + 5);
+            ref readonly RainDropStatic rd = ref RainDrops[i];
+            int tier = rd.Tier;
+            float cyc = NRealismTheatreStage.Wrap01(_t * rd.Speed + rd.H1 * 3.7f);
 
-            // Integer loop cycle counts over SwellPeriod (4.20s) keep 4.20s GIF wrap seamless across 5 parallax speeds
-            int cycles = tier switch
-            {
-                0 => h3 < 0.55f ? 3 : 4, // 0.714 / 0.952 Hz (far fine drizzle)
-                1 => h3 < 0.50f ? 4 : 5, // 0.952 / 1.190 Hz (mid-far storm rain)
-                2 => h3 < 0.50f ? 5 : 6, // 1.190 / 1.429 Hz (mid-near rain)
-                _ => h3 < 0.45f ? 6 : 7, // 1.429 / 1.667 Hz (near fast camera rain)
-            };
-            float speed = cycles / NRealismTheatreStage.SwellPeriod;
-
-            float cyc = NRealismTheatreStage.Wrap01(_t * speed + h1 * 3.7f);
-
-            // Rain falls diagonally from upper-left to lower-right across full coastal canvas
-            float baseU = (h2 * 1.28f - 0.18f) + cyc * (windSlopeX * 0.44f);
-            float uy = Godot.Mathf.Lerp(-0.04f, 0.88f, cyc);
+            float baseU = (rd.H2 * 1.28f - 0.18f) + cyc * (windSlopeX * 0.44f);
+            float uy = -0.04f + 0.92f * cyc;
             float ux = NRealismTheatreStage.Wrap01(baseU);
 
-            float streakLenPx = (tier switch
-            {
-                0 => 16f + h3 * 9f,
-                1 => 26f + h3 * 12f,
-                2 => 38f + h3 * 15f,
-                _ => 54f + h3 * 19f,
-            }) * pxScale;
+            float streakLenPx = rd.StreakLenBase * pxScale;
             float dxPx = streakLenPx * 0.37f;
             float dyPx = streakLenPx * 0.93f;
 
-            float endUx = ux + dxPx / w;
-            float endUy = uy + dyPx / h;
+            float endUx = ux + dxPx * invW;
+            float endUy = uy + dyPx * invH;
             float midUx = 0.5f * (ux + endUx);
             float midUy = 0.5f * (uy + endUy);
 
@@ -1985,39 +3090,23 @@ public partial class NRealismAtmosphereLayer : Control
             if (bossClear <= 0.02f)
                 continue;
 
-            // Smooth top, bottom (0.76 -> 0.88), and horizontal wrap edge fades so streaks NEVER pop in/out!
             float topFade = Godot.Mathf.SmoothStep(-0.02f, 0.06f, uy);
             float bottomFade = 1.0f - Godot.Mathf.SmoothStep(0.76f, 0.88f, uy);
             float horizEdgeFade = Godot.Mathf.SmoothStep(0.0f, 0.045f, ux) * (1.0f - Godot.Mathf.SmoothStep(0.955f, 1.0f, ux));
             float uiCalm = 1.0f - Godot.Mathf.SmoothStep(0.66f, 0.86f, midUy) * 0.62f;
 
-            float tierAlpha = tier switch
-            {
-                0 => 0.095f,
-                1 => 0.145f,
-                2 => 0.195f,
-                _ => 0.255f,
-            };
-            float alpha = tierAlpha * topFade * bottomFade * horizEdgeFade * uiCalm * bossClear * a;
+            float alpha = rd.TierAlpha * topFade * bottomFade * horizEdgeFade * uiCalm * bossClear * a;
             if (alpha <= 0.009f)
                 continue;
 
             Color col = tier >= 2 ? NRealismTheatreStage.StormSilver : NRealismTheatreStage.RainSlate;
-            // Warm tungsten amber tint + subtle backlit lift when cutting through the rotating 7.5s Fresnel beam
-            float beamWarm = NRealismTheatreStage.EvaluateLighthouseBeamWarmth(midUx, midUy, _t);
+            // Warm tungsten amber tint + subtle backlit lift via hoisted LighthouseBeamFrameParams
+            float beamWarm = NRealismTheatreStage.EvaluateLighthouseBeamWarmth(midUx, midUy, in beamParams);
             if (beamWarm > 0.01f)
             {
-                col = col.Lerp(NRealismTheatreStage.LighthouseTungsten, Godot.Mathf.Clamp(beamWarm * 0.68f, 0f, 0.68f));
+                col = col.Lerp(NRealismTheatreStage.LighthouseTungsten, MathF.Min(0.68f, beamWarm * 0.68f));
                 alpha = MathF.Min(0.42f, alpha * (1.0f + beamWarm * 0.48f));
             }
-
-            float lineW = (tier switch
-            {
-                0 => 0.78f,
-                1 => 1.06f,
-                2 => 1.32f,
-                _ => 1.66f,
-            }) * pxScale;
 
             Vector2 p0 = new(ux * w, uy * h);
             Vector2 p1 = new(p0.X + dxPx, p0.Y + dyPx);
@@ -2026,31 +3115,88 @@ public partial class NRealismAtmosphereLayer : Control
             {
                 // Soft-tail -> crisp-head 2-segment documentary shutter motion-blur taper on near rain drops
                 Vector2 pMid = new(p0.X + dxPx * 0.56f, p0.Y + dyPx * 0.56f);
-                DrawLine(p0, pMid, NRealismTheatreStage.WithAlpha(col, alpha * 0.44f), lineW * 0.68f, true);
-                DrawLine(pMid, p1, NRealismTheatreStage.WithAlpha(col, alpha), lineW, true);
+                int tailBucket = tier == 2 ? 2 : 4;
+                int headBucket = tailBucket + 1;
+                int tc = _rainCounts[tailBucket];
+                if (tc < RainBucketCap)
+                {
+                    int cIdx = tailBucket * RainBucketCap + tc;
+                    _rainPts[cIdx * 2] = p0;
+                    _rainPts[cIdx * 2 + 1] = pMid;
+                    _rainCols[cIdx] = NRealismTheatreStage.WithAlpha(col, alpha * 0.44f);
+                    _rainCounts[tailBucket] = tc + 1;
+                }
+                int hc = _rainCounts[headBucket];
+                if (hc < RainBucketCap)
+                {
+                    int cIdx = headBucket * RainBucketCap + hc;
+                    _rainPts[cIdx * 2] = pMid;
+                    _rainPts[cIdx * 2 + 1] = p1;
+                    _rainCols[cIdx] = NRealismTheatreStage.WithAlpha(col, alpha);
+                    _rainCounts[headBucket] = hc + 1;
+                }
             }
             else
             {
-                DrawLine(p0, p1, NRealismTheatreStage.WithAlpha(col, alpha), lineW, true);
+                int bc = _rainCounts[tier];
+                if (bc < RainBucketCap)
+                {
+                    int cIdx = tier * RainBucketCap + bc;
+                    _rainPts[cIdx * 2] = p0;
+                    _rainPts[cIdx * 2 + 1] = p1;
+                    _rainCols[cIdx] = NRealismTheatreStage.WithAlpha(col, alpha);
+                    _rainCounts[tier] = bc + 1;
+                }
             }
         }
+
+        FlushRainBucket(0, 0.78f * pxScale);
+        FlushRainBucket(1, 1.06f * pxScale);
+        FlushRainBucket(2, 1.32f * 0.68f * pxScale);
+        FlushRainBucket(3, 1.32f * pxScale);
+        FlushRainBucket(4, 1.66f * 0.68f * pxScale);
+        FlushRainBucket(5, 1.66f * pxScale);
     }
 
-    private void DrawLensRainMicroBeads(float w, float h, float a, float pxScale, ImageTexture softMistTex)
+    private void FlushRainBucket(int bucket, float width)
     {
-        // 12 ultra-subtle translucent rainwater lens micro-beads strictly tucked into the 4 outer 16:9 vignette corners
-        // (ux in [0.088, 0.158] & [0.842, 0.912], uy in [0.04, 0.23] & [0.80, 0.94]) — zero HUD/Boss/4P overlap!
-        // Pass 1: soft out-of-focus refractive bokeh discs (DrawSetTransform via DrawPuff)
+        int count = _rainCounts[bucket];
+        if (count <= 0)
+            return;
+        int baseSeg = bucket * RainBucketCap;
+        DrawMultilineColors(
+            _rainPts.AsSpan(baseSeg * 2, count * 2),
+            _rainCols.AsSpan(baseSeg, count),
+            width,
+            true);
+    }
+
+    private void DrawLensRainMicroBeads(
+        Rid canvasRid,
+        float w,
+        float h,
+        float a,
+        float pxScale,
+        bool lowPerf,
+        Rid softMistRid)
+    {
+        // 12 (Low-Perf: 8) ultra-subtle translucent rainwater lens micro-beads in outer 16:9 vignette corners
+        // -> 1 softMist puff batch + 1 untextured meniscus/catchlight triangle batch!
+        _softMistBatch.Clear();
+        int activeCount = 0;
+
         for (int i = 0; i < LensMicroBeads.Length; i++)
         {
-            LensBeadSpec b = LensMicroBeads[i];
+            if (lowPerf && (i % 3 == 1))
+                continue;
+
+            ref readonly LensBeadSpec b = ref LensMicroBeads[i];
             float u = NRealismTheatreStage.Wrap01(_t / NRealismTheatreStage.SwellPeriod + b.PhaseOff);
             float env = Godot.Mathf.SmoothStep(0.0f, 0.15f, u) * (1.0f - Godot.Mathf.SmoothStep(0.84f, 1.0f, u));
             float beadAlpha = b.BaseAlpha * env * a;
             if (beadAlpha <= 0.004f)
                 continue;
 
-            // Stick-slip surface tension creep: adheres still until u = 0.55, then gently creeps downward
             float slip = Godot.Mathf.SmoothStep(0.55f, 0.92f, u);
             float slipVel = Godot.Mathf.SmoothStep(0.55f, 0.72f, u) * (1.0f - Godot.Mathf.SmoothStep(0.75f, 0.92f, u));
             float wobbleX = MathF.Sin(slip * MathF.Tau + NRealismTheatreStage.HashUnit(b.Seed + 3) * 6.0f) * 1.1f * slipVel;
@@ -2061,69 +3207,53 @@ public partial class NRealismAtmosphereLayer : Control
             float rx = r * (1.00f - 0.05f * slipVel);
             float ry = r * (1.04f + 0.12f * slipVel);
 
-            DrawPuff(softMistTex, new Vector2(cx, cy - r * 0.08f), rx * 1.24f, ry * 1.24f, 0f,
+            AddPuff(_softMistBatch, canvasRid, softMistRid, new Vector2(cx, cy - r * 0.08f), rx * 1.24f, ry * 1.24f, 0f,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.LensBeadRimDark, beadAlpha * 0.34f));
-            DrawPuff(softMistTex, new Vector2(cx, cy), rx * 1.02f, ry * 1.02f, 0f,
+            AddPuff(_softMistBatch, canvasRid, softMistRid, new Vector2(cx, cy), rx * 1.02f, ry * 1.02f, 0f,
                 NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaMistSilver, beadAlpha * 0.62f));
+
+            _lensBeadBuf[activeCount++] = new LensBeadSample(cx, cy, r, beadAlpha);
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
+        _softMistBatch.Flush(canvasRid, softMistRid);
 
-        // Pass 2: subtle dark top meniscus rim + crisp pale bottom inverted-sky highlight crescent
-        for (int i = 0; i < LensMicroBeads.Length; i++)
+        if (activeCount <= 0)
+            return;
+
+        // Pass 2: subtle dark top meniscus rim + crisp pale bottom inverted-sky highlight crescent + catchlight dot
+        _triBatch.Clear();
+        for (int i = 0; i < activeCount; i++)
         {
-            LensBeadSpec b = LensMicroBeads[i];
-            float u = NRealismTheatreStage.Wrap01(_t / NRealismTheatreStage.SwellPeriod + b.PhaseOff);
-            float env = Godot.Mathf.SmoothStep(0.0f, 0.15f, u) * (1.0f - Godot.Mathf.SmoothStep(0.84f, 1.0f, u));
-            float beadAlpha = b.BaseAlpha * env * a;
-            if (beadAlpha <= 0.004f)
-                continue;
-
-            float slip = Godot.Mathf.SmoothStep(0.55f, 0.92f, u);
-            float slipVel = Godot.Mathf.SmoothStep(0.55f, 0.72f, u) * (1.0f - Godot.Mathf.SmoothStep(0.75f, 0.92f, u));
-            float wobbleX = MathF.Sin(slip * MathF.Tau + NRealismTheatreStage.HashUnit(b.Seed + 3) * 6.0f) * 1.1f * slipVel;
-
-            Vector2 center = new(b.Ux * w + wobbleX * pxScale, b.Uy * h + slip * b.CreepPx * pxScale);
-            float r = b.RadiusPx * pxScale;
+            ref readonly LensBeadSample bs = ref _lensBeadBuf[i];
+            Vector2 center = new(bs.Cx, bs.Cy);
+            float r = bs.R;
             float stroke = MathF.Max(0.75f, r * 0.20f);
 
-            // Inverted ground shadow along top meniscus
-            DrawArc(
-                center,
-                r * 0.86f,
-                MathF.PI * 1.14f,
-                MathF.PI * 1.86f,
-                10,
-                NRealismTheatreStage.WithAlpha(NRealismTheatreStage.LensBeadRimDark, beadAlpha * 0.85f),
-                stroke,
-                true);
+            _triBatch.AddFeatheredEllipticalArc(
+                canvasRid, center, r * 0.86f, 1.0f, MathF.PI * 1.14f, MathF.PI * 1.86f, 10,
+                NRealismTheatreStage.WithAlpha(NRealismTheatreStage.LensBeadRimDark, bs.Alpha * 0.85f),
+                stroke);
+            _triBatch.AddFeatheredEllipticalArc(
+                canvasRid, center, r * 0.78f, 1.0f, MathF.PI * 0.16f, MathF.PI * 0.84f, 10,
+                NRealismTheatreStage.WithAlpha(NRealismTheatreStage.LensBeadSkyHighlight, bs.Alpha * 1.22f),
+                stroke * 1.12f);
 
-            // Crisp pale inverted overcast-sky highlight crescent concentrated along bottom meniscus
-            DrawArc(
-                center,
-                r * 0.78f,
-                MathF.PI * 0.16f,
-                MathF.PI * 0.84f,
-                10,
-                NRealismTheatreStage.WithAlpha(NRealismTheatreStage.LensBeadSkyHighlight, beadAlpha * 1.22f),
-                stroke * 1.12f,
-                true);
-
-            // Tiny lower-left refractive specular catchlight dot
             if (r >= 3.2f * pxScale)
             {
-                DrawCircle(
+                _triBatch.AddDisc(
+                    canvasRid,
                     center + new Vector2(-r * 0.20f, r * 0.42f),
                     r * 0.19f,
-                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.LensBeadSkyHighlight, beadAlpha * 1.10f));
+                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.LensBeadSkyHighlight, bs.Alpha * 1.10f),
+                    8);
             }
         }
+        _triBatch.Flush(canvasRid);
     }
 
     private void DrawViewfinderHairlines(float w, float h, float a, float pxScale)
     {
         // Ultra-subtle, tasteful 35mm documentary viewfinder film-gate corner crop brackets (alpha ~ 0.16)
-        // placed cleanly near the outer 16:9 safe frame margins (x in [0.108, 0.892], y in [0.058, 0.942])
-        // so they never collide with combat HUD, TopBar, hand cards, or the Boss silhouette!
+        // Batched into 2 native DrawMultiline icalls (down from 7!).
         float alpha = 0.16f * a;
         if (alpha <= 0.008f)
             return;
@@ -2139,38 +3269,39 @@ public partial class NRealismAtmosphereLayer : Control
         float armY = h * 0.028f;
         float strokeW = 1.45f * pxScale;
 
-        // Top-left bracket ┌
-        _cornerBuf[0] = new Vector2(leftX, topY + armY);
-        _cornerBuf[1] = new Vector2(leftX, topY);
-        _cornerBuf[2] = new Vector2(leftX + armX, topY);
-        DrawPolyline(_cornerBuf, lineCol, strokeW, true);
+        // Top-left ┌
+        _vfBracketPts[0] = new Vector2(leftX, topY + armY);
+        _vfBracketPts[1] = new Vector2(leftX, topY);
+        _vfBracketPts[2] = new Vector2(leftX, topY);
+        _vfBracketPts[3] = new Vector2(leftX + armX, topY);
+        // Top-right ┐
+        _vfBracketPts[4] = new Vector2(rightX - armX, topY);
+        _vfBracketPts[5] = new Vector2(rightX, topY);
+        _vfBracketPts[6] = new Vector2(rightX, topY);
+        _vfBracketPts[7] = new Vector2(rightX, topY + armY);
+        // Bottom-left └
+        _vfBracketPts[8] = new Vector2(leftX, botY - armY);
+        _vfBracketPts[9] = new Vector2(leftX, botY);
+        _vfBracketPts[10] = new Vector2(leftX, botY);
+        _vfBracketPts[11] = new Vector2(leftX + armX, botY);
+        // Bottom-right ┘
+        _vfBracketPts[12] = new Vector2(rightX - armX, botY);
+        _vfBracketPts[13] = new Vector2(rightX, botY);
+        _vfBracketPts[14] = new Vector2(rightX, botY);
+        _vfBracketPts[15] = new Vector2(rightX, botY - armY);
+        DrawMultiline(_vfBracketPts, lineCol, strokeW, true);
 
-        // Top-right bracket ┐
-        _cornerBuf[0] = new Vector2(rightX - armX, topY);
-        _cornerBuf[1] = new Vector2(rightX, topY);
-        _cornerBuf[2] = new Vector2(rightX, topY + armY);
-        DrawPolyline(_cornerBuf, lineCol, strokeW, true);
-
-        // Bottom-left bracket └
-        _cornerBuf[0] = new Vector2(leftX, botY - armY);
-        _cornerBuf[1] = new Vector2(leftX, botY);
-        _cornerBuf[2] = new Vector2(leftX + armX, botY);
-        DrawPolyline(_cornerBuf, lineCol, strokeW, true);
-
-        // Bottom-right bracket ┘
-        _cornerBuf[0] = new Vector2(rightX - armX, botY);
-        _cornerBuf[1] = new Vector2(rightX, botY);
-        _cornerBuf[2] = new Vector2(rightX, botY - armY);
-        DrawPolyline(_cornerBuf, lineCol, strokeW, true);
-
-        // Minimalist center-edge 35mm film-gate calibration hairline ticks (outside combat play area)
         float midX = w * 0.50f;
         float midY = h * 0.50f;
         float tickLen = 11f * pxScale;
         float tickW = 1.15f * pxScale;
-        DrawLine(new Vector2(midX - tickLen, topY), new Vector2(midX + tickLen, topY), tickCol, tickW, true);
-        DrawLine(new Vector2(leftX, midY - tickLen), new Vector2(leftX, midY + tickLen), tickCol, tickW, true);
-        DrawLine(new Vector2(rightX, midY - tickLen), new Vector2(rightX, midY + tickLen), tickCol, tickW, true);
+        _vfTickPts[0] = new Vector2(midX - tickLen, topY);
+        _vfTickPts[1] = new Vector2(midX + tickLen, topY);
+        _vfTickPts[2] = new Vector2(leftX, midY - tickLen);
+        _vfTickPts[3] = new Vector2(leftX, midY + tickLen);
+        _vfTickPts[4] = new Vector2(rightX, midY - tickLen);
+        _vfTickPts[5] = new Vector2(rightX, midY + tickLen);
+        DrawMultiline(_vfTickPts, tickCol, tickW, true);
     }
 }
 
@@ -2187,25 +3318,69 @@ public partial class NRealismWaveFrontLayer : Control
     private const int SprayCount = 28;
     private const int BladeCount = 6;
 
-    // Preallocated polyline scratch buffers -> ZERO per-frame GC allocations!
+    // Preallocated polyline & batch scratch buffers -> ZERO per-frame GC allocations!
     private readonly Vector2[] _outerIrisPts = new Vector2[IrisSegs + 1];
     private readonly Vector2[] _innerIrisPts = new Vector2[IrisSegs + 1];
+    private readonly Vector2[] _linePts = new Vector2[(BladeCount + SprayCount) * 2];
+    private readonly Color[] _lineCols = new Color[BladeCount + SprayCount];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(768, 2048);
 
     private float _t;
     private float _waveProgress;
     private Vector2 _originUv = new(0.65f, 0.50f);
     private bool _entering = true;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastWaveProgress;
+    private bool _lastDrawnLowPerf;
 
     public int RiderCount => SprayCount + BladeCount;
 
-    public void SyncState(float timeSeconds, float waveProgress, Vector2 originUv, bool entering, Vector2 hostSize)
+    public override void _Ready()
+    {
+        // Driven exclusively via SyncState() from NRealismTheatreStage.PushCurrentState().
+        SetProcess(false);
+        SetPhysicsProcess(false);
+    }
+
+    internal void MarkHidden()
+    {
+        _hasDrawnFrame = false;
+    }
+
+    public void SyncState(float timeSeconds, float waveProgress, Vector2 originUv, bool entering, Vector2 hostSize) =>
+        SyncState(timeSeconds, waveProgress, originUv, entering, hostSize, forceImmediate: true);
+
+    internal void SyncState(float timeSeconds, float waveProgress, Vector2 originUv, bool entering, Vector2 hostSize, bool forceImmediate)
     {
         _t = timeSeconds;
-        _waveProgress = Godot.Mathf.Clamp(waveProgress, 0f, 1f);
+        float clampedWp = Godot.Mathf.Clamp(waveProgress, 0f, 1f);
+        bool enteringChanged = _entering != entering;
+        _waveProgress = clampedWp;
         _originUv = originUv;
         _entering = entering;
-        if (Size != hostSize)
+        bool sizeChanged = Size != hostSize;
+        if (sizeChanged)
             Size = hostSize;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (!forceImmediate &&
+            lowPerf &&
+            _hasDrawnFrame &&
+            !sizeChanged &&
+            !enteringChanged &&
+            lowPerf == _lastDrawnLowPerf &&
+            timeSeconds >= _lastDrawnTime &&
+            (timeSeconds - _lastDrawnTime) < (NRealismTheatreStage.LowPerfRedrawInterval - 0.0005f) &&
+            MathF.Abs(clampedWp - _lastWaveProgress) <= 0.03f)
+        {
+            return;
+        }
+
+        _hasDrawnFrame = true;
+        _lastDrawnTime = timeSeconds;
+        _lastWaveProgress = clampedWp;
+        _lastDrawnLowPerf = lowPerf;
         QueueRedraw();
     }
 
@@ -2233,8 +3408,7 @@ public partial class NRealismWaveFrontLayer : Control
         {
             float ang = -MathF.PI + i * (MathF.Tau / IrisSegs);
             float rad = NRealismTheatreStage.EvalApertureRadiusAtAngle(ang, wp, baseFront);
-            float cosA = MathF.Cos(ang);
-            float sinA = MathF.Sin(ang);
+            (float sinA, float cosA) = MathF.SinCos(ang);
 
             float uvX = _originUv.X + (cosA * rad) / 2.133333f;
             float uvY = _originUv.Y + sinA * rad;
@@ -2251,14 +3425,20 @@ public partial class NRealismWaveFrontLayer : Control
         DrawPolyline(_outerIrisPts, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.OpticalFlashWhite, 0.82f * env), 1.25f, true);
         DrawPolyline(_innerIrisPts, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.StormSilver, 0.34f * env), 1.15f, true);
 
-        // 2. Six mechanical SLR aperture blade-hinge ticks gliding along the 6 iris vertices
+        // 2. Six mechanical SLR aperture blade-hinge ticks + 3. 28 Atlantic sea-spray riders
+        //    (all width 1.65f streaks batched into 1 DrawMultilineColors + all beads into 1 CanvasTriBatch!)
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+        int lineCount = 0;
+
         float rotBase = -wp * 0.52f;
+        Color bladeLineCol = NRealismTheatreStage.WithAlpha(NRealismTheatreStage.OpticalFlashWhite, 0.68f * env);
+        Color bladeDotCol = NRealismTheatreStage.WithAlpha(NRealismTheatreStage.OpticalFlashWhite, 0.78f * env);
         for (int b = 0; b < BladeCount; b++)
         {
             float cornerAng = rotBase + b * (MathF.Tau / BladeCount) + MathF.PI / 6.0f;
             float rad = NRealismTheatreStage.EvalApertureRadiusAtAngle(cornerAng, wp, baseFront);
-            float cosA = MathF.Cos(cornerAng);
-            float sinA = MathF.Sin(cornerAng);
+            (float sinA, float cosA) = MathF.SinCos(cornerAng);
             Vector2 cornerPt = new(
                 (_originUv.X + (cosA * rad) / 2.133333f) * w,
                 (_originUv.Y + sinA * rad) * h);
@@ -2267,17 +3447,12 @@ public partial class NRealismWaveFrontLayer : Control
 
             Vector2 tangent = new(-sinA, cosA);
             Vector2 radial = new(cosA, sinA);
-            // Crisp mechanical iris-blade overlap seam line
-            DrawLine(
-                cornerPt - tangent * 18f,
-                cornerPt + tangent * 26f + radial * 7f,
-                NRealismTheatreStage.WithAlpha(NRealismTheatreStage.OpticalFlashWhite, 0.68f * env),
-                1.65f,
-                true);
-            DrawCircle(cornerPt, 2.8f, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.OpticalFlashWhite, 0.78f * env));
+            _linePts[lineCount * 2] = cornerPt - tangent * 18f;
+            _linePts[lineCount * 2 + 1] = cornerPt + tangent * 26f + radial * 7f;
+            _lineCols[lineCount++] = bladeLineCol;
+            _triBatch.AddDisc(canvasRid, cornerPt, 2.8f, bladeDotCol, 10);
         }
 
-        // 3. 28 crisp cold Atlantic sea-spray droplets & fine rain streaks riding along the optical shutter front
         float dirSign = _entering ? 1.0f : -1.0f;
         for (int i = 0; i < SprayCount; i++)
         {
@@ -2291,35 +3466,35 @@ public partial class NRealismWaveFrontLayer : Control
             if (rad < 0.025f)
                 continue;
 
-            float uvX = _originUv.X + (MathF.Cos(ang) * rad) / 2.133333f;
-            float uvY = _originUv.Y + MathF.Sin(ang) * rad;
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            float uvX = _originUv.X + (cosA * rad) / 2.133333f;
+            float uvY = _originUv.Y + sinA * rad;
             if (uvX < -0.02f || uvX > 1.02f || uvY < -0.02f || uvY > 1.02f)
                 continue;
 
             Vector2 pos = new(uvX * w, uvY * h);
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            Vector2 dir = new(cosA, sinA);
             float shimmer = 0.70f + 0.30f * MathF.Sin(_t * 8.5f + i * 2.1f);
             float alpha = (0.48f + 0.30f * h3) * shimmer * env;
 
             if ((i & 1) == 0)
             {
-                // Ballistic saltwater spray droplet streak
                 float len = (10f + h3 * 16f) * env;
-                DrawLine(
-                    pos - dir * len,
-                    pos,
-                    NRealismTheatreStage.WithAlpha(NRealismTheatreStage.StormSilver, alpha * 0.76f),
-                    1.65f,
-                    true);
-                DrawCircle(pos, 2.0f + h3 * 1.8f, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.OpticalFlashWhite, alpha));
+                _linePts[lineCount * 2] = pos - dir * len;
+                _linePts[lineCount * 2 + 1] = pos;
+                _lineCols[lineCount++] = NRealismTheatreStage.WithAlpha(NRealismTheatreStage.StormSilver, alpha * 0.76f);
+                _triBatch.AddDisc(canvasRid, pos, 2.0f + h3 * 1.8f, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.OpticalFlashWhite, alpha), 10);
             }
             else
             {
-                // Fine sea-spray mist bead
                 float rBead = (3.2f + h3 * 3.8f) * env;
-                DrawCircle(pos, rBead * 1.9f, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaMistGrey, alpha * 0.24f));
-                DrawCircle(pos, rBead, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.StormSilver, alpha * 0.72f));
+                _triBatch.AddDisc(canvasRid, pos, rBead * 1.9f, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.SeaMistGrey, alpha * 0.24f), 12);
+                _triBatch.AddDisc(canvasRid, pos, rBead, NRealismTheatreStage.WithAlpha(NRealismTheatreStage.StormSilver, alpha * 0.72f), 10);
             }
         }
+
+        if (lineCount > 0)
+            DrawMultilineColors(_linePts.AsSpan(0, lineCount * 2), _lineCols.AsSpan(0, lineCount), 1.65f, true);
+        _triBatch.Flush(canvasRid);
     }
 }

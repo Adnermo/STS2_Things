@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -309,6 +310,16 @@ public sealed class NMaximalistTheatreStage
         if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != maximalistWaveRunning)
             _waveFrontHost.Visible = maximalistWaveRunning;
 
+        if (!skyVisible && _skyBackdropProps != null && GodotObject.IsInstanceValid(_skyBackdropProps))
+            _skyBackdropProps.MarkHidden();
+        if (!wallVisible)
+        {
+            if (_lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
+                _lightLayer.MarkHidden();
+            if (_stageProps != null && GodotObject.IsInstanceValid(_stageProps))
+                _stageProps.MarkHidden();
+        }
+
         if (!skyVisible && !wallVisible && !maximalistWaveRunning)
             return;
 
@@ -359,7 +370,8 @@ public sealed class NMaximalistTheatreStage
 
                 if (env <= 0.01f)
                 {
-                    r.Node.Visible = false;
+                    if (r.Node.Visible)
+                        r.Node.Visible = false;
                     continue;
                 }
 
@@ -368,19 +380,23 @@ public sealed class NMaximalistTheatreStage
                 float radius = wp * maxFront + swell + r.RadialBias + (targetIsMaximalist ? -0.010f : 0.014f);
                 if (radius < 0.03f)
                 {
-                    r.Node.Visible = false;
+                    if (r.Node.Visible)
+                        r.Node.Visible = false;
                     continue;
                 }
 
-                float uvX = waveOriginUv.X + (MathF.Cos(r.AngleRad) * radius) / 2.133333f;
-                float uvY = waveOriginUv.Y + MathF.Sin(r.AngleRad) * radius;
+                (float sinAng, float cosAng) = MathF.SinCos(r.AngleRad);
+                float uvX = waveOriginUv.X + (cosAng * radius) / 2.133333f;
+                float uvY = waveOriginUv.Y + sinAng * radius;
                 if (uvX < -0.08f || uvX > 1.08f || uvY < -0.08f || uvY > 1.08f)
                 {
-                    r.Node.Visible = false;
+                    if (r.Node.Visible)
+                        r.Node.Visible = false;
                     continue;
                 }
 
-                r.Node.Visible = true;
+                if (!r.Node.Visible)
+                    r.Node.Visible = true;
                 Vector2 piv = r.Node.PivotOffset;
                 float driftX = MathF.Sin(t * 2.3f + r.Phase) * 9f;
                 float driftY = MathF.Cos(t * 2.0f + r.Phase) * 8f - wp * 10f;
@@ -393,8 +409,9 @@ public sealed class NMaximalistTheatreStage
                 {
                     case RiderKind.Butterfly:
                     {
-                        bool facingLeft = MathF.Cos(r.AngleRad) < 0f;
-                        r.Node.FlipH = facingLeft;
+                        bool facingLeft = cosAng < 0f;
+                        if (r.Node.FlipH != facingLeft)
+                            r.Node.FlipH = facingLeft;
                         r.Node.Rotation = MathF.Sin(t * 4.6f + r.Phase) * 0.22f;
                         float wingFlap = 0.74f + 0.26f * MathF.Sin(t * 11.8f + r.Phase);
                         float sc = Mathf.Clamp(r.ScaleMul * pulseScale, 0.20f, 0.34f);
@@ -495,10 +512,31 @@ public partial class NMaximalistSkyBackdropProps : Control
     private static readonly Color IvoryHighlight = new(1.00f, 0.98f, 0.88f, 1.0f);
 
     private readonly List<SkyButterflyEntry> _entries = new();
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1536, 6144);
+    private readonly Vector2[] _tickPts = new Vector2[32];
     private float _t;
     private float _presence;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastDrawnPresence;
+    private bool _lastWaveActive;
+    private float _lastWaveProgress;
+    private bool _lastDrawnLowPerf;
 
     public int PropCount => _entries.Count;
+
+    public override void _Ready()
+    {
+        // Driven exclusively via SyncState() from NMaximalistTheatreStage.Sync().
+        SetProcess(false);
+        SetPhysicsProcess(false);
+    }
+
+    internal void MarkHidden()
+    {
+        _presence = 0f;
+        _hasDrawnFrame = false;
+    }
 
     public void Build(Vector2 segSize)
     {
@@ -567,8 +605,24 @@ public partial class NMaximalistSkyBackdropProps : Control
     {
         _t = t;
         _presence = Mathf.Clamp(layerPresence, 0f, 1f);
-        if (Size != hostSize)
+        bool sizeChanged = Size != hostSize;
+        if (sizeChanged)
             Size = hostSize;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (lowPerf &&
+            _hasDrawnFrame &&
+            !sizeChanged &&
+            lowPerf == _lastDrawnLowPerf &&
+            waveActive == _lastWaveActive &&
+            t > 0f &&
+            t >= _lastDrawnTime &&
+            (t - _lastDrawnTime) < (NRealismTheatreStage.LowPerfRedrawInterval - 0.0005f) &&
+            MathF.Abs(_presence - _lastDrawnPresence) <= 0.02f &&
+            (!waveActive || MathF.Abs(waveProgress - _lastWaveProgress) <= 0.03f))
+        {
+            return;
+        }
 
         for (int i = 0; i < _entries.Count; i++)
         {
@@ -580,11 +634,13 @@ public partial class NMaximalistSkyBackdropProps : Control
                 e.BaseUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress);
             if (presence <= 0.01f)
             {
-                e.Node.Visible = false;
+                if (e.Node.Visible)
+                    e.Node.Visible = false;
                 continue;
             }
 
-            e.Node.Visible = true;
+            if (!e.Node.Visible)
+                e.Node.Visible = true;
             float easeScale = e.BaseScale * Mathf.Lerp(0.78f, 1.0f, Mathf.SmoothStep(0f, 1f, presence));
             Vector2 piv = e.Node.PivotOffset;
 
@@ -606,6 +662,12 @@ public partial class NMaximalistSkyBackdropProps : Control
             e.Node.Modulate = new Color(1.00f, 0.96f, 0.88f, alpha);
         }
 
+        _hasDrawnFrame = true;
+        _lastDrawnTime = t;
+        _lastDrawnPresence = _presence;
+        _lastWaveActive = waveActive;
+        _lastWaveProgress = waveProgress;
+        _lastDrawnLowPerf = lowPerf;
         QueueRedraw();
     }
 
@@ -615,33 +677,38 @@ public partial class NMaximalistSkyBackdropProps : Control
         if (a <= 0.01f || Size.X < 100f || Size.Y < 100f)
             return;
 
-        // Delicate softly luminous golden celestial aureole + fine rotating hair-thin astrolabe compass arcs
-        // centered on Arch #3's Sainte-Chapelle Rose Window (uv = 0.625, 0.242), strictly alpha <= 0.28!
+        // Delicate softly luminous golden celestial aureole + rotating astrolabe compass arcs -> 2 icalls, ZERO allocs!
+        Rid canvasRid = GetCanvasItem();
         Vector2 sunPos = new(Size.X * 0.625f, Size.Y * 0.242f);
         float breath = 0.93f + 0.07f * MathF.Sin(_t * 1.35f) + 0.03f * MathF.Cos(_t * 2.35f);
 
-        // Soft translucent cathedral golden backlight aureole (never washes out the painted stained glass!)
-        DrawCircle(sunPos, 212f * breath, new Color(RoseTint.R, RoseTint.G, RoseTint.B, 0.042f * a));
-        DrawCircle(sunPos, 154f * breath, new Color(SunAmber.R, SunAmber.G, SunAmber.B, 0.068f * a));
-        DrawCircle(sunPos, 98f * breath, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.092f * a));
-        DrawCircle(sunPos, 48f * breath, new Color(IvoryHighlight.R, IvoryHighlight.G, IvoryHighlight.B, 0.095f * a));
+        _triBatch.Clear();
+        _triBatch.AddDisc(canvasRid, sunPos, 212f * breath, new Color(RoseTint.R, RoseTint.G, RoseTint.B, 0.042f * a), 40);
+        _triBatch.AddDisc(canvasRid, sunPos, 154f * breath, new Color(SunAmber.R, SunAmber.G, SunAmber.B, 0.068f * a), 36);
+        _triBatch.AddDisc(canvasRid, sunPos, 98f * breath, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.092f * a), 32);
+        _triBatch.AddDisc(canvasRid, sunPos, 48f * breath, new Color(IvoryHighlight.R, IvoryHighlight.G, IvoryHighlight.B, 0.095f * a), 24);
 
-        // 8 slender whisper-soft sunlit golden rays radiating subtly behind the rose window (strictly convex quads)
+        // 8 slender whisper-soft sunlit golden rays radiating subtly behind the rose window (strictly convex quads, zero alloc!)
         for (int i = 0; i < 8; i++)
         {
             bool isMajor = (i % 2) == 0;
             float ang = (isMajor ? _t * 0.055f : -_t * 0.042f) + i * (MathF.PI * 0.125f);
-            Vector2 axis = new(MathF.Cos(ang), MathF.Sin(ang));
-            Vector2 perp = new(-axis.Y, axis.X);
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 axis = new(cosA, sinA);
+            Vector2 perp = new(-sinA, cosA);
             float rayLen = (isMajor ? 204f : 148f) * breath;
             float rayW = isMajor ? 5.2f : 3.4f;
             Color rayCol = isMajor ? ChampagneGold : IvoryHighlight;
-            DrawColoredPolygon(
-                [sunPos + axis * rayLen, sunPos + perp * rayW, sunPos - axis * rayLen, sunPos - perp * rayW],
+            _triBatch.AddQuad(
+                canvasRid,
+                sunPos + axis * rayLen,
+                sunPos + perp * rayW,
+                sunPos - axis * rayLen,
+                sunPos - perp * rayW,
                 new Color(rayCol.R, rayCol.G, rayCol.B, (isMajor ? 0.072f : 0.048f) * a));
         }
 
-        // Fine rotating hair-thin astrolabe compass arcs framing the rose window without obscuring its glass petals
+        // Fine rotating hair-thin astrolabe compass arcs framing the rose window
         float outerRot = _t * 0.075f;
         float midRot = -_t * 0.095f;
         float innerRot = _t * 0.050f;
@@ -658,19 +725,23 @@ public partial class NMaximalistSkyBackdropProps : Control
         for (int q = 0; q < 4; q++)
         {
             float baseA = q * (MathF.PI * 0.5f);
-            DrawArc(sunPos, rOuter, baseA + outerRot + 0.14f, baseA + outerRot + 1.38f, 24, outerArcCol, 1.35f, true);
-            DrawArc(sunPos, rMid, baseA + midRot + 0.22f, baseA + midRot + 1.26f, 20, midArcCol, 1.15f, true);
-            DrawArc(sunPos, rInner, baseA + innerRot + 0.30f, baseA + innerRot + 1.12f, 16, innerArcCol, 1.0f, true);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, sunPos, rOuter, 1.0f, baseA + outerRot + 0.14f, baseA + outerRot + 1.38f, 24, outerArcCol, 1.35f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, sunPos, rMid, 1.0f, baseA + midRot + 0.22f, baseA + midRot + 1.26f, 20, midArcCol, 1.15f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, sunPos, rInner, 1.0f, baseA + innerRot + 0.30f, baseA + innerRot + 1.12f, 16, innerArcCol, 1.0f);
         }
+        _triBatch.Flush(canvasRid);
 
-        // 16 fine engraved compass degree ticks around the outer astrolabe arc
+        // 16 fine engraved compass degree ticks -> 1 DrawMultiline icall!
         for (int k = 0; k < 16; k++)
         {
             float ta = outerRot + k * (MathF.Tau / 16.0f);
-            Vector2 dir = new(MathF.Cos(ta), MathF.Sin(ta));
+            (float sinT, float cosT) = MathF.SinCos(ta);
+            Vector2 dir = new(cosT, sinT);
             float tickLen = (k % 4 == 0) ? 9.5f : 5.0f;
-            DrawLine(sunPos + dir * (rOuter - tickLen * 0.45f), sunPos + dir * (rOuter + tickLen * 0.55f), tickCol, 1.1f, true);
+            _tickPts[k * 2] = sunPos + dir * (rOuter - tickLen * 0.45f);
+            _tickPts[k * 2 + 1] = sunPos + dir * (rOuter + tickLen * 0.55f);
         }
+        DrawMultiline(_tickPts, tickCol, 1.1f, true);
     }
 }
 
@@ -754,27 +825,78 @@ public partial class NMaximalistStainedLightLayer : Control
         (new(0.578f, 0.102f), new(0.684f, 0.186f)),
     ];
 
-    private readonly Vector2[] _starQuadBuf = new Vector2[4];
-    private readonly Vector2[] _quadBuf = new Vector2[4];
-    private readonly Vector2[] _octBuf = new Vector2[8];
-    private readonly Vector2[] _flatOctBuf = new Vector2[8];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(4096, 16384);
+    private readonly Vector2[] _cardinalTickPts = new Vector2[8];
+    private readonly Vector2[] _minorTickPts = new Vector2[16];
+    private readonly Vector2[] _constellationPts = new Vector2[18];
     private float _t;
     private float _presence;
     private bool _isFullWorld;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastDrawnPresence;
+    private bool _lastIsFullWorld;
+    private bool _lastDrawnLowPerf;
 
     // 4 volumetric god-ray arches + 4 projected rose-window floor caustic pools + 6 pillar lanterns + 4 apex lanterns
     public int EmitterCount => ArchApexXs.Length * 3 + TableLanternXs.Length;
+
+    public override void _Ready()
+    {
+        // Driven exclusively via SyncState() from NMaximalistTheatreStage.Sync().
+        SetProcess(false);
+        SetPhysicsProcess(false);
+    }
+
+    internal void MarkHidden()
+    {
+        _presence = 0f;
+        _hasDrawnFrame = false;
+        if (Visible)
+            Visible = false;
+    }
 
     public void SyncState(float timeSeconds, float presence, Vector2 size, bool isFullWorld = false)
     {
         _t = timeSeconds;
         _presence = Mathf.Clamp(presence, 0f, 1f);
         _isFullWorld = isFullWorld;
-        if (Size != size)
+        bool sizeChanged = Size != size;
+        if (sizeChanged)
             Size = size;
-        Visible = _presence > 0.01f;
-        if (Visible)
-            QueueRedraw();
+
+        bool wantVisible = _presence > 0.01f;
+        bool becameVisible = wantVisible && !Visible;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+
+        if (!wantVisible)
+        {
+            _hasDrawnFrame = false;
+            return;
+        }
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (lowPerf &&
+            _hasDrawnFrame &&
+            !becameVisible &&
+            !sizeChanged &&
+            isFullWorld == _lastIsFullWorld &&
+            lowPerf == _lastDrawnLowPerf &&
+            timeSeconds > 0f &&
+            timeSeconds >= _lastDrawnTime &&
+            (timeSeconds - _lastDrawnTime) < (NRealismTheatreStage.LowPerfRedrawInterval - 0.0005f) &&
+            MathF.Abs(_presence - _lastDrawnPresence) <= 0.02f)
+        {
+            return;
+        }
+
+        _hasDrawnFrame = true;
+        _lastDrawnTime = timeSeconds;
+        _lastDrawnPresence = _presence;
+        _lastIsFullWorld = isFullWorld;
+        _lastDrawnLowPerf = lowPerf;
+        QueueRedraw();
     }
 
     public override void _Draw()
@@ -785,38 +907,40 @@ public partial class NMaximalistStainedLightLayer : Control
 
         float w = Size.X;
         float h = Size.Y;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         if (_isFullWorld)
         {
-            // Baroque Celestial Wunderkammer Rotunda living light suite (100% zero per-frame allocations!):
-            // rotating antique-gold Tiffany rose-window astrolabe, 2 feathered volumetric stained-glass rays +
-            // subtle marble-ring rosette glow (stopping above y = 0.66 HP bars), curio bioluminescence,
-            // 14 twinkling velvet-dome constellations + occasional golden shooting star, and calm gold dust motes.
-            DrawFullWorldStainedGodRaysAndFloorGlow(w, h, a);
-            DrawFullWorldRoseWindowAstrolabe(w, h, a);
-            DrawFullWorldCurioGlowAndDomeStars(w, h, a);
-            DrawFullWorldGoldDustMotes(w, h, a);
+            // Baroque Celestial Wunderkammer Rotunda living light suite (100% batched, ZERO per-frame allocations!)
+            DrawFullWorldStainedGodRaysAndFloorGlow(canvasRid, w, h, a);
+            DrawFullWorldRoseWindowAstrolabe(canvasRid, w, h, a);
+            DrawFullWorldCurioGlowAndDomeStars(canvasRid, w, h, a);
+            DrawFullWorldGoldDustMotes(canvasRid, w, h, a, lowPerf);
+            _triBatch.Flush(canvasRid);
             return;
         }
 
-        DrawVolumetricStainedGodRays(w, h, a);
-        DrawProjectedFloorRoseCaustics(w, h, a);
-        DrawPillarTableCandlelight(w, h, a);
-        DrawHangingArchApexLanterns(w, h, a);
-        DrawIlluminatedGoldDustMotes(w, h, a);
+        DrawVolumetricStainedGodRays(canvasRid, w, h, a);
+        DrawProjectedFloorRoseCaustics(canvasRid, w, h, a);
+        DrawPillarTableCandlelight(canvasRid, w, h, a);
+        DrawHangingArchApexLanterns(canvasRid, w, h, a);
+        DrawIlluminatedGoldDustMotes(canvasRid, w, h, a, lowPerf);
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawFullWorldRoseWindowAstrolabe(float w, float h, float a)
+    private void DrawFullWorldRoseWindowAstrolabe(Rid canvasRid, float w, float h, float a)
     {
         Vector2 center = new(FullWorldRoseCenterUv.X * w, FullWorldRoseCenterUv.Y * h);
         float breath = 0.94f + 0.06f * MathF.Sin(_t * 1.18f) + 0.025f * MathF.Cos(_t * 2.12f);
 
         // Warm golden center sun-orb breathe (alpha ~ 0.14..0.22 core, keeping painted armillary crisp!)
-        DrawCircle(center, h * 0.092f * breath, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.072f * breath * a));
-        DrawCircle(center, h * 0.052f * breath, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.148f * breath * a));
-        DrawCircle(center, h * 0.024f * breath, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.195f * breath, 0.14f, 0.22f) * a));
+        _triBatch.AddDisc(canvasRid, center, h * 0.092f * breath, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.072f * breath * a), 36);
+        _triBatch.AddDisc(canvasRid, center, h * 0.052f * breath, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.148f * breath * a), 28);
+        _triBatch.AddDisc(canvasRid, center, h * 0.024f * breath, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.195f * breath, 0.14f, 0.22f) * a), 22);
 
-        // 3 counter-rotating hair-thin antique-gold astrolabe compass arc rings (100% zero-alloc DrawArc/DrawLine)
+        // 3 counter-rotating hair-thin antique-gold astrolabe compass arc rings (batched AA feathered arcs!)
         float rInner = 0.095f * h;
         float rMid = 0.145f * h;
         float rOuter = 0.188f * h;
@@ -834,41 +958,52 @@ public partial class NMaximalistStainedLightLayer : Control
         for (int q = 0; q < 4; q++)
         {
             float baseA = q * (MathF.PI * 0.5f);
-            DrawArc(center, rOuter, baseA + outerRot + 0.11f, baseA + outerRot + 1.44f, 28, outerCol, 1.55f, true);
-            DrawArc(center, rMid, baseA + midRot + 0.18f, baseA + midRot + 1.36f, 24, midCol, 1.35f, true);
-            DrawArc(center, rInner, baseA + innerRot + 0.24f, baseA + innerRot + 1.28f, 20, innerCol, 1.15f, true);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, center, rOuter, 1.0f, baseA + outerRot + 0.11f, baseA + outerRot + 1.44f, 28, outerCol, 1.55f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, center, rMid, 1.0f, baseA + midRot + 0.18f, baseA + midRot + 1.36f, 24, midCol, 1.35f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, center, rInner, 1.0f, baseA + innerRot + 0.24f, baseA + innerRot + 1.28f, 20, innerCol, 1.15f);
         }
 
-        // Delicate 12 radial compass degree tick marks around the outer & mid rings
+        // Delicate 12 radial compass degree tick marks (batched into 2 native DrawMultiline icalls after flushing batch)
+        int cardIdx = 0;
+        int minIdx = 0;
         for (int k = 0; k < 12; k++)
         {
             bool isCardinal = (k % 3) == 0;
             float ta = outerRot + k * (MathF.Tau / 12.0f);
-            Vector2 dir = new(MathF.Cos(ta), MathF.Sin(ta));
-            float tickIn = isCardinal ? 6.5f : 3.6f;
-            float tickOut = isCardinal ? 8.0f : 4.2f;
-            DrawLine(center + dir * (rOuter - tickIn), center + dir * (rOuter + tickOut), tickCol, isCardinal ? 1.45f : 1.10f, true);
-
+            (float sinT, float cosT) = MathF.SinCos(ta);
+            Vector2 dir = new(cosT, sinT);
             if (isCardinal)
             {
+                _cardinalTickPts[cardIdx * 2] = center + dir * (rOuter - 6.5f);
+                _cardinalTickPts[cardIdx * 2 + 1] = center + dir * (rOuter + 8.0f);
+                cardIdx++;
+
                 float ma = midRot + k * (MathF.Tau / 12.0f);
-                Vector2 mDir = new(MathF.Cos(ma), MathF.Sin(ma));
-                DrawCircle(center + mDir * rMid, 2.2f, tickCol);
+                (float sinM, float cosM) = MathF.SinCos(ma);
+                _triBatch.AddDisc(canvasRid, center + new Vector2(cosM, sinM) * rMid, 2.2f, tickCol, 8);
+            }
+            else
+            {
+                _minorTickPts[minIdx * 2] = center + dir * (rOuter - 3.6f);
+                _minorTickPts[minIdx * 2 + 1] = center + dir * (rOuter + 4.2f);
+                minIdx++;
             }
         }
+
+        _triBatch.Flush(canvasRid);
+        DrawMultiline(_cardinalTickPts, tickCol, 1.45f, true);
+        DrawMultiline(_minorTickPts, tickCol, 1.10f, true);
     }
 
-    private void DrawFullWorldStainedGodRaysAndFloorGlow(float w, float h, float a)
+    private void DrawFullWorldStainedGodRaysAndFloorGlow(Rid canvasRid, float w, float h, float a)
     {
-        // 2 softly feathered volumetric stained-glass god-rays slanting gently down-right from the Tiffany rose window
-        // (0.359, 0.166) across y = 0.14..0.59, keeping Boss silhouette x >= 0.52 completely clear!
         float sway0 = MathF.Sin(_t * 0.38f + 0.4f) * (w * 0.0032f);
         float sway1 = MathF.Cos(_t * 0.32f + 1.9f) * (w * 0.0026f);
         float pulse0 = 0.88f + 0.12f * MathF.Sin(_t * 0.82f + 0.3f);
         float pulse1 = 0.86f + 0.14f * MathF.Sin(_t * 0.74f + 2.1f);
 
-        // Ray 0: Primary warm amber-gold & emerald stained-glass shaft
-        DrawFeatheredRayZeroAlloc(
+        AddFeatheredRay(
+            canvasRid,
             new Vector2(w * 0.308f, h * 0.142f),
             new Vector2(w * 0.392f, h * 0.142f),
             new Vector2(w * 0.494f + sway0, h * 0.588f),
@@ -880,8 +1015,8 @@ public partial class NMaximalistStainedLightLayer : Control
             0.044f * pulse0 * a,
             0.036f * pulse0 * a);
 
-        // Ray 1: Secondary jewel ruby/sapphire shaft grazing down toward the circular marble center ring
-        DrawFeatheredRayZeroAlloc(
+        AddFeatheredRay(
+            canvasRid,
             new Vector2(w * 0.358f, h * 0.166f),
             new Vector2(w * 0.420f, h * 0.166f),
             new Vector2(w * 0.510f + sway1, h * 0.582f),
@@ -893,17 +1028,15 @@ public partial class NMaximalistStainedLightLayer : Control
             0.036f * pulse1 * a,
             0.028f * pulse1 * a);
 
-        // Very subtle perspective stained-glass rosette glow on the dark circular marble center ring (0.455, 0.625),
-        // stopping strictly above y = 0.66 so combat floor & white HP text remain razor crisp!
         const float perspY = 0.27f;
         float rBreath = 0.94f + 0.06f * MathF.Sin(_t * 0.86f + 0.8f);
         float slowTwist = MathF.Sin(_t * 0.20f) * 0.08f;
         Vector2 poolCenter = new(FullWorldFloorRosetteUv.X * w + sway0 * 0.65f, FullWorldFloorRosetteUv.Y * h);
         float outerRx = h * 0.104f * rBreath;
-        float outerRy = outerRx * perspY; // max ~0.0295*h -> bottom <= 0.655*h < 0.66*h
+        float outerRy = outerRx * perspY;
 
-        FillOctagonZeroAlloc(
-            poolCenter, outerRx, outerRy, slowTwist,
+        _triBatch.AddOctagon(
+            canvasRid, poolCenter, outerRx, outerRy, slowTwist,
             new Color(RoseGoldBeam.R, RoseGoldBeam.G, RoseGoldBeam.B, 0.042f * rBreath * a));
 
         const int petalCount = 8;
@@ -921,17 +1054,17 @@ public partial class NMaximalistStainedLightLayer : Control
                 _ => SapphireBeam,
             };
             float pAlpha = Mathf.Clamp(0.088f * petalWave * rBreath, 0.072f, 0.115f) * a;
-            DrawPerspectiveWedgeZeroAlloc(
-                poolCenter, rIn, rOut, aCenter - 0.26f, aCenter + 0.26f, perspY,
+            AddPerspectiveWedge(
+                canvasRid, poolCenter, rIn, rOut, aCenter - 0.26f, aCenter + 0.26f, perspY,
                 new Color(pCol.R, pCol.G, pCol.B, pAlpha));
         }
 
-        DrawPerspectiveDiamondZeroAlloc(
-            poolCenter, h * 0.022f * rBreath, h * 0.022f * perspY * rBreath,
+        AddPerspectiveDiamond(
+            canvasRid, poolCenter, h * 0.022f * rBreath, h * 0.022f * perspY * rBreath,
             new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.092f * rBreath * a));
     }
 
-    private void DrawFullWorldCurioGlowAndDomeStars(float w, float h, float a)
+    private void DrawFullWorldCurioGlowAndDomeStars(Rid canvasRid, float w, float h, float a)
     {
         // 1. Soft emerald/amber organic breathing halos on the side Wunderkammer specimen jars & peacock fan
         for (int i = 0; i < FullWorldCurioGlowSpecs.Length; i++)
@@ -951,30 +1084,31 @@ public partial class NMaximalistStainedLightLayer : Control
 
             Vector2 pos = new(uv.X * w, uv.Y * h);
             float baseR = h * 0.030f * radMul * (0.94f + 0.06f * breath);
-            DrawCircle(pos, baseR, new Color(glowCol.R, glowCol.G, glowCol.B, 0.062f * breath * a));
-            DrawCircle(pos, baseR * 0.56f, new Color(glowCol.R, glowCol.G, glowCol.B, Mathf.Clamp(0.125f * breath, 0.095f, 0.175f) * a));
-            DrawCircle(pos, baseR * 0.22f, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.145f * breath, 0.10f, 0.18f) * a));
+            _triBatch.AddDisc(canvasRid, pos, baseR, new Color(glowCol.R, glowCol.G, glowCol.B, 0.062f * breath * a), 26);
+            _triBatch.AddDisc(canvasRid, pos, baseR * 0.56f, new Color(glowCol.R, glowCol.G, glowCol.B, Mathf.Clamp(0.125f * breath, 0.095f, 0.175f) * a), 20);
+            _triBatch.AddDisc(canvasRid, pos, baseR * 0.22f, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.145f * breath, 0.10f, 0.18f) * a), 14);
 
             if (breath > 0.96f)
             {
                 float starEnv = (breath - 0.96f) / 0.16f;
-                DrawStarZeroAlloc(pos, 4.2f * radMul, _t * 0.28f + phase, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.18f * starEnv * a));
+                _triBatch.AddFourPointStar(canvasRid, pos, 4.2f * radMul, _t * 0.28f + phase, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.18f * starEnv * a));
             }
         }
+        _triBatch.Flush(canvasRid);
 
-        // 2. Whisper-thin antique gold-blue constellation filaments in the upper midnight-sapphire velvet dome alcove
+        // 2. Whisper-thin antique gold-blue constellation filaments -> 1 DrawMultiline icall!
         float filamentBreath = 0.78f + 0.22f * MathF.Sin(_t * 0.95f + 1.1f);
         Color filamentCol = ChampagneGold.Lerp(VelvetStarBlue, 0.48f);
         filamentCol.A = 0.088f * filamentBreath * a;
         for (int e = 0; e < FullWorldConstellationEdges.Length; e++)
         {
             var (ia, ib) = FullWorldConstellationEdges[e];
-            Vector2 pa = new(FullWorldDomeStarUvs[ia].X * w, FullWorldDomeStarUvs[ia].Y * h);
-            Vector2 pb = new(FullWorldDomeStarUvs[ib].X * w, FullWorldDomeStarUvs[ib].Y * h);
-            DrawLine(pa, pb, filamentCol, 0.90f, true);
+            _constellationPts[e * 2] = new Vector2(FullWorldDomeStarUvs[ia].X * w, FullWorldDomeStarUvs[ia].Y * h);
+            _constellationPts[e * 2 + 1] = new Vector2(FullWorldDomeStarUvs[ib].X * w, FullWorldDomeStarUvs[ib].Y * h);
         }
+        DrawMultiline(_constellationPts, filamentCol, 0.90f, true);
 
-        // 3. 14 crisp twinkling constellation stars strictly inside x in [0.535, 0.745], y in [0.035, 0.215]
+        // 3. 14 crisp twinkling constellation stars strictly inside x in [0.535, 0.745], y in [0.035, 0.215] -> batched!
         for (int s = 0; s < FullWorldDomeStarUvs.Length; s++)
         {
             Vector2 uv = FullWorldDomeStarUvs[s];
@@ -992,13 +1126,13 @@ public partial class NMaximalistStainedLightLayer : Control
             };
 
             float coreR = (isMajor ? 2.15f : 1.45f) * (0.85f + 0.25f * twinkle);
-            DrawCircle(pos, coreR * 3.1f, new Color(starCol.R, starCol.G, starCol.B, (isMajor ? 0.13f : 0.085f) * twinkle * a));
+            _triBatch.AddDisc(canvasRid, pos, coreR * 3.1f, new Color(starCol.R, starCol.G, starCol.B, (isMajor ? 0.13f : 0.085f) * twinkle * a), 12);
             if (isMajor || twinkle > 0.66f)
             {
                 float starR = (isMajor ? 5.6f : 3.6f) * (0.76f + 0.30f * twinkle);
-                DrawStarZeroAlloc(pos, starR, s * 0.38f + _t * 0.14f, new Color(starCol.R, starCol.G, starCol.B, (isMajor ? 0.58f : 0.40f) * twinkle * a));
+                _triBatch.AddFourPointStar(canvasRid, pos, starR, s * 0.38f + _t * 0.14f, new Color(starCol.R, starCol.G, starCol.B, (isMajor ? 0.58f : 0.40f) * twinkle * a));
             }
-            DrawCircle(pos, coreR, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, (isMajor ? 0.84f : 0.64f) * twinkle * a));
+            _triBatch.AddDisc(canvasRid, pos, coreR, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, (isMajor ? 0.84f : 0.64f) * twinkle * a), 8);
         }
 
         // 4. 1 occasional delicate golden shooting star strictly inside the upper midnight-sapphire velvet dome
@@ -1017,14 +1151,15 @@ public partial class NMaximalistStainedLightLayer : Control
             Vector2 tail = new(Mathf.Lerp(startUv.X, endUv.X, tailU) * w, Mathf.Lerp(startUv.Y, endUv.Y, tailU) * h);
             Vector2 mid = tail.Lerp(head, 0.55f);
 
-            DrawLine(tail, head, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.26f * env * a), 2.2f, true);
-            DrawLine(mid, head, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.68f * env * a), 1.15f, true);
-            DrawCircle(head, 4.4f, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.28f * env * a));
-            DrawStarZeroAlloc(head, 5.2f * env, u * 1.4f, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.78f * env * a));
+            _triBatch.AddFeatheredSegment(canvasRid, tail, head, 2.2f, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.26f * env * a));
+            _triBatch.AddFeatheredSegment(canvasRid, mid, head, 1.15f, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.68f * env * a));
+            _triBatch.AddDisc(canvasRid, head, 4.4f, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.28f * env * a), 12);
+            _triBatch.AddFourPointStar(canvasRid, head, 5.2f * env, u * 1.4f, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.78f * env * a));
         }
     }
 
-    private void DrawFeatheredRayZeroAlloc(
+    private void AddFeatheredRay(
+        Rid canvasRid,
         Vector2 tl,
         Vector2 tr,
         Vector2 br,
@@ -1036,39 +1171,19 @@ public partial class NMaximalistStainedLightLayer : Control
         float midAlpha,
         float coreAlpha)
     {
-        FillQuadZeroAlloc(tl, tr, br, bl, new Color(outerCol.R, outerCol.G, outerCol.B, outerAlpha));
-        FillQuadZeroAlloc(
+        _triBatch.AddQuad(canvasRid, tl, tr, br, bl, new Color(outerCol.R, outerCol.G, outerCol.B, outerAlpha));
+        _triBatch.AddQuad(
+            canvasRid,
             tl.Lerp(tr, 0.20f), tl.Lerp(tr, 0.80f), bl.Lerp(br, 0.78f), bl.Lerp(br, 0.22f),
             new Color(midCol.R, midCol.G, midCol.B, midAlpha));
-        FillQuadZeroAlloc(
+        _triBatch.AddQuad(
+            canvasRid,
             tl.Lerp(tr, 0.38f), tl.Lerp(tr, 0.62f), bl.Lerp(br, 0.61f), bl.Lerp(br, 0.39f),
             new Color(coreCol.R, coreCol.G, coreCol.B, coreAlpha));
     }
 
-    private void FillQuadZeroAlloc(Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Color color)
-    {
-        if (color.A <= 0.002f)
-            return;
-        _quadBuf[0] = p0;
-        _quadBuf[1] = p1;
-        _quadBuf[2] = p2;
-        _quadBuf[3] = p3;
-        DrawColoredPolygon(_quadBuf, color);
-    }
-
-    private void FillOctagonZeroAlloc(Vector2 center, float rx, float ry, float rotRad, Color color)
-    {
-        if (rx < 5.0f || ry < 2.0f || color.A <= 0.002f)
-            return;
-        for (int i = 0; i < 8; i++)
-        {
-            float ang = rotRad + i * (MathF.Tau / 8.0f);
-            _octBuf[i] = new Vector2(center.X + MathF.Cos(ang) * rx, center.Y + MathF.Sin(ang) * ry);
-        }
-        DrawColoredPolygon(_octBuf, color);
-    }
-
-    private void DrawPerspectiveWedgeZeroAlloc(
+    private void AddPerspectiveWedge(
+        Rid canvasRid,
         Vector2 center,
         float rIn,
         float rOut,
@@ -1080,35 +1195,36 @@ public partial class NMaximalistStainedLightLayer : Control
         if (rOut - rIn < 5.0f || a1 - a0 <= 0.02f || a1 - a0 >= MathF.PI - 0.05f || color.A <= 0.002f)
             return;
 
-        float c0 = MathF.Cos(a0);
-        float s0 = MathF.Sin(a0);
-        float c1 = MathF.Cos(a1);
-        float s1 = MathF.Sin(a1);
+        (float s0, float c0) = MathF.SinCos(a0);
+        (float s1, float c1) = MathF.SinCos(a1);
 
-        _quadBuf[0] = new Vector2(center.X + c0 * rIn, center.Y + s0 * rIn * yScale);
-        _quadBuf[1] = new Vector2(center.X + c0 * rOut, center.Y + s0 * rOut * yScale);
-        _quadBuf[2] = new Vector2(center.X + c1 * rOut, center.Y + s1 * rOut * yScale);
-        _quadBuf[3] = new Vector2(center.X + c1 * rIn, center.Y + s1 * rIn * yScale);
-        DrawColoredPolygon(_quadBuf, color);
+        _triBatch.AddQuad(
+            canvasRid,
+            new Vector2(center.X + c0 * rIn, center.Y + s0 * rIn * yScale),
+            new Vector2(center.X + c0 * rOut, center.Y + s0 * rOut * yScale),
+            new Vector2(center.X + c1 * rOut, center.Y + s1 * rOut * yScale),
+            new Vector2(center.X + c1 * rIn, center.Y + s1 * rIn * yScale),
+            color);
     }
 
-    private void DrawPerspectiveDiamondZeroAlloc(Vector2 center, float rx, float ry, Color color)
+    private void AddPerspectiveDiamond(Rid canvasRid, Vector2 center, float rx, float ry, Color color)
     {
         if (rx < 3.0f || ry < 1.5f || color.A <= 0.002f)
             return;
 
-        _quadBuf[0] = new Vector2(center.X - rx, center.Y);
-        _quadBuf[1] = new Vector2(center.X, center.Y - ry);
-        _quadBuf[2] = new Vector2(center.X + rx, center.Y);
-        _quadBuf[3] = new Vector2(center.X, center.Y + ry);
-        DrawColoredPolygon(_quadBuf, color);
+        _triBatch.AddQuad(
+            canvasRid,
+            new Vector2(center.X - rx, center.Y),
+            new Vector2(center.X, center.Y - ry),
+            new Vector2(center.X + rx, center.Y),
+            new Vector2(center.X, center.Y + ry),
+            color);
     }
 
-    private void DrawFullWorldGoldDustMotes(float w, float h, float a)
+    private void DrawFullWorldGoldDustMotes(Rid canvasRid, float w, float h, float a, bool lowPerf)
     {
-        // 44 warm golden candle dust motes rising strictly above the combat floor / HP bars (y = 0.58 -> 0.05),
-        // aligned with curved rotunda baseboard (eff_hor ~ 0.555 + 0.28 * dx^2) & softened across the Boss silhouette.
-        const int dustMoteCount = 44;
+        // 44 (Low-Perf: 26, ~59%) warm golden candle dust motes rising above combat floor -> batched in _triBatch!
+        int dustMoteCount = lowPerf ? 26 : 44;
         for (int m = 0; m < dustMoteCount; m++)
         {
             float seed = m * 1.6180339f;
@@ -1139,14 +1255,15 @@ public partial class NMaximalistStainedLightLayer : Control
             Vector2 pos = new(xFrac * w, yFrac * h);
             float radius = Mathf.Clamp(1.8f + ((m * 17) % 21) * 0.10f, 1.8f, 3.8f);
             Color moteCol = (m % 5 == 0) ? AmberFlame.Lerp(ChampagneGold, 0.55f) : ((m % 3 == 0) ? CandleIvory : ChampagneGold);
-            float coreAlpha = (0.40f + (m % 3) * 0.06f) * alpha; // peaks cleanly ~ 0.34..0.52
+            float coreAlpha = (0.40f + (m % 3) * 0.06f) * alpha;
 
-            DrawCircle(pos, radius * 2.05f, new Color(moteCol.R, moteCol.G, moteCol.B, 0.12f * alpha));
-            DrawCircle(pos, radius, new Color(moteCol.R, moteCol.G, moteCol.B, coreAlpha));
+            _triBatch.AddDisc(canvasRid, pos, radius * 2.05f, new Color(moteCol.R, moteCol.G, moteCol.B, 0.12f * alpha), 12);
+            _triBatch.AddDisc(canvasRid, pos, radius, new Color(moteCol.R, moteCol.G, moteCol.B, coreAlpha), 10);
 
             if (m % 4 == 0 && twinkle > 0.72f)
             {
-                DrawStarZeroAlloc(
+                _triBatch.AddFourPointStar(
+                    canvasRid,
                     pos,
                     Mathf.Clamp(radius * 1.20f, 2.2f, 4.1f),
                     _t * 0.42f + seed,
@@ -1155,31 +1272,7 @@ public partial class NMaximalistStainedLightLayer : Control
         }
     }
 
-    private void DrawStarZeroAlloc(Vector2 center, float radius, float rotation, Color color)
-    {
-        if (radius < 1f || color.A <= 0.004f)
-            return;
-
-        float cosR = MathF.Cos(rotation);
-        float sinR = MathF.Sin(rotation);
-        Vector2 xAxis = new(cosR, sinR);
-        Vector2 yAxis = new(-sinR, cosR);
-        float sw = radius * 0.28f;
-
-        _starQuadBuf[0] = center + xAxis * radius;
-        _starQuadBuf[1] = center + yAxis * sw;
-        _starQuadBuf[2] = center - xAxis * radius;
-        _starQuadBuf[3] = center - yAxis * sw;
-        DrawColoredPolygon(_starQuadBuf, color);
-
-        _starQuadBuf[0] = center + yAxis * radius;
-        _starQuadBuf[1] = center - xAxis * sw;
-        _starQuadBuf[2] = center - yAxis * radius;
-        _starQuadBuf[3] = center + xAxis * sw;
-        DrawColoredPolygon(_starQuadBuf, color);
-    }
-
-    private void DrawVolumetricStainedGodRays(float w, float h, float a)
+    private void DrawVolumetricStainedGodRays(Rid canvasRid, float w, float h, float a)
     {
         for (int i = 0; i < ArchApexXs.Length; i++)
         {
@@ -1206,31 +1299,25 @@ public partial class NMaximalistStainedLightLayer : Control
                 _ => (AmethystBeam, TurquoiseBeam, ChampagneGold.Lerp(TurquoiseBeam, 0.52f)),
             };
 
-            // Layer 1: Wide softly feathered atmospheric shaft (alpha 0.045..0.068)
             float outerAlpha = Mathf.Clamp((isSunArch ? 0.062f : 0.048f) * shimmer, 0.045f, 0.115f) * a;
-            DrawColoredPolygon([tl, tr, br, bl], new Color(outerCol.R, outerCol.G, outerCol.B, outerAlpha));
+            _triBatch.AddQuad(canvasRid, tl, tr, br, bl, new Color(outerCol.R, outerCol.G, outerCol.B, outerAlpha));
 
-            // Layer 2: Mid jewel-tinted luminous shaft (alpha 0.052..0.084)
-            Vector2 mtl = tl.Lerp(tr, 0.18f);
-            Vector2 mtr = tl.Lerp(tr, 0.82f);
-            Vector2 mbr = bl.Lerp(br, 0.80f);
-            Vector2 mbl = bl.Lerp(br, 0.20f);
             float midAlpha = Mathf.Clamp((isSunArch ? 0.078f : 0.056f) * shimmer, 0.045f, 0.115f) * a;
-            DrawColoredPolygon([mtl, mtr, mbr, mbl], new Color(midCol.R, midCol.G, midCol.B, midAlpha));
+            _triBatch.AddQuad(
+                canvasRid,
+                tl.Lerp(tr, 0.18f), tl.Lerp(tr, 0.82f), bl.Lerp(br, 0.80f), bl.Lerp(br, 0.20f),
+                new Color(midCol.R, midCol.G, midCol.B, midAlpha));
 
-            // Layer 3: Inner warm sunlit ribbon core (alpha 0.048..0.074)
-            Vector2 ctl = tl.Lerp(tr, 0.36f);
-            Vector2 ctr = tl.Lerp(tr, 0.64f);
-            Vector2 cbr = bl.Lerp(br, 0.63f);
-            Vector2 cbl = bl.Lerp(br, 0.37f);
             float coreAlpha = Mathf.Clamp((isSunArch ? 0.068f : 0.048f) * shimmer, 0.045f, 0.115f) * a;
-            DrawColoredPolygon([ctl, ctr, cbr, cbl], new Color(coreCol.R, coreCol.G, coreCol.B, coreAlpha));
+            _triBatch.AddQuad(
+                canvasRid,
+                tl.Lerp(tr, 0.36f), tl.Lerp(tr, 0.64f), bl.Lerp(br, 0.63f), bl.Lerp(br, 0.37f),
+                new Color(coreCol.R, coreCol.G, coreCol.B, coreAlpha));
         }
     }
 
-    private void DrawProjectedFloorRoseCaustics(float w, float h, float a)
+    private void DrawProjectedFloorRoseCaustics(Rid canvasRid, float w, float h, float a)
     {
-        // Flat perspective-projected stained-glass rose-window caustic pools on the inlaid marble floor (y = 0.54..0.77)
         const float perspY = 0.30f;
 
         for (int i = 0; i < ArchApexXs.Length; i++)
@@ -1247,11 +1334,10 @@ public partial class NMaximalistStainedLightLayer : Control
 
             if (isSunArch)
             {
-                // Arch #3 Sainte-Chapelle Rose-Window Caustic Projection (12-petal radial stained-glass rosette on floor!)
                 float outerRx = 166f * breath;
                 float outerRy = outerRx * perspY;
-                DrawFlatPerspectiveOctagon(
-                    poolCenter, outerRx, outerRy, slowTwist,
+                _triBatch.AddOctagon(
+                    canvasRid, poolCenter, outerRx, outerRy, slowTwist,
                     new Color(RoseGoldBeam.R, RoseGoldBeam.G, RoseGoldBeam.B, Mathf.Clamp(0.078f * breath, 0.07f, 0.15f) * a));
 
                 const int petalCount = 12;
@@ -1260,8 +1346,6 @@ public partial class NMaximalistStainedLightLayer : Control
                 for (int p = 0; p < petalCount; p++)
                 {
                     float aCenter = slowTwist + p * (MathF.Tau / petalCount);
-                    float a0 = aCenter - 0.20f;
-                    float a1 = aCenter + 0.20f;
                     float petalWave = 0.86f + 0.14f * MathF.Sin(_t * 1.45f + p * 0.85f);
                     Color pCol = (p % 5) switch
                     {
@@ -1272,28 +1356,24 @@ public partial class NMaximalistStainedLightLayer : Control
                         _ => AmethystBeam,
                     };
                     float pAlpha = Mathf.Clamp(0.118f * petalWave * breath, 0.07f, 0.15f) * a;
-                    DrawFlatPerspectiveWedge(poolCenter, rIn, rOut, a0, a1, perspY, new Color(pCol.R, pCol.G, pCol.B, pAlpha));
+                    AddPerspectiveWedge(canvasRid, poolCenter, rIn, rOut, aCenter - 0.20f, aCenter + 0.20f, perspY, new Color(pCol.R, pCol.G, pCol.B, pAlpha));
                 }
 
-                // Inner golden 6-petal sunlit rosette ring (rOut - rIn = 24px >= 5px!)
                 const int innerPetals = 6;
+                float innerAlpha = Mathf.Clamp(0.125f * breath, 0.07f, 0.15f) * a;
+                Color innerCol = new(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, innerAlpha);
                 for (int k = 0; k < innerPetals; k++)
                 {
                     float aCenter = -slowTwist * 1.2f + k * (MathF.Tau / innerPetals);
-                    float pAlpha = Mathf.Clamp(0.125f * breath, 0.07f, 0.15f) * a;
-                    DrawFlatPerspectiveWedge(
-                        poolCenter, 14f * breath, 38f * breath, aCenter - 0.36f, aCenter + 0.36f, perspY,
-                        new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, pAlpha));
+                    AddPerspectiveWedge(canvasRid, poolCenter, 14f * breath, 38f * breath, aCenter - 0.36f, aCenter + 0.36f, perspY, innerCol);
                 }
 
-                // Warm pale-gold rose core diamond quad
-                DrawFlatPerspectiveDiamond(
-                    poolCenter, 16f * breath, 16f * perspY * breath,
+                AddPerspectiveDiamond(
+                    canvasRid, poolCenter, 16f * breath, 16f * perspY * breath,
                     new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, Mathf.Clamp(0.138f * breath, 0.07f, 0.15f) * a));
             }
             else
             {
-                // Arches 1, 2 & 4: Soft flat perspective-projected Gothic tracery rosette caustic pools!
                 (Color primaryCol, Color secondaryCol) = i switch
                 {
                     0 => (SapphireBeam, IndigoBeam.Lerp(ChampagneGold, 0.38f)),
@@ -1303,8 +1383,8 @@ public partial class NMaximalistStainedLightLayer : Control
 
                 float outerRx = 136f * breath;
                 float outerRy = outerRx * perspY;
-                DrawFlatPerspectiveOctagon(
-                    poolCenter, outerRx, outerRy, slowTwist,
+                _triBatch.AddOctagon(
+                    canvasRid, poolCenter, outerRx, outerRy, slowTwist,
                     new Color(primaryCol.R, primaryCol.G, primaryCol.B, Mathf.Clamp(0.072f * breath, 0.07f, 0.15f) * a));
 
                 const int petalCount = 8;
@@ -1316,22 +1396,20 @@ public partial class NMaximalistStainedLightLayer : Control
                     float petalWave = 0.85f + 0.15f * MathF.Sin(_t * 1.25f + p * 1.05f + i);
                     Color pCol = (p % 2 == 0) ? primaryCol : secondaryCol;
                     float pAlpha = Mathf.Clamp(0.096f * petalWave * breath, 0.07f, 0.15f) * a;
-                    DrawFlatPerspectiveWedge(
-                        poolCenter, rIn, rOut, aCenter - 0.28f, aCenter + 0.28f, perspY,
+                    AddPerspectiveWedge(
+                        canvasRid, poolCenter, rIn, rOut, aCenter - 0.28f, aCenter + 0.28f, perspY,
                         new Color(pCol.R, pCol.G, pCol.B, pAlpha));
                 }
 
-                // Soft central lancet caustic diamond pool
-                DrawFlatPerspectiveDiamond(
-                    poolCenter, 28f * breath, 28f * perspY * breath,
+                AddPerspectiveDiamond(
+                    canvasRid, poolCenter, 28f * breath, 28f * perspY * breath,
                     new Color(secondaryCol.R, secondaryCol.G, secondaryCol.B, Mathf.Clamp(0.105f * breath, 0.07f, 0.15f) * a));
             }
         }
     }
 
-    private void DrawPillarTableCandlelight(float w, float h, float a)
+    private void DrawPillarTableCandlelight(Rid canvasRid, float w, float h, float a)
     {
-        // 6 pillar table lanterns locked at EXACT V2 measured coordinates: x = [0.205, 0.283, 0.464, 0.536, 0.717, 0.796], y = 0.309
         for (int i = 0; i < TableLanternXs.Length; i++)
         {
             float f1 = MathF.Sin(_t * 2.65f + i * 1.73f);
@@ -1344,19 +1422,14 @@ public partial class NMaximalistStainedLightLayer : Control
                 MathF.Cos(_t * 8.1f + i * 1.4f) * 0.55f);
             Vector2 scPos = new Vector2(TableLanternXs[i] * w, h * TableLanternY) + jitter;
 
-            // Gentle wide warm golden light bounce spilling inward onto the adjacent carved stone & brass armillary spheres
             float inwardBiasX = (i % 2 == 0) ? 18f : -18f;
             Vector2 bouncePos = scPos + new Vector2(inwardBiasX, -14f);
-            DrawCircle(bouncePos, 68f * flicker, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.068f * flicker * a));
-
-            // Warm amber-gold outer & inner flame halos
-            DrawCircle(scPos, 35f * flicker, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.125f * flicker * a));
-            DrawCircle(scPos, 17f * flicker, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.195f * flicker * a));
-
-            // Tiny glowing pale-ivory candle core + delicate warm flame glint
-            DrawCircle(scPos, 6.2f * flicker, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.34f * flicker * a));
-            NStarryBeastVfx.DrawFourPointStar(
-                this,
+            _triBatch.AddDisc(canvasRid, bouncePos, 68f * flicker, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.068f * flicker * a), 28);
+            _triBatch.AddDisc(canvasRid, scPos, 35f * flicker, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.125f * flicker * a), 22);
+            _triBatch.AddDisc(canvasRid, scPos, 17f * flicker, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.195f * flicker * a), 16);
+            _triBatch.AddDisc(canvasRid, scPos, 6.2f * flicker, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.34f * flicker * a), 12);
+            _triBatch.AddFourPointStar(
+                canvasRid,
                 scPos + new Vector2(0f, -1.5f),
                 5.8f * flicker,
                 _t * 0.35f + i * 0.85f,
@@ -1364,9 +1437,8 @@ public partial class NMaximalistStainedLightLayer : Control
         }
     }
 
-    private void DrawHangingArchApexLanterns(float w, float h, float a)
+    private void DrawHangingArchApexLanterns(Rid canvasRid, float w, float h, float a)
     {
-        // 4 hanging arch apex lanterns locked at EXACT V2 coordinates: x = [0.114, 0.371, 0.624, 0.881], y = 0.012
         for (int i = 0; i < ArchApexXs.Length; i++)
         {
             float f1 = MathF.Sin(_t * 2.25f + i * 2.05f + 0.5f);
@@ -1378,38 +1450,34 @@ public partial class NMaximalistStainedLightLayer : Control
             float ly = h * ArchApexY;
             Vector2 apexPos = new(lx, ly);
 
-            // Soft warm amber downward chandelier cone glow (strictly convex trapezoids, alpha 0.10..0.18!)
             float outerConeAlpha = Mathf.Clamp(0.112f * flicker, 0.10f, 0.18f) * a;
-            DrawColoredPolygon(
-                [
-                    new Vector2(lx - 24f, ly),
-                    new Vector2(lx + 24f, ly),
-                    new Vector2(lx + 108f * flicker, h * 0.125f),
-                    new Vector2(lx - 108f * flicker, h * 0.125f),
-                ],
+            _triBatch.AddQuad(
+                canvasRid,
+                new Vector2(lx - 24f, ly),
+                new Vector2(lx + 24f, ly),
+                new Vector2(lx + 108f * flicker, h * 0.125f),
+                new Vector2(lx - 108f * flicker, h * 0.125f),
                 new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, outerConeAlpha));
 
             float innerConeAlpha = Mathf.Clamp(0.152f * flicker, 0.10f, 0.18f) * a;
-            DrawColoredPolygon(
-                [
-                    new Vector2(lx - 13f, ly),
-                    new Vector2(lx + 13f, ly),
-                    new Vector2(lx + 52f * flicker, h * 0.088f),
-                    new Vector2(lx - 52f * flicker, h * 0.088f),
-                ],
+            _triBatch.AddQuad(
+                canvasRid,
+                new Vector2(lx - 13f, ly),
+                new Vector2(lx + 13f, ly),
+                new Vector2(lx + 52f * flicker, h * 0.088f),
+                new Vector2(lx - 52f * flicker, h * 0.088f),
                 new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, innerConeAlpha));
 
-            // Intimate glowing lantern flame halos locked cleanly at y = 0.012
-            DrawCircle(apexPos, 28f * flicker, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.115f * flicker * a));
-            DrawCircle(apexPos, 13.5f * flicker, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.175f * flicker * a));
-            DrawCircle(apexPos, 5.8f * flicker, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.28f * flicker * a));
+            _triBatch.AddDisc(canvasRid, apexPos, 28f * flicker, new Color(AmberFlame.R, AmberFlame.G, AmberFlame.B, 0.115f * flicker * a), 20);
+            _triBatch.AddDisc(canvasRid, apexPos, 13.5f * flicker, new Color(ChampagneGold.R, ChampagneGold.G, ChampagneGold.B, 0.175f * flicker * a), 16);
+            _triBatch.AddDisc(canvasRid, apexPos, 5.8f * flicker, new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.28f * flicker * a), 12);
         }
     }
 
-    private void DrawIlluminatedGoldDustMotes(float w, float h, float a)
+    private void DrawIlluminatedGoldDustMotes(Rid canvasRid, float w, float h, float a, bool lowPerf)
     {
-        // 48 tiny (1.4..3.5px) shimmering antique-gold & pale-ivory dust flecks drifting lazily through sunlit shafts (y = 0.08..0.82)
-        const int dustMoteCount = 48;
+        // 48 (Low-Perf: 29, ~60%) tiny shimmering antique-gold & pale-ivory dust flecks -> batched in _triBatch!
+        int dustMoteCount = lowPerf ? 29 : 48;
         for (int m = 0; m < dustMoteCount; m++)
         {
             int archIdx = m % ArchApexXs.Length;
@@ -1420,7 +1488,6 @@ public partial class NMaximalistStainedLightLayer : Control
             if (cyc < 0f)
                 cyc += 1.0f;
 
-            // Gentle drift from lower sunlit floor up through the diagonal stained-glass shafts (y = 0.08..0.82)
             float yFrac = Mathf.Lerp(0.82f, 0.08f, cyc);
             float shaftT = Mathf.Clamp((yFrac - 0.095f) / 0.57f, 0f, 1f);
             float lateralSpread = (((m * 37) % 100) / 99.0f - 0.5f) * (0.070f + shaftT * 0.095f);
@@ -1438,81 +1505,19 @@ public partial class NMaximalistStainedLightLayer : Control
             float radius = Mathf.Clamp(1.4f + ((m * 17) % 22) * 0.10f, 1.4f, 3.5f);
             Color moteCol = (m % 3 == 0) ? CandleIvory : ChampagneGold;
 
-            DrawCircle(pos, radius * 1.95f, new Color(moteCol.R, moteCol.G, moteCol.B, 0.11f * alpha));
-            DrawCircle(pos, radius, new Color(moteCol.R, moteCol.G, moteCol.B, 0.42f * alpha));
+            _triBatch.AddDisc(canvasRid, pos, radius * 1.95f, new Color(moteCol.R, moteCol.G, moteCol.B, 0.11f * alpha), 12);
+            _triBatch.AddDisc(canvasRid, pos, radius, new Color(moteCol.R, moteCol.G, moteCol.B, 0.42f * alpha), 10);
 
             if (m % 4 == 0 && twinkle > 0.72f)
             {
-                NStarryBeastVfx.DrawFourPointStar(
-                    this,
+                _triBatch.AddFourPointStar(
+                    canvasRid,
                     pos,
                     Mathf.Clamp(radius * 1.15f, 1.8f, 3.5f),
                     _t * 0.45f + seed,
                     new Color(CandleIvory.R, CandleIvory.G, CandleIvory.B, 0.36f * alpha));
             }
         }
-    }
-
-    private void DrawFlatPerspectiveWedge(
-        Vector2 center,
-        float rIn,
-        float rOut,
-        float a0,
-        float a1,
-        float yScale,
-        Color color)
-    {
-        if (rOut - rIn < 5.0f || a1 - a0 <= 0.02f || a1 - a0 >= MathF.PI - 0.05f)
-            return;
-
-        float c0 = MathF.Cos(a0);
-        float s0 = MathF.Sin(a0);
-        float c1 = MathF.Cos(a1);
-        float s1 = MathF.Sin(a1);
-
-        // Strictly convex perspective-foreshortened annular trapezoid (affine transform of convex isosceles trapezoid)
-        DrawColoredPolygon(
-            [
-                new Vector2(center.X + c0 * rIn, center.Y + s0 * rIn * yScale),
-                new Vector2(center.X + c0 * rOut, center.Y + s0 * rOut * yScale),
-                new Vector2(center.X + c1 * rOut, center.Y + s1 * rOut * yScale),
-                new Vector2(center.X + c1 * rIn, center.Y + s1 * rIn * yScale),
-            ],
-            color);
-    }
-
-    private void DrawFlatPerspectiveOctagon(
-        Vector2 center,
-        float rx,
-        float ry,
-        float rotRad,
-        Color color)
-    {
-        if (rx < 5.0f || ry < 2.0f)
-            return;
-
-        Vector2[] pts = _flatOctBuf;
-        for (int i = 0; i < 8; i++)
-        {
-            float ang = rotRad + i * (MathF.Tau / 8.0f);
-            pts[i] = new Vector2(center.X + MathF.Cos(ang) * rx, center.Y + MathF.Sin(ang) * ry);
-        }
-        DrawColoredPolygon(pts, color);
-    }
-
-    private void DrawFlatPerspectiveDiamond(Vector2 center, float rx, float ry, Color color)
-    {
-        if (rx < 3.0f || ry < 1.5f)
-            return;
-
-        DrawColoredPolygon(
-            [
-                new Vector2(center.X - rx, center.Y),
-                new Vector2(center.X, center.Y - ry),
-                new Vector2(center.X + rx, center.Y),
-                new Vector2(center.X, center.Y + ry),
-            ],
-            color);
     }
 }
 
@@ -1586,12 +1591,32 @@ public partial class NMaximalistStageProps : Control
     private static readonly Color PrismAmethyst = new(0.82f, 0.64f, 1.00f, 1.0f);
 
     private readonly List<ButterflyStageEntry> _entries = new();
-    private readonly Vector2[] _starQuadBuf = new Vector2[4];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(768, 2048);
     private float _t;
     private float _presence;
     private bool _isFullWorld;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastDrawnPresence;
+    private bool _lastIsFullWorld;
+    private bool _lastWaveActive;
+    private float _lastWaveProgress;
+    private bool _lastDrawnLowPerf;
 
     public int PropCount => _entries.Count;
+
+    public override void _Ready()
+    {
+        // Driven exclusively via SyncState() from NMaximalistTheatreStage.Sync().
+        SetProcess(false);
+        SetPhysicsProcess(false);
+    }
+
+    internal void MarkHidden()
+    {
+        _presence = 0f;
+        _hasDrawnFrame = false;
+    }
 
     public void Build(Vector2 segSize)
     {
@@ -1661,8 +1686,25 @@ public partial class NMaximalistStageProps : Control
         _t = t;
         _presence = Mathf.Clamp(layerPresence, 0f, 1f);
         _isFullWorld = isFullWorld;
-        if (Size != hostSize)
+        bool sizeChanged = Size != hostSize;
+        if (sizeChanged)
             Size = hostSize;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (lowPerf &&
+            _hasDrawnFrame &&
+            !sizeChanged &&
+            isFullWorld == _lastIsFullWorld &&
+            lowPerf == _lastDrawnLowPerf &&
+            waveActive == _lastWaveActive &&
+            t > 0f &&
+            t >= _lastDrawnTime &&
+            (t - _lastDrawnTime) < (NRealismTheatreStage.LowPerfRedrawInterval - 0.0005f) &&
+            MathF.Abs(_presence - _lastDrawnPresence) <= 0.02f &&
+            (!waveActive || MathF.Abs(waveProgress - _lastWaveProgress) <= 0.03f))
+        {
+            return;
+        }
 
         for (int i = 0; i < _entries.Count; i++)
         {
@@ -1677,27 +1719,31 @@ public partial class NMaximalistStageProps : Control
                     fwUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, true);
                 if (fwPresence <= 0.01f)
                 {
-                    e.Node.Visible = false;
+                    if (e.Node.Visible)
+                        e.Node.Visible = false;
                     continue;
                 }
 
-                e.Node.Visible = true;
+                if (!e.Node.Visible)
+                    e.Node.Visible = true;
                 float fwEaseScale = fwScale * Mathf.Lerp(0.78f, 1.0f, Mathf.SmoothStep(0f, 1f, fwPresence));
                 Vector2 fwPiv = e.Node.PivotOffset;
                 Vector2 fwBasePos = new(fwUv.X * hostSize.X - fwPiv.X, fwUv.Y * hostSize.Y - fwPiv.Y);
 
                 // Lively figure-8 wing-flutter & subtle gold-prism scale pulse strictly outside the Boss body
                 float fwAng = t * fwSpeed + fwPhase;
-                float fwFigX = MathF.Sin(fwAng) * fwAmp * 1.28f;
+                (float fwSin, float fwVx) = MathF.SinCos(fwAng);
+                float fwFigX = fwSin * fwAmp * 1.28f;
                 float fwFigY = MathF.Sin(fwAng * 2.0f) * fwAmp * 0.52f;
-                float fwVx = MathF.Cos(fwAng);
-                e.Node.FlipH = fwVx < 0f;
+                bool fwFlip = fwVx < 0f;
+                if (e.Node.FlipH != fwFlip)
+                    e.Node.FlipH = fwFlip;
 
                 float fwWingFlap = 0.72f + 0.28f * MathF.Sin(t * 9.4f + fwPhase * 2.3f);
                 float fwPrismPulse = 0.96f + 0.055f * MathF.Sin(t * 2.75f + fwPhase * 1.5f);
                 float fwShimmer = 0.5f + 0.5f * MathF.Sin(t * 3.4f + fwPhase);
                 e.Node.Position = fwBasePos + new Vector2(fwFigX, fwFigY);
-                e.Node.Rotation = MathF.Cos(fwAng * 2.0f) * 0.14f * (fwVx < 0f ? -1f : 1f);
+                e.Node.Rotation = MathF.Cos(fwAng * 2.0f) * 0.14f * (fwFlip ? -1f : 1f);
                 e.Node.Scale = new Vector2(
                     fwEaseScale * fwPrismPulse * (0.93f + 0.07f * fwWingFlap),
                     fwEaseScale * fwPrismPulse * fwWingFlap);
@@ -1710,31 +1756,42 @@ public partial class NMaximalistStageProps : Control
                 e.BaseUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, isFullWorld);
             if (presence <= 0.01f)
             {
-                e.Node.Visible = false;
+                if (e.Node.Visible)
+                    e.Node.Visible = false;
                 continue;
             }
 
-            e.Node.Visible = true;
+            if (!e.Node.Visible)
+                e.Node.Visible = true;
             float easeScale = e.BaseScale * Mathf.Lerp(0.76f, 1.0f, Mathf.SmoothStep(0f, 1f, presence));
             Vector2 piv = e.Node.PivotOffset;
             Vector2 basePos = new(e.BaseUv.X * hostSize.X - piv.X, e.BaseUv.Y * hostSize.Y - piv.Y);
 
             // Organic figure-8 sunlit drift & delicate gossamer wing-scale flutter
             float ang = t * e.Speed + e.Phase;
-            float figX = MathF.Sin(ang) * e.Amplitude * 1.18f;
+            (float sinA, float vx) = MathF.SinCos(ang);
+            float figX = sinA * e.Amplitude * 1.18f;
             float figY = MathF.Sin(ang * 2.0f) * e.Amplitude * 0.52f;
-            float vx = MathF.Cos(ang);
-            e.Node.FlipH = vx < 0f;
+            bool flip = vx < 0f;
+            if (e.Node.FlipH != flip)
+                e.Node.FlipH = flip;
 
             float wingFlap = 0.77f + 0.23f * MathF.Sin(t * 8.4f + e.Phase * 2.2f);
             float glintPulse = 0.92f + 0.08f * MathF.Sin(t * 3.1f + e.Phase);
             e.Node.Position = basePos + new Vector2(figX, figY);
-            e.Node.Rotation = MathF.Cos(ang * 2.0f) * 0.12f * (vx < 0f ? -1f : 1f);
+            e.Node.Rotation = MathF.Cos(ang * 2.0f) * 0.12f * (flip ? -1f : 1f);
             e.Node.Scale = new Vector2(easeScale * (0.94f + 0.06f * wingFlap), easeScale * wingFlap);
             float alpha = Mathf.Clamp(e.BaseAlpha * glintPulse, 0.68f, 0.84f) * presence;
             e.Node.Modulate = new Color(1.00f, 0.96f, 0.88f, alpha);
         }
 
+        _hasDrawnFrame = true;
+        _lastDrawnTime = t;
+        _lastDrawnPresence = _presence;
+        _lastIsFullWorld = isFullWorld;
+        _lastWaveActive = waveActive;
+        _lastWaveProgress = waveProgress;
+        _lastDrawnLowPerf = lowPerf;
         QueueRedraw();
     }
 
@@ -1744,11 +1801,18 @@ public partial class NMaximalistStageProps : Control
         if (a <= 0.01f || Size.X < 100f || Size.Y < 100f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         if (_isFullWorld)
         {
-            // Evenly distributed subtle translucent prism glints across open full-bleed world (zero allocs!)
+            // Evenly distributed subtle translucent prism glints -> 1 CanvasTriBatch icall (ZERO allocs!)
             for (int i = 0; i < FullWorldPrismGlintUvs.Length; i++)
             {
+                if (lowPerf && (i % 7 == 1 || i % 7 == 3 || i % 7 == 5))
+                    continue;
+
                 Vector2 uv = FullWorldPrismGlintUvs[i];
                 float phase = i * 1.73f;
                 float twinkle = 0.5f + 0.5f * MathF.Sin(_t * (1.85f + (i % 4) * 0.42f) + phase);
@@ -1770,16 +1834,20 @@ public partial class NMaximalistStageProps : Control
                     _ => IvorySpark,
                 };
 
-                DrawCircle(pos, radius * 2.6f, new Color(prismCol.R, prismCol.G, prismCol.B, 0.065f * sparkEnv * a));
-                DrawStarZeroAlloc(pos, radius, _t * 0.32f + phase, new Color(prismCol.R, prismCol.G, prismCol.B, 0.28f * sparkEnv * a));
-                DrawCircle(pos, radius * 0.36f, new Color(IvorySpark.R, IvorySpark.G, IvorySpark.B, 0.34f * sparkEnv * a));
+                _triBatch.AddDisc(canvasRid, pos, radius * 2.6f, new Color(prismCol.R, prismCol.G, prismCol.B, 0.065f * sparkEnv * a), 14);
+                _triBatch.AddFourPointStar(canvasRid, pos, radius, _t * 0.32f + phase, new Color(prismCol.R, prismCol.G, prismCol.B, 0.28f * sparkEnv * a));
+                _triBatch.AddDisc(canvasRid, pos, radius * 0.36f, new Color(IvorySpark.R, IvorySpark.G, IvorySpark.B, 0.34f * sparkEnv * a), 8);
             }
+            _triBatch.Flush(canvasRid);
             return;
         }
 
-        // Subtle tiny floating gold-leaf filigree glint sparkles near sunlit upper Gothic arch contours
+        // Subtle tiny floating gold-leaf filigree glint sparkles -> 1 CanvasTriBatch icall (ZERO allocs!)
         for (int i = 0; i < GlintSparkleUvs.Length; i++)
         {
+            if (lowPerf && (i % 5 == 1 || i % 5 == 3))
+                continue;
+
             Vector2 uv = GlintSparkleUvs[i];
             float phase = i * 1.87f;
             float twinkle = 0.5f + 0.5f * MathF.Sin(_t * (2.1f + (i % 3) * 0.55f) + phase);
@@ -1792,36 +1860,13 @@ public partial class NMaximalistStageProps : Control
                 uv.Y * Size.Y + MathF.Cos(_t * 0.90f + phase * 1.3f) * 3.8f);
             float radius = (2.8f + (i % 3) * 1.15f) * (0.65f + 0.35f * sparkEnv);
             Color col = (i % 2 == 0) ? ChampagneGold : IvorySpark;
-            NStarryBeastVfx.DrawFourPointStar(
-                this,
+            _triBatch.AddFourPointStar(
+                canvasRid,
                 pos,
                 radius,
                 _t * 0.38f + phase,
                 new Color(col.R, col.G, col.B, 0.32f * sparkEnv * a));
         }
-    }
-
-    private void DrawStarZeroAlloc(Vector2 center, float radius, float rotation, Color color)
-    {
-        if (radius < 1f || color.A <= 0.004f)
-            return;
-
-        float cosR = MathF.Cos(rotation);
-        float sinR = MathF.Sin(rotation);
-        Vector2 xAxis = new(cosR, sinR);
-        Vector2 yAxis = new(-sinR, cosR);
-        float sw = radius * 0.28f;
-
-        _starQuadBuf[0] = center + xAxis * radius;
-        _starQuadBuf[1] = center + yAxis * sw;
-        _starQuadBuf[2] = center - xAxis * radius;
-        _starQuadBuf[3] = center - yAxis * sw;
-        DrawColoredPolygon(_starQuadBuf, color);
-
-        _starQuadBuf[0] = center + yAxis * radius;
-        _starQuadBuf[1] = center - xAxis * sw;
-        _starQuadBuf[2] = center - yAxis * radius;
-        _starQuadBuf[3] = center + xAxis * sw;
-        DrawColoredPolygon(_starQuadBuf, color);
+        _triBatch.Flush(canvasRid);
     }
 }

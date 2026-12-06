@@ -132,9 +132,14 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
     {
         get
         {
-            if (IsMutable)
-                UpdateDynamicVars();
-            if (!IsMutable || (_pending && CountFrozenCardsInCycle() == 0))
+            if (!IsMutable)
+                return base.SmartDescriptionLocKey;
+
+            UpdateDynamicVars();
+            bool hasFrozen = CountFrozenCardsInCycle() > 0;
+            if (_pending && hasFrozen)
+                return "THINGS_LUNAR_FROST_POWER.activePendingDescription";
+            if (_pending)
                 return base.SmartDescriptionLocKey;
             return "THINGS_LUNAR_FROST_POWER.activeDescription";
         }

@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -62,6 +63,11 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     private float _hurtRecoil;
     private int _slashParity;
     private float _lastSlashElapsed = -10f;
+    private float _redrawAccum;
+    private bool _lastLowPerf;
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(768, 2560);
+    private readonly Vector2[] _majorTickPts = new Vector2[16];
+    private readonly Vector2[] _minorTickPts = new Vector2[32];
 
     public bool IsMaximalistAuraActive => _active;
 
@@ -148,10 +154,39 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         return existing;
     }
 
+    private void SetVisibleIfChanged(bool wantVisible)
+    {
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+    }
+
+    private bool ShouldSleep()
+    {
+        if (_deterministicTime.HasValue)
+            return true;
+
+        float target = _morphRevealOverride ?? (_active ? _targetWeight : 0f);
+        return target <= 0.001f &&
+               _visibilityAlpha <= 0.001f &&
+               _pulseEnergy <= 0.001f &&
+               _hurtRecoil <= 0.001f;
+    }
+
+    private void UpdateProcessingState()
+    {
+        bool shouldRun = !ShouldSleep();
+        if (IsProcessing() != shouldRun)
+            SetProcess(shouldRun);
+    }
+
     public override void _Ready()
     {
+        _lastLowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
         BuildSprites();
-        ApplyPose(_deterministicTime ?? _elapsed);
+        if (Visible)
+            ApplyPose(_deterministicTime ?? _elapsed);
+        UpdateProcessingState();
     }
 
     private void BuildSprites()
@@ -197,6 +232,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     {
         _active = active;
         _targetWeight = active ? Mathf.Clamp(strength01, 0f, 1f) : 0f;
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
@@ -206,13 +242,15 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (_deterministicTime.HasValue)
         {
             _visibilityAlpha = _targetWeight;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleIfChanged(_visibilityAlpha > 0.01f);
             ApplyPose(_deterministicTime.Value);
+            UpdateProcessingState();
+            return;
         }
-        else if (active && _targetWeight > 0.01f && !Visible)
-        {
-            Visible = true;
-        }
+
+        if (active && _targetWeight > 0.01f)
+            SetVisibleIfChanged(true);
+        UpdateProcessingState();
     }
 
     public void TriggerPulse(float intensity = 1f, bool dramatic = false)
@@ -225,6 +263,8 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             _spinOffset += 0.22f * Mathf.Clamp(intensity, 0.3f, 1.5f);
         }
 
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
+        UpdateProcessingState();
         if (Visible)
         {
             ApplyPose(_deterministicTime ?? _elapsed);
@@ -236,6 +276,8 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         float clamped = Mathf.Clamp(intensity, 0.2f, 1.5f);
         _hurtRecoil = Mathf.Clamp(Mathf.Max(_hurtRecoil, clamped), 0f, 1.5f);
         _pulseEnergy = Mathf.Clamp(Mathf.Max(_pulseEnergy, clamped * 0.88f), 0f, 1.65f);
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
+        UpdateProcessingState();
         if (Visible)
         {
             ApplyPose(_deterministicTime ?? _elapsed);
@@ -245,6 +287,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     public void SetMorphReveal(float? reveal01)
     {
         _morphRevealOverride = reveal01.HasValue ? Mathf.Clamp(reveal01.Value, 0f, 1f) : null;
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
@@ -252,27 +295,31 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         else
         {
             _visibilityAlpha = _active ? _targetWeight : 0f;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleIfChanged(_visibilityAlpha > 0.01f);
             ApplyPose(_deterministicTime ?? _elapsed);
+            UpdateProcessingState();
         }
     }
 
     private void ApplyMorphRevealState(float reveal01)
     {
         _visibilityAlpha = reveal01;
-        Visible = reveal01 > 0.01f;
+        SetVisibleIfChanged(reveal01 > 0.01f);
         ApplyPose(_deterministicTime ?? _elapsed);
+        UpdateProcessingState();
     }
 
     public void SetDeterministicTime(float? timeSeconds)
     {
         _deterministicTime = timeSeconds;
+        _redrawAccum = NRealismTheatreStage.LowPerfRedrawInterval;
         if (timeSeconds.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride ?? (_active ? _targetWeight : 0f);
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleIfChanged(_visibilityAlpha > 0.01f);
             ApplyPose(timeSeconds.Value);
         }
+        UpdateProcessingState();
     }
 
     /// <summary>
@@ -420,6 +467,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        bool wasVisible = Visible;
         if (!_deterministicTime.HasValue)
         {
             _elapsed += dt;
@@ -445,18 +493,40 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             if (_morphRevealOverride.HasValue)
             {
                 _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
+                SetVisibleIfChanged(_visibilityAlpha > 0.01f);
             }
             else
             {
                 float target = _active ? _targetWeight : 0f;
                 _visibilityAlpha = Mathf.MoveToward(_visibilityAlpha, target, dt * 3.0f);
-                Visible = _visibilityAlpha > 0.005f;
+                SetVisibleIfChanged(_visibilityAlpha > 0.005f);
             }
+        }
+
+        if (ShouldSleep())
+        {
+            if (!_deterministicTime.HasValue)
+                SetVisibleIfChanged(false);
+            SetProcess(false);
+            return;
         }
 
         if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (!_deterministicTime.HasValue && lowPerf && lowPerf == _lastLowPerf && wasVisible)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
+        }
+        else
+        {
+            _redrawAccum = 0f;
+            _lastLowPerf = lowPerf;
+        }
 
         ApplyPose(_deterministicTime ?? _elapsed);
     }
@@ -505,7 +575,9 @@ public partial class NMaximalistBeastTheatreProps : Node2D
                 MathF.Sin(orbitAng) * ry - 14f);
 
             float vx = -MathF.Sin(orbitAng) * speed;
-            sp.FlipH = vx < 0f;
+            bool wantFlip = vx < 0f;
+            if (sp.FlipH != wantFlip)
+                sp.FlipH = wantFlip;
             sp.Rotation = MathF.Sin(t * 2.4f + i * 1.8f) * 0.14f;
             float wingFlap = 0.78f + 0.22f * MathF.Sin(t * 7.8f + i * 2.3f);
             float sc = 0.29f * bloomScale * (1.0f + 0.08f * pulseLevel);
@@ -547,15 +619,28 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         DrawAntiqueGoldArc(this, Vector2.Zero, innerCompassR, 0f, MathF.Tau, 64, 1.15f, ringAlpha * 0.72f);
 
         const int tickCount = 24;
+        int majIdx = 0;
+        int minIdx = 0;
         for (int i = 0; i < tickCount; i++)
         {
             float ang = spin + i * (MathF.Tau / tickCount);
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
-            bool major = (i % 3) == 0;
-            float r0 = major ? innerCompassR - 6f * bloom : innerCompassR;
-            float r1 = major ? compassR + 8f * bloom : compassR + 2.5f * bloom;
-            DrawAntiqueGoldLine(this, dir * r0, dir * r1, major ? 1.5f : 1.0f, (major ? 0.92f : 0.62f) * ringAlpha);
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dir = new(cosA, sinA);
+            if ((i % 3) == 0)
+            {
+                _majorTickPts[majIdx * 2] = dir * (innerCompassR - 6f * bloom);
+                _majorTickPts[majIdx * 2 + 1] = dir * (compassR + 8f * bloom);
+                majIdx++;
+            }
+            else
+            {
+                _minorTickPts[minIdx * 2] = dir * innerCompassR;
+                _minorTickPts[minIdx * 2 + 1] = dir * (compassR + 2.5f * bloom);
+                minIdx++;
+            }
         }
+        DrawAntiqueGoldMultiline(this, _majorTickPts, 1.5f, 0.92f * ringAlpha);
+        DrawAntiqueGoldMultiline(this, _minorTickPts, 1.0f, 0.62f * ringAlpha);
 
         // 3. Delicate counter-rotating 8-point sacred octagram geometry (soft antique gold with warm halo)
         float octR = compassR * 0.87f;
@@ -567,7 +652,8 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             for (int k = 0; k <= 4; k++)
             {
                 float ang = baseAng + (k % 4) * (MathF.PI * 0.5f);
-                sqPts[k] = new Vector2(MathF.Cos(ang) * octR, MathF.Sin(ang) * octR);
+                (float sinA, float cosA) = MathF.SinCos(ang);
+                sqPts[k] = new Vector2(cosA * octR, sinA * octR);
             }
 
             DrawAntiqueGoldPolyline(this, sqPts, 1.15f, (sq == 0 ? 0.58f : 0.44f) * ringAlpha);
@@ -580,11 +666,14 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             -0.24f + MathF.Sin(t * 0.42f) * 0.05f,
             56, 1.25f, 0.68f * ringAlpha);
 
-        // 5. Four softly luminous ruby/emerald/sapphire/gold orbital jewel beads riding cleanly on the outer ring
+        // 5. Four orbital jewel beads + 6. Ascending manuscript star-sparks -> 1 CanvasTriBatch icall (ZERO allocs!)
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
         for (int j = 0; j < 4; j++)
         {
             float jAng = spin * 1.25f + j * (MathF.PI * 0.5f);
-            Vector2 jPos = new(MathF.Cos(jAng) * compassR, MathF.Sin(jAng) * compassR);
+            (float sinJ, float cosJ) = MathF.SinCos(jAng);
+            Vector2 jPos = new(cosJ * compassR, sinJ * compassR);
             Color jCol = j switch
             {
                 0 => RubyCrimson,
@@ -593,15 +682,14 @@ public partial class NMaximalistBeastTheatreProps : Node2D
                 _ => AntiqueGold,
             };
             float beadR = (4.2f + 1.2f * pulse) * bloom;
-            DrawCircle(jPos, beadR * 3.0f, WithAlpha(jCol, 0.12f * a));
-            DrawCircle(jPos, beadR * 1.85f, WithAlpha(MoltenAmber, 0.20f * a));
-            DrawCircle(jPos, beadR, WithAlpha(jCol, 0.84f * a));
-            DrawArc(jPos, beadR, 0f, MathF.Tau, 16, WithAlpha(GildedIvory, 0.72f * a), 1.1f, true);
-            NStarryBeastVfx.DrawFourPointStar(this, jPos, beadR * 1.75f, t * 1.6f + j, WithAlpha(GildedIvory, 0.58f * a));
+            _triBatch.AddDisc(canvasRid, jPos, beadR * 3.0f, WithAlpha(jCol, 0.12f * a), 16);
+            _triBatch.AddDisc(canvasRid, jPos, beadR * 1.85f, WithAlpha(MoltenAmber, 0.20f * a), 14);
+            _triBatch.AddDisc(canvasRid, jPos, beadR, WithAlpha(jCol, 0.84f * a), 12);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, jPos, beadR, 1.0f, 0f, MathF.Tau, 16, WithAlpha(GildedIvory, 0.72f * a), 1.1f);
+            _triBatch.AddFourPointStar(canvasRid, jPos, beadR * 1.75f, t * 1.6f + j, WithAlpha(GildedIvory, 0.58f * a));
         }
 
-        // 6. Delicate ascending illuminated-manuscript star-sparks with soft golden dust halos
-        const int moteCount = 8;
+        int moteCount = ThingsPerfProfile.IsLowPerfEnabled ? 5 : 8;
         for (int i = 0; i < moteCount; i++)
         {
             float seed = i * 1.6180339f;
@@ -613,11 +701,12 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             Vector2 mPos = new(xStart + xDrift, yPos);
             float sz = (4.0f + (i % 3) * 1.6f) * (0.65f + 0.35f * fade) * bloom;
             Color sCol = (i % 2 == 0) ? GildedIvory : AntiqueGold;
-            DrawCircle(mPos, sz * 2.2f, WithAlpha(MoltenAmber, 0.14f * fade * a));
-            NStarryBeastVfx.DrawFourPointStar(
-                this, mPos, sz * 1.35f, t * 1.15f + seed,
+            _triBatch.AddDisc(canvasRid, mPos, sz * 2.2f, WithAlpha(MoltenAmber, 0.14f * fade * a), 14);
+            _triBatch.AddFourPointStar(
+                canvasRid, mPos, sz * 1.35f, t * 1.15f + seed,
                 WithAlpha(sCol, (0.56f + 0.20f * pulse) * fade * a));
         }
+        _triBatch.Flush(canvasRid);
     }
 
     internal static Color PickJewelColor(int index) => (Math.Abs(index) % 4) switch
@@ -638,6 +727,10 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     private static Vector2[] _staticPolyBuf = new Vector2[64];
     private static Vector2[] _staticRingOuterBuf = new Vector2[64];
     private static Vector2[] _staticRingInnerBuf = new Vector2[64];
+    private static readonly Vector2[] _staticQuadBuf = new Vector2[4];
+    private static readonly Vector2[] _staticShardRimBuf = new Vector2[5];
+    // Dedicated to self-contained internal static helpers (always cleared and flushed before return!)
+    private static readonly NRealismTheatreStage.CanvasTriBatch _staticTriBatch = new(512, 1536);
 
     private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
     {
@@ -738,6 +831,32 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         item.DrawPolyline(pts, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth, true);
     }
 
+    internal static void DrawLuminousMultiline(
+        CanvasItem item,
+        ReadOnlySpan<Vector2> pts,
+        Color glowColor,
+        Color midColor,
+        Color coreColor,
+        float coreWidth,
+        float alpha)
+    {
+        if (pts.Length < 2 || alpha <= 0.004f || coreWidth < 0.35f)
+            return;
+
+        item.DrawMultiline(pts, WithAlpha(glowColor, alpha * 0.14f), coreWidth * 4.5f, true);
+        item.DrawMultiline(pts, WithAlpha(midColor, alpha * 0.36f), coreWidth * 2.1f, true);
+        item.DrawMultiline(pts, WithAlpha(coreColor, alpha * 0.92f), coreWidth, true);
+    }
+
+    internal static void DrawAntiqueGoldMultiline(CanvasItem item, ReadOnlySpan<Vector2> pts, float coreWidth, float alpha)
+    {
+        if (pts.Length < 2 || alpha <= 0.004f || coreWidth < 0.35f)
+            return;
+
+        item.DrawMultiline(pts, WithAlpha(MoltenAmber, alpha * 0.14f), coreWidth * 4.2f, true);
+        item.DrawMultiline(pts, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth, true);
+    }
+
     internal static void DrawAntiqueGoldLine(CanvasItem item, Vector2 p0, Vector2 p1, float coreWidth, float alpha)
     {
         if (alpha <= 0.004f || coreWidth < 0.35f || p0.DistanceSquaredTo(p1) < 0.25f)
@@ -815,7 +934,7 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     }
 
     /// <summary>
-    /// 5-layer feathered concentric stained-glass radial glow (zero hard-edged solid circles!).
+    /// 5-layer feathered concentric stained-glass radial glow batched into 1 triangle-array icall!
     /// </summary>
     internal static void DrawSoftRadialGlow(
         CanvasItem item,
@@ -829,17 +948,23 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (alpha <= 0.004f || radius < 2.5f)
             return;
 
-        item.DrawCircle(center, radius, WithAlpha(outerTint, alpha * 0.14f));
-        item.DrawCircle(center, radius * 0.76f, WithAlpha(outerTint.Lerp(midTint, 0.45f), alpha * 0.20f));
-        item.DrawCircle(center, radius * 0.54f, WithAlpha(midTint, alpha * 0.28f));
-        item.DrawCircle(center, radius * 0.34f, WithAlpha(midTint.Lerp(coreTint, 0.55f), alpha * 0.44f));
-        item.DrawCircle(center, radius * 0.17f, WithAlpha(coreTint, alpha * 0.72f));
+        Rid rid = item.GetCanvasItem();
+        int outerSegs = radius > 120f ? 40 : (radius > 48f ? 32 : 22);
+        int midSegs = Math.Max(16, outerSegs - 6);
+        int innerSegs = Math.Max(12, outerSegs - 12);
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddDisc(rid, center, radius, WithAlpha(outerTint, alpha * 0.14f), outerSegs);
+        _staticTriBatch.AddDisc(rid, center, radius * 0.76f, WithAlpha(outerTint.Lerp(midTint, 0.45f), alpha * 0.20f), outerSegs);
+        _staticTriBatch.AddDisc(rid, center, radius * 0.54f, WithAlpha(midTint, alpha * 0.28f), midSegs);
+        _staticTriBatch.AddDisc(rid, center, radius * 0.34f, WithAlpha(midTint.Lerp(coreTint, 0.55f), alpha * 0.44f), midSegs);
+        _staticTriBatch.AddDisc(rid, center, radius * 0.17f, WithAlpha(coreTint, alpha * 0.72f), innerSegs);
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
     /// Draws a smooth multi-slice strictly-convex beam that widens gracefully from <paramref name="hwStart"/>
     /// to <paramref name="hwMid"/> along <paramref name="solidLen"/> and then feathers BOTH width AND alpha
-    /// smoothly down to zero over <paramref name="featherLen"/> — ZERO abrupt flat cutoff!
+    /// smoothly down to zero over <paramref name="featherLen"/> — batched into 1 triangle-array icall (ZERO allocs!).
     /// </summary>
     internal static void DrawTaperedFeatheredBeam(
         CanvasItem item,
@@ -858,19 +983,22 @@ public partial class NMaximalistBeastTheatreProps : Node2D
 
         float h0 = MathF.Max(2.0f, hwStart);
         float h1 = MathF.Max(2.0f, hwMid);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
 
         if (solidLen > 4f)
         {
             Vector2 midPt = origin + fwd * solidLen;
-            // Gently feather the first 28px right inside the open mouth so the nozzle root blends seamlessly!
             float rootLen = MathF.Min(28f, solidLen * 0.22f);
             float hRoot = MathF.Max(1.6f, h0 * 0.48f);
             Vector2 rootEnd = origin + fwd * rootLen;
-            item.DrawColoredPolygon(
-                [origin + perp * hRoot, rootEnd + perp * h0, rootEnd - perp * h0, origin - perp * hRoot],
+            _staticTriBatch.AddQuad(
+                rid,
+                origin + perp * hRoot, rootEnd + perp * h0, rootEnd - perp * h0, origin - perp * hRoot,
                 WithAlpha(color, alpha * 0.62f));
-            item.DrawColoredPolygon(
-                [rootEnd + perp * h0, midPt + perp * h1, midPt - perp * h1, rootEnd - perp * h0],
+            _staticTriBatch.AddQuad(
+                rid,
+                rootEnd + perp * h0, midPt + perp * h1, midPt - perp * h1, rootEnd - perp * h0,
                 WithAlpha(color, alpha));
         }
 
@@ -883,7 +1011,6 @@ public partial class NMaximalistBeastTheatreProps : Node2D
                 float u0 = i / (float)slices;
                 float u1 = (i + 1) / (float)slices;
                 float uMid = 0.5f * (u0 + u1);
-                // Smooth cosine/power decay so both thickness and luminance dissolve into cathedral mist!
                 float wMul0 = MathF.Pow(1.0f - u0, 1.35f);
                 float wMul1 = MathF.Pow(1.0f - u1, 1.35f);
                 float aMul = MathF.Pow(1.0f - uMid, 1.85f);
@@ -895,11 +1022,14 @@ public partial class NMaximalistBeastTheatreProps : Node2D
                 float sh1 = MathF.Max(0.4f, h1 * wMul1);
                 Vector2 p0 = featherOrigin + fwd * (featherLen * u0);
                 Vector2 p1 = featherOrigin + fwd * (featherLen * u1);
-                item.DrawColoredPolygon(
-                    [p0 + perp * sh0, p1 + perp * sh1, p1 - perp * sh1, p0 - perp * sh0],
+                _staticTriBatch.AddQuad(
+                    rid,
+                    p0 + perp * sh0, p1 + perp * sh1, p1 - perp * sh1, p0 - perp * sh0,
                     WithAlpha(color, segAlpha));
             }
         }
+
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
@@ -1000,21 +1130,20 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         {
             float u = i / (float)segments;
             float ang = Mathf.Lerp(startAng, endAng, u);
-            float ca = MathF.Cos(ang);
-            float sa = MathF.Sin(ang);
+            (float sa, float ca) = MathF.SinCos(ang);
             outerPts[i] = center + fwd * (ca * rxOuter) + perp * (sa * ryOuter);
             innerPts[i] = center + fwd * (ca * rxIn) + perp * (sa * ryIn);
         }
 
-        for (int i = 0; i < segments; i++)
-        {
-            item.DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], color);
-        }
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddQuadStrip(rid, outerPts.AsSpan(0, count), innerPts.AsSpan(0, count), segments, color);
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
     /// Draws a strictly convex faceted stained-glass jewel shard (kite/lozenge quad) with an optional
-    /// gilded bezel highlight stroke!
+    /// gilded bezel highlight stroke (ZERO per-call heap allocations!).
     /// </summary>
     internal static void DrawFacetedJewelShard(
         CanvasItem item,
@@ -1035,16 +1164,60 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         Vector2 tail = center - d * (length * 0.56f);
         Vector2 right = center + d * (length * 0.06f) - p * halfWidth;
 
-        item.DrawColoredPolygon([tip, left, tail, right], fillColor);
+        _staticQuadBuf[0] = tip;
+        _staticQuadBuf[1] = left;
+        _staticQuadBuf[2] = tail;
+        _staticQuadBuf[3] = right;
+        item.DrawColoredPolygon(_staticQuadBuf, fillColor);
         if (rimColor.A > 0.01f)
         {
-            item.DrawPolyline([tip, left, tail, right, tip], rimColor, 1.25f, true);
+            _staticShardRimBuf[0] = tip;
+            _staticShardRimBuf[1] = left;
+            _staticShardRimBuf[2] = tail;
+            _staticShardRimBuf[3] = right;
+            _staticShardRimBuf[4] = tip;
+            item.DrawPolyline(_staticShardRimBuf, rimColor, 1.25f, true);
+        }
+    }
+
+    internal static void AddFacetedJewelShardBatched(
+        NRealismTheatreStage.CanvasTriBatch triBatch,
+        Rid canvasRid,
+        Vector2[] rimPts,
+        Color[] rimCols,
+        ref int rimSegCount,
+        Vector2 center,
+        Vector2 dir,
+        float length,
+        float halfWidth,
+        Color fillColor,
+        Color rimColor)
+    {
+        if (length < 1.4f || halfWidth < 0.7f || fillColor.A <= 0.004f)
+            return;
+
+        Vector2 d = dir.LengthSquared() > 0.0001f ? dir.Normalized() : Vector2.Right;
+        Vector2 p = new(-d.Y, d.X);
+        Vector2 tip = center + d * (length * 0.56f);
+        Vector2 left = center + d * (length * 0.06f) + p * halfWidth;
+        Vector2 tail = center - d * (length * 0.56f);
+        Vector2 right = center + d * (length * 0.06f) - p * halfWidth;
+
+        triBatch.AddQuad(canvasRid, tip, left, tail, right, fillColor);
+        if (rimColor.A > 0.01f && rimSegCount + 4 <= rimCols.Length)
+        {
+            int idx = rimSegCount;
+            rimPts[idx * 2] = tip;       rimPts[idx * 2 + 1] = left;  rimCols[idx] = rimColor;
+            rimPts[(idx + 1) * 2] = left; rimPts[(idx + 1) * 2 + 1] = tail; rimCols[idx + 1] = rimColor;
+            rimPts[(idx + 2) * 2] = tail; rimPts[(idx + 2) * 2 + 1] = right; rimCols[idx + 2] = rimColor;
+            rimPts[(idx + 3) * 2] = right; rimPts[(idx + 3) * 2 + 1] = tip; rimCols[idx + 3] = rimColor;
+            rimSegCount = idx + 4;
         }
     }
 
     /// <summary>
-    /// Draws an 8-fold scalloped Gothic rose-window annular ring using strictly convex 4-vertex quad segments
-    /// (always enforcing <c>rIn &lt;= rOut - 5.0f</c>!).
+    /// Draws an 8-fold scalloped Gothic rose-window annular ring using strictly convex quad strips
+    /// batched into 1 triangle-array icall (ZERO heap allocations, always enforcing <c>rIn &lt;= rOut - 5.0f</c>!).
     /// </summary>
     internal static void DrawKaleidoscopeRoseRing(
         CanvasItem item,
@@ -1077,15 +1250,16 @@ public partial class NMaximalistBeastTheatreProps : Node2D
                 : 0f;
             float rOut = MathF.Max(7.0f, rOutBase + scallop);
             float rIn = Mathf.Clamp(rInBase + scallop * 0.58f, 1.5f, rOut - 5.0f);
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dir = new(cosA, sinA);
             outerPts[i] = center + dir * rOut;
             innerPts[i] = center + dir * rIn;
         }
 
-        for (int i = 0; i < segments; i++)
-        {
-            item.DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], color);
-        }
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddQuadStrip(rid, outerPts.AsSpan(0, count), innerPts.AsSpan(0, count), segments, color);
+        _staticTriBatch.Flush(rid);
     }
 
     internal static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, Mathf.Clamp(a, 0f, 1f));
@@ -1107,11 +1281,16 @@ public partial class NMaximalistBeastTheatreProps : Node2D
 public partial class NMaximalistGildedSlashVfx : Node2D
 {
     private const float DurationSec = 0.72f;
+    private static readonly float[] WaveDelays = [0.00f, 0.09f, 0.18f];
+    private static readonly float[] WaveScaleMulsBeat0 = [1.00f, 0.88f, 0.76f];
+    private static readonly float[] WaveScaleMulsBeat1 = [1.14f, 0.98f, 0.84f];
 
     private Vector2 _from;
     private Vector2 _to;
+    private Vector2 _cachedMouthLocal;
     private int _beat;
     private float _elapsed;
+    private float _redrawAccum;
     private float _currentP;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
@@ -1122,15 +1301,38 @@ public partial class NMaximalistGildedSlashVfx : Node2D
     private readonly Vector2[] _carrierSineBuf = new Vector2[35];
     private readonly Vector2[] _chimeRingBuf = new Vector2[49];
     private readonly Vector2[] _octPtsBuf = new Vector2[9];
+    private readonly Vector2[] _mouthFlarePts = new Vector2[20];
+    private readonly Vector2[] _majorNotchPts = new Vector2[10];
+    private readonly Vector2[] _minorNotchPts = new Vector2[8];
+    private readonly Vector2[] _shardRimPts = new Vector2[14 * 4 * 2];
+    private readonly Color[] _shardRimCols = new Color[14 * 4];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
 
-    internal void BindSourceBoss(NCreature? bossNode) => _sourceBoss = bossNode;
+    private void RefreshCachedMouthLocal()
+    {
+        _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+    }
+
+    internal void BindSourceBoss(NCreature? bossNode)
+    {
+        _sourceBoss = bossNode;
+        if (IsInsideTree())
+            RefreshCachedMouthLocal();
+    }
+
+    public override void _Ready()
+    {
+        RefreshCachedMouthLocal();
+    }
 
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
+            RefreshCachedMouthLocal();
             QueueRedraw();
         }
     }
@@ -1155,6 +1357,7 @@ public partial class NMaximalistGildedSlashVfx : Node2D
             ProcessMode = ProcessModeEnum.Always,
             _from = fromLocal,
             _to = toLocal,
+            _cachedMouthLocal = fromLocal,
             _beat = beat & 1,
         };
         vfx.QueueRedraw();
@@ -1171,9 +1374,13 @@ public partial class NMaximalistGildedSlashVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1182,6 +1389,15 @@ public partial class NMaximalistGildedSlashVfx : Node2D
         }
 
         _currentP = Mathf.Clamp(progress, 0f, 1f);
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
+        }
+
+        RefreshCachedMouthLocal();
         QueueRedraw();
     }
 
@@ -1192,8 +1408,8 @@ public partial class NMaximalistGildedSlashVfx : Node2D
         if (masterFade <= 0.005f)
             return;
 
-        // Track live throat vortex for the blazing vocal muzzle corona inside the whale's roaring mouth
-        Vector2 mouthNow = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        Rid canvasRid = GetCanvasItem();
+        Vector2 mouthNow = _cachedMouthLocal;
         Vector2 delta = _to - _from;
         float dist = MathF.Max(delta.Length(), 32f);
         Vector2 fwd = delta / dist;
@@ -1210,7 +1426,6 @@ public partial class NMaximalistGildedSlashVfx : Node2D
             float iFade = Mathf.SmoothStep(0.0f, 0.14f, ip) * (1.0f - Mathf.SmoothStep(0.52f, 1.0f, ip));
             if (iFade > 0.008f)
             {
-                // Soft breathing sapphire-gold-ivory radial throat luminescence
                 NMaximalistBeastTheatreProps.DrawSoftRadialGlow(
                     this, mouthNow, Mathf.Lerp(32f, 64f, iEase),
                     prismPrimary.Lerp(NMaximalistBeastTheatreProps.SapphireGlass, 0.45f),
@@ -1231,18 +1446,21 @@ public partial class NMaximalistGildedSlashVfx : Node2D
                     prismSecondary, prismPrimary.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, 0.45f), NMaximalistBeastTheatreProps.GildedIvory,
                     1.35f, 0.72f * iFade);
 
-                // 10 feathered luminous vocal flare rays fanning cleanly out of the open jaws
+                // 10 feathered luminous vocal flare rays -> 3 DrawMultiline icalls (down from 30!)
                 for (int r = 0; r < 10; r++)
                 {
                     float rAng = -1.02f + (r / 9f) * 2.04f;
-                    Vector2 rDir = fwd * MathF.Cos(rAng) + perp * MathF.Sin(rAng);
+                    (float sinR, float cosR) = MathF.SinCos(rAng);
+                    Vector2 rDir = fwd * cosR + perp * sinR;
                     float r0 = 12f + iEase * 14f;
                     float r1 = r0 + (22f + (r % 2) * 16f) * iFade;
-                    NMaximalistBeastTheatreProps.DrawLuminousLine(
-                        this, mouthNow + rDir * r0, mouthNow + rDir * r1,
-                        prismPrimary, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
-                        1.25f, 0.68f * iFade);
+                    _mouthFlarePts[r * 2] = mouthNow + rDir * r0;
+                    _mouthFlarePts[r * 2 + 1] = mouthNow + rDir * r1;
                 }
+                NMaximalistBeastTheatreProps.DrawLuminousMultiline(
+                    this, _mouthFlarePts,
+                    prismPrimary, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
+                    1.25f, 0.68f * iFade);
             }
         }
 
@@ -1252,7 +1470,6 @@ public partial class NMaximalistGildedSlashVfx : Node2D
         float strandFade = Mathf.SmoothStep(0.03f, 0.14f, p) * (1.0f - Mathf.SmoothStep(0.62f, 0.92f, p));
         if (strandFade > 0.008f && packetLead - packetTail > 0.03f)
         {
-            // Dual-layer volumetric stained-glass + warm burnished-gold light cone illuminating the cathedral air
             const int coneSteps = 14;
             Vector2[] outerTop = _coneOuterTopBuf;
             Vector2[] outerBot = _coneOuterBotBuf;
@@ -1274,17 +1491,21 @@ public partial class NMaximalistGildedSlashVfx : Node2D
 
             Color mistCol = prismPrimary.Lerp(NMaximalistBeastTheatreProps.SapphireGlass, 0.38f);
             Color goldWash = NMaximalistBeastTheatreProps.MoltenAmber;
+            _triBatch.Clear();
             for (int i = 0; i < coneSteps; i++)
             {
                 float sMid = (i + 0.5f) / coneSteps;
                 float sliceEnv = MathF.Pow(MathF.Sin(sMid * MathF.PI), 0.75f);
-                DrawColoredPolygon(
-                    [outerTop[i], outerTop[i + 1], outerBot[i + 1], outerBot[i]],
+                _triBatch.AddQuad(
+                    canvasRid,
+                    outerTop[i], outerTop[i + 1], outerBot[i + 1], outerBot[i],
                     NMaximalistBeastTheatreProps.WithAlpha(mistCol, 0.072f * sliceEnv * strandFade));
-                DrawColoredPolygon(
-                    [innerTop[i], innerTop[i + 1], innerBot[i + 1], innerBot[i]],
+                _triBatch.AddQuad(
+                    canvasRid,
+                    innerTop[i], innerTop[i + 1], innerBot[i + 1], innerBot[i],
                     NMaximalistBeastTheatreProps.WithAlpha(goldWash, 0.115f * sliceEnv * strandFade));
             }
+            _triBatch.Flush(canvasRid);
 
             // 2 counter-phased multi-pass luminous harmonic sine ribbons bridging between traveling wavefronts
             for (int st = 0; st < 2; st++)
@@ -1310,8 +1531,9 @@ public partial class NMaximalistGildedSlashVfx : Node2D
                     st == 0 ? 1.55f : 1.20f, (st == 0 ? 0.84f : 0.66f) * strandFade);
             }
 
-            // 14 shimmering acoustic dust motes sparkling inside the illuminated sonic cone
+            // 14 shimmering acoustic dust motes -> 1 CanvasTriBatch icall (ZERO allocs!)
             const int dustCount = 14;
+            _triBatch.Clear();
             for (int d = 0; d < dustCount; d++)
             {
                 float s = (d + 0.5f) / dustCount;
@@ -1322,17 +1544,18 @@ public partial class NMaximalistGildedSlashVfx : Node2D
                 Vector2 mPos = _from + fwd * (dist * u) + perp * yOff;
                 float sz = (2.8f + (d % 3) * 1.3f) * env * strandFade;
                 Color mCol = (d % 2 == 0) ? NMaximalistBeastTheatreProps.GildedIvory : prismSecondary;
-                DrawCircle(mPos, sz * 2.6f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * env * strandFade));
-                NStarryBeastVfx.DrawFourPointStar(this, mPos, sz * 1.55f, p * 4.8f + d, NMaximalistBeastTheatreProps.WithAlpha(mCol, 0.82f * env * strandFade));
+                _triBatch.AddDisc(canvasRid, mPos, sz * 2.6f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * env * strandFade), 12);
+                _triBatch.AddFourPointStar(canvasRid, mPos, sz * 1.55f, p * 4.8f + d, NMaximalistBeastTheatreProps.WithAlpha(mCol, 0.82f * env * strandFade));
             }
+            _triBatch.Flush(canvasRid);
         }
 
-        // 3. 3 Perspective-Tilted Illuminated Gothic Rose-Window Sonic Wavefronts racing across the corridor
-        float[] waveDelays = [0.00f, 0.09f, 0.18f];
-        float[] waveScaleMuls = _beat == 0 ? [1.00f, 0.88f, 0.76f] : [1.14f, 0.98f, 0.84f];
-        for (int w = 0; w < waveDelays.Length; w++)
+        // 3. 3 Perspective-Tilted Illuminated Gothic Rose-Window Sonic Wavefronts (zero per-frame float[] allocs!)
+        float[] waveScaleMuls = _beat == 0 ? WaveScaleMulsBeat0 : WaveScaleMulsBeat1;
+        _triBatch.Clear();
+        for (int w = 0; w < WaveDelays.Length; w++)
         {
-            float wp = (p - 0.04f - waveDelays[w]) / 0.58f;
+            float wp = (p - 0.04f - WaveDelays[w]) / 0.58f;
             if (wp <= 0.0f || wp >= 1.0f)
                 continue;
 
@@ -1347,64 +1570,79 @@ public partial class NMaximalistGildedSlashVfx : Node2D
             Color dispCol = (w % 2 == 0) ? prismPrimary : prismSecondary;
             float scallopPhase = p * 5.2f + w * 0.9f;
 
-            // Translucent chromatic stained-glass dispersion crescent trailing behind the leading acoustic edge
             NMaximalistBeastTheatreProps.DrawPerspectiveEllipticalBand(
                 this, center - fwd * 5f, fwd, perp,
                 rx * 1.05f, ry * 1.02f, 12f * wFade + 5.2f,
                 -MathF.PI * 0.58f, MathF.PI * 0.58f, 24,
                 NMaximalistBeastTheatreProps.WithAlpha(dispCol, (w == 0 ? 0.22f : 0.16f) * wFade));
 
-            // Rear translucent harmonic return ellipse (soft multi-pass glow -> hollow 3D cathedral acoustic ring)
             NMaximalistBeastTheatreProps.DrawLuminousPerspectiveEllipse(
                 this, center, fwd, perp, rx, ry,
                 MathF.PI * 0.54f, MathF.PI * 1.46f, 24,
                 dispCol, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.AntiqueGold,
                 1.25f, 0.54f * wFade, scallopAmp: 0.024f, scallopFreq: 8f, scallopPhase: scallopPhase);
 
-            // Leading Gothic rose-window lace scalloped wavefront (3-pass optical bloom -> molten gold -> ivory core!)
             NMaximalistBeastTheatreProps.DrawLuminousPerspectiveEllipse(
                 this, center, fwd, perp, rx, ry,
                 -MathF.PI * 0.58f, MathF.PI * 0.58f, 34,
                 dispCol, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
                 w == 0 ? 2.35f : 1.85f, 0.96f * wFade, scallopAmp: 0.026f, scallopFreq: 8f, scallopPhase: scallopPhase);
 
-            // Delicate inner Gothic rose-window cusp lace & jewel refraction arc just behind the crest
             NMaximalistBeastTheatreProps.DrawLuminousPerspectiveEllipse(
                 this, center - fwd * 7f, fwd, perp, rx * 0.91f, ry * 0.91f,
                 -MathF.PI * 0.52f, MathF.PI * 0.52f, 28,
                 dispCol, dispCol.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, 0.40f), NMaximalistBeastTheatreProps.GildedIvory,
                 1.15f, 0.62f * wFade, scallopAmp: 0.018f, scallopFreq: 16f, scallopPhase: -scallopPhase);
 
-            // Graduated luminous harmonic tick notches along the leading wavefront crest
+            // 9 graduated luminous harmonic tick notches -> 6 DrawMultiline icalls (down from 27!)
             const int notchCount = 9;
+            int majN = 0;
+            int minN = 0;
             for (int n = 0; n < notchCount; n++)
             {
                 float nAng = Mathf.Lerp(-MathF.PI * 0.46f, MathF.PI * 0.46f, n / (float)(notchCount - 1));
+                (float sinN, float cosN) = MathF.SinCos(nAng);
                 bool major = (n % 2) == 0;
                 float mod = 1.0f + 0.026f * MathF.Cos(nAng * 8f + scallopPhase);
-                Vector2 rimPt = center + fwd * (MathF.Cos(nAng) * rx * mod) + perp * (MathF.Sin(nAng) * ry * mod);
-                Vector2 inPt = center + fwd * (MathF.Cos(nAng) * rx * (major ? 0.87f : 0.92f)) + perp * (MathF.Sin(nAng) * ry * (major ? 0.87f : 0.92f));
-                NMaximalistBeastTheatreProps.DrawLuminousLine(
-                    this, inPt, rimPt, dispCol, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
-                    major ? 1.25f : 0.85f, (major ? 0.72f : 0.48f) * wFade);
+                Vector2 rimPt = center + fwd * (cosN * rx * mod) + perp * (sinN * ry * mod);
+                float inScale = major ? 0.87f : 0.92f;
+                Vector2 inPt = center + fwd * (cosN * rx * inScale) + perp * (sinN * ry * inScale);
+                if (major)
+                {
+                    _majorNotchPts[majN * 2] = inPt;
+                    _majorNotchPts[majN * 2 + 1] = rimPt;
+                    majN++;
+                }
+                else
+                {
+                    _minorNotchPts[minN * 2] = inPt;
+                    _minorNotchPts[minN * 2 + 1] = rimPt;
+                    minN++;
+                }
             }
+            NMaximalistBeastTheatreProps.DrawLuminousMultiline(
+                this, _majorNotchPts, dispCol, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
+                1.25f, 0.72f * wFade);
+            NMaximalistBeastTheatreProps.DrawLuminousMultiline(
+                this, _minorNotchPts, dispCol, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
+                0.85f, 0.48f * wFade);
 
-            // Softly haloed acoustic chime glints riding the top & bottom ellipse crests
             if (w < 2)
             {
                 Vector2 topCrest = center + perp * ry;
                 Vector2 botCrest = center - perp * ry;
                 float crestR = (6.8f - w * 1.4f) * wFade;
-                DrawCircle(topCrest, crestR * 2.5f, NMaximalistBeastTheatreProps.WithAlpha(dispCol, 0.16f * wFade));
-                DrawCircle(botCrest, crestR * 2.5f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * wFade));
-                NStarryBeastVfx.DrawFourPointStar(
-                    this, topCrest, crestR, p * 5f + w,
+                _triBatch.AddDisc(canvasRid, topCrest, crestR * 2.5f, NMaximalistBeastTheatreProps.WithAlpha(dispCol, 0.16f * wFade), 14);
+                _triBatch.AddDisc(canvasRid, botCrest, crestR * 2.5f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * wFade), 14);
+                _triBatch.AddFourPointStar(
+                    canvasRid, topCrest, crestR, p * 5f + w,
                     NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.90f * wFade));
-                NStarryBeastVfx.DrawFourPointStar(
-                    this, botCrest, crestR, -p * 5f + w,
+                _triBatch.AddFourPointStar(
+                    canvasRid, botCrest, crestR, -p * 5f + w,
                     NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.86f * wFade));
             }
         }
+        _triBatch.Flush(canvasRid);
 
         // 4. Radiant Hollow 8-Fold Stained-Glass Cathedral Chime Ring + 14 Jewel Flecks at Impact (p = 0.44..1.00)
         if (p >= 0.44f)
@@ -1417,66 +1655,73 @@ public partial class NMaximalistGildedSlashVfx : Node2D
                 float rOuter = Mathf.Lerp(26f, _beat == 0 ? 152f : 172f, iEase);
                 float rInner = MathF.Min(rOuter - 5.2f, rOuter * 0.88f);
 
-                // Subtle translucent stained-glass rim band (hollow center -> Ironclad stays 100% cleanly visible!)
                 NMaximalistBeastTheatreProps.DrawKaleidoscopeRoseRing(
                     this, _to, rOuter, rInner, 0f, MathF.Tau, 40,
                     NMaximalistBeastTheatreProps.WithAlpha(prismPrimary, 0.16f * iFade),
                     scallopAmp: 5.0f, spinPhase: ip * 1.15f);
 
-                // Multi-pass luminous scalloped Gothic rose chime ring
                 const int ringSegs = 48;
                 Vector2[] chimePts = _chimeRingBuf;
                 for (int i = 0; i <= ringSegs; i++)
                 {
                     float ang = i * (MathF.Tau / ringSegs);
                     float r = rOuter + MathF.Cos(8f * (ang + ip * 1.15f)) * 4.8f;
-                    chimePts[i] = _to + new Vector2(MathF.Cos(ang) * r, MathF.Sin(ang) * r);
+                    (float sinA, float cosA) = MathF.SinCos(ang);
+                    chimePts[i] = _to + new Vector2(cosA * r, sinA * r);
                 }
 
                 NMaximalistBeastTheatreProps.DrawLuminousPolyline(
                     this, chimePts, prismPrimary, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
                     1.95f, 0.90f * iFade);
 
-                // Softly glowing inner inscribed 8-sided Gothic octagon
                 Vector2[] octPts = _octPtsBuf;
                 float octR = rOuter * 0.78f;
                 for (int i = 0; i <= 8; i++)
                 {
                     float ang = (i % 8) * (MathF.Tau / 8f) - ip * 0.9f;
-                    octPts[i] = _to + new Vector2(MathF.Cos(ang) * octR, MathF.Sin(ang) * octR);
+                    (float sinA, float cosA) = MathF.SinCos(ang);
+                    octPts[i] = _to + new Vector2(cosA * octR, sinA * octR);
                 }
 
                 NMaximalistBeastTheatreProps.DrawLuminousPolyline(
                     this, octPts, prismSecondary, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
                     1.25f, 0.68f * iFade);
 
-                // 14 glittering faceted jewel flecks & softly haloed 4-point golden sparks radiating from perimeter
+                // 14 glittering faceted jewel flecks & 4-point golden sparks -> 1 CanvasTriBatch + 1 DrawMultilineColors!
                 const int fleckCount = 14;
+                _triBatch.Clear();
+                int rimSegCount = 0;
+                Color rimCol = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.80f * iFade);
                 for (int i = 0; i < fleckCount; i++)
                 {
                     float fi = i;
                     float ang = fi * (MathF.Tau / fleckCount) + (_beat == 0 ? 0.18f : -0.22f);
                     float speed = 96f + (i % 3) * 34f;
-                    Vector2 fDir = new(MathF.Cos(ang), MathF.Sin(ang));
+                    (float sinA, float cosA) = MathF.SinCos(ang);
+                    Vector2 fDir = new(cosA, sinA);
                     Vector2 fPos = _to + fDir * (24f + speed * iEase) + new Vector2(0f, ip * ip * 28f);
 
                     if (i % 3 == 0)
                     {
                         float sr = (6.4f + (i % 2) * 2.2f) * iFade;
-                        DrawCircle(fPos, sr * 2.3f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * iFade));
-                        NStarryBeastVfx.DrawFourPointStar(
-                            this, fPos, sr, ip * 4.5f + fi,
+                        _triBatch.AddDisc(canvasRid, fPos, sr * 2.3f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * iFade), 14);
+                        _triBatch.AddFourPointStar(
+                            canvasRid, fPos, sr, ip * 4.5f + fi,
                             NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.92f * iFade));
                     }
                     else
                     {
                         Color jc = NMaximalistBeastTheatreProps.PickJewelColor(i + _beat);
-                        NMaximalistBeastTheatreProps.DrawFacetedJewelShard(
-                            this, fPos, fDir, (11.5f + (i % 3) * 3.2f) * iFade, (3.2f + (i % 2) * 1.1f) * iFade,
+                        NMaximalistBeastTheatreProps.AddFacetedJewelShardBatched(
+                            _triBatch, canvasRid, _shardRimPts, _shardRimCols, ref rimSegCount,
+                            fPos, fDir, (11.5f + (i % 3) * 3.2f) * iFade, (3.2f + (i % 2) * 1.1f) * iFade,
                             NMaximalistBeastTheatreProps.WithAlpha(jc, 0.84f * iFade),
-                            NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.80f * iFade));
+                            rimCol);
                     }
                 }
+                _triBatch.Flush(canvasRid);
+                if (rimSegCount > 0)
+                    DrawMultilineColors(_shardRimPts.AsSpan(0, rimSegCount * 2), _shardRimCols.AsSpan(0, rimSegCount), 1.25f, true);
             }
         }
     }
@@ -1503,12 +1748,17 @@ public partial class NMaximalistHoardBloomVfx : Node2D
     private const float DurationSec = 0.96f;
 
     private float _elapsed;
+    private float _redrawAccum;
     private float _currentP;
     private float? _deterministicProgress;
+    private readonly Vector2[] _cardinalTickPts = new Vector2[16];
+    private readonly Vector2[] _minorTickPts = new Vector2[32];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
 
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
@@ -1532,9 +1782,13 @@ public partial class NMaximalistHoardBloomVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1543,6 +1797,14 @@ public partial class NMaximalistHoardBloomVfx : Node2D
         }
 
         _currentP = Mathf.Clamp(progress, 0f, 1f);
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
+        }
+
         QueueRedraw();
     }
 
@@ -1553,6 +1815,7 @@ public partial class NMaximalistHoardBloomVfx : Node2D
         if (a <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.3f);
         float baseR = Mathf.Lerp(102f, 342f, ease);
         float spin = p * 1.06f;
@@ -1565,12 +1828,14 @@ public partial class NMaximalistHoardBloomVfx : Node2D
             NMaximalistBeastTheatreProps.GildedIvory,
             0.34f * a);
 
-        // 1. 8 dual-layer cathedral sunlit god-rays radiating softly behind the whale (strictly convex quads!)
+        // 1. 8 dual-layer cathedral sunlit god-rays -> 1 CanvasTriBatch icall (ZERO allocs!)
+        _triBatch.Clear();
         for (int r = 0; r < 8; r++)
         {
             float ang = r * (MathF.Tau / 8f) + spin * 0.42f;
-            Vector2 axis = new(MathF.Cos(ang), MathF.Sin(ang));
-            Vector2 perp = new(-axis.Y, axis.X);
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 axis = new(cosA, sinA);
+            Vector2 perp = new(-sinA, cosA);
             float rayLen = baseR * (r % 2 == 0 ? 1.28f : 1.06f);
             float halfW = (r % 2 == 0 ? 16.0f : 10.5f) * a + 2.0f;
             float innerHalfW = MathF.Max(3.0f, halfW * 0.36f);
@@ -1579,16 +1844,20 @@ public partial class NMaximalistHoardBloomVfx : Node2D
             Color outerRayCol = (r % 2 == 0)
                 ? NMaximalistBeastTheatreProps.MoltenAmber
                 : NMaximalistBeastTheatreProps.PickJewelColor(r);
-            DrawColoredPolygon(
-                [nearCenter + perp * (innerHalfW * 1.6f), farTip + perp * (halfW * 0.24f), farTip - perp * (halfW * 0.24f), nearCenter - perp * (innerHalfW * 1.6f)],
+            _triBatch.AddQuad(
+                canvasRid,
+                nearCenter + perp * (innerHalfW * 1.6f), farTip + perp * (halfW * 0.24f), farTip - perp * (halfW * 0.24f), nearCenter - perp * (innerHalfW * 1.6f),
                 NMaximalistBeastTheatreProps.WithAlpha(outerRayCol, (r % 2 == 0 ? 0.085f : 0.065f) * a));
-            DrawColoredPolygon(
-                [nearCenter + perp * innerHalfW, farTip + perp * (halfW * 0.12f), farTip - perp * (halfW * 0.12f), nearCenter - perp * innerHalfW],
+            _triBatch.AddQuad(
+                canvasRid,
+                nearCenter + perp * innerHalfW, farTip + perp * (halfW * 0.12f), farTip - perp * (halfW * 0.12f), nearCenter - perp * innerHalfW,
                 NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, (r % 2 == 0 ? 0.115f : 0.080f) * a));
         }
+        _triBatch.Flush(canvasRid);
 
-        // 2. 8-fold & 16-fold cathedral stained-glass rose-window petal projections framed in painterly antique gold
+        // 2. 8-fold & 16-fold cathedral stained-glass rose-window petal projections (batched, ZERO allocs!)
         DrawCymaticPetalMandala(
+            canvasRid,
             baseR * 0.96f, baseR * 0.76f,
             petalFreq: 8.0f, petalAmp: 0.078f,
             phase: spin * 1.10f,
@@ -1596,13 +1865,14 @@ public partial class NMaximalistHoardBloomVfx : Node2D
             outlineWidth: 1.75f);
 
         DrawCymaticPetalMandala(
+            canvasRid,
             baseR * 0.72f, baseR * 0.54f,
             petalFreq: 16.0f, petalAmp: 0.056f,
             phase: -spin * 1.35f,
             alpha: a, washAlpha: 0.16f,
             outlineWidth: 1.25f);
 
-        // 3. 3 counter-rotating softly-glowing antique burnished-gold (#E6BE68) astrolabe rings + 24 ticks
+        // 3. 3 counter-rotating softly-glowing antique burnished-gold astrolabe rings + 24 ticks (batched!)
         float compassR = baseR * 1.04f;
         float midRingR = baseR * 0.87f;
         float innerRingR = baseR * 0.64f;
@@ -1615,18 +1885,29 @@ public partial class NMaximalistHoardBloomVfx : Node2D
             1.15f, 0.68f * a);
 
         const int tickCount = 24;
+        int cardIdx = 0;
+        int minIdx = 0;
         for (int i = 0; i < tickCount; i++)
         {
             float ang = spin + i * (MathF.Tau / tickCount);
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
-            bool cardinal = (i % 3) == 0;
-            float r0 = cardinal ? compassR - 14f : compassR - 7f;
-            float r1 = cardinal ? compassR + 10f : compassR + 3f;
-            NMaximalistBeastTheatreProps.DrawAntiqueGoldLine(
-                this, dir * r0, dir * r1, cardinal ? 1.55f : 1.0f, (cardinal ? 0.94f : 0.62f) * a);
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dir = new(cosA, sinA);
+            if ((i % 3) == 0)
+            {
+                _cardinalTickPts[cardIdx * 2] = dir * (compassR - 14f);
+                _cardinalTickPts[cardIdx * 2 + 1] = dir * (compassR + 10f);
+                cardIdx++;
+            }
+            else
+            {
+                _minorTickPts[minIdx * 2] = dir * (compassR - 7f);
+                _minorTickPts[minIdx * 2 + 1] = dir * (compassR + 3f);
+                minIdx++;
+            }
         }
+        NMaximalistBeastTheatreProps.DrawAntiqueGoldMultiline(this, _cardinalTickPts, 1.55f, 0.94f * a);
+        NMaximalistBeastTheatreProps.DrawAntiqueGoldMultiline(this, _minorTickPts, 1.0f, 0.62f * a);
 
-        // Softly illuminated rotating 8-point sacred chord octagram inside the mid astrolabe ring
         for (int sq = 0; sq < 2; sq++)
         {
             float baseAng = -spin * 0.90f + sq * (MathF.PI * 0.25f);
@@ -1634,28 +1915,32 @@ public partial class NMaximalistHoardBloomVfx : Node2D
             for (int k = 0; k <= 4; k++)
             {
                 float ang = baseAng + (k % 4) * (MathF.PI * 0.5f);
-                sqPts[k] = new Vector2(MathF.Cos(ang) * midRingR, MathF.Sin(ang) * midRingR);
+                (float sinA, float cosA) = MathF.SinCos(ang);
+                sqPts[k] = new Vector2(cosA * midRingR, sinA * midRingR);
             }
 
             NMaximalistBeastTheatreProps.DrawAntiqueGoldPolyline(this, sqPts, 1.15f, (sq == 0 ? 0.66f : 0.50f) * a);
         }
 
-        // 4. 20 ascending softly haloed manuscript gold-leaf & stained-glass star sparks
+        // 4. 20 ascending softly haloed manuscript gold-leaf & stained-glass star sparks -> 1 CanvasTriBatch icall!
         const int sparkCount = 20;
+        _triBatch.Clear();
         for (int i = 0; i < sparkCount; i++)
         {
             float fi = i;
             float ang = fi * (MathF.Tau / sparkCount) + spin * 0.55f;
             float dist = baseR * (0.68f + (i % 3) * 0.20f);
+            (float sinA, float cosA) = MathF.SinCos(ang);
             Vector2 sp = new(
-                MathF.Cos(ang) * dist + MathF.Sin(p * 6f + fi) * 7f,
-                MathF.Sin(ang) * dist - p * (36f + (i % 4) * 14f));
+                cosA * dist + MathF.Sin(p * 6f + fi) * 7f,
+                sinA * dist - p * (36f + (i % 4) * 14f));
             float sr = (4.8f + (i % 3) * 2.0f) * a;
             Color sc = (i % 3 == 0) ? NMaximalistBeastTheatreProps.GildedIvory : NMaximalistBeastTheatreProps.AntiqueGold;
             Color haloCol = (i % 4 == 0) ? NMaximalistBeastTheatreProps.PickJewelColor(i) : NMaximalistBeastTheatreProps.MoltenAmber;
-            DrawCircle(sp, sr * 2.4f, NMaximalistBeastTheatreProps.WithAlpha(haloCol, 0.16f * a));
-            NStarryBeastVfx.DrawFourPointStar(this, sp, sr * 1.40f, p * 4.2f + fi, NMaximalistBeastTheatreProps.WithAlpha(sc, 0.84f * a));
+            _triBatch.AddDisc(canvasRid, sp, sr * 2.4f, NMaximalistBeastTheatreProps.WithAlpha(haloCol, 0.16f * a), 14);
+            _triBatch.AddFourPointStar(canvasRid, sp, sr * 1.40f, p * 4.2f + fi, NMaximalistBeastTheatreProps.WithAlpha(sc, 0.84f * a));
         }
+        _triBatch.Flush(canvasRid);
     }
 
     private readonly Vector2[] _bloomSqBuf = new Vector2[5];
@@ -1663,6 +1948,7 @@ public partial class NMaximalistHoardBloomVfx : Node2D
     private readonly Vector2[] _mandalaInnerBuf = new Vector2[57];
 
     private void DrawCymaticPetalMandala(
+        Rid canvasRid,
         float rOuterBase,
         float rInnerBase,
         float petalFreq,
@@ -1679,26 +1965,30 @@ public partial class NMaximalistHoardBloomVfx : Node2D
         for (int i = 0; i <= segs; i++)
         {
             float ang = i * (MathF.Tau / segs);
-            float cymatic = 1.0f + petalAmp * MathF.Cos(petalFreq * ang + phase);
-            float rOut = MathF.Max(10.0f, rOuterBase * cymatic);
-            float rIn = Mathf.Clamp(rInnerBase * (1.0f + petalAmp * 0.45f * MathF.Cos(petalFreq * ang + phase)), 2.0f, rOut - 5.2f);
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            float cosMod = MathF.Cos(petalFreq * ang + phase);
+            float rOut = MathF.Max(10.0f, rOuterBase * (1.0f + petalAmp * cosMod));
+            float rIn = Mathf.Clamp(rInnerBase * (1.0f + petalAmp * 0.45f * cosMod), 2.0f, rOut - 5.2f);
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dir = new(cosA, sinA);
             outerPts[i] = dir * rOut;
             innerPts[i] = dir * rIn;
         }
 
-        // Translucent jewel-stained cathedral rose-window petals (strictly convex quads!)
+        // 56 translucent jewel-stained cathedral rose-window petals -> 1 CanvasTriBatch icall (ZERO allocs!)
+        _triBatch.Clear();
+        float fillAlpha = washAlpha * alpha;
         for (int i = 0; i < segs; i++)
         {
             Color petalCol = (i % 7 == 0)
                 ? NMaximalistBeastTheatreProps.MoltenAmber
                 : NMaximalistBeastTheatreProps.PickJewelColor(i / 3);
-            DrawColoredPolygon(
-                [outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]],
-                NMaximalistBeastTheatreProps.WithAlpha(petalCol, washAlpha * alpha));
+            _triBatch.AddQuad(
+                canvasRid,
+                outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i],
+                NMaximalistBeastTheatreProps.WithAlpha(petalCol, fillAlpha));
         }
+        _triBatch.Flush(canvasRid);
 
-        // Soft painterly antique burnished-gold lead-came glow (ZERO harsh neon wireframe!)
         NMaximalistBeastTheatreProps.DrawAntiqueGoldPolyline(this, outerPts, outlineWidth, 0.92f * alpha);
         NMaximalistBeastTheatreProps.DrawAntiqueGoldPolyline(this, innerPts, outlineWidth * 0.68f, 0.62f * alpha);
     }
@@ -1724,20 +2014,39 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
 
     private Vector2 _from;
     private Vector2 _to;
+    private Vector2 _cachedMouthLocal;
     private float _elapsed;
+    private float _redrawAccum;
     private float _currentP;
     private bool _impactShakeFired;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
 
-    internal void BindSourceBoss(NCreature? bossNode) => _sourceBoss = bossNode;
+    private void RefreshCachedMouthLocal()
+    {
+        _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+    }
+
+    internal void BindSourceBoss(NCreature? bossNode)
+    {
+        _sourceBoss = bossNode;
+        if (IsInsideTree())
+            RefreshCachedMouthLocal();
+    }
+
+    public override void _Ready()
+    {
+        RefreshCachedMouthLocal();
+    }
 
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
+            RefreshCachedMouthLocal();
             QueueRedraw();
         }
     }
@@ -1758,6 +2067,7 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             ProcessMode = ProcessModeEnum.Always,
             _from = fromLocal,
             _to = toLocal,
+            _cachedMouthLocal = fromLocal,
         };
         vfx.QueueRedraw();
         return vfx;
@@ -1766,9 +2076,13 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1776,21 +2090,36 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             return;
         }
 
+        bool justErupted = false;
         if (!_impactShakeFired && progress >= ChargeEndProgress)
         {
             _impactShakeFired = true;
+            justErupted = true;
             NGame.Instance?.ScreenShake(ShakeStrength.Strong, ShakeDuration.Normal);
         }
 
         _currentP = Mathf.Clamp(progress, 0f, 1f);
+        if (!justErupted && ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
+        }
+        else
+        {
+            _redrawAccum = 0f;
+        }
+
+        RefreshCachedMouthLocal();
         QueueRedraw();
     }
 
     public override void _Draw()
     {
         float p = _currentP;
-        // Live-track the whale's roaring throat vortex across both Phase A inhale and Phase B recoil!
-        Vector2 mouthNow = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        Rid canvasRid = GetCanvasItem();
+        Vector2 mouthNow = _cachedMouthLocal;
         Vector2 delta = _to - mouthNow;
         float dist = MathF.Max(delta.Length(), 48f);
         Vector2 fwd = delta / dist;
@@ -1798,16 +2127,16 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
 
         if (p < ChargeEndProgress)
         {
-            DrawPhaseAVacuumInhale(p / ChargeEndProgress, mouthNow, fwd, perp);
+            DrawPhaseAVacuumInhale(canvasRid, p / ChargeEndProgress, mouthNow, fwd, perp);
         }
         else
         {
             float bp = Mathf.Clamp((p - ChargeEndProgress) / (1.0f - ChargeEndProgress), 0f, 1f);
-            DrawPhaseBOrganCannon(bp, mouthNow, dist, fwd, perp);
+            DrawPhaseBOrganCannon(canvasRid, bp, mouthNow, dist, fwd, perp);
         }
     }
 
-    private void DrawPhaseAVacuumInhale(float cp, Vector2 mouthNow, Vector2 fwd, Vector2 perp)
+    private void DrawPhaseAVacuumInhale(Rid canvasRid, float cp, Vector2 mouthNow, Vector2 fwd, Vector2 perp)
     {
         float fadeIn = Mathf.SmoothStep(0.0f, 0.14f, cp);
         if (fadeIn <= 0.005f)
@@ -1825,8 +2154,23 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             NMaximalistBeastTheatreProps.GildedIvory,
             (0.42f + 0.42f * cp) * fadeIn);
 
-        // 1. 16 tapered feathered light-filaments spiraling logarithmically INTO the open throat vortex
+        // 1. 16 tapered feathered light-filaments x 12 segs x 3 optical passes (576 AA DrawLines -> 1 SINGLE CanvasItemAddTriangleArray icall!)
         const int streamCount = 16;
+        const int segs = 12;
+        const int ringCount = segs + 1;
+        float bloomScale = 0.85f + 0.30f * cp;
+        float midScale = 0.85f + 0.25f * cp;
+
+        // Precompute stream-invariant width taper arrays once per frame
+        for (int k = 0; k < ringCount; k++)
+        {
+            float u = k / (float)segs;
+            _vortexOuterW[k] = Mathf.Lerp(6.4f, 3.8f, u) * bloomScale;
+            _vortexMidW[k] = Mathf.Lerp(2.4f, 2.8f, u) * midScale;
+            _vortexCoreW[k] = Mathf.Lerp(0.85f, 1.85f, u);
+        }
+
+        _triBatch.Clear();
         for (int i = 0; i < streamCount; i++)
         {
             float fi = i;
@@ -1836,39 +2180,34 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             float spiralDir = (i % 2 == 0) ? 1f : -1f;
             Color jewelTint = NMaximalistBeastTheatreProps.PickJewelColor(i);
 
-            const int segs = 12;
             Vector2[] pts = _vortexStreamBuf;
-            for (int k = 0; k <= segs; k++)
+            for (int k = 0; k < ringCount; k++)
             {
                 float u = k / (float)segs;
-                // Logarithmic radial pull: gentle outer sweep tightening sharply into the vortex throat!
                 float r = Mathf.Lerp(rOuter, rInner, MathF.Pow(u, 0.88f));
                 float spiralAng = baseAng + MathF.Pow(u, 1.15f) * 0.82f * spiralDir;
-                Vector2 dir = new(MathF.Cos(spiralAng), MathF.Sin(spiralAng));
-                pts[k] = mouthNow + dir * r + fwd * (22f * (1f - u) * rem);
-            }
+                (float sinS, float cosS) = MathF.SinCos(spiralAng);
+                pts[k] = mouthNow + new Vector2(cosS * r, sinS * r) + fwd * (22f * (1f - u) * rem);
 
-            // Tapered multi-pass optical strokes: wide faint jewel outer tail -> blazing white-gold inner core!
-            for (int k = 0; k < segs; k++)
-            {
-                float uMid = (k + 0.5f) / segs;
-                float tailFade = Mathf.SmoothStep(0.0f, 0.35f, uMid);
-                float headHot = MathF.Pow(uMid, 1.35f);
-                float bloomW = Mathf.Lerp(6.4f, 3.8f, uMid) * (0.85f + 0.30f * cp);
-                float midW = Mathf.Lerp(2.4f, 2.8f, uMid) * (0.85f + 0.25f * cp);
-                float coreW = Mathf.Lerp(0.85f, 1.85f, uMid);
-
-                Color outerCol = jewelTint.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, uMid * 0.45f);
-                Color midCol = jewelTint.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, 0.35f + 0.55f * uMid);
+                float tailFade = Mathf.SmoothStep(0.0f, 0.35f, u);
+                float headHot = MathF.Pow(u, 1.35f);
+                Color outerCol = jewelTint.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, u * 0.45f);
+                Color midCol = jewelTint.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, 0.35f + 0.55f * u);
                 Color coreCol = NMaximalistBeastTheatreProps.MoltenAmber.Lerp(NMaximalistBeastTheatreProps.GildedIvory, 0.35f + 0.65f * headHot);
 
-                DrawLine(pts[k], pts[k + 1], NMaximalistBeastTheatreProps.WithAlpha(outerCol, (0.11f + 0.14f * uMid) * tailFade * fadeIn), bloomW, true);
-                DrawLine(pts[k], pts[k + 1], NMaximalistBeastTheatreProps.WithAlpha(midCol, (0.24f + 0.26f * uMid) * tailFade * fadeIn), midW, true);
-                DrawLine(pts[k], pts[k + 1], NMaximalistBeastTheatreProps.WithAlpha(coreCol, (0.34f + 0.60f * headHot) * tailFade * fadeIn), coreW, true);
+                _vortexOuterCol[k] = NMaximalistBeastTheatreProps.WithAlpha(outerCol, (0.11f + 0.14f * u) * tailFade * fadeIn);
+                _vortexMidCol[k] = NMaximalistBeastTheatreProps.WithAlpha(midCol, (0.24f + 0.26f * u) * tailFade * fadeIn);
+                _vortexCoreCol[k] = NMaximalistBeastTheatreProps.WithAlpha(coreCol, (0.34f + 0.60f * headHot) * tailFade * fadeIn);
             }
-        }
 
-        // 2. 2 contracting multi-pass glowing astrolabe focus rings with 20 fine radial compass ticks
+            NRealismTheatreStage.CanvasTriBatch.ComputePolylineNormals(pts, _vortexNormBuf, ringCount);
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, pts, _vortexNormBuf, _vortexOuterW, _vortexOuterCol, ringCount);
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, pts, _vortexNormBuf, _vortexMidW, _vortexMidCol, ringCount);
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, pts, _vortexNormBuf, _vortexCoreW, _vortexCoreCol, ringCount);
+        }
+        _triBatch.Flush(canvasRid);
+
+        // 2. 2 contracting multi-pass glowing astrolabe focus rings with 20 fine radial compass ticks (60 DrawLines -> 6 DrawMultiline!)
         float rFocusA = Mathf.Lerp(218f, 26f, MathF.Pow(cp, 1.42f));
         float rFocusB = Mathf.Lerp(150f, 16f, MathF.Pow(cp, 1.28f));
 
@@ -1887,24 +2226,45 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             1.15f + 0.45f * cp, (0.50f + 0.42f * cp) * fadeIn);
 
         const int tickCount = 20;
+        int majT = 0;
+        int minT = 0;
+        float majInner = MathF.Max(8f, rFocusA - 15f);
+        float minInner = MathF.Max(8f, rFocusA - 8.5f);
         for (int t = 0; t < tickCount; t++)
         {
             float ang = t * (MathF.Tau / tickCount) - cp * 2.2f;
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
-            bool major = (t % 5) == 0;
-            float tickLen = major ? 15f : 8.5f;
-            NMaximalistBeastTheatreProps.DrawLuminousLine(
-                this,
-                mouthNow + dir * rFocusA,
-                mouthNow + dir * MathF.Max(8f, rFocusA - tickLen),
-                NMaximalistBeastTheatreProps.SapphireGlass,
-                NMaximalistBeastTheatreProps.MoltenAmber,
-                NMaximalistBeastTheatreProps.GildedIvory,
-                major ? 1.25f : 0.85f, (major ? 0.78f : 0.52f) * fadeIn);
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dir = new(cosA, sinA);
+            if ((t % 5) == 0)
+            {
+                _phaseAMajorTickPts[majT * 2] = mouthNow + dir * rFocusA;
+                _phaseAMajorTickPts[majT * 2 + 1] = mouthNow + dir * majInner;
+                majT++;
+            }
+            else
+            {
+                _phaseAMinorTickPts[minT * 2] = mouthNow + dir * rFocusA;
+                _phaseAMinorTickPts[minT * 2 + 1] = mouthNow + dir * minInner;
+                minT++;
+            }
         }
+        NMaximalistBeastTheatreProps.DrawLuminousMultiline(
+            this, _phaseAMajorTickPts,
+            NMaximalistBeastTheatreProps.SapphireGlass,
+            NMaximalistBeastTheatreProps.MoltenAmber,
+            NMaximalistBeastTheatreProps.GildedIvory,
+            1.25f, 0.78f * fadeIn);
+        NMaximalistBeastTheatreProps.DrawLuminousMultiline(
+            this, _phaseAMinorTickPts,
+            NMaximalistBeastTheatreProps.SapphireGlass,
+            NMaximalistBeastTheatreProps.MoltenAmber,
+            NMaximalistBeastTheatreProps.GildedIvory,
+            0.85f, 0.52f * fadeIn);
 
-        // 3. 32 glittering gold-leaf & stained-glass diamond sparks accelerating smoothly into the throat core
+        // 3. 32 glittering gold-leaf & stained-glass diamond sparks -> 2 DrawMultilineColors + 1 CanvasTriBatch (160 icalls -> 3!)
         const int moteCount = 32;
+        int activeMotes = 0;
+        _triBatch.Clear();
         for (int i = 0; i < moteCount; i++)
         {
             float fi = i;
@@ -1912,24 +2272,37 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             float mAccel = phase * phase;
             float ang = fi * 2.39996f + phase * 1.48f;
             float rad = Mathf.Lerp(296f + (i % 4) * 28f, 9f, mAccel);
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dir = new(cosA, sinA);
             Vector2 pos = mouthNow + dir * rad;
-            Vector2 inward = -dir;
             float mAlpha = Mathf.SmoothStep(0.0f, 0.16f, phase) * (1.0f - Mathf.SmoothStep(0.88f, 1.0f, phase)) * fadeIn;
             if (mAlpha <= 0.01f)
                 continue;
 
             Color mc = (i % 3 == 0) ? NMaximalistBeastTheatreProps.MoltenAmber : NMaximalistBeastTheatreProps.PickJewelColor(i);
             float streakLen = Mathf.Lerp(8f, 26f, mAccel);
-            DrawLine(pos, pos - inward * streakLen, NMaximalistBeastTheatreProps.WithAlpha(mc, 0.22f * mAlpha), 4.2f, true);
-            DrawLine(pos, pos - inward * (streakLen * 0.85f), NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.72f * mAlpha), 1.25f, true);
-            DrawCircle(pos, 5.2f + 2.2f * mAccel, NMaximalistBeastTheatreProps.WithAlpha(mc, 0.22f * mAlpha));
-            NStarryBeastVfx.DrawFourPointStar(
-                this, pos, (3.4f + 2.4f * mAccel), cp * 5.0f + fi,
+            _phaseAMoteOuterPts[activeMotes * 2] = pos;
+            _phaseAMoteOuterPts[activeMotes * 2 + 1] = pos + dir * streakLen;
+            _phaseAMoteOuterCols[activeMotes] = NMaximalistBeastTheatreProps.WithAlpha(mc, 0.22f * mAlpha);
+
+            _phaseAMoteInnerPts[activeMotes * 2] = pos;
+            _phaseAMoteInnerPts[activeMotes * 2 + 1] = pos + dir * (streakLen * 0.85f);
+            _phaseAMoteInnerCols[activeMotes] = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.72f * mAlpha);
+            activeMotes++;
+
+            _triBatch.AddDisc(canvasRid, pos, 5.2f + 2.2f * mAccel, NMaximalistBeastTheatreProps.WithAlpha(mc, 0.22f * mAlpha), 12);
+            _triBatch.AddFourPointStar(
+                canvasRid, pos, 3.4f + 2.4f * mAccel, cp * 5.0f + fi,
                 NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.90f * mAlpha));
         }
+        if (activeMotes > 0)
+        {
+            DrawMultilineColors(_phaseAMoteOuterPts.AsSpan(0, activeMotes * 2), _phaseAMoteOuterCols.AsSpan(0, activeMotes), 4.2f, true);
+            DrawMultilineColors(_phaseAMoteInnerPts.AsSpan(0, activeMotes * 2), _phaseAMoteInnerCols.AsSpan(0, activeMotes), 1.25f, true);
+        }
+        _triBatch.Flush(canvasRid);
 
-        // 4. Refined incandescent vocal singularity core (layered optical flare — ZERO flat opaque star!)
+        // 4. Refined incandescent vocal singularity core + slender lens-flare cross (batched!)
         float coreR = Mathf.Lerp(12f, 44f, accel);
         NMaximalistBeastTheatreProps.DrawSoftRadialGlow(
             this, mouthNow, coreR * 1.65f,
@@ -1938,20 +2311,25 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             NMaximalistBeastTheatreProps.GildedIvory,
             0.94f * fadeIn);
 
-        // Slender luminous optical lens-flare cross radiating softly inside the swirling jaws
         float flareLen = coreR * 1.95f;
+        float flareAlpha = 0.84f * fadeIn;
+        _triBatch.Clear();
         for (int r = 0; r < 4; r++)
         {
             float rAng = cp * 2.6f + r * (MathF.PI * 0.25f);
-            float len = (r % 2 == 0) ? flareLen : flareLen * 0.62f;
-            Vector2 axis = new(MathF.Cos(rAng), MathF.Sin(rAng));
-            NMaximalistBeastTheatreProps.DrawLuminousLine(
-                this, mouthNow - axis * len, mouthNow + axis * len,
-                (r % 2 == 0) ? NMaximalistBeastTheatreProps.SapphireGlass : NMaximalistBeastTheatreProps.EmeraldGlass,
-                NMaximalistBeastTheatreProps.MoltenAmber,
-                NMaximalistBeastTheatreProps.GildedIvory,
-                (r % 2 == 0) ? 1.55f : 1.05f, 0.84f * fadeIn);
+            bool even = (r % 2) == 0;
+            float len = even ? flareLen : flareLen * 0.62f;
+            (float sinR, float cosR) = MathF.SinCos(rAng);
+            Vector2 axis = new(cosR, sinR);
+            Vector2 p0 = mouthNow - axis * len;
+            Vector2 p1 = mouthNow + axis * len;
+            Color gCol = even ? NMaximalistBeastTheatreProps.SapphireGlass : NMaximalistBeastTheatreProps.EmeraldGlass;
+            float cw = even ? 1.55f : 1.05f;
+            _triBatch.AddFeatheredSegment(canvasRid, p0, p1, cw * 4.5f, NMaximalistBeastTheatreProps.WithAlpha(gCol, flareAlpha * 0.14f));
+            _triBatch.AddFeatheredSegment(canvasRid, p0, p1, cw * 2.1f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, flareAlpha * 0.36f));
+            _triBatch.AddFeatheredSegment(canvasRid, p0, p1, cw, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, flareAlpha * 0.92f));
         }
+        _triBatch.Flush(canvasRid);
 
         // Perspective luminous throat-collar preview right before discharge (cp = 0.72..1.00)
         if (cp >= 0.72f)
@@ -1968,7 +2346,7 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
         }
     }
 
-    private void DrawPhaseBOrganCannon(float bp, Vector2 mouthNow, float dist, Vector2 fwd, Vector2 perp)
+    private void DrawPhaseBOrganCannon(Rid canvasRid, float bp, Vector2 mouthNow, float dist, Vector2 fwd, Vector2 perp)
     {
         float beamEnv = Mathf.SmoothStep(0.0f, 0.06f, bp) * (1.0f - Mathf.SmoothStep(0.62f, 1.0f, bp));
         if (beamEnv <= 0.004f)
@@ -1980,15 +2358,13 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
         float totalLen = solidLen + featherLen;
         float organPulse = 1.0f + 0.075f * MathF.Sin(bp * 46f);
 
-        // 1. Multi-Pass Cathedral Pipe-Organ Radiance with SMOOTHLY FEATHERED ENDS (ZERO abrupt vertical cutoff!)
-        // 1a. Deep wide jewel prism outer mist (amethyst/sapphire cathedral radiance)
+        // 1. Multi-Pass Cathedral Pipe-Organ Radiance (each beam is now 1 triangle-array icall, ZERO allocs!)
         NMaximalistBeastTheatreProps.DrawTaperedFeatheredBeam(
             this, mouthNow, fwd, perp, solidLen, featherLen,
             44f * beamEnv * organPulse, 88f * beamEnv * organPulse,
             NMaximalistBeastTheatreProps.AmethystGlass.Lerp(NMaximalistBeastTheatreProps.SapphireGlass, 0.45f),
             0.12f * beamEnv);
 
-        // 1b. Soft stained-glass emerald & ruby optical upper/lower refraction fringes
         NMaximalistBeastTheatreProps.DrawTaperedFeatheredBeam(
             this, mouthNow + perp * (17f * beamEnv), fwd, perp, solidLen, featherLen * 0.92f,
             16f * beamEnv, 36f * beamEnv,
@@ -1998,37 +2374,35 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             16f * beamEnv, 36f * beamEnv,
             NMaximalistBeastTheatreProps.RubyCrimson, 0.10f * beamEnv);
 
-        // 1c. Warm glowing antique-gold cathedral column
         NMaximalistBeastTheatreProps.DrawTaperedFeatheredBeam(
             this, mouthNow, fwd, perp, solidLen, featherLen * 0.94f,
             23f * beamEnv * organPulse, 42f * beamEnv * organPulse,
             NMaximalistBeastTheatreProps.MoltenAmber, 0.34f * beamEnv);
 
-        // 1d. Pulsating incandescent pale-ivory-gold resonance core
         NMaximalistBeastTheatreProps.DrawTaperedFeatheredBeam(
             this, mouthNow, fwd, perp, solidLen, featherLen * 0.82f,
             9.0f * beamEnv * organPulse, 14.0f * beamEnv * organPulse,
             NMaximalistBeastTheatreProps.GildedIvory, 0.90f * beamEnv);
 
-        // 1e. Luminous feathered axis filament dissolving smoothly across the tail
-        DrawFeatheredAxisLine(mouthNow, fwd, solidLen, featherLen * 0.85f, beamEnv);
+        // 1e. Luminous feathered axis filament dissolving smoothly across the tail (21 DrawLines -> 1 CanvasTriBatch!)
+        DrawFeatheredAxisLine(canvasRid, mouthNow, fwd, perp, solidLen, featherLen * 0.85f, beamEnv);
 
-        // 2. 3 Multi-Pass Glowing Standing-Wave Harmonic Sine Ribbons (gold, ruby-rose, emerald-teal!)
-        DrawLuminousHarmonicChord(mouthNow, fwd, perp, solidLen, featherLen, bp,
+        // 2. 3 Multi-Pass Glowing Standing-Wave Harmonic Sine Ribbons (90 tail DrawLines -> 3 batched feathered ribbons!)
+        DrawLuminousHarmonicChord(canvasRid, mouthNow, fwd, perp, solidLen, featherLen, bp,
             cycles: 3.6f, speed: 36f, phaseOff: 0.0f,
             ampMouth: 15f, ampFar: 54f,
             glowColor: NMaximalistBeastTheatreProps.SapphireGlass,
             midColor: NMaximalistBeastTheatreProps.MoltenAmber,
             coreColor: NMaximalistBeastTheatreProps.GildedIvory,
             alpha: 0.92f * beamEnv, coreWidth: 2.1f);
-        DrawLuminousHarmonicChord(mouthNow, fwd, perp, solidLen, featherLen, bp,
+        DrawLuminousHarmonicChord(canvasRid, mouthNow, fwd, perp, solidLen, featherLen, bp,
             cycles: 5.4f, speed: 44f, phaseOff: 2.09f,
             ampMouth: 12f, ampFar: 44f,
             glowColor: NMaximalistBeastTheatreProps.RubyCrimson,
             midColor: NMaximalistBeastTheatreProps.RubyCrimson.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, 0.35f),
             coreColor: NMaximalistBeastTheatreProps.GildedIvory.Lerp(NMaximalistBeastTheatreProps.RubyCrimson, 0.22f),
             alpha: 0.82f * beamEnv, coreWidth: 1.65f);
-        DrawLuminousHarmonicChord(mouthNow, fwd, perp, solidLen, featherLen, bp,
+        DrawLuminousHarmonicChord(canvasRid, mouthNow, fwd, perp, solidLen, featherLen, bp,
             cycles: 7.2f, speed: 52f, phaseOff: 4.18f,
             ampMouth: 10f, ampFar: 36f,
             glowColor: NMaximalistBeastTheatreProps.EmeraldGlass,
@@ -2036,15 +2410,15 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             coreColor: NMaximalistBeastTheatreProps.GildedIvory.Lerp(NMaximalistBeastTheatreProps.EmeraldGlass, 0.22f),
             alpha: 0.80f * beamEnv, coreWidth: 1.50f);
 
-        // 3. 7 Smoothly Anti-Aliased Multi-Pass Perspective Cymatic Sound Rings (ZERO jagged spiky wire zigzags!)
+        // 3. 7 Smoothly Anti-Aliased Multi-Pass Perspective Cymatic Sound Rings (crest glints batched into 1 CanvasTriBatch!)
         const int ringCount = 7;
+        _triBatch.Clear();
         for (int r = 0; r < ringCount; r++)
         {
             float u = (bp * 1.48f + r * (1.0f / ringCount)) % 1.04f;
             if (u > reach || u < 0.025f)
                 continue;
 
-            // Fade rings out gracefully as they enter the feathered tail past Ironclad!
             float rFade = Mathf.SmoothStep(0.025f, 0.12f, u) * (1.0f - Mathf.SmoothStep(0.78f, 1.02f, u)) * beamEnv;
             if (rFade <= 0.008f)
                 continue;
@@ -2054,33 +2428,30 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             float rx = ry * 0.25f;
             Color jewelTrim = NMaximalistBeastTheatreProps.PickJewelColor(r);
 
-            // Soft translucent jewel prism refraction halo band on the front arc
             NMaximalistBeastTheatreProps.DrawPerspectiveEllipticalBand(
                 this, center - fwd * 4f, fwd, perp,
                 rx * 1.04f, ry * 1.02f, 9.5f,
                 -MathF.PI * 0.56f, MathF.PI * 0.56f, 26,
                 NMaximalistBeastTheatreProps.WithAlpha(jewelTrim, 0.20f * rFade));
 
-            // Smooth 56-segment 3-pass luminous scalloped Gothic harmonic ring
             NMaximalistBeastTheatreProps.DrawLuminousPerspectiveEllipse(
                 this, center, fwd, perp, rx, ry, 0f, MathF.Tau, 56,
                 jewelTrim, NMaximalistBeastTheatreProps.MoltenAmber, NMaximalistBeastTheatreProps.GildedIvory,
                 1.95f, 0.90f * rFade, scallopAmp: 0.022f, scallopFreq: 8f, scallopPhase: bp * 7.5f + r);
 
-            // Soft inner jewel-tinted prism refraction ellipse
             NMaximalistBeastTheatreProps.DrawLuminousPerspectiveEllipse(
                 this, center, fwd, perp, rx * 0.84f, ry * 0.84f, 0f, MathF.Tau, 44,
                 jewelTrim, jewelTrim.Lerp(NMaximalistBeastTheatreProps.MoltenAmber, 0.50f), NMaximalistBeastTheatreProps.GildedIvory,
                 1.05f, 0.60f * rFade);
 
-            // Delicate glowing diamond crest glints at top & bottom (replaces spiky wireframe sticks!)
             Vector2 topCrest = center + perp * ry;
             Vector2 botCrest = center - perp * ry;
-            DrawCircle(topCrest, 7.5f * rFade, NMaximalistBeastTheatreProps.WithAlpha(jewelTrim, 0.20f * rFade));
-            DrawCircle(botCrest, 7.5f * rFade, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.20f * rFade));
-            NStarryBeastVfx.DrawFourPointStar(this, topCrest, 5.2f * rFade, bp * 5f + r, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.86f * rFade));
-            NStarryBeastVfx.DrawFourPointStar(this, botCrest, 5.2f * rFade, -bp * 5f + r, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.82f * rFade));
+            _triBatch.AddDisc(canvasRid, topCrest, 7.5f * rFade, NMaximalistBeastTheatreProps.WithAlpha(jewelTrim, 0.20f * rFade), 12);
+            _triBatch.AddDisc(canvasRid, botCrest, 7.5f * rFade, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.20f * rFade), 12);
+            _triBatch.AddFourPointStar(canvasRid, topCrest, 5.2f * rFade, bp * 5f + r, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.86f * rFade));
+            _triBatch.AddFourPointStar(canvasRid, botCrest, 5.2f * rFade, -bp * 5f + r, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.82f * rFade));
         }
+        _triBatch.Flush(canvasRid);
 
         // 4. Throat Muzzle Acoustic Collar blazing dead-center inside the whale's roaring vortex at mouthNow
         float collarEase = 1.0f - MathF.Pow(1.0f - Mathf.Clamp(bp / 0.42f, 0f, 1f), 2.3f);
@@ -2109,24 +2480,27 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
                 NMaximalistBeastTheatreProps.GildedIvory,
                 1.35f, 0.72f * collarFade);
 
-            // 12 softly feathered golden acoustic corona rays flaring around the open throat
+            // 12 softly feathered golden acoustic corona rays -> 3 multiline icalls (down from 36!)
+            float coronaAlpha = 0.66f * collarFade;
+            float rInC = 20f + 14f * collarEase;
+            float rOutC = 52f + 46f * collarEase;
             for (int c = 0; c < 12; c++)
             {
                 float cAng = c * (MathF.Tau / 12f) + bp * 1.8f;
-                Vector2 cDir = new(MathF.Cos(cAng), MathF.Sin(cAng));
-                NMaximalistBeastTheatreProps.DrawLuminousLine(
-                    this,
-                    mouthNow + cDir * (20f + 14f * collarEase),
-                    mouthNow + cDir * (52f + 46f * collarEase),
-                    NMaximalistBeastTheatreProps.PickJewelColor(c),
-                    NMaximalistBeastTheatreProps.MoltenAmber,
-                    NMaximalistBeastTheatreProps.GildedIvory,
-                    1.25f, 0.66f * collarFade);
+                (float sinC, float cosC) = MathF.SinCos(cAng);
+                Vector2 cDir = new(cosC, sinC);
+                _coronaPts[c * 2] = mouthNow + cDir * rInC;
+                _coronaPts[c * 2 + 1] = mouthNow + cDir * rOutC;
+                _coronaGlowCols[c] = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.PickJewelColor(c), coronaAlpha * 0.14f);
             }
+            DrawMultilineColors(_coronaPts, _coronaGlowCols, 1.25f * 4.5f, true);
+            DrawMultiline(_coronaPts, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, coronaAlpha * 0.36f), 1.25f * 2.1f, true);
+            DrawMultiline(_coronaPts, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, coronaAlpha * 0.92f), 1.25f, true);
         }
 
-        // 4b. Shimmering acoustic mist motes sparkling through the feathered beam tail behind Ironclad
+        // 4b. Shimmering acoustic mist motes sparkling through the feathered beam tail -> 1 CanvasTriBatch icall!
         const int mistMotes = 14;
+        _triBatch.Clear();
         for (int m = 0; m < mistMotes; m++)
         {
             float u = (bp * 1.75f + m * (1.0f / mistMotes)) % 1.0f;
@@ -2140,11 +2514,12 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
             Vector2 mPos = mouthNow + fwd * along + perp * lateral;
             Color mCol = (m % 2 == 0) ? NMaximalistBeastTheatreProps.GildedIvory : NMaximalistBeastTheatreProps.PickJewelColor(m);
             float sz = (3.4f + (m % 3) * 1.4f) * mFade;
-            DrawCircle(mPos, sz * 2.5f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * mFade));
-            NStarryBeastVfx.DrawFourPointStar(this, mPos, sz * 1.55f, bp * 5.2f + m, NMaximalistBeastTheatreProps.WithAlpha(mCol, 0.86f * mFade));
+            _triBatch.AddDisc(canvasRid, mPos, sz * 2.5f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * mFade), 12);
+            _triBatch.AddFourPointStar(canvasRid, mPos, sz * 1.55f, bp * 5.2f + m, NMaximalistBeastTheatreProps.WithAlpha(mCol, 0.86f * mFade));
         }
+        _triBatch.Flush(canvasRid);
 
-        // 5. Radiant Hollow Stained-Glass Rose Starburst at _to (leaving Ironclad heroically lit & 100% readable!)
+        // 5. Radiant Hollow Stained-Glass Rose Starburst at _to
         if (bp >= 0.06f)
         {
             float ip = Mathf.Clamp((bp - 0.06f) / 0.94f, 0f, 1f);
@@ -2155,20 +2530,19 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
                 float outerR = Mathf.Lerp(36f, 218f, iEase);
                 float outerIn = MathF.Min(outerR - 5.5f, outerR * 0.88f);
 
-                // Translucent hollow stained-glass outer rose ring (ZERO opaque cover over Ironclad!)
                 NMaximalistBeastTheatreProps.DrawKaleidoscopeRoseRing(
                     this, _to, outerR, outerIn, 0f, MathF.Tau, 48,
                     NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.15f * iFade),
                     scallopAmp: 6.2f, spinPhase: ip * 1.25f);
 
-                // Smooth 56-segment 3-pass luminous scalloped Gothic rose-window outer rim
                 const int segs = 56;
                 Vector2[] outerRingPts = _finaleOuterRingBuf;
                 for (int i = 0; i <= segs; i++)
                 {
                     float ang = i * (MathF.Tau / segs);
                     float r = outerR + MathF.Cos(8f * (ang + ip * 1.25f)) * 6.0f;
-                    outerRingPts[i] = _to + new Vector2(MathF.Cos(ang) * r, MathF.Sin(ang) * r);
+                    (float sinA, float cosA) = MathF.SinCos(ang);
+                    outerRingPts[i] = _to + new Vector2(cosA * r, sinA * r);
                 }
 
                 NMaximalistBeastTheatreProps.DrawLuminousPolyline(
@@ -2178,13 +2552,13 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
                     NMaximalistBeastTheatreProps.GildedIvory,
                     2.05f, 0.92f * iFade);
 
-                // Counter-rotating inner octagonal softly glowing gilded prism frame
                 float octR = outerR * 0.72f;
                 Vector2[] octPts = _finaleOctBuf;
                 for (int i = 0; i <= 8; i++)
                 {
                     float ang = (i % 8) * (MathF.Tau / 8f) - ip * 1.10f;
-                    octPts[i] = _to + new Vector2(MathF.Cos(ang) * octR, MathF.Sin(ang) * octR);
+                    (float sinA, float cosA) = MathF.SinCos(ang);
+                    octPts[i] = _to + new Vector2(cosA * octR, sinA * octR);
                 }
 
                 NMaximalistBeastTheatreProps.DrawLuminousPolyline(
@@ -2194,99 +2568,140 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
                     NMaximalistBeastTheatreProps.GildedIvory,
                     1.35f, 0.74f * iFade);
 
-                // 8 dual-layer translucent cathedral starburst rays (strictly convex slim diamonds!)
+                // 8 dual-layer starburst rays + 24 glittering shards & sparks -> 1 CanvasTriBatch + 1 DrawMultilineColors!
+                _triBatch.Clear();
                 for (int r = 0; r < 8; r++)
                 {
                     float rAng = r * (MathF.Tau / 8f) + ip * 0.52f;
-                    Vector2 rAxis = new(MathF.Cos(rAng), MathF.Sin(rAng));
-                    Vector2 rPerp = new(-rAxis.Y, rAxis.X);
+                    (float sinR, float cosR) = MathF.SinCos(rAng);
+                    Vector2 rAxis = new(cosR, sinR);
+                    Vector2 rPerp = new(-sinR, cosR);
                     float rLen = outerR * (r % 2 == 0 ? 1.18f : 0.88f);
                     float rHalfW = (r % 2 == 0 ? 5.8f : 3.8f) * iFade + 0.9f;
                     Color outerRayCol = NMaximalistBeastTheatreProps.PickJewelColor(r);
-                    DrawColoredPolygon(
-                        [_to + rAxis * (rLen * 1.04f), _to + rPerp * (rHalfW * 1.75f), _to - rAxis * (rLen * 0.14f), _to - rPerp * (rHalfW * 1.75f)],
+                    _triBatch.AddQuad(
+                        canvasRid,
+                        _to + rAxis * (rLen * 1.04f), _to + rPerp * (rHalfW * 1.75f), _to - rAxis * (rLen * 0.14f), _to - rPerp * (rHalfW * 1.75f),
                         NMaximalistBeastTheatreProps.WithAlpha(outerRayCol, 0.10f * iFade));
-                    DrawColoredPolygon(
-                        [_to + rAxis * rLen, _to + rPerp * rHalfW, _to - rAxis * (rLen * 0.14f), _to - rPerp * rHalfW],
+                    _triBatch.AddQuad(
+                        canvasRid,
+                        _to + rAxis * rLen, _to + rPerp * rHalfW, _to - rAxis * (rLen * 0.14f), _to - rPerp * rHalfW,
                         NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.22f * iFade));
                 }
 
-                // 24 glittering faceted stained-glass shards & softly haloed gold-leaf sparks
                 const int shardCount = 24;
+                int rimSegCount = 0;
+                Color rimCol = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.82f * iFade);
                 for (int i = 0; i < shardCount; i++)
                 {
                     float fi = i;
                     float ang = fi * (MathF.Tau / shardCount) + MathF.Sin(fi * 2.3f) * 0.18f;
                     float distOut = (44f + (i % 4) * 48f) * iEase + 26f;
-                    Vector2 sDir = new(MathF.Cos(ang), MathF.Sin(ang));
+                    (float sinA, float cosA) = MathF.SinCos(ang);
+                    Vector2 sDir = new(cosA, sinA);
                     Vector2 sPos = _to + sDir * distOut + fwd * (32f * iEase) + new Vector2(0f, ip * ip * 36f);
 
                     if (i % 3 == 0)
                     {
                         float sr = (7.2f + (i % 3) * 2.2f) * iFade;
                         Color spCol = (i % 6 == 0) ? NMaximalistBeastTheatreProps.GildedIvory : NMaximalistBeastTheatreProps.AntiqueGold;
-                        DrawCircle(sPos, sr * 2.3f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * iFade));
-                        NStarryBeastVfx.DrawFourPointStar(
-                            this, sPos, sr, ip * 5.2f + fi,
+                        _triBatch.AddDisc(canvasRid, sPos, sr * 2.3f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * iFade), 14);
+                        _triBatch.AddFourPointStar(
+                            canvasRid, sPos, sr, ip * 5.2f + fi,
                             NMaximalistBeastTheatreProps.WithAlpha(spCol, 0.92f * iFade));
                     }
                     else
                     {
                         Color jc = NMaximalistBeastTheatreProps.PickJewelColor(i);
-                        NMaximalistBeastTheatreProps.DrawFacetedJewelShard(
-                            this, sPos, sDir, (12.5f + (i % 3) * 4.0f) * iFade, (3.4f + (i % 2) * 1.2f) * iFade,
+                        NMaximalistBeastTheatreProps.AddFacetedJewelShardBatched(
+                            _triBatch, canvasRid, _shardRimPts, _shardRimCols, ref rimSegCount,
+                            sPos, sDir, (12.5f + (i % 3) * 4.0f) * iFade, (3.4f + (i % 2) * 1.2f) * iFade,
                             NMaximalistBeastTheatreProps.WithAlpha(jc, 0.86f * iFade),
-                            NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.82f * iFade));
+                            rimCol);
                     }
                 }
+                _triBatch.Flush(canvasRid);
+                if (rimSegCount > 0)
+                    DrawMultilineColors(_shardRimPts.AsSpan(0, rimSegCount * 2), _shardRimCols.AsSpan(0, rimSegCount), 1.25f, true);
             }
         }
     }
 
-    private void DrawFeatheredAxisLine(Vector2 origin, Vector2 fwd, float solidLen, float featherLen, float beamEnv)
+    private void DrawFeatheredAxisLine(Rid canvasRid, Vector2 origin, Vector2 fwd, Vector2 perp, float solidLen, float featherLen, float beamEnv)
     {
+        float baseW = 2.2f * beamEnv + 0.5f;
+        float baseA = 0.94f * beamEnv;
+        _triBatch.Clear();
+
         if (solidLen > 4f)
         {
-            NMaximalistBeastTheatreProps.DrawLuminousLine(
-                this, origin, origin + fwd * solidLen,
-                NMaximalistBeastTheatreProps.SapphireGlass,
-                NMaximalistBeastTheatreProps.MoltenAmber,
-                NMaximalistBeastTheatreProps.GildedIvory,
-                2.2f * beamEnv + 0.5f, 0.94f * beamEnv);
+            Vector2 pEnd = origin + fwd * solidLen;
+            _triBatch.AddFeatheredSegment(canvasRid, origin, pEnd, baseW * 4.5f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.SapphireGlass, baseA * 0.14f));
+            _triBatch.AddFeatheredSegment(canvasRid, origin, pEnd, baseW * 2.1f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, baseA * 0.36f));
+            _triBatch.AddFeatheredSegment(canvasRid, origin, pEnd, baseW, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, baseA * 0.92f));
         }
 
         if (featherLen > 4f)
         {
             const int slices = 6;
+            const int count = slices + 1;
             Vector2 start = origin + fwd * solidLen;
-            for (int i = 0; i < slices; i++)
+            for (int i = 0; i < count; i++)
             {
-                float u0 = i / (float)slices;
-                float u1 = (i + 1) / (float)slices;
-                float uMid = 0.5f * (u0 + u1);
-                float fade = MathF.Pow(1.0f - uMid, 1.85f);
-                if (fade <= 0.01f)
-                    continue;
-
-                NMaximalistBeastTheatreProps.DrawLuminousLine(
-                    this,
-                    start + fwd * (featherLen * u0),
-                    start + fwd * (featherLen * u1),
-                    NMaximalistBeastTheatreProps.SapphireGlass,
-                    NMaximalistBeastTheatreProps.MoltenAmber,
-                    NMaximalistBeastTheatreProps.GildedIvory,
-                    (2.2f * beamEnv + 0.5f) * (1.0f - 0.65f * uMid),
-                    0.94f * beamEnv * fade);
+                float u = i / (float)slices;
+                float fade = MathF.Pow(1.0f - u, 1.85f);
+                float cw = baseW * (1.0f - 0.65f * u);
+                float a = baseA * fade;
+                _tailPtsBuf[i] = start + fwd * (featherLen * u);
+                _tailNormBuf[i] = perp;
+                _tailOuterW[i] = cw * 4.5f;
+                _tailMidW[i] = cw * 2.1f;
+                _tailCoreW[i] = cw;
+                _tailOuterCol[i] = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.SapphireGlass, a * 0.14f);
+                _tailMidCol[i] = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, a * 0.36f);
+                _tailCoreCol[i] = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, a * 0.92f);
             }
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, _tailPtsBuf, _tailNormBuf, _tailOuterW, _tailOuterCol, count);
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, _tailPtsBuf, _tailNormBuf, _tailMidW, _tailMidCol, count);
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, _tailPtsBuf, _tailNormBuf, _tailCoreW, _tailCoreCol, count);
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
     private readonly Vector2[] _vortexStreamBuf = new Vector2[13];
+    private readonly Vector2[] _vortexNormBuf = new Vector2[13];
+    private readonly float[] _vortexOuterW = new float[13];
+    private readonly float[] _vortexMidW = new float[13];
+    private readonly float[] _vortexCoreW = new float[13];
+    private readonly Color[] _vortexOuterCol = new Color[13];
+    private readonly Color[] _vortexMidCol = new Color[13];
+    private readonly Color[] _vortexCoreCol = new Color[13];
+    private readonly Vector2[] _phaseAMajorTickPts = new Vector2[8];
+    private readonly Vector2[] _phaseAMinorTickPts = new Vector2[32];
+    private readonly Vector2[] _phaseAMoteOuterPts = new Vector2[64];
+    private readonly Color[] _phaseAMoteOuterCols = new Color[32];
+    private readonly Vector2[] _phaseAMoteInnerPts = new Vector2[64];
+    private readonly Color[] _phaseAMoteInnerCols = new Color[32];
+    private readonly Vector2[] _coronaPts = new Vector2[24];
+    private readonly Color[] _coronaGlowCols = new Color[12];
     private readonly Vector2[] _finaleOuterRingBuf = new Vector2[57];
     private readonly Vector2[] _finaleOctBuf = new Vector2[9];
     private readonly Vector2[] _harmonicSolidBuf = new Vector2[41];
+    private readonly Vector2[] _tailPtsBuf = new Vector2[11];
+    private readonly Vector2[] _tailNormBuf = new Vector2[11];
+    private readonly float[] _tailOuterW = new float[11];
+    private readonly float[] _tailMidW = new float[11];
+    private readonly float[] _tailCoreW = new float[11];
+    private readonly Color[] _tailOuterCol = new Color[11];
+    private readonly Color[] _tailMidCol = new Color[11];
+    private readonly Color[] _tailCoreCol = new Color[11];
+    private readonly Vector2[] _shardRimPts = new Vector2[24 * 4 * 2];
+    private readonly Color[] _shardRimCols = new Color[24 * 4];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(4096, 18432);
 
     private void DrawLuminousHarmonicChord(
+        Rid canvasRid,
         Vector2 origin,
         Vector2 fwd,
         Vector2 perp,
@@ -2308,7 +2723,6 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
         if (totalLen < 12f || alpha <= 0.004f)
             return;
 
-        // Solid luminous harmonic wave spanning cleanly from throat through target
         const int solidSegs = 40;
         Vector2[] solidPts = _harmonicSolidBuf;
         float solidRatio = solidLen / MathF.Max(totalLen, 1f);
@@ -2325,11 +2739,19 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
         NMaximalistBeastTheatreProps.DrawLuminousPolyline(
             this, solidPts, glowColor, midColor, coreColor, coreWidth, alpha);
 
-        // Smoothly feathered harmonic tail dissolving into mist behind Ironclad!
+        // Smoothly feathered harmonic tail dissolving into mist -> 1 CanvasTriBatch icall (down from 30 DrawLines!)
         if (featherLen > 6f)
         {
             const int tailSegs = 10;
-            Vector2 prevPt = solidPts[solidSegs];
+            const int count = tailSegs + 1;
+            _tailPtsBuf[0] = solidPts[solidSegs];
+            _tailOuterW[0] = coreWidth * 4.5f;
+            _tailMidW[0] = coreWidth * 2.1f;
+            _tailCoreW[0] = coreWidth;
+            _tailOuterCol[0] = NMaximalistBeastTheatreProps.WithAlpha(glowColor, alpha * 0.14f);
+            _tailMidCol[0] = NMaximalistBeastTheatreProps.WithAlpha(midColor, alpha * 0.36f);
+            _tailCoreCol[0] = NMaximalistBeastTheatreProps.WithAlpha(coreColor, alpha * 0.92f);
+
             for (int i = 1; i <= tailSegs; i++)
             {
                 float t = i / (float)tailSegs;
@@ -2337,16 +2759,24 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
                 float decay = MathF.Pow(1.0f - t, 1.75f);
                 float amp = Mathf.Lerp(ampMouth, ampFar, u) * (1.0f - 0.78f * t);
                 float yOff = MathF.Sin(u * cycles * MathF.Tau - bp * speed + phaseOff) * amp;
-                Vector2 curPt = origin + fwd * (totalLen * u) + perp * yOff;
-                if (decay > 0.01f)
-                {
-                    NMaximalistBeastTheatreProps.DrawLuminousLine(
-                        this, prevPt, curPt, glowColor, midColor, coreColor,
-                        coreWidth * (1.0f - 0.55f * t), alpha * decay);
-                }
+                _tailPtsBuf[i] = origin + fwd * (totalLen * u) + perp * yOff;
 
-                prevPt = curPt;
+                float cw = coreWidth * (1.0f - 0.55f * t);
+                float ta = alpha * decay;
+                _tailOuterW[i] = cw * 4.5f;
+                _tailMidW[i] = cw * 2.1f;
+                _tailCoreW[i] = cw;
+                _tailOuterCol[i] = NMaximalistBeastTheatreProps.WithAlpha(glowColor, ta * 0.14f);
+                _tailMidCol[i] = NMaximalistBeastTheatreProps.WithAlpha(midColor, ta * 0.36f);
+                _tailCoreCol[i] = NMaximalistBeastTheatreProps.WithAlpha(coreColor, ta * 0.92f);
             }
+
+            NRealismTheatreStage.CanvasTriBatch.ComputePolylineNormals(_tailPtsBuf, _tailNormBuf, count);
+            _triBatch.Clear();
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, _tailPtsBuf, _tailNormBuf, _tailOuterW, _tailOuterCol, count);
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, _tailPtsBuf, _tailNormBuf, _tailMidW, _tailMidCol, count);
+            _triBatch.AddFeatheredPolylineRibbon(canvasRid, _tailPtsBuf, _tailNormBuf, _tailCoreW, _tailCoreCol, count);
+            _triBatch.Flush(canvasRid);
         }
     }
 }
@@ -2363,12 +2793,17 @@ public partial class NMaximalistHurtJewelShatterVfx : Node2D
     private const float DurationSec = 0.42f;
 
     private float _elapsed;
+    private float _redrawAccum;
     private float _currentP;
     private float? _deterministicProgress;
+    private readonly Vector2[] _shardRimPts = new Vector2[20 * 4 * 2];
+    private readonly Color[] _shardRimCols = new Color[20 * 4];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(512, 1536);
 
     public void SetDeterministicProgress(float? progress01)
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
+        SetProcess(!_deterministicProgress.HasValue);
         if (_deterministicProgress.HasValue)
         {
             _currentP = _deterministicProgress.Value;
@@ -2392,9 +2827,13 @@ public partial class NMaximalistHurtJewelShatterVfx : Node2D
     public override void _Process(double delta)
     {
         if (_deterministicProgress.HasValue)
+        {
+            SetProcess(false);
             return;
+        }
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -2403,6 +2842,14 @@ public partial class NMaximalistHurtJewelShatterVfx : Node2D
         }
 
         _currentP = Mathf.Clamp(progress, 0f, 1f);
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _redrawAccum += dt;
+            if (_redrawAccum < NRealismTheatreStage.LowPerfRedrawInterval)
+                return;
+            _redrawAccum = 0f;
+        }
+
         QueueRedraw();
     }
 
@@ -2413,6 +2860,7 @@ public partial class NMaximalistHurtJewelShatterVfx : Node2D
         if (alpha <= 0.008f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.3f);
 
         // 1. Delicate multi-pass luminous acoustic glass-chime expanding double ring + faint stained-glass rim
@@ -2436,49 +2884,62 @@ public partial class NMaximalistHurtJewelShatterVfx : Node2D
             NMaximalistBeastTheatreProps.GildedIvory,
             1.2f * alpha + 0.35f, 0.72f * alpha);
 
-        // 2. 14 ultra-crisp faceted stained-glass shards scattering cleanly
+        // 2. 14 stained-glass shards + 3. 12 gold-leaf dust flecks/glints -> 1 CanvasTriBatch + 1 DrawMultilineColors!
+        _triBatch.Clear();
+        int rimSegCount = 0;
+        Color shardRimCol = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.84f * alpha);
         const int shardCount = 14;
         for (int i = 0; i < shardCount; i++)
         {
             float fi = i;
             float ang = fi * (MathF.Tau / shardCount) + 0.15f * MathF.Sin(fi * 3.1f);
             float dist = (92f + (i % 4) * 38f) * ease;
-            Vector2 dPos = new(MathF.Cos(ang) * dist, MathF.Sin(ang) * dist + p * p * 46f);
-            Vector2 dir = new(MathF.Cos(ang + p * 1.4f), MathF.Sin(ang + p * 1.4f));
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 dPos = new(cosA * dist, sinA * dist + p * p * 46f);
+            (float sinD, float cosD) = MathF.SinCos(ang + p * 1.4f);
+            Vector2 dir = new(cosD, sinD);
             Color jCol = NMaximalistBeastTheatreProps.PickJewelColor(i);
-            NMaximalistBeastTheatreProps.DrawFacetedJewelShard(
-                this, dPos, dir,
+            NMaximalistBeastTheatreProps.AddFacetedJewelShardBatched(
+                _triBatch, canvasRid, _shardRimPts, _shardRimCols, ref rimSegCount,
+                dPos, dir,
                 (12.5f + (i % 3) * 4.0f) * alpha,
                 (3.4f + (i % 2) * 1.2f) * alpha,
                 NMaximalistBeastTheatreProps.WithAlpha(jCol, 0.88f * alpha),
-                NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.84f * alpha));
+                shardRimCol);
         }
 
-        // 3. 12 fine gold-leaf dust flecks & softly haloed 4-point ivory-gold glints
+        Color fleckFillCol = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.86f * alpha);
+        Color fleckRimCol = NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.72f * alpha);
         const int dustCount = 12;
         for (int i = 0; i < dustCount; i++)
         {
             float fi = i;
             float ang = fi * (MathF.Tau / dustCount) + 0.28f;
             float dist = (64f + (i % 3) * 42f) * ease;
-            Vector2 gPos = new(MathF.Cos(ang) * dist, MathF.Sin(ang) * dist + p * p * 26f);
+            (float sinA, float cosA) = MathF.SinCos(ang);
+            Vector2 gPos = new(cosA * dist, sinA * dist + p * p * 26f);
             if (i % 2 == 0)
             {
                 float sr = (5.6f + (i % 3) * 1.8f) * alpha;
-                DrawCircle(gPos, sr * 2.2f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * alpha));
-                NStarryBeastVfx.DrawFourPointStar(
-                    this, gPos, sr, p * 5.2f + fi,
+                _triBatch.AddDisc(canvasRid, gPos, sr * 2.2f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.MoltenAmber, 0.16f * alpha), 12);
+                _triBatch.AddFourPointStar(
+                    canvasRid, gPos, sr, p * 5.2f + fi,
                     NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.90f * alpha));
             }
             else
             {
                 float flutter = ang + p * 6.0f + fi;
-                NMaximalistBeastTheatreProps.DrawFacetedJewelShard(
-                    this, gPos, new Vector2(MathF.Cos(flutter), MathF.Sin(flutter)),
+                (float sinF, float cosF) = MathF.SinCos(flutter);
+                NMaximalistBeastTheatreProps.AddFacetedJewelShardBatched(
+                    _triBatch, canvasRid, _shardRimPts, _shardRimCols, ref rimSegCount,
+                    gPos, new Vector2(cosF, sinF),
                     (8.5f + (i % 2) * 2.5f) * alpha, 2.4f * alpha,
-                    NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.AntiqueGold, 0.86f * alpha),
-                    NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.72f * alpha));
+                    fleckFillCol,
+                    fleckRimCol);
             }
         }
+        _triBatch.Flush(canvasRid);
+        if (rimSegCount > 0)
+            DrawMultilineColors(_shardRimPts.AsSpan(0, rimSegCount * 2), _shardRimCols.AsSpan(0, rimSegCount), 1.25f, true);
     }
 }

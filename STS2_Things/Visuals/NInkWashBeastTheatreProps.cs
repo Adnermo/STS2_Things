@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -53,6 +54,8 @@ public partial class NInkWashBeastTheatreProps : Node2D
     private float _pulseEnergy;
     private float _spinOffset;
     private float _hurtFlash;
+    private int _lastLowPerfTick30 = int.MinValue;
+    private bool _lastLowPerfEnabled;
 
     public bool IsInkWashAuraActive => _active;
 
@@ -107,6 +110,8 @@ public partial class NInkWashBeastTheatreProps : Node2D
     {
         BuildSprites();
         ApplyPose(0f);
+        SetVisibleGuarded(_visibilityAlpha > 0.005f);
+        SyncProcessState();
     }
 
     private void BuildSprites()
@@ -150,25 +155,51 @@ public partial class NInkWashBeastTheatreProps : Node2D
         return sprite;
     }
 
+    private void SetVisibleGuarded(bool want)
+    {
+        if (Visible != want)
+            Visible = want;
+    }
+
+    private bool ShouldProcess()
+    {
+        if (_deterministicTime.HasValue)
+            return false;
+        if (_morphRevealOverride.HasValue)
+            return _morphRevealOverride.Value > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+        return _active || _visibilityAlpha > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+    }
+
+    private void SyncProcessState()
+    {
+        bool want = ShouldProcess();
+        if (IsProcessing() != want)
+            SetProcess(want);
+    }
+
     public void SetAuraActive(bool active, float strength01 = 1.0f)
     {
         _active = active;
+        _lastLowPerfTick30 = int.MinValue;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
+            SyncProcessState();
             return;
         }
 
         if (_deterministicTime.HasValue)
         {
             _visibilityAlpha = active ? Mathf.Clamp(strength01, 0f, 1f) : 0f;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
             ApplyPose(_deterministicTime.Value);
         }
         else if (active && !Visible)
         {
-            Visible = true;
+            SetVisibleGuarded(true);
         }
+
+        SyncProcessState();
     }
 
     /// <summary>
@@ -180,6 +211,7 @@ public partial class NInkWashBeastTheatreProps : Node2D
     {
         float clamped = Mathf.Clamp(intensity, 0.1f, 1.6f);
         _pulseEnergy = Mathf.Clamp(Mathf.Max(_pulseEnergy, clamped), 0f, 1.6f);
+        _lastLowPerfTick30 = int.MinValue;
         if (isHurt)
         {
             _hurtFlash = Mathf.Clamp(Mathf.Max(_hurtFlash, clamped), 0f, 1.5f);
@@ -189,11 +221,14 @@ public partial class NInkWashBeastTheatreProps : Node2D
         {
             ApplyPose(_deterministicTime ?? _elapsed);
         }
+
+        SyncProcessState();
     }
 
     public void SetMorphReveal(float? reveal01)
     {
         _morphRevealOverride = reveal01.HasValue ? Mathf.Clamp(reveal01.Value, 0f, 1f) : null;
+        _lastLowPerfTick30 = int.MinValue;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
@@ -201,27 +236,32 @@ public partial class NInkWashBeastTheatreProps : Node2D
         else
         {
             _visibilityAlpha = _active ? 1f : 0f;
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
             ApplyPose(_deterministicTime ?? _elapsed);
         }
+
+        SyncProcessState();
     }
 
     private void ApplyMorphRevealState(float reveal01)
     {
         _visibilityAlpha = reveal01;
-        Visible = reveal01 > 0.01f;
+        SetVisibleGuarded(reveal01 > 0.01f);
         ApplyPose(_deterministicTime ?? _elapsed);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
     {
         _deterministicTime = timeSeconds;
+        _lastLowPerfTick30 = int.MinValue;
         if (timeSeconds.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride ?? (_active ? 1f : 0f);
-            Visible = _visibilityAlpha > 0.01f;
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
             ApplyPose(timeSeconds.Value);
         }
+
+        SyncProcessState();
     }
 
     public override void _Process(double delta)
@@ -252,18 +292,40 @@ public partial class NInkWashBeastTheatreProps : Node2D
             if (_morphRevealOverride.HasValue)
             {
                 _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
+                SetVisibleGuarded(_visibilityAlpha > 0.01f);
             }
             else
             {
                 float target = _active ? 1f : 0f;
                 _visibilityAlpha = Mathf.MoveToward(_visibilityAlpha, target, dt * 3.0f);
-                Visible = _visibilityAlpha > 0.005f;
+                if (!_active && _visibilityAlpha <= 0.001f)
+                    _visibilityAlpha = 0f;
+                SetVisibleGuarded(_visibilityAlpha > 0.005f);
             }
+        }
+
+        if (!ShouldProcess())
+        {
+            SetProcess(false);
+            return;
         }
 
         if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (lowPerf && !_deterministicTime.HasValue)
+        {
+            int tick30 = (int)MathF.Floor(_elapsed * 30.0f);
+            if (_lastLowPerfEnabled && tick30 == _lastLowPerfTick30)
+                return;
+            _lastLowPerfTick30 = tick30;
+        }
+        else if (_lastLowPerfEnabled != lowPerf)
+        {
+            _lastLowPerfTick30 = int.MinValue;
+        }
+        _lastLowPerfEnabled = lowPerf;
 
         ApplyPose(_deterministicTime ?? _elapsed);
     }
@@ -374,17 +436,19 @@ public partial class NInkWashBeastTheatreProps : Node2D
         float ryBase = 136f * scale * breathe;
 
         // 1. Flowing multi-layer translucent sumi-ink & Xuan rice-paper calligraphic cloud ribbons
-        //    (strictly convex 4-vertex quad strips with rIn <= rOut - 5f!)
+        //    (all 4 ribbons = 64 convex quads batched into ONE single CanvasItemAddTriangleArray draw call!)
         float spin = t * 0.34f + _spinOffset * 0.65f;
-        DrawInkRibbonOrbit(
+        _orbitBatchVertCount = 0;
+        _orbitBatchIndexCount = 0;
+        AppendInkRibbonOrbit(
             rxBase * 1.04f, ryBase * 1.00f, tilt: -0.08f,
             startAng: spin, arcSpan: 2.35f, maxHalfWidth: 16f * bloom,
             color: WetInkWash, alpha: (0.28f + 0.16f * pulse) * a, time: t, waveFreq: 4.0f);
-        DrawInkRibbonOrbit(
+        AppendInkRibbonOrbit(
             rxBase * 1.04f, ryBase * 1.00f, tilt: -0.08f,
             startAng: spin + MathF.PI, arcSpan: 2.15f, maxHalfWidth: 14f * bloom,
             color: CharredSumi, alpha: (0.34f + 0.16f * pulse) * a, time: t + 1.2f, waveFreq: 3.5f);
-        DrawInkRibbonOrbit(
+        AppendInkRibbonOrbit(
             rxBase * 0.86f, ryBase * 0.82f, tilt: 0.07f,
             startAng: -spin * 1.25f + 0.6f, arcSpan: 2.60f, maxHalfWidth: 10f * bloom,
             color: XuanIvory, alpha: (0.32f + 0.18f * pulse) * a, time: t + 2.1f, waveFreq: 5.0f);
@@ -392,10 +456,11 @@ public partial class NInkWashBeastTheatreProps : Node2D
         // Cinnabar lacquer accent ribbon flaring around the Enso on attacks, casts, and hurt!
         float rimAlpha = (0.26f + 0.42f * pulse + 0.38f * hurt) * a;
         Color rimCol = CinnabarRed.Lerp(CinnabarGlow, Mathf.Clamp(pulse * 0.45f + hurt * 0.55f, 0f, 1f));
-        DrawInkRibbonOrbit(
+        AppendInkRibbonOrbit(
             rxBase * 0.72f, ryBase * 0.70f, tilt: -0.04f,
             startAng: spin * 1.55f + 1.8f, arcSpan: 2.25f, maxHalfWidth: (6.5f + 4.0f * pulse) * bloom,
             color: rimCol, alpha: Mathf.Min(0.88f, rimAlpha), time: t + 0.7f, waveFreq: 6.0f);
+        FlushInkRibbonOrbitBatch();
 
         // 2. Delicate calligraphic feibai dry-brush ink-arc trails sweeping around the halo
         for (int s = 0; s < 5; s++)
@@ -418,7 +483,7 @@ public partial class NInkWashBeastTheatreProps : Node2D
         }
 
         // 3. Floating ink-splatter teardrop droplets & glowing vermilion embers
-        const int moteCount = 14;
+        int moteCount = ThingsPerfProfile.IsLowPerfEnabled ? 9 : 14;
         for (int i = 0; i < moteCount; i++)
         {
             float seed = i * 1.6180339f;
@@ -445,20 +510,32 @@ public partial class NInkWashBeastTheatreProps : Node2D
         }
     }
 
+    private const int OrbitRibbonSteps = 16;
+    private const int OrbitRibbonVertsPerRibbon = (OrbitRibbonSteps + 1) * 2;
+    private const int OrbitRibbonIndicesPerRibbon = OrbitRibbonSteps * 6;
     private readonly Vector2[] _feibaiTrailBuf = new Vector2[13];
-    private readonly Vector2[] _orbitOuterBuf = new Vector2[17];
-    private readonly Vector2[] _orbitInnerBuf = new Vector2[17];
+    private readonly Vector2[] _orbitBatchVerts = new Vector2[4 * OrbitRibbonVertsPerRibbon];
+    private readonly Color[] _orbitBatchCols = new Color[4 * OrbitRibbonVertsPerRibbon];
+    private readonly int[] _orbitBatchIndices = new int[4 * OrbitRibbonIndicesPerRibbon];
+    private int _orbitBatchVertCount;
+    private int _orbitBatchIndexCount;
+
+    private static readonly Vector2[] InkDropletQuadBuf = new Vector2[4];
+    private static readonly Vector2[] EmberDiamondQuadBuf = new Vector2[4];
     private static Vector2[] _annularOuterBuf = new Vector2[48];
     private static Vector2[] _annularInnerBuf = new Vector2[48];
+    private static Vector2[] _stripVertsBuf = new Vector2[96];
+    private static Color[] _stripColsBuf = new Color[96];
+    private static int[] _stripIndicesBuf = new int[288];
 
-    private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
+    private static T[] EnsureScratch<T>(ref T[] buf, int requiredLen)
     {
         if (buf.Length < requiredLen)
-            buf = new Vector2[requiredLen];
+            buf = new T[requiredLen];
         return buf;
     }
 
-    private void DrawInkRibbonOrbit(
+    private void AppendInkRibbonOrbit(
         float rx,
         float ry,
         float tilt,
@@ -475,9 +552,10 @@ public partial class NInkWashBeastTheatreProps : Node2D
 
         float cosT = MathF.Cos(tilt);
         float sinT = MathF.Sin(tilt);
-        const int steps = 16;
-        Vector2[] outerPts = _orbitOuterBuf;
-        Vector2[] innerPts = _orbitInnerBuf;
+        const int steps = OrbitRibbonSteps;
+        Color fill = WithAlpha(color, alpha);
+        int baseVert = _orbitBatchVertCount;
+        int v = baseVert;
 
         for (int i = 0; i <= steps; i++)
         {
@@ -496,15 +574,93 @@ public partial class NInkWashBeastTheatreProps : Node2D
             float rOut = rCenter + hw;
             float rIn = MathF.Min(rCenter - hw, rOut - 5.0f);
             rIn = MathF.Max(2.0f, rIn);
-            outerPts[i] = radial * rOut;
-            innerPts[i] = radial * rIn;
+            _orbitBatchVerts[v] = radial * rOut;
+            _orbitBatchCols[v] = fill;
+            _orbitBatchVerts[v + 1] = radial * rIn;
+            _orbitBatchCols[v + 1] = fill;
+            v += 2;
         }
 
-        Color fill = WithAlpha(color, alpha);
+        int idx = _orbitBatchIndexCount;
         for (int i = 0; i < steps; i++)
         {
-            DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], fill);
+            int o0 = baseVert + i * 2;
+            int i0 = o0 + 1;
+            int o1 = o0 + 2;
+            int i1 = o0 + 3;
+            _orbitBatchIndices[idx++] = o0;
+            _orbitBatchIndices[idx++] = o1;
+            _orbitBatchIndices[idx++] = i1;
+            _orbitBatchIndices[idx++] = o0;
+            _orbitBatchIndices[idx++] = i1;
+            _orbitBatchIndices[idx++] = i0;
         }
+
+        _orbitBatchVertCount = v;
+        _orbitBatchIndexCount = idx;
+    }
+
+    private void FlushInkRibbonOrbitBatch()
+    {
+        if (_orbitBatchIndexCount < 3 || _orbitBatchVertCount < 3)
+            return;
+
+        RenderingServer.CanvasItemAddTriangleArray(
+            GetCanvasItem(),
+            _orbitBatchIndices.AsSpan(0, _orbitBatchIndexCount),
+            _orbitBatchVerts.AsSpan(0, _orbitBatchVertCount),
+            _orbitBatchCols.AsSpan(0, _orbitBatchVertCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
+        _orbitBatchVertCount = 0;
+        _orbitBatchIndexCount = 0;
+    }
+
+    internal static void DrawQuadStripBatched(CanvasItem item, Vector2[] outerPts, Vector2[] innerPts, int segments, Color fill)
+    {
+        if (segments < 1 || fill.A <= 0.002f)
+            return;
+
+        int vertCount = (segments + 1) * 2;
+        int indexCount = segments * 6;
+        Vector2[] verts = EnsureScratch(ref _stripVertsBuf, vertCount);
+        Color[] cols = EnsureScratch(ref _stripColsBuf, vertCount);
+        int[] indices = EnsureScratch(ref _stripIndicesBuf, indexCount);
+
+        for (int i = 0; i <= segments; i++)
+        {
+            int v = i * 2;
+            verts[v] = outerPts[i];
+            cols[v] = fill;
+            verts[v + 1] = innerPts[i];
+            cols[v + 1] = fill;
+        }
+
+        for (int i = 0; i < segments; i++)
+        {
+            int o0 = i * 2;
+            int idx = i * 6;
+            indices[idx] = o0;
+            indices[idx + 1] = o0 + 2;
+            indices[idx + 2] = o0 + 3;
+            indices[idx + 3] = o0;
+            indices[idx + 4] = o0 + 3;
+            indices[idx + 5] = o0 + 1;
+        }
+
+        RenderingServer.CanvasItemAddTriangleArray(
+            item.GetCanvasItem(),
+            indices.AsSpan(0, indexCount),
+            verts.AsSpan(0, vertCount),
+            cols.AsSpan(0, vertCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
     }
 
     internal static void DrawInkDroplet(CanvasItem item, Vector2 center, Vector2 dir, float length, float halfWidth, Color color)
@@ -515,11 +671,11 @@ public partial class NInkWashBeastTheatreProps : Node2D
         Vector2 d = dir.LengthSquared() > 0.0001f ? dir.Normalized() : Vector2.Right;
         Vector2 p = new(-d.Y, d.X);
         // Strictly convex teardrop kite quad: rounded leading head -> wide shoulder -> tapered ink tail
-        Vector2 head = center + d * (length * 0.58f);
-        Vector2 left = center + d * (length * 0.14f) + p * halfWidth;
-        Vector2 tail = center - d * (length * 0.78f);
-        Vector2 right = center + d * (length * 0.14f) - p * halfWidth;
-        item.DrawColoredPolygon([head, left, tail, right], color);
+        InkDropletQuadBuf[0] = center + d * (length * 0.58f);
+        InkDropletQuadBuf[1] = center + d * (length * 0.14f) + p * halfWidth;
+        InkDropletQuadBuf[2] = center - d * (length * 0.78f);
+        InkDropletQuadBuf[3] = center + d * (length * 0.14f) - p * halfWidth;
+        item.DrawColoredPolygon(InkDropletQuadBuf, color);
     }
 
     internal static void DrawEmberDiamond(CanvasItem item, Vector2 center, float radius, float rotation, Color color)
@@ -530,7 +686,11 @@ public partial class NInkWashBeastTheatreProps : Node2D
         Vector2 x = new(MathF.Cos(rotation), MathF.Sin(rotation));
         Vector2 y = new(-x.Y, x.X);
         float w = radius * 0.68f;
-        item.DrawColoredPolygon([center + x * radius, center + y * w, center - x * radius, center - y * w], color);
+        EmberDiamondQuadBuf[0] = center + x * radius;
+        EmberDiamondQuadBuf[1] = center + y * w;
+        EmberDiamondQuadBuf[2] = center - x * radius;
+        EmberDiamondQuadBuf[3] = center - y * w;
+        item.DrawColoredPolygon(EmberDiamondQuadBuf, color);
     }
 
     internal static void DrawConvexAnnularRing(
@@ -567,10 +727,7 @@ public partial class NInkWashBeastTheatreProps : Node2D
             innerPts[i] = center + dir * rIn;
         }
 
-        for (int i = 0; i < segments; i++)
-        {
-            item.DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], color);
-        }
+        DrawQuadStripBatched(item, outerPts, innerPts, segments, color);
     }
 
     internal static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, Mathf.Clamp(a, 0f, 1f));
@@ -707,6 +864,11 @@ public partial class NInkWashBrushSweepVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -831,7 +993,9 @@ public partial class NInkWashBrushSweepVfx : Node2D
                 float tA = Mathf.Clamp(p / 0.58f, 0f, 1f);
                 float easeA = 1.0f - MathF.Pow(1.0f - tA, 2.4f);
                 float aA = Mathf.SmoothStep(0f, 0.14f, tA) * (1.0f - Mathf.SmoothStep(0.54f, 1.0f, tA));
-                _slashA.Visible = aA > 0.01f;
+                bool wantVisA = aA > 0.01f;
+                if (_slashA.Visible != wantVisA)
+                    _slashA.Visible = wantVisA;
                 _slashA.Position = new Vector2(Mathf.Lerp(92f, -78f, easeA), Mathf.Lerp(-86f, 68f, easeA));
                 _slashA.Rotation = Mathf.Lerp(-0.92f, 0.68f, easeA);
                 float sc = Mathf.Lerp(0.68f, 1.24f, easeA);
@@ -847,7 +1011,9 @@ public partial class NInkWashBrushSweepVfx : Node2D
                 float tA = Mathf.Clamp(p / 0.56f, 0f, 1f);
                 float easeA = 1.0f - MathF.Pow(1.0f - tA, 2.5f);
                 float aA = Mathf.SmoothStep(0f, 0.12f, tA) * (1.0f - Mathf.SmoothStep(0.55f, 1.0f, tA));
-                _slashA.Visible = aA > 0.01f;
+                bool wantVisA = aA > 0.01f;
+                if (_slashA.Visible != wantVisA)
+                    _slashA.Visible = wantVisA;
                 _slashA.Position = new Vector2(Mathf.Lerp(108f, -94f, easeA), Mathf.Lerp(82f, -86f, easeA));
                 _slashA.Rotation = Mathf.Lerp(1.18f, -0.58f, easeA);
                 float sc = Mathf.Lerp(0.76f, 1.42f, easeA);
@@ -860,7 +1026,9 @@ public partial class NInkWashBrushSweepVfx : Node2D
                 float tB = Mathf.Clamp((p - 0.10f) / 0.56f, 0f, 1f);
                 float easeB = 1.0f - MathF.Pow(1.0f - tB, 2.5f);
                 float aB = p >= 0.10f ? Mathf.SmoothStep(0f, 0.12f, tB) * (1.0f - Mathf.SmoothStep(0.56f, 1.0f, tB)) : 0f;
-                _slashB.Visible = aB > 0.01f;
+                bool wantVisB = aB > 0.01f;
+                if (_slashB.Visible != wantVisB)
+                    _slashB.Visible = wantVisB;
                 _slashB.Position = new Vector2(Mathf.Lerp(-96f, 96f, easeB), Mathf.Lerp(78f, -82f, easeB));
                 _slashB.Rotation = Mathf.Lerp(-1.12f, 0.62f, easeB);
                 float sc = Mathf.Lerp(0.74f, 1.46f, easeB);
@@ -872,7 +1040,9 @@ public partial class NInkWashBrushSweepVfx : Node2D
             {
                 float tS = Mathf.Clamp((p - 0.12f) / 0.72f, 0f, 1f);
                 float aS = p >= 0.12f ? Mathf.SmoothStep(0f, 0.10f, tS) * (1.0f - Mathf.SmoothStep(0.52f, 1.0f, tS)) : 0f;
-                _sealStamp.Visible = aS > 0.01f;
+                bool wantVisS = aS > 0.01f;
+                if (_sealStamp.Visible != wantVisS)
+                    _sealStamp.Visible = wantVisS;
                 float snapScale = tS < 0.20f
                     ? Mathf.Lerp(0.76f, 0.42f, tS / 0.20f)
                     : Mathf.Lerp(0.42f, 0.52f, (tS - 0.20f) / 0.80f);
@@ -887,7 +1057,9 @@ public partial class NInkWashBrushSweepVfx : Node2D
                 float tC = Mathf.Clamp((p - 0.14f) / 0.86f, 0f, 1f);
                 float easeC = 1.0f - MathF.Pow(1.0f - tC, 2.0f);
                 float aC = p >= 0.14f ? Mathf.SmoothStep(0f, 0.15f, tC) * (1.0f - Mathf.SmoothStep(0.58f, 1.0f, tC)) : 0f;
-                _soaringCrane.Visible = aC > 0.01f;
+                bool wantVisC = aC > 0.01f;
+                if (_soaringCrane.Visible != wantVisC)
+                    _soaringCrane.Visible = wantVisC;
                 _soaringCrane.Position = new Vector2(Mathf.Lerp(-44f, 178f, easeC), Mathf.Lerp(26f, -156f, easeC));
                 _soaringCrane.Rotation = Mathf.Lerp(0.18f, -0.14f, easeC);
                 float flap = 0.86f + 0.14f * MathF.Sin(tC * 12f);
@@ -900,14 +1072,16 @@ public partial class NInkWashBrushSweepVfx : Node2D
         float wispT = Mathf.Clamp((p - 0.12f) / 0.88f, 0f, 1f);
         float wispEase = 1.0f - MathF.Pow(1.0f - wispT, 2.2f);
         float wispAlpha = wispT > 0.01f ? (1.0f - Mathf.SmoothStep(0.48f, 1.0f, wispT)) : 0f;
+        bool wantWispVis = wispAlpha > 0.01f;
         for (int i = 0; i < _cloudWisps.Length; i++)
         {
             Sprite2D? sp = _cloudWisps[i];
             if (sp == null || !GodotObject.IsInstanceValid(sp))
                 continue;
 
-            sp.Visible = wispAlpha > 0.01f;
-            if (!sp.Visible)
+            if (sp.Visible != wantWispVis)
+                sp.Visible = wantWispVis;
+            if (!wantWispVis)
                 continue;
 
             Vector2 v = _wispVels[i];
@@ -1054,10 +1228,7 @@ public partial class NInkWashBrushSweepVfx : Node2D
         }
 
         Color fill = NInkWashBeastTheatreProps.WithAlpha(color, alpha);
-        for (int i = 0; i < steps; i++)
-        {
-            DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], fill);
-        }
+        NInkWashBeastTheatreProps.DrawQuadStripBatched(this, outerPts, innerPts, steps, fill);
     }
 }
 
@@ -1082,6 +1253,11 @@ public partial class NInkWashBlankMistVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1239,6 +1415,11 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1368,10 +1549,12 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         float iEase = 1.0f - MathF.Pow(1.0f - ip, 2.5f);
         float iFade = arrived ? (1.0f - Mathf.SmoothStep(0.50f, 1.0f, ip)) : 0f;
 
+        bool wantImpactVis = arrived && iFade > 0.01f;
         if (_ensoImpact != null && GodotObject.IsInstanceValid(_ensoImpact))
         {
-            _ensoImpact.Visible = arrived && iFade > 0.01f;
-            if (_ensoImpact.Visible)
+            if (_ensoImpact.Visible != wantImpactVis)
+                _ensoImpact.Visible = wantImpactVis;
+            if (wantImpactVis)
             {
                 float sc = Mathf.Lerp(0.45f, 1.62f, iEase);
                 _ensoImpact.Position = _to;
@@ -1383,8 +1566,9 @@ public partial class NInkWashSumiTorrentVfx : Node2D
 
         if (_sealImpact != null && GodotObject.IsInstanceValid(_sealImpact))
         {
-            _sealImpact.Visible = arrived && iFade > 0.01f;
-            if (_sealImpact.Visible)
+            if (_sealImpact.Visible != wantImpactVis)
+                _sealImpact.Visible = wantImpactVis;
+            if (wantImpactVis)
             {
                 float sealScale = ip < 0.18f
                     ? Mathf.Lerp(0.84f, 0.44f, ip / 0.18f)
@@ -1410,7 +1594,8 @@ public partial class NInkWashSumiTorrentVfx : Node2D
             float frac = (i + 0.5f) / _streamClouds.Length;
             float u = Mathf.Lerp(sTail, sHead, frac);
             bool vis = sHead - sTail > 0.05f && sFade > 0.01f && u > 0.02f && u < 0.98f;
-            scSp.Visible = vis;
+            if (scSp.Visible != vis)
+                scSp.Visible = vis;
             if (!vis)
                 continue;
             float omt = 1.0f - u;
@@ -1429,8 +1614,9 @@ public partial class NInkWashSumiTorrentVfx : Node2D
             if (sp == null || !GodotObject.IsInstanceValid(sp))
                 continue;
 
-            sp.Visible = arrived && iFade > 0.01f;
-            if (!sp.Visible)
+            if (sp.Visible != wantImpactVis)
+                sp.Visible = wantImpactVis;
+            if (!wantImpactVis)
                 continue;
 
             Vector2 v = _burstVels[i];
@@ -1588,10 +1774,7 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         }
 
         Color fill = NInkWashBeastTheatreProps.WithAlpha(color, alpha);
-        for (int i = 0; i < steps; i++)
-        {
-            DrawColoredPolygon([topPts[i], topPts[i + 1], botPts[i + 1], botPts[i]], fill);
-        }
+        NInkWashBeastTheatreProps.DrawQuadStripBatched(this, topPts, botPts, steps, fill);
     }
 
     private void DrawDragonBristleStrand(
@@ -1646,6 +1829,11 @@ public partial class NInkWashHurtSplashVfx : Node2D
         if (_deterministicProgress.HasValue)
         {
             Evaluate(_deterministicProgress.Value);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 

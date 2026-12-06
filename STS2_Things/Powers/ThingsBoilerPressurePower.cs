@@ -84,12 +84,15 @@ public sealed class ThingsBoilerPressurePower : ThingsPowerModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        HoverTipFactory.Static(StaticHoverTip.Block),
-        HoverTipFactory.FromPower<VulnerablePower>(),
-        HoverTipFactory.Static(StaticHoverTip.Stun),
-        HoverTipFactory.FromCard<ThingsSlagCoal>(),
-    ];
+        IsMutable && IsDoorBlownOpen
+            ? [HoverTipFactory.Static(StaticHoverTip.Stun)]
+            :
+            [
+                HoverTipFactory.Static(StaticHoverTip.Block),
+                HoverTipFactory.FromPower<VulnerablePower>(),
+                HoverTipFactory.Static(StaticHoverTip.Stun),
+                HoverTipFactory.FromCard<ThingsSlagCoal>(),
+            ];
 
     protected override string SmartDescriptionLocKey
     {

@@ -6,6 +6,13 @@
 
 ## 3.x 系列（第三幕「征程」· 双版本统一包）
 
+### [3.0.2](docs/releases/release-3.0.2.md)（2026-12-06）
+- **第三幕 Boss《想象之兽（鲸鱼）》全链路 GPU + CPU + 音频性能优化（F2 `#512ec1d6`）**：拆出 3 套轻量稳态着色器（`steady_starry`/`steady_art`/`steady_realism`）显著消除 `3,247` 行巨型着色器寄存器压力，世界 1–6 1080p Vulkan GPU 耗时 **`0.887–1.100 ms → 0.068–0.131 ms`（`-88.0%~-92.8%`，`MAE=0.000%` / `∞ dB`）**；修复现实海洋 `4×` 重复 swash 并烘焙精确 `vg_hash21` 无缝 `256×256` `realism_noise_lut.png`（**`-65.7%~-68.8%`**）；优化 `journey_tyndall_rays`、天空/光柱遮挡剔除、转场波纹领口裁剪并省下 `13.1 MiB` 未用 `*_sky_flow.png` 显存；ASCII 舞台/配饰量化节拍 + 字体度量缓存清零 HarfBuzz 开销，现实雾团/雨丝/涟漪（`~950→32` icalls、`GetSprayPlumeTexture` 去 `38` 万次 `Sin`）与极繁万花筒 576 线（`→1` icall）全面合批，拼贴/立体/千禧/水墨去空刷与飘带合批，7 舞台懒挂载与非活跃休眠并接入低性能模式；`NAsciiCardOverlay` 锁 `10 FPS`、去 `ThingsAsciiEncoded` 级联重算、`NScribbleSlashLayer` 休眠零分配、`ThingsDisenchantedPower` `O(1)` 弱表快路径、修复 `paint_surge` 衰减，Boss BGM 切形态改非阻塞轮询预载。
+- **修复《日 · 月 · 明》第三阶段燃蚀耗尽崩溃 / `NCard` 重复释放（F2 `#64302603` / `#82928353` / `#10d16007`）**：`NMeltingCardOverlay.PlayMeltAway` 全档统一零回读 `TryTransferFrozenViewportHost`（移除全仓唯一运行时 `GetImage()`），在 `PlayMeltAway`/`PlayStabilize`/`OnAfflictionChanged` 同步解包 `NCard.Body` 并增加 `NCardExhaustQuickVfx` 活跃守卫（防止延迟 `RemoveChild(body)` 误触 `_ExitTree()` 提前释放《王权之剑》等手牌节点）。
+- **修复第三幕音乐异步加载异常（F2 `#64302603`）**：`JourneyActMusicController` 补齐 `try/catch`、`LoadThreadedGetStatus`、`IsInstanceValid` 与 `StopImmediate` 安全排空，4 套音乐控制器加入 `ResourceLoader.HasCached` 预检。
+- **优化《旧货回收井》（`ThingsRoadNotTaken`）选项一选牌**：改用原生三卡横排 `FromChooseACardScreen(..., canSkip: true)`，过滤 `DeprecatedCard` 并保留附魔与 `FinalizeUpgradeInternal()`。
+- **第三幕 14 个怪物能力按阶段动态说明与悬浮框裁剪**：《想象之兽》「流笔星潮」（10 态动态描述、副框 `10→1–3/0`）、「祛魅」（副框 `7→0`）、《日 · 月 · 明》「日月轮替」/「月霜」/「日灼」等 **14 个**第三幕能力按当前形态/阶段动态切换 `SmartDescriptionLocKey` 与 `ExtraHoverTips`（`ZHS -39.6% / ENG -41.0%`，`432` 键 `0` 问题）。
+
 ### [3.0.1](docs/releases/release-3.0.1.md)（2026-12-06）
 - **修复《旧货回收井》（`ThingsRoadNotTaken`）选项一跳过 Bug（F2 `65d5adb9` / `63663858`）**：`CardSelectCmd.FromSimpleGrid` 改用 `BlockingPlayerChoiceContext`（解决 `SignalPlayerChoiceBegun` 抛 `NotImplementedException` 导致不弹 3 选 1 界面直接跳过的问题），并补齐 `verify_project.py` 全仓静态防回退检查与 `UseLocalSelector` 回归。
 - **重做第二幕精英《收音水母》（`ThingsRadioJellyfish`）**：移除 `+2/层` 固定伤盾成长（固定回放 `8/10`、调频盾 `10/14`、血量 `136/152`），`收音` 层数改为每人每回合可计数的**攻击/技能牌张数上限**（开局 `2` 层、`调频` `+1` 层扩容），完全忽略能力牌且不再施加「频蚀」（旧能力类休眠兼容战斗中存档）。

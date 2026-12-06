@@ -40,6 +40,21 @@ public sealed class ThingsTetraRefoldPower : ThingsPowerModel
         HoverTipFactory.FromCard<Dazed>(),
     ];
 
+    protected override string SmartDescriptionLocKey
+    {
+        get
+        {
+            if (IsMutable)
+            {
+                DynamicVars["DazedCount"].BaseValue = ThingsTetraConstruct.HexaDazedCount;
+                if (_isReviving)
+                    return $"{Id.Entry}.revivingDescription";
+            }
+
+            return base.SmartDescriptionLocKey;
+        }
+    }
+
     protected override void AfterCloned()
     {
         base.AfterCloned();

@@ -1302,9 +1302,11 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 		if (use_realism_wave) {
 			sd = eval_sky_realism_aperture_sd(corridor_uv, wp, max_front);
 			target_mask = 1.0 - smoothstep(-0.0075, 0.0075, sd);
-			float pinch_u = sd / 0.022;
-			float lens_pinch = exp(-(pinch_u * pinch_u)) * wave_env * (0.0050 * sin(sd * 92.0));
-			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_pinch;
+			if (abs(sd) < 0.075) {
+				float pinch_u = sd / 0.022;
+				float lens_pinch = exp(-(pinch_u * pinch_u)) * wave_env * (0.0050 * sin(sd * 92.0));
+				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_pinch;
+			}
 		} else if (use_ascii_wave) {
 			wp_live = mix(wp, floor(wp * 24.0) / 24.0, 0.34);
 			frame_idx = floor(t * 14.0);
@@ -1313,15 +1315,19 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 		} else if (use_maximalist_wave) {
 			sd = eval_sky_maximalist_kaleidoscope_sd(corridor_uv, wp, max_front);
 			target_mask = 1.0 - smoothstep(-0.012, 0.012, sd);
-			float refr_u = sd / 0.036;
-			float prism_bend = exp(-(refr_u * refr_u)) * wave_env * (0.0085 * sin(sd * 74.0));
-			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * prism_bend;
+			if (abs(sd) < 0.12) {
+				float refr_u = sd / 0.036;
+				float prism_bend = exp(-(refr_u * refr_u)) * wave_env * (0.0085 * sin(sd * 74.0));
+				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * prism_bend;
+			}
 		} else if (use_aero_wave) {
 			sd = eval_sky_aero_bubble_sd(corridor_uv, wp, max_front);
 			target_mask = 1.0 - smoothstep(-0.018, 0.018, sd);
-			float refr_u = sd / 0.052;
-			float lens_bend = exp(-(refr_u * refr_u)) * wave_env * (0.016 * sin(sd * 55.0));
-			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_bend;
+			if (abs(sd) < 0.17) {
+				float refr_u = sd / 0.052;
+				float lens_bend = exp(-(refr_u * refr_u)) * wave_env * (0.016 * sin(sd * 55.0));
+				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_bend;
+			}
 		} else if (use_inkwash_wave) {
 			sd = eval_sky_inkwash_bleed_sd(corridor_uv, wp, max_front);
 			target_mask = 1.0 - smoothstep(-0.020, 0.020, sd);
@@ -1384,9 +1390,10 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 		return col;
 	}
 
-	// Phase C: frontier collar / rim / shadow overlay.
+	// Phase C: frontier collar / rim / shadow overlay (strictly band-guarded per style so ~90%+ pixels skip collar ALU!).
 	if (wave_env > 0.002) {
 		if (use_realism_wave) {
+			if (abs(sd) < 0.10) {
 			vec3 optical_white = vec3(0.94, 0.97, 0.99);
 			vec3 lens_silver = vec3(0.66, 0.73, 0.79);
 			vec3 iris_bezel = vec3(0.09, 0.11, 0.14);
@@ -1434,7 +1441,9 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				float flash_core = exp(-(core_u * core_u)) * wave_env;
 				col = mix(col, optical_white, clamp(flash_rim * 0.44 + flash_core * 0.72, 0.0, 0.90));
 			}
+			}
 		} else if (use_ascii_wave) {
+			if (abs(sd) < 0.085) {
 			vec2 cell_id = floor(corridor_uv * vec2(256.0, 80.0));
 			float cell_rnd = hash21(cell_id + vec2(frame_idx * 0.41, 7.9));
 			float spark_rnd = hash21(cell_id + vec2(frame_idx * 0.73, 23.7));
@@ -1497,7 +1506,9 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				vec3 front_col = mix(ansi_cyan, ansi_gold, step(0.55, cell_rnd));
 				col += front_col * shoulder * front_step * scan_slice * 0.74;
 			}
+			}
 		} else if (use_maximalist_wave) {
+			if (abs(sd) < 0.095) {
 			vec3 pale_gold = vec3(1.00, 0.918, 0.627);       // #FFEAA0 slender illuminated-manuscript gold filigree
 			vec3 ivory_spark = vec3(1.00, 0.98, 0.88);
 			vec3 antique_brass = vec3(0.84, 0.67, 0.30);
@@ -1578,7 +1589,9 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				col = mix(col, pale_gold, gold_rim * 0.80);
 				col = mix(col, ivory_spark, core_glint * 0.45);
 			}
+			}
 		} else if (use_aero_wave) {
+			if (abs(sd) < 0.11) {
 			vec3 bubble_white = vec3(0.92, 0.99, 1.00);
 			vec3 irid_prism = aero_sky_iridescent(ang * 0.48 - wp * 1.45 + sd * 6.0);
 			float caustic_n = value_noise(rel * 22.0 + vec2(t * 1.1, -t * 0.75));
@@ -1614,7 +1627,9 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				float pop_rim = exp(-(mem_u * mem_u)) * wave_env;
 				col = mix(col, bubble_white, pop_rim * 0.82);
 			}
+			}
 		} else if (use_inkwash_wave) {
+			if (abs(sd) < 0.125) {
 			vec3 sumi_ink = vec3(0.078, 0.090, 0.110);
 			vec3 feibai_ivory = vec3(0.953, 0.925, 0.867);
 			vec3 cinnabar = vec3(0.776, 0.180, 0.133);
@@ -1654,88 +1669,111 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 				float ember_band = exp(-(emb_u * emb_u)) * smoothstep(0.58, 0.82, ember_n) * wave_env;
 				col = mix(col, cinnabar, ember_band * 0.76);
 			}
+			}
 		} else if (use_picasso_wave) {
-			float sd_sh = eval_sky_picasso_prism_sd(corridor_uv - vec2(0.007, 0.013), wp_live, max_front);
+			float pic_sh_band = (r < 0.15) ? 0.34 : 0.20;
 			vec3 ink_black = vec3(0.075, 0.082, 0.105);
 
 			if (target_is_picasso) {
-				float cast_sh = step(0.0, sd) * (1.0 - smoothstep(-0.004, 0.042, sd_sh)) * wave_env;
-				col *= 1.0 - cast_sh * 0.58;
-
-				float in_collar = smoothstep(-0.064, -0.056, sd) * (1.0 - smoothstep(-0.012, -0.006, sd)) * wave_env;
-				if (in_collar > 0.005) {
-					vec3 facet_col = sample_sky_picasso_collar_swatch(corridor_uv, ang, frame_idx);
-					col = mix(col, facet_col, in_collar * 0.94);
+				if (sd >= 0.0 && sd < pic_sh_band) {
+					float sd_sh = eval_sky_picasso_prism_sd(corridor_uv - vec2(0.007, 0.013), wp_live, max_front);
+					float cast_sh = (1.0 - smoothstep(-0.004, 0.042, sd_sh)) * wave_env;
+					col *= 1.0 - cast_sh * 0.58;
 				}
+				if (sd > -0.078 && sd < 0.018) {
+					float in_collar = smoothstep(-0.064, -0.056, sd) * (1.0 - smoothstep(-0.012, -0.006, sd)) * wave_env;
+					if (in_collar > 0.005) {
+						vec3 facet_col = sample_sky_picasso_collar_swatch(corridor_uv, ang, frame_idx);
+						col = mix(col, facet_col, in_collar * 0.94);
+					}
 
-				float outer_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd + 0.003))) * wave_env;
-				float inner_ink = (1.0 - smoothstep(0.002, 0.008, abs(sd + 0.060))) * wave_env;
-				col = mix(col, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
+					float outer_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd + 0.003))) * wave_env;
+					float inner_ink = (1.0 - smoothstep(0.002, 0.008, abs(sd + 0.060))) * wave_env;
+					col = mix(col, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
+				}
 			} else {
-				float inner_sh = step(sd, 0.0) * smoothstep(-0.038, 0.004, sd_sh) * wave_env;
-				col *= 1.0 - inner_sh * 0.54;
-
-				float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(0.050, 0.058, sd)) * wave_env;
-				if (out_collar > 0.005) {
-					vec3 facet_col = sample_sky_picasso_collar_swatch(corridor_uv, ang, frame_idx);
-					col = mix(col, facet_col, out_collar * 0.92);
+				if (sd <= 0.0 && sd > -pic_sh_band) {
+					float sd_sh = eval_sky_picasso_prism_sd(corridor_uv - vec2(0.007, 0.013), wp_live, max_front);
+					float inner_sh = smoothstep(-0.038, 0.004, sd_sh) * wave_env;
+					col *= 1.0 - inner_sh * 0.54;
 				}
+				if (sd > -0.018 && sd < 0.068) {
+					float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(0.050, 0.058, sd)) * wave_env;
+					if (out_collar > 0.005) {
+						vec3 facet_col = sample_sky_picasso_collar_swatch(corridor_uv, ang, frame_idx);
+						col = mix(col, facet_col, out_collar * 0.92);
+					}
 
-				float fracture_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd - 0.003))) * wave_env;
-				col = mix(col, ink_black, fracture_ink * 0.95);
+					float fracture_ink = (1.0 - smoothstep(0.003, 0.011, abs(sd - 0.003))) * wave_env;
+					col = mix(col, ink_black, fracture_ink * 0.95);
+				}
 			}
 		} else if (use_collage_wave) {
-			float sd_sh = eval_sky_collage_tear_sd(corridor_uv - vec2(0.006, 0.013), wp_live, max_front);
-			float pulp_jitter = (value_noise(corridor_uv * vec2(92.0, 46.0)) - 0.5) * 0.009;
-			float collar_jitter = (value_noise(corridor_uv * vec2(32.0, 16.0) + vec2(9.4, 3.1)) - 0.5) * 0.024;
-			float fiber_grain = (hash21(floor(corridor_uv * vec2(620.0, 290.0)) + vec2(frame_idx * 13.1, 4.7)) - 0.5) * 0.06;
-			vec3 pulp_col = vec3(0.935, 0.895, 0.785) + vec3(fiber_grain);
+			float col_sh_band = (r < 0.15) ? 0.36 : 0.24;
 
 			if (target_is_collage) {
-				float cast_shadow = step(0.0, sd) * (1.0 - smoothstep(-0.004, 0.038, sd_sh)) * wave_env;
-				col *= 1.0 - cast_shadow * 0.62;
-
-				float collar_w = 0.050 + collar_jitter;
-				float in_collar = smoothstep(-collar_w - 0.004, -collar_w + 0.004, sd) * (1.0 - smoothstep(-0.011, -0.005, sd)) * wave_env;
-				float collar_inner_shadow = smoothstep(-collar_w - 0.022, -collar_w - 0.002, sd) * (1.0 - smoothstep(-collar_w - 0.002, -collar_w + 0.004, sd)) * wave_env;
-				col *= 1.0 - collar_inner_shadow * 0.40;
-				if (in_collar > 0.005) {
-					vec3 swatch = sample_sky_scrapbook_collar_swatch(corridor_uv, ang, sd + collar_w, frame_idx);
-					float inner_pulp = smoothstep(-collar_w - 0.003, -collar_w + 0.003, sd) * (1.0 - smoothstep(-collar_w + 0.005, -collar_w + 0.011, sd));
-					swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
-					col = mix(col, swatch, in_collar);
+				if (sd >= 0.0 && sd < col_sh_band) {
+					float sd_sh = eval_sky_collage_tear_sd(corridor_uv - vec2(0.006, 0.013), wp_live, max_front);
+					float cast_shadow = (1.0 - smoothstep(-0.004, 0.038, sd_sh)) * wave_env;
+					col *= 1.0 - cast_shadow * 0.62;
 				}
+				if (sd > -0.095 && sd < 0.018) {
+					float pulp_jitter = (value_noise(corridor_uv * vec2(92.0, 46.0)) - 0.5) * 0.009;
+					float collar_jitter = (value_noise(corridor_uv * vec2(32.0, 16.0) + vec2(9.4, 3.1)) - 0.5) * 0.024;
+					float fiber_grain = (hash21(floor(corridor_uv * vec2(620.0, 290.0)) + vec2(frame_idx * 13.1, 4.7)) - 0.5) * 0.06;
+					vec3 pulp_col = vec3(0.935, 0.895, 0.785) + vec3(fiber_grain);
 
-				float deckle_pulp = smoothstep(-0.015 + pulp_jitter, -0.008 + pulp_jitter, sd)
-				                  * (1.0 - smoothstep(0.001 + pulp_jitter * 0.4, 0.005 + pulp_jitter * 0.4, sd)) * wave_env;
-				col = mix(col, pulp_col, deckle_pulp * 0.96);
+					float collar_w = 0.050 + collar_jitter;
+					float in_collar = smoothstep(-collar_w - 0.004, -collar_w + 0.004, sd) * (1.0 - smoothstep(-0.011, -0.005, sd)) * wave_env;
+					float collar_inner_shadow = smoothstep(-collar_w - 0.022, -collar_w - 0.002, sd) * (1.0 - smoothstep(-collar_w - 0.002, -collar_w + 0.004, sd)) * wave_env;
+					col *= 1.0 - collar_inner_shadow * 0.40;
+					if (in_collar > 0.005) {
+						vec3 swatch = sample_sky_scrapbook_collar_swatch(corridor_uv, ang, sd + collar_w, frame_idx);
+						float inner_pulp = smoothstep(-collar_w - 0.003, -collar_w + 0.003, sd) * (1.0 - smoothstep(-collar_w + 0.005, -collar_w + 0.011, sd));
+						swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
+						col = mix(col, swatch, in_collar);
+					}
 
-				float tape_slot = abs(fract((ang + PI) * (9.0 / TAU) + 0.25) - 0.5);
-				float tape_ang_mask = 1.0 - smoothstep(0.055, 0.072, tape_slot);
-				float tape_rad_mask = smoothstep(-0.068, -0.058, sd) * (1.0 - smoothstep(-0.006, 0.004, sd));
-				float tape_mask = tape_ang_mask * tape_rad_mask * wave_env;
-				if (tape_mask > 0.005) {
-					vec3 tape_col = vec3(0.87, 0.80, 0.59) + vec3(fiber_grain * 0.7);
-					col = mix(col, tape_col, tape_mask * 0.62);
+					float deckle_pulp = smoothstep(-0.015 + pulp_jitter, -0.008 + pulp_jitter, sd)
+					                  * (1.0 - smoothstep(0.001 + pulp_jitter * 0.4, 0.005 + pulp_jitter * 0.4, sd)) * wave_env;
+					col = mix(col, pulp_col, deckle_pulp * 0.96);
+
+					float tape_slot = abs(fract((ang + PI) * (9.0 / TAU) + 0.25) - 0.5);
+					float tape_ang_mask = 1.0 - smoothstep(0.055, 0.072, tape_slot);
+					float tape_rad_mask = smoothstep(-0.068, -0.058, sd) * (1.0 - smoothstep(-0.006, 0.004, sd));
+					float tape_mask = tape_ang_mask * tape_rad_mask * wave_env;
+					if (tape_mask > 0.005) {
+						vec3 tape_col = vec3(0.87, 0.80, 0.59) + vec3(fiber_grain * 0.7);
+						col = mix(col, tape_col, tape_mask * 0.62);
+					}
 				}
 			} else {
-				float inner_shadow = step(sd, 0.0) * smoothstep(-0.036, 0.004, sd_sh) * wave_env;
-				col *= 1.0 - inner_shadow * 0.58;
-
-				float collar_w = 0.046 + collar_jitter;
-				float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(collar_w - 0.004, collar_w + 0.004, sd)) * wave_env;
-				if (out_collar > 0.005) {
-					vec3 swatch = sample_sky_scrapbook_collar_swatch(corridor_uv, ang, collar_w - sd, frame_idx);
-					float outer_pulp = smoothstep(collar_w - 0.011, collar_w - 0.005, sd) * (1.0 - smoothstep(collar_w - 0.003, collar_w + 0.003, sd));
-					swatch = mix(swatch, pulp_col, outer_pulp * 0.85);
-					col = mix(col, swatch, out_collar);
+				if (sd <= 0.0 && sd > -col_sh_band) {
+					float sd_sh = eval_sky_collage_tear_sd(corridor_uv - vec2(0.006, 0.013), wp_live, max_front);
+					float inner_shadow = smoothstep(-0.036, 0.004, sd_sh) * wave_env;
+					col *= 1.0 - inner_shadow * 0.58;
 				}
+				if (sd > -0.018 && sd < 0.072) {
+					float pulp_jitter = (value_noise(corridor_uv * vec2(92.0, 46.0)) - 0.5) * 0.009;
+					float collar_jitter = (value_noise(corridor_uv * vec2(32.0, 16.0) + vec2(9.4, 3.1)) - 0.5) * 0.024;
+					float fiber_grain = (hash21(floor(corridor_uv * vec2(620.0, 290.0)) + vec2(frame_idx * 13.1, 4.7)) - 0.5) * 0.06;
+					vec3 pulp_col = vec3(0.935, 0.895, 0.785) + vec3(fiber_grain);
 
-				float deckle_pulp = smoothstep(-0.004 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
-				                  * (1.0 - smoothstep(0.008 + pulp_jitter, 0.015 + pulp_jitter, sd)) * wave_env;
-				col = mix(col, pulp_col, deckle_pulp * 0.96);
+					float collar_w = 0.046 + collar_jitter;
+					float out_collar = smoothstep(0.006, 0.012, sd) * (1.0 - smoothstep(collar_w - 0.004, collar_w + 0.004, sd)) * wave_env;
+					if (out_collar > 0.005) {
+						vec3 swatch = sample_sky_scrapbook_collar_swatch(corridor_uv, ang, collar_w - sd, frame_idx);
+						float outer_pulp = smoothstep(collar_w - 0.011, collar_w - 0.005, sd) * (1.0 - smoothstep(collar_w - 0.003, collar_w + 0.003, sd));
+						swatch = mix(swatch, pulp_col, outer_pulp * 0.85);
+						col = mix(col, swatch, out_collar);
+					}
+
+					float deckle_pulp = smoothstep(-0.004 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
+					                  * (1.0 - smoothstep(0.008 + pulp_jitter, 0.015 + pulp_jitter, sd)) * wave_env;
+					col = mix(col, pulp_col, deckle_pulp * 0.96);
+				}
 			}
-		} else {
+		} else if (abs(sd) < 0.85) {
 			vec3 crest_shoulder = max(vec3(1.0) - col * 0.64, vec3(0.14));
 			col += (style_wave_crest_color * crest * 0.56
 			      + style_wave_glow_color * (trailing_wake * 0.22 + halo * 0.14)) * crest_shoulder;
@@ -1751,19 +1789,9 @@ void fragment() {
 		discard;
 	}
 
-	// Single-segment fast-path: skip ~55%-85% of upper pixels hidden behind opaque stone pillars!
-	// Uses LOD 2.5 (~6px dilation) so Gothic tracery & anti-aliased window edges NEVER clip.
-	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
-			discard;
-		}
-	}
-
-	float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
-
-	// Full-bleed world fast-path & progressive-opening compatibility:
+	// Uniform-only full-bleed world fast-path placed BEFORE sky_occluder_mask fetch:
 	//   - When CorridorInterior covers 100% of the frame opaquely (`style_full_world > 0.5` at progress >= 0.995,
-	//     and either idle or waving from another full world), discard early to save 100% sky ALU!
+	//     and either idle or waving from another full world), discard early with ZERO texture fetches!
 	//   - During 0% -> 33% -> 66% -> 100% progressive opening into a full-bleed world, keep rendering the intact
 	//     procedural Act 3 sky behind the unpainted Gothic window cutouts while CorridorInterior paints over them.
 	//   - When waving between Starry Night corridor (window cutouts) and any full-bleed world, render the
@@ -1775,6 +1803,16 @@ void fragment() {
 	if (vg_ready && target_full_w && van_gogh_progress >= 0.995 && (!wave_on || prev_full_w)) {
 		discard;
 	}
+
+	// Single-segment fast-path: skip ~55%-85% of upper pixels hidden behind opaque stone pillars!
+	// Uses LOD 2.5 (~6px dilation) so Gothic tracery & anti-aliased window edges NEVER clip.
+	if (has_sky_occluder_mask > 0.5) {
+		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+			discard;
+		}
+	}
+
+	float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
 
 	float vg_blend = 0.0;
 	vec3 vg_col = vec3(0.0);

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -79,6 +80,27 @@ public sealed class NAeroTheatreStage
     private readonly List<WaveRiderProp> _waveRiders = new();
     private bool _built;
 
+    private bool _hasStageSyncCache;
+    private float _lastStageT = float.NaN;
+    private Vector2 _lastStageHostSize;
+    private bool _lastStageIsFullWorld;
+    private bool _lastStageTargetIsAero;
+    private bool _lastStagePrevIsAero;
+    private bool _lastStageWaveActive;
+    private bool _lastStageSkyVisible;
+    private bool _lastStageWallVisible;
+    private float _lastStagePaintProgress = float.NaN;
+    private float _lastStageWaveProgress = float.NaN;
+    private Vector2 _lastStageWaveOriginUv;
+    private bool _lastStageLowPerf;
+
+    private bool _hasWaveSyncCache;
+    private float _lastWaveT = float.NaN;
+    private float _lastWaveProgress = float.NaN;
+    private Vector2 _lastWaveOriginUv;
+    private Vector2 _lastWaveHostSize;
+    private bool _lastWaveTargetIsAero;
+
     public bool IsMounted =>
         _built &&
         _wallHost != null &&
@@ -108,6 +130,13 @@ public sealed class NAeroTheatreStage
         _boundInterior = null;
         _waveRiders.Clear();
         _built = false;
+        _hasStageSyncCache = false;
+        _lastStageT = float.NaN;
+        _lastStagePaintProgress = float.NaN;
+        _lastStageWaveProgress = float.NaN;
+        _hasWaveSyncCache = false;
+        _lastWaveT = float.NaN;
+        _lastWaveProgress = float.NaN;
     }
 
     public void EnsureMounted(Control corridorSegment, TextureRect interiorRect)
@@ -300,7 +329,8 @@ public sealed class NAeroTheatreStage
         if (!skyVisible && !wallVisible && !aeroWaveRunning)
             return;
 
-        float t = timeSeconds;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float t = lowPerf ? MathF.Floor(timeSeconds * 30.0f) / 30.0f : timeSeconds;
         Vector2 hostSize = _wallHost!.Size;
 
         float maxDx = MathF.Max(waveOriginUv.X, 1.0f - waveOriginUv.X) * 2.133333f;
@@ -312,118 +342,172 @@ public sealed class NAeroTheatreStage
 
         if (skyVisible || wallVisible)
         {
-            float layerPresence = waveActive
-                ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.08f, 0.86f, waveProgress))
-                : targetW * (isFullWorld
-                    ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
-                    : Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f));
+            bool stageDirty = !_hasStageSyncCache ||
+                t != _lastStageT ||
+                hostSize != _lastStageHostSize ||
+                isFullWorld != _lastStageIsFullWorld ||
+                targetIsAero != _lastStageTargetIsAero ||
+                prevIsAero != _lastStagePrevIsAero ||
+                waveActive != _lastStageWaveActive ||
+                skyVisible != _lastStageSkyVisible ||
+                wallVisible != _lastStageWallVisible ||
+                lowPerf != _lastStageLowPerf ||
+                (waveActive
+                    ? (MathF.Abs(waveProgress - _lastStageWaveProgress) > 0.0005f || waveOriginUv != _lastStageWaveOriginUv)
+                    : MathF.Abs(paintProgress - _lastStagePaintProgress) > 0.0005f);
 
-            if (skyVisible && _skyBackdropProps != null && GodotObject.IsInstanceValid(_skyBackdropProps))
+            if (stageDirty)
             {
-                _skyBackdropProps.SyncState(t, layerPresence, hostSize, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress);
-            }
+                _hasStageSyncCache = true;
+                _lastStageT = t;
+                _lastStageHostSize = hostSize;
+                _lastStageIsFullWorld = isFullWorld;
+                _lastStageTargetIsAero = targetIsAero;
+                _lastStagePrevIsAero = prevIsAero;
+                _lastStageWaveActive = waveActive;
+                _lastStageSkyVisible = skyVisible;
+                _lastStageWallVisible = wallVisible;
+                _lastStagePaintProgress = paintProgress;
+                _lastStageWaveProgress = waveProgress;
+                _lastStageWaveOriginUv = waveOriginUv;
+                _lastStageLowPerf = lowPerf;
 
-            if (wallVisible && _lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
-            {
-                _lightLayer.SyncState(t, layerPresence, hostSize, isFullWorld);
-            }
+                float layerPresence = waveActive
+                    ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.08f, 0.86f, waveProgress))
+                    : targetW * (isFullWorld
+                        ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                        : Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f));
 
-            if (wallVisible && _stageProps != null && GodotObject.IsInstanceValid(_stageProps))
-            {
-                _stageProps.SyncState(t, hostSize, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, isFullWorld);
+                if (skyVisible && _skyBackdropProps != null && GodotObject.IsInstanceValid(_skyBackdropProps))
+                {
+                    _skyBackdropProps.SyncState(t, layerPresence, hostSize, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress);
+                }
+
+                if (wallVisible && _lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
+                {
+                    _lightLayer.SyncState(t, layerPresence, hostSize, isFullWorld);
+                }
+
+                if (wallVisible && _stageProps != null && GodotObject.IsInstanceValid(_stageProps))
+                {
+                    _stageProps.SyncState(t, hostSize, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, isFullWorld);
+                }
             }
         }
 
         if (aeroWaveRunning)
         {
             float wp = Mathf.Clamp(waveProgress, 0f, 1f);
-            float env = Mathf.SmoothStep(0.0f, 0.08f, wp) * (1.0f - Mathf.SmoothStep(0.84f, 1.0f, wp));
+            bool waveDirty = !_hasWaveSyncCache ||
+                t != _lastWaveT ||
+                (!lowPerf && MathF.Abs(wp - _lastWaveProgress) > 0.0001f) ||
+                (lowPerf && MathF.Abs(wp - _lastWaveProgress) > 0.01f) ||
+                waveOriginUv != _lastWaveOriginUv ||
+                hostSize != _lastWaveHostSize ||
+                targetIsAero != _lastWaveTargetIsAero;
 
-            for (int i = 0; i < _waveRiders.Count; i++)
+            if (waveDirty)
             {
-                WaveRiderProp r = _waveRiders[i];
-                if (!GodotObject.IsInstanceValid(r.Node))
-                    continue;
+                _hasWaveSyncCache = true;
+                _lastWaveT = t;
+                _lastWaveProgress = wp;
+                _lastWaveOriginUv = waveOriginUv;
+                _lastWaveHostSize = hostSize;
+                _lastWaveTargetIsAero = targetIsAero;
 
-                if (env <= 0.01f)
+                float env = Mathf.SmoothStep(0.0f, 0.08f, wp) * (1.0f - Mathf.SmoothStep(0.84f, 1.0f, wp));
+
+                for (int i = 0; i < _waveRiders.Count; i++)
                 {
-                    r.Node.Visible = false;
-                    continue;
-                }
+                    WaveRiderProp r = _waveRiders[i];
+                    if (!GodotObject.IsInstanceValid(r.Node))
+                        continue;
 
-                // Track the exact 6-lobe soap-bubble swell radius of eval_corr_aero_bubble_sd() in GLSL!
-                float swell = EvalAeroBubbleSwell(r.AngleRad, wp);
-                float radius = wp * maxFront + swell + r.RadialBias + (targetIsAero ? -0.015f : 0.018f);
-                if (radius < 0.03f)
-                {
-                    r.Node.Visible = false;
-                    continue;
-                }
-
-                float uvX = waveOriginUv.X + (MathF.Cos(r.AngleRad) * radius) / 2.133333f;
-                float uvY = waveOriginUv.Y + MathF.Sin(r.AngleRad) * radius;
-                if (uvX < -0.08f || uvX > 1.08f || uvY < -0.08f || uvY > 1.08f)
-                {
-                    r.Node.Visible = false;
-                    continue;
-                }
-
-                r.Node.Visible = true;
-                Vector2 piv = r.Node.PivotOffset;
-                float driftX = MathF.Sin(t * 2.3f + r.Phase) * 9f;
-                float driftY = MathF.Cos(t * 2.0f + r.Phase) * 7f - wp * 10f;
-                r.Node.Position = new Vector2(uvX * hostSize.X - piv.X + driftX, uvY * hostSize.Y - piv.Y + driftY);
-
-                switch (r.Kind)
-                {
-                    case RiderKind.TropicalFish:
+                    if (env <= 0.01f)
                     {
-                        bool facingLeft = MathF.Cos(r.AngleRad) < 0f;
-                        r.Node.FlipH = facingLeft;
-                        r.Node.Rotation = MathF.Sin(t * 3.2f + r.Phase) * 0.14f;
-                        float swimFlex = 0.90f + 0.10f * MathF.Sin(t * 6.4f + r.Phase);
-                        float sc = r.ScaleMul * (0.90f + 0.16f * MathF.Sin(wp * MathF.PI));
-                        r.Node.Scale = new Vector2(sc, sc * swimFlex);
-                        r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.92f * env);
-                        break;
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
                     }
 
-                    case RiderKind.WaterSlash:
+                    // Track the exact 6-lobe soap-bubble swell radius of eval_corr_aero_bubble_sd() in GLSL!
+                    float swell = EvalAeroBubbleSwell(r.AngleRad, wp);
+                    float radius = wp * maxFront + swell + r.RadialBias + (targetIsAero ? -0.015f : 0.018f);
+                    if (radius < 0.03f)
                     {
-                        r.Node.Rotation = r.AngleRad + MathF.PI * 0.5f + MathF.Sin(t * 2.4f + r.Phase) * 0.16f;
-                        float sc = r.ScaleMul * (0.88f + 0.22f * MathF.Sin(wp * MathF.PI));
-                        r.Node.Scale = new Vector2(sc, sc);
-                        r.Node.Modulate = new Color(0.92f, 0.99f, 1.00f, 0.88f * env);
-                        break;
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
                     }
 
-                    case RiderKind.AuroraRibbon:
+                    float uvX = waveOriginUv.X + (MathF.Cos(r.AngleRad) * radius) / 2.133333f;
+                    float uvY = waveOriginUv.Y + MathF.Sin(r.AngleRad) * radius;
+                    if (uvX < -0.08f || uvX > 1.08f || uvY < -0.08f || uvY > 1.08f)
                     {
-                        r.Node.Rotation = r.AngleRad * 0.35f + MathF.Sin(t * 1.9f + r.Phase) * 0.22f;
-                        float stretch = 0.92f + 0.10f * MathF.Sin(t * 3.1f + r.Phase);
-                        float sc = r.ScaleMul * (0.90f + 0.18f * MathF.Sin(wp * MathF.PI));
-                        r.Node.Scale = new Vector2(sc * stretch, sc / stretch);
-                        r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.86f * env);
-                        break;
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
                     }
 
-                    case RiderKind.GlassOrb:
-                    {
-                        r.Node.Rotation = MathF.Sin(t * 1.5f + r.Phase) * 0.15f;
-                        float sc = r.ScaleMul * (0.86f + 0.16f * MathF.Sin(wp * MathF.PI));
-                        r.Node.Scale = new Vector2(sc, sc);
-                        r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.90f * env);
-                        break;
-                    }
+                    if (!r.Node.Visible)
+                        r.Node.Visible = true;
+                    Vector2 piv = r.Node.PivotOffset;
+                    float driftX = MathF.Sin(t * 2.3f + r.Phase) * 9f;
+                    float driftY = MathF.Cos(t * 2.0f + r.Phase) * 7f - wp * 10f;
+                    r.Node.Position = new Vector2(uvX * hostSize.X - piv.X + driftX, uvY * hostSize.Y - piv.Y + driftY);
 
-                    default: // SoapBubble
+                    switch (r.Kind)
                     {
-                        r.Node.Rotation = t * r.BaseSpin * 0.35f + r.Phase;
-                        float wobble = 0.94f + 0.06f * MathF.Sin(t * 4.2f + r.Phase);
-                        float sc = r.ScaleMul * (targetIsAero ? (1.10f - 0.14f * wp) : (0.94f + 0.18f * wp));
-                        r.Node.Scale = new Vector2(sc * wobble, sc * (2.0f - wobble));
-                        r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.88f * env);
-                        break;
+                        case RiderKind.TropicalFish:
+                        {
+                            bool facingLeft = MathF.Cos(r.AngleRad) < 0f;
+                            if (r.Node.FlipH != facingLeft)
+                                r.Node.FlipH = facingLeft;
+                            r.Node.Rotation = MathF.Sin(t * 3.2f + r.Phase) * 0.14f;
+                            float swimFlex = 0.90f + 0.10f * MathF.Sin(t * 6.4f + r.Phase);
+                            float sc = r.ScaleMul * (0.90f + 0.16f * MathF.Sin(wp * MathF.PI));
+                            r.Node.Scale = new Vector2(sc, sc * swimFlex);
+                            r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.92f * env);
+                            break;
+                        }
+
+                        case RiderKind.WaterSlash:
+                        {
+                            r.Node.Rotation = r.AngleRad + MathF.PI * 0.5f + MathF.Sin(t * 2.4f + r.Phase) * 0.16f;
+                            float sc = r.ScaleMul * (0.88f + 0.22f * MathF.Sin(wp * MathF.PI));
+                            r.Node.Scale = new Vector2(sc, sc);
+                            r.Node.Modulate = new Color(0.92f, 0.99f, 1.00f, 0.88f * env);
+                            break;
+                        }
+
+                        case RiderKind.AuroraRibbon:
+                        {
+                            r.Node.Rotation = r.AngleRad * 0.35f + MathF.Sin(t * 1.9f + r.Phase) * 0.22f;
+                            float stretch = 0.92f + 0.10f * MathF.Sin(t * 3.1f + r.Phase);
+                            float sc = r.ScaleMul * (0.90f + 0.18f * MathF.Sin(wp * MathF.PI));
+                            r.Node.Scale = new Vector2(sc * stretch, sc / stretch);
+                            r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.86f * env);
+                            break;
+                        }
+
+                        case RiderKind.GlassOrb:
+                        {
+                            r.Node.Rotation = MathF.Sin(t * 1.5f + r.Phase) * 0.15f;
+                            float sc = r.ScaleMul * (0.86f + 0.16f * MathF.Sin(wp * MathF.PI));
+                            r.Node.Scale = new Vector2(sc, sc);
+                            r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.90f * env);
+                            break;
+                        }
+
+                        default: // SoapBubble
+                        {
+                            r.Node.Rotation = t * r.BaseSpin * 0.35f + r.Phase;
+                            float wobble = 0.94f + 0.06f * MathF.Sin(t * 4.2f + r.Phase);
+                            float sc = r.ScaleMul * (targetIsAero ? (1.10f - 0.14f * wp) : (0.94f + 0.18f * wp));
+                            r.Node.Scale = new Vector2(sc * wobble, sc * (2.0f - wobble));
+                            r.Node.Modulate = new Color(0.96f, 1.00f, 1.00f, 0.88f * env);
+                            break;
+                        }
                     }
                 }
             }
@@ -492,6 +576,7 @@ public partial class NAeroSkyBackdropProps : Control
     private static readonly Color SunWhite = new(0.95f, 1.00f, 1.00f, 1.0f);
 
     private readonly List<SkyPropEntry> _entries = new();
+    private readonly Vector2[] _rayQuadBuf = new Vector2[4];
     private float _t;
     private float _presence;
 
@@ -626,11 +711,13 @@ public partial class NAeroSkyBackdropProps : Control
                 e.BaseUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress);
             if (presence <= 0.01f)
             {
-                e.Node.Visible = false;
+                if (e.Node.Visible)
+                    e.Node.Visible = false;
                 continue;
             }
 
-            e.Node.Visible = true;
+            if (!e.Node.Visible)
+                e.Node.Visible = true;
             float easeScale = Mathf.Lerp(0.76f, 1.0f, Mathf.SmoothStep(0f, 1f, presence));
             Vector2 piv = e.Node.PivotOffset;
 
@@ -693,8 +780,12 @@ public partial class NAeroSkyBackdropProps : Control
                 1 => SpringLime,
                 _ => PearlRose,
             };
+            _rayQuadBuf[0] = sunPos + axis * rayLen;
+            _rayQuadBuf[1] = sunPos + perp * rayW;
+            _rayQuadBuf[2] = sunPos - axis * rayLen;
+            _rayQuadBuf[3] = sunPos - perp * rayW;
             DrawColoredPolygon(
-                [sunPos + axis * rayLen, sunPos + perp * rayW, sunPos - axis * rayLen, sunPos - perp * rayW],
+                _rayQuadBuf,
                 new Color(rayCol.R, rayCol.G, rayCol.B, (i % 2 == 0 ? 0.12f : 0.085f) * a));
         }
     }
@@ -734,8 +825,10 @@ public partial class NAeroGlassLightLayer : Control
         _isFullWorld = isFullWorld;
         if (Size != size)
             Size = size;
-        Visible = _presence > 0.01f;
-        if (Visible)
+        bool wantVisible = _presence > 0.01f;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+        if (wantVisible)
             QueueRedraw();
     }
 
@@ -771,17 +864,18 @@ public partial class NAeroGlassLightLayer : Control
             Vector2 bl = new(ax + slantDx - botHalfW, h * 0.62f);
 
             Color outerCol = isSunArch ? AquaBeam.Lerp(PearlWhite, 0.25f) : AquaBeam;
+            _starQuadBuf[0] = tl; _starQuadBuf[1] = tr; _starQuadBuf[2] = br; _starQuadBuf[3] = bl;
             DrawColoredPolygon(
-                [tl, tr, br, bl],
+                _starQuadBuf,
                 new Color(outerCol.R, outerCol.G, outerCol.B, (isSunArch ? 0.082f : 0.056f) * breath * a));
 
-            Vector2 itl = tl.Lerp(tr, 0.26f);
-            Vector2 itr = tl.Lerp(tr, 0.74f);
-            Vector2 ibr = bl.Lerp(br, 0.72f);
-            Vector2 ibl = bl.Lerp(br, 0.28f);
+            _starQuadBuf[0] = tl.Lerp(tr, 0.26f);
+            _starQuadBuf[1] = tl.Lerp(tr, 0.74f);
+            _starQuadBuf[2] = bl.Lerp(br, 0.72f);
+            _starQuadBuf[3] = bl.Lerp(br, 0.28f);
             Color innerCol = isSunArch ? PearlWhite.Lerp(LimeBeam, 0.35f) : LimeBeam;
             DrawColoredPolygon(
-                [itl, itr, ibr, ibl],
+                _starQuadBuf,
                 new Color(innerCol.R, innerCol.G, innerCol.B, (isSunArch ? 0.064f : 0.046f) * breath * a));
         }
 
@@ -805,7 +899,7 @@ public partial class NAeroGlassLightLayer : Control
 
         // 3. Delicate horizontal water-caustic reflection glints shimmering gently across the reflective water floor!
         //    Strictly low-alpha translucent slender convex quads + fine water glints (ZERO floor clutter!)
-        const int glintBandCount = 12;
+        int glintBandCount = ThingsPerfProfile.IsLowPerfEnabled ? 7 : 12;
         for (int i = 0; i < glintBandCount; i++)
         {
             float fi = i;
@@ -825,19 +919,17 @@ public partial class NAeroGlassLightLayer : Control
 
             Color cCol = (i % 3 == 0) ? LimeBeam.Lerp(PearlWhite, 0.55f) : CausticCyan;
             // Strictly convex diamond-ribbon quad
+            _starQuadBuf[0] = new Vector2(cx - halfW, cy);
+            _starQuadBuf[1] = new Vector2(cx, cy - halfH);
+            _starQuadBuf[2] = new Vector2(cx + halfW, cy);
+            _starQuadBuf[3] = new Vector2(cx, cy + halfH);
             DrawColoredPolygon(
-                [
-                    new Vector2(cx - halfW, cy),
-                    new Vector2(cx, cy - halfH),
-                    new Vector2(cx + halfW, cy),
-                    new Vector2(cx, cy + halfH),
-                ],
+                _starQuadBuf,
                 new Color(cCol.R, cCol.G, cCol.B, alpha));
 
             if (i % 3 == 0 && shimmer > 0.62f)
             {
-                NStarryBeastVfx.DrawFourPointStar(
-                    this,
+                DrawStarZeroAlloc(
                     new Vector2(cx, cy),
                     (6.5f + rowT * 3.5f) * shimmer,
                     0f,
@@ -879,8 +971,10 @@ public partial class NAeroGlassLightLayer : Control
 
     private void DrawFullWorldSkyAtmosphere(float w, float h, float a)
     {
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         // 1. 18 rising iridescent bokeh discs & soft soap-bubble rings strictly in upper sky (y < 0.52, zero allocs, Boss-calmed!)
-        const int bokehCount = 18;
+        int bokehCount = lowPerf ? 11 : 18;
+        int arcPts = lowPerf ? 12 : 18;
         for (int i = 0; i < bokehCount; i++)
         {
             float seed = i * 1.6180339f;
@@ -917,7 +1011,7 @@ public partial class NAeroGlassLightLayer : Control
             DrawCircle(pos, rad, new Color(tint.R, tint.G, tint.B, 0.125f * alpha));
             if (i % 2 == 0)
             {
-                DrawArc(pos, rad, 0f, MathF.Tau, 18, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.28f * alpha), 1.35f, true);
+                DrawArc(pos, rad, 0f, MathF.Tau, arcPts, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.28f * alpha), 1.35f, true);
                 DrawCircle(pos + new Vector2(-rad * 0.32f, -rad * 0.30f), rad * 0.22f, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.38f * alpha));
             }
         }
@@ -927,6 +1021,7 @@ public partial class NAeroGlassLightLayer : Control
         Vector2 sunOrigin = new(0.369f * w, 0.148f * h);
         Vector2 flareDir = new(0.145f * w, 0.205f * h);
         float swayFlare = MathF.Sin(_t * 0.55f) * 0.032f;
+        int flareArcPts = lowPerf ? 16 : 24;
         for (int i = 0; i < 4; i++)
         {
             float stepT = 0.30f + i * 0.24f + swayFlare * (i + 1) * 0.35f;
@@ -949,12 +1044,12 @@ public partial class NAeroGlassLightLayer : Control
             else
             {
                 DrawCircle(fPos, fRad, new Color(fCol.R, fCol.G, fCol.B, fAlpha * 0.90f));
-                DrawArc(fPos, fRad, 0f, MathF.Tau, 24, new Color(BokehRose.R, BokehRose.G, BokehRose.B, fAlpha * 1.55f), 1.6f, true);
+                DrawArc(fPos, fRad, 0f, MathF.Tau, flareArcPts, new Color(BokehRose.R, BokehRose.G, BokehRose.B, fAlpha * 1.55f), 1.6f, true);
             }
         }
 
         // 3. Zero-alloc four-point sunlight sparkles across waterfall mist spray (x=0.25..0.33, y=0.53) & sunlit horizon lagoon (y=0.548..0.648, clear of HP bars!)
-        const int glintCount = 10;
+        int glintCount = lowPerf ? 6 : 10;
         for (int i = 0; i < glintCount; i++)
         {
             float fi = i;
@@ -1193,12 +1288,14 @@ public partial class NAeroStageProps : Control
             // keep rising iridescent soap bubbles & serene upper-sky glossy tropical glass fish!
             if (isFullWorld && e.Kind != StagePropKind.SoapBubble && e.Kind != StagePropKind.SkyFish)
             {
-                e.Node.Visible = false;
+                if (e.Node.Visible)
+                    e.Node.Visible = false;
                 continue;
             }
             if (!isFullWorld && e.Kind == StagePropKind.SkyFish)
             {
-                e.Node.Visible = false;
+                if (e.Node.Visible)
+                    e.Node.Visible = false;
                 continue;
             }
 
@@ -1206,11 +1303,13 @@ public partial class NAeroStageProps : Control
                 e.BaseUv, waveActive, waveProgress, waveOriginUv, maxFront, prevW, targetW, paintProgress, isFullWorld);
             if (presence <= 0.01f)
             {
-                e.Node.Visible = false;
+                if (e.Node.Visible)
+                    e.Node.Visible = false;
                 continue;
             }
 
-            e.Node.Visible = true;
+            if (!e.Node.Visible)
+                e.Node.Visible = true;
             float easeScale = Mathf.Lerp(0.74f, 1.0f, Mathf.SmoothStep(0f, 1f, presence));
             Vector2 piv = e.Node.PivotOffset;
             Vector2 basePos = new(e.BaseUv.X * hostSize.X - piv.X, e.BaseUv.Y * hostSize.Y - piv.Y);
@@ -1296,7 +1395,8 @@ public partial class NAeroStageProps : Control
                     float fishAlpha = e.BaseAlpha * edgeFade * presence;
                     if (fishAlpha <= 0.01f)
                     {
-                        e.Node.Visible = false;
+                        if (e.Node.Visible)
+                            e.Node.Visible = false;
                         break;
                     }
                     float pitch = MathF.Cos(t * 1.38f + e.Phase) * 0.11f * dirSign;

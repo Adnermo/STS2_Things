@@ -38,14 +38,37 @@ public partial class NImaginationBeastFormMorph : Node
     private static readonly Vector2 DefaultChestLocalOrigin = new(-67f, -640f);
     private const float DefaultMorphMaxRadius = 960f;
 
+    private enum MorphPropKind
+    {
+        None = 0,
+        Collage = 1,
+        Picasso = 2,
+        InkWash = 3,
+        Aero = 4,
+        Maximalist = 5,
+        Ascii = 6,
+        Realism = 7,
+        Starry = 8,
+    }
+
     private NCreature? _creatureNode;
     private ImaginationCorridorStyleSpec _prevStyle = ImaginationCorridorStyleSpec.StarryNight;
     private ImaginationCorridorStyleSpec _targetStyle = ImaginationCorridorStyleSpec.StarryNight;
     private Texture2D? _prevSkinTexture;
+    private ShaderMaterial? _constantsUploadedMat;
+    private Node? _enteringPropNode;
+    private MorphPropKind _enteringPropKind;
+    private Node? _exitingPropNode;
+    private MorphPropKind _exitingPropKind;
     private bool _morphActive;
     private float _elapsed;
     private float _duration = 0.72f;
     private float _morphProgress = 1.0f;
+
+    public override void _Ready()
+    {
+        SetProcess(_morphActive);
+    }
 
     public bool IsMorphActive => _morphActive;
 
@@ -108,99 +131,33 @@ public partial class NImaginationBeastFormMorph : Node
         _elapsed = 0f;
         _morphProgress = 0f;
         _morphActive = true;
+        _constantsUploadedMat = null;
+        _enteringPropNode = null;
+        _enteringPropKind = MorphPropKind.None;
+        _exitingPropNode = null;
+        _exitingPropKind = MorphPropKind.None;
 
         // Ensure Collage, Picasso, InkWash, Aero, Maximalist & Starry Night theatre halo props are mounted during
         // BOTH entering & exiting morphs so they bloom cleanly from the chest core (entering) or recede cleanly (exiting)!
-        bool targetCollage = ImaginationCorridorStyleSpec.IsCollageMotionMode(targetStyle.MotionMode);
-        bool prevCollage = ImaginationCorridorStyleSpec.IsCollageMotionMode(prevStyle.MotionMode);
-        if (targetCollage || prevCollage)
+        _enteringPropKind = ClassifyPropKind(targetStyle.MotionMode);
+        _exitingPropKind = ClassifyPropKind(prevStyle.MotionMode);
+        if (_exitingPropKind == _enteringPropKind)
+            _exitingPropKind = MorphPropKind.None;
+
+        _enteringPropNode = SyncPropForMorphStart(creatureNode, _enteringPropKind, entering: true);
+        if (_exitingPropKind != MorphPropKind.None)
         {
-            NCollageBeastTheatreProps? props = NCollageBeastTheatreProps.SyncOnCreature(
-                creatureNode,
-                active: targetCollage,
-                strength01: targetCollage ? 0.0f : 1.0f);
-            props?.SetMorphReveal(targetCollage ? 0.0f : 1.0f);
+            _exitingPropNode = SyncPropForMorphStart(creatureNode, _exitingPropKind, entering: false);
         }
 
-        bool targetPicasso = ImaginationCorridorStyleSpec.IsPicassoMotionMode(targetStyle.MotionMode);
-        bool prevPicasso = ImaginationCorridorStyleSpec.IsPicassoMotionMode(prevStyle.MotionMode);
-        if (targetPicasso || prevPicasso)
+        if (ResolveWhaleMaterial() is { } mat)
         {
-            NPicassoBeastTheatreProps? pProps = NPicassoBeastTheatreProps.SyncOnCreature(
-                creatureNode,
-                active: targetPicasso,
-                strength01: targetPicasso ? 0.0f : 1.0f);
-            pProps?.SetMorphReveal(targetPicasso ? 0.0f : 1.0f);
-        }
-
-        bool targetInkWash = ImaginationCorridorStyleSpec.IsInkWashMotionMode(targetStyle.MotionMode);
-        bool prevInkWash = ImaginationCorridorStyleSpec.IsInkWashMotionMode(prevStyle.MotionMode);
-        if (targetInkWash || prevInkWash)
-        {
-            NInkWashBeastTheatreProps? iProps = NInkWashBeastTheatreProps.SyncOnCreature(
-                creatureNode,
-                active: targetInkWash,
-                strength01: targetInkWash ? 0.0f : 1.0f);
-            iProps?.SetMorphReveal(targetInkWash ? 0.0f : 1.0f);
-        }
-
-        bool targetAero = ImaginationCorridorStyleSpec.IsAeroMotionMode(targetStyle.MotionMode);
-        bool prevAero = ImaginationCorridorStyleSpec.IsAeroMotionMode(prevStyle.MotionMode);
-        if (targetAero || prevAero)
-        {
-            NAeroBeastTheatreProps? aProps = NAeroBeastTheatreProps.SyncOnCreature(
-                creatureNode,
-                active: targetAero,
-                strength01: targetAero ? 0.0f : 1.0f);
-            aProps?.SetMorphReveal(targetAero ? 0.0f : 1.0f);
-        }
-
-        bool targetMaximalist = ImaginationCorridorStyleSpec.IsMaximalistMotionMode(targetStyle.MotionMode);
-        bool prevMaximalist = ImaginationCorridorStyleSpec.IsMaximalistMotionMode(prevStyle.MotionMode);
-        if (targetMaximalist || prevMaximalist)
-        {
-            NMaximalistBeastTheatreProps? mProps = NMaximalistBeastTheatreProps.SyncOnCreature(
-                creatureNode,
-                active: targetMaximalist,
-                strength01: targetMaximalist ? 0.0f : 1.0f);
-            mProps?.SetMorphReveal(targetMaximalist ? 0.0f : 1.0f);
-        }
-
-        bool targetAscii = ImaginationCorridorStyleSpec.IsAsciiMotionMode(targetStyle.MotionMode);
-        bool prevAscii = ImaginationCorridorStyleSpec.IsAsciiMotionMode(prevStyle.MotionMode);
-        if (targetAscii || prevAscii)
-        {
-            NAsciiBeastTheatreProps? ascProps = NAsciiBeastTheatreProps.SyncOnCreatureNode(
-                creatureNode,
-                active: targetAscii,
-                weight: targetAscii ? 0.0f : 1.0f);
-            ascProps?.SetMorphReveal(targetAscii ? 0.0f : 1.0f);
-        }
-
-        bool targetRealism = ImaginationCorridorStyleSpec.IsRealismMotionMode(targetStyle.MotionMode);
-        bool prevRealism = ImaginationCorridorStyleSpec.IsRealismMotionMode(prevStyle.MotionMode);
-        if (targetRealism || prevRealism)
-        {
-            NRealismBeastTheatreProps? rProps = NRealismBeastTheatreProps.SyncOnCreatureNode(
-                creatureNode,
-                active: targetRealism,
-                weight: targetRealism ? 0.0f : 1.0f);
-            rProps?.SetMorphReveal(targetRealism ? 0.0f : 1.0f);
-        }
-
-        bool targetStarry = !targetCollage && !targetPicasso && !targetInkWash && !targetAero && !targetMaximalist && !targetAscii && !targetRealism;
-        bool prevStarry = !prevCollage && !prevPicasso && !prevInkWash && !prevAero && !prevMaximalist && !prevAscii && !prevRealism;
-        if (targetStarry || prevStarry)
-        {
-            NStarryBeastAuraProps? sProps = NStarryBeastAuraProps.SyncOnCreature(
-                creatureNode,
-                active: targetStarry,
-                strength01: targetStarry ? 0.0f : 1.0f);
-            sProps?.SetMorphReveal(targetStarry ? 0.0f : 1.0f);
+            UploadConstantMorphParameters(mat);
         }
 
         NStarryBeastVfx.PlayMorphIgniteBurstVfx(creatureNode, targetStyle);
         ApplyMorphParameters();
+        SetProcess(true);
     }
 
     public void CancelMorph(NCreature? creatureNode = null)
@@ -213,13 +170,22 @@ public partial class NImaginationBeastFormMorph : Node
         _morphActive = false;
         _elapsed = 0f;
         _morphProgress = 1.0f;
+        _prevSkinTexture = null;
+        _constantsUploadedMat = null;
+        SetProcess(false);
 
         if (ResolveWhaleMaterial() is { } mat)
         {
             mat.SetShaderParameter(ParamMorphActive, 0.0f);
             mat.SetShaderParameter(ParamMorphProgress, 1.0f);
             mat.SetShaderParameter(ParamPrevSkinHasTex, 0.0f);
+            mat.SetShaderParameter(ParamPrevSkinTex, new Variant());
         }
+
+        _enteringPropNode = null;
+        _enteringPropKind = MorphPropKind.None;
+        _exitingPropNode = null;
+        _exitingPropKind = MorphPropKind.None;
 
         if (_creatureNode != null && GodotObject.IsInstanceValid(_creatureNode))
         {
@@ -258,7 +224,14 @@ public partial class NImaginationBeastFormMorph : Node
         }
 
         _morphActive = true;
+        if (_prevSkinTexture == null)
+        {
+            _prevSkinTexture = LoadTex(_prevStyle.SpineSkinTexPath);
+            _constantsUploadedMat = null;
+        }
+        EnsureCachedTransitionProps();
         ApplyMorphParameters();
+        SetProcess(true);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -279,7 +252,10 @@ public partial class NImaginationBeastFormMorph : Node
     public override void _Process(double delta)
     {
         if (!_morphActive)
+        {
+            SetProcess(false);
             return;
+        }
 
         Advance((float)delta);
     }
@@ -306,12 +282,20 @@ public partial class NImaginationBeastFormMorph : Node
         _morphActive = false;
         _elapsed = _duration;
         _morphProgress = 1.0f;
+        _prevSkinTexture = null;
+        _constantsUploadedMat = null;
+        _enteringPropNode = null;
+        _enteringPropKind = MorphPropKind.None;
+        _exitingPropNode = null;
+        _exitingPropKind = MorphPropKind.None;
+        SetProcess(false);
 
         if (ResolveWhaleMaterial() is { } mat)
         {
             mat.SetShaderParameter(ParamMorphActive, 0.0f);
             mat.SetShaderParameter(ParamMorphProgress, 1.0f);
             mat.SetShaderParameter(ParamPrevSkinHasTex, 0.0f);
+            mat.SetShaderParameter(ParamPrevSkinTex, new Variant());
         }
 
         if (_creatureNode != null && GodotObject.IsInstanceValid(_creatureNode))
@@ -374,172 +358,169 @@ public partial class NImaginationBeastFormMorph : Node
         }
     }
 
+    private void UploadConstantMorphParameters(ShaderMaterial mat)
+    {
+        mat.SetShaderParameter(ParamMorphActive, _morphActive ? 1.0f : 0.0f);
+        mat.SetShaderParameter(ParamMorphMaxRadius, DefaultMorphMaxRadius);
+        if (_prevSkinTexture != null)
+        {
+            mat.SetShaderParameter(ParamPrevSkinTex, _prevSkinTexture);
+            mat.SetShaderParameter(ParamPrevSkinHasTex, 1.0f);
+        }
+        else
+        {
+            mat.SetShaderParameter(ParamPrevSkinHasTex, 0.0f);
+            mat.SetShaderParameter(ParamPrevSkinTex, new Variant());
+        }
+
+        mat.SetShaderParameter(ParamPrevMotionMode, _prevStyle.MotionMode);
+        mat.SetShaderParameter(ParamPrevStyleTint, ImaginationCorridorStyleSpec.ColorToVec3(_prevStyle.MonsterStyleTint));
+        mat.SetShaderParameter(ParamPrevFlowSpeed, Math.Clamp(_prevStyle.MonsterFlowSpeed, 0.05f, 4.0f));
+        mat.SetShaderParameter(ParamMorphCrestColor, ImaginationCorridorStyleSpec.ColorToVec3(_targetStyle.WaveCrestColor));
+        mat.SetShaderParameter(ParamMorphGlowColor, ImaginationCorridorStyleSpec.ColorToVec3(_targetStyle.WaveGlowColor));
+        _constantsUploadedMat = mat;
+    }
+
     private void ApplyMorphParameters()
     {
         if (ResolveWhaleMaterial() is { } mat)
         {
+            if (!ReferenceEquals(mat, _constantsUploadedMat))
+            {
+                UploadConstantMorphParameters(mat);
+            }
+
             Vector2 originLocal = ResolveChestOriginLocal();
-            mat.SetShaderParameter(ParamMorphActive, _morphActive ? 1.0f : 0.0f);
             mat.SetShaderParameter(ParamMorphProgress, _morphProgress);
             mat.SetShaderParameter(ParamMorphOrigin, originLocal);
-            mat.SetShaderParameter(ParamMorphMaxRadius, DefaultMorphMaxRadius);
-            if (_prevSkinTexture != null)
-            {
-                mat.SetShaderParameter(ParamPrevSkinTex, _prevSkinTexture);
-                mat.SetShaderParameter(ParamPrevSkinHasTex, 1.0f);
-            }
-            else
-            {
-                mat.SetShaderParameter(ParamPrevSkinHasTex, 0.0f);
-            }
-
-            mat.SetShaderParameter(ParamPrevMotionMode, _prevStyle.MotionMode);
-            mat.SetShaderParameter(ParamPrevStyleTint, ImaginationCorridorStyleSpec.ColorToVec3(_prevStyle.MonsterStyleTint));
-            mat.SetShaderParameter(ParamPrevFlowSpeed, Math.Clamp(_prevStyle.MonsterFlowSpeed, 0.05f, 4.0f));
-            mat.SetShaderParameter(ParamMorphCrestColor, ImaginationCorridorStyleSpec.ColorToVec3(_targetStyle.WaveCrestColor));
-            mat.SetShaderParameter(ParamMorphGlowColor, ImaginationCorridorStyleSpec.ColorToVec3(_targetStyle.WaveGlowColor));
         }
 
-        // Sync behind-body Collage & Picasso theatre props inside-out bloom/peel with the body morph progress!
-        if (_creatureNode != null && GodotObject.IsInstanceValid(_creatureNode))
+        // Sync cached entering/exiting behind-body theatre props without per-frame GetNodeOrNull lookups!
+        if (_enteringPropKind != MorphPropKind.None &&
+            _enteringPropNode != null &&
+            GodotObject.IsInstanceValid(_enteringPropNode))
         {
-            NCollageBeastTheatreProps? props = _creatureNode.GetNodeOrNull<NCollageBeastTheatreProps>(
-                NCollageBeastTheatreProps.NodeName);
-            if (props != null && GodotObject.IsInstanceValid(props))
-            {
-                if (ImaginationCorridorStyleSpec.IsCollageMotionMode(_targetStyle.MotionMode))
-                {
-                    float reveal = Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    props.SetMorphReveal(reveal);
-                }
-                else if (ImaginationCorridorStyleSpec.IsCollageMotionMode(_prevStyle.MotionMode))
-                {
-                    float reveal = 1.0f - Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    props.SetMorphReveal(reveal);
-                }
-            }
+            float reveal = Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
+            SetPropMorphReveal(_enteringPropNode, _enteringPropKind, reveal);
+        }
 
-            NPicassoBeastTheatreProps? pProps = _creatureNode.GetNodeOrNull<NPicassoBeastTheatreProps>(
-                NPicassoBeastTheatreProps.NodeName);
-            if (pProps != null && GodotObject.IsInstanceValid(pProps))
-            {
-                if (ImaginationCorridorStyleSpec.IsPicassoMotionMode(_targetStyle.MotionMode))
-                {
-                    float reveal = Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    pProps.SetMorphReveal(reveal);
-                }
-                else if (ImaginationCorridorStyleSpec.IsPicassoMotionMode(_prevStyle.MotionMode))
-                {
-                    float reveal = 1.0f - Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    pProps.SetMorphReveal(reveal);
-                }
-            }
+        if (_exitingPropKind != MorphPropKind.None &&
+            _exitingPropNode != null &&
+            GodotObject.IsInstanceValid(_exitingPropNode))
+        {
+            float reveal = 1.0f - Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
+            SetPropMorphReveal(_exitingPropNode, _exitingPropKind, reveal);
+        }
+    }
 
-            NInkWashBeastTheatreProps? iProps = _creatureNode.GetNodeOrNull<NInkWashBeastTheatreProps>(
-                NInkWashBeastTheatreProps.NodeName);
-            if (iProps != null && GodotObject.IsInstanceValid(iProps))
-            {
-                if (ImaginationCorridorStyleSpec.IsInkWashMotionMode(_targetStyle.MotionMode))
-                {
-                    float reveal = Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    iProps.SetMorphReveal(reveal);
-                }
-                else if (ImaginationCorridorStyleSpec.IsInkWashMotionMode(_prevStyle.MotionMode))
-                {
-                    float reveal = 1.0f - Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    iProps.SetMorphReveal(reveal);
-                }
-            }
+    private void EnsureCachedTransitionProps()
+    {
+        if (_creatureNode == null || !GodotObject.IsInstanceValid(_creatureNode))
+            return;
 
-            NAeroBeastTheatreProps? aProps = NAeroBeastTheatreProps.Find(_creatureNode);
-            if (aProps != null && GodotObject.IsInstanceValid(aProps))
-            {
-                if (ImaginationCorridorStyleSpec.IsAeroMotionMode(_targetStyle.MotionMode))
-                {
-                    float reveal = Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    aProps.SetMorphReveal(reveal);
-                }
-                else if (ImaginationCorridorStyleSpec.IsAeroMotionMode(_prevStyle.MotionMode))
-                {
-                    float reveal = 1.0f - Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    aProps.SetMorphReveal(reveal);
-                }
-            }
+        if (_enteringPropKind == MorphPropKind.None)
+        {
+            _enteringPropKind = ClassifyPropKind(_targetStyle.MotionMode);
+            _exitingPropKind = ClassifyPropKind(_prevStyle.MotionMode);
+            if (_exitingPropKind == _enteringPropKind)
+                _exitingPropKind = MorphPropKind.None;
+        }
 
-            NMaximalistBeastTheatreProps? mProps = NMaximalistBeastTheatreProps.Find(_creatureNode);
-            if (mProps != null && GodotObject.IsInstanceValid(mProps))
-            {
-                if (ImaginationCorridorStyleSpec.IsMaximalistMotionMode(_targetStyle.MotionMode))
-                {
-                    float reveal = Godot.Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    mProps.SetMorphReveal(reveal);
-                }
-                else if (ImaginationCorridorStyleSpec.IsMaximalistMotionMode(_prevStyle.MotionMode))
-                {
-                    float reveal = 1.0f - Godot.Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    mProps.SetMorphReveal(reveal);
-                }
-            }
+        if (_enteringPropKind != MorphPropKind.None &&
+            (_enteringPropNode == null || !GodotObject.IsInstanceValid(_enteringPropNode)))
+        {
+            _enteringPropNode = FindPropNode(_creatureNode, _enteringPropKind);
+        }
 
-            NAsciiBeastTheatreProps? ascProps = NAsciiBeastTheatreProps.FindOnNode(_creatureNode);
-            if (ascProps != null && GodotObject.IsInstanceValid(ascProps))
-            {
-                if (ImaginationCorridorStyleSpec.IsAsciiMotionMode(_targetStyle.MotionMode))
-                {
-                    float reveal = Godot.Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    ascProps.SetMorphReveal(reveal);
-                }
-                else if (ImaginationCorridorStyleSpec.IsAsciiMotionMode(_prevStyle.MotionMode))
-                {
-                    float reveal = 1.0f - Godot.Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    ascProps.SetMorphReveal(reveal);
-                }
-            }
+        if (_exitingPropKind != MorphPropKind.None &&
+            (_exitingPropNode == null || !GodotObject.IsInstanceValid(_exitingPropNode)))
+        {
+            _exitingPropNode = FindPropNode(_creatureNode, _exitingPropKind);
+        }
+    }
 
-            NRealismBeastTheatreProps? rProps = NRealismBeastTheatreProps.FindOnNode(_creatureNode);
-            if (rProps != null && GodotObject.IsInstanceValid(rProps))
-            {
-                if (ImaginationCorridorStyleSpec.IsRealismMotionMode(_targetStyle.MotionMode))
-                {
-                    float reveal = Godot.Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    rProps.SetMorphReveal(reveal);
-                }
-                else if (ImaginationCorridorStyleSpec.IsRealismMotionMode(_prevStyle.MotionMode))
-                {
-                    float reveal = 1.0f - Godot.Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    rProps.SetMorphReveal(reveal);
-                }
-            }
+    private static MorphPropKind ClassifyPropKind(float motionMode)
+    {
+        if (ImaginationCorridorStyleSpec.IsCollageMotionMode(motionMode))
+            return MorphPropKind.Collage;
+        if (ImaginationCorridorStyleSpec.IsPicassoMotionMode(motionMode))
+            return MorphPropKind.Picasso;
+        if (ImaginationCorridorStyleSpec.IsInkWashMotionMode(motionMode))
+            return MorphPropKind.InkWash;
+        if (ImaginationCorridorStyleSpec.IsAeroMotionMode(motionMode))
+            return MorphPropKind.Aero;
+        if (ImaginationCorridorStyleSpec.IsMaximalistMotionMode(motionMode))
+            return MorphPropKind.Maximalist;
+        if (ImaginationCorridorStyleSpec.IsAsciiMotionMode(motionMode))
+            return MorphPropKind.Ascii;
+        if (ImaginationCorridorStyleSpec.IsRealismMotionMode(motionMode))
+            return MorphPropKind.Realism;
+        return MorphPropKind.Starry;
+    }
 
-            NStarryBeastAuraProps? sProps = _creatureNode.GetNodeOrNull<NStarryBeastAuraProps>(
-                NStarryBeastAuraProps.NodeName);
-            if (sProps != null && GodotObject.IsInstanceValid(sProps))
-            {
-                bool targetStarry = !ImaginationCorridorStyleSpec.IsCollageMotionMode(_targetStyle.MotionMode) &&
-                                    !ImaginationCorridorStyleSpec.IsPicassoMotionMode(_targetStyle.MotionMode) &&
-                                    !ImaginationCorridorStyleSpec.IsInkWashMotionMode(_targetStyle.MotionMode) &&
-                                    !ImaginationCorridorStyleSpec.IsAeroMotionMode(_targetStyle.MotionMode) &&
-                                    !ImaginationCorridorStyleSpec.IsMaximalistMotionMode(_targetStyle.MotionMode) &&
-                                    !ImaginationCorridorStyleSpec.IsAsciiMotionMode(_targetStyle.MotionMode) &&
-                                    !ImaginationCorridorStyleSpec.IsRealismMotionMode(_targetStyle.MotionMode);
-                bool prevStarry = !ImaginationCorridorStyleSpec.IsCollageMotionMode(_prevStyle.MotionMode) &&
-                                  !ImaginationCorridorStyleSpec.IsPicassoMotionMode(_prevStyle.MotionMode) &&
-                                  !ImaginationCorridorStyleSpec.IsInkWashMotionMode(_prevStyle.MotionMode) &&
-                                  !ImaginationCorridorStyleSpec.IsAeroMotionMode(_prevStyle.MotionMode) &&
-                                  !ImaginationCorridorStyleSpec.IsMaximalistMotionMode(_prevStyle.MotionMode) &&
-                                  !ImaginationCorridorStyleSpec.IsAsciiMotionMode(_prevStyle.MotionMode) &&
-                                  !ImaginationCorridorStyleSpec.IsRealismMotionMode(_prevStyle.MotionMode);
-                if (targetStarry)
-                {
-                    float reveal = Mathf.SmoothStep(0.14f, 0.92f, _morphProgress);
-                    sProps.SetMorphReveal(reveal);
-                }
-                else if (prevStarry)
-                {
-                    float reveal = 1.0f - Mathf.SmoothStep(0.06f, 0.72f, _morphProgress);
-                    sProps.SetMorphReveal(reveal);
-                }
-            }
+    private static Node? SyncPropForMorphStart(NCreature creatureNode, MorphPropKind kind, bool entering)
+    {
+        float initialStrength = entering ? 0.0f : 1.0f;
+        Node? node = kind switch
+        {
+            MorphPropKind.Collage => NCollageBeastTheatreProps.SyncOnCreature(creatureNode, active: entering, strength01: initialStrength),
+            MorphPropKind.Picasso => NPicassoBeastTheatreProps.SyncOnCreature(creatureNode, active: entering, strength01: initialStrength),
+            MorphPropKind.InkWash => NInkWashBeastTheatreProps.SyncOnCreature(creatureNode, active: entering, strength01: initialStrength),
+            MorphPropKind.Aero => NAeroBeastTheatreProps.SyncOnCreature(creatureNode, active: entering, strength01: initialStrength),
+            MorphPropKind.Maximalist => NMaximalistBeastTheatreProps.SyncOnCreature(creatureNode, active: entering, strength01: initialStrength),
+            MorphPropKind.Ascii => NAsciiBeastTheatreProps.SyncOnCreatureNode(creatureNode, active: entering, weight: initialStrength),
+            MorphPropKind.Realism => NRealismBeastTheatreProps.SyncOnCreatureNode(creatureNode, active: entering, weight: initialStrength),
+            MorphPropKind.Starry => NStarryBeastAuraProps.SyncOnCreature(creatureNode, active: entering, strength01: initialStrength),
+            _ => null,
+        };
+        if (node != null && GodotObject.IsInstanceValid(node))
+        {
+            SetPropMorphReveal(node, kind, initialStrength);
+        }
+        return node;
+    }
+
+    private static Node? FindPropNode(NCreature creatureNode, MorphPropKind kind) => kind switch
+    {
+        MorphPropKind.Collage => creatureNode.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName),
+        MorphPropKind.Picasso => creatureNode.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName),
+        MorphPropKind.InkWash => creatureNode.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName),
+        MorphPropKind.Aero => NAeroBeastTheatreProps.Find(creatureNode),
+        MorphPropKind.Maximalist => NMaximalistBeastTheatreProps.Find(creatureNode),
+        MorphPropKind.Ascii => NAsciiBeastTheatreProps.FindOnNode(creatureNode),
+        MorphPropKind.Realism => NRealismBeastTheatreProps.FindOnNode(creatureNode),
+        MorphPropKind.Starry => creatureNode.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName),
+        _ => null,
+    };
+
+    private static void SetPropMorphReveal(Node node, MorphPropKind kind, float? reveal)
+    {
+        switch (kind)
+        {
+            case MorphPropKind.Collage:
+                ((NCollageBeastTheatreProps)node).SetMorphReveal(reveal);
+                break;
+            case MorphPropKind.Picasso:
+                ((NPicassoBeastTheatreProps)node).SetMorphReveal(reveal);
+                break;
+            case MorphPropKind.InkWash:
+                ((NInkWashBeastTheatreProps)node).SetMorphReveal(reveal);
+                break;
+            case MorphPropKind.Aero:
+                ((NAeroBeastTheatreProps)node).SetMorphReveal(reveal);
+                break;
+            case MorphPropKind.Maximalist:
+                ((NMaximalistBeastTheatreProps)node).SetMorphReveal(reveal);
+                break;
+            case MorphPropKind.Ascii:
+                ((NAsciiBeastTheatreProps)node).SetMorphReveal(reveal);
+                break;
+            case MorphPropKind.Realism:
+                ((NRealismBeastTheatreProps)node).SetMorphReveal(reveal);
+                break;
+            case MorphPropKind.Starry:
+                ((NStarryBeastAuraProps)node).SetMorphReveal(reveal);
+                break;
         }
     }
 

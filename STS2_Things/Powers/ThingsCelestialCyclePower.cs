@@ -34,9 +34,19 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
     {
         get
         {
-            if (IsMutable && Owner?.Monster is ThingsSunCelestial)
-                return "THINGS_CELESTIAL_CYCLE_POWER.sunSmartDescription";
-            return base.SmartDescriptionLocKey;
+            if (!IsMutable)
+                return base.SmartDescriptionLocKey;
+
+            if (Owner?.Monster is ThingsSunCelestial)
+            {
+                return _isTransitioning
+                    ? "THINGS_CELESTIAL_CYCLE_POWER.sunTransitionDescription"
+                    : "THINGS_CELESTIAL_CYCLE_POWER.sunSmartDescription";
+            }
+
+            return _isTransitioning
+                ? "THINGS_CELESTIAL_CYCLE_POWER.moonTransitionDescription"
+                : base.SmartDescriptionLocKey;
         }
     }
 

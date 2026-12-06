@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.Core.Assets;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -112,6 +113,25 @@ public sealed class NCollageTheatreStage
     private readonly List<WaveRiderProp> _waveRiders = new();
     private bool _built;
 
+    private bool _hasPropSyncCache;
+    private float _lastPropQt = float.NaN;
+    private Vector2 _lastPropHostSize;
+    private bool _lastPropIsFullWorld;
+    private bool _lastPropTargetIsCollage;
+    private bool _lastPropPrevIsCollage;
+    private bool _lastPropWaveActive;
+    private float _lastPropPaintProgress = float.NaN;
+    private float _lastPropWaveProgress = float.NaN;
+    private Vector2 _lastPropWaveOriginUv;
+    private bool _lastPropLowPerf;
+
+    private bool _hasWaveSyncCache;
+    private float _lastWaveQwt = float.NaN;
+    private float _lastWaveProgress = float.NaN;
+    private Vector2 _lastWaveOriginUv;
+    private Vector2 _lastWaveHostSize;
+    private bool _lastWaveEnteringCollage;
+
     public bool IsMounted =>
         _built &&
         _wallHost != null &&
@@ -138,6 +158,13 @@ public sealed class NCollageTheatreStage
         _props.Clear();
         _waveRiders.Clear();
         _built = false;
+        _hasPropSyncCache = false;
+        _lastPropQt = float.NaN;
+        _lastPropPaintProgress = float.NaN;
+        _lastPropWaveProgress = float.NaN;
+        _hasWaveSyncCache = false;
+        _lastWaveQwt = float.NaN;
+        _lastWaveProgress = float.NaN;
     }
 
     public void EnsureMounted(Control corridorSegment, TextureRect interiorRect)
@@ -585,265 +612,297 @@ public sealed class NCollageTheatreStage
 
         if (skyVisible || wallVisible)
         {
-            if (_dustLayer != null && GodotObject.IsInstanceValid(_dustLayer))
+            bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+            bool propsDirty = !_hasPropSyncCache ||
+                qt != _lastPropQt ||
+                hostSize != _lastPropHostSize ||
+                isFullWorld != _lastPropIsFullWorld ||
+                targetIsCollage != _lastPropTargetIsCollage ||
+                prevIsCollage != _lastPropPrevIsCollage ||
+                waveActive != _lastPropWaveActive ||
+                lowPerf != _lastPropLowPerf ||
+                (waveActive
+                    ? (MathF.Abs(waveProgress - _lastPropWaveProgress) > 0.0005f || waveOriginUv != _lastPropWaveOriginUv)
+                    : MathF.Abs(paintProgress - _lastPropPaintProgress) > 0.0005f);
+
+            if (propsDirty)
             {
-                if (isFullWorld)
-                {
-                    float dustPresence = waveActive
-                        ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.10f, 0.85f, waveProgress))
-                        : targetW * Mathf.SmoothStep(0.25f, 0.90f, paintProgress);
-                    _dustLayer.SyncState(qt, dustPresence, hostSize);
-                }
-                else
-                {
-                    _dustLayer.Visible = false;
-                }
-            }
+                _hasPropSyncCache = true;
+                _lastPropQt = qt;
+                _lastPropHostSize = hostSize;
+                _lastPropIsFullWorld = isFullWorld;
+                _lastPropTargetIsCollage = targetIsCollage;
+                _lastPropPrevIsCollage = prevIsCollage;
+                _lastPropWaveActive = waveActive;
+                _lastPropPaintProgress = paintProgress;
+                _lastPropWaveProgress = waveProgress;
+                _lastPropWaveOriginUv = waveOriginUv;
+                _lastPropLowPerf = lowPerf;
 
-            for (int i = 0; i < _props.Count; i++)
-            {
-                AnimatedProp p = _props[i];
-                if (!GodotObject.IsInstanceValid(p.Node))
-                    continue;
-
-                bool isFullWorldOnly = p.Kind is PropKind.FullWorldCloud or PropKind.FullWorldArmillary;
-                if (!isFullWorld && isFullWorldOnly)
+                if (_dustLayer != null && GodotObject.IsInstanceValid(_dustLayer))
                 {
-                    p.Node.Visible = false;
-                    continue;
+                    if (isFullWorld)
+                    {
+                        float dustPresence = waveActive
+                            ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.10f, 0.85f, waveProgress))
+                            : targetW * Mathf.SmoothStep(0.25f, 0.90f, paintProgress);
+                        _dustLayer.SyncState(qt, dustPresence, hostSize);
+                    }
+                    else if (_dustLayer.Visible)
+                    {
+                        _dustLayer.Visible = false;
+                    }
                 }
 
-                Vector2 effectiveUv = p.BaseUv;
-                if (isFullWorld)
+                for (int i = 0; i < _props.Count; i++)
                 {
-                    bool enabledInFullWorld = true;
+                    AnimatedProp p = _props[i];
+                    if (!GodotObject.IsInstanceValid(p.Node))
+                        continue;
+
+                    bool isFullWorldOnly = p.Kind is PropKind.FullWorldCloud or PropKind.FullWorldArmillary;
+                    if (!isFullWorld && isFullWorldOnly)
+                    {
+                        if (p.Node.Visible)
+                            p.Node.Visible = false;
+                        continue;
+                    }
+
+                    Vector2 effectiveUv = p.BaseUv;
+                    if (isFullWorld)
+                    {
+                        bool enabledInFullWorld = true;
+                        switch (p.Kind)
+                        {
+                            case PropKind.SkyArmillary:
+                            case PropKind.SkyCloud:
+                            case PropKind.LanternHalo:
+                                enabledInFullWorld = false;
+                                break;
+
+                            case PropKind.FullWorldCloud:
+                            {
+                                const float cloudSpan = 0.86f; // emerges behind left velvet curtain [0.10..0.96]
+                                float relU = (p.BaseUv.X - 0.10f + qt * p.Speed) % cloudSpan;
+                                if (relU < 0f)
+                                    relU += cloudSpan;
+                                effectiveUv = new Vector2(0.10f + relU, p.BaseUv.Y);
+                                break;
+                            }
+
+                            case PropKind.FullWorldArmillary:
+                                effectiveUv = p.BaseUv;
+                                break;
+
+                            case PropKind.NicheGearLarge:
+                                if (p.KindIndex == 0)
+                                    effectiveUv = new Vector2(0.440f, 0.095f);
+                                else
+                                    enabledInFullWorld = false;
+                                break;
+
+                            case PropKind.NicheGearSmall:
+                                if (p.KindIndex == 0)
+                                    effectiveUv = new Vector2(0.402f, 0.165f);
+                                else if (p.KindIndex == 1)
+                                    effectiveUv = new Vector2(0.878f, 0.072f);
+                                else
+                                    enabledInFullWorld = false;
+                                break;
+
+                            case PropKind.ArchPendulum:
+                                if (p.KindIndex == 0)
+                                    effectiveUv = new Vector2(0.242f, 0.005f);
+                                else if (p.KindIndex == 1)
+                                    effectiveUv = new Vector2(0.525f, 0.005f);
+                                else
+                                    enabledInFullWorld = false;
+                                break;
+
+                            case PropKind.FlutterScrap:
+                                effectiveUv = p.KindIndex switch
+                                {
+                                    0 => new Vector2(0.112f, 0.135f), // pulled inward into centered 16:9 window
+                                    3 => new Vector2(0.595f, 0.112f), // clear of painted/ticking gear at (0.440, 0.095) & above Boss
+                                    4 => new Vector2(0.485f, 0.145f), // clear of Boss silhouette pocket
+                                    6 => new Vector2(0.790f, 0.118f), // clear of Boss silhouette pocket
+                                    7 => new Vector2(0.885f, 0.175f), // pulled inward into 16:9 & clear of Boss
+                                    _ => p.BaseUv,
+                                };
+                                break;
+                        }
+
+                        if (!enabledInFullWorld)
+                        {
+                            if (p.Node.Visible)
+                                p.Node.Visible = false;
+                            continue;
+                        }
+                    }
+
+                    float presence;
+                    if (waveActive)
+                    {
+                        Vector2 rel = new((effectiveUv.X - waveOriginUv.X) * 2.133333f, effectiveUv.Y - waveOriginUv.Y);
+                        float dist = rel.Length();
+                        float wpLive = Mathf.Lerp(waveProgress, MathF.Floor(waveProgress * 13.0f) / 13.0f, 0.34f);
+                        float front = wpLive * maxFront;
+                        float crossed = Mathf.Clamp((front - dist + 0.05f) / 0.10f, 0f, 1f);
+                        presence = Mathf.Lerp(prevW, targetW, crossed);
+                    }
+                    else
+                    {
+                        presence = targetW * (isFullWorld
+                            ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                            : Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f));
+                    }
+
+                    if (presence <= 0.01f)
+                    {
+                        if (p.Node.Visible)
+                            p.Node.Visible = false;
+                        continue;
+                    }
+
+                    if (!p.Node.Visible)
+                        p.Node.Visible = true;
+                    // Snappy paper pop-in scale overshoot right as the radial torn-paper wave sweeps over each cutout!
+                    float popScale = presence < 0.84f
+                        ? Mathf.Lerp(0.22f, 1.15f, presence / 0.84f)
+                        : Mathf.Lerp(1.15f, 1.0f, (presence - 0.84f) / 0.16f);
+
+                    Vector2 pivot = p.Node.PivotOffset;
+                    Vector2 basePos = new(effectiveUv.X * hostSize.X - pivot.X, effectiveUv.Y * hostSize.Y - pivot.Y);
+
                     switch (p.Kind)
                     {
                         case PropKind.SkyArmillary:
-                        case PropKind.SkyCloud:
-                        case PropKind.LanternHalo:
-                            enabledInFullWorld = false;
+                        {
+                            float ticks = MathF.Floor((qt * p.Speed + p.Phase) * 12.0f) / 12.0f;
+                            p.Node.Position = basePos;
+                            p.Node.Rotation = ticks * MathF.Tau;
+                            float breathe = 1.0f + 0.022f * MathF.Sin(qt * 1.9f);
+                            p.Node.Scale = new Vector2(popScale * breathe, popScale * breathe);
+                            p.Node.Modulate = new Color(1f, 0.97f, 0.90f, p.BaseAlpha * presence);
                             break;
+                        }
+
+                        case PropKind.SkyCloud:
+                        {
+                            float ux = (p.BaseUv.X + qt * p.Speed) % 1.24f;
+                            if (ux < 0f) ux += 1.24f;
+                            float worldX = (ux - 0.12f) * hostSize.X - pivot.X;
+                            float bobY = MathF.Sin(qt * 1.6f + p.Phase * 6.0f) * 7.0f;
+                            p.Node.Position = new Vector2(worldX, basePos.Y + bobY);
+                            p.Node.Rotation = MathF.Sin(qt * 1.1f + p.Phase * 4.0f) * 0.020f;
+                            p.Node.Scale = new Vector2(popScale, popScale);
+                            p.Node.Modulate = new Color(1f, 0.98f, 0.94f, p.BaseAlpha * presence);
+                            break;
+                        }
 
                         case PropKind.FullWorldCloud:
                         {
-                            const float cloudSpan = 0.86f; // emerges behind left velvet curtain [0.10..0.96]
-                            float relU = (p.BaseUv.X - 0.10f + qt * p.Speed) % cloudSpan;
-                            if (relU < 0f)
-                                relU += cloudSpan;
-                            effectiveUv = new Vector2(0.10f + relU, p.BaseUv.Y);
+                            float curtainFade = Mathf.SmoothStep(0.10f, 0.20f, effectiveUv.X)
+                                              * (1.0f - Mathf.SmoothStep(0.87f, 0.96f, effectiveUv.X));
+                            float bobY = MathF.Sin(qt * 1.35f + p.Phase * 6.0f) * p.Amplitude;
+                            float sc = waveActive ? popScale : Mathf.Lerp(0.90f, 1.0f, presence);
+                            p.Node.Position = new Vector2(basePos.X, basePos.Y + bobY);
+                            p.Node.Rotation = MathF.Sin(qt * 0.95f + p.Phase * 4.0f) * 0.016f;
+                            p.Node.Scale = new Vector2(sc, sc);
+                            p.Node.Modulate = new Color(0.88f, 0.83f, 0.74f, p.BaseAlpha * curtainFade * presence);
                             break;
                         }
 
                         case PropKind.FullWorldArmillary:
-                            effectiveUv = p.BaseUv;
+                        {
+                            float sc = (waveActive ? popScale : Mathf.Lerp(0.90f, 1.0f, presence))
+                                     * (1.0f + 0.014f * MathF.Sin(qt * 1.4f));
+                            float pulseA = 0.92f + 0.08f * MathF.Sin(qt * 1.6f);
+                            p.Node.Position = basePos;
+                            p.Node.Rotation = qt * p.Speed + p.Phase;
+                            p.Node.Scale = new Vector2(sc, sc);
+                            p.Node.Modulate = new Color(0.92f, 0.84f, 0.68f, p.BaseAlpha * pulseA * presence);
                             break;
+                        }
 
                         case PropKind.NicheGearLarge:
-                            if (p.KindIndex == 0)
-                                effectiveUv = new Vector2(0.440f, 0.095f);
-                            else
-                                enabledInFullWorld = false;
-                            break;
-
                         case PropKind.NicheGearSmall:
-                            if (p.KindIndex == 0)
-                                effectiveUv = new Vector2(0.402f, 0.165f);
-                            else if (p.KindIndex == 1)
-                                effectiveUv = new Vector2(0.878f, 0.072f);
+                        {
+                            p.Node.Position = basePos;
+                            if (isFullWorld)
+                            {
+                                float baseSc = waveActive ? popScale : Mathf.Lerp(0.88f, 1.0f, presence);
+                                float gearScale = p.Kind == PropKind.NicheGearLarge
+                                    ? 1.32f
+                                    : (p.KindIndex == 0 ? 1.48f : 1.34f);
+                                float gearSpeed = p.Kind == PropKind.NicheGearLarge
+                                    ? 0.62f
+                                    : (p.KindIndex == 0 ? -0.92f : 0.84f);
+                                float gearAlpha = p.Kind == PropKind.NicheGearLarge
+                                    ? 0.76f
+                                    : (p.KindIndex == 0 ? 0.72f : 0.70f);
+                                Color brassTint = p.Kind == PropKind.NicheGearLarge
+                                    ? new Color(0.92f, 0.82f, 0.64f, gearAlpha * presence)
+                                    : new Color(0.98f, 0.86f, 0.64f, gearAlpha * presence);
+                                p.Node.Rotation = qt * gearSpeed + p.Phase;
+                                p.Node.Scale = new Vector2(baseSc * gearScale, baseSc * gearScale);
+                                p.Node.Modulate = brassTint;
+                            }
                             else
-                                enabledInFullWorld = false;
+                            {
+                                p.Node.Rotation = qt * p.Speed + p.Phase;
+                                p.Node.Scale = new Vector2(popScale, popScale);
+                                p.Node.Modulate = new Color(1f, 0.98f, 0.92f, p.BaseAlpha * presence);
+                            }
                             break;
+                        }
 
                         case PropKind.ArchPendulum:
-                            if (p.KindIndex == 0)
-                                effectiveUv = new Vector2(0.242f, 0.005f);
-                            else if (p.KindIndex == 1)
-                                effectiveUv = new Vector2(0.525f, 0.005f);
+                        {
+                            p.Node.Position = basePos;
+                            if (isFullWorld)
+                            {
+                                float baseSc = waveActive ? popScale : Mathf.Lerp(0.88f, 1.0f, presence);
+                                float mobScale = p.KindIndex == 0 ? 0.66f : 0.68f;
+                                p.Node.Rotation = MathF.Sin(qt * p.Speed + p.Phase) * 0.14f; // +/-8 deg stepped sway
+                                p.Node.Scale = new Vector2(baseSc * mobScale, baseSc * mobScale);
+                                p.Node.Modulate = new Color(0.95f, 0.90f, 0.80f, 0.72f * presence);
+                            }
                             else
-                                enabledInFullWorld = false;
+                            {
+                                p.Node.Rotation = MathF.Sin(qt * p.Speed + p.Phase) * p.Amplitude;
+                                p.Node.Scale = new Vector2(popScale, popScale);
+                                p.Node.Modulate = new Color(1f, 0.98f, 0.93f, p.BaseAlpha * presence);
+                            }
                             break;
+                        }
+
+                        case PropKind.LanternHalo:
+                        {
+                            float pulse = 0.93f + 0.12f * (0.5f + 0.5f * MathF.Sin(qt * p.Speed + p.Phase));
+                            p.Node.Position = basePos;
+                            p.Node.Rotation = qt * 0.48f + p.Phase;
+                            p.Node.Scale = new Vector2(popScale * pulse, popScale * pulse);
+                            p.Node.Modulate = new Color(1f, 0.95f, 0.82f, p.BaseAlpha * presence * (0.80f + 0.20f * pulse));
+                            break;
+                        }
 
                         case PropKind.FlutterScrap:
-                            effectiveUv = p.KindIndex switch
-                            {
-                                0 => new Vector2(0.112f, 0.135f), // pulled inward into centered 16:9 window
-                                3 => new Vector2(0.595f, 0.112f), // clear of painted/ticking gear at (0.440, 0.095) & above Boss
-                                4 => new Vector2(0.485f, 0.145f), // clear of Boss silhouette pocket
-                                6 => new Vector2(0.790f, 0.118f), // clear of Boss silhouette pocket
-                                7 => new Vector2(0.885f, 0.175f), // pulled inward into 16:9 & clear of Boss
-                                _ => p.BaseUv,
-                            };
+                        {
+                            float ang = qt * p.Speed + p.Phase * 3.1f;
+                            float dx = MathF.Sin(ang * 1.15f) * p.Amplitude * 1.25f;
+                            float dy = MathF.Cos(ang * 0.85f) * p.Amplitude * 0.82f;
+                            float flipY = 0.78f + 0.22f * MathF.Abs(MathF.Cos(ang * 1.35f));
+                            float baseSc = isFullWorld
+                                ? (waveActive ? popScale : Mathf.Lerp(0.84f, 1.0f, presence)) * 0.88f
+                                : popScale;
+                            float alphaMul = isFullWorld ? 0.80f : 1.0f;
+                            p.Node.Position = basePos + new Vector2(dx, dy);
+                            p.Node.Rotation = MathF.Sin(ang * 1.25f) * 0.52f;
+                            p.Node.Scale = new Vector2(baseSc, baseSc * flipY);
+                            p.Node.Modulate = new Color(1f, 0.98f, 0.94f, p.BaseAlpha * alphaMul * presence);
                             break;
-                    }
-
-                    if (!enabledInFullWorld)
-                    {
-                        p.Node.Visible = false;
-                        continue;
-                    }
-                }
-
-                float presence;
-                if (waveActive)
-                {
-                    Vector2 rel = new((effectiveUv.X - waveOriginUv.X) * 2.133333f, effectiveUv.Y - waveOriginUv.Y);
-                    float dist = rel.Length();
-                    float wpLive = Mathf.Lerp(waveProgress, MathF.Floor(waveProgress * 13.0f) / 13.0f, 0.34f);
-                    float front = wpLive * maxFront;
-                    float crossed = Mathf.Clamp((front - dist + 0.05f) / 0.10f, 0f, 1f);
-                    presence = Mathf.Lerp(prevW, targetW, crossed);
-                }
-                else
-                {
-                    presence = targetW * (isFullWorld
-                        ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
-                        : Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f));
-                }
-
-                if (presence <= 0.01f)
-                {
-                    p.Node.Visible = false;
-                    continue;
-                }
-
-                p.Node.Visible = true;
-                // Snappy paper pop-in scale overshoot right as the radial torn-paper wave sweeps over each cutout!
-                float popScale = presence < 0.84f
-                    ? Mathf.Lerp(0.22f, 1.15f, presence / 0.84f)
-                    : Mathf.Lerp(1.15f, 1.0f, (presence - 0.84f) / 0.16f);
-
-                Vector2 pivot = p.Node.PivotOffset;
-                Vector2 basePos = new(effectiveUv.X * hostSize.X - pivot.X, effectiveUv.Y * hostSize.Y - pivot.Y);
-
-                switch (p.Kind)
-                {
-                    case PropKind.SkyArmillary:
-                    {
-                        float ticks = MathF.Floor((qt * p.Speed + p.Phase) * 12.0f) / 12.0f;
-                        p.Node.Position = basePos;
-                        p.Node.Rotation = ticks * MathF.Tau;
-                        float breathe = 1.0f + 0.022f * MathF.Sin(qt * 1.9f);
-                        p.Node.Scale = new Vector2(popScale * breathe, popScale * breathe);
-                        p.Node.Modulate = new Color(1f, 0.97f, 0.90f, p.BaseAlpha * presence);
-                        break;
-                    }
-
-                    case PropKind.SkyCloud:
-                    {
-                        float ux = (p.BaseUv.X + qt * p.Speed) % 1.24f;
-                        if (ux < 0f) ux += 1.24f;
-                        float worldX = (ux - 0.12f) * hostSize.X - pivot.X;
-                        float bobY = MathF.Sin(qt * 1.6f + p.Phase * 6.0f) * 7.0f;
-                        p.Node.Position = new Vector2(worldX, basePos.Y + bobY);
-                        p.Node.Rotation = MathF.Sin(qt * 1.1f + p.Phase * 4.0f) * 0.020f;
-                        p.Node.Scale = new Vector2(popScale, popScale);
-                        p.Node.Modulate = new Color(1f, 0.98f, 0.94f, p.BaseAlpha * presence);
-                        break;
-                    }
-
-                    case PropKind.FullWorldCloud:
-                    {
-                        float curtainFade = Mathf.SmoothStep(0.10f, 0.20f, effectiveUv.X)
-                                          * (1.0f - Mathf.SmoothStep(0.87f, 0.96f, effectiveUv.X));
-                        float bobY = MathF.Sin(qt * 1.35f + p.Phase * 6.0f) * p.Amplitude;
-                        float sc = waveActive ? popScale : Mathf.Lerp(0.90f, 1.0f, presence);
-                        p.Node.Position = new Vector2(basePos.X, basePos.Y + bobY);
-                        p.Node.Rotation = MathF.Sin(qt * 0.95f + p.Phase * 4.0f) * 0.016f;
-                        p.Node.Scale = new Vector2(sc, sc);
-                        p.Node.Modulate = new Color(0.88f, 0.83f, 0.74f, p.BaseAlpha * curtainFade * presence);
-                        break;
-                    }
-
-                    case PropKind.FullWorldArmillary:
-                    {
-                        float sc = (waveActive ? popScale : Mathf.Lerp(0.90f, 1.0f, presence))
-                                 * (1.0f + 0.014f * MathF.Sin(qt * 1.4f));
-                        float pulseA = 0.92f + 0.08f * MathF.Sin(qt * 1.6f);
-                        p.Node.Position = basePos;
-                        p.Node.Rotation = qt * p.Speed + p.Phase;
-                        p.Node.Scale = new Vector2(sc, sc);
-                        p.Node.Modulate = new Color(0.92f, 0.84f, 0.68f, p.BaseAlpha * pulseA * presence);
-                        break;
-                    }
-
-                    case PropKind.NicheGearLarge:
-                    case PropKind.NicheGearSmall:
-                    {
-                        p.Node.Position = basePos;
-                        if (isFullWorld)
-                        {
-                            float baseSc = waveActive ? popScale : Mathf.Lerp(0.88f, 1.0f, presence);
-                            float gearScale = p.Kind == PropKind.NicheGearLarge
-                                ? 1.32f
-                                : (p.KindIndex == 0 ? 1.48f : 1.34f);
-                            float gearSpeed = p.Kind == PropKind.NicheGearLarge
-                                ? 0.62f
-                                : (p.KindIndex == 0 ? -0.92f : 0.84f);
-                            float gearAlpha = p.Kind == PropKind.NicheGearLarge
-                                ? 0.76f
-                                : (p.KindIndex == 0 ? 0.72f : 0.70f);
-                            Color brassTint = p.Kind == PropKind.NicheGearLarge
-                                ? new Color(0.92f, 0.82f, 0.64f, gearAlpha * presence)
-                                : new Color(0.98f, 0.86f, 0.64f, gearAlpha * presence);
-                            p.Node.Rotation = qt * gearSpeed + p.Phase;
-                            p.Node.Scale = new Vector2(baseSc * gearScale, baseSc * gearScale);
-                            p.Node.Modulate = brassTint;
                         }
-                        else
-                        {
-                            p.Node.Rotation = qt * p.Speed + p.Phase;
-                            p.Node.Scale = new Vector2(popScale, popScale);
-                            p.Node.Modulate = new Color(1f, 0.98f, 0.92f, p.BaseAlpha * presence);
-                        }
-                        break;
-                    }
-
-                    case PropKind.ArchPendulum:
-                    {
-                        p.Node.Position = basePos;
-                        if (isFullWorld)
-                        {
-                            float baseSc = waveActive ? popScale : Mathf.Lerp(0.88f, 1.0f, presence);
-                            float mobScale = p.KindIndex == 0 ? 0.66f : 0.68f;
-                            p.Node.Rotation = MathF.Sin(qt * p.Speed + p.Phase) * 0.14f; // +/-8 deg stepped sway
-                            p.Node.Scale = new Vector2(baseSc * mobScale, baseSc * mobScale);
-                            p.Node.Modulate = new Color(0.95f, 0.90f, 0.80f, 0.72f * presence);
-                        }
-                        else
-                        {
-                            p.Node.Rotation = MathF.Sin(qt * p.Speed + p.Phase) * p.Amplitude;
-                            p.Node.Scale = new Vector2(popScale, popScale);
-                            p.Node.Modulate = new Color(1f, 0.98f, 0.93f, p.BaseAlpha * presence);
-                        }
-                        break;
-                    }
-
-                    case PropKind.LanternHalo:
-                    {
-                        float pulse = 0.93f + 0.12f * (0.5f + 0.5f * MathF.Sin(qt * p.Speed + p.Phase));
-                        p.Node.Position = basePos;
-                        p.Node.Rotation = qt * 0.48f + p.Phase;
-                        p.Node.Scale = new Vector2(popScale * pulse, popScale * pulse);
-                        p.Node.Modulate = new Color(1f, 0.95f, 0.82f, p.BaseAlpha * presence * (0.80f + 0.20f * pulse));
-                        break;
-                    }
-
-                    case PropKind.FlutterScrap:
-                    {
-                        float ang = qt * p.Speed + p.Phase * 3.1f;
-                        float dx = MathF.Sin(ang * 1.15f) * p.Amplitude * 1.25f;
-                        float dy = MathF.Cos(ang * 0.85f) * p.Amplitude * 0.82f;
-                        float flipY = 0.78f + 0.22f * MathF.Abs(MathF.Cos(ang * 1.35f));
-                        float baseSc = isFullWorld
-                            ? (waveActive ? popScale : Mathf.Lerp(0.84f, 1.0f, presence)) * 0.88f
-                            : popScale;
-                        float alphaMul = isFullWorld ? 0.80f : 1.0f;
-                        p.Node.Position = basePos + new Vector2(dx, dy);
-                        p.Node.Rotation = MathF.Sin(ang * 1.25f) * 0.52f;
-                        p.Node.Scale = new Vector2(baseSc, baseSc * flipY);
-                        p.Node.Modulate = new Color(1f, 0.98f, 0.94f, p.BaseAlpha * alphaMul * presence);
-                        break;
                     }
                 }
             }
@@ -855,63 +914,84 @@ public sealed class NCollageTheatreStage
             float wp = Mathf.Clamp(waveProgress, 0f, 1f);
             float wpLive = Mathf.Lerp(wp, MathF.Floor(wp * 13.0f) / 13.0f, 0.34f);
             float qwt = MathF.Floor(timeSeconds * WaveCascadeFps) / WaveCascadeFps;
-            float env = Mathf.SmoothStep(0.0f, 0.08f, wp) * (1.0f - Mathf.SmoothStep(0.84f, 1.0f, wp));
             bool enteringCollage = targetIsCollage;
+            bool waveDirty = !_hasWaveSyncCache ||
+                qwt != _lastWaveQwt ||
+                MathF.Abs(wp - _lastWaveProgress) > 0.0005f ||
+                waveOriginUv != _lastWaveOriginUv ||
+                hostSize != _lastWaveHostSize ||
+                enteringCollage != _lastWaveEnteringCollage;
 
-            for (int i = 0; i < _waveRiders.Count; i++)
+            if (waveDirty)
             {
-                WaveRiderProp r = _waveRiders[i];
-                if (!GodotObject.IsInstanceValid(r.Node))
-                    continue;
+                _hasWaveSyncCache = true;
+                _lastWaveQwt = qwt;
+                _lastWaveProgress = wp;
+                _lastWaveOriginUv = waveOriginUv;
+                _lastWaveHostSize = hostSize;
+                _lastWaveEnteringCollage = enteringCollage;
 
-                if (env <= 0.01f)
+                float env = Mathf.SmoothStep(0.0f, 0.08f, wp) * (1.0f - Mathf.SmoothStep(0.84f, 1.0f, wp));
+
+                for (int i = 0; i < _waveRiders.Count; i++)
                 {
-                    r.Node.Visible = false;
-                    continue;
-                }
+                    WaveRiderProp r = _waveRiders[i];
+                    if (!GodotObject.IsInstanceValid(r.Node))
+                        continue;
 
-                // Match the exact faceted angular sheet radius of eval_collage_tear_sd() in GLSL!
-                float tabF = (r.AngleRad + MathF.PI) * (12.0f / MathF.Tau);
-                float tabI = MathF.Floor(tabF);
-                float h0 = FracHash(tabI, 3.7f);
-                float h1 = FracHash((tabI + 1f) % 12f, 3.7f);
-                float facet = (Mathf.Lerp(h0, h1, Mathf.Clamp((tabF - tabI) * 1.15f - 0.075f, 0f, 1f)) - 0.5f) * 0.13f;
+                    if (env <= 0.01f)
+                    {
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
+                    }
 
-                float radius = wpLive * maxFront + facet + r.RadialBias + (enteringCollage ? -0.020f : 0.022f);
-                if (radius < 0.03f)
-                {
-                    r.Node.Visible = false;
-                    continue;
-                }
+                    // Match the exact faceted angular sheet radius of eval_collage_tear_sd() in GLSL!
+                    float tabF = (r.AngleRad + MathF.PI) * (12.0f / MathF.Tau);
+                    float tabI = MathF.Floor(tabF);
+                    float h0 = FracHash(tabI, 3.7f);
+                    float h1 = FracHash((tabI + 1f) % 12f, 3.7f);
+                    float facet = (Mathf.Lerp(h0, h1, Mathf.Clamp((tabF - tabI) * 1.15f - 0.075f, 0f, 1f)) - 0.5f) * 0.13f;
 
-                float uvX = waveOriginUv.X + (MathF.Cos(r.AngleRad) * radius) / 2.133333f;
-                float uvY = waveOriginUv.Y + MathF.Sin(r.AngleRad) * radius;
-                if (uvX < -0.08f || uvX > 1.08f || uvY < -0.08f || uvY > 1.08f)
-                {
-                    r.Node.Visible = false;
-                    continue;
-                }
+                    float radius = wpLive * maxFront + facet + r.RadialBias + (enteringCollage ? -0.020f : 0.022f);
+                    if (radius < 0.03f)
+                    {
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
+                    }
 
-                r.Node.Visible = true;
-                Vector2 piv = r.Node.PivotOffset;
-                float flutterSway = r.IsTape ? 0f : MathF.Sin(qwt * 7.5f + r.Phase) * 10f;
-                r.Node.Position = new Vector2(uvX * hostSize.X - piv.X + flutterSway, uvY * hostSize.Y - piv.Y);
+                    float uvX = waveOriginUv.X + (MathF.Cos(r.AngleRad) * radius) / 2.133333f;
+                    float uvY = waveOriginUv.Y + MathF.Sin(r.AngleRad) * radius;
+                    if (uvX < -0.08f || uvX > 1.08f || uvY < -0.08f || uvY > 1.08f)
+                    {
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
+                    }
 
-                // Masking-tape strips align right across the torn rim radially; clippings tumble crisply!
-                if (r.IsTape)
-                {
-                    r.Node.Rotation = r.AngleRad + MathF.Sin(r.Phase * 2.1f) * 0.35f;
-                    float slapSc = r.ScaleMul * (0.88f + 0.16f * MathF.Sin(wpLive * MathF.PI));
-                    r.Node.Scale = new Vector2(slapSc, slapSc);
-                    r.Node.Modulate = new Color(1f, 0.98f, 0.92f, 0.84f * env);
-                }
-                else
-                {
-                    r.Node.Rotation = r.AngleRad * 0.35f + qwt * r.BaseSpin * 2.4f + r.Phase;
-                    float tumbleY = 0.72f + 0.28f * MathF.Abs(MathF.Cos(qwt * 5.2f + r.Phase));
-                    float slapSc = r.ScaleMul * (enteringCollage ? (1.16f - 0.20f * wpLive) : (0.95f + 0.20f * wpLive));
-                    r.Node.Scale = new Vector2(slapSc, slapSc * tumbleY);
-                    r.Node.Modulate = new Color(1f, 0.98f, 0.94f, 0.94f * env);
+                    if (!r.Node.Visible)
+                        r.Node.Visible = true;
+                    Vector2 piv = r.Node.PivotOffset;
+                    float flutterSway = r.IsTape ? 0f : MathF.Sin(qwt * 7.5f + r.Phase) * 10f;
+                    r.Node.Position = new Vector2(uvX * hostSize.X - piv.X + flutterSway, uvY * hostSize.Y - piv.Y);
+
+                    // Masking-tape strips align right across the torn rim radially; clippings tumble crisply!
+                    if (r.IsTape)
+                    {
+                        r.Node.Rotation = r.AngleRad + MathF.Sin(r.Phase * 2.1f) * 0.35f;
+                        float slapSc = r.ScaleMul * (0.88f + 0.16f * MathF.Sin(wpLive * MathF.PI));
+                        r.Node.Scale = new Vector2(slapSc, slapSc);
+                        r.Node.Modulate = new Color(1f, 0.98f, 0.92f, 0.84f * env);
+                    }
+                    else
+                    {
+                        r.Node.Rotation = r.AngleRad * 0.35f + qwt * r.BaseSpin * 2.4f + r.Phase;
+                        float tumbleY = 0.72f + 0.28f * MathF.Abs(MathF.Cos(qwt * 5.2f + r.Phase));
+                        float slapSc = r.ScaleMul * (enteringCollage ? (1.16f - 0.20f * wpLive) : (0.95f + 0.20f * wpLive));
+                        r.Node.Scale = new Vector2(slapSc, slapSc * tumbleY);
+                        r.Node.Modulate = new Color(1f, 0.98f, 0.94f, 0.94f * env);
+                    }
                 }
             }
         }
@@ -940,6 +1020,7 @@ public partial class NCollageDustMoteLayer : Control
     private float _presence;
     private float _lastDrawQt = float.NaN;
     private float _lastDrawPresence = -1f;
+    private bool _lastDrawLowPerf;
 
     public void SyncState(float quantizedTime, float presence, Vector2 size)
     {
@@ -948,11 +1029,16 @@ public partial class NCollageDustMoteLayer : Control
         bool sizeChanged = Size != size;
         if (sizeChanged)
             Size = size;
-        Visible = _presence > 0.01f;
-        if (Visible && (sizeChanged || _qt != _lastDrawQt || MathF.Abs(_presence - _lastDrawPresence) > 0.005f))
+        bool wantVisible = _presence > 0.01f;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (wantVisible &&
+            (sizeChanged || _qt != _lastDrawQt || MathF.Abs(_presence - _lastDrawPresence) > 0.005f || lowPerf != _lastDrawLowPerf))
         {
             _lastDrawQt = _qt;
             _lastDrawPresence = _presence;
+            _lastDrawLowPerf = lowPerf;
             QueueRedraw();
         }
     }
@@ -965,7 +1051,7 @@ public partial class NCollageDustMoteLayer : Control
 
         float w = Size.X;
         float h = Size.Y;
-        const int moteCount = 28;
+        int moteCount = ThingsPerfProfile.IsLowPerfEnabled ? 17 : 28;
         for (int i = 0; i < moteCount; i++)
         {
             float seed = i * 1.6180339f;

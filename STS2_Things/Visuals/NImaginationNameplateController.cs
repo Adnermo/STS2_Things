@@ -1,5 +1,4 @@
 using System;
-using System.Text;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -60,12 +59,22 @@ public partial class NImaginationNameplateController : Node
     private const float AboveHpOffsetTop = -40f;
     private const float AboveHpOffsetBottom = -12f;
 
+    private static readonly StringName ThemeFontColor = "font_color";
+    private static readonly StringName ThemeFontOutlineColor = "font_outline_color";
+    private static readonly StringName ThemeOutlineSize = "outline_size";
+    private static readonly StringName ThemeShadowOffsetX = "shadow_offset_x";
+    private static readonly StringName ThemeShadowOffsetY = "shadow_offset_y";
+    private static readonly StringName ThemeFont = "font";
+    private static readonly StringName ThemeFontSize = "font_size";
+
     private static readonly Color BaseNameColor = new(1.00f, 0.965f, 0.886f, 1.0f);
     private static readonly Color BaseDeathTitleColor = new(0.98f, 0.96f, 0.90f, 1.0f);
     private static readonly Color BaseDeathTitleOutlineColor = new(0.08f, 0.06f, 0.03f, 0.95f);
     private static readonly Color GlitchTintA = new(0.16f, 0.94f, 1.00f, 1.0f);
     private static readonly Color GlitchTintB = new(1.00f, 0.38f, 0.84f, 1.0f);
     private static readonly Color DefaultOutlineColor = new(0.03f, 0.04f, 0.09f, 0.94f);
+    private static readonly Color HiddenModulate = new(1f, 1f, 1f, 0f);
+    private static readonly Color NameplateBgModulate = new(0.02f, 0.03f, 0.07f, 0.76f);
 
     private NCreatureStateDisplay? _stateDisplay;
     private Control? _nameplateContainer;
@@ -89,6 +98,20 @@ public partial class NImaginationNameplateController : Node
     private bool _suppressedForDeathFlashback;
 
     private string _lastRenderedText = string.Empty;
+    private bool _hasTextCache;
+    private NameplateMorphPhase _lastTextPhase;
+    private int _lastTextTick20;
+    private int _lastTextProgressBucket;
+    private string _lastTextFromName = string.Empty;
+    private string _lastTextToName = string.Empty;
+
+    private bool _appliedStaticThemeOverrides;
+    private bool _hasAppliedTextColor;
+    private Color _lastTextColor;
+    private bool _hasAppliedOutlineColor;
+    private Color _lastOutlineColor;
+    private float _lastJitterX = float.NaN;
+
     private float _baseLabelOffsetLeft = -5f;
     private float _baseLabelOffsetRight = 5f;
     private bool _capturedLabelOffsets;
@@ -160,9 +183,20 @@ public partial class NImaginationNameplateController : Node
         _stateDisplay = stateDisplay;
         _creature = creature;
         _nameplateContainer = stateDisplay.GetNodeOrNull<Control>("%NameplateContainer");
-        _nameplateLabel = stateDisplay.GetNodeOrNull<MegaLabel>("%NameplateLabel");
+        MegaLabel? nextLabel = stateDisplay.GetNodeOrNull<MegaLabel>("%NameplateLabel");
+        if (!ReferenceEquals(nextLabel, _nameplateLabel))
+        {
+            _capturedLabelOffsets = false;
+        }
+        _nameplateLabel = nextLabel;
         _powerContainer = stateDisplay.GetNodeOrNull<Control>("%PowerContainer");
         _nameplateBg = _nameplateContainer?.GetNodeOrNull<TextureRect>("Background");
+
+        _appliedStaticThemeOverrides = false;
+        _hasAppliedTextColor = false;
+        _hasAppliedOutlineColor = false;
+        _lastJitterX = float.NaN;
+        _hasTextCache = false;
 
         if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel) && !_capturedLabelOffsets)
         {
@@ -187,6 +221,7 @@ public partial class NImaginationNameplateController : Node
 
         ApplyPersistentLayout();
         RenderCurrentFrame(forceUpdate: true);
+        SyncProcessState();
     }
 
     public void SetSuppressedForDeathFlashback(bool suppressed)
@@ -195,11 +230,13 @@ public partial class NImaginationNameplateController : Node
         if (suppressed)
         {
             HideNameplateContainer();
+            SetProcess(false);
         }
         else
         {
             ApplyPersistentLayout();
             RenderCurrentFrame(forceUpdate: true);
+            SyncProcessState();
         }
     }
 
@@ -209,8 +246,8 @@ public partial class NImaginationNameplateController : Node
         int fontSize = 22;
         if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel))
         {
-            font = _nameplateLabel.LabelSettings?.Font ?? _nameplateLabel.GetThemeFont("font");
-            int resolvedSize = _nameplateLabel.LabelSettings?.FontSize ?? _nameplateLabel.GetThemeFontSize("font_size");
+            font = _nameplateLabel.LabelSettings?.Font ?? _nameplateLabel.GetThemeFont(ThemeFont);
+            int resolvedSize = _nameplateLabel.LabelSettings?.FontSize ?? _nameplateLabel.GetThemeFontSize(ThemeFontSize);
             if (resolvedSize > 0)
             {
                 fontSize = resolvedSize;
@@ -245,8 +282,10 @@ public partial class NImaginationNameplateController : Node
     {
         if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
         {
-            _nameplateContainer.Visible = false;
-            _nameplateContainer.Modulate = new Color(1f, 1f, 1f, 0f);
+            if (_nameplateContainer.Visible)
+                _nameplateContainer.Visible = false;
+            if (!ColorsClose(_nameplateContainer.Modulate, HiddenModulate))
+                _nameplateContainer.Modulate = HiddenModulate;
         }
     }
 
@@ -255,21 +294,28 @@ public partial class NImaginationNameplateController : Node
         if (_suppressedForDeathFlashback)
         {
             HideNameplateContainer();
+            SetProcess(false);
             return;
         }
 
         if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
         {
-            _nameplateContainer.Visible = true;
-            _nameplateContainer.Modulate = Colors.White;
-            _nameplateContainer.OffsetTop = AboveHpOffsetTop;
-            _nameplateContainer.OffsetBottom = AboveHpOffsetBottom;
-            _nameplateContainer.MouseFilter = Control.MouseFilterEnum.Ignore;
+            if (!_nameplateContainer.Visible)
+                _nameplateContainer.Visible = true;
+            if (!ColorsClose(_nameplateContainer.Modulate, Colors.White))
+                _nameplateContainer.Modulate = Colors.White;
+            if (MathF.Abs(_nameplateContainer.OffsetTop - AboveHpOffsetTop) > 0.01f)
+                _nameplateContainer.OffsetTop = AboveHpOffsetTop;
+            if (MathF.Abs(_nameplateContainer.OffsetBottom - AboveHpOffsetBottom) > 0.01f)
+                _nameplateContainer.OffsetBottom = AboveHpOffsetBottom;
+            if (_nameplateContainer.MouseFilter != Control.MouseFilterEnum.Ignore)
+                _nameplateContainer.MouseFilter = Control.MouseFilterEnum.Ignore;
         }
 
         if (_nameplateBg != null && GodotObject.IsInstanceValid(_nameplateBg))
         {
-            _nameplateBg.Modulate = new Color(0.02f, 0.03f, 0.07f, 0.76f);
+            if (!ColorsClose(_nameplateBg.Modulate, NameplateBgModulate))
+                _nameplateBg.Modulate = NameplateBgModulate;
         }
 
         if (_powerContainer != null && GodotObject.IsInstanceValid(_powerContainer))
@@ -283,11 +329,24 @@ public partial class NImaginationNameplateController : Node
 
         if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel))
         {
-            _nameplateLabel.AddThemeConstantOverride("outline_size", 4);
-            _nameplateLabel.AddThemeColorOverride("font_outline_color", DefaultOutlineColor);
-            _nameplateLabel.AddThemeConstantOverride("shadow_offset_x", 2);
-            _nameplateLabel.AddThemeConstantOverride("shadow_offset_y", 2);
+            if (!_appliedStaticThemeOverrides)
+            {
+                _nameplateLabel.AddThemeConstantOverride(ThemeOutlineSize, 4);
+                _nameplateLabel.AddThemeConstantOverride(ThemeShadowOffsetX, 2);
+                _nameplateLabel.AddThemeConstantOverride(ThemeShadowOffsetY, 2);
+                _appliedStaticThemeOverrides = true;
+            }
+
+            Color outlineCol = _targetIsStyleName ? GetStyleOutlineColor(_activeFormId) : DefaultOutlineColor;
+            if (!_hasAppliedOutlineColor || !ColorsClose(_lastOutlineColor, outlineCol))
+            {
+                _nameplateLabel.AddThemeColorOverride(ThemeFontOutlineColor, outlineCol);
+                _lastOutlineColor = outlineCol;
+                _hasAppliedOutlineColor = true;
+            }
         }
+
+        SyncProcessState();
     }
 
     public void TriggerFormSwitch(string formId, string styleDisplayName, bool forceStyled = true)
@@ -313,8 +372,10 @@ public partial class NImaginationNameplateController : Node
         _targetIsStyleName = targetIsStyleName;
         _phase = NameplateMorphPhase.ScrambleOld;
         _phaseTimer = 0f;
+        _hasTextCache = false;
         ApplyPersistentLayout();
         RenderCurrentFrame(forceUpdate: true);
+        SyncProcessState();
     }
 
     /// <summary>
@@ -366,27 +427,59 @@ public partial class NImaginationNameplateController : Node
             _phaseTimer = t - TotalMorphDuration;
         }
 
+        _hasTextCache = false;
         ApplyPersistentLayout();
         RenderCurrentFrame(forceUpdate: true);
+        SetProcess(false);
     }
 
-    public void ClearDeterministicMode() => _deterministicMode = false;
+    public void ClearDeterministicMode()
+    {
+        _deterministicMode = false;
+        SyncProcessState();
+    }
+
+    private bool ShouldProcess()
+    {
+        if (_suppressedForDeathFlashback || _deterministicMode)
+            return false;
+        if (_creature is { IsAlive: false })
+            return false;
+        if (_phase == NameplateMorphPhase.Hold &&
+            _phaseTimer >= 0.25f &&
+            (!_hasEnteredStyledForm || string.Equals(_activeStyleName, _baseName, StringComparison.Ordinal)))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private void SyncProcessState()
+    {
+        bool want = ShouldProcess();
+        if (IsProcessing() != want)
+            SetProcess(want);
+    }
 
     public override void _Process(double delta)
     {
         if (_suppressedForDeathFlashback)
         {
             HideNameplateContainer();
+            SetProcess(false);
             return;
         }
 
-        if (_deterministicMode)
+        if (_deterministicMode || _creature is { IsAlive: false })
+        {
+            SetProcess(false);
             return;
-
-        if (_creature is { IsAlive: false })
-            return;
+        }
 
         Advance((float)delta);
+        if (!ShouldProcess())
+            SetProcess(false);
     }
 
     /// <summary>
@@ -464,8 +557,8 @@ public partial class NImaginationNameplateController : Node
         string toName)
     {
         int tick = (int)MathF.Floor(elapsed * 20.0f);
-        int fromLen = Math.Max(1, fromName.Length);
-        int toLen = Math.Max(1, toName.Length);
+        int fromLen = fromName.Length;
+        int toLen = toName.Length;
 
         switch (phase)
         {
@@ -474,75 +567,131 @@ public partial class NImaginationNameplateController : Node
 
             case NameplateMorphPhase.ScrambleOld:
             {
+                if (fromLen == 0)
+                    return string.Empty;
                 float u = Mathf.Clamp(phaseTimer / ScrambleOldDuration, 0f, 1f);
                 // First 28% progressively corrupts characters of old name; remaining 72% churns full gibberish.
                 int corruptedCount = u < 0.28f
                     ? Math.Max(1, (int)MathF.Ceiling((u / 0.28f) * fromLen))
                     : fromLen;
-                var sb = new StringBuilder(fromLen);
+                Span<char> buf = fromLen <= 128 ? stackalloc char[fromLen] : new char[fromLen];
                 for (int i = 0; i < fromLen; i++)
                 {
-                    if (fromName[i] == ' ')
+                    char ch = fromName[i];
+                    if (ch == ' ')
                     {
-                        sb.Append(' ');
+                        buf[i] = ' ';
                         continue;
                     }
 
                     bool corrupt = i >= fromLen - corruptedCount || u >= 0.28f;
-                    sb.Append(corrupt ? PickGlitchChar(tick, i, 17) : fromName[i]);
+                    buf[i] = corrupt ? PickGlitchChar(tick, i, 17) : ch;
                 }
-                return sb.ToString();
+                return new string(buf);
             }
 
             case NameplateMorphPhase.BackspaceDelete:
             {
                 float u = Mathf.Clamp(phaseTimer / BackspaceDeleteDuration, 0f, 1f);
-                int remaining = Math.Max(0, fromLen - (int)MathF.Floor(u * (fromLen + 0.85f)));
-                var sb = new StringBuilder(remaining + 1);
+                int remaining = fromLen == 0
+                    ? 0
+                    : Math.Max(0, fromLen - (int)MathF.Floor(u * (fromLen + 0.85f)));
+                int outLen = remaining + 1;
+                Span<char> buf = outLen <= 128 ? stackalloc char[outLen] : new char[outLen];
                 for (int i = 0; i < remaining; i++)
                 {
-                    sb.Append(fromName[i] == ' ' ? ' ' : PickGlitchChar(tick, i, 31));
+                    buf[i] = fromName[i] == ' ' ? ' ' : PickGlitchChar(tick, i, 31);
                 }
-                sb.Append((tick % 2 == 0) ? '_' : '|');
-                return sb.ToString();
+                buf[remaining] = (tick % 2 == 0) ? '_' : '|';
+                return new string(buf);
             }
 
             case NameplateMorphPhase.TypeNewGlitch:
             {
                 float u = Mathf.Clamp(phaseTimer / TypeNewGlitchDuration, 0f, 1f);
-                int typed = Math.Clamp((int)MathF.Ceiling(u * toLen), 1, toLen);
-                var sb = new StringBuilder(typed + 1);
+                int typed = toLen == 0
+                    ? 0
+                    : Math.Clamp((int)MathF.Ceiling(u * toLen), 1, toLen);
+                int outLen = typed + 1;
+                Span<char> buf = outLen <= 128 ? stackalloc char[outLen] : new char[outLen];
                 for (int i = 0; i < typed; i++)
                 {
-                    sb.Append(toName[i] == ' ' ? ' ' : PickGlitchChar(tick, i, 53));
+                    buf[i] = toName[i] == ' ' ? ' ' : PickGlitchChar(tick, i, 53);
                 }
-                sb.Append((tick % 2 == 0) ? '_' : '|');
-                return sb.ToString();
+                buf[typed] = (tick % 2 == 0) ? '_' : '|';
+                return new string(buf);
             }
 
             case NameplateMorphPhase.ResolveNewName:
             {
+                if (toLen == 0)
+                    return string.Empty;
                 float u = Mathf.Clamp(phaseTimer / ResolveNewNameDuration, 0f, 1f);
                 int resolved = Math.Clamp((int)MathF.Floor(u * (toLen + 0.35f)), 0, toLen);
-                var sb = new StringBuilder(toLen);
+                Span<char> buf = toLen <= 128 ? stackalloc char[toLen] : new char[toLen];
                 for (int i = 0; i < toLen; i++)
                 {
-                    if (i < resolved || toName[i] == ' ')
-                    {
-                        sb.Append(toName[i]);
-                    }
-                    else
-                    {
-                        sb.Append(PickGlitchChar(tick, i, 79));
-                    }
+                    char ch = toName[i];
+                    buf[i] = (i < resolved || ch == ' ')
+                        ? ch
+                        : PickGlitchChar(tick, i, 79);
                 }
-                return sb.ToString();
+                return new string(buf);
             }
 
             default:
                 return toName;
         }
     }
+
+    private static int ComputeMorphProgressBucket(
+        NameplateMorphPhase phase,
+        float phaseTimer,
+        int fromLen,
+        int toLen)
+    {
+        switch (phase)
+        {
+            case NameplateMorphPhase.ScrambleOld:
+            {
+                if (fromLen == 0)
+                    return 0;
+                float u = Mathf.Clamp(phaseTimer / ScrambleOldDuration, 0f, 1f);
+                return u < 0.28f
+                    ? Math.Max(1, (int)MathF.Ceiling((u / 0.28f) * fromLen))
+                    : fromLen;
+            }
+            case NameplateMorphPhase.BackspaceDelete:
+            {
+                if (fromLen == 0)
+                    return 0;
+                float u = Mathf.Clamp(phaseTimer / BackspaceDeleteDuration, 0f, 1f);
+                return Math.Max(0, fromLen - (int)MathF.Floor(u * (fromLen + 0.85f)));
+            }
+            case NameplateMorphPhase.TypeNewGlitch:
+            {
+                if (toLen == 0)
+                    return 0;
+                float u = Mathf.Clamp(phaseTimer / TypeNewGlitchDuration, 0f, 1f);
+                return Math.Clamp((int)MathF.Ceiling(u * toLen), 1, toLen);
+            }
+            case NameplateMorphPhase.ResolveNewName:
+            {
+                if (toLen == 0)
+                    return 0;
+                float u = Mathf.Clamp(phaseTimer / ResolveNewNameDuration, 0f, 1f);
+                return Math.Clamp((int)MathF.Floor(u * (toLen + 0.35f)), 0, toLen);
+            }
+            default:
+                return 0;
+        }
+    }
+
+    private static bool ColorsClose(in Color a, in Color b) =>
+        MathF.Abs(a.R - b.R) <= 0.001f &&
+        MathF.Abs(a.G - b.G) <= 0.001f &&
+        MathF.Abs(a.B - b.B) <= 0.001f &&
+        MathF.Abs(a.A - b.A) <= 0.001f;
 
     private static char PickGlitchChar(int tick, int slot, int salt)
     {
@@ -564,7 +713,42 @@ public partial class NImaginationNameplateController : Node
             return;
         }
 
-        string text = ComputeMorphText(_phase, _phaseTimer, _elapsed, _fromName, _toName);
+        string text;
+        if (_phase == NameplateMorphPhase.Hold)
+        {
+            text = _toName;
+            _hasTextCache = true;
+            _lastTextPhase = NameplateMorphPhase.Hold;
+            _lastTextTick20 = 0;
+            _lastTextProgressBucket = 0;
+            _lastTextFromName = _fromName;
+            _lastTextToName = _toName;
+        }
+        else
+        {
+            int tick20 = (int)MathF.Floor(_elapsed * 20.0f);
+            int bucket = ComputeMorphProgressBucket(_phase, _phaseTimer, _fromName.Length, _toName.Length);
+            if (!forceUpdate &&
+                _hasTextCache &&
+                _lastTextPhase == _phase &&
+                _lastTextTick20 == tick20 &&
+                _lastTextProgressBucket == bucket &&
+                string.Equals(_lastTextFromName, _fromName, StringComparison.Ordinal) &&
+                string.Equals(_lastTextToName, _toName, StringComparison.Ordinal))
+            {
+                text = _lastRenderedText;
+            }
+            else
+            {
+                text = ComputeMorphText(_phase, _phaseTimer, _elapsed, _fromName, _toName);
+                _hasTextCache = true;
+                _lastTextPhase = _phase;
+                _lastTextTick20 = tick20;
+                _lastTextProgressBucket = bucket;
+                _lastTextFromName = _fromName;
+                _lastTextToName = _toName;
+            }
+        }
 
         if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
         {
@@ -597,7 +781,7 @@ public partial class NImaginationNameplateController : Node
         if (_phase == NameplateMorphPhase.Hold)
         {
             float settleFlash = _phaseTimer < 0.25f ? (1f - _phaseTimer / 0.25f) : 0f;
-            textColor = targetAccent.Lerp(Colors.White, settleFlash * 0.65f);
+            textColor = settleFlash > 0f ? targetAccent.Lerp(Colors.White, settleFlash * 0.65f) : targetAccent;
         }
         else if (_phase == NameplateMorphPhase.ResolveNewName)
         {
@@ -616,12 +800,26 @@ public partial class NImaginationNameplateController : Node
             jitterX = MathF.Sin(step * 17.31f) * 2.2f;
         }
 
-        _nameplateLabel.AddThemeColorOverride("font_color", textColor);
-        _nameplateLabel.AddThemeColorOverride("font_outline_color", outlineCol);
-        if (_capturedLabelOffsets)
+        if (forceUpdate || !_hasAppliedTextColor || !ColorsClose(_lastTextColor, textColor))
+        {
+            _nameplateLabel.AddThemeColorOverride(ThemeFontColor, textColor);
+            _lastTextColor = textColor;
+            _hasAppliedTextColor = true;
+        }
+
+        if (forceUpdate || !_hasAppliedOutlineColor || !ColorsClose(_lastOutlineColor, outlineCol))
+        {
+            _nameplateLabel.AddThemeColorOverride(ThemeFontOutlineColor, outlineCol);
+            _lastOutlineColor = outlineCol;
+            _hasAppliedOutlineColor = true;
+        }
+
+        if (_capturedLabelOffsets &&
+            (forceUpdate || float.IsNaN(_lastJitterX) || MathF.Abs(jitterX - _lastJitterX) > 0.001f))
         {
             _nameplateLabel.OffsetLeft = _baseLabelOffsetLeft + jitterX;
             _nameplateLabel.OffsetRight = _baseLabelOffsetRight + jitterX;
+            _lastJitterX = jitterX;
         }
     }
 

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -31,6 +33,7 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
     private ColorRect? _rect;
     private ShaderMaterial? _material;
     private Vector2 _lastViewportSize = Vector2.Zero;
+    private ulong _lastLayoutSyncFrame = ulong.MaxValue;
     private float _elapsed;
     private float? _deterministicTime;
     private float _degaussPulse;
@@ -51,11 +54,12 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
     public NAsciiCrtScreenOverlay()
     {
         Name = NodeName;
-        CopyMode = CopyModeEnum.Viewport;
+        CopyMode = CopyModeEnum.Disabled;
         TopLevel = true;
         ZAsRelative = false;
         ZIndex = -2;
         Visible = false;
+        SetProcess(false);
     }
 
     public static void TriggerActiveDegauss(float strength = 1.0f)
@@ -73,8 +77,12 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
     public override void _Ready()
     {
         EnsureInitialized();
-        SyncViewportLayout();
+        if (Visible || _wasActive || CrtIntensity > 0.01f || PowerSurge > 0.01f)
+        {
+            SyncViewportLayout(force: true);
+        }
         ApplyUniforms();
+        SyncProcessState();
     }
 
     public override void _ExitTree()
@@ -84,12 +92,17 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         _degaussPulse = 0f;
         _deterministicDegauss = null;
         _wasActive = false;
+        _lastViewportSize = Vector2.Zero;
+        _lastLayoutSyncFrame = ulong.MaxValue;
         _lastAppliedIntensity = -1f;
         _lastAppliedSurge = -1f;
         _lastAppliedDegauss = -1f;
         _lastAppliedTime = float.NaN;
-        Visible = false;
-        if (_rect != null && GodotObject.IsInstanceValid(_rect))
+        if (CopyMode != CopyModeEnum.Disabled)
+            CopyMode = CopyModeEnum.Disabled;
+        if (Visible)
+            Visible = false;
+        if (_rect != null && GodotObject.IsInstanceValid(_rect) && _rect.Visible)
         {
             _rect.Visible = false;
         }
@@ -99,32 +112,48 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
             _material.SetShaderParameter(ParamPowerSurge, 0f);
             _material.SetShaderParameter(ParamDegaussPulse, 0f);
         }
+        SetProcess(false);
         base._ExitTree();
     }
 
     public override void _Process(double delta)
     {
-        if (!Visible)
+        if (!Visible || _deterministicTime.HasValue)
+        {
+            SyncProcessState();
             return;
+        }
 
-        SyncViewportLayout();
-
-        if (_deterministicTime.HasValue)
-            return;
+        SyncViewportLayout(force: false);
 
         float dt = (float)delta;
         _elapsed += dt;
         if (_degaussPulse > 0f)
         {
             _degaussPulse = MathF.Max(0f, _degaussPulse - dt * 2.65f);
+            if (_degaussPulse <= 0.0001f)
+                _degaussPulse = 0f;
         }
 
         if (_material != null && GodotObject.IsInstanceValid(_material))
         {
-            _lastAppliedTime = _elapsed;
-            _lastAppliedDegauss = DegaussPulse;
-            _material.SetShaderParameter(ParamTimeSec, _lastAppliedTime);
-            _material.SetShaderParameter(ParamDegaussPulse, _lastAppliedDegauss);
+            if (float.IsNaN(_lastAppliedTime) || MathF.Abs(_lastAppliedTime - _elapsed) > 1e-4f)
+            {
+                _lastAppliedTime = _elapsed;
+                _material.SetShaderParameter(ParamTimeSec, _lastAppliedTime);
+            }
+
+            float degauss = DegaussPulse;
+            if (MathF.Abs(_lastAppliedDegauss - degauss) > 1e-4f)
+            {
+                _lastAppliedDegauss = degauss;
+                _material.SetShaderParameter(ParamDegaussPulse, degauss);
+            }
+        }
+
+        if (CrtIntensity <= 0.001f && PowerSurge <= 0.001f && _degaussPulse <= 0.001f)
+        {
+            SyncProcessState();
         }
     }
 
@@ -133,9 +162,14 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         _degaussPulse = MathF.Max(_degaussPulse, Godot.Mathf.Clamp(strength, 0f, 1f));
         if (_material != null && GodotObject.IsInstanceValid(_material))
         {
-            _lastAppliedDegauss = DegaussPulse;
-            _material.SetShaderParameter(ParamDegaussPulse, _lastAppliedDegauss);
+            float degauss = DegaussPulse;
+            if (MathF.Abs(_lastAppliedDegauss - degauss) > 1e-4f)
+            {
+                _lastAppliedDegauss = degauss;
+                _material.SetShaderParameter(ParamDegaussPulse, degauss);
+            }
         }
+        SyncProcessState();
     }
 
     public void SetDeterministicDegauss(float? pulse01)
@@ -143,9 +177,14 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         _deterministicDegauss = pulse01.HasValue ? Godot.Mathf.Clamp(pulse01.Value, 0f, 1f) : null;
         if (_material != null && GodotObject.IsInstanceValid(_material))
         {
-            _lastAppliedDegauss = DegaussPulse;
-            _material.SetShaderParameter(ParamDegaussPulse, _lastAppliedDegauss);
+            float degauss = DegaussPulse;
+            if (MathF.Abs(_lastAppliedDegauss - degauss) > 1e-4f)
+            {
+                _lastAppliedDegauss = degauss;
+                _material.SetShaderParameter(ParamDegaussPulse, degauss);
+            }
         }
+        SyncProcessState();
     }
 
     public void SetIntensity(float intensity, float powerSurge = 0f)
@@ -162,14 +201,20 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         bool wasActive = _wasActive;
         _wasActive = active;
 
+        CopyModeEnum desiredCopyMode = active ? CopyModeEnum.Viewport : CopyModeEnum.Disabled;
+        if (CopyMode != desiredCopyMode)
+            CopyMode = desiredCopyMode;
+
         if (active)
         {
-            SyncViewportLayout();
+            SyncViewportLayout(force: !wasActive);
         }
         if (Visible != active)
             Visible = active;
         if (_rect != null && GodotObject.IsInstanceValid(_rect) && _rect.Visible != active)
             _rect.Visible = active;
+
+        SyncProcessState();
 
         if (!active && !wasActive)
             return;
@@ -183,6 +228,7 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
             return;
 
         _deterministicTime = timeSeconds;
+        SyncProcessState();
         if (!Visible && !_wasActive)
             return;
 
@@ -195,8 +241,27 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         }
     }
 
-    private void SyncViewportLayout()
+    private void SyncProcessState()
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        bool shouldProcess = Visible &&
+            !_deterministicTime.HasValue &&
+            (CrtIntensity > 0.001f || PowerSurge > 0.001f || _degaussPulse > 0.001f);
+        if (IsProcessing() != shouldProcess)
+            SetProcess(shouldProcess);
+    }
+
+    private void SyncViewportLayout(bool force = false)
+    {
+        if (!IsInsideTree())
+            return;
+
+        ulong frame = Engine.GetProcessFrames();
+        if (!force && frame == _lastLayoutSyncFrame && _lastViewportSize != Vector2.Zero)
+            return;
+        _lastLayoutSyncFrame = frame;
+
         // Live combat mounts NCombatUi at ZIndex = 0 above SceneContainer (-10) and CombatVfxContainer (-9).
         // Standalone headless previews have no NCombatUi and render actors/VFX at ZIndex 0..10.
         bool hasLiveUi = NCombatRoom.Instance?.Ui != null && GodotObject.IsInstanceValid(NCombatRoom.Instance.Ui);
@@ -204,25 +269,25 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         if (ZIndex != desiredZ)
             ZIndex = desiredZ;
 
-        if (!IsInsideTree())
-            return;
-
         Vector2 vpSize = GetViewportRect().Size;
         if (vpSize.X < 64f || vpSize.Y < 64f)
             return;
 
-        if (Position != Vector2.Zero)
-            Position = Vector2.Zero;
-        if (Scale != Vector2.One)
-            Scale = Vector2.One;
-        if (Rotation != 0f)
-            Rotation = 0f;
-
-        if (_rect != null && GodotObject.IsInstanceValid(_rect) && _lastViewportSize != vpSize)
+        if (_lastViewportSize != vpSize || force)
         {
-            _lastViewportSize = vpSize;
-            _rect.Position = Vector2.Zero;
-            _rect.Size = vpSize;
+            if (Position != Vector2.Zero)
+                Position = Vector2.Zero;
+            if (Scale != Vector2.One)
+                Scale = Vector2.One;
+            if (Rotation != 0f)
+                Rotation = 0f;
+
+            if (_rect != null && GodotObject.IsInstanceValid(_rect) && _lastViewportSize != vpSize)
+            {
+                _lastViewportSize = vpSize;
+                _rect.Position = Vector2.Zero;
+                _rect.Size = vpSize;
+            }
         }
     }
 
@@ -243,9 +308,13 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         // Guard against null-shader whiteout: never expose an unshaded white ColorRect!
         if (_cachedShader == null || !GodotObject.IsInstanceValid(_cachedShader))
         {
-            Visible = false;
-            if (_rect != null && GodotObject.IsInstanceValid(_rect))
+            if (CopyMode != CopyModeEnum.Disabled)
+                CopyMode = CopyModeEnum.Disabled;
+            if (Visible)
+                Visible = false;
+            if (_rect != null && GodotObject.IsInstanceValid(_rect) && _rect.Visible)
                 _rect.Visible = false;
+            SetProcess(false);
             return;
         }
 
@@ -273,6 +342,7 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         _rect.Material = _material;
         _rect.MouseFilter = Control.MouseFilterEnum.Ignore;
         _lastViewportSize = Vector2.Zero;
+        _lastLayoutSyncFrame = ulong.MaxValue;
         _lastAppliedIntensity = -1f;
         _lastAppliedSurge = -1f;
         _lastAppliedDegauss = -1f;
@@ -352,8 +422,14 @@ public sealed class NAsciiTheatreStage
     internal static readonly Color AnsiIndigo = new(0.165f, 0.255f, 0.620f, 1.0f);   // #2A419E
     internal static readonly Color AnsiWhite = new(0.949f, 0.996f, 1.000f, 1.0f);    // #F2FEFF
 
+    private const int MaxFontMetricCacheEntries = 4096;
+
     private static Font? _cachedMonoFont;
+    private static ulong _cachedMonoFontKey;
     private static ImageTexture? _softGlowTexture;
+    private static readonly Dictionary<(ulong FontRidId, int FontSize, string Text), Vector2> StringSizeCache = new(256);
+    private static readonly Dictionary<(ulong FontRidId, int FontSize), float> AscentCache = new(64);
+    private static readonly Dictionary<(ulong FontRidId, char Ch), bool> HasCharCache = new(64);
 
     private Control? _skyHost;
     private Control? _wallHost;
@@ -373,6 +449,11 @@ public sealed class NAsciiTheatreStage
     private float _waveProgress;
     private Vector2 _waveOriginUv = new(0.65f, 0.50f);
     private bool _isFullWorld;
+    private float _lastDetTime = float.NaN;
+    private float _lastDetWeight = -1f;
+    private float _lastDetWaveProgress = -1f;
+    private bool _lastDetWaveActive;
+    private bool _lastDetFullWorld;
 
     public bool IsMounted =>
         _built &&
@@ -410,6 +491,11 @@ public sealed class NAsciiTheatreStage
         _stageWeight = 0f;
         _waveActive = false;
         _isFullWorld = false;
+        _lastDetTime = float.NaN;
+        _lastDetWeight = -1f;
+        _lastDetWaveProgress = -1f;
+        _lastDetWaveActive = false;
+        _lastDetFullWorld = false;
         _built = false;
     }
 
@@ -512,7 +598,7 @@ public sealed class NAsciiTheatreStage
     public void SetAsciiStageWeight(float weight)
     {
         _stageWeight = Godot.Mathf.Clamp(weight, 0f, 1f);
-        PushCurrentState();
+        PushCurrentState(forceRedraw: _deterministicTime.HasValue);
     }
 
     public void SetMorphWave(float progress, Vector2 originUv, bool active, bool entering)
@@ -521,7 +607,7 @@ public sealed class NAsciiTheatreStage
         _waveOriginUv = originUv;
         _waveActive = active;
         _waveEntering = entering;
-        PushCurrentState();
+        PushCurrentState(forceRedraw: true);
     }
 
     public void SetDeterministicTime(float? timeSeconds, bool push = true)
@@ -534,9 +620,15 @@ public sealed class NAsciiTheatreStage
         {
             _lastTimeSec = timeSeconds.Value;
         }
+        else
+        {
+            _lastDetTime = float.NaN;
+            _lastDetWeight = -1f;
+            _lastDetWaveProgress = -1f;
+        }
         if (push)
         {
-            PushCurrentState();
+            PushCurrentState(forceRedraw: timeSeconds.HasValue);
         }
     }
 
@@ -582,7 +674,7 @@ public sealed class NAsciiTheatreStage
         PushCurrentState();
     }
 
-    private void PushCurrentState()
+    private void PushCurrentState(bool forceRedraw = false)
     {
         if (!IsMounted)
             return;
@@ -597,19 +689,53 @@ public sealed class NAsciiTheatreStage
             _waveFrontHost.Visible = _waveActive;
 
         float t = _deterministicTime ?? _lastTimeSec;
+        if (_deterministicTime.HasValue)
+        {
+            bool detChanged =
+                float.IsNaN(_lastDetTime) ||
+                MathF.Abs(_lastDetTime - t) > 1e-5f ||
+                MathF.Abs(_lastDetWeight - _stageWeight) > 1e-4f ||
+                MathF.Abs(_lastDetWaveProgress - _waveProgress) > 1e-4f ||
+                _lastDetWaveActive != _waveActive ||
+                _lastDetFullWorld != _isFullWorld;
+            if (detChanged)
+            {
+                _lastDetTime = t;
+                _lastDetWeight = _stageWeight;
+                _lastDetWaveProgress = _waveProgress;
+                _lastDetWaveActive = _waveActive;
+                _lastDetFullWorld = _isFullWorld;
+                forceRedraw = true;
+            }
+        }
+
         Vector2 hostSize = _wallHost!.Size;
 
-        if (showStage)
+        if (showSky && _behindWindowLayer != null && GodotObject.IsInstanceValid(_behindWindowLayer))
         {
-            if (showSky && _behindWindowLayer != null && GodotObject.IsInstanceValid(_behindWindowLayer))
-                _behindWindowLayer.SyncState(t, _stageWeight, hostSize);
-            if (_frontAmbientLayer != null && GodotObject.IsInstanceValid(_frontAmbientLayer))
-                _frontAmbientLayer.SyncState(t, _stageWeight, hostSize, _isFullWorld);
+            _behindWindowLayer.SyncState(t, _stageWeight, hostSize, forceRedraw);
+        }
+        else if (_behindWindowLayer != null && GodotObject.IsInstanceValid(_behindWindowLayer))
+        {
+            _behindWindowLayer.Deactivate();
+        }
+
+        if (showStage && _frontAmbientLayer != null && GodotObject.IsInstanceValid(_frontAmbientLayer))
+        {
+            _frontAmbientLayer.SyncState(t, _stageWeight, hostSize, _isFullWorld, forceRedraw);
+        }
+        else if (_frontAmbientLayer != null && GodotObject.IsInstanceValid(_frontAmbientLayer))
+        {
+            _frontAmbientLayer.Deactivate();
         }
 
         if (_waveActive && _waveFrontLayer != null && GodotObject.IsInstanceValid(_waveFrontLayer))
         {
-            _waveFrontLayer.SyncState(t, _waveProgress, _waveOriginUv, _waveEntering, hostSize);
+            _waveFrontLayer.SyncState(t, _waveProgress, _waveOriginUv, _waveEntering, hostSize, forceRedraw);
+        }
+        else if (_waveFrontLayer != null && GodotObject.IsInstanceValid(_waveFrontLayer))
+        {
+            _waveFrontLayer.Deactivate();
         }
     }
 
@@ -621,6 +747,7 @@ public sealed class NAsciiTheatreStage
         if (_cachedMonoFont != null && GodotObject.IsInstanceValid(_cachedMonoFont))
             return _cachedMonoFont;
 
+        _cachedMonoFontKey = 0;
         var sysFont = new SystemFont
         {
             FontNames =
@@ -643,10 +770,69 @@ public sealed class NAsciiTheatreStage
         if (sysFont.HasChar('A') && sysFont.HasChar('@'))
         {
             _cachedMonoFont = sysFont;
+            Rid rid = sysFont.GetRid();
+            _cachedMonoFontKey = rid.IsValid ? rid.Id : sysFont.GetInstanceId();
             return _cachedMonoFont;
         }
 
         return ThemeDB.FallbackFont;
+    }
+
+    private static ulong ResolveFontCacheKey(Font font)
+    {
+        if (ReferenceEquals(font, _cachedMonoFont) && _cachedMonoFontKey != 0)
+            return _cachedMonoFontKey;
+
+        Rid rid = font.GetRid();
+        ulong key = rid.IsValid ? rid.Id : font.GetInstanceId();
+        if (ReferenceEquals(font, _cachedMonoFont))
+            _cachedMonoFontKey = key;
+        return key;
+    }
+
+    internal static Vector2 GetCachedStringSize(Font font, string text, int fontSize)
+    {
+        ulong fontKey = ResolveFontCacheKey(font);
+        var key = (fontKey, fontSize, text);
+        if (StringSizeCache.TryGetValue(key, out Vector2 cached))
+            return cached;
+
+        if (StringSizeCache.Count >= MaxFontMetricCacheEntries)
+            StringSizeCache.Clear();
+
+        Vector2 sz = font.GetStringSize(text, HorizontalAlignment.Left, -1f, fontSize);
+        StringSizeCache[key] = sz;
+        return sz;
+    }
+
+    internal static float GetCachedAscent(Font font, int fontSize)
+    {
+        ulong fontKey = ResolveFontCacheKey(font);
+        var key = (fontKey, fontSize);
+        if (AscentCache.TryGetValue(key, out float cached))
+            return cached;
+
+        if (AscentCache.Count >= MaxFontMetricCacheEntries)
+            AscentCache.Clear();
+
+        float ascent = font.GetAscent(fontSize);
+        AscentCache[key] = ascent;
+        return ascent;
+    }
+
+    internal static bool GetCachedHasChar(Font font, char ch)
+    {
+        ulong fontKey = ResolveFontCacheKey(font);
+        var key = (fontKey, ch);
+        if (HasCharCache.TryGetValue(key, out bool cached))
+            return cached;
+
+        if (HasCharCache.Count >= MaxFontMetricCacheEntries)
+            HasCharCache.Clear();
+
+        bool has = font.HasChar(ch);
+        HasCharCache[key] = has;
+        return has;
     }
 
     internal static ImageTexture GetSoftGlowTexture()
@@ -705,7 +891,7 @@ public sealed class NAsciiTheatreStage
             {
                 for (int c = 0; c < preferred.Length; c++)
                 {
-                    if (!font.HasChar(preferred[c]))
+                    if (!GetCachedHasChar(font, preferred[c]))
                     {
                         allSupported = false;
                         break;
@@ -772,25 +958,29 @@ public sealed class NAsciiTheatreStage
 
         if (font != null)
         {
-            Vector2 sz = font.GetStringSize(text, HorizontalAlignment.Left, -1f, fontSize);
-            float ascent = font.GetAscent(fontSize);
+            Vector2 sz = GetCachedStringSize(font, text, fontSize);
+            float ascent = GetCachedAscent(font, fontSize);
             float ox = sz.X > 1f ? -sz.X * 0.5f : -text.Length * fontSize * 0.305f;
             float oy = ascent > 1f ? ascent * 0.35f : fontSize * 0.35f;
             Vector2 basePos = new(center.X + ox, center.Y + oy);
 
-            // Pass 1: Soft 2-pass CRT phosphor bloom halo (ZERO rectangular pills or blocky boxes!)
+            // Pass 1: Single soft CRT phosphor outline halo (replaces 4 offset DrawString calls; ZERO blocky boxes!)
             if (bloomStrength > 0.01f)
             {
-                float bAlpha = Godot.Mathf.Clamp(coreColor.A * bloomStrength, 0f, 0.72f);
-                Color bCol = WithAlpha(bloomColor, bAlpha);
-                float spread = MathF.Max(1.15f, fontSize * 0.090f);
-                item.DrawString(font, basePos + new Vector2(-spread, 0f), text, HorizontalAlignment.Left, -1f, fontSize, bCol);
-                item.DrawString(font, basePos + new Vector2(spread, 0f), text, HorizontalAlignment.Left, -1f, fontSize, bCol);
-                if (bloomStrength >= 0.24f)
+                bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+                bool emitOutline = lowPerf
+                    ? (bloomStrength >= 0.26f && coreColor.A >= 0.26f)
+                    : (coreColor.A >= 0.14f);
+                if (emitOutline)
                 {
-                    Color vCol = WithAlpha(bloomColor, bAlpha * 0.74f);
-                    item.DrawString(font, basePos + new Vector2(0f, -spread * 0.85f), text, HorizontalAlignment.Left, -1f, fontSize, vCol);
-                    item.DrawString(font, basePos + new Vector2(0f, spread * 0.85f), text, HorizontalAlignment.Left, -1f, fontSize, vCol);
+                    bool strong = bloomStrength >= 0.24f;
+                    float boost = strong ? 1.15f : 1.05f;
+                    float maxA = strong ? 0.72f : 0.58f;
+                    float bAlpha = Godot.Mathf.Clamp(coreColor.A * bloomStrength * boost, 0f, maxA);
+                    int outlineSize = strong
+                        ? Math.Clamp((int)MathF.Round(fontSize * 0.22f), 2, 6)
+                        : Math.Clamp((int)MathF.Round(fontSize * 0.14f), 1, 4);
+                    item.DrawStringOutline(font, basePos, text, HorizontalAlignment.Left, -1f, fontSize, outlineSize, WithAlpha(bloomColor, bAlpha));
                 }
             }
 
@@ -873,27 +1063,53 @@ public partial class NAsciiBehindWindowLayer : Control
     private float _presence;
     private int _lastDrawTick = int.MinValue;
     private float _lastDrawPresence = -1f;
+    private bool _lastDrawLowPerf;
+
+    public NAsciiBehindWindowLayer()
+    {
+        SetProcess(false);
+    }
 
     public int EmitterCount => WindowCenterXs.Length * 10 + 16;
 
-    public void SyncState(float timeSeconds, float presence, Vector2 hostSize)
+    internal void Deactivate()
+    {
+        _lastDrawTick = int.MinValue;
+        _lastDrawPresence = -1f;
+        if (Visible)
+            Visible = false;
+    }
+
+    public void SyncState(float timeSeconds, float presence, Vector2 hostSize, bool forceRedraw = false)
     {
         _t = timeSeconds;
         _presence = Godot.Mathf.Clamp(presence, 0f, 1f);
         bool sizeChanged = Size != hostSize;
         if (sizeChanged)
             Size = hostSize;
-        Visible = _presence > 0.01f;
-        if (Visible)
+        bool wantVisible = _presence > 0.01f;
+        bool becameVisible = wantVisible && !Visible;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+        if (!wantVisible)
         {
-            _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
-            int tick24 = (int)MathF.Floor(_t * 24f);
-            if (sizeChanged || tick24 != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
-            {
-                _lastDrawTick = tick24;
-                _lastDrawPresence = _presence;
-                QueueRedraw();
-            }
+            _lastDrawTick = int.MinValue;
+            _lastDrawPresence = -1f;
+            return;
+        }
+        if (!forceRedraw && !IsVisibleInTree())
+            return;
+
+        _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float tickFps = lowPerf ? 12f : 24f;
+        int tick = (int)MathF.Floor(_t * tickFps);
+        if (forceRedraw || becameVisible || sizeChanged || lowPerf != _lastDrawLowPerf || tick != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
+        {
+            _lastDrawTick = tick;
+            _lastDrawPresence = _presence;
+            _lastDrawLowPerf = lowPerf;
+            QueueRedraw();
         }
     }
 
@@ -903,9 +1119,10 @@ public partial class NAsciiBehindWindowLayer : Control
         if (a <= 0.01f || Size.X < 100f || Size.Y < 100f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float w = Size.X;
         float h = Size.Y;
-        float qt24 = MathF.Floor(_t * 24f) / 24f;
+        float qt24 = lowPerf ? (MathF.Floor(_t * 12f) / 12f) : (MathF.Floor(_t * 24f) / 24f);
         float qt12 = MathF.Floor(_t * 12f) / 12f;
         int tick12 = (int)MathF.Floor(_t * 12f);
 
@@ -920,8 +1137,8 @@ public partial class NAsciiBehindWindowLayer : Control
         Vector2 sunPos = new(w * 0.6253f, h * 0.2267f);
 
         // 1. Multi-layer emerald/cyan phosphor matrix waterfalls with trailing gradient tails across the 4 Gothic windows
-        const int colsPerWin = 10;
-        const int streamLen = 12; // 1 blazing ivory head + 11 smoothly decaying trailing tail glyphs
+        int colsPerWin = lowPerf ? 7 : 10;
+        int streamLen = lowPerf ? 10 : 12; // 1 blazing ivory head + smoothly decaying trailing tail glyphs (~58% density in LowPerf)
         for (int win = 0; win < WindowCenterXs.Length; win++)
         {
             float winCx = WindowCenterXs[win] * w;
@@ -987,10 +1204,15 @@ public partial class NAsciiBehindWindowLayer : Control
                     float sunClear = 1.0f;
                     if (win == 2)
                     {
-                        float dSun = pos.DistanceTo(sunPos);
-                        sunClear = Godot.Mathf.SmoothStep(56f, 114f, dSun);
-                        if (sunClear <= 0.02f)
-                            continue;
+                        float dSunSq = pos.DistanceSquaredTo(sunPos);
+                        if (dSunSq < 114f * 114f)
+                        {
+                            if (dSunSq <= 56f * 56f)
+                                continue;
+                            sunClear = Godot.Mathf.SmoothStep(56f, 114f, MathF.Sqrt(dSunSq));
+                            if (sunClear <= 0.02f)
+                                continue;
+                        }
                     }
 
                     if (r == 0)
@@ -1074,7 +1296,7 @@ public partial class NAsciiBehindWindowLayer : Control
         }
 
         // Outer counter-clockwise astrolabe ring (◎, ◈, ·)
-        const int outerAstrolabeCount = 16;
+        int outerAstrolabeCount = lowPerf ? 12 : 16;
         float rAstroOuter = 102f * breath;
         for (int m = 0; m < outerAstrolabeCount; m++)
         {
@@ -1099,7 +1321,7 @@ public partial class NAsciiBehindWindowLayer : Control
         }
 
         // Inner clockwise astrolabe ring (◈, *, ·)
-        const int innerAstrolabeCount = 12;
+        int innerAstrolabeCount = lowPerf ? 8 : 12;
         float rAstroInner = 70f * breath;
         for (int m = 0; m < innerAstrolabeCount; m++)
         {
@@ -1211,10 +1433,24 @@ public partial class NAsciiFrontAmbientLayer : Control
     private int _lastDrawTick = int.MinValue;
     private float _lastDrawPresence = -1f;
     private bool _lastDrawFullWorld;
+    private bool _lastDrawLowPerf;
+
+    public NAsciiFrontAmbientLayer()
+    {
+        SetProcess(false);
+    }
 
     public int EmitterCount => HangingLampXs.Length * 2 + WallSconceXs.Length * 2 + 28;
 
-    public void SyncState(float timeSeconds, float presence, Vector2 hostSize, bool isFullWorld = false)
+    internal void Deactivate()
+    {
+        _lastDrawTick = int.MinValue;
+        _lastDrawPresence = -1f;
+        if (Visible)
+            Visible = false;
+    }
+
+    public void SyncState(float timeSeconds, float presence, Vector2 hostSize, bool isFullWorld = false, bool forceRedraw = false)
     {
         _t = timeSeconds;
         _presence = Godot.Mathf.Clamp(presence, 0f, 1f);
@@ -1223,18 +1459,30 @@ public partial class NAsciiFrontAmbientLayer : Control
         bool sizeChanged = Size != hostSize;
         if (sizeChanged)
             Size = hostSize;
-        Visible = _presence > 0.01f;
-        if (Visible)
+        bool wantVisible = _presence > 0.01f;
+        bool becameVisible = wantVisible && !Visible;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+        if (!wantVisible)
         {
-            _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
-            int tick24 = (int)MathF.Floor(_t * 24f);
-            if (sizeChanged || fullWorldChanged || tick24 != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
-            {
-                _lastDrawTick = tick24;
-                _lastDrawPresence = _presence;
-                _lastDrawFullWorld = _isFullWorld;
-                QueueRedraw();
-            }
+            _lastDrawTick = int.MinValue;
+            _lastDrawPresence = -1f;
+            return;
+        }
+        if (!forceRedraw && !IsVisibleInTree())
+            return;
+
+        _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float tickFps = lowPerf ? 12f : 24f;
+        int tick = (int)MathF.Floor(_t * tickFps);
+        if (forceRedraw || becameVisible || sizeChanged || fullWorldChanged || lowPerf != _lastDrawLowPerf || tick != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
+        {
+            _lastDrawTick = tick;
+            _lastDrawPresence = _presence;
+            _lastDrawFullWorld = _isFullWorld;
+            _lastDrawLowPerf = lowPerf;
+            QueueRedraw();
         }
     }
 
@@ -1244,13 +1492,14 @@ public partial class NAsciiFrontAmbientLayer : Control
         if (a <= 0.01f || Size.X < 100f || Size.Y < 100f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float w = Size.X;
         float h = Size.Y;
         float qt10 = MathF.Floor(_t * 10f) / 10f;
         int step10 = (int)MathF.Floor(_t * 10f);
         float qt12 = MathF.Floor(_t * 12f) / 12f;
         int tick12 = (int)MathF.Floor(_t * 12f);
-        float qt24 = MathF.Floor(_t * 24f) / 24f;
+        float qt24 = lowPerf ? qt12 : (MathF.Floor(_t * 24f) / 24f);
 
         Font? font = NAsciiTheatreStage.GetMonoFont();
         if (!ReferenceEquals(_resolvedFont, font) || _floorGlyphs == null || _dustGlyphs == null || _dysonGlyphs == null)
@@ -1266,8 +1515,8 @@ public partial class NAsciiFrontAmbientLayer : Control
             // Full-bleed orbital mainframe abyss: hide ALL HangingLampXs & WallSconceXs corridor fixtures;
             // render monolith-weighted code rain with Boss/Dyson cutout, counter-rotating Dyson telemetry nodes,
             // and 12 FPS asynchronous server-monolith rooftop beacon ticks (100% zero-alloc!).
-            DrawFullWorldCosmosCodeRain(font, w, h, a, qt24, tick12);
-            DrawFullWorldDysonTelemetryNodes(font, w, h, a, qt12, tick12);
+            DrawFullWorldCosmosCodeRain(font, w, h, a, qt24, tick12, lowPerf);
+            DrawFullWorldDysonTelemetryNodes(font, w, h, a, qt12, tick12, lowPerf);
             DrawFullWorldServerBeacons(font, w, h, a, qt12);
         }
         else
@@ -1295,20 +1544,23 @@ public partial class NAsciiFrontAmbientLayer : Control
                     NAsciiTheatreStage.AnsiGold, 0.24f, 5);
 
                 // Breathing ASCII corona flare wings (* + · ░) & swaying micro-spark
-                float wingDist = 14f + 4f * pulse;
-                string wingGlyph = CoronaGlyphs[(step10 / 2 + i) % CoronaGlyphs.Length];
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, wingGlyph, pos + new Vector2(-wingDist, 8f), 11,
-                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.18f, 3);
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, wingGlyph, pos + new Vector2(wingDist, 8f), 11,
-                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.18f, 3);
+                if (!lowPerf)
+                {
+                    float wingDist = 14f + 4f * pulse;
+                    string wingGlyph = CoronaGlyphs[(step10 / 2 + i) % CoronaGlyphs.Length];
+                    NAsciiTheatreStage.DrawPhosphorString(
+                        this, font, _glyphRamp, wingGlyph, pos + new Vector2(-wingDist, 8f), 11,
+                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.18f, 3);
+                    NAsciiTheatreStage.DrawPhosphorString(
+                        this, font, _glyphRamp, wingGlyph, pos + new Vector2(wingDist, 8f), 11,
+                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.18f, 3);
+                }
 
                 float sparkCycle = ((_t * 0.55f + i * 0.31f) % 1.0f);
                 float sparkFade = MathF.Sin(sparkCycle * MathF.PI);
-                if (sparkFade > 0.08f)
+                if (sparkFade > 0.08f && (!lowPerf || (i & 1) == 0))
                 {
                     Vector2 sparkPos = pos + new Vector2(sway * 1.4f, 22f + sparkCycle * 12f);
                     NAsciiTheatreStage.DrawPhosphorString(
@@ -1345,18 +1597,21 @@ public partial class NAsciiFrontAmbientLayer : Control
                     NAsciiTheatreStage.AnsiGold, 0.28f, 5);
 
                 // Subtle breathing lateral corona petals (* + · ░)
-                float cSpan = 13f + 4f * pulse;
-                string petal = CoronaGlyphs[(step10 / 3 + i) % CoronaGlyphs.Length];
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, petal, pos + new Vector2(-cSpan, -5f), 11,
-                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.16f, 3);
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, petal, pos + new Vector2(cSpan, -5f), 11,
-                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.16f, 3);
+                if (!lowPerf)
+                {
+                    float cSpan = 13f + 4f * pulse;
+                    string petal = CoronaGlyphs[(step10 / 3 + i) % CoronaGlyphs.Length];
+                    NAsciiTheatreStage.DrawPhosphorString(
+                        this, font, _glyphRamp, petal, pos + new Vector2(-cSpan, -5f), 11,
+                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.16f, 3);
+                    NAsciiTheatreStage.DrawPhosphorString(
+                        this, font, _glyphRamp, petal, pos + new Vector2(cSpan, -5f), 11,
+                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.16f, 3);
+                }
 
-                if (emberFade > 0.06f)
+                if (emberFade > 0.06f && (!lowPerf || (i & 1) == 0))
                 {
                     Vector2 emberPos = pos + new Vector2(sway * 1.45f, -22f - emberCycle * 15f);
                     NAsciiTheatreStage.DrawPhosphorString(
@@ -1366,13 +1621,16 @@ public partial class NAsciiFrontAmbientLayer : Control
                 }
 
                 // 2b. Subtle wall sconce ASCII ground pool reflection shimmering quietly near the baseboard
-                float poolPulse = 0.76f + 0.24f * MathF.Sin(qt10 * 3.4f + i * 1.5f);
-                Vector2 poolPos = new(WallSconceXs[i] * w, h * (0.456f + (i % 2) * 0.011f));
-                string poolText = ((step10 / 4 + i) % 2 == 0) ? "· ~ ░ ~ ·" : "· ░ ~ ░ ·";
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, poolText, poolPos, 11,
-                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiCyan, 0.22f), 0.19f * poolPulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.14f, 3);
+                if (!lowPerf)
+                {
+                    float poolPulse = 0.76f + 0.24f * MathF.Sin(qt10 * 3.4f + i * 1.5f);
+                    Vector2 poolPos = new(WallSconceXs[i] * w, h * (0.456f + (i % 2) * 0.011f));
+                    string poolText = ((step10 / 4 + i) % 2 == 0) ? "· ~ ░ ~ ·" : "· ░ ~ ░ ·";
+                    NAsciiTheatreStage.DrawPhosphorString(
+                        this, font, _glyphRamp, poolText, poolPos, 11,
+                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiCyan, 0.22f), 0.19f * poolPulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.14f, 3);
+                }
             }
         }
 
@@ -1382,6 +1640,7 @@ public partial class NAsciiFrontAmbientLayer : Control
         float floorSpanY = 1.0f - horizonY;
         int laneCount = _isFullWorld ? FullWorldFloorLaneRelXs.Length : HangingLampXs.Length;
         float baseFloorAlpha = _isFullWorld ? 0.31f : 0.26f;
+        int pulseRows = lowPerf ? 3 : 5;
         for (int i = 0; i < laneCount; i++)
         {
             float baseRelX = _isFullWorld ? FullWorldFloorLaneRelXs[i] : (HangingLampXs[i] - 0.5f);
@@ -1393,7 +1652,6 @@ public partial class NAsciiFrontAmbientLayer : Control
                 _ => NAsciiTheatreStage.AnsiCyan.Lerp(NAsciiTheatreStage.AnsiGold, 0.40f),
             };
 
-            const int pulseRows = 5;
             for (int r = 0; r < pulseRows; r++)
             {
                 float progress = ((qt24 * 0.22f + i * 0.19f + r / (float)pulseRows) % 1.0f);
@@ -1456,7 +1714,7 @@ public partial class NAsciiFrontAmbientLayer : Control
         }
 
         // 4. Delicate drifting typographic dust glyphs (· + ~ 0 1 * :) floating lazily in slow depth-parallax currents
-        const int dustCount = 24;
+        int dustCount = lowPerf ? 14 : 24;
         float actorCalmTop = _isFullWorld ? 0.4875f : 0.44f;
         for (int i = 0; i < dustCount; i++)
         {
@@ -1514,15 +1772,17 @@ public partial class NAsciiFrontAmbientLayer : Control
         }
     }
 
-    private void DrawFullWorldCosmosCodeRain(Font? font, float w, float h, float a, float qt24, int tick12)
+    private void DrawFullWorldCosmosCodeRain(Font? font, float w, float h, float a, float qt24, int tick12, bool lowPerf)
     {
         // Monolith-weighted Matrix code rain (crisp emerald/cyan phosphor on left [0.085, 0.375] &
         // far-right [0.875, 0.935] server monolith skylines) with smooth Boss/Dyson oval cutout &
         // left Dyson ring tip exclusion so rain never slashes across the Dyson astrolabe or ASCII whale!
         int colCount = FullWorldRainColXs.Length;
-        const int streamLen = 8;
+        int streamLen = lowPerf ? 7 : 8; // LowPerf: 16/24 cols * 7/8 len = 58.3% glyph density
         for (int c = 0; c < colCount; c++)
         {
+            if (lowPerf && (c % 3) == 2)
+                continue;
             int colKey = c * 19 + 7;
             int depthTier = c % 3;
             float jitter = (((c * 13) % 5) - 2) * 0.0022f;
@@ -1599,8 +1859,10 @@ public partial class NAsciiFrontAmbientLayer : Control
                 // Smooth Boss / Dyson clear oval (x in [0.49, 0.85], y in [0.19, 0.48]) attenuated down to 0.12x
                 float ox = (xFrac - 0.670f) / 0.180f;
                 float oy = (yNorm - 0.335f) / 0.145f;
-                float ovalDist = MathF.Sqrt(ox * ox + oy * oy);
-                float ovalClear = Godot.Mathf.Lerp(0.12f, 1.0f, Godot.Mathf.SmoothStep(0.76f, 1.16f, ovalDist));
+                float ovalDistSq = ox * ox + oy * oy;
+                float ovalClear = ovalDistSq >= 1.16f * 1.16f
+                    ? 1.0f
+                    : Godot.Mathf.Lerp(0.12f, 1.0f, Godot.Mathf.SmoothStep(0.76f, 1.16f, MathF.Sqrt(ovalDistSq)));
 
                 float clearMask = tipClear * ovalClear;
                 float minAlpha = clearMask < 0.99f ? 0.04f : 0.015f;
@@ -1641,7 +1903,7 @@ public partial class NAsciiFrontAmbientLayer : Control
         }
     }
 
-    private void DrawFullWorldDysonTelemetryNodes(Font? font, float w, float h, float a, float qt12, int tick12)
+    private void DrawFullWorldDysonTelemetryNodes(Font? font, float w, float h, float a, float qt12, int tick12, bool lowPerf)
     {
         if (_dysonGlyphs == null)
             return;
@@ -1652,11 +1914,11 @@ public partial class NAsciiFrontAmbientLayer : Control
         DrawDysonOrbitRing(
             font, core, w, h, a, qt12, tick12,
             rx: w * 0.248f, ry: h * 0.106f, tiltRad: 0.22f,
-            angularSpeed: 0.13f, count: 7, seedOffset: 0, fontSize: 13);
+            angularSpeed: 0.13f, count: lowPerf ? 5 : 7, seedOffset: 0, fontSize: 13);
         DrawDysonOrbitRing(
             font, core, w, h, a, qt12, tick12,
             rx: h * 0.186f, ry: h * 0.198f, tiltRad: -0.14f,
-            angularSpeed: -0.21f, count: 5, seedOffset: 17, fontSize: 12);
+            angularSpeed: -0.21f, count: lowPerf ? 4 : 5, seedOffset: 17, fontSize: 12);
     }
 
     private void DrawDysonOrbitRing(
@@ -1819,19 +2081,75 @@ public partial class NAsciiWaveFrontLayer : Control
     private float _waveProgress;
     private Vector2 _originUv = new(0.65f, 0.50f);
     private bool _entering = true;
+    private int _lastDrawTick = int.MinValue;
+    private float _lastDrawProgress = -1f;
+    private float _lastSyncTime = float.NaN;
+    private Vector2 _lastDrawOriginUv = new(-1f, -1f);
+    private bool _lastDrawEntering = true;
+    private bool _lastDrawLowPerf;
+
+    public NAsciiWaveFrontLayer()
+    {
+        SetProcess(false);
+    }
 
     public int RiderCount => 72;
 
-    public void SyncState(float timeSeconds, float waveProgress, Vector2 originUv, bool entering, Vector2 hostSize)
+    internal void Deactivate()
     {
+        _lastDrawTick = int.MinValue;
+        _lastDrawProgress = -1f;
+        _lastSyncTime = float.NaN;
+        if (Visible)
+            Visible = false;
+    }
+
+    public void SyncState(float timeSeconds, float waveProgress, Vector2 originUv, bool entering, Vector2 hostSize, bool forceRedraw = false)
+    {
+        bool timeHeldConstant = !float.IsNaN(_lastSyncTime) && MathF.Abs(timeSeconds - _lastSyncTime) <= 1e-6f;
+        _lastSyncTime = timeSeconds;
         _t = timeSeconds;
         _waveProgress = Godot.Mathf.Clamp(waveProgress, 0f, 1f);
         _originUv = originUv;
         _entering = entering;
-        if (Size != hostSize)
+
+        bool sizeChanged = Size != hostSize;
+        if (sizeChanged)
             Size = hostSize;
+
+        bool becameVisible = !Visible;
+        if (!Visible)
+            Visible = true;
+        if (!forceRedraw && !IsVisibleInTree())
+            return;
+
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
-        QueueRedraw();
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float tickFps = lowPerf ? 12f : 16f;
+        int tick = (int)MathF.Floor(_t * tickFps);
+        bool boundaryChanged =
+            (_lastDrawProgress < 0f) ||
+            (_waveProgress <= 0.01f) != (_lastDrawProgress <= 0.01f) ||
+            (_waveProgress >= 0.99f) != (_lastDrawProgress >= 0.99f);
+        bool fixedTimeStep = timeHeldConstant && MathF.Abs(_waveProgress - _lastDrawProgress) > 0.004f;
+
+        if (forceRedraw ||
+            becameVisible ||
+            sizeChanged ||
+            boundaryChanged ||
+            fixedTimeStep ||
+            tick != _lastDrawTick ||
+            entering != _lastDrawEntering ||
+            lowPerf != _lastDrawLowPerf ||
+            _originUv.DistanceSquaredTo(_lastDrawOriginUv) > 1e-5f)
+        {
+            _lastDrawTick = tick;
+            _lastDrawProgress = _waveProgress;
+            _lastDrawOriginUv = _originUv;
+            _lastDrawEntering = entering;
+            _lastDrawLowPerf = lowPerf;
+            QueueRedraw();
+        }
     }
 
     public override void _Draw()
@@ -1844,14 +2162,16 @@ public partial class NAsciiWaveFrontLayer : Control
         if (env <= 0.01f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float wpLive = Godot.Mathf.Lerp(wp, MathF.Floor(wp * 24f) / 24f, 0.34f);
         float maxDx = MathF.Max(_originUv.X, 1.0f - _originUv.X) * 2.133333f;
         float maxDy = MathF.Max(_originUv.Y, 1.0f - _originUv.Y);
         float maxFront = MathF.Sqrt(maxDx * maxDx + maxDy * maxDy) + 0.24f;
         float baseFront = wpLive * maxFront;
 
-        float qt16 = MathF.Floor(_t * 16f) / 16f;
-        int step16 = (int)MathF.Floor(_t * 16f);
+        float stepFps = lowPerf ? 12f : 16f;
+        int step16 = (int)MathF.Floor(_t * stepFps);
+        float qt16 = step16 / stepFps;
 
         Font? font = NAsciiTheatreStage.GetMonoFont();
         if (!ReferenceEquals(_resolvedFont, font) || _leadGlyphs == null || _tokenGlyphs == null || _wakeGlyphs == null)
@@ -1864,21 +2184,21 @@ public partial class NAsciiWaveFrontLayer : Control
 
         float dirSign = _entering ? 1.0f : -1.0f;
 
-        // 3-band sparkling typographic compilation curtain (26 lead + 24 mid hex opcodes + 22 wake = 72 riders!)
+        // 3-band sparkling typographic compilation curtain (26 lead + 24 mid hex opcodes + 22 wake = 72 riders; 44 in LowPerf ~61%)
         DrawBand(
-            font, _wakeGlyphs, count: 22, seedOffset: 103,
+            font, _wakeGlyphs, count: lowPerf ? 13 : 22, seedOffset: 103,
             baseFront, dirSign, minRadOff: -0.078f, maxRadOff: -0.022f,
             minFontSize: 12, maxFontSize: 16, baseAlpha: 0.72f, bloomStrength: 0.28f,
             bandKind: 2, env, qt16, step16);
 
         DrawBand(
-            font, _tokenGlyphs, count: 24, seedOffset: 47,
+            font, _tokenGlyphs, count: lowPerf ? 15 : 24, seedOffset: 47,
             baseFront, dirSign, minRadOff: -0.024f, maxRadOff: 0.008f,
             minFontSize: 14, maxFontSize: 18, baseAlpha: 0.92f, bloomStrength: 0.40f,
             bandKind: 1, env, qt16, step16);
 
         DrawBand(
-            font, _leadGlyphs, count: 26, seedOffset: 11,
+            font, _leadGlyphs, count: lowPerf ? 16 : 26, seedOffset: 11,
             baseFront, dirSign, minRadOff: 0.002f, maxRadOff: 0.026f,
             minFontSize: 17, maxFontSize: 23, baseAlpha: 0.98f, bloomStrength: 0.46f,
             bandKind: 0, env, qt16, step16);

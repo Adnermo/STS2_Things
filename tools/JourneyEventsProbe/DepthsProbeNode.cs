@@ -5328,9 +5328,14 @@ public partial class DepthsProbeNode : Node
             rtRun.AppendToMapPointHistory(mpType, rType, null);
         }
         var pEntry0 = rtRun.MapPointHistory[0][0].GetEntry(rtP.NetId);
-        pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<ShrugItOff>().ToMutable(), wasPicked: false));
+        CardModel enchantedSkipped = ModelDb.Card<ShrugItOff>().ToMutable();
+        enchantedSkipped.Owner = rtP;
+        CardCmd.Enchant<Swift>(enchantedSkipped, 1m);
+        pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(enchantedSkipped, wasPicked: false));
         pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<Armaments>().ToMutable(), wasPicked: false));
         pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<Anger>().ToMutable(), wasPicked: false));
+        // DeprecatedCard from an uninstalled/renamed mod must be skipped cleanly without polluting choices.
+        pEntry0.CardChoices.Add(new CardChoiceHistoryEntry(ModelDb.Card<DeprecatedCard>().ToMutable(), wasPicked: false));
         var pEntryLast = rtRun.MapPointHistory[0][5].GetEntry(rtP.NetId);
         pEntryLast.CardsGained.Add(latestCard.ToSerializable());
 
@@ -5345,18 +5350,21 @@ public partial class DepthsProbeNode : Node
             $"ThingsRoadNotTaken counts 5 Unknown rooms -> 75g (got {rtEvRecover.UnknownRoomCount} / {rtEvRecover.UnknownGoldReward}g)");
         Assert(ReferenceEquals(rtEvRecover.LatestRemovableCard, latestCard),
             "ThingsRoadNotTaken previews exact most recently gained removable card (PommelStrike)");
-        CardModel firstRecovery = rtEvRecover.RecoveryPreviews[0];
-        // UseLocalSelector keeps CardSelectorStack.GetSelector(player) == null so CardSelectCmd.FromSimpleGrid
+        int shrugIdx = rtEvRecover.RecoveryPreviews.ToList().FindIndex(c => c.Id == ModelDb.Card<ShrugItOff>().Id);
+        Assert(shrugIdx >= 0 && rtEvRecover.RecoveryPreviews[shrugIdx].Enchantment is Swift,
+            "ThingsRoadNotTaken preserves enchantment on reconstructed skipped preview and skips DeprecatedCard");
+        // UseLocalSelector keeps CardSelectorStack.GetSelector(player) == null so CardSelectCmd.FromChooseACardScreen
         // actually executes ReserveChoiceId + SignalPlayerChoiceBegun + SignalPlayerChoiceEnded (catches
         // ThrowingPlayerChoiceContext -> NotImplementedException in real gameplay, F2 #65d5adb9 / #63663858).
         using (ProbeRuntimeApi.UseLocalSelector(new ProbeCardSelector(-1)))
             await rtEvRecover.CurrentOptions[0].Chosen();
         Assert(!rtEvRecover.IsFinished && rtEvRecover.CurrentOptions.Count == 3,
             "ThingsRoadNotTaken RECOVER_SKIPPED cancel restores initial options and clears settling guard");
-        using (ProbeRuntimeApi.UseLocalSelector(new ProbeCardSelector(0)))
+        using (ProbeRuntimeApi.UseLocalSelector(new ProbeCardSelector(shrugIdx)))
             await rtEvRecover.CurrentOptions[0].Chosen();
-        Assert(rtEvRecover.IsFinished && rtP.Deck.Cards.Any(c => c.Id == firstRecovery.Id && c.IsUpgraded),
-            "ThingsRoadNotTaken RECOVER_SKIPPED adds chosen skipped card Upgraded to Deck via real choice-context path");
+        CardModel? gainedShrug = rtP.Deck.Cards.FirstOrDefault(c => c.Id == ModelDb.Card<ShrugItOff>().Id);
+        Assert(rtEvRecover.IsFinished && gainedShrug != null && gainedShrug.IsUpgraded && gainedShrug.Enchantment is Swift,
+            "ThingsRoadNotTaken RECOVER_SKIPPED adds chosen skipped card Upgraded with Enchantment preserved via FromChooseACardScreen");
 
         // Cash Unknowns + Undo Latest + Empty-history fallback
         RunState rtRun2 = SetupCustomActRun("unique-rt-cash", ModelDb.Act<Overgrowth>().ToMutable());

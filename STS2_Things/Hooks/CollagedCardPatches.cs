@@ -346,9 +346,11 @@ internal static class CollagedCardVisualsPatch
         bool activeBlankSpace = previewMode != CardPreviewMode.Upgrade &&
             __instance.Model.Affliction is ThingsBlankSpace { IsInitialized: true };
 
-        NCollagedCardOverlay? collageOverlay = FindCollageOverlay(__instance);
-        NDeconstructedCardOverlay? deconstructedOverlay = FindDeconstructedOverlay(__instance);
-        NBlankSpaceCardOverlay? blankSpaceOverlay = FindBlankSpaceOverlay(__instance);
+        FindTrackedOverlays(
+            __instance,
+            out NCollagedCardOverlay? collageOverlay,
+            out NDeconstructedCardOverlay? deconstructedOverlay,
+            out NBlankSpaceCardOverlay? blankSpaceOverlay);
 
         if (activeCollage && __instance.Model.Affliction is ThingsCollaged collaged)
         {
@@ -454,15 +456,52 @@ internal static class CollagedCardVisualsPatch
         }
     }
 
+    private static void FindTrackedOverlays(
+        NCard cardNode,
+        out NCollagedCardOverlay? collageOverlay,
+        out NDeconstructedCardOverlay? deconstructedOverlay,
+        out NBlankSpaceCardOverlay? blankSpaceOverlay)
+    {
+        collageOverlay = null;
+        deconstructedOverlay = null;
+        blankSpaceOverlay = null;
+
+        Node? container = cardNode.OverlayContainer;
+        if (container == null || !GodotObject.IsInstanceValid(container))
+            return;
+
+        int count = container.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            Node child = container.GetChild(i);
+            if (!GodotObject.IsInstanceValid(child))
+                continue;
+
+            if (collageOverlay == null && child is NCollagedCardOverlay collage)
+            {
+                collageOverlay = collage;
+            }
+            else if (deconstructedOverlay == null && child is NDeconstructedCardOverlay deconstructed)
+            {
+                deconstructedOverlay = deconstructed;
+            }
+            else if (blankSpaceOverlay == null && child is NBlankSpaceCardOverlay blankSpace)
+            {
+                blankSpaceOverlay = blankSpace;
+            }
+        }
+    }
+
     internal static NCollagedCardOverlay? FindCollageOverlay(NCard cardNode)
     {
         Node? container = cardNode.OverlayContainer;
         if (container == null || !GodotObject.IsInstanceValid(container))
             return null;
 
-        foreach (Node child in container.GetChildren())
+        int count = container.GetChildCount();
+        for (int i = 0; i < count; i++)
         {
-            if (child is NCollagedCardOverlay overlay && GodotObject.IsInstanceValid(overlay))
+            if (container.GetChild(i) is NCollagedCardOverlay overlay && GodotObject.IsInstanceValid(overlay))
                 return overlay;
         }
 
@@ -475,9 +514,10 @@ internal static class CollagedCardVisualsPatch
         if (container == null || !GodotObject.IsInstanceValid(container))
             return null;
 
-        foreach (Node child in container.GetChildren())
+        int count = container.GetChildCount();
+        for (int i = 0; i < count; i++)
         {
-            if (child is NDeconstructedCardOverlay overlay && GodotObject.IsInstanceValid(overlay))
+            if (container.GetChild(i) is NDeconstructedCardOverlay overlay && GodotObject.IsInstanceValid(overlay))
                 return overlay;
         }
 
@@ -490,9 +530,10 @@ internal static class CollagedCardVisualsPatch
         if (container == null || !GodotObject.IsInstanceValid(container))
             return null;
 
-        foreach (Node child in container.GetChildren())
+        int count = container.GetChildCount();
+        for (int i = 0; i < count; i++)
         {
-            if (child is NBlankSpaceCardOverlay overlay && GodotObject.IsInstanceValid(overlay))
+            if (container.GetChild(i) is NBlankSpaceCardOverlay overlay && GodotObject.IsInstanceValid(overlay))
                 return overlay;
         }
 

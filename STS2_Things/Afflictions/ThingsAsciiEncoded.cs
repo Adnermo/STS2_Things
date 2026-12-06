@@ -71,7 +71,12 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
 
     private Dictionary<string, AsciiVarKind> _kinds = new(StringComparer.Ordinal);
     private Dictionary<string, DirectAsciiEntry> _directEntries = new(StringComparer.Ordinal);
+    private List<string> _directKeys = new();
     private AsciiScaleMode _appliedMode = AsciiScaleMode.None;
+    private AsciiScaleMode _previewSyncedMode = AsciiScaleMode.None;
+    private AsciiScaleMode _visualSyncedMode = AsciiScaleMode.None;
+    private int _previewSyncedHandCount = -1;
+    private bool _hasCalculatedVar;
     private AsciiScaleMode _lockedMode = AsciiScaleMode.None;
     private bool _hasPlaySnapshot;
     private bool _initialized;
@@ -208,7 +213,38 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
     /// Synchronizes DirectValue scaling, cost-change notifications, dynamic var previews, and visual overlays
     /// for EVERY <see cref="ThingsAsciiEncoded"/> card in <paramref name="owner"/>'s Hand.
     /// </summary>
-    public static void SyncHandScaling(Player? owner, bool refreshVisuals = true)
+    public static void SyncHandScaling(Player? owner, bool refreshVisuals = true) =>
+        SyncHandScalingInternal(owner, refreshVisuals, updatePreviews: true);
+
+    internal static void SyncHandScalingModesOnly(Player? owner) =>
+        SyncHandScalingInternal(owner, refreshVisuals: false, updatePreviews: false);
+
+    internal static bool HasCalculatedEncodedCardInHand(Player? owner)
+    {
+        IReadOnlyList<CardModel>? handCards = owner?.PlayerCombatState?.Hand?.Cards;
+        if (handCards == null)
+            return false;
+
+        for (int i = 0; i < handCards.Count; i++)
+        {
+            if (handCards[i].Affliction is ThingsAsciiEncoded { IsMutable: true, _hasCalculatedVar: true })
+                return true;
+        }
+
+        return false;
+    }
+
+    internal void MarkSyncedForHand(int handCount, bool visualsUpdated)
+    {
+        _previewSyncedMode = _appliedMode;
+        _previewSyncedHandCount = handCount;
+        if (visualsUpdated)
+        {
+            _visualSyncedMode = _appliedMode;
+        }
+    }
+
+    private static void SyncHandScalingInternal(Player? owner, bool refreshVisuals, bool updatePreviews)
     {
         if (owner == null || _syncingHand)
             return;
@@ -220,8 +256,9 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         _syncingHand = true;
         try
         {
+            int handCount = handCards.Count;
             int order = 0;
-            for (int i = 0; i < handCards.Count; i++)
+            for (int i = 0; i < handCount; i++)
             {
                 CardModel card = handCards[i];
                 if (card.Affliction is not ThingsAsciiEncoded encoded || !encoded.IsMutable)
@@ -232,20 +269,31 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
                     ? AsciiScaleMode.HeadDouble
                     : AsciiScaleMode.TailHalf;
 
+                bool wasInitialized = encoded._initialized;
                 bool changed = encoded.EnsureInitializedAndApplyMode(card, desiredMode);
                 if (changed)
                 {
                     card.InvokeEnergyCostChanged();
                 }
 
-                card.DynamicVars.ClearPreview();
-                card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
+                bool calcHandChanged = encoded._hasCalculatedVar && encoded._previewSyncedHandCount != handCount;
+                bool needsPreview = updatePreviews &&
+                                    (!wasInitialized || changed || encoded._previewSyncedMode != desiredMode || calcHandChanged);
+                if (needsPreview)
+                {
+                    card.DynamicVars.ClearPreview();
+                    card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
+                    encoded._previewSyncedMode = desiredMode;
+                    encoded._previewSyncedHandCount = handCount;
+                }
 
-                if (refreshVisuals && NCard.FindOnTable(card) is { } cardNode && Godot.GodotObject.IsInstanceValid(cardNode))
+                bool needsVisual = refreshVisuals && (needsPreview || changed || encoded._visualSyncedMode != desiredMode);
+                if (needsVisual && NCard.FindOnTable(card) is { } cardNode && Godot.GodotObject.IsInstanceValid(cardNode))
                 {
                     if (cardNode.IsNodeReady())
                     {
                         cardNode.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+                        encoded._visualSyncedMode = desiredMode;
                     }
                 }
             }
@@ -276,6 +324,7 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         base.DeepCloneFields();
         _kinds = new Dictionary<string, AsciiVarKind>(_kinds, StringComparer.Ordinal);
         _directEntries = new Dictionary<string, DirectAsciiEntry>(_directEntries, StringComparer.Ordinal);
+        _directKeys = new List<string>(_directKeys);
         _suppressHooks = false;
     }
 
@@ -286,9 +335,20 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         {
             _kinds.Clear();
             _directEntries.Clear();
+            _directKeys.Clear();
             _appliedMode = AsciiScaleMode.None;
+            _previewSyncedMode = AsciiScaleMode.None;
+            _visualSyncedMode = AsciiScaleMode.None;
+            _previewSyncedHandCount = -1;
+            _hasCalculatedVar = false;
             _lockedMode = AsciiScaleMode.None;
             _hasPlaySnapshot = false;
+        }
+        else
+        {
+            _previewSyncedMode = AsciiScaleMode.None;
+            _visualSyncedMode = AsciiScaleMode.None;
+            _previewSyncedHandCount = -1;
         }
 
         _suppressHooks = false;
@@ -299,6 +359,9 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         base.AfterApplied();
         _hasPlaySnapshot = false;
         _lockedMode = AsciiScaleMode.None;
+        _previewSyncedMode = AsciiScaleMode.None;
+        _visualSyncedMode = AsciiScaleMode.None;
+        _previewSyncedHandCount = -1;
         if (HasCard)
         {
             EnsureVarClassification(Card);
@@ -320,6 +383,10 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
             CardModel card = Card;
             RestoreDirectVars(card);
             _appliedMode = AsciiScaleMode.None;
+            _previewSyncedMode = AsciiScaleMode.None;
+            _visualSyncedMode = AsciiScaleMode.None;
+            _previewSyncedHandCount = -1;
+            _hasCalculatedVar = false;
             _lockedMode = AsciiScaleMode.None;
             _hasPlaySnapshot = false;
             _initialized = false;
@@ -331,7 +398,12 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
 
         _kinds.Clear();
         _directEntries.Clear();
+        _directKeys.Clear();
         _appliedMode = AsciiScaleMode.None;
+        _previewSyncedMode = AsciiScaleMode.None;
+        _visualSyncedMode = AsciiScaleMode.None;
+        _previewSyncedHandCount = -1;
+        _hasCalculatedVar = false;
         _lockedMode = AsciiScaleMode.None;
         _hasPlaySnapshot = false;
         _initialized = false;
@@ -350,6 +422,9 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
 
         RestoreDirectVars(card);
         _appliedMode = AsciiScaleMode.None;
+        _previewSyncedMode = AsciiScaleMode.None;
+        _visualSyncedMode = AsciiScaleMode.None;
+        _previewSyncedHandCount = -1;
     }
 
     internal void DisableForDetachedPreview(CardModel card)
@@ -360,7 +435,12 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         RestoreDirectVars(card);
         _kinds.Clear();
         _directEntries.Clear();
+        _directKeys.Clear();
         _appliedMode = AsciiScaleMode.None;
+        _previewSyncedMode = AsciiScaleMode.None;
+        _visualSyncedMode = AsciiScaleMode.None;
+        _previewSyncedHandCount = -1;
+        _hasCalculatedVar = false;
         _lockedMode = AsciiScaleMode.None;
         _hasPlaySnapshot = false;
         _initialized = false;
@@ -375,9 +455,16 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         _initialized = true;
         _kinds.Clear();
         _directEntries.Clear();
+        _directKeys.Clear();
+        _hasCalculatedVar = false;
 
         foreach (DynamicVar dv in card.DynamicVars.Values.OrderBy(static v => v.Name, StringComparer.Ordinal))
         {
+            if (dv is CalculatedVar)
+            {
+                _hasCalculatedVar = true;
+            }
+
             AsciiVarKind kind = ClassifyVar(card, dv);
             if (kind == AsciiVarKind.Ignored)
                 continue;
@@ -389,6 +476,7 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
                 if (origBase > 0)
                 {
                     _directEntries[dv.Name] = new DirectAsciiEntry(origBase, 0m);
+                    _directKeys.Add(dv.Name);
                 }
             }
         }
@@ -397,16 +485,20 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
     internal bool EnsureInitializedAndApplyMode(CardModel card, AsciiScaleMode targetMode)
     {
         AssertMutable();
+        bool wasInitialized = _initialized;
         EnsureVarClassification(card);
 
         bool modeChanged = _appliedMode != targetMode;
-        if (_directEntries.Count > 0)
+        if (wasInitialized && !modeChanged)
+            return false;
+
+        if (_directKeys.Count > 0)
         {
-            string[] keys = _directEntries.Keys.ToArray();
-            for (int i = 0; i < keys.Length; i++)
+            for (int i = 0; i < _directKeys.Count; i++)
             {
-                string varName = keys[i];
-                DirectAsciiEntry entry = _directEntries[varName];
+                string varName = _directKeys[i];
+                if (!_directEntries.TryGetValue(varName, out DirectAsciiEntry entry))
+                    continue;
                 if (!card.DynamicVars.TryGetValue(varName, out DynamicVar? dv))
                     continue;
 
@@ -433,14 +525,14 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
 
     private void RestoreDirectVars(CardModel card)
     {
-        if (_directEntries.Count == 0)
+        if (_directKeys.Count == 0)
             return;
 
-        string[] keys = _directEntries.Keys.ToArray();
-        for (int i = 0; i < keys.Length; i++)
+        for (int i = 0; i < _directKeys.Count; i++)
         {
-            string varName = keys[i];
-            DirectAsciiEntry entry = _directEntries[varName];
+            string varName = _directKeys[i];
+            if (!_directEntries.TryGetValue(varName, out DirectAsciiEntry entry))
+                continue;
             if (entry.AppliedDelta != 0m && card.DynamicVars.TryGetValue(varName, out DynamicVar? dv))
             {
                 dv.BaseValue -= entry.AppliedDelta;
@@ -711,6 +803,7 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         else if (Card.Pile?.Type == PileType.Hand &&
                  ReferenceEquals(card.Owner, Card.Owner) &&
                  (oldPileType == PileType.Hand || card.Pile?.Type == PileType.Hand) &&
+                 !(card.Affliction is ThingsAsciiEncoded { IsMutable: true } && card.Pile?.Type is PileType.Hand or PileType.Play) &&
                  IsFirstMutableAsciiInHand())
         {
             SyncHandScaling(Card.Owner);

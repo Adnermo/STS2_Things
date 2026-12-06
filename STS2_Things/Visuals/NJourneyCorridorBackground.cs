@@ -187,6 +187,9 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private static readonly StringName ParamStainedGlassLightB = "stained_glass_light_b";
     private static readonly StringName ParamStainedGlassStrength = "stained_glass_strength";
     private static readonly StringName ParamRefractPulse = "refract_pulse";
+    private static readonly StringName ParamRealismNoiseLut = "realism_noise_lut";
+    private static readonly StringName ParamRealismHasNoiseLut = "realism_has_noise_lut";
+    private static readonly StringName ParamRayIntensity = "ray_intensity";
 
     [Export]
     public JourneySkyMood InitialMood { get; set; } = JourneySkyMood.Daylight;
@@ -278,6 +281,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         public bool BindSkyStyleTextures { get; init; } = true;
         public bool BindCorridorStyleTextures { get; init; } = true;
         public bool Initialized { get; set; }
+        public bool RealismLutBound { get; set; }
         public float Wd { get; set; }
         public float Wk { get; set; }
         public float Wn { get; set; }
@@ -424,6 +428,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private readonly List<Control> _chainSegments = new();
     private readonly List<SegmentMaskInfo> _activeSegmentMasks = new();
     private readonly Dictionary<ShaderMaterial, (Vector4 A, Vector4 B)> _baseSconceCoords = new();
+    private readonly Dictionary<ShaderMaterial, float> _baseSconceY = new();
+    private readonly Dictionary<ShaderMaterial, Texture2D> _savedWindowMasks = new();
+    private readonly List<CanvasItem> _skyBackdropNodes = new();
+    private readonly List<(CanvasItem Node, ShaderMaterial Mat, float BaseRayIntensity)> _tyndallNodes = new();
     private readonly Dictionary<NCreature, ActorLightBinding> _actorBindings = new();
     private readonly Dictionary<Creature, float> _actorShadowAlphaOverrides = new();
     private readonly HashSet<ulong> _fallbackTintedActorIds = new();
@@ -440,10 +448,24 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private Control? _actorShadowHost;
     private const string BaseCorridorLightingShaderPath = "res://shaders/backgrounds/journey_corridor_lighting_base.gdshader";
     internal const string FullCorridorLightingShaderPath = "res://shaders/backgrounds/journey_corridor_lighting.gdshader";
+    internal const string SteadyStarryCorridorShaderPath = "res://shaders/backgrounds/journey_corridor_steady_starry.gdshader";
+    internal const string SteadyArtCorridorShaderPath = "res://shaders/backgrounds/journey_corridor_steady_art.gdshader";
+    internal const string SteadyRealismCorridorShaderPath = "res://shaders/backgrounds/journey_corridor_steady_realism.gdshader";
     internal const string MobileCorridorLightingShaderPath = "res://shaders/backgrounds/journey_corridor_lighting_mobile.gdshader";
+    private const string RealismNoiseLutTexPath = "res://images/rooms/imagination_beast/realism_noise_lut.png";
     private const string BaseSkyBackdropShaderPath = "res://shaders/backgrounds/journey_sky_backdrop_base.gdshader";
     internal const string FullSkyBackdropShaderPath = "res://shaders/backgrounds/journey_sky_backdrop.gdshader";
     internal const string MobileSkyBackdropShaderPath = "res://shaders/backgrounds/journey_sky_backdrop_mobile.gdshader";
+
+    private enum CorridorShaderBucket
+    {
+        BaseOrUnset,
+        Mobile,
+        WaveTransition,
+        SteadyStarry,
+        SteadyArt,
+        SteadyRealism,
+    }
 
     private static bool _forceLightweightImaginationShadersForProbe;
     private static bool _loggedMobileImaginationShader;
@@ -482,9 +504,15 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private bool _actorScanDirty = true;
     private Shader? _stainedGlassPaneShader;
     private Shader? _fullCorridorLightingShader;
+    private Shader? _steadyStarryCorridorShader;
+    private Shader? _steadyArtCorridorShader;
+    private Shader? _steadyRealismCorridorShader;
     private Shader? _fullSkyBackdropShader;
     private Shader? _mobileCorridorLightingShader;
     private Shader? _mobileSkyBackdropShader;
+    private CorridorShaderBucket _corridorShaderBucket = CorridorShaderBucket.BaseOrUnset;
+    private Texture2D? _realismNoiseLutTex;
+    private bool _realismNoiseLutMissing;
     private bool _imaginationStyleRuntimeReady;
     private Control? _theatreTargetSegment;
     private TextureRect? _theatreTargetInterior;
@@ -580,25 +608,25 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     public float StainedGlassStrength => _stainedGlassStrength;
     public float StainedGlassRefractPulse => _refractPulse;
     public NJourneyPropLayer? PropLayer => _propLayer;
-    public NCollageTheatreStage CollageTheatreStage => _collageTheatreStage;
-    public NPicassoTheatreStage PicassoTheatreStage => _picassoTheatreStage;
-    public NInkWashTheatreStage InkWashTheatreStage => _inkWashTheatreStage;
-    public NAeroTheatreStage AeroTheatreStage => _aeroTheatreStage;
-    public NMaximalistTheatreStage MaximalistTheatreStage => _maximalistTheatreStage;
-    public NAsciiTheatreStage AsciiTheatreStage => _asciiStage;
+    public NCollageTheatreStage CollageTheatreStage => _collageTheatreStage ??= new();
+    public NPicassoTheatreStage PicassoTheatreStage => _picassoTheatreStage ??= new();
+    public NInkWashTheatreStage InkWashTheatreStage => _inkWashTheatreStage ??= new();
+    public NAeroTheatreStage AeroTheatreStage => _aeroTheatreStage ??= new();
+    public NMaximalistTheatreStage MaximalistTheatreStage => _maximalistTheatreStage ??= new();
+    public NAsciiTheatreStage AsciiTheatreStage => _asciiStage ??= new();
     public NAsciiTheatreStage? AsciiStage => _asciiStage;
     public NAsciiCrtScreenOverlay? AsciiCrtOverlay => _asciiCrtOverlay;
     public float AsciiCrtIntensity => _asciiCrtOverlay?.CrtIntensity ?? 0f;
-    public NRealismTheatreStage RealismTheatreStage => _realismTheatreStage;
+    public NRealismTheatreStage RealismTheatreStage => _realismTheatreStage ??= new();
 
     private NJourneyPropLayer? _propLayer;
-    private readonly NCollageTheatreStage _collageTheatreStage = new();
-    private readonly NPicassoTheatreStage _picassoTheatreStage = new();
-    private readonly NInkWashTheatreStage _inkWashTheatreStage = new();
-    private readonly NAeroTheatreStage _aeroTheatreStage = new();
-    private readonly NMaximalistTheatreStage _maximalistTheatreStage = new();
-    private readonly NAsciiTheatreStage _asciiStage = new();
-    private readonly NRealismTheatreStage _realismTheatreStage = new();
+    private NCollageTheatreStage? _collageTheatreStage;
+    private NPicassoTheatreStage? _picassoTheatreStage;
+    private NInkWashTheatreStage? _inkWashTheatreStage;
+    private NAeroTheatreStage? _aeroTheatreStage;
+    private NMaximalistTheatreStage? _maximalistTheatreStage;
+    private NAsciiTheatreStage? _asciiStage;
+    private NRealismTheatreStage? _realismTheatreStage;
     private NAsciiCrtScreenOverlay? _asciiCrtOverlay;
 
     public override void _Ready()
@@ -659,14 +687,15 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         _inLowPerfDeathFlashback = false;
         _actorShadowAlphaOverrides.Clear();
         _asciiCrtOverlay?.SetIntensity(0f, 0f);
-        _collageTheatreStage.Reset();
-        _picassoTheatreStage.Reset();
-        _inkWashTheatreStage.Reset();
-        _aeroTheatreStage.Reset();
-        _maximalistTheatreStage.Reset();
-        _asciiStage.Reset();
-        _realismTheatreStage.Reset();
+        _collageTheatreStage?.Reset();
+        _picassoTheatreStage?.Reset();
+        _inkWashTheatreStage?.Reset();
+        _aeroTheatreStage?.Reset();
+        _maximalistTheatreStage?.Reset();
+        _asciiStage?.Reset();
+        _realismTheatreStage?.Reset();
         _imaginationStyleRuntimeReady = false;
+        _corridorShaderBucket = CorridorShaderBucket.BaseOrUnset;
         _theatreTargetSegment = null;
         _theatreTargetInterior = null;
         RestoreAllActorBindings();
@@ -1631,6 +1660,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         _lanternEntries.Clear();
         _dustMotes.Clear();
         _activeSegmentMasks.Clear();
+        _skyBackdropNodes.Clear();
+        _tyndallNodes.Clear();
         _skyMaterial = null;
         _skyMaterialInSynced = false;
         _skyCache.Initialized = false;
@@ -1638,6 +1669,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         _hasMoteTintCache = false;
         _vanGoghTexturesBound = false;
         _prevStyleTexturesBound = false;
+        _corridorShaderBucket = CorridorShaderBucket.BaseOrUnset;
 
         if (_baseSconceCoords.Count > 0)
         {
@@ -1656,6 +1688,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     _baseSconceCoords.Remove(deadMats[i]);
             }
         }
+        PruneDeadMaterialDict(_baseSconceY);
+        PruneDeadMaterialDict(_savedWindowMasks);
 
         CollectRecursive(this);
         EnsureActorShadowHost();
@@ -1816,6 +1850,39 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         }
     }
 
+    private static void PruneDeadMaterialDict<TValue>(Dictionary<ShaderMaterial, TValue> dict)
+    {
+        if (dict.Count == 0)
+            return;
+        List<ShaderMaterial>? dead = null;
+        foreach (ShaderMaterial cached in dict.Keys)
+        {
+            if (!GodotObject.IsInstanceValid(cached))
+            {
+                dead ??= [];
+                dead.Add(cached);
+            }
+        }
+        if (dead != null)
+        {
+            for (int i = 0; i < dead.Count; i++)
+                dict.Remove(dead[i]);
+        }
+    }
+
+    private Texture2D? ResolveSegmentWindowMask(ShaderMaterial mat)
+    {
+        Texture2D? direct = TryGetValidTextureParam(mat, ParamWindowMask);
+        if (direct != null)
+        {
+            _savedWindowMasks[mat] = direct;
+            return direct;
+        }
+        return _savedWindowMasks.TryGetValue(mat, out Texture2D? saved) && IsValidObject(saved)
+            ? saved
+            : null;
+    }
+
     private void MountTheatreStages()
     {
         if (_inLowPerfDeathFlashback)
@@ -1827,23 +1894,12 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             return;
         }
 
-        if (IsMobileRuntime())
+        // Mount theatre stages lazily on both desktop and mobile so unvisited worlds incur zero scene/node/VRAM cost.
+        EnsureTheatreStageMountedForMode(_activeImaginationStyle.MotionMode);
+        if (_styleWaveActive)
         {
-            EnsureTheatreStageMountedForMode(_activeImaginationStyle.MotionMode);
-            if (_styleWaveActive)
-            {
-                EnsureTheatreStageMountedForMode(_previousImaginationStyle.MotionMode);
-            }
-            return;
+            EnsureTheatreStageMountedForMode(_previousImaginationStyle.MotionMode);
         }
-
-        _collageTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
-        _picassoTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
-        _inkWashTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
-        _aeroTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
-        _maximalistTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
-        _asciiStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
-        _realismTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
     }
 
     private void EnsureTheatreStageMountedForMode(float motionMode)
@@ -1859,45 +1915,127 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
         if (ImaginationCorridorStyleSpec.IsCollageMotionMode(motionMode))
         {
+            _collageTheatreStage ??= new();
             if (!_collageTheatreStage.IsMounted)
                 _collageTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
         }
         else if (ImaginationCorridorStyleSpec.IsPicassoMotionMode(motionMode))
         {
+            _picassoTheatreStage ??= new();
             if (!_picassoTheatreStage.IsMounted)
                 _picassoTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
         }
         else if (ImaginationCorridorStyleSpec.IsInkWashMotionMode(motionMode))
         {
+            _inkWashTheatreStage ??= new();
             if (!_inkWashTheatreStage.IsMounted)
                 _inkWashTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
         }
         else if (ImaginationCorridorStyleSpec.IsAeroMotionMode(motionMode))
         {
+            _aeroTheatreStage ??= new();
             if (!_aeroTheatreStage.IsMounted)
                 _aeroTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
         }
         else if (ImaginationCorridorStyleSpec.IsMaximalistMotionMode(motionMode))
         {
+            _maximalistTheatreStage ??= new();
             if (!_maximalistTheatreStage.IsMounted)
                 _maximalistTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
         }
         else if (ImaginationCorridorStyleSpec.IsAsciiMotionMode(motionMode))
         {
+            _asciiStage ??= new();
             if (!_asciiStage.IsMounted)
                 _asciiStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
         }
         else if (ImaginationCorridorStyleSpec.IsRealismMotionMode(motionMode))
         {
+            _realismTheatreStage ??= new();
             if (!_realismTheatreStage.IsMounted)
                 _realismTheatreStage.EnsureMounted(_theatreTargetSegment, _theatreTargetInterior);
         }
     }
 
-    private void EnsureImaginationShadersUpgraded()
+    private static bool IsCorridorLightingShaderPath(string? shaderPath) =>
+        string.Equals(shaderPath, BaseCorridorLightingShaderPath, StringComparison.Ordinal) ||
+        string.Equals(shaderPath, FullCorridorLightingShaderPath, StringComparison.Ordinal) ||
+        string.Equals(shaderPath, SteadyStarryCorridorShaderPath, StringComparison.Ordinal) ||
+        string.Equals(shaderPath, SteadyArtCorridorShaderPath, StringComparison.Ordinal) ||
+        string.Equals(shaderPath, SteadyRealismCorridorShaderPath, StringComparison.Ordinal) ||
+        string.Equals(shaderPath, MobileCorridorLightingShaderPath, StringComparison.Ordinal);
+
+    private Texture2D? EnsureRealismNoiseLutLoaded()
     {
-        bool useMobile = IsMobileRuntime();
-        bool upgradedAny = false;
+        if (IsValidObject(_realismNoiseLutTex))
+            return _realismNoiseLutTex;
+        if (_realismNoiseLutMissing)
+            return null;
+        if (!ResourceLoader.Exists(RealismNoiseLutTexPath))
+        {
+            _realismNoiseLutMissing = true;
+            return null;
+        }
+        _realismNoiseLutTex = LoadValidResource<Texture2D>(RealismNoiseLutTexPath);
+        if (_realismNoiseLutTex == null)
+            _realismNoiseLutMissing = true;
+        return _realismNoiseLutTex;
+    }
+
+    private CorridorShaderBucket ResolveDesiredCorridorShaderBucket(
+        bool useMobile,
+        float vgActiveProg,
+        bool vgTexturesLoaded,
+        bool waveActive,
+        float styleMotionModeF)
+    {
+        if (useMobile)
+            return CorridorShaderBucket.Mobile;
+        if (waveActive)
+            return CorridorShaderBucket.WaveTransition;
+        if (_activeImaginationStyle.IsFullWorld)
+        {
+            if (vgActiveProg >= 0.995f && vgTexturesLoaded)
+            {
+                if (ImaginationCorridorStyleSpec.IsRealismMotionMode(styleMotionModeF))
+                    return CorridorShaderBucket.SteadyRealism;
+                if (styleMotionModeF > 0.5f)
+                    return CorridorShaderBucket.SteadyArt;
+            }
+            return CorridorShaderBucket.WaveTransition;
+        }
+        if (styleMotionModeF <= 0.5f)
+            return CorridorShaderBucket.SteadyStarry;
+        return CorridorShaderBucket.WaveTransition;
+    }
+
+    private Shader? GetShaderForCorridorBucket(CorridorShaderBucket bucket) => bucket switch
+    {
+        CorridorShaderBucket.Mobile =>
+            EnsureValidShader(ref _mobileCorridorLightingShader, MobileCorridorLightingShaderPath),
+        CorridorShaderBucket.SteadyStarry =>
+            EnsureValidShader(ref _steadyStarryCorridorShader, SteadyStarryCorridorShaderPath) ??
+            EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath),
+        CorridorShaderBucket.SteadyArt =>
+            EnsureValidShader(ref _steadyArtCorridorShader, SteadyArtCorridorShaderPath) ??
+            EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath),
+        CorridorShaderBucket.SteadyRealism =>
+            EnsureValidShader(ref _steadyRealismCorridorShader, SteadyRealismCorridorShaderPath) ??
+            EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath),
+        _ =>
+            EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath),
+    };
+
+    private bool SyncCorridorShaderBucket(CorridorShaderBucket desired)
+    {
+        if (_corridorShaderBucket == desired)
+            return false;
+
+        Shader? targetCorridor = GetShaderForCorridorBucket(desired);
+        if (targetCorridor == null)
+            return false;
+
+        bool swappedAny = false;
         for (int i = 0; i < _syncedMaterials.Count; i++)
         {
             ShaderMaterial mat = _syncedMaterials[i];
@@ -1905,21 +2043,77 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 continue;
             Shader? currentShader = mat.Shader;
             string? shaderPath = IsValidObject(currentShader) ? currentShader!.ResourcePath : null;
-            if (string.Equals(shaderPath, BaseCorridorLightingShaderPath, StringComparison.Ordinal) ||
-                (useMobile && string.Equals(shaderPath, FullCorridorLightingShaderPath, StringComparison.Ordinal)) ||
-                (!useMobile && string.Equals(shaderPath, MobileCorridorLightingShaderPath, StringComparison.Ordinal)))
+            if (!IsCorridorLightingShaderPath(shaderPath))
+                continue;
+            if (!ReferenceEquals(currentShader, targetCorridor))
             {
-                Shader? targetCorridor = useMobile
-                    ? EnsureValidShader(ref _mobileCorridorLightingShader, MobileCorridorLightingShaderPath)
-                    : EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath);
-                if (targetCorridor != null)
-                {
-                    mat.Shader = targetCorridor;
-                    _syncedMaterialCaches[i].Initialized = false;
-                    upgradedAny = true;
-                }
+                mat.Shader = targetCorridor;
+                _syncedMaterialCaches[i].Initialized = false;
+                _syncedMaterialCaches[i].RealismLutBound = false;
+                swappedAny = true;
             }
-            else if (string.Equals(shaderPath, BaseSkyBackdropShaderPath, StringComparison.Ordinal) ||
+        }
+
+        _corridorShaderBucket = desired;
+
+        if (swappedAny)
+        {
+            _vanGoghTexturesBound = false;
+            _prevStyleTexturesBound = false;
+            for (int s = 0; s < _activeSegmentMasks.Count; s++)
+            {
+                SegmentMaskInfo seg = _activeSegmentMasks[s];
+                if (!IsValidObject(seg.InteriorMaterial))
+                    continue;
+                seg.LastAppliedLitGroups = -1;
+                if (IsValidObject(seg.WindowMask))
+                    seg.InteriorMaterial!.SetShaderParameter(ParamWindowMask, seg.WindowMask!);
+                if (IsValidObject(seg.StainedGlassLight))
+                    seg.InteriorMaterial!.SetShaderParameter(ParamStainedGlassLight, seg.StainedGlassLight!);
+                seg.InteriorMaterial!.SetShaderParameter(ParamSconceY, seg.SconceY);
+            }
+        }
+
+        return swappedAny;
+    }
+
+    private void EnsureImaginationShadersUpgraded()
+    {
+        bool useMobile = IsMobileRuntime();
+        if (!useMobile)
+        {
+            // Preload all 4 desktop corridor shaders + optional 256x256 Realism noise LUT to prevent mid-combat hitches.
+            EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath);
+            EnsureValidShader(ref _steadyStarryCorridorShader, SteadyStarryCorridorShaderPath);
+            EnsureValidShader(ref _steadyArtCorridorShader, SteadyArtCorridorShaderPath);
+            EnsureValidShader(ref _steadyRealismCorridorShader, SteadyRealismCorridorShaderPath);
+            EnsureRealismNoiseLutLoaded();
+        }
+
+        bool vgEffNow = VanGoghSkyActive || _currentVanGoghProgress > 0.001f;
+        float vgProgNow = vgEffNow ? _currentVanGoghProgress : 0.0f;
+        bool vgReadyNow = IsValidObject(_vanGoghPanoramaTex) &&
+            (_activeImaginationStyle.IsFullWorld || IsValidObject(_vanGoghFlowTex)) &&
+            IsValidObject(_vanGoghOilCorridorTex) &&
+            IsValidObject(_vanGoghCorridorFlowTex);
+        CorridorShaderBucket desiredBucket = ResolveDesiredCorridorShaderBucket(
+            useMobile,
+            vgProgNow,
+            vgReadyNow,
+            _styleWaveActive && vgEffNow,
+            Math.Clamp(_activeImaginationStyle.MotionMode, 0.0f, 8.0f));
+
+        _corridorShaderBucket = CorridorShaderBucket.BaseOrUnset;
+        bool upgradedAny = SyncCorridorShaderBucket(desiredBucket);
+
+        for (int i = 0; i < _syncedMaterials.Count; i++)
+        {
+            ShaderMaterial mat = _syncedMaterials[i];
+            if (!GodotObject.IsInstanceValid(mat))
+                continue;
+            Shader? currentShader = mat.Shader;
+            string? shaderPath = IsValidObject(currentShader) ? currentShader!.ResourcePath : null;
+            if (string.Equals(shaderPath, BaseSkyBackdropShaderPath, StringComparison.Ordinal) ||
                 (useMobile && string.Equals(shaderPath, FullSkyBackdropShaderPath, StringComparison.Ordinal)) ||
                 (!useMobile && string.Equals(shaderPath, MobileSkyBackdropShaderPath, StringComparison.Ordinal)))
             {
@@ -2027,10 +2221,15 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     _syncedMaterialCaches.Add(CreateSyncedMaterialCache(ci, mat));
                 }
 
-                if (ci.Name == "SkyBackdrop" && _skyMaterial == null)
+                if (ci.Name == "SkyBackdrop")
                 {
-                    _skyMaterial = mat;
-                    _skyMaterialInSynced = true;
+                    if (!_skyBackdropNodes.Contains(ci))
+                        _skyBackdropNodes.Add(ci);
+                    if (_skyMaterial == null)
+                    {
+                        _skyMaterial = mat;
+                        _skyMaterialInSynced = true;
+                    }
                 }
                 else if (ci.Name == "TyndallFrontVeil" && !_frontVeilMaterials.Contains(mat))
                 {
@@ -2043,12 +2242,26 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     _stainedPaneCaches.Add(new StainedPaneMaterialCache());
                 }
 
+                if (ci.Name == "TyndallShaftsBack" || ci.Name == "TyndallFrontVeil")
+                {
+                    Variant rayIntVar = mat.GetShaderParameter(ParamRayIntensity);
+                    float baseRayInt = rayIntVar.VariantType == Variant.Type.Nil
+                        ? 0.68f
+                        : MathF.Max(0f, rayIntVar.AsSingle());
+                    _tyndallNodes.Add((ci, mat, baseRayInt));
+                }
+
                 if (ci is TextureRect interiorRect &&
                     ci.Name == "CorridorInterior" &&
                     ci.IsVisibleInTree() &&
-                    TryGetValidTextureParam(mat, ParamWindowMask) is { } maskTex)
+                    ResolveSegmentWindowMask(mat) is { } maskTex)
                 {
-                    float sconceY = mat.GetShaderParameter(ParamSconceY).AsSingle();
+                    Variant sconceYVar = mat.GetShaderParameter(ParamSconceY);
+                    float sconceY = sconceYVar.VariantType == Variant.Type.Nil ? 0f : sconceYVar.AsSingle();
+                    if (sconceY > 0.01f)
+                        _baseSconceY[mat] = sconceY;
+                    else if (_baseSconceY.TryGetValue(mat, out float savedSconceY))
+                        sconceY = savedSconceY;
                     if (!_baseSconceCoords.TryGetValue(mat, out (Vector4 A, Vector4 B) baseSconce))
                     {
                         baseSconce = (
@@ -2244,8 +2457,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             LoadStyleTextureCached(style.CorridorTexPath);
             LoadStyleTextureCached(style.CorridorFlowTexPath);
             LoadStyleTextureCached(style.SkyPanoramaTexPath);
-            LoadStyleTextureCached(style.SkyFlowTexPath);
+            if (!style.IsFullWorld)
+                LoadStyleTextureCached(style.SkyFlowTexPath);
         }
+        EnsureRealismNoiseLutLoaded();
     }
 
     private static bool IsValidObject<T>(T? obj) where T : GodotObject =>
@@ -2398,9 +2613,11 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         {
             EnsureImaginationStyleRuntimeReady();
         }
+        bool activeIsFullWorld = _activeImaginationStyle.IsFullWorld;
+        bool prevIsFullWorld = _previousImaginationStyle.IsFullWorld;
         if (_vanGoghTexturesBound &&
             (!IsValidObject(_vanGoghPanoramaTex) ||
-             !IsValidObject(_vanGoghFlowTex) ||
+             (!activeIsFullWorld && !IsValidObject(_vanGoghFlowTex)) ||
              !IsValidObject(_vanGoghOilCorridorTex) ||
              !IsValidObject(_vanGoghCorridorFlowTex)))
         {
@@ -2410,49 +2627,23 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         {
             _vanGoghPanoramaTex = LoadStyleTextureCached(_activeImaginationStyle.SkyPanoramaTexPath)
                 ?? LoadStyleTextureCached(VanGoghPanoramaTexPath);
-            _vanGoghFlowTex = LoadStyleTextureCached(_activeImaginationStyle.SkyFlowTexPath)
-                ?? LoadStyleTextureCached(VanGoghFlowTexPath);
+            _vanGoghFlowTex = activeIsFullWorld
+                ? null
+                : (LoadStyleTextureCached(_activeImaginationStyle.SkyFlowTexPath)
+                    ?? LoadStyleTextureCached(VanGoghFlowTexPath));
             _vanGoghOilCorridorTex = LoadStyleTextureCached(_activeImaginationStyle.CorridorTexPath)
                 ?? LoadStyleTextureCached(VanGoghOilCorridorTexPath);
             _vanGoghCorridorFlowTex = LoadStyleTextureCached(_activeImaginationStyle.CorridorFlowTexPath)
                 ?? LoadStyleTextureCached(VanGoghCorridorFlowTexPath);
-            if (IsValidObject(_vanGoghPanoramaTex) &&
-                IsValidObject(_vanGoghFlowTex) &&
-                IsValidObject(_vanGoghOilCorridorTex) &&
-                IsValidObject(_vanGoghCorridorFlowTex))
-            {
-                for (int i = 0; i < _syncedMaterials.Count; i++)
-                {
-                    ShaderMaterial mat = _syncedMaterials[i];
-                    if (!GodotObject.IsInstanceValid(mat))
-                        continue;
-                    SyncedMaterialCache cache = _syncedMaterialCaches[i];
-                    if (!cache.BindSkyStyleTextures && !cache.BindCorridorStyleTextures)
-                        continue;
-                    if (cache.BindSkyStyleTextures)
-                    {
-                        mat.SetShaderParameter(ParamVanGoghTex, _vanGoghPanoramaTex!);
-                        mat.SetShaderParameter(ParamVanGoghFlow, _vanGoghFlowTex!);
-                    }
-                    if (cache.BindCorridorStyleTextures)
-                    {
-                        mat.SetShaderParameter(ParamVanGoghOilCorridor, _vanGoghOilCorridorTex!);
-                        mat.SetShaderParameter(ParamVanGoghCorridorFlow, _vanGoghCorridorFlowTex!);
-                    }
-                    mat.SetShaderParameter(ParamVanGoghHasTex, 1.0f);
-                }
-                _vanGoghTexturesBound = true;
-            }
         }
-        float vgHasTexFlag = (_vanGoghTexturesBound &&
-            IsValidObject(_vanGoghPanoramaTex) &&
-            IsValidObject(_vanGoghFlowTex) &&
+        bool vgTexturesLoaded = IsValidObject(_vanGoghPanoramaTex) &&
+            (activeIsFullWorld || IsValidObject(_vanGoghFlowTex)) &&
             IsValidObject(_vanGoghOilCorridorTex) &&
-            IsValidObject(_vanGoghCorridorFlowTex)) ? 1.0f : 0.0f;
+            IsValidObject(_vanGoghCorridorFlowTex);
 
         if (_prevStyleTexturesBound &&
             (!IsValidObject(_prevStylePanoramaTex) ||
-             !IsValidObject(_prevStyleFlowTex) ||
+             (!prevIsFullWorld && !IsValidObject(_prevStyleFlowTex)) ||
              !IsValidObject(_prevStyleCorridorTex) ||
              !IsValidObject(_prevStyleCorridorFlowTex)))
         {
@@ -2462,48 +2653,89 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         {
             _prevStylePanoramaTex = LoadStyleTextureCached(_previousImaginationStyle.SkyPanoramaTexPath)
                 ?? (IsValidObject(_vanGoghPanoramaTex) ? _vanGoghPanoramaTex : null);
-            _prevStyleFlowTex = LoadStyleTextureCached(_previousImaginationStyle.SkyFlowTexPath)
-                ?? (IsValidObject(_vanGoghFlowTex) ? _vanGoghFlowTex : null);
+            _prevStyleFlowTex = prevIsFullWorld
+                ? null
+                : (LoadStyleTextureCached(_previousImaginationStyle.SkyFlowTexPath)
+                    ?? (IsValidObject(_vanGoghFlowTex) ? _vanGoghFlowTex : LoadStyleTextureCached(VanGoghFlowTexPath)));
             _prevStyleCorridorTex = LoadStyleTextureCached(_previousImaginationStyle.CorridorTexPath)
                 ?? (IsValidObject(_vanGoghOilCorridorTex) ? _vanGoghOilCorridorTex : null);
             _prevStyleCorridorFlowTex = LoadStyleTextureCached(_previousImaginationStyle.CorridorFlowTexPath)
                 ?? (IsValidObject(_vanGoghCorridorFlowTex) ? _vanGoghCorridorFlowTex : null);
-            if (IsValidObject(_prevStylePanoramaTex) &&
-                IsValidObject(_prevStyleFlowTex) &&
-                IsValidObject(_prevStyleCorridorTex) &&
-                IsValidObject(_prevStyleCorridorFlowTex))
-            {
-                for (int i = 0; i < _syncedMaterials.Count; i++)
-                {
-                    ShaderMaterial mat = _syncedMaterials[i];
-                    if (!GodotObject.IsInstanceValid(mat))
-                        continue;
-                    SyncedMaterialCache cache = _syncedMaterialCaches[i];
-                    if (!cache.BindSkyStyleTextures && !cache.BindCorridorStyleTextures)
-                        continue;
-                    if (cache.BindSkyStyleTextures)
-                    {
-                        mat.SetShaderParameter(ParamPrevStyleSkyTex, _prevStylePanoramaTex!);
-                        mat.SetShaderParameter(ParamPrevStyleSkyFlow, _prevStyleFlowTex!);
-                    }
-                    if (cache.BindCorridorStyleTextures)
-                    {
-                        mat.SetShaderParameter(ParamPrevStyleCorridor, _prevStyleCorridorTex!);
-                        mat.SetShaderParameter(ParamPrevStyleFlow, _prevStyleCorridorFlowTex!);
-                    }
-                    mat.SetShaderParameter(ParamPrevStyleHasTex, 1.0f);
-                }
-                _prevStyleTexturesBound = true;
-            }
         }
-        float prevHasTexFlag = (_styleWaveActive &&
-            _prevStyleTexturesBound &&
-            IsValidObject(_prevStylePanoramaTex) &&
-            IsValidObject(_prevStyleFlowTex) &&
+        bool prevTexturesLoaded = IsValidObject(_prevStylePanoramaTex) &&
+            (prevIsFullWorld || IsValidObject(_prevStyleFlowTex)) &&
             IsValidObject(_prevStyleCorridorTex) &&
-            IsValidObject(_prevStyleCorridorFlowTex)) ? 1.0f : 0.0f;
+            IsValidObject(_prevStyleCorridorFlowTex);
 
-        float styleWaveActiveF = (_styleWaveActive && vgEffectiveActive) ? 1.0f : 0.0f;
+        bool useMobileRuntime = IsMobileRuntime();
+        bool effectiveWaveActiveNow = _styleWaveActive && vgEffectiveActive;
+        float styleMotionModeF = Math.Clamp(_activeImaginationStyle.MotionMode, 0.0f, 8.0f);
+        if (_imaginationStyleRuntimeReady)
+        {
+            CorridorShaderBucket desiredBucket = ResolveDesiredCorridorShaderBucket(
+                useMobileRuntime,
+                vgActiveProg,
+                vgTexturesLoaded,
+                effectiveWaveActiveNow,
+                styleMotionModeF);
+            SyncCorridorShaderBucket(desiredBucket);
+        }
+
+        if (needVgTex && !_vanGoghTexturesBound && vgTexturesLoaded)
+        {
+            for (int i = 0; i < _syncedMaterials.Count; i++)
+            {
+                ShaderMaterial mat = _syncedMaterials[i];
+                if (!GodotObject.IsInstanceValid(mat))
+                    continue;
+                SyncedMaterialCache cache = _syncedMaterialCaches[i];
+                if (!cache.BindSkyStyleTextures && !cache.BindCorridorStyleTextures)
+                    continue;
+                if (cache.BindSkyStyleTextures)
+                {
+                    mat.SetShaderParameter(ParamVanGoghTex, _vanGoghPanoramaTex!);
+                    if (IsValidObject(_vanGoghFlowTex))
+                        mat.SetShaderParameter(ParamVanGoghFlow, _vanGoghFlowTex!);
+                }
+                if (cache.BindCorridorStyleTextures)
+                {
+                    mat.SetShaderParameter(ParamVanGoghOilCorridor, _vanGoghOilCorridorTex!);
+                    mat.SetShaderParameter(ParamVanGoghCorridorFlow, _vanGoghCorridorFlowTex!);
+                }
+                mat.SetShaderParameter(ParamVanGoghHasTex, 1.0f);
+            }
+            _vanGoghTexturesBound = true;
+        }
+        float vgHasTexFlag = (_vanGoghTexturesBound && vgTexturesLoaded) ? 1.0f : 0.0f;
+
+        if (needVgTex && _styleWaveActive && !_prevStyleTexturesBound && prevTexturesLoaded)
+        {
+            for (int i = 0; i < _syncedMaterials.Count; i++)
+            {
+                ShaderMaterial mat = _syncedMaterials[i];
+                if (!GodotObject.IsInstanceValid(mat))
+                    continue;
+                SyncedMaterialCache cache = _syncedMaterialCaches[i];
+                if (!cache.BindSkyStyleTextures && !cache.BindCorridorStyleTextures)
+                    continue;
+                if (cache.BindSkyStyleTextures)
+                {
+                    mat.SetShaderParameter(ParamPrevStyleSkyTex, _prevStylePanoramaTex!);
+                    if (IsValidObject(_prevStyleFlowTex))
+                        mat.SetShaderParameter(ParamPrevStyleSkyFlow, _prevStyleFlowTex!);
+                }
+                if (cache.BindCorridorStyleTextures)
+                {
+                    mat.SetShaderParameter(ParamPrevStyleCorridor, _prevStyleCorridorTex!);
+                    mat.SetShaderParameter(ParamPrevStyleFlow, _prevStyleCorridorFlowTex!);
+                }
+                mat.SetShaderParameter(ParamPrevStyleHasTex, 1.0f);
+            }
+            _prevStyleTexturesBound = true;
+        }
+        float prevHasTexFlag = (_styleWaveActive && _prevStyleTexturesBound && prevTexturesLoaded) ? 1.0f : 0.0f;
+
+        float styleWaveActiveF = effectiveWaveActiveNow ? 1.0f : 0.0f;
         float styleWaveProgF = _styleWaveActive ? Math.Clamp(_styleWaveProgress, 0f, 1f) : 0.0f;
         float styleWaveSdfModeF = _styleWaveActive ? _styleWaveSdfMode : 0.0f;
         float styleBlendT = _styleWaveActive ? Smoothstep(0.10f, 0.85f, styleWaveProgF) : 1.0f;
@@ -2514,10 +2746,9 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         Vector3 styleSkyPrevTint = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.SkyTint);
         float styleFlowSpeedF = Math.Clamp(_activeImaginationStyle.FlowSpeedScale, 0.05f, 4.0f);
         float stylePrevFlowSpeedF = Math.Clamp(_previousImaginationStyle.FlowSpeedScale, 0.05f, 4.0f);
-        float styleMotionModeF = Math.Clamp(_activeImaginationStyle.MotionMode, 0.0f, 8.0f);
         float stylePrevMotionModeF = Math.Clamp(_previousImaginationStyle.MotionMode, 0.0f, 8.0f);
-        float styleFullWorldF = _activeImaginationStyle.IsFullWorld ? 1.0f : 0.0f;
-        float stylePrevFullWorldF = _previousImaginationStyle.IsFullWorld ? 1.0f : 0.0f;
+        float styleFullWorldF = activeIsFullWorld ? 1.0f : 0.0f;
+        float stylePrevFullWorldF = prevIsFullWorld ? 1.0f : 0.0f;
         float blendedFullWorld = _styleWaveActive
             ? Mathf.Lerp(stylePrevFullWorldF, styleFullWorldF, styleBlendT)
             : styleFullWorldF;
@@ -2525,6 +2756,29 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             ? blendedFullWorld * Smoothstep(0.14f, 0.78f, vgActiveProg)
             : 0.0f;
         float corridorBeamScale = beamScale * (1.0f - fullWorldCoverage);
+
+        bool skyFullyOccluded = vgEffectiveActive &&
+            vgHasTexFlag > 0.5f &&
+            activeIsFullWorld &&
+            vgActiveProg >= 0.995f &&
+            (!effectiveWaveActiveNow || (prevIsFullWorld && prevHasTexFlag > 0.5f));
+        bool wantSkyVisible = !skyFullyOccluded;
+        for (int i = 0; i < _skyBackdropNodes.Count; i++)
+        {
+            CanvasItem skyNode = _skyBackdropNodes[i];
+            if (GodotObject.IsInstanceValid(skyNode) && skyNode.Visible != wantSkyVisible)
+                skyNode.Visible = wantSkyVisible;
+        }
+        for (int i = 0; i < _tyndallNodes.Count; i++)
+        {
+            (CanvasItem tyndallNode, _, float baseRayInt) = _tyndallNodes[i];
+            if (!GodotObject.IsInstanceValid(tyndallNode))
+                continue;
+            bool wantTyndallVisible = baseRayInt * corridorBeamScale >= 0.002f;
+            if (tyndallNode.Visible != wantTyndallVisible)
+                tyndallNode.Visible = wantTyndallVisible;
+        }
+
         Vector3 styleWaveCrestVec = ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.WaveCrestColor);
         Vector3 styleWaveGlowVec = ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.WaveGlowColor);
         Vector3 styleBeamAVec = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.BeamTintA)
@@ -2547,6 +2801,9 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         if (stainedActive && stainedStrength > 0.001f)
             EnsureStainedGlassBindings();
 
+        bool bucketUsesRealismLut = _imaginationStyleRuntimeReady &&
+            !useMobileRuntime &&
+            (_corridorShaderBucket is CorridorShaderBucket.SteadyRealism or CorridorShaderBucket.WaveTransition);
         for (int i = 0; i < _syncedMaterials.Count; i++)
         {
             ShaderMaterial mat = _syncedMaterials[i];
@@ -2554,6 +2811,21 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 continue;
             SyncedMaterialCache cache = _syncedMaterialCaches[i];
             bool init = !cache.Initialized;
+
+            if (bucketUsesRealismLut && cache.BindCorridorStyleTextures && !cache.RealismLutBound)
+            {
+                Texture2D? lutTex = EnsureRealismNoiseLutLoaded();
+                if (lutTex != null)
+                {
+                    mat.SetShaderParameter(ParamRealismNoiseLut, lutTex);
+                    mat.SetShaderParameter(ParamRealismHasNoiseLut, 1.0f);
+                }
+                else
+                {
+                    mat.SetShaderParameter(ParamRealismHasNoiseLut, 0.0f);
+                }
+                cache.RealismLutBound = true;
+            }
 
             if (init || Changed(cache.Wd, wd)) { cache.Wd = wd; mat.SetShaderParameter(ParamMoodDay, wd); }
             if (init || Changed(cache.Wk, wk)) { cache.Wk = wk; mat.SetShaderParameter(ParamMoodDusk, wk); }
@@ -2682,7 +2954,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 }
             }
             // Drive living Collage (7 FPS), Picasso (9 FPS), Song-Yuan InkWash (60 FPS), Frutiger Aero (60 FPS), Maximalist (60 FPS) & ASCII (12 FPS) theatre stages!
-            if (_collageTheatreStage.IsMounted)
+            if (_collageTheatreStage is { IsMounted: true })
             {
                 _collageTheatreStage.Sync(
                     t,
@@ -2695,7 +2967,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     isFullWorld: ImaginationCorridorStyleSpec.Collage.IsFullWorld,
                     waveSdfMode: activeWaveSdfMode);
             }
-            if (_picassoTheatreStage.IsMounted)
+            if (_picassoTheatreStage is { IsMounted: true })
             {
                 _picassoTheatreStage.Sync(
                     t,
@@ -2708,7 +2980,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     isFullWorld: ImaginationCorridorStyleSpec.Picasso.IsFullWorld,
                     waveSdfMode: activeWaveSdfMode);
             }
-            if (_inkWashTheatreStage.IsMounted)
+            if (_inkWashTheatreStage is { IsMounted: true })
             {
                 _inkWashTheatreStage.Sync(
                     t,
@@ -2721,7 +2993,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     isFullWorld: ImaginationCorridorStyleSpec.InkWash.IsFullWorld,
                     waveSdfMode: activeWaveSdfMode);
             }
-            if (_aeroTheatreStage.IsMounted)
+            if (_aeroTheatreStage is { IsMounted: true })
             {
                 _aeroTheatreStage.Sync(
                     t,
@@ -2734,7 +3006,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     isFullWorld: ImaginationCorridorStyleSpec.Aero.IsFullWorld,
                     waveSdfMode: activeWaveSdfMode);
             }
-            if (_maximalistTheatreStage.IsMounted)
+            if (_maximalistTheatreStage is { IsMounted: true })
             {
                 _maximalistTheatreStage.Sync(
                     t,
@@ -2747,7 +3019,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     isFullWorld: ImaginationCorridorStyleSpec.Maximalist.IsFullWorld,
                     waveSdfMode: activeWaveSdfMode);
             }
-            if (_asciiStage.IsMounted)
+            if (_asciiStage is { IsMounted: true })
             {
                 _asciiStage.SetDeterministicTime(_deterministicTimeOverride, push: false);
                 _asciiStage.Sync(
@@ -2761,7 +3033,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     isFullWorld: ImaginationCorridorStyleSpec.Ascii.IsFullWorld,
                     waveSdfMode: activeWaveSdfMode);
             }
-            if (_realismTheatreStage.IsMounted)
+            if (_realismTheatreStage is { IsMounted: true })
             {
                 _realismTheatreStage.SetDeterministicTime(_deterministicTimeOverride, push: false);
                 _realismTheatreStage.Sync(
@@ -3527,7 +3799,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         }
 
         if (nodeName == "CorridorInterior" ||
-            shaderPath.Contains("journey_corridor_lighting", StringComparison.Ordinal))
+            shaderPath.Contains("journey_corridor_lighting", StringComparison.Ordinal) ||
+            shaderPath.Contains("journey_corridor_steady_", StringComparison.Ordinal))
         {
             return new SyncedMaterialCache
             {

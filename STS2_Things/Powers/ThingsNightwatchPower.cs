@@ -75,14 +75,46 @@ public sealed class ThingsNightwatchPower : ThingsPowerModel
         new IntVar("DawnDebuff", SunriseDebuffStacks),
     ];
 
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        HoverTipFactory.FromPower<ThingsGloomPower>(),
-        HoverTipFactory.FromPower<StrengthPower>(),
-        HoverTipFactory.FromPower<VulnerablePower>(),
-        HoverTipFactory.FromPower<WeakPower>(),
-        HoverTipFactory.Static(StaticHoverTip.Stun),
-    ];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips
+    {
+        get
+        {
+            if (!IsMutable)
+                return
+                [
+                    HoverTipFactory.FromPower<ThingsGloomPower>(),
+                    HoverTipFactory.FromPower<StrengthPower>(),
+                ];
+
+            if (_isDaylight)
+                return [];
+
+            if (_pendingSunrise)
+                return
+                [
+                    HoverTipFactory.FromPower<ThingsGloomPower>(),
+                    HoverTipFactory.FromPower<StrengthPower>(),
+                    HoverTipFactory.FromPower<VulnerablePower>(),
+                    HoverTipFactory.FromPower<WeakPower>(),
+                    HoverTipFactory.Static(StaticHoverTip.Stun),
+                ];
+
+            if (_litLanterns <= 0)
+                return
+                [
+                    HoverTipFactory.FromPower<StrengthPower>(),
+                    HoverTipFactory.FromPower<VulnerablePower>(),
+                    HoverTipFactory.FromPower<WeakPower>(),
+                    HoverTipFactory.Static(StaticHoverTip.Stun),
+                ];
+
+            return
+            [
+                HoverTipFactory.FromPower<ThingsGloomPower>(),
+                HoverTipFactory.FromPower<StrengthPower>(),
+            ];
+        }
+    }
 
     protected override string SmartDescriptionLocKey
     {
@@ -91,6 +123,12 @@ public sealed class ThingsNightwatchPower : ThingsPowerModel
             if (IsMutable)
             {
                 UpdateDynamicVars();
+                if (_isDaylight)
+                    return $"{Id.Entry}.daylightDescription";
+                if (_pendingSunrise)
+                    return $"{Id.Entry}.sunrisePendingDescription";
+                if (_litLanterns <= 0)
+                    return $"{Id.Entry}.darknessDescription";
             }
 
             return base.SmartDescriptionLocKey;

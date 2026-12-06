@@ -144,10 +144,10 @@ void fragment() {
         col = mix(col, flash_col * 1.28, splash_flash * 0.62);
 
         // 5. Mode-aware Paint-On (`apply`), Ink-Rinse (`wash_off`), and Starry Vortex (`harvest`) Transitions!
-        float bristle_n = (vnoise(uv_swayed * vec2(16.0, 24.0) - flow_dir * t * 0.7) - 0.5) * 0.08;
         float dissolve = 1.0;
 
         if (effect_amount < 0.998) {
+            float bristle_n = (vnoise(uv_swayed * vec2(16.0, 24.0) - flow_dir * t * 0.7) - 0.5) * 0.08;
             if (dissolve_mode < 0.5) {
                 // CLOCKWISE PAINTER'S BRUSHSTROKE SWEEP (`apply`): analytic sweep with tapered wet-brush start tail!
                 float front = effect_amount * 1.12;

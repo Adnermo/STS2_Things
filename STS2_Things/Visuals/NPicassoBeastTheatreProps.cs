@@ -43,6 +43,15 @@ public partial class NPicassoBeastTheatreProps : Node2D
     private float _pulseFacetStep;
     private float _hurtFlash;
 
+    private bool _hasPoseCache;
+    private float _lastPoseQt = float.NaN;
+    private float _lastPoseFacetSteps = float.NaN;
+    private int _lastPoseJitterParity;
+    private float _lastPoseAlpha = float.NaN;
+    private float _lastPosePulse = float.NaN;
+    private float _lastPoseHurt = float.NaN;
+    private bool _lastPoseMorphMode;
+
     public bool IsPicassoAuraActive => _active;
 
     public static NPicassoBeastTheatreProps? SyncOnCreature(NCreature creatureNode, bool active, float strength01 = 1.0f)
@@ -95,7 +104,9 @@ public partial class NPicassoBeastTheatreProps : Node2D
     public override void _Ready()
     {
         BuildSprites();
-        ApplyPose(0f);
+        ApplyPose(0f, force: true);
+        SetVisibleGuarded(_visibilityAlpha > 0.005f);
+        SyncProcessState();
     }
 
     private void BuildSprites()
@@ -135,25 +146,50 @@ public partial class NPicassoBeastTheatreProps : Node2D
         return sprite;
     }
 
+    private void SetVisibleGuarded(bool want)
+    {
+        if (Visible != want)
+            Visible = want;
+    }
+
+    private bool ShouldProcess()
+    {
+        if (_deterministicTime.HasValue)
+            return false;
+        if (_morphRevealOverride.HasValue)
+            return _morphRevealOverride.Value > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+        return _active || _visibilityAlpha > 0.001f || _pulseEnergy > 0.001f || _hurtFlash > 0.001f;
+    }
+
+    private void SyncProcessState()
+    {
+        bool want = ShouldProcess();
+        if (IsProcessing() != want)
+            SetProcess(want);
+    }
+
     public void SetAuraActive(bool active, float strength01 = 1.0f)
     {
         _active = active;
         if (_morphRevealOverride.HasValue)
         {
             ApplyMorphRevealState(_morphRevealOverride.Value);
+            SyncProcessState();
             return;
         }
 
         if (_deterministicTime.HasValue)
         {
             _visibilityAlpha = active ? Mathf.Clamp(strength01, 0f, 1f) : 0f;
-            Visible = _visibilityAlpha > 0.01f;
-            ApplyPose(_deterministicTime.Value);
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
+            ApplyPose(_deterministicTime.Value, force: true);
         }
         else if (active && !Visible)
         {
-            Visible = true;
+            SetVisibleGuarded(true);
         }
+
+        SyncProcessState();
     }
 
     /// <summary>
@@ -173,8 +209,10 @@ public partial class NPicassoBeastTheatreProps : Node2D
 
         if (Visible)
         {
-            ApplyPose(_deterministicTime ?? _elapsed);
+            ApplyPose(_deterministicTime ?? _elapsed, force: true);
         }
+
+        SyncProcessState();
     }
 
     public void SetMorphReveal(float? reveal01)
@@ -187,16 +225,18 @@ public partial class NPicassoBeastTheatreProps : Node2D
         else
         {
             _visibilityAlpha = _active ? 1f : 0f;
-            Visible = _visibilityAlpha > 0.01f;
-            ApplyPose(_deterministicTime ?? _elapsed);
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
+            ApplyPose(_deterministicTime ?? _elapsed, force: true);
         }
+
+        SyncProcessState();
     }
 
     private void ApplyMorphRevealState(float reveal01)
     {
         _visibilityAlpha = reveal01;
-        Visible = reveal01 > 0.01f;
-        ApplyPose(_deterministicTime ?? _elapsed);
+        SetVisibleGuarded(reveal01 > 0.01f);
+        ApplyPose(_deterministicTime ?? _elapsed, force: true);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -205,9 +245,11 @@ public partial class NPicassoBeastTheatreProps : Node2D
         if (timeSeconds.HasValue)
         {
             _visibilityAlpha = _morphRevealOverride ?? (_active ? 1f : 0f);
-            Visible = _visibilityAlpha > 0.01f;
-            ApplyPose(timeSeconds.Value);
+            SetVisibleGuarded(_visibilityAlpha > 0.01f);
+            ApplyPose(timeSeconds.Value, force: true);
         }
+
+        SyncProcessState();
     }
 
     public override void _Process(double delta)
@@ -238,30 +280,64 @@ public partial class NPicassoBeastTheatreProps : Node2D
             if (_morphRevealOverride.HasValue)
             {
                 _visibilityAlpha = _morphRevealOverride.Value;
-                Visible = _visibilityAlpha > 0.01f;
+                SetVisibleGuarded(_visibilityAlpha > 0.01f);
             }
             else
             {
                 float target = _active ? 1f : 0f;
                 _visibilityAlpha = Mathf.MoveToward(_visibilityAlpha, target, dt * 3.2f);
-                Visible = _visibilityAlpha > 0.005f;
+                if (!_active && _visibilityAlpha <= 0.001f)
+                    _visibilityAlpha = 0f;
+                SetVisibleGuarded(_visibilityAlpha > 0.005f);
             }
+        }
+
+        if (!ShouldProcess())
+        {
+            SetProcess(false);
+            return;
         }
 
         if (!Visible || (!_deterministicTime.HasValue && !IsVisibleInTree()))
             return;
 
-        ApplyPose(_deterministicTime ?? _elapsed);
+        ApplyPose(_deterministicTime ?? _elapsed, force: false);
     }
 
-    private void ApplyPose(float t)
+    private void ApplyPose(float t, bool force = false)
     {
         float qt = MathF.Floor(t * CubismFps) / CubismFps;
         float a = _visibilityAlpha;
         float pulseLevel = Mathf.Clamp(_pulseEnergy, 0f, 1.5f);
         float hurtLevel = Mathf.Clamp(_hurtFlash, 0f, 1.5f);
-        float haloScaleKick = 1.0f + 0.14f * Mathf.Clamp(pulseLevel, 0f, 1.25f);
         float facetStepsExtra = MathF.Floor(_pulseFacetStep);
+        bool morphMode = _morphRevealOverride.HasValue;
+        int jitterStep = (int)MathF.Floor(t * 14.0f + facetStepsExtra);
+        int effectiveJitterParity = pulseLevel > 0.0005f ? (jitterStep & 1) : 0;
+
+        if (!force &&
+            _hasPoseCache &&
+            qt == _lastPoseQt &&
+            facetStepsExtra == _lastPoseFacetSteps &&
+            effectiveJitterParity == _lastPoseJitterParity &&
+            morphMode == _lastPoseMorphMode &&
+            MathF.Abs(a - _lastPoseAlpha) <= 0.0005f &&
+            MathF.Abs(pulseLevel - _lastPosePulse) <= 0.0005f &&
+            MathF.Abs(hurtLevel - _lastPoseHurt) <= 0.0005f)
+        {
+            return;
+        }
+
+        _hasPoseCache = true;
+        _lastPoseQt = qt;
+        _lastPoseFacetSteps = facetStepsExtra;
+        _lastPoseJitterParity = effectiveJitterParity;
+        _lastPoseAlpha = a;
+        _lastPosePulse = pulseLevel;
+        _lastPoseHurt = hurtLevel;
+        _lastPoseMorphMode = morphMode;
+
+        float haloScaleKick = 1.0f + 0.14f * Mathf.Clamp(pulseLevel, 0f, 1.25f);
 
         float bloomScale = _morphRevealOverride.HasValue ? Mathf.Lerp(0.22f, 1.0f, a) : (0.72f + 0.28f * a);
         float bloomRadial = _morphRevealOverride.HasValue ? Mathf.Lerp(0.20f, 1.0f, a) : 1.0f;
@@ -282,7 +358,6 @@ public partial class NPicassoBeastTheatreProps : Node2D
         }
 
         // Quantized angular Cubist snap-jitter sign for flanking guitar & sun-moon medallion
-        int jitterStep = (int)MathF.Floor(t * 14.0f + facetStepsExtra);
         float jitterSign = (jitterStep & 1) == 0 ? 1f : -1f;
 
         if (_haloRing != null && GodotObject.IsInstanceValid(_haloRing))
@@ -375,7 +450,8 @@ public partial class NPicassoBeastTheatreProps : Node2D
             quad[3] = center + new Vector2(-pw * 0.86f, ph * 0.78f);
             Color pc = planeCols[i].Lerp(terracotta, hurt * 0.55f);
             DrawColoredPolygon(quad, new Color(pc.R, pc.G, pc.B, (0.24f + 0.16f * pulse) * a));
-            DrawPolyline([quad[0], quad[1], quad[2], quad[3], quad[0]],
+            _quadOutlineBuf[0] = quad[0]; _quadOutlineBuf[1] = quad[1]; _quadOutlineBuf[2] = quad[2]; _quadOutlineBuf[3] = quad[3]; _quadOutlineBuf[4] = quad[0];
+            DrawPolyline(_quadOutlineBuf,
                 new Color(charcoal.R, charcoal.G, charcoal.B, (0.64f + 0.22f * pulse) * a), 2.4f, true);
         }
 
@@ -405,13 +481,15 @@ public partial class NPicassoBeastTheatreProps : Node2D
             diamond[2] = dPos + new Vector2(0f, dr);
             diamond[3] = dPos + new Vector2(-dr * 0.72f, 0f);
             DrawColoredPolygon(diamond, new Color(ivory.R, ivory.G, ivory.B, (0.68f + 0.28f * pulse) * a));
-            DrawPolyline([diamond[0], diamond[1], diamond[2], diamond[3], diamond[0]],
+            _quadOutlineBuf[0] = diamond[0]; _quadOutlineBuf[1] = diamond[1]; _quadOutlineBuf[2] = diamond[2]; _quadOutlineBuf[3] = diamond[3]; _quadOutlineBuf[4] = diamond[0];
+            DrawPolyline(_quadOutlineBuf,
                 new Color(charcoal.R, charcoal.G, charcoal.B, 0.78f * a), 1.5f, true);
         }
     }
 
     private readonly Vector2[] _planeQuadBuf = new Vector2[4];
     private readonly Vector2[] _diamondBuf = new Vector2[4];
+    private readonly Vector2[] _quadOutlineBuf = new Vector2[5];
     private readonly Vector2[] _draftTriBuf = new Vector2[4];
     private readonly Color[] _planeColsBuf = new Color[4];
 
@@ -578,8 +656,12 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
     private Vector2[] _shardVels = [];
     private readonly Vector2[] _shatterOuterBuf = new Vector2[10];
     private readonly Vector2[] _shatterInnerBuf = new Vector2[10];
+    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _poly5Buf = new Vector2[5];
     private float _elapsed;
     private float _currentT;
+    private float _lastEvalT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -587,7 +669,12 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -690,10 +777,13 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float qt = MathF.Floor(progress * (DurationSec * CleaveFps)) / (DurationSec * CleaveFps);
         float t = Mathf.Clamp(qt, 0f, 1f);
+        if (!force && t == _lastEvalT)
+            return;
+        _lastEvalT = t;
         _currentT = t;
 
         bool isHeavyBeat = _beat != 0;
@@ -706,7 +796,9 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
             {
                 float tA = Mathf.Clamp(t / 0.56f, 0f, 1f);
                 float aA = Mathf.Clamp(tA / 0.15f, 0f, 1f) * (1.0f - Mathf.SmoothStep(0.56f, 1.0f, tA));
-                _slashA.Visible = aA > 0.01f;
+                bool wantVisA = aA > 0.01f;
+                if (_slashA.Visible != wantVisA)
+                    _slashA.Visible = wantVisA;
                 _slashA.Position = new Vector2(Mathf.Lerp(104f, -92f, tA), Mathf.Lerp(-82f, 74f, tA));
                 _slashA.Rotation = Mathf.Lerp(-1.18f, 0.56f, tA);
                 float scA = Mathf.Lerp(0.60f, 1.20f, tA);
@@ -718,7 +810,9 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
             {
                 float tB = Mathf.Clamp((t - 0.08f) / 0.52f, 0f, 1f);
                 float aB = t >= 0.08f ? Mathf.Clamp(tB / 0.18f, 0f, 1f) * (1.0f - Mathf.SmoothStep(0.52f, 1.0f, tB)) : 0f;
-                _slashB.Visible = aB > 0.01f;
+                bool wantVisB = aB > 0.01f;
+                if (_slashB.Visible != wantVisB)
+                    _slashB.Visible = wantVisB;
                 _slashB.Position = new Vector2(Mathf.Lerp(118f, -76f, tB), Mathf.Lerp(-68f, 88f, tB));
                 _slashB.Rotation = Mathf.Lerp(-1.08f, 0.64f, tB);
                 float scB = Mathf.Lerp(0.52f, 1.02f, tB);
@@ -733,7 +827,9 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
             {
                 float tA = Mathf.Clamp(t / 0.56f, 0f, 1f);
                 float aA = Mathf.Clamp(tA / 0.15f, 0f, 1f) * (1.0f - Mathf.SmoothStep(0.58f, 1.0f, tA));
-                _slashA.Visible = aA > 0.01f;
+                bool wantVisA = aA > 0.01f;
+                if (_slashA.Visible != wantVisA)
+                    _slashA.Visible = wantVisA;
                 _slashA.Position = new Vector2(Mathf.Lerp(108f, -104f, tA), Mathf.Lerp(84f, -82f, tA));
                 _slashA.Rotation = Mathf.Lerp(1.22f, -0.58f, tA);
                 float scA = Mathf.Lerp(0.62f, 1.20f, tA) * beatScaleMul;
@@ -745,7 +841,9 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
             {
                 float tB = Mathf.Clamp((t - 0.14f) / 0.58f, 0f, 1f);
                 float aB = t >= 0.14f ? Mathf.Clamp(tB / 0.15f, 0f, 1f) * (1.0f - Mathf.SmoothStep(0.58f, 1.0f, tB)) : 0f;
-                _slashB.Visible = aB > 0.01f;
+                bool wantVisB = aB > 0.01f;
+                if (_slashB.Visible != wantVisB)
+                    _slashB.Visible = wantVisB;
                 _slashB.Position = new Vector2(Mathf.Lerp(92f, -118f, tB), Mathf.Lerp(102f, -66f, tB));
                 _slashB.Rotation = Mathf.Lerp(0.92f, -0.84f, tB);
                 float scB = Mathf.Lerp(0.58f, 1.16f, tB) * beatScaleMul;
@@ -757,14 +855,16 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
         float burstT = Mathf.Clamp((t - 0.18f) / 0.82f, 0f, 1f);
         float shardAlpha = burstT > 0.01f ? (1.0f - Mathf.SmoothStep(0.54f, 1.0f, burstT)) : 0f;
         float baseShardScale = isHeavyBeat ? 0.40f : 0.36f;
+        bool wantShardVis = burstT > 0.01f;
         for (int i = 0; i < _shards.Length; i++)
         {
             Sprite2D? sp = _shards[i];
             if (sp == null || !GodotObject.IsInstanceValid(sp))
                 continue;
 
-            sp.Visible = burstT > 0.01f;
-            if (!sp.Visible)
+            if (sp.Visible != wantShardVis)
+                sp.Visible = wantShardVis;
+            if (!wantShardVis)
                 continue;
 
             Vector2 v = _shardVels[i];
@@ -803,17 +903,23 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
             Vector2 left = -ax * rx;
 
             // 4 asymmetrical Synthetic Cubism stained-glass diamond quadrants
-            DrawColoredPolygon([Vector2.Zero, left, top], WithAlpha(Terracotta, 0.78f * fxAlpha));
-            DrawColoredPolygon([Vector2.Zero, top, right], WithAlpha(CadmiumYellow, 0.84f * fxAlpha));
-            DrawColoredPolygon([Vector2.Zero, right, bottom], WithAlpha(CobaltBlue, 0.76f * fxAlpha));
-            DrawColoredPolygon([Vector2.Zero, bottom, left], WithAlpha(Terracotta.Lerp(CadmiumYellow, 0.35f), 0.72f * fxAlpha));
+            _triBuf[0] = Vector2.Zero; _triBuf[1] = left; _triBuf[2] = top;
+            DrawColoredPolygon(_triBuf, WithAlpha(Terracotta, 0.78f * fxAlpha));
+            _triBuf[1] = top; _triBuf[2] = right;
+            DrawColoredPolygon(_triBuf, WithAlpha(CadmiumYellow, 0.84f * fxAlpha));
+            _triBuf[1] = right; _triBuf[2] = bottom;
+            DrawColoredPolygon(_triBuf, WithAlpha(CobaltBlue, 0.76f * fxAlpha));
+            _triBuf[1] = bottom; _triBuf[2] = left;
+            DrawColoredPolygon(_triBuf, WithAlpha(Terracotta.Lerp(CadmiumYellow, 0.35f), 0.72f * fxAlpha));
 
             // Crisp ivory inner diamond core
             float coreScale = 0.44f * (1.0f - 0.35f * dEase);
-            DrawColoredPolygon([top * coreScale, right * coreScale, bottom * coreScale, left * coreScale], WithAlpha(BlazingIvory, 0.94f * fxAlpha));
+            _quadBuf[0] = top * coreScale; _quadBuf[1] = right * coreScale; _quadBuf[2] = bottom * coreScale; _quadBuf[3] = left * coreScale;
+            DrawColoredPolygon(_quadBuf, WithAlpha(BlazingIvory, 0.94f * fxAlpha));
 
             // Bold leaded charcoal perimeter + cross-chords
-            DrawPolyline([top, right, bottom, left, top], WithAlpha(CharcoalInk, 0.92f * fxAlpha), 3.2f, antialiased: true);
+            _poly5Buf[0] = top; _poly5Buf[1] = right; _poly5Buf[2] = bottom; _poly5Buf[3] = left; _poly5Buf[4] = top;
+            DrawPolyline(_poly5Buf, WithAlpha(CharcoalInk, 0.92f * fxAlpha), 3.2f, antialiased: true);
             DrawLine(left * 1.38f, right * 1.38f, WithAlpha(CharcoalInk, 0.90f * fxAlpha), 3.4f, antialiased: true);
             DrawLine(top * 1.24f, bottom * 1.24f, WithAlpha(CharcoalInk, 0.86f * fxAlpha), 2.8f, antialiased: true);
 
@@ -825,7 +931,8 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
                 Vector2 perp = new(-dir.Y, dir.X);
                 float len = Mathf.Lerp(54f, 152f + (i % 3) * 22f, dEase);
                 Vector2 bend = dir * (len * 0.55f) + perp * ((i % 2 == 0 ? 1f : -1f) * 14f);
-                DrawPolyline([dir * 16f, bend, dir * len], WithAlpha(CharcoalInk, 0.88f * fxAlpha), 3.0f, antialiased: true);
+                _triBuf[0] = dir * 16f; _triBuf[1] = bend; _triBuf[2] = dir * len;
+                DrawPolyline(_triBuf, WithAlpha(CharcoalInk, 0.88f * fxAlpha), 3.0f, antialiased: true);
             }
         }
         else
@@ -854,12 +961,14 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
             for (int i = 0; i < sides; i++)
             {
                 Color paneCol = palette[i % palette.Length];
-                DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], WithAlpha(paneCol, 0.78f * fxAlpha));
+                _quadBuf[0] = outerPts[i]; _quadBuf[1] = outerPts[i + 1]; _quadBuf[2] = innerPts[i + 1]; _quadBuf[3] = innerPts[i];
+                DrawColoredPolygon(_quadBuf, WithAlpha(paneCol, 0.78f * fxAlpha));
                 if (t < 0.48f)
                 {
                     float coreA = (1.0f - t / 0.48f) * fxAlpha;
                     Color coreCol = i % 2 == 0 ? BlazingIvory : CadmiumYellow;
-                    DrawColoredPolygon([Vector2.Zero, innerPts[i], innerPts[i + 1]], WithAlpha(coreCol, 0.72f * coreA));
+                    _triBuf[0] = Vector2.Zero; _triBuf[1] = innerPts[i]; _triBuf[2] = innerPts[i + 1];
+                    DrawColoredPolygon(_triBuf, WithAlpha(coreCol, 0.72f * coreA));
                 }
 
                 // Radial dark-charcoal lead seams
@@ -893,6 +1002,7 @@ public partial class NPicassoPrismBurstVfx : Node2D
     private Sprite2D?[] _shards = [];
     private Vector2[] _vels = [];
     private float _elapsed;
+    private float _lastEvalT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -900,7 +1010,12 @@ public partial class NPicassoPrismBurstVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -962,10 +1077,13 @@ public partial class NPicassoPrismBurstVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float qt = MathF.Floor(progress * (DurationSec * BurstFps)) / (DurationSec * BurstFps);
         float t = Mathf.Clamp(qt, 0f, 1f);
+        if (!force && t == _lastEvalT)
+            return;
+        _lastEvalT = t;
         float ease = 1.0f - MathF.Pow(1.0f - t, 2.2f);
         float alpha = 1.0f - Mathf.SmoothStep(0.56f, 1.0f, t);
 
@@ -1007,6 +1125,8 @@ public partial class NPicassoPrismLanceVfx : Node2D
     private static readonly Color BlazingIvory = new(0.99f, 0.97f, 0.90f, 1f);
     private static readonly Color CharcoalInk = new(0.09f, 0.09f, 0.11f, 1f);
 
+    private static readonly Color[] StainedPalette = [Terracotta, CadmiumYellow, CobaltBlue, ViridianTeal];
+
     private Vector2 _delta;
     private Vector2 _dir;
     private Vector2 _perp;
@@ -1016,10 +1136,15 @@ public partial class NPicassoPrismLanceVfx : Node2D
     private readonly float[] _impactScales = new float[10];
     private readonly Vector2[] _shockOuterBuf = new Vector2[12];
     private readonly Vector2[] _shockInnerBuf = new Vector2[12];
+    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _poly5Buf = new Vector2[5];
     private float _elapsed;
     private float _rawProgress;
     private float _quantizedProgress;
     private float _frameIndex;
+    private float _lastPostFlashFrame = float.NaN;
+    private float _lastPostFlashImpT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1027,7 +1152,12 @@ public partial class NPicassoPrismLanceVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1111,23 +1241,40 @@ public partial class NPicassoPrismLanceVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float p = Mathf.Clamp(progress, 0f, 1f);
         float totalFrames = DurationSec * LanceFps;
         float frame = MathF.Floor(p * totalFrames);
         float qt = Mathf.Clamp(frame / totalFrames, 0f, 1f);
 
+        bool arrived = p >= ArrivalProgress;
+        float impRaw = arrived ? Mathf.Clamp((p - ArrivalProgress) / (1.0f - ArrivalProgress), 0f, 1f) : 0f;
+        float impT = arrived
+            ? QuantizePhase(impRaw, 8f)
+            : 0f;
+
+        if (!force && arrived && impRaw >= 0.36f && frame == _lastPostFlashFrame && impT == _lastPostFlashImpT)
+            return;
+
+        if (arrived && impRaw >= 0.36f)
+        {
+            _lastPostFlashFrame = frame;
+            _lastPostFlashImpT = impT;
+        }
+        else
+        {
+            _lastPostFlashFrame = float.NaN;
+            _lastPostFlashImpT = float.NaN;
+        }
+
         _rawProgress = p;
         _quantizedProgress = qt;
         _frameIndex = frame;
 
-        bool arrived = p >= ArrivalProgress;
-        float impT = arrived
-            ? QuantizePhase((p - ArrivalProgress) / (1.0f - ArrivalProgress), 8f)
-            : 0f;
         float impEase = 1.0f - MathF.Pow(1.0f - MathF.Max(impT, 0.26f), 2.2f);
         float spriteAlpha = arrived ? (1.0f - Mathf.SmoothStep(0.54f, 1.0f, impT)) : 0f;
+        bool wantSpriteVis = arrived && spriteAlpha > 0.01f;
 
         for (int i = 0; i < _impactSprites.Length; i++)
         {
@@ -1135,8 +1282,9 @@ public partial class NPicassoPrismLanceVfx : Node2D
             if (sp == null || !GodotObject.IsInstanceValid(sp))
                 continue;
 
-            sp.Visible = arrived && spriteAlpha > 0.01f;
-            if (!sp.Visible)
+            if (sp.Visible != wantSpriteVis)
+                sp.Visible = wantSpriteVis;
+            if (!wantSpriteVis)
                 continue;
 
             Vector2 v = _impactVels[i];
@@ -1156,7 +1304,7 @@ public partial class NPicassoPrismLanceVfx : Node2D
         float p = _rawProgress;
         float qt = _quantizedProgress;
 
-        Color[] stainedPalette = [Terracotta, CadmiumYellow, CobaltBlue, ViridianTeal];
+        Color[] stainedPalette = StainedPalette;
 
         // 1. Segmented angular leaded stained-glass prism beam shooting from eye/maw through target
         float beamExtend = Mathf.Clamp(p / ArrivalProgress, 0f, 1f);
@@ -1175,18 +1323,25 @@ public partial class NPicassoPrismLanceVfx : Node2D
             Vector2 oS = _perp * originR;
             Vector2 oE = _dir * (originR * 1.15f);
             Vector2 oW = -_dir * (originR * 0.75f);
-            DrawColoredPolygon([Vector2.Zero, oW, oN], WithAlpha(CobaltBlue, 0.85f * beamAlpha));
-            DrawColoredPolygon([Vector2.Zero, oN, oE], WithAlpha(CadmiumYellow, 0.90f * beamAlpha));
-            DrawColoredPolygon([Vector2.Zero, oE, oS], WithAlpha(Terracotta, 0.88f * beamAlpha));
-            DrawColoredPolygon([Vector2.Zero, oS, oW], WithAlpha(ViridianTeal, 0.85f * beamAlpha));
-            DrawPolyline([oN, oE, oS, oW, oN], WithAlpha(CharcoalInk, 0.94f * beamAlpha), 3.0f, antialiased: true);
+            _triBuf[0] = Vector2.Zero; _triBuf[1] = oW; _triBuf[2] = oN;
+            DrawColoredPolygon(_triBuf, WithAlpha(CobaltBlue, 0.85f * beamAlpha));
+            _triBuf[1] = oN; _triBuf[2] = oE;
+            DrawColoredPolygon(_triBuf, WithAlpha(CadmiumYellow, 0.90f * beamAlpha));
+            _triBuf[1] = oE; _triBuf[2] = oS;
+            DrawColoredPolygon(_triBuf, WithAlpha(Terracotta, 0.88f * beamAlpha));
+            _triBuf[1] = oS; _triBuf[2] = oW;
+            DrawColoredPolygon(_triBuf, WithAlpha(ViridianTeal, 0.85f * beamAlpha));
+            _poly5Buf[0] = oN; _poly5Buf[1] = oE; _poly5Buf[2] = oS; _poly5Buf[3] = oW; _poly5Buf[4] = oN;
+            DrawPolyline(_poly5Buf, WithAlpha(CharcoalInk, 0.94f * beamAlpha), 3.0f, antialiased: true);
 
             // Twin refracted translucent chromatic prism echo rays fanning ±6° off the main lance!
             float echoLen = totalLen * 0.92f;
             Vector2 upperRayEnd = _dir * echoLen + _perp * (echoLen * 0.115f);
             Vector2 lowerRayEnd = _dir * echoLen - _perp * (echoLen * 0.115f);
-            DrawColoredPolygon([Vector2.Zero, _perp * (28f * beamWidthScale), upperRayEnd], WithAlpha(Terracotta, 0.34f * beamAlpha));
-            DrawColoredPolygon([Vector2.Zero, -_perp * (28f * beamWidthScale), lowerRayEnd], WithAlpha(CobaltBlue, 0.34f * beamAlpha));
+            _triBuf[0] = Vector2.Zero; _triBuf[1] = _perp * (28f * beamWidthScale); _triBuf[2] = upperRayEnd;
+            DrawColoredPolygon(_triBuf, WithAlpha(Terracotta, 0.34f * beamAlpha));
+            _triBuf[1] = -_perp * (28f * beamWidthScale); _triBuf[2] = lowerRayEnd;
+            DrawColoredPolygon(_triBuf, WithAlpha(CobaltBlue, 0.34f * beamAlpha));
             DrawLine(Vector2.Zero, upperRayEnd, WithAlpha(CadmiumYellow, 0.65f * beamAlpha), 2.2f, antialiased: true);
             DrawLine(Vector2.Zero, lowerRayEnd, WithAlpha(BlazingIvory, 0.58f * beamAlpha), 2.0f, antialiased: true);
 
@@ -1216,15 +1371,19 @@ public partial class NPicassoPrismLanceVfx : Node2D
                 Color botCol = stainedPalette[(i + 2 + (int)_frameIndex) % stainedPalette.Length];
 
                 // Translucent jewel-toned stained-glass prism bevels + blazing white-gold inner refraction core
-                DrawColoredPolygon([c0, top0, top1, c1], WithAlpha(topCol, 0.72f * beamAlpha));
-                DrawColoredPolygon([c0, c1, bot1, bot0], WithAlpha(botCol, 0.72f * beamAlpha));
+                _quadBuf[0] = c0; _quadBuf[1] = top0; _quadBuf[2] = top1; _quadBuf[3] = c1;
+                DrawColoredPolygon(_quadBuf, WithAlpha(topCol, 0.72f * beamAlpha));
+                _quadBuf[0] = c0; _quadBuf[1] = c1; _quadBuf[2] = bot1; _quadBuf[3] = bot0;
+                DrawColoredPolygon(_quadBuf, WithAlpha(botCol, 0.72f * beamAlpha));
 
                 Vector2 coreTop = spineMid + _perp * (MathF.Max(halfW, nextHalfW) * 0.42f);
                 Vector2 coreBot = spineMid - _perp * (MathF.Max(halfW, nextHalfW) * 0.42f);
-                DrawColoredPolygon([c0, coreTop, c1, coreBot], WithAlpha(BlazingIvory, 0.96f * beamAlpha));
+                _quadBuf[0] = c0; _quadBuf[1] = coreTop; _quadBuf[2] = c1; _quadBuf[3] = coreBot;
+                DrawColoredPolygon(_quadBuf, WithAlpha(BlazingIvory, 0.96f * beamAlpha));
 
                 // Crisp angular charcoal lead outlines + diagonal refraction cut
-                DrawPolyline([top0, top1, c1, bot1, bot0], WithAlpha(CharcoalInk, 0.88f * beamAlpha), 2.6f, antialiased: true);
+                _poly5Buf[0] = top0; _poly5Buf[1] = top1; _poly5Buf[2] = c1; _poly5Buf[3] = bot1; _poly5Buf[4] = bot0;
+                DrawPolyline(_poly5Buf, WithAlpha(CharcoalInk, 0.88f * beamAlpha), 2.6f, antialiased: true);
                 DrawLine(c0, (i % 2 == 0) ? top1 : bot1, WithAlpha(CharcoalInk, 0.74f * beamAlpha), 2.0f, antialiased: true);
             }
         }
@@ -1259,7 +1418,8 @@ public partial class NPicassoPrismLanceVfx : Node2D
                 for (int i = 0; i < sides; i++)
                 {
                     Color facetCol = i % 5 == 4 ? BlazingIvory : stainedPalette[i % stainedPalette.Length];
-                    DrawColoredPolygon([outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i]], WithAlpha(facetCol, 0.84f * shockAlpha));
+                    _quadBuf[0] = outerPts[i]; _quadBuf[1] = outerPts[i + 1]; _quadBuf[2] = innerPts[i + 1]; _quadBuf[3] = innerPts[i];
+                    DrawColoredPolygon(_quadBuf, WithAlpha(facetCol, 0.84f * shockAlpha));
                     DrawLine(innerPts[i], outerPts[i], WithAlpha(CharcoalInk, 0.92f * shockAlpha), 3.0f, antialiased: true);
                 }
 
@@ -1267,9 +1427,11 @@ public partial class NPicassoPrismLanceVfx : Node2D
                 if (impRaw < 0.36f)
                 {
                     float coreFlash = (1.0f - impRaw / 0.36f) * 0.94f;
+                    _triBuf[0] = _delta;
                     for (int i = 0; i < sides; i++)
                     {
-                        DrawColoredPolygon([_delta, innerPts[i], innerPts[i + 1]], WithAlpha(i % 2 == 0 ? BlazingIvory : CadmiumYellow, coreFlash));
+                        _triBuf[1] = innerPts[i]; _triBuf[2] = innerPts[i + 1];
+                        DrawColoredPolygon(_triBuf, WithAlpha(i % 2 == 0 ? BlazingIvory : CadmiumYellow, coreFlash));
                     }
                 }
 
@@ -1288,7 +1450,8 @@ public partial class NPicassoPrismLanceVfx : Node2D
                     Vector2 start = _delta - ray * (len * 0.24f) + side * ((i % 2 == 0 ? 1f : -1f) * 8f);
                     Vector2 kink = _delta + ray * (len * 0.48f) - side * ((i % 2 == 0 ? 1f : -1f) * 14f);
                     Vector2 end = _delta + ray * len;
-                    DrawPolyline([start, kink, end], WithAlpha(CharcoalInk, 0.92f * shockAlpha), 3.2f, antialiased: true);
+                    _triBuf[0] = start; _triBuf[1] = kink; _triBuf[2] = end;
+                    DrawPolyline(_triBuf, WithAlpha(CharcoalInk, 0.92f * shockAlpha), 3.2f, antialiased: true);
                     if (i % 2 == 0)
                     {
                         DrawLine(_delta, kink, WithAlpha(BlazingIvory, 0.78f * shockAlpha), 1.6f, antialiased: true);
@@ -1323,11 +1486,16 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
     private static readonly Color BlazingIvory = new(0.99f, 0.96f, 0.88f, 1f);
     private static readonly Color CharcoalInk = new(0.09f, 0.09f, 0.12f, 1f);
 
+    private static readonly Color[] SplashPalette = [Terracotta, CadmiumYellow, CobaltBlue, ViridianTeal];
+
     private readonly Sprite2D?[] _shards = new Sprite2D?[8];
     private readonly Vector2[] _vels = new Vector2[8];
     private readonly Vector2[] _flashPolyBuf = new Vector2[8];
+    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly Vector2[] _triLineBuf = new Vector2[4];
     private float _elapsed;
     private float _currentT;
+    private float _lastEvalT = float.NaN;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1335,7 +1503,12 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         if (_deterministicProgress.HasValue)
         {
-            Evaluate(_deterministicProgress.Value);
+            Evaluate(_deterministicProgress.Value, force: true);
+            SetProcess(false);
+        }
+        else
+        {
+            SetProcess(true);
         }
     }
 
@@ -1400,11 +1573,14 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
         Evaluate(progress);
     }
 
-    private void Evaluate(float progress)
+    private void Evaluate(float progress, bool force = false)
     {
         float steps = DurationSec * HurtFps;
         float qt = MathF.Floor(Mathf.Clamp(progress, 0f, 1f) * steps) / steps;
         float t = Mathf.Clamp(qt, 0f, 1f);
+        if (!force && t == _lastEvalT)
+            return;
+        _lastEvalT = t;
         _currentT = t;
 
         float ease = 1.0f - MathF.Pow(1.0f - t, 2.2f);
@@ -1437,7 +1613,7 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
             return;
 
         float ease = 1.0f - MathF.Pow(1.0f - MathF.Max(t, 0.08f), 2.0f);
-        Color[] palette = [Terracotta, CadmiumYellow, CobaltBlue, ViridianTeal];
+        Color[] palette = SplashPalette;
 
         // 9 angular geometric crack lines radiating from the Boss
         const int crackCount = 9;
@@ -1456,7 +1632,8 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
             Vector2 p1 = dir * r1 + perp * kink;
             Vector2 p2 = dir * r2 - perp * (kink * 0.45f);
 
-            DrawPolyline([p0, p1, p2], WithAlpha(CharcoalInk, 0.92f * alpha), 3.4f, antialiased: true);
+            _triBuf[0] = p0; _triBuf[1] = p1; _triBuf[2] = p2;
+            DrawPolyline(_triBuf, WithAlpha(CharcoalInk, 0.92f * alpha), 3.4f, antialiased: true);
             DrawLine(p0, p1, WithAlpha(i % 2 == 0 ? Terracotta : CadmiumYellow, 0.88f * alpha), 1.8f, antialiased: true);
         }
 
@@ -1474,8 +1651,10 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
             Vector2 v0 = c + dir * sz * 1.35f;
             Vector2 v1 = c - dir * sz * 0.70f + perp * sz * 0.92f;
             Vector2 v2 = c - dir * sz * 0.50f - perp * sz * 0.82f;
-            DrawColoredPolygon([v0, v1, v2], WithAlpha(palette[i % palette.Length], 0.88f * alpha));
-            DrawPolyline([v0, v1, v2, v0], WithAlpha(CharcoalInk, 0.92f * alpha), 2.4f, antialiased: true);
+            _triBuf[0] = v0; _triBuf[1] = v1; _triBuf[2] = v2;
+            DrawColoredPolygon(_triBuf, WithAlpha(palette[i % palette.Length], 0.88f * alpha));
+            _triLineBuf[0] = v0; _triLineBuf[1] = v1; _triLineBuf[2] = v2; _triLineBuf[3] = v0;
+            DrawPolyline(_triLineBuf, WithAlpha(CharcoalInk, 0.92f * alpha), 2.4f, antialiased: true);
         }
 
         // Snappy 7-sided Cubist vermilion/ivory center shatter flash
@@ -1493,9 +1672,11 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
                 poly[i] = new Vector2(MathF.Cos(a), MathF.Sin(a)) * (r * mod);
             }
 
+            _triBuf[0] = Vector2.Zero;
             for (int i = 0; i < sides; i++)
             {
-                DrawColoredPolygon([Vector2.Zero, poly[i], poly[i + 1]], WithAlpha(i % 2 == 0 ? Terracotta : BlazingIvory, 0.72f * flashAlpha));
+                _triBuf[1] = poly[i]; _triBuf[2] = poly[i + 1];
+                DrawColoredPolygon(_triBuf, WithAlpha(i % 2 == 0 ? Terracotta : BlazingIvory, 0.72f * flashAlpha));
             }
 
             DrawPolyline(poly, WithAlpha(CharcoalInk, 0.94f * flashAlpha), 3.0f, antialiased: true);

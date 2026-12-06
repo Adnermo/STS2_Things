@@ -77,10 +77,9 @@ public sealed class ThingsCanvasRetreatPower : ThingsPowerModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        HoverTipFactory.FromPower<IntangiblePower>(),
-        HoverTipFactory.FromPower<VulnerablePower>(),
-    ];
+        IsMutable && IsOwnerInsideFrame
+            ? [HoverTipFactory.FromPower<IntangiblePower>(), HoverTipFactory.FromPower<VulnerablePower>()]
+            : [HoverTipFactory.FromPower<IntangiblePower>()];
 
     protected override string SmartDescriptionLocKey
     {

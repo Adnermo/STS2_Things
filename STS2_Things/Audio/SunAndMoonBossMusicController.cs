@@ -1108,6 +1108,9 @@ public sealed partial class SunAndMoonBossMusicController : Node
 
         try
         {
+            if (ResourceLoader.HasCached(path))
+                return;
+
             ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
             if (status == ResourceLoader.ThreadLoadStatus.InProgress ||
                 status == ResourceLoader.ThreadLoadStatus.Loaded)

@@ -3384,6 +3384,26 @@ public partial class CaveGodProbeNode
                     Assert(new LocString("powers", "THINGS_FLOWING_SCRIBBLES_POWER.title").GetFormattedText() == expPower, $"[{lang}] Power title mismatch");
                     Assert(!new LocString("powers", "THINGS_FLOWING_SCRIBBLES_POWER.description").GetFormattedText().Contains("50%"),
                         $"[{lang}] Power description must not mention removed 50% HP surge!");
+                    foreach (string scribbleSuffix in new[]
+                    {
+                        "smartDescription", "starryDescription", "collageDescription",
+                        "picassoDescription", "inkwashDescription", "aeroDescription",
+                        "aeroRevisitDescription", "maximalistDescription", "asciiDescription",
+                        "realismDescription",
+                    })
+                    {
+                        var loc = new LocString("powers", $"THINGS_FLOWING_SCRIBBLES_POWER.{scribbleSuffix}");
+                        loc.Add("PaintPct", 33);
+                        loc.Add("BlockGain", 3);
+                        loc.Add("StrengthGain", 1);
+                        string rendered = loc.GetFormattedText();
+                        Assert(!string.IsNullOrWhiteSpace(rendered) && !rendered.Contains('{') && !rendered.Contains('}'),
+                            $"[{lang}] Bad THINGS_FLOWING_SCRIBBLES_POWER.{scribbleSuffix}: {rendered}");
+                    }
+                    Assert(ModelDb.Power<ThingsFlowingScribblesPower>().HoverTips.Count() == 1,
+                        $"[{lang}] Canonical FlowingScribbles should emit 0 ExtraHoverTips");
+                    Assert(ModelDb.Power<ThingsDisenchantedPower>().HoverTips.Count() == 1,
+                        $"[{lang}] Disenchanted should emit 0 ExtraHoverTips");
                     Assert(new LocString("powers", "THINGS_PURITY_POWER.title").GetFormattedText() == expPurity, $"[{lang}] Purity power title mismatch");
                     Assert(!string.IsNullOrWhiteSpace(new LocString("powers", "THINGS_PURITY_POWER.description").GetRawText()), $"[{lang}] Missing THINGS_PURITY_POWER.description");
                     Assert(!string.IsNullOrWhiteSpace(new LocString("powers", "THINGS_PURITY_POWER.smartDescription").GetRawText()), $"[{lang}] Missing THINGS_PURITY_POWER.smartDescription");

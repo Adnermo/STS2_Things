@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -104,6 +105,25 @@ public sealed class NInkWashTheatreStage
     private readonly List<WaveRiderProp> _waveRiders = new();
     private bool _built;
 
+    private bool _hasStageSyncCache;
+    private float _lastStageT = float.NaN;
+    private Vector2 _lastStageHostSize;
+    private bool _lastStageIsFullWorld;
+    private bool _lastStageTargetIsInkWash;
+    private bool _lastStagePrevIsInkWash;
+    private bool _lastStageWaveActive;
+    private float _lastStagePaintProgress = float.NaN;
+    private float _lastStageWaveProgress = float.NaN;
+    private Vector2 _lastStageWaveOriginUv;
+    private bool _lastStageLowPerf;
+
+    private bool _hasWaveSyncCache;
+    private float _lastWaveT = float.NaN;
+    private float _lastWaveProgress = float.NaN;
+    private Vector2 _lastWaveOriginUv;
+    private Vector2 _lastWaveHostSize;
+    private bool _lastWaveTargetIsInkWash;
+
     public bool IsMounted =>
         _built &&
         _wallHost != null &&
@@ -130,6 +150,13 @@ public sealed class NInkWashTheatreStage
         _props.Clear();
         _waveRiders.Clear();
         _built = false;
+        _hasStageSyncCache = false;
+        _lastStageT = float.NaN;
+        _lastStagePaintProgress = float.NaN;
+        _lastStageWaveProgress = float.NaN;
+        _hasWaveSyncCache = false;
+        _lastWaveT = float.NaN;
+        _lastWaveProgress = float.NaN;
     }
 
     public void EnsureMounted(Control corridorSegment, TextureRect interiorRect)
@@ -570,8 +597,9 @@ public sealed class NInkWashTheatreStage
         if (!skyVisible && !wallVisible && !inkWashWaveRunning)
             return;
 
-        // Smooth 60 FPS continuous Song-Yuan scroll motion (ZERO stop-motion jitter!)
-        float t = timeSeconds;
+        // Smooth 60 FPS continuous Song-Yuan scroll motion in Normal mode; throttled to 30 FPS in LowPerf mode.
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float t = lowPerf ? MathF.Floor(timeSeconds * 30.0f) / 30.0f : timeSeconds;
         Vector2 hostSize = _wallHost!.Size;
 
         float maxDx = MathF.Max(waveOriginUv.X, 1.0f - waveOriginUv.X) * 2.133333f;
@@ -583,190 +611,221 @@ public sealed class NInkWashTheatreStage
 
         if (skyVisible || wallVisible)
         {
-            if (_lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
-            {
-                float layerPresence = waveActive
-                    ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.08f, 0.86f, waveProgress))
-                    : targetW * (isFullWorld
-                        ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
-                        : Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f));
-                _lightLayer.SyncState(t, layerPresence, hostSize, isFullWorld);
-            }
+            bool stageDirty = !_hasStageSyncCache ||
+                t != _lastStageT ||
+                hostSize != _lastStageHostSize ||
+                isFullWorld != _lastStageIsFullWorld ||
+                targetIsInkWash != _lastStageTargetIsInkWash ||
+                prevIsInkWash != _lastStagePrevIsInkWash ||
+                waveActive != _lastStageWaveActive ||
+                lowPerf != _lastStageLowPerf ||
+                (waveActive
+                    ? (MathF.Abs(waveProgress - _lastStageWaveProgress) > 0.0005f || waveOriginUv != _lastStageWaveOriginUv)
+                    : MathF.Abs(paintProgress - _lastStagePaintProgress) > 0.0005f);
 
-            for (int i = 0; i < _props.Count; i++)
+            if (stageDirty)
             {
-                AnimatedProp p = _props[i];
-                if (!GodotObject.IsInstanceValid(p.Node))
-                    continue;
+                _hasStageSyncCache = true;
+                _lastStageT = t;
+                _lastStageHostSize = hostSize;
+                _lastStageIsFullWorld = isFullWorld;
+                _lastStageTargetIsInkWash = targetIsInkWash;
+                _lastStagePrevIsInkWash = prevIsInkWash;
+                _lastStageWaveActive = waveActive;
+                _lastStagePaintProgress = paintProgress;
+                _lastStageWaveProgress = waveProgress;
+                _lastStageWaveOriginUv = waveOriginUv;
+                _lastStageLowPerf = lowPerf;
 
-                bool isFullWorldOnly = p.Kind is PropKind.FullWorldEnso or PropKind.FullWorldCrane;
-                if (!isFullWorld && isFullWorldOnly)
+                if (_lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
                 {
-                    p.Node.Visible = false;
-                    continue;
+                    float layerPresence = waveActive
+                        ? Mathf.Lerp(prevW, targetW, Mathf.SmoothStep(0.08f, 0.86f, waveProgress))
+                        : targetW * (isFullWorld
+                            ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                            : Mathf.Clamp((paintProgress - 0.08f) / 0.28f, 0f, 1f));
+                    _lightLayer.SyncState(t, layerPresence, hostSize, isFullWorld);
                 }
 
-                // In full-bleed InkWash world, hide behind-window corridor sky props, corner arch pine boughs,
-                // pillar seals, and in-place stationary crane wiggles (replaced by 3 true soaring cranes!).
-                if (isFullWorld && (
-                    (p.Kind != PropKind.FloatMist && !isFullWorldOnly) ||
-                    (p.Kind == PropKind.FloatMist && p.IsCrane)))
+                for (int i = 0; i < _props.Count; i++)
                 {
-                    p.Node.Visible = false;
-                    continue;
-                }
+                    AnimatedProp p = _props[i];
+                    if (!GodotObject.IsInstanceValid(p.Node))
+                        continue;
 
-                Vector2 effectiveUv = p.BaseUv;
-                if (isFullWorld)
-                {
-                    if (p.Kind == PropKind.FullWorldCrane)
+                    bool isFullWorldOnly = p.Kind is PropKind.FullWorldEnso or PropKind.FullWorldCrane;
+                    if (!isFullWorld && isFullWorldOnly)
                     {
-                        const float craneMinX = 0.24f;
-                        const float craneSpan = 0.72f; // wraps across open Xuan paper sky [0.24..0.96]
-                        float relU = (p.BaseUv.X - craneMinX + t * p.Speed) % craneSpan;
-                        if (relU < 0f)
-                            relU += craneSpan;
-                        effectiveUv = new Vector2(craneMinX + relU, p.BaseUv.Y);
+                        if (p.Node.Visible)
+                            p.Node.Visible = false;
+                        continue;
                     }
-                    else if (p.Kind == PropKind.FloatMist)
+
+                    // In full-bleed InkWash world, hide behind-window corridor sky props, corner arch pine boughs,
+                    // pillar seals, and in-place stationary crane wiggles (replaced by 3 true soaring cranes!).
+                    if (isFullWorld && (
+                        (p.Kind != PropKind.FloatMist && !isFullWorldOnly) ||
+                        (p.Kind == PropKind.FloatMist && p.IsCrane)))
                     {
-                        effectiveUv = p.KindIndex switch
+                        if (p.Node.Visible)
+                            p.Node.Visible = false;
+                        continue;
+                    }
+
+                    Vector2 effectiveUv = p.BaseUv;
+                    if (isFullWorld)
+                    {
+                        if (p.Kind == PropKind.FullWorldCrane)
                         {
-                            3 => new Vector2(0.490f, 0.155f), // relocated off Boss silhouette zone
-                            5 => new Vector2(0.865f, 0.140f), // relocated off Boss silhouette zone
-                            _ => p.BaseUv,
-                        };
-                    }
-                }
-
-                float presence;
-                if (waveActive)
-                {
-                    Vector2 rel = new((effectiveUv.X - waveOriginUv.X) * 2.133333f, effectiveUv.Y - waveOriginUv.Y);
-                    float dist = rel.Length();
-                    float ang = MathF.Atan2(rel.Y, rel.X);
-                    float bloom = MathF.Sin(ang * 5.0f + waveProgress * 3.6f) * 0.056f
-                                + MathF.Cos(ang * 3.0f - waveProgress * 2.4f + 1.15f) * 0.036f;
-                    float front = waveProgress * maxFront + bloom;
-                    float crossed = Mathf.Clamp((front - dist + 0.06f) / 0.14f, 0f, 1f);
-                    presence = Mathf.Lerp(prevW, targetW, crossed);
-                }
-                else
-                {
-                    presence = targetW * (isFullWorld
-                        ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
-                        : Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f));
-                }
-
-                if (presence <= 0.01f)
-                {
-                    p.Node.Visible = false;
-                    continue;
-                }
-
-                p.Node.Visible = true;
-                float easeScale = Mathf.Lerp(0.76f, 1.0f, Mathf.SmoothStep(0f, 1f, presence));
-
-                Vector2 pivot = p.Node.PivotOffset;
-                Vector2 basePos = new(effectiveUv.X * hostSize.X - pivot.X, effectiveUv.Y * hostSize.Y - pivot.Y);
-
-                switch (p.Kind)
-                {
-                    case PropKind.SkyEnso:
-                    {
-                        float breathe = 1.0f + 0.035f * MathF.Sin(t * 1.15f);
-                        p.Node.Position = basePos;
-                        p.Node.Rotation = t * p.Speed + p.Phase;
-                        p.Node.Scale = new Vector2(easeScale * breathe, easeScale * breathe);
-                        p.Node.Modulate = new Color(0.98f, 0.96f, 0.90f, p.BaseAlpha * (0.85f + 0.15f * MathF.Sin(t * 1.4f)) * presence);
-                        break;
+                            const float craneMinX = 0.24f;
+                            const float craneSpan = 0.72f; // wraps across open Xuan paper sky [0.24..0.96]
+                            float relU = (p.BaseUv.X - craneMinX + t * p.Speed) % craneSpan;
+                            if (relU < 0f)
+                                relU += craneSpan;
+                            effectiveUv = new Vector2(craneMinX + relU, p.BaseUv.Y);
+                        }
+                        else if (p.Kind == PropKind.FloatMist)
+                        {
+                            effectiveUv = p.KindIndex switch
+                            {
+                                3 => new Vector2(0.490f, 0.155f), // relocated off Boss silhouette zone
+                                5 => new Vector2(0.865f, 0.140f), // relocated off Boss silhouette zone
+                                _ => p.BaseUv,
+                            };
+                        }
                     }
 
-                    case PropKind.SkyCrane:
+                    float presence;
+                    if (waveActive)
                     {
-                        float ux = (p.BaseUv.X + t * p.Speed) % 1.24f;
-                        if (ux < 0f) ux += 1.24f;
-                        float worldX = (ux - 0.12f) * hostSize.X - pivot.X;
-                        float altWave = MathF.Sin(t * 1.35f + p.Phase) * p.Amplitude
-                                      + MathF.Cos(t * 0.72f + p.Phase * 1.7f) * (p.Amplitude * 0.35f);
-                        // Gentle rhythmic crane wing-glide modulation (serene slow flap!)
-                        float wingGlide = 0.88f + 0.12f * MathF.Sin(t * 3.1f + p.Phase * 2.2f);
-                        float pitchDir = p.FlipH ? -1f : 1f;
-                        float pitch = MathF.Cos(t * 1.35f + p.Phase) * 0.065f * pitchDir;
-                        p.Node.Position = new Vector2(worldX, basePos.Y + altWave);
-                        p.Node.Rotation = pitch;
-                        p.Node.Scale = new Vector2(easeScale, easeScale * wingGlide);
-                        p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * presence);
-                        break;
+                        Vector2 rel = new((effectiveUv.X - waveOriginUv.X) * 2.133333f, effectiveUv.Y - waveOriginUv.Y);
+                        float dist = rel.Length();
+                        float ang = MathF.Atan2(rel.Y, rel.X);
+                        float bloom = MathF.Sin(ang * 5.0f + waveProgress * 3.6f) * 0.056f
+                                    + MathF.Cos(ang * 3.0f - waveProgress * 2.4f + 1.15f) * 0.036f;
+                        float front = waveProgress * maxFront + bloom;
+                        float crossed = Mathf.Clamp((front - dist + 0.06f) / 0.14f, 0f, 1f);
+                        presence = Mathf.Lerp(prevW, targetW, crossed);
+                    }
+                    else
+                    {
+                        presence = targetW * (isFullWorld
+                            ? Mathf.SmoothStep(0.25f, 0.90f, paintProgress)
+                            : Mathf.Clamp((paintProgress - 0.10f) / 0.30f, 0f, 1f));
                     }
 
-                    case PropKind.FullWorldEnso:
+                    if (presence <= 0.01f)
                     {
-                        float breathe = 1.0f + 0.030f * MathF.Sin(t * 0.90f);
-                        float alphaPulse = 0.82f + 0.18f * MathF.Sin(t * 1.05f);
-                        p.Node.Position = basePos;
-                        p.Node.Rotation = t * p.Speed + p.Phase;
-                        p.Node.Scale = new Vector2(easeScale * breathe, easeScale * breathe);
-                        // Warm cinnabar-sumi glaze seating delicately around the painted red setting sun (alpha ~ 0.16..0.24)
-                        p.Node.Modulate = new Color(0.88f, 0.44f, 0.34f, p.BaseAlpha * alphaPulse * presence);
-                        break;
+                        if (p.Node.Visible)
+                            p.Node.Visible = false;
+                        continue;
                     }
 
-                    case PropKind.FullWorldCrane:
-                    {
-                        float edgeFade = Mathf.SmoothStep(0.24f, 0.36f, effectiveUv.X)
-                                       * (1.0f - Mathf.SmoothStep(0.88f, 0.96f, effectiveUv.X));
-                        float altWave = MathF.Sin(t * 1.25f + p.Phase) * p.Amplitude
-                                      + MathF.Cos(t * 0.65f + p.Phase * 1.6f) * (p.Amplitude * 0.30f);
-                        float clampedY = Mathf.Clamp(basePos.Y + altWave, 0.085f * hostSize.Y - pivot.Y, 0.195f * hostSize.Y - pivot.Y);
-                        float wingGlide = 0.86f + 0.14f * MathF.Sin(t * 3.0f + p.Phase * 2.1f);
-                        float pitch = MathF.Cos(t * 1.25f + p.Phase) * 0.055f;
-                        p.Node.Position = new Vector2(basePos.X, clampedY);
-                        p.Node.Rotation = pitch;
-                        p.Node.Scale = new Vector2(easeScale, easeScale * wingGlide);
-                        p.Node.Modulate = new Color(0.99f, 0.98f, 0.95f, p.BaseAlpha * edgeFade * presence);
-                        break;
-                    }
+                    if (!p.Node.Visible)
+                        p.Node.Visible = true;
+                    float easeScale = Mathf.Lerp(0.76f, 1.0f, Mathf.SmoothStep(0f, 1f, presence));
 
-                    case PropKind.PineBranch:
-                    {
-                        float windSway = MathF.Sin(t * p.Speed + p.Phase) * p.Amplitude
-                                       + MathF.Sin(t * p.Speed * 1.85f + p.Phase * 0.6f) * (p.Amplitude * 0.32f);
-                        p.Node.Position = basePos;
-                        p.Node.Rotation = p.FlipH ? -windSway : windSway;
-                        p.Node.Scale = new Vector2(easeScale, easeScale);
-                        p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * presence);
-                        break;
-                    }
+                    Vector2 pivot = p.Node.PivotOffset;
+                    Vector2 basePos = new(effectiveUv.X * hostSize.X - pivot.X, effectiveUv.Y * hostSize.Y - pivot.Y);
 
-                    case PropKind.PillarSeal:
+                    switch (p.Kind)
                     {
-                        float hoverY = MathF.Sin(t * p.Speed + p.Phase) * p.Amplitude;
-                        float breathe = 0.97f + 0.03f * MathF.Sin(t * 1.65f + p.Phase);
-                        p.Node.Position = basePos + new Vector2(0f, hoverY);
-                        p.Node.Rotation = MathF.Sin(t * 0.55f + p.Phase) * 0.045f;
-                        p.Node.Scale = new Vector2(easeScale * breathe, easeScale * breathe);
-                        p.Node.Modulate = new Color(1f, 0.98f, 0.95f, p.BaseAlpha * presence);
-                        break;
-                    }
+                        case PropKind.SkyEnso:
+                        {
+                            float breathe = 1.0f + 0.035f * MathF.Sin(t * 1.15f);
+                            p.Node.Position = basePos;
+                            p.Node.Rotation = t * p.Speed + p.Phase;
+                            p.Node.Scale = new Vector2(easeScale * breathe, easeScale * breathe);
+                            p.Node.Modulate = new Color(0.98f, 0.96f, 0.90f, p.BaseAlpha * (0.85f + 0.15f * MathF.Sin(t * 1.4f)) * presence);
+                            break;
+                        }
 
-                    case PropKind.FloatMist:
-                    {
-                        float ang = t * p.Speed + p.Phase * 1.9f;
-                        float dx = MathF.Sin(ang * 0.85f) * p.Amplitude * 1.35f;
-                        float dy = MathF.Cos(ang * 0.68f) * p.Amplitude * 0.55f;
-                        float scaleY = p.IsCrane
-                            ? (0.88f + 0.12f * MathF.Sin(t * 3.4f + p.Phase * 2.0f))
-                            : (0.94f + 0.06f * MathF.Sin(ang * 1.2f));
-                        float baseSc = isFullWorld ? easeScale * 0.80f : easeScale;
-                        float alphaMul = isFullWorld ? 0.54f : 1.0f;
-                        p.Node.Position = basePos + new Vector2(dx, dy);
-                        p.Node.Rotation = p.IsCrane
-                            ? MathF.Sin(ang * 0.95f) * 0.09f
-                            : MathF.Sin(ang * 0.72f) * 0.06f;
-                        p.Node.Scale = new Vector2(baseSc, baseSc * scaleY);
-                        p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * alphaMul * (0.86f + 0.14f * MathF.Sin(ang)) * presence);
-                        break;
+                        case PropKind.SkyCrane:
+                        {
+                            float ux = (p.BaseUv.X + t * p.Speed) % 1.24f;
+                            if (ux < 0f) ux += 1.24f;
+                            float worldX = (ux - 0.12f) * hostSize.X - pivot.X;
+                            float altWave = MathF.Sin(t * 1.35f + p.Phase) * p.Amplitude
+                                          + MathF.Cos(t * 0.72f + p.Phase * 1.7f) * (p.Amplitude * 0.35f);
+                            // Gentle rhythmic crane wing-glide modulation (serene slow flap!)
+                            float wingGlide = 0.88f + 0.12f * MathF.Sin(t * 3.1f + p.Phase * 2.2f);
+                            float pitchDir = p.FlipH ? -1f : 1f;
+                            float pitch = MathF.Cos(t * 1.35f + p.Phase) * 0.065f * pitchDir;
+                            p.Node.Position = new Vector2(worldX, basePos.Y + altWave);
+                            p.Node.Rotation = pitch;
+                            p.Node.Scale = new Vector2(easeScale, easeScale * wingGlide);
+                            p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * presence);
+                            break;
+                        }
+
+                        case PropKind.FullWorldEnso:
+                        {
+                            float breathe = 1.0f + 0.030f * MathF.Sin(t * 0.90f);
+                            float alphaPulse = 0.82f + 0.18f * MathF.Sin(t * 1.05f);
+                            p.Node.Position = basePos;
+                            p.Node.Rotation = t * p.Speed + p.Phase;
+                            p.Node.Scale = new Vector2(easeScale * breathe, easeScale * breathe);
+                            // Warm cinnabar-sumi glaze seating delicately around the painted red setting sun (alpha ~ 0.16..0.24)
+                            p.Node.Modulate = new Color(0.88f, 0.44f, 0.34f, p.BaseAlpha * alphaPulse * presence);
+                            break;
+                        }
+
+                        case PropKind.FullWorldCrane:
+                        {
+                            float edgeFade = Mathf.SmoothStep(0.24f, 0.36f, effectiveUv.X)
+                                           * (1.0f - Mathf.SmoothStep(0.88f, 0.96f, effectiveUv.X));
+                            float altWave = MathF.Sin(t * 1.25f + p.Phase) * p.Amplitude
+                                          + MathF.Cos(t * 0.65f + p.Phase * 1.6f) * (p.Amplitude * 0.30f);
+                            float clampedY = Mathf.Clamp(basePos.Y + altWave, 0.085f * hostSize.Y - pivot.Y, 0.195f * hostSize.Y - pivot.Y);
+                            float wingGlide = 0.86f + 0.14f * MathF.Sin(t * 3.0f + p.Phase * 2.1f);
+                            float pitch = MathF.Cos(t * 1.25f + p.Phase) * 0.055f;
+                            p.Node.Position = new Vector2(basePos.X, clampedY);
+                            p.Node.Rotation = pitch;
+                            p.Node.Scale = new Vector2(easeScale, easeScale * wingGlide);
+                            p.Node.Modulate = new Color(0.99f, 0.98f, 0.95f, p.BaseAlpha * edgeFade * presence);
+                            break;
+                        }
+
+                        case PropKind.PineBranch:
+                        {
+                            float windSway = MathF.Sin(t * p.Speed + p.Phase) * p.Amplitude
+                                           + MathF.Sin(t * p.Speed * 1.85f + p.Phase * 0.6f) * (p.Amplitude * 0.32f);
+                            p.Node.Position = basePos;
+                            p.Node.Rotation = p.FlipH ? -windSway : windSway;
+                            p.Node.Scale = new Vector2(easeScale, easeScale);
+                            p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * presence);
+                            break;
+                        }
+
+                        case PropKind.PillarSeal:
+                        {
+                            float hoverY = MathF.Sin(t * p.Speed + p.Phase) * p.Amplitude;
+                            float breathe = 0.97f + 0.03f * MathF.Sin(t * 1.65f + p.Phase);
+                            p.Node.Position = basePos + new Vector2(0f, hoverY);
+                            p.Node.Rotation = MathF.Sin(t * 0.55f + p.Phase) * 0.045f;
+                            p.Node.Scale = new Vector2(easeScale * breathe, easeScale * breathe);
+                            p.Node.Modulate = new Color(1f, 0.98f, 0.95f, p.BaseAlpha * presence);
+                            break;
+                        }
+
+                        case PropKind.FloatMist:
+                        {
+                            float ang = t * p.Speed + p.Phase * 1.9f;
+                            float dx = MathF.Sin(ang * 0.85f) * p.Amplitude * 1.35f;
+                            float dy = MathF.Cos(ang * 0.68f) * p.Amplitude * 0.55f;
+                            float scaleY = p.IsCrane
+                                ? (0.88f + 0.12f * MathF.Sin(t * 3.4f + p.Phase * 2.0f))
+                                : (0.94f + 0.06f * MathF.Sin(ang * 1.2f));
+                            float baseSc = isFullWorld ? easeScale * 0.80f : easeScale;
+                            float alphaMul = isFullWorld ? 0.54f : 1.0f;
+                            p.Node.Position = basePos + new Vector2(dx, dy);
+                            p.Node.Rotation = p.IsCrane
+                                ? MathF.Sin(ang * 0.95f) * 0.09f
+                                : MathF.Sin(ang * 0.72f) * 0.06f;
+                            p.Node.Scale = new Vector2(baseSc, baseSc * scaleY);
+                            p.Node.Modulate = new Color(1f, 0.99f, 0.96f, p.BaseAlpha * alphaMul * (0.86f + 0.14f * MathF.Sin(ang)) * presence);
+                            break;
+                        }
                     }
                 }
             }
@@ -775,84 +834,107 @@ public sealed class NInkWashTheatreStage
         if (inkWashWaveRunning)
         {
             float wp = Mathf.Clamp(waveProgress, 0f, 1f);
-            float env = Mathf.SmoothStep(0.0f, 0.08f, wp) * (1.0f - Mathf.SmoothStep(0.84f, 1.0f, wp));
+            bool waveDirty = !_hasWaveSyncCache ||
+                t != _lastWaveT ||
+                (!lowPerf && MathF.Abs(wp - _lastWaveProgress) > 0.0001f) ||
+                (lowPerf && MathF.Abs(wp - _lastWaveProgress) > 0.01f) ||
+                waveOriginUv != _lastWaveOriginUv ||
+                hostSize != _lastWaveHostSize ||
+                targetIsInkWash != _lastWaveTargetIsInkWash;
 
-            for (int i = 0; i < _waveRiders.Count; i++)
+            if (waveDirty)
             {
-                WaveRiderProp r = _waveRiders[i];
-                if (!GodotObject.IsInstanceValid(r.Node))
-                    continue;
+                _hasWaveSyncCache = true;
+                _lastWaveT = t;
+                _lastWaveProgress = wp;
+                _lastWaveOriginUv = waveOriginUv;
+                _lastWaveHostSize = hostSize;
+                _lastWaveTargetIsInkWash = targetIsInkWash;
 
-                if (env <= 0.01f)
+                float env = Mathf.SmoothStep(0.0f, 0.08f, wp) * (1.0f - Mathf.SmoothStep(0.84f, 1.0f, wp));
+
+                for (int i = 0; i < _waveRiders.Count; i++)
                 {
-                    r.Node.Visible = false;
-                    continue;
-                }
+                    WaveRiderProp r = _waveRiders[i];
+                    if (!GodotObject.IsInstanceValid(r.Node))
+                        continue;
 
-                // Track the exact 5-lobe capillary cloud bloom radius of eval_inkwash_bleed_sd() in GLSL!
-                float bloom = MathF.Sin(r.AngleRad * 5.0f + wp * 3.6f) * 0.056f
-                            + MathF.Cos(r.AngleRad * 3.0f - wp * 2.4f + 1.15f) * 0.036f;
-                float radius = wp * maxFront + bloom + r.RadialBias + (targetIsInkWash ? -0.016f : 0.020f);
-                if (radius < 0.03f)
-                {
-                    r.Node.Visible = false;
-                    continue;
-                }
-
-                float uvX = waveOriginUv.X + (MathF.Cos(r.AngleRad) * radius) / 2.133333f;
-                float uvY = waveOriginUv.Y + MathF.Sin(r.AngleRad) * radius;
-                if (uvX < -0.08f || uvX > 1.08f || uvY < -0.08f || uvY > 1.08f)
-                {
-                    r.Node.Visible = false;
-                    continue;
-                }
-
-                r.Node.Visible = true;
-                Vector2 piv = r.Node.PivotOffset;
-                float driftX = MathF.Sin(t * 2.4f + r.Phase) * 9f;
-                float driftY = MathF.Cos(t * 2.1f + r.Phase) * 6f;
-                r.Node.Position = new Vector2(uvX * hostSize.X - piv.X + driftX, uvY * hostSize.Y - piv.Y + driftY);
-
-                switch (r.Kind)
-                {
-                    case RiderKind.BrushSlash:
+                    if (env <= 0.01f)
                     {
-                        r.Node.Rotation = r.AngleRad + MathF.PI * 0.5f + MathF.Sin(t * 2.2f + r.Phase) * 0.14f;
-                        float sc = r.ScaleMul * (0.88f + 0.22f * MathF.Sin(wp * MathF.PI));
-                        r.Node.Scale = new Vector2(sc, sc);
-                        r.Node.Modulate = new Color(1f, 0.99f, 0.95f, 0.88f * env);
-                        break;
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
                     }
 
-                    case RiderKind.Crane:
+                    // Track the exact 5-lobe capillary cloud bloom radius of eval_inkwash_bleed_sd() in GLSL!
+                    float bloom = MathF.Sin(r.AngleRad * 5.0f + wp * 3.6f) * 0.056f
+                                + MathF.Cos(r.AngleRad * 3.0f - wp * 2.4f + 1.15f) * 0.036f;
+                    float radius = wp * maxFront + bloom + r.RadialBias + (targetIsInkWash ? -0.016f : 0.020f);
+                    if (radius < 0.03f)
                     {
-                        bool facingLeft = MathF.Cos(r.AngleRad) < 0f;
-                        r.Node.FlipH = facingLeft;
-                        r.Node.Rotation = MathF.Sin(t * 2.6f + r.Phase) * 0.12f;
-                        float flap = 0.84f + 0.16f * MathF.Sin(t * 5.2f + r.Phase);
-                        float sc = r.ScaleMul * (0.90f + 0.14f * MathF.Sin(wp * MathF.PI));
-                        r.Node.Scale = new Vector2(sc, sc * flap);
-                        r.Node.Modulate = new Color(1f, 0.99f, 0.96f, 0.92f * env);
-                        break;
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
                     }
 
-                    case RiderKind.VermilionSeal:
+                    float uvX = waveOriginUv.X + (MathF.Cos(r.AngleRad) * radius) / 2.133333f;
+                    float uvY = waveOriginUv.Y + MathF.Sin(r.AngleRad) * radius;
+                    if (uvX < -0.08f || uvX > 1.08f || uvY < -0.08f || uvY > 1.08f)
                     {
-                        r.Node.Rotation = MathF.Sin(t * 1.4f + r.Phase) * 0.12f;
-                        float sc = r.ScaleMul * (0.86f + 0.16f * MathF.Sin(wp * MathF.PI));
-                        r.Node.Scale = new Vector2(sc, sc);
-                        r.Node.Modulate = new Color(1f, 0.97f, 0.94f, 0.90f * env);
-                        break;
+                        if (r.Node.Visible)
+                            r.Node.Visible = false;
+                        continue;
                     }
 
-                    default: // CloudSwirl
+                    if (!r.Node.Visible)
+                        r.Node.Visible = true;
+                    Vector2 piv = r.Node.PivotOffset;
+                    float driftX = MathF.Sin(t * 2.4f + r.Phase) * 9f;
+                    float driftY = MathF.Cos(t * 2.1f + r.Phase) * 6f;
+                    r.Node.Position = new Vector2(uvX * hostSize.X - piv.X + driftX, uvY * hostSize.Y - piv.Y + driftY);
+
+                    switch (r.Kind)
                     {
-                        r.Node.Rotation = r.AngleRad * 0.18f + MathF.Sin(t * 1.6f + r.Phase) * 0.22f;
-                        float breathe = 0.92f + 0.08f * MathF.Sin(t * 2.8f + r.Phase);
-                        float sc = r.ScaleMul * (targetIsInkWash ? (1.12f - 0.16f * wp) : (0.94f + 0.16f * wp));
-                        r.Node.Scale = new Vector2(sc * breathe, sc * (0.90f + 0.10f * breathe));
-                        r.Node.Modulate = new Color(1f, 0.99f, 0.96f, 0.84f * env);
-                        break;
+                        case RiderKind.BrushSlash:
+                        {
+                            r.Node.Rotation = r.AngleRad + MathF.PI * 0.5f + MathF.Sin(t * 2.2f + r.Phase) * 0.14f;
+                            float sc = r.ScaleMul * (0.88f + 0.22f * MathF.Sin(wp * MathF.PI));
+                            r.Node.Scale = new Vector2(sc, sc);
+                            r.Node.Modulate = new Color(1f, 0.99f, 0.95f, 0.88f * env);
+                            break;
+                        }
+
+                        case RiderKind.Crane:
+                        {
+                            bool facingLeft = MathF.Cos(r.AngleRad) < 0f;
+                            if (r.Node.FlipH != facingLeft)
+                                r.Node.FlipH = facingLeft;
+                            r.Node.Rotation = MathF.Sin(t * 2.6f + r.Phase) * 0.12f;
+                            float flap = 0.84f + 0.16f * MathF.Sin(t * 5.2f + r.Phase);
+                            float sc = r.ScaleMul * (0.90f + 0.14f * MathF.Sin(wp * MathF.PI));
+                            r.Node.Scale = new Vector2(sc, sc * flap);
+                            r.Node.Modulate = new Color(1f, 0.99f, 0.96f, 0.92f * env);
+                            break;
+                        }
+
+                        case RiderKind.VermilionSeal:
+                        {
+                            r.Node.Rotation = MathF.Sin(t * 1.4f + r.Phase) * 0.12f;
+                            float sc = r.ScaleMul * (0.86f + 0.16f * MathF.Sin(wp * MathF.PI));
+                            r.Node.Scale = new Vector2(sc, sc);
+                            r.Node.Modulate = new Color(1f, 0.97f, 0.94f, 0.90f * env);
+                            break;
+                        }
+
+                        default: // CloudSwirl
+                        {
+                            r.Node.Rotation = r.AngleRad * 0.18f + MathF.Sin(t * 1.6f + r.Phase) * 0.22f;
+                            float breathe = 0.92f + 0.08f * MathF.Sin(t * 2.8f + r.Phase);
+                            float sc = r.ScaleMul * (targetIsInkWash ? (1.12f - 0.16f * wp) : (0.94f + 0.16f * wp));
+                            r.Node.Scale = new Vector2(sc * breathe, sc * (0.90f + 0.10f * breathe));
+                            r.Node.Modulate = new Color(1f, 0.99f, 0.96f, 0.84f * env);
+                            break;
+                        }
                     }
                 }
             }
@@ -903,8 +985,10 @@ public partial class NInkWashScrollLightLayer : Control
         _isFullWorld = isFullWorld;
         if (Size != size)
             Size = size;
-        Visible = _presence > 0.01f;
-        if (Visible)
+        bool wantVisible = _presence > 0.01f;
+        if (Visible != wantVisible)
+            Visible = wantVisible;
+        if (wantVisible)
             QueueRedraw();
     }
 
@@ -961,7 +1045,7 @@ public partial class NInkWashScrollLightLayer : Control
 
         // 2. Translucent drifting horizontal Song-Yuan mountain-mist bands along the corridor horizon
         //    Built exclusively from overlapping soft convex tapered quads/triangles using reusable scratch buffers.
-        const int mistBandCount = 7;
+        int mistBandCount = ThingsPerfProfile.IsLowPerfEnabled ? 4 : 7;
         for (int i = 0; i < mistBandCount; i++)
         {
             float fi = i;
@@ -1036,7 +1120,7 @@ public partial class NInkWashScrollLightLayer : Control
     {
         // Contrasting tonal Song-Yuan valley cloud-sea washes spanning y = 0.468..0.552 (aligned to eff_hor = 0.530, mist_center = 0.515).
         // Zero allocations: reuses _quadBuf & _triBuf strictly as convex quads & tapered tip triangles.
-        const int mistBandCount = 8;
+        int mistBandCount = ThingsPerfProfile.IsLowPerfEnabled ? 5 : 8;
         const float wrapSpan = 1.36f;
         for (int i = 0; i < mistBandCount; i++)
         {
@@ -1128,7 +1212,7 @@ public partial class NInkWashScrollLightLayer : Control
                 r,
                 0f,
                 MathF.Tau,
-                32,
+                ThingsPerfProfile.IsLowPerfEnabled ? 20 : 32,
                 new Color(WaterRippleJade.R, WaterRippleJade.G, WaterRippleJade.B, rippleAlpha),
                 strokeW,
                 true);
@@ -1140,7 +1224,7 @@ public partial class NInkWashScrollLightLayer : Control
     {
         // 24 crisp Song-Yuan dark sumi pine-needle slivers, pale jade-slate ink droplets & vermilion seal-petal flecks
         // drifting gently downward-right from the painted cliff pine (x ~ 0.10..0.26, y <= 0.48; zero allocations!).
-        const int fleckCount = 24;
+        int fleckCount = ThingsPerfProfile.IsLowPerfEnabled ? 14 : 24;
         for (int i = 0; i < fleckCount; i++)
         {
             float seed = i * 1.6180339f;

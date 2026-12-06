@@ -100,6 +100,21 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [];
 
+    protected override string SmartDescriptionLocKey
+    {
+        get
+        {
+            if (IsMutable)
+            {
+                UpdateDynamicVars();
+                if (_isInMonsterPhase)
+                    return $"{Id.Entry}.monsterPhaseDescription";
+            }
+
+            return base.SmartDescriptionLocKey;
+        }
+    }
+
     protected override void DeepCloneFields()
     {
         base.DeepCloneFields();

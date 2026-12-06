@@ -146,6 +146,38 @@ public partial class CaveGodProbeNode
             "English Blood Moon title must match polished localization and avoid Eclipse collision");
         Assert(ModelDb.Power<ThingsSyzygyCoronaPower>().Title.GetFormattedText() == "Syzygy Corona", "Unexpected eng Syzygy Corona title");
         Assert(ModelDb.Affliction<ThingsMelting>().Title.GetFormattedText() == "Smoldering", "Unexpected eng Melting affliction title");
+        foreach (string lang in new[] { "zhs", "eng" })
+        {
+            LocManager.Instance.SetLanguage(lang);
+            foreach (string key in new[]
+            {
+                "THINGS_CELESTIAL_CYCLE_POWER.description",
+                "THINGS_CELESTIAL_CYCLE_POWER.smartDescription",
+                "THINGS_CELESTIAL_CYCLE_POWER.moonTransitionDescription",
+                "THINGS_CELESTIAL_CYCLE_POWER.sunSmartDescription",
+                "THINGS_CELESTIAL_CYCLE_POWER.sunTransitionDescription",
+                "THINGS_LUNAR_FROST_POWER.smartDescription",
+                "THINGS_LUNAR_FROST_POWER.activeDescription",
+                "THINGS_LUNAR_FROST_POWER.activePendingDescription",
+                "THINGS_SOLAR_SCORCH_POWER.smartDescription",
+                "THINGS_SOLAR_SCORCH_POWER.activeDescription",
+                "THINGS_SOLAR_SCORCH_POWER.activePendingDescription",
+                "THINGS_SYZYGY_CORONA_POWER.smartDescription",
+            })
+            {
+                var loc = new LocString("powers", key);
+                loc.Add("Amount", 2);
+                loc.Add("ThawPlays", 2);
+                loc.Add("FrozenCount", 2);
+                loc.Add("Ticks", 3);
+                loc.Add("BonusDamage", 4);
+                loc.Add("MeltCount", 1);
+                loc.Add("MeltBlock", 4);
+                string rendered = loc.GetFormattedText();
+                Assert(!string.IsNullOrWhiteSpace(rendered) && !rendered.Contains('{') && !rendered.Contains('}'),
+                    $"[{lang}] Bad {key}: {rendered}");
+            }
+        }
         LocManager.Instance.SetLanguage("zhs");
 
         static CardPlay MakePlay(CardModel card, Player player, Creature? target) => new()
@@ -986,6 +1018,42 @@ public partial class CaveGodProbeNode
             Assert(nCard.Body.GetParent() == nCard,
                 "EnsureUnwrapped must restore NCard.Body synchronously for NodePool reuse");
             AssertAllUniqueNamesResolvable("after-ensure-unwrapped-pool-reuse");
+
+            // Regression for F2 #64302603 / #82928353:
+            // 1. EnsureUnwrappedOnAfflictionCleared synchronously restores NCard.Body when ClearAffliction fires.
+            // 2. RestoreCardBodyStatic must NOT call RemoveChild(body) while a live NCardExhaustQuickVfx child
+            //    sits inside CardVfxContainer (prevents NCardExhaustQuickVfx._ExitTree from prematurely calling
+            //    NCard.QueueFreeSafely and double-freeing NCard back into NodePool<NCard>).
+            await CardCmd.Afflict<ThingsMelting>(meltCard, 1m);
+            reloadOverlay.Invoke(nCard, null);
+            for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(nCard.Body.GetParent() != nCard,
+                "Expected NCard.Body wrapped inside SubViewport before ExhaustQuickVfx guard check");
+            if (nCard.CardVfxContainer is { } cardVfxContainer && nCard.Body.IsAncestorOf(cardVfxContainer))
+            {
+                var dummyExhaustVfx = new MegaCrit.Sts2.Core.Nodes.Vfx.Cards.NCardExhaustQuickVfx();
+                FieldInfo cardField = typeof(MegaCrit.Sts2.Core.Nodes.Vfx.Cards.NCardExhaustQuickVfx)
+                    .GetField("_cardNode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                cardField.SetValue(dummyExhaustVfx, nCard);
+                cardVfxContainer.AddChild(dummyExhaustVfx);
+                ensureUnwrapped.Invoke(null, [nCard, null]);
+                Assert(!nCard.IsQueuedForDeletion() && GodotObject.IsInstanceValid(nCard),
+                    "EnsureUnwrapped must NOT prematurely free NCard while NCardExhaustQuickVfx is active");
+                Assert(nCard.Body.GetParent() != nCard,
+                    "NCard.Body must stay in place until NCardExhaustQuickVfx detaches");
+                FieldInfo finishField = typeof(MegaCrit.Sts2.Core.Nodes.Vfx.Cards.NCardExhaustQuickVfx)
+                    .GetField("_isFinishing", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                finishField.SetValue(dummyExhaustVfx, true);
+                cardVfxContainer.RemoveChild(dummyExhaustVfx);
+                dummyExhaustVfx.QueueFree();
+            }
+            ensureUnwrapped.Invoke(null, [nCard, null]);
+            Assert(nCard.Body.GetParent() == nCard && !nCard.IsQueuedForDeletion(),
+                "EnsureUnwrapped must restore NCard.Body once NCardExhaustQuickVfx finishes");
+            CardCmd.ClearAffliction(meltCard);
+            reloadOverlay.Invoke(nCard, null);
+            for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            AssertAllUniqueNamesResolvable("after-exhaust-quick-vfx-guard");
 
             // Large-coordinate FrostWind glint sweep (formerly triggered float32 shoelace triangulation errors)
             var vfxHost = new Control { Size = new Vector2(1600, 1080) };

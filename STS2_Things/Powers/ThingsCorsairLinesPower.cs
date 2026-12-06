@@ -59,12 +59,33 @@ public sealed class ThingsCorsairLinesPower : ThingsPowerModel
         new IntVar("Vulnerable", ThingsCorsairGalleon.AllLinesSeveredVulnerable),
     ];
 
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        HoverTipFactory.Static(StaticHoverTip.Block),
-        HoverTipFactory.FromPower<VulnerablePower>(),
-        HoverTipFactory.Static(StaticHoverTip.Stun),
-    ];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips
+    {
+        get
+        {
+            if (IsMutable)
+            {
+                if (Owner?.Monster is ThingsCorsairGalleon { IsReelingStunned: true })
+                {
+                    return
+                    [
+                        HoverTipFactory.FromPower<VulnerablePower>(),
+                        HoverTipFactory.Static(StaticHoverTip.Stun),
+                    ];
+                }
+
+                if (CurrentLines <= 0)
+                    return [];
+            }
+
+            return
+            [
+                HoverTipFactory.Static(StaticHoverTip.Block),
+                HoverTipFactory.FromPower<VulnerablePower>(),
+                HoverTipFactory.Static(StaticHoverTip.Stun),
+            ];
+        }
+    }
 
     protected override string SmartDescriptionLocKey
     {
