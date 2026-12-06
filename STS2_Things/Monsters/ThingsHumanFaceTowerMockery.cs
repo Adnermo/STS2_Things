@@ -27,13 +27,13 @@ public sealed class ThingsHumanFaceTowerMockery : ThingsHumanFaceTowerFace
     public override string IdleAnimationName => "mockery_idle";
     public override string StarterAttackAnimName => "mockery_attack_twin";
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 101, 94) + (Sts2VersionSeam.IsDread() ? 11 : 0);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 95, 88) + (Sts2VersionSeam.IsDread() ? 5 : 0);
     public override int MaxInitialHp => MinInitialHp;
 
     public int TauntBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 5, 4) + (Sts2VersionSeam.IsDread() ? 2 : 0);
     public int SneerStabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
-    public int WhirlingFangDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 15) + (Sts2VersionSeam.IsDread() ? 2 : 0);
-    public override int ComboStarterDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 9) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public int WhirlingFangDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 13) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    public override int ComboStarterDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 2 : 0);
     public override int ComboFollowUpDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5) + (Sts2VersionSeam.IsDread() ? 1 : 0);
     public override int ComboFollowUpHits => 2;
 

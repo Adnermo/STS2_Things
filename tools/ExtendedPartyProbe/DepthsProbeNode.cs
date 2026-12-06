@@ -433,14 +433,20 @@ public partial class DepthsProbeNode : Node
         for (int i = 4; i < 16; i++)
         {
             object entry = Activator.CreateInstance(countsType)!;
-            countsType.GetField("Attacks")!.SetValue(entry, 3);
+            countsType.GetField("Attacks")!.SetValue(entry, 2);
             records[state16.Players[i].NetId] = entry;
         }
         for (int i = 0; i < 4; i++)
+            countsType.GetField("Attacks")!.SetValue(records[state16.Players[i].NetId]!, 2);
+        RadioTurnCounts prog32 = power.GetTurnCounts();
+        Assert(prog32.Attacks == 32 && prog32.Total == 32 && prog32.ComputeAttackBonus(4) == 8,
+            $"16p opening cap 32 Attacks (2/player) must match 1p 2 Attacks (+8), got bonus={prog32.ComputeAttackBonus(4)}");
+
+        for (int i = 0; i < 16; i++)
             countsType.GetField("Attacks")!.SetValue(records[state16.Players[i].NetId]!, 3);
         RadioTurnCounts prog48 = power.GetTurnCounts();
-        Assert(prog48.Attacks == 48 && prog48.ComputeAttackBonus(4) == 12,
-            $"16p 48 Attacks (3/player) must match 1p 3 Attacks (+12), got bonus={prog48.ComputeAttackBonus(4)}");
+        Assert(prog48.Attacks == 48 && prog48.Total == 48 && prog48.ComputeAttackBonus(4) == 12,
+            $"16p post-Tune cap 48 Attacks (3/player) must match 1p 3 Attacks (+12), got bonus={prog48.ComputeAttackBonus(4)}");
     }
 
     private static void VerifyAbyssalInkmawAndScalePeelerScaling()

@@ -161,7 +161,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
     public override bool ShouldDisappearFromDoom => false;
     public override float DeathAnimLengthOverride => 7.20f;
     public override float HpBarSizeReduction => 120f;
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 332, 310) + (Sts2VersionSeam.IsDread() ? 24 : 0);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 310, 288) + (Sts2VersionSeam.IsDread() ? 12 : 0);
     public override int MaxInitialHp => MinInitialHp;
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
@@ -174,11 +174,11 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
     public override bool ShouldAllowHitting(Creature creature) => creature != Creature || (!IsDefeated && Creature.IsAlive);
     public override bool ShouldAllowTargeting(Creature target) => target != Creature || (!IsDefeated && Creature.IsAlive);
 
-    private int JabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 8, 7);
-    private int GuardDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 19, 16);
+    private int JabDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 6);
+    private int GuardDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 14);
     private int GuardBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 18, 15);
-    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 11) + (Sts2VersionSeam.IsDread() ? 2 : 0);
-    private int AngrySlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 26, 22) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 11, 10) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    private int AngrySlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 23, 19) + (Sts2VersionSeam.IsDread() ? 2 : 0);
     private int StrengthGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, 2) + (Sts2VersionSeam.IsDread() ? 1 : 0);
     private bool CanAttack => !IsWeakPhase && !IsDefeated && !_isEnrageLocked && Creature.IsAlive;
 

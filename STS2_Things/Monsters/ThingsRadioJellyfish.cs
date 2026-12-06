@@ -22,10 +22,13 @@ namespace STS2_Things.Monsters;
 public sealed class ThingsRadioJellyfish : ThingsSpineMonster
 {
     public const int BasePlaybackDamage = 8;
-    public const int BaseTuneBlock = 8;
+    public const int AscensionPlaybackDamage = 10;
+    public const int BaseTuneBlock = 10;
+    public const int AscensionTuneBlock = 14;
+    public const int InitialCardLimit = 2;
+    public const int TuneCardLimitGain = 1;
     public const int SoloDamagePerAttack = 4;
     public const int BaseSoloBlockPerSkill = 4;
-    public const int BaseStaticTaintPerPower = 2;
 
     public const string ReplayMoveId = "REPLAY_MOVE";
     public const string ReplayDefendMoveId = "REPLAY_DEFEND_MOVE";
@@ -57,17 +60,17 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
         ActiveCounts = null;
     }
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 164, 148);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 152, 136);
     public override int MaxInitialHp => MinInitialHp;
     public override float HpBarSizeReduction => 35f;
 
-    public int ReceptionBonus => TryGetCreature()?.GetPower<ThingsRadioReceptionPower>()?.ReplayBonus ?? 0;
+    public int CurrentCardLimit => TryGetCreature()?.GetPower<ThingsRadioReceptionPower>()?.CardLimit ?? InitialCardLimit;
 
-    // Opening 1 stack of Reception adds +2 -> Playback starts at 10 (A0) / 12 (A9+), Tune Block starts at 10 (A0) / 14 (A8+).
-    public int PlaybackBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, BasePlaybackDamage) + ReceptionBonus;
-    public int TuneBaseBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, BaseTuneBlock) + ReceptionBonus;
+    // Fixed base Playback damage (8 A0 / 10 A9+, preserving concurrent Depths nerf) and Tune Block (10 A0 / 14 A8+);
+    // Reception stacks scale the per-player per-turn card counting limit instead of adding flat damage/block.
+    public int PlaybackBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPlaybackDamage, BasePlaybackDamage);
+    public int TuneBaseBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionTuneBlock, BaseTuneBlock);
     public int SoloBlockPerSkill => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 5, BaseSoloBlockPerSkill);
-    public int StaticTaintPerPower => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 3, BaseStaticTaintPerPower);
 
     public RadioTurnCounts CurrentCounts =>
         ActiveCounts ?? TryGetCreature()?.GetPower<ThingsRadioReceptionPower>()?.GetTurnCounts() ?? new RadioTurnCounts(0, 0, 0, 1);
@@ -93,7 +96,6 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/obscura/obscura_die";
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat([
         ModelDb.Power<ThingsRadioReceptionPower>().ResolvedBigIconPath,
-        ModelDb.Power<ThingsRadioStaticPower>().ResolvedBigIconPath,
         "res://images/vfx/radio_channel_0.png",
         "res://images/vfx/radio_channel_1.png",
     ]);
@@ -101,7 +103,7 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
     public override async Task BeforeCombatStart()
     {
         await PowerCmd.Apply<ThingsRadioReceptionStatePower>(new ThrowingPlayerChoiceContext(), Creature, 1, Creature, null);
-        await PowerCmd.Apply<ThingsRadioReceptionPower>(new ThrowingPlayerChoiceContext(), Creature, 1, Creature, null);
+        await PowerCmd.Apply<ThingsRadioReceptionPower>(new ThrowingPlayerChoiceContext(), Creature, InitialCardLimit, Creature, null);
     }
 
     protected override void AddExtraAnimationStates(CreatureAnimator animator, AnimState idle)
@@ -231,7 +233,7 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
             NRadioWaveVfx.Shield(Creature);
             await CreatureCmd.GainBlock(Creature, totalBlock, ValueProp.Move, null);
             if (!CanContinue) return;
-            await PowerCmd.Apply<ThingsRadioReceptionPower>(new ThrowingPlayerChoiceContext(), Creature, 1, Creature, null);
+            await PowerCmd.Apply<ThingsRadioReceptionPower>(new ThrowingPlayerChoiceContext(), Creature, TuneCardLimitGain, Creature, null);
             await WaitForPose("power_up", 1.35f, .85f);
         }
         finally
@@ -269,7 +271,7 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
                 await WaitForPose(animation, 1.55f, 1.00f);
             }
             if (!CanContinue) return;
-            await Echo(totalDamage, finale: snapshot.Attacks > 0 || snapshot.Powers > 0);
+            await Echo(totalDamage, finale: snapshot.Attacks > 0);
             if (!CanContinue) return;
             await WaitForPose(animation, 2.3f, 0);
         }

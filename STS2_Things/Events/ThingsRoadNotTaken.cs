@@ -329,7 +329,7 @@ public sealed class ThingsRoadNotTaken : ThingsEventModel
             RequireManualConfirmation = true,
         };
         CardModel? picked = (await CardSelectCmd.FromSimpleGrid(
-            new ThrowingPlayerChoiceContext(),
+            new BlockingPlayerChoiceContext(),
             _recoveryPreviews,
             EventOwner,
             prefs)).FirstOrDefault();

@@ -1011,6 +1011,15 @@ public static class ThingsSettingsCatalog
             IsMinigame: false,
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsScalesOfVanity>()),
+        new(
+            "one_item_curio",
+            "THINGS_CFG_ACT_GLORY",
+            ThingsModConfig.EventOneItemCurioEnabled,
+            ThingsModConfig.EventOneItemCurioWeightPercent,
+            ["glory", "journey"],
+            IsMinigame: false,
+            IsCoopOnly: false,
+            static () => ModelDb.Event<ThingsOneItemCurio>()),
 
         // Journey (14 Corridor shared into Glory + 1 Journey-exclusive Corridor + 6 Train-exclusive)
         new(
@@ -1287,15 +1296,6 @@ public static class ThingsSettingsCatalog
             IsMinigame: false,
             IsCoopOnly: false,
             static () => ModelDb.Event<ThingsClockworkFinchEvent>()),
-        new(
-            "one_item_curio",
-            "THINGS_CFG_ACT_ALL_SHARED",
-            ThingsModConfig.EventOneItemCurioEnabled,
-            ThingsModConfig.EventOneItemCurioWeightPercent,
-            ["overgrowth", "underdocks", "hive", "depths", "glory", "journey"],
-            IsMinigame: false,
-            IsCoopOnly: false,
-            static () => ModelDb.Event<ThingsOneItemCurio>()),
         new(
             "silent_banquet",
             "THINGS_CFG_ACT_ALL_SHARED",

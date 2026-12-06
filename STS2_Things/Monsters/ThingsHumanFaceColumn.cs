@@ -44,14 +44,14 @@ public sealed class ThingsHumanFaceColumn : ThingsSpineMonster
         _deathHandled = false;
     }
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 35, 30);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 32, 28);
     public override int MaxInitialHp => MinInitialHp + 6;
     public override float HpBarSizeReduction => 24f;
     public override bool CanChangeScale => false;
     public override bool ShouldStopCombatFromEnding() => _group?.ShouldPreventCombatEnd == true;
-    // Budget for the complete column: at most three Knock attacks per turn (45 A0 / 51 A9+).
-    private int KnockDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 15);
-    private int RattleDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 7, 6);
+    // Budget for the complete column: at most three Knock attacks per turn (39 A0 / 45 A9+).
+    private int KnockDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 13);
+    private int RattleDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
     private int SealBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 14, 10);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_attack";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_die";

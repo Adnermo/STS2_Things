@@ -135,7 +135,7 @@ public partial class WaterSpongeProbeNode : Node
             Assert(s.Sponge.Creature.GetPower<ThingsAbsorbentSpongePower>() != null && s.Sponge.Water == 0, "Empty reservoir and passive at combat start.");
             Assert(s.Leeches.All(leech => leech.Creature.GetPower<ThingsLeechInfestationPower>() is { IsVisible: false, ShouldPlayVfx: false }),
                 "Leech exhaust hooks use a native hidden power without a HUD icon or application effect.");
-            Assert(s.Sponge.MinInitialHp == 44 && s.Sponge.MaxInitialHp == 48, "A0 sponge HP (44..48).");
+            Assert(s.Sponge.MinInitialHp == 40 && s.Sponge.MaxInitialHp == 44, "A0 sponge HP (40..44).");
             foreach (var player in s.Players)
             {
                 var opening = player.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().ToArray();
@@ -156,7 +156,7 @@ public partial class WaterSpongeProbeNode : Node
             Assert(lantern.Sponge.Creature.GetPower<ThingsAbsorbentSpongePower>() != null && lantern.Sponge.Water == 0, "Lantern-sponge starts with empty reservoir and passive.");
         }
         var high = await Scenario(ascension: 20);
-        Assert(high.Sponge.MinInitialHp == 48 && high.Sponge.MaxInitialHp == 52, "Tough-enemy sponge HP (48..52).");
+        Assert(high.Sponge.MinInitialHp == 44 && high.Sponge.MaxInitialHp == 48, "Tough-enemy sponge HP (44..48).");
         await high.Sponge.PerformMove(); // SOAK_MOVE at A9+: +9 Block and +2 Water!
         Assert(high.Sponge.Creature.Block == 9 && high.Sponge.Water == 2, "A9+ Soak grants 9 Block and 2 Stored Water.");
         GD.Print("PASS regular sponge pools, lantern-sponge roster, opening parasites, multiplayer ownership and HP.");
@@ -203,7 +203,7 @@ public partial class WaterSpongeProbeNode : Node
         s.Sponge.RollMove(s.Players.Select(p => p.Creature));
         Assert(s.Sponge.NextMove.Id == "SLAP_MOVE", "Unfilled Soak follows with Slap.");
         int hp = s.Player.Creature.CurrentHp; await s.Sponge.PerformMove();
-        Assert(s.Player.Creature.CurrentHp == hp - 15, "Slap uses native fifteen damage.");
+        Assert(s.Player.Creature.CurrentHp == hp - 13, "Slap uses native thirteen damage.");
         s.Sponge.RollMove(s.Players.Select(p => p.Creature));
         Assert(s.Sponge.NextMove.Id == "SOAK_MOVE", "Normal cycle returns to Soak.");
 
@@ -272,7 +272,7 @@ public partial class WaterSpongeProbeNode : Node
             for (int index = 0; index < s.Players.Count; index++)
             {
                 var player = s.Players[index];
-                Assert(player.Creature.CurrentHp == hp[index] - (ascension == 0 ? 21 : 25), "Spray damage (21 A0 / 25 A9+) and ascension apply to each player.");
+                Assert(player.Creature.CurrentHp == hp[index] - (ascension == 0 ? 18 : 22), "Spray damage (18 A0 / 22 A9+) and ascension apply to each player.");
                 Assert(player.Creature.GetPower<ThingsSpongeRinsePower>()?.Amount == 1, "Each player gains one independent Rinsed charge.");
                 var normal = await AddToDraw<StrikeIronclad>(s, player);
                 await CardPileCmd.Draw(Choice, 1, player);
@@ -300,7 +300,7 @@ public partial class WaterSpongeProbeNode : Node
         await PowerCmd.Apply<StrengthPower>(Choice, owner, 2, owner, null);
         await PowerCmd.Apply<ThingsSpongeReservoirPower>(Choice, cleansed.Sponge.Creature, 3, cleansed.Sponge.Creature, null);
         int before = owner.CurrentHp; await cleansed.Sponge.PerformMove();
-        Assert(before-owner.CurrentHp == 31, "Vulnerable affects the spray (floor(21 * 1.5) = 31) before being washed down.");
+        Assert(before-owner.CurrentHp == 27, "Vulnerable affects the spray (floor(18 * 1.5) = 27) before being washed down.");
         Assert(owner.GetPower<WeakPower>()?.Amount == 1 && owner.GetPower<VulnerablePower>()?.Amount == 1 && owner.GetPower<FrailPower>()?.Amount == 1 && owner.GetPower<ThingsLanternBlindnessPower>()?.Amount == 1, "Only one layer of each supported debuff is washed away.");
         Assert(owner.GetPower<StrengthPower>()?.Amount == 2, "Positive powers are preserved.");
         await PowerCmd.Apply<ThingsSpongeRinsePower>(Choice, owner, 9, owner, null);

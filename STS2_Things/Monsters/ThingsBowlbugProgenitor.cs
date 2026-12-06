@@ -36,11 +36,11 @@ public sealed class ThingsBowlbugProgenitor : ThingsSpineMonster
 {
     private const int SiphonVigorPerBug = 4;
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 280, 260) + (Sts2VersionSeam.IsDread() ? 30 : 0);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 258, 238) + (Sts2VersionSeam.IsDread() ? 14 : 0);
     public override int MaxInitialHp => MinInitialHp;
 
-    private int HeavySlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 14);
-    private int CarapaceBlockPerBug => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 8, 6) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+    private int HeavySlamDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12);
+    private int CarapaceBlockPerBug => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 5) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     internal static bool IsBowlbugMonster(MonsterModel? monster) =>
         monster is (BowlbugSilk or BowlbugRock or BowlbugNectar or BowlbugEgg);
@@ -108,7 +108,7 @@ public sealed class ThingsBowlbugProgenitor : ThingsSpineMonster
         var rally = new MoveState("RALLY_MOVE", RallyMove,
             new SummonIntent(), new BuffIntent());
 
-        // 4. 重击：单体攻击(14/16 + 虫群活力) + 获得1回合虫群护甲并立即按存活盛碗虫数起甲
+        // 4. 重击：单体攻击(12/14 + 虫群活力) + 获得1回合虫群护甲并立即按存活盛碗虫数起甲
         var heavySlam = new MoveState("HEAVY_SLAM_MOVE", HeavySlamMove,
             new SingleAttackIntent(HeavySlamDamage), new BuffIntent(), new DefendIntent());
 

@@ -110,7 +110,7 @@ public partial class LeechMotherProbeNode : Node
     private static async Task AwakenedCombat(int players)
     {
         var f = await Scenario(players, ascension:20);
-        Assert(f.Mother.MinInitialHp == 78, "High ascension reference HP (78).");
+        Assert(f.Mother.MinInitialHp == 72, "High ascension reference HP (72).");
         Assert(f.Mother.Creature.GetPower<ThingsLeechMotherSlumberPower>()?.Amount == 2, "High ascension (A8+) starts with 2 Slumber turns.");
         int platingAmount = f.Mother.Creature.GetPower<PlatingPower>()?.Amount ?? 0;
         int expectedPlating = players == 1

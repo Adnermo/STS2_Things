@@ -3689,7 +3689,7 @@
               {
                 "type": "power",
                 "id": "THINGS_BOWLBUG_CARAPACE_POWER",
-                "value": 6
+                "value": 5
               }
             ]
           },
@@ -3749,7 +3749,7 @@
               {
                 "type": "power",
                 "id": "THINGS_BOWLBUG_CARAPACE_POWER",
-                "value": 8
+                "value": 7
               }
             ]
           },
@@ -3809,7 +3809,7 @@
               {
                 "type": "power",
                 "id": "THINGS_BOWLBUG_CARAPACE_POWER",
-                "value": 8
+                "value": 7
               }
             ]
           },
@@ -3869,7 +3869,7 @@
               {
                 "type": "power",
                 "id": "THINGS_BOWLBUG_CARAPACE_POWER",
-                "value": 10
+                "value": 9
               }
             ]
           },

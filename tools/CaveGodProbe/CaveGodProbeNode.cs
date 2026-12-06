@@ -910,13 +910,13 @@ public partial class CaveGodProbeNode : Node
                 AttackIntent p1Intent = attacker.Monster!.NextMove.Intents.OfType<AttackIntent>().Single();
                 int expectedBase = slot switch
                 {
-                    0 => ascension == 0 ? 12 : 14,
-                    1 => ascension == 0 ? 24 : 27,
-                    2 => ascension == 0 ? 14 : 16,
-                    3 => ascension == 0 ? 15 : 17,
-                    4 => ascension == 0 ? 7 : 8,
-                    5 => ascension == 0 ? 17 : 19,
-                    6 => ascension == 0 ? 16 : 19,
+                    0 => ascension == 0 ? 11 : 13,
+                    1 => ascension == 0 ? 21 : 24,
+                    2 => ascension == 0 ? 13 : 15,
+                    3 => ascension == 0 ? 14 : 16,
+                    4 => ascension == 0 ? 6 : 7,
+                    5 => ascension == 0 ? 15 : 17,
+                    6 => ascension == 0 ? 14 : 17,
                     _ => throw new InvalidOperationException(),
                 };
                 Assert(p1Intent.DamageCalc!() == expectedBase,
@@ -954,7 +954,7 @@ public partial class CaveGodProbeNode : Node
 
             // 1) Crush (Body) -> HeavyPunch (Left + Right 2-segment!)
             Assert(p2.Body.NextMove.Id == ThingsCaveGodBody.CrushId, "Expected CrushId at P2 start.");
-            Assert(p2.Body.NextMove.Intents.OfType<AttackIntent>().Single().DamageCalc!() == 11m, "P2 Crush base per-hit damage must remain 11 on A0.");
+            Assert(p2.Body.NextMove.Intents.OfType<AttackIntent>().Single().DamageCalc!() == 10m, "P2 Crush base per-hit damage must remain 10 on A0.");
             await Act(p2);
 
             foreach (string expectedMove in new[]
@@ -974,12 +974,12 @@ public partial class CaveGodProbeNode : Node
                     $"P2 move {expectedMove}: expected {(isCombo ? 2 : 1)} advertised attackers, got {attackers.Length}.");
                 int expectedP2Base = expectedMove switch
                 {
-                    ThingsCaveGodBody.HeavyPunchId => 14,
-                    ThingsCaveGodBody.GrabId => 9,
-                    ThingsCaveGodBody.AirSlamId => 21,
-                    ThingsCaveGodBody.RockSweepId => 12,
-                    ThingsCaveGodBody.SweepId => 11,
-                    ThingsCaveGodBody.AngrySlamId => 22,
+                    ThingsCaveGodBody.HeavyPunchId => 12,
+                    ThingsCaveGodBody.GrabId => 8,
+                    ThingsCaveGodBody.AirSlamId => 18,
+                    ThingsCaveGodBody.RockSweepId => 11,
+                    ThingsCaveGodBody.SweepId => 10,
+                    ThingsCaveGodBody.AngrySlamId => 19,
                     _ => throw new InvalidOperationException(),
                 };
                 Assert(attackers.All(a => a.Monster!.NextMove.Intents.OfType<AttackIntent>().Single().DamageCalc!() == expectedP2Base),
@@ -1043,9 +1043,9 @@ public partial class CaveGodProbeNode : Node
         {
             var s = Scenario(count, ascension);
             int Scale(int hp) => (int)Creature.ScaleHpForMultiplayer(hp, s.State.Encounter, count, s.State.RunState.CurrentActIndex);
-            Assert(s.Body.Creature.MaxHp == Scale(ascension == 0 ? 310 : 332),
+            Assert(s.Body.Creature.MaxHp == Scale(ascension == 0 ? 288 : 310),
                 $"Core MaxHp mismatch ({count}p A{ascension}): got {s.Body.Creature.MaxHp}.");
-            Assert(s.Left.Creature.MaxHp == Scale(ascension == 0 ? 68 : 75) && s.Right.Creature.MaxHp == s.Left.Creature.MaxHp,
+            Assert(s.Left.Creature.MaxHp == Scale(ascension == 0 ? 62 : 68) && s.Right.Creature.MaxHp == s.Left.Creature.MaxHp,
                 $"Arm 1.5x MaxHp mismatch ({count}p A{ascension}): got {s.Left.Creature.MaxHp}.");
 
             await Act(s); // Turn 1 Grab spawns Phase 1 CaptiveClaw
@@ -1055,11 +1055,11 @@ public partial class CaveGodProbeNode : Node
             await Hit(s, clawP1);
 
             await Phase2(s);
-            Assert(s.Body.Phase == 2 && s.Body.Creature.MaxHp == Scale(ascension == 0 ? 310 : 332),
+            Assert(s.Body.Phase == 2 && s.Body.Creature.MaxHp == Scale(ascension == 0 ? 288 : 310),
                 "Single honest Boss HP bar must keep its MaxHp across half-HP Phase 2 transition.");
             Assert(!s.Body.ShouldTremble,
                 $"Body must NOT tremble at 50% HP ({s.Body.Creature.CurrentHp}/{s.Body.Creature.MaxHp}).");
-            int baseArmHp = Scale(ascension == 0 ? 68 : 75);
+            int baseArmHp = Scale(ascension == 0 ? 62 : 68);
             int expectedRegrownLeftHp = ThingsCaveGodHand.ComputeRegrownMaxHp(baseArmHp);
             Assert(s.Left.Creature.MaxHp == expectedRegrownLeftHp && s.Right.Creature.MaxHp == baseArmHp,
                 $"Downed left arm must regrow x1.2 ({baseArmHp} -> {expectedRegrownLeftHp}, got {s.Left.Creature.MaxHp}) while untouched right arm stays {baseArmHp} (got {s.Right.Creature.MaxHp}).");
@@ -1085,7 +1085,7 @@ public partial class CaveGodProbeNode : Node
                 $"Body must stop trembling when healed above 20% HP ({s.Body.Creature.CurrentHp}/{s.Body.Creature.MaxHp}).");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS Core (310/332), Arm 1.5x (68/75), Claw P1 (22/27) & P2 (27/32) HP scaling, and <=20% HP critical tremor gate");
+        GD.Print("PASS Core (288/310), Arm 1.5x (62/68), Claw P1 (22/27) & P2 (27/32) HP scaling, and <=20% HP critical tremor gate");
     }
     private static async Task StartCapture(Fixture s, bool phase2 = false)
     {
@@ -1378,12 +1378,12 @@ public partial class CaveGodProbeNode : Node
                 foreach (var c in new[] { s.Body.Creature, s.Left.Creature, s.Right.Creature })
                     Assert(c.GetPowerAmount<StrengthPower>() == cycle * (ascension == 0 ? 2 : 3), "Repeated breaks freeze or duplicate growth.");
             }
-            int[] expectedFinal = ascension == 0 ? [118] : [130]; // 68->82->98->118 | 75->90->108->130
+            int[] expectedFinal = ascension == 0 ? [107] : [118]; // 62->74->89->107 | 68->82->98->118
             Assert(s.Left.Creature.MaxHp == expectedFinal[0],
                 $"A{ascension} 3x compounding regrowth mismatch: expected {expectedFinal[0]}, got {s.Left.Creature.MaxHp}.");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS repeated arm breaks grant consistent +2/+3 recovery growth and x1.2 compounding MaxHp (68->82->98->118 / 75->90->108->130)");
+        GD.Print("PASS repeated arm breaks grant consistent +2/+3 recovery growth and x1.2 compounding MaxHp (62->74->89->107 / 68->82->98->118)");
     }
 
     private static async Task VerifyStunnedArmGrowth()
@@ -2364,7 +2364,7 @@ public partial class CaveGodProbeNode : Node
         foreach (int ascension in new[] { 0, 10 })
         {
             var s = Scenario(ascension: ascension);
-            int expectedThreshold = ascension == 0 ? 155 : 166;
+            int expectedThreshold = ascension == 0 ? 144 : 155;
             Assert(s.Body.EnrageHpThreshold == expectedThreshold,
                 $"Expected EnrageHpThreshold={expectedThreshold} at A{ascension}, got {s.Body.EnrageHpThreshold}.");
             Assert(s.Body.Creature.GetPower<ThingsCaveGodMagmaSealPower>()?.Amount == expectedThreshold,
@@ -2429,9 +2429,9 @@ public partial class CaveGodProbeNode : Node
             await Act(s);
             Assert(s.Body.Phase == 2 && !s.Body.IsWeakPhase && !s.Body.IsEnrageLocked &&
                    s.Body.Creature.HpDisplay == HpDisplay.Normal &&
-                   s.Body.Creature.CurrentHp == 155 &&
+                   s.Body.Creature.CurrentHp == 144 &&
                    s.Body.NextMove.Id == ThingsCaveGodBody.CrushId,
-                "EnrageRecoverId must awaken on that same turn into Phase 2 at 155/310 HP.");
+                "EnrageRecoverId must awaken on that same turn into Phase 2 at 144/288 HP.");
             DeactivateSyntheticCombat();
         }
 
@@ -2459,9 +2459,9 @@ public partial class CaveGodProbeNode : Node
             await Act(s);
             Assert(s.Body.Phase == 2 && !s.Body.IsWeakPhase && !s.Body.IsEnrageLocked &&
                    s.Body.Creature.HpDisplay == HpDisplay.Normal &&
-                   s.Body.Creature.CurrentHp == 155 &&
+                   s.Body.Creature.CurrentHp == 144 &&
                    s.Body.NextMove.Id == ThingsCaveGodBody.CrushId,
-                "ENRAGE_RECOVER must awaken into Phase 2 DOUBLE_FIST_CRUSH at 155/310 HP.");
+                "ENRAGE_RECOVER must awaken into Phase 2 DOUBLE_FIST_CRUSH at 144/288 HP.");
             int expectedLeftRegrown = ThingsCaveGodHand.ComputeRegrownMaxHp(leftInitialMaxHp);
             Assert(s.Left.Creature.MaxHp == expectedLeftRegrown && s.Left.Creature.CurrentHp == expectedLeftRegrown &&
                    s.Right.Creature.MaxHp == rightInitialMaxHp && !s.Body.Creature.HasPower<ThingsCaveGodAncientCorePower>(),
@@ -2483,11 +2483,11 @@ public partial class CaveGodProbeNode : Node
                 "Repeated DoomKill while already enrage-locked must keep Body alive at MaxHp without recursion.");
 
             await Act(s);
-            Assert(s.Body.Phase == 2 && !s.Body.IsEnrageLocked && s.Body.Creature.CurrentHp == 155,
-                "Enrage turn after Doom must awaken cleanly into Phase 2 at 155/310 HP.");
+            Assert(s.Body.Phase == 2 && !s.Body.IsEnrageLocked && s.Body.Creature.CurrentHp == 144,
+                "Enrage turn after Doom must awaken cleanly into Phase 2 at 144/288 HP.");
             DeactivateSyntheticCombat();
         }
 
-        GD.Print("PASS half-HP Phase 2 transition: 50% clamp, WaterfallGiant ∞ bar + ?, 0-damage lock, mid-grab release, arm-break upgrade, Doom lock safety & 155/166 restoration");
+        GD.Print("PASS half-HP Phase 2 transition: 50% clamp, WaterfallGiant ∞ bar + ?, 0-damage lock, mid-grab release, arm-break upgrade, Doom lock safety & 144/155 restoration");
     }
 }

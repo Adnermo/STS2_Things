@@ -81,12 +81,12 @@ public partial class DepthsProbeNode
             if (players == 1)
             {
                 int rawHpSum = wrath.Creature.MaxHp + lament.Creature.MaxHp + bastion.Creature.MaxHp + mockery.Creature.MaxHp;
-                Assert(wrath.Creature.MaxHp == (asc == 0 ? 94 : 101) &&
-                       lament.Creature.MaxHp == (asc == 0 ? 98 : 106) &&
-                       bastion.Creature.MaxHp == (asc == 0 ? 106 : 114) &&
-                       mockery.Creature.MaxHp == (asc == 0 ? 94 : 101) &&
-                       rawHpSum == (asc == 0 ? 392 : 422),
-                    $"Act 2 Boss raw HP sum should be 392(A0)/422(A20), got {rawHpSum}.");
+                Assert(wrath.Creature.MaxHp == (asc == 0 ? 88 : 95) &&
+                       lament.Creature.MaxHp == (asc == 0 ? 92 : 100) &&
+                       bastion.Creature.MaxHp == (asc == 0 ? 98 : 106) &&
+                       mockery.Creature.MaxHp == (asc == 0 ? 88 : 95) &&
+                       rawHpSum == (asc == 0 ? 366 : 396),
+                    $"Act 2 Boss raw HP sum should be 366(A0)/396(A20), got {rawHpSum}.");
             }
             Assert(wrath.IsActiveFace && !lament.IsActiveFace && !bastion.IsActiveFace && !mockery.IsActiveFace,
                 "At most one stone face is active.");
@@ -214,11 +214,11 @@ public partial class DepthsProbeNode
                 $"Bastion attack gains both shared Strength ({bastionStrBeforePress}) and Lamentation (+3) bonus damage (dealt {hpBeforeBastionPress - b.Players[0].Creature.CurrentHp}, expected {expectedBastionPressDamage}).");
             Assert(ctrl.ActiveFace == bastion && bastion.NextMove.Id == "COLOSSUS_DROP_MOVE",
                 "Bastion Turn 2 rolls Colossus Drop.");
-            Assert(bastion.ColossusDropDamage == (asc == 0 ? 19 : 22), "Bolted Colossus Drop uses full damage 19(22).");
+            Assert(bastion.ColossusDropDamage == (asc == 0 ? 17 : 19), "Bolted Colossus Drop uses full damage 17(19).");
             await CreatureCmd.Damage(Choice, bastion.Creature, bastion.Creature.Block + 5, ValueProp.Move, b.Players[0].Creature);
             Assert(!bastion.IsBolted && bastion.Creature.GetPower<VulnerablePower>()?.Amount == 2 &&
-                   bastion.ColossusDropDamage == (asc == 0 ? 11 : 13),
-                "Breaking Bastion Block triggers Unbolted (+2 Vulnerable and reduced Colossus Drop damage 11(13)).");
+                   bastion.ColossusDropDamage == (asc == 0 ? 10 : 12),
+                "Breaking Bastion Block triggers Unbolted (+2 Vulnerable and reduced Colossus Drop damage 10(12)).");
             string unboltedTip = bastion.Creature.GetPower<ThingsBastionSealPower>()!.HoverTips.OfType<MegaCrit.Sts2.Core.HoverTips.HoverTip>().First().Description;
             Assert(unboltedTip.Contains($"[blue]{bastion.EntrySealBlock}[/blue]") || unboltedTip.Contains($"[blue]{expectedEntryBlock}[/blue]"),
                 $"Bastion unbolted tooltip should reflect {bastion.EntrySealBlock} (or scaled {expectedEntryBlock}) EntrySealBlock: {unboltedTip}");
@@ -457,7 +457,7 @@ public partial class DepthsProbeNode
             for (int t = 0; t < 8; t++)
                 await RunTowerEnemyRoundAsync(b);
             int total8TurnDamage = hpStart - b.Players[0].Creature.CurrentHp;
-            int expected8Turn = asc == 0 ? 136 : 155;
+            int expected8Turn = asc == 0 ? 125 : 143;
             Assert(total8TurnDamage == expected8Turn,
                 $"Human-Faced Tower 8-turn unmitigated damage at A{asc} was {total8TurnDamage}, expected {expected8Turn}.");
             DeactivateSyntheticCombat();
@@ -584,6 +584,6 @@ public partial class DepthsProbeNode
             DeactivateSyntheticCombat();
         }
 
-        GD.Print("PASS Human-Faced Tower rules: A0/A20, 1p/4p, Act 2 Boss 392/422 HP & 136/155 8-turn budget, balanced shared Strength/Lamentation, Surrender ghost-attack fix, 4p Mockery +2/turn cap, Osty WrathGlare guard, Wrath combo intent fidelity, and Bastion single EntrySealBlock.");
+        GD.Print("PASS Human-Faced Tower rules: A0/A20, 1p/4p, Act 2 Boss 366/396 HP & 125/143 8-turn budget, balanced shared Strength/Lamentation, Surrender ghost-attack fix, 4p Mockery +2/turn cap, Osty WrathGlare guard, Wrath combo intent fidelity, and Bastion single EntrySealBlock.");
     }
 }

@@ -74,6 +74,16 @@ internal static class ProbeRuntimeApi
             : [selector])!;
     }
 
+    public static IDisposable UseLocalSelector(MegaCrit.Sts2.Core.TestSupport.ICardSelector selector)
+    {
+        object? runManager = MegaCrit.Sts2.Core.Runs.RunManager.Instance;
+        object? stack = runManager?.GetType().GetProperty("CardSelectorStack", BindingFlags.Instance | BindingFlags.Public)?.GetValue(runManager);
+        MethodInfo? useLocal = stack?.GetType().GetMethod("UseLocalSelector", BindingFlags.Instance | BindingFlags.Public);
+        if (stack != null && useLocal != null)
+            return (IDisposable)useLocal.Invoke(stack, [selector])!;
+        return UseSelector(selector);
+    }
+
     public static decimal MultiplayerScaling(EncounterModel? encounter, int actIndex)
     {
         var game = typeof(AbstractModel).Assembly;

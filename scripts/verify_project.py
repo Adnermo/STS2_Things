@@ -4630,6 +4630,22 @@ def main() -> int:
                     "ARROW_HIT* bones must omit scaleX/scaleY overrides so Fool arrows stay isotropic",
                 )
 
+    # Prevent interactive CardSelectCmd calls from passing ThrowingPlayerChoiceContext
+    # (headless test selectors bypass SignalPlayerChoiceBegun, masking live NotImplementedException).
+    throwing_select_re = re.compile(
+        r"CardSelectCmd\.[A-Za-z0-9_]+\s*\([^;]{0,400}?ThrowingPlayerChoiceContext",
+        re.S,
+    )
+    for cs_path in sorted(SOURCE.rglob("*.cs")):
+        cs_text = cs_path.read_text(encoding="utf-8")
+        for match in throwing_select_re.finditer(cs_text):
+            line_no = cs_text.count("\n", 0, match.start()) + 1
+            fail(
+                errors,
+                f"{cs_path.relative_to(ROOT)}:{line_no} passes ThrowingPlayerChoiceContext to CardSelectCmd "
+                "(use BlockingPlayerChoiceContext or HookPlayerChoiceContext so SignalPlayerChoiceBegun does not throw)",
+            )
+
     stale_paths = [
         ROOT / "images/map/scale_bettle_boss_icon.png",
         ROOT / "images/map/scale_bettle_boss_icon_outline.png",

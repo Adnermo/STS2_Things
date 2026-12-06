@@ -44,7 +44,6 @@ internal static class ThingsEventCatalog
             (ThingsModConfig.EventBountyPosterEnabled, ModelDb.Event<ThingsBountyPoster>()),
             (ThingsModConfig.EventStarBlankEnabled, ModelDb.Event<ThingsStarBlank>()),
             (ThingsModConfig.EventClockworkFinchEventEnabled, ModelDb.Event<ThingsClockworkFinchEvent>()),
-            (ThingsModConfig.EventOneItemCurioEnabled, ModelDb.Event<ThingsOneItemCurio>()),
             (ThingsModConfig.EventSilentBanquetEnabled, ModelDb.Event<ThingsSilentBanquet>()),
             (ThingsModConfig.EventRoadNotTakenEnabled, ModelDb.Event<ThingsRoadNotTaken>()),
             (ThingsModConfig.EventVolunteersBurdenEnabled, ModelDb.Event<ThingsVolunteersBurden>()),
@@ -164,6 +163,7 @@ internal static class ThingsEventCatalog
             (ThingsModConfig.EventBackwardClockEnabled, ModelDb.Event<ThingsBackwardClock>()),
             (ThingsModConfig.EventWeightlessScaleEnabled, ModelDb.Event<ThingsWeightlessScale>()),
             (ThingsModConfig.EventLingeringAlembicEnabled, ModelDb.Event<ThingsLingeringAlembic>()),
+            (ThingsModConfig.EventOneItemCurioEnabled, ModelDb.Event<ThingsOneItemCurio>()),
         ];
         return AddCached(ref _gloryCache, source, _gloryCandidates);
     }
@@ -192,6 +192,7 @@ internal static class ThingsEventCatalog
             (ThingsModConfig.EventRotatingBinderyEnabled, ModelDb.Event<ThingsRotatingBindery>()),
             (ThingsModConfig.EventWeightlessScaleEnabled, ModelDb.Event<ThingsWeightlessScale>()),
             (ThingsModConfig.EventCorridorAuctionEnabled, ModelDb.Event<ThingsCorridorAuction>()),
+            (ThingsModConfig.EventOneItemCurioEnabled, ModelDb.Event<ThingsOneItemCurio>()),
         ];
         return AddCached(ref _journeyCache, source, _journeyCandidates);
     }

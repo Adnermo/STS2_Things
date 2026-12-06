@@ -44,13 +44,13 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
         _isAwake = false;
         _hasSummonedBrood = false;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 78, 70);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 72, 65);
     public override int MaxInitialHp => MinInitialHp;
     public override float HpBarSizeReduction => 80;
     private int Plating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 8);
     private int SlumberTurns => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 2, 3);
-    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 16, 13);
-    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 21, 18);
+    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12);
+    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 16);
     private int CrushBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 6);
     private int RestBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 8);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";

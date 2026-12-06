@@ -20,8 +20,8 @@ public sealed class ThingsFleetingEcho : ThingsSpineMonster
     public override int MinInitialHp => 999;
     public override int MaxInitialHp => 999;
     public override float HpBarSizeReduction => 80f;
-    private static readonly int[] NormalDamages = [22, 25, 29, 32, 36];
-    private static readonly int[] DeadlyDamages = [29, 33, 37, 41, 46];
+    private static readonly int[] NormalDamages = [18, 21, 24, 27, 30];
+    private static readonly int[] DeadlyDamages = [24, 27, 31, 34, 38];
     private int PhaseDamage(int phase) =>
         AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, DeadlyDamages[phase], NormalDamages[phase]);
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Magic;

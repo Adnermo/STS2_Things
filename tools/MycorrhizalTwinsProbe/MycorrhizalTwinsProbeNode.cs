@@ -92,7 +92,7 @@ public partial class MycorrhizalTwinsProbeNode : Node
             var s=await Scenario(count,asc);
             Assert(s.Encounter.MonstersWithSlots.Count==2&&s.Encounter.RoomType==RoomType.Elite,"Two elite monsters.");
             Assert(s.Tall.Creature.MaxHp==s.Short.Creature.MaxHp,"Equal scaled pools.");
-            Assert(s.Tall.MinInitialHp==(asc==0?76:84),"Hive-scale HP and ascension.");
+            Assert(s.Tall.MinInitialHp==(asc==0?70:78),"Hive-scale HP and ascension.");
             Assert(s.Tall.IsRobust&&!s.Short.IsRobust,"Exactly one robust form starts combat.");
             Assert(s.Tall.NextMove.Intents.Single() is SingleAttackIntent&&
                    s.Short.NextMove.Intents.OfType<DefendIntent>().Count()==1&&
@@ -106,28 +106,28 @@ public partial class MycorrhizalTwinsProbeNode : Node
     }
     private static async Task CheckExchange()
     {
-        var s=await Scenario();await CreatureCmd.SetCurrentHp(s.Tall.Creature,21);await CreatureCmd.SetCurrentHp(s.Short.Creature,67);
+        var s=await Scenario();await CreatureCmd.SetCurrentHp(s.Tall.Creature,21);await CreatureCmd.SetCurrentHp(s.Short.Creature,61);
         await CreatureCmd.GainBlock(s.Tall.Creature,9,ValueProp.Unpowered,null);
         await PowerCmd.Apply<StrengthPower>(Choice,s.Tall.Creature,2,s.Tall.Creature,null);
         await s.Tall.Creature.GetPower<ThingsMycorrhizalBondPower>()!.AfterSideTurnEnd(Choice,CombatSide.Player,s.Players.Select(p=>p.Creature));
         Assert(s.Tall.Creature.CurrentHp==21,"Player-side end never swaps HP.");
         await EndRound(s);
-        // Uneven pre-swap HP (21 vs 67) swaps to (67, 21), grants no free swap Strength, and heals +3 each (-> 70, 24).
-        Assert(s.Tall.Creature.CurrentHp==70&&s.Short.Creature.CurrentHp==24,
-            $"Atomic swap plus uneven nutrient heal (+3 each): expected (70,24), got ({s.Tall.Creature.CurrentHp},{s.Short.Creature.CurrentHp}).");
+        // Uneven pre-swap HP (21 vs 61) swaps to (61, 21), grants no free swap Strength, and heals +3 each (-> 64, 24).
+        Assert(s.Tall.Creature.CurrentHp==64&&s.Short.Creature.CurrentHp==24,
+            $"Atomic swap plus uneven nutrient heal (+3 each): expected (64,24), got ({s.Tall.Creature.CurrentHp},{s.Short.Creature.CurrentHp}).");
         Assert(s.Tall.IsRobust&&!s.Short.IsRobust,"Higher pool is robust for this round.");
         Assert(s.Tall.Creature.Block==9&&s.Tall.Creature.GetPower<StrengthPower>()?.Amount==2&&s.Short.Creature.GetPower<StrengthPower>()==null,
             "Block and Strength do not move, and swap no longer grants free Strength.");
-        await EndRound(s);Assert(s.Tall.Creature.CurrentHp==70,"Repeated callback cannot swap twice in a round.");
+        await EndRound(s);Assert(s.Tall.Creature.CurrentHp==64,"Repeated callback cannot swap twice in a round.");
         s.State.RoundNumber++;await EndRound(s);
-        Assert(s.Tall.Creature.CurrentHp==27&&s.Short.Creature.CurrentHp==73&&!s.Tall.IsRobust&&s.Short.IsRobust,
-            $"Next uneven round exchanges HP and heals +3 each (27,73), got ({s.Tall.Creature.CurrentHp},{s.Short.Creature.CurrentHp}).");
+        Assert(s.Tall.Creature.CurrentHp==27&&s.Short.Creature.CurrentHp==67&&!s.Tall.IsRobust&&s.Short.IsRobust,
+            $"Next uneven round exchanges HP and heals +3 each (27,67), got ({s.Tall.Creature.CurrentHp},{s.Short.Creature.CurrentHp}).");
         Assert(s.Tall.StrengthGift==1&&s.Short.ArmorGift==3&&s.Short.FrailGift==1,"Weak attack buff and defense/frail buffs follow form.");
         int weakIntent=((AttackIntent)s.Tall.NextMove.Intents.Single()).GetTotalDamage(s.Players.Select(p=>p.Creature),s.Tall.Creature);
         int hp=s.Player.Creature.CurrentHp;await s.Tall.PerformMove();
-        // Base 16 + 2 Strength = 18; Withered 0.75x = floor(13.5) = 13!
-        Assert(hp-s.Player.Creature.CurrentHp==weakIntent&&weakIntent==13,
-            $"Swapped weak form scales native damage including accumulated Strength (expected 13, got {weakIntent}).");
+        // Base 14 + 2 Strength = 16; Withered 0.75x = 12!
+        Assert(hp-s.Player.Creature.CurrentHp==weakIntent&&weakIntent==12,
+            $"Swapped weak form scales native damage including accumulated Strength (expected 12, got {weakIntent}).");
         await s.Short.PerformMove();
         Assert(s.Player.Creature.GetPower<FrailPower>()?.Amount==1,"Robust shelter applies 1 Frail.");
         s.Short.RollMove(s.Players.Select(p=>p.Creature));

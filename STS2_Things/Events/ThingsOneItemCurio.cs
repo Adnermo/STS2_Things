@@ -13,15 +13,17 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Acts;
 using STS2_Things.Core.Models;
 
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Shared All-Act event: 「只卖一件的古董亭 / One-Item Curio」.
+/// Act 3 event (Glory + ThingsJourney): 「独件古董亭 / One-Item Curio」.
 /// Pure vanilla Ranwid-style 3-way isomorphic payment for ONE concrete previewed Rare Relic:
 /// - PAY_GOLD: Pay 220 Gold -> Obtain {FeaturedRelic}.
 /// - TRADE_CARD: Remove 1 concrete pre-rolled Upgraded card -> Obtain {FeaturedRelic}.
@@ -59,7 +61,8 @@ public sealed class ThingsOneItemCurio : ThingsEventModel
     ];
 
     public override bool IsAllowed(IRunState runState) =>
-        runState.Players.Any(static player => !player.Creature.IsDead);
+        runState.Act is Glory or ThingsJourney
+        && runState.Players.Any(static player => !player.Creature.IsDead);
 
     public override IEnumerable<LocString> GameInfoOptions =>
         DepthsEventDefaults.DescribeOptions(this, "PAY_GOLD", "TRADE_CARD", "SMASH_GLASS");

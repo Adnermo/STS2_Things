@@ -29,6 +29,7 @@ namespace STS2_Things.Powers;
 /// </summary>
 public readonly record struct RadioTurnCounts(int Attacks, int Skills, int Powers, int LivingPlayers = 1)
 {
+    public int Total => Attacks + Skills + Powers;
     public int EffectiveDivisor => Math.Max(1, LivingPlayers);
 
     public int AttackMask => Attacks > 0 ? (Powers > 0 ? 3 : 1) : (Powers > 0 ? 3 : 0);
@@ -42,35 +43,32 @@ public readonly record struct RadioTurnCounts(int Attacks, int Skills, int Power
 }
 
 /// <summary>
-/// 收音 (Reception) — 实时计数本回合玩家打出的攻击、技能与能力牌（每张 1:1 触发，回合初清零）：
+/// 收音 (Reception) — 每回合仅计数每名玩家打出的前 <see cref="CardLimit"/> 张攻击或技能牌（合计，不计能力牌，回合初清零；满额后停止计数）：
 /// 1. 攻击牌：强化本回合攻击伤害，单张收益与存活人数 N 成反比（Round(次数 × Solo / N)）。
 /// 2. 技能牌：强化本回合基础格挡，单张收益与存活人数 N 成反比（经 ValueProp.Move 按原生联机缩放）。
-/// 3. 能力牌：对打出该牌的个人立即施加持久减益 <see cref="ThingsRadioStaticPower"/>（频蚀）。
-/// 调频回合同样响应出牌，并叠加本能力层数以永久提高基础伤害与调频基础格挡。
+/// 能力牌、状态牌与诅咒牌均不计入上限也不触发任何效果。
+/// 调频回合同样响应出牌，并叠加本能力层数以提高每名玩家每回合的计数上限（不再提高基础伤害或基础格挡）。
 /// </summary>
 public sealed class ThingsRadioReceptionPower : ThingsPowerModel
 {
-    public const int BonusPerStack = 2;
-
     private sealed class PlayerCounts
     {
         public int Attacks;
         public int Skills;
-        public int Powers;
+        public int Total => Attacks + Skills;
     }
 
     private sealed class Data
     {
         public readonly Dictionary<ulong, PlayerCounts> Records = [];
         public readonly HashSet<ulong> ListeningPlayers = [];
-        public readonly Dictionary<CardPlay, Player> PendingPowerActors = new(ReferenceEqualityComparer.Instance);
         public int Revision;
         public CardType LastCapturedType = CardType.None;
     }
 
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.Counter;
-    public int ReplayBonus => Math.Max(0, Amount) * BonusPerStack;
+    public int CardLimit => Math.Max(0, Amount);
     protected override object InitInternalData() => new Data();
     public int Revision => IsMutable ? GetInternalData<Data>().Revision : 0;
     public CardType LastCapturedType => IsMutable ? GetInternalData<Data>().LastCapturedType : CardType.None;
@@ -97,16 +95,16 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
+        new IntVar("CardLimit", ThingsRadioJellyfish.InitialCardLimit),
+        new IntVar("TuneGain", ThingsRadioJellyfish.TuneCardLimitGain),
+        new IntVar("CapturedCount", 0),
+        new IntVar("TeamCardLimit", ThingsRadioJellyfish.InitialCardLimit),
         new StringVar("AttackPerCard", ThingsRadioJellyfish.SoloDamagePerAttack.ToString(CultureInfo.InvariantCulture)),
         new StringVar("SkillPerCard", ThingsRadioJellyfish.BaseSoloBlockPerSkill.ToString(CultureInfo.InvariantCulture)),
-        new IntVar("StaticPerPower", ThingsRadioJellyfish.BaseStaticTaintPerPower),
-        new IntVar("BonusPerStack", BonusPerStack),
-        new IntVar("ReplayBonus", BonusPerStack),
         new IntVar("AttackCount", 0),
         new IntVar("AttackBonus", 0),
         new IntVar("SkillCount", 0),
         new IntVar("SkillBonus", 0),
-        new IntVar("PowerCount", 0),
         new IntVar("LivingPlayers", 1),
     ];
 
@@ -122,7 +120,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
             [
                 new HoverTip(new LocString("powers", "THINGS_RADIO_RECEPTION_POWER.attackTitle"), attack),
                 new HoverTip(new LocString("powers", "THINGS_RADIO_RECEPTION_POWER.skillTitle"), skill),
-                HoverTipFactory.FromPower<ThingsRadioStaticPower>(),
                 HoverTipFactory.Static(StaticHoverTip.Block),
             ];
         }
@@ -136,7 +133,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
         var data = GetInternalData<Data>();
         int attacks = 0;
         int skills = 0;
-        int powers = 0;
         int alivePlayers = 0;
 
         foreach (Player player in combatState.Players.OrderBy(p => p.NetId))
@@ -148,10 +144,9 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
                 continue;
             attacks += entry.Attacks;
             skills += entry.Skills;
-            powers += entry.Powers;
         }
 
-        return new RadioTurnCounts(attacks, skills, powers, Math.Max(1, alivePlayers));
+        return new RadioTurnCounts(attacks, skills, 0, Math.Max(1, alivePlayers));
     }
 
     public override Task AfterApplied(Creature? applier, CardModel? cardSource)
@@ -183,7 +178,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
 
         var data = GetInternalData<Data>();
         data.ListeningPlayers.Clear();
-        data.PendingPowerActors.Clear();
         // Extra turns reset only participating players, before opening draws and auto-plays.
         foreach (Creature creature in participants)
         {
@@ -214,7 +208,7 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
         if (Owner?.IsAlive != true ||
             CombatManager.Instance.IsOverOrEnding ||
             ExternalCombatSimulationGuard.IsActive(Owner) ||
-            play.Card.Type is not (CardType.Attack or CardType.Skill or CardType.Power) ||
+            play.Card.Type is not (CardType.Attack or CardType.Skill) ||
             !play.IsFirstInSeries ||
             play.Card.IsDupe)
         {
@@ -231,8 +225,19 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
             return Task.CompletedTask;
         }
 
+        int cardLimit = CardLimit;
+        if (cardLimit <= 0)
+            return Task.CompletedTask;
+
         if (!data.Records.TryGetValue(actor.NetId, out PlayerCounts? entry))
-            data.Records[actor.NetId] = entry = new PlayerCounts();
+        {
+            entry = new PlayerCounts();
+            data.Records[actor.NetId] = entry;
+        }
+        else if (entry.Total >= cardLimit)
+        {
+            return Task.CompletedTask;
+        }
 
         switch (play.Card.Type)
         {
@@ -244,12 +249,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
                 entry.Skills++;
                 NRadioCaptureVfx.Play(play.Card, actor.Creature, Owner, chamber: 1);
                 break;
-            case CardType.Power:
-                entry.Powers++;
-                data.PendingPowerActors[play] = actor;
-                NRadioCaptureVfx.Play(play.Card, actor.Creature, Owner, chamber: 0);
-                NRadioCaptureVfx.Play(play.Card, actor.Creature, Owner, chamber: 1);
-                break;
         }
 
         data.LastCapturedType = play.Card.Type;
@@ -257,27 +256,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
         Flash();
         Refresh(refreshIntents: true);
         return Task.CompletedTask;
-    }
-
-    public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
-    {
-        var data = GetInternalData<Data>();
-        if (!data.PendingPowerActors.Remove(cardPlay, out Player? actor))
-            return;
-
-        if (Owner?.IsAlive != true ||
-            CombatManager.Instance.IsOverOrEnding ||
-            ExternalCombatSimulationGuard.IsActive(Owner) ||
-            !actor.Creature.IsAlive ||
-            actor.Creature.CombatState != CombatState)
-        {
-            return;
-        }
-
-        int staticStacks = Owner.Monster is ThingsRadioJellyfish jelly
-            ? jelly.StaticTaintPerPower
-            : ThingsRadioJellyfish.BaseStaticTaintPerPower;
-        await PowerCmd.Apply<ThingsRadioStaticPower>(choiceContext, actor.Creature, staticStacks, Owner, null);
     }
 
     public override Task AfterSideTurnEnd(
@@ -289,7 +267,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
         {
             var data = GetInternalData<Data>();
             data.ListeningPlayers.Clear();
-            data.PendingPowerActors.Clear();
             if (Owner?.IsAlive == true)
                 Refresh(refreshIntents: true);
         }
@@ -320,11 +297,11 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
         var data = GetInternalData<Data>();
         data.Records.Clear();
         data.ListeningPlayers.Clear();
-        data.PendingPowerActors.Clear();
         oldOwner.GetPower<ThingsRadioReceptionStatePower>()?.Clear();
         if (oldOwner.Monster is ThingsRadioJellyfish jelly)
             jelly.RefreshMoveState(new RadioTurnCounts(0, 0, 0, 1), refreshIntents: true);
 
+        // Keep legacy cleanup so mid-combat saves with existing Static Taint clear cleanly on kill.
         if (oldOwner.CombatState is { } combatState &&
             !combatState.Enemies.Any(e => e != oldOwner && e.IsAlive && e.Monster is ThingsRadioJellyfish))
         {
@@ -341,7 +318,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
         var data = GetInternalData<Data>();
         data.Records.Clear();
         data.ListeningPlayers.Clear();
-        data.PendingPowerActors.Clear();
         return Task.CompletedTask;
     }
 
@@ -367,19 +343,18 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
         int soloSkill = Owner.Monster is ThingsRadioJellyfish owner
             ? owner.SoloBlockPerSkill
             : ThingsRadioJellyfish.BaseSoloBlockPerSkill;
-        int staticPerPower = Owner.Monster is ThingsRadioJellyfish staticOwner
-            ? staticOwner.StaticTaintPerPower
-            : ThingsRadioJellyfish.BaseStaticTaintPerPower;
 
+        int cardLimit = CardLimit;
+        DynamicVars["CardLimit"].BaseValue = cardLimit;
+        DynamicVars["TuneGain"].BaseValue = ThingsRadioJellyfish.TuneCardLimitGain;
+        DynamicVars["CapturedCount"].BaseValue = counts.Total;
+        DynamicVars["TeamCardLimit"].BaseValue = cardLimit * counts.EffectiveDivisor;
         ((StringVar)DynamicVars["AttackPerCard"]).StringValue = FormatPerCardRate(soloAttack, counts.EffectiveDivisor);
         ((StringVar)DynamicVars["SkillPerCard"]).StringValue = FormatPerCardRate(soloSkill, counts.EffectiveDivisor);
-        DynamicVars["StaticPerPower"].BaseValue = staticPerPower;
-        DynamicVars["ReplayBonus"].BaseValue = ReplayBonus;
         DynamicVars["AttackCount"].BaseValue = counts.Attacks;
         DynamicVars["AttackBonus"].BaseValue = counts.ComputeAttackBonus(soloAttack);
         DynamicVars["SkillCount"].BaseValue = counts.Skills;
         DynamicVars["SkillBonus"].BaseValue = counts.ComputeSkillBlockBonus(soloSkill);
-        DynamicVars["PowerCount"].BaseValue = counts.Powers;
         DynamicVars["LivingPlayers"].BaseValue = counts.EffectiveDivisor;
 
         var data = GetInternalData<Data>();
@@ -394,7 +369,6 @@ public sealed class ThingsRadioReceptionPower : ThingsPowerModel
                 {
                     code ^= (uint)entry.Attacks * 17u;
                     code ^= (uint)entry.Skills * 257u;
-                    code ^= (uint)entry.Powers * 65537u;
                 }
                 yield return code;
             }

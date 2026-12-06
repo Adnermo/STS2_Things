@@ -45,40 +45,52 @@ public partial class DepthsProbeNode
                     string text = reflux.HoverTips.OfType<HoverTip>().First().Description;
                     Assert(text.Contains($"[blue]{salamander.GrowthAmount}[/blue]"),
                         "Native Reflux tooltip displays the actual A0/A20 Strength gift.");
-                    Assert(salamander.MinInitialHp == (ascension == 0 ? 162 : 178) &&
+                    Assert(salamander.MinInitialHp == (ascension == 0 ? 150 : 166) &&
                            salamander.GrowthAmount == (ascension == 0 ? 2 : 3) &&
                            salamander.UnplayedRecallBlock == (ascension == 0 ? 10 : 14) &&
                            reflux.DynamicVars["StrengthAmount"].IntValue == salamander.GrowthAmount &&
                            reflux.DynamicVars["UnplayedBlock"].IntValue == salamander.UnplayedRecallBlock,
-                        "Reverse Salamander exposes 162/178 HP, 2/3 Strength, and 10/14 UnplayedBlock.");
+                        "Reverse Salamander exposes 150/166 HP, 2/3 Strength, and 10/14 UnplayedBlock.");
                 }
                 if (creature.Monster is ThingsRadioJellyfish jelly && creature.GetPower<ThingsRadioReceptionPower>() is { } reception)
                 {
-                    string text = reception.HoverTips.OfType<HoverTip>().First().Description;
-                    int expectedBaseDmg = ascension == 0 ? 10 : 12;
+                    var tips = reception.HoverTips.OfType<HoverTip>().ToList();
+                    string text = tips.First().Description;
+                    int expectedBaseDmg = ascension == 0 ? 8 : 10;
                     int expectedTuneBlock = ascension == 0 ? 10 : 14;
                     int expectedSoloSkill = ascension == 0 ? 4 : 5;
-                    int expectedStatic = ascension == 0 ? 2 : 3;
+                    int expectedLimit = ThingsRadioJellyfish.InitialCardLimit;
+                    int expectedTeamLimit = expectedLimit * players;
                     string expectedAtkRate = ThingsRadioReceptionPower.FormatPerCardRate(ThingsRadioJellyfish.SoloDamagePerAttack, players);
                     string expectedSkillRate = ThingsRadioReceptionPower.FormatPerCardRate(expectedSoloSkill, players);
-                    Assert(text.Contains($"[blue]{expectedAtkRate}[/blue]") &&
+                    Assert(text.Contains($"[blue]{expectedLimit}[/blue]") &&
+                           text.Contains($"[blue]{expectedTeamLimit}[/blue]") &&
+                           text.Contains($"[blue]{expectedAtkRate}[/blue]") &&
                            text.Contains($"[blue]{expectedSkillRate}[/blue]") &&
-                           text.Contains($"[blue]{expectedStatic}[/blue]") &&
                            text.Contains($"[blue]{players}[/blue]") &&
-                           text.Contains("[blue]2[/blue]"),
-                        $"Native Reception tooltip ({players}P A{ascension}) must display Attack={expectedAtkRate}, Skill={expectedSkillRate}, Static={expectedStatic}, +2/stack. Got: {text}");
+                           text.Contains($"[blue]{ThingsRadioJellyfish.TuneCardLimitGain}[/blue]") &&
+                           !text.Contains("频蚀") &&
+                           !text.Contains("Static Taint") &&
+                           tips.All(t => t.Title is not ("频蚀" or "Static Taint")),
+                        $"Native Reception tooltip ({players}P A{ascension}) must display Limit={expectedLimit}, TeamLimit={expectedTeamLimit}, Attack={expectedAtkRate}, Skill={expectedSkillRate}, +1/Tune with no Static Taint. Got: {text}");
                     Assert(ThingsRadioJellyfish.BasePlaybackDamage == 8 &&
-                           ThingsRadioJellyfish.BaseTuneBlock == 8 &&
+                           ThingsRadioJellyfish.AscensionPlaybackDamage == 10 &&
+                           ThingsRadioJellyfish.BaseTuneBlock == 10 &&
+                           ThingsRadioJellyfish.AscensionTuneBlock == 14 &&
+                           ThingsRadioJellyfish.InitialCardLimit == 2 &&
+                           ThingsRadioJellyfish.TuneCardLimitGain == 1 &&
                            ThingsRadioJellyfish.SoloDamagePerAttack == 4 &&
-                           ThingsRadioJellyfish.BaseSoloBlockPerSkill == 4 &&
-                           ThingsRadioJellyfish.BaseStaticTaintPerPower == 2,
-                        "Radio Jellyfish base constants match live card-type counter contract.");
-                    Assert(jelly.PlaybackBaseDamage == expectedBaseDmg &&
+                           ThingsRadioJellyfish.BaseSoloBlockPerSkill == 4,
+                        "Radio Jellyfish base constants match Attack/Skill-only capped counter contract.");
+                    Assert(reception.Amount == expectedLimit &&
+                           reception.CardLimit == expectedLimit &&
+                           jelly.CurrentCardLimit == expectedLimit &&
+                           jelly.PlaybackBaseDamage == expectedBaseDmg &&
                            jelly.TuneBaseBlock == expectedTuneBlock &&
                            jelly.SoloBlockPerSkill == expectedSoloSkill &&
-                           jelly.StaticTaintPerPower == expectedStatic &&
-                           reception.DynamicVars["StaticPerPower"].IntValue == expectedStatic,
-                        "Radio Jellyfish opening stack yields 10/12 base Playback dmg, 10/14 Tune Block, 4/5 Skill Block, and 2/3 Static Taint.");
+                           reception.DynamicVars["CardLimit"].IntValue == expectedLimit &&
+                           reception.DynamicVars["TeamCardLimit"].IntValue == expectedTeamLimit,
+                        "Radio Jellyfish opens at 2 Reception (card limit), 8/10 base Playback dmg, 10/14 Tune Block, and 4/5 Skill Block.");
                 }
                 if (creature.Monster is ThingsCaveMaw maw && creature.GetPower<ThingsCaveMawAppetitePower>() is { } appetite)
                 {

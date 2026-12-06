@@ -407,8 +407,8 @@ public partial class DepthsProbeNode : Node
             sunkenPostbox,
             trainAuction,
         ];
-        EventModel[] allActQuestEvents = [bountyPoster, starBlank, clockworkFinchEv, oneItemCurio];
-        EventModel[] all14New = [backwardClock, .. trainEvents10, .. allActQuestEvents, stampBookEv, rotatingBindery, divingBell, weightlessScale, corridorAuction];
+        EventModel[] allActQuestEvents = [bountyPoster, starBlank, clockworkFinchEv];
+        EventModel[] all14New = [backwardClock, .. trainEvents10, .. allActQuestEvents, oneItemCurio, stampBookEv, rotatingBindery, divingBell, weightlessScale, corridorAuction];
 
         HashSet<ModelId> catalogEventIds = ThingsSettingsCatalog.Events
             .Select(e => e.GetEvent().Id)
@@ -432,6 +432,11 @@ public partial class DepthsProbeNode : Node
         Assert(underdocks.AllEvents.Contains(sunkenPostbox), "Underdocks.AllEvents includes THINGS_SUNKEN_POSTBOX");
         Assert(glory.AllEvents.Contains(weightlessScale) && journey.AllEvents.Contains(weightlessScale),
             "Glory and ThingsJourney include THINGS_WEIGHTLESS_SCALE");
+        Assert(glory.AllEvents.Contains(oneItemCurio) && journey.AllEvents.Contains(oneItemCurio),
+            "Glory and ThingsJourney include THINGS_ONE_ITEM_CURIO");
+        Assert(!overgrowth.AllEvents.Contains(oneItemCurio) && !underdocks.AllEvents.Contains(oneItemCurio)
+            && !hive.AllEvents.Contains(oneItemCurio) && !depths.AllEvents.Contains(oneItemCurio),
+            "Act 1 and Act 2 acts exclude THINGS_ONE_ITEM_CURIO");
         Assert(journey.AllEvents.Contains(corridorAuction) && !glory.AllEvents.Contains(corridorAuction),
             "ThingsJourney Corridor includes THINGS_CORRIDOR_AUCTION exclusively");
 
@@ -4656,6 +4661,15 @@ public partial class DepthsProbeNode : Node
         // 2. ThingsOneItemCurio: Pay Gold, Trade concrete Upgraded Card, Smash Glass (+Guilty+Injury)
         // =====================================================================
         RunState curPay = SetupTestRun("curio-pay");
+        curPay.CurrentActIndex = 0;
+        Assert(!ModelDb.Event<ThingsOneItemCurio>().IsAllowed(curPay),
+            "ThingsOneItemCurio IsAllowed rejects Act 1");
+        curPay.CurrentActIndex = 1;
+        Assert(!ModelDb.Event<ThingsOneItemCurio>().IsAllowed(curPay),
+            "ThingsOneItemCurio IsAllowed rejects Act 2");
+        curPay.CurrentActIndex = 2;
+        Assert(ModelDb.Event<ThingsOneItemCurio>().IsAllowed(curPay),
+            "ThingsOneItemCurio IsAllowed permits Act 3 Glory");
         Player cp = curPay.Players[0];
         cp.Gold = ThingsOneItemCurio.RelicPrice + 25;
         var evCurPay = BeginEventForPlayer<ThingsOneItemCurio>(cp, curPay);
@@ -5332,10 +5346,17 @@ public partial class DepthsProbeNode : Node
         Assert(ReferenceEquals(rtEvRecover.LatestRemovableCard, latestCard),
             "ThingsRoadNotTaken previews exact most recently gained removable card (PommelStrike)");
         CardModel firstRecovery = rtEvRecover.RecoveryPreviews[0];
-        using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(0)))
+        // UseLocalSelector keeps CardSelectorStack.GetSelector(player) == null so CardSelectCmd.FromSimpleGrid
+        // actually executes ReserveChoiceId + SignalPlayerChoiceBegun + SignalPlayerChoiceEnded (catches
+        // ThrowingPlayerChoiceContext -> NotImplementedException in real gameplay, F2 #65d5adb9 / #63663858).
+        using (ProbeRuntimeApi.UseLocalSelector(new ProbeCardSelector(-1)))
+            await rtEvRecover.CurrentOptions[0].Chosen();
+        Assert(!rtEvRecover.IsFinished && rtEvRecover.CurrentOptions.Count == 3,
+            "ThingsRoadNotTaken RECOVER_SKIPPED cancel restores initial options and clears settling guard");
+        using (ProbeRuntimeApi.UseLocalSelector(new ProbeCardSelector(0)))
             await rtEvRecover.CurrentOptions[0].Chosen();
         Assert(rtEvRecover.IsFinished && rtP.Deck.Cards.Any(c => c.Id == firstRecovery.Id && c.IsUpgraded),
-            "ThingsRoadNotTaken RECOVER_SKIPPED adds chosen skipped card Upgraded to Deck");
+            "ThingsRoadNotTaken RECOVER_SKIPPED adds chosen skipped card Upgraded to Deck via real choice-context path");
 
         // Cash Unknowns + Undo Latest + Empty-history fallback
         RunState rtRun2 = SetupCustomActRun("unique-rt-cash", ModelDb.Act<Overgrowth>().ToMutable());
