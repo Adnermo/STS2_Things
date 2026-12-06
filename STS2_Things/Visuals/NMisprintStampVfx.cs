@@ -145,8 +145,8 @@ public partial class NMisprintStampVfx : Node2D
             _isBlade = isBlade,
             _worldOrigin = worldOrigin,
             _duration = duration,
-            ZAsRelative = false,
-            ZIndex = 42,
+            ZAsRelative = true,
+            ZIndex = 5,
         };
 
     private static NMisprintStampVfx? AttachToCombatVfx(NMisprintStampVfx? effect)

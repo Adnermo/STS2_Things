@@ -273,7 +273,7 @@ public partial class NInkBlackoutCardVeil : Control
                 Name = ChildName,
                 MouseFilter = MouseFilterEnum.Ignore,
                 ZAsRelative = true,
-                ZIndex = 6,
+                ZIndex = 0,
                 _card = card,
                 _body = parent,
                 _boundModel = card.Model,
@@ -596,10 +596,25 @@ public partial class NInkBlackoutCardVeil : Control
         _inkFrame.Visible = _active || _washing;
         _costOrb.Visible = _active && !_washing;
 
+        EnsureTopmostInBody();
+
         if (_active && !_washing)
         {
             ApplyBodyChildrenMask();
             SuppressCardHighlight();
+        }
+    }
+
+    private void EnsureTopmostInBody()
+    {
+        if (GetParent() is Control parent &&
+            GodotObject.IsInstanceValid(parent) &&
+            !parent.IsQueuedForDeletion() &&
+            (parent.IsNodeReady() || !parent.IsInsideTree()))
+        {
+            int lastIdx = parent.GetChildCount() - 1;
+            if (lastIdx >= 0 && GetIndex() != lastIdx)
+                parent.MoveChild(this, lastIdx);
         }
     }
 
@@ -796,6 +811,7 @@ public partial class NInkBlackoutCardVeil : Control
         // Immediately unveil the real card underneath so the seafoam wave washes away the ink to reveal it!
         RestoreMaskedBodyChildren();
         RefreshCardVisualsGuarded(_card);
+        EnsureTopmostInBody();
 
         if (_costOrb != null)
             _costOrb.Visible = false;

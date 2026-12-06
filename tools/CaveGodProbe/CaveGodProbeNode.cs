@@ -96,6 +96,12 @@ public partial class CaveGodProbeNode : Node
                 GetTree().Quit(0);
                 return;
             }
+            if (OS.GetCmdlineUserArgs().Contains("--imagination-bg-60fps"))
+            {
+                await RenderImaginationBg60FpsAsync();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--ui-art-review"))
             {
                 await RenderCaveGodUiArt();
@@ -1721,11 +1727,12 @@ public partial class CaveGodProbeNode : Node
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 
-            Assert(dummyParent.ZIndex == 0, $"Creature node ZIndex expected 0, got {dummyParent.ZIndex}");
+            int expectedUiZ = NCaveGodHandCreatureVisuals.CreatureUiZIndex;
+            Assert(dummyParent.ZIndex == expectedUiZ, $"Creature node ZIndex expected {expectedUiZ}, got {dummyParent.ZIndex}");
             Assert(!dummyParent.ZAsRelative, "Creature node ZAsRelative must be false");
-            Assert(dummyHealthBar.ZIndex == 0, $"HealthBar ZIndex expected 0, got {dummyHealthBar.ZIndex}");
+            Assert(dummyHealthBar.ZIndex == expectedUiZ, $"HealthBar ZIndex expected {expectedUiZ}, got {dummyHealthBar.ZIndex}");
             Assert(!dummyHealthBar.ZAsRelative, "HealthBar ZAsRelative must be false");
-            Assert(dummyIntents.ZIndex == 0, $"Intents ZIndex expected 0, got {dummyIntents.ZIndex}");
+            Assert(dummyIntents.ZIndex == expectedUiZ, $"Intents ZIndex expected {expectedUiZ}, got {dummyIntents.ZIndex}");
             Assert(!dummyIntents.ZAsRelative, "Intents ZAsRelative must be false");
 
             var bounds = visuals.GetNode<Control>("Bounds");
@@ -1761,21 +1768,22 @@ public partial class CaveGodProbeNode : Node
         nodesList.Add(bodyCreatureNode);
         nodesList.Add(leftCreatureNode);
 
+        int expectedHandUiZ = NCaveGodHandCreatureVisuals.CreatureUiZIndex;
         NCaveGodBossBackground.ElevateHandsUi(dummyRoom);
-        Assert(bodyCreatureNode.ZIndex == 0 && !bodyCreatureNode.ZAsRelative, "ElevateHandsUi must normalize Body UI node to Z=0 non-relative.");
-        Assert(leftCreatureNode.ZIndex == 0, $"ElevateHandsUi expected ZIndex 0, got {leftCreatureNode.ZIndex}");
+        Assert(bodyCreatureNode.ZIndex == expectedHandUiZ && !bodyCreatureNode.ZAsRelative, $"ElevateHandsUi must normalize Body UI node to Z={expectedHandUiZ} non-relative.");
+        Assert(leftCreatureNode.ZIndex == expectedHandUiZ, $"ElevateHandsUi expected ZIndex {expectedHandUiZ}, got {leftCreatureNode.ZIndex}");
         Assert(!leftCreatureNode.ZAsRelative, "ElevateHandsUi expected ZAsRelative false");
 
         NCaveGodBossBackground.ResetHandsUi(dummyRoom);
-        Assert(bodyCreatureNode.ZIndex == 0 && !bodyCreatureNode.ZAsRelative, "ResetHandsUi must preserve Body Z=0 non-relative.");
-        Assert(leftCreatureNode.ZIndex == 0, $"ResetHandsUi expected ZIndex 0, got {leftCreatureNode.ZIndex}");
+        Assert(bodyCreatureNode.ZIndex == expectedHandUiZ && !bodyCreatureNode.ZAsRelative, $"ResetHandsUi must preserve Body Z={expectedHandUiZ} non-relative.");
+        Assert(leftCreatureNode.ZIndex == expectedHandUiZ, $"ResetHandsUi expected ZIndex {expectedHandUiZ}, got {leftCreatureNode.ZIndex}");
         Assert(!leftCreatureNode.ZAsRelative, "ResetHandsUi expected ZAsRelative false");
 
         bodyCreatureNode.Free();
         leftCreatureNode.Free();
         dummyRoom.Free();
 
-        GD.Print("PASS body+hand layout and ZIndex: slot markers, bounds, center/intent offsets, native UI plane Z=0, and ResetHandsUi robustness");
+        GD.Print($"PASS body+hand layout and ZIndex: slot markers, bounds, center/intent offsets, world UI plane Z={expectedHandUiZ}, and ResetHandsUi robustness");
     }
 
     private async Task VerifyRenderedResources()

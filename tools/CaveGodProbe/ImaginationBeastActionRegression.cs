@@ -450,7 +450,7 @@ public partial class CaveGodProbeNode
                     "Boss must start combat with ThingsFlowingScribblesPower at stage 0 (0%)");
                 AssertVanGoghShaderState(bg, false, 0f, $"Init/{count}P");
 
-                // T1: BRUSH_SWEEP_MOVE -> 0% -> 33%, 2 Sloppy Doodles in Draw, 2 queued Scribbled per player!
+                // T1: BRUSH_SWEEP_MOVE -> 0% -> 100% full Starry Night directly, 2 Sloppy Doodles in Draw, 2 queued Scribbled per player!
                 {
                     ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
                     ActionClock = 0;
@@ -460,9 +460,12 @@ public partial class CaveGodProbeNode
                     Assert(ImaginationAttackCommands == 1 && ImaginationHitTimes.Count == 1, $"BrushSweep/{count}P expected 1 hit");
                     Assert(ImaginationHitClips[0] == "brush_sweep" && Math.Abs(ImaginationHitTimes[0] - ThingsImaginationBeast.BrushSweepContact) < 0.04,
                         $"BrushSweep/{count}P hit at {ImaginationHitClips[0]}@{ImaginationHitTimes[0]:F3}; expected brush_sweep@{ThingsImaginationBeast.BrushSweepContact:F3}");
-                    Assert(scribbles!.PaintStage == 1 && MathF.Abs(scribbles.CurrentVanGoghProgress - 0.33f) < 0.01f,
-                        $"BrushSweep/{count}P expected stage 1 (33%), got {scribbles.PaintStage}");
-                    AssertVanGoghShaderState(bg, true, 0.33f, $"T1/{count}P");
+                    Assert(scribbles!.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage &&
+                           scribbles.IsStarryMaelstrom &&
+                           MathF.Abs(scribbles.CurrentVanGoghProgress - 1.00f) < 0.01f &&
+                           beast.Phase == ImaginationBeastPhase.OpeningPaintOver,
+                        $"BrushSweep/{count}P expected full stage 3 (100%) while staying in OpeningPaintOver, got stage={scribbles.PaintStage}, phase={beast.Phase}");
+                    AssertVanGoghShaderState(bg, true, 1.00f, $"T1/{count}P");
                     foreach (var p in state.Players)
                     {
                         int doodles = p.PlayerCombatState!.DrawPile.Cards.Count(c => c is ThingsDoodleCard);
@@ -528,14 +531,17 @@ public partial class CaveGodProbeNode
                         $"BeforeFlush/{count}P expected +{ThingsFlowingScribblesPower.HarvestStrengthGain} Strength (capped once/round even in 4P!), got +{beast.Creature.GetPowerAmount<StrengthPower>() - strBefore}");
                 }
 
-                // T2: REWRITE_SURGE_MOVE -> 33% -> 66%, Block + Strength + 2 pending Scribbled
+                // T2: REWRITE_SURGE_MOVE -> stays at full 100% Starry Night (+ paint-surge pulse), Block + Strength + pending Scribbled
                 {
                     ActionClock = 0;
                     await (Task)typeof(ThingsImaginationBeast).GetMethod("RewriteSurgeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
-                    Assert(scribbles!.PaintStage == 2 && MathF.Abs(scribbles.CurrentVanGoghProgress - 0.66f) < 0.01f,
-                        $"RewriteSurge/{count}P expected stage 2 (66%), got {scribbles.PaintStage}");
-                    AssertVanGoghShaderState(bg, true, 0.66f, $"T2/{count}P");
+                    Assert(scribbles!.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage &&
+                           scribbles.IsStarryMaelstrom &&
+                           MathF.Abs(scribbles.CurrentVanGoghProgress - 1.00f) < 0.01f &&
+                           beast.Phase == ImaginationBeastPhase.OpeningPaintOver,
+                        $"RewriteSurge/{count}P expected full stage 3 (100%) while staying in OpeningPaintOver, got stage={scribbles.PaintStage}, phase={beast.Phase}");
+                    AssertVanGoghShaderState(bg, true, 1.00f, $"T2/{count}P");
                 }
 
                 // T3: STAR_TAIL_SLAM_MOVE -> 66% -> 100% boiling Starry Night, 2 hits, 2 Sloppy Doodles in Discard
@@ -806,14 +812,18 @@ public partial class CaveGodProbeNode
                         "Only StarryNight uses corridor window mode; other 6 styles must have IsFullWorld=true!");
                     ActionClock = 0;
                     await nsBeast.NextMove.PerformMove(nsState.PlayerCreatures.ToArray());
-                    Assert(nsScrib.PaintStage == 1 && nsScrib.IsAsciiFormActive,
-                        $"ASCII opening T1 must advance PaintStage to 1 (33%) and activate IsAsciiFormActive, got stage={nsScrib.PaintStage}, active={nsScrib.IsAsciiFormActive}");
+                    Assert(nsScrib.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage &&
+                           nsScrib.IsStarryMaelstrom &&
+                           nsScrib.IsAsciiFormActive &&
+                           nsBeast.Phase == ImaginationBeastPhase.OpeningPaintOver,
+                        $"ASCII opening T1 must advance PaintStage directly to 3 (100%) and activate IsAsciiFormActive while staying in OpeningPaintOver, got stage={nsScrib.PaintStage}, active={nsScrib.IsAsciiFormActive}, phase={nsBeast.Phase}");
                     nsBeast.MoveStateMachine!.OnMovePerformed(nsBeast.NextMove);
                     nsBeast.RollMove(nsState.PlayerCreatures);
                     ActionClock = 0;
                     await nsBeast.NextMove.PerformMove(nsState.PlayerCreatures.ToArray());
-                    Assert(nsScrib.PaintStage == 2,
-                        $"ASCII opening T2 must advance PaintStage to 2 (66%), got {nsScrib.PaintStage}");
+                    Assert(nsScrib.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage &&
+                           nsBeast.Phase == ImaginationBeastPhase.OpeningPaintOver,
+                        $"ASCII opening T2 must remain at full stage 3 (100%) in OpeningPaintOver, got stage={nsScrib.PaintStage}, phase={nsBeast.Phase}");
                     nsBeast.MoveStateMachine!.OnMovePerformed(nsBeast.NextMove);
                     nsBeast.RollMove(nsState.PlayerCreatures);
                     ActionClock = 0;

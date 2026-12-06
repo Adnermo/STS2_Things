@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://STS2_Things/Visuals/NThingsStaticCreatureVisuals.cs" id="1_visuals"]
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NCaveGodHandCreatureVisuals.cs" id="1_visuals"]
 
 [node name="CreatureVisuals" type="Node2D"]
 script = ExtResource("1_visuals")

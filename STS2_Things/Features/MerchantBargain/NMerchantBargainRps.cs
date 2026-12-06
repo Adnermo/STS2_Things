@@ -38,10 +38,9 @@ internal partial class NMerchantBargainRps : Control
         {
             Name = "STS2ThingsMerchantBargainRps",
             MouseFilter = MouseFilterEnum.Stop,
-            FocusMode = FocusModeEnum.None,
-            ZIndex = 100,
-            Size = viewportSize
+            FocusMode = FocusModeEnum.None
         };
+        overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         overlay.LoadTextures(player);
         overlay.BuildVisuals(viewportSize);
         return overlay;

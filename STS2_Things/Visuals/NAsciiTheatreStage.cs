@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using STS2_Things.Config;
+using STS2_Things.Hooks;
 
 namespace STS2_Things.Visuals;
 
@@ -10,12 +12,14 @@ namespace STS2_Things.Visuals;
 /// Viewport-wide retro Trinitron CRT post-processing overlay (gentle barrel curvature + 5-tap phosphor
 /// halation bloom + rounded bezel + subtle edge chromatic fringing + transition power-surge &amp; impact
 /// degauss pulse) built on Godot's <see cref="BackBufferCopy"/> with <c>TopLevel = true</c>.
-///   - In live combat (<c>NCombatRoom.Instance?.Ui != null</c>), sits at absolute <c>ZIndex = -2</c>,
-///     strictly wrapping <c>SceneContainer</c> (<c>-10</c>) and <c>CombatVfxContainer</c> (<c>-9</c>)
-///     while staying cleanly BELOW <c>NCombatUi</c> (<c>0</c>) so hand cards, TopBar, End Turn, Pause,
-///     and mouse hitboxes are NEVER warped or clipped!
-///   - In standalone headless <see cref="SubViewport"/> previews (<c>Ui == null</c>), sits at
-///     <c>ZIndex = 20</c> so the full preview composition renders cleanly through the CRT glass.
+///   - In live combat (including room teardown while <c>NGame.Instance</c> is alive, or when mounted under
+///     a <c>-10</c>-layered <c>SceneContainer</c> with parent effective <c>ZIndex &lt;= -5</c>), sits at
+///     absolute <c>ZIndex = -2</c>, strictly wrapping <c>SceneContainer</c> (<c>-10</c>) and
+///     <c>CombatVfxContainer</c> (<c>-9</c>) while staying cleanly BELOW <c>NCombatUi</c> (<c>0</c>) so
+///     hand cards, TopBar, End Turn, Pause, and mouse hitboxes are NEVER warped or clipped!
+///   - In flat standalone headless <see cref="SubViewport"/> previews (<c>NGame.Instance == null</c>,
+///     <c>Ui == null</c>, parent effective <c>ZIndex &gt; -5</c>), sits at <c>ZIndex = 20</c> so the full
+///     preview composition renders cleanly through the CRT glass.
 /// </summary>
 [GlobalClass]
 public partial class NAsciiCrtScreenOverlay : BackBufferCopy
@@ -263,9 +267,18 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         _lastLayoutSyncFrame = frame;
 
         // Live combat mounts NCombatUi at ZIndex = 0 above SceneContainer (-10) and CombatVfxContainer (-9).
-        // Standalone headless previews have no NCombatUi and render actors/VFX at ZIndex 0..10.
-        bool hasLiveUi = NCombatRoom.Instance?.Ui != null && GodotObject.IsInstanceValid(NCombatRoom.Instance.Ui);
-        int desiredZ = hasLiveUi ? -2 : 20;
+        // Keeping NGame.Instance in the check prevents a teardown Z-flip from -2 to +20 after NCombatRoom/Ui
+        // is freed, and checking parent effective Z <= -5 honors -10-layered headless death preview probes.
+        // Flat standalone headless previews (NGame.Instance == null, Ui == null, parent effective Z > -5 —
+        // including Harmony-patched Z = 0 CaveGodProbeRoom captures) render actors/VFX at ZIndex 0..6 and stay at 20.
+        NCombatRoom? room = NCombatRoom.Instance;
+        bool hasLiveUi = room != null && GodotObject.IsInstanceValid(room) &&
+            room.Ui != null && GodotObject.IsInstanceValid(room.Ui);
+        bool inLayeredCombat =
+            hasLiveUi ||
+            (NGame.Instance != null && GodotObject.IsInstanceValid(NGame.Instance)) ||
+            (GetParent() is CanvasItem parentCanvas && BossStateDisplayLayerPatch.ComputeEffectiveZIndex(parentCanvas) <= -5);
+        int desiredZ = inLayeredCombat ? -2 : 20;
         if (ZIndex != desiredZ)
             ZIndex = desiredZ;
 

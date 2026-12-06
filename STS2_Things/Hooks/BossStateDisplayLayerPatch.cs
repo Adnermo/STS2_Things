@@ -74,7 +74,7 @@ internal static class BossStateDisplayLayerPatch
 
         if (creature.Entity is { IsEnemy: true, Monster: { } monster })
         {
-            if (monster is ThingsHumanFaceColumn or ThingsCombatPropMonster)
+            if (monster is ThingsHumanFaceColumn or ThingsCombatPropMonster or ThingsCaveGodCaptiveClaw)
                 return;
 
             if (creature.Visuals is NCaveGodHandCreatureVisuals or NHumanFaceTowerFaceVisuals or NAbyssalInkmawProxyVisuals or NSunAndMoonProxyVisuals)

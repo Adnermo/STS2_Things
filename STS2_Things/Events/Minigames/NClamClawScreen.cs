@@ -888,7 +888,6 @@ public partial class NClamClawScreen : Control, IOverlayScreen
         _tankCanvas.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         _popLayer = ThingsMinigameUiTheme.FloatingPopLayer.Create(_titleFont);
-        _popLayer.ZIndex = 20;
         playfield.AddChild(_popLayer);
 
         // 4. Minimal vanilla CrystalSphere-style HUD layer (no top-left title, no bottom helper bar)

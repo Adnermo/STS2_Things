@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Settings;
 
@@ -24,7 +25,7 @@ public partial class NHangingRangedAttackVfx : Node2D
         BloodwingRazorWave,
     }
 
-    public const int DefaultZIndex = 48;
+    public const int DefaultZIndex = 6;
 
     private const float WormDartFlightSec = 0.14f;
     private const float WormDartTotalSec = 0.42f;
@@ -1301,8 +1302,16 @@ public partial class NHangingRangedAttackVfx : Node2D
     private static NHangingRangedAttackVfx AttachToParent(Node parent, NHangingRangedAttackVfx vfx)
     {
         vfx.Position = Vector2.Zero;
-        vfx.ZAsRelative = false;
-        vfx.ZIndex = DefaultZIndex;
+        if (parent is NCombatRoom)
+        {
+            vfx.ZAsRelative = false;
+            vfx.ZIndex = -3;
+        }
+        else
+        {
+            vfx.ZAsRelative = true;
+            vfx.ZIndex = DefaultZIndex;
+        }
         parent.AddChildSafely(vfx);
         vfx.QueueRedraw();
         return vfx;

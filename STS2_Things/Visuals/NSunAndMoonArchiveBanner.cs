@@ -340,8 +340,8 @@ public partial class NSunAndMoonArchiveBanner : Control
 
         MouseFilter = MouseFilterEnum.Ignore;
         ZAsRelative = false;
-        ZIndex = 18;
-        ProcessMode = ProcessModeEnum.Always;
+        ZIndex = -1;
+        ProcessMode = ProcessModeEnum.Inherit;
         ClipContents = false;
 
         float uiScale = Mathf.Clamp(

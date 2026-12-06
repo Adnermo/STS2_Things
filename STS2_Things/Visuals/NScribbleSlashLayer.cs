@@ -269,7 +269,7 @@ public partial class NScribbleSlashLayer : Control
         {
             Name = NodeName,
             MouseFilter = MouseFilterEnum.Ignore,
-            ZIndex = 2,
+            ZIndex = 0,
             TopLevel = false,
             ClipContents = false,
             Visible = false,

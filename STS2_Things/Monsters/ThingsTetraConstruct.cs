@@ -94,6 +94,11 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
         }
     }
 
+    // Safe read-only expression helper for intentgraph2 live phase filtering (0-HP collapsed awaiting Refold).
+    internal bool IgIsReviving =>
+        !_isHexaForm && (TryGetCreature()?.GetPower<ThingsTetraRefoldPower>()?.IsReviving == true
+            || string.Equals(NextMove?.Id, RefoldMoveId, StringComparison.Ordinal));
+
     public override LocString Title =>
         IsMutable && _isHexaForm
             ? L10NMonsterLookup("THINGS_TETRA_CONSTRUCT.hexaName")

@@ -573,9 +573,9 @@ public partial class NCollageScissorSnipVfx : Node2D
         var vfx = new NCollageScissorSnipVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 14,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
             _beat = normalizedBeat,
             _scraps = new Sprite2D?[scrapCount],
             _scrapVels = new Vector2[scrapCount],
@@ -889,9 +889,9 @@ public partial class NCollageScrapBurstVfx : Node2D
         var vfx = new NCollageScrapBurstVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 13,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 4,
+            ProcessMode = ProcessModeEnum.Inherit,
             _scraps = new Sprite2D?[count],
             _vels = new Vector2[count],
         };
@@ -1041,9 +1041,9 @@ public partial class NCollageCutoutRebindVfx : Node2D
         var vfx = new NCollageCutoutRebindVfx
         {
             Position = fromLocal,
-            ZAsRelative = false,
-            ZIndex = 15,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 6,
+            ProcessMode = ProcessModeEnum.Inherit,
             _delta = delta,
             _ctrl = delta * 0.5f + new Vector2(0f, -arcLift),
         };
@@ -1438,9 +1438,9 @@ public partial class NCollageHurtScrapSplashVfx : Node2D
         var vfx = new NCollageHurtScrapSplashVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 14,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         string[] paths =

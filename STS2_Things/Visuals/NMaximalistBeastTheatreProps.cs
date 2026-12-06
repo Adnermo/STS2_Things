@@ -371,22 +371,42 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     }
 
     /// <summary>
-    /// Emits a behind-body (<c>ZIndex = -1</c>) precision-engraved golden astrolabe &amp; cymatic
-    /// harmonic chord mandala framing the whale without occluding its silhouette.
+    /// Emits a strictly behind-body (<c>ZAsRelative = true, ZIndex = -1</c> on the Boss creature)
+    /// precision-engraved golden astrolabe &amp; cymatic harmonic chord mandala framing the whale
+    /// without occluding its silhouette.
     /// </summary>
     public void PlayHoardBloomVfx()
     {
         NCreature? bossNode = GetParent() as NCreature;
         TriggerPulse(1.22f, dramatic: true);
 
+        Vector2 originGlobal = NStarryBeastVfx.ResolveBossBoneOrOffset(bossNode, "spine_chest", new Vector2(10f, -315f));
+        if (bossNode != null && GodotObject.IsInstanceValid(bossNode) && bossNode.IsInsideTree())
+        {
+            Vector2 localOnBoss = NStarryBeastVfx.ToContainerLocal(bossNode, originGlobal);
+            var vfx = NMaximalistHoardBloomVfx.Create(localOnBoss);
+            bossNode.AddChild(vfx);
+            bossNode.MoveChild(vfx, 0);
+            return;
+        }
+
+        Control? backContainer = NCombatRoom.Instance?.BackCombatVfxContainer;
+        if (backContainer != null && GodotObject.IsInstanceValid(backContainer) && backContainer.IsInsideTree())
+        {
+            Vector2 localOnBack = NStarryBeastVfx.ToContainerLocal(backContainer, originGlobal);
+            var backVfx = NMaximalistHoardBloomVfx.Create(localOnBack);
+            backContainer.AddChild(backVfx);
+            return;
+        }
+
         Control? container = NStarryBeastVfx.ResolveContainer();
         if (container == null)
             return;
 
-        Vector2 originGlobal = NStarryBeastVfx.ResolveBossBoneOrOffset(bossNode, "spine_chest", new Vector2(10f, -315f));
         Vector2 localPos = NStarryBeastVfx.ToContainerLocal(container, originGlobal);
-        var vfx = NMaximalistHoardBloomVfx.Create(localPos);
-        container.AddChild(vfx);
+        var fallbackVfx = NMaximalistHoardBloomVfx.Create(localPos);
+        fallbackVfx.ZIndex = -2;
+        container.AddChild(fallbackVfx);
     }
 
     /// <summary>
@@ -1352,9 +1372,9 @@ public partial class NMaximalistGildedSlashVfx : Node2D
         var vfx = new NMaximalistGildedSlashVfx
         {
             Position = Vector2.Zero,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
             _from = fromLocal,
             _to = toLocal,
             _cachedMouthLocal = fromLocal,
@@ -1736,7 +1756,7 @@ public partial class NMaximalistGildedSlashVfx : Node2D
 /// <summary>
 /// Move 2 (<c>WUNDERKAMMER_HOARD_MOVE</c>) Behind-Body Cathedral Rose-Window Projection &amp;
 /// Painterly Antique-Gold Astrolabe Mandala (<see cref="NMaximalistBeastTheatreProps.PlayHoardBloomVfx"/>):
-///   - Mounted STRICTLY behind the whale (<c>ZAsRelative = false, ZIndex = -1</c>) — ZERO opaque sprites
+///   - Mounted STRICTLY behind the whale (<c>ZAsRelative = true, ZIndex = -1</c>; effective <c>-11</c> on the Boss creature) — ZERO opaque sprites
 ///     blocking the whale's face or torso!
 ///   - Translucent luminous stained-glass rose-window bloom with jewel petal radiance
 ///   - 3 counter-rotating softly-glowing antique burnished-gold (<c>#E6BE68</c>) astrolabe compass rings
@@ -1771,9 +1791,9 @@ public partial class NMaximalistHoardBloomVfx : Node2D
         var vfx = new NMaximalistHoardBloomVfx
         {
             Position = localPos,
-            ZAsRelative = false,
+            ZAsRelative = true,
             ZIndex = -1,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
         vfx.QueueRedraw();
         return vfx;
@@ -2062,9 +2082,9 @@ public partial class NMaximalistKaleidoscopeFinaleVfx : Node2D
         var vfx = new NMaximalistKaleidoscopeFinaleVfx
         {
             Position = Vector2.Zero,
-            ZAsRelative = false,
-            ZIndex = 48,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 6,
+            ProcessMode = ProcessModeEnum.Inherit,
             _from = fromLocal,
             _to = toLocal,
             _cachedMouthLocal = fromLocal,
@@ -2816,9 +2836,9 @@ public partial class NMaximalistHurtJewelShatterVfx : Node2D
         var vfx = new NMaximalistHurtJewelShatterVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
         vfx.QueueRedraw();
         return vfx;

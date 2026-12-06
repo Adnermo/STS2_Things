@@ -124,6 +124,31 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     public string OpeningFormId => _openingFormId;
     public string ActiveFormId => string.IsNullOrWhiteSpace(_formBag.ActiveFormId) ? _openingFormId : _formBag.ActiveFormId;
     public IImaginationBeastForm ActiveForm => ResolveForm(ActiveFormId);
+
+    // Safe read-only expression helper for intentgraph2 live form filtering (int/bool only; 0 = Starry opening, 1..8 = forms).
+    internal int IgActiveFormState
+    {
+        get
+        {
+            string formId = ActiveFormId;
+            if (string.Equals(formId, StarryNightImaginationForm.StarryNightFormId, StringComparison.Ordinal))
+            {
+                return _phase == ImaginationBeastPhase.OpeningPaintOver && _formSwitchCount == 0 ? 0 : 1;
+            }
+
+            return formId switch
+            {
+                CollageImaginationForm.CollageFormId => 2,
+                PicassoImaginationForm.PicassoFormId => 3,
+                InkWashImaginationForm.InkWashFormId => 4,
+                AeroImaginationForm.AeroFormId => 5,
+                MaximalistImaginationForm.MaximalistFormId => 6,
+                AsciiImaginationForm.AsciiFormId => 7,
+                RealismImaginationForm.RealismFormId => 8,
+                _ => _phase == ImaginationBeastPhase.OpeningPaintOver && _formSwitchCount == 0 ? 0 : 1,
+            };
+        }
+    }
     public IReadOnlyList<IImaginationBeastForm> RegisteredForms => _registeredForms;
     public int FormSwitchCount => _formSwitchCount;
     public IReadOnlyList<string> RemainingFormBag => _formBag.RemainingBag;
@@ -913,11 +938,14 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     }
 
     /// <summary>
-    /// Advances the 3-turn progressive opening paint-over (<c>0% → 33% → 66% → 100%</c>) when any
-    /// randomly chosen non-Starry form opens combat. No-op once the Boss enters <see cref="ImaginationBeastPhase.FormCycle"/>.
-    /// Fires the opening form's <see cref="IImaginationBeastForm.OnEnterFormAsync"/> &amp; nameplate morph on T1 (<c>stage 1</c>).
+    /// Completes the opening corridor paint-over (<c>0% → 100%</c>) immediately on Turn 1 (or the
+    /// first executed opening action if Turn 1 was skipped/stunned) when any randomly chosen
+    /// non-Starry form opens combat. Keeps <see cref="ImaginationBeastPhase.OpeningPaintOver"/>
+    /// active until <paramref name="targetStage"/> reaches <see cref="ThingsFlowingScribblesPower.MaxPaintStage"/>
+    /// (Turn 3) so opening-cycle state queries stay accurate, and fires the opening form's
+    /// <see cref="IImaginationBeastForm.OnEnterFormAsync"/> &amp; nameplate morph on Turn 1.
     /// </summary>
-    internal async Task AdvanceOpeningPaintStageIfNeededAsync(
+    internal async Task<bool> AdvanceOpeningPaintStageIfNeededAsync(
         int targetStage,
         float surge = 0.55f,
         float fadeSeconds = 1.8f)
@@ -928,26 +956,36 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             !Creature.IsAlive ||
             CombatManager.Instance.IsOverOrEnding)
         {
-            return;
+            return false;
         }
 
         ThingsFlowingScribblesPower? scribbles = Creature.GetPower<ThingsFlowingScribblesPower>();
         if (scribbles == null)
-            return;
+            return false;
 
-        int clamped = Math.Clamp(targetStage, 1, ThingsFlowingScribblesPower.MaxPaintStage);
+        int requestedStage = Math.Clamp(targetStage, 1, ThingsFlowingScribblesPower.MaxPaintStage);
         IImaginationBeastForm activeForm = ActiveForm;
         if (!string.Equals(scribbles.ActiveFormId, activeForm.FormId, StringComparison.Ordinal))
         {
             scribbles.SetOpeningFormStyle(activeForm.FormId, activeForm.CorridorStyle);
         }
 
-        if (scribbles.PaintStage < clamped)
+        bool startedFullPaint = false;
+        if (scribbles.PaintStage < ThingsFlowingScribblesPower.MaxPaintStage)
         {
-            scribbles.SetPaintStage(clamped, surge: surge, instant: false, fadeSeconds: fadeSeconds);
+            float fullSurge = MathF.Max(surge, 0.95f);
+            float fullFade = requestedStage >= ThingsFlowingScribblesPower.MaxPaintStage
+                ? MathF.Min(fadeSeconds, 0.45f)
+                : MathF.Min(fadeSeconds, 1.5f);
+            scribbles.SetPaintStage(
+                ThingsFlowingScribblesPower.MaxPaintStage,
+                surge: fullSurge,
+                instant: false,
+                fadeSeconds: fullFade);
+            startedFullPaint = true;
         }
 
-        if (!_openingEnteredForm && clamped >= 1)
+        if (!_openingEnteredForm && requestedStage >= 1)
         {
             _openingEnteredForm = true;
             RecordVisitedForm(activeForm.FormId);
@@ -966,10 +1004,12 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             NImaginationNameplateController.NotifyBossFormChanged(Creature, activeForm.FormId);
         }
 
-        if (clamped >= ThingsFlowingScribblesPower.MaxPaintStage)
+        if (requestedStage >= ThingsFlowingScribblesPower.MaxPaintStage)
         {
             _phase = ImaginationBeastPhase.FormCycle;
         }
+
+        return startedFullPaint;
     }
 
     private string ResolveAfterOpeningMove(Creature owner, Rng rng) =>
@@ -1243,9 +1283,10 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                 await BeginMotionAsync(BrushSweepTrigger, "brush_sweep", BrushSweepContact);
                 NStarryBeastVfx.PlayBrushSweepSlashVfx(bossNode, firstTargetNode);
                 NStarryBeastVfx.PlaySonicWaveVfx(bossNode, firstTargetNode, styleMode: 0, beat: 0, isFinaleCannon: false);
-                if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding && scribbles != null && scribbles.PaintStage < 1)
+                if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding &&
+                    scribbles != null && scribbles.PaintStage < ThingsFlowingScribblesPower.MaxPaintStage)
                 {
-                    scribbles.SetPaintStage(1, surge: 0.45f, instant: false, fadeSeconds: 1.8f);
+                    scribbles.SetPaintStage(ThingsFlowingScribblesPower.MaxPaintStage, surge: 0.95f, instant: false, fadeSeconds: 1.5f);
                     NImaginationNameplateController.NotifyBossFormChanged(Creature, StarryNightImaginationForm.StarryNightFormId);
                 }
             })
@@ -1281,9 +1322,17 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             NStarryBeastVfx.PlayRewriteSurgeVfx(bossNode);
-            if (scribbles != null && scribbles.PaintStage < 2)
+            if (scribbles != null)
             {
-                scribbles.SetPaintStage(2, surge: 0.65f, instant: false, fadeSeconds: 1.8f);
+                if (scribbles.PaintStage < ThingsFlowingScribblesPower.MaxPaintStage)
+                {
+                    scribbles.SetPaintStage(ThingsFlowingScribblesPower.MaxPaintStage, surge: 0.95f, instant: false, fadeSeconds: 1.4f);
+                    NImaginationNameplateController.NotifyBossFormChanged(Creature, StarryNightImaginationForm.StarryNightFormId);
+                }
+                else
+                {
+                    scribbles.TriggerPaintSurgePulse(surge: 0.65f, decaySeconds: 1.5f);
+                }
             }
 
             await CreatureCmd.GainBlock(Creature, RewriteBlock, ValueProp.Move, null);
@@ -1328,12 +1377,18 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
 
                 if (beat == 0)
                 {
-                    if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding &&
-                        scribbles != null && scribbles.PaintStage < ThingsFlowingScribblesPower.MaxPaintStage)
+                    if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding && scribbles != null)
                     {
-                        // Fast 0.45s surge finishes 66% -> 100% Starry Night right as beat 2 impacts,
-                        // giving the player a crisp full-scene climax before morphing into the next form!
-                        scribbles.SetPaintStage(ThingsFlowingScribblesPower.MaxPaintStage, surge: 1.0f, instant: false, fadeSeconds: 0.45f);
+                        if (scribbles.PaintStage < ThingsFlowingScribblesPower.MaxPaintStage)
+                        {
+                            // Fallback fast surge if T1/T2 were skipped or stunned before reaching 100% Starry Night.
+                            scribbles.SetPaintStage(ThingsFlowingScribblesPower.MaxPaintStage, surge: 1.0f, instant: false, fadeSeconds: 0.45f);
+                            NImaginationNameplateController.NotifyBossFormChanged(Creature, StarryNightImaginationForm.StarryNightFormId);
+                        }
+                        else
+                        {
+                            scribbles.TriggerPaintSurgePulse(surge: 0.85f, decaySeconds: 1.2f);
+                        }
                     }
                 }
                 else

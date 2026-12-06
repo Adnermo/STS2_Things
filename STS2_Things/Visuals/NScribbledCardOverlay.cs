@@ -191,15 +191,21 @@ public partial class NScribbledCardOverlay : Control
         if (NCard.FindOnTable(card) is not { } cardNode || !GodotObject.IsInstanceValid(cardNode))
             return;
 
-        Control? vfxContainer = NCombatRoom.Instance?.CombatVfxContainer;
-        bool useCombatVfx = vfxContainer != null &&
-            GodotObject.IsInstanceValid(vfxContainer) &&
-            vfxContainer.IsInsideTree() &&
-            cardNode.IsInsideTree();
+        Control? hostContainer = NCombatRoom.Instance?.Ui;
+        if (hostContainer == null || !GodotObject.IsInstanceValid(hostContainer) || !hostContainer.IsInsideTree())
+            hostContainer = null;
 
         Node? overlayContainer = cardNode.OverlayContainer;
         bool hasValidOverlayContainer = overlayContainer != null && GodotObject.IsInstanceValid(overlayContainer);
-        if (!useCombatVfx && !hasValidOverlayContainer)
+        if (hostContainer == null && !hasValidOverlayContainer)
+        {
+            Control? fallbackVfx = NCombatRoom.Instance?.CombatVfxContainer;
+            if (fallbackVfx != null && GodotObject.IsInstanceValid(fallbackVfx) && fallbackVfx.IsInsideTree())
+                hostContainer = fallbackVfx;
+        }
+
+        bool useCombatUi = hostContainer != null && cardNode.IsInsideTree();
+        if (!useCombatUi && !hasValidOverlayContainer)
             return;
 
         PackedScene? packed = PreloadManager.Cache.GetScene(EffectScenePath) ?? GD.Load<PackedScene>(EffectScenePath);
@@ -222,33 +228,35 @@ public partial class NScribbledCardOverlay : Control
 
         Control effect = packed.Instantiate<Control>();
         effect.MouseFilter = MouseFilterEnum.Ignore;
-        effect.ProcessMode = ProcessModeEnum.Always;
+        effect.ProcessMode = ProcessModeEnum.Inherit;
         ThingsPerfProfile.ApplyParticleScaleRecursive(effect, lowPerfRatio: 0.40f, minAmount: 4);
 
         Node cleanupTarget;
-        if (useCombatVfx)
+        if (useCombatUi)
         {
             CanvasItem cardTransformSource = overlayContainer is CanvasItem overlayItem && GodotObject.IsInstanceValid(overlayItem)
                 ? overlayItem
                 : cardNode;
-            Transform2D localXf = vfxContainer!.GetGlobalTransform().AffineInverse() * cardTransformSource.GetGlobalTransform();
+            Transform2D localXf = hostContainer!.GetGlobalTransform().AffineInverse() * cardTransformSource.GetGlobalTransform();
 
             var host = new Control
             {
                 MouseFilter = MouseFilterEnum.Ignore,
-                ProcessMode = ProcessModeEnum.Always,
-                ZAsRelative = false,
-                ZIndex = 10,
+                ProcessMode = ProcessModeEnum.Inherit,
+                ZAsRelative = true,
+                ZIndex = 0,
                 Position = localXf.Origin,
                 Rotation = localXf.Rotation,
                 Scale = localXf.Scale,
             };
             host.AddChild(effect);
-            vfxContainer.AddChild(host);
+            hostContainer.AddChild(host);
             cleanupTarget = host;
         }
         else
         {
+            effect.ZAsRelative = true;
+            effect.ZIndex = 0;
             effect.SetMeta(TransientVfxMetaKey, true);
             overlayContainer!.AddChild(effect);
             cleanupTarget = effect;
@@ -261,6 +269,7 @@ public partial class NScribbledCardOverlay : Control
 
         if (effect.GetNodeOrNull<AnimationPlayer>("AnimationPlayer") is { } player)
         {
+            player.ProcessMode = ProcessModeEnum.Inherit;
             player.AnimationFinished += _ =>
             {
                 if (GodotObject.IsInstanceValid(cleanupTarget))
@@ -269,7 +278,7 @@ public partial class NScribbledCardOverlay : Control
             player.Play(animationName);
         }
 
-        SceneTreeTimer? safetyTimer = cleanupTarget.GetTree()?.CreateTimer(fallbackSeconds, processAlways: true);
+        SceneTreeTimer? safetyTimer = cleanupTarget.GetTree()?.CreateTimer(fallbackSeconds, processAlways: false);
         if (safetyTimer != null)
         {
             safetyTimer.Timeout += () =>

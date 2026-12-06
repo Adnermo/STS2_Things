@@ -79,6 +79,8 @@ public partial class NSunAndMoonCelestialVfx : Node2D
     private const int FrostRibbonSamples = 14;
     private const int UnbindingRibbonSamples = 16;
     private const int UnbindingMoteCount = 28;
+    private const int WorldVfxZIndex = -2;
+    private const int CardVfxFallbackZIndex = -1;
     private const int UnbindingOverlayZIndex = -4;
     private const float TargetChestOffsetY = -88f;
 
@@ -275,7 +277,7 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         if (TestMode.IsOn || card == null)
             return null;
 
-        Control? container = ResolveLiveContainer();
+        Control? container = ResolveLiveCardOverlayContainer(out bool mountedOnUi);
         if (container == null)
             return null;
 
@@ -309,7 +311,9 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             targetLocal,
             MeltSparkDuration,
             deterministic: false,
-            initialProgress: 0f);
+            initialProgress: 0f,
+            zAsRelative: mountedOnUi,
+            zIndex: mountedOnUi ? 0 : CardVfxFallbackZIndex);
         vfx._onImpact = onImpact;
         vfx._trackedCard = card;
         vfx._trackBurnHole = true;
@@ -335,7 +339,9 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             targetLocal,
             MeltSparkDuration,
             deterministic: true,
-            initialProgress: progress);
+            initialProgress: progress,
+            zAsRelative: false,
+            zIndex: CardVfxFallbackZIndex);
         parent.AddChild(vfx);
         vfx.QueueRedraw();
         return vfx;
@@ -351,7 +357,7 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         if (TestMode.IsOn || !IsFinite(cardGlobalPos))
             return null;
 
-        Control? container = ResolveLiveContainer();
+        Control? container = ResolveLiveCardOverlayContainer(out bool mountedOnUi);
         if (container == null)
             return null;
 
@@ -371,7 +377,9 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             targetLocal,
             AshFeedbackDuration,
             deterministic: false,
-            initialProgress: 0f);
+            initialProgress: 0f,
+            zAsRelative: mountedOnUi,
+            zIndex: mountedOnUi ? 0 : CardVfxFallbackZIndex);
         container.AddChildSafely(vfx);
         vfx.QueueRedraw();
         return vfx;
@@ -394,7 +402,9 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             targetLocal,
             AshFeedbackDuration,
             deterministic: true,
-            initialProgress: progress);
+            initialProgress: progress,
+            zAsRelative: false,
+            zIndex: CardVfxFallbackZIndex);
         parent.AddChild(vfx);
         vfx.QueueRedraw();
         return vfx;
@@ -508,8 +518,9 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             sunLocal,
             MathF.Max(0.4f, durationSec),
             deterministic: false,
-            initialProgress: 0f);
-        vfx.ZIndex = UnbindingOverlayZIndex;
+            initialProgress: 0f,
+            zAsRelative: false,
+            zIndex: UnbindingOverlayZIndex);
         vfx._trackedBackground = bg;
         vfx._splitOriginLocal = splitOriginLocal;
         container.AddChildSafely(vfx);
@@ -543,8 +554,9 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             sunLocal,
             EclipseUnbindingDuration,
             deterministic: true,
-            initialProgress: progress01);
-        vfx.ZIndex = UnbindingOverlayZIndex;
+            initialProgress: progress01,
+            zAsRelative: false,
+            zIndex: UnbindingOverlayZIndex);
         vfx._splitOriginLocal = splitLocal;
         parent.AddChild(vfx);
         vfx.QueueRedraw();
@@ -662,16 +674,18 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         Vector2 targetLocal,
         float duration,
         bool deterministic,
-        float initialProgress)
+        float initialProgress,
+        bool zAsRelative = false,
+        int zIndex = WorldVfxZIndex)
     {
         float p = Mathf.Clamp(initialProgress, 0f, 1f);
         return new NSunAndMoonCelestialVfx
         {
             Name = $"SunAndMoonVfx_{kind}",
             Position = Vector2.Zero,
-            ZAsRelative = false,
-            ZIndex = 14,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = zAsRelative,
+            ZIndex = zIndex,
+            ProcessMode = ProcessModeEnum.Inherit,
             Material = GetSharedAdditiveMaterial(),
             _kind = kind,
             _originLocal = originLocal,
@@ -702,6 +716,23 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         return container != null && GodotObject.IsInstanceValid(container) && container.IsInsideTree()
             ? container
             : null;
+    }
+
+    private static Control? ResolveLiveCardOverlayContainer(out bool mountedOnUi)
+    {
+        NCombatRoom? room = NCombatRoom.Instance;
+        if (room != null && GodotObject.IsInstanceValid(room))
+        {
+            Control? ui = room.Ui;
+            if (ui != null && GodotObject.IsInstanceValid(ui) && ui.IsInsideTree())
+            {
+                mountedOnUi = true;
+                return ui;
+            }
+        }
+
+        mountedOnUi = false;
+        return ResolveLiveContainer();
     }
 
     private static Vector2 ToLocalInContainer(Control container, Vector2 globalPos) =>

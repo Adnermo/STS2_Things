@@ -25,7 +25,7 @@ public static class SeagullSnatchFlightChoreography
     public const float BankHomeFlipTime = 1.46f;
     public const float ZIndexBoostEndTime = 1.48f;
 
-    public const int FlightZIndexBoost = 40;
+    public const int FlightZIndexBoost = 6;
     public const float MinScaleXMagnitude = 0.20f;
 
     public static readonly Vector2 FallbackTargetLocalOffset = new(-960f, -15f);

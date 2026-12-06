@@ -1898,7 +1898,7 @@ public partial class NCaveGodBossBackground : Node2D
             if (armsNode != null && GodotObject.IsInstanceValid(armsNode))
             {
                 armsNode.ZAsRelative = true;
-                armsNode.ZIndex = 2;
+                armsNode.ZIndex = ArmsZIndex;
                 armsNode.Scale = new Vector2(1.3f, 1.3f);
             }
             if (_bodyNode != null && GodotObject.IsInstanceValid(_bodyNode))

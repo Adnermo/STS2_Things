@@ -74,7 +74,7 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
         if (!_initialAppearanceNormalized || !Mathf.IsEqualApprox(DefaultScale, 1f) || !Scale.IsEqualApprox(Vector2.One))
             NormalizeColumnAppearance();
         // The upper disc covers the lower disc's top plane at the contact seam.
-        _host.ZIndex = 2 * column.Level;
+        _host.ZIndex = Math.Clamp(column.Level, 0, 2);
         bool deadOrCompendiumDie = !_host.Entity.IsAlive || _compendiumDead;
         if (_shadow != null) _shadow.Visible = column.Level == 0 && !deadOrCompendiumDie;
         if (deadOrCompendiumDie)
@@ -148,7 +148,11 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
             foreach (var child in _stateDisplay.GetChildren().OfType<Control>())
                 child.Position += Vector2.Up * (ThingsHumanFaceColumn.LayerSpacing * .5f + 9);
             _stateDisplay.SetCreatureBounds(_uiBounds);
+            _stateDisplay.ZAsRelative = true;
+            _stateDisplay.ZIndex = 2;
             _intents = _host.IntentContainer;
+            _intents.ZAsRelative = true;
+            _intents.ZIndex = 2;
             _intents.Resized += AlignIntents;
         }
 
@@ -235,7 +239,8 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
             copy.Name = "ReserveDisc" + i;
             copy.Position = Vector2.Up * ThingsHumanFaceColumn.LayerSpacing * (i + 1);
             copy.Modulate = ReserveTint(i);
-            copy.ZIndex = 5 + i;
+            copy.ZAsRelative = true;
+            copy.ZIndex = 1;
             copy.ProcessMode = ProcessModeEnum.Inherit;
             AddChild(copy);
             // Register immediately after attaching to the scene tree so a throwing Spine call
@@ -273,6 +278,21 @@ public partial class NHumanFaceColumnVisuals : NCreatureVisuals
         if (countChanged || _lastReserveLevel != column.Level)
         {
             _lastReserveLevel = column.Level;
+            if (countChanged)
+            {
+                // Keep all reserve discs at relative ZIndex = 1 in ascending child order
+                // so upper discs cover lower discs without inflating effective Z past -7.
+                int lastChildIdx = GetChildCount() - 1;
+                if (lastChildIdx >= 0)
+                {
+                    for (int i = 0; i < _reserveSprites.Count; i++)
+                    {
+                        Node2D reserve = _reserveSprites[i];
+                        if (GodotObject.IsInstanceValid(reserve) && reserve.GetParent() == this)
+                            MoveChild(reserve, lastChildIdx);
+                    }
+                }
+            }
             for (int i = 0; i < _reserveSprites.Count; i++)
             {
                 if (_reserveSettleFrames[i] == 0 && GodotObject.IsInstanceValid(_reserveSprites[i]))

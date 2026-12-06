@@ -362,6 +362,13 @@ public static class Sts2VersionSeam
         creature.SetNodeVisible(visible);
     }
 
+    /// <summary>
+    /// Hides a dead phase-transitioning creature's UI/hitbox immediately, while delaying
+    /// <c>node.Visible = false</c> until any active impaled-arrow retrieval VFX exits the tree.
+    /// </summary>
+    public static void HideDeadCreatureNodeAfterArrowVfx(Creature creature)
+        => SetTowerFaceNodeActive(creature, active: false);
+
     public static void SetTowerFaceNodeActive(Creature creature, bool active)
     {
         var node = GetCreatureNode(creature);

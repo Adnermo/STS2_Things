@@ -3557,6 +3557,54 @@ def main() -> int:
             if re.search(r"^z_index\s*=", path.read_text(encoding="utf-8"), re.MULTILINE):
                 fail(errors, f"{path.relative_to(ROOT)} overrides native background z-order")
 
+    # Static layer-ownership guards: keep card/rest-site scenes and gameplay C# on
+    # vanilla layer 0 without positive scene z_index, CanvasLayer subclasses, or
+    # absolute non-negative ZIndex (which leaks over HoverTips, Map, Pause, Modals, F2).
+    positive_scene_z_re = re.compile(r"^z_index\s*=\s*([1-9]\d*)\s*$", re.MULTILINE)
+    for rel_scene_dir in ("scenes/cards", "scenes/vfx/ui/card", "scenes/rest_site"):
+        scene_dir = ROOT / rel_scene_dir
+        if not scene_dir.is_dir():
+            continue
+        for path in sorted(scene_dir.rglob("*.tscn")):
+            text = path.read_text(encoding="utf-8")
+            for match in positive_scene_z_re.finditer(text):
+                line_no = text.count("\n", 0, match.start()) + 1
+                fail(
+                    errors,
+                    f"{path.relative_to(ROOT).as_posix()}:{line_no} declares positive z_index = {match.group(1)}",
+                )
+
+    cs_strip_re = re.compile(
+        r"'(?:\\.|[^'\\])*'|@\"(?:\"\"|[^\"])*\"|\"(?:\\.|[^\"\\])*\"|//[^\n]*|/\*.*?\*/",
+        re.DOTALL,
+    )
+    canvas_layer_re = re.compile(r":\s*(?:Godot\.)?CanvasLayer\b(?!\.)")
+    abs_z_re = re.compile(r"\bZAsRelative\s*=\s*false\b")
+    nonneg_z_re = re.compile(r"\bZIndex\s*=\s*(?:0|[1-9]\d*)\b")
+    for path in sorted(SOURCE.rglob("*.cs")):
+        raw_text = path.read_text(encoding="utf-8")
+        stripped_text = cs_strip_re.sub(lambda m: "\n" * m.group(0).count("\n"), raw_text)
+        code_lines = stripped_text.splitlines()
+        rel_cs = path.relative_to(ROOT).as_posix()
+        for idx, line in enumerate(code_lines):
+            if canvas_layer_re.search(line):
+                fail(errors, f"{rel_cs}:{idx + 1} inherits from CanvasLayer (breaks vanilla layer 0 stacking)")
+        if path.name == "NAsciiTheatreStage.cs":
+            # Guards inLayeredCombat ? -2 : 20 strictly for standalone non-NGame preview.
+            continue
+        for idx, line in enumerate(code_lines):
+            if not abs_z_re.search(line):
+                continue
+            lo = max(0, idx - 3)
+            hi = min(len(code_lines), idx + 4)
+            for j in range(lo, hi):
+                if nonneg_z_re.search(code_lines[j]):
+                    fail(
+                        errors,
+                        f"{rel_cs}:{idx + 1} pairs ZAsRelative = false with non-negative ZIndex at line {j + 1}",
+                    )
+                    break
+
     # Bestiary strips the _MOVE suffix before localization lookup. Verify every concrete
     # MoveState has an eng/zhs title under that normalized key and reject stale title keys.
     monster_loc_paths = [localization / lang / "monsters.json" for lang in ("eng", "zhs")]

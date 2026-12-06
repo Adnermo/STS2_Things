@@ -976,7 +976,6 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
         // In-world floating pop layer directly over the pit (replaces console log panel)
         _popLayer = ThingsMinigameUiTheme.FloatingPopLayer.Create(_titleFont);
-        _popLayer.ZIndex = 20;
         playfield.AddChild(_popLayer);
 
         // 4. Minimal vanilla CrystalSphere-style HUD layer (no top-left title, no bottom helper bar)

@@ -50,6 +50,24 @@ internal static class CardPoolCleanupGuard
                 }
             }
 
+            Control? body = card.Body != null && GodotObject.IsInstanceValid(card.Body)
+                ? card.Body
+                : (card.IsNodeReady() ? card.GetNodeOrNull<Control>("%CardContainer") : null);
+            if (body != null && GodotObject.IsInstanceValid(body))
+            {
+                for (int i = body.GetChildCount() - 1; i >= 0; i--)
+                {
+                    Node child = body.GetChild(i);
+                    if (!GodotObject.IsInstanceValid(child) || child.IsQueuedForDeletion())
+                        continue;
+                    if (!child.HasMeta(NCollagedCardOverlay.ForegroundHostMetaKey))
+                        continue;
+
+                    body.RemoveChild(child);
+                    child.QueueFree();
+                }
+            }
+
             if (card.IsNodeReady() &&
                 card.GetNodeOrNull<Node>("%DescriptionLabel")
                     ?.GetNodeOrNull<NScribbleSlashLayer>(NScribbleSlashLayer.NodeName) is { } slashLayer &&

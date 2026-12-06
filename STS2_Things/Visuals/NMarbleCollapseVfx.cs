@@ -103,8 +103,19 @@ public partial class NMarbleCollapseVfx : Node2D
 
         var vfx = new NMarbleCollapseVfx();
         vfx.Initialize(origin, targetPos);
-        Node parent = (Node?)room.CombatVfxContainer ?? room;
-        parent.AddChild(vfx);
+        Node? vfxContainer = room.CombatVfxContainer;
+        if (vfxContainer != null && GodotObject.IsInstanceValid(vfxContainer))
+        {
+            vfx.ZAsRelative = true;
+            vfx.ZIndex = 7;
+            vfxContainer.AddChild(vfx);
+        }
+        else
+        {
+            vfx.ZAsRelative = false;
+            vfx.ZIndex = -2;
+            room.AddChild(vfx);
+        }
     }
 
     /// <summary>Public entry point for live preview scenes where NCombatRoom is not active.</summary>
@@ -117,7 +128,8 @@ public partial class NMarbleCollapseVfx : Node2D
 
     private void Initialize(Vector2 origin, Vector2 impactPos)
     {
-        ZIndex = 65;
+        ZAsRelative = true;
+        ZIndex = 7;
         GlobalPosition = Vector2.Zero;
         _impactOrigin = impactPos;
 

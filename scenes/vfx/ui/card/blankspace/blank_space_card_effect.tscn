@@ -51,7 +51,6 @@ expand_mode = 2
 stretch_mode = 5
 
 [node name="WashPanelRoot" type="Control" parent="."]
-z_index = 4
 layout_mode = 0
 offset_left = 4.0
 offset_top = 236.0
@@ -94,7 +93,6 @@ vertical_alignment = 1
 text = ""
 
 [node name="ChopSeal" type="TextureRect" parent="WashPanelRoot"]
-z_index = 6
 layout_mode = 1
 anchors_preset = 3
 anchor_left = 1.0
@@ -124,12 +122,11 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="WispLeft" type="TextureRect" parent="FloatingWisps"]
-z_index = 5
 modulate = Color(0.95, 0.92, 0.85, 0.56)
 layout_mode = 0
-offset_left = -36.0
+offset_left = -18.0
 offset_top = 212.0
-offset_right = 46.0
+offset_right = 64.0
 offset_bottom = 294.0
 pivot_offset = Vector2(41, 41)
 mouse_filter = 2
@@ -138,12 +135,11 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="WispRight" type="TextureRect" parent="FloatingWisps"]
-z_index = 5
 modulate = Color(0.95, 0.92, 0.85, 0.52)
 layout_mode = 0
-offset_left = 252.0
+offset_left = 234.0
 offset_top = 312.0
-offset_right = 330.0
+offset_right = 312.0
 offset_bottom = 390.0
 pivot_offset = Vector2(39, 39)
 mouse_filter = 2

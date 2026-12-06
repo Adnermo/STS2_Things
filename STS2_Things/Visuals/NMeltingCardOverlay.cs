@@ -696,7 +696,7 @@ public partial class NMeltingCardOverlay : Control
             Name = ParticlesHostName,
             MouseFilter = MouseFilterEnum.Ignore,
             Position = Vector2.Zero,
-            ZIndex = 2,
+            ZIndex = 0,
         };
         _cardNode.AddChild(particlesHost);
         int hostIdx = viewportHost.GetIndex();
@@ -1376,7 +1376,7 @@ public partial class NMeltingCardOverlay : Control
 
         viewportHost.GetParent()?.RemoveChild(viewportHost);
         viewportHost.Name = "BurningCardFrozenViewport";
-        viewportHost.ProcessMode = ProcessModeEnum.Always;
+        viewportHost.ProcessMode = ProcessModeEnum.Inherit;
         viewportHost.Position = new Vector2(-ViewportVisualWidth * 0.5f, -ViewportVisualHeight * 0.5f);
 
         if (mat == null || !GodotObject.IsInstanceValid(mat))
@@ -1423,13 +1423,10 @@ public partial class NMeltingCardOverlay : Control
             startRadius = 0.078f;
         }
 
-        Control? vfxContainer = NCombatRoom.Instance?.CombatVfxContainer;
-        bool useCombatVfx = vfxContainer != null &&
-            GodotObject.IsInstanceValid(vfxContainer) &&
-            vfxContainer.IsInsideTree() &&
-            cardNode.IsInsideTree();
+        Control? hostContainer = ResolveDetachedVfxHost(cardNode);
+        bool useCombatUi = hostContainer != null && cardNode.IsInsideTree();
 
-        if (!useCombatVfx)
+        if (!useCombatUi)
         {
             if (existing != null && existing.IsBurnViewportAttached && cardNode.IsInsideTree())
                 existing.DetachBurnViewport(forceSynchronous: true);
@@ -1437,14 +1434,14 @@ public partial class NMeltingCardOverlay : Control
             return;
         }
 
-        Transform2D localXf = vfxContainer!.GetGlobalTransform().AffineInverse() * cardNode.GetGlobalTransform();
+        Transform2D localXf = hostContainer!.GetGlobalTransform().AffineInverse() * cardNode.GetGlobalTransform();
         var host = new Control
         {
             Name = "MeltingBurnAwayVfx",
             MouseFilter = MouseFilterEnum.Ignore,
-            ProcessMode = ProcessModeEnum.Always,
-            ZAsRelative = false,
-            ZIndex = 12,
+            ProcessMode = ProcessModeEnum.Inherit,
+            ZAsRelative = true,
+            ZIndex = 0,
             Position = localXf.Origin,
             Rotation = localXf.Rotation,
             Scale = localXf.Scale,
@@ -1482,17 +1479,20 @@ public partial class NMeltingCardOverlay : Control
             burstAsh = particleEffect.GetNodeOrNull<GpuParticles2D>("BurnAwayAshBurst");
 
             if (particleEffect.GetNodeOrNull<AnimationPlayer>("AnimationPlayer") is { } ap)
+            {
+                ap.ProcessMode = ProcessModeEnum.Inherit;
                 ap.Play("melt_away");
+            }
         }
 
-        vfxContainer.AddChild(host);
+        hostContainer.AddChild(host);
 
         if (transientMat != null)
         {
             StartBurnAwayTween(host, transientMat, startRadius, smokeWisps, emberSparks, charAshFlakes, burstAsh);
         }
 
-        SceneTreeTimer? cleanupTimer = host.GetTree()?.CreateTimer(1.90, processAlways: true);
+        SceneTreeTimer? cleanupTimer = host.GetTree()?.CreateTimer(1.90, processAlways: false);
         if (cleanupTimer != null)
         {
             cleanupTimer.Timeout += () =>
@@ -1517,7 +1517,7 @@ public partial class NMeltingCardOverlay : Control
         if (burnTween == null)
             return;
 
-        burnTween.SetPauseMode(Tween.TweenPauseMode.Process);
+        burnTween.SetPauseMode(Tween.TweenPauseMode.Bound);
         burnTween.SetParallel(true);
         burnTween.TweenMethod(
             Callable.From<float>(progress =>
@@ -1572,13 +1572,10 @@ public partial class NMeltingCardOverlay : Control
             radius = 0.078f;
         }
 
-        Control? vfxContainer = NCombatRoom.Instance?.CombatVfxContainer;
-        bool useCombatVfx = vfxContainer != null &&
-            GodotObject.IsInstanceValid(vfxContainer) &&
-            vfxContainer.IsInsideTree() &&
-            cardNode.IsInsideTree();
+        Control? hostContainer = ResolveDetachedVfxHost(cardNode);
+        bool useCombatUi = hostContainer != null && cardNode.IsInsideTree();
 
-        if (!useCombatVfx)
+        if (!useCombatUi)
         {
             PlayFallbackParticlesOnCard(cardNode, burnCenterUv, radius, "stabilize", 0.75);
             return;
@@ -1588,23 +1585,24 @@ public partial class NMeltingCardOverlay : Control
         if (particleEffect == null)
             return;
 
-        Transform2D localXf = vfxContainer!.GetGlobalTransform().AffineInverse() * cardNode.GetGlobalTransform();
+        Transform2D localXf = hostContainer!.GetGlobalTransform().AffineInverse() * cardNode.GetGlobalTransform();
         var host = new Control
         {
             Name = "MeltingStabilizeVfx",
             MouseFilter = MouseFilterEnum.Ignore,
-            ProcessMode = ProcessModeEnum.Always,
-            ZAsRelative = false,
-            ZIndex = 11,
+            ProcessMode = ProcessModeEnum.Inherit,
+            ZAsRelative = true,
+            ZIndex = 0,
             Position = localXf.Origin,
             Rotation = localXf.Rotation,
             Scale = localXf.Scale,
         };
         host.AddChild(particleEffect);
-        vfxContainer.AddChild(host);
+        hostContainer.AddChild(host);
 
         if (particleEffect.GetNodeOrNull<AnimationPlayer>("AnimationPlayer") is { } ap)
         {
+            ap.ProcessMode = ProcessModeEnum.Inherit;
             ap.AnimationFinished += _ =>
             {
                 if (GodotObject.IsInstanceValid(host))
@@ -1613,7 +1611,7 @@ public partial class NMeltingCardOverlay : Control
             ap.Play("stabilize");
         }
 
-        SceneTreeTimer? safetyTimer = host.GetTree()?.CreateTimer(0.85, processAlways: true);
+        SceneTreeTimer? safetyTimer = host.GetTree()?.CreateTimer(0.85, processAlways: false);
         if (safetyTimer != null)
         {
             safetyTimer.Timeout += () =>
@@ -1622,6 +1620,22 @@ public partial class NMeltingCardOverlay : Control
                     host.QueueFree();
             };
         }
+    }
+
+    private static Control? ResolveDetachedVfxHost(NCard cardNode)
+    {
+        Control? combatUi = NCombatRoom.Instance?.Ui;
+        if (combatUi != null && GodotObject.IsInstanceValid(combatUi) && combatUi.IsInsideTree())
+            return combatUi;
+
+        Node? overlayContainer = cardNode.OverlayContainer;
+        if (overlayContainer != null && GodotObject.IsInstanceValid(overlayContainer))
+            return null;
+
+        Control? fallbackVfx = NCombatRoom.Instance?.CombatVfxContainer;
+        return fallbackVfx != null && GodotObject.IsInstanceValid(fallbackVfx) && fallbackVfx.IsInsideTree()
+            ? fallbackVfx
+            : null;
     }
 
     private static void PlayFallbackParticlesOnCard(
@@ -1639,11 +1653,14 @@ public partial class NMeltingCardOverlay : Control
         if (effect == null)
             return;
 
+        effect.ZAsRelative = true;
+        effect.ZIndex = 0;
         effect.SetMeta(TransientVfxMetaKey, true);
         overlayContainer.AddChild(effect);
 
         if (effect.GetNodeOrNull<AnimationPlayer>("AnimationPlayer") is { } ap)
         {
+            ap.ProcessMode = ProcessModeEnum.Inherit;
             ap.AnimationFinished += _ =>
             {
                 if (GodotObject.IsInstanceValid(effect))
@@ -1652,7 +1669,7 @@ public partial class NMeltingCardOverlay : Control
             ap.Play(animationName);
         }
 
-        SceneTreeTimer? timer = effect.GetTree()?.CreateTimer(fallbackSeconds, processAlways: true);
+        SceneTreeTimer? timer = effect.GetTree()?.CreateTimer(fallbackSeconds, processAlways: false);
         if (timer != null)
         {
             timer.Timeout += () =>
@@ -1671,7 +1688,7 @@ public partial class NMeltingCardOverlay : Control
 
         Control effect = packed.Instantiate<Control>();
         effect.MouseFilter = MouseFilterEnum.Ignore;
-        effect.ProcessMode = ProcessModeEnum.Always;
+        effect.ProcessMode = ProcessModeEnum.Inherit;
         effect.Position = BurnUvToCardLocal(burnCenterUv);
 
         GpuParticles2D? smokeWisps = effect.GetNodeOrNull<GpuParticles2D>("SmokeWisps");

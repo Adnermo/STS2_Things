@@ -172,8 +172,8 @@ public partial class NPaintSplashVfx : Node2D
             _mode = mode,
             _worldOrigin = worldOrigin,
             _duration = duration,
-            ZAsRelative = false,
-            ZIndex = 44,
+            ZAsRelative = true,
+            ZIndex = 5,
         };
 
     private static NPaintSplashVfx? AttachToCombatVfx(NPaintSplashVfx? effect)

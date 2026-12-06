@@ -144,8 +144,8 @@ public partial class NPrismRefractionBeamVfx : Node2D
             _from = from,
             _to = to,
             _arcHeight = Mathf.Clamp(dist * 0.17f, 28f, 78f),
-            ZAsRelative = false,
-            ZIndex = 40,
+            ZAsRelative = true,
+            ZIndex = 4,
             ManualStepOnly = manualStepOnly,
         };
         if (addImmediately)

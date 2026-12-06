@@ -53,7 +53,6 @@ expand_mode = 2
 stretch_mode = 5
 
 [node name="CornerScrap" type="TextureRect" parent="."]
-z_index = 4
 layout_mode = 0
 offset_left = 224.0
 offset_top = -12.0
@@ -66,7 +65,6 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="DescPatchRoot" type="Control" parent="."]
-z_index = 4
 layout_mode = 0
 offset_left = 6.0
 offset_top = 242.0
@@ -109,7 +107,6 @@ vertical_alignment = 1
 text = ""
 
 [node name="CostPatchRoot" type="Control" parent="."]
-z_index = 6
 layout_mode = 0
 offset_left = -26.0
 offset_top = -26.0
@@ -160,11 +157,10 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="MoteTopLeft" type="TextureRect" parent="FloatingScraps"]
-z_index = 5
 layout_mode = 0
-offset_left = -36.0
+offset_left = -6.0
 offset_top = 136.0
-offset_right = 20.0
+offset_right = 50.0
 offset_bottom = 176.0
 pivot_offset = Vector2(28, 20)
 mouse_filter = 2
@@ -173,11 +169,10 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="MoteBottomRight" type="TextureRect" parent="FloatingScraps"]
-z_index = 5
 layout_mode = 0
-offset_left = 264.0
+offset_left = 254.0
 offset_top = 358.0
-offset_right = 314.0
+offset_right = 304.0
 offset_bottom = 414.0
 pivot_offset = Vector2(25, 28)
 mouse_filter = 2

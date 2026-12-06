@@ -688,9 +688,9 @@ public partial class NPicassoPerspectiveCleaveVfx : Node2D
         var vfx = new NPicassoPerspectiveCleaveVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 14,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
             _beat = normalizedBeat,
             _shards = new Sprite2D?[shardCount],
             _shardVels = new Vector2[shardCount],
@@ -1024,9 +1024,9 @@ public partial class NPicassoPrismBurstVfx : Node2D
         var vfx = new NPicassoPrismBurstVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 13,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 4,
+            ProcessMode = ProcessModeEnum.Inherit,
             _shards = new Sprite2D?[count],
             _vels = new Vector2[count],
         };
@@ -1176,9 +1176,9 @@ public partial class NPicassoPrismLanceVfx : Node2D
         var vfx = new NPicassoPrismLanceVfx
         {
             Position = fromLocal,
-            ZAsRelative = false,
-            ZIndex = 15,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 6,
+            ProcessMode = ProcessModeEnum.Inherit,
             _delta = delta,
             _dir = dir,
             _perp = perp,
@@ -1517,9 +1517,9 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
         var vfx = new NPicassoHurtPrismSplashVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 14,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         string[] paths =

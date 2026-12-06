@@ -174,8 +174,10 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
         {
             bossNode?.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)
                 ?.TriggerPulse(1.35f);
-            await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f);
-            scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            if (!await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f))
+            {
+                scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            }
 
             await CreatureCmd.GainBlock(boss.Creature, CloudBlankBlock, ValueProp.Move, null);
             await PowerCmd.Apply<StrengthPower>(

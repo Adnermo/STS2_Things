@@ -7,13 +7,13 @@ namespace STS2_Things.Visuals;
 /// <summary>
 /// Proxy creature visual node for the four stone faces of 人面塔 (The Visage Tower).
 /// The actual 3D concave stone relief is rendered seamlessly on <see cref="NHumanFaceTowerBossBackground"/>;
-/// this node anchors the centered face's hitbox, HP bar, powers, and intents at world ZIndex 0 while keeping
+/// this node anchors the centered face's hitbox, HP bar, powers, and intents at world ZIndex -6 while keeping
 /// rotated-away faces hidden.
 /// </summary>
 [GlobalClass]
 public partial class NHumanFaceTowerFaceVisuals : NCreatureVisuals
 {
-    public const int CreatureUiZIndex = 0;
+    public const int CreatureUiZIndex = -6;
 
     public override void _Ready()
     {

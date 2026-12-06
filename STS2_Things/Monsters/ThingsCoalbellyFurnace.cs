@@ -127,6 +127,14 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
 
     public string ResumeAfterVentMoveId => _resumeAfterVentMoveId;
 
+    // Safe read-only expression helper for intentgraph2 live blown-open graph (0 = Slag Belch, 1 = Cinder Spray, 2 = Whistle Cannon).
+    internal int IgResumeAfterVentIndex => _resumeAfterVentMoveId switch
+    {
+        CinderRakeMoveId => 1,
+        WhistleCannonMoveId => 2,
+        _ => 0,
+    };
+
     public int CurrentPressure =>
         TryGetCreature()?.GetPower<ThingsBoilerPressurePower>()?.CurrentPressure ?? InitialPressure;
 

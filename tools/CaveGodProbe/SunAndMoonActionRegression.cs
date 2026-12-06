@@ -426,25 +426,37 @@ public partial class CaveGodProbeNode
         Assert(moon0.Creature.Block == 12, $"T5 WaningEbb expected 12 Block, got {moon0.Creature.Block}");
 
         // =========================================================================
-        // 3) 4-BEAT TRANSITION (PHASE 1 MOON -> DAWN REST -> PHASE 2 COLOSSAL SUN)
+        // 3) 2-BEAT TRANSITION (DEFEAT -> IMMEDIATE MOONSET -> NEXT TURN SUN RISE)
         // =========================================================================
         var moonCycle = moon0.Creature.GetPower<ThingsCelestialCyclePower>()!;
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), moon0.Creature, 9999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
-        Assert(moon0.Creature.CurrentHp == 0 && moon0.IsMoonSetPending && moonCycle.ShouldStopCombatFromEnding(),
-            "Beat 1: 0-HP Moon must stay alive in CombatState with ? intent");
-        Assert(moon0.NextMove.Id == ThingsMoonCelestial.MoonSetMoveId && moon0.NextMove.Intents.Any(i => i is UnknownIntent),
-            "Beat 1: Moon must switch to MOON_SET_MOVE (?)");
+        Assert(moon0.Creature.CurrentHp == 0 && !moon0.IsMoonSetPending && moon0.IsInDawnIntermission,
+            "Beat 1: 0-HP Moon must immediately trigger Moonset into Dawn intermission");
+        Assert(state0.HittableEnemies.Count == 0 && moonCycle.IsTransitioning && moonCycle.ShouldStopCombatFromEnding(),
+            "Beat 1: Sunk Moon must leave 0 hittable enemies while keeping combat open");
+        Assert(moon0.Creature.Block == 0
+            && moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 0
+            && moon0.Creature.GetPowerAmount<StrengthPower>() == 0,
+            "Beat 1: Immediate Moonset must strip Block, Tide, and Strength");
+        Assert(moon0.NextMove.Id == ThingsMoonCelestial.DawnRestMoveId && moon0.NextMove.Intents.Any(i => i is HiddenIntent),
+            "Beat 1: Moon must immediately queue DAWN_REST_MOVE (HiddenIntent) for next enemy turn");
 
-        await moon0.PerformMove(); // Beat 2: Moonset
-        Assert(moon0.IsInDawnIntermission && state0.HittableEnemies.Count == 0 && moonCycle.ShouldStopCombatFromEnding(),
-            "Beat 2-3: Dawn Rest Turn must have 0 hittable enemies while combat stays open");
+        // Extra damage while already sunk must be strictly idempotent (no premature Sun spawn or re-trigger)
+        await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), moon0.Creature, 500m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+        Assert(!moon0.HasSpawnedSun && state0.Enemies.Count == 1 && state0.Enemies[0].Monster is ThingsMoonCelestial,
+            "Extra damage against already-sunk Moon must not spawn Sun early");
 
-        await moon0.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Player, state0.Allies, state0);
-        await moon0.PerformMove(); // Beat 4: Sunrise -> spawns Phase 2 Sun!
+        // Beat 2: Next enemy turn (1 single PerformMove!) spawns Phase 2 Sun so player fights Sun on Turn N+1!
+        await moon0.PerformMove();
         Assert(moon0.HasSpawnedSun && moonCycle.TransitionComplete && !state0.ContainsCreature(moon0.Creature),
-            "Beat 4: DawnRestMove must spawn Sun and cleanly remove Moon");
+            "Beat 2: Next turn DAWN_REST_MOVE must immediately spawn Sun and cleanly remove Moon");
         Assert(state0.Enemies.Count == 1 && state0.Enemies[0].Monster is ThingsSunCelestial,
             $"Exactly 1 enemy (ThingsSunCelestial) expected after Sunrise, got {state0.Enemies.Count}");
+
+        // Guard against duplicate PerformMove calls after Sun has already spawned
+        await moon0.PerformMove();
+        Assert(state0.Enemies.Count == 1 && state0.Enemies[0].Monster is ThingsSunCelestial,
+            "Duplicate DawnRestMove call must remain a strict no-op");
 
         var sun0 = (ThingsSunCelestial)state0.Enemies[0].Monster!;
         Assert(sun0.Creature.MaxHp == 190 && sun0.Creature.CurrentHp == 190, $"A0 Sun HP expected 190, got {sun0.Creature.MaxHp}");
@@ -807,10 +819,17 @@ public partial class CaveGodProbeNode
             $"Reworked Dread Dominion must grant exact 1 Artifact + 4P-scaled 8 Move Block (32..48) + 0 Str (got Art={moon9.Creature.GetPowerAmount<ArtifactPower>()}, Blk={moon9.Creature.Block}, Str={moon9.Creature.GetPowerAmount<StrengthPower>()})");
 #endif
 
-        // Transition Moon -> Sun -> Eclipse on A9 4P
+        // Transition Moon -> Sun -> Eclipse on A9 4P (both now 2-beat: immediate on death -> next enemy turn spawns!)
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), moon9.Creature, 99999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
-        await moon9.PerformMove(); // MOON_SET_MOVE
-        await moon9.PerformMove(); // DAWN_REST_MOVE -> Sun
+        Assert(moon9.IsInDawnIntermission && !moon9.IsMoonSetPending && state9.HittableEnemies.Count == 0
+            && moon9.NextMove.Id == ThingsMoonCelestial.DawnRestMoveId,
+            "A9 4P lethal hit on Moon must immediately sink Moon and queue DAWN_REST_MOVE");
+        // Verify enemy-turn-death safety: an intervening BeforeSideTurnStart(Player) preserves intermission & DAWN_REST_MOVE
+        await moon9.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Player, state9.Allies, state9);
+        moon9.RollMove(state9.Allies);
+        Assert(moon9.IsInDawnIntermission && !moon9.HasSpawnedSun && moon9.NextMove.Id == ThingsMoonCelestial.DawnRestMoveId,
+            "A9 4P RollMove during Dawn intermission must stay locked on DAWN_REST_MOVE");
+        await moon9.PerformMove(); // DAWN_REST_MOVE -> Sun (single enemy turn!)
         var sun9 = (ThingsSunCelestial)state9.Enemies[0].Monster!;
         Assert(sun9.Creature.MaxHp >= 204 * 4, $"A9 4P Sun HP expected >= {204 * 4}, got {sun9.Creature.MaxHp}");
         Assert(sun9.ScorchingHaloBlock == 26 && sun9.SolarDuskBlock == 21 && sun9.ZenithBlazeBaseDamage == 7,
@@ -1225,8 +1244,30 @@ public partial class CaveGodProbeNode
             Assert(img.SavePng(path) == Error.Ok, $"Save PNG: {path}");
         }
 
+        // Verify live Phase 1 -> Phase 2 immediate Moonset, early-End-Turn horizon finish, and seamless Dawn -> SunRise!
+        rig.BeginMoonRise(0.30f);
+        await ToSignal(GetTree().CreateTimer(0.42), SceneTreeTimer.SignalName.Timeout);
+        Assert(rig.MoonRiseProgress >= 0.95f, $"BeginMoonRise must reach full height, got {rig.MoonRiseProgress:F3}");
+        rig.BeginMoonSetToDawn(1.95f);
+        Assert(rig.CurrentPhase == NSunAndMoonBossBackground.CelestialPhase.MoonSetting,
+            $"BeginMoonSetToDawn must enter MoonSetting, got {rig.CurrentPhase}");
+        await ToSignal(GetTree().CreateTimer(0.22), SceneTreeTimer.SignalName.Timeout);
+        float midMoonRise = rig.MoonRiseProgress;
+        Assert(midMoonRise > 0.10f && midMoonRise < 0.96f,
+            $"Immediate Moonset must descend smoothly mid-turn, got {midMoonRise:F3}");
+        float accelWait = rig.AccelerateMoonSetToHorizon(0.32f);
+        Assert(accelWait > 0.15f && accelWait <= 0.33f,
+            $"AccelerateMoonSetToHorizon must clamp remaining sink to <= 0.32s, got {accelWait:F3}");
+        await ToSignal(GetTree().CreateTimer(accelWait + 0.12), SceneTreeTimer.SignalName.Timeout);
+        Assert(rig.MoonRiseProgress <= 0.005f && rig.CurrentPhase == NSunAndMoonBossBackground.CelestialPhase.DawnRest,
+            $"Moon must smoothly finish below horizon into DawnRest (rise={rig.MoonRiseProgress:F3}, phase={rig.CurrentPhase})");
+        float dawnBeforeRise = rig.DawnProgress;
+        Assert(dawnBeforeRise >= 0.65f, $"Dawn glow should warm smoothly during Moonset, got {dawnBeforeRise:F3}");
+
         // Verify live Phase 3 Eclipse, Maelstrom & Time-Dilation kinematics state machine
         rig.BeginSunRise(0.4f);
+        Assert(MathF.Abs(rig.DawnProgress - dawnBeforeRise) < 0.03f,
+            $"BeginSunRise must preserve continuous DawnProgress without snap (before={dawnBeforeRise:F3}, after={rig.DawnProgress:F3})");
         rig.SetDynamicSpeedTarget(1.18f, rate: 20f);
         for (int i = 0; i < 6; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         float sunSpeed = rig.DynamicSpeedScale;
@@ -1904,6 +1945,90 @@ public partial class CaveGodProbeNode
                 syzygyLevel: 0.78f, eclipseMelt: 0.0f, cinematicFlash: 0.0f, cinematicVignette: 0.20f, cinematicZoom: 1.0f);
             eclipseNameplate.SetDeterministicCycleTime(cyc, forceZhs: true);
             await CapturePngAsync(Path.Combine(npDir, $"f_{f:D3}.png"));
+        }
+
+        // =========================================================================
+        // 2E) 48-FRAME (4.0s @ 12fps) IMMEDIATE MOONSET -> DAWN -> NEXT-TURN SUNRISE GIF!
+        // =========================================================================
+        string msDir = Path.Combine(output, "anim_moon_set_sunrise");
+        if (Directory.Exists(msDir))
+            Directory.Delete(msDir, true);
+        Directory.CreateDirectory(msDir);
+
+        eclipseNode.Visible = false;
+        moonNode.Visible = false;
+        sunNode.Visible = false;
+        const int msFrames = 48;
+        for (int f = 0; f < msFrames; f++)
+        {
+            float p = f / (float)(msFrames - 1);
+            float tSec = 10.0f + f * (1.0f / 12.0f);
+            float travel = 1.2f + f * (1.0f / 12.0f) * NSunAndMoonBossBackground.BaseTravelUnitsPerSecond * 0.72f;
+
+            float mRise;
+            float dawn;
+            float sRise;
+            float sDay;
+            float sLum = 1.05f;
+            if (p < 0.14f)
+            {
+                // Full Moon right before defeat
+                mRise = 1.0f;
+                dawn = 0.0f;
+                sRise = 0.0f;
+                sDay = 0.0f;
+            }
+            else if (p < 0.48f)
+            {
+                // Beat 1: Immediate Moonset straight beneath the horizon while pre-dawn warms to 0.72
+                float u = (p - 0.14f) / 0.34f;
+                mRise = 1.0f - u;
+                dawn = u * 0.72f;
+                sRise = 0.0f;
+                sDay = 0.0f;
+            }
+            else if (p < 0.58f)
+            {
+                // Serene Dawn transition between end of Turn N and Enemy Turn N Sunrise
+                float u = (p - 0.48f) / 0.10f;
+                mRise = 0.0f;
+                dawn = 0.72f + u * 0.14f;
+                sRise = 0.0f;
+                sDay = 0.0f;
+            }
+            else if (p < 0.90f)
+            {
+                // Beat 2: Next turn colossal Sun rises smoothly with zero Dawn snap
+                float u = (p - 0.58f) / 0.32f;
+                mRise = 0.0f;
+                dawn = MathF.Min(1.0f, 0.86f + u * 0.35f);
+                sRise = u;
+                sDay = MathF.Min(1.0f, u / 0.92f);
+            }
+            else
+            {
+                // Hold full Sun on Turn N+1
+                mRise = 0.0f;
+                dawn = 1.0f;
+                sRise = 1.0f;
+                sDay = 1.0f;
+            }
+
+            rig.SetDeterministicVisualState(
+                timeSec: tSec, travelOffset: travel, moonRise: mRise, moonSpin: 0.18f + f * 0.004f,
+                tideFloodLevel: 0f, tideRecede: 0f, tideHitPulse: 0f, deckWetness: 0f,
+                dawnProgress: dawn, sunDaylightMix: sDay, sunRise: sRise, sunSpin: 0.24f + f * 0.004f,
+                sunLuminance: sLum, flareLevel: 0f, flareRecede: 0f, flareHitPulse: 0f, deckHeat: 0f,
+                eclipseMix: 0.0f, eclipseWarning: 0.0f, eclipseConvergence: 0.0f, diamondRingPulse: 0.0f,
+                syzygyLevel: 0.0f, eclipseMelt: 0.0f, cinematicFlash: 0.0f, cinematicVignette: 0.08f, cinematicZoom: 1.0f);
+            await CapturePngAsync(Path.Combine(msDir, $"f_{f:D3}.png"));
+
+            if (f == 13)
+                await CapturePngAsync(Path.Combine(output, "moon_transition_01_immediate_set.png"));
+            else if (f == 25)
+                await CapturePngAsync(Path.Combine(output, "moon_transition_02_dawn_horizon.png"));
+            else if (f == 45)
+                await CapturePngAsync(Path.Combine(output, "moon_transition_03_next_turn_sun.png"));
         }
 
         // Release the combat stage viewport & NCreature listeners before mutating card state for the Melting showcase!

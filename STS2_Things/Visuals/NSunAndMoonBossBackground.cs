@@ -733,7 +733,14 @@ public partial class NSunAndMoonBossBackground : Node2D
         }
 
         if (_phase == CelestialPhase.MoonSetting && _moonRiseProgress <= 0.005f)
+        {
             _phase = CelestialPhase.DawnRest;
+            if (_targetDawnProgress < 0.86f)
+            {
+                _targetDawnProgress = 0.86f;
+                _dawnSpeed = MathF.Max(_dawnSpeed, 0.14f);
+            }
+        }
 
         if (_detMoonSpin == null)
         {
@@ -1235,11 +1242,12 @@ public partial class NSunAndMoonBossBackground : Node2D
     }
 
     // =========================================================================
-    // PHASE TRANSITION (MOONSET -> DAWN REST TURN -> COLOSSAL SUN RISE)
+    // PHASE TRANSITION (IMMEDIATE MOONSET -> DAWN TWILIGHT -> COLOSSAL SUN RISE)
     // =========================================================================
 
     /// <summary>
-    /// Beat 2: Sinks the Moon gracefully beneath the ocean horizon while ushering in serene violet-rose pre-dawn!
+    /// Beat 1 (on Moon defeat): Immediately sinks the Moon gracefully beneath the ocean horizon
+    /// while ushering in serene violet-rose pre-dawn twilight!
     /// </summary>
     public void BeginMoonSetToDawn(float durationSec = 2.1f)
     {
@@ -1248,36 +1256,82 @@ public partial class NSunAndMoonBossBackground : Node2D
         _dynamicSpeedOverrideTimer = 0.0f;
         ResetMoonHurtRecoil();
         _targetMoonRise = 0.0f;
-        _moonRiseSpeed = 1.0f / MathF.Max(0.3f, durationSec);
+        float clampedDur = MathF.Max(0.3f, durationSec);
+        _moonRiseSpeed = MathF.Max(_moonRiseProgress, 0.001f) / clampedDur;
         _targetBloodMoon = 0.0f;
         _targetFrostChill = 0.0f;
         _targetLuminance = 0.88f;
         _targetTideLevel = 0.15f;
-        _targetDawnProgress = 0.48f;
-        _dawnSpeed = 0.48f / MathF.Max(0.4f, durationSec);
+        _targetDawnProgress = MathF.Max(_targetDawnProgress, 0.68f);
+        _dawnSpeed = MathF.Max(0.20f, (_targetDawnProgress - _dawnProgress) / MathF.Max(0.4f, durationSec));
         SetParticlesEmitting(_bloodEmberParticles, false);
         SetParticlesEmitting(_seaSprayParticles, false);
         ApplyFrameUniforms();
     }
 
     /// <summary>
-    /// Beat 3: Warms the empty coastal horizon from pre-dawn violet into golden crepuscular dawn rays
-    /// during the player's serene 0-monster Dawn Rest Turn!
+    /// Smoothly accelerates an in-progress Moonset so the Moon always visibly slips beneath the ocean
+    /// horizon before <see cref="BeginSunRise"/> starts if the player ends their turn mid-descent.
+    /// Returns the estimated remaining descent time in seconds (<c>0</c> if already below horizon).
+    /// </summary>
+    public float AccelerateMoonSetToHorizon(float maxDurationSec = 1.05f)
+    {
+        if (_moonRiseProgress <= 0.005f)
+        {
+            _moonRiseProgress = 0.0f;
+            _targetMoonRise = 0.0f;
+            if (_phase == CelestialPhase.MoonSetting)
+                _phase = CelestialPhase.DawnRest;
+            ApplyFrameUniforms();
+            return 0.0f;
+        }
+
+        _phase = CelestialPhase.MoonSetting;
+        _isDeathRecovering = false;
+        _dynamicSpeedOverrideTimer = 0.0f;
+        _targetMoonRise = 0.0f;
+
+        float currentSpeed = MathF.Max(_moonRiseSpeed, 0.35f);
+        float currentRemaining = _moonRiseProgress / currentSpeed;
+        float clampedMax = MathF.Max(0.22f, maxDurationSec);
+        float targetRemaining = MathF.Min(currentRemaining, clampedMax);
+        targetRemaining = MathF.Max(targetRemaining, MathF.Min(0.22f, currentRemaining));
+
+        _moonRiseSpeed = _moonRiseProgress / MathF.Max(0.05f, targetRemaining);
+        _targetDawnProgress = MathF.Max(_targetDawnProgress, 0.72f);
+        if (_targetDawnProgress > _dawnProgress)
+            _dawnSpeed = MathF.Max(_dawnSpeed, (_targetDawnProgress - _dawnProgress) / MathF.Max(0.20f, targetRemaining));
+
+        ApplyFrameUniforms();
+        return targetRemaining;
+    }
+
+    /// <summary>
+    /// Warms the empty coastal horizon from pre-dawn violet into golden crepuscular dawn rays
+    /// (reached if Moon fell during an enemy turn, e.g. via Thorns, before next enemy turn's Sunrise).
     /// </summary>
     public void AdvanceDawnGlow(float durationSec = 1.8f)
     {
-        _phase = CelestialPhase.DawnRest;
         _isDeathRecovering = false;
         _dynamicSpeedOverrideTimer = 0.0f;
-        _moonRiseProgress = 0.0f;
         _targetMoonRise = 0.0f;
+        if (_moonRiseProgress <= 0.005f)
+        {
+            _phase = CelestialPhase.DawnRest;
+            _moonRiseProgress = 0.0f;
+        }
+        else
+        {
+            _phase = CelestialPhase.MoonSetting;
+            _moonRiseSpeed = MathF.Max(_moonRiseSpeed, _moonRiseProgress / MathF.Max(0.35f, durationSec * 0.65f));
+        }
         _targetDawnProgress = 1.0f;
         _dawnSpeed = MathF.Max(0.25f, (1.0f - _dawnProgress) / MathF.Max(0.4f, durationSec));
         ApplyFrameUniforms();
     }
 
     /// <summary>
-    /// Beat 4: Slowly raises the even more colossal 3D rotating Sun from beneath the sunlit ocean horizon!
+    /// Beat 2 (next enemy turn): Slowly raises the even more colossal 3D rotating Sun from beneath the sunlit ocean horizon!
     /// </summary>
     public void BeginSunRise(float durationSec = 2.8f)
     {
@@ -1290,9 +1344,10 @@ public partial class NSunAndMoonBossBackground : Node2D
         _targetMoonRise = 0.0f;
         _targetBloodMoon = 0.0f;
         _targetFrostChill = 0.0f;
-        _dawnProgress = Mathf.Max(_dawnProgress, 0.72f);
+        if (_dawnProgress < 0.40f)
+            _dawnProgress = 0.72f;
         _targetDawnProgress = 1.0f;
-        _dawnSpeed = 0.65f;
+        _dawnSpeed = MathF.Max(0.65f, (1.0f - _dawnProgress) / MathF.Max(0.35f, durationSec * 0.40f));
         _sunRiseProgress = 0.0f;
         _targetSunRise = 1.0f;
         _sunRiseSpeed = 1.0f / MathF.Max(0.35f, durationSec);

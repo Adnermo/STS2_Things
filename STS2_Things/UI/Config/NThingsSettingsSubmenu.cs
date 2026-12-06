@@ -1515,7 +1515,6 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 ThingsModConfig.CanEdit(item.EnabledKey),
             onHoverVisualChanged: isHov =>
             {
-                tile.ZIndex = isHov ? 5 : 0;
                 SetReticleSelected(reticle, isHov);
                 scaleTween = TweenScale(cardContainer, scaleTween, isHov ? 1.06f : 1.0f, isHov ? 0.12 : 0.22);
                 ApplyStyle();

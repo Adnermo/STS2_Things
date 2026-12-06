@@ -1052,8 +1052,11 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
         _handsCanvas.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
 
         _popLayer = ThingsMinigameUiTheme.FloatingPopLayer.Create(_titleFont);
-        _popLayer.ZIndex = 20;
-        playfield.AddChild(_popLayer);
+        _popLayer.SetAnchorsAndOffsetsPreset(LayoutPreset.TopLeft);
+        _popLayer.Position = new Vector2(BronzeCauldronMinigame.StageOriginX, BronzeCauldronMinigame.StageOriginY);
+        _popLayer.Size = new Vector2(BronzeCauldronMinigame.BoardSize, BronzeCauldronMinigame.BoardSize);
+        _popLayer.ClipContents = false;
+        stage.AddChild(_popLayer);
 
         // Minimal vanilla CrystalSphere-style HUD Layer (no top-left title, no bottom helper bar)
         var hud = new Control

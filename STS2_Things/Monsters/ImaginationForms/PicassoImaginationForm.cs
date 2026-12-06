@@ -195,8 +195,10 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
             bossNode?.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)
                 ?.TriggerPulse(1.35f);
             NPicassoBeastTheatreProps.PlayPrismBurstVfx(bossNode, count: 14);
-            await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
-            scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            if (!await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f))
+            {
+                scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            }
 
             await CreatureCmd.GainBlock(boss.Creature, CubistFacetBlock, ValueProp.Move, null);
             await PowerCmd.Apply<StrengthPower>(

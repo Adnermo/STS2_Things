@@ -332,8 +332,10 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
                 NMaximalistBeastTheatreProps.EnsureAttached(bossNode);
                 NMaximalistBeastTheatreProps.Find(bossNode)?.PlayHoardBloomVfx();
             }
-            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
-            scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            if (!await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f))
+            {
+                scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            }
 
             var ctx = new ThrowingPlayerChoiceContext();
             if (!boss.Creature.HasPower<ThingsMaximalismPower>())

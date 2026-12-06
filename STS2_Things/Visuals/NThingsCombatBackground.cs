@@ -17,7 +17,7 @@ public partial class NThingsCombatBackground : NCombatBackground
             backLayer.ZIndex = -2;
         // One-layer native templates (e.g. Origin Fogmog) have no Layer_01.
         if (GetNodeOrNull<Control>("Layer_01") is { } middleLayer)
-            middleLayer.ZIndex = 1;
+            middleLayer.ZIndex = -1;
         if (GetNodeOrNull<Control>("Foreground") is { } foreground)
             foreground.ZIndex = 3;
     }

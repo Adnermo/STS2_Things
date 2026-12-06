@@ -71,11 +71,13 @@ public partial class NAsciiCardOverlay : Control
     private static bool _refreshingHand;
 
     private Control? _effectRoot;
+    private Control? _foregroundHost;
     private NAsciiCardFrameDraw? _frameDraw;
     private PanelContainer? _badgePill;
     private NAsciiPillScanOverlay? _pillScanOverlay;
     private StyleBoxFlat? _badgeStyle;
     private Label? _badgeLabel;
+    private NCard? _boundCard;
 
     private float _phaseOffset;
     private float _elapsed;
@@ -130,6 +132,7 @@ public partial class NAsciiCardOverlay : Control
             VisibilityChanged += SyncProcessState;
             _visibilityHooked = true;
         }
+        EnsureForegroundHostMounted();
         SyncProcessState();
     }
 
@@ -141,6 +144,28 @@ public partial class NAsciiCardOverlay : Control
             _visibilityHooked = false;
         }
         SetProcess(false);
+
+        Control? fgHost = _foregroundHost;
+        if (fgHost != null && GodotObject.IsInstanceValid(fgHost))
+        {
+            fgHost.Visible = false;
+            NAsciiCardOverlay overlay = this;
+            Callable.From(() =>
+            {
+                if (GodotObject.IsInstanceValid(overlay) && !overlay.IsQueuedForDeletion() && overlay.IsInsideTree())
+                    return;
+
+                if (GodotObject.IsInstanceValid(fgHost) && !fgHost.IsQueuedForDeletion())
+                {
+                    fgHost.GetParent()?.RemoveChild(fgHost);
+                    fgHost.QueueFree();
+                }
+
+                if (GodotObject.IsInstanceValid(overlay) && ReferenceEquals(overlay._foregroundHost, fgHost))
+                    overlay._foregroundHost = null;
+            }).CallDeferred();
+        }
+
         base._ExitTree();
     }
 
@@ -148,6 +173,7 @@ public partial class NAsciiCardOverlay : Control
     {
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
             return;
+        NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
         bool shouldProcess = Visible && !_deterministicTime.HasValue && IsVisibleInTree();
         SetProcess(shouldProcess);
     }
@@ -156,9 +182,12 @@ public partial class NAsciiCardOverlay : Control
     {
         if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
         {
+            NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
             SetProcess(false);
             return;
         }
+
+        NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
 
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
@@ -175,6 +204,8 @@ public partial class NAsciiCardOverlay : Control
 
     public void SetDeterministicTime(float? timeSeconds)
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
         _deterministicTime = timeSeconds;
         SyncProcessState();
         ApplyVisualState(timeSeconds ?? _elapsed, force: true);
@@ -194,11 +225,13 @@ public partial class NAsciiCardOverlay : Control
     /// </summary>
     public void SyncFromCard(NCard cardNode, CardModel card, CardPreviewMode previewMode)
     {
-        EnsureVisualNodes();
+        _boundCard = cardNode;
+        EnsureVisualNodes(cardNode);
 
         if (previewMode == CardPreviewMode.Upgrade || card.Affliction is not ThingsAsciiEncoded encoded)
         {
             Visible = false;
+            NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
             SetProcess(false);
             return;
         }
@@ -241,7 +274,7 @@ public partial class NAsciiCardOverlay : Control
         ApplyVisualState(_deterministicTime ?? _elapsed, force: true);
     }
 
-    private void EnsureVisualNodes()
+    private void EnsureVisualNodes(NCard? explicitCard = null)
     {
         if (_effectRoot == null || !GodotObject.IsInstanceValid(_effectRoot))
         {
@@ -259,9 +292,14 @@ public partial class NAsciiCardOverlay : Control
             }
         }
 
+        Control? validFgHost = _foregroundHost != null && GodotObject.IsInstanceValid(_foregroundHost) && !_foregroundHost.IsQueuedForDeletion()
+            ? _foregroundHost
+            : null;
+
         if (_frameDraw == null || !GodotObject.IsInstanceValid(_frameDraw))
         {
-            _frameDraw = _effectRoot.GetNodeOrNull<NAsciiCardFrameDraw>("FrameDraw");
+            _frameDraw = validFgHost?.GetNodeOrNull<NAsciiCardFrameDraw>("FrameDraw")
+                ?? _effectRoot.GetNodeOrNull<NAsciiCardFrameDraw>("FrameDraw");
             if (_frameDraw == null)
             {
                 _frameDraw = new NAsciiCardFrameDraw
@@ -269,16 +307,23 @@ public partial class NAsciiCardOverlay : Control
                     Name = "FrameDraw",
                     Position = Vector2.Zero,
                     Size = new Vector2(CardWidth, CardHeight),
-                    ZIndex = 4,
+                    ZAsRelative = true,
+                    ZIndex = 0,
                     MouseFilter = MouseFilterEnum.Ignore,
                 };
                 _effectRoot.AddChild(_frameDraw);
+            }
+            else
+            {
+                _frameDraw.ZAsRelative = true;
+                _frameDraw.ZIndex = 0;
             }
         }
 
         if (_badgePill == null || !GodotObject.IsInstanceValid(_badgePill))
         {
-            _badgePill = _effectRoot.GetNodeOrNull<PanelContainer>("OrderBadgePill");
+            _badgePill = validFgHost?.GetNodeOrNull<PanelContainer>("OrderBadgePill")
+                ?? _effectRoot.GetNodeOrNull<PanelContainer>("OrderBadgePill");
             if (_badgePill == null)
             {
                 _badgeStyle = new StyleBoxFlat
@@ -305,7 +350,8 @@ public partial class NAsciiCardOverlay : Control
                 _badgePill = new PanelContainer
                 {
                     Name = "OrderBadgePill",
-                    ZIndex = 6,
+                    ZAsRelative = true,
+                    ZIndex = 0,
                     MouseFilter = MouseFilterEnum.Ignore,
                 };
                 _badgePill.AddThemeStyleboxOverride(ThemePanel, _badgeStyle);
@@ -329,6 +375,8 @@ public partial class NAsciiCardOverlay : Control
             }
             else
             {
+                _badgePill.ZAsRelative = true;
+                _badgePill.ZIndex = 0;
                 _badgeStyle = _badgePill.GetThemeStylebox(ThemePanel) as StyleBoxFlat;
                 _badgeLabel = _badgePill.GetNodeOrNull<Label>("BadgeLabel");
                 _appliedBadgeFont = null;
@@ -338,17 +386,53 @@ public partial class NAsciiCardOverlay : Control
 
         if (_pillScanOverlay == null || !GodotObject.IsInstanceValid(_pillScanOverlay))
         {
-            _pillScanOverlay = _effectRoot.GetNodeOrNull<NAsciiPillScanOverlay>("PillScanOverlay");
+            _pillScanOverlay = validFgHost?.GetNodeOrNull<NAsciiPillScanOverlay>("PillScanOverlay")
+                ?? _effectRoot.GetNodeOrNull<NAsciiPillScanOverlay>("PillScanOverlay");
             if (_pillScanOverlay == null)
             {
                 _pillScanOverlay = new NAsciiPillScanOverlay
                 {
                     Name = "PillScanOverlay",
-                    ZIndex = 7,
+                    ZAsRelative = true,
+                    ZIndex = 0,
                     MouseFilter = MouseFilterEnum.Ignore,
                 };
                 _effectRoot.AddChild(_pillScanOverlay);
             }
+            else
+            {
+                _pillScanOverlay.ZAsRelative = true;
+                _pillScanOverlay.ZIndex = 0;
+            }
+        }
+
+        EnsureForegroundHostMounted(explicitCard);
+    }
+
+    private void EnsureForegroundHostMounted(NCard? explicitCard = null)
+    {
+        if (_effectRoot == null || !GodotObject.IsInstanceValid(_effectRoot))
+            return;
+
+        if (_frameDraw == null && _badgePill == null && _pillScanOverlay == null)
+            return;
+
+        if (!NCollagedCardOverlay.TryEnsureCardForegroundHost(
+                this,
+                _effectRoot,
+                ref _foregroundHost,
+                "ThingsAsciiFgHost",
+                explicitCard ?? _boundCard,
+                _frameDraw,
+                _badgePill,
+                _pillScanOverlay))
+        {
+            var self = this;
+            Callable.From(() =>
+            {
+                if (GodotObject.IsInstanceValid(self) && !self.IsQueuedForDeletion() && self.IsInsideTree())
+                    self.EnsureForegroundHostMounted();
+            }).CallDeferred();
         }
     }
 
@@ -643,15 +727,17 @@ public partial class NAsciiCardOverlay : Control
         if (NCard.FindOnTable(card) is not { } cardNode || !GodotObject.IsInstanceValid(cardNode))
             return;
 
-        Control? vfxContainer = NCombatRoom.Instance?.CombatVfxContainer;
-        if (vfxContainer == null || !GodotObject.IsInstanceValid(vfxContainer) || !vfxContainer.IsInsideTree() || !cardNode.IsInsideTree())
+        Control? hostContainer = NCombatRoom.Instance?.Ui;
+        if (hostContainer == null || !GodotObject.IsInstanceValid(hostContainer) || !hostContainer.IsInsideTree())
+            hostContainer = NCombatRoom.Instance?.CombatVfxContainer;
+        if (hostContainer == null || !GodotObject.IsInstanceValid(hostContainer) || !hostContainer.IsInsideTree() || !cardNode.IsInsideTree())
             return;
 
         Node? overlayContainer = cardNode.OverlayContainer;
         CanvasItem source = overlayContainer is CanvasItem overlayItem && GodotObject.IsInstanceValid(overlayItem)
             ? overlayItem
             : cardNode;
-        Transform2D localXf = vfxContainer.GetGlobalTransform().AffineInverse() * source.GetGlobalTransform();
+        Transform2D localXf = hostContainer.GetGlobalTransform().AffineInverse() * source.GetGlobalTransform();
 
         string label = FormatScaleBadge(isHeadDouble: !isTailFlash);
         Font? font = FindOverlay(cardNode)?._cachedFont ?? NAsciiTheatreStage.GetMonoFont();
@@ -659,9 +745,9 @@ public partial class NAsciiCardOverlay : Control
         vfx.Position = localXf.Origin;
         vfx.Rotation = localXf.Rotation;
         vfx.Scale = localXf.Scale;
-        vfx.ZAsRelative = false;
-        vfx.ZIndex = 4;
-        vfxContainer.AddChild(vfx);
+        vfx.ZAsRelative = true;
+        vfx.ZIndex = 0;
+        hostContainer.AddChild(vfx);
     }
 
     internal static NAsciiCardOverlay? FindOverlay(NCard cardNode)
@@ -720,7 +806,8 @@ public partial class NAsciiCardOverlay : Control
 }
 
 /// <summary>
-/// Sleek <c>ZIndex = 7</c> top-border phosphor scan-highlight gliding across the compile-order badge pill.
+/// Sleek top-border phosphor scan-highlight gliding across the compile-order badge pill
+/// (layered directly above <c>OrderBadgePill</c> via tree order at <c>ZIndex = 0</c>).
 /// </summary>
 internal sealed partial class NAsciiPillScanOverlay : Control
 {
@@ -1113,7 +1200,7 @@ internal sealed partial class NAsciiCardFrameDraw : Control
 }
 
 /// <summary>
-/// Detached short terminal flash VFX spawned into <c>CombatVfxContainer</c> when an Encoded card is played:
+/// Detached short terminal flash VFX spawned into <c>NCombatRoom.Ui</c> (<c>CombatUi</c>) when an Encoded card is played:
 ///   - In order (<c>[01 · OK]</c>): brisk emerald-cyan bracket expansion pulse + glowing monospace character sparks
 ///     (<c>[OK]</c>, <c>0</c>, <c>1</c>, <c>*</c>, <c>+</c>, <c>╬</c>) fading cleanly in 0.44s.
 ///   - Out of order (<c>[SYNTAX ERR]</c>): crimson glitch bracket pulse + horizontal RGB glitch slice ribbons +
@@ -1157,7 +1244,9 @@ public sealed partial class NAsciiCardFlashVfx : Control
             _syntaxError = syntaxError,
             _duration = syntaxError ? 0.64f : 0.44f,
             MouseFilter = MouseFilterEnum.Ignore,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
 
         var wrap = new Control

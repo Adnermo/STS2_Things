@@ -6,6 +6,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Config;
 using STS2_Things.Features.JourneyProps;
@@ -3300,7 +3301,13 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             crtWeight *= _deathFlashbackCrtCap.Value;
         }
 
-        if (IsMobileRuntime())
+        bool combatEnded =
+            NCombatRoom.Instance is { } activeRoom &&
+            GodotObject.IsInstanceValid(activeRoom) &&
+            (activeRoom.Mode == CombatRoomMode.FinishedCombat ||
+             RunManager.Instance is { IsGameOver: true });
+
+        if (IsMobileRuntime() || combatEnded)
         {
             if (_asciiCrtOverlay != null && GodotObject.IsInstanceValid(_asciiCrtOverlay))
             {

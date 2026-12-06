@@ -399,8 +399,8 @@ public partial class NStarryBrushSlashVfx : Node2D
         return new NStarryBrushSlashVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
+            ZAsRelative = true,
+            ZIndex = 5,
             _beat = beat,
             _isTailWave = isTailWave,
             _isImpastoBeat = isImpastoBeat,
@@ -608,8 +608,8 @@ public partial class NStarryRewriteVortexVfx : Node2D
         return new NStarryRewriteVortexVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 44,
+            ZAsRelative = true,
+            ZIndex = 4,
             _isShieldMode = isShieldMode,
         };
     }
@@ -757,8 +757,8 @@ public partial class NStarryDelugeChargeVfx : Node2D
         return new NStarryDelugeChargeVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 47,
+            ZAsRelative = true,
+            ZIndex = 5,
         };
     }
 
@@ -845,8 +845,8 @@ public partial class NStarryDelugeTorrentVfx : Node2D
         return new NStarryDelugeTorrentVfx
         {
             Position = Vector2.Zero,
-            ZAsRelative = false,
-            ZIndex = 48,
+            ZAsRelative = true,
+            ZIndex = 6,
             _from = fromLocal,
             _to = toLocal,
         };
@@ -1011,8 +1011,8 @@ public partial class NStarryHurtSplashVfx : Node2D
         return new NStarryHurtSplashVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
+            ZAsRelative = true,
+            ZIndex = 5,
         };
     }
 
@@ -1812,7 +1812,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
             Position = Vector2.Zero,
             ZAsRelative = true,
             ZIndex = 5,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
             _from = fromLocal,
             _to = toLocal,
             _cachedMouthLocal = fromLocal,

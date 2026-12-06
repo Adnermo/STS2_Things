@@ -14437,7 +14437,7 @@
       "condition": "true",
       "secondaryInitialStates": [
         {
-          "id": "MOON_SET_MOVE",
+          "id": "DAWN_REST_MOVE",
           "offset": {
             "x": 0.0,
             "y": 0.45
@@ -14572,7 +14572,7 @@
       "condition": "ascension >= 9",
       "secondaryInitialStates": [
         {
-          "id": "MOON_SET_MOVE",
+          "id": "DAWN_REST_MOVE",
           "offset": {
             "x": 0.0,
             "y": 0.45
@@ -14707,7 +14707,7 @@
       "condition": "isDread",
       "secondaryInitialStates": [
         {
-          "id": "MOON_SET_MOVE",
+          "id": "DAWN_REST_MOVE",
           "offset": {
             "x": 0.0,
             "y": 0.45
@@ -14842,7 +14842,7 @@
       "condition": "isDread && ascension >= 9",
       "secondaryInitialStates": [
         {
-          "id": "MOON_SET_MOVE",
+          "id": "DAWN_REST_MOVE",
           "offset": {
             "x": 0.0,
             "y": 0.45
@@ -14967,6 +14967,610 @@
             "y": 0.55,
             "text": "things.moon_celestial.dawn_tag",
             "align": "center",
+            "fontSize": 13,
+            "relativeTo": "/DAWN_REST_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary",
+      "stateMachine": [
+        {
+          "name": "LUNAR_PULL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "TIDAL_SURGE_MOVE"
+        },
+        {
+          "name": "TIDAL_SURGE_MOVE",
+          "followUpState": "FROST_MOON_MOVE"
+        },
+        {
+          "name": "FROST_MOON_MOVE",
+          "followUpState": "BLOOD_MOON_MOVE"
+        },
+        {
+          "name": "BLOOD_MOON_MOVE",
+          "followUpState": "WANING_EBB_MOVE"
+        },
+        {
+          "name": "WANING_EBB_MOVE",
+          "followUpState": "TIDAL_SURGE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_PULL_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "TIDAL_SURGE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_TIDAL_DRENCH_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "FROST_MOON_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_FROST_POWER",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "BLOOD_MOON_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.moon_celestial.blood_val"
+            }
+          ]
+        },
+        "WANING_EBB_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.moon_celestial.note_live_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/LUNAR_PULL_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "LUNAR_PULL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "TIDAL_SURGE_MOVE"
+        },
+        {
+          "name": "TIDAL_SURGE_MOVE",
+          "followUpState": "FROST_MOON_MOVE"
+        },
+        {
+          "name": "FROST_MOON_MOVE",
+          "followUpState": "BLOOD_MOON_MOVE"
+        },
+        {
+          "name": "BLOOD_MOON_MOVE",
+          "followUpState": "WANING_EBB_MOVE"
+        },
+        {
+          "name": "WANING_EBB_MOVE",
+          "followUpState": "TIDAL_SURGE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_PULL_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "TIDAL_SURGE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_TIDAL_DRENCH_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "FROST_MOON_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_FROST_POWER",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "BLOOD_MOON_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.moon_celestial.blood_val"
+            }
+          ]
+        },
+        "WANING_EBB_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.moon_celestial.note_live_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/LUNAR_PULL_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && isDread",
+      "stateMachine": [
+        {
+          "name": "LUNAR_PULL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "TIDAL_SURGE_MOVE"
+        },
+        {
+          "name": "TIDAL_SURGE_MOVE",
+          "followUpState": "FROST_MOON_MOVE"
+        },
+        {
+          "name": "FROST_MOON_MOVE",
+          "followUpState": "BLOOD_MOON_MOVE"
+        },
+        {
+          "name": "BLOOD_MOON_MOVE",
+          "followUpState": "WANING_EBB_MOVE"
+        },
+        {
+          "name": "WANING_EBB_MOVE",
+          "followUpState": "TIDAL_SURGE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_PULL_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "TIDAL_SURGE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_TIDAL_DRENCH_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "FROST_MOON_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_FROST_POWER",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "BLOOD_MOON_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.moon_celestial.blood_val"
+            }
+          ]
+        },
+        "WANING_EBB_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.moon_celestial.note_live_d",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/LUNAR_PULL_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && isDread && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "LUNAR_PULL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "TIDAL_SURGE_MOVE"
+        },
+        {
+          "name": "TIDAL_SURGE_MOVE",
+          "followUpState": "FROST_MOON_MOVE"
+        },
+        {
+          "name": "FROST_MOON_MOVE",
+          "followUpState": "BLOOD_MOON_MOVE"
+        },
+        {
+          "name": "BLOOD_MOON_MOVE",
+          "followUpState": "WANING_EBB_MOVE"
+        },
+        {
+          "name": "WANING_EBB_MOVE",
+          "followUpState": "TIDAL_SURGE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_PULL_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "TIDAL_SURGE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_TIDAL_DRENCH_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "FROST_MOON_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_FROST_POWER",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "BLOOD_MOON_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.moon_celestial.blood_val"
+            }
+          ]
+        },
+        "WANING_EBB_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_LUNAR_TIDE_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.moon_celestial.note_live_a9_d",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/LUNAR_PULL_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsInDawnIntermission",
+      "stateMachine": [
+        {
+          "name": "DAWN_REST_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true
+        }
+      ],
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.5,
+            "y": 0.55,
+            "text": "things.moon_celestial.dawn_tag",
+            "align": "center",
+            "fontSize": 13,
+            "relativeTo": "/DAWN_REST_MOVE"
+          },
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.moon_celestial.note_live_transition",
+            "align": "left",
             "fontSize": 13,
             "relativeTo": "/DAWN_REST_MOVE"
           }
@@ -15476,6 +16080,602 @@
             "x": 1.35,
             "y": 0.22,
             "text": "things.sun_celestial.note_a9_d",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/ECLIPSE_CONVERGENCE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary",
+      "stateMachine": [
+        {
+          "name": "SOLAR_RAY_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        },
+        {
+          "name": "SOLAR_PROMINENCE_MOVE",
+          "followUpState": "SCORCHING_HALO_MOVE"
+        },
+        {
+          "name": "SCORCHING_HALO_MOVE",
+          "followUpState": "ZENITH_BLAZE_MOVE"
+        },
+        {
+          "name": "ZENITH_BLAZE_MOVE",
+          "followUpState": "SOLAR_ECLIPSE_DUSK_MOVE"
+        },
+        {
+          "name": "SOLAR_ECLIPSE_DUSK_MOVE",
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "SOLAR_RAY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SOLAR_PROMINENCE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_SUNSTROKE_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SCORCHING_HALO_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_SCORCH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "ZENITH_BLAZE_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.sun_celestial.zenith_val"
+            }
+          ]
+        },
+        "SOLAR_ECLIPSE_DUSK_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.sun_celestial.note_live_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SOLAR_RAY_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "SOLAR_RAY_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        },
+        {
+          "name": "SOLAR_PROMINENCE_MOVE",
+          "followUpState": "SCORCHING_HALO_MOVE"
+        },
+        {
+          "name": "SCORCHING_HALO_MOVE",
+          "followUpState": "ZENITH_BLAZE_MOVE"
+        },
+        {
+          "name": "ZENITH_BLAZE_MOVE",
+          "followUpState": "SOLAR_ECLIPSE_DUSK_MOVE"
+        },
+        {
+          "name": "SOLAR_ECLIPSE_DUSK_MOVE",
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "SOLAR_RAY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SOLAR_PROMINENCE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_SUNSTROKE_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SCORCHING_HALO_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_SCORCH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "ZENITH_BLAZE_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.sun_celestial.zenith_val"
+            }
+          ]
+        },
+        "SOLAR_ECLIPSE_DUSK_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.sun_celestial.note_live_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SOLAR_RAY_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && isDread",
+      "stateMachine": [
+        {
+          "name": "SOLAR_RAY_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        },
+        {
+          "name": "SOLAR_PROMINENCE_MOVE",
+          "followUpState": "SCORCHING_HALO_MOVE"
+        },
+        {
+          "name": "SCORCHING_HALO_MOVE",
+          "followUpState": "ZENITH_BLAZE_MOVE"
+        },
+        {
+          "name": "ZENITH_BLAZE_MOVE",
+          "followUpState": "SOLAR_ECLIPSE_DUSK_MOVE"
+        },
+        {
+          "name": "SOLAR_ECLIPSE_DUSK_MOVE",
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "SOLAR_RAY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SOLAR_PROMINENCE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_SUNSTROKE_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SCORCHING_HALO_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_SCORCH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "ZENITH_BLAZE_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.sun_celestial.zenith_val"
+            }
+          ]
+        },
+        "SOLAR_ECLIPSE_DUSK_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.sun_celestial.note_live_d",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SOLAR_RAY_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && isDread && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "SOLAR_RAY_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        },
+        {
+          "name": "SOLAR_PROMINENCE_MOVE",
+          "followUpState": "SCORCHING_HALO_MOVE"
+        },
+        {
+          "name": "SCORCHING_HALO_MOVE",
+          "followUpState": "ZENITH_BLAZE_MOVE"
+        },
+        {
+          "name": "ZENITH_BLAZE_MOVE",
+          "followUpState": "SOLAR_ECLIPSE_DUSK_MOVE"
+        },
+        {
+          "name": "SOLAR_ECLIPSE_DUSK_MOVE",
+          "followUpState": "SOLAR_PROMINENCE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "SOLAR_RAY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VULNERABLE_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SOLAR_PROMINENCE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_SUNSTROKE_CARD",
+                  "value": 2
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        },
+        "SCORCHING_HALO_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_SCORCH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "ZENITH_BLAZE_MOVE": {
+          "intentOverrides": [
+            {
+              "valueText": "things.sun_celestial.zenith_val"
+            }
+          ]
+        },
+        "SOLAR_ECLIPSE_DUSK_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_SOLAR_CORONA_POWER",
+                  "valueText": "+1"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.68,
+            "text": "things.sun_celestial.note_live_a9_d",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SOLAR_RAY_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsEclipsePending",
+      "stateMachine": [
+        {
+          "name": "ECLIPSE_CONVERGENCE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true
+        }
+      ],
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.sun_celestial.note_live_transition",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/ECLIPSE_CONVERGENCE_MOVE"
@@ -18376,7 +19576,7 @@
       }
     },
     {
-      "condition": "m.hasPower_THINGS_PURITY_POWER",
+      "condition": "!inBestiary && m.IgActiveFormState == 0",
       "stateMachine": [
         {
           "name": "BRUSH_SWEEP_MOVE",
@@ -18391,150 +19591,6 @@
         },
         {
           "name": "STAR_TAIL_SLAM_MOVE"
-        },
-        {
-          "name": "STARRY_DELUGE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 1,
-          "followUpState": "IMPASTO_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "IMPASTO_TIDE_MOVE",
-          "followUpState": "MANIC_DRAFT_MOVE"
-        },
-        {
-          "name": "MANIC_DRAFT_MOVE"
-        },
-        {
-          "name": "SCISSOR_SNIP_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 2,
-          "followUpState": "SCRAP_PATCHWORK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SCRAP_PATCHWORK_MOVE",
-          "followUpState": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUBIST_FACET_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 3,
-          "followUpState": "PERSPECTIVE_CLEAVE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "PERSPECTIVE_CLEAVE_MOVE",
-          "followUpState": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "INK_CALLIGRAPHY_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 4,
-          "followUpState": "WATERFALL_INK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WATERFALL_INK_MOVE",
-          "followUpState": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 5,
-          "followUpState": "GLASS_AURORA_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "GLASS_AURORA_MOVE",
-          "followUpState": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "GILDED_MENAGERIE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 6,
-          "followUpState": "WUNDERKAMMER_HOARD_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WUNDERKAMMER_HOARD_MOVE",
-          "followUpState": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "ASCII_PULSE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 7,
-          "followUpState": "SYNTAX_COMPILE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SYNTAX_COMPILE_MOVE",
-          "followUpState": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "REALITY_CRUSH_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 8,
-          "followUpState": "COLD_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "COLD_TIDE_MOVE",
-          "followUpState": "ABYSSAL_BREACH_MOVE"
-        },
-        {
-          "name": "ABYSSAL_BREACH_MOVE"
         }
       ],
       "moveReplacements": {
@@ -18581,338 +19637,24 @@
               ]
             }
           ]
-        },
-        "STARRY_DELUGE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "MANIC_DRAFT_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            }
-          ]
-        },
-        "SCRAP_PATCHWORK_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "CUBIST_FACET_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "CLOUD_BLANK_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 2
-                }
-              ]
-            }
-          ]
-        },
-        "GLASS_AURORA_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "GILDED_MENAGERIE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "THINGS_MAXIMALISM_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "PLATING_POWER",
-                  "value": 3
-                },
-                {
-                  "type": "power",
-                  "id": "THORNS_POWER",
-                  "value": 2
-                },
-                {
-                  "type": "power",
-                  "id": "REGEN_POWER",
-                  "value": 3
-                },
-                {
-                  "type": "power",
-                  "id": "ARTIFACT_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "WUNDERKAMMER_HOARD_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "BLUR_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 3
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "SYNTAX_COMPILE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "COLD_TIDE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
         }
       },
       "graphPatch": {
         "expand": true,
         "labels": [
           {
-            "x": 2.05,
-            "y": 0.25,
+            "x": 0.0,
+            "y": 1.48,
             "text": "things.imagination_beast.lbl_open_base",
             "align": "left",
             "fontSize": 13,
-            "relativeTo": "/STAR_TAIL_SLAM_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_starry",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/MANIC_DRAFT_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_collage",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CUTOUT_REBIND_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_picasso_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/PRISM_REFRACT_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_inkwash_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CLOUD_BLANK_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_aero_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/BUBBLE_CASCADE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_max_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/KALEIDOSCOPE_FINALE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_ascii",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/TERMINAL_OVERFLOW_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_realism",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/ABYSSAL_BREACH_MOVE"
+            "relativeTo": "/BRUSH_SWEEP_MOVE"
           }
         ]
       }
     },
     {
-      "condition": "m.hasPower_THINGS_PURITY_POWER && isDread",
+      "condition": "!inBestiary && m.IgActiveFormState == 0 && ascension >= 9",
       "stateMachine": [
         {
           "name": "BRUSH_SWEEP_MOVE",
@@ -18927,686 +19669,6 @@
         },
         {
           "name": "STAR_TAIL_SLAM_MOVE"
-        },
-        {
-          "name": "STARRY_DELUGE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 1,
-          "followUpState": "IMPASTO_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "IMPASTO_TIDE_MOVE",
-          "followUpState": "MANIC_DRAFT_MOVE"
-        },
-        {
-          "name": "MANIC_DRAFT_MOVE"
-        },
-        {
-          "name": "SCISSOR_SNIP_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 2,
-          "followUpState": "SCRAP_PATCHWORK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SCRAP_PATCHWORK_MOVE",
-          "followUpState": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUBIST_FACET_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 3,
-          "followUpState": "PERSPECTIVE_CLEAVE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "PERSPECTIVE_CLEAVE_MOVE",
-          "followUpState": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "INK_CALLIGRAPHY_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 4,
-          "followUpState": "WATERFALL_INK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WATERFALL_INK_MOVE",
-          "followUpState": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 5,
-          "followUpState": "GLASS_AURORA_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "GLASS_AURORA_MOVE",
-          "followUpState": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "GILDED_MENAGERIE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 6,
-          "followUpState": "WUNDERKAMMER_HOARD_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WUNDERKAMMER_HOARD_MOVE",
-          "followUpState": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "ASCII_PULSE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 7,
-          "followUpState": "SYNTAX_COMPILE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SYNTAX_COMPILE_MOVE",
-          "followUpState": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "REALITY_CRUSH_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 8,
-          "followUpState": "COLD_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "COLD_TIDE_MOVE",
-          "followUpState": "ABYSSAL_BREACH_MOVE"
-        },
-        {
-          "name": "ABYSSAL_BREACH_MOVE"
-        }
-      ],
-      "moveReplacements": {
-        "BRUSH_SWEEP_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "REWRITE_SURGE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "STAR_TAIL_SLAM_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            }
-          ]
-        },
-        "STARRY_DELUGE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "MANIC_DRAFT_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 2
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            }
-          ]
-        },
-        "SCRAP_PATCHWORK_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "CUBIST_FACET_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "CLOUD_BLANK_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 3
-                }
-              ]
-            }
-          ]
-        },
-        "GLASS_AURORA_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "GILDED_MENAGERIE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "THINGS_MAXIMALISM_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "PLATING_POWER",
-                  "value": 3
-                },
-                {
-                  "type": "power",
-                  "id": "THORNS_POWER",
-                  "value": 2
-                },
-                {
-                  "type": "power",
-                  "id": "REGEN_POWER",
-                  "value": 3
-                },
-                {
-                  "type": "power",
-                  "id": "ARTIFACT_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "WUNDERKAMMER_HOARD_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "BLUR_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 3
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "SYNTAX_COMPILE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "COLD_TIDE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "graphPatch": {
-        "expand": true,
-        "labels": [
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_open_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/STAR_TAIL_SLAM_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_starry",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/MANIC_DRAFT_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_collage",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CUTOUT_REBIND_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_picasso_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/PRISM_REFRACT_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_inkwash_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CLOUD_BLANK_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_aero_d",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/BUBBLE_CASCADE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_max_base",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/KALEIDOSCOPE_FINALE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_ascii",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/TERMINAL_OVERFLOW_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_realism",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/ABYSSAL_BREACH_MOVE"
-          }
-        ]
-      }
-    },
-    {
-      "condition": "m.hasPower_THINGS_PURITY_POWER && ascension >= 9",
-      "stateMachine": [
-        {
-          "name": "BRUSH_SWEEP_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "REWRITE_SURGE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "REWRITE_SURGE_MOVE",
-          "followUpState": "STAR_TAIL_SLAM_MOVE"
-        },
-        {
-          "name": "STAR_TAIL_SLAM_MOVE"
-        },
-        {
-          "name": "STARRY_DELUGE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 1,
-          "followUpState": "IMPASTO_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "IMPASTO_TIDE_MOVE",
-          "followUpState": "MANIC_DRAFT_MOVE"
-        },
-        {
-          "name": "MANIC_DRAFT_MOVE"
-        },
-        {
-          "name": "SCISSOR_SNIP_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 2,
-          "followUpState": "SCRAP_PATCHWORK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SCRAP_PATCHWORK_MOVE",
-          "followUpState": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUBIST_FACET_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 3,
-          "followUpState": "PERSPECTIVE_CLEAVE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "PERSPECTIVE_CLEAVE_MOVE",
-          "followUpState": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "INK_CALLIGRAPHY_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 4,
-          "followUpState": "WATERFALL_INK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WATERFALL_INK_MOVE",
-          "followUpState": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 5,
-          "followUpState": "GLASS_AURORA_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "GLASS_AURORA_MOVE",
-          "followUpState": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "GILDED_MENAGERIE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 6,
-          "followUpState": "WUNDERKAMMER_HOARD_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WUNDERKAMMER_HOARD_MOVE",
-          "followUpState": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "ASCII_PULSE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 7,
-          "followUpState": "SYNTAX_COMPILE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SYNTAX_COMPILE_MOVE",
-          "followUpState": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "REALITY_CRUSH_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 8,
-          "followUpState": "COLD_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "COLD_TIDE_MOVE",
-          "followUpState": "ABYSSAL_BREACH_MOVE"
-        },
-        {
-          "name": "ABYSSAL_BREACH_MOVE"
         }
       ],
       "moveReplacements": {
@@ -19653,363 +19715,31 @@
               ]
             }
           ]
-        },
-        "STARRY_DELUGE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "MANIC_DRAFT_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 2
-                }
-              ]
-            }
-          ]
-        },
-        "SCRAP_PATCHWORK_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "CUBIST_FACET_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            },
-            null
-          ]
-        },
-        "CLOUD_BLANK_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "AQUA_RIPPLE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 3
-                }
-              ]
-            }
-          ]
-        },
-        "GLASS_AURORA_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "GILDED_MENAGERIE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "THINGS_MAXIMALISM_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "PLATING_POWER",
-                  "value": 4
-                },
-                {
-                  "type": "power",
-                  "id": "THORNS_POWER",
-                  "value": 3
-                },
-                {
-                  "type": "power",
-                  "id": "REGEN_POWER",
-                  "value": 4
-                },
-                {
-                  "type": "power",
-                  "id": "ARTIFACT_POWER",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "WUNDERKAMMER_HOARD_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "BLUR_POWER",
-                  "value": 1
-                },
-                {
-                  "type": "power",
-                  "id": "VIGOR_POWER",
-                  "value": 4
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "SYNTAX_COMPILE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "power",
-                  "id": "STRENGTH_POWER",
-                  "value": 1
-                }
-              ]
-            },
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
-        },
-        "COLD_TIDE_MOVE": {
-          "intentOverrides": [
-            null,
-            {
-              "details": [
-                {
-                  "type": "card",
-                  "id": "THINGS_DOODLE_CARD",
-                  "value": 1
-                }
-              ]
-            }
-          ]
         }
       },
       "graphPatch": {
         "expand": true,
         "labels": [
           {
-            "x": 2.05,
-            "y": 0.25,
+            "x": 0.0,
+            "y": 1.48,
             "text": "things.imagination_beast.lbl_open_a9",
             "align": "left",
             "fontSize": 13,
-            "relativeTo": "/STAR_TAIL_SLAM_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_starry",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/MANIC_DRAFT_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_collage",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CUTOUT_REBIND_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_picasso_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/PRISM_REFRACT_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_inkwash_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CLOUD_BLANK_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_aero_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/BUBBLE_CASCADE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_max_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/KALEIDOSCOPE_FINALE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_ascii",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/TERMINAL_OVERFLOW_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_realism",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/ABYSSAL_BREACH_MOVE"
+            "relativeTo": "/BRUSH_SWEEP_MOVE"
           }
         ]
       }
     },
     {
-      "condition": "m.hasPower_THINGS_PURITY_POWER && isDread && ascension >= 9",
+      "condition": "!inBestiary && m.IgActiveFormState == 1",
       "stateMachine": [
-        {
-          "name": "BRUSH_SWEEP_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "REWRITE_SURGE_MOVE",
-          "notSimpleLoopStart": true
-        },
-        {
-          "name": "REWRITE_SURGE_MOVE",
-          "followUpState": "STAR_TAIL_SLAM_MOVE"
-        },
-        {
-          "name": "STAR_TAIL_SLAM_MOVE"
-        },
         {
           "name": "STARRY_DELUGE_MOVE",
           "isInitialState": true,
-          "initialStatePriority": 1,
+          "initialStatePriority": 0,
           "followUpState": "IMPASTO_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
+          "notSimpleLoopStart": true
         },
         {
           "name": "IMPASTO_TIDE_MOVE",
@@ -20017,136 +19747,10 @@
         },
         {
           "name": "MANIC_DRAFT_MOVE"
-        },
-        {
-          "name": "SCISSOR_SNIP_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 2,
-          "followUpState": "SCRAP_PATCHWORK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SCRAP_PATCHWORK_MOVE",
-          "followUpState": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUTOUT_REBIND_MOVE"
-        },
-        {
-          "name": "CUBIST_FACET_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 3,
-          "followUpState": "PERSPECTIVE_CLEAVE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "PERSPECTIVE_CLEAVE_MOVE",
-          "followUpState": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "PRISM_REFRACT_MOVE"
-        },
-        {
-          "name": "INK_CALLIGRAPHY_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 4,
-          "followUpState": "WATERFALL_INK_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WATERFALL_INK_MOVE",
-          "followUpState": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "CLOUD_BLANK_MOVE"
-        },
-        {
-          "name": "AQUA_RIPPLE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 5,
-          "followUpState": "GLASS_AURORA_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "GLASS_AURORA_MOVE",
-          "followUpState": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "BUBBLE_CASCADE_MOVE"
-        },
-        {
-          "name": "GILDED_MENAGERIE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 6,
-          "followUpState": "WUNDERKAMMER_HOARD_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "WUNDERKAMMER_HOARD_MOVE",
-          "followUpState": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "KALEIDOSCOPE_FINALE_MOVE"
-        },
-        {
-          "name": "ASCII_PULSE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 7,
-          "followUpState": "SYNTAX_COMPILE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "SYNTAX_COMPILE_MOVE",
-          "followUpState": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "TERMINAL_OVERFLOW_MOVE"
-        },
-        {
-          "name": "REALITY_CRUSH_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 8,
-          "followUpState": "COLD_TIDE_MOVE",
-          "notSimpleLoopStart": true,
-          "offset": {
-            "x": 0.0,
-            "y": 0.25
-          }
-        },
-        {
-          "name": "COLD_TIDE_MOVE",
-          "followUpState": "ABYSSAL_BREACH_MOVE"
-        },
-        {
-          "name": "ABYSSAL_BREACH_MOVE"
         }
       ],
       "moveReplacements": {
-        "BRUSH_SWEEP_MOVE": {
+        "STARRY_DELUGE_MOVE": {
           "intentOverrides": [
             null,
             {
@@ -20161,7 +19765,7 @@
             null
           ]
         },
-        "REWRITE_SURGE_MOVE": {
+        "MANIC_DRAFT_MOVE": {
           "intentOverrides": [
             null,
             {
@@ -20169,16 +19773,10 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 2
+                  "value": 1
                 }
               ]
             },
-            null
-          ]
-        },
-        "STAR_TAIL_SLAM_MOVE": {
-          "intentOverrides": [
-            null,
             {
               "details": [
                 {
@@ -20189,7 +19787,41 @@
               ]
             }
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_starry",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STARRY_DELUGE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 1 && isDread",
+      "stateMachine": [
+        {
+          "name": "STARRY_DELUGE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "IMPASTO_TIDE_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "IMPASTO_TIDE_MOVE",
+          "followUpState": "MANIC_DRAFT_MOVE"
+        },
+        {
+          "name": "MANIC_DRAFT_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "STARRY_DELUGE_MOVE": {
           "intentOverrides": [
             null,
@@ -20227,7 +19859,41 @@
               ]
             }
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_starry",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STARRY_DELUGE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 2",
+      "stateMachine": [
+        {
+          "name": "SCISSOR_SNIP_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "SCRAP_PATCHWORK_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "SCRAP_PATCHWORK_MOVE",
+          "followUpState": "CUTOUT_REBIND_MOVE"
+        },
+        {
+          "name": "CUTOUT_REBIND_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "SCRAP_PATCHWORK_MOVE": {
           "intentOverrides": [
             null,
@@ -20251,7 +19917,41 @@
             },
             null
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_collage",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SCISSOR_SNIP_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 3",
+      "stateMachine": [
+        {
+          "name": "CUBIST_FACET_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "PERSPECTIVE_CLEAVE_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "PERSPECTIVE_CLEAVE_MOVE",
+          "followUpState": "PRISM_REFRACT_MOVE"
+        },
+        {
+          "name": "PRISM_REFRACT_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "CUBIST_FACET_MOVE": {
           "intentOverrides": [
             null,
@@ -20275,7 +19975,99 @@
             },
             null
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_picasso_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/CUBIST_FACET_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 3 && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "CUBIST_FACET_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "PERSPECTIVE_CLEAVE_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "PERSPECTIVE_CLEAVE_MOVE",
+          "followUpState": "PRISM_REFRACT_MOVE"
+        },
+        {
+          "name": "PRISM_REFRACT_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "CUBIST_FACET_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_DOODLE_CARD",
+                  "value": 1
+                }
+              ]
+            },
+            null
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_picasso_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/CUBIST_FACET_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 4",
+      "stateMachine": [
+        {
+          "name": "INK_CALLIGRAPHY_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "WATERFALL_INK_MOVE",
+          "notSimpleLoopStart": true
+        },
+        {
+          "name": "WATERFALL_INK_MOVE",
+          "followUpState": "CLOUD_BLANK_MOVE"
+        },
+        {
+          "name": "CLOUD_BLANK_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "CLOUD_BLANK_MOVE": {
           "intentOverrides": [
             null,
@@ -20298,7 +20090,382 @@
               ]
             }
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_inkwash_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/INK_CALLIGRAPHY_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 4 && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "INK_CALLIGRAPHY_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "WATERFALL_INK_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "WATERFALL_INK_MOVE",
+          "followUpState": "CLOUD_BLANK_MOVE"
+        },
+        {
+          "name": "CLOUD_BLANK_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "CLOUD_BLANK_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_DOODLE_CARD",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_inkwash_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/INK_CALLIGRAPHY_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 5",
+      "stateMachine": [
+        {
+          "name": "AQUA_RIPPLE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "GLASS_AURORA_MOVE",
+          "notSimpleLoopStart": true
+        },
+        {
+          "name": "GLASS_AURORA_MOVE",
+          "followUpState": "BUBBLE_CASCADE_MOVE"
+        },
+        {
+          "name": "BUBBLE_CASCADE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "AQUA_RIPPLE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_PURITY_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "GLASS_AURORA_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_DOODLE_CARD",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_aero_live_first",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/AQUA_RIPPLE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 5 && m.hasPower_THINGS_PURITY_POWER",
+      "stateMachine": [
+        {
+          "name": "AQUA_RIPPLE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "GLASS_AURORA_MOVE",
+          "notSimpleLoopStart": true
+        },
+        {
+          "name": "GLASS_AURORA_MOVE",
+          "followUpState": "BUBBLE_CASCADE_MOVE"
+        },
+        {
+          "name": "BUBBLE_CASCADE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "AQUA_RIPPLE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VIGOR_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "GLASS_AURORA_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_DOODLE_CARD",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_aero_live_revisit_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/AQUA_RIPPLE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 5 && m.hasPower_THINGS_PURITY_POWER && isDread",
+      "stateMachine": [
+        {
+          "name": "AQUA_RIPPLE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "GLASS_AURORA_MOVE",
+          "notSimpleLoopStart": true
+        },
+        {
+          "name": "GLASS_AURORA_MOVE",
+          "followUpState": "BUBBLE_CASCADE_MOVE"
+        },
+        {
+          "name": "BUBBLE_CASCADE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "AQUA_RIPPLE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VIGOR_POWER",
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        },
+        "GLASS_AURORA_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_DOODLE_CARD",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_aero_live_revisit_d",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/AQUA_RIPPLE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 5 && m.hasPower_THINGS_PURITY_POWER && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "AQUA_RIPPLE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "GLASS_AURORA_MOVE",
+          "notSimpleLoopStart": true
+        },
+        {
+          "name": "GLASS_AURORA_MOVE",
+          "followUpState": "BUBBLE_CASCADE_MOVE"
+        },
+        {
+          "name": "BUBBLE_CASCADE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "AQUA_RIPPLE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "VIGOR_POWER",
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        },
+        "GLASS_AURORA_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_DOODLE_CARD",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_aero_live_revisit_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/AQUA_RIPPLE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 5 && m.hasPower_THINGS_PURITY_POWER && isDread && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "AQUA_RIPPLE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "GLASS_AURORA_MOVE",
+          "notSimpleLoopStart": true
+        },
+        {
+          "name": "GLASS_AURORA_MOVE",
+          "followUpState": "BUBBLE_CASCADE_MOVE"
+        },
+        {
+          "name": "BUBBLE_CASCADE_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "AQUA_RIPPLE_MOVE": {
           "intentOverrides": [
             null,
@@ -20335,7 +20502,142 @@
               ]
             }
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_aero_live_revisit_a9_d",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/AQUA_RIPPLE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 6",
+      "stateMachine": [
+        {
+          "name": "GILDED_MENAGERIE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "WUNDERKAMMER_HOARD_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "WUNDERKAMMER_HOARD_MOVE",
+          "followUpState": "KALEIDOSCOPE_FINALE_MOVE"
+        },
+        {
+          "name": "KALEIDOSCOPE_FINALE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "GILDED_MENAGERIE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_MAXIMALISM_POWER",
+                  "value": 1
+                },
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 3
+                },
+                {
+                  "type": "power",
+                  "id": "THORNS_POWER",
+                  "value": 2
+                },
+                {
+                  "type": "power",
+                  "id": "REGEN_POWER",
+                  "value": 3
+                },
+                {
+                  "type": "power",
+                  "id": "ARTIFACT_POWER",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        },
+        "WUNDERKAMMER_HOARD_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 1
+                },
+                {
+                  "type": "power",
+                  "id": "BLUR_POWER",
+                  "value": 1
+                },
+                {
+                  "type": "power",
+                  "id": "VIGOR_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "THINGS_DOODLE_CARD",
+                  "value": 1
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_max_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/GILDED_MENAGERIE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 6 && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "GILDED_MENAGERIE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "WUNDERKAMMER_HOARD_MOVE",
+          "notSimpleLoopStart": true
+        },
+        {
+          "name": "WUNDERKAMMER_HOARD_MOVE",
+          "followUpState": "KALEIDOSCOPE_FINALE_MOVE"
+        },
+        {
+          "name": "KALEIDOSCOPE_FINALE_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "GILDED_MENAGERIE_MOVE": {
           "intentOverrides": [
             null,
@@ -20402,7 +20704,41 @@
               ]
             }
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_max_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/GILDED_MENAGERIE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 7",
+      "stateMachine": [
+        {
+          "name": "ASCII_PULSE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "SYNTAX_COMPILE_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "SYNTAX_COMPILE_MOVE",
+          "followUpState": "TERMINAL_OVERFLOW_MOVE"
+        },
+        {
+          "name": "TERMINAL_OVERFLOW_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "SYNTAX_COMPILE_MOVE": {
           "intentOverrides": [
             null,
@@ -20425,7 +20761,41 @@
               ]
             }
           ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_ascii",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/ASCII_PULSE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgActiveFormState == 8",
+      "stateMachine": [
+        {
+          "name": "REALITY_CRUSH_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "COLD_TIDE_MOVE",
+          "notSimpleLoopStart": true
         },
+        {
+          "name": "COLD_TIDE_MOVE",
+          "followUpState": "ABYSSAL_BREACH_MOVE"
+        },
+        {
+          "name": "ABYSSAL_BREACH_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "COLD_TIDE_MOVE": {
           "intentOverrides": [
             null,
@@ -20445,76 +20815,12 @@
         "expand": true,
         "labels": [
           {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_open_a9",
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.imagination_beast.lbl_realism_live",
             "align": "left",
             "fontSize": 13,
-            "relativeTo": "/STAR_TAIL_SLAM_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_starry",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/MANIC_DRAFT_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_collage",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CUTOUT_REBIND_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_picasso_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/PRISM_REFRACT_MOVE"
-          },
-          {
-            "x": 2.69,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_inkwash_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/CLOUD_BLANK_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_aero_a9_d",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/BUBBLE_CASCADE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_max_a9",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/KALEIDOSCOPE_FINALE_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_ascii",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/TERMINAL_OVERFLOW_MOVE"
-          },
-          {
-            "x": 2.05,
-            "y": 0.25,
-            "text": "things.imagination_beast.lbl_realism",
-            "align": "left",
-            "fontSize": 13,
-            "relativeTo": "/ABYSSAL_BREACH_MOVE"
+            "relativeTo": "/REALITY_CRUSH_MOVE"
           }
         ]
       }
@@ -21587,6 +21893,693 @@
           }
         ]
       }
+    },
+    {
+      "condition": "!inBestiary",
+      "stateMachine": [
+        {
+          "name": "TETRA_STRIKE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "TETRA_FORTIFY_MOVE"
+        },
+        {
+          "name": "TETRA_FORTIFY_MOVE",
+          "followUpState": "TETRA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "TETRA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        },
+        "TETRA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_tetra_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/TETRA_STRIKE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "TETRA_STRIKE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "TETRA_FORTIFY_MOVE"
+        },
+        {
+          "name": "TETRA_FORTIFY_MOVE",
+          "followUpState": "TETRA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "TETRA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 3
+                }
+              ]
+            }
+          ]
+        },
+        "TETRA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 4
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_tetra_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/TETRA_STRIKE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "TETRA_STRIKE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "TETRA_FORTIFY_MOVE"
+        },
+        {
+          "name": "TETRA_FORTIFY_MOVE",
+          "followUpState": "TETRA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "TETRA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 4
+                }
+              ]
+            }
+          ]
+        },
+        "TETRA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 4
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_tetra_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/TETRA_STRIKE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgIsReviving",
+      "stateMachine": [
+        {
+          "name": "REFOLD_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "HEXA_STRIKE_MOVE"
+        },
+        {
+          "name": "HEXA_STRIKE_MOVE",
+          "followUpState": "HEXA_FORTIFY_MOVE"
+        },
+        {
+          "name": "HEXA_FORTIFY_MOVE",
+          "followUpState": "HEXA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "REFOLD_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_TETRA_REFOLD_POWER",
+                  "valueText": "things.tetra_construct.p2_badge"
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_reviving_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/REFOLD_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgIsReviving && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "REFOLD_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "HEXA_STRIKE_MOVE"
+        },
+        {
+          "name": "HEXA_STRIKE_MOVE",
+          "followUpState": "HEXA_FORTIFY_MOVE"
+        },
+        {
+          "name": "HEXA_FORTIFY_MOVE",
+          "followUpState": "HEXA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "REFOLD_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_TETRA_REFOLD_POWER",
+                  "valueText": "things.tetra_construct.p2_badge"
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 4
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_reviving_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/REFOLD_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IgIsReviving && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "REFOLD_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "HEXA_STRIKE_MOVE"
+        },
+        {
+          "name": "HEXA_STRIKE_MOVE",
+          "followUpState": "HEXA_FORTIFY_MOVE"
+        },
+        {
+          "name": "HEXA_FORTIFY_MOVE",
+          "followUpState": "HEXA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "REFOLD_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "THINGS_TETRA_REFOLD_POWER",
+                  "valueText": "things.tetra_construct.p2_badge"
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 4
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 4
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_reviving_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/REFOLD_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsHexaForm",
+      "stateMachine": [
+        {
+          "name": "HEXA_STRIKE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "HEXA_FORTIFY_MOVE"
+        },
+        {
+          "name": "HEXA_FORTIFY_MOVE",
+          "followUpState": "HEXA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "HEXA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_hexa_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/HEXA_STRIKE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsHexaForm && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "HEXA_STRIKE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "HEXA_FORTIFY_MOVE"
+        },
+        {
+          "name": "HEXA_FORTIFY_MOVE",
+          "followUpState": "HEXA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "HEXA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 3
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 4
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_hexa_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/HEXA_STRIKE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsHexaForm && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "HEXA_STRIKE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "HEXA_FORTIFY_MOVE"
+        },
+        {
+          "name": "HEXA_FORTIFY_MOVE",
+          "followUpState": "HEXA_STRIKE_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "HEXA_STRIKE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 4
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        },
+        "HEXA_FORTIFY_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "PLATING_POWER",
+                  "value": 4
+                }
+              ]
+            },
+            {
+              "details": [
+                {
+                  "type": "card",
+                  "id": "DAZED",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.tetra_construct.note_live_hexa_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/HEXA_STRIKE_MOVE"
+          }
+        ]
+      }
     }
   ],
   "STS2_Things.Monsters.ThingsTwinAstrolabe": [
@@ -21730,6 +22723,476 @@
             "x": 0.0,
             "y": 1.38,
             "text": "things.twin_astrolabe.note_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/MOON_GLANCE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary",
+      "stateMachine": [
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "LUNAR_VEIL_MOVE"
+        },
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "followUpState": "SOLAR_SEAR_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_sun_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SOLAR_SEAR_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "LUNAR_VEIL_MOVE"
+        },
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "followUpState": "SOLAR_SEAR_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_sun_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SOLAR_SEAR_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "LUNAR_VEIL_MOVE"
+        },
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "followUpState": "SOLAR_SEAR_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_sun_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SOLAR_SEAR_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.HasForceFlippedThisTurn",
+      "stateMachine": [
+        {
+          "name": "SUN_GLANCE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "SOLAR_SEAR_MOVE"
+        },
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "followUpState": "LUNAR_VEIL_MOVE"
+        },
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "followUpState": "SOLAR_SEAR_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_sun_locked_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SUN_GLANCE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.HasForceFlippedThisTurn && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "SUN_GLANCE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "SOLAR_SEAR_MOVE"
+        },
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "followUpState": "LUNAR_VEIL_MOVE"
+        },
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "followUpState": "SOLAR_SEAR_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_sun_locked_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/SUN_GLANCE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsMoonFace",
+      "stateMachine": [
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "SOLAR_SEAR_MOVE"
+        },
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "followUpState": "LUNAR_VEIL_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_moon_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/LUNAR_VEIL_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsMoonFace && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "SOLAR_SEAR_MOVE"
+        },
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "followUpState": "LUNAR_VEIL_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_moon_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/LUNAR_VEIL_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsMoonFace && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "SOLAR_SEAR_MOVE"
+        },
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "followUpState": "LUNAR_VEIL_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_moon_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/LUNAR_VEIL_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsMoonFace && m.HasForceFlippedThisTurn",
+      "stateMachine": [
+        {
+          "name": "MOON_GLANCE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "LUNAR_VEIL_MOVE"
+        },
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "followUpState": "SOLAR_SEAR_MOVE"
+        },
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "followUpState": "LUNAR_VEIL_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_moon_locked_base",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/MOON_GLANCE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsMoonFace && m.HasForceFlippedThisTurn && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "MOON_GLANCE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "LUNAR_VEIL_MOVE"
+        },
+        {
+          "name": "LUNAR_VEIL_MOVE",
+          "followUpState": "SOLAR_SEAR_MOVE"
+        },
+        {
+          "name": "SOLAR_SEAR_MOVE",
+          "followUpState": "LUNAR_VEIL_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "LUNAR_VEIL_MOVE": {
+          "intentOverrides": [
+            null,
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "WEAK_POWER",
+                  "value": 2
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.48,
+            "text": "things.twin_astrolabe.note_live_moon_locked_a8",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/MOON_GLANCE_MOVE"
@@ -22044,26 +23507,12 @@
       }
     },
     {
-      "condition": "!inBestiary && m.InFuryMode",
+      "condition": "!inBestiary",
       "stateMachine": [
-        {
-          "name": "ADRIFT_REEL",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "FURY_BROADSIDE"
-        },
-        {
-          "name": "FURY_BROADSIDE",
-          "followUpState": "CANNON_WALL"
-        },
-        {
-          "name": "CANNON_WALL",
-          "followUpState": "FURY_BROADSIDE"
-        },
         {
           "name": "BOARDING_ORDER",
           "isInitialState": true,
-          "initialStatePriority": 1,
+          "initialStatePriority": 0,
           "notSimpleLoopStart": true,
           "followUpState": "BROADSIDE_VOLLEY"
         },
@@ -22087,27 +23536,15 @@
         },
         "/BROADSIDE_VOLLEY_2": {
           "currentMoveCondition": "!m.IgNextBoardingIsRigging"
-        },
-        "FURY_BROADSIDE": [
-          null,
-          {
-            "details": [
-              {
-                "type": "power",
-                "id": "STRENGTH_POWER",
-                "value": 1
-              }
-            ]
-          }
-        ]
+        }
       },
       "graphPatch": {
         "expand": true,
         "labels": [
           {
             "x": 0.0,
-            "y": 1.78,
-            "text": "things.corsair_galleon.note_fury_a0",
+            "y": 1.74,
+            "text": "things.corsair_galleon.note_live_boarding_a0",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/BOARDING_ORDER"
@@ -22116,26 +23553,12 @@
       }
     },
     {
-      "condition": "!inBestiary && m.InFuryMode && ascension >= 8",
+      "condition": "!inBestiary && ascension >= 8",
       "stateMachine": [
-        {
-          "name": "ADRIFT_REEL",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "FURY_BROADSIDE"
-        },
-        {
-          "name": "FURY_BROADSIDE",
-          "followUpState": "CANNON_WALL"
-        },
-        {
-          "name": "CANNON_WALL",
-          "followUpState": "FURY_BROADSIDE"
-        },
         {
           "name": "BOARDING_ORDER",
           "isInitialState": true,
-          "initialStatePriority": 1,
+          "initialStatePriority": 0,
           "notSimpleLoopStart": true,
           "followUpState": "BROADSIDE_VOLLEY"
         },
@@ -22159,7 +23582,37 @@
         },
         "/BROADSIDE_VOLLEY_2": {
           "currentMoveCondition": "!m.IgNextBoardingIsRigging"
+        }
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.corsair_galleon.note_live_boarding_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/BOARDING_ORDER"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.InFuryMode",
+      "stateMachine": [
+        {
+          "name": "FURY_BROADSIDE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "CANNON_WALL"
         },
+        {
+          "name": "CANNON_WALL",
+          "followUpState": "FURY_BROADSIDE"
+        }
+      ],
+      "moveReplacements": {
         "FURY_BROADSIDE": [
           null,
           {
@@ -22178,11 +23631,147 @@
         "labels": [
           {
             "x": 0.0,
-            "y": 1.78,
+            "y": 1.5,
+            "text": "things.corsair_galleon.note_fury_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/FURY_BROADSIDE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.InFuryMode && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "FURY_BROADSIDE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "CANNON_WALL"
+        },
+        {
+          "name": "CANNON_WALL",
+          "followUpState": "FURY_BROADSIDE"
+        }
+      ],
+      "moveReplacements": {
+        "FURY_BROADSIDE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.5,
             "text": "things.corsair_galleon.note_fury_a8",
             "align": "left",
             "fontSize": 13,
-            "relativeTo": "/BOARDING_ORDER"
+            "relativeTo": "/FURY_BROADSIDE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.InFuryMode && m.IsReelingStunned",
+      "stateMachine": [
+        {
+          "name": "ADRIFT_REEL",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "FURY_BROADSIDE"
+        },
+        {
+          "name": "FURY_BROADSIDE",
+          "followUpState": "CANNON_WALL"
+        },
+        {
+          "name": "CANNON_WALL",
+          "followUpState": "FURY_BROADSIDE"
+        }
+      ],
+      "moveReplacements": {
+        "FURY_BROADSIDE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.5,
+            "text": "things.corsair_galleon.note_live_fury_stun_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/ADRIFT_REEL"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.InFuryMode && m.IsReelingStunned && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "ADRIFT_REEL",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "FURY_BROADSIDE"
+        },
+        {
+          "name": "FURY_BROADSIDE",
+          "followUpState": "CANNON_WALL"
+        },
+        {
+          "name": "CANNON_WALL",
+          "followUpState": "FURY_BROADSIDE"
+        }
+      ],
+      "moveReplacements": {
+        "FURY_BROADSIDE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.5,
+            "text": "things.corsair_galleon.note_live_fury_stun_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/ADRIFT_REEL"
           }
         ]
       }
@@ -23063,8 +24652,21 @@
     },
     {
       "condition": "!inBestiary",
-      "secondaryInitialStates": [
-        "PRESSURE_VENT"
+      "stateMachine": [
+        {
+          "name": "STOKER_SHOVEL",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        }
       ],
       "moveReplacements": {
         "STOKER_SHOVEL": [
@@ -23120,8 +24722,175 @@
         "labels": [
           {
             "x": 0.0,
-            "y": 4.2,
-            "text": "things.coalbelly_furnace.note_a0",
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_closed_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STOKER_SHOVEL"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "STOKER_SHOVEL",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_closed_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STOKER_SHOVEL"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 0",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a0",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/PRESSURE_VENT"
@@ -23130,9 +24899,27 @@
       }
     },
     {
-      "condition": "!inBestiary && ascension >= 8",
-      "secondaryInitialStates": [
-        "PRESSURE_VENT"
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 0 && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        }
       ],
       "moveReplacements": {
         "STOKER_SHOVEL": [
@@ -23188,8 +24975,352 @@
         "labels": [
           {
             "x": 0.0,
-            "y": 4.2,
-            "text": "things.coalbelly_furnace.note_a8",
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 1",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 1 && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 2",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 2 && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a8",
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/PRESSURE_VENT"
@@ -23428,26 +25559,12 @@
       }
     },
     {
-      "condition": "!inBestiary && m.CartDestroyed",
+      "condition": "!inBestiary",
       "stateMachine": [
-        {
-          "name": "CART_SHATTERED_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 0,
-          "followUpState": "CARTLESS_TEA_WHIP_MOVE"
-        },
-        {
-          "name": "CARTLESS_TEA_WHIP_MOVE",
-          "followUpState": "CARTLESS_PLATTER_SLAM_MOVE"
-        },
-        {
-          "name": "CARTLESS_PLATTER_SLAM_MOVE",
-          "followUpState": "CARTLESS_TEA_WHIP_MOVE"
-        },
         {
           "name": "OPENING_SERVICE_MOVE",
           "isInitialState": true,
-          "initialStatePriority": 1,
+          "initialStatePriority": 0,
           "followUpState": "DINING_SERVICE_BRANCH"
         },
         {
@@ -23504,7 +25621,121 @@
             ]
           },
           null
-        ],
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.28,
+            "text": "things.dining_car_waiter.note_live_cart_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/OPENING_SERVICE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 8",
+      "stateMachine": [
+        {
+          "name": "OPENING_SERVICE_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "DINING_SERVICE_BRANCH"
+        },
+        {
+          "name": "DINING_SERVICE_BRANCH",
+          "horizontalLayout": true,
+          "followUpState": "DINING_SERVICE_BRANCH",
+          "children": [
+            {
+              "label": "things.dining_car_waiter.branch_outrage",
+              "node": {
+                "name": "SCALDING_OUTRAGE_MOVE"
+              }
+            },
+            {
+              "label": "things.dining_car_waiter.branch_course",
+              "node": {
+                "name": "SERVE_NEXT_COURSE_MOVE"
+              }
+            },
+            {
+              "label": "things.dining_car_waiter.branch_tea",
+              "node": {
+                "name": "TEA_REFILL_MOVE"
+              }
+            },
+            {
+              "label": "things.dining_car_waiter.branch_bill",
+              "node": {
+                "name": "PRESENT_THE_BILL_MOVE"
+              }
+            }
+          ]
+        }
+      ],
+      "moveReplacements": {
+        "SCALDING_OUTRAGE_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          },
+          null
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 2.28,
+            "text": "things.dining_car_waiter.note_live_cart_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/OPENING_SERVICE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.CartDestroyed",
+      "stateMachine": [
+        {
+          "name": "CART_SHATTERED_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "CARTLESS_TEA_WHIP_MOVE"
+        },
+        {
+          "name": "CARTLESS_TEA_WHIP_MOVE",
+          "followUpState": "CARTLESS_PLATTER_SLAM_MOVE"
+        },
+        {
+          "name": "CARTLESS_PLATTER_SLAM_MOVE",
+          "followUpState": "CARTLESS_TEA_WHIP_MOVE"
+        }
+      ],
+      "moveReplacements": {
         "CART_SHATTERED_MOVE": [
           null,
           {
@@ -23532,11 +25763,11 @@
         "labels": [
           {
             "x": 0.0,
-            "y": 2.18,
+            "y": 1.5,
             "text": "things.dining_car_waiter.note_cartless_a0",
             "align": "left",
             "fontSize": 13,
-            "relativeTo": "/OPENING_SERVICE_MOVE"
+            "relativeTo": "/CART_SHATTERED_MOVE"
           }
         ]
       }
@@ -23548,6 +25779,7 @@
           "name": "CART_SHATTERED_MOVE",
           "isInitialState": true,
           "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
           "followUpState": "CARTLESS_TEA_WHIP_MOVE"
         },
         {
@@ -23557,68 +25789,9 @@
         {
           "name": "CARTLESS_PLATTER_SLAM_MOVE",
           "followUpState": "CARTLESS_TEA_WHIP_MOVE"
-        },
-        {
-          "name": "OPENING_SERVICE_MOVE",
-          "isInitialState": true,
-          "initialStatePriority": 1,
-          "followUpState": "DINING_SERVICE_BRANCH"
-        },
-        {
-          "name": "DINING_SERVICE_BRANCH",
-          "horizontalLayout": true,
-          "followUpState": "DINING_SERVICE_BRANCH",
-          "children": [
-            {
-              "label": "things.dining_car_waiter.branch_outrage",
-              "node": {
-                "name": "SCALDING_OUTRAGE_MOVE"
-              }
-            },
-            {
-              "label": "things.dining_car_waiter.branch_course",
-              "node": {
-                "name": "SERVE_NEXT_COURSE_MOVE"
-              }
-            },
-            {
-              "label": "things.dining_car_waiter.branch_tea",
-              "node": {
-                "name": "TEA_REFILL_MOVE"
-              }
-            },
-            {
-              "label": "things.dining_car_waiter.branch_bill",
-              "node": {
-                "name": "PRESENT_THE_BILL_MOVE"
-              }
-            }
-          ]
         }
       ],
       "moveReplacements": {
-        "SCALDING_OUTRAGE_MOVE": [
-          null,
-          {
-            "details": [
-              {
-                "type": "power",
-                "id": "WEAK_POWER",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "details": [
-              {
-                "type": "power",
-                "id": "STRENGTH_POWER",
-                "value": 2
-              }
-            ]
-          },
-          null
-        ],
         "CART_SHATTERED_MOVE": [
           null,
           {
@@ -23646,11 +25819,11 @@
         "labels": [
           {
             "x": 0.0,
-            "y": 2.18,
+            "y": 1.5,
             "text": "things.dining_car_waiter.note_cartless_a8",
             "align": "left",
             "fontSize": 13,
-            "relativeTo": "/OPENING_SERVICE_MOVE"
+            "relativeTo": "/CART_SHATTERED_MOVE"
           }
         ]
       }

@@ -221,8 +221,10 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
                 NAeroBeastTheatreProps.EnsureAttached(bossNode);
                 NAeroBeastTheatreProps.Find(bossNode)?.PlayAuroraBloomVfx();
             }
-            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
-            scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            if (!await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f))
+            {
+                scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            }
 
             await CreatureCmd.GainBlock(boss.Creature, GlassAuroraBlock, ValueProp.Move, null);
             await PowerCmd.Apply<StrengthPower>(

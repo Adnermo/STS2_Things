@@ -1625,7 +1625,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
             Position = Vector2.Zero,
             ZAsRelative = true,
             ZIndex = 5,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
             _from = fromLocal,
             _to = toLocal,
             _cachedMouthLocal = fromLocal,
@@ -1932,12 +1932,12 @@ public partial class NAsciiSonicPulseVfx : Node2D
 }
 
 /// <summary>
-/// 2. Dual-depth (<c>ZIndex = -1</c> behind-body mandala + <c>ZIndex = 44</c> foreground perimeter &amp;
-/// flanking rune pillars) 3-tier rotating concentric ASCII octagonal compiler mandala:
+/// 2. Dual-depth (<c>ZAsRelative = true, ZIndex = -1</c> behind-body mandala + <c>ZAsRelative = true, ZIndex = 4</c> foreground perimeter &amp;
+/// flanking rune pillars, effective <c>-5</c> inside <c>CombatVfxContainer</c>) 3-tier rotating concentric ASCII octagonal compiler mandala:
 ///   - Outer Ring (<c>r ~ 318px</c>): 40 tangent-rotated emerald-cyan &amp; gold characters + octagonal perimeter
 ///   - Mid Ring (<c>r ~ 236px</c>, counter-rotating): binary/hex compiler ring <c>" 01 * [COMPILE::OK] * 10 * 0xFF * "</c>
 ///   - Inner Starburst (<c>r ~ 148px</c>): 8 radial arms painted out of <c>= = + * # @</c> characters
-///   - Foreground (<c>ZIndex = 44</c>): crisp perimeter compilation lock frame, dynamic progress banner
+///   - Foreground (<c>ZAsRelative = true, ZIndex = 4</c>, effective <c>-5</c> inside <c>CombatVfxContainer</c>): crisp perimeter compilation lock frame, dynamic progress banner
 ///     <c>[ COMPILE :: █████░ 100% ] -&gt; [ OK ]</c> advancing over <c>p</c>, and left/right ascending emerald/gold rune pillars!
 /// </summary>
 public partial class NAsciiSyntaxCompileBloomVfx : Node2D
@@ -1985,7 +1985,7 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
             Position = localPos,
             ZAsRelative = true,
             ZIndex = -1,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
         vfx.QueueRedraw();
         return vfx;
@@ -2007,7 +2007,7 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
             Position = localPos,
             ZAsRelative = true,
             ZIndex = 4,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
         fg.SyncProgress(_currentP);
         container.AddChild(fg);
@@ -2375,7 +2375,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
             Position = Vector2.Zero,
             ZAsRelative = true,
             ZIndex = 6,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
             _from = fromLocal,
             _to = toLocal,
             _cachedMouthLocal = fromLocal,
@@ -3165,7 +3165,7 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
             Position = localPos,
             ZAsRelative = true,
             ZIndex = 5,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
         vfx.QueueRedraw();
         return vfx;

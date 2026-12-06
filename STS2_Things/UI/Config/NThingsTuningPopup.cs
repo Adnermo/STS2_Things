@@ -580,6 +580,13 @@ public partial class NThingsTuningPopup : Control
                     : null;
         }
 
+        if (GetParent() is { } parent && GodotObject.IsInstanceValid(parent))
+        {
+            int lastIndex = parent.GetChildCount() - 1;
+            if (lastIndex >= 0 && GetIndex() != lastIndex)
+                parent.MoveChild(this, lastIndex);
+        }
+
         Visible = true;
         if (!_isBlockingHotkeys)
         {
@@ -624,7 +631,6 @@ public partial class NThingsTuningPopup : Control
 
         SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         MouseFilter = MouseFilterEnum.Stop;
-        ZIndex = 60;
 
         // Scrim backdrop — clicking outside the card closes the popup.
         var scrim = new ColorRect

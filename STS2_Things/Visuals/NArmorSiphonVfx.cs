@@ -48,11 +48,13 @@ public partial class NArmorSiphonVfx : Node2D
         if (resolved.Count == 0)
             return;
 
+        bool isCombatRoomFallback = host is NCombatRoom;
         NArmorSiphonVfx vfx = new()
         {
             _owner = owner,
             _rawSourceCount = resolved.Count,
-            ZIndex = 35,
+            ZAsRelative = !isCombatRoomFallback,
+            ZIndex = isCombatRoomFallback ? -2 : 4,
         };
         SelectSiphonSources(resolved, vfx._sources, MaxExtendedSiphonSources);
 
@@ -103,11 +105,13 @@ public partial class NArmorSiphonVfx : Node2D
         int clampedShards = Math.Min(shardCount, MaxBurstShards);
         Marker2D? center = ownerNode.Visuals?.GetNodeOrNull<Marker2D>("%CenterPos");
         Vector2 origin = center?.GlobalPosition ?? ownerNode.VfxSpawnPosition;
+        bool isCombatRoomFallback = host is NCombatRoom;
         NArmorSiphonVfx vfx = new()
         {
             _isBurst = true,
             _burstOrigin = origin,
-            ZIndex = 35,
+            ZAsRelative = !isCombatRoomFallback,
+            ZIndex = isCombatRoomFallback ? -2 : 4,
         };
 
         const float golden = 2.3999632f;

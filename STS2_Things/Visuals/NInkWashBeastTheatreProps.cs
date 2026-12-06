@@ -881,9 +881,9 @@ public partial class NInkWashBrushSweepVfx : Node2D
         var vfx = new NInkWashBrushSweepVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
             _beat = normalizedBeat,
             _cloudWisps = new Sprite2D?[wispCount],
             _wispVels = new Vector2[wispCount],
@@ -1266,9 +1266,9 @@ public partial class NInkWashBlankMistVfx : Node2D
         var vfx = new NInkWashBlankMistVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 44,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 4,
+            ProcessMode = ProcessModeEnum.Inherit,
             _motifs = new Sprite2D?[count],
             _vels = new Vector2[count],
             _isCrane = new bool[count],
@@ -1436,9 +1436,9 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         var vfx = new NInkWashSumiTorrentVfx
         {
             Position = Vector2.Zero,
-            ZAsRelative = false,
-            ZIndex = 48,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 6,
+            ProcessMode = ProcessModeEnum.Inherit,
             _from = fromLocal,
             _to = toLocal,
         };
@@ -1842,9 +1842,9 @@ public partial class NInkWashHurtSplashVfx : Node2D
         var vfx = new NInkWashHurtSplashVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         string[] paths =

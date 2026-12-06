@@ -945,9 +945,9 @@ public partial class NAeroAquaSlashVfx : Node2D
         var vfx = new NAeroAquaSlashVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
             _beat = normalizedBeat,
         };
 
@@ -1247,9 +1247,9 @@ public partial class NAeroAuroraBloomVfx : Node2D
         var vfx = new NAeroAuroraBloomVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 44,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 4,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         Texture2D? haloTex = NAeroBeastTheatreProps.LoadTex(NAeroTheatreStage.BubbleHaloTexPath);
@@ -1479,9 +1479,9 @@ public partial class NAeroTidalPrismVfx : Node2D
         var vfx = new NAeroTidalPrismVfx
         {
             Position = Vector2.Zero,
-            ZAsRelative = false,
-            ZIndex = 48,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 6,
+            ProcessMode = ProcessModeEnum.Inherit,
             _from = fromLocal,
             _to = toLocal,
         };
@@ -1919,9 +1919,9 @@ public partial class NAeroHurtBubbleSplashVfx : Node2D
         var vfx = new NAeroHurtBubbleSplashVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         string[] paths =

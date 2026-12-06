@@ -54,7 +54,6 @@ expand_mode = 2
 stretch_mode = 5
 
 [node name="CornerShard" type="TextureRect" parent="."]
-z_index = 4
 layout_mode = 0
 offset_left = 222.0
 offset_top = -12.0
@@ -67,7 +66,6 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="DescVoidRoot" type="Control" parent="."]
-z_index = 4
 layout_mode = 0
 offset_left = 6.0
 offset_top = 236.0
@@ -111,7 +109,6 @@ text = "解构 · 卡面片"
 
 [node name="PortraitVoidRoot" type="Control" parent="."]
 visible = false
-z_index = 4
 layout_mode = 0
 offset_left = 26.0
 offset_top = 74.0
@@ -154,7 +151,6 @@ vertical_alignment = 1
 text = "解构 · 描述片"
 
 [node name="CostBadgeRoot" type="Control" parent="."]
-z_index = 6
 layout_mode = 0
 offset_left = -26.0
 offset_top = -26.0
@@ -205,11 +201,10 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="MoteTopLeft" type="TextureRect" parent="FloatingShards"]
-z_index = 5
 layout_mode = 0
-offset_left = -34.0
+offset_left = -9.0
 offset_top = 140.0
-offset_right = 18.0
+offset_right = 43.0
 offset_bottom = 194.0
 pivot_offset = Vector2(26, 27)
 mouse_filter = 2
@@ -218,11 +213,10 @@ expand_mode = 1
 stretch_mode = 5
 
 [node name="MoteBottomRight" type="TextureRect" parent="FloatingShards"]
-z_index = 5
 layout_mode = 0
-offset_left = 266.0
+offset_left = 253.0
 offset_top = 356.0
-offset_right = 316.0
+offset_right = 303.0
 offset_bottom = 412.0
 pivot_offset = Vector2(25, 28)
 mouse_filter = 2

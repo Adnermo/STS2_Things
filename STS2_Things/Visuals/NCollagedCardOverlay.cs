@@ -18,7 +18,7 @@ namespace STS2_Things.Visuals;
 /// cutout over the energy cost orb, and a stitched crimson fabric corner scrap — all gently alive with
 /// 6 FPS stop-motion paper boil while in Hand.
 ///
-/// Upon play (<see cref="PlayPeelOff"/>), spawns a detached copy into <c>CombatVfxContainer</c> so the
+/// Upon play (<see cref="PlayPeelOff"/>), spawns a detached copy into <c>NCombatRoom.Ui</c> (<c>CombatUi</c>) so the
 /// adhesive tape pops loose and the paper scraps flutter gently downward off the card while revealing the
 /// clean original card underneath!
 /// </summary>
@@ -33,6 +33,7 @@ public partial class NCollagedCardOverlay : Control
     public const string FlutterScrapAPath = "res://images/vfx/imagination_beast/collage/collage_flutter_scrap_a.png";
     public const string FlutterScrapBPath = "res://images/vfx/imagination_beast/collage/collage_flutter_scrap_b.png";
     public const string FlutterScrapCPath = "res://images/vfx/imagination_beast/collage/collage_flutter_scrap_c.png";
+    internal static readonly StringName ForegroundHostMetaKey = "things_card_fg_host";
 
     private const float StopMotionFps = 6.0f;
     private const float SlapDurationSec = 0.28f;
@@ -41,6 +42,7 @@ public partial class NCollagedCardOverlay : Control
     private static readonly Regex BbcodeTagRegex = new(@"\[[^\]]+\]", RegexOptions.Compiled);
 
     private Control? _effectRoot;
+    private Control? _foregroundHost;
     private Control? _descPatchRoot;
     private TextureRect? _descPaperBg;
     private RichTextLabel? _descLabel;
@@ -55,8 +57,8 @@ public partial class NCollagedCardOverlay : Control
     private Vector2 _descBaseSize = new(288f, 152f);
     private Vector2 _costBasePos = new(-24f, -24f);
     private Vector2 _cornerBasePos = new(226f, -10f);
-    private Vector2 _moteTopLeftBase = new(-26f, 148f);
-    private Vector2 _moteBottomRightBase = new(274f, 368f);
+    private Vector2 _moteTopLeftBase = new(-6f, 136f);
+    private Vector2 _moteBottomRightBase = new(254f, 358f);
 
     private float _descBaseTiltRad;
     private float _costBaseTiltRad;
@@ -115,6 +117,7 @@ public partial class NCollagedCardOverlay : Control
         if (_moteTopLeft != null) _moteTopLeftBase = _moteTopLeft.Position;
         if (_moteBottomRight != null) _moteBottomRightBase = _moteBottomRight.Position;
 
+        EnsureForegroundHostMounted();
         _slapTimer = 0f;
         ApplyStopMotionPose(0f, slapElapsed: 0f, force: true);
         SyncProcessState();
@@ -128,6 +131,7 @@ public partial class NCollagedCardOverlay : Control
             VisibilityChanged += SyncProcessState;
             _visibilityHooked = true;
         }
+        EnsureForegroundHostMounted();
         SyncProcessState();
         if (Visible && _boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
         {
@@ -144,18 +148,31 @@ public partial class NCollagedCardOverlay : Control
         }
         SetProcess(false);
 
+        Control? fgHost = _foregroundHost;
+        if (fgHost != null && GodotObject.IsInstanceValid(fgHost))
+        {
+            fgHost.Visible = false;
+        }
+
         NCollagedCardOverlay overlay = this;
         NCard? cardNode = _boundCard;
         CanvasItem? boundDescLabel = _boundDescLabel;
-        if (boundDescLabel == null)
+        if (boundDescLabel == null && fgHost == null)
             return;
 
         Callable.From(() =>
         {
-            if (GodotObject.IsInstanceValid(overlay) && overlay.IsInsideTree())
+            if (GodotObject.IsInstanceValid(overlay) && !overlay.IsQueuedForDeletion() && overlay.IsInsideTree())
                 return;
 
-            if (GodotObject.IsInstanceValid(boundDescLabel) &&
+            if (fgHost != null && GodotObject.IsInstanceValid(fgHost) && !fgHost.IsQueuedForDeletion())
+            {
+                fgHost.GetParent()?.RemoveChild(fgHost);
+                fgHost.QueueFree();
+            }
+
+            if (boundDescLabel != null &&
+                GodotObject.IsInstanceValid(boundDescLabel) &&
                 !HasOtherOverlayHidingDescription(cardNode, overlay))
             {
                 boundDescLabel.Modulate = Colors.White;
@@ -163,12 +180,251 @@ public partial class NCollagedCardOverlay : Control
 
             if (GodotObject.IsInstanceValid(overlay))
             {
+                if (ReferenceEquals(overlay._foregroundHost, fgHost))
+                    overlay._foregroundHost = null;
                 if (ReferenceEquals(overlay._boundDescLabel, boundDescLabel))
                     overlay._boundDescLabel = null;
                 if (ReferenceEquals(overlay._boundCard, cardNode))
                     overlay._boundCard = null;
             }
         }).CallDeferred();
+    }
+
+    private void EnsureForegroundHostMounted(NCard? explicitCard = null)
+    {
+        if (_effectRoot == null || !GodotObject.IsInstanceValid(_effectRoot))
+            return;
+
+        if (!TryEnsureCardForegroundHost(
+                this,
+                _effectRoot,
+                ref _foregroundHost,
+                "ThingsCollagedFgHost",
+                explicitCard ?? _boundCard,
+                _cornerScrap,
+                _costPatchRoot))
+        {
+            var self = this;
+            Callable.From(() =>
+            {
+                if (GodotObject.IsInstanceValid(self) && !self.IsQueuedForDeletion() && self.IsInsideTree())
+                    self.EnsureForegroundHostMounted();
+            }).CallDeferred();
+        }
+    }
+
+    internal static NCard? FindAncestorCard(Node node)
+    {
+        Node? cursor = node.GetParent();
+        while (cursor != null)
+        {
+            if (cursor is NCard cardNode)
+                return cardNode;
+            cursor = cursor.GetParent();
+        }
+
+        return null;
+    }
+
+    internal static Control? ResolveHostBody(Node overlay, NCard? explicitCard = null)
+    {
+        NCard? card = explicitCard != null && GodotObject.IsInstanceValid(explicitCard)
+            ? explicitCard
+            : FindAncestorCard(overlay);
+        if (card == null || !GodotObject.IsInstanceValid(card) || card.IsQueuedForDeletion())
+            return null;
+
+        Control? body = card.Body != null && GodotObject.IsInstanceValid(card.Body) && !card.Body.IsQueuedForDeletion()
+            ? card.Body
+            : (card.IsNodeReady() ? card.GetNodeOrNull<Control>("%CardContainer") : null);
+        if (body == null || !GodotObject.IsInstanceValid(body) || body.IsQueuedForDeletion())
+            return null;
+
+        return body.IsAncestorOf(overlay) ? body : null;
+    }
+
+    internal static Vector2 ComputeEffectOffsetInBody(Control body, Control effectRoot)
+    {
+        Vector2 offset = Vector2.Zero;
+        Node? cur = effectRoot;
+        while (cur != null && !ReferenceEquals(cur, body))
+        {
+            if (cur is Control ctrl)
+                offset += ctrl.Position;
+            else if (cur is Node2D node2D)
+                offset += node2D.Position;
+            cur = cur.GetParent();
+        }
+
+        return cur == null ? new Vector2(-150f, -211f) : offset;
+    }
+
+    /// <summary>
+    /// Ensures a <c>ZIndex = 0</c>, <c>ZAsRelative = true</c> foreground wrapper child inside
+    /// <see cref="NCard.Body"/> (<c>CardContainer</c>), placed after native card frames/banners/energy
+    /// icons and strictly before any <see cref="NInkBlackoutCardVeil"/>. Returns <c>false</c> only
+    /// when <c>body</c> is still entering the tree and the caller should retry deferred.
+    /// </summary>
+    internal static bool TryEnsureCardForegroundHost(
+        Control overlay,
+        Control effectRoot,
+        ref Control? fgHost,
+        string hostName,
+        NCard? explicitCard,
+        params Control?[] childrenInOrder)
+    {
+        if (!GodotObject.IsInstanceValid(overlay) || overlay.IsQueuedForDeletion() || !GodotObject.IsInstanceValid(effectRoot))
+            return true;
+
+        Control? body = ResolveHostBody(overlay, explicitCard);
+        if (body == null)
+            return true;
+
+        Control? oldHost = null;
+        Control? host = fgHost;
+        bool needCreate = host == null ||
+                          !GodotObject.IsInstanceValid(host) ||
+                          host.IsQueuedForDeletion() ||
+                          !ReferenceEquals(host.GetParent(), body);
+
+        if (needCreate)
+        {
+            if (body.IsInsideTree() && !body.IsNodeReady())
+                return false;
+
+            if (host != null && GodotObject.IsInstanceValid(host) && !host.IsQueuedForDeletion())
+                oldHost = host;
+
+            Vector2 size = effectRoot.Size.X > 0f && effectRoot.Size.Y > 0f
+                ? effectRoot.Size
+                : new Vector2(300f, 422f);
+            host = new Control
+            {
+                Name = hostName,
+                MouseFilter = MouseFilterEnum.Ignore,
+                ZAsRelative = true,
+                ZIndex = 0,
+                Position = ComputeEffectOffsetInBody(body, effectRoot),
+                Size = size,
+                PivotOffset = effectRoot.PivotOffset,
+                Rotation = effectRoot.Rotation,
+                Scale = effectRoot.Scale,
+            };
+            host.SetMeta(ForegroundHostMetaKey, true);
+            body.AddChild(host);
+            fgHost = host;
+        }
+
+        if (body.IsNodeReady() || !body.IsInsideTree())
+        {
+            int insertIdx = body.GetChildCount() - 1;
+            for (int i = 0; i < body.GetChildCount(); i++)
+            {
+                Node sibling = body.GetChild(i);
+                if (sibling is NInkBlackoutCardVeil && GodotObject.IsInstanceValid(sibling) && !sibling.IsQueuedForDeletion())
+                {
+                    insertIdx = host!.GetIndex() < i ? i - 1 : i;
+                    break;
+                }
+            }
+            if (host!.GetIndex() != insertIdx && insertIdx >= 0)
+                body.MoveChild(host, insertIdx);
+        }
+
+        int targetIdx = 0;
+        for (int i = 0; i < childrenInOrder.Length; i++)
+        {
+            Control? child = childrenInOrder[i];
+            if (child == null || !GodotObject.IsInstanceValid(child) || child.IsQueuedForDeletion())
+                continue;
+
+            Node? currentParent = child.GetParent();
+            if (!ReferenceEquals(currentParent, host))
+            {
+                currentParent?.RemoveChild(child);
+                host!.AddChild(child);
+            }
+            if (child.GetIndex() != targetIdx)
+                host!.MoveChild(child, targetIdx);
+            targetIdx++;
+        }
+
+        if (oldHost != null && GodotObject.IsInstanceValid(oldHost) && !oldHost.IsQueuedForDeletion())
+        {
+            oldHost.GetParent()?.RemoveChild(oldHost);
+            oldHost.QueueFree();
+        }
+
+        SyncCardForegroundHostState(overlay, effectRoot, host);
+        return true;
+    }
+
+    internal static void SyncCardForegroundHostState(Control overlay, Control? effectRoot, Control? fgHost)
+    {
+        if (fgHost == null || !GodotObject.IsInstanceValid(fgHost) || fgHost.IsQueuedForDeletion())
+            return;
+
+        if (!GodotObject.IsInstanceValid(overlay) || overlay.IsQueuedForDeletion() || !overlay.IsInsideTree())
+        {
+            if (fgHost.Visible)
+                fgHost.Visible = false;
+            return;
+        }
+
+        bool effectValid = effectRoot != null && GodotObject.IsInstanceValid(effectRoot);
+        bool shouldShow = overlay.Visible && (!effectValid || effectRoot!.Visible);
+        if (fgHost.Visible != shouldShow)
+            fgHost.Visible = shouldShow;
+
+        if (effectValid && fgHost.GetParent() is Control body && GodotObject.IsInstanceValid(body))
+        {
+            Vector2 targetPos = ComputeEffectOffsetInBody(body, effectRoot!);
+            if (fgHost.Position != targetPos)
+                fgHost.Position = targetPos;
+            Vector2 targetSize = effectRoot!.Size.X > 0f && effectRoot.Size.Y > 0f
+                ? effectRoot.Size
+                : new Vector2(300f, 422f);
+            if (fgHost.Size != targetSize)
+                fgHost.Size = targetSize;
+            if (fgHost.PivotOffset != effectRoot.PivotOffset)
+                fgHost.PivotOffset = effectRoot.PivotOffset;
+            if (fgHost.Rotation != effectRoot.Rotation)
+                fgHost.Rotation = effectRoot.Rotation;
+            if (fgHost.Scale != effectRoot.Scale)
+                fgHost.Scale = effectRoot.Scale;
+        }
+
+        Color desiredMod = overlay.Modulate;
+        if (effectValid)
+            desiredMod *= effectRoot!.Modulate;
+        if (overlay.GetParent() is CanvasItem overlayParent && GodotObject.IsInstanceValid(overlayParent))
+        {
+            desiredMod *= overlayParent.Modulate;
+        }
+        else if (fgHost.Modulate.A <= 0.01f && fgHost.GetParent() is Control parentBody && HasVisibleBlackoutVeil(parentBody))
+        {
+            desiredMod.A = fgHost.Modulate.A;
+        }
+
+        if (fgHost.Modulate != desiredMod)
+            fgHost.Modulate = desiredMod;
+    }
+
+    private static bool HasVisibleBlackoutVeil(Control body)
+    {
+        int count = body.GetChildCount();
+        for (int i = 0; i < count; i++)
+        {
+            if (body.GetChild(i) is NInkBlackoutCardVeil veil &&
+                GodotObject.IsInstanceValid(veil) &&
+                !veil.IsQueuedForDeletion() &&
+                veil.Visible)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     internal static bool HasOtherOverlayHidingDescription(NCard? cardNode, Node excludingOverlay)
@@ -202,6 +458,7 @@ public partial class NCollagedCardOverlay : Control
     {
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
             return;
+        SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
         SetProcess(Visible && !_deterministicTime.HasValue && IsVisibleInTree());
     }
 
@@ -209,9 +466,12 @@ public partial class NCollagedCardOverlay : Control
     {
         if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
         {
+            SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
             SetProcess(false);
             return;
         }
+
+        SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
 
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
@@ -251,6 +511,7 @@ public partial class NCollagedCardOverlay : Control
         _costBaseTiltRad = Mathf.DegToRad(collaged.CostTiltDeg);
         _boundCard = cardNode;
         _boundDescLabel = nativeDescLabel;
+        EnsureForegroundHostMounted(cardNode);
 
         if (_descPaperBg != null && GodotObject.IsInstanceValid(_descPaperBg))
         {
@@ -302,7 +563,7 @@ public partial class NCollagedCardOverlay : Control
             Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * nativeDescLabel.GlobalPosition;
             Vector2 pad = new(24f, 18f);
             Vector2 targetSize = new(
-                Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 272f, 326f),
+                Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 272f, 300f),
                 Mathf.Clamp(nativeDescLabel.Size.Y + pad.Y * 2f, 134f, 178f));
             Vector2 center = localTopLeft + nativeDescLabel.Size * 0.5f;
             _descBaseSize = targetSize;
@@ -413,7 +674,7 @@ public partial class NCollagedCardOverlay : Control
     }
 
     /// <summary>
-    /// Spawns a detached stop-motion peel-off VFX in <c>CombatVfxContainer</c> where the taped paper
+    /// Spawns a detached stop-motion peel-off VFX in <c>NCombatRoom.Ui</c> (<c>CombatUi</c>) where the taped paper
     /// scraps loosen and flutter gently downward off the card!
     /// </summary>
     public static void PlayPeelOff(CardModel card)
@@ -457,15 +718,21 @@ public partial class NCollagedCardOverlay : Control
         if (NCard.FindOnTable(card) is not { } cardNode || !GodotObject.IsInstanceValid(cardNode))
             return;
 
-        Control? vfxContainer = NCombatRoom.Instance?.CombatVfxContainer;
-        bool useCombatVfx = vfxContainer != null &&
-            GodotObject.IsInstanceValid(vfxContainer) &&
-            vfxContainer.IsInsideTree() &&
-            cardNode.IsInsideTree();
+        Control? hostContainer = NCombatRoom.Instance?.Ui;
+        if (hostContainer == null || !GodotObject.IsInstanceValid(hostContainer) || !hostContainer.IsInsideTree())
+            hostContainer = null;
 
         Node? overlayContainer = cardNode.OverlayContainer;
         bool hasValidOverlay = overlayContainer != null && GodotObject.IsInstanceValid(overlayContainer);
-        if (!useCombatVfx && !hasValidOverlay)
+        if (hostContainer == null && !hasValidOverlay)
+        {
+            Control? fallbackVfx = NCombatRoom.Instance?.CombatVfxContainer;
+            if (fallbackVfx != null && GodotObject.IsInstanceValid(fallbackVfx) && fallbackVfx.IsInsideTree())
+                hostContainer = fallbackVfx;
+        }
+
+        bool useCombatUi = hostContainer != null && cardNode.IsInsideTree();
+        if (!useCombatUi && !hasValidOverlay)
             return;
 
         NCollagedCardOverlay? existing = null;
@@ -507,21 +774,23 @@ public partial class NCollagedCardOverlay : Control
             cornerPos: existing?._cornerBasePos ?? new Vector2(226f, -10f),
             harvestTowardBoss: harvestTowardBoss);
 
-        if (useCombatVfx)
+        if (useCombatUi)
         {
             CanvasItem source = overlayContainer is CanvasItem overlayItem && GodotObject.IsInstanceValid(overlayItem)
                 ? overlayItem
                 : cardNode;
-            Transform2D localXf = vfxContainer!.GetGlobalTransform().AffineInverse() * source.GetGlobalTransform();
+            Transform2D localXf = hostContainer!.GetGlobalTransform().AffineInverse() * source.GetGlobalTransform();
             vfx.Position = localXf.Origin;
             vfx.Rotation = localXf.Rotation;
             vfx.Scale = localXf.Scale;
-            vfx.ZAsRelative = false;
-            vfx.ZIndex = 12;
-            vfxContainer.AddChild(vfx);
+            vfx.ZAsRelative = true;
+            vfx.ZIndex = 0;
+            hostContainer.AddChild(vfx);
         }
         else
         {
+            vfx.ZAsRelative = true;
+            vfx.ZIndex = 0;
             overlayContainer!.AddChild(vfx);
         }
     }
@@ -611,7 +880,9 @@ public partial class NCollagedPeelOffVfx : Control
         var vfx = new NCollagedPeelOffVfx
         {
             MouseFilter = MouseFilterEnum.Ignore,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
+            ZAsRelative = true,
+            ZIndex = 0,
             _descStart = descPos,
             _costStart = costPos,
             _cornerStart = cornerPos,

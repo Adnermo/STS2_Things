@@ -26,7 +26,7 @@ namespace STS2_Things.Visuals;
 ///      (Left/RightWaterTentacleSpine)
 ///   5. Phase 2 floor-breach hero tentacles &amp; outer bridge small tendril variants
 ///      (Left/RightFloorTentacleSpine, OuterLeft/OuterRightSmallTentacleSpine)
-///   6. Foreground off-screen cylindrical hydro-ink cannon beam elevated to ZIndex 2 above the centered player (BeamOverlay)
+///   6. Foreground off-screen cylindrical hydro-ink cannon beam elevated to ZIndex -2 above the centered player (BeamOverlay)
 /// </summary>
 [GlobalClass]
 public partial class NAbyssalInkmawBossBackground : Node2D
@@ -68,7 +68,7 @@ public partial class NAbyssalInkmawBossBackground : Node2D
 
     private const float NativeAllyLocalY = 200f;
     private const int BackgroundZIndex = -20;
-    private const int ForegroundBeamZIndex = 2;
+    private const int ForegroundBeamZIndex = -2;
     private const ulong HurtAnimCooldownMs = 340;
 
     private static NAbyssalInkmawBossBackground? _activeInstance;

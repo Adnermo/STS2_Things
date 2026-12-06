@@ -190,8 +190,10 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
             bossNode?.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName)
                 ?.TriggerPulse(1.30f);
             NCollageBeastTheatreProps.PlayScrapBurstVfx(bossNode, count: 14);
-            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
-            scribbles?.TriggerPaintSurgePulse(surge: 0.78f, decaySeconds: 1.5f);
+            if (!await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f))
+            {
+                scribbles?.TriggerPaintSurgePulse(surge: 0.78f, decaySeconds: 1.5f);
+            }
 
             await CreatureCmd.GainBlock(boss.Creature, ScrapPatchworkBlock, ValueProp.Move, null);
             await PowerCmd.Apply<StrengthPower>(

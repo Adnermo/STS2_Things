@@ -9,7 +9,7 @@ namespace STS2_Things.Visuals;
 /// (Phase 1 Moon, Phase 2 Colossal Sun, and Phase 3 Total Solar Eclipse).
 /// The colossal celestial orbs render seamlessly in the distant coastal sky behind the passing
 /// railway telegraph poles and wrecked vintage train carriage on <see cref="NSunAndMoonBossBackground"/>;
-/// this proxy anchors the clickable hitbox, HP bar, powers strip, and intents cleanly at world ZIndex 0
+/// this proxy anchors the clickable hitbox, HP bar, powers strip, and intents cleanly at world ZIndex -3
 /// above the wrecked train and foreground wave/flare layers while remaining beneath hand cards and UI overlays.
 /// For Phase 3 (<see cref="ThingsEclipseCelestial"/>), ensures <see cref="NEclipseNameplateController"/>
 /// is attached to the creature's <see cref="NCreatureStateDisplay"/> as a safety net alongside Harmony patches.
@@ -17,7 +17,7 @@ namespace STS2_Things.Visuals;
 [GlobalClass]
 public partial class NSunAndMoonProxyVisuals : NCreatureVisuals
 {
-    public const int CreatureUiZIndex = 0;
+    public const int CreatureUiZIndex = -3;
 
     public override void _Ready()
     {

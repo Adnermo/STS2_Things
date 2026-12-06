@@ -166,8 +166,8 @@ public partial class NBoilerSteamVfx : Node2D
             _mode = mode,
             _worldOrigin = worldOrigin,
             _duration = duration,
-            ZAsRelative = false,
-            ZIndex = 46,
+            ZAsRelative = true,
+            ZIndex = 5,
         };
 
     private static NBoilerSteamVfx? AttachToCombatVfx(NBoilerSteamVfx? effect)

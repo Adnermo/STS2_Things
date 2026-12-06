@@ -27,9 +27,24 @@ Measured directly from official `SlayTheSpire2.pck` vanilla relics (`relic.tscn`
 | `things_shadow_claim_ticket` | 寄存收据 / Shadow Claim Ticket | `--punch-dark-holes` |
 | `things_white_flag` | 白旗 / White Flag | `--punch-dark-holes` |
 
+### 2026-12-06 Event Relic Vanilla Restyle Batch (8 redrawn — Lineless Dry-Gouache Spec)
+
+| Slug | Chinese / English Name | Post-Processing Flags |
+|---|---|---|
+| `things_clockwork_finch` | 发条机械雀 / Clockwork Rail-Finch | `--punch-dark-holes` |
+| `things_clockwork_finch_overclocked` | 超频机械雀 / Overclocked Rail-Finch | `--punch-dark-holes` |
+| `things_gilded_pass` | 金边通票 / Gilded All-Line Pass | standard |
+| `things_star_blade` | 星坯剑 / Star-Forged Blade | standard |
+| `things_ballast_sleeper` | 压舱铁枕 / Ballast Sleeper | standard |
+| `things_stuffed_stomach` | 吃撑了 / Stuffed Stomach | standard |
+| `things_whistle_brass` | 鸣笛铜哨 / Brass Whistle | `--punch-dark-holes` |
+| `things_silver_cloche` | 银盖餐盒 / Silver Cloche | `--punch-dark-holes` |
+
 ## Audit Boards
 - Full 15-vs-15 Vanilla Cohesion Audit Board (256×256 interleaved on dark UI): `compare_all15_relics_vs_vanilla.png`
 - Full 15 Lineless Alpha/Hole/Outline Audit Board (light `#e4e0d8` bg + 85×85 Relic Collection + 60×60 Top-Bar): `compare_all15_relics_lineless_audit.png`
+- 2026-12-06 8-Relic Before/After + Light `_packed` + `NRelic` Audit Board: `before_after_8relics_20261206.png`
+- 2026-12-06 8-vs-8 Official Vanilla Interleaved Cohesion + 52px Top-Bar Board: `compare_8redrawn_vs_vanilla_20261206.png`
 
 ## Rebuild Command
 ```powershell

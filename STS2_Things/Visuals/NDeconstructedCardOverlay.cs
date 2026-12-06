@@ -35,6 +35,7 @@ public partial class NDeconstructedCardOverlay : Control
     private static readonly Dictionary<string, Texture2D?> TexCache = new(StringComparer.Ordinal);
 
     private Control? _effectRoot;
+    private Control? _foregroundHost;
     private Control? _descVoidRoot;
     private Label? _descVoidBadge;
     private Control? _portraitVoidRoot;
@@ -51,8 +52,8 @@ public partial class NDeconstructedCardOverlay : Control
     private Vector2 _portraitBaseSize = new(256f, 196f);
     private Vector2 _costBasePos = new(-26f, -26f);
     private Vector2 _cornerBasePos = new(222f, -12f);
-    private Vector2 _moteTopLeftBase = new(-34f, 140f);
-    private Vector2 _moteBottomRightBase = new(266f, 356f);
+    private Vector2 _moteTopLeftBase = new(-9f, 140f);
+    private Vector2 _moteBottomRightBase = new(253f, 356f);
 
     private DeconstructedFragmentKind _fragmentKind = DeconstructedFragmentKind.Portrait;
     private float _phaseOffset;
@@ -109,6 +110,7 @@ public partial class NDeconstructedCardOverlay : Control
         if (_moteTopLeft != null) _moteTopLeftBase = _moteTopLeft.Position;
         if (_moteBottomRight != null) _moteBottomRightBase = _moteBottomRight.Position;
 
+        EnsureForegroundHostMounted();
         _snapTimer = 0f;
         ApplyCubismPose(0f, snapElapsed: 0f, force: true);
         SyncProcessState();
@@ -122,6 +124,7 @@ public partial class NDeconstructedCardOverlay : Control
             VisibilityChanged += SyncProcessState;
             _visibilityHooked = true;
         }
+        EnsureForegroundHostMounted();
         SyncProcessState();
         if (!Visible)
             return;
@@ -149,18 +152,30 @@ public partial class NDeconstructedCardOverlay : Control
         }
         SetProcess(false);
 
+        Control? fgHost = _foregroundHost;
+        if (fgHost != null && GodotObject.IsInstanceValid(fgHost))
+        {
+            fgHost.Visible = false;
+        }
+
         NDeconstructedCardOverlay overlay = this;
         NCard? cardNode = _boundCard;
         CanvasItem? boundDescLabel = _boundDescLabel;
         CanvasItem? boundPortrait = _boundPortrait;
         CanvasItem? boundAncientPortrait = _boundAncientPortrait;
-        if (boundDescLabel == null && boundPortrait == null && boundAncientPortrait == null)
+        if (boundDescLabel == null && boundPortrait == null && boundAncientPortrait == null && fgHost == null)
             return;
 
         Callable.From(() =>
         {
-            if (GodotObject.IsInstanceValid(overlay) && overlay.IsInsideTree())
+            if (GodotObject.IsInstanceValid(overlay) && !overlay.IsQueuedForDeletion() && overlay.IsInsideTree())
                 return;
+
+            if (fgHost != null && GodotObject.IsInstanceValid(fgHost) && !fgHost.IsQueuedForDeletion())
+            {
+                fgHost.GetParent()?.RemoveChild(fgHost);
+                fgHost.QueueFree();
+            }
 
             if (boundDescLabel != null && GodotObject.IsInstanceValid(boundDescLabel) &&
                 !NCollagedCardOverlay.HasOtherOverlayHidingDescription(cardNode, overlay))
@@ -178,6 +193,8 @@ public partial class NDeconstructedCardOverlay : Control
 
             if (GodotObject.IsInstanceValid(overlay))
             {
+                if (ReferenceEquals(overlay._foregroundHost, fgHost))
+                    overlay._foregroundHost = null;
                 if (ReferenceEquals(overlay._boundDescLabel, boundDescLabel))
                     overlay._boundDescLabel = null;
                 if (ReferenceEquals(overlay._boundPortrait, boundPortrait))
@@ -188,6 +205,29 @@ public partial class NDeconstructedCardOverlay : Control
                     overlay._boundCard = null;
             }
         }).CallDeferred();
+    }
+
+    private void EnsureForegroundHostMounted(NCard? explicitCard = null)
+    {
+        if (_effectRoot == null || !GodotObject.IsInstanceValid(_effectRoot))
+            return;
+
+        if (!NCollagedCardOverlay.TryEnsureCardForegroundHost(
+                this,
+                _effectRoot,
+                ref _foregroundHost,
+                "ThingsDeconstructedFgHost",
+                explicitCard ?? _boundCard,
+                _cornerShard,
+                _costBadgeRoot))
+        {
+            var self = this;
+            Callable.From(() =>
+            {
+                if (GodotObject.IsInstanceValid(self) && !self.IsQueuedForDeletion() && self.IsInsideTree())
+                    self.EnsureForegroundHostMounted();
+            }).CallDeferred();
+        }
     }
 
     private static bool HasOtherOverlayHidingPortrait(NCard? cardNode, Node excludingOverlay)
@@ -232,6 +272,7 @@ public partial class NDeconstructedCardOverlay : Control
     {
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
             return;
+        NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
         SetProcess(Visible && !_deterministicTime.HasValue && IsVisibleInTree());
     }
 
@@ -239,9 +280,12 @@ public partial class NDeconstructedCardOverlay : Control
     {
         if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
         {
+            NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
             SetProcess(false);
             return;
         }
+
+        NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
 
         float dt = (float)delta;
         if (!_deterministicTime.HasValue)
@@ -278,6 +322,7 @@ public partial class NDeconstructedCardOverlay : Control
         _boundDescLabel = nativeDescLabel;
         _boundPortrait = nativePortrait;
         _boundAncientPortrait = nativeAncientPortrait;
+        EnsureForegroundHostMounted(cardNode);
 
         bool isPortraitHalf = _fragmentKind == DeconstructedFragmentKind.Portrait;
         string badgeText = deconstructed.GetBadgeText();
@@ -302,7 +347,7 @@ public partial class NDeconstructedCardOverlay : Control
                 Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * nativeDescLabel.GlobalPosition;
                 Vector2 pad = new(24f, 18f);
                 Vector2 targetSize = new(
-                    Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 272f, 324f),
+                    Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 272f, 300f),
                     Mathf.Clamp(nativeDescLabel.Size.Y + pad.Y * 2f, 134f, 178f));
                 Vector2 center = localTopLeft + nativeDescLabel.Size * 0.5f;
                 _descBaseSize = targetSize;
@@ -469,10 +514,22 @@ public partial class NDeconstructedCardOverlay : Control
         }
     }
 
+    private static Control? ResolveDetachedVfxHost()
+    {
+        Control? combatUi = NCombatRoom.Instance?.Ui;
+        if (combatUi != null && GodotObject.IsInstanceValid(combatUi) && combatUi.IsInsideTree())
+            return combatUi;
+
+        Control? fallbackVfx = NCombatRoom.Instance?.CombatVfxContainer;
+        return fallbackVfx != null && GodotObject.IsInstanceValid(fallbackVfx) && fallbackVfx.IsInsideTree()
+            ? fallbackVfx
+            : null;
+    }
+
     public static void PlaySplitCardVfx(Vector2? globalPos)
     {
-        Control? container = NCombatRoom.Instance?.CombatVfxContainer;
-        if (container == null || !GodotObject.IsInstanceValid(container) || !container.IsInsideTree())
+        Control? container = ResolveDetachedVfxHost();
+        if (container == null)
             return;
 
         Vector2 spawnGlobal = globalPos ?? container.GetGlobalRect().GetCenter();
@@ -483,8 +540,8 @@ public partial class NDeconstructedCardOverlay : Control
 
     public static void PlayAssembleHalfVfx(CardModel fragmentCard)
     {
-        Control? container = NCombatRoom.Instance?.CombatVfxContainer;
-        if (container == null || !GodotObject.IsInstanceValid(container) || !container.IsInsideTree())
+        Control? container = ResolveDetachedVfxHost();
+        if (container == null)
             return;
 
         NCard? cardNode = NCard.FindOnTable(fragmentCard);
@@ -501,8 +558,8 @@ public partial class NDeconstructedCardOverlay : Control
 
     public static void PlayReassembleCompleteVfx(CardModel restoredCard)
     {
-        Control? container = NCombatRoom.Instance?.CombatVfxContainer;
-        if (container == null || !GodotObject.IsInstanceValid(container) || !container.IsInsideTree())
+        Control? container = ResolveDetachedVfxHost();
+        if (container == null)
             return;
 
         NCard? cardNode = NCard.FindOnTable(restoredCard);
@@ -555,9 +612,9 @@ public partial class NDeconstructedSplitVfx : Node2D
         var vfx = new NDeconstructedSplitVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 14,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 0,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         Texture2D? bladeTex = NDeconstructedCardOverlay.LoadTex(NPicassoTheatreStage.CleaveBladeTexPath);
@@ -673,9 +730,9 @@ public partial class NDeconstructedAssembleVfx : Node2D
         var vfx = new NDeconstructedAssembleVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 14,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 0,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         string voidPath = kind == DeconstructedFragmentKind.Portrait
@@ -791,9 +848,9 @@ public partial class NDeconstructedReassembleVfx : Node2D
         var vfx = new NDeconstructedReassembleVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 15,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 0,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
 
         Texture2D? ringTex = NDeconstructedCardOverlay.LoadTex(NPicassoTheatreStage.HaloRingTexPath);

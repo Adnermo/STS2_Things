@@ -384,7 +384,6 @@ expand_mode = 1
 mouse_filter = 2
 
 [node name="BrazierHeatHaze" type="TextureRect" parent="RestSiteLighting"]
-z_index = 1
 material = SubResource("heat_haze_mat")
 offset_left = 1272.0
 offset_top = 545.0

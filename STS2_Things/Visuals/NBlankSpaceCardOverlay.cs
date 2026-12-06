@@ -21,7 +21,7 @@ namespace STS2_Things.Visuals;
 /// along the card edges.
 ///
 /// Upon play (<see cref="PlayInkLiftVfx"/>), spawns a detached <see cref="NBlankSpaceInkLiftVfx"/>
-/// into <c>CombatVfxContainer</c> so the Xuan rice-paper blank mist evaporates gracefully upward
+/// into <c>NCombatRoom.Ui</c> (<c>CombatUi</c>) so the Xuan rice-paper blank mist evaporates gracefully upward
 /// like Song mountain clouds while the cinnabar seal dissolves in red embers!
 /// </summary>
 [GlobalClass]
@@ -50,8 +50,8 @@ public partial class NBlankSpaceCardOverlay : Control
 
     private Vector2 _washBasePos = new(4f, 236f);
     private Vector2 _washBaseSize = new(292f, 162f);
-    private Vector2 _wispLeftBase = new(-36f, 212f);
-    private Vector2 _wispRightBase = new(252f, 312f);
+    private Vector2 _wispLeftBase = new(-18f, 212f);
+    private Vector2 _wispRightBase = new(234f, 312f);
 
     private float _phaseOffset;
     private float _elapsed;
@@ -247,7 +247,7 @@ public partial class NBlankSpaceCardOverlay : Control
             Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * nativeDescLabel.GlobalPosition;
             Vector2 pad = new(26f, 22f);
             Vector2 targetSize = new(
-                Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 276f, 332f),
+                Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 276f, 300f),
                 Mathf.Clamp(nativeDescLabel.Size.Y + pad.Y * 2f, 142f, 184f));
             Vector2 center = localTopLeft + nativeDescLabel.Size * 0.5f;
             _washBaseSize = targetSize;
@@ -335,7 +335,7 @@ public partial class NBlankSpaceCardOverlay : Control
     }
 
     /// <summary>
-    /// Spawns a detached ink-lift evaporation VFX in <c>CombatVfxContainer</c> when a
+    /// Spawns a detached ink-lift evaporation VFX in <c>NCombatRoom.Ui</c> (<c>CombatUi</c>) when a
     /// <see cref="ThingsBlankSpace"/> card is played once (or when the Imagination Beast dies),
     /// lifting the rice-paper mist upward like mountain clouds to reveal the restored card underneath.
     /// </summary>
@@ -344,15 +344,21 @@ public partial class NBlankSpaceCardOverlay : Control
         if (NCard.FindOnTable(card) is not { } cardNode || !GodotObject.IsInstanceValid(cardNode))
             return;
 
-        Control? vfxContainer = NCombatRoom.Instance?.CombatVfxContainer;
-        bool useCombatVfx = vfxContainer != null &&
-                            GodotObject.IsInstanceValid(vfxContainer) &&
-                            vfxContainer.IsInsideTree() &&
-                            cardNode.IsInsideTree();
+        Control? hostContainer = NCombatRoom.Instance?.Ui;
+        if (hostContainer == null || !GodotObject.IsInstanceValid(hostContainer) || !hostContainer.IsInsideTree())
+            hostContainer = null;
 
         Node? overlayContainer = cardNode.OverlayContainer;
         bool hasValidOverlay = overlayContainer != null && GodotObject.IsInstanceValid(overlayContainer);
-        if (!useCombatVfx && !hasValidOverlay)
+        if (hostContainer == null && !hasValidOverlay)
+        {
+            Control? fallbackVfx = NCombatRoom.Instance?.CombatVfxContainer;
+            if (fallbackVfx != null && GodotObject.IsInstanceValid(fallbackVfx) && fallbackVfx.IsInsideTree())
+                hostContainer = fallbackVfx;
+        }
+
+        bool useCombatUi = hostContainer != null && cardNode.IsInsideTree();
+        if (!useCombatUi && !hasValidOverlay)
             return;
 
         NBlankSpaceCardOverlay? existing = null;
@@ -384,21 +390,23 @@ public partial class NBlankSpaceCardOverlay : Control
             washSize: existing?._washBaseSize ?? new Vector2(292f, 162f),
             useChineseSeal: existing?._useChineseSeal ?? IsChineseLocale());
 
-        if (useCombatVfx)
+        if (useCombatUi)
         {
             CanvasItem source = overlayContainer is CanvasItem overlayItem && GodotObject.IsInstanceValid(overlayItem)
                 ? overlayItem
                 : cardNode;
-            Transform2D localXf = vfxContainer!.GetGlobalTransform().AffineInverse() * source.GetGlobalTransform();
+            Transform2D localXf = hostContainer!.GetGlobalTransform().AffineInverse() * source.GetGlobalTransform();
             vfx.Position = localXf.Origin;
             vfx.Rotation = localXf.Rotation;
             vfx.Scale = localXf.Scale;
-            vfx.ZAsRelative = false;
-            vfx.ZIndex = 12;
-            vfxContainer.AddChild(vfx);
+            vfx.ZAsRelative = true;
+            vfx.ZIndex = 0;
+            hostContainer.AddChild(vfx);
         }
         else
         {
+            vfx.ZAsRelative = true;
+            vfx.ZIndex = 0;
             overlayContainer!.AddChild(vfx);
         }
     }
@@ -490,7 +498,9 @@ public partial class NBlankSpaceInkLiftVfx : Control
         var vfx = new NBlankSpaceInkLiftVfx
         {
             MouseFilter = MouseFilterEnum.Ignore,
-            ProcessMode = ProcessModeEnum.Always,
+            ProcessMode = ProcessModeEnum.Inherit,
+            ZAsRelative = true,
+            ZIndex = 0,
             _washStart = washPos,
         };
 

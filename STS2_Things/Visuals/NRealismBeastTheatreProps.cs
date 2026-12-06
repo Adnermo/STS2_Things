@@ -662,9 +662,9 @@ public partial class NRealismShutterLockVfx : Node2D
         return new NRealismShutterLockVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 4,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
     }
 
@@ -816,9 +816,9 @@ public partial class NRealismSlamVfx : Node2D
         return new NRealismSlamVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
             _isFinaleBreach = isFinaleBreach,
             _variantSeed = variantSeed,
         };
@@ -1050,9 +1050,9 @@ public partial class NRealismTideVfx : Node2D
         return new NRealismTideVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
             _beat = beat & 1,
             _variantSeed = variantSeed,
         };
@@ -1213,9 +1213,9 @@ public partial class NRealismHurtVfx : Node2D
         return new NRealismHurtVfx
         {
             Position = localPos,
-            ZAsRelative = false,
-            ZIndex = 46,
-            ProcessMode = ProcessModeEnum.Always,
+            ZAsRelative = true,
+            ZIndex = 5,
+            ProcessMode = ProcessModeEnum.Inherit,
         };
     }
 

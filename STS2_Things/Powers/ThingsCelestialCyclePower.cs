@@ -12,7 +12,8 @@ namespace STS2_Things.Powers;
 /// 【日月轮替】 (Celestial Cycle) — Multi-phase celestial relay passive on “日与月” ("Sun and Moon").
 /// Orchestrates BOTH phase transitions across the complete 3-Phase encounter:
 ///   - Phase 1 (<see cref="ThingsMoonCelestial"/>) -> Phase 2 (<see cref="ThingsSunCelestial"/>):
-///       4-beat serene transition (0 HP ? intent -> Moonset -> 1-turn 0-monster Dawn Rest -> Colossal Sun Rise).
+///       2-beat serene transition (0 HP triggers immediate Moonset into dawn twilight + hidden unhittable state ->
+///       next enemy turn colossal Sun rises and spawns <see cref="ThingsSunCelestial"/>).
 ///   - Phase 2 (<see cref="ThingsSunCelestial"/>) -> Phase 3 (<see cref="ThingsEclipseCelestial"/>):
 ///       2-beat urgent Solar Eclipse convergence (0 HP ? intent + Sun dip &amp; deep-sea lunar glow -> next enemy turn
 ///       Sun descends slightly while Moon rises back in front of it, slowly merging through Baily's Beads &amp;
@@ -90,7 +91,7 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
             AssertMutable();
             _isTransitioning = true;
             Flash();
-            await moon.TriggerMoonSetPendingAsync(this);
+            await moon.TriggerImmediateMoonSetAsync(this);
             return;
         }
 

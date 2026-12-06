@@ -62,6 +62,7 @@ public partial class NChromaticSlimeSplitVfx : Node2D
         (Color secondaryCore, Color secondaryGlow) = ResolvePalette(secondaryKey);
         bool isDualColor = !string.Equals(primaryKey, secondaryKey, StringComparison.OrdinalIgnoreCase);
 
+        bool isCombatRoomFallback = host is NCombatRoom;
         NChromaticSlimeSplitVfx vfx = new()
         {
             _origin = origin,
@@ -70,7 +71,8 @@ public partial class NChromaticSlimeSplitVfx : Node2D
             _secondaryCore = secondaryCore,
             _secondaryGlow = secondaryGlow,
             _isDualColor = isDualColor,
-            ZIndex = 36,
+            ZAsRelative = !isCombatRoomFallback,
+            ZIndex = isCombatRoomFallback ? -2 : 4,
         };
 
         foreach ((Creature child, string strainKey) in children)

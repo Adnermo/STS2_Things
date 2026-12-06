@@ -7,10 +7,12 @@ namespace STS2_Things.Visuals;
 
 /// <summary>
 /// Full-screen presentation-only ink-drench VFX overlay for 渊墨巨蛸's 【高压渊墨扫射】 and
-/// Turn-5 whole-deck blackout ambience. Mounts inside the active <see cref="NCombatRoom"/>
-/// with <c>MouseFilter.Ignore</c> so it never blocks input or affects combat determinism.
+/// Turn-5 whole-deck blackout ambience. Mounts inside <see cref="NCombatRoom.Ui"/> (falling back
+/// to <see cref="NCombatRoom.CombatVfxContainer"/> or <see cref="NCombatRoom"/>) with
+/// <c>MouseFilter.Ignore</c> so it draws over combat and hand cards while staying strictly behind
+/// GlobalUi, HoverTipsContainer, Pause/Modals, and the dev console.
 /// </summary>
-public partial class NAbyssalInkSprayOverlay : CanvasLayer
+public partial class NAbyssalInkSprayOverlay : Control
 {
     private const string NodeName = "AbyssalInkSprayOverlay";
     private const string ShaderPath = "res://shaders/vfx/abyssal_ink_screen_drench.gdshader";
@@ -59,21 +61,74 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
         if (room == null || !GodotObject.IsInstanceValid(room) || !room.IsInsideTree())
             return null;
 
-        if (room.GetNodeOrNull<NAbyssalInkSprayOverlay>(NodeName) is { } existing &&
-            GodotObject.IsInstanceValid(existing))
+        if (FindExisting(room) is { } existing)
         {
             _activeInstance = existing;
             return existing;
         }
 
+        Node host;
+        bool zAsRelative;
+        int zIndex;
+        Control? ui = room.Ui;
+        Control? vfxContainer = room.CombatVfxContainer;
+        if (ui != null && GodotObject.IsInstanceValid(ui) && ui.IsInsideTree())
+        {
+            host = ui;
+            zAsRelative = true;
+            zIndex = 0;
+        }
+        else if (vfxContainer != null && GodotObject.IsInstanceValid(vfxContainer) && vfxContainer.IsInsideTree())
+        {
+            host = vfxContainer;
+            zAsRelative = false;
+            zIndex = -1;
+        }
+        else
+        {
+            host = room;
+            zAsRelative = true;
+            zIndex = 0;
+        }
+
         var overlay = new NAbyssalInkSprayOverlay
         {
             Name = NodeName,
-            Layer = 48,
+            MouseFilter = MouseFilterEnum.Ignore,
+            ZAsRelative = zAsRelative,
+            ZIndex = zIndex,
         };
-        room.AddChild(overlay);
+        overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        host.AddChild(overlay);
         _activeInstance = overlay;
         return overlay;
+    }
+
+    private static NAbyssalInkSprayOverlay? FindExisting(NCombatRoom room)
+    {
+        Control? ui = room.Ui;
+        if (ui != null && GodotObject.IsInstanceValid(ui) &&
+            ui.GetNodeOrNull<NAbyssalInkSprayOverlay>(NodeName) is { } inUi &&
+            GodotObject.IsInstanceValid(inUi))
+        {
+            return inUi;
+        }
+
+        Control? vfxContainer = room.CombatVfxContainer;
+        if (vfxContainer != null && GodotObject.IsInstanceValid(vfxContainer) &&
+            vfxContainer.GetNodeOrNull<NAbyssalInkSprayOverlay>(NodeName) is { } inVfx &&
+            GodotObject.IsInstanceValid(inVfx))
+        {
+            return inVfx;
+        }
+
+        if (room.GetNodeOrNull<NAbyssalInkSprayOverlay>(NodeName) is { } inRoom &&
+            GodotObject.IsInstanceValid(inRoom))
+        {
+            return inRoom;
+        }
+
+        return null;
     }
 
     public override void _EnterTree()
@@ -93,6 +148,9 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
 
     public override void _Ready()
     {
+        MouseFilter = MouseFilterEnum.Ignore;
+        SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+
         if (_cachedShader == null || !GodotObject.IsInstanceValid(_cachedShader))
             _cachedShader = GD.Load<Shader>(ShaderPath);
         if (_cachedSplatter == null || !GodotObject.IsInstanceValid(_cachedSplatter))
@@ -112,10 +170,10 @@ public partial class NAbyssalInkSprayOverlay : CanvasLayer
             Material = _material,
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
-            MouseFilter = Control.MouseFilterEnum.Ignore,
+            MouseFilter = MouseFilterEnum.Ignore,
             Visible = false,
         };
-        _rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        _rect.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         AddChild(_rect);
     }
 

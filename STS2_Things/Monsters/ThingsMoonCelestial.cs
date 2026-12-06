@@ -34,14 +34,13 @@ namespace STS2_Things.Monsters;
 /// Looms as a colossal 3D rotating Full Moon far out over the sparkling night ocean behind the blown-open
 /// wrecked vintage train carriage (<see cref="NSunAndMoonBossBackground"/>).
 ///
-/// 4-Beat Phase Transition into Phase 2 (<see cref="ThingsSunCelestial"/>):
+/// 2-Beat Phase Transition into Phase 2 (<see cref="ThingsSunCelestial"/>):
 ///   1. When Moon HP reaches 0: combat stays open via <see cref="ThingsCelestialCyclePower"/>; Moon purges Block/other
-///      powers, stays unhittable at 0 HP, and immediately switches intent to ? (<see cref="MoonSetMoveId"/>).
-///   2. Next Enemy Turn (<see cref="MoonSetMoveId"/>): the Moon sinks beneath the ocean horizon into serene pre-dawn
-///      twilight and hides completely (0 visible/hittable monsters on field!).
-///   3. Next Player Turn (Dawn Rest Turn / 拂晓喘息): zero monsters, zero incoming damage; sky warms into golden dawn rays.
-///   4. Next Enemy Turn (<see cref="DawnRestMoveId"/>): an even more colossal 3D rotating Sun rises slowly from beneath
-///      the sea, spawning <see cref="ThingsSunCelestial"/> and cleanly removing the dormant Moon!
+///      powers, immediately sinks beneath the ocean horizon into pre-dawn twilight, hides its creature node
+///      (0 visible/hittable monsters on field), and queues <see cref="DawnRestMoveId"/>.
+///   2. Next Enemy Turn (<see cref="DawnRestMoveId"/>): finishes any in-progress Moonset cleanly if the player ended
+///      their turn early, then raises an even more colossal 3D rotating Sun from beneath the sea, spawning
+///      <see cref="ThingsSunCelestial"/> and cleanly removing the dormant Moon so the player fights Sun next turn!
 /// </summary>
 public sealed class ThingsMoonCelestial : ThingsMonsterModel
 {
@@ -72,21 +71,23 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     private bool _moonRisePlayed;
     private bool _isExecutingBloodMoon;
     private bool _deathHandled;
-    private bool _moonSetPending;
     private bool _inDawnIntermission;
     private bool _sunSpawned;
 
-    private MoveState? _moonSetState;
     private MoveState? _dawnRestState;
     private ThingsCelestialCyclePower? _cyclePower;
 
     /// <summary>
-    /// Enables the signature 4-beat Phase-2 transition (0 HP -> ? intent -> Moonset -> 1-turn Dawn Rest -> Colossal Sun Rise).
-    /// Enabled by default for the complete two-phase “日与月” Boss encounter.
+    /// Enables the 2-beat Phase-2 transition (0 HP -> immediate Moonset into dawn twilight -> next turn Colossal Sun Rise).
+    /// Enabled by default for the complete three-phase “日与月” Boss encounter.
     /// </summary>
     public bool EnableSunPhaseTransition { get; set; } = true;
 
-    public bool IsMoonSetPending => _moonSetPending;
+    /// <summary>
+    /// Retained for compatibility (e.g. external IntentGraph expressions). Always <c>false</c> now that Moon
+    /// sets immediately upon defeat into <see cref="IsInDawnIntermission"/>.
+    /// </summary>
+    public bool IsMoonSetPending => false;
     public bool IsInDawnIntermission => _inDawnIntermission;
     public bool HasSpawnedSun => _sunSpawned;
 
@@ -164,7 +165,6 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
         _moonRisePlayed = false;
         _isExecutingBloodMoon = false;
         _deathHandled = false;
-        _moonSetPending = false;
         _inDawnIntermission = false;
         _sunSpawned = false;
         _cyclePower = null;
@@ -244,13 +244,14 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
         {
             if (_inDawnIntermission && !_sunSpawned)
             {
-                // Beat 3: Pure Dawn Rest Turn — zero monsters visible on field, horizon warms with golden rays!
-                Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
+                // Reached if Moon fell during the enemy turn itself (e.g. Thorns / Flame Barrier):
+                // keep creature node hidden and warm the horizon into golden dawn rays until next enemy turn's Sunrise.
+                Sts2VersionSeam.HideDeadCreatureNodeAfterArrowVfx(Creature);
                 bg.AdvanceDawnGlow(durationSec: 1.8f);
                 return Task.CompletedTask;
             }
 
-            if (Creature.IsAlive && !_moonSetPending)
+            if (Creature.IsAlive)
             {
                 if (string.Equals(NextMove?.Id, BloodMoonMoveId, StringComparison.Ordinal))
                 {
@@ -273,16 +274,17 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     }
 
     /// <summary>
-    /// Beat 1 (Moon HP hits 0): Keep the Moon hovering unhittable at 0 HP, strip other powers &amp; Block,
-    /// and immediately change its intent to ? (<see cref="UnknownIntent"/>) for next Enemy Turn's Moonset!
+    /// Beat 1 (Moon HP hits 0): Immediately strip Block &amp; other powers, sink the Moon beneath the ocean
+    /// horizon into pre-dawn twilight, hide its creature node (keeping any live-Fool impaled-arrow retrieval VFX
+    /// visible until it exits), and queue <see cref="DawnRestMoveId"/> so the next enemy turn summons Sun!
     /// </summary>
-    internal async Task TriggerMoonSetPendingAsync(ThingsCelestialCyclePower cyclePower)
+    internal async Task TriggerImmediateMoonSetAsync(ThingsCelestialCyclePower cyclePower)
     {
         AssertMutable();
-        if (_moonSetPending || _inDawnIntermission || _sunSpawned)
+        if (_inDawnIntermission || _sunSpawned)
             return;
 
-        _moonSetPending = true;
+        _inDawnIntermission = true;
         _isExecutingBloodMoon = false;
         _cyclePower = cyclePower;
 
@@ -305,7 +307,7 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
         {
             if (ReferenceEquals(power, cyclePower) || !Creature.Powers.Contains(power))
                 continue;
-            // Leave ImpaledPower for its own AfterDeath listener (live Fool) or MoonSetMove cleanup (dead Fool)
+            // Leave ImpaledPower for its own AfterDeath listener (live Fool) or DawnRestMove cleanup (dead Fool)
             // so we never double-remove it inside the same Hook.AfterDeath snapshot.
             if (Sts2VersionSeam.IsImpaledPower(power))
                 continue;
@@ -318,19 +320,28 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
         {
             bg.SetBloodMoonState(false, luminance: 0.92f, transitionSpeed: 1.8f);
             bg.SetFrostMoonActive(false);
+            bg.BeginMoonSetToDawn(durationSec: 1.95f);
         }
 
-        SunAndMoonBossMusicController.SetMood(SunAndMoonBossMusicController.MoodTint.MoonSetPending);
+        if (TestMode.IsOff && CombatState != null && CombatState.IsLiveCombat())
+            SfxCmd.Play(MoonSetSfx);
 
-        if (_moonSetState != null)
+        SunAndMoonBossMusicController.RequestPhase(
+            SunAndMoonBossMusicController.BossPhase.DawnHold,
+            immediate: false,
+            crossfadeSec: 1.35f);
+
+        if (_dawnRestState != null)
         {
-            SetMoveImmediate(_moonSetState, forceTransition: true);
-            NCreature? node = Sts2VersionSeam.GetCreatureNode(Creature);
-            if (node != null && CombatState != null && CombatState.IsLiveCombat())
-            {
-                await node.RefreshIntents();
-            }
+            SetMoveImmediate(_dawnRestState, forceTransition: true);
         }
+
+        NCreature? node = Sts2VersionSeam.GetCreatureNode(Creature);
+        if (node != null)
+        {
+            node.AnimHideIntent();
+        }
+        Sts2VersionSeam.HideDeadCreatureNodeAfterArrowVfx(Creature);
     }
 
     protected override async Task OnCreatureDeathAsync(
@@ -345,7 +356,7 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
         _deathHandled = true;
         _isExecutingBloodMoon = false;
 
-        // When Phase 2 is enabled, ThingsCelestialCyclePower holds Moon at 0 HP with ? intent until next turn's Moonset!
+        // When Phase 2 is enabled, ThingsCelestialCyclePower immediately runs TriggerImmediateMoonSetAsync and holds combat open until Sunrise!
         if (EnableSunPhaseTransition && Creature.HasPower<ThingsCelestialCyclePower>())
             return;
 
@@ -417,7 +428,6 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
         moonSet.FollowUpState = dawnRest;
         dawnRest.FollowUpState = dawnRest;
 
-        _moonSetState = moonSet;
         _dawnRestState = dawnRest;
 
         return new MonsterMoveStateMachine(
@@ -426,51 +436,34 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     }
 
     /// <summary>
-    /// Beat 2 (Enemy Turn N): Sinks the Moon majestically beneath the ocean horizon into pre-dawn twilight
-    /// and completely hides its creature node so the player receives a serene 0-monster Dawn Rest Turn!
+    /// Legacy fallback move state retained in the state machine for compatibility: if ever executed,
+    /// ensures Moonset has started and delegates directly into <see cref="DawnRestMove"/> so Sun spawns cleanly.
     /// </summary>
-    private async Task MoonSetMove(IReadOnlyList<Creature> _)
+    private async Task MoonSetMove(IReadOnlyList<Creature> targets)
     {
-        if (_inDawnIntermission || _sunSpawned)
-            return;
-
-        // Dislodge live-Fool arrows and clean up any straggler ImpaledPower from a Fool who died earlier in multiplayer.
-        await Sts2VersionSeam.DislodgeAndCleanupImpaledArrowsAsync(Creature, removeStragglerPowers: true);
-
-        if (NSunAndMoonBossBackground.Current is { } bg)
+        if (!_inDawnIntermission && !_sunSpawned)
         {
-            bg.BeginMoonSetToDawn(durationSec: 2.1f);
+            _inDawnIntermission = true;
+            if (NSunAndMoonBossBackground.Current is { } bg && bg.MoonRiseProgress > 0.02f)
+                bg.BeginMoonSetToDawn(durationSec: 1.4f);
+
+            if (TestMode.IsOff && CombatState != null && CombatState.IsLiveCombat())
+                SfxCmd.Play(MoonSetSfx);
+
+            SunAndMoonBossMusicController.RequestPhase(
+                SunAndMoonBossMusicController.BossPhase.DawnHold,
+                immediate: false,
+                crossfadeSec: 0.90f);
         }
 
-        if (TestMode.IsOff && CombatState.IsLiveCombat())
-            SfxCmd.Play(MoonSetSfx);
-
-        SunAndMoonBossMusicController.RequestPhase(
-            SunAndMoonBossMusicController.BossPhase.DawnHold,
-            immediate: false,
-            crossfadeSec: 1.55f);
-
-        await WaitLiveAsync(1.95f);
-
-        _inDawnIntermission = true;
-
-        NCreature? node = Sts2VersionSeam.GetCreatureNode(Creature);
-        if (node != null)
-        {
-            node.AnimHideIntent();
-        }
-        Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
-
-        if (_dawnRestState != null)
-        {
-            SetMoveImmediate(_dawnRestState, forceTransition: true);
-        }
+        await DawnRestMove(targets);
     }
 
     /// <summary>
-    /// Beat 4 (Enemy Turn N+1, after the player's 1-turn Dawn Rest):
-    /// Rises the even more colossal 3D rotating Sun slowly from beneath the sunlit ocean horizon,
-    /// spawns <see cref="ThingsSunCelestial"/>, and cleanly removes the dormant hidden Moon!
+    /// Beat 2 (Next Enemy Turn after Moon's immediate Moonset):
+    /// Smoothly finishes any in-progress Moonset descent if the player ended turn early, raises the even more
+    /// colossal 3D rotating Sun slowly from beneath the sunlit ocean horizon, spawns
+    /// <see cref="ThingsSunCelestial"/>, and cleanly removes the dormant hidden Moon!
     /// </summary>
     private async Task DawnRestMove(IReadOnlyList<Creature> _)
     {
@@ -478,8 +471,23 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
             return;
         _sunSpawned = true;
 
+        // Dislodge live-Fool arrows and clean up any straggler ImpaledPower from a Fool who died earlier in multiplayer.
+        await Sts2VersionSeam.DislodgeAndCleanupImpaledArrowsAsync(Creature, removeStragglerPowers: true);
+
+        NCreature? existingNode = Sts2VersionSeam.GetCreatureNode(Creature);
+        if (existingNode != null)
+        {
+            existingNode.AnimHideIntent();
+        }
+        Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
+
         if (NSunAndMoonBossBackground.Current is { } bg)
         {
+            if (TestMode.IsOff && CombatState.IsLiveCombat() && bg.MoonRiseProgress > 0.02f)
+            {
+                float sinkWait = bg.AccelerateMoonSetToHorizon(maxDurationSec: 1.05f);
+                await WaitLiveAsync(sinkWait + 0.12f);
+            }
             bg.BeginSunRise(durationSec: 2.8f);
         }
 

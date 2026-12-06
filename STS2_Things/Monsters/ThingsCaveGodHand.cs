@@ -24,7 +24,6 @@ using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
-using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Cards;
@@ -654,6 +653,7 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
         }
     }
 
+    private const int FallbackStolenCardZIndex = -8;
     private const int MaxFallbackVisibleStolenCards = 8;
     private const float MaxFallbackStolenCardSpreadX = 96f;
     private const float MaxFallbackStolenCardSpreadY = 48f;
@@ -670,6 +670,9 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
             Marker2D? marker = creatureNode?.GetSpecialNode<Marker2D>("%StolenCardPos");
             if (marker != null && GodotObject.IsInstanceValid(marker))
             {
+                marker.ZAsRelative = false;
+                marker.ZIndex = FallbackStolenCardZIndex;
+
                 List<NCard> existing = marker.GetChildren().OfType<NCard>()
                     .Where(c => GodotObject.IsInstanceValid(c) && !c.IsQueuedForDeletion())
                     .ToList();
@@ -816,40 +819,18 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
             return;
         }
 
-        // Remote choices use the native context but must not acquire or restore
-        // the local overlay's Z order while the local player is still choosing.
-        NOverlayStack? overlay = LocalContext.IsMe(target.Player) ? NOverlayStack.Instance : null;
-        int originalZ = overlay?.ZIndex ?? 0;
-        bool originalRelative = overlay?.ZAsRelative ?? true;
-        try
+        List<CardModel> choices =
+        [
+            CombatState.CreateCard(ModelDb.Card<ThingsCaveGodBrokenBladeTrial>(), target.Player),
+            CombatState.CreateCard(ModelDb.Card<ThingsCaveGodShatteredShieldTrial>(), target.Player)
+        ];
+        CardModel? chosen = await CardSelectCmd.FromChooseACardScreen(choiceContext, choices, target.Player, canSkip: false);
+        if (IsGrabbing &&
+            Body is { Phase: >= 2, IsWeakPhase: false, IsEnrageLocked: false, IsDefeated: false } &&
+            target.IsAlive &&
+            chosen is KnowledgeDemon.IChoosable trial)
         {
-            if (overlay != null)
-            {
-                overlay.ZAsRelative = false;
-                overlay.ZIndex = 100;
-            }
-
-            List<CardModel> choices =
-            [
-                CombatState.CreateCard(ModelDb.Card<ThingsCaveGodBrokenBladeTrial>(), target.Player),
-                CombatState.CreateCard(ModelDb.Card<ThingsCaveGodShatteredShieldTrial>(), target.Player)
-            ];
-            CardModel? chosen = await CardSelectCmd.FromChooseACardScreen(choiceContext, choices, target.Player, canSkip: false);
-            if (IsGrabbing &&
-                Body is { Phase: >= 2, IsWeakPhase: false, IsEnrageLocked: false, IsDefeated: false } &&
-                target.IsAlive &&
-                chosen is KnowledgeDemon.IChoosable trial)
-            {
-                await trial.OnChosen();
-            }
-        }
-        finally
-        {
-            if (overlay != null && GodotObject.IsInstanceValid(overlay))
-            {
-                overlay.ZAsRelative = originalRelative;
-                overlay.ZIndex = originalZ;
-            }
+            await trial.OnChosen();
         }
     }
 

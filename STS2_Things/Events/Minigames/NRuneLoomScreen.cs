@@ -977,7 +977,6 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             Minigame = _minigame,
             BadgeFont = _numberFont,
             MouseFilter = MouseFilterEnum.Ignore,
-            ZIndex = 10,
         };
         boardLayer.AddChild(_badgeCanvas);
         _badgeCanvas.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -1225,7 +1224,6 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
         }
 
         _popLayer = ThingsMinigameUiTheme.FloatingPopLayer.Create(_bodyFont);
-        _popLayer.ZIndex = 20;
         playfield.AddChild(_popLayer);
 
         // 4. Minimal vanilla CrystalSphere-style HUD Layer (no top-left title, no bottom helper bar)

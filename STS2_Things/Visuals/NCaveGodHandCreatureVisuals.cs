@@ -5,14 +5,14 @@ namespace STS2_Things.Visuals;
 
 /// <summary>
 /// Visual controller for the Living Megalith (活体巨岩) arm creature nodes.
-/// Keeps creature UI at the native world ZIndex 0
-/// above the background composition and below later native overlays,
+/// Keeps creature UI at world ZIndex -6
+/// above the background composition and below native combat/global UI overlays,
 /// so health bars and tooltips remain readable without escaping the game-over backstop.
 /// </summary>
 [GlobalClass]
 public partial class NCaveGodHandCreatureVisuals : NCreatureVisuals
 {
-    public const int CreatureUiZIndex = 0;
+    public const int CreatureUiZIndex = -6;
 
     public override void _Ready()
     {

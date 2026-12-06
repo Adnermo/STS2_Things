@@ -179,6 +179,10 @@ public partial class NParallelTurret2D : Node2D
     private float _hitFlash;
     private float _timeSec;
     private bool _built;
+    private bool _drumInFront = true;
+    private bool _barrelInFront = true;
+    private bool _lampInFront = true;
+    private int _appliedDrawOrderMask = -1;
 
     // Live cached 2D anchors relative to this node's roof-contact origin (0, 0)
     private Vector2 _cachedTrunnionPos = new(-54.0f, -78.0f);
@@ -209,7 +213,11 @@ public partial class NParallelTurret2D : Node2D
         _partMat = CreateShaderMaterial(wrapU: false);
         _barrelMat = CreateShaderMaterial(wrapU: false);
 
-        // Z=0: Fixed bolted roof mounting flange & swivel ring (never rotates!)
+        // All turret children stay at ZAsRelative = true, ZIndex = 0 so the turret remains locked
+        // inside _parallelTrainTrackRoot (-12) behind the carriage window mullions & curtains.
+        // Internal back-to-front layering is maintained via sibling order in SyncChildDrawOrder().
+
+        // Layer 0: Fixed bolted roof mounting flange & swivel ring (never rotates!)
         _baseSprite = new Sprite2D
         {
             Name = "FixedRoofBase",
@@ -219,11 +227,12 @@ public partial class NParallelTurret2D : Node2D
             Scale = new Vector2(BaseSpriteScale, BaseSpriteScale),
             Modulate = new Color(1.22f, 1.26f, 1.30f, 1.0f),
             Material = _partMat,
+            ZAsRelative = true,
             ZIndex = 0,
         };
         AddChild(_baseSprite);
 
-        // Z=2: Real-time 2D Cylindrical Strip-Mesh Armored Cupola (HumanFaceColumn / HumanFaceTower technique!)
+        // Layer 2: Real-time 2D Cylindrical Strip-Mesh Armored Cupola (HumanFaceColumn / HumanFaceTower technique!)
         _cupolaMesh = new ArrayMesh();
         _cupolaMeshNode = new MeshInstance2D
         {
@@ -233,11 +242,12 @@ public partial class NParallelTurret2D : Node2D
             TextureRepeat = TextureRepeatEnum.Enabled,
             TextureFilter = TextureFilterEnum.Linear,
             Material = _wrapMat,
-            ZIndex = 2,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         AddChild(_cupolaMeshNode);
 
-        // Z=3: Crisp 2.2px dark hand-inked silhouette contour matching STS2 painted train art
+        // Layer 3: Crisp 2.2px dark hand-inked silhouette contour matching STS2 painted train art
         _cupolaOutline = new Line2D
         {
             Name = "CupolaSilhouetteInk",
@@ -248,18 +258,20 @@ public partial class NParallelTurret2D : Node2D
             EndCapMode = Line2D.LineCapMode.Round,
             Antialiased = true,
             Closed = true,
-            ZIndex = 3,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         BuildStaticCupolaSilhouetteOutline();
         AddChild(_cupolaOutline);
 
-        // Z=4: Synchronously rotating foreshortened 2D domed roof hatch (brass ribs weld 1:1 to cylinder wall!)
+        // Layer 4: Synchronously rotating foreshortened 2D domed roof hatch (brass ribs weld 1:1 to cylinder wall!)
         _domeCapSquash = new Node2D
         {
             Name = "DomeCapSquash",
             Position = new Vector2(0.0f, SwivelSeamY - ProfileH[0] * CosAlpha),
             Scale = new Vector2(1.0f, SinAlpha),
-            ZIndex = 4,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         AddChild(_domeCapSquash);
 
@@ -275,15 +287,16 @@ public partial class NParallelTurret2D : Node2D
         };
         _domeCapSquash.AddChild(_domeCapSprite);
 
-        // Z=5 (dynamic): Orbiting foreshortened 2D spoked brass elevation cogwheels on BOTH flanks
+        // Layer 5: Orbiting foreshortened 2D spoked brass elevation cogwheels on BOTH flanks
         (_gearRightHolder, _gearRightSprite) = CreateOrbitingGear("GearRightFlank");
         (_gearLeftHolder, _gearLeftSprite) = CreateOrbitingGear("GearLeftFlank");
 
-        // Z=5 / Z=1 (dynamic front/back wrap): Orbiting hand-painted brass ammo drum + cartridge feed belt
+        // Layer 5 / 1 (dynamic front/back sibling wrap): Orbiting hand-painted brass ammo drum + cartridge feed belt
         _drumHolder = new Node2D
         {
             Name = "AmmoDrumOrbit",
-            ZIndex = 5,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         AddChild(_drumHolder);
         _drumSprite = new Sprite2D
@@ -297,11 +310,12 @@ public partial class NParallelTurret2D : Node2D
         };
         _drumHolder.AddChild(_drumSprite);
 
-        // Z=6 / Z=1 (dynamic front/back wrap): Articulated perspective-foreshortened machine-gun barrel
+        // Layer 6 / 1 (dynamic front/back sibling wrap): Articulated perspective-foreshortened machine-gun barrel
         _barrelRoot = new Node2D
         {
             Name = "ArticulatedBarrelRoot",
-            ZIndex = 6,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         AddChild(_barrelRoot);
 
@@ -327,7 +341,7 @@ public partial class NParallelTurret2D : Node2D
         };
         _barrelRoot.AddChild(_muzzleFrontSprite);
 
-        // Z=7: Near curved brass mantlet arch lip (overlaps the barrel breech socket cleanly at 3/4 & side angles!)
+        // Layer 7: Near curved brass mantlet arch lip (overlaps the barrel breech socket cleanly at 3/4 & side angles!)
         _nearCheekMesh = new ArrayMesh();
         _nearCheekMeshNode = new MeshInstance2D
         {
@@ -337,16 +351,18 @@ public partial class NParallelTurret2D : Node2D
             TextureRepeat = TextureRepeatEnum.Enabled,
             TextureFilter = TextureFilterEnum.Linear,
             Material = _wrapMat,
-            ZIndex = 7,
+            ZAsRelative = true,
+            ZIndex = 0,
             Visible = false,
         };
         AddChild(_nearCheekMeshNode);
 
-        // Z=8 / Z=1 (dynamic front/back wrap): Orbiting hooded optical sight lantern (side <-> front headlamp morph!)
+        // Layer 8 / 1 (dynamic front/back sibling wrap): Orbiting hooded optical sight lantern (side <-> front headlamp morph!)
         _lampHolder = new Node2D
         {
             Name = "OpticalSightLanternOrbit",
-            ZIndex = 8,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         AddChild(_lampHolder);
 
@@ -384,7 +400,7 @@ public partial class NParallelTurret2D : Node2D
             _lampHolder.AddChild(_lampGlowSprite);
         }
 
-        // Z=9: Soft painterly radial 2D muzzle flash anchored pixel-exact on projected 2D muzzle tip!
+        // Layer 9: Soft painterly radial 2D muzzle flash anchored pixel-exact on projected 2D muzzle tip!
         if (_texLight != null)
         {
             _muzzleFlash2DGlow = new Sprite2D
@@ -393,7 +409,8 @@ public partial class NParallelTurret2D : Node2D
                 Texture = _texLight,
                 Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
                 Visible = false,
-                ZIndex = 9,
+                ZAsRelative = true,
+                ZIndex = 0,
             };
             AddChild(_muzzleFlash2DGlow);
         }
@@ -405,7 +422,8 @@ public partial class NParallelTurret2D : Node2D
                 Texture = _texDot ?? _texLight,
                 Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
                 Visible = false,
-                ZIndex = 9,
+                ZAsRelative = true,
+                ZIndex = 0,
             };
             AddChild(_muzzleFlash2DCore);
         }
@@ -546,7 +564,8 @@ public partial class NParallelTurret2D : Node2D
         var holder = new Node2D
         {
             Name = name,
-            ZIndex = 5,
+            ZAsRelative = true,
+            ZIndex = 0,
         };
         AddChild(holder);
 
@@ -802,6 +821,49 @@ public partial class NParallelTurret2D : Node2D
 
         // 7) Soft painterly radial 2D muzzle flash anchored pixel-exact on projected 2D muzzle tip!
         UpdateMuzzleFlash2D();
+
+        // 8) Keep all direct children at ZIndex = 0 with deterministic sibling draw order.
+        SyncChildDrawOrder();
+    }
+
+    private void SyncChildDrawOrder()
+    {
+        int mask = (_drumInFront ? 1 : 0) | (_barrelInFront ? 2 : 0) | (_lampInFront ? 4 : 0);
+        if (mask == _appliedDrawOrderMask)
+            return;
+        _appliedDrawOrderMask = mask;
+
+        int idx = 0;
+        PlaceChild(_baseSprite, ref idx);
+        if (!_drumInFront)
+            PlaceChild(_drumHolder, ref idx);
+        if (!_barrelInFront)
+            PlaceChild(_barrelRoot, ref idx);
+        if (!_lampInFront)
+            PlaceChild(_lampHolder, ref idx);
+        PlaceChild(_cupolaMeshNode, ref idx);
+        PlaceChild(_cupolaOutline, ref idx);
+        PlaceChild(_domeCapSquash, ref idx);
+        PlaceChild(_gearRightHolder, ref idx);
+        PlaceChild(_gearLeftHolder, ref idx);
+        if (_drumInFront)
+            PlaceChild(_drumHolder, ref idx);
+        if (_barrelInFront)
+            PlaceChild(_barrelRoot, ref idx);
+        PlaceChild(_nearCheekMeshNode, ref idx);
+        if (_lampInFront)
+            PlaceChild(_lampHolder, ref idx);
+        PlaceChild(_muzzleFlash2DGlow, ref idx);
+        PlaceChild(_muzzleFlash2DCore, ref idx);
+    }
+
+    private void PlaceChild(Node? child, ref int index)
+    {
+        if (child == null || !GodotObject.IsInstanceValid(child) || child.GetParent() != this)
+            return;
+        if (child.GetIndex() != index)
+            MoveChild(child, index);
+        index++;
     }
 
     private void UpdateOrbitingGear(Node2D? holder, Sprite2D? sprite, float theta, float spinRad)
@@ -839,12 +901,13 @@ public partial class NParallelTurret2D : Node2D
         if (cosT < -0.58f && MathF.Abs(sinT) < 0.72f)
         {
             _drumHolder.Visible = false;
+            _drumInFront = false;
             return;
         }
 
         _drumHolder.Visible = true;
-        // Seamless front <-> back Z-order transition right at the cylinder silhouette rim (cosT = 0)!
-        _drumHolder.ZIndex = cosT >= 0.02f ? 5 : 1;
+        // Seamless front <-> back sibling draw-order transition right at the cylinder silhouette rim (cosT = 0)!
+        _drumInFront = cosT >= 0.02f;
         _drumHolder.Position = ProjectCylinderPoint(theta, DrumRadius + (cosT < 0.0f ? 6.0f : 0.0f), DrumHeight);
 
         // Preserve solid brass cylinder thickness (>= 0.28) as drum rolls past the silhouette rim!
@@ -897,8 +960,8 @@ public partial class NParallelTurret2D : Node2D
         float tipDist = MathF.Max(14.0f, fullLen - recoilShift);
         _cachedMuzzlePos = _cachedTrunnionPos + dir2D * tipDist;
 
-        // Dynamic front/rear draw-order: barrel naturally tucks BEHIND cupola when aiming into rear hemisphere!
-        _barrelRoot.ZIndex = cosY >= -0.06f ? 6 : 1;
+        // Dynamic front/rear sibling draw-order: barrel naturally tucks BEHIND cupola when aiming into rear hemisphere!
+        _barrelInFront = cosY >= -0.06f;
         _barrelRoot.Position = _cachedTrunnionPos;
 
         // Orient side-profile perforated brass barrel along exact screen direction `dir2D`!
@@ -951,7 +1014,8 @@ public partial class NParallelTurret2D : Node2D
         float cosY = MathF.Cos(yawRad);
 
         _lampHolder.Position = ProjectCylinderPoint(lampTheta, LampRadius, LampHeight);
-        _lampHolder.ZIndex = cosL >= -0.15f ? 8 : 1;
+        _lampInFront = cosL >= -0.15f;
+        SyncChildDrawOrder();
 
         Color lampShade = EvaluateCylinderShade(Mathf.Clamp(lampTheta, -MathF.PI * 0.5f, MathF.PI * 0.5f), 0.05f);
         float frontBlend = Mathf.SmoothStep(0.42f, 0.88f, cosY);

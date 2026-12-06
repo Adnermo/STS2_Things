@@ -632,8 +632,8 @@ internal static class ThingsConfigUiHelpers
             NSelectionReticle reticle = scene.Instantiate<NSelectionReticle>(PackedScene.GenEditState.Disabled);
             reticle.Name = "SelectionReticle";
             reticle.MouseFilter = Control.MouseFilterEnum.Ignore;
-            reticle.ZIndex = 5;
             host.AddChild(reticle);
+            host.MoveChild(reticle, host.GetChildCount() - 1);
 
             reticle.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
             reticle.OffsetLeft = -expandPx;

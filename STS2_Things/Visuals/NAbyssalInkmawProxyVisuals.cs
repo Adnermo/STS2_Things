@@ -7,12 +7,12 @@ namespace STS2_Things.Visuals;
 /// Proxy creature visual node for 渊墨巨蛸 (Abyssal Inkmaw) and its two flanking hero tentacles.
 /// The actual 4-rig Spine visuals render seamlessly inside the subterranean lake/bridge depth sandwich
 /// on <see cref="NAbyssalInkmawBossBackground"/>; this proxy elevates hitbox, HP bar, powers, and intents
-/// cleanly to world ZIndex 0 above the stone bridge while staying underneath UI overlays and hand cards.
+/// cleanly to world ZIndex -6 above the stone bridge while staying underneath UI overlays and hand cards.
 /// </summary>
 [GlobalClass]
 public partial class NAbyssalInkmawProxyVisuals : NCreatureVisuals
 {
-    public const int CreatureUiZIndex = 0;
+    public const int CreatureUiZIndex = -6;
 
     public override void _Ready()
     {

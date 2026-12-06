@@ -1,6 +1,6 @@
 # 第三幕「征程」Boss《杰作 #A0002 日 · #A0003 月》与第三阶段《未竟之作 #A???? 明》全量交付
 
-> **最近更新**：2026-12-06（① `月霜` / `日灼` 改为**不限牌种随机补足至 `max(0, 当前手牌数 - 2)` 张**，含 `月霜` 可打牌防死锁；② 全局取消 `冻结` / `着火` 回合末强制 `保留`，改为**附着与逐牌独立计数跨回合、跨弃/抽牌堆保留（仅在手牌时倒数）**，卡面显示 `着火（{Amount}）`；③ 三阶段血量 `200 / 300 / 400` A0、`212 / 313 / 414` A8+、`+15/+20/+25` Dread；④ 同步全仓库 10 处控制器、8 份双语本地化与 5 套回归探针全绿）  
+> **最近更新**：2026-12-06（**阶段 1「月」改为击败后立即沉落、下一回合召唤「日」**（2 拍直转，与「日→明」及原版实验体一致）：① 击破 `ThingsMoonCelestial` 当下立即清空格挡/盈月/力量等能力（保留 `ImpaledPower` 由原生 `AfterDeath` 回收愚者箭矢）、播放 `BeginMoonSetToDawn(1.95f)` + `MoonSetSfx` + `DawnHold` BGM、隐藏意图与节点（`HideDeadCreatureNodeAfterArrowVfx` 保护在途箭矢 VFX），并直接切入 `DAWN_REST_MOVE`（`HiddenIntent`）；② 下个敌方回合单次 `PerformMove()` 即通过 `AccelerateMoonSetToHorizon`（若玩家在沉落中途提前结束回合则顺滑补完入海、绝不硬切闪消失）无缝衔接 `BeginSunRise(2.8f)` 召唤 `ThingsSunCelestial` 并移除月，玩家第 `N+1` 回合直接迎战「日」；③ 保留 `MOON_SET_MOVE` 兼容回退状态与 `IsMoonSetPending` 属性，同步更新 `powers.json`、`intentgraph.json` 及双语 `localization/*/intentgraph.json`；④ `v114.0` 全量构建、`v111.1` 同步构建、`test-sun-and-moon.ps1` 回归与 `-RenderPreview` 实机渲染全绿）  
 > **适用目标**：`STS2_Things`（尖塔：琐事）第三幕「征程」Boss 遭遇战 `ThingsSunAndMoonBossEncounter`（`v114.0` + `v111.1` 双版本零警告同步支持）  
 > **核心范围**：
 > 1. **全量更名对齐序列编号体系**：**`杰作 #A0002 日`**（`Masterpiece #A0002: Sun`）、**`杰作 #A0003 月`**（`Masterpiece #A0003: Moon`）、**`未竟之作 #A???? 明`**（`Unfinished #A????: Solunar`，呼应「日 + 月 = 明」）；
@@ -22,6 +22,27 @@
 ---
 
 ## 一、成品展示（实机 Godot 4.5.1 `gl_compatibility` 1080p 渲染）
+
+### 1.0b 阶段 1「月」击败立即月落 → 次回合召唤「日」2 拍转场（2026-12-06）
+
+- **状态机与节奏改造**：取消旧版 4 拍（0 HP 悬停待机 `?` → 敌方回合月落 → 空出 1 个完整拂晓回合 → 再下回合升日），改为 **2 拍直转**（对齐阶段 2「日 → 明」与原版实验体）：
+  1. **拍 1（第 N 回合击破月）**：`ThingsCelestialCyclePower.OnCreatureDeathAsync` 调用 `ThingsMoonCelestial.TriggerImmediateMoonSetAsync`——立即清除格挡、`TemporaryStrengthPower` 与其余能力（跳过 `ImpaledPower` 避免与同快照原生回收重复移除），触发 `BeginMoonSetToDawn(1.95f)`（`_targetDawnProgress = 0.68f`，入海后自动转 `DawnRest` 缓暖至 `0.86f`）、`MoonSetSfx` 与 `BossPhase.DawnHold` 音乐渐切；队列直接锁定 `DAWN_REST_MOVE`（`HiddenIntent`），并通过 `Sts2VersionSeam.HideDeadCreatureNodeAfterArrowVfx` 立即隐藏血条/意图/交互（若有活体愚者箭矢在途则待其 `TreeExited` 后隐藏节点）。期间 `HittableEnemies.Count == 0`，战斗由 `ThingsCelestialCyclePower.ShouldStopCombatFromEnding()` 保持开启。
+  2. **拍 2（第 N 回合敌方阶段）**：单次 `DawnRestMove` 先清理多人阵亡愚者残留箭矢；若玩家在 `1.95s` 月落动画尚未播完时提前点下结束回合，自动调用 `NSunAndMoonBossBackground.AccelerateMoonSetToHorizon(1.05f)` 顺滑补完入海再衔接 `BeginSunRise(2.8f)`（连续继承 `_dawnProgress`，`Δ < 0.03` 无亮度跳变），召唤 `ThingsSunCelestial` 并移除沉睡月节点。玩家**第 `N+1` 回合直接迎战「日」**。
+  3. **边界与兼容**：若月死于自身敌方回合（如荆棘/火焰屏障），`AdvanceDawnGlow` 亦不再硬切 `_moonRiseProgress = 0`；保留 `MoonSetMoveId`（图鉴隐藏）回退委托至 `DawnRestMove` 与 `IsMoonSetPending => false` 兼容属性；重复伤害与重复 `PerformMove()` 严格幂等。
+
+- **实机循环转场动画**（48 帧 @ 12fps，`4.0s`，`854×480`，`7.31 MB`，`probe-v114.0.stderr.log = 0` 字节）：
+
+![月击败立即沉落至次回合日出循环动画](../previews/sun_and_moon_phase3/moon_immediate_set_to_sunrise.gif)
+
+- **6 帧解码条带复核**（帧 `0 / 12 / 20 / 26 / 35 / 47`）：
+
+![月落至日出6帧解码复核条带](../previews/sun_and_moon_phase3/moon_transition_contact_sheet.png)
+
+| 关键定格 | 实机截图 | 验收要点 |
+| --- | --- | --- |
+| **击败即刻沉落** | ![击败即刻沉落](../previews/sun_and_moon_phase3/moon_transition_01_immediate_set.png) | 满月直接沉入无接缝海面，天空转入紫玫预拂晓，无残留 0 HP 血条或 `?` 意图 |
+| **拂晓空场海平线** | ![拂晓空场海平线](../previews/sun_and_moon_phase3/moon_transition_02_dawn_horizon.png) | 月完全入海后自动转入 `DawnRest`，金桃色扇形晨光缓暖至 `0.86`，英雄获得暖色环境边缘光 |
+| **次回合巨日升起** | ![次回合巨日升起](../previews/sun_and_moon_phase3/moon_transition_03_next_turn_sun.png) | 下个敌方回合平滑日出（`_dawnProgress` 连续无跳变），玩家第 `N+1` 回合直接迎战 `杰作 #A0002 日` |
 
 ### 1.0a 最新精修：海面水体接缝根治、光学质感打磨与性能升级（2026-12-05）
 
@@ -163,10 +184,10 @@
 
 | 阶段 | 名称 / 类 | `A0` 血量 | `A8+` 血量 | Dread 额外血量 | 阶段切换节拍 |
 | --- | --- | ---: | ---: | ---: | --- |
-| **Phase 1** | `杰作 #A0003 月`（`ThingsMoonCelestial`） | `200` | `212` | `+15`（`227`） | 4 拍完整休整（`残月西沉` → `拂晓` 升日）；实验体 `111/212/313` 尾数风格上移一档 |
-| **Phase 2** | `杰作 #A0002 日`（`ThingsSunCelestial`） | `300` | `313` | `+20`（`333`） | **2 拍紧迫融合**：`炽日余晖`（`?` 预警）→ `合朔`（`3.6s` 日降月升 + BGM 轻压 + 白金闪光） |
-| **Phase 3** | `未竟之作 #A???? 明`（`ThingsEclipseCelestial`） | `400` | `414` | `+25`（`439`） | 击败触发 5 拍「日月解离 · 归序黎明」收场动画，释放 `ThingsCelestialCyclePower` 终局锁 |
-| **总计** | 3 阶段 Boss | **`900`** | **`939`** | **`+60`**（合计 **`999`**） | 原生多人倍率与配置缩放 |
+| **Phase 1** | `杰作 #A0003 月`（`ThingsMoonCelestial`） | `160` | `172` | `+10`（`182`） | **2 拍立即月落**：归零即沉海入拂晓（`DAWN_REST_MOVE` 隐藏意图）→ 下个敌方回合顺滑升日 |
+| **Phase 2** | `杰作 #A0002 日`（`ThingsSunCelestial`） | `190` | `204` | `+12`（`216`） | **2 拍紧迫融合**：`炽日余晖`（`?` 预警）→ `合朔`（`3.6s` 日降月升 + BGM 轻压 + 白金闪光） |
+| **Phase 3** | `未竟之作 #A???? 明`（`ThingsEclipseCelestial`） | `210` | `224` | `+13`（`237`） | 击败触发 5 拍「日月解离 · 归序黎明」收场动画，释放 `ThingsCelestialCyclePower` 终局锁 |
+| **总计** | 3 阶段 Boss | **`560`** | **`600`** | **`+35`**（合计 **`635`**） | 原生多人倍率与配置缩放（与 `v3.0.2` 现行 `HEAD` 一致） |
 
 - **专属状态牌（`1` 费、消耗、`TokenCardPool`）**：
   - **【潮汐浸没 / Tidal Drench】**：打出时随机使 `1` 张手牌陷入**冻结（`2`）**（不计自身，与待机【寒月冰封】安全共存）；回合末留在手牌获得 `1` 层**脆弱**并消耗。
@@ -198,11 +219,10 @@
 
 | 验证项 | 目标版本 | 结果 | 关键摘要 |
 | --- | --- | --- | --- |
-| **源码审计 + FMOD 审计** | 公共 | **PASS** | `verify_project.py` + `verify_fmod.py` 0 错误（含背景 `.tscn` 0 静态 `z_index` 检查） |
-| **主程序集 + BaseLib 桥编译** | `v114.0` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `6,790,144` bytes，SHA256 `9806DAF497A5D635F39FDFC5A38F5E7BABFF505B72D1144D021C59B0BE8E9155`） |
-| **PCK 资产包** | `v114.0` | **PASS** | `STS2_Things.pck` `810,570,664` bytes，SHA256 `C310653ED3A86791652D3CEDA9421D9ADABC0123DEB88220E3CC3CDDD502F364`（全量重导，已打包全部 8 份双语更新后的 `afflictions/powers/relics/cards.json` 与新版海面/天体/潮汐着色器） |
-| **SavedProperty 缓存 + Harmony 探针** | `v114.0` | **PASS** | `47` 类型契约通过，`Harmony target probe: PASS (3.0.0.0)` |
-| **主程序集 + BaseLib 桥 + Harmony 探针** | `v111.1` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `6,742,528` bytes，SHA256 `1F13D796909BAD6EFB8A2661A7A14B52C74B8A9FFEED0369AB253545A51BB4FA`；复用同 SHA256 `STS2_Things.pck`），`47` 类型缓存与 `Harmony target probe: PASS (3.0.0.0)` |
-| **双后端着色器长局压测** | Godot 4.5.1 | **PASS** | `Vulkan 1.4.341 Forward Mobile` 与 `OpenGL 3.3.0 Compatibility` 均 **0 错误**；`t = 6.2s` vs `t = 36,000.2s`（10 小时，`travel = 10,080.7`）中位行/列梯度完全一致（`9.50/0.57` vs `9.43/0.55`） |
-| **全量关联回归探针（5/5）** | `v114.0` | **PASS** | `test-sun-and-moon.ps1`（`hand.Count - 2` 补足、防死锁、跨弃/抽牌堆保留、逐牌倒数、`QueueScorch` 不重置）、`test-arsonist.ps1`、`test-sun-moon-totems.ps1`、`test-twin-astrolabe.ps1`、`test-journey-events.ps1`（`4188` 条断言）全部 **PASS** |
-| **实机渲染 + 全相位水体与动效复核** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1 -RenderPreview` **0 Godot `stderr` 错误（日志文件 0 字节）**；已目视复核全食、月潮涌、预警、日冕漩涡、双星解离、归序黎明与图鉴 1080p 静帧，更新 `water_before_after_comparison.png`、`water_longrun_precision_sheet.png` 及 4 条循环 GIF（含新增 `water_eclipse_motion.gif`，均经解码抽帧条带复核） |
+| **源码审计 + FMOD 审计** | 公共 | **PASS** | `verify_project.py` + `verify_fmod.py` 0 错误（含 `intentgraph.json` 契约与背景 `.tscn` 0 静态 `z_index` 检查） |
+| **主程序集 + BaseLib 桥编译** | `v114.0` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `7,178,752` bytes，SHA256 `86E7E4A8321D880D0ADADC5293546731A9DD97CC2FD7B14250794CA6F6629761`） |
+| **PCK 资产包** | `v114.0` | **PASS** | `STS2_Things.pck` `692,180,396` bytes，SHA256 `7CB6E8CC3050772492EA6AB31C7F5EBC276BACB8AD945EDAF8CF774A3DD02C34`（全量重导，含更新后的双语 `powers.json`、`intentgraph.json` 与 `localization/*/intentgraph.json`；`PCK runtime asset contract: PASS`） |
+| **SavedProperty 缓存 + Harmony 探针** | `v114.0` | **PASS** | `47` 类型契约通过，`Harmony target probe: PASS (3.0.2.0)` |
+| **主程序集 + BaseLib 桥 + Harmony 探针** | `v111.1` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `7,129,600` bytes，SHA256 `0DCD88D70E1B1B30E21A4B5FBE779AAF2A96B18426CCEA849C5EDED8B1108FF1`；复用同 SHA256 `STS2_Things.pck`），`47` 类型缓存与 `Harmony target probe: PASS (3.0.2.0)` |
+| **日月 Boss 原生动作回归探针** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1 -TargetVersion v114.0`：覆盖 A0 1P & A9 4P 立即月落、清格挡/盈月/力量、0 可击敌人但战斗保持开启、追加伤害与重复 `PerformMove()` 幂等、敌方回合阵亡 `BeforeSideTurnStart` / `RollMove` 锁定 `DAWN_REST_MOVE`、单次 `PerformMove()` 召唤 `ThingsSunCelestial` 并移除月 |
+| **实机渲染 + 背景转场连续性校验** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1 -TargetVersion v114.0 -RenderPreview` **0 Godot `stderr` 错误（`preview/probe-v114.0.stderr.log` = `0` 字节）**；实测通过 `BeginMoonSetToDawn` → `AccelerateMoonSetToHorizon` → `DawnRest` → `BeginSunRise` 连续 `_dawnProgress`（`Δ < 0.03`）断言，导出并目视复核 `moon_immediate_set_to_sunrise.gif` 与 6 帧解码条带 |

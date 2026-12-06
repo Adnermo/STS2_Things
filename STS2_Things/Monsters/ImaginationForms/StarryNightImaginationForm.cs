@@ -9,10 +9,10 @@ namespace STS2_Things.Monsters.ImaginationForms;
 /// Canonical opening painting-style form of 想象之兽 (Beast of Imagination):
 /// Van Gogh "The Starry Night" swirling oil-paint style.
 ///
-///   Opening Phase (once at combat start, 0% -&gt; 33% -&gt; 66% -&gt; 100%):
-///     1. BRUSH_SWEEP_MOVE    (0% -&gt; 33%)
-///     2. REWRITE_SURGE_MOVE  (33% -&gt; 66%)
-///     3. STAR_TAIL_SLAM_MOVE (66% -&gt; 100%, immediately triggers radial wave switch to next form after T3)
+///   Opening Phase (once at combat start, full 0% -&gt; 100% on Turn 1):
+///     1. BRUSH_SWEEP_MOVE    (0% -&gt; 100% full Starry Night immediately on T1 impact)
+///     2. REWRITE_SURGE_MOVE  (paint-surge pulse; fallback 100% if T1 was skipped)
+///     3. STAR_TAIL_SLAM_MOVE (paint-surge pulse, immediately triggers radial wave switch to next form after T3)
 ///   Form Cycle (entered when Starry Night is drawn in Round 2+ or when only 1 form is registered):
 ///     1. STARRY_DELUGE_MOVE
 ///     2. IMPASTO_TIDE_MOVE
