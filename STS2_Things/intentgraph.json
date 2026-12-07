@@ -20975,12 +20975,26 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 4
+                  "value": 5
                 },
                 {
                   "type": "power",
                   "id": "THINGS_TOTAL_ECLIPSE_POWER",
-                  "value": 4
+                  "value": 5
+                }
+              ]
+            }
+          ]
+        },
+        "SOLAR_EXHALE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 2
                 }
               ]
             }
@@ -21043,12 +21057,26 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 4
+                  "value": 5
                 },
                 {
                   "type": "power",
                   "id": "THINGS_TOTAL_ECLIPSE_POWER",
-                  "value": 5
+                  "value": 6
+                }
+              ]
+            }
+          ]
+        },
+        "SOLAR_EXHALE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 2
                 }
               ]
             }
@@ -21111,12 +21139,26 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 5
+                  "value": 6
                 },
                 {
                   "type": "power",
                   "id": "THINGS_TOTAL_ECLIPSE_POWER",
-                  "value": 5
+                  "value": 6
+                }
+              ]
+            }
+          ]
+        },
+        "SOLAR_EXHALE_MOVE": {
+          "intentOverrides": [
+            null,
+            {
+              "details": [
+                {
+                  "type": "power",
+                  "id": "STRENGTH_POWER",
+                  "value": 2
                 }
               ]
             }
@@ -21149,7 +21191,7 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 3
+                  "value": 4
                 }
               ]
             },
@@ -21189,7 +21231,7 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 3
+                  "value": 4
                 }
               ]
             },
@@ -21229,7 +21271,7 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 4
+                  "value": 5
                 }
               ]
             },
@@ -23414,7 +23456,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23486,7 +23528,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23620,7 +23662,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23662,7 +23704,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23709,7 +23751,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23756,7 +23798,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23805,7 +23847,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23846,7 +23888,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -23968,7 +24010,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -24009,7 +24051,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 1
+                "value": 2
               }
             ]
           }
@@ -24124,7 +24166,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               },
               {
                 "type": "power",
@@ -24137,13 +24179,22 @@
         ],
         "EMERGENCY_BRAKE_MOVE": [
           {
-            "valueText": "10+"
+            "valueText": "14+"
           },
           {
             "details": [
               {
                 "type": "power",
                 "id": "VULNERABLE_POWER",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
                 "value": 1
               }
             ]
@@ -24210,7 +24261,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               },
               {
                 "type": "power",
@@ -24223,13 +24274,22 @@
         ],
         "EMERGENCY_BRAKE_MOVE": [
           {
-            "valueText": "10+"
+            "valueText": "14+"
           },
           {
             "details": [
               {
                 "type": "power",
                 "id": "VULNERABLE_POWER",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
                 "value": 1
               }
             ]
@@ -24296,7 +24356,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 4
               },
               {
                 "type": "power",
@@ -24309,13 +24369,22 @@
         ],
         "EMERGENCY_BRAKE_MOVE": [
           {
-            "valueText": "12+"
+            "valueText": "16+"
           },
           {
             "details": [
               {
                 "type": "power",
                 "id": "VULNERABLE_POWER",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
                 "value": 1
               }
             ]
@@ -24377,7 +24446,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               },
               {
                 "type": "power",
@@ -24395,6 +24464,15 @@
               {
                 "type": "power",
                 "id": "VULNERABLE_POWER",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
                 "value": 1
               }
             ]
@@ -24456,7 +24534,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               },
               {
                 "type": "power",
@@ -24474,6 +24552,103 @@
               {
                 "type": "power",
                 "id": "VULNERABLE_POWER",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "REPRESSURIZE_MOVE": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_TRAIN_SPEED_POWER",
+                "value": 2,
+                "valueText": "=2"
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.28,
+            "text": "things.brake_fiend.note_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/EMERGENCY_BRAKE_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 9",
+      "secondaryInitialStates": [
+        "EMERGENCY_BRAKE_MOVE"
+      ],
+      "moveReplacements": {
+        "THROTTLE_SURGE_MOVE": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_TRAIN_SPEED_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "PRESSURE_STROKE_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 4
+              },
+              {
+                "type": "power",
+                "id": "THINGS_TRAIN_SPEED_POWER",
+                "value": 1,
+                "valueText": "+1"
+              }
+            ]
+          }
+        ],
+        "EMERGENCY_BRAKE_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "VULNERABLE_POWER",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
                 "value": 1
               }
             ]
@@ -24539,7 +24714,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -24551,7 +24726,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               }
             ]
           },
@@ -24609,7 +24784,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -24621,7 +24796,77 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
                 "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 4.2,
+            "text": "things.coalbelly_furnace.note_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "ascension >= 9",
+      "secondaryInitialStates": [
+        "PRESSURE_VENT"
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          {
+            "timesText": "2+"
+          },
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+N"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 4
               }
             ]
           },
@@ -24690,7 +24935,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -24702,7 +24947,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               }
             ]
           },
@@ -24771,7 +25016,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -24783,7 +25028,88 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
                 "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_closed_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STOKER_SHOVEL"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "STOKER_SHOVEL",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+N"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 4
               }
             ]
           },
@@ -24857,7 +25183,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -24869,7 +25195,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               }
             ]
           },
@@ -24943,7 +25269,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -24955,7 +25281,93 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
                 "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 0 && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+N"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 4
               }
             ]
           },
@@ -25029,7 +25441,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -25041,7 +25453,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               }
             ]
           },
@@ -25115,7 +25527,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -25127,7 +25539,93 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
                 "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 1 && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+N"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 4
               }
             ]
           },
@@ -25201,7 +25699,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -25213,7 +25711,7 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
-                "value": 2
+                "value": 3
               }
             ]
           },
@@ -25287,7 +25785,7 @@
                 "type": "power",
                 "id": "THINGS_BOILER_PRESSURE_POWER",
                 "value": 1,
-                "valueText": "+1"
+                "valueText": "+N"
               }
             ]
           }
@@ -25299,7 +25797,93 @@
               {
                 "type": "power",
                 "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          },
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
                 "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.74,
+            "text": "things.coalbelly_furnace.note_live_open_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/PRESSURE_VENT"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "!inBestiary && m.IsDoorBlownOpen && m.IgResumeAfterVentIndex == 2 && ascension >= 9",
+      "stateMachine": [
+        {
+          "name": "PRESSURE_VENT",
+          "isInitialState": true,
+          "initialStatePriority": 0,
+          "notSimpleLoopStart": true,
+          "followUpState": "WHISTLE_CANNON"
+        },
+        {
+          "name": "WHISTLE_CANNON",
+          "followUpState": "STOKER_SHOVEL"
+        },
+        {
+          "name": "STOKER_SHOVEL",
+          "followUpState": "CINDER_RAKE"
+        },
+        {
+          "name": "CINDER_RAKE",
+          "followUpState": "WHISTLE_CANNON"
+        }
+      ],
+      "moveReplacements": {
+        "STOKER_SHOVEL": [
+          null,
+          null,
+          {
+            "details": [
+              {
+                "type": "card",
+                "id": "THINGS_SLAG_COAL",
+                "value": 2
+              }
+            ]
+          }
+        ],
+        "CINDER_RAKE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_BOILER_PRESSURE_POWER",
+                "value": 1,
+                "valueText": "+N"
+              }
+            ]
+          }
+        ],
+        "WHISTLE_CANNON": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 4
               }
             ]
           },

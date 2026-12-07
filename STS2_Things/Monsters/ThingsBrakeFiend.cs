@@ -20,6 +20,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Cards;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
@@ -38,14 +39,15 @@ namespace STS2_Things.Monsters;
 ///   triggering player's Hand to Discard, flashes the carriage red, and snaps intent LIVE to
 ///   <c>EMERGENCY_BRAKE_MOVE</c> (紧急急刹).
 /// - <c>EMERGENCY_BRAKE_MOVE</c>: yanks the crimson brake lever, slams the coastal train to a screeching halt
-///   with flashing red alarm lights, deals Gear-scaled inertia damage (<c>10 + 3×Gear</c> / A9+ <c>12 + 4×Gear</c>),
-///   flings any Retained cards in players' Hands to Discard, resets Speed to Gear 0, and vents pressure
-///   (applying 1 full player turn of <see cref="VulnerablePower"/> to itself!).
+///   with flashing red alarm lights, deals Gear-scaled inertia damage (<c>14 + 5×Gear</c> / A9+ <c>16 + 6×Gear</c>),
+///   flings any Retained cards in players' Hands to Discard, resets Speed to Gear 0, vents pressure
+///   (applying 1 full player turn of <see cref="VulnerablePower"/> to itself!), and gains <c>+1</c> permanent
+///   <see cref="StrengthPower"/> after dealing damage.
 /// - Turn Cycle:
-///   * Turn 1: <c>THROTTLE_SURGE_MOVE</c> (11/13 dmg + 10/14 Block + Speed +1)
-///   * Turn 2: <c>CHAIN_WHIP_MOVE</c> (6/7 × 2 hits, or × 3 hits at Gear >= 3)
-///   * Turn 3 Branch: Gear >= 3 -> <c>EMERGENCY_BRAKE_MOVE</c>; Gear &lt;= 2 -> <c>PRESSURE_STROKE_MOVE</c> (16/19 dmg + +2 Str + Speed +1)
-///   * After Emergency Brake (Gear 0): <c>REPRESSURIZE_MOVE</c> (9/11 dmg + 12/15 Block + sets Speed to Gear 2) -> back to <c>CHAIN_WHIP_MOVE</c>.
+///   * Turn 1: <c>THROTTLE_SURGE_MOVE</c> (19/22 dmg + 14/18 Block + Speed +1)
+///   * Turn 2: <c>CHAIN_WHIP_MOVE</c> (9/10 × 2 hits, or × 3 hits at Gear >= 3)
+///   * Turn 3 Branch: Gear >= 3 -> <c>EMERGENCY_BRAKE_MOVE</c>; Gear &lt;= 2 -> <c>PRESSURE_STROKE_MOVE</c> (21/25 dmg + +3/+4 Str + Speed +1)
+///   * After Emergency Brake (Gear 0): <c>REPRESSURIZE_MOVE</c> (14/17 dmg + 16/20 Block + sets Speed to Gear 2) -> back to <c>CHAIN_WHIP_MOVE</c>.
 /// </summary>
 public sealed class ThingsBrakeFiend : ThingsSpineMonster
 {
@@ -65,30 +67,32 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
     public const int MaxGear = 5;
     public const int RedlineInertiaDiscardCount = 1;
     public const int EmergencyBrakeSelfVulnerable = 1;
+    public const int EmergencyBrakeStrengthGain = 1;
 
-    public const int BaseThrottleDamage = 11;
-    public const int AscensionThrottleDamage = 13;
-    public const int BaseThrottleBlock = 10;
-    public const int AscensionThrottleBlock = 14;
+    public const int BaseThrottleDamage = 19;
+    public const int AscensionThrottleDamage = 22;
+    public const int BaseThrottleBlock = 14;
+    public const int AscensionThrottleBlock = 18;
 
-    public const int BaseChainWhipDamage = 6;
-    public const int AscensionChainWhipDamage = 7;
+    public const int BaseChainWhipDamage = 9;
+    public const int AscensionChainWhipDamage = 10;
     public const int BaseChainWhipHits = 2;
     public const int HighSpeedChainWhipHits = 3;
 
-    public const int BasePressureStrokeDamage = 16;
-    public const int AscensionPressureStrokeDamage = 19;
-    public const int PressureStrokeStrengthGain = 2;
+    public const int BasePressureStrokeDamage = 21;
+    public const int AscensionPressureStrokeDamage = 25;
+    public const int BasePressureStrokeStrengthGain = 3;
+    public const int AscensionPressureStrokeStrengthGain = 4;
 
-    public const int BaseEmergencyBrakeDamage = 10;
-    public const int AscensionEmergencyBrakeDamage = 12;
-    public const int BasePerGearBrakeDamage = 3;
-    public const int AscensionPerGearBrakeDamage = 4;
+    public const int BaseEmergencyBrakeDamage = 14;
+    public const int AscensionEmergencyBrakeDamage = 16;
+    public const int BasePerGearBrakeDamage = 5;
+    public const int AscensionPerGearBrakeDamage = 6;
 
-    public const int BaseRepressurizeDamage = 9;
-    public const int AscensionRepressurizeDamage = 11;
-    public const int BaseRepressurizeBlock = 12;
-    public const int AscensionRepressurizeBlock = 15;
+    public const int BaseRepressurizeDamage = 14;
+    public const int AscensionRepressurizeDamage = 17;
+    public const int BaseRepressurizeBlock = 16;
+    public const int AscensionRepressurizeBlock = 20;
     public const int RepressurizeTargetGear = 2;
 
     private const string ThrottleSteamSfx = "event:/sfx/enemy/enemy_attacks/turret_operator/turret_operator_buff";
@@ -113,10 +117,10 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
     protected override string AssetSlug => "brake_fiend";
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 280, 260);
+        AscensionLevel.ToughEnemies, 314, 292);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 294, 272);
+        AscensionLevel.ToughEnemies, 330, 308);
 
     public int ThrottleDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionThrottleDamage, BaseThrottleDamage);
@@ -129,6 +133,9 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
 
     public int PressureStrokeDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionPressureStrokeDamage, BasePressureStrokeDamage);
+
+    public int PressureStrokeStrengthGain => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionPressureStrokeStrengthGain, BasePressureStrokeStrengthGain);
 
     public int EmergencyBrakeBaseDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionEmergencyBrakeDamage, BaseEmergencyBrakeDamage);
@@ -303,16 +310,17 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             return Task.CompletedTask;
 
         SyncGearVisuals(MaxGear, triggerRedlineWarningFx: true);
-        if (_emergencyBrakeState != null && NextMove?.Id != EmergencyBrakeMoveId)
+        if (_emergencyBrakeState != null && NextMove?.Id != EmergencyBrakeMoveId &&
+            !ThingsSurrender.TryDeferBehindTransientOverride(this, _emergencyBrakeState))
         {
-            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
-            {
-                NextMove.FollowUpState = _emergencyBrakeState;
-            }
-            else if (!IsPerformingMove)
+            if (!IsPerformingMove)
             {
                 SetMoveImmediate(_emergencyBrakeState, forceTransition: true);
                 RefreshDynamicIntents();
+            }
+            else if (NextMove != null && ThingsSurrender.IsTransientOverrideMove(NextMove))
+            {
+                NextMove.FollowUpState = _emergencyBrakeState;
             }
         }
         return Task.CompletedTask;
@@ -340,15 +348,16 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
         if (hitRedline)
         {
             _hasAlertedRedline = true;
-            if (_emergencyBrakeState != null && NextMove?.Id != EmergencyBrakeMoveId)
+            if (_emergencyBrakeState != null && NextMove?.Id != EmergencyBrakeMoveId &&
+                !ThingsSurrender.TryDeferBehindTransientOverride(this, _emergencyBrakeState))
             {
-                if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
-                {
-                    NextMove.FollowUpState = _emergencyBrakeState;
-                }
-                else if (!IsPerformingMove)
+                if (!IsPerformingMove)
                 {
                     SetMoveImmediate(_emergencyBrakeState, forceTransition: true);
+                }
+                else if (NextMove != null && ThingsSurrender.IsTransientOverrideMove(NextMove))
+                {
+                    NextMove.FollowUpState = _emergencyBrakeState;
                 }
             }
 
@@ -410,14 +419,15 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             new SingleAttackIntent(PressureStrokeDamage),
             new BuffIntent());
 
+        // Leave MustPerformOnceBeforeTransitioning false so native overrides (ThingsSurrender, Stun)
+        // can interrupt EMERGENCY_BRAKE_MOVE; postEmergencyBrakeBranch prevents RollMove from skipping it
+        // if redline is reached before PrepareForNextTurn (EmergencyBrakeMove resets Gear to 0).
         var emergencyBrake = new MoveState(
             EmergencyBrakeMoveId,
             EmergencyBrakeMove,
             new SingleAttackIntent(() => CurrentEmergencyBrakeDamage),
-            new DebuffIntent())
-        {
-            MustPerformOnceBeforeTransitioning = true,
-        };
+            new DebuffIntent(),
+            new BuffIntent());
 
         var repressurize = new MoveState(
             RepressurizeMoveId,
@@ -434,12 +444,16 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
         postThrottleBranch.AddState(emergencyBrake, () => CurrentGear >= MaxGear);
         postThrottleBranch.AddState(chainWhip, () => CurrentGear < MaxGear);
 
+        var postEmergencyBrakeBranch = new ConditionalBranchState("POST_EMERGENCY_BRAKE_BRANCH");
+        postEmergencyBrakeBranch.AddState(emergencyBrake, () => CurrentGear >= MaxGear);
+        postEmergencyBrakeBranch.AddState(repressurize, () => CurrentGear < MaxGear);
+
         _emergencyBrakeState = emergencyBrake;
 
         throttleSurge.FollowUpState = postThrottleBranch;
         chainWhip.FollowUpState = speedBranch;
         pressureStroke.FollowUpState = postThrottleBranch;
-        emergencyBrake.FollowUpState = repressurize;
+        emergencyBrake.FollowUpState = postEmergencyBrakeBranch;
         repressurize.FollowUpState = postThrottleBranch;
 
         return new MonsterMoveStateMachine(
@@ -451,6 +465,7 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
                 repressurize,
                 speedBranch,
                 postThrottleBranch,
+                postEmergencyBrakeBranch,
             ],
             throttleSurge);
     }
@@ -566,7 +581,8 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             }
         }
 
-        // Depressurize: reset Train Speed to Gear 0 AND expose Brake Fiend to 1 full player turn of Vulnerable!
+        // Depressurize: reset Train Speed to Gear 0, expose Brake Fiend to 1 full player turn of Vulnerable,
+        // and grant +1 permanent Strength so card-spamming never permanently shuts down scaling.
         if (Creature.IsAlive)
         {
             if (Creature.GetPower<ThingsTrainSpeedPower>() is { } speed)
@@ -585,6 +601,16 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             {
                 // Preserve exact 1 full player turn of Vulnerable across this enemy turn's end-of-turn tick.
                 selfVuln.SkipNextDurationTick = true;
+            }
+
+            if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+            {
+                await PowerCmd.Apply<StrengthPower>(
+                    new ThrowingPlayerChoiceContext(),
+                    Creature,
+                    EmergencyBrakeStrengthGain,
+                    Creature,
+                    null);
             }
         }
 

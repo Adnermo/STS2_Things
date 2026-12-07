@@ -11,6 +11,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Cards;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
 using static STS2_Things.Platform.Sts2VersionSeam;
@@ -126,16 +127,23 @@ public sealed class ThingsHumanFaceColumn : ThingsSpineMonster
         if (!Creature.IsAlive) return;
         if (!IsDizzy)
         {
+            string? effectiveMoveId = ThingsSurrender.ResolveEffectiveMoveId(this);
             // Enemy-turn summons are not rolled by the native Add command yet; NextMove defaults to "UNSET_MOVE", not null.
-            if (NextMove == null || NextMove.Id == "UNSET_MOVE" || MoveStateMachine?.States.ContainsKey(NextMove.Id) != true)
+            if (string.IsNullOrEmpty(effectiveMoveId) ||
+                effectiveMoveId == "UNSET_MOVE" ||
+                MoveStateMachine?.States.ContainsKey(effectiveMoveId) != true)
+            {
                 RollMove(CombatState.Players.Select(player => player.Creature));
-            string followUpStateId = NextMove != null &&
-                NextMove.Id != "UNSET_MOVE" &&
-                MoveStateMachine?.States.ContainsKey(NextMove.Id) == true
-                ? NextMove.Id
+                effectiveMoveId = ThingsSurrender.ResolveEffectiveMoveId(this);
+            }
+            string followUpStateId = !string.IsNullOrEmpty(effectiveMoveId) &&
+                effectiveMoveId != "UNSET_MOVE" &&
+                MoveStateMachine?.States.ContainsKey(effectiveMoveId) == true
+                ? effectiveMoveId
                 : "KNOCK_MOVE";
             await CreatureCmd.Stun(Creature, Recover, followUpStateId);
         }
+        if (!IsDizzy) return;
         SfxCmd.Play("event:/sfx/enemy/enemy_attacks/workbug_rock/workbug_rock_stun");
         await CreatureCmd.TriggerAnim(Creature, "Fall", 0);
     }

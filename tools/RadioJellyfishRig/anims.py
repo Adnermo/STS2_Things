@@ -73,19 +73,20 @@ def curves(f, t, swing=0, pull=0, energy=0, wave_amount=0, phase=0, bend=0, lift
 
 
 def bell(f, inflate=0, compress=0, lean=0, mouth_open=0):
-    # Preserve plump jelly volume: clamp mantle & mouth sy >= 0.82 at all times.
-    sx_m = max(-.14, min(.14, .054 * inflate + .042 * compress))
-    sy_m = max(-.16, min(.14, .062 * inflate - .072 * compress))
+    # Strict volume discipline: |mantle sx-1|, |mantle sy-1| <= 0.056 (< 0.06), mouth sy >= 0.87.
+    # Expressive bell breathing rides on dome, flanks, skirt_middle & skirt_0..5 instead of stretch.
+    sx_m = max(-.056, min(.056, .034 * inflate + .026 * compress))
+    sy_m = max(-.056, min(.056, .036 * inflate - .038 * compress))
     f.P.add('mantle', sx=sx_m, sy=sy_m, r=lean)
-    f.P.add('dome', y=20 * inflate - 14 * compress)
-    f.P.add('flank_left', x=-14 * inflate - 6 * compress)
-    f.P.add('flank_right', x=14 * inflate + 6 * compress)
-    f.P.add('skirt_middle', y=-9 * inflate + 12 * compress)
-    mo_sy = max(-.16, min(.26, .16 * inflate - .09 * compress + .24 * mouth_open))
-    mo_sx = max(-.10, min(.18, .06 * inflate + .12 * mouth_open))
+    f.P.add('dome', y=22 * inflate - 16 * compress)
+    f.P.add('flank_left', x=-16 * inflate - 8 * compress)
+    f.P.add('flank_right', x=16 * inflate + 8 * compress)
+    f.P.add('skirt_middle', y=-10 * inflate + 13 * compress)
+    mo_sy = max(-.12, min(.22, .14 * inflate - .065 * compress + .22 * mouth_open))
+    mo_sx = max(-.09, min(.16, .05 * inflate + .11 * mouth_open))
     f.P.add('mouth', sx=mo_sx, sy=mo_sy)
     for i in range(6):
-        f.P.add(f'skirt_{i}', y=(6 + 1.8 * math.sin(i)) * inflate - 7 * compress)
+        f.P.add(f'skirt_{i}', y=(6.5 + 1.8 * math.sin(i)) * inflate - 7.5 * compress)
 
 
 def swim(t):
@@ -144,10 +145,10 @@ def idle(t):
         wave=5, phase=TAU * t / 3.0,
     )
     out['antenna_right'] = dict(
-        swing=-26 * cwave(t, 3.0, .85) + 20 * stroke - 14 * tune_r,
-        pull=9 * cwave(t, 3.0, 1.15) + 6 * intake,
-        bend=-14 * cwave(t, 3.0, 1.4) - 8 * tune_r,
-        wave=5, phase=TAU * t / 3.0 - .6, reference_phase=-.6,
+        swing=-16 * cwave(t, 3.0, .85) + 14 * stroke - 10 * tune_r,
+        pull=7 * cwave(t, 3.0, 1.15) + 5 * intake,
+        bend=-10 * cwave(t, 3.0, 1.4) - 6 * tune_r,
+        wave=4, phase=TAU * t / 3.0 - .6, reference_phase=-.6,
     )
 
     # Gentle channel indicator breathing + curious glances & natural blinks
@@ -264,8 +265,8 @@ def attack(t):
     settle = 1 - ease(seg(t, .94, 1.20))
 
     bell(f, inflate=1.10 * wind, compress=1.25 * max(0.0, hit) - .3 * max(0.0, -hit),
-         lean=-8.5 * wind + 12.8 * hit, mouth_open=1.0 * max(0.0, hit))
-    f.P.add('root', x=28 * wind - 66 * hit, y=14 * wind - 18 * hit)
+         lean=-8.0 * wind + 11.5 * hit, mouth_open=1.0 * max(0.0, hit))
+    f.P.add('root', x=17 * wind - 40 * hit, y=13 * wind - 16 * hit)
 
     curves(f, t, energy=1.15 * hit - .4 * wind, wave_amount=16 * (abs(hit) + .5 * wind), phase=t * 13)
     for i in range(6):
@@ -378,11 +379,13 @@ def power_up(t):
     # Alternating tuning dips -> sharp synchronized twin antenna ping @0.50!
     for name, side in [('antenna_left', -1), ('antenna_right', 1)]:
         ping = kick(t, .50, 6.8, 5.2) * settle
+        scan_g = 22 if side < 0 else 15
+        bend_g = 15 if side < 0 else 10
         out[name] = dict(
-            swing=side * (26 * scan + 42 * lock + 36 * ping),
-            pull=side * 16 * scan + 22 * lock,
-            bend=side * (18 * scan + 16 * lock + 18 * ping),
-            wave=9 * max(0.0, lock), phase=t * 16,
+            swing=side * (scan_g * scan + 36 * lock + 28 * ping),
+            pull=side * 10 * scan + 16 * lock,
+            bend=side * (bend_g * scan + 14 * lock + 14 * ping),
+            wave=7 * max(0.0, lock), phase=t * 16,
         )
     f.P.add('channel_0', s=.085 * bump(t, .36, .50, .86))
     f.P.add('channel_1', s=.085 * bump(t, .46, .62, .98))
@@ -423,86 +426,326 @@ def hurt(t):
     return f
 
 
-# Verified zero-fold floor-drape offsets aligned with each tentacle's natural curvature.
-# Combined with root tilt r=+19 deg and mantle lean=+8.5 deg (total ~27.5 deg crooked side-slump!),
-# the jellyfish drifts down and settles low across y=0 with silk-like pooled ribbons & 0 folds!
-DRAPE_SPEC = (
-    # (swing, pull, bend, lift, curl)
-    (-54,  82, -7, -10, 4),   # tentacle_0 (natural left curve fans outward-left)
-    (-52, 108, -6, -10, 4),   # tentacle_1
-    ( 92, 166, 11, -10, 6),   # tentacle_2 (longest center pools gracefully right)
-    ( 52,  82,  6, -10, 4),   # tentacle_3
-    ( 66,  62,  7, -10, 4),   # tentacle_4
-    ( 54,  82,  6, -10, 4),   # tentacle_5 (natural right curve sweeps outward-right)
+# V3 Upright parachute-sink & balanced seafloor drape specs (zero triangle flips!).
+# Each entry: (sock_r, sock_x, sock_y, swing, pull, bend, lift, curl)
+# Socket pivots tuck roots gently under the painted skirt so no square edge ever peeks out.
+DRAG_SPEC = (
+    # Beat 2 (0.42-1.38s): All 6 ribbons flare gracefully UPWARD & OUTWARD in abyssal water drag
+    (-28.0,  16.0, 20.0, -60.0,  72.0,  -8.0, 16.0,  8.0),  # tentacle_0 (wide up-left)
+    (-20.0,  10.0, 16.0, -56.0,  94.0,  -6.0, 14.0,  7.0),  # tentacle_1 (up-left)
+    ( 10.0,  -4.0, 14.0,  54.0, 138.0,   6.0, 14.0,  6.0),  # tentacle_2 (glides smoothly right, never dips < 0!)
+    ( 20.0,  -8.0, 16.0,  54.0,  88.0,   7.0, 14.0,  7.0),  # tentacle_3 (up-right)
+    ( 24.0, -12.0, 18.0,  56.0,  66.0,   6.0, 14.0,  7.0),  # tentacle_4 (up-right)
+    ( 28.0, -16.0, 20.0,  56.0,  74.0,   8.0, 16.0,  8.0),  # tentacle_5 (wide up-right)
 )
+
+DRAPE_SPEC = (
+    # Beat 3 (1.45-2.00s): Balanced floor-drape curling gracefully outward in BOTH directions on y=0
+    (-22.0,  12.0, 16.0, -54.0,  68.0,  -6.0, -10.0, 4.0),  # tentacle_0 -> drapes left (0 flips!)
+    (-16.0,   8.0, 14.0, -54.0,  94.0,  -5.0, -10.0, 4.0),  # tentacle_1 -> drapes left (0 flips!)
+    ( 17.0,  -8.0, 15.0,  92.0, 156.0,  10.0, -10.0, 6.0),  # tentacle_2 -> drapes center-right on y=0 (0 flips!)
+    ( 16.0,  -7.0, 14.0,  52.0,  82.0,   6.0, -10.0, 4.0),  # tentacle_3 -> drapes right (0 flips!)
+    ( 20.0, -10.0, 15.0,  58.0,  60.0,   6.0, -10.0, 4.0),  # tentacle_4 -> drapes right (0 flips!)
+    ( 24.0, -13.0, 16.0,  54.0,  72.0,   6.0, -10.0, 4.0),  # tentacle_5 -> drapes far right (0 flips!)
+)
+
+# Asymmetric broken rabbit-ear aerial end states (left low crooked down-left, right kinked higher right!)
+ANTENNA_LEFT_DEAD = (48.0, 12.0, -14.0, -70.0, -86.0, -18.0)    # sock_r, sx, sy, swing, pull, bend
+ANTENNA_RIGHT_DEAD = (-4.0, -2.0, -4.0, 72.0, -52.0, 22.0)
+DEAD_TINT = (0.66, 0.70, 0.76, 1.0)
+DEAD_ROOT_X = 2.0
+DEAD_ROOT_Y = -256.0
+DEAD_ROOT_R = -1.2     # |root r| <= 4 deg -> UPRIGHT balanced seafloor rest!
+DEAD_MANTLE_R = 1.6    # |mantle r| <= 4 deg -> ZERO tipped cardboard block!
+
+# Per-slot RGBA flicker & staggered vacuum-tube blowout (applied to die & revive only!)
+CHANNEL_RGBA_DIE = {
+    'channel_0': [
+        (0.00, 'ffffffff'),
+        (0.05, 'fff6d6ff'),
+        (0.08, '424a52ff'),
+        (0.11, 'fff0c4ff'),
+        (0.14, '343c44ff'),
+        (0.18, 'dcd0b0ff'),
+        (0.22, 'fff8dcff'),
+        (0.25, '2e363eff'),
+        (0.28, 'ffe8a8ff'),
+        (0.31, '3c444cff'),
+        (0.34, 'fffbe6ff'),  # final bright spark before filament snaps
+        (0.38, '222a30ff'),  # channel_0 blown out dark @0.38s
+        (2.00, '222a30ff'),
+    ],
+    'channel_1': [
+        (0.00, 'ffffffff'),
+        (0.04, '9c9482ff'),  # out-of-sync dip while channel_0 spikes
+        (0.07, 'fff4c8ff'),
+        (0.12, 'fff2ceff'),
+        (0.16, '404850ff'),
+        (0.20, 'ffe8b4ff'),
+        (0.24, 'd2c29eff'),
+        (0.27, '363e46ff'),
+        (0.30, 'fff6d4ff'),
+        (0.35, '4c545cff'),
+        (0.40, 'e4d0a0ff'),  # still faintly alive after channel_0 dies!
+        (0.49, '9a8e74ff'),  # dimming during upright parachute drop
+        (0.56, '3a424aff'),
+        (0.62, 'd8c090ff'),  # weak sputter #1
+        (0.69, '303840ff'),
+        (0.78, 'a29072ff'),  # weak sputter #2 (dimmer)
+        (0.86, '222a30ff'),  # channel_1 blown out dark @0.86s
+        (2.00, '222a30ff'),
+    ],
+}
+
+CHANNEL_RGBA_REVIVE = {
+    'channel_0': [
+        (0.00, '222a30ff'),  # exact match to die(2.00s)
+        (0.22, '222a30ff'),
+        (0.30, '6a523aff'),  # filament glow ember
+        (0.36, '3c3634ff'),  # brief warm-up flicker
+        (0.44, 'd8b47cff'),
+        (0.54, 'ffe6b4ff'),  # warm tube ignition
+        (0.72, 'ffffffff'),
+        (1.80, 'ffffffff'),
+    ],
+    'channel_1': [
+        (0.00, '222a30ff'),  # exact match to die(2.00s)
+        (0.46, '222a30ff'),
+        (0.56, '664e38ff'),  # staggered tube #2 warm-up
+        (0.62, '3a3432ff'),
+        (0.72, 'd2ae78ff'),
+        (0.84, 'ffe6b8ff'),
+        (1.04, 'ffffffff'),
+        (1.80, 'ffffffff'),
+    ],
+}
+
+
+def _rgba_keys(pairs):
+    out = []
+    for t, col in pairs:
+        k = {'color': col}
+        if t > 0:
+            k['time'] = round(t, 4)
+        out.append(k)
+    return out
+
+
+def apply_slot_rgba(skel_data):
+    """Inject reproducible per-slot indicator flicker/blowout timelines into die & revive only."""
+    for clip_name, spec in (('die', CHANNEL_RGBA_DIE), ('revive', CHANNEL_RGBA_REVIVE)):
+        ad = skel_data.get('animations', {}).get(clip_name)
+        if not ad:
+            continue
+        slots = ad.setdefault('slots', {})
+        for slot_name, pairs in spec.items():
+            slots[slot_name] = {'rgba': _rgba_keys(pairs)}
+    return skel_data
+
+
+def _blend_curve(out, name, f, w_drag, w_drape, drag_row, drape_row, extra_sw=0.0, extra_pu=0.0,
+                 extra_bd=0.0, extra_wave=0.0, phase=0.0, ref_phase=0.0):
+    sr = w_drag * drag_row[0] + w_drape * drape_row[0]
+    sx = w_drag * drag_row[1] + w_drape * drape_row[1]
+    sy = w_drag * drag_row[2] + w_drape * drape_row[2]
+    f.P.add(name + '_socket', r=sr, x=sx, y=sy)
+    out[name] = dict(
+        swing=w_drag * drag_row[3] + w_drape * drape_row[3] + extra_sw,
+        pull=w_drag * drag_row[4] + w_drape * drape_row[4] + extra_pu,
+        bend=w_drag * drag_row[5] + w_drape * drape_row[5] + extra_bd,
+        lift=w_drag * drag_row[6] + w_drape * drape_row[6],
+        curl=w_drag * drag_row[7] + w_drape * drape_row[7],
+        wave=extra_wave,
+        phase=phase,
+        reference_phase=ref_phase,
+    )
 
 
 def collapsed(f, h):
-    # Plump deflated crooked bell (mantle sy >= 0.85, mouth sy >= 0.84 -> NO pancake!)
-    bell(f, compress=1.85 * h, lean=8.5 * h)
-    # Compensate root x for +19 deg CCW pivot rotation around (0,0) so slumped bell centers near origin
-    f.P.add('root', y=-215 * h, x=195 * h, r=19.0 * h)
-    f.P.add('dome', y=-18 * h)
-    f.P.add('skirt_middle', y=10 * h)
+    """Exact upright balanced seafloor-slump end state (die@2.00s == revive@0.00s)."""
+    bell(f, compress=1.28 * h, lean=DEAD_MANTLE_R * h)
+    f.P.add('root', x=DEAD_ROOT_X * h, y=DEAD_ROOT_Y * h, r=DEAD_ROOT_R * h)
+    f.P.add('dome', y=-20 * h)
+    f.P.add('flank_left', x=-12 * h)
+    f.P.add('flank_right', x=12 * h)
+    f.P.add('skirt_middle', y=9 * h)
 
     out = f.extra.setdefault('curves', {})
-    for i, (sw, pu, bd, lf, cu) in enumerate(DRAPE_SPEC):
-        out[f'tentacle_{i}'] = dict(
-            swing=sw * h, pull=pu * h, bend=bd * h,
-            lift=lf * h, curl=cu * h, wave=0,
-        )
-    # Twin radio antennae droop heavily downward along their natural stems (0 folds!)
-    out['antenna_left'] = dict(swing=-76 * h, pull=-96 * h, bend=-18 * h)
-    out['antenna_right'] = dict(swing=76 * h, pull=-96 * h, bend=18 * h)
+    for i, row in enumerate(DRAPE_SPEC):
+        _blend_curve(out, f'tentacle_{i}', f, 0.0, h, DRAG_SPEC[i], row, ref_phase=-i * .55)
+
+    for name, arow in (('antenna_left', ANTENNA_LEFT_DEAD), ('antenna_right', ANTENNA_RIGHT_DEAD)):
+        f.P.add(name + '_socket', r=arow[0] * h, x=arow[1] * h, y=arow[2] * h)
+        out[name] = dict(swing=arow[3] * h, pull=arow[4] * h, bend=arow[5] * h)
+
     for i in range(2):
         f.P.add(f'eye_{i}_lid', sy=-.95 * h)
-    # Powered-down dim desaturated cool tint
-    f.tint = (1.0 - .32 * h, 1.0 - .28 * h, 1.0 - .22 * h, 1.0)
+    f.tint = (
+        1.0 + (DEAD_TINT[0] - 1.0) * h,
+        1.0 + (DEAD_TINT[1] - 1.0) * h,
+        1.0 + (DEAD_TINT[2] - 1.0) * h,
+        1.0,
+    )
 
 
 def die(t):
+    """V3 signature death (2.00s, bell_settles@1.45s):
+    Beat 1 (0.00-0.44s): Retro vacuum-tube radio short-circuit (22Hz static buzz @0.06s & @0.26s,
+                         out-of-sync channel_0/1 flicker & blowout, speaker cough, broken rabbit ears).
+    Beat 2 (0.42-1.38s): True upright parachute sink (root dx <= 38px, gentle ±14px sway, |r| <= 4.5 deg)
+                         with all 6 tentacles & skirts sweeping gracefully UPWARD/OUTWARD in water drag.
+    Beat 3 (1.34-1.76s): Soft balanced gelatinous touchdown on y=0 (mantle |ds| <= 0.056, end |r| <= 1.6 deg),
+                         staggered floor drape in BOTH directions, async CRT eye closure (1.12s, 1.34s),
+                         1 faint final right-antenna wire spring @1.62s.
+    """
     f = Frame()
-    # Static-shock fizzle spasm (0..0.34s) -> lazy tilted drift settling onto floor @1.45s
-    fizzle = bump(t, 0, .14, .38)
-    zap = math.sin(TAU * t * 11.0) * fizzle
-    h = ease(seg(t, .22, 1.45))
-    collapsed(f, h)
+    # Beat 1: two crisp 22 Hz micro-glitch static bursts @0.06s & @0.26s
+    burst1 = bump(t, 0.01, 0.075, 0.16)
+    burst2 = bump(t, 0.19, 0.27, 0.39)
+    glitch_env = burst1 + 1.15 * burst2
+    buzz = math.sin(TAU * 22.0 * t) * glitch_env
 
-    # Lazy underwater S-sway during descent + soft jelly landing wobble after 1.45s
-    descent = bump(t, .24, .84, 1.45)
-    land = kick(t, 1.45, 2.8, 5.4) * (1 - ease(seg(t, 1.78, 2.0)))
-    f.P.add('root', x=26 * math.sin(TAU * t * 1.1) * descent + 10 * zap,
-            y=18 * bump(t, 0, .12, .28) - 10 * bump(t, 1.32, 1.47, 1.72),
-            r=2.8 * land)
-    f.P.add('mantle', r=-7.5 * fizzle + 4.2 * zap + 3.2 * land)
-    f.P.add('skirt_middle', y=-10 * bump(t, 1.28, 1.48, 1.88))
+    # Beat 2: smooth upright descent starting ~0.42s, settling softly at bell_settles @1.45s
+    sink = ease(seg(t, 0.42, 1.44))
+    descent = bump(t, 0.42, 0.92, 1.44)
+    # Soft damped gelatinous touchdown ripple at 1.45s (strictly 0 by t=1.96s)
+    touch_env = 1.0 - ease(seg(t, 1.80, 1.98))
+    touch = bump(t, 1.34, 1.47, 1.72)
+    jelly_wob = kick(t, 1.45, 2.6, 5.2) * touch_env
 
-    # Antenna fizzle buzz during initial shock (gentle amplitude -> zero folds)
-    f.extra['curves']['antenna_left']['swing'] += -18 * zap
-    f.extra['curves']['antenna_right']['swing'] += 18 * zap
-    # Lagged ribbon pooling as tentacles drape down right after bell settles
-    for i, (sw, pu, bd, lf, cu) in enumerate(DRAPE_SPEC):
-        t_lag = ease(seg(t, .30 + i * .035, 1.56 + i * .045))
-        p = f.extra['curves'][f'tentacle_{i}']
-        p['swing'] += sw * (t_lag - h) * .45 + 12 * zap
-        p['wave'] = 10 * (fizzle + .45 * descent)
-        p['phase'] = t * 10 - i * .55
-        p['reference_phase'] = -i * .55
+    # Root trajectory: stays compact & UPRIGHT (dx <= 34px, end r = -1.2 deg!)
+    pendulum_x = 13.5 * math.sin(TAU * (t - 0.42) * 0.98) * descent
+    root_x = DEAD_ROOT_X * sink + pendulum_x + 4.4 * buzz
+    root_y = (DEAD_ROOT_Y * sink
+              + 8.0 * bump(t, 0.02, 0.14, 0.36)
+              - 9.0 * touch
+              + 3.5 * jelly_wob)
+    root_r = DEAD_ROOT_R * sink + 2.8 * math.sin(TAU * (t - 0.42) * 0.98 - 0.4) * descent + 1.4 * jelly_wob
+    f.P.add('root', x=root_x, y=root_y, r=root_r)
+
+    # Balanced soft bell slump (mantle |sx-1|, |sy-1| <= 0.056 clamped inside bell()!)
+    mantle_r = (DEAD_MANTLE_R * sink
+                + 2.4 * buzz
+                - 3.4 * math.sin(TAU * (t - 0.42) * 0.98 - 0.7) * descent
+                + 1.8 * jelly_wob)
+    cough = 0.65 * burst1 + 0.80 * burst2
+    comp_h = 1.28 * ease(seg(t, 1.24, 1.56)) + 0.35 * touch
+    inf_h = 0.52 * descent + 0.25 * bump(t, 1.40, 1.52, 1.74)
+    bell(f, inflate=inf_h, compress=comp_h, lean=mantle_r, mouth_open=cough)
+
+    # Extra organic dome/flank gelatinous relaxation on touchdown (zero mantle stretch!)
+    slump_end = ease(seg(t, 1.26, 1.62))
+    f.P.add('dome', y=-20.0 * slump_end + 10.0 * descent - 8.0 * touch)
+    f.P.add('flank_left', x=-12.0 * slump_end - 9.0 * touch - 5.0 * descent)
+    f.P.add('flank_right', x=12.0 * slump_end + 9.0 * touch + 5.0 * descent)
+    f.P.add('skirt_middle', y=9.0 * slump_end + 8.0 * descent - 6.0 * touch)
+
+    # Channel lens micro-crackle twitches synced to blowout sparks (0.34s & 0.62/0.78s)
+    ch0_pop = 0.036 * bump(t, 0.04, 0.075, 0.13) + 0.042 * bump(t, 0.30, 0.34, 0.39)
+    ch1_pop = (0.032 * bump(t, 0.06, 0.10, 0.16)
+               + 0.034 * bump(t, 0.26, 0.30, 0.36)
+               + 0.024 * bump(t, 0.59, 0.625, 0.67)
+               + 0.018 * bump(t, 0.75, 0.785, 0.84))
+    f.P.add('channel_0', s=ch0_pop, x=1.8 * buzz)
+    f.P.add('channel_1', s=ch1_pop, x=-1.8 * buzz)
+
+    # 6 tentacles: static quiver -> upward/outward parachute water drag -> staggered seafloor drape
+    out = f.extra.setdefault('curves', {})
+    # Staggered settling order (outer & center ribbons land slightly offset for organic silk layering)
+    stagger = (0.00, 0.045, 0.085, 0.060, 0.025, 0.070)
+    for i in range(6):
+        lag = stagger[i]
+        # Upward water-drag peaks mid-descent (~0.92s) then smoothly turns into floor drape
+        w_drag = bump(t, 0.38 + lag * 0.4, 0.94 + lag * 0.3, 1.48 + lag)
+        w_drape = ease(seg(t, 1.18 + lag, 1.68 + lag))
+        # Ensure clean normalization so curve never overshoots combined drag+drape limit
+        tot_w = w_drag + w_drape
+        if tot_w > 1.0:
+            w_drag = 1.0 - w_drape
+        sway_trail = -10.0 * math.sin(TAU * (t - 0.42) * 0.98 - 0.6 - i * 0.22) * descent
+        side = -1.0 if i < 3 else 1.0
+        ripple_settle = side * 10.0 * bump(t, 1.40 + lag, 1.54 + lag, 1.78 + lag)
+        _blend_curve(
+            out, f'tentacle_{i}', f, w_drag, w_drape, DRAG_SPEC[i], DRAPE_SPEC[i],
+            extra_sw=sway_trail + 6.5 * buzz + ripple_settle,
+            extra_wave=7.5 * (glitch_env + 0.55 * descent) * (1.0 - w_drape),
+            phase=t * 9.0 - i * .55,
+            ref_phase=-i * .55,
+        )
+        f.P.add(f'skirt_{i}', y=12.0 * w_drag + 4.5 * bump(t, 1.38 + lag, 1.50 + lag, 1.72 + lag))
+
+    # Twin rabbit-ear antennae snap asymmetrically bent during short-circuit & droop on touchdown
+    al_snap = ease(seg(t, 0.18, 0.46))
+    al_droop = ease(seg(t, 0.46, 1.58))
+    al_h = 0.56 * al_snap + 0.44 * al_droop
+    al_twang = kick(t, 0.26, 6.2, 7.0) * (1.0 - ease(seg(t, 0.68, 0.96)))
+    al = ANTENNA_LEFT_DEAD
+    f.P.add('antenna_left_socket', r=al[0] * al_h + 7.5 * al_twang, x=al[1] * al_h, y=al[2] * al_h)
+    out['antenna_left'] = dict(
+        swing=al[3] * al_h - 10.0 * buzz + 6.0 * al_twang,
+        pull=al[4] * al_h,
+        bend=al[5] * al_h,
+    )
+
+    # Right antenna snaps later @0.30s at a higher crooked angle + 1 faint final wire-spring @1.62s!
+    ar_snap = ease(seg(t, 0.26, 0.54))
+    ar_droop = ease(seg(t, 0.54, 1.56))
+    ar_h = 0.48 * ar_snap + 0.52 * ar_droop
+    ar_twang = kick(t, 0.34, 5.8, 6.6) * (1.0 - ease(seg(t, 0.78, 1.05)))
+    ar_final_spring = kick(t, 1.60, 4.5, 9.5) * (1.0 - ease(seg(t, 1.84, 1.98)))
+    ar = ANTENNA_RIGHT_DEAD
+    f.P.add('antenna_right_socket',
+            r=ar[0] * ar_h - 6.5 * ar_twang + 4.2 * ar_final_spring,
+            x=ar[1] * ar_h, y=ar[2] * ar_h)
+    out['antenna_right'] = dict(
+        swing=ar[3] * ar_h + 8.0 * buzz - 5.0 * ar_twang + 4.0 * ar_final_spring,
+        pull=ar[4] * ar_h,
+        bend=ar[5] * ar_h,
+    )
+
+    # Eyes shut asynchronously like dimming CRT tubes (eye_0 @1.12s, eye_1 @1.34s)
+    shut_0 = ease(seg(t, 0.96, 1.16))
+    shut_1 = ease(seg(t, 1.18, 1.38))
+    flinch = 0.45 * burst1 + 0.35 * burst2
+    f.P.add('eye_0_lid', sy=-0.95 * max(shut_0, flinch * (1.0 - shut_0)))
+    f.P.add('eye_1_lid', sy=-0.95 * max(shut_1, flinch * 0.85 * (1.0 - shut_1)))
+
+    # Powered-down dim radio-slate tint (channel_0 & channel_1 get dedicated RGBA curves via apply_slot_rgba)
+    tint_h = ease(seg(t, 0.36, 1.50))
+    f.tint = (
+        1.0 + (DEAD_TINT[0] - 1.0) * tint_h,
+        1.0 + (DEAD_TINT[1] - 1.0) * tint_h,
+        1.0 + (DEAD_TINT[2] - 1.0) * tint_h,
+        1.0,
+    )
     return f
 
 
 def revive(t):
+    """Exact match to die(2.00s) at t=0, with warm staggered channel_0 -> channel_1 tube warm-up ignition."""
     f = Frame()
-    # Power back on cleanly from exact collapsed(f, 1.0) pose with twin propulsion rise
-    h = 1 - ease(seg(t, .18, 1.58))
+    h = 1.0 - ease(seg(t, 0.24, 1.60))
     collapsed(f, h)
-    wake = bump(t, .08, .26, .52) * math.sin(TAU * t * 7.5)
-    jet = bump(t, .68, 1.22, 1.76)
-    f.P.add('root', y=42 * jet, x=8 * wake)
-    f.P.add('mantle', r=3.5 * wake - 4.0 * bump(t, .45, .88, 1.35))
-    bell(f, inflate=.55 * bump(t, .42, .72, 1.05), compress=.55 * bump(t, .92, 1.22, 1.62))
-    for i in range(2):
-        f.P.add(f'channel_{i}', s=.05 * bump(t, .20, .55, 1.05))
+
+    # Gentle electric warm-up hum + twin propulsion swim back upright
+    wake = bump(t, 0.20, 0.44, 0.72) * math.sin(TAU * t * 7.5)
+    jet = bump(t, 0.72, 1.24, 1.76)
+    f.P.add('root', y=36 * jet, x=6 * wake)
+    f.P.add('mantle', r=2.4 * wake - 2.6 * bump(t, 0.50, 0.92, 1.38))
+    # Modulate dome/flanks/mouth cleanly (keep mantle |ds| <= 0.056!)
+    inf_b = 0.55 * bump(t, 0.46, 0.76, 1.08)
+    cmp_b = 0.42 * bump(t, 0.98, 1.26, 1.62)
+    f.P.add('dome', y=14 * inf_b - 10 * cmp_b)
+    f.P.add('flank_left', x=-10 * inf_b)
+    f.P.add('flank_right', x=10 * inf_b)
+    # Eyes reopen asynchronously after each channel tube lights up
+    e0_reopen = ease(seg(t, 0.52, 0.84))
+    e1_reopen = ease(seg(t, 0.76, 1.08))
+    f.P['eye_0_lid'] = (0, 0, 0, 1, 1.0 - 0.95 * (1.0 - e0_reopen))
+    f.P['eye_1_lid'] = (0, 0, 0, 1, 1.0 - 0.95 * (1.0 - e1_reopen))
+    # Staggered indicator pulse matching CHANNEL_RGBA_REVIVE ignition
+    f.P.add('channel_0', s=0.055 * bump(t, 0.38, 0.54, 0.82))
+    f.P.add('channel_1', s=0.055 * bump(t, 0.66, 0.84, 1.12))
     return f
 
 

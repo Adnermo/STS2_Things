@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
@@ -14,6 +15,8 @@ using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Compatibility;
 using STS2_Things.Core.Models;
@@ -230,7 +233,17 @@ public sealed class ThingsBeakSnatchPower : ThingsPowerModel
             }
 
             SfxCmd.Play(ThingsSootSeagull.SnatchSfx);
-            await CardPileCmd.RemoveFromCombat(picked);
+            // Detach the live hand NCard directly and skip NCardExhaustVfx so we never keep two live
+            // NCard nodes simultaneously bound to the same removed-from-state CardModel (F2 27775660).
+            ThingsFlowingScribblesPower.RemoveTableCardVisualWithoutExhaustVfx(picked, out NCard? deferredQueueCard);
+            await CardPileCmd.RemoveFromCombat(picked, skipVisuals: true);
+            if (deferredQueueCard != null &&
+                GodotObject.IsInstanceValid(deferredQueueCard) &&
+                NCombatRoom.Instance?.Ui?.PlayQueue is { } playQueue &&
+                GodotObject.IsInstanceValid(playQueue))
+            {
+                playQueue.RemoveCardFromQueueForCancellation(deferredQueueCard);
+            }
 
             bool wasHolding = _heldCards.Count > 0;
             _heldCards.Add(picked);
@@ -349,11 +362,18 @@ public sealed class ThingsBeakSnatchPower : ThingsPowerModel
 
             try
             {
-                CardPileAddResult result = await CardPileCmd.Add(card, PileType.Hand);
+                CardPile? handPile = card.Owner.PlayerCombatState?.Hand;
+                CardPileAddResult result = handPile != null
+                    ? (await CardPileCmd.Add([card], handPile, CardPilePosition.Bottom, clonedBy: null, skipVisuals: false, isChangingOwners: true)).FirstOrDefault()
+                    : await CardPileCmd.Add(card, PileType.Hand);
                 if (!result.success && card.Pile == null)
                 {
                     card.HasBeenRemovedFromState = false;
-                    await CardPileCmd.Add(card, PileType.Discard);
+                    CardPile? discardPile = card.Owner.PlayerCombatState?.DiscardPile;
+                    if (discardPile != null)
+                        await CardPileCmd.Add([card], discardPile, CardPilePosition.Bottom, clonedBy: null, skipVisuals: false, isChangingOwners: true);
+                    else
+                        await CardPileCmd.Add(card, PileType.Discard);
                 }
             }
             catch (Exception ex)

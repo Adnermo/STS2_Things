@@ -617,7 +617,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     public NAsciiTheatreStage AsciiTheatreStage => _asciiStage ??= new();
     public NAsciiTheatreStage? AsciiStage => _asciiStage;
     public NAsciiCrtScreenOverlay? AsciiCrtOverlay => _asciiCrtOverlay;
-    public float AsciiCrtIntensity => _asciiCrtOverlay?.CrtIntensity ?? 0f;
+    public NAsciiCrtLowPerfFrameOverlay? AsciiCrtLowPerfFrameOverlay => _asciiCrtLowPerfOverlay;
+    public float AsciiCrtIntensity => IsMobileRuntime()
+        ? (IsValidObject(_asciiCrtLowPerfOverlay) ? _asciiCrtLowPerfOverlay!.Intensity : 0f)
+        : (IsValidObject(_asciiCrtOverlay) ? _asciiCrtOverlay!.CrtIntensity : 0f);
     public NRealismTheatreStage RealismTheatreStage => _realismTheatreStage ??= new();
 
     private NJourneyPropLayer? _propLayer;
@@ -629,6 +632,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private NAsciiTheatreStage? _asciiStage;
     private NRealismTheatreStage? _realismTheatreStage;
     private NAsciiCrtScreenOverlay? _asciiCrtOverlay;
+    private NAsciiCrtLowPerfFrameOverlay? _asciiCrtLowPerfOverlay;
 
     public override void _Ready()
     {
@@ -687,7 +691,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         _deathFlashbackCrtCap = null;
         _inLowPerfDeathFlashback = false;
         _actorShadowAlphaOverrides.Clear();
-        _asciiCrtOverlay?.SetIntensity(0f, 0f);
+        if (IsValidObject(_asciiCrtOverlay))
+            _asciiCrtOverlay!.SetIntensity(0f, 0f);
+        if (IsValidObject(_asciiCrtLowPerfOverlay))
+            _asciiCrtLowPerfOverlay!.SetIntensity(0f);
         _collageTheatreStage?.Reset();
         _picassoTheatreStage?.Reset();
         _inkWashTheatreStage?.Reset();
@@ -1771,7 +1778,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             }
         }
 
-        ThingsPerfProfile.ApplyParticleScaleRecursive(this, 0.45f, minAmount: 4);
+        float particleRatio = ThingsPerfProfile.IsMobileHardware() ? 0.45f : 0.60f;
+        ThingsPerfProfile.ApplyParticleScaleRecursive(this, particleRatio, minAmount: 4);
 
         if (applyParameters && IsInsideTree())
         {
@@ -1790,6 +1798,22 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         {
             _asciiCrtOverlay = new NAsciiCrtScreenOverlay();
             AddChild(_asciiCrtOverlay);
+        }
+    }
+
+    private void EnsureAsciiCrtLowPerfOverlayMounted()
+    {
+        if (_asciiCrtLowPerfOverlay != null && GodotObject.IsInstanceValid(_asciiCrtLowPerfOverlay))
+            return;
+
+        _asciiCrtLowPerfOverlay = GetNodeOrNull<NAsciiCrtLowPerfFrameOverlay>(NAsciiCrtLowPerfFrameOverlay.NodeName);
+        if (_asciiCrtLowPerfOverlay == null || !GodotObject.IsInstanceValid(_asciiCrtLowPerfOverlay))
+        {
+            _asciiCrtLowPerfOverlay = new NAsciiCrtLowPerfFrameOverlay
+            {
+                Name = NAsciiCrtLowPerfFrameOverlay.NodeName,
+            };
+            AddChild(_asciiCrtLowPerfOverlay);
         }
     }
 
@@ -2180,6 +2204,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         if (node == _actorShadowHost ||
             node == _propLayer ||
             node == _asciiCrtOverlay ||
+            node == _asciiCrtLowPerfOverlay ||
             node.Name == NCollageTheatreStage.SkyHostName ||
             node.Name == NCollageTheatreStage.WallHostName ||
             node.Name == NCollageTheatreStage.WaveFrontHostName ||
@@ -2201,7 +2226,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             node.Name == NRealismTheatreStage.SkyHostName ||
             node.Name == NRealismTheatreStage.WallHostName ||
             node.Name == NRealismTheatreStage.WaveFrontHostName ||
-            node.Name == NAsciiCrtScreenOverlay.NodeName)
+            node.Name == NAsciiCrtScreenOverlay.NodeName ||
+            node.Name == NAsciiCrtLowPerfFrameOverlay.NodeName)
             return;
 
         if (node is CanvasItem ci)
@@ -2462,6 +2488,52 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 LoadStyleTextureCached(style.SkyFlowTexPath);
         }
         EnsureRealismNoiseLutLoaded();
+    }
+
+    /// <summary>
+    /// Drops cached painting-style corridor/sky textures from <see cref="_styleTexCache"/> except those
+    /// belonging to <paramref name="keepStyleA"/> and <paramref name="keepStyleB"/> when low-performance
+    /// mode is active, keeping streaming 8-form death flashbacks bounded to ~1–2 active styles in VRAM.
+    /// Does not dispose shared Godot resources directly so live shader uniform bindings stay valid.
+    /// </summary>
+    public void EvictLowPerfStyleTexturesExcept(string? keepStyleA, string? keepStyleB = null)
+    {
+        if (!ThingsPerfProfile.IsLowPerfEnabled || _styleTexCache.Count == 0)
+            return;
+
+        var keepPaths = new HashSet<string>(StringComparer.Ordinal);
+        for (int i = 0; i < AllImaginationStyles.Length; i++)
+        {
+            ImaginationCorridorStyleSpec style = AllImaginationStyles[i];
+            if ((!string.IsNullOrEmpty(keepStyleA) && string.Equals(style.StyleId, keepStyleA, StringComparison.Ordinal)) ||
+                (!string.IsNullOrEmpty(keepStyleB) && string.Equals(style.StyleId, keepStyleB, StringComparison.Ordinal)))
+            {
+                if (!string.IsNullOrWhiteSpace(style.CorridorTexPath))
+                    keepPaths.Add(style.CorridorTexPath);
+                if (!string.IsNullOrWhiteSpace(style.CorridorFlowTexPath))
+                    keepPaths.Add(style.CorridorFlowTexPath);
+                if (!string.IsNullOrWhiteSpace(style.SkyPanoramaTexPath))
+                    keepPaths.Add(style.SkyPanoramaTexPath);
+                if (!style.IsFullWorld && !string.IsNullOrWhiteSpace(style.SkyFlowTexPath))
+                    keepPaths.Add(style.SkyFlowTexPath);
+            }
+        }
+
+        List<string>? toRemove = null;
+        foreach (string key in _styleTexCache.Keys)
+        {
+            if (!keepPaths.Contains(key))
+            {
+                toRemove ??= new List<string>(_styleTexCache.Count);
+                toRemove.Add(key);
+            }
+        }
+
+        if (toRemove != null)
+        {
+            for (int i = 0; i < toRemove.Count; i++)
+                _styleTexCache.Remove(toRemove[i]);
+        }
     }
 
     private static bool IsValidObject<T>(T? obj) where T : GodotObject =>
@@ -3307,13 +3379,49 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             (activeRoom.Mode == CombatRoomMode.FinishedCombat ||
              RunManager.Instance is { IsGameOver: true });
 
-        if (IsMobileRuntime() || combatEnded)
+        if (combatEnded)
         {
             if (_asciiCrtOverlay != null && GodotObject.IsInstanceValid(_asciiCrtOverlay))
             {
                 _asciiCrtOverlay.SetIntensity(0.0f, 0.0f);
+                _asciiCrtOverlay.Visible = false;
+            }
+            if (_asciiCrtLowPerfOverlay != null && GodotObject.IsInstanceValid(_asciiCrtLowPerfOverlay))
+            {
+                _asciiCrtLowPerfOverlay.SetIntensity(0.0f);
+                _asciiCrtLowPerfOverlay.Visible = false;
             }
             return;
+        }
+
+        if (IsMobileRuntime())
+        {
+            if (_asciiCrtOverlay != null && GodotObject.IsInstanceValid(_asciiCrtOverlay))
+            {
+                _asciiCrtOverlay.SetIntensity(0.0f, 0.0f);
+                _asciiCrtOverlay.Visible = false;
+                _asciiCrtOverlay.GetParent()?.RemoveChild(_asciiCrtOverlay);
+                _asciiCrtOverlay.QueueFree();
+            }
+            _asciiCrtOverlay = null;
+
+            if (crtWeight > 0.01f)
+            {
+                EnsureAsciiCrtLowPerfOverlayMounted();
+            }
+
+            if (_asciiCrtLowPerfOverlay != null && GodotObject.IsInstanceValid(_asciiCrtLowPerfOverlay))
+            {
+                _asciiCrtLowPerfOverlay.SetDeterministicTime(_deterministicTimeOverride);
+                _asciiCrtLowPerfOverlay.SetIntensity(crtWeight);
+            }
+            return;
+        }
+
+        if (_asciiCrtLowPerfOverlay != null && GodotObject.IsInstanceValid(_asciiCrtLowPerfOverlay))
+        {
+            _asciiCrtLowPerfOverlay.SetIntensity(0.0f);
+            _asciiCrtLowPerfOverlay.Visible = false;
         }
 
         if (crtWeight > 0.01f || powerSurge > 0.01f)

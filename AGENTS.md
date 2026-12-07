@@ -13,6 +13,8 @@
 - 制作或调整战斗背景原画、画风提示词与多画幅站位验收时，先阅读 [战斗背景美术规范](docs/background-art-guidelines.md) 与 [sts2-background-art](file:///C:/Users/adner/.gemini/config/skills/sts2-background-art/SKILL.md)。
 - 制作或调整事件插画、留白与事件界面排版时，先阅读 [事件美术规范](docs/event-art-guidelines.md)；**除非用户明确指定提示词生图**，否则默认走项目自研 **Anima 双风格事件 LoRA 管线**（`@sts2_ev_min` v5 / `@sts2_ev_scenic` v4-R6，见 [source_assets/event_lora_training/README.md](source_assets/event_lora_training/README.md)），并按两阶段门控与 `3440 × 1616` 构图基准交付。
 - 制作或调整事件机制、选项、文案时，先阅读 [事件设计规范](docs/event-design-guidelines.md)。
+- 制作或调整遗物原画、画风提示词与图集打包时，先阅读 [遗物画风与提示词规范](docs/relic-art-guidelines.md)（纯平 `#181c22` 单连通 100% 无线哑光干水粉 + 官方一手参考板 + `scripts/build_relic_art.py`）。
+- 制作或调整药水原画、画风提示词与图集打包时，先阅读 [药水画风与提示词规范](docs/potion-art-guidelines.md)（去描边 `2×2` 官方原版板 + 原生 `~42°` 顺时针倾角 + 扁平 2D 气泡 + `scripts/build_potion_art.py --lineless-dark-bg --keep-painted-glass`）。
 
 ## 交付规则（每次研发必守）
 

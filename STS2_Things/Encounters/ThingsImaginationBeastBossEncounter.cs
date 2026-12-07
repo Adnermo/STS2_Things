@@ -68,7 +68,9 @@ public sealed class ThingsImaginationBeastBossEncounter : ModBossEncounter
         ModelDb.Affliction<ThingsScribbled>().OverlayPath,
         NScribbledCardOverlay.EffectScenePath,
         ModelDb.Affliction<ThingsAsciiEncoded>().OverlayPath,
-        ..(ThingsPerfProfile.IsLowPerfEnabled ? Array.Empty<string>() : [NAsciiCrtScreenOverlay.ShaderPath]),
+        ThingsPerfProfile.IsLowPerfEnabled
+            ? NAsciiCrtLowPerfFrameOverlay.ShaderPath
+            : NAsciiCrtScreenOverlay.ShaderPath,
         ..ImaginationCorridorStyleSpec.Ascii.GetAssetPaths(),
         ModelDb.Card<ThingsDoodleCard>().PortraitPath,
         ModelDb.Power<ThingsFlowingScribblesPower>().ResolvedBigIconPath,

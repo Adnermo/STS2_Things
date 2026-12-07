@@ -30,6 +30,7 @@ using MegaCrit.Sts2.Core.Nodes.Vfx;
 using MegaCrit.Sts2.addons.mega_text;
 using STS2_Things.Cards;
 using STS2_Things.Config;
+using STS2_Things.Monsters;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
 
@@ -41,8 +42,10 @@ namespace STS2_Things.Hooks;
 ///   switches from the player's own real deck into the Monster Command deck; the second ends the turn.
 /// - Context-aware <see cref="NEndTurnButton"/> label/tooltip ("操控鬼手 / Command Hand" in Phase 1,
 ///   mandatory Monster Energy spending lock in Phase 2).
-/// - Relic/Power compatibility exemptions for Monster Command cards (<see cref="ConfusedPower"/>,
-///   <see cref="VelvetChoker"/>, <see cref="CorruptionPower"/>, <see cref="BurningSticks"/>).
+/// - Universal Phase 2 player relic/power hook isolation for Monster Command cards
+///   (<c>Hook.BeforeCardPlayed</c>, <c>AfterCardPlayed</c>, <c>AfterCardExhausted</c>,
+///   <c>AfterCardDrawn</c>, <c>ModifyCardPlayCount</c>), plus direct compatibility exemptions
+///   (<see cref="ConfusedPower"/>, <see cref="VelvetChoker"/>, <see cref="CorruptionPower"/>, <see cref="BurningSticks"/>).
 /// - Self+ally targeting permission for <see cref="ThingsVakuuFeedVakuu"/> and <see cref="ThingsVakuuLendEnergy"/> in multiplayer.
 /// - Pre-turn-end real pile restoration before <c>Hook.AfterAutoPostPlayPhaseEntered</c>.
 /// </summary>
@@ -653,18 +656,34 @@ internal static class VakuuRemnantPatches
     {
         private static void Postfix(Creature creature, ref bool __result)
         {
-            if (__result || !creature.IsPlayer || creature.IsDead)
-                return;
-
             NPlayerHand? hand = NPlayerHand.Instance;
             if (hand == null || !GodotObject.IsInstanceValid(hand))
                 return;
 
-            if (HandCurrentCardPlayField?.GetValue(hand) is NCardPlay cardPlay &&
-                GodotObject.IsInstanceValid(cardPlay) &&
-                cardPlay.Holder?.CardModel is ThingsVakuuFeedVakuu or ThingsVakuuLendEnergy)
+            if (HandCurrentCardPlayField?.GetValue(hand) is not NCardPlay cardPlay ||
+                !GodotObject.IsInstanceValid(cardPlay))
+                return;
+
+            CardModel? card = cardPlay.Holder?.CardModel;
+            if (!__result)
             {
-                __result = true;
+                if (creature.IsPlayer && !creature.IsDead && card is ThingsVakuuFeedVakuu or ThingsVakuuLendEnergy)
+                {
+                    __result = true;
+                }
+
+                return;
+            }
+
+            // In multiplayer fallback targeting (own hand dead), prevent aiming enemy-targeted
+            // command cards at a surrendered/stunned Ghost Hand when controllable hands exist.
+            if (creature.Side == CombatSide.Enemy &&
+                creature.Monster is ThingsVakuuRemnant targetHand &&
+                targetHand.IsControlSkippedThisTurn &&
+                card is ThingsVakuuCommandCard cmdCard &&
+                cmdCard.TargetType == TargetType.AnyEnemy)
+            {
+                __result = false;
             }
         }
     }
@@ -692,6 +711,86 @@ internal static class VakuuRemnantPatches
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardPlayed))]
+    private static class IsolateCommandCardsBeforeCardPlayedPatch
+    {
+        private static bool Prefix(CardPlay cardPlay, ref Task __result)
+        {
+            if (cardPlay.Card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardPlayed))]
+    private static class IsolateCommandCardsAfterCardPlayedPatch
+    {
+        private static bool Prefix(CardPlay cardPlay, ref Task __result)
+        {
+            if (cardPlay.Card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardExhausted))]
+    private static class IsolateCommandCardsAfterCardExhaustedPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardDrawn))]
+    private static class IsolateCommandCardsAfterCardDrawnPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyCardPlayCount))]
+    private static class IsolateCommandCardsModifyCardPlayCountPatch
+    {
+        private static bool Prefix(
+            CardModel card,
+            int playCount,
+            ref List<AbstractModel> modifyingModels,
+            ref int __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                modifyingModels = new List<AbstractModel>();
+                __result = playCount;
                 return false;
             }
 

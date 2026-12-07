@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Cards;
 using STS2_Things.Monsters;
 using STS2_Things.Core.Models;
 
@@ -42,6 +43,7 @@ public sealed class ThingsOriginPower : ThingsPowerModel
         // normal single Eye.
         Func<IReadOnlyList<Creature>, Task> phaseSummon =
             origin.NextMove.StateId == ThingsOriginFogmog.IllusionMoveId
+            || ThingsSurrender.ResolveEffectiveMoveId(origin) == ThingsOriginFogmog.IllusionMoveId
             ? origin.PerformInterruptedOpeningIllusionMove
             : origin.PerformIllusionMove;
         await CreatureCmd.Stun(Owner, phaseSummon, ThingsOriginFogmog.SwipeMoveId);

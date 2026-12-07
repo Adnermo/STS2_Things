@@ -273,7 +273,7 @@ public sealed class ThingsSunkenPostbox : ThingsEventModel
         }
 
         PostboxRoomCoordinator coordinator = RoomCoordinators.GetValue(runState, static _ => new PostboxRoomCoordinator());
-        ExchangeRound round = coordinator.GetOrCreateRound(runState.TotalFloor, eligible);
+        ExchangeRound round = coordinator.GetOrCreateRound(runState.TotalFloor, eligible, player.NetId, this);
         _activeRound = round;
 
         CardModel? donated = null;
@@ -322,8 +322,17 @@ public sealed class ThingsSunkenPostbox : ThingsEventModel
             }
         }
 
-        if (roundAborted || IsRunTearingDown(runState))
+        await EnsureMainThreadAsync();
+        if (IsRunTearingDown(runState))
             return;
+        if (roundAborted)
+        {
+            _settling = false;
+            _activeRound = null;
+            if (!IsFinished && IsActiveInEventSynchronizer())
+                SetEventState(InitialDescription, GenerateInitialOptions());
+            return;
+        }
 
         if (player.Creature.IsDead)
         {
@@ -534,13 +543,17 @@ public sealed class ThingsSunkenPostbox : ThingsEventModel
         private int _floor = int.MinValue;
         private ExchangeRound? _round;
 
-        public ExchangeRound GetOrCreateRound(int floor, IReadOnlyList<Player> eligible)
+        public ExchangeRound GetOrCreateRound(
+            int floor,
+            IReadOnlyList<Player> eligible,
+            ulong ownerNetId,
+            ThingsSunkenPostbox eventInstance)
         {
             ExchangeRound? stale = null;
             ExchangeRound current;
             lock (_gate)
             {
-                if (_round == null || _floor != floor || _round.IsCompleted)
+                if (_round == null || _floor != floor || _round.IsCompleted || _round.HasDifferentEventInstance(ownerNetId, eventInstance))
                 {
                     if (_round != null && !_round.IsCompleted)
                         stale = _round;
@@ -548,6 +561,7 @@ public sealed class ThingsSunkenPostbox : ThingsEventModel
                     _round = new ExchangeRound(eligible.Select(static p => p.NetId).ToArray());
                 }
 
+                _round.BindEventInstance(ownerNetId, eventInstance);
                 current = _round;
             }
 
@@ -573,6 +587,7 @@ public sealed class ThingsSunkenPostbox : ThingsEventModel
         private readonly object _gate = new();
         private readonly ulong[] _order;
         private readonly HashSet<ulong> _waitingParticipants;
+        private readonly Dictionary<ulong, WeakReference<ThingsSunkenPostbox>> _boundEvents = new();
         private readonly Dictionary<ulong, PostboxSubmission?> _submissions = new();
         private readonly TaskCompletionSource<bool> _allSubmitted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -589,6 +604,18 @@ public sealed class ThingsSunkenPostbox : ThingsEventModel
         {
             _order = participantOrder;
             _waitingParticipants = new HashSet<ulong>(participantOrder);
+        }
+
+        public bool HasDifferentEventInstance(ulong ownerNetId, ThingsSunkenPostbox instance)
+        {
+            return _boundEvents.TryGetValue(ownerNetId, out WeakReference<ThingsSunkenPostbox>? existing)
+                && existing.TryGetTarget(out ThingsSunkenPostbox? target)
+                && !ReferenceEquals(target, instance);
+        }
+
+        public void BindEventInstance(ulong ownerNetId, ThingsSunkenPostbox instance)
+        {
+            _boundEvents[ownerNetId] = new WeakReference<ThingsSunkenPostbox>(instance);
         }
 
         public bool IsCompleted => _allSubmitted.Task.IsCompleted;

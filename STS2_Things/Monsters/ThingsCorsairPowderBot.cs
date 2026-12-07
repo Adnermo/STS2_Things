@@ -24,28 +24,29 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 火药桶爆破机兵 (Powderkeg Bot) — High-leverage tactical demolition unit carrying
 /// <see cref="ThingsVolatileKegPower"/>.
-/// - T1 <c>LIGHT_FUSE</c>: gains <c>5 / A8+ 7</c> Block, ignites its fuse (<c>cast -&gt; idle_lit</c>),
+/// - T1 <c>LIGHT_FUSE</c>: gains <c>7 / A8+ 9</c> Block, ignites its fuse (<c>cast -&gt; idle_lit</c>),
 ///   and pulses <see cref="ThingsVolatileKegPower"/> red-hot.
-/// - T2 <c>KEG_DETONATE</c>: deals <c>15 / A9+ 18</c> dmg and self-destructs WITHOUT back-blast.
+/// - T2 <c>KEG_DETONATE</c>: deals <c>20 / A9+ 24</c> dmg and self-destructs WITHOUT back-blast.
 /// - Slain before self-detonating: hurls its burning keg back into <see cref="ThingsCorsairGalleon"/>
-///   for party-scaled unpowered damage (<c>24 / 36 / 48 / 60</c>) and splashes <c>10</c> unpowered
-///   damage onto every other living enemy (supporting safe chain detonations via <c>_backblastHandled</c>).
+///   for party-scaled unpowered damage (<c>18 / 43 / 65 / 86</c> in 1P–4P, <c>round(18 * effP * 1.2)</c> in MP)
+///   and splashes party-scaled unpowered damage (<c>6 / 14 / 22 / 29</c> in 1P–4P) onto every other living
+///   enemy (supporting safe chain detonations via <c>_backblastHandled</c>).
 /// </summary>
 public sealed class ThingsCorsairPowderBot : ThingsCorsairBotBase
 {
     public const string LightFuseMoveId = "LIGHT_FUSE";
     public const string KegDetonateMoveId = "KEG_DETONATE";
 
-    public const int BaseMinInitialHp = 22;
-    public const int AscensionMinInitialHp = 25;
-    public const int BaseMaxInitialHp = 25;
-    public const int AscensionMaxInitialHp = 28;
+    public const int BaseMinInitialHp = 28;
+    public const int AscensionMinInitialHp = 32;
+    public const int BaseMaxInitialHp = 32;
+    public const int AscensionMaxInitialHp = 36;
 
-    public const int BaseLightFuseBlock = 5;
-    public const int AscensionLightFuseBlock = 7;
+    public const int BaseLightFuseBlock = 7;
+    public const int AscensionLightFuseBlock = 9;
 
-    public const int BaseKegDetonateDamage = 15;
-    public const int AscensionKegDetonateDamage = 18;
+    public const int BaseKegDetonateDamage = 20;
+    public const int AscensionKegDetonateDamage = 24;
 
     private const float CastCue = 0.34f;
     private const float CastDuration = 0.88f;

@@ -1,0 +1,30 @@
+# Relic: 超频机械雀 / Overclocked Rail-Finch
+# Slug: things_clockwork_finch_overclocked
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_clockwork_finch_overclocked/things_clockwork_finch_overclocked_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_clockwork_finch_overclocked --source source_assets/relics/things_clockwork_finch_overclocked/things_clockwork_finch_overclocked_final_raw.png --punch-dark-holes
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Overclocked Rail-Finch** (`things_clockwork_finch_overclocked`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — match ONLY the interior painting style, chunky simplicity, soft dry-gouache brushstrokes, muted-yet-clear storybook colors, and charming 2D silhouette):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified style of the official Slay the Spire 2 relics shown in the reference (compare the golden pen nib, dusty-blue anchor, mint pocketwatch, red blood vial, green snake ring, and white beast statue).
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~76% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds the outer shadow outline programmatically! The colored matte gouache edges of the bird must terminate cleanly and directly against the flat `#181c22` background with zero outer outline, zero drop shadow, zero glow/halo, zero vignette, zero floor.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior contour line, ZERO symmetrical heraldic eagle emblem pose, ZERO dense individual feather lines, ZERO tiny screws/micro-gears, ZERO 3D metallic PBR gloss, ZERO airbrushed neon bloom. Use only broad, flat, chunky 2–3 tone dry-gouache planes.
+- MUST BE ONE SINGLE SOLID CONNECTED SILHOUETTE (every spark, crest, or plume MUST physically overlap/touch the bird body — zero floating disconnected particles!).
+
+SUBJECT — Overclocked Rail-Finch (upgraded express-speed wind-up brass finch):
+- Clearly the upgraded, supercharged twin of a chunky little wind-up finch toy — in a dynamic forward-leaning 3/4 side profile facing right, NOT a stiff symmetrical front-facing coat-of-arms eagle!
+- Plump matte sunlit-gold brass body (`#e8be54` lit, `#c69634` midtone, `#996b22` warm shadow) accented with a bold matte vermilion-red enamel collar band (`#c9493b`) and a small glowing warm coral-orange round chest core (`#f08444` flat gouache disc, NO soft airbrush bloom).
+- Two chunky, bold lifted matte-gold-and-teal swept wings angled energetically upward and back (each wing painted as just 3–4 broad simple flat gouache scallop plates, zero fine lines!).
+- Crisp pointed cream-gold beak open slightly mid-chirp, small lively matte bright-aqua dot eye (`#8ee6e2`), and a tiny jaunty 2-feather golden-red crest tuft on its head (NOT a complex royal filigree crown).
+- Oversized gleaming silver-cream wind-up T-key (`#dce6ec` / `#a6b6c2`) tilted sharply out of its back, overlapped at its base by 2 bold flat matte yellow-orange angular gouache spark zigzags physically attached to the bird's back/tail so the entire relic is one solid bold readable silhouette even at 56x56 pixels.
+- No text, no borders, no UI frame, no labels, no extra objects.

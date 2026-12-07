@@ -559,6 +559,203 @@ public partial class DepthsProbeNode
             }
         });
 
+        // 6a) ThingsSurrender.CanOverrideMove intent filter + vanilla self-re-evaluating guard branch routing.
+        await RunCase("ThingsSurrender.IntentFilterAndVanillaGuardBranches", async () =>
+        {
+            static Task NoOp(IReadOnlyList<Creature> _) => Task.CompletedTask;
+            Assert(!ThingsSurrender.CanOverrideMove(null), "null move must not be overridable.");
+            Assert(!ThingsSurrender.CanOverrideMove(new MoveState("EMPTY", NoOp)), "0-intent move must not be overridable.");
+            Assert(!ThingsSurrender.CanOverrideMove(new MoveState("HID", NoOp, new HiddenIntent())), "HiddenIntent-only move must not be overridable.");
+            Assert(!ThingsSurrender.CanOverrideMove(new MoveState("STN", NoOp, new StunIntent())), "StunIntent-only move must not be overridable.");
+            Assert(!ThingsSurrender.CanOverrideMove(new MoveState("MIX_INERT", NoOp, new HiddenIntent(), new StunIntent())),
+                "HiddenIntent+StunIntent move must not be overridable.");
+            Assert(ThingsSurrender.CanOverrideMove(new MoveState("SLP", NoOp, new SleepIntent())), "SleepIntent move must remain overridable.");
+            Assert(ThingsSurrender.CanOverrideMove(new MoveState("UNK", NoOp, new UnknownIntent())), "UnknownIntent move must remain overridable.");
+            Assert(ThingsSurrender.CanOverrideMove(new MoveState("REC", NoOp, new StunIntent(), new HealIntent())),
+                "Mixed StunIntent+HealIntent move (e.g. CaveGodHand.Recover) must remain overridable.");
+            Assert(!ThingsSurrender.CanOverrideMove(new MoveState("LOCKED", NoOp, new SingleAttackIntent(5)) { MustPerformOnceBeforeTransitioning = true }),
+                "MustPerformOnceBeforeTransitioning move before perform must not be overridable.");
+
+            System.Reflection.MethodInfo? isGuardMethod = typeof(ThingsSurrender).GetMethod(
+                "IsSelfReevaluatingGuardBranch",
+                BindingFlags.Static | BindingFlags.NonPublic);
+            Assert(isGuardMethod != null, "IsSelfReevaluatingGuardBranch helper must exist on ThingsSurrender.");
+            foreach (var (typeName, moveId, branchId) in new[]
+            {
+                ("LagavulinMatriarch", "SLEEP_MOVE", "SLEEP_BRANCH"),
+                ("SlumberingBeetle", "SNORE_MOVE", "SNORE_NEXT"),
+                ("Queen", "BURN_BRIGHT_FOR_ME_MOVE", "BURN_BRIGHT_FOR_ME_BRANCH"),
+                ("LivingShield", "SHIELD_SLAM_MOVE", "SHIELD_SLAM_BRANCH"),
+            })
+            {
+                bool matched = (bool)isGuardMethod!.Invoke(null, [typeName, moveId, branchId])!;
+                Assert(matched, $"Expected vanilla guard branch match for {typeName}.{moveId} -> {branchId}.");
+            }
+            Assert(!(bool)isGuardMethod!.Invoke(null, ["ThingsLeechMother", "SLEEP_MOVE", "AFTER_SLEEP_BRANCH"])!,
+                "ThingsLeechMother SLEEP_MOVE precondition must remain unchanged.");
+            await Task.CompletedTask;
+        });
+
+        // 6b) RequiredMonsterMoveTransitionPatch promotes STUNNED & dead/revive moves over pending DEBUFF_WEAK,
+        //     blocks ordinary non-forced transitions, and guards OriginEye STUN_AFTER_REVIVE & SoulRoe STUNNED_MOVE.
+        await RunCase("ThingsSurrender.TransitionPatchAndGuardedStuns", async () =>
+        {
+            var b = await StrongBattle(ModelDb.Encounter<ThingsSanguineLeechWeak>(), players: 1, ascension: 0, seed: "surrender-transition-patch");
+            Player player = b.Players[0];
+            player.PlayerCombatState!.Energy = 99;
+            MonsterModel leech = b.Enemies[0].Monster!;
+
+            var patchType = typeof(ThingsOriginEyeWithTeeth).Assembly.GetType("STS2_Things.Monsters.RequiredMonsterMoveTransitionPatch");
+            Assert(patchType != null, "RequiredMonsterMoveTransitionPatch must exist.");
+            var setMoveMethod = AccessTools.Method(typeof(MonsterModel), nameof(MonsterModel.SetMoveImmediate));
+            bool alreadyPatched = Harmony.GetPatchInfo(setMoveMethod)?.Prefixes.Any(p => p.PatchMethod.DeclaringType == patchType) == true;
+            Harmony? scopedHarmony = alreadyPatched ? null : new Harmony("sts2_things.probe.surrender_transition");
+            try
+            {
+                scopedHarmony?.CreateClassProcessor(patchType!).Patch();
+
+                var surrender = b.State.CreateCard<ThingsSurrender>(player);
+                await CardPileCmd.AddGeneratedCardToCombat(surrender, PileType.Hand, null);
+                await CardCmd.AutoPlay(Choice, surrender, leech.Creature, skipCardPileVisuals: true);
+                Assert(ThingsSurrender.HasPendingSurrender(leech), "Precondition: leech has pending DEBUFF_WEAK.");
+
+                var ordinary = new MoveState("ORDINARY_MOVE", _ => Task.CompletedTask, new SingleAttackIntent(4));
+                Assert(!ThingsSurrender.ShouldAllowOverrideTransition(leech, ordinary),
+                    "Ordinary move must not override pending DEBUFF_WEAK.");
+                leech.SetMoveImmediate(ordinary, forceTransition: false);
+                Assert(leech.NextMove.StateId == ThingsSurrender.SurrenderMoveId,
+                    $"Ordinary non-forced SetMoveImmediate must stay blocked by DEBUFF_WEAK, got {leech.NextMove.StateId}.");
+
+                foreach (string lifecycleId in new[] { "REVIVE_MOVE", "DEAD_MOVE", "REATTACH_MOVE", "RESPAWN_MOVE" })
+                {
+                    var lifecycleMove = new MoveState(lifecycleId, _ => Task.CompletedTask, new HiddenIntent());
+                    Assert(ThingsSurrender.ShouldAllowOverrideTransition(leech, lifecycleMove),
+                        $"{lifecycleId} must be promoted over pending DEBUFF_WEAK.");
+                }
+
+                await CreatureCmd.Stun(leech.Creature);
+                Assert(leech.NextMove.StateId == MonsterModel.stunnedMoveId,
+                    $"CreatureCmd.Stun(forceTransition: false) must supersede pending DEBUFF_WEAK, got {leech.NextMove.StateId}.");
+            }
+            finally
+            {
+                scopedHarmony?.UnpatchAll(scopedHarmony.Id);
+            }
+        });
+
+        // 6c) OriginFogmog T1 Surrender + half-HP burst preserves interrupted 2-Eye summon via ResolveEffectiveMoveId.
+        await RunCase("ThingsSurrender.OriginFogmogT1HalfHpSummonsTwoEyes", async () =>
+        {
+            var b = await StrongBattle(ModelDb.Encounter<ThingsOriginFogmogBossEncounter>(), players: 1, ascension: 0, seed: "surrender-origin-t1");
+            Player player = b.Players[0];
+            player.PlayerCombatState!.Energy = 99;
+            player.Creature.SetMaxHpInternal(1000);
+            player.Creature.SetCurrentHpInternal(900);
+            var origin = b.Monster<ThingsOriginFogmog>();
+            await origin.AfterAddedToRoom();
+
+            var patchType = typeof(ThingsOriginEyeWithTeeth).Assembly.GetType("STS2_Things.Monsters.RequiredMonsterMoveTransitionPatch");
+            var setMoveMethod = AccessTools.Method(typeof(MonsterModel), nameof(MonsterModel.SetMoveImmediate));
+            bool alreadyPatched = Harmony.GetPatchInfo(setMoveMethod)?.Prefixes.Any(p => p.PatchMethod.DeclaringType == patchType) == true;
+            Harmony? scopedHarmony = alreadyPatched ? null : new Harmony("sts2_things.probe.surrender_origin");
+            try
+            {
+                scopedHarmony?.CreateClassProcessor(patchType!).Patch();
+
+                Assert(origin.NextMove.StateId == ThingsOriginFogmog.IllusionMoveId,
+                    $"Expected opening ILLUSION_MOVE, got {origin.NextMove.StateId}.");
+                var surrender = b.State.CreateCard<ThingsSurrender>(player);
+                await CardPileCmd.AddGeneratedCardToCombat(surrender, PileType.Hand, null);
+                await CardCmd.AutoPlay(Choice, surrender, origin.Creature, skipCardPileVisuals: true);
+                Assert(origin.NextMove.StateId == ThingsSurrender.SurrenderMoveId
+                    && ThingsSurrender.ResolveEffectiveMoveId(origin) == ThingsOriginFogmog.IllusionMoveId,
+                    $"Expected DEBUFF_WEAK wrapping ILLUSION_MOVE, got {origin.NextMove.StateId} -> {ThingsSurrender.ResolveEffectiveMoveId(origin)}.");
+
+                int threshold = origin.Creature.GetPower<ThingsOriginPower>()!.Amount;
+                int damage = origin.Creature.CurrentHp - threshold + 5;
+                var strike = b.State.CreateCard<StrikeIronclad>(player);
+                await DamageCmd.Attack(damage).FromCard(strike, null).Targeting(origin.Creature).Execute(Choice);
+
+                Assert(origin.NextMove.StateId == MonsterModel.stunnedMoveId
+                    && origin.NextMove.FollowUpStateId == ThingsOriginFogmog.SwipeMoveId,
+                    $"Half-HP threshold after T1 Surrender must install STUNNED -> SWIPE_MOVE, got {origin.NextMove.StateId} -> {origin.NextMove.FollowUpStateId}.");
+
+                b.State.CurrentSide = CombatSide.Enemy;
+                await origin.PerformMove();
+                int eyeCount = b.State.Enemies.Count(c => c.Monster is ThingsOriginEyeWithTeeth);
+                Assert(eyeCount == 2, $"Interrupted T1 Surrender+half-HP OriginFogmog must summon 2 Eyes, got {eyeCount}.");
+            }
+            finally
+            {
+                scopedHarmony?.UnpatchAll(scopedHarmony.Id);
+            }
+        });
+
+        // 6d) Unlocked Act II/III reactive states accept ThingsSurrender & locked pure-stun states reject it.
+        await RunCase("ThingsSurrender.UnlockedReactiveAndLockedStunAudit", async () =>
+        {
+            static MoveState RequireMove(MonsterModel m, string id)
+                => (MoveState)m.MoveStateMachine!.States[id];
+
+            var spongeB = await StrongBattle(ModelDb.Encounter<ThingsLanternSpongeEncounter>(), players: 1, ascension: 0, seed: "surrender-sponge");
+            var sponge = spongeB.Monster<ThingsWaterSponge>();
+            MoveState spray = RequireMove(sponge, ThingsWaterSponge.SprayMoveId);
+            Assert(!spray.MustPerformOnceBeforeTransitioning && spray.FollowUpState != null,
+                "ThingsWaterSponge SPRAY_MOVE must be unlocked and have explicit FollowUpState.");
+            DeactivateSyntheticCombat();
+
+            var brakeB = await StrongBattle(ModelDb.Encounter<ThingsBrakeFiendEncounter>(), players: 1, ascension: 0, seed: "surrender-brake");
+            var brake = brakeB.Monster<ThingsBrakeFiend>();
+            Assert(!RequireMove(brake, ThingsBrakeFiend.EmergencyBrakeMoveId).MustPerformOnceBeforeTransitioning
+                && brake.MoveStateMachine!.States.ContainsKey("POST_EMERGENCY_BRAKE_BRANCH"),
+                "ThingsBrakeFiend EMERGENCY_BRAKE_MOVE must be unlocked with anti-skip branch.");
+            DeactivateSyntheticCombat();
+
+            var waiterB = await StrongBattle(ModelDb.Encounter<ThingsDiningCarWaiterEncounter>(), players: 1, ascension: 0, seed: "surrender-waiter");
+            var waiter = waiterB.Monster<ThingsDiningCarWaiter>();
+            Assert(!RequireMove(waiter, ThingsDiningCarWaiter.CartShatteredMoveId).MustPerformOnceBeforeTransitioning
+                && waiter.MoveStateMachine!.States.ContainsKey("POST_CART_SHATTERED_BRANCH"),
+                "ThingsDiningCarWaiter CART_SHATTERED_MOVE must be unlocked with anti-skip branch.");
+            DeactivateSyntheticCombat();
+
+            var inspectorB = await StrongBattle(ModelDb.Encounter<ThingsTicketInspectorEncounter>(), players: 1, ascension: 0, seed: "surrender-inspector");
+            var inspector = inspectorB.Monster<ThingsTicketInspector>();
+            Assert(!RequireMove(inspector, ThingsTicketInspector.FareEvasionMoveId).MustPerformOnceBeforeTransitioning
+                && inspector.MoveStateMachine!.States.ContainsKey("POST_FARE_EVASION_BRANCH"),
+                "ThingsTicketInspector FARE_EVASION_MOVE must be unlocked with anti-skip branch.");
+            var seller = inspectorB.Enemies.Select(c => c.Monster).OfType<ThingsTicketSeller>().FirstOrDefault();
+            if (seller != null)
+            {
+                Assert(!RequireMove(seller, ThingsTicketSeller.StampSurchargeMoveId).MustPerformOnceBeforeTransitioning
+                    && seller.MoveStateMachine!.States.ContainsKey("POST_STAMP_SURCHARGE_BRANCH"),
+                    "ThingsTicketSeller STAMP_SURCHARGE_MOVE must be unlocked with anti-skip branch.");
+            }
+            DeactivateSyntheticCombat();
+
+            var furnaceB = await StrongBattle(ModelDb.Encounter<ThingsCoalbellyFurnaceEncounter>(), players: 1, ascension: 0, seed: "surrender-furnace");
+            var furnace = furnaceB.Monster<ThingsCoalbellyFurnace>();
+            Assert(RequireMove(furnace, ThingsCoalbellyFurnace.PressureVentMoveId).MustPerformOnceBeforeTransitioning,
+                "ThingsCoalbellyFurnace PRESSURE_VENT must stay locked.");
+            DeactivateSyntheticCombat();
+
+            var snufferB = await StrongBattle(ModelDb.Encounter<ThingsLanternSnufferEncounter>(), players: 1, ascension: 0, seed: "surrender-snuffer");
+            var snuffer = snufferB.Monster<ThingsLanternSnuffer>();
+            Assert(RequireMove(snuffer, ThingsLanternSnuffer.DawnStunMoveId).MustPerformOnceBeforeTransitioning,
+                "ThingsLanternSnuffer DAWN_STUN_MOVE must stay locked.");
+            DeactivateSyntheticCombat();
+
+            var inkmawB = await StrongBattle(ModelDb.Encounter<ThingsAbyssalInkmawBossEncounter>(), players: 1, ascension: 0, seed: "surrender-inkmaw");
+            var inkmaw = inkmawB.Monster<ThingsAbyssalInkmaw>();
+            Assert(RequireMove(inkmaw, ThingsAbyssalInkmaw.PostSprayStunId).MustPerformOnceBeforeTransitioning,
+                "ThingsAbyssalInkmaw POST_SPRAY_STUN must stay locked.");
+            DeactivateSyntheticCombat();
+
+            var caveGodB = await StrongBattle(ModelDb.Encounter<ThingsCaveGodBossEncounter>(), players: 1, ascension: 0, seed: "surrender-cavegod");
+            var body = caveGodB.Monster<ThingsCaveGodBody>();
+            Assert(body.NextMove.Intents.Count == 0 && !ThingsSurrender.CanOverrideMove(body.NextMove),
+                "ThingsCaveGodBody 0-intent move must be skipped by CanOverrideMove.");
+        });
+
         Assert(failures.Count == 0, $"Leech/Surrender/ZIndex regression failures ({failures.Count}):\n" + string.Join("\n", failures));
         GD.Print($"PASS LeechMother/ThingsSurrender/BossStateDisplayLayerPatch regressions ({_checks} total assertions).");
     }

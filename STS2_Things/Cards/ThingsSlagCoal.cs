@@ -3,9 +3,12 @@ using System.Linq;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
@@ -21,13 +24,17 @@ namespace STS2_Things.Cards;
 /// <see cref="ThingsCoalbellyFurnace"/> (燃煤胃炉).
 /// - Playing it draws 1 card, feeds every living Coalbelly Furnace (+1 Boiler Pressure, triggering
 ///   Overpressure Blowout if hitting MaxPressure), and Exhausts.
-/// - Leaving it unplayed in Hand at turn end deals 3 unpowered smoldering damage to its owner.
+/// - Leaving it unplayed in Hand at turn end deals 5 (A9+: 6) unpowered smoldering damage to its owner.
 /// </summary>
 public sealed class ThingsSlagCoal : ThingsCardModel
 {
     public const int DrawCount = 1;
     public const int PressureGain = 1;
-    public const int SmolderDamage = 3;
+    public const int BaseSmolderDamage = 5;
+    public const int AscensionSmolderDamage = 6;
+
+    public static int CurrentSmolderDamage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionSmolderDamage, BaseSmolderDamage);
 
     public ThingsSlagCoal()
         : base(1, CardType.Status, CardRarity.Status, TargetType.None)
@@ -48,13 +55,44 @@ public sealed class ThingsSlagCoal : ThingsCardModel
     [
         new CardsVar(DrawCount),
         new IntVar("Pressure", PressureGain),
-        new DamageVar(SmolderDamage, ValueProp.Unpowered | ValueProp.Move),
+        new DamageVar(BaseSmolderDamage, ValueProp.Unpowered | ValueProp.Move),
     ];
 
     public override bool HasTurnEndInHandEffect => true;
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
         [HoverTipFactory.FromPower<ThingsBoilerPressurePower>()];
+
+    protected override void AfterCloned()
+    {
+        base.AfterCloned();
+        SyncSmolderDamageVar();
+    }
+
+    protected override void AddExtraArgsToDescription(LocString description)
+    {
+        int smolder = CurrentSmolderDamage;
+        if (IsMutable)
+        {
+            SyncSmolderDamageVar();
+        }
+        else if (DynamicVars.Damage.BaseValue != smolder)
+        {
+            description.Add(new DamageVar(smolder, ValueProp.Unpowered | ValueProp.Move));
+        }
+    }
+
+    private void SyncSmolderDamageVar()
+    {
+        if (!IsMutable)
+            return;
+
+        int smolder = CurrentSmolderDamage;
+        if (DynamicVars.Damage.BaseValue != smolder)
+        {
+            DynamicVars.Damage.BaseValue = smolder;
+        }
+    }
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
@@ -89,6 +127,7 @@ public sealed class ThingsSlagCoal : ThingsCardModel
         if (CombatState == null || Owner == null || Owner.Creature.IsDead)
             return;
 
+        SyncSmolderDamageVar();
         await CreatureCmd.Damage(
             choiceContext,
             Owner.Creature,

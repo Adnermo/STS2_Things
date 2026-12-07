@@ -19,7 +19,7 @@ namespace STS2_Things.Visuals;
 /// Per-carriage detached <see cref="NCreature"/> target proxy mounted directly on each carriage of the
 /// Parallel Forest Train consist. Hosts:
 /// - Hitbox covering the active carriage body &amp; rooftop automatic machine-gun turret (strictly behind foreground actors)
-/// - Permanent native vanilla <see cref="MultiAttackIntent"/> (<c>2×3</c> / <c>2×4</c>) anchored directly beneath the
+/// - Permanent native vanilla <see cref="MultiAttackIntent"/> (<c>2×2</c> / <c>2×3</c>) anchored directly beneath the
 ///   rooftop turret mount on the upper carriage hull, with live canvas-space clearance below <see cref="NTopBar"/> and
 ///   <see cref="NRelicInventory"/> rows (including 2–4 relic rows in late Act 3 across 16:9 / 16:10 / 21:9 / 4:3)
 /// - Deep-blue vanilla <see cref="NCreatureStateDisplay"/> HP bar (hidden by default; revealed strictly while aimed at by
@@ -297,7 +297,7 @@ public partial class NParallelTrainCarTarget : Control, IJourneyPropVisualTarget
                 creatureNode.Visuals.VfxSpawnPosition.Position = new Vector2(0f, -290f);
             }
 
-            // Place the vanilla 2x3 / 2x4 intent directly beneath the rooftop turret pedestal on the dark upper
+            // Place the vanilla 2x2 / 2x3 intent directly beneath the rooftop turret pedestal on the dark upper
             // carriage fascia/bay header so it stays clear of the top bar & Act 3 relic rows across aspect ratios.
             if (creatureNode.Visuals.IntentPosition != null && GodotObject.IsInstanceValid(creatureNode.Visuals.IntentPosition))
             {

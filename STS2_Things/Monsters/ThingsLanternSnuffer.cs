@@ -257,7 +257,10 @@ public sealed class ThingsLanternSnuffer : ThingsSpineMonster
         var dawnStunMove = new MoveState(
             DawnStunMoveId,
             DawnStunMove,
-            new StunIntent());
+            new StunIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
 
         var daylightDefendMove = new MoveState(
             DaylightDefendMoveId,

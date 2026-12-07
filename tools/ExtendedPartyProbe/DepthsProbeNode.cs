@@ -819,11 +819,11 @@ public partial class DepthsProbeNode : Node
                ThingsBoilerPressurePower.ComputeMaxPressure(4) == 10 &&
                ThingsBoilerPressurePower.ComputeMaxPressure(16) == 34,
             $"BoilerPressure ComputeMaxPressure(1/4/16) expected 4/10/34, got {ThingsBoilerPressurePower.ComputeMaxPressure(1)}/{ThingsBoilerPressurePower.ComputeMaxPressure(4)}/{ThingsBoilerPressurePower.ComputeMaxPressure(16)}");
-        Assert(ThingsVolatileKegPower.ComputeShipBackblastDamage(1) == 24 &&
-               ThingsVolatileKegPower.ComputeShipBackblastDamage(4) == 115 &&
-               ThingsVolatileKegPower.ComputeSplashDamage(1) == 10 &&
-               ThingsVolatileKegPower.ComputeSplashDamage(4) == 48,
-            $"VolatileKeg scaling expected backblast 24/115 & splash 10/48, got {ThingsVolatileKegPower.ComputeShipBackblastDamage(1)}/{ThingsVolatileKegPower.ComputeShipBackblastDamage(4)} & {ThingsVolatileKegPower.ComputeSplashDamage(1)}/{ThingsVolatileKegPower.ComputeSplashDamage(4)}");
+        Assert(ThingsVolatileKegPower.ComputeShipBackblastDamage(1) == 18 &&
+               ThingsVolatileKegPower.ComputeShipBackblastDamage(4) == 86 &&
+               ThingsVolatileKegPower.ComputeSplashDamage(1) == 6 &&
+               ThingsVolatileKegPower.ComputeSplashDamage(4) == 29,
+            $"VolatileKeg scaling expected backblast 18/86 & splash 6/29, got {ThingsVolatileKegPower.ComputeShipBackblastDamage(1)}/{ThingsVolatileKegPower.ComputeShipBackblastDamage(4)} & {ThingsVolatileKegPower.ComputeSplashDamage(1)}/{ThingsVolatileKegPower.ComputeSplashDamage(4)}");
         Assert(ThingsBladeTypeStampPower.MaxTriggersPerTurnMultiplayer == 3,
             $"BladeTypeStamp MaxTriggersPerTurnMultiplayer expected 3, got {ThingsBladeTypeStampPower.MaxTriggersPerTurnMultiplayer}");
         Assert(ThingsFlowingScribblesPower.MaxMaximalistDoodleVigorPerRoundMultiplayer == 2,
@@ -850,7 +850,7 @@ public partial class DepthsProbeNode : Node
         Assert(clock.CurrentHour == 1 && clock.TotalHoursAdvanced == 1,
             $"16P Timewarp clock after 16th card must advance to CurrentHour == 1, got hour={clock.CurrentHour}, total={clock.TotalHoursAdvanced}");
 
-        // Live 4P A0 ThingsGreedyTome: 4 devours prorate cumulatively to total +2 Str [1,0,1,0] (instead of +8).
+        // Live 4P A0 ThingsGreedyTome: 4 devours prorate cumulatively to total +3 Str [1,1,1,0] (instead of +12).
         RunState run4 = SetupRun("journey-greedy-tome-4p", 4);
         CombatState state4 = SetupCombat(run4, ModelDb.Encounter<ThingsGreedyTomeElite>());
         ThingsGreedyTome tome = (ThingsGreedyTome)state4.Enemies.First(e => e.Monster is ThingsGreedyTome).Monster!;
@@ -859,7 +859,7 @@ public partial class DepthsProbeNode : Node
         int[] deltas = Enumerable.Range(0, 4)
             .Select(_ => (int)consumeDelta.Invoke(tome, null)!)
             .ToArray();
-        Assert(deltas.SequenceEqual([1, 0, 1, 0]) && deltas.Sum() == 2,
-            $"4P A0 Greedy Tome 4 devours expected cumulative +2 Str [1,0,1,0], got [{string.Join(",", deltas)}] (sum={deltas.Sum()})");
+        Assert(deltas.SequenceEqual([1, 1, 1, 0]) && deltas.Sum() == 3,
+            $"4P A0 Greedy Tome 4 devours expected cumulative +3 Str [1,1,1,0], got [{string.Join(",", deltas)}] (sum={deltas.Sum()})");
     }
 }

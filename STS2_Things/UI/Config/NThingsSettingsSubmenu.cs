@@ -1111,11 +1111,11 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             (
                 ThingsModConfig.FeatureLowPerfModeEnabled,
                 "STS2_THINGS-FEATURE_LOW_PERF_MODE_ENABLED.title",
-                "低性能模式（第三幕画质节能）",
-                "Low-Performance Mode (Act 3 Visual Optimization)",
+                "低性能模式（第三幕画质节能 · 默认开启）",
+                "Low-Performance Mode (Act 3 · On by Default)",
                 "STS2_THINGS-FEATURE_LOW_PERF_MODE_ENABLED.hover.desc",
-                "保留全部原画质感与燃蚀透明烧洞，为第三幕「征程」切换轻量着色器、按需懒挂载与按需加载贴图、跳过全屏二次拷贝并适度降低环境粒子密度（移动端自动启用）。仅保存在本地，不影响联机同步。",
-                "Preserves original art and transparent Smoldering burn holes while reducing Act 3 (The Journey) GPU/CPU/VRAM overhead via lightweight shaders, lazy stage mounting and texture loading, skipping full-screen post-process copies, and scaling ambient particles (auto-enabled on mobile GPUs). Local-only; never synced in multiplayer."
+                "默认开启，确保各类显卡都能流畅运行。在第三幕「征程」中采用轻量着色器、按需懒加载舞台与贴图、精简环境粒子数量且零全屏后缓冲拷贝；同时完整保留全部原画、PC 端想象之兽全部 8 形态死亡回放（移动端保留本局已遇形态）、无后缓冲拷贝的 CRT 显示器边框与响应消磁环、休整室暖光微颤以及真透明燃蚀烧洞。高配 PC 玩家可在局内随时关闭，以启用完整桌面着色器、CRT 桶形曲面畸变与屏幕空间热浪折射。仅保存在本地，不影响联机同步。",
+                "Enabled by default for smooth framerate on all GPUs. Uses lightweight shaders, lazy stage and texture loading, reduced particle counts, and zero full-screen backbuffer copies across Act 3 (The Journey), while preserving all original artwork, the full 8-form Beast of Imagination death flashback on PC (visited forms on mobile), the CRT monitor bezel and reactive degauss ring without backbuffer copy, rest-site warm shimmer, and true transparent Smoldering burn holes. Players on high-end PCs can turn this off anytime mid-run for full desktop shaders, curved barrel CRT distortion, and screen-space heat-haze refraction. Local-only; never affects multiplayer sync."
             ),
         ];
 

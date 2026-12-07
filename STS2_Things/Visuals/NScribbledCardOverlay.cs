@@ -19,6 +19,9 @@ public partial class NScribbledCardOverlay : Control
     public const string EffectScenePath = "res://scenes/vfx/ui/card/scribbled/scribbled_card_effect.tscn";
     internal static readonly StringName TransientVfxMetaKey = "things_transient_vfx";
 
+    private static float ParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.40f : 0.55f;
+    private const int ParticleMinAmount = 4;
+
     private static readonly StringName ParamPhaseOffset = "phase_offset";
     private static readonly StringName ParamTimeSec = "time_sec";
 
@@ -104,7 +107,7 @@ public partial class NScribbledCardOverlay : Control
     {
         if (_effectRoot != null && GodotObject.IsInstanceValid(_effectRoot))
         {
-            ThingsPerfProfile.ApplyParticleScaleRecursive(_effectRoot, lowPerfRatio: 0.40f, minAmount: 4);
+            ThingsPerfProfile.ApplyParticleScaleRecursive(_effectRoot, ParticleLowPerfRatio, ParticleMinAmount);
         }
     }
 
@@ -229,7 +232,7 @@ public partial class NScribbledCardOverlay : Control
         Control effect = packed.Instantiate<Control>();
         effect.MouseFilter = MouseFilterEnum.Ignore;
         effect.ProcessMode = ProcessModeEnum.Inherit;
-        ThingsPerfProfile.ApplyParticleScaleRecursive(effect, lowPerfRatio: 0.40f, minAmount: 4);
+        ThingsPerfProfile.ApplyParticleScaleRecursive(effect, ParticleLowPerfRatio, ParticleMinAmount);
 
         Node cleanupTarget;
         if (useCombatUi)

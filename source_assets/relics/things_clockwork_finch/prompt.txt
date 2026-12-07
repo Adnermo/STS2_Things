@@ -1,0 +1,32 @@
+# Relic: 发条机械雀 / Clockwork Rail-Finch
+# Slug: things_clockwork_finch
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_clockwork_finch/things_clockwork_finch_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_clockwork_finch --source source_assets/relics/things_clockwork_finch/things_clockwork_finch_final_raw.png --punch-dark-holes
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Clockwork Rail-Finch** (`things_clockwork_finch`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — match ONLY the interior painting style, chunky simplicity, soft dry-gouache brushstrokes, warm muted storybook colors, and charming 2D silhouette):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified style of the official Slay the Spire 2 relics shown in the reference (compare the golden pen nib, dusty-blue anchor, mint pocketwatch, tan backpack, green snake ring, and white beast statue).
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~74% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds the outer shadow outline programmatically! The colored matte gouache edges of the bird must terminate cleanly and directly against the flat `#181c22` background with zero outer outline, zero drop shadow, zero glow, zero vignette, zero floor.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior contour line, ZERO dense cross-hatching, ZERO 3D metallic PBR gloss, ZERO airbrushed gradients, ZERO tiny mechanical gears/screws/micro-rivets, ZERO individual fine feather lines. Use only soft muted local-color shadow edges and 2–3 broad, flat, chunky dry-gouache value planes per shape.
+- MUST BE ONE SINGLE SOLID CONNECTED SILHOUETTE (no floating disconnected pieces).
+
+SUBJECT — Clockwork Rail-Finch (wind-up brass toy bird):
+- A charming, chunky, slightly quirky side-profile wind-up brass finch toy facing slightly right-and-up at a lively jaunty tilt.
+- Plump rounded matte warm ochre-brass egg body (`#d4a64a` lit top, `#b28434` midtone, `#8a6124` warm brown shadow) with one simple cream-gold rounded belly seam panel.
+- One bold, simple folded wing in muted matte slate-teal (`#6a9096` / `#4e6f75`) with ONLY 3 broad simple scalloped gouache shapes (no fine feathers!).
+- Short stubby matte brass tail fan (`#c6963e`).
+- Crisp chunky pointed pale-gold beak (`#ecc96e`) and one small charming flat cream-and-teal round bead eye (`#9ad4d2` with tiny dark pupil, no shiny anime catchlights).
+- Two thick stubby brass peg feet tucked closely beneath the body so they remain clearly visible even when shrunk to 56x56 pixels.
+- ONE oversized, bold, chunky pale-cream-brass wind-up T-key (`#e8ca74` with rounded bow loops) sticking unmistakably upward-left out of the middle of its back — the hero silhouette feature!
+- No text, no borders, no UI frame, no labels, no extra objects.

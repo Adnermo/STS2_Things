@@ -1,0 +1,30 @@
+# Relic: 金边通票 / Gilded All-Line Pass
+# Slug: things_gilded_pass
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_gilded_pass/things_gilded_pass_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_gilded_pass --source source_assets/relics/things_gilded_pass/things_gilded_pass_final_raw.png
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Gilded All-Line Pass** (`things_gilded_pass`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — especially compare the sky-blue ticket `meal_ticket` in the top-left tile for exact ticket silhouette, gentle curve, simplicity, hand-painted dry-gouache matte feel, and bold simple emblem):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration matching the exact playful, simplified flat-painted charm of the official Slay the Spire 2 ticket relic in the top-left of the reference board.
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~74% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds that programmatically! The colored matte gouache paper edges must terminate cleanly directly against flat `#181c22` with zero dark outline, zero drop shadow, zero glow, zero vignette.
+- STRICTLY ZERO black ink outlines, ZERO baroque filigree flourishes, ZERO tiny corner scrolls, ZERO microscopic dotted stitch lines, ZERO 3D shiny faceted ruby gem, ZERO metallic PBR glare. Use only bold, clean, hand-brushed matte gouache shapes with subtle dry-brush paper grain.
+- ONE SINGLE SOLID CONNECTED SILHOUETTE.
+
+SUBJECT — Gilded All-Line Pass (stamped royal-burgundy & cream-gold railway ticket):
+- A chunky, slightly wavy diagonal rectangular train ticket (tilted ~38° like the top-left blue reference ticket) with two bold semicircular punch notches cut into the two short ends.
+- Matte warm burgundy-crimson paper body (`#9e3242` main, `#822636` gentle soft fold shade, `#b54552` subtle warm highlight).
+- One clean, bold, hand-painted matte cream-gold inner border band (`#ebd078` with warm ochre `#cca245` edge — thick and simple just like the cream border on the blue reference ticket!).
+- One bold, simple, completely FLAT matte cream-gold heart emblem (`#f2da88`) centered on the ticket (representing the revive / second-chance fare).
+- One simple flat muted ochre-gold circular ink stamp ring overlapping near one corner (very clean and bold, readable at 56x56px, zero text or letters!).
+- No text, no numbers, no letters, no UI frame, no extra objects.

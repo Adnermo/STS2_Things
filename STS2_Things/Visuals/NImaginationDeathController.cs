@@ -361,12 +361,76 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         return starryResult;
     }
 
-    private static IReadOnlyList<string> BuildLowPerfFlashbackSequence(string lethalFormId)
+    /// <summary>
+    /// Builds the visited-only flashback sequence used on real mobile hardware:
+    /// <c>[lethal, ...reversed distinct non-starry visited forms, starry_night]</c>,
+    /// guaranteeing at least 2 entries (1 beat) with zero extra VRAM beyond forms already visited in combat.
+    /// </summary>
+    public static IReadOnlyList<string> BuildLowPerfFlashbackSequence(
+        string lethalFormId,
+        IReadOnlyList<string>? visitedHistory = null)
     {
         string normalizedLethal = NormalizeFormId(lethalFormId);
-        return string.Equals(normalizedLethal, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal)
-            ? [ImaginationCorridorStyleSpec.StarryNightStyleId, ImaginationCorridorStyleSpec.StarryNightStyleId]
-            : [normalizedLethal, ImaginationCorridorStyleSpec.StarryNightStyleId];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var result = new List<string>(9) { normalizedLethal };
+
+        if (!string.Equals(normalizedLethal, ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal))
+            seen.Add(normalizedLethal);
+
+        AppendReversedVisitedNonStarry(result, seen, visitedHistory);
+        result.Add(ImaginationCorridorStyleSpec.StarryNightStyleId);
+        return result;
+    }
+
+    /// <summary>
+    /// Computes accelerando Act II beat durations summing strictly to <c>FlashbackEndSec - HitstopEndSec</c>
+    /// for any transition count (<c>sequence.Count - 1</c>, handling sequence lengths <c>2..9+</c>).
+    /// </summary>
+    public static float[] BuildLowPerfBeatDurations(int beatCount)
+    {
+        if (beatCount <= 0)
+            return [];
+
+        if (beatCount == 1)
+            return [.. SingleTransitionDurations];
+        if (beatCount == 7)
+            return [.. SevenTransitionDurations];
+        if (beatCount == 8)
+            return [.. EightTransitionDurations];
+
+        float totalSpan = FlashbackEndSec - HitstopEndSec;
+        var weights = new float[beatCount];
+        float weightSum = 0f;
+        if (beatCount == 2)
+        {
+            weights[0] = 1.12f;
+            weights[1] = 0.95f;
+            weightSum = weights[0] + weights[1];
+        }
+        else
+        {
+            int accelLast = beatCount - 2;
+            for (int i = 0; i <= accelLast; i++)
+            {
+                float frac = accelLast > 0 ? (float)i / accelLast : 0f;
+                float w = Mathf.Lerp(1.25f, 0.82f, frac);
+                weights[i] = w;
+                weightSum += w;
+            }
+            weights[beatCount - 1] = 0.95f;
+            weightSum += 0.95f;
+        }
+
+        var durations = new float[beatCount];
+        float assigned = 0f;
+        for (int i = 0; i < beatCount - 1; i++)
+        {
+            float d = totalSpan * (weights[i] / weightSum);
+            durations[i] = d;
+            assigned += d;
+        }
+        durations[beatCount - 1] = MathF.Max(0.01f, totalSpan - assigned);
+        return durations;
     }
 
     public static NImaginationDeathController Start(
@@ -393,7 +457,20 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             Name = NodeName,
         };
         creatureNode.AddChild(controller);
-        controller.InitializeAndBegin(creatureNode, bg, vfxParent, lethalFormId, visitedHistory, fastMode, deterministicMode);
+        try
+        {
+            controller.InitializeAndBegin(creatureNode, bg, vfxParent, lethalFormId, visitedHistory, fastMode, deterministicMode);
+        }
+        catch (Exception)
+        {
+            controller.FinishAndCleanup(snapBackgroundToCalm: true);
+            if (GodotObject.IsInstanceValid(controller))
+            {
+                controller.GetParent()?.RemoveChild(controller);
+                controller.QueueFree();
+            }
+            throw;
+        }
         return controller;
     }
 
@@ -545,6 +622,8 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         {
             _bg.SetActorShadowAlphaOverride(_creature, null);
             _bg.SetDeathFlashbackCrtCap(null);
+            if (_lowPerfFlashback)
+                _bg.EvictLowPerfStyleTexturesExcept(ImaginationCorridorStyleSpec.StarryNightStyleId, null);
             _bg.SetLowPerfDeathFlashbackActive(false);
 
             if (!_awakeningTriggered || snapBackgroundToCalm)
@@ -649,8 +728,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         _hasCachedGlitchTitle = false;
 
         _lowPerfFlashback = ThingsPerfProfile.IsLowPerfEnabled;
-        IReadOnlyList<string> seq = _lowPerfFlashback
-            ? BuildLowPerfFlashbackSequence(lethalFormId)
+        bool restrictToVisitedOnly = _lowPerfFlashback && ThingsPerfProfile.IsMobileHardware();
+        IReadOnlyList<string> seq = restrictToVisitedOnly
+            ? BuildLowPerfFlashbackSequence(lethalFormId, visitedHistory)
             : BuildFlashbackSequence(lethalFormId, visitedHistory);
         _sequence = new string[seq.Count];
         _sequenceTitles = new string[seq.Count];
@@ -666,12 +746,7 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         _baseTitleColors = NImaginationNameplateController.ResolveColorsForStyle("base");
 
         _beatCount = Math.Max(0, _sequence.Length - 1);
-        _beatDurations = _beatCount switch
-        {
-            8 => EightTransitionDurations,
-            1 => SingleTransitionDurations,
-            _ => SevenTransitionDurations,
-        };
+        _beatDurations = BuildLowPerfBeatDurations(_beatCount);
         _beatStartTimes = new float[_beatCount];
         float cursor = HitstopEndSec;
         for (int i = 0; i < _beatCount; i++)
@@ -1327,25 +1402,18 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
 
     private int ResolveWaveSdfModeForBeat(int beatIndex)
     {
-        // 7-beat non-starry kills (seq len 8): exiting prev form drives every SDF -> all 7 unique SDFs once, 0 duplicates!
-        if (_sequence.Length == 8)
-            return 1;
+        if (_sequence.Length < 2)
+            return 0;
 
-        // 8-beat starry_night kills (seq len 9): Beats 1..7 use entering SDF (all 7 unique),
-        // Beat 8 (-> starry_night) forces smooth golden-cobalt Van Gogh oil brushstroke return.
-        if (_sequence.Length == 9)
+        // Starry-night kills (length 9 on desktop, 2..9 on mobile visited-only):
+        // intermediate beats use entering SDF (all unique), final beat (-> starry_night) forces
+        // smooth golden-cobalt Van Gogh oil brushstroke return.
+        if (string.Equals(_sequence[0], ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal))
             return beatIndex >= _beatCount ? 2 : 0;
 
-        // Low-perf compact 1-beat transition (seq len 2): exiting non-starry lethal form uses its own SDF;
-        // starry_night kill uses smooth golden-cobalt Van Gogh brushstroke wave.
-        if (_sequence.Length == 2)
-        {
-            return string.Equals(_sequence[0], ImaginationCorridorStyleSpec.StarryNightStyleId, StringComparison.Ordinal)
-                ? 2
-                : 1;
-        }
-
-        return 0;
+        // Non-starry kills (length 8 on desktop, 2..8 on mobile visited-only):
+        // exiting prev form drives every SDF -> every visited form gets its own unique SDF, 0 duplicates!
+        return 1;
     }
 
     private void FireBeatZeroImpact(ImaginationCorridorStyleSpec initialSpec)
@@ -1420,6 +1488,8 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
 
         if (_bg != null && GodotObject.IsInstanceValid(_bg))
         {
+            if (_lowPerfFlashback)
+                _bg.EvictLowPerfStyleTexturesExcept(prevSpec.StyleId, nextSpec.StyleId);
             Vector2 originUv = _bg.ResolveCreatureCorridorUv(_creatureNode);
             if (isSkippedIntermediate)
             {
@@ -1639,13 +1709,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             DisposeIfDisposable(slotObj);
         }
 
-        MegaAnimationState? animState = _cachedAnimState;
+        // Never call Dispose() on long-lived MegaAnimationState / MegaSkeleton wrappers (owned by SpineSprite).
         _cachedAnimState = null;
-        DisposeIfDisposable(animState);
-
-        MegaSkeleton? skeleton = _cachedSkeleton;
         _cachedSkeleton = null;
-        DisposeIfDisposable(skeleton);
 
         _spineBindingsCached = false;
         _dieTrackVerified = false;
@@ -1694,8 +1760,8 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         }
         finally
         {
+            // Dispose only the transient MegaSkin wrapper; never dispose shared MegaSkeletonDataResource.
             DisposeIfDisposable(skin);
-            DisposeIfDisposable(skelData);
         }
 
         // Immediately re-apply current animation state + preserved slot colors to avoid any 1-frame flash.
@@ -1803,22 +1869,14 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         if (skeleton?.BoundObject == null || !GodotObject.IsInstanceValid(skeleton.BoundObject))
             return false;
 
-        MegaSkeletonDataResource? skelData = null;
-        try
-        {
-            skelData = skeleton.GetData();
-            if (skelData?.BoundObject == null || !GodotObject.IsInstanceValid(skelData.BoundObject))
-                return false;
+        MegaSkeletonDataResource? skelData = skeleton.GetData();
+        if (skelData?.BoundObject == null || !GodotObject.IsInstanceValid(skelData.BoundObject))
+            return false;
 
-            using Variant animVar = skelData.BoundObject.Call(MethodFindAnimation, animName);
-            GC.KeepAlive(skelData.BoundObject);
-            using GodotObject? animObj = animVar.VariantType == Variant.Type.Object ? animVar.AsGodotObject() : null;
-            return animObj != null;
-        }
-        finally
-        {
-            DisposeIfDisposable(skelData);
-        }
+        using Variant animVar = skelData.BoundObject.Call(MethodFindAnimation, animName);
+        GC.KeepAlive(skelData.BoundObject);
+        using GodotObject? animObj = animVar.VariantType == Variant.Type.Object ? animVar.AsGodotObject() : null;
+        return animObj != null;
     }
 
     private static void DisposeIfDisposable(object? obj)

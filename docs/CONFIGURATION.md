@@ -31,7 +31,7 @@
 | `FeatureJourneyCombatPropsEnabled` | `true` | 是 | 第三幕「征程」战场可破坏背景物件与地面拾取物 |
 | `FeatureDefensiveEngineGuardsEnabled` | `true` | 是 | 防御性 UI 与生命周期防崩保护 |
 | `FeatureMobileModeEnabled` | `false` | 否（仅本地） | 手机模式触屏适配（独立调参按钮、长按提示、小游戏触屏键） |
-| `FeatureLowPerfModeEnabled` | `false` | 否（仅本地，局内可实时切换） | 第三幕「征程」低性能模式：切换轻量着色器、降低燃蚀牌离屏分辨率（保留真实镂空洞）、延迟挂载/加载想象之兽舞台与贴图、按比例缩减环境粒子；Android/移动 GPU 自动启用 |
+| `FeatureLowPerfModeEnabled` | `true` | 否（仅本地，局内可实时切换） | 第三幕「征程」低性能模式（`v3.0.4` / `SchemaVersion 5` 起默认开启，旧版存档一次性迁移；后续手动关闭严格保留）：切换 `19` 套轻量着色器、零全屏 `BackBufferCopy`/`hint_screen_texture` 回读、按需加载与流式淘汰贴图、适度缩减粒子；桌面端完整保留 8 态想象之兽死亡闪回（移动端按已访形态）、零回读 ASCII CRT 弧面外框/消磁波纹、休整室暖流微光、ASCII 舞台装饰与燃蚀牌真实透明烧孔；Android/移动 GPU 自动启用 |
 
 > 下方历史 v1.x 详细键值说明供参考；完整单一来源请以 `STS2_Things/Config/ThingsModConfig.cs` 与 `ThingsSettingsCatalog.cs` 为准。
 

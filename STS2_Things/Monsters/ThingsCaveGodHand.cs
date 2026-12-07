@@ -152,7 +152,8 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
     private bool IsPairedFirstHit =>
         IsLeft &&
         Body is { Phase: >= 2, IsWeakPhase: false, IsEnrageLocked: false } body &&
-        body.RightHand is { IsDown: false, IsStunned: false };
+        body.RightHand is { IsDown: false, IsStunned: false } rightHand &&
+        !ThingsSurrender.HasPendingTransientOverride(rightHand);
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 68, 62) + (Sts2VersionSeam.IsDread() ? 8 : 0);
     public override int MaxInitialHp => MinInitialHp;
@@ -218,11 +219,16 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
 
     public void Plan(Action action)
     {
-        // Preserve a native CreatureCmd.Stun until it has actually consumed its enemy action.
-        if (!IsDown && NextMove?.Id == "STUNNED" && !NextMove.CanTransitionAway)
+        // Preserve native Stun (and unperformed ThingsSurrender DEBUFF_WEAK unless superseded by a free stun/down)
+        // until it has actually consumed its enemy action.
+        if (!IsDown && ThingsSurrender.HasPendingTransientOverride(this))
         {
-            IsStunned = true;
-            return;
+            bool isNativeStun = NextMove?.Id == stunnedMoveId;
+            if (isNativeStun || action is not (Action.WeakStun or Action.EscapeStun or Action.Down))
+            {
+                IsStunned = isNativeStun;
+                return;
+            }
         }
         if (IsDown && action != Action.Recover) action = Action.Down;
         IsStunned = action is Action.WeakStun or Action.Recover or Action.EscapeStun or Action.Down;
@@ -761,7 +767,7 @@ public abstract class ThingsCaveGodHand : ThingsMonsterModel
 
     private async Task Grab(IReadOnlyList<Creature> targets)
     {
-        if (!CanAct || Body is not { IsWeakPhase: false } body) return;
+        if (!CanAct || IsGrabbing || Body is not { IsWeakPhase: false, HasGrabbingHand: false } body) return;
         bool completed = false;
         try
         {

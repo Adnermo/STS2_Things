@@ -1414,11 +1414,19 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             var skeleton = spineBody.GetSkeleton();
             if (skeleton != null)
             {
+                // Check skin presence before switching (guards third-party rig replacements) and dispose only the transient MegaSkin wrapper, never shared MegaSkeletonDataResource.
                 var skin = skeleton.GetData()?.FindSkin(desiredSkinName);
                 if (skin != null)
                 {
-                    skeleton.SetSkin(skin);
-                    skeleton.SetSlotsToSetupPose();
+                    try
+                    {
+                        skeleton.SetSkin(skin);
+                        skeleton.SetSlotsToSetupPose();
+                    }
+                    finally
+                    {
+                        (skin as IDisposable)?.Dispose();
+                    }
                 }
             }
         }
@@ -1749,7 +1757,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         }
     }
 
-    private static void RemoveTableCardVisualWithoutExhaustVfx(CardModel card, out NCard? deferredQueueCard)
+    internal static void RemoveTableCardVisualWithoutExhaustVfx(CardModel card, out NCard? deferredQueueCard)
     {
         deferredQueueCard = null;
         if (card.Pile is { Type: PileType.Play } && card.Type == CardType.Power)

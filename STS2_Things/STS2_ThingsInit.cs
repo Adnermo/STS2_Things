@@ -24,7 +24,7 @@ using STS2_Things.Relics;
 public static class STS2_ThingsInit
 {
     public const string HarmonyId = "Adnermo.STS2_Things";
-    public const string ModVersion = "3.0.3";
+    public const string ModVersion = "3.0.4";
     private static bool _initialized;
     private static AbstractModel[]? _quirkyHopperPolicy;
     private static AbstractModel[]? _spentEmberPolicy;

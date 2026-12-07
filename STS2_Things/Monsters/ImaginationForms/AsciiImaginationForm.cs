@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
 using STS2_Things.Cards;
+using STS2_Things.Config;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
@@ -82,7 +83,9 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
         ModelDb.Affliction<ThingsAsciiEncoded>().OverlayPath,
-        NAsciiCrtScreenOverlay.ShaderPath,
+        ThingsPerfProfile.IsLowPerfEnabled
+            ? NAsciiCrtLowPerfFrameOverlay.ShaderPath
+            : NAsciiCrtScreenOverlay.ShaderPath,
     ]).Concat(NAsciiTheatreStage.AllTheatreAssetPaths);
 
     public override async Task OnEnterFormAsync(ImaginationFormTransitionContext context)

@@ -18,6 +18,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Cards;
 using STS2_Things.Compatibility;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
@@ -276,18 +277,12 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
         }
         _grantedIntangibleWhileFramed = true;
 
-        if (_frameBreachState != null)
+        if (_frameBreachState != null &&
+            !ThingsSurrender.TryDeferBehindTransientOverride(this, _frameBreachState))
         {
-            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
-            {
-                NextMove.FollowUpState = _frameBreachState;
-            }
-            else
-            {
-                SetMoveImmediate(_frameBreachState, forceTransition: true);
-                if (TestMode.IsOff && CombatState?.IsLiveCombat() == true)
-                    RefreshMonsterIntentsUi(Creature);
-            }
+            SetMoveImmediate(_frameBreachState, forceTransition: true);
+            if (TestMode.IsOff && CombatState?.IsLiveCombat() == true)
+                RefreshMonsterIntentsUi(Creature);
         }
 
         Creature.GetPower<ThingsCanvasRetreatPower>()?.RefreshDisplay();
@@ -375,9 +370,10 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
             }
             else if (_paletteCleaveState != null &&
                      NextMove != null &&
-                     (Creature.IsStunned || NextMove.Id == stunnedMoveId) &&
-                     NextMove.FollowUpState == _frameBreachState)
+                     ThingsSurrender.IsTransientOverrideMove(NextMove))
             {
+                // Redirect both DEBUFF_WEAK and STUNNED (including FollowUpStateId-only instances
+                // and already-performed overrides awaiting RollMove) out of stale FRAME_BREACH.
                 NextMove.FollowUpState = _paletteCleaveState;
             }
 
@@ -388,6 +384,18 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
             SetMoveImmediate(_unboundFrenzyState, forceTransition: true);
             if (TestMode.IsOff && CombatState?.IsLiveCombat() == true)
                 RefreshMonsterIntentsUi(Creature);
+        }
+        else if (NextMove != null && ThingsSurrender.IsTransientOverrideMove(NextMove))
+        {
+            string? effectiveId = ThingsSurrender.ResolveEffectiveMoveId(this);
+            if (effectiveId == FrameBreachMoveId && _paletteCleaveState != null)
+            {
+                NextMove.FollowUpState = _paletteCleaveState;
+            }
+            else if (effectiveId == CanvasWithdrawMoveId && _unboundFrenzyState != null)
+            {
+                NextMove.FollowUpState = _unboundFrenzyState;
+            }
         }
     }
 

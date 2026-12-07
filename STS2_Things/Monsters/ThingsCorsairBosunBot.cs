@@ -18,25 +18,25 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 雾号水手长机兵 (Bosun Bot) — Boarding rally commander dispatched by <see cref="ThingsCorsairGalleon"/>.
-/// Alternates <c>FOGHORN_RALLY</c> (<c>+1 / A9+ +1 Strength</c> to all living <see cref="ThingsCorsairBotBase"/>
+/// Alternates <c>FOGHORN_RALLY</c> (<c>+2 / A9+ +2 Strength</c> to all living <see cref="ThingsCorsairBotBase"/>
 /// allies including self — never the ship or anchors) and <c>BELL_TOLL</c>
-/// (<c>6 / A9+ 8</c> dmg + <c>1 Vulnerable</c>).
+/// (<c>9 / A9+ 11</c> dmg + <c>1 Vulnerable</c>).
 /// </summary>
 public sealed class ThingsCorsairBosunBot : ThingsCorsairBotBase
 {
     public const string FoghornRallyMoveId = "FOGHORN_RALLY";
     public const string BellTollMoveId = "BELL_TOLL";
 
-    public const int BaseMinInitialHp = 28;
-    public const int AscensionMinInitialHp = 32;
-    public const int BaseMaxInitialHp = 32;
-    public const int AscensionMaxInitialHp = 36;
+    public const int BaseMinInitialHp = 34;
+    public const int AscensionMinInitialHp = 38;
+    public const int BaseMaxInitialHp = 38;
+    public const int AscensionMaxInitialHp = 42;
 
-    public const int BaseRallyStrength = 1;
-    public const int AscensionRallyStrength = 1;
+    public const int BaseRallyStrength = 2;
+    public const int AscensionRallyStrength = 2;
 
-    public const int BaseBellTollDamage = 6;
-    public const int AscensionBellTollDamage = 8;
+    public const int BaseBellTollDamage = 9;
+    public const int AscensionBellTollDamage = 11;
     public const int BellTollVulnerableStacks = 1;
 
     private const float CastCue = 0.48f;

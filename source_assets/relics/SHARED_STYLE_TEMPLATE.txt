@@ -1,0 +1,25 @@
+# STS2_Things Relic Art Reusable Prompt Template (2026-12-06 Lineless Dry-Gouache Spec)
+# Full guidelines: docs/relic-art-guidelines.md
+# Build zero-text unstroked vanilla reference board first:
+#   python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Pack output raw master:
+#   python scripts/build_relic_art.py --slug <slug> --source source_assets/relics/<slug>/<slug>_final_raw.png [--punch-dark-holes]
+
+Generate a 1:1 square 2D roguelike relic icon for **<English Name>** (`<slug>`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — especially compare <2-4 anchor vanilla relic names> for exact <silhouette/material/proportions>, chunky simplicity, soft dry-gouache brushstrokes, warm muted storybook colors, and charming 2D silhouette):
+<PATH_TO_UNSTROKED_VANILLA_RELIC_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified style of the official Slay the Spire 2 relics shown in the reference.
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~74% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint ANY dark/black outer border or sticker outline — the game engine adds the outer shadow outline programmatically! Every colored matte gouache edge must terminate cleanly and directly against flat `#181c22` (keep dark outer surfaces clearly lighter than `#181c22`) with zero outer outline, zero drop shadow, zero glow/halo, zero vignette, zero floor.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior contour line, ZERO dense cross-hatching, ZERO 3D metallic PBR gloss / chrome mirror reflections, ZERO smooth airbrushed gradients or neon bloom, ZERO tiny screws/micro-rivets/baroque filigree. Use only soft muted local-color shadow edges and 2–3 broad, flat, chunky dry-gouache value planes per shape.
+- MUST BE ONE SINGLE SOLID CONNECTED SILHOUETTE (every spark, steam curl, strap, or charm MUST physically overlap/touch the main body — ZERO floating disconnected pieces!).
+- [DELETE IF NO ENCLOSED HOLES] Keep enclosed open air holes (ring loop / key bow / strap opening) filled with pure flat `#181c22` so `--punch-dark-holes` punches them cleanly.
+
+SUBJECT — <English Name> (<concise 5-8 word object tagline>):
+- <Pose & tilt: diagonal ~38-45 deg or dynamic 3/4 side profile; chunky proportions readable at 56x56px.>
+- <Primary body material + 2-3 explicit matte hex values (lit / midtone / shadow), clearly lighter than #181c22.>
+- <1-2 bold secondary features painted as broad simple gouache shapes (zero fine hatching or micro details).>
+- <Hero silhouette hook: 1 oversized iconic feature unmistakable even as a 52px silhouette.>
+- No text, no letters, no numbers, no borders, no UI frame, no labels, no extra objects.

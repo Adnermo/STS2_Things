@@ -45,6 +45,21 @@ public partial class NThingsSpineCreatureVisuals : NCreatureVisuals
                  $"animations={_requiredAnimations.Length}; canvasItem=single");
     }
 
+    public override void _ExitTree()
+    {
+        // Safely return any pooled NCard preview mounted under %StolenCardPos if the creature visual
+        // exits the tree without BeforeRemovedFromRoom (e.g. combat abort or third-party QuickSL).
+        Node? marker = GetNodeOrNull("%StolenCardPos");
+        if (marker != null && GodotObject.IsInstanceValid(marker))
+        {
+            foreach (Node child in marker.GetChildren())
+            {
+                CardPreviewVisualFactory.ReturnPreviewSafely(child, parentExitingTree: true);
+            }
+        }
+        base._ExitTree();
+    }
+
     /// <summary>
     /// Compatibility path for a Spine visual used by a model that has not yet
     /// adopted ThingsSpineMonster.GenerateAnimator.  The mod monsters use that

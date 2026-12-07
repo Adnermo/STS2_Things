@@ -75,30 +75,30 @@ public sealed class ThingsCorsairGalleon : ThingsSpineMonster
     public const int MaxLivingBots = 3;
     public const int AllLinesSeveredVulnerable = 2;
 
-    public const int BaseMinInitialHp = 226;
-    public const int AscensionMinInitialHp = 244;
-    public const int BaseMaxInitialHp = 240;
-    public const int AscensionMaxInitialHp = 260;
+    public const int BaseMinInitialHp = 268;
+    public const int AscensionMinInitialHp = 290;
+    public const int BaseMaxInitialHp = 284;
+    public const int AscensionMaxInitialHp = 308;
 
-    public const int BaseBoardingShotDamage = 8;
-    public const int AscensionBoardingShotDamage = 10;
+    public const int BaseBoardingShotDamage = 20;
+    public const int AscensionBoardingShotDamage = 23;
 
-    public const int BaseBroadsideDamage = 5;
-    public const int AscensionBroadsideDamage = 6;
+    public const int BaseBroadsideDamage = 8;
+    public const int AscensionBroadsideDamage = 9;
     public const int BroadsideHits = 3;
 
-    public const int BaseRiggingBlock = 12;
-    public const int AscensionRiggingBlock = 15;
+    public const int BaseRiggingBlock = 16;
+    public const int AscensionRiggingBlock = 20;
 
-    public const int BaseFuryBroadsideDamage = 4;
-    public const int AscensionFuryBroadsideDamage = 5;
+    public const int BaseFuryBroadsideDamage = 6;
+    public const int AscensionFuryBroadsideDamage = 7;
     public const int FuryBroadsideHits = 4;
-    public const int FuryBroadsideStrength = 1;
+    public const int FuryBroadsideStrength = 2;
 
-    public const int BaseCannonWallDamage = 16;
-    public const int AscensionCannonWallDamage = 19;
-    public const int BaseCannonWallBlock = 14;
-    public const int AscensionCannonWallBlock = 17;
+    public const int BaseCannonWallDamage = 24;
+    public const int AscensionCannonWallDamage = 28;
+    public const int BaseCannonWallBlock = 18;
+    public const int AscensionCannonWallBlock = 22;
 
     // Exact V2 Spine clip cue timings (FinishMotion reads real track end when skeleton is mounted).
     private const float SummonWhistleCue = 0.36f;

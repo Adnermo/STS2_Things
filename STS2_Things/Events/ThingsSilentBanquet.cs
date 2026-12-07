@@ -158,7 +158,7 @@ public sealed class ThingsSilentBanquet : ThingsEventModel
 
         BanquetRoomCoordinator coordinator = RoomCoordinators.GetOrCreateValue(runState);
         int roomKey = runState.CurrentActIndex * 10000 + runState.TotalFloor;
-        BanquetRound round = coordinator.GetOrCreateRound(roomKey, alivePlayers);
+        BanquetRound round = coordinator.GetOrCreateRound(roomKey, alivePlayers, player.NetId, this);
         _activeRound = round;
 
         Task<BanquetRoundResult> waitTask = round.SubmitAndAwaitAllAsync(player.NetId, choice);
@@ -173,8 +173,22 @@ public sealed class ThingsSilentBanquet : ThingsEventModel
         }
 
         BanquetRoundResult roundResult = await waitTask;
-        if (roundResult.IsAborted || IsRunTearingDown(runState))
+        await EnsureMainThreadAsync();
+        if (IsRunTearingDown(runState))
             return;
+        if (roundResult.IsAborted)
+        {
+            _settling = false;
+            _localChoice = null;
+            _activeRound = null;
+            if (!IsFinished && IsActiveInEventSynchronizer())
+            {
+                LocString desc = InitialDescription;
+                DynamicVars.AddTo(desc);
+                SetEventState(desc, GenerateInitialOptions());
+            }
+            return;
+        }
 
         IReadOnlyDictionary<ulong, BanquetChoice> allChoices = roundResult.Choices;
         int betrayerCount = allChoices.Values.Count(static c => c == BanquetChoice.Betray);
@@ -289,13 +303,17 @@ public sealed class ThingsSilentBanquet : ThingsEventModel
         private int _roomKey = int.MinValue;
         private BanquetRound? _round;
 
-        public BanquetRound GetOrCreateRound(int roomKey, IReadOnlyList<Player> alivePlayers)
+        public BanquetRound GetOrCreateRound(
+            int roomKey,
+            IReadOnlyList<Player> alivePlayers,
+            ulong ownerNetId,
+            ThingsSilentBanquet eventInstance)
         {
             BanquetRound? stale = null;
             BanquetRound current;
             lock (_gate)
             {
-                if (_round == null || _roomKey != roomKey || _round.IsCompleted)
+                if (_round == null || _roomKey != roomKey || _round.IsCompleted || _round.HasDifferentEventInstance(ownerNetId, eventInstance))
                 {
                     if (_round != null && !_round.IsCompleted)
                         stale = _round;
@@ -303,6 +321,7 @@ public sealed class ThingsSilentBanquet : ThingsEventModel
                     _round = new BanquetRound(alivePlayers.Select(static p => p.NetId).ToArray());
                 }
 
+                _round.BindEventInstance(ownerNetId, eventInstance);
                 current = _round;
             }
 
@@ -329,6 +348,7 @@ public sealed class ThingsSilentBanquet : ThingsEventModel
 
         private readonly object _gate = new();
         private readonly HashSet<ulong> _waitingParticipants;
+        private readonly Dictionary<ulong, WeakReference<ThingsSilentBanquet>> _boundEvents = new();
         private readonly Dictionary<ulong, BanquetChoice> _choices = new();
         private readonly TaskCompletionSource<BanquetRoundResult> _allSubmitted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -342,6 +362,18 @@ public sealed class ThingsSilentBanquet : ThingsEventModel
         public BanquetRound(ulong[] participants)
         {
             _waitingParticipants = new HashSet<ulong>(participants);
+        }
+
+        public bool HasDifferentEventInstance(ulong ownerNetId, ThingsSilentBanquet instance)
+        {
+            return _boundEvents.TryGetValue(ownerNetId, out WeakReference<ThingsSilentBanquet>? existing)
+                && existing.TryGetTarget(out ThingsSilentBanquet? target)
+                && !ReferenceEquals(target, instance);
+        }
+
+        public void BindEventInstance(ulong ownerNetId, ThingsSilentBanquet instance)
+        {
+            _boundEvents[ownerNetId] = new WeakReference<ThingsSilentBanquet>(instance);
         }
 
         public bool IsCompleted => _allSubmitted.Task.IsCompleted;

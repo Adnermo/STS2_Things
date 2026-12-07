@@ -141,7 +141,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private const string ActorLightLowPerfShaderPath = "res://shaders/backgrounds/journey_actor_lighting_lowperf.gdshader";
     private const string ActorShadowShaderPath = "res://shaders/backgrounds/journey_actor_shadow.gdshader";
 
-    private const float TrainParticleLowPerfRatio = 0.40f;
+    private static float TrainParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.40f : 0.55f;
     private const int TrainParticleMinAmount = 4;
 
     private const string ActorShadowNodeName = "ThingsTrainActorShadow";

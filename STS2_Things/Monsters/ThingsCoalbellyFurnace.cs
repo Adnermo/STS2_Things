@@ -34,14 +34,14 @@ namespace STS2_Things.Monsters;
 /// pressure-gauge overlay (<c>gauge_0</c>..<c>gauge_5</c>), and <see cref="NJourneyTrainBackground"/>'s
 /// adjacent parallel steam train choreography:
 /// - Deterministic 3-turn cycle:
-///   * T1 <c>STOKER_SHOVEL</c> (铲煤压盖): 12 (A9+: 14) dmg + 15 (A8+: 19) Block + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
-///   * T2 <c>CINDER_RAKE</c> (灰耙连拍): 7 (A9+: 8) × 2 hits (or × 3 hits while <see cref="IsHighPressure"/>) + raises pressure +1 (clamped at <c>MaxPressure - 1</c>).
-///   * T3 <c>WHISTLE_CANNON</c> (汽笛高压炮): 21 (A9+: 25) dmg + 2 Strength + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
+///   * T1 <c>STOKER_SHOVEL</c> (喷渣): 18 (A9+: 21) dmg (+6 / A9+: +8 while <see cref="IsHighPressure"/>) + 18 (A8+: 22) Block + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
+///   * T2 <c>CINDER_RAKE</c> (溅火星): 10 (A9+: 12) × 2 hits (or × 3 hits while <see cref="IsHighPressure"/>) + raises pressure by <see cref="ComputeCinderRakePressureGain"/> (clamped at <c>MaxPressure - 1</c>).
+///   * T3 <c>WHISTLE_CANNON</c> (汽笛炮): 28 (A9+: 32) dmg (+6 / A9+: +8 while <see cref="IsHighPressure"/>) + 3 (A9+: 4) Strength + shuffles 2 <see cref="ThingsSlagCoal"/> into each living player's Draw Pile.
 /// - Cursor-preserving Overpressure Blowout interrupt:
 ///   * Feeding <see cref="ThingsSlagCoal"/> to hit <see cref="MaxPressure"/> immediately blows open the firebox door
-///     (<c>blowout -&gt; idle_open</c>), strips ALL Block, applies 2 stacks of native <see cref="VulnerablePower"/>,
-///     and swaps overhead intent live to <c>PRESSURE_VENT</c> (<see cref="StunIntent"/>).
-///   * Executing <c>PRESSURE_VENT</c> vents relief steam, slams the door shut (<c>reclose -&gt; idle_loop</c>),
+///     (<c>blowout -&gt; idle_open</c>), strips ALL Block, applies 1 stack of native <see cref="VulnerablePower"/>,
+///     and swaps overhead intent live to <c>PRESSURE_VENT</c> (泄压, <see cref="StunIntent"/>).
+///   * Executing <c>PRESSURE_VENT</c> (泄压) vents relief steam, slams the door shut (<c>reclose -&gt; idle_loop</c>),
 ///     resets pressure to 0, and resumes the exact interrupted cycle move.
 /// </summary>
 public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
@@ -79,29 +79,32 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
     public const int GaugeOverlayTrackId = 1;
     public const int MaxGaugeBucket = 5;
 
-    public const int BaseMinInitialHp = 262;
-    public const int AscensionMinInitialHp = 282;
-    public const int BaseMaxInitialHp = 276;
-    public const int AscensionMaxInitialHp = 296;
+    public const int BaseMinInitialHp = 300;
+    public const int AscensionMinInitialHp = 324;
+    public const int BaseMaxInitialHp = 316;
+    public const int AscensionMaxInitialHp = 340;
 
-    public const int BaseStokerShovelDamage = 12;
-    public const int AscensionStokerShovelDamage = 14;
-    public const int BaseStokerShovelBlock = 15;
-    public const int AscensionStokerShovelBlock = 19;
+    public const int BaseHighPressureAttackBonus = 6;
+    public const int AscensionHighPressureAttackBonus = 8;
+
+    public const int BaseStokerShovelDamage = 18;
+    public const int AscensionStokerShovelDamage = 21;
+    public const int BaseStokerShovelBlock = 18;
+    public const int AscensionStokerShovelBlock = 22;
     public const int StokerShovelCoalCount = 2;
 
-    public const int BaseCinderRakeDamage = 7;
-    public const int AscensionCinderRakeDamage = 8;
+    public const int BaseCinderRakeDamage = 10;
+    public const int AscensionCinderRakeDamage = 12;
     public const int BaseCinderRakeHits = 2;
     public const int HighPressureCinderRakeHits = 3;
-    public const int CinderRakePressureGain = 1;
 
-    public const int BaseWhistleCannonDamage = 21;
-    public const int AscensionWhistleCannonDamage = 25;
-    public const int WhistleCannonStrengthGain = 2;
+    public const int BaseWhistleCannonDamage = 28;
+    public const int AscensionWhistleCannonDamage = 32;
+    public const int BaseWhistleCannonStrengthGain = 3;
+    public const int AscensionWhistleCannonStrengthGain = 4;
     public const int WhistleCannonCoalCount = 2;
 
-    public const int BlowoutVulnerableStacks = 2;
+    public const int BlowoutVulnerableStacks = 1;
 
     // Verified vanilla FMOD event paths
     private const string ShovelSteamSfx = "event:/sfx/enemy/enemy_attacks/turret_operator/turret_operator_buff";
@@ -144,7 +147,23 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
 
     public bool IsHighPressure => !_isDoorBlownOpen && CurrentPressure >= MaxPressure - 1;
 
+    public static int GetHighPressureAttackBonus() => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionHighPressureAttackBonus, BaseHighPressureAttackBonus);
+
+    public static int ComputeCinderRakePressureGain(ICombatState? combatState)
+        => ThingsBoilerPressurePower.ComputeEffectiveLivingPlayerCount(combatState);
+
+    public int HighPressureAttackBonus => GetHighPressureAttackBonus();
+
+    public int CurrentStokerShovelDamage =>
+        StokerShovelDamage + (IsHighPressure ? HighPressureAttackBonus : 0);
+
     public int CurrentCinderRakeHits => IsHighPressure ? HighPressureCinderRakeHits : BaseCinderRakeHits;
+
+    public int CurrentCinderRakePressureGain => ComputeCinderRakePressureGain(TryGetCombatState());
+
+    public int CurrentWhistleCannonDamage =>
+        WhistleCannonDamage + (IsHighPressure ? HighPressureAttackBonus : 0);
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, AscensionMinInitialHp, BaseMinInitialHp);
@@ -163,6 +182,9 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
 
     public int WhistleCannonDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionWhistleCannonDamage, BaseWhistleCannonDamage);
+
+    public int WhistleCannonStrengthGain => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionWhistleCannonStrengthGain, BaseWhistleCannonStrengthGain);
 
     public override bool CanChangeScale => false;
 
@@ -311,41 +333,60 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
         if (bg == null)
             return;
 
-        bg.SetParallelAutoChoreography(false);
+        // Keep speed gear & warning/brake FX responsive, but never slide the parallel train consist
+        // while JourneyProps combat session owns the active armed interior carriage hitbox & intent.
+        bool canDriveParallelTrain = !bg.IsParallelTrainCombatControlled;
+        if (canDriveParallelTrain)
+            bg.SetParallelAutoChoreography(false);
 
         if (isBlownOpen || triggerBlowoutFx)
         {
             bg.SetTrainSpeedGear(0);
             if (triggerBlowoutFx)
                 bg.TriggerEmergencyBrakeFx();
-            bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Accelerating);
-            bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.Locomotive);
+            if (canDriveParallelTrain)
+            {
+                bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Accelerating);
+                bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.Locomotive);
+            }
         }
         else if (pressure <= 0)
         {
             bg.SetTrainSpeedGear(0);
-            bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Accelerating);
-            bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.Locomotive);
+            if (canDriveParallelTrain)
+            {
+                bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Accelerating);
+                bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.Locomotive);
+            }
         }
         else if (pressure == 1)
         {
             bg.SetTrainSpeedGear(1);
-            bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Matching);
-            bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.GrandPassenger);
+            if (canDriveParallelTrain)
+            {
+                bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Matching);
+                bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.GrandPassenger);
+            }
         }
         else if (pressure >= safeMax - 1)
         {
             bg.SetTrainSpeedGear(4);
             if (triggerRedlineFx)
                 bg.TriggerRedlineWarningFx();
-            bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Decelerating);
-            bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.ObservationCaboose);
+            if (canDriveParallelTrain)
+            {
+                bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Decelerating);
+                bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.ObservationCaboose);
+            }
         }
         else
         {
             bg.SetTrainSpeedGear(pressure >= safeMax - 2 ? 3 : 2);
-            bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Decelerating);
-            bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.DiningSalon);
+            if (canDriveParallelTrain)
+            {
+                bg.SetParallelTrainState(NJourneyTrainBackground.ParallelTrainMotionState.Decelerating);
+                bg.SetParallelTargetCar(NJourneyTrainBackground.ParallelTrainCarKind.DiningSalon);
+            }
         }
     }
 
@@ -395,7 +436,7 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
     /// <summary>
     /// Immediately interrupts the furnace upon hitting <see cref="MaxPressure"/> from player-fed coal:
     /// preserves the exact interrupted cycle move, blows open the firebox door, strips all Block,
-    /// applies 2 stacks of native <see cref="VulnerablePower"/>, and flips intent live to <c>PRESSURE_VENT</c>.
+    /// applies 1 stack of native <see cref="VulnerablePower"/>, and flips intent live to <c>PRESSURE_VENT</c>.
     /// </summary>
     public async Task TriggerOverpressureBlowoutAsync(PlayerChoiceContext choiceContext)
     {
@@ -408,10 +449,10 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
             return;
         }
 
-        string? currentMoveId = NextMove?.Id;
-        if (currentMoveId is StokerShovelMoveId or CinderRakeMoveId or WhistleCannonMoveId)
+        string? effectiveId = ThingsSurrender.ResolveEffectiveMoveId(this);
+        if (effectiveId is StokerShovelMoveId or CinderRakeMoveId or WhistleCannonMoveId)
         {
-            _resumeAfterVentMoveId = currentMoveId;
+            _resumeAfterVentMoveId = effectiveId;
         }
 
         _isDoorBlownOpen = true;
@@ -465,7 +506,7 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
         _stokerShovelState = new MoveState(
             StokerShovelMoveId,
             StokerShovelMove,
-            new SingleAttackIntent(StokerShovelDamage),
+            new SingleAttackIntent(() => CurrentStokerShovelDamage),
             new DefendIntent(),
             new StatusIntent(StokerShovelCoalCount));
 
@@ -478,14 +519,17 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
         _whistleCannonState = new MoveState(
             WhistleCannonMoveId,
             WhistleCannonMove,
-            new SingleAttackIntent(WhistleCannonDamage),
+            new SingleAttackIntent(() => CurrentWhistleCannonDamage),
             new BuffIntent(),
             new StatusIntent(WhistleCannonCoalCount));
 
         _pressureVentState = new MoveState(
             PressureVentMoveId,
             PressureVentMove,
-            new StunIntent());
+            new StunIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true,
+        };
 
         var postVentBranch = new ConditionalBranchState(PostVentBranchId);
         postVentBranch.AddState(_cinderRakeState, () => _resumeAfterVentMoveId == CinderRakeMoveId);
@@ -515,7 +559,7 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
         if (Creature == null || Creature.IsDead)
             return;
 
-        await DamageCmd.Attack(StokerShovelDamage)
+        await DamageCmd.Attack(CurrentStokerShovelDamage)
             .FromMonster(this)
             .WithNoAttackerAnim()
             .AfterAttackerAnim(() => BeginMotion(CreatureAnimator.attackTrigger, "attack", AttackContact))
@@ -563,10 +607,12 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding &&
             Creature.GetPower<ThingsBoilerPressurePower>() is { } boiler)
         {
-            // Self-stoking stops at MaxPressure - 1 so players own the final coal blowout trigger.
+            // Self-stoking scales with effective living players and stops at MaxPressure - 1
+            // so players own the final coal blowout trigger.
+            int pressureGain = ComputeCinderRakePressureGain(CombatState);
             await boiler.AdjustPressureAsync(
                 new ThrowingPlayerChoiceContext(),
-                CinderRakePressureGain,
+                pressureGain,
                 allowBlowout: false);
         }
 
@@ -578,7 +624,7 @@ public sealed class ThingsCoalbellyFurnace : ThingsSpineMonster
         if (Creature == null || Creature.IsDead)
             return;
 
-        await DamageCmd.Attack(WhistleCannonDamage)
+        await DamageCmd.Attack(CurrentWhistleCannonDamage)
             .FromMonster(this)
             .WithNoAttackerAnim()
             .AfterAttackerAnim(() => BeginMotion(WhistleCannonTrigger, "whistle_cannon", WhistleContact))

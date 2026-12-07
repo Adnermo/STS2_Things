@@ -30,10 +30,10 @@ public sealed class ThingsCorsairZipline : ThingsSpineMonster
 {
     public const string CableHoldMoveId = "CABLE_HOLD";
 
-    public const int BaseMinInitialHp = 42;
-    public const int AscensionMinInitialHp = 46;
-    public const int BaseMaxInitialHp = 46;
-    public const int AscensionMaxInitialHp = 52;
+    public const int BaseMinInitialHp = 56;
+    public const int AscensionMinInitialHp = 62;
+    public const int BaseMaxInitialHp = 62;
+    public const int AscensionMaxInitialHp = 68;
 
     private int _laneIndex;
     private bool _laneIndexExplicit;

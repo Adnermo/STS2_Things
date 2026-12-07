@@ -77,7 +77,7 @@ public partial class NSunAndMoonBossBackground : Node2D
     private const string CelestialOrbLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_celestial_orb_lowperf.gdshader";
     private const string TidalWaveShaderPath = "res://shaders/backgrounds/sun_and_moon_tidal_wave.gdshader";
     private const string TidalWaveLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_tidal_wave_lowperf.gdshader";
-    private const float ParticleLowPerfRatio = 0.45f;
+    private static float ParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.45f : 0.60f;
     private const int ParticleMinAmount = 6;
 
     // Pre-cached StringName shader parameter keys (eliminates ~6,000 temporary native StringName allocations/sec at 60 FPS)

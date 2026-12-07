@@ -1,0 +1,28 @@
+# Relic: 银盖餐盒 / Silver Cloche
+# Slug: things_silver_cloche
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_silver_cloche/things_silver_cloche_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_silver_cloche --source source_assets/relics/things_silver_cloche/things_silver_cloche_final_raw.png --punch-dark-holes
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Silver Cloche** (`things_silver_cloche`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — especially compare the cool pale matte `whetstone`, `white_beast_statue`, `anchor`, and warm golden `pen_nib` for exact chunky dry-gouache proportions, flat simplified shading planes, and lineless matte finish):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified style of the official Slay the Spire 2 relics shown in the reference.
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~74% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds that programmatically! The colored matte edges must terminate cleanly directly against flat `#181c22` with zero dark outline, zero drop shadow, zero glow, zero vignette.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior border, ZERO realistic 3D chrome/mirror sphere gradient or photoreal metallic reflections! Use only 2–3 broad, flat, clean matte dry-gouache value planes.
+- ONE SINGLE SOLID CONNECTED SILHOUETTE (any steam swirl MUST physically touch and emerge straight out from between the lifted dome and platter — ZERO floating disconnected wisps!).
+
+SUBJECT — Silver Cloche (railway dining-car silver serving dome slightly tilted open):
+- A chunky, slightly tilted (~12°) domed dining-car serving cloche resting at a jaunty angle on a broad matte warm-brass-rimmed oval serving platter (`#d8ad50` rim, `#aa8030` shaded lip, `#e2e8ee` pale plate center).
+- The domed cover is painted in crisp, pale matte cool powder-silver-blue (`#c2d0dc` main dome, ONE bold simple flat matte crescent highlight band `#e5eef5` on the upper-left, and ONE flat matte cool shadow crescent `#899cad` on the lower-right — like the reference whetstone, NOT mirror chrome!), topped with a chunky round matte warm-gold finial knob (`#e4bc5a`).
+- The dome sits slightly cracked/tilted ajar on the right side, revealing a small peek of warm golden soup (`#e8b448`) and ONE plump, simple, flat matte cream-white stylized gouache steam curl (`#f0ece0`) emerging directly out of the gap and hugging the right side of the dome (fully connected to the platter and dome!).
+- Crisp, instantly recognizable silhouette even at 56x56 pixels. No text, no borders, no UI frame, no extra objects.

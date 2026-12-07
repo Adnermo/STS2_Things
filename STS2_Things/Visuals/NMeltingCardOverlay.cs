@@ -42,7 +42,7 @@ public partial class NMeltingCardOverlay : Control
     private const float StandardSupersampleFactor = 1.5f;
     private const float LowPerfSupersampleFactor = 1.0f;
     private const float ViewportAspectRatio = ViewportVisualWidth / ViewportVisualHeight;
-    private const float LiveParticleLowPerfRatio = 0.38f;
+    private static float LiveParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.38f : 0.52f;
     private const int LiveParticleMinAmount = 4;
 
     private static readonly ConditionalWeakTable<NCard, NMeltingCardOverlay> s_activeOverlays = new();

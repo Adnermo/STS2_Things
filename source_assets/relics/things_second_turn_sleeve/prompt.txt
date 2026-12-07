@@ -1,0 +1,21 @@
+# Relic: 顺手暗牌 / Second-Turn Sleeve
+# Slug: things_second_turn_sleeve
+# Status: RETIRED (superseded when ThingsStackedDeck switched to native EnchantmentModel; kept for historical archive)
+# Batch: 2026-12-05 Unique Events Batch
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Raw Master: source_assets/relics/things_second_turn_sleeve/things_second_turn_sleeve_final_raw.png
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square isolated game relic icon illustration (`things_second_turn_sleeve_v1`) in authentic Slay the Spire 2 (Mega Crit) **100% LINELESS** dry-gouache matte painted relic style.
+
+CRITICAL BACKGROUND & CUTOUT RULES (for automated alpha extraction):
+- Single centered object tilted diagonally (~25 degrees), occupying ~72% of the square frame with clean generous margin on all 4 sides.
+- Placed on a **100% UNIFORM PURE SOLID FLAT DARK SLATE `#181c22` BACKGROUND**.
+- STRICTLY **NO outer black sticker border / NO outer black outline**, NO drop shadow, NO cast shadow, NO ambient glow halo fading onto the background, NO floating detached dust/sparkles, NO vignette gradient, NO text, NO UI.
+
+SUBJECT ("Second-Turn Sleeve / 顺手暗牌"):
+- A chunky, readable stylized antique gambler's detached wrist cuff / tailored folded sleeve made of rich deep teal-emerald velvet trimmed with worn warm-gold braided lace and two small tarnished brass cuff buttons.
+- Tucked snugly inside the open dark-crimson silk cuff lining, a crisp single antique cream-ivory playing card with a gleaming golden-amber gilded edge and two crisp roman-pip gold diamonds (`II` vibe, keep purely graphic geometric diamond pips, NO text letters/numbers!) peeks halfway out as a secret ace-up-the-sleeve.
+- 100% LINELESS interior and exterior edges (separate shapes cleanly with direct flat-matte dry-gouache tonal planes and crisp angular facets; ZERO black comic ink outlines, ZERO glossy 3D CGI). Every outer edge must contrast distinctly against `#181c22` (use slightly brighter teal/gold/ivory edge planes, never near-black outer rims) so automated extraction cuts cleanly and reads boldly at both 256x256 and 85x85 size.
+
+Save as `things_second_turn_sleeve_v1.jpg` and reply with its exact saved path.

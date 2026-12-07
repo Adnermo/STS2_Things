@@ -538,6 +538,36 @@ public partial class CaveGodProbeNode
                   furnaceAssets.Contains(slagCoal.PortraitPath),
                 "Suite 0: ThingsCoalbellyFurnace.AssetPaths preloads boiler pressure icon and slag coal portrait");
 
+            // Upgraded balance & multiplayer scaling constant contract
+            Check(ThingsCoalbellyFurnace.BaseMinInitialHp == 300 &&
+                  ThingsCoalbellyFurnace.BaseMaxInitialHp == 316 &&
+                  ThingsCoalbellyFurnace.AscensionMinInitialHp == 324 &&
+                  ThingsCoalbellyFurnace.AscensionMaxInitialHp == 340 &&
+                  ThingsCoalbellyFurnace.BaseHighPressureAttackBonus == 6 &&
+                  ThingsCoalbellyFurnace.AscensionHighPressureAttackBonus == 8 &&
+                  ThingsCoalbellyFurnace.BaseStokerShovelDamage == 18 &&
+                  ThingsCoalbellyFurnace.AscensionStokerShovelDamage == 21 &&
+                  ThingsCoalbellyFurnace.BaseStokerShovelBlock == 18 &&
+                  ThingsCoalbellyFurnace.AscensionStokerShovelBlock == 22 &&
+                  ThingsCoalbellyFurnace.BaseCinderRakeDamage == 10 &&
+                  ThingsCoalbellyFurnace.AscensionCinderRakeDamage == 12 &&
+                  ThingsCoalbellyFurnace.BaseWhistleCannonDamage == 28 &&
+                  ThingsCoalbellyFurnace.AscensionWhistleCannonDamage == 32 &&
+                  ThingsCoalbellyFurnace.BaseWhistleCannonStrengthGain == 3 &&
+                  ThingsCoalbellyFurnace.AscensionWhistleCannonStrengthGain == 4 &&
+                  ThingsCoalbellyFurnace.BlowoutVulnerableStacks == 1 &&
+                  ThingsSlagCoal.BaseSmolderDamage == 5 &&
+                  ThingsSlagCoal.AscensionSmolderDamage == 6,
+                "Suite 0: Coalbelly Furnace & Slag Coal balance constants match A0/A8/A9 spec");
+            Check(ThingsBoilerPressurePower.ComputeMaxPressure(1) == 4 &&
+                  ThingsBoilerPressurePower.ComputeMaxPressure(2) == 6 &&
+                  ThingsBoilerPressurePower.ComputeMaxPressure(3) == 8 &&
+                  ThingsBoilerPressurePower.ComputeMaxPressure(4) == 10 &&
+                  ThingsBoilerPressurePower.ComputeMaxPressure(8) == 18 &&
+                  boilerPower.DynamicVars.ContainsKey("HighPressureBonus") &&
+                  boilerPower.DynamicVars.ContainsKey("RakePressureGain"),
+                "Suite 0: BoilerPressure MaxPressure formula (2+2N) & DynamicVars (HighPressureBonus, RakePressureGain) verified");
+
             // Static gauge bucket mapping sanity check
             Check(ThingsCoalbellyFurnace.ComputeGaugeBucket(0, 4, false) == 0 &&
                   ThingsCoalbellyFurnace.ComputeGaugeBucket(1, 4, false) == 1 &&
@@ -755,10 +785,13 @@ public partial class CaveGodProbeNode
 
                     int minHp = tough ? ThingsCoalbellyFurnace.AscensionMinInitialHp : ThingsCoalbellyFurnace.BaseMinInitialHp;
                     int maxHp = tough ? ThingsCoalbellyFurnace.AscensionMaxInitialHp : ThingsCoalbellyFurnace.BaseMaxInitialHp;
+                    int hpBonus = deadly ? ThingsCoalbellyFurnace.AscensionHighPressureAttackBonus : ThingsCoalbellyFurnace.BaseHighPressureAttackBonus;
                     int shovelDmg = deadly ? ThingsCoalbellyFurnace.AscensionStokerShovelDamage : ThingsCoalbellyFurnace.BaseStokerShovelDamage;
                     int shovelBlk = tough ? ThingsCoalbellyFurnace.AscensionStokerShovelBlock : ThingsCoalbellyFurnace.BaseStokerShovelBlock;
                     int rakeDmg = deadly ? ThingsCoalbellyFurnace.AscensionCinderRakeDamage : ThingsCoalbellyFurnace.BaseCinderRakeDamage;
                     int whistleDmg = deadly ? ThingsCoalbellyFurnace.AscensionWhistleCannonDamage : ThingsCoalbellyFurnace.BaseWhistleCannonDamage;
+                    int whistleStr = deadly ? ThingsCoalbellyFurnace.AscensionWhistleCannonStrengthGain : ThingsCoalbellyFurnace.BaseWhistleCannonStrengthGain;
+                    int smolderDmg = deadly ? ThingsSlagCoal.AscensionSmolderDamage : ThingsSlagCoal.BaseSmolderDamage;
 
                     // -------------------------------------------------------------
                     // 1A — Cycle (STOKER_SHOVEL -> CINDER_RAKE -> WHISTLE_CANNON),
@@ -798,7 +831,7 @@ public partial class CaveGodProbeNode
                                   furnace.NextMove.Intents.Any(i => i is StatusIntent),
                                 $"Suite 1A (A{ascension}): STOKER_SHOVEL advertises {shovelDmg} dmg + Defend + Status");
 
-                            // T1 STOKER_SHOVEL: 12/14 dmg, 15/19 Block, +2 ThingsSlagCoal to Draw Pile
+                            // T1 STOKER_SHOVEL: 18/21 dmg, 18/22 Block, +2 ThingsSlagCoal to Draw Pile
                             int hp0 = player.Creature.CurrentHp;
                             int drawTotal0 = PileType.Draw.GetPile(player).Cards.Count;
                             await StepCoalbellyEnemyTurnAsync(state, furnace);
@@ -819,8 +852,13 @@ public partial class CaveGodProbeNode
                             // ThingsSlagCoal.OnPlay: draw 1, exhaust, pressure 1 -> 2
                             ThingsSlagCoal coal1 = await ObtainSlagCoalInHandAsync(state, player, preferExisting: true);
                             string liveCoalDesc = coal1.GetDescriptionForPile(PileType.Hand);
-                            Check(!string.IsNullOrWhiteSpace(liveCoalDesc) && !liveCoalDesc.Contains('{') && !liveCoalDesc.Contains('}'),
-                                $"Suite 1A (A{ascension}): Live ThingsSlagCoal hand description formats cleanly");
+                            string canonicalHoverDesc = ModelDb.Card<ThingsSlagCoal>().GetDescriptionForPile(PileType.None);
+                            Check(coal1.DynamicVars.Damage.BaseValue == smolderDmg &&
+                                  ModelDb.Card<ThingsSlagCoal>().DynamicVars.Damage.BaseValue == ThingsSlagCoal.BaseSmolderDamage &&
+                                  !string.IsNullOrWhiteSpace(liveCoalDesc) && !liveCoalDesc.Contains('{') && !liveCoalDesc.Contains('}') &&
+                                  liveCoalDesc.Contains(smolderDmg.ToString()) &&
+                                  canonicalHoverDesc.Contains(smolderDmg.ToString()),
+                                $"Suite 1A (A{ascension}): Live & hover-tip ThingsSlagCoal descriptions display smolder={smolderDmg} without mutating canonical DynamicVars");
 
                             int drawBeforePlay = PileType.Draw.GetPile(player).Cards.Count;
                             int handBeforePlay = PileType.Hand.GetPile(player).Cards.Count;
@@ -836,33 +874,37 @@ public partial class CaveGodProbeNode
                                   !furnace.IsDoorBlownOpen,
                                 $"Suite 1A (A{ascension}): SlagCoal.OnPlay drew 1, exhausted, pressure 1 -> {boiler!.CurrentPressure}");
 
-                            // ThingsSlagCoal.OnTurnEndInHand: 3 unpowered dmg (unblocked HP, partial Block, full Block), does NOT exhaust
+                            // ThingsSlagCoal.OnTurnEndInHand: 5 (A9+: 6) unpowered dmg (unblocked HP, partial Block, full Block), does NOT exhaust
                             ThingsSlagCoal smolderCoal = await ObtainSlagCoalInHandAsync(state, player, preferExisting: true);
                             player.Creature.LoseBlockInternal(player.Creature.Block);
                             int hpBeforeUnblk = player.Creature.CurrentHp;
                             await InvokeSlagCoalTurnEndAsync(smolderCoal, Choice);
-                            Check(hpBeforeUnblk - player.Creature.CurrentHp == ThingsSlagCoal.SmolderDamage &&
+                            Check(hpBeforeUnblk - player.Creature.CurrentHp == smolderDmg &&
                                   smolderCoal.Pile?.Type == PileType.Hand,
-                                $"Suite 1A (A{ascension}): OnTurnEndInHand dealt {hpBeforeUnblk - player.Creature.CurrentHp} (3) unblocked dmg and stayed in Hand");
+                                $"Suite 1A (A{ascension}): OnTurnEndInHand dealt {hpBeforeUnblk - player.Creature.CurrentHp} ({smolderDmg}) unblocked dmg and stayed in Hand");
 
                             await CreatureCmd.GainBlock(player.Creature, 2m, ValueProp.Unpowered, null);
                             int hpBeforePartBlk = player.Creature.CurrentHp;
                             await InvokeSlagCoalTurnEndAsync(smolderCoal, Choice);
                             Check(player.Creature.Block == 0 &&
-                                  hpBeforePartBlk - player.Creature.CurrentHp == 1 &&
+                                  hpBeforePartBlk - player.Creature.CurrentHp == smolderDmg - 2 &&
                                   smolderCoal.Pile?.Type == PileType.Hand,
-                                $"Suite 1A (A{ascension}): OnTurnEndInHand respected 2 Block (1 HP lost) and did NOT exhaust");
+                                $"Suite 1A (A{ascension}): OnTurnEndInHand respected 2 Block ({smolderDmg - 2} HP lost) and did NOT exhaust");
 
-                            await CreatureCmd.GainBlock(player.Creature, 5m, ValueProp.Unpowered, null);
+                            await CreatureCmd.GainBlock(player.Creature, 8m, ValueProp.Unpowered, null);
                             int hpBeforeFullBlk = player.Creature.CurrentHp;
                             await InvokeSlagCoalTurnEndAsync(smolderCoal, Choice);
-                            Check(player.Creature.Block == 2 &&
+                            Check(player.Creature.Block == 8 - smolderDmg &&
                                   hpBeforeFullBlk == player.Creature.CurrentHp &&
                                   smolderCoal.Pile?.Type == PileType.Hand,
-                                $"Suite 1A (A{ascension}): OnTurnEndInHand fully absorbed by 5 Block (2 left) and did NOT exhaust");
+                                $"Suite 1A (A{ascension}): OnTurnEndInHand fully absorbed by 8 Block ({8 - smolderDmg} left) and did NOT exhaust");
                             player.Creature.LoseBlockInternal(player.Creature.Block);
 
-                            // T2 CINDER_RAKE (at pressure 2): hits 2x rakeDmg, self-stokes 2 -> 3 (Redline!)
+                            // T2 CINDER_RAKE (at pressure 2): hits 2x rakeDmg, self-stokes +1 (1P) -> 3 (Redline!)
+                            Check(ThingsCoalbellyFurnace.ComputeCinderRakePressureGain(state) == 1 &&
+                                  boiler.DynamicVars["HighPressureBonus"].IntValue == hpBonus &&
+                                  boiler.DynamicVars["RakePressureGain"].IntValue == 1,
+                                $"Suite 1A (A{ascension}): 1P CINDER_RAKE self-stoke gain == 1 & HighPressureBonus == {hpBonus}");
                             int hpBeforeRake2 = player.Creature.CurrentHp;
                             await StepCoalbellyEnemyTurnAsync(state, furnace);
                             Check(hpBeforeRake2 - player.Creature.CurrentHp == rakeDmg * 2 &&
@@ -879,26 +921,39 @@ public partial class CaveGodProbeNode
                             Check(!string.IsNullOrWhiteSpace(highDesc) && !highDesc.Contains('{') && !highDesc.Contains('}'),
                                 $"Suite 1A (A{ascension}): Redline SmartDescription formats cleanly");
 
-                            // T3 WHISTLE_CANNON: 21/25 dmg, +2 Strength, +2 Slag Coal to Draw Pile, wraps to STOKER_SHOVEL
+                            // T3 WHISTLE_CANNON (at Redline 3/4!): 28+6=34 (A9+: 32+8=40) dmg, +3/4 Strength, +2 Slag Coal, wraps to STOKER_SHOVEL
                             Check(furnace.NextMove?.Id == ThingsCoalbellyFurnace.WhistleCannonMoveId,
                                 $"Suite 1A (A{ascension}): T3 intent is WHISTLE_CANNON");
+                            int expectedRedlineWhistle = whistleDmg + hpBonus;
+                            SingleAttackIntent t3WhistleIntent = furnace.NextMove!.Intents.OfType<SingleAttackIntent>().Single();
+                            Check(t3WhistleIntent.GetTotalDamage(state.PlayerCreatures, furnace.Creature) == expectedRedlineWhistle &&
+                                  furnace.CurrentWhistleCannonDamage == expectedRedlineWhistle,
+                                $"Suite 1A (A{ascension}): Redline WHISTLE_CANNON intent dynamically boosted to {expectedRedlineWhistle}");
                             int hpBeforeWhistle = player.Creature.CurrentHp;
                             int coalsInDrawBeforeT3 = PileType.Draw.GetPile(player).Cards.OfType<ThingsSlagCoal>().Count();
                             await StepCoalbellyEnemyTurnAsync(state, furnace);
                             int coalsInDrawAfterT3 = PileType.Draw.GetPile(player).Cards.OfType<ThingsSlagCoal>().Count();
-                            Check(hpBeforeWhistle - player.Creature.CurrentHp == whistleDmg &&
-                                  furnace.Creature.GetPowerAmount<StrengthPower>() == ThingsCoalbellyFurnace.WhistleCannonStrengthGain &&
+                            Check(hpBeforeWhistle - player.Creature.CurrentHp == expectedRedlineWhistle &&
+                                  furnace.Creature.GetPowerAmount<StrengthPower>() == whistleStr &&
                                   coalsInDrawAfterT3 == coalsInDrawBeforeT3 + ThingsCoalbellyFurnace.WhistleCannonCoalCount &&
                                   furnace.NextMove?.Id == ThingsCoalbellyFurnace.StokerShovelMoveId,
-                                $"Suite 1A (A{ascension}): T3 WHISTLE_CANNON dealt {whistleDmg}, +2 Str, +2 Slag Coal to Draw, wrapped to STOKER_SHOVEL");
+                                $"Suite 1A (A{ascension}): T3 Redline WHISTLE_CANNON dealt {expectedRedlineWhistle}, +{whistleStr} Str, +2 Slag Coal to Draw, wrapped to STOKER_SHOVEL");
 
-                            // T4 STOKER_SHOVEL (+2 Str) -> T5 CINDER_RAKE already at Redline (3):
-                            // Dynamic intent flips to 3 hits AND self-stoking CLAMPS at 3 without blowing itself out!
+                            // T4 STOKER_SHOVEL (at Redline 3/4 + Strength) -> T5 CINDER_RAKE already at Redline (3):
+                            // Dynamic intent empowers STOKER_SHOVEL by +hpBonus (+Str), flips CINDER_RAKE to 3 hits & CLAMPS at 3!
+                            int expectedRedlineShovelT4 = shovelDmg + hpBonus + whistleStr;
+                            SingleAttackIntent t4ShovelIntent = furnace.NextMove!.Intents.OfType<SingleAttackIntent>().Single();
+                            Check(t4ShovelIntent.GetTotalDamage(state.PlayerCreatures, furnace.Creature) == expectedRedlineShovelT4,
+                                $"Suite 1A (A{ascension}): Redline STOKER_SHOVEL intent dynamically boosted to {expectedRedlineShovelT4} ({shovelDmg}+{hpBonus}+{whistleStr} Str)");
+                            int hpBeforeShovelT4 = player.Creature.CurrentHp;
                             await StepCoalbellyEnemyTurnAsync(state, furnace);
+                            Check(hpBeforeShovelT4 - player.Creature.CurrentHp == expectedRedlineShovelT4 &&
+                                  furnace.Creature.Block == shovelBlk,
+                                $"Suite 1A (A{ascension}): T4 Redline STOKER_SHOVEL dealt {expectedRedlineShovelT4} & gained {shovelBlk} Block");
                             Check(furnace.NextMove?.Id == ThingsCoalbellyFurnace.CinderRakeMoveId,
                                 $"Suite 1A (A{ascension}): T5 intent is CINDER_RAKE while at Redline pressure 3");
                             MultiAttackIntent rakeHighIntent = furnace.NextMove!.Intents.OfType<MultiAttackIntent>().Single();
-                            int expectedBoostedRake = rakeDmg + ThingsCoalbellyFurnace.WhistleCannonStrengthGain;
+                            int expectedBoostedRake = rakeDmg + whistleStr;
                             Check(rakeHighIntent.Repeats == 3 &&
                                   rakeHighIntent.GetTotalDamage(state.PlayerCreatures, furnace.Creature) == expectedBoostedRake * 3,
                                 $"Suite 1A (A{ascension}): Redline CINDER_RAKE intent dynamically flipped to 3x{expectedBoostedRake}");
@@ -922,7 +977,7 @@ public partial class CaveGodProbeNode
 
                     // -------------------------------------------------------------
                     // 1B — Player-Triggered Overpressure Blowout (while intending WHISTLE_CANNON),
-                    //      Block strip, Vulnerable 2, Stun flip, extra coal no-double-blowout,
+                    //      Block strip, Vulnerable 1, Stun flip, extra coal no-double-blowout,
                     //      PRESSURE_VENT reset to 0 (power retained!) & cursor preservation!
                     // -------------------------------------------------------------
                     {
@@ -939,14 +994,18 @@ public partial class CaveGodProbeNode
                             await StepCoalbellyEnemyTurnAsync(state, furnace); // T1 STOKER_SHOVEL (pressure 1)
                             await StepCoalbellyEnemyTurnAsync(state, furnace); // T2 CINDER_RAKE (pressure 1 -> 2)
                             Check(boiler.CurrentPressure == 2 &&
-                                  furnace.NextMove?.Id == ThingsCoalbellyFurnace.WhistleCannonMoveId,
-                                $"Suite 1B (A{ascension}): Setup reached pressure 2 intending WHISTLE_CANNON");
+                                  furnace.NextMove?.Id == ThingsCoalbellyFurnace.WhistleCannonMoveId &&
+                                  furnace.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state.PlayerCreatures, furnace.Creature) == whistleDmg,
+                                $"Suite 1B (A{ascension}): Setup reached pressure 2 intending normal WHISTLE_CANNON ({whistleDmg} dmg)");
 
-                            // Feed 1 Slag Coal: 2 -> 3 (Redline, NOT blown open yet)
+                            // Feed 1 Slag Coal: 2 -> 3 (Redline, NOT blown open yet; WHISTLE_CANNON intent jumps by +hpBonus!)
                             ThingsSlagCoal redlineCoal = await ObtainSlagCoalInHandAsync(state, player);
                             await CardCmd.AutoPlay(Choice, redlineCoal, null, AutoPlayType.Default, skipXCapture: false, skipCardPileVisuals: true);
-                            Check(boiler.CurrentPressure == 3 && boiler.IsHighPressure && !furnace.IsDoorBlownOpen,
-                                $"Suite 1B (A{ascension}): Shoveling coal 2 -> 3 entered Redline without premature blowout");
+                            Check(boiler.CurrentPressure == 3 &&
+                                  boiler.IsHighPressure &&
+                                  !furnace.IsDoorBlownOpen &&
+                                  furnace.NextMove!.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state.PlayerCreatures, furnace.Creature) == whistleDmg + hpBonus,
+                                $"Suite 1B (A{ascension}): Shoveling coal 2 -> 3 entered Redline & jumped WHISTLE_CANNON intent to {whistleDmg + hpBonus}");
 
                             // Grant 22 Block to verify full strip on blowout
                             await CreatureCmd.GainBlock(furnace.Creature, 22m, ValueProp.Move, null);
@@ -966,7 +1025,7 @@ public partial class CaveGodProbeNode
                             Check(furnace.Creature.Block == 0,
                                 $"Suite 1B (A{ascension}): Blowout stripped ALL 22 Block immediately (Block={furnace.Creature.Block})");
                             Check(furnace.Creature.GetPowerAmount<VulnerablePower>() == ThingsCoalbellyFurnace.BlowoutVulnerableStacks,
-                                $"Suite 1B (A{ascension}): Blowout applied 2 native VulnerablePower (got {furnace.Creature.GetPowerAmount<VulnerablePower>()})");
+                                $"Suite 1B (A{ascension}): Blowout applied {ThingsCoalbellyFurnace.BlowoutVulnerableStacks} native VulnerablePower (got {furnace.Creature.GetPowerAmount<VulnerablePower>()})");
                             Check(furnace.NextMove?.Id == ThingsCoalbellyFurnace.PressureVentMoveId &&
                                   furnace.NextMove.Intents.Any(i => i is StunIntent) &&
                                   furnace.ResumeAfterVentMoveId == ThingsCoalbellyFurnace.WhistleCannonMoveId,
@@ -989,7 +1048,7 @@ public partial class CaveGodProbeNode
                                   furnace.ResumeAfterVentMoveId == ThingsCoalbellyFurnace.WhistleCannonMoveId,
                                 $"Suite 1B (A{ascension}): Extra Slag Coal while blown open drew 1 & exhausted without double-blowout or extra Vulnerable");
 
-                            // Execute PRESSURE_VENT -> 0 dmg, closes door, resets pressure to 0 (power STILL present!), resumes WHISTLE_CANNON!
+                            // Execute PRESSURE_VENT -> 0 dmg, closes door, resets pressure to 0 (power STILL present!), Vulnerable ticks 1->0, resumes WHISTLE_CANNON!
                             int hpBeforeVent = player.Creature.CurrentHp;
                             await StepCoalbellyEnemyTurnAsync(state, furnace);
                             Check(player.Creature.CurrentHp == hpBeforeVent,
@@ -999,20 +1058,22 @@ public partial class CaveGodProbeNode
                             Check(furnace.Creature.HasPower<ThingsBoilerPressurePower>() &&
                                   boiler.CurrentPressure == 0 &&
                                   boiler.DisplayAmount == 0 &&
-                                  boiler.Amount >= 1,
-                                $"Suite 1B (A{ascension}): Pressure reset to 0 while retaining ThingsBoilerPressurePower (Amount={boiler.Amount})");
-                            Check(furnace.NextMove?.Id == ThingsCoalbellyFurnace.WhistleCannonMoveId,
-                                $"Suite 1B (A{ascension}): Exact interrupted move WHISTLE_CANNON resumed after vent (got {furnace.NextMove?.Id})");
+                                  boiler.Amount >= 1 &&
+                                  furnace.Creature.GetPowerAmount<VulnerablePower>() == 0,
+                                $"Suite 1B (A{ascension}): Pressure reset to 0 while retaining power & 1-turn Vulnerable expired (Amount={boiler.Amount})");
+                            Check(furnace.NextMove?.Id == ThingsCoalbellyFurnace.WhistleCannonMoveId &&
+                                  furnace.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state.PlayerCreatures, furnace.Creature) == whistleDmg,
+                                $"Suite 1B (A{ascension}): Exact interrupted move WHISTLE_CANNON resumed at normal {whistleDmg} dmg (got {furnace.NextMove?.Id})");
 
-                            // Execute resumed WHISTLE_CANNON -> deals exact damage, +2 Str, +2 Slag Coal, wraps to STOKER_SHOVEL
+                            // Execute resumed WHISTLE_CANNON -> deals exact un-empowered damage, +3/4 Str, +2 Slag Coal, wraps to STOKER_SHOVEL
                             int hpBeforeResumedWhistle = player.Creature.CurrentHp;
                             int coalsBeforeResumedWhistle = PileType.Draw.GetPile(player).Cards.OfType<ThingsSlagCoal>().Count();
                             await StepCoalbellyEnemyTurnAsync(state, furnace);
                             Check(hpBeforeResumedWhistle - player.Creature.CurrentHp == whistleDmg &&
-                                  furnace.Creature.GetPowerAmount<StrengthPower>() == ThingsCoalbellyFurnace.WhistleCannonStrengthGain &&
+                                  furnace.Creature.GetPowerAmount<StrengthPower>() == whistleStr &&
                                   PileType.Draw.GetPile(player).Cards.OfType<ThingsSlagCoal>().Count() == coalsBeforeResumedWhistle + 2 &&
                                   furnace.NextMove?.Id == ThingsCoalbellyFurnace.StokerShovelMoveId,
-                                $"Suite 1B (A{ascension}): Resumed WHISTLE_CANNON dealt {whistleDmg}, +2 Str, +2 Slag Coal & wrapped to STOKER_SHOVEL");
+                                $"Suite 1B (A{ascension}): Resumed WHISTLE_CANNON dealt {whistleDmg}, +{whistleStr} Str, +2 Slag Coal & wrapped to STOKER_SHOVEL");
                         }
                         finally
                         {
@@ -1035,6 +1096,15 @@ public partial class CaveGodProbeNode
                         await StartCoalbellyCombatAsync(state, furnace);
                         Player player = state.Players[0];
                         var boiler = furnace.Creature.GetPower<ThingsBoilerPressurePower>()!;
+
+                        // Live STOKER_SHOVEL intent responds dynamically to Redline (18 -> 24 -> 18)
+                        Check(furnace.NextMove!.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state.PlayerCreatures, furnace.Creature) == 18,
+                            "Suite 1C: STOKER_SHOVEL starts at 18 dmg when pressure == 1");
+                        boiler.SetPressureDirectForTest(3);
+                        Check(furnace.IsHighPressure &&
+                              furnace.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state.PlayerCreatures, furnace.Creature) == 24,
+                            "Suite 1C: STOKER_SHOVEL live intent flips immediately to 24 dmg at Redline (3/4)");
+                        boiler.SetPressureDirectForTest(1);
 
                         await StepCoalbellyEnemyTurnAsync(state, furnace); // T1 STOKER_SHOVEL -> T2 CINDER_RAKE
                         Check(furnace.NextMove?.Id == ThingsCoalbellyFurnace.CinderRakeMoveId &&
@@ -1209,14 +1279,14 @@ public partial class CaveGodProbeNode
                         }
                     }
 
-                    // At 10/10: single shared Overpressure Blowout stripped all scaled Block & applied 2 Vulnerable
+                    // At 10/10: single shared Overpressure Blowout stripped all scaled Block & applied 1 Vulnerable
                     Check(furnace.IsDoorBlownOpen &&
                           furnace.Creature.Block == 0 &&
                           furnace.Creature.GetPowerAmount<VulnerablePower>() == ThingsCoalbellyFurnace.BlowoutVulnerableStacks &&
                           furnace.NextMove?.Id == ThingsCoalbellyFurnace.PressureVentMoveId &&
                           furnace.NextMove.Intents.Any(i => i is StunIntent) &&
                           furnace.ResumeAfterVentMoveId == ThingsCoalbellyFurnace.CinderRakeMoveId,
-                        "Suite 2: 4P 10/10 shared Overpressure Blowout stripped all scaled Block, applied 2 Vulnerable & flipped to PRESSURE_VENT");
+                        $"Suite 2: 4P 10/10 shared Overpressure Blowout stripped all scaled Block, applied {ThingsCoalbellyFurnace.BlowoutVulnerableStacks} Vulnerable & flipped to PRESSURE_VENT");
 
                     // Extra coal by player[2] while blown open: draws 1 ONLY for player[2], no double blowout
                     Player p2 = state.Players[2];
@@ -1239,10 +1309,182 @@ public partial class CaveGodProbeNode
                           furnace.NextMove?.Id == ThingsCoalbellyFurnace.CinderRakeMoveId &&
                           furnace.NextMove.Intents.OfType<MultiAttackIntent>().Single().Repeats == 2,
                         "Suite 2: 4P PRESSURE_VENT dealt 0 dmg, closed door, reset pressure 0/10 & resumed CINDER_RAKE (2 hits)");
+
+                    // Resumed 4P CINDER_RAKE self-stokes by +4 (not +1!): 0/10 -> 4/10
+                    Check(ThingsCoalbellyFurnace.ComputeCinderRakePressureGain(state) == 4,
+                        "Suite 2: 4P ComputeCinderRakePressureGain == 4");
+                    await StepCoalbellyEnemyTurnAsync(state, furnace);
+                    Check(boiler!.CurrentPressure == 4 && !boiler.IsHighPressure,
+                        $"Suite 2: 4P CINDER_RAKE self-stoked 0 -> 4/10 (+4, got {boiler.CurrentPressure})");
                 }
                 finally
                 {
                     DeactivateSyntheticCombat();
+                }
+
+                // -------------------------------------------------------------
+                // 2B — Passive T5 Redline in 4P (1 -> 5 -> 9/10 with zero coals played)
+                // -------------------------------------------------------------
+                {
+                    var (state2B, furnace2B) = BuildCoalbellyFurnaceScenario(
+                        playerCount: 4,
+                        ascension: 0,
+                        seed: "coalbelly-4p-passive-redline",
+                        mixedCharacters: false);
+                    try
+                    {
+                        await StartCoalbellyCombatAsync(state2B, furnace2B);
+                        var boiler2B = furnace2B.Creature.GetPower<ThingsBoilerPressurePower>()!;
+                        Check(boiler2B.CurrentPressure == 1 && boiler2B.MaxPressure == 10,
+                            "Suite 2B: 4P passive scenario starts at 1/10");
+
+                        await StepCoalbellyEnemyTurnAsync(state2B, furnace2B); // T1 STOKER_SHOVEL (1/10)
+                        await StepCoalbellyEnemyTurnAsync(state2B, furnace2B); // T2 CINDER_RAKE (1 -> 5/10)
+                        Check(boiler2B.CurrentPressure == 5 && !boiler2B.IsHighPressure,
+                            $"Suite 2B: T2 4P CINDER_RAKE self-stoked 1 -> 5/10 (got {boiler2B.CurrentPressure})");
+
+                        await StepCoalbellyEnemyTurnAsync(state2B, furnace2B); // T3 WHISTLE_CANNON (5/10, +3 Str)
+                        await StepCoalbellyEnemyTurnAsync(state2B, furnace2B); // T4 STOKER_SHOVEL (5/10)
+                        await StepCoalbellyEnemyTurnAsync(state2B, furnace2B); // T5 CINDER_RAKE (5 -> 9/10 Redline!)
+                        Check(boiler2B.CurrentPressure == 9 &&
+                              boiler2B.IsHighPressure &&
+                              !furnace2B.IsDoorBlownOpen &&
+                              furnace2B.NextMove?.Id == ThingsCoalbellyFurnace.WhistleCannonMoveId &&
+                              furnace2B.NextMove.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state2B.PlayerCreatures, furnace2B.Creature) == 37,
+                            $"Suite 2B: T5 4P CINDER_RAKE hit Redline 9/10 passively & boosted T6 WHISTLE_CANNON to 37 (28+6+3 Str)");
+                    }
+                    finally
+                    {
+                        DeactivateSyntheticCombat();
+                    }
+                }
+
+                // -------------------------------------------------------------
+                // 2C — Teammate-Death MaxPressure Overflow Clamp (Bug B: 8/10 -> 7/8, 7/8 -> 5/6)
+                // -------------------------------------------------------------
+                {
+                    var (state2C, furnace2C) = BuildCoalbellyFurnaceScenario(
+                        playerCount: 4,
+                        ascension: 0,
+                        seed: "coalbelly-4p-death-clamp",
+                        mixedCharacters: false);
+                    try
+                    {
+                        await StartCoalbellyCombatAsync(state2C, furnace2C);
+                        var boiler2C = furnace2C.Creature.GetPower<ThingsBoilerPressurePower>()!;
+
+                        // Set pressure to 8/10 (!IsHighPressure) and kill 1 teammate -> 3P MaxPressure = 8, clamps 8 -> 7/8 Redline!
+                        boiler2C.SetPressureDirectForTest(8);
+                        Check(boiler2C.CurrentPressure == 8 && boiler2C.MaxPressure == 10 && !boiler2C.IsHighPressure &&
+                              furnace2C.NextMove!.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state2C.PlayerCreatures, furnace2C.Creature) == 18,
+                            "Suite 2C: Pre-death 4P pressure is 8/10 (!IsHighPressure, STOKER_SHOVEL=18)");
+
+                        // Simulate enemy-turn teammate death so v111.1 synthetic combat runs full CreatureCmd.Kill -> Hook.AfterDeath
+                        // without invoking PlayerCmd.EndTurn on an unstarted CombatTurnState.
+                        state2C.CurrentSide = CombatSide.Enemy;
+                        await CreatureCmd.Kill(state2C.PlayerCreatures[3], force: true);
+                        state2C.CurrentSide = CombatSide.Player;
+                        Check(boiler2C.MaxPressure == 8 &&
+                              boiler2C.CurrentPressure == 7 &&
+                              boiler2C.DisplayAmount == 7 &&
+                              boiler2C.Amount == 7 &&
+                              boiler2C.IsHighPressure &&
+                              furnace2C.IsHighPressure &&
+                              !furnace2C.IsDoorBlownOpen &&
+                              ThingsCoalbellyFurnace.ComputeCinderRakePressureGain(state2C) == 3 &&
+                              boiler2C.DynamicVars["Remaining"].IntValue == 1 &&
+                              boiler2C.DynamicVars["RakePressureGain"].IntValue == 3 &&
+                              furnace2C.NextMove!.Intents.OfType<SingleAttackIntent>().Single().GetTotalDamage(state2C.PlayerCreatures, furnace2C.Creature) == 24,
+                            $"Suite 2C: After 1 teammate death (4P->3P), pressure clamped 8/10 -> {boiler2C.CurrentPressure}/{boiler2C.MaxPressure} Redline (STOKER_SHOVEL=24)");
+
+                        // Kill 2nd teammate -> 2P MaxPressure = 6, clamps 7/8 -> 5/6 Redline!
+                        state2C.CurrentSide = CombatSide.Enemy;
+                        await CreatureCmd.Kill(state2C.PlayerCreatures[2], force: true);
+                        state2C.CurrentSide = CombatSide.Player;
+                        Check(boiler2C.MaxPressure == 6 &&
+                              boiler2C.CurrentPressure == 5 &&
+                              boiler2C.DisplayAmount == 5 &&
+                              boiler2C.Amount == 5 &&
+                              boiler2C.IsHighPressure &&
+                              !furnace2C.IsDoorBlownOpen &&
+                              ThingsCoalbellyFurnace.ComputeCinderRakePressureGain(state2C) == 2,
+                            $"Suite 2C: After 2nd teammate death (3P->2P), pressure clamped 7/8 -> {boiler2C.CurrentPressure}/{boiler2C.MaxPressure} Redline");
+                    }
+                    finally
+                    {
+                        DeactivateSyntheticCombat();
+                    }
+                }
+
+                // -------------------------------------------------------------
+                // 2D — SyncEnvironmentVisuals Respects IsParallelTrainCombatControlled (Bug A)
+                // -------------------------------------------------------------
+                {
+                    var (state2D, furnace2D) = BuildCoalbellyFurnaceScenario(
+                        playerCount: 1,
+                        ascension: 0,
+                        seed: "coalbelly-parallel-train-guard");
+                    var bgRoom = new CaveGodProbeRoom();
+                    var bg = GD.Load<PackedScene>(CoalbellyBackgroundScenePath)!.Instantiate<NJourneyTrainBackground>();
+                    bgRoom.AddChild(bg);
+                    NCombatRoom? prevRoom = ActionRoom;
+                    ActionRoom = bgRoom;
+                    try
+                    {
+                        await StartCoalbellyCombatAsync(state2D, furnace2D);
+
+                        FieldInfo combatCtrlField = typeof(NJourneyTrainBackground).GetField("_parallelCombatControlled", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                        FieldInfo targetCarField = typeof(NJourneyTrainBackground).GetField("_parallelTargetCarIndex", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                        FieldInfo alarmTimerField = typeof(NJourneyTrainBackground).GetField("_alarmFlashTimer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+                        bg.SetParallelTargetCar(2, snapImmediate: true); // RelicFlatbed interior carriage
+                        bg.SetParallelAutoChoreography(true);
+                        combatCtrlField.SetValue(bg, true);
+                        Check(bg.IsParallelTrainCombatControlled &&
+                              (int?)targetCarField.GetValue(bg) == 2 &&
+                              bg.CurrentParallelState == NJourneyTrainBackground.ParallelTrainMotionState.Matching,
+                            "Suite 2D: Parallel train background locked under combat control on car 2 (Matching)");
+
+                        // Redline sync: speed gear & redline alarm MUST update; parallel car/state/choreography MUST NOT!
+                        alarmTimerField.SetValue(bg, 0f);
+                        furnace2D.SyncEnvironmentVisuals(3, 4, isBlownOpen: false, triggerRedlineFx: true);
+                        Check(bg.ActiveSpeedGear == 4 &&
+                              (float)alarmTimerField.GetValue(bg)! > 0f &&
+                              (int?)targetCarField.GetValue(bg) == 2 &&
+                              bg.CurrentParallelState == NJourneyTrainBackground.ParallelTrainMotionState.Matching &&
+                              bg.ParallelAutoChoreography,
+                            "Suite 2D: Redline SyncEnvironmentVisuals kept speedGear=4 + alarm FX without moving combat-controlled car 2");
+
+                        // Blowout sync: speed gear -> 0 & emergency brake alarm MUST update; parallel car MUST NOT move to Locomotive!
+                        alarmTimerField.SetValue(bg, 0f);
+                        furnace2D.SyncEnvironmentVisuals(4, 4, isBlownOpen: true, triggerBlowoutFx: true);
+                        Check(bg.ActiveSpeedGear == 0 &&
+                              (float)alarmTimerField.GetValue(bg)! > 0f &&
+                              (int?)targetCarField.GetValue(bg) == 2 &&
+                              bg.CurrentParallelState == NJourneyTrainBackground.ParallelTrainMotionState.Matching &&
+                              bg.ParallelAutoChoreography,
+                            "Suite 2D: Blowout SyncEnvironmentVisuals kept speedGear=0 + brake FX without moving combat-controlled car 2");
+
+                        // Zero-pressure sync: car still untouched while combat-controlled
+                        furnace2D.SyncEnvironmentVisuals(0, 4, isBlownOpen: false);
+                        Check(bg.ActiveSpeedGear == 0 &&
+                              (int?)targetCarField.GetValue(bg) == 2 &&
+                              bg.CurrentParallelState == NJourneyTrainBackground.ParallelTrainMotionState.Matching,
+                            "Suite 2D: Zero-pressure SyncEnvironmentVisuals preserved combat-controlled car 2");
+
+                        // Release combat control: choreography resumes and Blowout targets Locomotive (index 5)
+                        combatCtrlField.SetValue(bg, false);
+                        furnace2D.SyncEnvironmentVisuals(4, 4, isBlownOpen: true);
+                        Check(!bg.ParallelAutoChoreography &&
+                              (int?)targetCarField.GetValue(bg) == 5,
+                            $"Suite 2D: Uncontrolled SyncEnvironmentVisuals resumed driving parallel train to Locomotive (targetCar={targetCarField.GetValue(bg)})");
+                    }
+                    finally
+                    {
+                        ActionRoom = prevRoom;
+                        bgRoom.Free();
+                        DeactivateSyntheticCombat();
+                    }
                 }
             }
             finally
@@ -1414,7 +1656,7 @@ public partial class CaveGodProbeNode
                         timingResults.Add(new { mode = mode.ToString(), move = "CINDER_RAKE_3", hits = CoalbellyHitEvents.Select(h => new { h.clip, time = Math.Round(h.time, 3) }).ToArray() });
                     }
 
-                    // 3d. WHISTLE_CANNON ("whistle_cannon" @ 0.62s -> +2 Str + 2 Slag Coal -> "idle_loop")
+                    // 3d. WHISTLE_CANNON ("whistle_cannon" @ 0.62s -> Redline +hpBonus dmg + 3 Str + 2 Slag Coal -> "idle_loop")
                     {
                         furnaceAnimator.SetTrigger(CreatureAnimator.idleTrigger);
                         AdvanceAction(0.25);
@@ -1424,13 +1666,14 @@ public partial class CaveGodProbeNode
                         CoalbellyPowerEvents.Clear();
                         int hp0 = playerCreature.CurrentHp;
                         int str0 = furnace.Creature.GetPowerAmount<StrengthPower>();
+                        int expectedWhistleDmg = furnace.CurrentWhistleCannonDamage;
 
                         await (Task)whistleCannonMethod.Invoke(furnace, [targets])!;
 
-                        Check(hp0 - playerCreature.CurrentHp == furnace.WhistleCannonDamage &&
-                              furnace.Creature.GetPowerAmount<StrengthPower>() == str0 + ThingsCoalbellyFurnace.WhistleCannonStrengthGain &&
+                        Check(hp0 - playerCreature.CurrentHp == expectedWhistleDmg &&
+                              furnace.Creature.GetPowerAmount<StrengthPower>() == str0 + furnace.WhistleCannonStrengthGain &&
                               CoalbellyPowerEvents.Any(p => p.power == nameof(StrengthPower)),
-                            $"Suite 3 ({mode}): WHISTLE_CANNON dealt {furnace.WhistleCannonDamage} dmg & +2 Str");
+                            $"Suite 3 ({mode}): WHISTLE_CANNON dealt {expectedWhistleDmg} dmg & +{furnace.WhistleCannonStrengthGain} Str");
                         Check(CoalbellyAttackCommands == 1 && CoalbellyHitEvents.Count == 1 &&
                               CoalbellyHitEvents[0].clip == "whistle_cannon" &&
                               Math.Abs(CoalbellyHitEvents[0].time - ThingsCoalbellyFurnace.WhistleContact) < 0.03f,
@@ -1453,7 +1696,7 @@ public partial class CaveGodProbeNode
                               furnace.Creature.Block == 0 &&
                               furnace.Creature.GetPowerAmount<VulnerablePower>() == ThingsCoalbellyFurnace.BlowoutVulnerableStacks &&
                               furnace.NextMove?.Id == ThingsCoalbellyFurnace.PressureVentMoveId,
-                            $"Suite 3 ({mode}): TriggerOverpressureBlowoutAsync opened door, stripped Block & applied 2 Vulnerable");
+                            $"Suite 3 ({mode}): TriggerOverpressureBlowoutAsync opened door, stripped Block & applied {ThingsCoalbellyFurnace.BlowoutVulnerableStacks} Vulnerable");
                         Check(blowSnap.clip == "blowout" &&
                               Math.Abs(blowSnap.time - ThingsCoalbellyFurnace.BlowoutSnap) < 0.03f,
                             $"Suite 3 ({mode}): blowout snapped at {blowSnap.clip}@{blowSnap.time:F3} (expected blowout@{ThingsCoalbellyFurnace.BlowoutSnap:F3})");

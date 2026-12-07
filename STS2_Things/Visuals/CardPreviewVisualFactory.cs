@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Helpers;
@@ -78,9 +79,38 @@ internal static class CardPreviewVisualFactory
         return nCard;
     }
 
+    private static readonly object PendingPoolFreeGate = new();
+    private static readonly HashSet<ulong> PendingPoolFreeIds = [];
+
+    private static bool TryMarkPendingPoolFree(NCard card, out ulong instanceId)
+    {
+        instanceId = card.GetInstanceId();
+        lock (PendingPoolFreeGate)
+        {
+            return PendingPoolFreeIds.Add(instanceId);
+        }
+    }
+
+    private static void ClearPendingPoolFree(ulong instanceId)
+    {
+        lock (PendingPoolFreeGate)
+        {
+            PendingPoolFreeIds.Remove(instanceId);
+        }
+    }
+
+    private static void FreeOrQueueCard(NCard card)
+    {
+        if (card.IsNodeReady())
+            NodePool.Free(card);
+        else
+            card.QueueFree();
+    }
+
     /// <summary>
     /// Safely detaches and returns a pooled <see cref="NCard"/> without calling synchronous
     /// <c>RemoveChild</c> while an ancestor is blocked inside <c>_ExitTree</c> propagation.
+    /// Guards against duplicate deferred frees within the same frame and unready pooled cards.
     /// </summary>
     public static void ReturnPreviewSafely(Node? node, bool parentExitingTree = false)
     {
@@ -92,6 +122,9 @@ internal static class CardPreviewVisualFactory
             node.QueueFreeSafely();
             return;
         }
+
+        if (!TryMarkPendingPoolFree(card, out ulong instanceId))
+            return;
 
         if (!parentExitingTree)
         {
@@ -106,8 +139,9 @@ internal static class CardPreviewVisualFactory
             {
                 Callable.From(() =>
                 {
+                    ClearPendingPoolFree(instanceId);
                     if (GodotObject.IsInstanceValid(card) && !card.IsQueuedForDeletion() && card.GetParent() == null)
-                        NodePool.Free(card);
+                        FreeOrQueueCard(card);
                 }).CallDeferred();
                 return;
             }
@@ -115,13 +149,14 @@ internal static class CardPreviewVisualFactory
 
         Callable.From(() =>
         {
+            ClearPendingPoolFree(instanceId);
             if (!GodotObject.IsInstanceValid(card) || card.IsQueuedForDeletion())
                 return;
             Node? currentParent = card.GetParent();
             if (currentParent != null && GodotObject.IsInstanceValid(currentParent))
                 currentParent.RemoveChild(card);
             if (card.GetParent() == null)
-                NodePool.Free(card);
+                FreeOrQueueCard(card);
         }).CallDeferred();
     }
 }

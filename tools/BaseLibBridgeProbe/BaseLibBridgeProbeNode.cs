@@ -72,7 +72,7 @@ public partial class BaseLibBridgeProbeNode : Node
             Directory.CreateDirectory(Path.GetDirectoryName(sharedPath)!);
 
             // Simulate an older v1 config containing legacy alias keys and JSON primitives.
-            // Main startup must migrate it cleanly to SchemaVersion=4 with all registered entries.
+            // Main startup must migrate it cleanly to SchemaVersion=5 with all registered entries.
             File.WriteAllText(sharedPath,
                 """{"SchemaVersion":"1","CustomBgmEnabled":"False","MerchantBargainEnabled":"False","BossScaleBeetleWeightPercent":240}""");
             thingsConfig.GetMethod("Load")!.Invoke(null, null);
@@ -80,8 +80,8 @@ public partial class BaseLibBridgeProbeNode : Node
             Assert(entries.Length >= 204, $"Expected at least 204 ThingsModConfig entries, got {entries.Length}.");
             using (JsonDocument migratedDoc = JsonDocument.Parse(File.ReadAllText(sharedPath)))
             {
-                Assert(migratedDoc.RootElement.GetProperty("SchemaVersion").GetString() == "4",
-                    "ThingsModConfig.Load did not migrate SchemaVersion to 4.");
+                Assert(migratedDoc.RootElement.GetProperty("SchemaVersion").GetString() == "5",
+                    "ThingsModConfig.Load did not migrate SchemaVersion to 5.");
                 Assert(migratedDoc.RootElement.GetProperty("FeatureCustomBgmEnabled").GetString() == "False" &&
                        migratedDoc.RootElement.GetProperty("FeatureMerchantBargainEnabled").GetString() == "False" &&
                        migratedDoc.RootElement.GetProperty("BossScaleBeetleWeightPercent").GetString() == "240",
@@ -94,7 +94,7 @@ public partial class BaseLibBridgeProbeNode : Node
                        migratedDoc.RootElement.GetProperty("EventBackroomsWeightPercent").GetString() == "100" &&
                        migratedDoc.RootElement.EnumerateObject().Count() == entries.Length + 1 &&
                        migratedDoc.RootElement.EnumerateObject().All(property => property.Value.ValueKind == JsonValueKind.String),
-                    $"Migrated v4 config did not persist all {entries.Length} string entries + SchemaVersion.");
+                    $"Migrated v5 config did not persist all {entries.Length} string entries + SchemaVersion.");
             }
 
             string modDir = Path.GetDirectoryName(implementationPath)!;
@@ -207,7 +207,7 @@ public partial class BaseLibBridgeProbeNode : Node
             string summaryText = (string)getSummaryText.Invoke(null, null)!;
             Assert(!string.IsNullOrWhiteSpace(summaryText),
                 "BridgeEntry.GetSummaryText() returned empty text.");
-            foreach (string expectedCount in new[] { "8/8", "22/22", $"{potionCount}/{potionCount}", "3/3", "38/38", "5/5" })
+            foreach (string expectedCount in new[] { "10/10", "44/44", $"{potionCount}/{potionCount}", "3/3", "81/81", "5/5" })
             {
                 Assert(summaryText.Contains(expectedCount, StringComparison.Ordinal),
                     $"BridgeEntry.GetSummaryText() is missing expected default count '{expectedCount}': {summaryText}");
@@ -265,8 +265,8 @@ public partial class BaseLibBridgeProbeNode : Node
             MethodInfo getBool = thingsConfig.GetMethod("GetBool")!;
             setValue.Invoke(null, ["BossOriginFogmogEnabled", false]);
             string reducedSummary = (string)getSummaryText.Invoke(null, null)!;
-            Assert(reducedSummary.Contains("7/8", StringComparison.Ordinal),
-                $"BridgeEntry.GetSummaryText() did not reflect disabled boss (expected 7/8): {reducedSummary}");
+            Assert(reducedSummary.Contains("9/10", StringComparison.Ordinal),
+                $"BridgeEntry.GetSummaryText() did not reflect disabled boss (expected 9/10): {reducedSummary}");
             setValue.Invoke(null, ["BossOriginFogmogEnabled", true]);
 
             // ---- 验证 BaseLib Save() / Load() / SaveDebounced(0) 永不覆写 STS2_Things.cfg ----
@@ -323,7 +323,7 @@ public partial class BaseLibBridgeProbeNode : Node
                        (int)getInt.Invoke(null, ["BossScaleBeetleStatPercent"])! == 200 &&
                        (bool)getBool.Invoke(null, ["FeatureGuaranteedDepthsEnabled"])!,
                     "Host Protocol=3 snapshot did not take effect on ThingsModConfig.");
-                Assert(((string)getSummaryText.Invoke(null, null)!).Contains("7/8", StringComparison.Ordinal),
+                Assert(((string)getSummaryText.Invoke(null, null)!).Contains("9/10", StringComparison.Ordinal),
                     "BridgeEntry.GetSummaryText() did not reflect active MP host snapshot.");
 
                 InvokeBridge(config, "Save");

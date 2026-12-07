@@ -13,12 +13,12 @@ namespace STS2_Things.Powers;
 
 /// <summary>
 /// Multiplayer stance passive for each Ghost Hand of 「我（瓦库之余孽）」:
-/// Claw (+2 prepared damage), Bastion (+3 prepared Block/Heal/Plating),
-/// or Hex (+1 prepared Strength/Thorns/Ritual/debuff/Status card).
+/// Claw (+1 prepared damage), Bastion (+3 prepared Block/Heal/Plating; Blur exempted),
+/// or Hex (+1 prepared Thorns/debuff/Status card; Strength, Ritual, and Artifact exempted).
 /// </summary>
 public sealed class ThingsVakuuHandStancePower : ThingsPowerModel
 {
-    public const int ClawDamageBonus = 2;
+    public const int ClawDamageBonus = 1;
     public const int BastionBlockBonus = 3;
     public const int HexStackBonus = 1;
 
@@ -49,9 +49,7 @@ public sealed class ThingsVakuuHandStancePower : ThingsPowerModel
                 ],
                 VakuuHandStance.Hex =>
                 [
-                    HoverTipFactory.FromPower<StrengthPower>(),
                     HoverTipFactory.FromPower<ThornsPower>(),
-                    HoverTipFactory.FromPower<RitualPower>(),
                 ],
                 _ => [],
             };

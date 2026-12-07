@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
@@ -104,10 +105,13 @@ public sealed class ThingsAbyssalInkTentacle : ThingsMonsterModel, IAbyssalSynce
             _ => null,
         };
 
-        if (desiredId != null && NextMove?.Id != desiredId)
-        {
-            SetMoveImmediate(Move(desiredId), forceTransition: true);
-        }
+        if (desiredId == null || NextMove?.Id == desiredId)
+            return;
+
+        if (desiredId == ChargeBuffId && ThingsSurrender.HasPendingTransientOverride(this))
+            return;
+
+        SetMoveImmediate(Move(desiredId), forceTransition: true);
     }
 
     public void CancelChargeBuffImmediate()
@@ -123,6 +127,54 @@ public sealed class ThingsAbyssalInkTentacle : ThingsMonsterModel, IAbyssalSynce
             string normalId = _normalCycleIndex % 2 == 0 ? InkBolsterId : WhipLashId;
             SetMoveImmediate(Move(normalId), forceTransition: true);
         }
+        else if (NextMove is { } move &&
+                 ThingsSurrender.IsTransientOverrideMove(move) &&
+                 ThingsSurrender.ResolveEffectiveMoveId(this) == ChargeBuffId)
+        {
+            move.FollowUpState = MoveStateMachine.States[MoveRouterId];
+        }
+    }
+
+    public override Task AfterSideTurnEnd(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IEnumerable<Creature> participants)
+    {
+        if (side == CombatSide.Enemy &&
+            Creature.IsAlive &&
+            !_deathHandled &&
+            MoveStateMachine != null &&
+            !CombatManager.Instance.IsOverOrEnding &&
+            participants.Contains(Creature))
+        {
+            ClearExpiredTurnOverrideAfterEnemyTurn();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void ClearExpiredTurnOverrideAfterEnemyTurn()
+    {
+        MoveState? move = NextMove;
+        if (move == null || !move.CanTransitionAway)
+            return;
+
+        bool isTransient = ThingsSurrender.IsTransientOverrideMove(move);
+        string? effectiveId = isTransient ? ThingsSurrender.ResolveEffectiveMoveId(this) : null;
+        if (_pendingOverride == AbyssalTentacleTurnOverride.None &&
+            effectiveId is not (ChargeBuffId or PostSprayStunId))
+        {
+            return;
+        }
+
+        if (_pendingOverride == AbyssalTentacleTurnOverride.PostSprayStun || effectiveId == PostSprayStunId)
+            SetStunnedVisual(false);
+
+        if (_pendingOverride is AbyssalTentacleTurnOverride.ChargeBuff or AbyssalTentacleTurnOverride.PostSprayStun)
+            _pendingOverride = AbyssalTentacleTurnOverride.None;
+
+        if (isTransient && effectiveId is ChargeBuffId or PostSprayStunId)
+            move.FollowUpState = MoveStateMachine!.States[MoveRouterId];
     }
 
     public void SetStunnedVisual(bool stunned)
@@ -176,7 +228,10 @@ public sealed class ThingsAbyssalInkTentacle : ThingsMonsterModel, IAbyssalSynce
         var postSprayStun = new MoveState(
             PostSprayStunId,
             PostSprayStunMove,
-            new StunIntent());
+            new StunIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true
+        };
 
         var router = new ConditionalBranchState(MoveRouterId);
         router.AddState(postSprayStun, () => _pendingOverride == AbyssalTentacleTurnOverride.PostSprayStun);

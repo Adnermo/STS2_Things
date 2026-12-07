@@ -76,6 +76,7 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         {
             overlay.TriggerDegaussPulse(strength);
         }
+        NAsciiCrtLowPerfFrameOverlay.TriggerActiveDegauss(strength);
     }
 
     public override void _Ready()
@@ -1115,7 +1116,7 @@ public partial class NAsciiBehindWindowLayer : Control
 
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float tickFps = lowPerf ? 12f : 24f;
+        float tickFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
         int tick = (int)MathF.Floor(_t * tickFps);
         if (forceRedraw || becameVisible || sizeChanged || lowPerf != _lastDrawLowPerf || tick != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
         {
@@ -1135,7 +1136,8 @@ public partial class NAsciiBehindWindowLayer : Control
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float w = Size.X;
         float h = Size.Y;
-        float qt24 = lowPerf ? (MathF.Floor(_t * 12f) / 12f) : (MathF.Floor(_t * 24f) / 24f);
+        float rainFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
+        float qt24 = MathF.Floor(_t * rainFps) / rainFps;
         float qt12 = MathF.Floor(_t * 12f) / 12f;
         int tick12 = (int)MathF.Floor(_t * 12f);
 
@@ -1487,7 +1489,7 @@ public partial class NAsciiFrontAmbientLayer : Control
 
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float tickFps = lowPerf ? 12f : 24f;
+        float tickFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
         int tick = (int)MathF.Floor(_t * tickFps);
         if (forceRedraw || becameVisible || sizeChanged || fullWorldChanged || lowPerf != _lastDrawLowPerf || tick != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
         {
@@ -1506,13 +1508,15 @@ public partial class NAsciiFrontAmbientLayer : Control
             return;
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        bool isMobile = lowPerf && ThingsPerfProfile.IsMobileHardware();
         float w = Size.X;
         float h = Size.Y;
         float qt10 = MathF.Floor(_t * 10f) / 10f;
         int step10 = (int)MathF.Floor(_t * 10f);
         float qt12 = MathF.Floor(_t * 12f) / 12f;
         int tick12 = (int)MathF.Floor(_t * 12f);
-        float qt24 = lowPerf ? qt12 : (MathF.Floor(_t * 24f) / 24f);
+        float rainFps = lowPerf ? (isMobile ? 12f : 16f) : 24f;
+        float qt24 = isMobile ? qt12 : (MathF.Floor(_t * rainFps) / rainFps);
 
         Font? font = NAsciiTheatreStage.GetMonoFont();
         if (!ReferenceEquals(_resolvedFont, font) || _floorGlyphs == null || _dustGlyphs == null || _dysonGlyphs == null)
@@ -1557,18 +1561,19 @@ public partial class NAsciiFrontAmbientLayer : Control
                     NAsciiTheatreStage.AnsiGold, 0.24f, 5);
 
                 // Breathing ASCII corona flare wings (* + · ░) & swaying micro-spark
-                if (!lowPerf)
+                if (!isMobile)
                 {
                     float wingDist = 14f + 4f * pulse;
+                    float wingBloom = lowPerf ? 0.12f : 0.18f;
                     string wingGlyph = CoronaGlyphs[(step10 / 2 + i) % CoronaGlyphs.Length];
                     NAsciiTheatreStage.DrawPhosphorString(
                         this, font, _glyphRamp, wingGlyph, pos + new Vector2(-wingDist, 8f), 11,
                         NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, 0.18f, 3);
+                        NAsciiTheatreStage.AnsiGold, wingBloom, 3);
                     NAsciiTheatreStage.DrawPhosphorString(
                         this, font, _glyphRamp, wingGlyph, pos + new Vector2(wingDist, 8f), 11,
                         NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, 0.18f, 3);
+                        NAsciiTheatreStage.AnsiGold, wingBloom, 3);
                 }
 
                 float sparkCycle = ((_t * 0.55f + i * 0.31f) % 1.0f);
@@ -1610,18 +1615,19 @@ public partial class NAsciiFrontAmbientLayer : Control
                     NAsciiTheatreStage.AnsiGold, 0.28f, 5);
 
                 // Subtle breathing lateral corona petals (* + · ░)
-                if (!lowPerf)
+                if (!isMobile)
                 {
                     float cSpan = 13f + 4f * pulse;
+                    float petalBloom = lowPerf ? 0.10f : 0.16f;
                     string petal = CoronaGlyphs[(step10 / 3 + i) % CoronaGlyphs.Length];
                     NAsciiTheatreStage.DrawPhosphorString(
                         this, font, _glyphRamp, petal, pos + new Vector2(-cSpan, -5f), 11,
                         NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, 0.16f, 3);
+                        NAsciiTheatreStage.AnsiGold, petalBloom, 3);
                     NAsciiTheatreStage.DrawPhosphorString(
                         this, font, _glyphRamp, petal, pos + new Vector2(cSpan, -5f), 11,
                         NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, 0.16f, 3);
+                        NAsciiTheatreStage.AnsiGold, petalBloom, 3);
                 }
 
                 if (emberFade > 0.06f && (!lowPerf || (i & 1) == 0))
@@ -1634,7 +1640,7 @@ public partial class NAsciiFrontAmbientLayer : Control
                 }
 
                 // 2b. Subtle wall sconce ASCII ground pool reflection shimmering quietly near the baseboard
-                if (!lowPerf)
+                if (!isMobile)
                 {
                     float poolPulse = 0.76f + 0.24f * MathF.Sin(qt10 * 3.4f + i * 1.5f);
                     Vector2 poolPos = new(WallSconceXs[i] * w, h * (0.456f + (i % 2) * 0.011f));
@@ -1642,7 +1648,7 @@ public partial class NAsciiFrontAmbientLayer : Control
                     NAsciiTheatreStage.DrawPhosphorString(
                         this, font, _glyphRamp, poolText, poolPos, 11,
                         NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiCyan, 0.22f), 0.19f * poolPulse * a),
-                        NAsciiTheatreStage.AnsiGold, 0.14f, 3);
+                        NAsciiTheatreStage.AnsiGold, lowPerf ? 0.08f : 0.14f, 3);
                 }
             }
         }

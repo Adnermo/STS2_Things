@@ -15,26 +15,26 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 铁盾修船机兵 (Bulwark Bot) — Armored hull-repair automaton dispatched by <see cref="ThingsCorsairGalleon"/>.
-/// Alternates <c>HULL_PATCH</c> (<c>8 / A8+ 10</c> Block to live <see cref="ThingsCorsairGalleon"/> +
-/// <c>8 / A8+ 10</c> Block to lowest-HP other living <see cref="ThingsCorsairBotBase"/> — never
+/// Alternates <c>HULL_PATCH</c> (<c>11 / A8+ 14</c> Block to live <see cref="ThingsCorsairGalleon"/> +
+/// <c>11 / A8+ 14</c> Block to lowest-HP other living <see cref="ThingsCorsairBotBase"/> — never
 /// <see cref="ThingsCorsairZipline"/> anchors; if no other bot is alive, only shields the ship) and
-/// <c>SHIELD_BASH</c> (<c>7 / A9+ 8</c> dmg).
+/// <c>SHIELD_BASH</c> (<c>10 / A9+ 12</c> dmg).
 /// </summary>
 public sealed class ThingsCorsairBulwarkBot : ThingsCorsairBotBase
 {
     public const string HullPatchMoveId = "HULL_PATCH";
     public const string ShieldBashMoveId = "SHIELD_BASH";
 
-    public const int BaseMinInitialHp = 32;
-    public const int AscensionMinInitialHp = 36;
-    public const int BaseMaxInitialHp = 36;
-    public const int AscensionMaxInitialHp = 40;
+    public const int BaseMinInitialHp = 38;
+    public const int AscensionMinInitialHp = 42;
+    public const int BaseMaxInitialHp = 42;
+    public const int AscensionMaxInitialHp = 46;
 
-    public const int BaseHullPatchBlock = 8;
-    public const int AscensionHullPatchBlock = 10;
+    public const int BaseHullPatchBlock = 11;
+    public const int AscensionHullPatchBlock = 14;
 
-    public const int BaseShieldBashDamage = 7;
-    public const int AscensionShieldBashDamage = 8;
+    public const int BaseShieldBashDamage = 10;
+    public const int AscensionShieldBashDamage = 12;
 
     private const float CastCue = 0.38f;
     private const float CastDuration = 1.12f;

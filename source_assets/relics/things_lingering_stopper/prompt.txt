@@ -1,0 +1,20 @@
+# Relic: 余香瓶塞 / Lingering Stopper
+# Slug: things_lingering_stopper
+# Status: Active (Tier-2 optional polish candidate — originally generated without attaching a vanilla reference board)
+# Batch: 2026-12-05 Unique Events Batch
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Raw Master: source_assets/relics/things_lingering_stopper/things_lingering_stopper_final_raw.png
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square isolated game relic icon illustration (`things_lingering_stopper_v1`) in authentic Slay the Spire 2 (Mega Crit) **100% LINELESS** dry-gouache matte painted relic style.
+
+CRITICAL BACKGROUND & CUTOUT RULES (for automated alpha extraction):
+- Single centered object tilted diagonally (~22 degrees), occupying ~72% of the square frame with clean generous margin on all 4 sides.
+- Placed on a **100% UNIFORM PURE SOLID FLAT DARK SLATE `#181c22` BACKGROUND**.
+- STRICTLY **NO outer black sticker border / NO outer black outline**, NO drop shadow, NO cast shadow, NO ambient glow halo fading onto the background, NO floating detached vapor or sparkles outside the object silhouette, NO vignette gradient, NO text, NO UI.
+
+SUBJECT ("Lingering Stopper / 余香瓶塞"):
+- An ornate antique alchemist's potion vial stopper: a chunky tapered warm tan-brown natural cork plug soaked deep amber-green at its bottom rim, ringed by a thick riveted tarnished-brass collar with a small curved copper seal tab, and topped by a bold faceted bulbous glass finial filled with bright swirling luminous emerald-teal and molten-amber condensed potion vapor strictly sealed inside the glass facets.
+- 100% LINELESS interior and exterior edges (separate shapes cleanly with direct flat-matte dry-gouache angular planes and decisive highlight cuts; ZERO black comic ink outlines, ZERO glossy 3D photorealism). Every outer edge contrasts cleanly against `#181c22` so it extracts cleanly and pops at both 256x256 and 85x85 size.
+
+Save as `things_lingering_stopper_v1.jpg` and reply with its exact saved path.

@@ -14,7 +14,7 @@ namespace STS2_Things.Powers;
 
 /// <summary>
 /// 日全食冕 (Total Eclipse) — Reactive solar-corona guard granted to 衔日食影兽 (Eclipse Devourer)
-/// during Total Solar Eclipse. Grants Block equal to its stacks (5 A0 / 6 A9+) on every powered
+/// during Total Solar Eclipse. Grants Block equal to its stacks (5 A0 / 6 A8+) on every powered
 /// Attack hit received (including hits absorbed by Block), rewarding heavy single hits over chip spam
 /// without modifying player Block.
 /// </summary>

@@ -151,7 +151,7 @@ public sealed class ThingsVolunteersBurden : ThingsEventModel
             .Where(static p => !p.Creature.IsDead)
             .ToList();
         BurdenRoomCoordinator coordinator = RoomCoordinators.GetOrCreateValue(runState);
-        return coordinator.GetOrCreateRound(GetRoomKey(runState), runState, alivePlayers);
+        return coordinator.GetOrCreateRound(GetRoomKey(runState), runState, alivePlayers, EventOwner.NetId, this);
     }
 
     public IReadOnlyDictionary<ulong, RelicModel> GetTeamPreviewRelics()
@@ -284,8 +284,22 @@ public sealed class ThingsVolunteersBurden : ThingsEventModel
         }
 
         BurdenRoundResult roundResult = await waitTask;
-        if (roundResult.IsAborted || IsRunTearingDown(runState))
+        await EnsureMainThreadAsync();
+        if (IsRunTearingDown(runState))
             return;
+        if (roundResult.IsAborted)
+        {
+            _settling = false;
+            _localChoice = null;
+            _activeRound = null;
+            if (!IsFinished && IsActiveInEventSynchronizer())
+            {
+                LocString desc = InitialDescription;
+                DynamicVars.AddTo(desc);
+                SetEventState(desc, GenerateInitialOptions());
+            }
+            return;
+        }
 
         IReadOnlyDictionary<ulong, BurdenChoice> allChoices = roundResult.Choices;
 
@@ -491,13 +505,18 @@ public sealed class ThingsVolunteersBurden : ThingsEventModel
         private int _roomKey = int.MinValue;
         private BurdenRound? _round;
 
-        public BurdenRound GetOrCreateRound(int roomKey, IRunState runState, IReadOnlyList<Player> alivePlayers)
+        public BurdenRound GetOrCreateRound(
+            int roomKey,
+            IRunState runState,
+            IReadOnlyList<Player> alivePlayers,
+            ulong ownerNetId,
+            ThingsVolunteersBurden eventInstance)
         {
             BurdenRound? stale = null;
             BurdenRound current;
             lock (_gate)
             {
-                if (_round == null || _roomKey != roomKey || _round.IsCompleted)
+                if (_round == null || _roomKey != roomKey || _round.IsCompleted || _round.HasDifferentEventInstance(ownerNetId, eventInstance))
                 {
                     if (_round != null && !_round.IsCompleted)
                         stale = _round;
@@ -507,6 +526,7 @@ public sealed class ThingsVolunteersBurden : ThingsEventModel
                         RollDeterministicTeamRareRelics(runState, alivePlayers));
                 }
 
+                _round.BindEventInstance(ownerNetId, eventInstance);
                 current = _round;
             }
 
@@ -533,6 +553,7 @@ public sealed class ThingsVolunteersBurden : ThingsEventModel
 
         private readonly object _gate = new();
         private readonly HashSet<ulong> _waitingParticipants;
+        private readonly Dictionary<ulong, WeakReference<ThingsVolunteersBurden>> _boundEvents = new();
         private readonly Dictionary<ulong, BurdenChoice> _choices = new();
         private readonly TaskCompletionSource<BurdenRoundResult> _allSubmitted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -547,6 +568,18 @@ public sealed class ThingsVolunteersBurden : ThingsEventModel
         {
             _waitingParticipants = new HashSet<ulong>(participants);
             AssignedRelics = assignedRelics;
+        }
+
+        public bool HasDifferentEventInstance(ulong ownerNetId, ThingsVolunteersBurden instance)
+        {
+            return _boundEvents.TryGetValue(ownerNetId, out WeakReference<ThingsVolunteersBurden>? existing)
+                && existing.TryGetTarget(out ThingsVolunteersBurden? target)
+                && !ReferenceEquals(target, instance);
+        }
+
+        public void BindEventInstance(ulong ownerNetId, ThingsVolunteersBurden instance)
+        {
+            _boundEvents[ownerNetId] = new WeakReference<ThingsVolunteersBurden>(instance);
         }
 
         public IReadOnlyDictionary<ulong, RelicModel> AssignedRelics { get; }

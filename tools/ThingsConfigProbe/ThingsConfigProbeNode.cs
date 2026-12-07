@@ -183,8 +183,8 @@ public partial class ThingsConfigProbeNode : Node
 
     private static void VerifyConfigDefaultsAndFile()
     {
-        Assert(ThingsModConfig.CurrentSchemaVersion == "4",
-            $"Expected CurrentSchemaVersion=4, got {ThingsModConfig.CurrentSchemaVersion}.");
+        Assert(ThingsModConfig.CurrentSchemaVersion == "5",
+            $"Expected CurrentSchemaVersion=5, got {ThingsModConfig.CurrentSchemaVersion}.");
         Assert(ThingsConfigSnapshotMessage.Protocol == 3,
             $"Expected ThingsConfigSnapshotMessage.Protocol=3, got {ThingsConfigSnapshotMessage.Protocol}.");
         Assert(ThingsModConfig.Entries.Count >= 204,
@@ -203,6 +203,14 @@ public partial class ThingsConfigProbeNode : Node
                    entry.Category == ThingsModConfig.Category.Stability &&
                    entry.Default is true),
             "Missing FeatureDefensiveEngineGuardsEnabled entry in Category.Stability.");
+        Assert(ThingsModConfig.Entries.Any(entry =>
+                   entry.Key == ThingsModConfig.FeatureLowPerfModeEnabled &&
+                   entry.Category == ThingsModConfig.Category.Feature &&
+                   entry.Default is true &&
+                   entry.LocalOnly),
+            "Missing LocalOnly default-true FeatureLowPerfModeEnabled entry in Category.Feature.");
+        Assert(ThingsModConfig.IsLowPerfModeEnabled,
+            "IsLowPerfModeEnabled hot cache must default to true.");
         Assert(ThingsModConfig.Entries.Count(entry =>
                    entry.Category == ThingsModConfig.Category.Card &&
                    entry.Default is true) == 6,
@@ -252,8 +260,8 @@ public partial class ThingsConfigProbeNode : Node
         }
 
         Assert(document.RootElement.TryGetProperty(ThingsModConfig.SchemaVersion, out JsonElement schema) &&
-              schema.GetString() == "4",
-            "Config file misses SchemaVersion=4.");
+              schema.GetString() == "5",
+            "Config file misses SchemaVersion=5.");
         Assert(document.RootElement.EnumerateObject().All(property => property.Value.ValueKind == JsonValueKind.String),
             "Shared config must remain readable by BaseLib's string dictionary.");
     }
@@ -273,7 +281,7 @@ public partial class ThingsConfigProbeNode : Node
 
     private static void VerifyTypedConfigMigration()
     {
-        // v1 -> v4: legacy aliases migrate to canonical keys and all 204 entries + SchemaVersion=4 persist.
+        // v1 -> v5: legacy aliases migrate to canonical keys and all entries + SchemaVersion=5 persist.
         File.WriteAllText(ThingsModConfig.ConfigPath,
             "{\"SchemaVersion\":\"1\",\"CustomBgmEnabled\":\"False\",\"MerchantBargainEnabled\":\"False\"," +
             "\"DefensiveEngineGuardsEnabled\":\"False\"}");
@@ -287,15 +295,15 @@ public partial class ThingsConfigProbeNode : Node
         Assert(ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleStatPercent) == 100 &&
                ThingsModConfig.GetInt(ThingsModConfig.EventBackroomsWeightPercent) == 100 &&
                ThingsModConfig.IsEnabled(ThingsModConfig.EncounterLanternFishWeakEnabled),
-            "Migrated v1 config did not populate new v4 defaults.");
+            "Migrated v1 config did not populate new v5 defaults.");
         using (JsonDocument migrated = JsonDocument.Parse(File.ReadAllText(ThingsModConfig.ConfigPath)))
         {
-            Assert(migrated.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "4",
-                "Migrated v1 config did not upgrade SchemaVersion to 4.");
+            Assert(migrated.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "5",
+                "Migrated v1 config did not upgrade SchemaVersion to 5.");
             Assert(migrated.RootElement.GetProperty(ThingsModConfig.FeatureCustomBgmEnabled).GetString() == "False" &&
                    migrated.RootElement.GetProperty(ThingsModConfig.FeatureMerchantBargainEnabled).GetString() == "False" &&
                    migrated.RootElement.GetProperty(ThingsModConfig.FeatureDefensiveEngineGuardsEnabled).GetString() == "False",
-                "Migrated v1 config did not persist canonical v4 feature keys.");
+                "Migrated v1 config did not persist canonical v5 feature keys.");
             Assert(!migrated.RootElement.TryGetProperty("CustomBgmEnabled", out _) &&
                    !migrated.RootElement.TryGetProperty("MerchantBargainEnabled", out _) &&
                    !migrated.RootElement.TryGetProperty("DefensiveEngineGuardsEnabled", out _),
@@ -304,7 +312,7 @@ public partial class ThingsConfigProbeNode : Node
                 $"Migrated v1 config did not materialize all {ThingsModConfig.Entries.Count} entries + SchemaVersion.");
         }
 
-        // v2 -> v4: secondary Enable* aliases migrate cleanly and fill v4 defaults.
+        // v2 -> v5: secondary Enable* aliases migrate cleanly and fill v5 defaults.
         File.WriteAllText(ThingsModConfig.ConfigPath,
             "{\"SchemaVersion\":\"2\",\"EnableCustomBgm\":\"False\",\"EnableMerchantBargain\":\"False\"}");
         ThingsModConfig.Load();
@@ -313,12 +321,12 @@ public partial class ThingsConfigProbeNode : Node
             "Secondary Enable* legacy aliases did not migrate cleanly.");
         using (JsonDocument migratedV2 = JsonDocument.Parse(File.ReadAllText(ThingsModConfig.ConfigPath)))
         {
-            Assert(migratedV2.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "4" &&
+            Assert(migratedV2.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "5" &&
                    migratedV2.RootElement.EnumerateObject().Count() == ThingsModConfig.Entries.Count + 1,
-                "Migrated v2 config did not upgrade to SchemaVersion=4 with full v4 defaults.");
+                "Migrated v2 config did not upgrade to SchemaVersion=5 with full v5 defaults.");
         }
 
-        // v3 -> v4: realistic v3 preferences (95 legacy keys) survive intact while all 109 new v4 keys default cleanly.
+        // v3 -> v5: realistic v3 preferences (95 legacy keys) survive intact while newer keys default cleanly.
         var v3LegacyOverrides = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             [ThingsModConfig.SchemaVersion] = "3",
@@ -343,31 +351,66 @@ public partial class ThingsConfigProbeNode : Node
                !ThingsModConfig.GetBool(ThingsModConfig.PotionSealingWaxEnabled) &&
                !ThingsModConfig.GetBool(ThingsModConfig.CardCollisionEnabled) &&
                !ThingsModConfig.GetBool(ThingsModConfig.NeowRelicWhiteFlagEnabled),
-            "v3 -> v4 migration did not preserve existing v3 user preferences.");
+            "v3 -> v5 migration did not preserve existing v3 user preferences.");
         int filledNewDefaults = 0;
         foreach (ThingsModConfig.Entry entry in ThingsModConfig.Entries)
         {
             if (v3LegacyOverrides.ContainsKey(entry.Key))
                 continue;
             Assert(Equals(ThingsModConfig.GetValue(entry.Key), entry.Default),
-                $"v3 -> v4 migration did not fill default for {entry.Key} (got {ThingsModConfig.GetValue(entry.Key)}, expected {entry.Default}).");
+                $"v3 -> v5 migration did not fill default for {entry.Key} (got {ThingsModConfig.GetValue(entry.Key)}, expected {entry.Default}).");
             filledNewDefaults++;
         }
         Assert(filledNewDefaults == ThingsModConfig.Entries.Count - (v3LegacyOverrides.Count - 1),
-            "v3 -> v4 migration default-fill accounting mismatch.");
+            "v3 -> v5 migration default-fill accounting mismatch.");
         Assert(!ThingsModConfig.HasAnyMonsterStatOverride,
-            "v3 -> v4 migration must initialize all 30 *StatPercent entries to 100 (HasAnyMonsterStatOverride=false).");
+            "v3 -> v5 migration must initialize all 30 *StatPercent entries to 100 (HasAnyMonsterStatOverride=false).");
         using (JsonDocument migratedV3 = JsonDocument.Parse(File.ReadAllText(ThingsModConfig.ConfigPath)))
         {
-            Assert(migratedV3.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "4",
-                "Migrated v3 config did not upgrade SchemaVersion to 4.");
+            Assert(migratedV3.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "5",
+                "Migrated v3 config did not upgrade SchemaVersion to 5.");
             Assert(migratedV3.RootElement.EnumerateObject().Count() == ThingsModConfig.Entries.Count + 1,
-                $"Migrated v3 config did not write all {ThingsModConfig.Entries.Count} v4 keys + SchemaVersion.");
+                $"Migrated v3 config did not write all {ThingsModConfig.Entries.Count} v5 keys + SchemaVersion.");
             Assert(migratedV3.RootElement.GetProperty(ThingsModConfig.BossScaleBeetleStatPercent).GetString() == "100" &&
                    migratedV3.RootElement.GetProperty(ThingsModConfig.EncounterLanternFishWeakEnabled).GetString() == "True" &&
                    migratedV3.RootElement.GetProperty(ThingsModConfig.EventEchoingWellWeightPercent).GetString() == "100",
-                "Migrated v3 config did not persist new v4 defaults to disk.");
+                "Migrated v3 config did not persist new v5 defaults to disk.");
         }
+
+        // v4 -> v5: one-time migration flips old default FeatureLowPerfModeEnabled="False" to true under SchemaVersion="5".
+        File.WriteAllText(ThingsModConfig.ConfigPath,
+            "{\"SchemaVersion\":\"4\",\"FeatureLowPerfModeEnabled\":\"False\",\"FeatureCustomBgmEnabled\":\"False\"}");
+        ThingsModConfig.Load();
+        Assert(ThingsModConfig.IsLowPerfModeEnabled &&
+               ThingsModConfig.GetBool(ThingsModConfig.FeatureLowPerfModeEnabled),
+            "v4 -> v5 migration did not flip legacy FeatureLowPerfModeEnabled=False to true.");
+        Assert(!ThingsModConfig.GetBool(ThingsModConfig.FeatureCustomBgmEnabled),
+            "v4 -> v5 migration did not preserve unrelated v4 preferences.");
+        using (JsonDocument migratedV4 = JsonDocument.Parse(File.ReadAllText(ThingsModConfig.ConfigPath)))
+        {
+            Assert(migratedV4.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "5",
+                "Migrated v4 config did not upgrade SchemaVersion to 5.");
+            Assert(migratedV4.RootElement.GetProperty(ThingsModConfig.FeatureLowPerfModeEnabled).GetString() == "True",
+                "Migrated v4 config did not persist FeatureLowPerfModeEnabled=True on disk.");
+        }
+
+        // v5 stays v5: explicit FeatureLowPerfModeEnabled="False" saved under SchemaVersion="5" is strictly preserved.
+        File.WriteAllText(ThingsModConfig.ConfigPath,
+            "{\"SchemaVersion\":\"5\",\"FeatureLowPerfModeEnabled\":\"False\"}");
+        ThingsModConfig.Load();
+        Assert(!ThingsModConfig.IsLowPerfModeEnabled &&
+               !ThingsModConfig.GetBool(ThingsModConfig.FeatureLowPerfModeEnabled),
+            "SchemaVersion=5 load must preserve explicit FeatureLowPerfModeEnabled=False.");
+        using (JsonDocument persistedV5 = JsonDocument.Parse(File.ReadAllText(ThingsModConfig.ConfigPath)))
+        {
+            Assert(persistedV5.RootElement.GetProperty(ThingsModConfig.SchemaVersion).GetString() == "5" &&
+                   persistedV5.RootElement.GetProperty(ThingsModConfig.FeatureLowPerfModeEnabled).GetString() == "False",
+                "SchemaVersion=5 config did not keep FeatureLowPerfModeEnabled=False on disk.");
+        }
+        ThingsModConfig.Load();
+        Assert(!ThingsModConfig.IsLowPerfModeEnabled &&
+               !ThingsModConfig.GetBool(ThingsModConfig.FeatureLowPerfModeEnabled),
+            "Reloading full SchemaVersion=5 file must keep FeatureLowPerfModeEnabled=False.");
 
         File.WriteAllText(ThingsModConfig.ConfigPath,
             "{\"SchemaVersion\":true,\"FeatureCustomBgmEnabled\":false,\"BossOriginFogmogEnabled\":false," +
@@ -441,7 +484,7 @@ public partial class ThingsConfigProbeNode : Node
             "Demoted duplicate forced boss must preserve Enabled=false instead of flipping to true.");
 
         File.WriteAllText(ThingsModConfig.ConfigPath,
-            "{\"SchemaVersion\":\"4\",\"BossOriginFogmogForced\":\"True\",\"BossOriginFogmogEnabled\":\"False\"," +
+            "{\"SchemaVersion\":\"5\",\"BossOriginFogmogForced\":\"True\",\"BossOriginFogmogEnabled\":\"False\"," +
             "\"BossScaleBeetleForced\":\"True\",\"BossScaleBeetleEnabled\":\"False\"}");
         ThingsModConfig.Load();
         Assert(ThingsModConfig.IsForced(ThingsModConfig.BossOriginFogmogForced) &&

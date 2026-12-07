@@ -19,26 +19,26 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 铳炮手水手机兵 (Gunner Bot) — Blunderbuss suppressor dispatched by <see cref="ThingsCorsairGalleon"/>.
-/// Alternates <c>BLUNDERBUSS</c> (<c>8 / A9+ 10</c> dmg + <c>1 Weak</c>) and <c>PACK_POWDER</c>
-/// (<c>7 / A8+ 8</c> Block + <c>1 Strength</c> self).
+/// Alternates <c>BLUNDERBUSS</c> (<c>11 / A9+ 13</c> dmg + <c>1 Weak</c>) and <c>PACK_POWDER</c>
+/// (<c>9 / A8+ 11</c> Block + <c>2 Strength</c> self).
 /// </summary>
 public sealed class ThingsCorsairGunnerBot : ThingsCorsairBotBase
 {
     public const string BlunderbussMoveId = "BLUNDERBUSS";
     public const string PackPowderMoveId = "PACK_POWDER";
 
-    public const int BaseMinInitialHp = 25;
-    public const int AscensionMinInitialHp = 28;
-    public const int BaseMaxInitialHp = 28;
-    public const int AscensionMaxInitialHp = 32;
+    public const int BaseMinInitialHp = 30;
+    public const int AscensionMinInitialHp = 34;
+    public const int BaseMaxInitialHp = 34;
+    public const int AscensionMaxInitialHp = 38;
 
-    public const int BaseBlunderbussDamage = 8;
-    public const int AscensionBlunderbussDamage = 10;
+    public const int BaseBlunderbussDamage = 11;
+    public const int AscensionBlunderbussDamage = 13;
     public const int BlunderbussWeakStacks = 1;
 
-    public const int BasePackPowderBlock = 7;
-    public const int AscensionPackPowderBlock = 8;
-    public const int PackPowderStrengthGain = 1;
+    public const int BasePackPowderBlock = 9;
+    public const int AscensionPackPowderBlock = 11;
+    public const int PackPowderStrengthGain = 2;
 
     private const float AttackContact = 0.38f;
     private const float AttackDuration = 1.06f;

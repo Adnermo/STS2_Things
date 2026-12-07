@@ -26,7 +26,7 @@ namespace STS2_Things.Cards;
 
 /// <summary>
 /// Shared base for all 28 Monster Command token cards piloted by human players
-/// during the 「我（瓦库之余孽）」 encounter (29 cards in deck with 2x Throttle).
+/// during the 「我（瓦库之余孽）」 encounter (36 cards in deck: 14 Attacks + 22 unique Skills).
 /// Party-wide offensive/debuff/status/Strength effects scale inversely with party size
 /// (1/N, rounded away from zero, floor 1) so multiplayer totals stay balanced across N independent
 /// Ghost Hands and N monster energy pools. Unpowered Block, Heal, and un-multiplied Plating stay
@@ -56,7 +56,7 @@ public abstract class ThingsVakuuCommandCard(
                 return TargetType.None;
             if (FindBoundLivingHand() != null)
                 return TargetType.None;
-            return HasAnyLivingHand() ? TargetType.AnyEnemy : TargetType.None;
+            return HasAnyControllableLivingHand() ? TargetType.AnyEnemy : TargetType.None;
         }
     }
 
@@ -92,37 +92,42 @@ public abstract class ThingsVakuuCommandCard(
         return null;
     }
 
-    protected bool HasAnyLivingHand()
+    protected bool HasAnyControllableLivingHand()
     {
         ICombatState? combatState = CombatState ?? Owner?.Creature.CombatState;
         if (combatState == null)
             return false;
 
-        return combatState.Enemies.Any(static e => e.IsAlive && e.Monster is ThingsVakuuRemnant);
+        return combatState.Enemies.Any(static e =>
+            e.IsAlive && e.Monster is ThingsVakuuRemnant hand && !hand.IsControlSkippedThisTurn);
     }
 
     protected ThingsVakuuRemnant? ResolveTargetHand(CardPlay cardPlay)
     {
-        if (cardPlay.Target is { IsAlive: true, Monster: ThingsVakuuRemnant explicitHand })
+        if (cardPlay.Target is { IsAlive: true, Monster: ThingsVakuuRemnant explicitHand } &&
+            !explicitHand.IsControlSkippedThisTurn)
             return explicitHand;
 
         if (FindBoundLivingHand() is { } boundHand)
-            return boundHand;
+            return boundHand.IsControlSkippedThisTurn ? null : boundHand;
 
         ICombatState? combatState = CombatState ?? Owner?.Creature.CombatState;
         return combatState?.Enemies
             .Where(static e => e.IsAlive)
             .Select(static e => e.Monster)
             .OfType<ThingsVakuuRemnant>()
-            .FirstOrDefault();
+            .FirstOrDefault(static h => !h.IsControlSkippedThisTurn);
     }
 
     protected ThingsVakuuProxyPower? ResolveOwnerProxyPower()
         => Owner?.Creature.GetPower<ThingsVakuuProxyPower>();
 
+    protected void RefreshOwnerBacklashPreview(ThingsVakuuRemnant? alreadyRefreshedHand = null)
+        => ResolveOwnerProxyPower()?.RefreshBoundOrFallbackHandIntent(alreadyRefreshedHand);
+
     protected static Task TriggerHandPlanAnimAsync(ThingsVakuuRemnant? hand)
     {
-        if (hand == null || !hand.Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (hand == null || !hand.Creature.IsAlive || hand.IsControlSkippedThisTurn || CombatManager.Instance.IsOverOrEnding)
             return Task.CompletedTask;
 
         return CreatureCmd.TriggerAnim(hand.Creature, ThingsVakuuRemnant.PlanCardTrigger, 0f);
@@ -154,11 +159,11 @@ public abstract class ThingsVakuuCommandCard(
     }
 }
 
-/// <summary>1. 挥抓 / Swipe — 1 Energy Attack: prepare 5 (A9: 6) damage to ALL players.</summary>
+/// <summary>1. 挥抓 / Swipe — 1 Energy Attack: prepare 10 (A9: 12) damage to ALL players.</summary>
 public sealed class ThingsVakuuCasualSwipe : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 5;
-    public const int AscensionPrepareDamage = 6;
+    public const int BasePrepareDamage = 10;
+    public const int AscensionPrepareDamage = 12;
 
     public ThingsVakuuCasualSwipe() : base(1, CardType.Attack) { }
 
@@ -175,15 +180,16 @@ public sealed class ThingsVakuuCasualSwipe : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>2. 飞牌连击 / Card Flurry — 1 Energy Attack: prepare 4x2 (A9: 5x2) damage to ALL players.</summary>
+/// <summary>2. 飞牌连击 / Card Flurry — 1 Energy Attack: prepare 6x2 (A9: 7x2) damage to ALL players.</summary>
 public sealed class ThingsVakuuCardFlurry : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 4;
-    public const int AscensionPrepareDamage = 5;
+    public const int BasePrepareDamage = 6;
+    public const int AscensionPrepareDamage = 7;
     public const int HitCount = 2;
 
     public ThingsVakuuCardFlurry() : base(1, CardType.Attack) { }
@@ -206,16 +212,18 @@ public sealed class ThingsVakuuCardFlurry : ThingsVakuuCommandCard
         hand?.QueueAttack(
             DynamicVars["PrepareDamage"].IntValue,
             DynamicVars["Hits"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>3. 护身打击 / Guarded Strike — 2 Energy Attack: prepare 7 (A9: 9) damage + 9 Block.</summary>
+/// <summary>3. 护身打击 / Guarded Strike — 2 Energy Attack: prepare 16 (A9: 19) damage + 12 (A8: 14) Block.</summary>
 public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 7;
-    public const int AscensionPrepareDamage = 9;
-    public const int BasePrepareBlock = 9;
+    public const int BasePrepareDamage = 16;
+    public const int AscensionPrepareDamage = 19;
+    public const int BasePrepareBlock = 12;
+    public const int AscensionPrepareBlock = 14;
 
     public ThingsVakuuGuardedStrike() : base(2, CardType.Attack) { }
 
@@ -231,8 +239,9 @@ public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
     public override void ApplyCombatScaling(int playerCount)
     {
         int soloDmg = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionPrepareDamage, BasePrepareDamage);
+        int soloBlock = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPrepareBlock, BasePrepareBlock);
         DynamicVars["PrepareDamage"].BaseValue = ScaleInverseForPlayers(soloDmg, playerCount);
-        DynamicVars["PrepareBlock"].BaseValue = BasePrepareBlock;
+        DynamicVars["PrepareBlock"].BaseValue = soloBlock;
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -241,18 +250,20 @@ public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
         {
             hand.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
             hand.QueueBlock(DynamicVars["PrepareBlock"].IntValue);
+            RefreshOwnerBacklashPreview(hand);
             return TriggerHandPlanAnimAsync(hand);
         }
 
+        RefreshOwnerBacklashPreview();
         return Task.CompletedTask;
     }
 }
 
-/// <summary>4. 猛拍 / Deck Slam — 2 Energy Attack: prepare 15 (A9: 18) damage to ALL players.</summary>
+/// <summary>4. 猛拍 / Deck Slam — 2 Energy Attack: prepare 24 (A9: 28) damage to ALL players.</summary>
 public sealed class ThingsVakuuDeckSlam : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 15;
-    public const int AscensionPrepareDamage = 18;
+    public const int BasePrepareDamage = 24;
+    public const int AscensionPrepareDamage = 28;
 
     public ThingsVakuuDeckSlam() : base(2, CardType.Attack) { }
 
@@ -269,14 +280,16 @@ public sealed class ThingsVakuuDeckSlam : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>5. 牌墙 / Card Wall — 1 Energy Skill: prepare 10 Block for the Hand.</summary>
+/// <summary>5. 牌墙 / Card Wall — 1 Energy Skill: prepare 12 (A8: 14) Block for the Hand.</summary>
 public sealed class ThingsVakuuStackedWall : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 10;
+    public const int BasePrepareBlock = 12;
+    public const int AscensionPrepareBlock = 14;
 
     public ThingsVakuuStackedWall() : base(1, CardType.Skill) { }
 
@@ -288,21 +301,24 @@ public sealed class ThingsVakuuStackedWall : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        DynamicVars["PrepareBlock"].BaseValue = BasePrepareBlock;
+        int soloBlock = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPrepareBlock, BasePrepareBlock);
+        DynamicVars["PrepareBlock"].BaseValue = soloBlock;
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueBlock(DynamicVars["PrepareBlock"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>6. 聚力 / Empower — 1 Energy Skill: prepare +2 Strength for the Hand.</summary>
+/// <summary>6. 聚力 / Empower — 1 Energy Skill: prepare +2 (A9: +3) Strength for the Hand.</summary>
 public sealed class ThingsVakuuDrawPower : ThingsVakuuCommandCard
 {
     public const int BaseStrengthGain = 2;
+    public const int AscensionStrengthGain = 3;
 
     public ThingsVakuuDrawPower() : base(1, CardType.Skill) { }
 
@@ -314,13 +330,15 @@ public sealed class ThingsVakuuDrawPower : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        DynamicVars["StrengthGain"].BaseValue = ScaleInverseForPlayers(BaseStrengthGain, playerCount);
+        int solo = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionStrengthGain, BaseStrengthGain);
+        DynamicVars["StrengthGain"].BaseValue = ScaleInverseForPlayers(solo, playerCount);
     }
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueStrength(DynamicVars["StrengthGain"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
@@ -357,6 +375,7 @@ public sealed class ThingsVakuuDemonWhisper : ThingsVakuuCommandCard
         hand?.QueueDebuffPlayers(
             DynamicVars["WeakAmount"].IntValue,
             DynamicVars["VulnerableAmount"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
@@ -383,16 +402,17 @@ public sealed class ThingsVakuuSlipBurns : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueBurnsToVakuu(DynamicVars["BurnCount"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>9. 卡牌风暴 / Card Storm — 2 Energy Attack: prepare 3x4 (A9: 4x4) damage to ALL players.</summary>
+/// <summary>9. 卡牌风暴 / Card Storm — 2 Energy Attack: prepare 7x3 (A9: 8x3) damage to ALL players.</summary>
 public sealed class ThingsVakuuCardStorm : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 3;
-    public const int AscensionPrepareDamage = 4;
-    public const int HitCount = 4;
+    public const int BasePrepareDamage = 7;
+    public const int AscensionPrepareDamage = 8;
+    public const int HitCount = 3;
 
     public ThingsVakuuCardStorm() : base(2, CardType.Attack) { }
 
@@ -414,15 +434,16 @@ public sealed class ThingsVakuuCardStorm : ThingsVakuuCommandCard
         hand?.QueueAttack(
             DynamicVars["PrepareDamage"].IntValue,
             DynamicVars["Hits"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>10. 愈合 / Mend — 2 Energy Exhaust Skill: prepare 16 (A8: 18) HP heal for the Hand.</summary>
+/// <summary>10. 愈合 / Mend — 2 Energy Exhaust Skill: prepare 22 (A8: 26) HP heal for the Hand.</summary>
 public sealed class ThingsVakuuSiphonVitality : ThingsVakuuCommandCard
 {
-    public const int BasePrepareHeal = 16;
-    public const int AscensionPrepareHeal = 18;
+    public const int BasePrepareHeal = 22;
+    public const int AscensionPrepareHeal = 26;
 
     public ThingsVakuuSiphonVitality() : base(2, CardType.Skill) { }
 
@@ -441,15 +462,16 @@ public sealed class ThingsVakuuSiphonVitality : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueHeal(DynamicVars["PrepareHeal"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>11. 倒刺 / Barbs — 1 Energy Exhaust Skill: prepare 2 (A9: 3) Thorns for the Hand.</summary>
+/// <summary>11. 倒刺 / Barbs — 1 Energy Exhaust Skill: prepare 3 (A9: 4) Thorns for the Hand.</summary>
 public sealed class ThingsVakuuThornedDeck : ThingsVakuuCommandCard
 {
-    public const int BaseThornsAmount = 2;
-    public const int AscensionThornsAmount = 3;
+    public const int BaseThornsAmount = 3;
+    public const int AscensionThornsAmount = 4;
 
     public ThingsVakuuThornedDeck() : base(1, CardType.Skill) { }
 
@@ -471,14 +493,16 @@ public sealed class ThingsVakuuThornedDeck : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueThorns(DynamicVars["ThornsAmount"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
-/// <summary>12. 护身符 / Ward — 1 Energy Exhaust Skill: prepare 7 Block and 1 Artifact for the Hand.</summary>
+/// <summary>12. 护身符 / Ward — 1 Energy Exhaust Skill: prepare 8 (A8: 10) Block and 1 Artifact for the Hand.</summary>
 public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 7;
+    public const int BasePrepareBlock = 8;
+    public const int AscensionPrepareBlock = 10;
     public const int BaseArtifactAmount = 1;
 
     public ThingsVakuuSealedWard() : base(1, CardType.Skill) { }
@@ -499,7 +523,8 @@ public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        DynamicVars["PrepareBlock"].BaseValue = BasePrepareBlock;
+        int soloBlock = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionPrepareBlock, BasePrepareBlock);
+        DynamicVars["PrepareBlock"].BaseValue = soloBlock;
         DynamicVars["ArtifactAmount"].BaseValue = ScaleInverseForPlayers(BaseArtifactAmount, playerCount);
     }
 
@@ -509,18 +534,20 @@ public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
         {
             hand.QueueBlock(DynamicVars["PrepareBlock"].IntValue);
             hand.QueueArtifact(DynamicVars["ArtifactAmount"].IntValue);
+            RefreshOwnerBacklashPreview(hand);
             return TriggerHandPlanAnimAsync(hand);
         }
 
+        RefreshOwnerBacklashPreview();
         return Task.CompletedTask;
     }
 }
 
-/// <summary>13. 镀金护甲 / Gilded Armor — 2 Energy Exhaust Skill: prepare 4 (A8: 5) Plating for the Hand.</summary>
+/// <summary>13. 镀金护甲 / Gilded Armor — 2 Energy Exhaust Skill: prepare 6 (A8: 8) Plating for the Hand.</summary>
 public sealed class ThingsVakuuGildedBinding : ThingsVakuuCommandCard
 {
-    public const int BasePlatingAmount = 4;
-    public const int AscensionPlatingAmount = 5;
+    public const int BasePlatingAmount = 6;
+    public const int AscensionPlatingAmount = 8;
 
     public ThingsVakuuGildedBinding() : base(2, CardType.Skill) { }
 
@@ -542,6 +569,7 @@ public sealed class ThingsVakuuGildedBinding : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueuePlating(DynamicVars["PlatingAmount"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
@@ -572,6 +600,7 @@ public sealed class ThingsVakuuForbiddenRitual : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueRitual(DynamicVars["RitualAmount"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
@@ -608,18 +637,20 @@ public sealed class ThingsVakuuInkMire : ThingsVakuuCommandCard
         {
             hand.QueueDebuffPlayers(0, 0, DynamicVars["FrailAmount"].IntValue);
             hand.QueueSlimedToVakuu(DynamicVars["SlimedCount"].IntValue);
+            RefreshOwnerBacklashPreview(hand);
             return TriggerHandPlanAnimAsync(hand);
         }
 
+        RefreshOwnerBacklashPreview();
         return Task.CompletedTask;
     }
 }
 
-/// <summary>16. 震慑打击 / Dazing Strike — 1 Energy Attack: prepare 5 (A9: 6) damage and shuffle 2 Dazed into ALL players' real Draw Piles.</summary>
+/// <summary>16. 震慑打击 / Dazing Strike — 1 Energy Attack: prepare 9 (A9: 11) damage and shuffle 2 Dazed into ALL players' real Draw Piles.</summary>
 public sealed class ThingsVakuuDazeCascade : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 5;
-    public const int AscensionPrepareDamage = 6;
+    public const int BasePrepareDamage = 9;
+    public const int AscensionPrepareDamage = 11;
     public const int BaseDazedCount = 2;
 
     public ThingsVakuuDazeCascade() : base(1, CardType.Attack) { }
@@ -646,9 +677,11 @@ public sealed class ThingsVakuuDazeCascade : ThingsVakuuCommandCard
         {
             hand.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
             hand.QueueDazedToVakuu(DynamicVars["DazedCount"].IntValue);
+            RefreshOwnerBacklashPreview(hand);
             return TriggerHandPlanAnimAsync(hand);
         }
 
+        RefreshOwnerBacklashPreview();
         return Task.CompletedTask;
     }
 }
@@ -676,18 +709,21 @@ public sealed class ThingsVakuuThrottleFlow : ThingsVakuuCommandCard
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
         ResolveOwnerProxyPower()?.AddNextTurnMonsterEnergyPenalty(DynamicVars["EnergyLoss"].IntValue);
-        (FindBoundLivingHand() ?? ResolveTargetHand(cardPlay))?.MarkSabotageTouched();
+        ResolveTargetHand(cardPlay)?.MarkSabotageTouched();
         await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        RefreshOwnerBacklashPreview();
     }
 }
 
-/// <summary>18. 松手 / Loose Grip — 1 Energy Skill: target Hand loses 6 Strength this turn, gain 1 Energy now.</summary>
+/// <summary>18. 松手 / Loose Grip — 1 Energy Exhaust Skill: target Hand loses 4 Strength this turn, gain 1 Energy now.</summary>
 public sealed class ThingsVakuuSlackGrip : ThingsVakuuCommandCard
 {
-    public const int BaseTempStrengthLoss = 6;
+    public const int BaseTempStrengthLoss = 4;
     public const int ImmediateEnergyGain = 1;
 
     public ThingsVakuuSlackGrip() : base(1, CardType.Skill) { }
+
+    public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -717,14 +753,15 @@ public sealed class ThingsVakuuSlackGrip : ThingsVakuuCommandCard
         }
 
         await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        RefreshOwnerBacklashPreview();
     }
 }
 
-/// <summary>19. 卖破绽 / Expose Flaw — 1 Energy Exhaust Skill: target Hand permanently loses 2 Strength and gains 2 Vulnerable, gain 1 Energy now.</summary>
+/// <summary>19. 卖破绽 / Expose Flaw — 1 Energy Exhaust Skill: target Hand permanently loses 1 Strength and gains 1 Vulnerable, gain 1 Energy now.</summary>
 public sealed class ThingsVakuuExposeFlaw : ThingsVakuuCommandCard
 {
-    public const int BaseStrengthLoss = 2;
-    public const int BaseVulnerable = 2;
+    public const int BaseStrengthLoss = 1;
+    public const int BaseVulnerable = 1;
     public const int ImmediateEnergyGain = 1;
 
     public ThingsVakuuExposeFlaw() : base(1, CardType.Skill) { }
@@ -774,19 +811,22 @@ public sealed class ThingsVakuuExposeFlaw : ThingsVakuuCommandCard
         }
 
         await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        RefreshOwnerBacklashPreview();
     }
 }
 
 /// <summary>
-/// 20. 支援瓦库 / Fuel Vakuu — 1 Energy Skill: next turn Vakuu (self in 1P, any living player in MP)
-/// gains +2 extra Energy (scaled inversely in MP); gain 1 Energy now.
+/// 20. 支援瓦库 / Fuel Vakuu — 1 Energy Exhaust Skill: next turn Vakuu (self in 1P, any living player in MP)
+/// gains +1 extra Energy (fixed); gain 1 Energy now.
 /// </summary>
 public sealed class ThingsVakuuFeedVakuu : ThingsVakuuCommandCard
 {
-    public const int BaseEnergyGain = 2;
+    public const int BaseEnergyGain = 1;
     public const int ImmediateEnergyGain = 1;
 
     public ThingsVakuuFeedVakuu() : base(1, CardType.Skill) { }
+
+    public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];
 
     protected override bool NeedsTargetHand => false;
 
@@ -817,7 +857,7 @@ public sealed class ThingsVakuuFeedVakuu : ThingsVakuuCommandCard
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        DynamicVars["EnergyGain"].BaseValue = ScaleInverseForPlayers(BaseEnergyGain, playerCount);
+        DynamicVars["EnergyGain"].BaseValue = BaseEnergyGain;
     }
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -828,16 +868,17 @@ public sealed class ThingsVakuuFeedVakuu : ThingsVakuuCommandCard
 
         targetPlayer.Creature.GetPower<ThingsVakuuProxyPower>()
             ?.AddPendingVakuuBonusEnergy(DynamicVars["EnergyGain"].IntValue);
-        (FindBoundLivingHand() ?? ResolveTargetHand(cardPlay))?.MarkSabotageTouched();
+        ResolveTargetHand(cardPlay)?.MarkSabotageTouched();
         await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        RefreshOwnerBacklashPreview();
     }
 }
 
-/// <summary>21. 残影盾 / Blur Guard — 1 Energy Skill: prepare 7 (A8: 9) Block and 1 Blur for the Hand.</summary>
+/// <summary>21. 残影盾 / Blur Guard — 1 Energy Skill: prepare 10 (A8: 12) Block and 1 Blur for the Hand.</summary>
 public sealed class ThingsVakuuFoldedBulwark : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 7;
-    public const int AscensionPrepareBlock = 9;
+    public const int BasePrepareBlock = 10;
+    public const int AscensionPrepareBlock = 12;
     public const int BaseBlurAmount = 1;
 
     public ThingsVakuuFoldedBulwark() : base(1, CardType.Skill) { }
@@ -867,18 +908,20 @@ public sealed class ThingsVakuuFoldedBulwark : ThingsVakuuCommandCard
         {
             hand.QueueBlock(DynamicVars["PrepareBlock"].IntValue);
             hand.QueueBlur(DynamicVars["BlurAmount"].IntValue);
+            RefreshOwnerBacklashPreview(hand);
             return TriggerHandPlanAnimAsync(hand);
         }
 
+        RefreshOwnerBacklashPreview();
         return Task.CompletedTask;
     }
 }
 
-/// <summary>22. 铁壁 / Iron Wall — 2 Energy Skill: prepare 18 (A8: 20) Block for the Hand.</summary>
+/// <summary>22. 铁壁 / Iron Wall — 2 Energy Skill: prepare 22 (A8: 26) Block for the Hand.</summary>
 public sealed class ThingsVakuuIronboundStack : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 18;
-    public const int AscensionPrepareBlock = 20;
+    public const int BasePrepareBlock = 22;
+    public const int AscensionPrepareBlock = 26;
 
     public ThingsVakuuIronboundStack() : base(2, CardType.Skill) { }
 
@@ -898,19 +941,22 @@ public sealed class ThingsVakuuIronboundStack : ThingsVakuuCommandCard
     {
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueBlock(DynamicVars["PrepareBlock"].IntValue);
+        RefreshOwnerBacklashPreview(hand);
         return TriggerHandPlanAnimAsync(hand);
     }
 }
 
 /// <summary>
-/// 23. 燃尽 / Burnout — 1 Energy Exhaust Skill (Short-term buff / Long-term nerf):
-/// Hand immediately gains +4 (A9: +5) temporary Strength this turn, then permanently loses 2 Strength after attacking.
+/// 23. 燃尽 / Burnout — 1 Energy Exhaust Skill (Short-term buff / Long-term trade-off):
+/// Hand immediately gains +4 (A9: +5) temporary Strength this turn. After acting, if at least 1 card
+/// Attack was queued on this Hand, it permanently loses 2 Strength (1/N in MP); otherwise it gains +1 permanent Strength.
 /// </summary>
 public sealed class ThingsVakuuScorchedSurge : ThingsVakuuCommandCard
 {
     public const int BaseTempStrengthGain = 4;
     public const int AscensionTempStrengthGain = 5;
     public const int BaseStrengthLoss = 2;
+    public const int BaseIdleStrengthGain = 1;
 
     public ThingsVakuuScorchedSurge() : base(1, CardType.Skill) { }
 
@@ -920,6 +966,7 @@ public sealed class ThingsVakuuScorchedSurge : ThingsVakuuCommandCard
     [
         new IntVar("TempStrengthGain", BaseTempStrengthGain),
         new IntVar("StrengthLoss", BaseStrengthLoss),
+        new IntVar("IdleStrengthGain", BaseIdleStrengthGain),
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
@@ -930,6 +977,7 @@ public sealed class ThingsVakuuScorchedSurge : ThingsVakuuCommandCard
         int soloTemp = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionTempStrengthGain, BaseTempStrengthGain);
         DynamicVars["TempStrengthGain"].BaseValue = ScaleInverseForPlayers(soloTemp, playerCount);
         DynamicVars["StrengthLoss"].BaseValue = ScaleInverseForPlayers(BaseStrengthLoss, playerCount);
+        DynamicVars["IdleStrengthGain"].BaseValue = ScaleInverseForPlayers(BaseIdleStrengthGain, playerCount);
     }
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -942,22 +990,29 @@ public sealed class ThingsVakuuScorchedSurge : ThingsVakuuCommandCard
                 DynamicVars["TempStrengthGain"].IntValue,
                 hand.Creature,
                 this);
-            hand.QueueStrengthLoss(DynamicVars["StrengthLoss"].IntValue);
+            hand.QueueBurnout(
+                DynamicVars["StrengthLoss"].IntValue,
+                DynamicVars["IdleStrengthGain"].IntValue);
+            RefreshOwnerBacklashPreview(hand);
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
             await TriggerHandPlanAnimAsync(hand);
+        }
+        else
+        {
+            RefreshOwnerBacklashPreview();
         }
     }
 }
 
 /// <summary>
 /// 24. 死守 / Last Stand — 2 Energy Exhaust Skill (Short-term buff / Long-term nerf):
-/// Prepare 15 (A8: 18) Block for the Hand; Hand immediately gains Slow and 2 Vulnerable.
+/// Prepare 20 (A8: 24) Block for the Hand; Hand immediately gains 1 Vulnerable.
 /// </summary>
 public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 15;
-    public const int AscensionPrepareBlock = 18;
-    public const int BaseVulnerable = 2;
+    public const int BasePrepareBlock = 20;
+    public const int AscensionPrepareBlock = 24;
+    public const int BaseVulnerable = 1;
 
     public ThingsVakuuBrittleBastion() : base(2, CardType.Skill) { }
 
@@ -972,7 +1027,6 @@ public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
     [
         HoverTipFactory.Static(StaticHoverTip.Block),
-        HoverTipFactory.FromPower<SlowPower>(),
         HoverTipFactory.FromPower<VulnerablePower>(),
     ];
 
@@ -988,11 +1042,6 @@ public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
         if (ResolveTargetHand(cardPlay) is { } hand && hand.Creature.IsAlive)
         {
             hand.QueueBlock(DynamicVars["PrepareBlock"].IntValue);
-            if (!hand.Creature.HasPower<SlowPower>())
-            {
-                await PowerCmd.Apply<SlowPower>(choiceContext, hand.Creature, 1m, Owner.Creature, this);
-            }
-
             if (hand.Creature.IsAlive)
             {
                 await ApplyHandVulnerableAsync(
@@ -1001,23 +1050,29 @@ public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
                     DynamicVars["VulnerableAmount"].IntValue);
             }
 
+            RefreshOwnerBacklashPreview(hand);
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
             await TriggerHandPlanAnimAsync(hand);
+        }
+        else
+        {
+            RefreshOwnerBacklashPreview();
         }
     }
 }
 
 /// <summary>
-/// 25. 透支 / Overdraw — 1 Energy Exhaust Skill (Short-term buff / Long-term nerf):
-/// Gain 2 immediate Monster Energy, draw 1 card, and give the Hand 1 Artifact;
-/// permanently reduce your base Monster Energy by 1 for the rest of combat (minimum 1).
+/// 25. 透支 / Overdraw — 1 Energy Exhaust Skill (Short-term buff / Long-term trade-off):
+/// Gain 2 immediate Monster Energy, draw 2 cards, give the Hand 1 Artifact, and prepare +1 Strength;
+/// reduce next turn's Monster Energy by 1.
 /// </summary>
 public sealed class ThingsVakuuOverdrawSurge : ThingsVakuuCommandCard
 {
     public const int ImmediateEnergyGain = 2;
-    public const int BaseDrawCount = 1;
+    public const int BaseDrawCount = 2;
     public const int BaseArtifactAmount = 1;
-    public const int BasePermanentEnergyLoss = 1;
+    public const int BaseStrengthGain = 1;
+    public const int BaseNextTurnEnergyLoss = 1;
 
     public ThingsVakuuOverdrawSurge() : base(1, CardType.Skill) { }
 
@@ -1028,18 +1083,25 @@ public sealed class ThingsVakuuOverdrawSurge : ThingsVakuuCommandCard
         new EnergyVar(ImmediateEnergyGain),
         new IntVar("DrawCount", BaseDrawCount),
         new IntVar("ArtifactAmount", BaseArtifactAmount),
-        new IntVar("PermanentEnergyLoss", BasePermanentEnergyLoss),
+        new IntVar("StrengthGain", BaseStrengthGain),
+        new IntVar("EnergyLoss", BaseNextTurnEnergyLoss),
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
     [
         EnergyHoverTip,
         HoverTipFactory.FromPower<ArtifactPower>(),
+        HoverTipFactory.FromPower<StrengthPower>(),
     ];
+
+    public override void ApplyCombatScaling(int playerCount)
+    {
+        DynamicVars["StrengthGain"].BaseValue = ScaleInverseForPlayers(BaseStrengthGain, playerCount);
+    }
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        ResolveOwnerProxyPower()?.AddPermanentMonsterEnergyReduction(DynamicVars["PermanentEnergyLoss"].IntValue);
+        ResolveOwnerProxyPower()?.AddNextTurnMonsterEnergyPenalty(DynamicVars["EnergyLoss"].IntValue);
 
         if (ResolveTargetHand(cardPlay) is { } hand && hand.Creature.IsAlive)
         {
@@ -1055,26 +1117,28 @@ public sealed class ThingsVakuuOverdrawSurge : ThingsVakuuCommandCard
             {
                 appliedArtifact.SetAmount(beforeArtifact + exactArtifact, silent: true);
             }
-            hand.MarkSabotageTouched();
+
+            hand.QueueStrength(DynamicVars["StrengthGain"].IntValue);
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
             await TriggerHandPlanAnimAsync(hand);
         }
 
         await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
         await CardPileCmd.Draw(choiceContext, DynamicVars["DrawCount"].IntValue, Owner, fromHandDraw: true);
+        RefreshOwnerBacklashPreview();
     }
 }
 
 /// <summary>
 /// 26. 蓄力 / Wind Up — 1 Energy Skill (Long-term buff / Short-term nerf):
-/// Hand immediately loses 6 (A9: 5) Strength this turn and gains 2 Weak;
+/// Hand immediately loses 4 (A9: 3) Strength this turn and gains 1 Weak;
 /// prepare +1 (A9: +2) permanent Strength for the Hand.
 /// </summary>
 public sealed class ThingsVakuuCoiledRestraint : ThingsVakuuCommandCard
 {
-    public const int BaseTempStrengthLoss = 6;
-    public const int AscensionTempStrengthLoss = 5;
-    public const int BaseWeakAmount = 2;
+    public const int BaseTempStrengthLoss = 4;
+    public const int AscensionTempStrengthLoss = 3;
+    public const int BaseWeakAmount = 1;
     public const int BaseStrengthGain = 1;
     public const int AscensionStrengthGain = 2;
 
@@ -1123,26 +1187,34 @@ public sealed class ThingsVakuuCoiledRestraint : ThingsVakuuCommandCard
             }
 
             hand.QueueStrength(DynamicVars["StrengthGain"].IntValue);
+            RefreshOwnerBacklashPreview(hand);
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
             await TriggerHandPlanAnimAsync(hand);
+        }
+        else
+        {
+            RefreshOwnerBacklashPreview();
         }
     }
 }
 
 /// <summary>
-/// 27. 撕毁契约 / Broken Pact — 1 Energy Skill (Long-term buff / Short-term nerf):
-/// Hand immediately loses 14 (A8: 12) HP (non-lethal, min 1 HP) and gains 2 Vulnerable;
-/// next turn your base Monster Energy increases by 1, and prepare +1 permanent Strength for the Hand.
+/// 27. 撕毁契约 / Broken Pact — 1 Energy Exhaust Skill (Long-term buff / Short-term nerf):
+/// Hand immediately loses 10 (A8: 8) HP (non-lethal, min 1 HP) and gains 1 Vulnerable;
+/// next turn your base Monster Energy increases by 1, and prepare +1 (A9: +2) permanent Strength for the Hand.
 /// </summary>
 public sealed class ThingsVakuuShatteredPact : ThingsVakuuCommandCard
 {
-    public const int BaseHpLoss = 14;
-    public const int AscensionHpLoss = 12;
-    public const int BaseVulnerableAmount = 2;
+    public const int BaseHpLoss = 10;
+    public const int AscensionHpLoss = 8;
+    public const int BaseVulnerableAmount = 1;
     public const int BaseNextTurnEnergyGain = 1;
     public const int BaseStrengthGain = 1;
+    public const int AscensionStrengthGain = 2;
 
     public ThingsVakuuShatteredPact() : base(1, CardType.Skill) { }
+
+    public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -1161,9 +1233,10 @@ public sealed class ThingsVakuuShatteredPact : ThingsVakuuCommandCard
     public override void ApplyCombatScaling(int playerCount)
     {
         int soloHpLoss = AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, AscensionHpLoss, BaseHpLoss);
+        int soloStrGain = AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, AscensionStrengthGain, BaseStrengthGain);
         DynamicVars["HpLoss"].BaseValue = ScaleInverseForPlayers(soloHpLoss, playerCount);
         DynamicVars["VulnerableAmount"].BaseValue = ScaleInverseForPlayers(BaseVulnerableAmount, playerCount);
-        DynamicVars["StrengthGain"].BaseValue = ScaleInverseForPlayers(BaseStrengthGain, playerCount);
+        DynamicVars["StrengthGain"].BaseValue = ScaleInverseForPlayers(soloStrGain, playerCount);
     }
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -1191,23 +1264,36 @@ public sealed class ThingsVakuuShatteredPact : ThingsVakuuCommandCard
                     hand.Creature,
                     DynamicVars["VulnerableAmount"].IntValue);
                 hand.QueueStrength(DynamicVars["StrengthGain"].IntValue);
+                RefreshOwnerBacklashPreview(hand);
                 Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
                 await TriggerHandPlanAnimAsync(hand);
             }
+            else
+            {
+                RefreshOwnerBacklashPreview();
+            }
+        }
+        else
+        {
+            RefreshOwnerBacklashPreview();
         }
     }
 }
 
 /// <summary>
-/// 28. 加码 / Up the Ante — 0 Energy Skill:
-/// Monster gains 1 immediate Energy now; next turn Vakuu (self in 1P, any living player in MP) gains +2 extra Energy (scaled inversely in MP).
+/// 28. 加码 / Up the Ante — 0 Energy Exhaust Skill:
+/// Monster gains 1 immediate Energy now; next turn Vakuu (self in 1P, any living player in MP) gains +1 extra Energy (fixed),
+/// and prepares +1 Strength (1/N, min 1) for your Ghost Hand.
 /// </summary>
 public sealed class ThingsVakuuLendEnergy : ThingsVakuuCommandCard
 {
     public const int ImmediateEnergyGain = 1;
-    public const int BaseVakuuEnergyGain = 2;
+    public const int BaseVakuuEnergyGain = 1;
+    public const int BaseStrengthGain = 1;
 
     public ThingsVakuuLendEnergy() : base(0, CardType.Skill) { }
+
+    public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];
 
     protected override bool NeedsTargetHand => false;
 
@@ -1231,13 +1317,19 @@ public sealed class ThingsVakuuLendEnergy : ThingsVakuuCommandCard
     [
         new EnergyVar(ImmediateEnergyGain),
         new IntVar("EnergyGain", BaseVakuuEnergyGain),
+        new IntVar("StrengthGain", BaseStrengthGain),
     ];
 
-    protected override IEnumerable<IHoverTip> ExtraHoverTips => [EnergyHoverTip];
+    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
+    [
+        EnergyHoverTip,
+        HoverTipFactory.FromPower<StrengthPower>(),
+    ];
 
     public override void ApplyCombatScaling(int playerCount)
     {
-        DynamicVars["EnergyGain"].BaseValue = ScaleInverseForPlayers(BaseVakuuEnergyGain, playerCount);
+        DynamicVars["EnergyGain"].BaseValue = BaseVakuuEnergyGain;
+        DynamicVars["StrengthGain"].BaseValue = ScaleInverseForPlayers(BaseStrengthGain, playerCount);
     }
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
@@ -1248,7 +1340,13 @@ public sealed class ThingsVakuuLendEnergy : ThingsVakuuCommandCard
 
         targetPlayer.Creature.GetPower<ThingsVakuuProxyPower>()
             ?.AddPendingVakuuBonusEnergy(DynamicVars["EnergyGain"].IntValue);
-        (FindBoundLivingHand() ?? ResolveTargetHand(cardPlay))?.MarkSabotageTouched();
+        if (ResolveTargetHand(cardPlay) is { } hand && hand.Creature.IsAlive)
+        {
+            hand.QueueStrength(DynamicVars["StrengthGain"].IntValue);
+            await TriggerHandPlanAnimAsync(hand);
+        }
+
         await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        RefreshOwnerBacklashPreview();
     }
 }

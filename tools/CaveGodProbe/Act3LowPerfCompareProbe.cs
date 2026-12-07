@@ -48,7 +48,7 @@ public partial class CaveGodProbeNode
             Assert(!ThingsModConfig.SyncedEntries.Any(e => e.Key == ThingsModConfig.FeatureLowPerfModeEnabled),
                 "FeatureLowPerfModeEnabled must be LocalOnly (excluded from SyncedEntries).");
 
-            // 2. Compile & finite-pixel smoke check for ALL 17 lightweight shaders under gl_compatibility
+            // 2. Compile & finite-pixel smoke check for ALL 19 lightweight shaders under gl_compatibility
             string[] allLightweightShaders =
             [
                 "res://shaders/monsters/imagination_beast_doodle_lowperf.gdshader",
@@ -68,6 +68,8 @@ public partial class CaveGodProbeNode
                 "res://shaders/cards/frozen_rim_lowperf.gdshader",
                 "res://shaders/backgrounds/journey_corridor_lighting_mobile.gdshader",
                 "res://shaders/backgrounds/journey_sky_backdrop_mobile.gdshader",
+                "res://shaders/vfx/ascii_crt_frame_lowperf.gdshader",
+                "res://shaders/vfx/journey_rest_site_heat_haze_lowperf.gdshader",
             ];
 
             Texture2D? voronoiLut = ResourceLoader.Load<Texture2D>(NFrozenCardOverlay.VoronoiLutPath);
@@ -110,7 +112,7 @@ public partial class CaveGodProbeNode
                         }
                     }
                 }
-                GD.Print($"[LowPerfCompare] Compiled & rendered all {allLightweightShaders.Length}/17 lightweight shaders with 0 non-finite pixels.");
+                GD.Print($"[LowPerfCompare] Compiled & rendered all {allLightweightShaders.Length}/19 lightweight shaders with 0 non-finite pixels.");
             }
             finally
             {
@@ -127,6 +129,9 @@ public partial class CaveGodProbeNode
             Assert(ibStdAssets.Contains("res://shaders/monsters/imagination_beast_doodle.gdshader"), "IB std doodle shader missing");
             Assert(ibStdAssets.Contains("res://shaders/backgrounds/journey_tyndall_rays.gdshader"), "IB std tyndall shader missing");
 
+            Assert(ibStdAssets.Contains(NAsciiCrtScreenOverlay.ShaderPath), "IB std ASCII CRT shader missing");
+            Assert(!ibStdAssets.Contains(NAsciiCrtLowPerfFrameOverlay.ShaderPath), "IB std should not preload lowperf ASCII CRT shader");
+
             ThingsPerfProfile.ForceLowPerfForProbe = true;
             string[] smLowAssets = smEnc.ExtraAssetPaths.ToArray();
             string[] ibLowAssets = ibEnc.ExtraAssetPaths.ToArray();
@@ -135,6 +140,8 @@ public partial class CaveGodProbeNode
             Assert(smLowAssets.Contains("res://shaders/backgrounds/sun_and_moon_tidal_wave_lowperf.gdshader"), "SM lowperf wave shader missing");
             Assert(ibLowAssets.Contains("res://shaders/monsters/imagination_beast_doodle_lowperf.gdshader"), "IB lowperf doodle shader missing");
             Assert(ibLowAssets.Contains("res://shaders/backgrounds/journey_tyndall_rays_lowperf.gdshader"), "IB lowperf tyndall shader missing");
+            Assert(ibLowAssets.Contains(NAsciiCrtLowPerfFrameOverlay.ShaderPath), "IB lowperf ASCII CRT frame shader missing");
+            Assert(!ibLowAssets.Contains(NAsciiCrtScreenOverlay.ShaderPath), "IB lowperf should not preload BackBufferCopy ASCII CRT shader");
             Assert(!ibLowAssets.Contains("res://shaders/monsters/imagination_beast_doodle.gdshader"), "IB lowperf should not preload full doodle shader");
             Assert(!ibLowAssets.Contains("res://shaders/backgrounds/journey_tyndall_rays.gdshader"), "IB lowperf should not preload full tyndall shader");
             Assert(!smLowAssets.Contains("res://shaders/backgrounds/sun_and_moon_sea_backdrop.gdshader"), "SM lowperf should not preload full sea shader");
@@ -278,8 +285,14 @@ public partial class CaveGodProbeNode
                         whaleMat.SetShaderParameter("time_sec", t);
                     });
 
-                    // Realism Standard (hide atlas overlay so corridor comparison is full-bleed)
+                    // ASCII Standard (full BackBufferCopy CRT)
                     whaleRect.Visible = false;
+                    bg.SetImaginationStyleProgress(ImaginationCorridorStyleSpec.Ascii, true, 1.0f, surge: 0.25f, instant: true);
+                    bg.SetDeterministicTime(2.5f);
+                    await WaitRenderFrames(3);
+                    await CaptureAsync(vp, "imagination_ascii_std.png", 1280, 600);
+
+                    // Realism Standard (hide atlas overlay so corridor comparison is full-bleed)
                     bg.SetImaginationStyleProgress(ImaginationCorridorStyleSpec.Realism, true, 1.0f, surge: 0.1f, instant: true);
                     whaleMat.SetShaderParameter("style_motion_mode", ImaginationCorridorStyleSpec.Realism.MotionMode);
                     bg.SetDeterministicTime(2.5f);
@@ -303,6 +316,23 @@ public partial class CaveGodProbeNode
                     if (motes != null)
                         Assert(lowMoteAmount < baseMoteAmount, $"Expected SunbeamDustMotes scaled down: {lowMoteAmount} vs {baseMoteAmount}");
                     await CaptureAsync(vp, "imagination_realism_low.png", 1280, 600);
+
+                    // ASCII Low-Perf (zero-BackBufferCopy CRT bezel + reactive degauss ring)
+                    bg.SetImaginationStyleProgress(ImaginationCorridorStyleSpec.Ascii, true, 1.0f, surge: 0.25f, instant: true);
+                    bg.SetDeterministicTime(2.5f);
+                    await WaitRenderFrames(3);
+                    Node? lowCrtNode = bg.AsciiCrtLowPerfFrameOverlay;
+                    Assert(bg.AsciiCrtLowPerfFrameOverlay != null && bg.AsciiCrtLowPerfFrameOverlay.Visible && bg.AsciiCrtLowPerfFrameOverlay.Intensity >= 0.98f,
+                        "Expected NAsciiCrtLowPerfFrameOverlay active in Low-Perf ASCII mode.");
+                    Assert(lowCrtNode is not BackBufferCopy,
+                        "NAsciiCrtLowPerfFrameOverlay must not inherit BackBufferCopy.");
+                    await CaptureAsync(vp, "imagination_ascii_low.png", 1280, 600);
+                    NAsciiCrtScreenOverlay.TriggerActiveDegauss(1.0f);
+                    bg.AsciiCrtLowPerfFrameOverlay!.SetDeterministicTime(null);
+                    bg.AsciiCrtLowPerfFrameOverlay!._Process(0.14);
+                    bg.AsciiCrtLowPerfFrameOverlay!.SetDeterministicTime(2.64f);
+                    await WaitRenderFrames(2);
+                    await CaptureAsync(vp, "imagination_ascii_low_degauss.png", 1280, 600);
 
                     // Starry Night Low-Perf (with whale doodle shader overlay visible again!)
                     whaleRect.Visible = true;
@@ -522,8 +552,17 @@ public partial class CaveGodProbeNode
                         "res://shaders/backgrounds/journey_corridor_rest_sky.gdshader",
                         "res://shaders/backgrounds/journey_corridor_rest_sky_lowperf.gdshader");
                     Assert(swapped, "Corridor rest sky shader failed to swap to lowperf");
-                    if (site.GetNodeOrNull<CanvasItem>("RestSiteLighting/BrazierHeatHaze") is { } haze)
-                        haze.Visible = false;
+                    if (site.GetNodeOrNull<CanvasItem>("RestSiteLighting/BrazierHeatHaze") is { } haze &&
+                        haze.Material is ShaderMaterial hazeMat)
+                    {
+                        bool hazeSwapped = ThingsPerfProfile.SyncMaterialShaderVariant(
+                            hazeMat,
+                            "res://shaders/backgrounds/journey_rest_site_heat_haze.gdshader",
+                            "res://shaders/vfx/journey_rest_site_heat_haze_lowperf.gdshader");
+                        Assert(hazeSwapped, "Corridor rest site BrazierHeatHaze failed to swap to zero-backbuffer lowperf shimmer");
+                        hazeMat.SetShaderParameter("time_sec", 2.0f);
+                        haze.Visible = true;
+                    }
                     skyMat.SetShaderParameter("mood_weights", new Vector3(0f, 1f, 0f));
                     skyMat.SetShaderParameter("time_sec", 2.0f);
                     await WaitRenderFrames(3);

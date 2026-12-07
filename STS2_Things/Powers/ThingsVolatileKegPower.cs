@@ -15,15 +15,15 @@ namespace STS2_Things.Powers;
 /// <summary>
 /// 烈性火药桶 (Volatile Keg) — Innate back-blast counter power on <see cref="ThingsCorsairPowderBot"/>.
 /// If slain before self-detonating, hurls its burning powder keg straight back into
-/// <see cref="ThingsCorsairGalleon"/> for party-scaled unpowered damage (<c>24 / 36 / 48 / 60</c>)
-/// and splashes <see cref="SplashDamage"/> (<c>10</c>) unpowered damage onto every other living enemy,
-/// enabling chain detonations across multiple keg bots.
+/// <see cref="ThingsCorsairGalleon"/> for party-scaled unpowered damage (<c>18 / 43 / 65 / 86</c> in 1P–4P,
+/// <c>round(18 * effP * 1.2)</c> in MP) and splashes party-scaled <see cref="SplashDamage"/>
+/// (<c>6 / 14 / 22 / 29</c> in 1P–4P, <c>round(6 * effP * 1.2)</c> in MP) unpowered damage onto every other
+/// living enemy, enabling chain detonations across multiple keg bots.
 /// </summary>
 public sealed class ThingsVolatileKegPower : ThingsPowerModel
 {
-    public const int BaseShipBackblastDamage = 24;
-    public const int PerExtraPlayerShipDamage = 12;
-    public const int SplashDamage = 10;
+    public const int BaseShipBackblastDamage = 18;
+    public const int SplashDamage = 6;
 
     private bool _isPulsing;
 

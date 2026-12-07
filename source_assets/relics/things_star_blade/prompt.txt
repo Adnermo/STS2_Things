@@ -1,0 +1,29 @@
+# Relic: 星坯剑 / Star-Forged Blade
+# Slug: things_star_blade
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_star_blade/things_star_blade_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_star_blade --source source_assets/relics/things_star_blade/things_star_blade_final_raw.png
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Star-Forged Blade** (`things_star_blade`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — especially compare the matte golden `pen_nib` and dusty slate-blue `anchor` for exact chunky weapon/tool proportions, diagonal tilt, dry-gouache matte metal planes, and lineless edges):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified style of the official Slay the Spire 2 relics shown in the reference (compare the golden pen nib, dusty-blue anchor, slate whetstone, and stone calendar).
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~76% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds that programmatically! Every colored matte edge of the sword must terminate cleanly directly against flat `#181c22` with zero dark outline, zero drop shadow, zero glow/halo, zero vignette.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior border, ZERO razor-thin glossy 3D metallic reflection, ZERO pure-white lens flare, ZERO busy fantasy filigree runes. Use only 2–3 broad, flat, chunky dry-gouache value planes per surface.
+- ONE SINGLE SOLID CONNECTED SILHOUETTE.
+
+SUBJECT — Star-Forged Blade (chunky short star-emblem broadsword):
+- Oriented cleanly on a 45° diagonal from bottom-left (pommel) to top-right (blade tip), thick chunky proportions like a Slay the Spire relic (wide blade, sturdy hilt — NOT a skinny needle!) so it fills the square silhouette nicely and reads clearly at 56x56 pixels.
+- Wide faceted matte dusty slate-blue steel blade (`#6f88a2` upper facet, `#4f667e` lower facet) with one crisp, bold, matte warm pale-gold glowing edge bevel along the upper edge (`#f0d588` — flat warm gouache paint, NO soft neon bloom!).
+- Chunky curved/flared matte warm-ochre brass crossguard (`#d8aa4c` / `#ad8130`, matching the reference golden pen nib) featuring one bold, simple, flat pale-cream-gold 4-pointed star emblem (`#f4e09e`) centered right on the guard boss.
+- Short thick matte warm-brown wrapped leather grip (`#865f44` with just 2–3 broad diagonal flat strap bands) ending in a chunky rounded matte brass pommel cap (`#d8aa4c`).
+- No text, no borders, no UI frame, no floating sparks, no extra objects.

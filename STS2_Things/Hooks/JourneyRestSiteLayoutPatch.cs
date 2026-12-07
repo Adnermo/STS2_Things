@@ -51,8 +51,10 @@ public static class JourneyRestSiteLayoutPatch
     private const string SoulFireShaderPath = "res://shaders/backgrounds/journey_rest_site_soulfire.gdshader";
     private const string CorridorSkyShaderPath = "res://shaders/backgrounds/journey_corridor_rest_sky.gdshader";
     private const string CorridorSkyLowPerfShaderPath = "res://shaders/backgrounds/journey_corridor_rest_sky_lowperf.gdshader";
+    private const string HeatHazeShaderPath = "res://shaders/backgrounds/journey_rest_site_heat_haze.gdshader";
+    private const string HeatHazeLowPerfShaderPath = "res://shaders/vfx/journey_rest_site_heat_haze_lowperf.gdshader";
     private const string BrazierHeatHazeNodeName = "BrazierHeatHaze";
-    private const float RestSiteParticleLowPerfRatio = 0.45f;
+    private static float RestSiteParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.45f : 0.65f;
     private const int RestSiteParticleMinAmount = 4;
     private static readonly StringName ParamMoodWeights = "mood_weights";
     private static readonly StringName ParamLightsOut = "lights_out";
@@ -516,13 +518,24 @@ public static class JourneyRestSiteLayoutPatch
             skyMat.SetShaderParameter(ParamLightsOut, lit ? 0.0f : 1.0f);
         }
 
-        if (lighting != null && GodotObject.IsInstanceValid(lighting))
+        if (lighting != null && GodotObject.IsInstanceValid(lighting) &&
+            lighting.GetNodeOrNull<CanvasItem>(BrazierHeatHazeNodeName) is { } heatHaze &&
+            GodotObject.IsInstanceValid(heatHaze))
         {
-            bool showHeatHaze = !ThingsPerfProfile.IsLowPerfEnabled;
-            if (lighting.GetNodeOrNull<CanvasItem>(BrazierHeatHazeNodeName) is { } heatHaze &&
-                GodotObject.IsInstanceValid(heatHaze))
+            if (heatHaze.Material is ShaderMaterial hazeMat &&
+                GodotObject.IsInstanceValid(hazeMat) &&
+                (!ThingsPerfProfile.IsLowPerfEnabled || ResourceLoader.Exists(HeatHazeLowPerfShaderPath)))
             {
-                heatHaze.Visible = showHeatHaze;
+                ThingsPerfProfile.SyncMaterialShaderVariant(hazeMat, HeatHazeShaderPath, HeatHazeLowPerfShaderPath);
+                string? activePath = hazeMat.Shader != null && GodotObject.IsInstanceValid(hazeMat.Shader)
+                    ? hazeMat.Shader.ResourcePath
+                    : null;
+                heatHaze.Visible = !ThingsPerfProfile.IsLowPerfEnabled ||
+                    string.Equals(activePath, HeatHazeLowPerfShaderPath, StringComparison.Ordinal);
+            }
+            else
+            {
+                heatHaze.Visible = !ThingsPerfProfile.IsLowPerfEnabled;
             }
         }
 

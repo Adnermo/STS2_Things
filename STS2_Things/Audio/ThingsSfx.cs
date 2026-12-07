@@ -56,6 +56,8 @@ public static class ThingsSfx
     public const string TrainCarWreck = "res://sfx/monsters/train_car_wreck";
     public const string TrainCarShift = "res://sfx/monsters/train_car_shift";
     public const string TrainTurretAim = "res://sfx/monsters/train_turret_aim";
+    public const string RailChestHover = "res://sfx/journey/rail_chest_hover";
+    public const string RailChestOpen = "res://sfx/journey/rail_chest_open";
 
     public static void Play(string resPath, float volumeDb = 6f, bool allowCombatEnding = false)
     {
@@ -208,5 +210,13 @@ public static class ThingsSfx
         "res://sfx/events/event_electric_zap-02.wav",
         "res://sfx/events/event_scissors_snip-01.wav",
         "res://sfx/events/event_scissors_snip-02.wav",
+    ];
+
+    public static readonly string[] JourneyRailChestAssetPaths =
+    [
+        "res://sfx/journey/rail_chest_hover-01.wav",
+        "res://sfx/journey/rail_chest_hover-02.wav",
+        "res://sfx/journey/rail_chest_open-01.wav",
+        "res://sfx/journey/rail_chest_open-02.wav",
     ];
 }

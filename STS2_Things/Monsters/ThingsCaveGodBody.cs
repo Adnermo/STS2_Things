@@ -24,6 +24,7 @@ using MegaCrit.Sts2.Core.Nodes.Vfx.Utilities;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.ValueProps;
 using ExternalCombatSimulationGuard = STS2_Things.Compatibility.ExternalCombatSimulationGuard;
+using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 using STS2_Things.Encounters;
 using STS2_Things.Platform;
@@ -500,7 +501,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
         IReadOnlyList<Creature> participants,
         ICombatState combatState)
     {
-        if (side == CombatSide.Enemy && Hands.Any(h => h.IsGrabbing && h.NextMove.Intents.Any(i => i is StunIntent)))
+        if (side == CombatSide.Enemy && Hands.Any(h => h.IsGrabbing && (h.NextMove.Intents.Any(i => i is StunIntent) || ThingsSurrender.HasPendingTransientOverride(h))))
             await ReleaseCaptives(stun: false);
         if (side == CombatSide.Player && !IsDefeated)
         {
@@ -534,6 +535,8 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
                 _deferExposure = false;
                 SetMoveImmediate(Move(Exposed1Id), forceTransition: true);
             }
+            if (!IsWeakPhase && NextMove.Id == GrabId && HasGrabbingHand)
+                SetMoveImmediate(Move(AirSlamId), forceTransition: true);
             ProjectHandIntents();
         }
     }
@@ -548,6 +551,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
         ThingsCaveGodHand? lead = _rightLeads ? RightHand : LeftHand;
         lead ??= Hands.FirstOrDefault(h => !h.IsDown && h.Creature.IsAlive);
         bool isPhase2Combo = Phase >= 2;
+        string moveId = ThingsSurrender.ResolveEffectiveMoveId(this) ?? NextMove.Id;
         foreach (ThingsCaveGodHand hand in Hands)
         {
             ThingsCaveGodHand.Action action = ThingsCaveGodHand.Action.Rest;
@@ -555,7 +559,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
             {
                 action = ThingsCaveGodHand.Action.Down;
             }
-            else if (NextMove.Id is EnrageId or EnrageRecoverId)
+            else if (moveId is EnrageId or EnrageRecoverId)
             {
                 action = hand.IsDown
                     ? ThingsCaveGodHand.Action.Recover
@@ -563,29 +567,29 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
             }
             else if (hand.IsDown)
             {
-                action = NextMove.Id == RecoverId ? ThingsCaveGodHand.Action.Recover : ThingsCaveGodHand.Action.Down;
+                action = moveId == RecoverId ? ThingsCaveGodHand.Action.Recover : ThingsCaveGodHand.Action.Down;
             }
             else if (IsWeakPhase)
             {
-                action = NextMove.Id == Exposed1Id ? ThingsCaveGodHand.Action.WeakStun : ThingsCaveGodHand.Action.WeakAttack;
+                action = moveId == Exposed1Id ? ThingsCaveGodHand.Action.WeakStun : ThingsCaveGodHand.Action.WeakAttack;
             }
-            else if (NextMove.Id == GrabId && hand == lead)
+            else if (moveId == GrabId && hand == lead && !HasGrabbingHand)
             {
                 action = ThingsCaveGodHand.Action.Grab;
             }
-            else if (NextMove.Id == AirSlamId && hand.IsGrabbing)
+            else if (moveId is AirSlamId or GrabId && hand.IsGrabbing)
             {
                 action = ThingsCaveGodHand.Action.Slam;
             }
-            else if (NextMove.Id == SweepId && (isPhase2Combo || hand == lead))
+            else if (moveId == SweepId && (isPhase2Combo || hand == lead))
             {
                 action = ThingsCaveGodHand.Action.Sweep;
             }
-            else if (NextMove.Id == RockSweepId && (isPhase2Combo || hand == lead))
+            else if (moveId == RockSweepId && (isPhase2Combo || hand == lead))
             {
                 action = ThingsCaveGodHand.Action.CleaveSweep;
             }
-            else if (NextMove.Id == HeavyPunchId && (isPhase2Combo || hand == lead))
+            else if (moveId == HeavyPunchId && (isPhase2Combo || hand == lead))
             {
                 action = ThingsCaveGodHand.Action.HeavyPunch;
             }
@@ -618,18 +622,19 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
             return;
         }
 
-        if (NextMove.Id == AirSlamId)
+        string effectiveId = ThingsSurrender.ResolveEffectiveMoveId(this) ?? NextMove.Id;
+        if (effectiveId == AirSlamId || (effectiveId == GrabId && HasGrabbingHand))
         {
             _rightLeads = !_rightLeads;
             _resumeMove = Phase == 1 ? SweepId : RockSweepId;
         }
-        else if (NextMove.Id is EnrageId or EnrageRecoverId)
+        else if (effectiveId is EnrageId or EnrageRecoverId)
         {
             _resumeMove = CrushId;
         }
         else
         {
-            _resumeMove = NextMove.Id;
+            _resumeMove = effectiveId;
         }
 
         IsWeakPhase = true;

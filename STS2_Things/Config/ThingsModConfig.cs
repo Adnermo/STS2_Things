@@ -29,7 +29,8 @@ public static class ThingsModConfig
         Stability,
     }
 
-    public const string CurrentSchemaVersion = "4";
+    public const string CurrentSchemaVersion = "5";
+    private const int LowPerfDefaultOnSchemaVersion = 5;
 
     /// <summary>Boss 槽位（冲突分组）。同一槽位只能有一个强制 Boss。</summary>
     public const string SlotOvergrowth = "overgrowth";
@@ -449,7 +450,7 @@ public static class ThingsModConfig
     public const string NeowRelicWhiteFlagEnabled = "NeowRelicWhiteFlagEnabled";
     public const string NeowRelicMagicGloveEnabled = "NeowRelicMagicGloveEnabled";
 
-    // Legacy v1.x key aliases supported during one-time migration to SchemaVersion 4.
+    // Legacy v1.x key aliases supported during one-time migration to SchemaVersion 5.
     private static readonly IReadOnlyDictionary<string, string[]> LegacyKeyAliases =
         new Dictionary<string, string[]>(StringComparer.Ordinal)
         {
@@ -841,7 +842,7 @@ public static class ThingsModConfig
         new(NeowRelicMagicGloveEnabled, Category.NeowRelic, Default: true),
         new(FeatureDefensiveEngineGuardsEnabled, Category.Stability, Default: true),
         new(FeatureMobileModeEnabled, Category.Feature, Default: false, LocalOnly: true),
-        new(FeatureLowPerfModeEnabled, Category.Feature, Default: false, LocalOnly: true),
+        new(FeatureLowPerfModeEnabled, Category.Feature, Default: true, LocalOnly: true),
     ];
 
     public static IReadOnlyList<Entry> SyncedEntries { get; } =
@@ -875,7 +876,7 @@ public static class ThingsModConfig
     private static volatile bool _potionsEnabled = true;
     private static volatile bool _hasAnyMonsterStatOverride;
     private static volatile bool _mobileModeEnabled;
-    private static volatile bool _lowPerfModeEnabled;
+    private static volatile bool _lowPerfModeEnabled = true;
 
     public static int Version => Volatile.Read(ref _version);
 
@@ -1156,6 +1157,8 @@ public static class ThingsModConfig
                         needsSave = true;
                     }
 
+                    int loadedSchemaVersion = ReadSchemaVersionNumber(document.RootElement);
+
                     foreach (Entry entry in Entries)
                     {
                         if (TryReadEntryElement(document.RootElement, entry.Key, out JsonElement element, out bool usedAlias) &&
@@ -1168,6 +1171,15 @@ public static class ThingsModConfig
                         {
                             needsSave = true;
                         }
+                    }
+
+                    // One-time schema < 5 migration (v3.0.0–v3.0.3 saved "False" under schema "4"):
+                    // switch FeatureLowPerfModeEnabled to true once and persist under SchemaVersion "5".
+                    // Once saved under schema >= 5, preserve explicit "False" / "True" strictly.
+                    if (loadedSchemaVersion < LowPerfDefaultOnSchemaVersion)
+                    {
+                        Values[FeatureLowPerfModeEnabled] = true;
+                        needsSave = true;
                     }
                 }
                 catch (Exception exception)
@@ -1328,6 +1340,20 @@ public static class ThingsModConfig
             return;
         SetValues(changes);
         Save();
+    }
+
+    private static int ReadSchemaVersionNumber(JsonElement root)
+    {
+        if (!root.TryGetProperty(SchemaVersion, out JsonElement schemaElem))
+            return 0;
+        if (schemaElem.ValueKind == JsonValueKind.String &&
+            int.TryParse(schemaElem.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out int fromString))
+        {
+            return fromString;
+        }
+        if (schemaElem.ValueKind == JsonValueKind.Number && schemaElem.TryGetInt32(out int fromNumber))
+            return fromNumber;
+        return 0;
     }
 
     private static bool TryReadEntryElement(

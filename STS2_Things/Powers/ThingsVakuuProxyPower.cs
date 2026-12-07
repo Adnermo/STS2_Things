@@ -5,11 +5,13 @@ using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
@@ -28,14 +30,19 @@ namespace STS2_Things.Powers;
 /// Player-side engine controller for the 「我（瓦库之余孽）」 encounter.
 /// Lets each player pilot their own real deck first each turn; when they finish their play phase
 /// (via the End Turn / Command Hand button or <c>VoidForm</c>), stashes their real combat piles
-/// untouched, swaps in the 29-card Monster Command deck for manual play, enforces mandatory
-/// Monster Energy spending (with zero-softlock fallback), and cleanly restores the real piles
-/// before <c>DoTurnEnd</c>, <c>FlushPlayerHand</c>, and multiplayer checksums.
+/// untouched, swaps in the 36-card Monster Command deck (14 Attacks + 22 unique Skills) for manual play,
+/// enforces mandatory Monster Energy spending (with zero-softlock fallback), applies live-previewed
+/// Instinctive Backlash for unplayed Attack commands / unspent Monster Energy, and cleanly restores the
+/// real piles before <c>DoTurnEnd</c>, <c>FlushPlayerHand</c>, and multiplayer checksums.
 /// </summary>
 public sealed class ThingsVakuuProxyPower : ThingsPowerModel
 {
     public const int BaseMonsterEnergy = 3;
     public const int MonsterDrawCount = 5;
+    public const int BaseUnplayedAttackBacklash = 10;
+    public const int AscensionUnplayedAttackBacklash = 12;
+    public const int BaseUnspentEnergyBacklash = 8;
+    public const int AscensionUnspentEnergyBacklash = 10;
 
     private sealed class PileSnapshot
     {
@@ -96,6 +103,8 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
     [
         new IntVar("MonsterEnergy", BaseMonsterEnergy),
         new IntVar("VakuuBonusEnergy", 0),
+        new IntVar("UnplayedAttackBacklash", BaseUnplayedAttackBacklash),
+        new IntVar("UnspentEnergyBacklash", BaseUnspentEnergyBacklash),
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips => [];
@@ -151,6 +160,30 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
                combatState.Enemies.Any(static e => e.Monster is ThingsVakuuRemnant);
     }
 
+    public static bool HasControllableHandForPlayer(Player? player)
+    {
+        if (player == null || player.Creature.IsDead || player.Creature.CombatState is not { } combatState)
+            return false;
+
+        ulong netId = player.NetId;
+        bool hasBoundLivingHand = false;
+        foreach (Creature enemy in combatState.Enemies)
+        {
+            if (enemy.IsAlive && enemy.Monster is ThingsVakuuRemnant boundHand && boundHand.BoundPlayerNetId == netId)
+            {
+                hasBoundLivingHand = true;
+                if (!boundHand.IsControlSkippedThisTurn)
+                    return true;
+            }
+        }
+
+        if (hasBoundLivingHand)
+            return false;
+
+        return combatState.Enemies.Any(static e =>
+            e.IsAlive && e.Monster is ThingsVakuuRemnant hand && !hand.IsControlSkippedThisTurn);
+    }
+
     public static bool NeedsMonsterPhaseTransition(Player? player)
     {
         if (player == null || player.Creature.IsDead || CombatManager.Instance.IsOverOrEnding)
@@ -164,9 +197,7 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
         if (proxy._isInMonsterPhase || proxy._lastMonsterPhaseTurnNumber == pcs.TurnNumber)
             return false;
 
-        ICombatState? combatState = player.Creature.CombatState;
-        return combatState != null &&
-               combatState.Enemies.Any(static e => e.IsAlive && e.Monster is ThingsVakuuRemnant);
+        return HasControllableHandForPlayer(player);
     }
 
     public static bool IsMonsterPhaseBlockingEndTurn(Player? player)
@@ -179,10 +210,106 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
             return false;
         if (player.Creature.GetPower<ThingsVakuuProxyPower>() is not { IsInMonsterPhase: true })
             return false;
+        if (!HasControllableHandForPlayer(player))
+            return false;
         if (pcs.Energy <= 0)
             return false;
 
-        return pcs.Hand.Cards.Any(static c => c.CanPlay());
+        return pcs.Hand.Cards.Any(static c => c is ThingsVakuuCommandCard && c.CanPlay());
+    }
+
+    /// <summary>
+    /// Scales solo Instinctive Backlash per unit across effective party size:
+    /// 1P returns solo, 2P-4P uses 1/N rounded away from zero (min 1), and 5P+ uses integer floor (min 1)
+    /// so high-player lobbies (e.g. 8P: 12/8 = 1, total 8) do not suffer rounding inflation.
+    /// </summary>
+    public static int ScaleBacklashForPlayers(int soloValue, int effectivePlayerCount)
+    {
+        if (soloValue <= 0)
+            return 0;
+        int effN = Math.Max(1, effectivePlayerCount);
+        if (effN <= 1)
+            return soloValue;
+        if (effN <= 4)
+            return ThingsVakuuCommandCard.ScaleInverseForPlayers(soloValue, effN, minValue: 1);
+        return Math.Max(1, soloValue / effN);
+    }
+
+    public static int GetPerUnplayedAttackBacklash(ICombatState? combatState)
+    {
+        int solo = AscensionHelper.GetValueIfAscension(
+            AscensionLevel.DeadlyEnemies,
+            AscensionUnplayedAttackBacklash,
+            BaseUnplayedAttackBacklash);
+        int effN = combatState != null ? MultiplayerCompat.GetEffectivePlayerCount(combatState) : 1;
+        return ScaleBacklashForPlayers(solo, effN);
+    }
+
+    public static int GetPerUnspentEnergyBacklash(ICombatState? combatState)
+    {
+        int solo = AscensionHelper.GetValueIfAscension(
+            AscensionLevel.DeadlyEnemies,
+            AscensionUnspentEnergyBacklash,
+            BaseUnspentEnergyBacklash);
+        int effN = combatState != null ? MultiplayerCompat.GetEffectivePlayerCount(combatState) : 1;
+        return ScaleBacklashForPlayers(solo, effN);
+    }
+
+    public ThingsVakuuRemnant? ResolveBacklashTargetHand()
+    {
+        ICombatState? combatState = CombatState ?? Owner?.CombatState;
+        Player? ownerPlayer = Owner?.Player;
+        if (combatState == null || ownerPlayer == null)
+            return null;
+
+        ulong ownerNetId = ownerPlayer.NetId;
+        ThingsVakuuRemnant? fallback = null;
+        foreach (Creature enemy in combatState.Enemies)
+        {
+            if (!enemy.IsAlive || enemy.Monster is not ThingsVakuuRemnant hand)
+                continue;
+
+            if (hand.BoundPlayerNetId == ownerNetId)
+                return hand.IsControlSkippedThisTurn ? null : hand;
+
+            if (!hand.IsControlSkippedThisTurn)
+                fallback ??= hand;
+        }
+
+        return fallback;
+    }
+
+    public int ComputePendingBacklashDamage()
+    {
+        if (!_isInMonsterPhase || Owner == null || Owner.IsDead || CombatManager.Instance.IsOverOrEnding)
+            return 0;
+        if (Owner.Player?.PlayerCombatState is not { } pcs)
+            return 0;
+
+        int unplayedAttacks = pcs.Hand.Cards.Count(static c => c is ThingsVakuuCommandCard && c.Type == CardType.Attack);
+        int unspentEnergy = Math.Max(0, pcs.Energy);
+        if (unplayedAttacks <= 0 && unspentEnergy <= 0)
+            return 0;
+
+        ICombatState? combatState = CombatState ?? Owner.CombatState;
+        return unplayedAttacks * GetPerUnplayedAttackBacklash(combatState) +
+               unspentEnergy * GetPerUnspentEnergyBacklash(combatState);
+    }
+
+    public void RefreshBoundOrFallbackHandIntent(ThingsVakuuRemnant? alreadyRefreshedHand = null)
+    {
+        if (!IsMutable || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        ThingsVakuuRemnant? targetHand = ResolveBacklashTargetHand();
+        if (targetHand != null &&
+            targetHand != alreadyRefreshedHand &&
+            targetHand.Creature.IsAlive &&
+            !targetHand.IsControlSkippedThisTurn)
+        {
+            targetHand.RebuildLiveIntent();
+            Sts2VersionSeam.RefreshMonsterIntentsUi(targetHand.Creature);
+        }
     }
 
     public void AddNextTurnMonsterEnergyPenalty(int amount)
@@ -332,7 +459,7 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
     {
         if (Owner?.Player is { } player && _hasStashedPlayerPiles)
         {
-            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+            ExitMonsterPhaseAndRestoreVakuuPiles(player, commitBacklash: false);
         }
 
         _lastMonsterPhaseTurnNumber = -1;
@@ -343,7 +470,7 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
     {
         if (oldOwner.Player is { } player && _hasStashedPlayerPiles)
         {
-            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+            ExitMonsterPhaseAndRestoreVakuuPiles(player, commitBacklash: false);
         }
 
         _lastMonsterPhaseTurnNumber = -1;
@@ -359,7 +486,15 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
     {
         if (creature == Owner && creature.Player is { } player && _hasStashedPlayerPiles)
         {
-            ExitMonsterPhaseAndRestoreVakuuPiles(player);
+            ExitMonsterPhaseAndRestoreVakuuPiles(player, commitBacklash: false);
+        }
+        else if (creature.Monster is ThingsVakuuRemnant &&
+                 _isInMonsterPhase &&
+                 Owner != null &&
+                 !Owner.IsDead &&
+                 !CombatManager.Instance.IsOverOrEnding)
+        {
+            RefreshBoundOrFallbackHandIntent();
         }
 
         return Task.CompletedTask;
@@ -372,42 +507,48 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
 
         List<ThingsVakuuCommandCard> deck =
         [
-            // 8 existing unique Monster Intent cards (x1 each)
+            // 14 Attacks (6 unique classes: 3+3+2+2+2+2 = 14 / 36 = 38.9%)
+            CombatState.CreateCard<ThingsVakuuCasualSwipe>(player),
+            CombatState.CreateCard<ThingsVakuuCasualSwipe>(player),
             CombatState.CreateCard<ThingsVakuuCasualSwipe>(player),
             CombatState.CreateCard<ThingsVakuuCardFlurry>(player),
+            CombatState.CreateCard<ThingsVakuuCardFlurry>(player),
+            CombatState.CreateCard<ThingsVakuuCardFlurry>(player),
+            CombatState.CreateCard<ThingsVakuuDazeCascade>(player),
+            CombatState.CreateCard<ThingsVakuuDazeCascade>(player),
+            CombatState.CreateCard<ThingsVakuuGuardedStrike>(player),
             CombatState.CreateCard<ThingsVakuuGuardedStrike>(player),
             CombatState.CreateCard<ThingsVakuuDeckSlam>(player),
-            CombatState.CreateCard<ThingsVakuuStackedWall>(player),
-            CombatState.CreateCard<ThingsVakuuDrawPower>(player),
-            CombatState.CreateCard<ThingsVakuuDemonWhisper>(player),
-            CombatState.CreateCard<ThingsVakuuSlipBurns>(player),
-            // 8 new Monster Intent cards (x1 each)
+            CombatState.CreateCard<ThingsVakuuDeckSlam>(player),
             CombatState.CreateCard<ThingsVakuuCardStorm>(player),
+            CombatState.CreateCard<ThingsVakuuCardStorm>(player),
+            // 12 Defense / Scaling / Debuff / Status Skills (x1 each)
+            CombatState.CreateCard<ThingsVakuuStackedWall>(player),
+            CombatState.CreateCard<ThingsVakuuFoldedBulwark>(player),
+            CombatState.CreateCard<ThingsVakuuIronboundStack>(player),
             CombatState.CreateCard<ThingsVakuuSiphonVitality>(player),
             CombatState.CreateCard<ThingsVakuuThornedDeck>(player),
             CombatState.CreateCard<ThingsVakuuSealedWard>(player),
             CombatState.CreateCard<ThingsVakuuGildedBinding>(player),
+            CombatState.CreateCard<ThingsVakuuDrawPower>(player),
             CombatState.CreateCard<ThingsVakuuForbiddenRitual>(player),
+            CombatState.CreateCard<ThingsVakuuDemonWhisper>(player),
+            CombatState.CreateCard<ThingsVakuuSlipBurns>(player),
             CombatState.CreateCard<ThingsVakuuInkMire>(player),
-            CombatState.CreateCard<ThingsVakuuDazeCascade>(player),
-            // 5 Sabotage cards (kept unchanged)
-            CombatState.CreateCard<ThingsVakuuThrottleFlow>(player),
+            // 10 Sabotage & Short/Long Trade-off Skills (x1 each; 2nd ThrottleFlow removed)
             CombatState.CreateCard<ThingsVakuuThrottleFlow>(player),
             CombatState.CreateCard<ThingsVakuuSlackGrip>(player),
             CombatState.CreateCard<ThingsVakuuExposeFlaw>(player),
             CombatState.CreateCard<ThingsVakuuFeedVakuu>(player),
-            // 7 Defense + Short/Long Trade-off cards (x1 each)
-            CombatState.CreateCard<ThingsVakuuFoldedBulwark>(player),
-            CombatState.CreateCard<ThingsVakuuIronboundStack>(player),
+            CombatState.CreateCard<ThingsVakuuLendEnergy>(player),
             CombatState.CreateCard<ThingsVakuuScorchedSurge>(player),
             CombatState.CreateCard<ThingsVakuuBrittleBastion>(player),
             CombatState.CreateCard<ThingsVakuuOverdrawSurge>(player),
             CombatState.CreateCard<ThingsVakuuCoiledRestraint>(player),
             CombatState.CreateCard<ThingsVakuuShatteredPact>(player),
-            CombatState.CreateCard<ThingsVakuuLendEnergy>(player),
         ];
 
-        int playerCount = Math.Max(1, CombatState.Players.Count);
+        int playerCount = Math.Max(1, MultiplayerCompat.GetEffectivePlayerCount(CombatState));
         foreach (ThingsVakuuCommandCard card in deck)
         {
             card.ApplyCombatScaling(playerCount);
@@ -446,7 +587,7 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
             return;
         if (player.PlayerCombatState is not { } pcs)
             return;
-        if (CombatState == null || !CombatState.Enemies.Any(static e => e.IsAlive && e.Monster is ThingsVakuuRemnant))
+        if (CombatState == null || !HasControllableHandForPlayer(player))
             return;
 
         EnsureMonsterDeckInitialized(player);
@@ -485,12 +626,21 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
 
         if (!CombatManager.Instance.IsOverOrEnding && !Owner.IsDead)
         {
+            if (_isInMonsterPhase && !HasControllableHandForPlayer(player))
+            {
+                ExitMonsterPhaseAndRestoreVakuuPiles(player, commitBacklash: false);
+            }
+            else
+            {
+                RefreshBoundOrFallbackHandIntent();
+            }
+
             Sts2VersionSeam.SyncLocalCombatPilesAndHandUi(player);
             Sts2VersionSeam.ResetEndTurnButtonForPhaseTransition(player);
         }
     }
 
-    internal void ExitMonsterPhaseAndRestoreVakuuPiles(Player player)
+    internal void ExitMonsterPhaseAndRestoreVakuuPiles(Player player, bool commitBacklash = true)
     {
         if (!_hasStashedPlayerPiles || player.PlayerCombatState is not { } pcs)
         {
@@ -501,6 +651,22 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
         if (LocalContext.IsMe(player))
         {
             Sts2VersionSeam.CloseOpenCombatCardPileScreen();
+        }
+
+        // Snapshot Instinctive Backlash BEFORE discarding unplayed command cards and restoring player Energy.
+        int committedBacklash = 0;
+        ThingsVakuuRemnant? backlashTarget = null;
+        if (commitBacklash && _isInMonsterPhase && Owner != null && !Owner.IsDead && !CombatManager.Instance.IsOverOrEnding)
+        {
+            int unplayedAttacks = pcs.Hand.Cards.Count(static c => c is ThingsVakuuCommandCard && c.Type == CardType.Attack);
+            int unspentEnergy = Math.Max(0, pcs.Energy);
+            if (unplayedAttacks > 0 || unspentEnergy > 0)
+            {
+                ICombatState? combatState = CombatState ?? Owner.CombatState;
+                committedBacklash = unplayedAttacks * GetPerUnplayedAttackBacklash(combatState) +
+                                    unspentEnergy * GetPerUnspentEnergyBacklash(combatState);
+                backlashTarget = ResolveBacklashTargetHand();
+            }
         }
 
         // Discard remaining unplayed Monster Command cards into the monster discard pile,
@@ -533,6 +699,17 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
 
         _hasStashedPlayerPiles = false;
         _isInMonsterPhase = false;
+
+        // Commit AFTER _isInMonsterPhase = false so RebuildLiveIntent never double-counts pending preview.
+        if (committedBacklash > 0 && backlashTarget != null)
+        {
+            backlashTarget.QueueInstinctBacklash(committedBacklash);
+            Sts2VersionSeam.RefreshMonsterIntentsUi(backlashTarget.Creature);
+        }
+        else
+        {
+            RefreshBoundOrFallbackHandIntent();
+        }
 
         NotifyPileContentsChanged(pcs);
         Sts2VersionSeam.SyncLocalCombatPilesAndHandUi(player);
@@ -632,6 +809,9 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
 
         DynamicVars["MonsterEnergy"].BaseValue = NextTurnMonsterEnergy;
         DynamicVars["VakuuBonusEnergy"].BaseValue = _pendingVakuuBonusEnergy;
+        ICombatState? combatState = CombatState ?? Owner?.CombatState;
+        DynamicVars["UnplayedAttackBacklash"].BaseValue = GetPerUnplayedAttackBacklash(combatState);
+        DynamicVars["UnspentEnergyBacklash"].BaseValue = GetPerUnspentEnergyBacklash(combatState);
         InvokeDisplayAmountChanged();
     }
 }

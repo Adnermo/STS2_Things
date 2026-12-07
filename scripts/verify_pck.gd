@@ -298,6 +298,10 @@ func _initialize() -> void:
 		"res://sfx/monsters/train_car_wreck-02.wav",
 		"res://sfx/monsters/train_car_shift-01.wav",
 		"res://sfx/monsters/train_car_shift-02.wav",
+		"res://sfx/journey/rail_chest_hover-01.wav",
+		"res://sfx/journey/rail_chest_hover-02.wav",
+		"res://sfx/journey/rail_chest_open-01.wav",
+		"res://sfx/journey/rail_chest_open-02.wav",
 		"res://sfx/monsters/train_turret_aim-01.wav",
 		"res://sfx/monsters/train_turret_aim-02.wav",
 		"res://sfx/origin_fogmog/origin_fogmog_attack-01.wav",
@@ -327,6 +331,24 @@ func _initialize() -> void:
 		"res://images/rooms/journey_train/journey_train_parallel_turret_wrecked.png",
 		Vector2i(512, 288),
 	)
+	_verify_texture("res://images/rooms/journey_rail_treasure/platform_pool.png", Vector2i(1320, 520))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_closed.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_stroke.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_base.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_base_open.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_interior_cavity.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_lid_closed.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_lid_open.png", Vector2i(1218, 804))
+	_verify_texture("res://images/rooms/journey_rail_treasure/chest_shine.png", Vector2i(1040, 680))
+	_verify_texture("res://images/rooms/journey_rail_treasure/ticket_tag_hanging.png", Vector2i(145, 300))
+	_verify_texture("res://images/rooms/journey_rail_treasure/ticket_burst_ochre.png", Vector2i(220, 140))
+	_verify_texture("res://images/rooms/journey_rail_treasure/ticket_burst_coral.png", Vector2i(190, 131))
+	_verify_texture("res://images/rooms/journey_rail_treasure/ticket_burst_teal.png", Vector2i(220, 132))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_strap_left.png", Vector2i(69, 148))
+	_verify_texture("res://images/rooms/journey_rail_treasure/trunk_strap_right.png", Vector2i(78, 162))
+	var rail_chest_shader := ResourceLoader.load("res://shaders/vfx/journey_rail_chest.gdshader")
+	if not (rail_chest_shader is Shader):
+		_fail("Missing or invalid res://shaders/vfx/journey_rail_chest.gdshader")
 	_verify_texture(
 		"res://images/rooms/journey_train/journey_train_parallel_turret_base.png",
 		Vector2i(512, 288),

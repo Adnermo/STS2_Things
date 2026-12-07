@@ -19,7 +19,7 @@ public partial class NAflameCardOverlay : Control
     public const string EffectScenePath = "res://scenes/vfx/ui/card/aflame/aflame_card_effect.tscn";
     internal static readonly StringName TransientVfxMetaKey = "things_transient_vfx";
 
-    private const float ParticleLowPerfRatio = 0.38f;
+    private static float ParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.38f : 0.52f;
     private const int ParticleMinAmount = 3;
 
     private static readonly StringName ParamPhaseOffset = "phase_offset";

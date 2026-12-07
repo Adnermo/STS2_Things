@@ -42,8 +42,7 @@ public sealed class ThingsCrystalSnail : DepthsSnail
     {
         var bump = new MoveState("BUMP_MOVE", _ => Hit(BumpDamage), new SingleAttackIntent(BumpDamage));
         var retreat = new MoveState("RETREAT_MOVE", Retreat, new DefendIntent());
-        var bare = new MoveState("BARE_BUMP_MOVE", _ => Hit(BumpDamage), new SingleAttackIntent(BumpDamage))
-            { MustPerformOnceBeforeTransitioning = true };
+        var bare = new MoveState("BARE_BUMP_MOVE", _ => Hit(BumpDamage), new SingleAttackIntent(BumpDamage));
         var afterBump = new ConditionalBranchState("AFTER_BUMP");
         afterBump.AddState(retreat, () => HasShell);
         afterBump.AddState(bare, () => true);
@@ -67,7 +66,7 @@ public sealed class ThingsCrystalSnail : DepthsSnail
     {
         if (Creature.IsAlive && _bareBump != null)
         {
-            if (NextMove.Id == MonsterModel.stunnedMoveId) NextMove.FollowUpState = _bareBump;
+            if (ThingsSurrender.IsTransientOverrideMove(NextMove)) NextMove.FollowUpState = _bareBump;
             else if (!IsPerformingMove) SetMoveImmediate(_bareBump, forceTransition: true);
         }
         // Shell breaking, including a lethal hit, rewards each living player once.

@@ -660,6 +660,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
             return;
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        bool isMobile = lowPerf && ThingsPerfProfile.IsMobileHardware();
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
         Font? font = NAsciiTheatreStage.GetMonoFont();
         float t = _deterministicTime ?? _elapsed;
@@ -692,7 +693,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
             char ch = InnerRimGlyphs[i];
             if (ch == ' ')
                 continue;
-            if (lowPerf && ch == '·')
+            if (isMobile && ch == '·')
                 continue;
 
             float ang = rimSpin + i * (MathF.Tau / rimLen);
@@ -701,10 +702,12 @@ public partial class NAsciiBeastTheatreProps : Node2D
             float trail = lag <= 3 ? (1.0f - lag / 4.0f) : 0.0f;
             Color gCol = ch == '◈' ? AnsiCyan : AnsiCobalt.Lerp(AnsiCyan, 0.55f);
             Color cCol = trail > 0.01f ? gCol.Lerp(AnsiWhite, 0.65f * trail) : gCol.Lerp(AnsiWhite, 0.35f);
-            DrawRotatedGlyph(
+            bool singlePassDot = lowPerf && ch == '·';
+            DrawRotatedGlyphCore(
                 this, font, ch, pos, ang + MathF.PI * 0.5f, ch == '◈' ? 14 : 12,
                 gCol, cCol, (0.46f + 0.36f * trail) * ringAlpha,
-                1.0f + 0.10f * trail, ch == '◈' ? 0.14f : 0.06f);
+                1.0f + 0.10f * trail, singlePassDot ? 0f : (ch == '◈' ? 0.14f : 0.06f),
+                simplifyBloom: singlePassDot);
         }
 
         // 2. Dial Ring 2 (Middle Hex/Op-Code Telemetry Ring, r ~ 220px, counter-clockwise)
@@ -765,7 +768,7 @@ public partial class NAsciiBeastTheatreProps : Node2D
         for (int i = 0; i < outerLen; i++)
         {
             char ch = OuterConstellationGlyphs[i];
-            if (lowPerf && ch == '·')
+            if (isMobile && ch == '·')
                 continue;
             float ang = outerSpin + i * (MathF.Tau / outerLen);
             Vector2 pos = new(MathF.Cos(ang) * outerR, MathF.Sin(ang) * outerR);
@@ -782,10 +785,12 @@ public partial class NAsciiBeastTheatreProps : Node2D
             bool isNode = ch is '◈' or '┼';
             Color coreCol = isNode ? AnsiWhite : glowCol.Lerp(AnsiWhite, 0.42f);
             int fs = ch == '◈' ? 17 : (ch == '┼' ? 15 : 12);
-            DrawRotatedGlyph(
+            bool singlePassDot = lowPerf && ch == '·';
+            DrawRotatedGlyphCore(
                 this, font, ch, pos, tangentRot, fs,
                 glowCol, coreCol, (isNode ? 0.88f : 0.58f + 0.24f * twinkle) * ringAlpha,
-                1.0f + 0.06f * twinkle, isNode ? 0.18f : 0.06f);
+                1.0f + 0.06f * twinkle, singlePassDot ? 0f : (isNode ? 0.18f : 0.06f),
+                simplifyBloom: singlePassDot);
         }
 
         // 4. Subtle Harmonic Oscilloscope Sine Tick Line undulating behind the dorsal crest
@@ -1659,7 +1664,7 @@ public partial class NAsciiSonicPulseVfx : Node2D
             return;
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float targetFps = lowPerf ? 15f : 30f;
+        float targetFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 15f : 20f) : 30f;
         int tick = (int)MathF.Floor(_elapsed * targetFps);
         if (tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
         {
@@ -2050,7 +2055,7 @@ public partial class NAsciiSyntaxCompileBloomVfx : Node2D
             return;
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float targetFps = lowPerf ? 15f : 24f;
+        float targetFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 15f : 20f) : 24f;
         int tick = (int)MathF.Floor(_elapsed * targetFps);
         if (tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
         {
@@ -2413,7 +2418,7 @@ public partial class NAsciiTerminalOverflowCannonVfx : Node2D
 
         int phase = _currentP < Phase1End ? 0 : (_currentP < Phase2End ? 1 : 2);
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float targetFps = lowPerf ? 15f : (phase == 1 ? 28f : 24f);
+        float targetFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 15f : 20f) : (phase == 1 ? 28f : 24f);
         int tick = (int)MathF.Floor(_elapsed * targetFps);
         if (phase != _lastDrawPhase || tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
         {
@@ -3192,7 +3197,7 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
             return;
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float targetFps = lowPerf ? 15f : 24f;
+        float targetFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 15f : 20f) : 24f;
         int tick = (int)MathF.Floor(_elapsed * targetFps);
         if (tick != _lastDrawTick || lowPerf != _lastDrawLowPerf)
         {
@@ -3238,18 +3243,12 @@ public partial class NAsciiHurtGlitchShatterVfx : Node2D
                 float rgbSplit = 6.5f + 5.5f * (1.0f - p);
                 string line = ErrorTearLines[b];
 
-                if (!lowPerf || (b & 1) == 0)
-                {
-                    NAsciiBeastTheatreProps.DrawGlowingGlyph(
-                        this, font, line, new Vector2(xCenter - rgbSplit, y), 17,
-                        NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.72f * tearFade);
-                }
-                if (!lowPerf || (b & 1) == 1)
-                {
-                    NAsciiBeastTheatreProps.DrawGlowingGlyph(
-                        this, font, line, new Vector2(xCenter + rgbSplit, y), 17,
-                        NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiMagenta, 0.72f * tearFade);
-                }
+                NAsciiBeastTheatreProps.DrawGlowingGlyph(
+                    this, font, line, new Vector2(xCenter - rgbSplit, y), 17,
+                    NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.72f * tearFade);
+                NAsciiBeastTheatreProps.DrawGlowingGlyph(
+                    this, font, line, new Vector2(xCenter + rgbSplit, y), 17,
+                    NAsciiBeastTheatreProps.AnsiMagenta, NAsciiBeastTheatreProps.AnsiMagenta, 0.72f * tearFade);
                 NAsciiBeastTheatreProps.DrawGlowingGlyph(
                     this, font, line, new Vector2(xCenter, y), 17,
                     NAsciiBeastTheatreProps.AnsiGold, NAsciiBeastTheatreProps.AnsiWhite, 0.98f * tearFade);

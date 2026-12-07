@@ -16,8 +16,69 @@ namespace STS2_Things.Cards;
 
 public sealed class ThingsSurrender : ThingsCardModel
 {
+    public const string SurrenderMoveId = "DEBUFF_WEAK";
+
     public ThingsSurrender() : base(0, CardType.Skill, CardRarity.Ancient, TargetType.AnyEnemy)
     {
+    }
+
+    public static bool IsTransientOverrideMove(MoveState? move)
+        => move != null && (move.StateId == MonsterModel.stunnedMoveId || move.StateId == SurrenderMoveId);
+
+    public static bool HasPendingSurrender(MonsterModel? monster)
+        => monster?.NextMove is { StateId: SurrenderMoveId, CanTransitionAway: false };
+
+    public static bool HasPendingTransientOverride(MonsterModel? monster)
+        => monster?.NextMove is { CanTransitionAway: false } move && IsTransientOverrideMove(move);
+
+    public static string? ResolveEffectiveMoveId(MonsterModel? monster)
+    {
+        MoveState? move = monster?.NextMove;
+        if (move == null)
+            return null;
+
+        return IsTransientOverrideMove(move)
+            ? move.FollowUpState?.Id ?? move.FollowUpStateId
+            : move.StateId;
+    }
+
+    public static bool TryDeferBehindTransientOverride(MonsterModel? monster, MonsterState? followUp)
+    {
+        if (monster?.NextMove is not { CanTransitionAway: false } move || !IsTransientOverrideMove(move))
+            return false;
+
+        if (followUp != null)
+            move.FollowUpState = followUp;
+
+        return true;
+    }
+
+    public static bool CanOverrideMove(MoveState? move)
+    {
+        if (move == null || !move.CanTransitionAway || move.Intents.Count == 0)
+            return false;
+
+        for (int i = 0; i < move.Intents.Count; i++)
+        {
+            if (move.Intents[i] is not (HiddenIntent or StunIntent))
+                return true;
+        }
+
+        return false;
+    }
+
+    public static bool ShouldAllowOverrideTransition(MonsterModel? monster, MoveState? incoming)
+    {
+        if (monster == null || incoming == null || !HasPendingSurrender(monster))
+            return false;
+
+        if (incoming.StateId == MonsterModel.stunnedMoveId)
+            return true;
+
+        if (monster.Creature.IsDead)
+            return true;
+
+        return incoming.StateId is "REVIVE_MOVE" or "DEAD_MOVE" or "REATTACH_MOVE" or "RESPAWN_MOVE";
     }
 
     public override IEnumerable<CardKeyword> CanonicalKeywords =>
@@ -43,16 +104,17 @@ public sealed class ThingsSurrender : ThingsCardModel
         var target = cardPlay.Target;
         var monster = target?.Monster;
         if (target == null || target.IsDead || monster == null) return;
-        if (monster.NextMove == null || !monster.NextMove.CanTransitionAway) return;
+        if (!CanOverrideMove(monster.NextMove)) return;
         var moveStateMachine = monster.MoveStateMachine;
         if (moveStateMachine == null) return;
         var originalStateId = ResolveOriginalStateId(monster, moveStateMachine);
         if (string.IsNullOrEmpty(originalStateId)) return;
         var weakAmount = DynamicVars.Weak.BaseValue;
         var applyWeak = new MoveState(
-            "DEBUFF_WEAK",
+            SurrenderMoveId,
             async targets =>
             {
+                if (target.IsDead || !target.IsAlive) return;
                 foreach (var t in targets)
                 {
                     if (!t.IsDead)
@@ -83,8 +145,21 @@ public sealed class ThingsSurrender : ThingsCardModel
             return ThingsHumanFaceTowerFace.MoveRouterId;
         }
 
+        if (monster is ThingsVakuuRemnant &&
+            moveStateMachine.States.ContainsKey(ThingsVakuuRemnant.WaitingMoveId))
+        {
+            return ThingsVakuuRemnant.WaitingMoveId;
+        }
+
         if (monster.NextMove is { } liveMove)
         {
+            if (liveMove.FollowUpState is ConditionalBranchState guardBranch &&
+                IsSelfReevaluatingGuardBranch(monster.GetType().Name, liveMove.StateId, guardBranch.Id) &&
+                moveStateMachine.States.ContainsKey(guardBranch.Id))
+            {
+                return guardBranch.Id;
+            }
+
             if (!string.IsNullOrEmpty(liveMove.StateId) && moveStateMachine.States.ContainsKey(liveMove.StateId))
                 return liveMove.StateId;
 
@@ -108,6 +183,13 @@ public sealed class ThingsSurrender : ThingsCardModel
 
         return null;
     }
+
+    private static bool IsSelfReevaluatingGuardBranch(string monsterTypeName, string moveId, string branchId)
+        => (monsterTypeName, moveId, branchId) is
+            ("LagavulinMatriarch", "SLEEP_MOVE", "SLEEP_BRANCH") or
+            ("SlumberingBeetle", "SNORE_MOVE", "SNORE_NEXT") or
+            ("Queen", "BURN_BRIGHT_FOR_ME_MOVE", "BURN_BRIGHT_FOR_ME_BRANCH") or
+            ("LivingShield", "SHIELD_SLAM_MOVE", "SHIELD_SLAM_BRANCH");
 
     protected override void OnUpgrade()
     {

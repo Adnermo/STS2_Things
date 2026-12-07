@@ -960,15 +960,13 @@ public sealed partial class JourneyActMusicController : Node
             try
             {
                 ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
-                if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+                if (status is ResourceLoader.ThreadLoadStatus.Loaded or ResourceLoader.ThreadLoadStatus.InProgress)
                 {
+                    // Join the in-flight threaded task via LoadThreadedGet instead of falling through to
+                    // synchronous ResourceLoader.Load, which can trigger Godot 4.5 Invalid Task ID errors.
                     Resource? res = ResourceLoader.LoadThreadedGet(path);
                     if (res is AudioStream stream && IsInstanceValid(stream))
                         return NativeSfxPlayer.EnsureLoopingMusicStream(stream);
-                }
-                else if (status == ResourceLoader.ThreadLoadStatus.InProgress)
-                {
-                    _threadedRequestedPaths.Add(path);
                 }
             }
             catch (Exception ex)

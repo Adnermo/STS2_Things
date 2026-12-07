@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Models;
+using STS2_Things.Config;
 using STS2_Things.Encounters;
 using STS2_Things.Visuals;
 
@@ -21,24 +22,30 @@ public partial class CaveGodProbeNode
         Directory.CreateDirectory(outputDir);
 
         bool prevOverride = NJourneyCorridorBackground.ForceLightweightImaginationShadersForProbe;
+        bool? prevForceLowPerf = ThingsPerfProfile.ForceLowPerfForProbe;
         SubViewport? vp = null;
         try
         {
-            // 1. Desktop baseline check: desktop GPU must stay on full shaders when override is false.
+            // 1. Desktop baseline check: explicitly force Standard mode so default-on low-perf does not skip this assertion.
             NJourneyCorridorBackground.ForceLightweightImaginationShadersForProbe = false;
+            ThingsPerfProfile.ForceLowPerfForProbe = false;
             var encounter = ModelDb.Encounter<ThingsImaginationBeastBossEncounter>();
-            if (!NJourneyCorridorBackground.IsMobileRuntime())
-            {
-                string[] desktopAssets = encounter.ExtraAssetPaths.ToArray();
-                Assert(desktopAssets.Contains("res://shaders/backgrounds/journey_corridor_lighting.gdshader"),
-                    "Desktop ExtraAssetPaths must keep full journey_corridor_lighting.gdshader.");
-                Assert(desktopAssets.Contains("res://shaders/backgrounds/journey_sky_backdrop.gdshader"),
-                    "Desktop ExtraAssetPaths must keep full journey_sky_backdrop.gdshader.");
-                Assert(!desktopAssets.Contains("res://shaders/backgrounds/journey_corridor_lighting_mobile.gdshader"),
-                    "Desktop ExtraAssetPaths must not preload mobile corridor shader.");
-            }
+            Assert(!NJourneyCorridorBackground.IsMobileRuntime(),
+                "IsMobileRuntime() must return false when ForceLowPerfForProbe is false.");
+            string[] desktopAssets = encounter.ExtraAssetPaths.ToArray();
+            Assert(desktopAssets.Contains("res://shaders/backgrounds/journey_corridor_lighting.gdshader"),
+                "Desktop ExtraAssetPaths must keep full journey_corridor_lighting.gdshader.");
+            Assert(desktopAssets.Contains("res://shaders/backgrounds/journey_sky_backdrop.gdshader"),
+                "Desktop ExtraAssetPaths must keep full journey_sky_backdrop.gdshader.");
+            Assert(desktopAssets.Contains(NAsciiCrtScreenOverlay.ShaderPath),
+                "Desktop ExtraAssetPaths must preload full NAsciiCrtScreenOverlay shader.");
+            Assert(!desktopAssets.Contains("res://shaders/backgrounds/journey_corridor_lighting_mobile.gdshader"),
+                "Desktop ExtraAssetPaths must not preload mobile corridor shader.");
+            Assert(!desktopAssets.Contains(NAsciiCrtLowPerfFrameOverlay.ShaderPath),
+                "Desktop ExtraAssetPaths must not preload low-perf ASCII CRT frame shader.");
 
-            // 2. Enable mobile probe override & verify ExtraAssetPaths switch to lightweight shaders.
+            // 2. Clear explicit ForceLowPerfForProbe, enable mobile probe override & verify ExtraAssetPaths switch to lightweight shaders.
+            ThingsPerfProfile.ForceLowPerfForProbe = null;
             NJourneyCorridorBackground.ForceLightweightImaginationShadersForProbe = true;
             Assert(NJourneyCorridorBackground.IsMobileRuntime(),
                 "IsMobileRuntime() must return true when ForceLightweightImaginationShadersForProbe is set.");
@@ -48,10 +55,14 @@ public partial class CaveGodProbeNode
                 "Mobile ExtraAssetPaths must preload journey_corridor_lighting_mobile.gdshader.");
             Assert(mobileAssets.Contains("res://shaders/backgrounds/journey_sky_backdrop_mobile.gdshader"),
                 "Mobile ExtraAssetPaths must preload journey_sky_backdrop_mobile.gdshader.");
+            Assert(mobileAssets.Contains(NAsciiCrtLowPerfFrameOverlay.ShaderPath),
+                "Mobile/Low-Perf ExtraAssetPaths must preload NAsciiCrtLowPerfFrameOverlay shader.");
             Assert(!mobileAssets.Contains("res://shaders/backgrounds/journey_corridor_lighting.gdshader"),
                 "Mobile ExtraAssetPaths must NOT preload full 3,229-line corridor uber-shader.");
             Assert(!mobileAssets.Contains("res://shaders/backgrounds/journey_sky_backdrop.gdshader"),
                 "Mobile ExtraAssetPaths must NOT preload full 1,918-line sky uber-shader.");
+            Assert(!mobileAssets.Contains(NAsciiCrtScreenOverlay.ShaderPath),
+                "Mobile/Low-Perf ExtraAssetPaths must NOT preload BackBufferCopy NAsciiCrtScreenOverlay shader.");
 
             // 3. Instantiate actual Imagination Beast corridor scene inside a 1280x600 (32:15) SubViewport.
             vp = new SubViewport
@@ -190,9 +201,16 @@ public partial class CaveGodProbeNode
                 means.Add((key, mr, mg, mb));
             }
 
-            // Even after entering Ascii mode, NAsciiCrtScreenOverlay (BackBufferCopy) MUST remain unmounted on mobile!
+            // Even after entering Ascii mode, NAsciiCrtScreenOverlay (BackBufferCopy) MUST remain unmounted on mobile,
+            // while the zero-BackBufferCopy NAsciiCrtLowPerfFrameOverlay IS mounted and visible!
             Assert(bg.GetNodeOrNull<NAsciiCrtScreenOverlay>(NAsciiCrtScreenOverlay.NodeName) == null,
                 "NAsciiCrtScreenOverlay (BackBufferCopy) must NOT mount on mobile even in Ascii mode.");
+            Node? lowPerfCrtNode = bg.GetNodeOrNull(NAsciiCrtLowPerfFrameOverlay.NodeName);
+            Assert(lowPerfCrtNode is NAsciiCrtLowPerfFrameOverlay lowPerfCrtOverlay &&
+                   lowPerfCrtOverlay.Visible &&
+                   lowPerfCrtOverlay.Intensity >= 0.98f &&
+                   lowPerfCrtNode is not BackBufferCopy,
+                $"NAsciiCrtLowPerfFrameOverlay (non-BackBufferCopy) must be mounted and visible in Ascii mode on mobile/low-perf, got type={lowPerfCrtNode?.GetType().Name}, visible={(lowPerfCrtNode as CanvasItem)?.Visible}, intensity={(lowPerfCrtNode as NAsciiCrtLowPerfFrameOverlay)?.Intensity:F3}.");
 
             // Check that styles produced genuinely distinct rendered outputs (not frozen/blank).
             float maxDelta = 0f;
@@ -262,6 +280,7 @@ public partial class CaveGodProbeNode
         }
         finally
         {
+            ThingsPerfProfile.ForceLowPerfForProbe = prevForceLowPerf;
             NJourneyCorridorBackground.ForceLightweightImaginationShadersForProbe = prevOverride;
             if (vp != null && GodotObject.IsInstanceValid(vp))
             {

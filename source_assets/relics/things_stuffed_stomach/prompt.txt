@@ -1,0 +1,29 @@
+# Relic: 吃撑了 / Stuffed Stomach
+# Slug: things_stuffed_stomach
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_stuffed_stomach/things_stuffed_stomach_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_stuffed_stomach --source source_assets/relics/things_stuffed_stomach/things_stuffed_stomach_final_raw.png
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Stuffed Stomach** (`things_stuffed_stomach`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — especially compare the matte tan `bag_of_preparation`, crimson `blood_vial`, warm wood `art_of_war`, and golden `pen_nib` for exact charming chunky proportions, soft hand-painted dry-gouache simplicity, and lineless matte finish):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified, slightly quirky storybook style of the official Slay the Spire 2 relics shown in the reference (NOT a realistic 3D RPG copper pot!).
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~74% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds that programmatically! The colored matte edges must terminate cleanly directly against flat `#181c22` with zero dark outline, zero drop shadow, zero glow, zero vignette.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior border, ZERO glossy/greasy specular oil reflections, ZERO hammered copper metallic PBR texture, ZERO photoreal soup bubbles. Use only 2–3 broad, flat, soft matte dry-gouache color planes per shape!
+- ONE SINGLE SOLID CONNECTED SILHOUETTE (no floating steam wisps or drops!).
+
+SUBJECT — Stuffed Stomach (quirky overstuffed midnight-galley stew belly-pot):
+- A chunky, slightly tilted, comically round and bulging matte terracotta-and-cream ceramic stew pot (`#c96f48` warm matte terracotta body, `#a25030` flat shaded side, `#eadcc2` pale matte cream rim lip).
+- Cinched tightly around its plump waist by ONE bold simple flat matte brown leather belt (`#78533b`) with a chunky pale matte gold square buckle (`#e2bc5c`) — making the ceramic belly humorously bulge out above and below like an overeaten stomach!
+- Filled to the brim with flat warm matte golden-ochre soup (`#e8b348`) with ONE bold simple smooth matte golden drip hugging the front lip of the pot (zero messy bubbles!).
+- One chunky flat matte pale-wood soup spoon (`#ba8c58`) sticking diagonally up-right straight out of the pot rim.
+- No lid floating, no loose smoke, no text, no UI frame, no extra objects.

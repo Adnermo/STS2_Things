@@ -117,8 +117,11 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     private bool _realismTriggered;
     private bool _pendingRealismSwitch;
     private List<string> _visitedFormIds = new();
+    private const ulong HurtVfxCooldownMsec = 90;
+
     private bool _deathFlashbackStarted;
     private bool _defeatStingerPrewarmed;
+    private ulong _lastHurtVfxTickMsec;
 
     public ImaginationBeastPhase Phase => _phase;
     public string OpeningFormId => _openingFormId;
@@ -276,7 +279,9 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     [
         ThingsPerfProfile.IsLowPerfEnabled ? DoodleLowPerfShaderPath : DoodleShaderPath,
         "res://materials/monsters/imagination_beast_doodle.tres",
-        ..(ThingsPerfProfile.IsLowPerfEnabled ? Array.Empty<string>() : ["res://shaders/vfx/ascii_crt_screen_postfx.gdshader"]),
+        ThingsPerfProfile.IsLowPerfEnabled
+            ? NAsciiCrtLowPerfFrameOverlay.ShaderPath
+            : NAsciiCrtScreenOverlay.ShaderPath,
         "res://images/vfx/imagination_beast/ascii/ascii_glyph_ramp.png",
         ModelDb.Power<ThingsFlowingScribblesPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
@@ -405,9 +410,16 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             ImaginationBeastBossMusicController.PreloadDefeatStinger();
         }
 
-        NCreature? bossNode = ResolveSelfCreatureNode();
+        // Local visual-only throttle so massive multi-hit bursts (e.g. replayed MyShinies at 1000+ Gold)
+        // never spawn dozens of hurt-splash Node2Ds + bone lookups + CRT degauss triggers in one burst (F2 c20a032c).
+        ulong nowMsec = Time.GetTicksMsec();
+        bool allowHurtVfx = _lastHurtVfxTickMsec == 0
+            || nowMsec < _lastHurtVfxTickMsec
+            || nowMsec - _lastHurtVfxTickMsec >= HurtVfxCooldownMsec;
+        NCreature? bossNode = allowHurtVfx ? ResolveSelfCreatureNode() : null;
         if (bossNode != null && GodotObject.IsInstanceValid(bossNode) && bossNode.IsInsideTree())
         {
+            _lastHurtVfxTickMsec = nowMsec;
             float mode = ActiveForm.CorridorStyle.MotionMode;
             if (ImaginationCorridorStyleSpec.IsRealismMotionMode(mode))
             {
@@ -609,18 +621,18 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
 
         bool isFast = (SaveManager.Instance?.PrefsSave?.FastMode ?? FastModeType.Normal) == FastModeType.Fast;
         ImaginationBeastBossMusicController.TriggerDeathFinale(fastMode: isFast, instantMode: false);
-        NImaginationDeathController controller = NImaginationDeathController.Start(
-            nCreature,
-            bg,
-            vfxParent,
-            ActiveFormId,
-            _visitedFormIds,
-            fastMode: isFast,
-            deterministicMode: false);
-
+        NImaginationDeathController? controller = null;
         bool wasCancelled = false;
         try
         {
+            controller = NImaginationDeathController.Start(
+                nCreature,
+                bg,
+                vfxParent,
+                ActiveFormId,
+                _visitedFormIds,
+                fastMode: isFast,
+                deterministicMode: false);
             await controller.CompletionTask.WaitAsync(nCreature.DeathAnimCancelToken.Token);
         }
         catch (OperationCanceledException)
@@ -631,9 +643,14 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         {
             wasCancelled = true;
         }
+        catch (Exception ex)
+        {
+            wasCancelled = true;
+            MegaCrit.Sts2.Core.Logging.Log.Warn($"[ThingsImaginationBeast] Death flashback aborted cleanly after error: {ex.Message}");
+        }
         finally
         {
-            if (GodotObject.IsInstanceValid(controller))
+            if (controller != null && GodotObject.IsInstanceValid(controller))
             {
                 controller.FinishAndCleanup(snapBackgroundToCalm: wasCancelled);
             }
@@ -1229,9 +1246,13 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         NImaginationNameplateController.NotifyBossFormChanged(Creature, targetForm.FormId);
         FormSwitched?.Invoke(ctx);
 
-        if (forceImmediateMove &&
-            MoveStateMachine != null &&
-            _moveSetsByFormId.TryGetValue(targetForm.FormId, out ImaginationFormMoveSet? moveSet))
+        // Redirect any pending transient override (DEBUFF_WEAK / STUNNED) to the new form's first cycle
+        // move even when forceImmediateMove is false, so extra-turn or deferred switches never replay
+        // the old form's move or wipe the unperformed override.
+        if (MoveStateMachine != null &&
+            _moveSetsByFormId.TryGetValue(targetForm.FormId, out ImaginationFormMoveSet? moveSet) &&
+            !ThingsSurrender.TryDeferBehindTransientOverride(this, moveSet.FirstCycleMove) &&
+            forceImmediateMove)
         {
             SetMoveImmediate(moveSet.FirstCycleMove, forceTransition: true);
         }

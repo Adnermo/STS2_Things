@@ -1123,7 +1123,7 @@ public partial class CaveGodProbeNode
                             Check(IsCleanLocalizedText(normalDesc) && normalKey.EndsWith(".smartDescription", StringComparison.Ordinal),
                                 $"Suite 1A (A{ascension}): Normal ThingsCorsairLinesPower SmartDescription formats cleanly ({normalKey})");
 
-                            // T1 BOARDING_ORDER: 2 distinct bots + covering shot (8 / 10)
+                            // T1 BOARDING_ORDER: 2 distinct bots + covering shot (20 / 23)
                             Check(ship.NextMove?.Id == ThingsCorsairGalleon.BoardingOrderMoveId &&
                                   ship.NextMove.Intents.Any(i => i is SummonIntent) &&
                                   ship.NextMove.Intents.OfType<SingleAttackIntent>().Any(),
@@ -1141,7 +1141,7 @@ public partial class CaveGodProbeNode
                             Check(hpBeforeT1 - player.CurrentHp == boardingShotDmg,
                                 $"Suite 1A (A{ascension}): T1 covering shot dealt {hpBeforeT1 - player.CurrentHp} (expected {boardingShotDmg})");
 
-                            // T2 BROADSIDE_VOLLEY: 5x3 / 6x3
+                            // T2 BROADSIDE_VOLLEY: 8x3 / 9x3
                             Check(ship.NextMove?.Id == ThingsCorsairGalleon.BroadsideVolleyMoveId,
                                 $"Suite 1A (A{ascension}): T2 intent is BROADSIDE_VOLLEY");
                             MultiAttackIntent broadIntent = ship.NextMove!.Intents.OfType<MultiAttackIntent>().Single();
@@ -1153,7 +1153,7 @@ public partial class CaveGodProbeNode
                             Check(hpBeforeT2 - player.CurrentHp == broadsideDmg * ThingsCorsairGalleon.BroadsideHits,
                                 $"Suite 1A (A{ascension}): T2 BROADSIDE_VOLLEY dealt {hpBeforeT2 - player.CurrentHp} (expected {broadsideDmg * 3})");
 
-                            // T3 RIGGING_BOARD: capped at MaxLivingBots (2 -> 3, so +1 bot) + 12/15 Block
+                            // T3 RIGGING_BOARD: capped at MaxLivingBots (2 -> 3, so +1 bot) + 16/20 Block
                             Check(ship.NextMove?.Id == ThingsCorsairGalleon.RiggingBoardMoveId &&
                                   ship.NextMove.Intents.Any(i => i is SummonIntent) &&
                                   ship.NextMove.Intents.Any(i => i is DefendIntent),
@@ -1340,7 +1340,7 @@ public partial class CaveGodProbeNode
                                       ship.Creature.GetPowerAmount<StrengthPower>() == curStr + ThingsCorsairGalleon.FuryBroadsideStrength &&
                                       state.Enemies.Count(e => e.IsAlive && e.Monster is ThingsCorsairBotBase) == botsBeforeFury &&
                                       state.Enemies.Count(e => e.IsAlive && e.Monster is ThingsCorsairZipline) == 0,
-                                    $"Suite 1C (A{ascension}): FURY_BROADSIDE #{cycle + 1} dealt {hpBeforeFury - player.CurrentHp} ({expectedFuryTotal}), +1 Str (now {ship.Creature.GetPowerAmount<StrengthPower>()}), 0 summons");
+                                    $"Suite 1C (A{ascension}): FURY_BROADSIDE #{cycle + 1} dealt {hpBeforeFury - player.CurrentHp} ({expectedFuryTotal}), +{ThingsCorsairGalleon.FuryBroadsideStrength} Str (now {ship.Creature.GetPowerAmount<StrengthPower>()}), 0 summons");
 
                                 curStr = ship.Creature.GetPowerAmount<StrengthPower>();
                                 Check(ship.NextMove?.Id == ThingsCorsairGalleon.CannonWallMoveId,
@@ -1639,7 +1639,7 @@ public partial class CaveGodProbeNode
                             Check(gunner.Creature.Block == packBlk &&
                                   gunner.Creature.GetPowerAmount<StrengthPower>() == ThingsCorsairGunnerBot.PackPowderStrengthGain &&
                                   gunner.NextMove?.Id == ThingsCorsairGunnerBot.BlunderbussMoveId,
-                                $"Suite 2B (A{ascension}): PACK_POWDER granted {gunner.Creature.Block} Blk ({packBlk}) + 1 Str -> BLUNDERBUSS");
+                                $"Suite 2B (A{ascension}): PACK_POWDER granted {gunner.Creature.Block} Blk ({packBlk}) + {ThingsCorsairGunnerBot.PackPowderStrengthGain} Str -> BLUNDERBUSS");
                         }
                         finally
                         {
@@ -1722,7 +1722,7 @@ public partial class CaveGodProbeNode
                         }
                     }
 
-                    // 2D — Bosun Bot (FOGHORN_RALLY buffs ONLY ThingsCorsairBotBase allies with +1/+1 Str, NEVER Ship or Anchors; BELL_TOLL)
+                    // 2D — Bosun Bot (FOGHORN_RALLY buffs ONLY ThingsCorsairBotBase allies with +2/+2 Str, NEVER Ship or Anchors; BELL_TOLL)
                     {
                         var (state, ship, anchorA, anchorB) = BuildCorsairGalleonScenario(1, ascension, $"corsair-bosun-a{ascension}");
                         try
@@ -1743,8 +1743,8 @@ public partial class CaveGodProbeNode
 
                             Check(bosun.Creature.MaxHp >= minHp && bosun.Creature.MaxHp <= maxHp && bosun.Creature.HasPower<MinionPower>(),
                                 $"Suite 2D (A{ascension}): Bosun HP={bosun.Creature.MaxHp} in [{minHp},{maxHp}] + MinionPower");
-                            Check(rallyStr == 1 && bosun.RallyStrength == 1,
-                                $"Suite 2D (A{ascension}): Bosun FOGHORN_RALLY Strength is capped at +1 (got {bosun.RallyStrength})");
+                            Check(rallyStr == 2 && bosun.RallyStrength == 2,
+                                $"Suite 2D (A{ascension}): Bosun FOGHORN_RALLY Strength is +2 (got {bosun.RallyStrength})");
                             Check(bosun.NextMove?.Id == ThingsCorsairBosunBot.FoghornRallyMoveId,
                                 $"Suite 2D (A{ascension}): Bosun starts with FOGHORN_RALLY");
 
@@ -1792,7 +1792,7 @@ public partial class CaveGodProbeNode
                             var kegPower = keg.Creature.GetPower<ThingsVolatileKegPower>();
                             Check(kegPower != null && !keg.IsFuseLit && !kegPower.IsFuseLit &&
                                   kegPower.DisplayAmount == ThingsVolatileKegPower.BaseShipBackblastDamage,
-                                $"Suite 2E (A{ascension}): Powderkeg spawns unlit with ThingsVolatileKegPower DisplayAmount == 24");
+                                $"Suite 2E (A{ascension}): Powderkeg spawns unlit with ThingsVolatileKegPower DisplayAmount == 18");
 
                             string unlitDesc = FormatPowerSmartDescription(kegPower!, out string unlitKey);
                             Check(IsCleanLocalizedText(unlitDesc) && unlitKey.EndsWith(".smartDescription", StringComparison.Ordinal),
@@ -1812,7 +1812,7 @@ public partial class CaveGodProbeNode
                             Check(IsCleanLocalizedText(litDesc) && litKey.EndsWith(".litDescription", StringComparison.Ordinal),
                                 $"Suite 2E (A{ascension}): Lit ThingsVolatileKegPower switched to litDescription ({litKey})");
 
-                            // T2 KEG_DETONATE -> 15/18 dmg to player, kills self, ZERO back-blast to Ship or Anchors!
+                            // T2 KEG_DETONATE -> 20/24 dmg to player, kills self, ZERO back-blast to Ship or Anchors!
                             int playerHp0 = player.CurrentHp;
                             int shipHp0 = ship.Creature.CurrentHp;
                             int anchorAHp0 = anchorA.Creature.CurrentHp;
@@ -1832,9 +1832,9 @@ public partial class CaveGodProbeNode
                     }
                 }
 
-                // 2F — Early-kill Powderkeg back-blast scaling across 1P / 2P / 3P / 4P (24 / 58 / 86 / 115 + 10 / 24 / 36 / 48 splash)
-                int[] expectedShipBackblast = [24, 58, 86, 115];
-                int[] expectedSplashBackblast = [10, 24, 36, 48];
+                // 2F — Early-kill Powderkeg back-blast scaling across 1P / 2P / 3P / 4P (18 / 43 / 65 / 86 + 6 / 14 / 22 / 29 splash)
+                int[] expectedShipBackblast = [18, 43, 65, 86];
+                int[] expectedSplashBackblast = [6, 14, 22, 29];
                 for (int playerCount = 1; playerCount <= 4; playerCount++)
                 {
                     int expectedShipDmg = expectedShipBackblast[playerCount - 1];
@@ -1882,7 +1882,7 @@ public partial class CaveGodProbeNode
                     }
                 }
 
-                // 2G — Chain Detonation test (2 Powderkegs in 1P, 2nd at 8 HP -> 24 + 24 = 48 dmg to Ship, zero recursion loop!)
+                // 2G — Chain Detonation test (2 Powderkegs in 1P, 2nd at 5 HP -> 18 + 18 = 36 dmg to Ship, zero recursion loop!)
                 {
                     var (state, ship, anchorA, anchorB) = BuildCorsairGalleonScenario(1, 0, "corsair-keg-chain-1p");
                     try
@@ -1894,7 +1894,7 @@ public partial class CaveGodProbeNode
                         await ship.SpawnDebugBotOnLaneAsync(Choice, keg1, 0, skipSlideTween: true);
                         await ship.SpawnDebugBotOnLaneAsync(Choice, keg2, 1, skipSlideTween: true);
                         await ship.SpawnDebugBotOnLaneAsync(Choice, bystander, 0, skipSlideTween: true);
-                        keg2.Creature.SetCurrentHpInternal(8);
+                        keg2.Creature.SetCurrentHpInternal(5);
 
                         int shipHp0 = ship.Creature.CurrentHp;
                         int bystanderHp0 = bystander.Creature.CurrentHp;
@@ -1903,9 +1903,9 @@ public partial class CaveGodProbeNode
 
                         Check(!keg1.Creature.IsAlive &&
                               !keg2.Creature.IsAlive &&
-                              shipHp0 - ship.Creature.CurrentHp == 48 &&
-                              bystanderHp0 - bystander.Creature.CurrentHp == 20,
-                            $"Suite 2G: Chain detonation killed both kegs, dealt {shipHp0 - ship.Creature.CurrentHp} (48) to Ship & {bystanderHp0 - bystander.Creature.CurrentHp} (20) splash to bystander with zero recursion overflow");
+                              shipHp0 - ship.Creature.CurrentHp == 36 &&
+                              bystanderHp0 - bystander.Creature.CurrentHp == 12,
+                            $"Suite 2G: Chain detonation killed both kegs, dealt {shipHp0 - ship.Creature.CurrentHp} (36) to Ship & {bystanderHp0 - bystander.Creature.CurrentHp} (12) splash to bystander with zero recursion overflow");
                     }
                     finally
                     {

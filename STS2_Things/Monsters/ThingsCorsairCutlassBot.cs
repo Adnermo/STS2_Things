@@ -15,27 +15,27 @@ namespace STS2_Things.Monsters;
 
 /// <summary>
 /// 弯刀水手机兵 (Cutlass Bot) — Fast boarding skirmisher dispatched by <see cref="ThingsCorsairGalleon"/>.
-/// Alternates <c>DOUBLE_SLASH</c> (<c>4x2 / A9+ 5x2</c>) and <c>LUNGE_PARRY</c>
-/// (<c>9 / A9+ 11</c> dmg + <c>5 / A8+ 7</c> Block).
+/// Alternates <c>DOUBLE_SLASH</c> (<c>6x2 / A9+ 7x2</c>) and <c>LUNGE_PARRY</c>
+/// (<c>12 / A9+ 14</c> dmg + <c>7 / A8+ 9</c> Block).
 /// </summary>
 public sealed class ThingsCorsairCutlassBot : ThingsCorsairBotBase
 {
     public const string DoubleSlashMoveId = "DOUBLE_SLASH";
     public const string LungeParryMoveId = "LUNGE_PARRY";
 
-    public const int BaseMinInitialHp = 28;
-    public const int AscensionMinInitialHp = 32;
-    public const int BaseMaxInitialHp = 32;
-    public const int AscensionMaxInitialHp = 36;
+    public const int BaseMinInitialHp = 34;
+    public const int AscensionMinInitialHp = 38;
+    public const int BaseMaxInitialHp = 38;
+    public const int AscensionMaxInitialHp = 42;
 
-    public const int BaseDoubleSlashDamage = 4;
-    public const int AscensionDoubleSlashDamage = 5;
+    public const int BaseDoubleSlashDamage = 6;
+    public const int AscensionDoubleSlashDamage = 7;
     public const int DoubleSlashHits = 2;
 
-    public const int BaseLungeParryDamage = 9;
-    public const int AscensionLungeParryDamage = 11;
-    public const int BaseLungeParryBlock = 5;
-    public const int AscensionLungeParryBlock = 7;
+    public const int BaseLungeParryDamage = 12;
+    public const int AscensionLungeParryDamage = 14;
+    public const int BaseLungeParryBlock = 7;
+    public const int AscensionLungeParryBlock = 9;
 
     private const float AttackContact = 0.34f;
     private const float AttackDuration = 1.12f;

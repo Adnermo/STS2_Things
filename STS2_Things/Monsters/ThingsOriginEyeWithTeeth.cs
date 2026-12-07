@@ -19,6 +19,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using HarmonyLib;
+using STS2_Things.Cards;
 using STS2_Things.Core.Models;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
@@ -125,7 +126,9 @@ public sealed class ThingsOriginEyeWithTeeth : ThingsMonsterModel
 
         // 二阶段召唤的 illusion2 从双噬起步，与开场 illusion1 错峰配合。
         // 留空 MustPerformOnceBeforeTransitioning，确保玩家在复活眩晕回合再次击杀幻象时
-        // 原生 IllusionPower.AfterDeath 可直接切换回 REVIVE_MOVE。
+        // 原生 IllusionPower.AfterDeath 可直接切换回 REVIVE_MOVE（含未加载 Harmony 的离线探针）；
+        // 实机下由 RequiredMonsterMoveTransitionPatch 拦截 STUNNED/DEBUFF_WEAK 覆盖，
+        // 且 ThingsSurrender.CanOverrideMove 本身也会拒绝纯 StunIntent。
         var initialMove = StartsWithBite ? bite : distract;
         var stunAfterRevive = new MoveState(
             StunAfterReviveMoveId,
@@ -232,13 +235,21 @@ public sealed class ThingsOriginEyeWithTeeth : ThingsMonsterModel
 }
 
 /// <summary>
-/// 保证两个一次性强制状态不会被已有的 MustPerformOnce 状态静默吞掉。
+/// 协调 <see cref="MonsterModel.SetMoveImmediate"/> 的强制转场、纯眩晕态保护，
+/// 以及 <see cref="ThingsSurrender"/> 瞬态覆盖后的联机/状态机通知。
 /// </summary>
 [HarmonyPatch(typeof(MonsterModel), nameof(MonsterModel.SetMoveImmediate))]
 public static class RequiredMonsterMoveTransitionPatch
 {
-    private static void Prefix(MonsterModel __instance, MoveState state, ref bool forceTransition)
+    private static bool Prefix(MonsterModel __instance, MoveState state, ref bool forceTransition)
     {
+        if (!forceTransition
+            && ThingsSurrender.IsTransientOverrideMove(state)
+            && IsGuardedPureStunMove(__instance))
+        {
+            return false;
+        }
+
         if (__instance is ThingsOriginEyeWithTeeth && state.StateId == "REVIVE_MOVE")
             forceTransition = true;
 
@@ -248,5 +259,25 @@ public static class RequiredMonsterMoveTransitionPatch
             && state.StateId == MonsterModel.stunnedMoveId
             && state.FollowUpStateId == ThingsOriginFogmog.SwipeMoveId)
             forceTransition = true;
+
+        if (ThingsSurrender.ShouldAllowOverrideTransition(__instance, state))
+            forceTransition = true;
+
+        return true;
     }
+
+    private static void Postfix(MonsterModel __instance, MoveState state)
+    {
+        if (__instance is ThingsVakuuRemnant vakuu &&
+            ReferenceEquals(__instance.NextMove, state) &&
+            ThingsSurrender.IsTransientOverrideMove(state) &&
+            !state.CanTransitionAway)
+        {
+            vakuu.OnTransientOverrideApplied();
+        }
+    }
+
+    private static bool IsGuardedPureStunMove(MonsterModel monster)
+        => (monster is ThingsOriginEyeWithTeeth && monster.NextMove.StateId == ThingsOriginEyeWithTeeth.StunAfterReviveMoveId) ||
+           (monster is ThingsSoulRoe && monster.NextMove.StateId == ThingsSoulRoe.StunnedMoveId);
 }

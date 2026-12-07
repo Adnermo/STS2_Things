@@ -35,6 +35,7 @@ using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
 using STS2_Things.Cards;
+using STS2_Things.Config;
 using STS2_Things.Encounters;
 using STS2_Things.Hooks;
 using STS2_Things.Monsters;
@@ -436,10 +437,35 @@ public partial class CaveGodProbeNode
                 typeof(NCreature).GetField("_spineAnimator", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, animator);
 
                 // Verify custom flowing-doodle shader is intact (NOT overwritten by NJourneyCorridorBackground!)
-                bg.RefreshBindingsAndApply();
-                var normalMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
-                Assert(normalMat != null && normalMat.Shader?.ResourcePath?.EndsWith("imagination_beast_doodle.gdshader") == true,
-                    $"Whale custom doodle shader missing or overwritten! Got: {normalMat?.Shader?.ResourcePath}");
+                // Explicitly force Standard mode so default-on Low-Perf still exercises the full shader assertion.
+                {
+                    bool? prevForce = ThingsPerfProfile.ForceLowPerfForProbe;
+                    ThingsPerfProfile.ForceLowPerfForProbe = false;
+                    try
+                    {
+                        var normalMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                        ThingsPerfProfile.SyncMaterialShaderVariant(
+                            normalMat,
+                            "res://shaders/monsters/imagination_beast_doodle.gdshader",
+                            "res://shaders/monsters/imagination_beast_doodle_lowperf.gdshader");
+                        bg.RefreshBindingsAndApply();
+                        normalMat = visuals.SpineBody?.GetNormalMaterial() as ShaderMaterial;
+                        Assert(normalMat != null && normalMat.Shader?.ResourcePath?.EndsWith("imagination_beast_doodle.gdshader") == true,
+                            $"Whale custom doodle shader missing or overwritten! Got: {normalMat?.Shader?.ResourcePath}");
+                    }
+                    finally
+                    {
+                        ThingsPerfProfile.ForceLowPerfForProbe = prevForce;
+                        bg.RefreshBindingsAndApply();
+                        if (visuals.SpineBody?.GetNormalMaterial() is ShaderMaterial restoreMat)
+                        {
+                            ThingsPerfProfile.SyncMaterialShaderVariant(
+                                restoreMat,
+                                "res://shaders/monsters/imagination_beast_doodle.gdshader",
+                                "res://shaders/monsters/imagination_beast_doodle_lowperf.gdshader");
+                        }
+                    }
+                }
 
                 beast.ConfigureFormsForTest(
                     ImaginationBeastFormCatalog.CreateDefaultForms(),
@@ -2892,8 +2918,10 @@ public partial class CaveGodProbeNode
                 aScribbles.SetPaintStage(3, surge: 0.2f, instant: true, fadeSeconds: 0f);
 
                 // Verify CRT overlay is completely OFF before entering Ascii Form
-                Assert(bg.AsciiCrtIntensity <= 0.001f && !(bg.AsciiCrtOverlay?.Visible ?? false),
-                    $"CRT+Fisheye overlay must be OFF in StarryNight Form, got intensity={bg.AsciiCrtIntensity:F3}");
+                Assert(bg.AsciiCrtIntensity <= 0.001f &&
+                       !(bg.AsciiCrtOverlay?.Visible ?? false) &&
+                       !(bg.AsciiCrtLowPerfFrameOverlay?.Visible ?? false),
+                    $"CRT overlay must be OFF in StarryNight Form, got intensity={bg.AsciiCrtIntensity:F3}");
 
                 var asciiForm = aBeast.RegisteredForms.First(f => f.FormId == AsciiImaginationForm.AsciiFormId);
                 Assert(asciiForm.CanEnterForm(aBeast), "Ascii form must be eligible as a regular cyclable form!");
@@ -2933,11 +2961,41 @@ public partial class CaveGodProbeNode
                 Assert(!bodyMorph.IsMorphActive && whaleMat!.GetShaderParameter("morph_active").AsSingle() < 0.01f,
                     "Ascii inside-out body morph must settle cleanly!");
 
-                // Step corridor background wave through completion and verify CRT+Fisheye ramps cleanly to 1.0!
+                // Step corridor background wave through completion and verify CRT+Fisheye ramps cleanly to 1.0
+                // under desktop Standard mode, AND live-switches to zero-BackBufferCopy NAsciiCrtLowPerfFrameOverlay under Low-Perf!
                 for (int step = 0; step < 30; step++)
                     bg._Process(0.06);
-                Assert(bg.AsciiCrtIntensity >= 0.98f && bg.AsciiCrtOverlay != null && bg.AsciiCrtOverlay.Visible,
-                    $"Full-screen CRT+Fisheye overlay must ramp to full intensity in Ascii Form, got intensity={bg.AsciiCrtIntensity:F3}, visible={bg.AsciiCrtOverlay?.Visible}");
+                {
+                    bool? prevForce = ThingsPerfProfile.ForceLowPerfForProbe;
+                    try
+                    {
+                        ThingsPerfProfile.ForceLowPerfForProbe = false;
+                        bg._Process(0.0);
+                        Assert(bg.AsciiCrtIntensity >= 0.98f && bg.AsciiCrtOverlay != null && bg.AsciiCrtOverlay.Visible,
+                            $"Full-screen CRT+Fisheye overlay must ramp to full intensity in Ascii Form, got intensity={bg.AsciiCrtIntensity:F3}, visible={bg.AsciiCrtOverlay?.Visible}");
+                        Assert(!(bg.AsciiCrtLowPerfFrameOverlay?.Visible ?? false) &&
+                               (bg.AsciiCrtLowPerfFrameOverlay?.Intensity ?? 0f) <= 0.001f,
+                            $"NAsciiCrtLowPerfFrameOverlay must hide/zero when toggled to Standard mode, got visible={bg.AsciiCrtLowPerfFrameOverlay?.Visible}, intensity={bg.AsciiCrtLowPerfFrameOverlay?.Intensity:F3}");
+
+                        ThingsPerfProfile.ForceLowPerfForProbe = true;
+                        bg._Process(0.0);
+                        var fullCrt = bg.GetNodeOrNull<NAsciiCrtScreenOverlay>(NAsciiCrtScreenOverlay.NodeName);
+                        Assert(fullCrt == null || (!fullCrt.Visible && fullCrt.CrtIntensity <= 0.001f),
+                            $"NAsciiCrtScreenOverlay (BackBufferCopy) must be unmounted or hidden/zeroed under Low-Perf mode, got visible={fullCrt?.Visible}, intensity={fullCrt?.CrtIntensity:F3}");
+                        Node? lowPerfCrtNode = bg.GetNodeOrNull(NAsciiCrtLowPerfFrameOverlay.NodeName);
+                        Assert(lowPerfCrtNode is NAsciiCrtLowPerfFrameOverlay lowPerfCrt &&
+                               lowPerfCrt.Visible &&
+                               lowPerfCrt.Intensity >= 0.98f &&
+                               bg.AsciiCrtIntensity >= 0.98f &&
+                               lowPerfCrtNode is not BackBufferCopy,
+                            $"NAsciiCrtLowPerfFrameOverlay must be mounted and visible with Intensity >= 0.98 under Low-Perf mode, got type={lowPerfCrtNode?.GetType().Name}, visible={(lowPerfCrtNode as CanvasItem)?.Visible}, intensity={(lowPerfCrtNode as NAsciiCrtLowPerfFrameOverlay)?.Intensity:F3}, bgIntensity={bg.AsciiCrtIntensity:F3}");
+                    }
+                    finally
+                    {
+                        ThingsPerfProfile.ForceLowPerfForProbe = prevForce;
+                        bg._Process(0.0);
+                    }
+                }
                 Assert(bg.AsciiTheatreStage.IsMounted && bg.AsciiTheatreStage.IsActive,
                     "NAsciiTheatreStage must be mounted and active while in Ascii Form!");
                 var bossAsciiProps = node.GetNodeOrNull<NAsciiBeastTheatreProps>(NAsciiBeastTheatreProps.NodeName);
@@ -3150,8 +3208,10 @@ public partial class CaveGodProbeNode
                 bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
                 for (int step = 0; step < 30; step++)
                     bg._Process(0.06);
-                Assert(bg.AsciiCrtIntensity <= 0.001f && !(bg.AsciiCrtOverlay?.Visible ?? false),
-                    $"Leaving Ascii Form must cleanly disable CRT+Fisheye overlay, got intensity={bg.AsciiCrtIntensity:F3}, visible={bg.AsciiCrtOverlay?.Visible}");
+                Assert(bg.AsciiCrtIntensity <= 0.001f &&
+                       !(bg.AsciiCrtOverlay?.Visible ?? false) &&
+                       !(bg.AsciiCrtLowPerfFrameOverlay?.Visible ?? false),
+                    $"Leaving Ascii Form must cleanly disable CRT overlay, got intensity={bg.AsciiCrtIntensity:F3}, stdVisible={bg.AsciiCrtOverlay?.Visible}, lowPerfVisible={bg.AsciiCrtLowPerfFrameOverlay?.Visible}");
 
                 // 13g. Verify Ascii is a regular cyclable form (re-visited cleanly across subsequent rounds!)
                 bool revisitedAscii = false;
@@ -8714,6 +8774,36 @@ public partial class CaveGodProbeNode
             AssertDistinctEightValid(seqBad.Take(8), $"normalized('{badId}')[0..7]");
         }
 
+        // Mobile visited-only low-perf flashback sequence (0 extra VRAM, minimum 2 entries) & variable beat durations.
+        IReadOnlyList<string> mobileRealismMin = NImaginationDeathController.BuildLowPerfFlashbackSequence("realism", null);
+        Assert(mobileRealismMin.SequenceEqual(["realism", "starry_night"]),
+            $"Unexpected mobile unvisited realism sequence: [{string.Join(", ", mobileRealismMin)}].");
+        IReadOnlyList<string> mobileRealismVisited = NImaginationDeathController.BuildLowPerfFlashbackSequence(
+            "realism",
+            ["starry_night", "inkwash", "aero", "inkwash", "realism", "unknown_xyz"]);
+        Assert(mobileRealismVisited.SequenceEqual(["realism", "inkwash", "aero", "starry_night"]),
+            $"Unexpected mobile visited realism sequence: [{string.Join(", ", mobileRealismVisited)}].");
+        IReadOnlyList<string> mobileStarryMin = NImaginationDeathController.BuildLowPerfFlashbackSequence("starry_night", ["starry_night"]);
+        Assert(mobileStarryMin.SequenceEqual(["starry_night", "starry_night"]),
+            $"Unexpected mobile unvisited starry sequence: [{string.Join(", ", mobileStarryMin)}].");
+        IReadOnlyList<string> mobileStarryVisited = NImaginationDeathController.BuildLowPerfFlashbackSequence(
+            "starry_night",
+            ["starry_night", "collage", "picasso"]);
+        Assert(mobileStarryVisited.SequenceEqual(["starry_night", "picasso", "collage", "starry_night"]),
+            $"Unexpected mobile visited starry sequence: [{string.Join(", ", mobileStarryVisited)}].");
+
+        float expectedFlashbackSpan = NImaginationDeathController.FlashbackEndSec - NImaginationDeathController.HitstopEndSec;
+        for (int beatCount = 1; beatCount <= 8; beatCount++)
+        {
+            float[] durs = NImaginationDeathController.BuildLowPerfBeatDurations(beatCount);
+            Assert(durs.Length == beatCount, $"BuildLowPerfBeatDurations({beatCount}) returned length {durs.Length}.");
+            Assert(durs.All(static d => d > 0.05f && float.IsFinite(d)),
+                $"BuildLowPerfBeatDurations({beatCount}) produced non-positive/non-finite entry.");
+            float sum = durs.Sum();
+            Assert(MathF.Abs(sum - expectedFlashbackSpan) < 1e-4f,
+                $"BuildLowPerfBeatDurations({beatCount}) sum={sum:F5}, expected {expectedFlashbackSpan:F5}.");
+        }
+
         // Deterministic ASCII-glitch title helper checks (repeatability, resolution, empty strings).
         string glitchA = NImaginationNameplateController.BuildDeterministicGlitchTitle("现实之兽", "字符之兽", 0.35f, 7);
         string glitchB = NImaginationNameplateController.BuildDeterministicGlitchTitle("现实之兽", "字符之兽", 0.35f, 7);
@@ -9037,112 +9127,169 @@ public partial class CaveGodProbeNode
             // Trigger Spine "die" animation on track 0 before starting deterministic death controller.
             using (Variant _die = animState.Call("set_animation", "die", false, 0)) { }
 
-            var deathCtrl = NImaginationDeathController.Start(
-                bossNode,
-                bg,
-                vfxContainer,
-                ImaginationCorridorStyleSpec.RealismStyleId,
-                visitedHistory: null,
-                fastMode: false,
-                deterministicMode: true);
-            Assert(deathCtrl.Sequence.Count == 8 && deathCtrl.BeatDurations.Count == 7,
-                $"Unexpected death sequence shape: seq={deathCtrl.Sequence.Count}, beats={deathCtrl.BeatDurations.Count}");
-
-            var manifest = new List<object>(totalFrames);
-            NImaginationDeathBackHaloVfx? backHaloNode = bossNode.GetChildren().OfType<NImaginationDeathBackHaloVfx>().FirstOrDefault()
-                ?? bossNode.Visuals?.GetChildren().OfType<NImaginationDeathBackHaloVfx>().FirstOrDefault();
-            NImaginationDeathVfx? fgVfxNode = vfxContainer.GetChildren().OfType<NImaginationDeathVfx>().FirstOrDefault();
-            int peakBackIcalls = 0;
-            int peakFgIcalls = 0;
-            int peakTotalIcalls = 0;
-            int peakTotalFrame = -1;
-            int act3PeakBackIcalls = 0;
-            long sumTotalIcalls = 0;
-            for (int i = 0; i < totalFrames; i++)
+            // Verify Standard mode (8-form showcase render) AND desktop Low-Perf mode (8-form streaming flashback below).
+            bool? prevDeathForce = ThingsPerfProfile.ForceLowPerfForProbe;
+            try
             {
-                float t = i * dt;
+                ThingsPerfProfile.ForceLowPerfForProbe = false;
+                bg._Process(0.0);
 
-                // 1. Fade Boss %HealthBar cleanly (0.18s..0.55s) while the floating death title banner stays bright.
-                if (stateDisplay != null && GodotObject.IsInstanceValid(stateDisplay))
+                var deathCtrl = NImaginationDeathController.Start(
+                    bossNode,
+                    bg,
+                    vfxContainer,
+                    ImaginationCorridorStyleSpec.RealismStyleId,
+                    visitedHistory: null,
+                    fastMode: false,
+                    deterministicMode: true);
+                Assert(deathCtrl.Sequence.Count == 8 && deathCtrl.BeatDurations.Count == 7,
+                    $"Unexpected Standard death sequence shape: seq={deathCtrl.Sequence.Count}, beats={deathCtrl.BeatDurations.Count}");
+
+                var manifest = new List<object>(totalFrames);
+                NImaginationDeathBackHaloVfx? backHaloNode = bossNode.GetChildren().OfType<NImaginationDeathBackHaloVfx>().FirstOrDefault()
+                    ?? bossNode.Visuals?.GetChildren().OfType<NImaginationDeathBackHaloVfx>().FirstOrDefault();
+                NImaginationDeathVfx? fgVfxNode = vfxContainer.GetChildren().OfType<NImaginationDeathVfx>().FirstOrDefault();
+                int peakBackIcalls = 0;
+                int peakFgIcalls = 0;
+                int peakTotalIcalls = 0;
+                int peakTotalFrame = -1;
+                int act3PeakBackIcalls = 0;
+                long sumTotalIcalls = 0;
+                for (int i = 0; i < totalFrames; i++)
                 {
-                    float bossHudAlpha = 1.0f - SmoothStep01(0.18f, 0.55f, t);
-                    stateDisplay.Visible = bossHudAlpha > 0.001f;
-                    stateDisplay.Modulate = new Color(1f, 1f, 1f, bossHudAlpha);
+                    float t = i * dt;
+
+                    // 1. Fade Boss %HealthBar cleanly (0.18s..0.55s) while the floating death title banner stays bright.
+                    if (stateDisplay != null && GodotObject.IsInstanceValid(stateDisplay))
+                    {
+                        float bossHudAlpha = 1.0f - SmoothStep01(0.18f, 0.55f, t);
+                        stateDisplay.Visible = bossHudAlpha > 0.001f;
+                        stateDisplay.Modulate = new Color(1f, 1f, 1f, bossHudAlpha);
+                    }
+
+                    // 2. Step deterministic death controller (scrubs Spine "die", shader morph/dissolve, back halo & VFX).
+                    deathCtrl.StepDeterministic(t);
+                    if (t < NImaginationDeathController.HitstopEndSec)
+                        NRealismBeastTheatreProps.Find(beast.Creature)?.SetDeterministicTime(t);
+
+                    // 3. Advance corridor background & active wave wipes deterministically.
+                    bg.SetDeterministicTime(t);
+                    bg._Process(i == 0 ? 0.0 : dt);
+                    if (bg.AsciiCrtOverlay is { } crt && GodotObject.IsInstanceValid(crt))
+                    {
+                        crt.SetDeterministicTime(t);
+                        crt.ZIndex = -2;
+                    }
+                    if (bg.AsciiCrtLowPerfFrameOverlay is { } crtLow && GodotObject.IsInstanceValid(crtLow))
+                    {
+                        crtLow.SetDeterministicTime(t);
+                        crtLow.ZIndex = -2;
+                    }
+
+                    // 4. Flush frame & enforce live-combat CRT Z-index (-2: above VFX -3, below title banner -1).
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    if (bg.AsciiCrtOverlay is { } crtAfter && GodotObject.IsInstanceValid(crtAfter))
+                        crtAfter.ZIndex = -2;
+                    if (bg.AsciiCrtLowPerfFrameOverlay is { } crtLowAfter && GodotObject.IsInstanceValid(crtLowAfter))
+                        crtLowAfter.ZIndex = -2;
+                    RenderingServer.ForceDraw(false);
+                    int backIcalls = backHaloNode != null && GodotObject.IsInstanceValid(backHaloNode) ? backHaloNode.LastDrawIcalls : 0;
+                    int fgIcalls = fgVfxNode != null && GodotObject.IsInstanceValid(fgVfxNode) ? fgVfxNode.LastDrawIcalls : 0;
+                    int totalIcalls = backIcalls + fgIcalls;
+                    if (backIcalls > peakBackIcalls) peakBackIcalls = backIcalls;
+                    if (fgIcalls > peakFgIcalls) peakFgIcalls = fgIcalls;
+                    if (totalIcalls > peakTotalIcalls) { peakTotalIcalls = totalIcalls; peakTotalFrame = i; }
+                    if (t >= 2.52f && t <= 3.00f && backIcalls > act3PeakBackIcalls) act3PeakBackIcalls = backIcalls;
+                    sumTotalIcalls += totalIcalls;
+
+                    // 5. Capture frame (960x540 Lanczos sequence + native 1920x1080 keyframes).
+                    using var fullImg = viewport.GetTexture().GetImage();
+                    if (keyframeFiles.TryGetValue(i, out string? keyFile))
+                        fullImg.SavePng(Path.Combine(output, keyFile));
+
+                    using var scaled = (Image)fullImg.Duplicate();
+                    scaled.Resize(960, 540, Image.Interpolation.Lanczos);
+                    string frameFile = $"frame_{i:D3}.png";
+                    scaled.SavePng(Path.Combine(output, frameFile));
+
+                    int act = t < NImaginationDeathController.HitstopEndSec
+                        ? 1
+                        : (t < NImaginationDeathController.FlashbackEndSec
+                            ? 2
+                            : (t < NImaginationDeathController.ClimaxEndSec ? 3 : 4));
+                    int beat = deathCtrl.CurrentBeatIndex;
+                    string styleId = act >= 3
+                        ? ImaginationCorridorStyleSpec.StarryNightStyleId
+                        : deathCtrl.Sequence[Math.Clamp(beat, 0, deathCtrl.Sequence.Count - 1)];
+
+                    manifest.Add(new
+                    {
+                        index = i,
+                        file = frameFile,
+                        t = MathF.Round(t, 4),
+                        beat,
+                        style_id = styleId,
+                        act,
+                    });
                 }
 
-                // 2. Step deterministic death controller (scrubs Spine "die", shader morph/dissolve, back halo & VFX).
-                deathCtrl.StepDeterministic(t);
-                if (t < NImaginationDeathController.HitstopEndSec)
-                    NRealismBeastTheatreProps.Find(beast.Creature)?.SetDeterministicTime(t);
+                File.WriteAllText(Path.Combine(output, "frames.json"),
+                    JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
 
-                // 3. Advance corridor background & active wave wipes deterministically.
-                bg.SetDeterministicTime(t);
-                bg._Process(i == 0 ? 0.0 : dt);
-                if (bg.AsciiCrtOverlay is { } crt && GodotObject.IsInstanceValid(crt))
+                deathCtrl.FinishAndCleanup(snapBackgroundToCalm: true);
+                Assert(deathCtrl.IsFinished, "Expected NImaginationDeathController.IsFinished after FinishAndCleanup.");
+                Assert(deathCtrl.CompletionTask.IsCompletedSuccessfully,
+                    "Expected IDeathDelayer CompletionTask to complete after FinishAndCleanup.");
+                Assert(!bg.VanGoghSkyActive && MathF.Abs(bg.VanGoghSkyProgress) < 0.01f,
+                    $"Expected calm daylight background after FinishAndCleanup, got active={bg.VanGoghSkyActive} prog={bg.VanGoghSkyProgress:F3}");
+
+                // Also verify desktop Low-Perf preserves the full 8-form (7-beat) streaming flashback & VRAM eviction!
+                ThingsPerfProfile.ForceLowPerfForProbe = true;
+                bg.SetImaginationStyleProgress(ImaginationCorridorStyleSpec.Realism, true, 1.0f, surge: 0f, instant: true);
+                bg._Process(0.0);
+                using (Variant _dieLow = animState.Call("set_animation", "die", false, 0)) { }
+                var lowPerfDeathCtrl = NImaginationDeathController.Start(
+                    bossNode,
+                    bg,
+                    vfxContainer,
+                    ImaginationCorridorStyleSpec.RealismStyleId,
+                    visitedHistory: null,
+                    fastMode: false,
+                    deterministicMode: true);
+                if (!ThingsPerfProfile.IsMobileHardware())
                 {
-                    crt.SetDeterministicTime(t);
-                    crt.ZIndex = -2;
+                    Assert(lowPerfDeathCtrl.Sequence.Count == 8 && lowPerfDeathCtrl.BeatDurations.Count == 7,
+                        $"Desktop Low-Perf must preserve full 8-form death flashback: seq={lowPerfDeathCtrl.Sequence.Count}, beats={lowPerfDeathCtrl.BeatDurations.Count}");
+                }
+                else
+                {
+                    Assert(lowPerfDeathCtrl.Sequence.Count >= 2 && lowPerfDeathCtrl.BeatDurations.Count == lowPerfDeathCtrl.Sequence.Count - 1,
+                        $"Mobile Low-Perf death flashback shape mismatch: seq={lowPerfDeathCtrl.Sequence.Count}, beats={lowPerfDeathCtrl.BeatDurations.Count}");
+                }
+                foreach (float sampleT in new[] { 0.35f, 1.10f, 2.40f })
+                {
+                    lowPerfDeathCtrl.StepDeterministic(sampleT);
+                    bg.SetDeterministicTime(sampleT);
+                    bg._Process(0.05);
+                }
+                lowPerfDeathCtrl.FinishAndCleanup(snapBackgroundToCalm: true);
+                Assert(lowPerfDeathCtrl.IsFinished && lowPerfDeathCtrl.CompletionTask.IsCompletedSuccessfully,
+                    "Expected low-perf NImaginationDeathController to complete cleanly after FinishAndCleanup.");
+                if (GodotObject.IsInstanceValid(lowPerfDeathCtrl))
+                {
+                    lowPerfDeathCtrl.GetParent()?.RemoveChild(lowPerfDeathCtrl);
+                    lowPerfDeathCtrl.QueueFree();
                 }
 
-                // 4. Flush frame & enforce live-combat CRT Z-index (-2: above VFX -3, below title banner -1).
-                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                if (bg.AsciiCrtOverlay is { } crtAfter && GodotObject.IsInstanceValid(crtAfter))
-                    crtAfter.ZIndex = -2;
-                RenderingServer.ForceDraw(false);
-                int backIcalls = backHaloNode != null && GodotObject.IsInstanceValid(backHaloNode) ? backHaloNode.LastDrawIcalls : 0;
-                int fgIcalls = fgVfxNode != null && GodotObject.IsInstanceValid(fgVfxNode) ? fgVfxNode.LastDrawIcalls : 0;
-                int totalIcalls = backIcalls + fgIcalls;
-                if (backIcalls > peakBackIcalls) peakBackIcalls = backIcalls;
-                if (fgIcalls > peakFgIcalls) peakFgIcalls = fgIcalls;
-                if (totalIcalls > peakTotalIcalls) { peakTotalIcalls = totalIcalls; peakTotalFrame = i; }
-                if (t >= 2.52f && t <= 3.00f && backIcalls > act3PeakBackIcalls) act3PeakBackIcalls = backIcalls;
-                sumTotalIcalls += totalIcalls;
-
-                // 5. Capture frame (960x540 Lanczos sequence + native 1920x1080 keyframes).
-                using var fullImg = viewport.GetTexture().GetImage();
-                if (keyframeFiles.TryGetValue(i, out string? keyFile))
-                    fullImg.SavePng(Path.Combine(output, keyFile));
-
-                using var scaled = (Image)fullImg.Duplicate();
-                scaled.Resize(960, 540, Image.Interpolation.Lanczos);
-                string frameFile = $"frame_{i:D3}.png";
-                scaled.SavePng(Path.Combine(output, frameFile));
-
-                int act = t < NImaginationDeathController.HitstopEndSec
-                    ? 1
-                    : (t < NImaginationDeathController.FlashbackEndSec
-                        ? 2
-                        : (t < NImaginationDeathController.ClimaxEndSec ? 3 : 4));
-                int beat = deathCtrl.CurrentBeatIndex;
-                string styleId = act >= 3
-                    ? ImaginationCorridorStyleSpec.StarryNightStyleId
-                    : deathCtrl.Sequence[Math.Clamp(beat, 0, deathCtrl.Sequence.Count - 1)];
-
-                manifest.Add(new
-                {
-                    index = i,
-                    file = frameFile,
-                    t = MathF.Round(t, 4),
-                    beat,
-                    style_id = styleId,
-                    act,
-                });
+                double avgTotalIcalls = totalFrames > 0 ? sumTotalIcalls / (double)totalFrames : 0.0;
+                GD.Print($"DEATH_PERF_ICALLS peak_total={peakTotalIcalls} (frame={peakTotalFrame}, t={peakTotalFrame * dt:F2}s) peak_back={peakBackIcalls} peak_fg={peakFgIcalls} act3_back={act3PeakBackIcalls} avg_total={avgTotalIcalls:F1}");
+                GD.Print($"DEATH_PREVIEW_OK frames={totalFrames} out={output}");
+                GD.Print($"ImaginationBeast death flashback showcase render: PASS ({totalFrames} frames @ dt={dt:F3}s -> {output})");
             }
-
-            File.WriteAllText(Path.Combine(output, "frames.json"),
-                JsonSerializer.Serialize(manifest, new JsonSerializerOptions { WriteIndented = true }));
-
-            deathCtrl.FinishAndCleanup(snapBackgroundToCalm: true);
-            Assert(deathCtrl.IsFinished, "Expected NImaginationDeathController.IsFinished after FinishAndCleanup.");
-            Assert(deathCtrl.CompletionTask.IsCompletedSuccessfully,
-                "Expected IDeathDelayer CompletionTask to complete after FinishAndCleanup.");
-            Assert(!bg.VanGoghSkyActive && MathF.Abs(bg.VanGoghSkyProgress) < 0.01f,
-                $"Expected calm daylight background after FinishAndCleanup, got active={bg.VanGoghSkyActive} prog={bg.VanGoghSkyProgress:F3}");
-
-            double avgTotalIcalls = totalFrames > 0 ? sumTotalIcalls / (double)totalFrames : 0.0;
-            GD.Print($"DEATH_PERF_ICALLS peak_total={peakTotalIcalls} (frame={peakTotalFrame}, t={peakTotalFrame * dt:F2}s) peak_back={peakBackIcalls} peak_fg={peakFgIcalls} act3_back={act3PeakBackIcalls} avg_total={avgTotalIcalls:F1}");
-            GD.Print($"DEATH_PREVIEW_OK frames={totalFrames} out={output}");
-            GD.Print($"ImaginationBeast death flashback showcase render: PASS ({totalFrames} frames @ dt={dt:F3}s -> {output})");
+            finally
+            {
+                ThingsPerfProfile.ForceLowPerfForProbe = prevDeathForce;
+            }
         }
         finally
         {

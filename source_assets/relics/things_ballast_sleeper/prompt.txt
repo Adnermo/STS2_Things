@@ -1,0 +1,30 @@
+# Relic: 压舱铁枕 / Ballast Sleeper
+# Slug: things_ballast_sleeper
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_ballast_sleeper/things_ballast_sleeper_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_ballast_sleeper --source source_assets/relics/things_ballast_sleeper/things_ballast_sleeper_final_raw.png
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Ballast Sleeper** (`things_ballast_sleeper`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — especially compare the slate `whetstone` on the left of row 2, `stone_calendar` in row 2 col 2, and `anchor` in row 1 col 3 for exact 3/4 isometric chunky block proportions, flat matte dry-gouache planes, and lineless style):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified style of the official Slay the Spire 2 relics shown in the reference (compare the slate whetstone, stone calendar, dusty-blue anchor, and golden pen nib).
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~74% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds that programmatically! The colored matte edges must terminate cleanly directly against flat `#181c22` with zero dark outline, zero drop shadow, zero glow, zero vignette.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior border, ZERO dense tiny rivets, ZERO glowing molten lava cracks, ZERO dark charcoal mud (keep the iron mid-light dusty slate-blue so it stays crisp and readable on dark UI even at 56x56px!). Use only 2–3 broad, flat, chunky dry-gouache value planes per face.
+- ONE SINGLE SOLID CONNECTED SILHOUETTE.
+
+SUBJECT — Ballast Sleeper (heavy cast-iron railway ballast block):
+- A chunky, slightly stylized 3/4 isometric tilted rectangular cast-iron railway sleeper block (similar crisp tilted slab silhouette to the reference whetstone, slightly thicker and heavier).
+- Painted in clean matte mid-light dusty slate-blue iron (`#7e91a3` flat lit top face, `#5d7082` front face, `#475766` shaded right end — clearly lighter than `#181c22`!).
+- Wrapped by TWO bold, simple, flat matte warm-brass/bronze iron straps (`#c89c4c` top, `#9e7532` side) running cleanly around the block — NO tiny bolts or dense rivets (at most 2 big simple flat pale dots on a strap).
+- TWO oversized chunky tilted matte warm-gold railway spikes (`#e0b95a` / `#b68d38`) hammered down into the top face, sticking clearly upward to give an unmistakable railway-sleeper silhouette at 56x56px.
+- One subtle diagonal flat matte bevel chip on a corner for hand-painted charm.
+- No text, no borders, no glowing cracks, no extra objects.

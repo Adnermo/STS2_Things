@@ -31,6 +31,7 @@ namespace STS2_Things.Monsters;
 /// </summary>
 public sealed class ThingsSoulRoe : ThingsSpineMonster
 {
+    public const string StunnedMoveId = "STUNNED_MOVE";
     private const int _damage = 6;
     public const float BiteFlingContact = 0.42f;
     public const float BeckonBrightPeak = 0.50f;
@@ -143,8 +144,12 @@ public sealed class ThingsSoulRoe : ThingsSpineMonster
             "DAMAGE_MOVE", DamageMove, new SingleAttackIntent(_damage));
 
         // --- 眩晕招式（入场第一回合什么都不做） ---
+        // 留空 MustPerformOnceBeforeTransitioning，与 DepthsSoulRoesRegression 的 OnMovePerformed
+        // 探针推进及原版 Wriggler/FatGremlin SPAWNED_MOVE 保持一致；实机下由
+        // RequiredMonsterMoveTransitionPatch 拦截 STUNNED/DEBUFF_WEAK 覆盖，
+        // 且 ThingsSurrender.CanOverrideMove 本身拒绝纯 StunIntent。
         var stunnedMove = new MoveState(
-            "STUNNED_MOVE", StunnedMove, new StunIntent());
+            StunnedMoveId, StunnedMove, new StunIntent());
 
         // --- 三招固定循环 ---
         intangibleMove.FollowUpState = beckonMove;

@@ -27,7 +27,7 @@ namespace STS2_Things.Powers;
 /// Uses <see cref="PowerType.None"/> (like vanilla ImpaledPower) so Artifact neither blocks
 /// nor wastes charges on it, and debuff-cleansing effects never purge it.
 /// Tracks cards played across turns (0..12); after the 13th card resolves, triggers Greedy Tome's
-/// devour snap (combat-only removal via CardPileCmd.RemoveFromCombat) and grants +2/+3 Strength.
+/// devour snap (combat-only removal via CardPileCmd.RemoveFromCombat) and grants +3/+4 Strength.
 /// </summary>
 public sealed class ThingsGreedyCountPower : ThingsPowerModel
 {

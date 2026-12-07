@@ -5,10 +5,10 @@ using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using STS2_Things.Cards;
 using STS2_Things.Visuals;
 
 namespace STS2_Things.Monsters;
@@ -58,9 +58,9 @@ public sealed class ThingsSlimeSnail : DepthsSnail
     {
         if (!CanAct || IsPerformingMove || _repair == null || _bite == null ||
             CombatState.CurrentSide != CombatSide.Player) return;
-        if (NextMove.Id == MonsterModel.stunnedMoveId)
+        if (ThingsSurrender.IsTransientOverrideMove(NextMove))
         {
-            string? resume = NextMove.FollowUpState?.Id ?? NextMove.FollowUpStateId;
+            string? resume = ThingsSurrender.ResolveEffectiveMoveId(this);
             if (resume is "REPAIR_MOVE" or "BITE_MOVE" or "REPAIR_OR_BITE") NextMove.FollowUpState = _repairChoice;
             return;
         }

@@ -4,9 +4,9 @@ using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
-using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using STS2_Things.Cards;
 using STS2_Things.Intents;
 using STS2_Things.Powers;
 
@@ -51,10 +51,10 @@ public sealed class ThingsRockSnail : DepthsSnail
         foreach (var (remaining, move) in moves)
         {
             move.FollowUpState = choose;
-            move.MustPerformOnceBeforeTransitioning = true;
             int captured = remaining;
             choose.AddState(move, () => CrawlsRemaining == captured);
         }
+        moves[3].MustPerformOnceBeforeTransitioning = true;
         _moves = moves; _choose = choose;
         return new MonsterMoveStateMachine([.. moves.Values, choose], moves[OpeningCrawls]);
     }
@@ -66,7 +66,7 @@ public sealed class ThingsRockSnail : DepthsSnail
         if (!Creature.IsAlive) return Task.CompletedTask;
         SetProgress(CrawlsRemaining + 1);
         if (_moves == null) return Task.CompletedTask;
-        if (NextMove.Id == MonsterModel.stunnedMoveId) NextMove.FollowUpState = _choose;
+        if (ThingsSurrender.IsTransientOverrideMove(NextMove)) NextMove.FollowUpState = _choose;
         else if (!IsPerformingMove) SetMoveImmediate(_moves[CrawlsRemaining], forceTransition: true);
         return Task.CompletedTask;
     }

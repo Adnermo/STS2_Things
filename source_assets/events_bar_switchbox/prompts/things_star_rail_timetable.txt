@@ -1,0 +1,23 @@
+# Relic: 星轨时刻表 / Star-Rail Timetable
+# Slug: things_star_rail_timetable
+# Status: Active (verbatim winning prompt; local STS2-V111 path tokenized)
+# Batch: 2026-12-03 Sea-Signal Switchbox vanilla-style revision
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla Refs (images/relics/*.png): book_of_five_rings, storybook, golden_compass
+# Raw Master: source_assets/events_bar_switchbox/raw/things_star_rail_timetable_vanilla_1796299219447.jpg
+# Post-Process: source_assets/events_bar_switchbox/pack_assets.py (calls build_relic_art.py, punch_dark_holes=False)
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate ONE 1:1 square Slay the Spire 2 relic icon named `things_star_rail_timetable_vanilla` on a completely solid flat dark slate background (`#181c22`), strictly matching the EXACT simplified chunky matte gouache art style of these THREE official vanilla Slay the Spire 2 relics:
+- Reference 1 (PRIMARY BOOK SILHOUETTE & FLAT EMBLEM LOCK): `<STS2-V111>/images/relics/book_of_five_rings.png`
+- Reference 2 (SECONDARY BOOK TEXTURE & STAR EMBLEM LOCK): `<STS2-V111>/images/relics/storybook.png`
+- Reference 3 (DRY-BRUSH GOUACHE TEXTURE LOCK): `<STS2-V111>/images/relics/golden_compass.png`
+
+CRITICAL STYLE RULES (MATCH THE VANILLA REFERENCES 100% — DO NOT OVER-DETAIL!):
+1. **SIMPLIFIED CHUNKY MATTE HAND-BRUSHED BOOK**: Look closely at `book_of_five_rings.png` and `storybook.png`! Vanilla STS2 book relics are VERY simple, chunky, flat matte gouache paintings with soft dry-brush chalky texture, thick simplified white/cream page edges, and ONE big bold flat graphic emblem painted directly on the cover — only 2 to 3 flat tones total!
+2. **EXACT SUBJECT**: A single tilted closed pocket railway timetable booklet (exact same simple blocky tilted closed-book shape and simplicity as `book_of_five_rings.png`), with a flat matte deep-indigo/midnight-blue cloth cover, simple thick hand-painted cream-white page edges on the bottom/left side, simple dark stitched spine binding line along the right edge, and ONE bold, slightly quirky hand-painted **flat warm-gold 4-pointed star next to a simple curved gold railway arc** painted directly flat onto the cover (like the bold flat yellow rings on `book_of_five_rings.png` or the bold flat orange star on `storybook.png`).
+3. **STRICTLY FORBIDDEN (ZERO OVER-DETAILING!)**:
+   - NO metal corner brackets! NO 3D gold clasp! NO brass keyring/loop! NO rivets!
+   - NO realistic leather grain, NO shiny 3D metallic gradients, NO specular metal highlights!
+   - NO black comic ink outlines! NO grey sticker outline (paint the clean lineless matte book directly on solid uniform flat `#181c22` dark background with generous empty dark margin on all 4 sides!).
+4. Generate ONE clean square image and reply immediately with the saved file path.

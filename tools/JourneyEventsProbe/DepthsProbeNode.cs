@@ -5683,6 +5683,48 @@ public partial class DepthsProbeNode : Node
             && vbRun0.Players[0].Relics.Count == r0Before,
             "ThingsVolunteersBurden 0-volunteer outcome refunds subsidy & grants no relics");
 
+        // Scenario A2 (F2 cb9bf731): 2P both FREELOAD (both P0-first and P1-first) finish with empty CurrentOptions + IsFinished == true,
+        // and in-place reload on the same IRunState aborts any stale round so fresh instances resolve cleanly without 0-button softlock.
+        RunState vb2p = SetupCustomActRun("unique-vb-2p-freeload", ModelDb.Act<Overgrowth>().ToMutable(), playerCount: 2);
+        var vb2pA = BeginEventForPlayer<ThingsVolunteersBurden>(vb2p.Players[0], vb2p);
+        var vb2pB = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vb2p.Players[1])!;
+        int vb2pAStateChanges = 0;
+        vb2pA.StateChanged += _ => vb2pAStateChanges++;
+        Task vb2pTa = vb2pA.CurrentOptions[2].Chosen();
+        Task vb2pTb = vb2pB.CurrentOptions[2].Chosen();
+        await Task.WhenAll(vb2pTa, vb2pTb);
+        Assert(vb2pA.IsFinished && vb2pB.IsFinished
+            && vb2pA.ResolvedOutcomeKey == "REVEAL_NONE_VOLUNTEERED"
+            && vb2pB.ResolvedOutcomeKey == "REVEAL_NONE_VOLUNTEERED"
+            && vb2pA.CurrentOptions.Count == 0 && vb2pB.CurrentOptions.Count == 0
+            && vb2pAStateChanges >= 2,
+            "ThingsVolunteersBurden 2P all-FREELOAD emits StateChanged with IsFinished=true for Proceed button");
+
+        // Same-IRunState reload with stale first choice must not leak old choice or leave live event with 0 buttons.
+        var vbReloadStaleA = BeginEventForPlayer<ThingsVolunteersBurden>(vb2p.Players[0], vb2p);
+        Task vbReloadStaleTa = vbReloadStaleA.CurrentOptions[2].Chosen();
+        Assert(!vbReloadStaleTa.IsCompleted, "Precondition: stale round waiting before same-IRunState reload");
+        var vbReloadFreshA = BeginEventForPlayer<ThingsVolunteersBurden>(vb2p.Players[0], vb2p);
+        var vbReloadFreshB = (ThingsVolunteersBurden)RunManager.Instance.EventSynchronizer.GetEventForPlayer(vb2p.Players[1])!;
+        await vbReloadStaleTa;
+        Task vbReloadFreshTb = vbReloadFreshB.CurrentOptions[2].Chosen();
+        Assert(!vbReloadFreshTb.IsCompleted, "Fresh round after reload must wait for both players instead of inheriting stale choice");
+        Task vbReloadFreshTa = vbReloadFreshA.CurrentOptions[2].Chosen();
+        await Task.WhenAll(vbReloadFreshTa, vbReloadFreshTb);
+        Assert(vbReloadFreshA.IsFinished && vbReloadFreshB.IsFinished
+            && vbReloadFreshA.ResolvedOutcomeKey == "REVEAL_NONE_VOLUNTEERED",
+            "Fresh 2P all-FREELOAD after same-IRunState reload finishes cleanly");
+
+        // Live abort (without teardown) must restore the 3 initial options instead of leaving 0 buttons.
+        var vbAbortA = BeginEventForPlayer<ThingsVolunteersBurden>(vb2p.Players[0], vb2p);
+        Task vbAbortTa = vbAbortA.CurrentOptions[2].Chosen();
+        typeof(ThingsVolunteersBurden)
+            .GetMethod("OnRunCleanUp", BindingFlags.Static | BindingFlags.NonPublic)!
+            .Invoke(null, [RunManager.Instance]);
+        await vbAbortTa;
+        Assert(!vbAbortA.IsFinished && vbAbortA.CurrentOptions.Count == 3,
+            $"Aborted live ThingsVolunteersBurden must restore 3 initial options (got finished={vbAbortA.IsFinished}, opts={vbAbortA.CurrentOptions.Count})");
+
         // Scenario B: 1 volunteer (P0) + 1 subsidizer (P1) + 1 freeloader (P2)
         RunState vbRun1 = SetupCustomActRun("unique-vb-one", ModelDb.Act<Hive>().ToMutable(), playerCount: 3);
         vbRun1.Players[0].Gold = 100;

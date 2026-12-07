@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Cards;
 using STS2_Things.Platform;
 using STS2_Things.Powers;
 using STS2_Things.Visuals;
@@ -83,8 +84,8 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
     public int CurrentTuneBlock => TuneBaseBlock + CurrentSkillBlockBonus;
 
     public bool IsTuningTurn => NextMove.StateId is TuneMoveId or TuneAttackMoveId ||
-        (NextMove.StateId == MonsterModel.stunnedMoveId &&
-         (NextMove.FollowUpState?.Id ?? NextMove.FollowUpStateId) is TuneMoveId or TuneAttackMoveId or "CHOOSE_TUNE");
+        (ThingsSurrender.IsTransientOverrideMove(NextMove) &&
+         ThingsSurrender.ResolveEffectiveMoveId(this) is TuneMoveId or TuneAttackMoveId or "CHOOSE_TUNE");
 
     // Safe read-only expression helpers for intentgraph2 live display.
     internal int IgPlaybackBaseDamage => PlaybackBaseDamage;
@@ -182,9 +183,9 @@ public sealed class ThingsRadioJellyfish : ThingsSpineMonster
         if (_selectors == null || MoveStateMachine == null || !Creature.IsAlive || IsPerformingMove)
             return;
 
-        if (NextMove.StateId == MonsterModel.stunnedMoveId)
+        if (ThingsSurrender.IsTransientOverrideMove(NextMove))
         {
-            int resumePhase = CyclePhase(NextMove.FollowUpState?.Id ?? NextMove.FollowUpStateId);
+            int resumePhase = CyclePhase(ThingsSurrender.ResolveEffectiveMoveId(this));
             if (resumePhase >= 0)
                 NextMove.FollowUpState = _selectors[resumePhase];
             return;

@@ -1,0 +1,23 @@
+# Relic: 超速罚单 / Overrun Ticket
+# Slug: things_overrun_ticket
+# Status: Active (verbatim winning prompt; local STS2-V111 path tokenized)
+# Batch: 2026-12-03 Sea-Signal Switchbox vanilla-style revision
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla Refs (images/relics/*.png): wongos_mystery_ticket, meal_ticket
+# Raw Master: source_assets/events_bar_switchbox/raw/things_overrun_ticket_vanilla_1796299203015.jpg
+# Post-Process: source_assets/events_bar_switchbox/pack_assets.py (calls build_relic_art.py, punch_dark_holes=False)
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate ONE 1:1 square Slay the Spire 2 relic icon named `things_overrun_ticket_vanilla` on a completely solid flat dark slate background (`#181c22`), strictly matching the EXACT simplified chunky matte gouache art style of these TWO official vanilla Slay the Spire 2 relics:
+- Reference 1 (PRIMARY STYLE & TICKET SILHOUETTE LOCK): `<STS2-V111>/images/relics/wongos_mystery_ticket.png`
+- Reference 2 (SECONDARY STYLE & TEXTURE LOCK): `<STS2-V111>/images/relics/meal_ticket.png`
+
+CRITICAL STYLE RULES (MATCH THE VANILLA REFERENCES 100% — DO NOT OVER-DETAIL!):
+1. **SIMPLIFIED CHUNKY HAND-BRUSHED MATTE PAPER TICKET**: Look closely at `wongos_mystery_ticket.png` and `meal_ticket.png`! They are VERY simple, chunky, flat, quirky 2D hand-painted matte gouache paper tickets with slightly rough chalky dry-brush paper texture and ONLY 2 to 3 flat color values!
+2. **EXACT SUBJECT**: A single tilted (approx 40-degree diagonal, matching `wongos_mystery_ticket.png`) flat crimson-red matte paper railway ticket with chunky notched concave cutouts on both short ends, ONE simple flat pale-gold hand-painted thin inner rectangle border line, ONE bold oversized chunky flat warm-yellow lightning bolt painted right in the center (like the big simple 'W' on Wongo's ticket or smiley on Meal Ticket), and two tiny chunky yellow corner dots/ticks.
+3. **STRICTLY FORBIDDEN (ZERO OVER-DETAILING!)**:
+   - NO ornate gold metal frame! NO 3D beveled borders! NO rivets or screws!
+   - NO shiny metallic gold reflections or smooth 3D airbrush gradients!
+   - NO wax seal! NO filigree scrolls! NO fine ink cross-hatching! NO black comic outlines!
+   - NO grey outer sticker outline (the post-processing script adds the official STS2 grey outline automatically — paint the clean matte ticket directly on solid flat uniform `#181c22` dark background with generous dark margin on all 4 sides!).
+4. Generate ONE clean square image and reply immediately with the saved file path.

@@ -161,7 +161,7 @@ def attack(t):
     wind = hold(t, 0, .22, .30, .44)
     hit = key(t, (0, 0), (.30, 0), (.50, 1), (.55, .985), (.80, -.18), (1.12, .05), (1.40, 0))
     arc_lift = bump(t, .28, .41, .53)
-    f.P.add('pelvis', x=22 * wind - 46 * hit, y=-22 * wind + 12 * arc_lift - 10 * hit)
+    f.P.add('pelvis', x=17 * wind - 37 * hit, y=-20 * wind + 11 * arc_lift - 9 * hit)
     f.P.add('body', r=-4.8 * wind + 5.8 * hit)
     body(f, 1.25 * wind + .45 * hit, 1.15 * hit)
     f.P.add('neck', r=-3.2 * wind + 3.6 * hit, y=-3 * wind + 3 * arc_lift)
@@ -180,10 +180,10 @@ def attack(t):
                            + .45 * kick(u, .54, 3.2, 6.5)), 1.40)
 
     # All four legs coordinate naturally so hind_near never stretches taut or opens haunch seam
-    step(f, t, 'front_near', -36, .18, .46, .82, 1.22, 24)
-    step(f, t, 'front_far', -24, .24, .49, .90, 1.30, 17)
-    step(f, t, 'hind_near', -24, .24, .47, .85, 1.24, 14)
-    step(f, t, 'hind_far', -18, .28, .50, .91, 1.31, 11)
+    step(f, t, 'front_near', -32, .18, .46, .82, 1.22, 23)
+    step(f, t, 'front_far', -22, .24, .49, .90, 1.30, 16)
+    step(f, t, 'hind_near', -20, .24, .47, .85, 1.24, 13)
+    step(f, t, 'hind_far', -15, .28, .50, .91, 1.31, 10)
     blink(f, t, .43, .30)
     return f
 
@@ -193,7 +193,7 @@ def tide(t):
     # Deep wave-gathering crouch -> surging upward-forward tsunami crest heave @0.56
     wind = hold(t, 0, .26, .38, .52)
     release = key(t, (0, 0), (.36, 0), (.56, 1), (.64, .92), (.98, -.18), (1.36, .04), (1.55, 0))
-    f.P.add('pelvis', x=16 * wind - 26 * release, y=-22 * wind + 10 * release)
+    f.P.add('pelvis', x=13 * wind - 22 * release, y=-21 * wind + 10 * release)
     f.P.add('body', r=1.4 * wind - 6.0 * release)
     f.P.add('tail_0', x=-12 * max(0.0, release), y=-8 * max(0.0, release))
     body(f, 1.35 * wind, 1.35 * release)
@@ -210,11 +210,11 @@ def tide(t):
     gills(f, t, lambda u: (-1.0 * hold(u, 0, .24, .34, .48)
                            + 2.35 * bump(u, .36, .60, 1.28)), 1.55)
 
-    step(f, t, 'front_near', -20, .26, .52, .94, 1.36, 22)
+    step(f, t, 'front_near', -18, .26, .52, .94, 1.36, 21)
     # Rearing crest lifts front_far paw naturally off the floor so IK never locks out
     rear_lift = max(0.0, release)
-    foot(f, 'front_far', x=-18 * rear_lift, lift=42 * rear_lift, pitch=-10 * rear_lift, curl=8 * rear_lift)
-    step(f, t, 'hind_near', -14, .32, .54, .98, 1.40, 11)
+    foot(f, 'front_far', x=-16 * rear_lift, lift=42 * rear_lift, pitch=-10 * rear_lift, curl=8 * rear_lift)
+    step(f, t, 'hind_near', -12, .32, .54, .98, 1.40, 11)
     foot(f, 'hind_far', pitch=2.5 * wind - 2.0 * release, curl=-3 * wind)
     blink(f, t, .48, .35)
     return f
@@ -230,7 +230,7 @@ def roll(t):
     h = .60 * a + .82 * b + 1.12 * c
     brace = hold(t, 0, .24, 1.08, 1.52)
 
-    f.P.add('pelvis', x=16 * wind - 38 * h, y=-14 * brace - 8 * a + 10 * b - 14 * c)
+    f.P.add('pelvis', x=13 * wind - 31 * h, y=-13 * brace - 8 * a + 10 * b - 13 * c)
     f.P.add('body', r=-3.0 * wind + 4.4 * a - 3.6 * b + 6.0 * c)
     body(f, .85 * brace + .45 * c, .55 * a + .85 * b + .95 * c)
     f.P.add('neck', r=-2.5 * a - 4.2 * b + 3.2 * c)
@@ -248,10 +248,10 @@ def roll(t):
                            + 1.65 * bump(u, .59, .77, .93)
                            + 2.40 * bump(u, .87, 1.08, 1.48)), 1.65)
 
-    step(f, t, 'front_near', -28, .12, .34, 1.16, 1.54, 18)
-    step(f, t, 'front_far', -18, .20, .42, 1.22, 1.58, 14)
-    step(f, t, 'hind_near', -18, .24, .44, 1.18, 1.56, 12)
-    step(f, t, 'hind_far', -12, .30, .48, 1.24, 1.60, 10)
+    step(f, t, 'front_near', -24, .12, .34, 1.16, 1.54, 18)
+    step(f, t, 'front_far', -16, .20, .42, 1.22, 1.58, 14)
+    step(f, t, 'hind_near', -15, .24, .44, 1.18, 1.56, 12)
+    step(f, t, 'hind_far', -10, .30, .48, 1.24, 1.60, 10)
     blink(f, t, .96, .35)
     return f
 
@@ -264,7 +264,7 @@ def gather(t):
     brace = hold(t, .68, .96, 1.22, 1.54)
     pulse = bump(t, 1.06, 1.20, 1.38)
 
-    f.P.add('pelvis', x=14 * wind - 30 * hit + 10 * brace,
+    f.P.add('pelvis', x=12 * wind - 25 * hit + 9 * brace,
             y=-16 * wind + 8 * hit - 28 * brace - 3 * pulse)
     f.P.add('body', r=-2.5 * wind + 4.2 * hit + 1.8 * brace)
     body(f, 1.0 * wind + 1.40 * brace, .9 * hit)
@@ -403,100 +403,249 @@ def hurt(t):
     return f
 
 
-# Per-bone heavy CW unfurl angles for fallen defeat pose (tail_0 kept modest to lock haunch seam)
-FALLEN_TAIL = (-4.0, -14.5, -18.0, -18.5, -17.5, -16.0, -13.5)
+# Per-bone heavy CW unfurl angles laying the giant wave-crest tail flat along y=0
+# (tail_0 kept modest & tucked behind leg_hind_near so the haunch seam stays airtight).
+FALLEN_TAIL = (-7.5, -26.5, -33.0, -34.5, -32.0, -29.0, -23.5)
+FALLEN_FIN = (-19.0, -22.0, -25.0)
+FALLEN_FIN_TIP = (-23.0, -26.0, -29.0)
+FALLEN_GILL = (-28.0, -32.0, -35.5)
+FALLEN_GILL_TIP = (-24.0, -27.0, -30.0)
+FALLEN_TINT = (0.70, 0.74, 0.78, 1.0)
 
 
 def fallen(f, h):
-    # Belly rests flush on floor y=0, head/jaw slumped onto floor, legs buckled, ZERO mesh fold & NO pancake!
-    f.P.add('pelvis', y=-36 * h, x=6 * h)
-    f.P.add('body', r=1.0 * h)
-    body(f, 1.12 * h)
-    f.P.add('belly', sy=-.08 * h, sx=.045 * h, y=-22 * h)
-    f.P.add('chest', y=-10 * h)
-    f.P.add('neck', r=3.6 * h, y=-4 * h)
-    f.P.add('head', r=6.8 * h, y=-5 * h)
-    f.P.add('muzzle', y=-11 * h)
-    f.P.add('jaw', r=4.6 * h, y=-10 * h)
-    f.P.add('eye_near', sy=-.78 * h, y=-3.2 * h)
-    f.P.add('eye_far', sy=-.74 * h, y=-2.8 * h)
+    """Exact end-state of die(2.00s) and start-state of revive(0.00s) when h=1.0."""
+    f.P.add('pelvis', x=10 * h, y=-58 * h, r=3.2 * h)
+    f.P.add('body', r=2.5 * h)
+    body(f, 1.00 * h)
+    f.P.add('belly', sx=.042 * h, sy=-.065 * h, y=-18 * h)
+    f.P.add('chest', y=-8 * h)
+    f.P.add('haunch', y=-6 * h)
+    f.P.add('neck', r=3.8 * h, y=-3.5 * h)
+    f.P.add('head', r=5.6 * h, y=-3.5 * h)
+    f.P.add('muzzle', y=-10 * h)
+    f.P.add('jaw', r=4.2 * h, y=-4.5 * h)
+    f.P.add('eye_near', sy=-.80 * h, y=-3.2 * h)
+    f.P.add('eye_far', sy=-.76 * h, y=-2.8 * h)
 
-    # Golden gill fronds droop flat & lifeless against neck
+    # Golden gill fronds wilted flat backward against the neck
     for i in range(3):
-        f.P.add(f'gill_{i}', r=-(21.5 + i * 2.5) * h)
-        f.P.add(f'gill_{i}_tip', r=-(18.5 + i * 2.0) * h)
+        f.P.add(f'gill_{i}', r=FALLEN_GILL[i] * h)
+        f.P.add(f'gill_{i}_tip', r=FALLEN_GILL_TIP[i] * h)
 
-    # Giant curled tail unfurls heavily backward/downward with slack drooping crests
-    f.P.add('tail_0', x=-14 * h, y=-6 * h)
+    # Wave-crest tail slapped flat along the cave floor with zero haunch slit
+    f.P.add('tail_0', x=-20 * h, y=-10 * h)
     for i, deg in enumerate(FALLEN_TAIL):
         f.P.add(f'tail_{i}', r=deg * h)
     for i, n in enumerate(('fin_a', 'fin_b', 'fin_c')):
-        f.P.add(n, r=-(17.0 + i * 2.5) * h)
-        f.P.add(n + '_tip', r=-(22.0 + i * 3.0) * h)
+        f.P.add(n, r=FALLEN_FIN[i] * h)
+        f.P.add(n + '_tip', r=FALLEN_FIN_TIP[i] * h)
 
-    # Natural buckled leg splay staying cleanly inside IK mesh-fold margin
-    foot(f, 'front_far', x=20 * h, lift=0, pitch=4 * h, curl=5 * h)
-    foot(f, 'front_near', x=8 * h, lift=0, pitch=4 * h, curl=6 * h)
-    foot(f, 'hind_far', x=12 * h, lift=0, pitch=-4 * h, curl=-3 * h)
-    foot(f, 'hind_near', x=18 * h, lift=0, pitch=-6 * h, curl=-4 * h)
+    # All four buckled/splayed legs along y=0 (zero IK flips)
+    foot(f, 'front_far', x=-120 * h, lift=0, pitch=0, curl=0)
+    foot(f, 'front_near', x=84 * h, lift=0, pitch=6 * h, curl=5 * h)
+    foot(f, 'hind_far', x=-44 * h, lift=0, pitch=-7 * h, curl=-4 * h)
+    foot(f, 'hind_near', x=66 * h, lift=0, pitch=-8 * h, curl=-4 * h)
 
-    # Subtle desaturated dim tint as life fades
-    f.tint = (1.0 - .26 * h, 1.0 - .23 * h, 1.0 - .19 * h, 1.0)
+    # Cool desaturated slate-pond tint
+    f.tint = (
+        1.0 + (FALLEN_TINT[0] - 1.0) * h,
+        1.0 + (FALLEN_TINT[1] - 1.0) * h,
+        1.0 + (FALLEN_TINT[2] - 1.0) * h,
+        1.0,
+    )
 
 
 def die(t):
+    """V3 signature collapse (2.00s, body_settles@1.35s):
+    Beat 1 (0.00-0.34s): Shocked wet gasp + gill flare + weak front_near back-step.
+    Beat 2 (0.34-0.78s): FRONT legs buckle & splay FIRST -> heavy wet chin-thud @0.72s (hind stays up!).
+    Beat 3 (0.68-1.18s): HIND legs buckle & splay SECOND -> pelvis/belly flush onto y=0 @1.04s.
+    Beat 4 (0.82-1.56s): Traveling wave cascade down tail_0..6 (0.065s/vertebra) + fin_a/b/c wet slap
+                         + sequential gill wilt (0.09s lag) + async eye closure (1.08s, 1.30s).
+    """
     f = Frame()
-    # Stunned stagger (0..0.34s) -> heavy collapse landing at body_settles @1.35s
-    stagger = bump(t, 0, .14, .40)
-    h = ease(seg(t, .22, 1.35))
-    thud = bump(t, 1.18, 1.35, 1.62)
-    fallen(f, h)
+    # Phase envelopes (all hit exact 1.0 or 0.0 well before t=2.00s for seamless die->revive handoff)
+    gasp = bump(t, 0.0, 0.16, 0.36)
+    front_drop = ease(seg(t, 0.34, 0.72))
+    hind_drop = ease(seg(t, 0.68, 1.06))
+    chin_rebound = bump(t, 0.72, 0.80, 0.90)     # subtle wet bounce after chin-thud @0.72s
+    belly_thud = bump(t, 0.98, 1.05, 1.18)       # subtle soft settle after pelvis drop @1.04s
+    tail_slap_jar = bump(t, 1.31, 1.37, 1.50)    # faint torso tremor at body_settles @1.35s
 
-    f.P.add('pelvis', x=16 * stagger, y=4 * bump(t, 0, .12, .26))
-    f.P.add('body', r=-3.8 * stagger)
-    f.P.add('belly', y=-6.0 * thud)
-    f.P.add('chest', y=-3.5 * thud)
-    f.P.add('neck', r=-6.0 * stagger + .4 * thud)
-    f.P.add('head', r=-5.5 * stagger + 1.4 * bump(t, .95, 1.32, 1.72),
-            y=-2.5 * bump(t, 1.05, 1.36, 1.75))
-    f.P.add('muzzle', y=-5.5 * bump(t, 1.05, 1.36, 1.75))
-    f.P.add('jaw', r=5.0 * stagger + 2.8 * bump(t, .85, 1.35, 1.85), y=-6 * stagger)
-    # Keep front_far comfortably inside IK reach during initial stagger rear-up
-    ff_x, ff_l, ff_p = f.extra['feet']['front_far']
-    f.extra['feet']['front_far'] = (ff_x + 12 * stagger, ff_l + 30 * stagger, ff_p - 6 * stagger)
+    # Pelvis stays propped up by hind legs at t=0.70s, pitching forward (+8.0 deg) so chin kisses y=0 first,
+    # then hind legs give way dropping pelvis to y=-58 and leveling pitch to +3.2 deg while chin stays down.
+    pelvis_x = 12 * gasp + 14 * (front_drop * (1.0 - hind_drop)) + 10 * hind_drop
+    pelvis_y = 4 * gasp - 6 * (front_drop * (1.0 - hind_drop)) - 58 * hind_drop - 3.5 * belly_thud
+    pelvis_r = -3.2 * gasp + 8.0 * (front_drop * (1.0 - hind_drop)) + 3.2 * hind_drop - 0.9 * chin_rebound
+    f.P.add('pelvis', x=pelvis_x, y=pelvis_y, r=pelvis_r)
 
-    # Cascading delayed tail unfurl: body hits at 1.35s, heavy crest finishes flopping at ~1.82s
-    for i, deg in enumerate(FALLEN_TAIL):
-        lag = ease(seg(t, .32 + i * .06, 1.30 + i * .075))
-        bounce = -2.2 * bump(t, 1.18 + i * .05, 1.38 + i * .05, 1.68 + i * .04)
-        f.P.add(f'tail_{i}', r=deg * (lag - h) + (0 if i == 0 else bounce))
-    for i, n in enumerate(('fin_a', 'fin_b', 'fin_c')):
-        flap = ease(seg(t, .55 + i * .06, 1.65 + i * .06))
-        f.P.add(n, r=-(14.0 + i * 2.0) * (flap - h))
-        f.P.add(n + '_tip', r=-(18.0 + i * 2.5) * (flap - h))
-    # Dazed gill quiver before going flat
+    body_r = -2.2 * gasp + 2.8 * (front_drop * (1.0 - hind_drop)) + 2.5 * hind_drop - 0.6 * chin_rebound
+    f.P.add('body', r=body_r)
+    comp = 0.40 * front_drop + 0.60 * hind_drop + 0.14 * belly_thud
+    body(f, comp, 0.48 * gasp)
+    f.P.add('belly', sx=.042 * hind_drop + .012 * belly_thud,
+            sy=-.065 * hind_drop - .010 * belly_thud,
+            y=-4 * front_drop - 14 * hind_drop - 3 * belly_thud)
+    f.P.add('chest', y=-8 * front_drop + 3.0 * chin_rebound - 1.5 * belly_thud)
+    f.P.add('haunch', y=-6 * hind_drop - 2.0 * tail_slap_jar)
+
+    # Head & jaw: upward silent gasp -> heavy chin-thud @0.72s w/ bounce -> slack half-open jaw
+    # (neck/head/jaw local y kept compact so jaw never folds the top shoulder tri of leg_front_far!)
+    f.P.add('neck', r=-6.2 * gasp + 3.8 * front_drop - 1.4 * chin_rebound,
+            y=4 * gasp - 3.5 * front_drop + 2.2 * chin_rebound)
+    f.P.add('head', r=-7.6 * gasp + 5.6 * front_drop - 2.2 * chin_rebound + 0.7 * tail_slap_jar,
+            y=4 * gasp - 3.5 * front_drop + 3.0 * chin_rebound)
+    f.P.add('muzzle', x=3 * gasp, y=3 * gasp - 10 * front_drop + 3.8 * chin_rebound)
+    jaw_slack = ease(seg(t, 0.58, 0.96))
+    f.P.add('jaw', r=11.5 * gasp + 4.2 * jaw_slack + 2.2 * bump(t, 0.70, 0.78, 0.94),
+            y=-14.0 * gasp - 4.5 * jaw_slack)
+
+    # Eyes shut asynchronously (eye_far @1.08s, eye_near @1.30s) after a shocked wide-open gasp
+    wide = bump(t, 0.02, 0.14, 0.34)
+    shut_far = ease(seg(t, 0.92, 1.12))
+    shut_near = ease(seg(t, 1.12, 1.34))
+    f.P.add('eye_far', sy=0.08 * wide - 0.76 * shut_far, y=1.5 * wide - 2.8 * shut_far)
+    f.P.add('eye_near', sy=0.09 * wide - 0.80 * shut_near, y=1.8 * wide - 3.2 * shut_near)
+
+    # Golden gill fronds: sharp outward flare in gasp, then wilt sequentially gill_0 -> gill_1 -> gill_2 (0.09s lag!)
     for i in range(3):
-        quiv = 8.0 * kick(t, .08 + i * .03, 4.0, 3.8) * (1 - ease(seg(t, 1.15, 1.65)))
-        f.P.add(f'gill_{i}', r=quiv)
+        flare = bump(t, 0.02 + i * 0.015, 0.17 + i * 0.015, 0.44 + i * 0.02)
+        wilt_start = 0.86 + i * 0.09
+        wilt = ease(seg(t, wilt_start, wilt_start + 0.34))
+        tip_wilt = ease(seg(t, wilt_start + 0.055, wilt_start + 0.42))
+        settle_q = 3.2 * bump(t, wilt_start + 0.28, wilt_start + 0.36, wilt_start + 0.48)
+        f.P.add(f'gill_{i}', r=(23.5 + i * 3.0) * flare + FALLEN_GILL[i] * wilt + settle_q)
+        f.P.add(f'gill_{i}_tip', r=(27.0 + i * 3.2) * flare + FALLEN_GILL_TIP[i] * tip_wilt + 1.2 * settle_q)
+
+    # Front legs stagger & buckle FIRST (Beat 1 weak short step on front_near, Beat 2 splay on y=0)
+    # Note: front_far knee bends left, so sliding forward-left (-122) drops shoulder cleanly w/ zero flips!
+    fn_step_x = 24 * ease(seg(t, 0.06, 0.30))
+    fn_step_lift = 16 * bump(t, 0.06, 0.17, 0.30)
+    ff_splay = ease(seg(t, 0.30, 0.70))
+    fn_splay = ease(seg(t, 0.34, 0.74))
+    foot(f, 'front_far',
+         x=8 * gasp * (1.0 - ff_splay) - 120 * ff_splay,
+         lift=38 * gasp * (1.0 - ff_splay),
+         pitch=-5 * gasp * (1.0 - ff_splay),
+         curl=3 * gasp * (1.0 - ff_splay))
+    foot(f, 'front_near',
+         x=fn_step_x * (1.0 - fn_splay) + 84 * fn_splay,
+         lift=fn_step_lift * (1.0 - fn_splay),
+         pitch=6 * fn_splay,
+         curl=5 * fn_splay)
+
+    # Hind legs stay braced during Beat 2, then buckle & splay SECOND in Beat 3 (0.68-1.12s)
+    hf_splay = ease(seg(t, 0.68, 1.12))
+    hn_splay = ease(seg(t, 0.70, 1.14))
+    foot(f, 'hind_far', x=-44 * hf_splay, lift=0, pitch=-7 * hf_splay, curl=-4 * hf_splay)
+    foot(f, 'hind_near', x=66 * hn_splay, lift=0, pitch=-8 * hn_splay, curl=-4 * hn_splay)
+
+    # TRUE traveling wave cascade down tail_0..tail_6 (0.065s lag per vertebra!)
+    # Base drops first at 0.82s while distal vertebrae briefly curl over (+CCW inertia drag),
+    # then whip down onto the cave floor LAST with fin_a/b/c wet slap & damped splash-bounce @1.35-1.52s!
+    t0_tuck = ease(seg(t, 0.34, 1.08))
+    f.P.add('tail_0', x=-20 * t0_tuck, y=-10 * t0_tuck)
+    for i, deg in enumerate(FALLEN_TAIL):
+        t_start = 0.82 + i * 0.065
+        t_land = min(1.50, t_start + 0.30 - i * 0.008)
+        u_drop = ease(seg(t, t_start, t_land))
+        # Subtle upward inhale lift during gasp + forward pitch momentum during front chin-thud
+        gasp_lift = (1.2 + i * 1.45) * bump(t, 0.04 + i * 0.015, 0.22 + i * 0.015, 0.56)
+        chin_whip = (0.8 + i * 1.85) * bump(t, 0.44 + i * 0.025, 0.74 + i * 0.025, min(1.38, t_start + 0.16))
+        # Breaking-wave inertia curl right as proximal vertebra starts dropping beneath it
+        drag_curl = (0.0 if i == 0 else (3.2 + i * 1.9)) * bump(t, t_start - 0.12, t_start + 0.04, t_land - 0.02)
+        # Soft wet damped splash-bounce on landing (keeps tail_0 steady to protect haunch seam)
+        slap_bounce = 0.0 if i == 0 else (1.8 + i * 0.65) * bump(t, t_land - 0.02, t_land + 0.065, t_land + 0.20)
+        f.P.add(f'tail_{i}', r=deg * u_drop + gasp_lift + chin_whip + drag_curl + slap_bounce)
+
+    for i, n in enumerate(('fin_a', 'fin_b', 'fin_c')):
+        f_start = 1.18 + i * 0.032
+        f_land = 1.46 + i * 0.035
+        uf = ease(seg(t, f_start, f_land))
+        uft = ease(seg(t, f_start + 0.045, f_land + 0.06))
+        # Trailing upward drag before slapping wetly flat down onto the floor
+        fin_drag = (10.0 + i * 2.0) * bump(t, 0.92 + i * 0.02, 1.24 + i * 0.025, f_land - 0.02)
+        fin_splash = (7.5 + i * 1.5) * bump(t, f_land - 0.02, f_land + 0.06, f_land + 0.22)
+        tip_splash = (10.0 + i * 1.8) * bump(t, f_land + 0.02, f_land + 0.10, f_land + 0.26)
+        f.P.add(n, r=FALLEN_FIN[i] * uf + fin_drag + fin_splash)
+        f.P.add(n + '_tip', r=FALLEN_FIN_TIP[i] * uft + 1.25 * fin_drag + tip_splash)
+
+    # Gradual desaturated slate-pond fade as breath leaves body
+    tint_h = ease(seg(t, 0.42, 1.52))
+    f.tint = (
+        1.0 + (FALLEN_TINT[0] - 1.0) * tint_h,
+        1.0 + (FALLEN_TINT[1] - 1.0) * tint_h,
+        1.0 + (FALLEN_TINT[2] - 1.0) * tint_h,
+        1.0,
+    )
     return f
 
 
 def revive(t):
+    """Exact match to die(2.00s) at t=0: hind legs push up slightly, front legs plant, gills flare, tail re-coils."""
     f = Frame()
-    # Rise smoothly from exact fallen(f, 1.0) pose with head-first shake & re-coiling tail
-    h = 1 - ease(seg(t, .16, 1.62))
-    fallen(f, h)
-    push = bump(t, .35, .82, 1.48)
-    overshoot = bump(t, 1.05, 1.42, 1.78)
-    f.P.add('pelvis', y=10 * overshoot)
-    f.P.add('chest', y=6 * push, sy=.025 * push)
-    f.P.add('neck', r=-6.0 * bump(t, .45, .95, 1.62), y=5 * push)
-    f.P.add('head', y=9 * bump(t, .62, 1.08, 1.72), r=-6.5 * bump(t, .50, .94, 1.65))
-    # Tail re-coils sequentially slightly behind the body
+    hind_h = 1.0 - ease(seg(t, 0.14, 1.18))
+    front_h = 1.0 - ease(seg(t, 0.36, 1.46))
+    tint_h = 1.0 - ease(seg(t, 0.10, 1.20))
+
+    push = bump(t, 0.36, 0.88, 1.52)
+    overshoot = bump(t, 1.08, 1.42, 1.78)
+    # Hind pushes up first (brief slight forward pitch like a real salamander rising!), then front levers up
+    rise_pitch = 4.2 * (front_h * (1.0 - hind_h))
+
+    f.P.add('pelvis',
+            x=10 * hind_h,
+            y=-58 * hind_h + 9 * overshoot,
+            r=3.2 * max(hind_h, front_h * 0.5) + rise_pitch - 2.0 * overshoot)
+    f.P.add('body', r=2.5 * front_h - 1.6 * overshoot)
+    body(f, 1.00 * (0.55 * hind_h + 0.45 * front_h), 0.75 * overshoot)
+    f.P.add('belly', sx=.042 * hind_h, sy=-.065 * hind_h, y=-18 * hind_h)
+    f.P.add('chest', y=-8 * front_h + 5 * push)
+    f.P.add('haunch', y=-6 * hind_h)
+
+    f.P.add('neck', r=3.8 * front_h - 5.5 * bump(t, 0.52, 1.02, 1.64), y=-3.5 * front_h + 4 * push)
+    f.P.add('head', r=5.6 * front_h - 6.0 * bump(t, 0.58, 1.08, 1.70), y=-3.5 * front_h + 6 * bump(t, 0.62, 1.10, 1.72))
+    f.P.add('muzzle', y=-10 * front_h)
+    f.P.add('jaw', r=4.2 * front_h + 3.2 * bump(t, 0.72, 1.04, 1.44), y=-4.5 * front_h - 4 * bump(t, 0.72, 1.04, 1.44))
+
+    eye_far_h = 1.0 - ease(seg(t, 0.22, 0.54))
+    eye_near_h = 1.0 - ease(seg(t, 0.34, 0.68))
+    f.P.add('eye_far', sy=-.76 * eye_far_h, y=-2.8 * eye_far_h)
+    f.P.add('eye_near', sy=-.80 * eye_near_h, y=-3.2 * eye_near_h)
+
+    for i in range(3):
+        gh = 1.0 - ease(seg(t, 0.44 + i * 0.07, 1.24 + i * 0.07))
+        flare = (14.0 + i * 2.0) * bump(t, 0.80 + i * 0.05, 1.18 + i * 0.05, 1.68)
+        f.P.add(f'gill_{i}', r=FALLEN_GILL[i] * gh + flare)
+        f.P.add(f'gill_{i}_tip', r=FALLEN_GILL_TIP[i] * gh + 1.2 * flare)
+
+    f.P.add('tail_0', x=-20 * hind_h, y=-10 * hind_h)
     for i, deg in enumerate(FALLEN_TAIL):
-        lag_h = 1 - ease(seg(t, .24 + i * .05, 1.42 + i * .055))
-        f.P.add(f'tail_{i}', r=deg * (lag_h - h))
-    gills(f, t, lambda u: 1.85 * bump(u, .70, 1.15, 1.68), 1.80)
+        th = 1.0 - ease(seg(t, 0.28 + i * 0.06, 1.28 + i * 0.065))
+        coil_ov = (0.0 if i == 0 else (2.5 + i * 0.8)) * bump(t, 1.12 + i * 0.03, 1.40 + i * 0.03, 1.78)
+        f.P.add(f'tail_{i}', r=deg * th + coil_ov)
+    for i, n in enumerate(('fin_a', 'fin_b', 'fin_c')):
+        fh = 1.0 - ease(seg(t, 0.56 + i * 0.04, 1.56 + i * 0.045))
+        f.P.add(n, r=FALLEN_FIN[i] * fh)
+        f.P.add(n + '_tip', r=FALLEN_FIN_TIP[i] * fh)
+
+    # Plant legs safely back to rest stances along y=0 (small step lift once un-weighted)
+    ff_h = 1.0 - ease(seg(t, 0.42, 1.42))
+    fn_h = 1.0 - ease(seg(t, 0.34, 1.36))
+    hf_h = 1.0 - ease(seg(t, 0.14, 1.14))
+    hn_h = 1.0 - ease(seg(t, 0.16, 1.16))
+    foot(f, 'front_far', x=-120 * ff_h, lift=30 * overshoot, pitch=-4 * overshoot, curl=2 * overshoot)
+    foot(f, 'front_near', x=84 * fn_h, lift=0, pitch=6 * fn_h, curl=5 * fn_h)
+    foot(f, 'hind_far', x=-44 * hf_h, lift=0, pitch=-7 * hf_h, curl=-4 * hf_h)
+    foot(f, 'hind_near', x=66 * hn_h, lift=0, pitch=-8 * hn_h, curl=-4 * hn_h)
+
+    f.tint = (
+        1.0 + (FALLEN_TINT[0] - 1.0) * tint_h,
+        1.0 + (FALLEN_TINT[1] - 1.0) * tint_h,
+        1.0 + (FALLEN_TINT[2] - 1.0) * tint_h,
+        1.0,
+    )
     return f
 
 

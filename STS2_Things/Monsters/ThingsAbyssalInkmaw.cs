@@ -93,6 +93,7 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
     private int _cycleStep;
     private int _summonCooldownTurns;
     private InkSequenceStage _inkSequenceStage;
+    private bool _chargeBuffsArmedForCurrentCharge;
 
     public bool IsPhase2Locked => _phase2Pending;
     public int Phase2HpThreshold => ((_savedPhase2MaxHp > 0 ? _savedPhase2MaxHp : (TryGetCreature()?.MaxHp ?? MaxInitialHp)) + 1) / 2;
@@ -199,6 +200,7 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         _cycleStep = 0;
         _summonCooldownTurns = 0;
         _inkSequenceStage = InkSequenceStage.None;
+        _chargeBuffsArmedForCurrentCharge = false;
     }
 
     protected override bool ShouldShowMoveInBestiary(string moveStateId) =>
@@ -253,6 +255,8 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
             return false;
         if (_inkSequenceStage != InkSequenceStage.None)
             return false;
+        if (_chargeBuffsArmedForCurrentCharge)
+            return false;
         return _cycleStep >= 4;
     }
 
@@ -295,10 +299,21 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         string? nextId = NextMove?.Id;
         if (nextId == InkChargeId)
         {
+            bool shouldArmCharge = !_chargeBuffsArmedForCurrentCharge;
+            if (shouldArmCharge)
+                _chargeBuffsArmedForCurrentCharge = true;
+
             foreach (IAbyssalSyncedTentacle tentacle in EnumerateLivingSyncedTentacles())
             {
-                tentacle.ArmTurnOverride(AbyssalTentacleTurnOverride.ChargeBuff);
-                tentacle.SyncArmedOverrideImmediate();
+                if (shouldArmCharge)
+                {
+                    tentacle.ArmTurnOverride(AbyssalTentacleTurnOverride.ChargeBuff);
+                    tentacle.SyncArmedOverrideImmediate();
+                }
+                else
+                {
+                    tentacle.CancelChargeBuffImmediate();
+                }
                 tentacle.SetStunnedVisual(false);
             }
             NAbyssalInkmawBossBackground.Current?.SetBossStance(NAbyssalInkmawBossBackground.BossStance.Charging);
@@ -317,12 +332,33 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         {
             foreach (IAbyssalSyncedTentacle tentacle in EnumerateLivingSyncedTentacles())
             {
+                tentacle.CancelChargeBuffImmediate();
                 tentacle.SetStunnedVisual(false);
             }
             NAbyssalInkmawBossBackground.Current?.SetBossStance(
                 nextId == InkSprayId
                     ? NAbyssalInkmawBossBackground.BossStance.Charging
                     : NAbyssalInkmawBossBackground.BossStance.Normal);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterSideTurnEnd(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IEnumerable<Creature> participants)
+    {
+        if (side == CombatSide.Enemy &&
+            Creature.IsAlive &&
+            !_deathHandled &&
+            !CombatManager.Instance.IsOverOrEnding &&
+            participants.Contains(Creature) &&
+            NextMove is { CanTransitionAway: true } &&
+            ThingsSurrender.IsTransientOverrideMove(NextMove) &&
+            ThingsSurrender.ResolveEffectiveMoveId(this) == InkChargeId)
+        {
+            _chargeBuffsArmedForCurrentCharge = true;
         }
 
         return Task.CompletedTask;
@@ -440,17 +476,18 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
 
         RefreshBodyHealthBarUi();
 
+        string? effectiveId = ThingsSurrender.ResolveEffectiveMoveId(this);
+
         // Preserve the player's Stun turn reward if Boss hits 50% HP while Stunned:
         // Phase 2 Surge fires on the immediately following turn instead of canceling Stun!
-        if (NextMove?.Id == PostSprayStunId || _inkSequenceStage == InkSequenceStage.StunNext)
+        if (effectiveId == PostSprayStunId || _inkSequenceStage == InkSequenceStage.StunNext)
             return;
 
         if (!IsPerformingMove && MoveStateMachine != null)
         {
-            bool wasChargingOrSpraying = NextMove?.Id == InkChargeId || NextMove?.Id == InkSprayId;
+            bool wasChargingOrSpraying = effectiveId == InkChargeId || effectiveId == InkSprayId;
             _inkSequenceStage = InkSequenceStage.None;
-            SetMoveImmediate(Move(ResolvePhase2SurgeMoveId()), forceTransition: true);
-            NAbyssalInkmawBossBackground.Current?.SetBossStance(NAbyssalInkmawBossBackground.BossStance.Normal);
+            _chargeBuffsArmedForCurrentCharge = false;
 
             if (wasChargingOrSpraying)
             {
@@ -459,6 +496,15 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
                     tentacle.CancelChargeBuffImmediate();
                 }
             }
+
+            if (ThingsSurrender.TryDeferBehindTransientOverride(this, MoveStateMachine.States.GetValueOrDefault(MoveRouterId)))
+            {
+                NAbyssalInkmawBossBackground.Current?.SetBossStance(NAbyssalInkmawBossBackground.BossStance.Normal);
+                return;
+            }
+
+            SetMoveImmediate(Move(ResolvePhase2SurgeMoveId()), forceTransition: true);
+            NAbyssalInkmawBossBackground.Current?.SetBossStance(NAbyssalInkmawBossBackground.BossStance.Normal);
         }
     }
 
@@ -541,7 +587,10 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         var postSprayStun = new MoveState(
             PostSprayStunId,
             PostSprayStunMove,
-            new StunIntent());
+            new StunIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true
+        };
 
         var phase2Surge = new MoveState(
             Phase2SurgeId,
@@ -698,6 +747,7 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
     private async Task InkSprayMove(IReadOnlyList<Creature> targets)
     {
         _inkSequenceStage = InkSequenceStage.StunNext;
+        _chargeBuffsArmedForCurrentCharge = false;
         _cycleStep = 0;
         TickSummonCooldown();
 
@@ -751,6 +801,7 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         Phase = 2;
         _cycleStep = 0;
         _inkSequenceStage = InkSequenceStage.None;
+        _chargeBuffsArmedForCurrentCharge = false;
 
         NAbyssalInkmawBossBackground.Current?.PlayPhase2Surge();
         await WaitForCombatBeatAsync(0.95f);
@@ -980,8 +1031,7 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
             return;
 
         await SyncCoverPowerAsync(choiceContext);
-        if (Phase == 1 && _phase2Pending && !IsPerformingMove && NextMove?.Id == Phase2SurgeNoSummonId && HasVacantTentacleSlot)
-            SetMoveImmediate(Move(Phase2SurgeId), forceTransition: true);
+        SyncPhase2SurgeVacancy();
         NAbyssalInkmawBossBackground.Current?.PlayBossHurt();
         NGame.Instance?.ScreenShake(ShakeStrength.Medium, ShakeDuration.Short);
 
@@ -1024,13 +1074,29 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
 
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            if (Phase == 1 && _phase2Pending && !IsPerformingMove && NextMove?.Id == Phase2SurgeNoSummonId && HasVacantTentacleSlot)
-                SetMoveImmediate(Move(Phase2SurgeId), forceTransition: true);
+            SyncPhase2SurgeVacancy();
             NAbyssalInkmawBossBackground.Current?.PlayBossHurt();
             NGame.Instance?.ScreenShake(ShakeStrength.Weak, ShakeDuration.Short);
         }
 
         return Task.CompletedTask;
+    }
+
+    private void SyncPhase2SurgeVacancy()
+    {
+        if (Phase != 1 || !_phase2Pending || IsPerformingMove || MoveStateMachine == null || !HasVacantTentacleSlot)
+            return;
+
+        if (NextMove?.Id == Phase2SurgeNoSummonId)
+        {
+            SetMoveImmediate(Move(Phase2SurgeId), forceTransition: true);
+        }
+        else if (NextMove is { } move &&
+                 ThingsSurrender.IsTransientOverrideMove(move) &&
+                 ThingsSurrender.ResolveEffectiveMoveId(this) == Phase2SurgeNoSummonId)
+        {
+            move.FollowUpState = Move(Phase2SurgeId);
+        }
     }
 
     protected override async Task OnCreatureDeathAsync(

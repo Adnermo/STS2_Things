@@ -99,6 +99,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
     private int _politeCycleCount;
     private bool _hasAlertedOutrage;
     private bool _cartDestroyed;
+    private bool _performedCartShattered;
     private MoveState? _serveNextCourseState;
     private MoveState? _teaRefillState;
     private MoveState? _presentTheBillState;
@@ -207,6 +208,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
         _politeCycleCount = 0;
         _hasAlertedOutrage = false;
         _cartDestroyed = false;
+        _performedCartShattered = false;
         _serveNextCourseState = null;
         _teaRefillState = null;
         _presentTheBillState = null;
@@ -326,17 +328,12 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
             return;
 
         _hasAlertedOutrage = false;
-        if (NextMove?.Id != PresentTheBillMoveId)
+        if (NextMove?.Id != PresentTheBillMoveId &&
+            !ThingsSurrender.TryDeferBehindTransientOverride(this, _presentTheBillState) &&
+            !IsPerformingMove)
         {
-            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId))
-            {
-                NextMove.FollowUpState = _presentTheBillState;
-            }
-            else if (!IsPerformingMove)
-            {
-                SetMoveImmediate(_presentTheBillState, forceTransition: true);
-                Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
-            }
+            SetMoveImmediate(_presentTheBillState, forceTransition: true);
+            Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
         }
 
         SfxCmd.Play(BillReadySfx);
@@ -387,9 +384,10 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 
         _hasAlertedOutrage = true;
 
-        if (_cartShatteredState != null && NextMove?.Id != CartShatteredMoveId)
+        if (_cartShatteredState != null && NextMove?.Id != CartShatteredMoveId &&
+            !ThingsSurrender.TryDeferBehindTransientOverride(this, _cartShatteredState))
         {
-            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId || IsPerformingMove))
+            if (NextMove != null && IsPerformingMove)
             {
                 NextMove.FollowUpState = _cartShatteredState;
             }
@@ -441,15 +439,15 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
             new DefendIntent(),
             new StatusIntent(ServedDishCount));
 
+        // Leave MustPerformOnceBeforeTransitioning false so native overrides (ThingsSurrender, Stun)
+        // can interrupt CART_SHATTERED_MOVE; postCartShatteredBranch prevents RollMove from skipping it
+        // if the Cart dies after Waiter acted (e.g. enemy-turn retaliation / BeforeSideTurnStart).
         var cartShattered = new MoveState(
             CartShatteredMoveId,
             CartShatteredMove,
             new SingleAttackIntent(OutrageDamage),
             new DebuffIntent(),
-            new BuffIntent())
-        {
-            MustPerformOnceBeforeTransitioning = true,
-        };
+            new BuffIntent());
 
         var cartlessTeaWhip = new MoveState(
             CartlessTeaWhipMoveId,
@@ -462,6 +460,11 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
             new SingleAttackIntent(CartlessSlamDamage),
             new DefendIntent());
 
+        var postCartShatteredBranch = new ConditionalBranchState("POST_CART_SHATTERED_BRANCH");
+        postCartShatteredBranch.AddState(cartShattered, () => !_performedCartShattered);
+        postCartShatteredBranch.AddState(cartlessTeaWhip, () => _performedCartShattered);
+
+        _performedCartShattered = false;
         _serveNextCourseState = serveNextCourse;
         _teaRefillState = teaRefill;
         _presentTheBillState = presentTheBill;
@@ -475,7 +478,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
         presentTheBill.FollowUpState = scaldingOutrage;
 
         // Cartless brawl cycle after Dining Cart destruction (0 dishes served)
-        cartShattered.FollowUpState = cartlessTeaWhip;
+        cartShattered.FollowUpState = postCartShatteredBranch;
         cartlessTeaWhip.FollowUpState = cartlessPlatterSlam;
         cartlessPlatterSlam.FollowUpState = cartlessTeaWhip;
 
@@ -489,6 +492,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
                 cartShattered,
                 cartlessTeaWhip,
                 cartlessPlatterSlam,
+                postCartShatteredBranch,
             ],
             openingService);
     }
@@ -661,6 +665,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
         if (Creature == null || Creature.IsDead)
             return;
 
+        _performedCartShattered = true;
         _hasAlertedOutrage = false;
         await DamageCmd.Attack(OutrageDamage)
             .FromMonster(this)

@@ -37,17 +37,17 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 贪婪巨著 (Greedy Tome) — Act 3 Elite.
 /// Deterministic 4-turn cycle:
-///   Page Bite (19/22 + 1 random Colorless card to each living player) ->
-///   Spine Slam (13/15 + 16/20 Block + 1 random Colorless card) ->
-///   Paper-Blade Flurry (6x3 / 7x3 + 1 random Colorless card) ->
-///   Avaricious Index (+3/+4 Strength, 2 Frail to all players; no Colorless card) -> repeat.
+///   Page Bite (26/30 + 1 random Colorless card to each living player) ->
+///   Spine Slam (20/23 + 20/24 Block + 1 random Colorless card) ->
+///   Paper-Blade Flurry (9x3 / 10x3 + 1 random Colorless card) ->
+///   Avaricious Index (+4/+5 Strength, 2 Frail to all players; no Colorless card) -> repeat.
 /// Every 13th card played by a player is devoured for this combat only after resolving,
-/// granting Greedy Tome +2 (A0) / +3 (A9+) Strength.
+/// granting Greedy Tome +3 (A0) / +4 (A9+) Strength.
 /// </summary>
 public sealed class ThingsGreedyTome : ThingsSpineMonster
 {
     public const int DevourCardThreshold = 13;
-    public const int BaseDevourStrengthGain = 2;
+    public const int BaseDevourStrengthGain = 3;
 
     public const string DevourSnapTrigger = "DevourSnap";
     public const string SlamTrigger = "Slam";
@@ -115,27 +115,27 @@ public sealed class ThingsGreedyTome : ThingsSpineMonster
     }
 
     public static int DevourStrengthGain => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 3, BaseDevourStrengthGain);
+        AscensionLevel.DeadlyEnemies, 4, BaseDevourStrengthGain);
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 270, 250);
+        AscensionLevel.ToughEnemies, 302, 280);
 
     public override int MaxInitialHp => MinInitialHp;
 
     private int PageBiteDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 22, 19);
+        AscensionLevel.DeadlyEnemies, 30, 26);
 
     private int SpineSlamDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 15, 13);
+        AscensionLevel.DeadlyEnemies, 23, 20);
 
     private int SpineSlamBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16);
+        AscensionLevel.ToughEnemies, 24, 20);
 
     private int PaperFlurryDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6);
+        AscensionLevel.DeadlyEnemies, 10, 9);
 
     private int GreedyIndexStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 4, 3);
+        AscensionLevel.DeadlyEnemies, 5, 4);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
@@ -394,7 +394,7 @@ public sealed class ThingsGreedyTome : ThingsSpineMonster
 
         // Incrementally accumulate prorated devour Strength at each devour's living party size
         // so 1 full cycle of per-player devours (partySize cards) grants exactly 1x solo
-        // DevourStrengthGain (+2/+3), immune to simultaneous bursts, staggered devours, and
+        // DevourStrengthGain (+3/+4), immune to simultaneous bursts, staggered devours, and
         // retroactive Strength spikes when a teammate dies in 2P-4P or 5P+.
         _devourStrengthAccum += (decimal)DevourStrengthGain / partySize;
         int targetCumulative = (int)Math.Ceiling(Math.Round(_devourStrengthAccum, 12));

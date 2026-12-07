@@ -59,6 +59,7 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
 
     private bool _isProvoked;
     private bool _fareCollected;
+    private bool _performedInitialStampSurcharge;
     private MoveState? _stampSurchargeState;
 
     public bool IsProvoked => _isProvoked;
@@ -114,6 +115,7 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
         base.AfterCloned();
         _isProvoked = false;
         _fareCollected = false;
+        _performedInitialStampSurcharge = false;
         _stampSurchargeState = null;
     }
 
@@ -185,9 +187,10 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
         if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
-        if (_stampSurchargeState != null && NextMove?.Id != StampSurchargeMoveId)
+        if (_stampSurchargeState != null && NextMove?.Id != StampSurchargeMoveId &&
+            !ThingsSurrender.TryDeferBehindTransientOverride(this, _stampSurchargeState))
         {
-            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId || IsPerformingMove))
+            if (NextMove != null && IsPerformingMove)
             {
                 NextMove.FollowUpState = _stampSurchargeState;
             }
@@ -211,14 +214,15 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
             IssueReceiptEscapeMove,
             new EscapeIntent());
 
+        // Leave MustPerformOnceBeforeTransitioning false so native overrides (ThingsSurrender, Stun)
+        // can interrupt STAMP_SURCHARGE_MOVE both on provocation and on its repeating 3-turn cycle;
+        // postStampSurchargeBranch prevents RollMove from skipping the first provoked turn if triggered
+        // after Seller acted (e.g. enemy-turn retaliation / BeforeSideTurnStart).
         var stampSurcharge = new MoveState(
             StampSurchargeMoveId,
             StampSurchargeMove,
             new BuffIntent(),
-            new DefendIntent())
-        {
-            MustPerformOnceBeforeTransitioning = true,
-        };
+            new DefendIntent());
 
         var printScrapTickets = new MoveState(
             PrintScrapTicketsMoveId,
@@ -232,6 +236,11 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
             new DefendIntent(),
             new DebuffIntent());
 
+        var postStampSurchargeBranch = new ConditionalBranchState("POST_STAMP_SURCHARGE_BRANCH");
+        postStampSurchargeBranch.AddState(stampSurcharge, () => !_performedInitialStampSurcharge);
+        postStampSurchargeBranch.AddState(printScrapTickets, () => _performedInitialStampSurcharge);
+
+        _performedInitialStampSurcharge = false;
         _stampSurchargeState = stampSurcharge;
 
         // Peaceful duo window (Turns 1 -> 2): Bell Shield -> Issue Receipt & Escape
@@ -239,12 +248,12 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
         issueReceiptEscape.FollowUpState = issueReceiptEscape;
 
         // Hostile support cycle: Buff/Shield -> Attack + Print 2 Scrap Tickets -> Team Block + Vulnerable -> repeat
-        stampSurcharge.FollowUpState = printScrapTickets;
+        stampSurcharge.FollowUpState = postStampSurchargeBranch;
         printScrapTickets.FollowUpState = ringAlarmBell;
         ringAlarmBell.FollowUpState = stampSurcharge;
 
         return new MonsterMoveStateMachine(
-            [prepareReceipt, issueReceiptEscape, stampSurcharge, printScrapTickets, ringAlarmBell],
+            [prepareReceipt, issueReceiptEscape, stampSurcharge, printScrapTickets, ringAlarmBell, postStampSurchargeBranch],
             prepareReceipt);
     }
 
@@ -315,6 +324,7 @@ public sealed class ThingsTicketSeller : ThingsSpineMonster
         if (Creature == null || Creature.IsDead || CombatState == null)
             return;
 
+        _performedInitialStampSurcharge = true;
         SfxCmd.Play(AlarmBellSfx);
         await CreatureCmd.TriggerAnim(Creature, CreatureAnimator.powerUpTrigger, 0.0f);
         await WaitForCombatBeatAsync(0.45f);

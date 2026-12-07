@@ -1,0 +1,15 @@
+config_version=5
+
+[application]
+config/name="Journey Treasure Chest Probe"
+run/main_scene="res://main.tscn"
+
+[display]
+window/size/viewport_width=1920
+window/size/viewport_height=1080
+
+[dotnet]
+project/assembly_name="JourneyTreasureProbe"
+
+[rendering]
+renderer/rendering_method="forward_plus"

@@ -98,13 +98,39 @@ vec4 shade_form_skin(vec4 base, float mode, float surge, vec3 tint, float hue_h)
 				rgb += rim_col * shoulder * smoothstep(0.18, 0.46, luma) * smoothstep(0.88, 0.99, base.a) * surge * 0.16;
 			}
 		}
-	} else if (mode > 2.5 && mode < 3.5) {
+	} else if (mode > 4.5) {
+		// Maximalist: gilded-gold specular glint on cast
+		if (surge > 0.001) {
+			float is_gilt = smoothstep(0.08, 0.26, rgb.r - rgb.b) * smoothstep(0.28, 0.62, rgb.g);
+			rgb += vec3(1.00, 0.89, 0.52) * max(vec3(1.0) - rgb * 0.52, vec3(0.18)) * is_gilt * smoothstep(0.88, 0.99, base.a) * surge * 0.26;
+		}
+	} else if (mode > 3.5) {
+		// Aero: aqua-glass caustic sheen on cast
+		if (surge > 0.001) {
+			float glass = smoothstep(0.34, 0.78, dot(rgb, vec3(0.299, 0.587, 0.114))) * smoothstep(0.86, 0.99, base.a);
+			rgb += vec3(0.32, 0.96, 1.00) * max(vec3(1.0) - rgb * 0.50, vec3(0.20)) * glass * surge * 0.22;
+		}
+	} else if (mode > 2.5) {
 		// InkWash: vermilion seal resonance on cast
 		if (surge > 0.001) {
 			float is_vermilion = smoothstep(0.14, 0.30, rgb.r - max(rgb.g, rgb.b));
 			rgb += vec3(0.24, 0.055, 0.028) * is_vermilion * max(vec3(1.0) - rgb * 0.55, vec3(0.18)) * smoothstep(0.90, 0.99, base.a) * surge * 0.55;
 		}
-	} else if (mode < 0.5) {
+	} else if (mode > 1.5) {
+		// Picasso: ochre/cobalt angular facet pop on cast
+		if (surge > 0.001) {
+			float core = smoothstep(0.88, 0.99, base.a) * smoothstep(0.14, 0.34, dot(rgb, vec3(0.299, 0.587, 0.114)));
+			vec3 facet_col = mix(vec3(0.24, 0.54, 0.94), vec3(0.96, 0.74, 0.30), smoothstep(-0.08, 0.18, rgb.r - rgb.b));
+			rgb += facet_col * max(vec3(1.0) - rgb * 0.56, vec3(0.18)) * core * surge * 0.20;
+		}
+	} else if (mode > 0.5) {
+		// Collage: warm ivory paper-edge lift on cast
+		if (surge > 0.001) {
+			float rim = smoothstep(0.20, 0.78, base.a) * (1.0 - smoothstep(0.84, 0.99, base.a));
+			float hi = smoothstep(0.56, 0.86, dot(rgb, vec3(0.299, 0.587, 0.114))) * smoothstep(0.88, 0.99, base.a);
+			rgb = mix(rgb, vec3(0.98, 0.93, 0.82), clamp((rim * 0.42 + hi * 0.18) * surge, 0.0, 0.50));
+		}
+	} else {
 		// Starry Night: warm golden-ochre & chalk brushstroke lift on cast
 		if (surge > 0.001) {
 			float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
@@ -114,7 +140,6 @@ vec4 shade_form_skin(vec4 base, float mode, float surge, vec3 tint, float hue_h)
 			rgb = mix(rgb, vec3(0.97, 0.86, 0.54), (is_gold * 0.14 + is_chalk * 0.16) * surge);
 		}
 	}
-	// Modes 1 (Collage), 2 (Picasso), 4 (Aero), 5 (Maximalist): pure crisp painted art + hue + tint
 	rgb = apply_yiq_hue(rgb, hue_h);
 	return vec4(clamp(rgb * tint, vec3(0.0), vec3(1.0)), base.a);
 }

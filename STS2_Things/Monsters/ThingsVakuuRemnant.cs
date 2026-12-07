@@ -13,6 +13,8 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
@@ -65,11 +67,15 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     private MoveState? _fumbleMove;
 
     private List<(int BaseDamage, int HitCount)> _queuedAttacks = [];
+    private int _queuedInstinctBacklash;
     private int _queuedBlock;
     private int _queuedBlur;
     private int _queuedHeal;
     private int _queuedStrength;
     private int _queuedStrengthLoss;
+    private int _queuedBurnoutCount;
+    private int _queuedBurnoutStrLoss;
+    private int _queuedBurnoutIdleStrGain;
     private int _queuedThorns;
     private int _queuedArtifact;
     private int _queuedPlating;
@@ -82,7 +88,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     private int _queuedDazed;
     private bool _wasSabotageTouched;
 
-    public static int BaseSoloHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 270, 250);
+    public static int BaseSoloHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 300, 280);
 
     public int PartyCountForHpSplit
     {
@@ -124,6 +130,8 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         }
     }
 
+    public bool IsControlSkippedThisTurn => ThingsSurrender.HasPendingTransientOverride(this);
+
     public override int MinInitialHp => _partyCountForHpSplit <= 1
         ? BaseSoloHp
         : (int)Math.Round(BaseSoloHp / (decimal)_partyCountForHpSplit, MidpointRounding.AwayFromZero);
@@ -155,7 +163,6 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         ModelDb.Power<ShacklingPotionPower>().ResolvedBigIconPath,
         ModelDb.Power<FlexPotionPower>().ResolvedBigIconPath,
         ModelDb.Power<BlurPower>().ResolvedBigIconPath,
-        ModelDb.Power<SlowPower>().ResolvedBigIconPath,
         ModelDb.Card<Burn>().PortraitPath,
         ModelDb.Card<Slimed>().PortraitPath,
         ModelDb.Card<Dazed>().PortraitPath,
@@ -205,11 +212,15 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         _waitingMove = null;
         _fumbleMove = null;
         _queuedAttacks = [];
+        _queuedInstinctBacklash = 0;
         _queuedBlock = 0;
         _queuedBlur = 0;
         _queuedHeal = 0;
         _queuedStrength = 0;
         _queuedStrengthLoss = 0;
+        _queuedBurnoutCount = 0;
+        _queuedBurnoutStrLoss = 0;
+        _queuedBurnoutIdleStrGain = 0;
         _queuedThorns = 0;
         _queuedArtifact = 0;
         _queuedPlating = 0;
@@ -236,7 +247,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         var composedTemplate = new MoveState(
             ComposedMoveId,
             ExecuteComposedTurnAsync,
-            new SingleAttackIntent(5),
+            new SingleAttackIntent(10),
             new DefendIntent(),
             new HealIntent(),
             new BuffIntent(),
@@ -298,7 +309,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         if (side == CombatSide.Enemy && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             ClearQueue();
-            if (_waitingMove != null && MoveStateMachine != null && NextMove.Id != WaitingMoveId && !Creature.IsStunned)
+            if (_waitingMove != null && MoveStateMachine != null && NextMove.Id != WaitingMoveId && !IsControlSkippedThisTurn)
             {
                 SetMoveImmediate(_waitingMove, forceTransition: true);
             }
@@ -307,10 +318,44 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         return Task.CompletedTask;
     }
 
+    internal void OnTransientOverrideApplied()
+    {
+        if (!IsMutable)
+            return;
+
+        ClearQueue();
+
+        if (_waitingMove != null)
+        {
+            ThingsSurrender.TryDeferBehindTransientOverride(this, _waitingMove);
+        }
+
+        ICombatState? combatState = Creature?.CombatState;
+        if (combatState == null || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        foreach (Player player in combatState.Players)
+        {
+            if (player.Creature.GetPower<ThingsVakuuProxyPower>() is not { IsInMonsterPhase: true } proxy)
+                continue;
+
+            if (!ThingsVakuuProxyPower.HasControllableHandForPlayer(player))
+            {
+                proxy.ExitMonsterPhaseAndRestoreVakuuPiles(player, commitBacklash: false);
+            }
+            else
+            {
+                proxy.RefreshBoundOrFallbackHandIntent();
+            }
+        }
+
+        Sts2VersionSeam.RefreshEndTurnButtonUi();
+    }
+
     public void QueueAttack(int baseDamage, int hits = 1)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedDamage = Math.Max(0, baseDamage);
@@ -323,10 +368,27 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         RebuildLiveIntent();
     }
 
+    public int QueuedInstinctBacklash => _queuedInstinctBacklash;
+
+    public void QueueInstinctBacklash(int damage)
+    {
+        AssertMutable();
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
+            return;
+
+        int adjustedDamage = Math.Max(0, damage);
+        if (adjustedDamage <= 0)
+            return;
+
+        // Instinctive Backlash is unpowered and never receives Claw stance or Strength bonuses.
+        _queuedInstinctBacklash += adjustedDamage;
+        RebuildLiveIntent();
+    }
+
     public void QueueBlock(int block)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedBlock = Math.Max(0, block);
@@ -342,7 +404,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueBlur(int amount)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         // Blur stays 1 stack cleanly without Bastion stance inflation.
@@ -353,7 +415,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueHeal(int heal)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedHeal = Math.Max(0, heal);
@@ -369,23 +431,18 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueStrength(int amount)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
-        int adjustedAmount = Math.Max(0, amount);
-        if (_stance == VakuuHandStance.Hex && adjustedAmount > 0)
-        {
-            adjustedAmount += ThingsVakuuHandStancePower.HexStackBonus;
-        }
-
-        _queuedStrength += adjustedAmount;
+        // Strength does not scale with Hex stance to prevent 4P Strength snowballing.
+        _queuedStrength += Math.Max(0, amount);
         RebuildLiveIntent();
     }
 
     public void QueueStrengthLoss(int amount)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         // Long-term self-weakening applied after this turn's attacks so temporary Strength spikes remain exact.
@@ -394,10 +451,24 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         RebuildLiveIntent();
     }
 
+    public void QueueBurnout(int strengthLossIfAttacked, int idleStrengthGain = 1)
+    {
+        AssertMutable();
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
+            return;
+
+        // ScorchedSurge (Burnout): loses permanent Strength after acting ONLY if >=1 card attack
+        // was queued this turn; otherwise grants permanent Strength instead to prevent 0-attack cheese.
+        _queuedBurnoutCount++;
+        _queuedBurnoutStrLoss += Math.Max(0, strengthLossIfAttacked);
+        _queuedBurnoutIdleStrGain += Math.Max(0, idleStrengthGain);
+        RebuildLiveIntent();
+    }
+
     public void QueueThorns(int amount)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedAmount = Math.Max(0, amount);
@@ -413,7 +484,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueArtifact(int amount)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         // Artifact does not scale with Stance so 1 Artifact stays 1 cleanly.
@@ -424,7 +495,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueuePlating(int amount)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedAmount = Math.Max(0, amount);
@@ -440,23 +511,18 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueRitual(int amount)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
-        int adjustedAmount = Math.Max(0, amount);
-        if (_stance == VakuuHandStance.Hex && adjustedAmount > 0)
-        {
-            adjustedAmount += ThingsVakuuHandStancePower.HexStackBonus;
-        }
-
-        _queuedRitual += adjustedAmount;
+        // Ritual does not scale with Hex stance to prevent 4P Strength snowballing.
+        _queuedRitual += Math.Max(0, amount);
         RebuildLiveIntent();
     }
 
     public void QueueDebuffPlayers(int weak, int vulnerable, int frail = 0)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedWeak = Math.Max(0, weak);
@@ -481,7 +547,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueBurnsToVakuu(int count)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedCount = Math.Max(0, count);
@@ -497,7 +563,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueSlimedToVakuu(int count)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedCount = Math.Max(0, count);
@@ -513,7 +579,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void QueueDazedToVakuu(int count)
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         int adjustedCount = Math.Max(0, count);
@@ -529,7 +595,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     public void MarkSabotageTouched()
     {
         AssertMutable();
-        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
+        if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
             return;
 
         _wasSabotageTouched = true;
@@ -540,7 +606,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     {
         AssertMutable();
         ClearQueue();
-        if (Creature.IsAlive && MoveStateMachine != null && !Creature.IsStunned && _waitingMove != null)
+        if (Creature.IsAlive && MoveStateMachine != null && !IsControlSkippedThisTurn && _waitingMove != null)
         {
             SetMoveImmediate(_waitingMove, forceTransition: true);
         }
@@ -551,19 +617,24 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         AssertMutable();
         if (!Creature.IsAlive || MoveStateMachine == null || CombatManager.Instance.IsOverOrEnding)
             return;
-        if (Creature.IsStunned)
+        if (Creature.IsStunned || IsControlSkippedThisTurn)
             return;
 
         MoveState waitingMove = _waitingMove ??= new MoveState(WaitingMoveId, FumbleMoveAsync, new UnknownIntent());
         waitingMove.FollowUpState = waitingMove;
 
+        int totalBacklash = _queuedInstinctBacklash + ComputeLivePendingBacklashForThisHand();
+        bool hasBurnoutIdleBuff = _queuedBurnoutCount > 0 && _queuedAttacks.Count == 0 && _queuedBurnoutIdleStrGain > 0;
+
         bool hasQueuedAction =
             _queuedAttacks.Count > 0 ||
+            totalBacklash > 0 ||
             _queuedBlock > 0 ||
             _queuedBlur > 0 ||
             _queuedHeal > 0 ||
             _queuedStrength > 0 ||
             _queuedStrengthLoss > 0 ||
+            _queuedBurnoutCount > 0 ||
             _queuedThorns > 0 ||
             _queuedArtifact > 0 ||
             _queuedPlating > 0 ||
@@ -614,19 +685,24 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
             }
         }
 
+        if (totalBacklash > 0)
+        {
+            intents.Add(new UnpoweredSingleAttackIntent(totalBacklash));
+        }
+
         if (_queuedBlock > 0)
             intents.Add(new DefendIntent());
         if (_queuedHeal > 0)
             intents.Add(new HealIntent());
-        if (_queuedStrength > 0 || _queuedBlur > 0 || _queuedThorns > 0 || _queuedArtifact > 0 || _queuedPlating > 0 || _queuedRitual > 0)
+        if (_queuedStrength > 0 || hasBurnoutIdleBuff || _queuedBlur > 0 || _queuedThorns > 0 || _queuedArtifact > 0 || _queuedPlating > 0 || _queuedRitual > 0)
             intents.Add(new BuffIntent());
         if (_queuedWeak > 0 || _queuedVulnerable > 0 || _queuedFrail > 0)
             intents.Add(new DebuffIntent());
         int totalStatuses = _queuedBurns + _queuedSlimed + _queuedDazed;
         if (totalStatuses > 0)
             intents.Add(new StatusIntent(totalStatuses));
-        // If ONLY self-decay (_queuedStrengthLoss) was queued without monster attacks/blocks/buffs, show StunIntent.
-        if (intents.Count == 0 && _queuedStrengthLoss > 0)
+        // If ONLY self-decay (_queuedStrengthLoss / 0-idle burnout) was queued without monster attacks/blocks/buffs, show StunIntent.
+        if (intents.Count == 0 && (_queuedStrengthLoss > 0 || _queuedBurnoutCount > 0))
             intents.Add(new StunIntent());
 
         MoveState composedMove = new(ComposedMoveId, ExecuteComposedTurnAsync, [.. intents])
@@ -636,14 +712,39 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         SetMoveImmediate(composedMove, forceTransition: true);
     }
 
+    private int ComputeLivePendingBacklashForThisHand()
+    {
+        if (CombatState == null || !Creature.IsAlive || IsControlSkippedThisTurn || CombatManager.Instance.IsOverOrEnding)
+            return 0;
+
+        int pending = 0;
+        foreach (Player player in CombatState.Players)
+        {
+            if (player.Creature.IsDead)
+                continue;
+            if (player.Creature.GetPower<ThingsVakuuProxyPower>() is not { IsInMonsterPhase: true } proxy)
+                continue;
+            if (proxy.ResolveBacklashTargetHand() != this)
+                continue;
+
+            pending += proxy.ComputePendingBacklashDamage();
+        }
+
+        return pending;
+    }
+
     private void ClearQueue()
     {
         _queuedAttacks.Clear();
+        _queuedInstinctBacklash = 0;
         _queuedBlock = 0;
         _queuedBlur = 0;
         _queuedHeal = 0;
         _queuedStrength = 0;
         _queuedStrengthLoss = 0;
+        _queuedBurnoutCount = 0;
+        _queuedBurnoutStrLoss = 0;
+        _queuedBurnoutIdleStrGain = 0;
         _queuedThorns = 0;
         _queuedArtifact = 0;
         _queuedPlating = 0;
@@ -671,11 +772,15 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     private async Task ExecuteComposedTurnAsync(IReadOnlyList<Creature> targets)
     {
         List<(int BaseDamage, int HitCount)> attacks = [.. _queuedAttacks];
+        int instinctBacklash = _queuedInstinctBacklash;
         int block = _queuedBlock;
         int blur = _queuedBlur;
         int heal = _queuedHeal;
         int strength = _queuedStrength;
         int strengthLoss = _queuedStrengthLoss;
+        int burnoutCount = _queuedBurnoutCount;
+        int burnoutStrLoss = _queuedBurnoutStrLoss;
+        int burnoutIdleStrGain = _queuedBurnoutIdleStrGain;
         int thorns = _queuedThorns;
         int artifact = _queuedArtifact;
         int plating = _queuedPlating;
@@ -691,8 +796,21 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
+        if (burnoutCount > 0)
+        {
+            if (attacks.Count > 0)
+            {
+                strengthLoss += burnoutStrLoss;
+            }
+            else
+            {
+                strength += burnoutIdleStrGain;
+            }
+        }
+
         bool executedAnything =
             attacks.Count > 0 ||
+            instinctBacklash > 0 ||
             block > 0 ||
             blur > 0 ||
             heal > 0 ||
@@ -721,6 +839,18 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
 
             await DamageCmd.Attack(baseDamage)
                 .WithHitCount(hitCount)
+                .FromMonster(this)
+                .WithAttackerAnim(CreatureAnimator.attackTrigger, AttackContactSeconds)
+                .WithAttackerFx(null, AttackSfx)
+                .WithHitFx("vfx/vfx_attack_blunt")
+                .Execute(null);
+            await WaitForCombatBeatAsync(AttackDurationSeconds - AttackContactSeconds);
+        }
+
+        if (instinctBacklash > 0 && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        {
+            await DamageCmd.Attack(instinctBacklash)
+                .Unpowered()
                 .FromMonster(this)
                 .WithAttackerAnim(CreatureAnimator.attackTrigger, AttackContactSeconds)
                 .WithAttackerFx(null, AttackSfx)
@@ -816,7 +946,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         {
             var choiceContext = new ThrowingPlayerChoiceContext();
             await PowerCmd.Apply<StrengthPower>(choiceContext, Creature, -strengthLoss, Creature, null);
-            if (!hasSelfAction && attacks.Count == 0 && weak == 0 && vulnerable == 0 && frail == 0 && burns == 0 && slimed == 0 && dazed == 0)
+            if (!hasSelfAction && attacks.Count == 0 && instinctBacklash == 0 && weak == 0 && vulnerable == 0 && frail == 0 && burns == 0 && slimed == 0 && dazed == 0)
             {
                 await CreatureCmd.TriggerAnim(Creature, FumbleTrigger, 0f);
                 await WaitForSpineMomentAsync("fumble", FumbleMomentSeconds, FumbleFallbackSeconds);
@@ -942,6 +1072,58 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
             }
 
             await WaitForCombatBeatAsync(CastDurationSeconds - CastContactSeconds);
+        }
+    }
+
+    /// <summary>
+    /// Single-hit attack intent that previews unpowered damage (<see cref="ValueProp.Unpowered"/>),
+    /// ignoring Strength, Weak, and Vulnerable while still honoring unpowered caps such as Intangible.
+    /// </summary>
+    private sealed class UnpoweredSingleAttackIntent : SingleAttackIntent
+    {
+        private readonly int _damage;
+
+        public UnpoweredSingleAttackIntent(int damage) : base(damage)
+        {
+            _damage = Math.Max(0, damage);
+        }
+
+        public override int GetTotalDamage(IEnumerable<Creature> targets, Creature owner)
+        {
+            return GetUnpoweredSingleDamage(owner);
+        }
+
+        protected override LocString GetIntentDescription(IEnumerable<Creature> targets, Creature owner)
+        {
+            LocString desc = new("intents", IntentPrefix + ".description");
+            ICombatState? combatState = owner.CombatState;
+            desc.Add("IsMultiplayer", combatState != null && combatState.RunState.Players.Count > 1);
+            desc.Add("Damage", GetUnpoweredSingleDamage(owner));
+            desc.Add("Repeat", Repeats);
+            return desc;
+        }
+
+        private int GetUnpoweredSingleDamage(Creature owner)
+        {
+            decimal damage = _damage;
+            Player? me = owner.CombatState != null ? LocalContext.GetMe(owner.CombatState) : null;
+            if (me != null)
+            {
+                damage = Hook.ModifyDamage(
+                    me.RunState,
+                    me.Creature.CombatState,
+                    me.Creature,
+                    owner,
+                    _damage,
+                    ValueProp.Move | ValueProp.Unpowered,
+                    null,
+                    null,
+                    ModifyDamageHookType.All,
+                    CardPreviewMode.None,
+                    out _);
+            }
+
+            return Math.Max(0, (int)damage);
         }
     }
 }

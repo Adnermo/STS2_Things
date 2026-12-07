@@ -430,12 +430,21 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
 
         if (interruptIntent && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            MoveState? interruptedMove = toMoon ? _moonGlanceState : _sunGlanceState;
-            if (interruptedMove != null)
+            if (NextMove != null && !NextMove.CanTransitionAway)
             {
-                SetMoveImmediate(interruptedMove, forceTransition: false);
-                if (TestMode.IsOff && CombatState.IsLiveCombat())
-                    RefreshMonsterIntentsUi(Creature);
+                MoveState? nextHemisphereMove = toMoon ? _lunarVeilState : _solarSearState;
+                if (nextHemisphereMove != null)
+                    NextMove.FollowUpState = nextHemisphereMove;
+            }
+            else
+            {
+                MoveState? interruptedMove = toMoon ? _moonGlanceState : _sunGlanceState;
+                if (interruptedMove != null)
+                {
+                    SetMoveImmediate(interruptedMove, forceTransition: false);
+                    if (TestMode.IsOff && CombatState.IsLiveCombat())
+                        RefreshMonsterIntentsUi(Creature);
+                }
             }
         }
 

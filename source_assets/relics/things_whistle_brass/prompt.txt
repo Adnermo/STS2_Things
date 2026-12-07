@@ -1,0 +1,29 @@
+# Relic: 鸣笛铜哨 / Brass Whistle
+# Slug: things_whistle_brass
+# Status: Active (verbatim winning prompt; local ref board path tokenized)
+# Batch: 2026-12-06 8 event relics vanilla lineless dry-gouache restyle
+# Generator: built-in image-generator subagent (exact model not exposed by tool)
+# Vanilla 4x3 Ref Board (12 relics): meal_ticket, pen_nib, anchor, pocketwatch, whetstone, stone_calendar, bag_of_preparation, lantern, art_of_war, blood_vial, ring_of_the_snake, white_beast_statue
+# Note: Original run cropped the 12 vanilla tiles from source_assets/relics/compare_all15_relics_vs_vanilla.png (zero text); recommended reproduction uses unstroked board:
+# Rebuild Board: python scripts/build_vanilla_icon_ref_board.py relic --out tmp/ref_relic_board.png
+# Raw Master: source_assets/relics/things_whistle_brass/things_whistle_brass_final_raw.png
+# Post-Process: python scripts/build_relic_art.py --slug things_whistle_brass --source source_assets/relics/things_whistle_brass/things_whistle_brass_final_raw.png --punch-dark-holes
+# Guidelines: docs/relic-art-guidelines.md
+
+Generate a 1:1 square 2D roguelike relic icon for **Brass Whistle** (`things_whistle_brass`), saving the file as a PNG or JPG.
+
+Reference image (pure official Slay the Spire 2 relics — especially compare the matte golden `pen_nib`, dusty-blue `anchor`, mint `pocketwatch`, and `blood_vial` for exact chunky proportions, diagonal tilt, warm dry-gouache simplicity, and lineless edges):
+<PATH_TO_VANILLA_RELIC_REF_BOARD.png>
+
+CRITICAL STYLE LOCK (MUST FOLLOW STRICTLY):
+- 100% LINELESS 2D hand-painted matte dry-gouache illustration in the exact simplified style of the official Slay the Spire 2 relics shown in the reference (compare the golden pen nib for matte warm brass painting!).
+- CRITICAL BACKGROUND & EDGE RULE: Paint the relic centered (filling ~74% of the 1:1 square canvas with generous clean margin on all four sides) directly on a completely FLAT, UNIFORM, SOLID dark slate-charcoal background `#181c22` (RGB 24, 28, 34). Do NOT paint the dark/black outer border or sticker outline seen around the reference relics — the game engine adds that programmatically! The colored matte edges must terminate cleanly directly against flat `#181c22` with zero dark outline, zero drop shadow, zero glow, zero vignette.
+- STRICTLY ZERO black comic ink outlines, ZERO dark exterior contour, ZERO grimy dark vertical pipe crevices, ZERO 3D metallic PBR specular shine, ZERO floating disconnected smoke/steam puffs! Use only 2–3 broad, flat, clean matte dry-gouache value planes.
+- ONE SINGLE SOLID CONNECTED SILHOUETTE.
+
+SUBJECT — Brass Whistle (chunky railway conductor's brass whistle with crimson lanyard):
+- A bold, chunky, simplified diagonal (~38° tilt, mouthpiece pointing bottom-left, rounded bell barrel upper-right) railway conductor's brass pea whistle — unmistakably readable as a whistle even at 56x56 pixels!
+- Painted in clean warm matte yellow-brass (`#e4ba52` lit top, `#c29436` midtone, `#966d24` flat shaded bottom — warm & bright like the reference golden pen nib, NOT dark muddy brown!).
+- One simple clean bold dark-ochre rectangular air-slot notch on top (`#694a1c`) and a chunky cream-brass collar ring around the barrel (`#f0d484`).
+- At the upper-right metal ring loop, a thick, chunky, stylized loop of muted matte crimson-red braided cord (`#c2464b` / `#993036`) curving cleanly back alongside the barrel with one small clean enclosed flat `#181c22` loop opening (no thin fragile threads or messy tassels!).
+- No floating smoke, no text, no borders, no UI frame, no extra objects.

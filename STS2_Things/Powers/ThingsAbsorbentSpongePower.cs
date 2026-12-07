@@ -51,8 +51,8 @@ public sealed class ThingsAbsorbentSpongePower : ThingsPowerModel
     public override Task AfterSideTurnEnd(PlayerChoiceContext choiceContext, CombatSide side, IEnumerable<Creature> participants)
     {
         RefreshThreshold();
-        // A forced stun keeps its turn. Once it has been performed, a full
-        // reservoir must still select the visible spray for the following turn.
+        // A forced stun or surrender keeps its turn. Once it has been performed,
+        // a full reservoir still routes the following turn's RollMove to spray.
         if (side == CombatSide.Enemy && Owner.Monster is ThingsWaterSponge sponge) sponge.PrepareSpray();
         return Task.CompletedTask;
     }

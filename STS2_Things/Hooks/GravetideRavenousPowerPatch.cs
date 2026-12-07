@@ -3,7 +3,9 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using STS2_Things.Monsters;
 using STS2_Things.Platform;
 
@@ -48,10 +50,15 @@ internal static class GravetideRavenousPowerPatch
         }
 
         EngineAccess.FlashPower(power);
-        SfxCmd.Play(GravetideSlugBase.DevourSfx);
-        await CreatureCmd.TriggerAnim(owner, GravetideSlugBase.DevourStartTrigger, 0.5f);
-        slug.IsDevouring = true;
+        MoveState? previousMove = owner.Monster?.NextMove;
         await CreatureCmd.Stun(owner, _ => EndRavenousAsync(owner, slug));
+        if (!ReferenceEquals(owner.Monster?.NextMove, previousMove) &&
+            owner.Monster?.NextMove?.Id == MonsterModel.stunnedMoveId)
+        {
+            SfxCmd.Play(GravetideSlugBase.DevourSfx);
+            await CreatureCmd.TriggerAnim(owner, GravetideSlugBase.DevourStartTrigger, 0.5f);
+            slug.IsDevouring = true;
+        }
         await PowerCmd.Apply<StrengthPower>(choiceContext, owner, power.Amount, owner, null);
     }
 

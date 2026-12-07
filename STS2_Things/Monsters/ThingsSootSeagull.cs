@@ -407,10 +407,12 @@ public sealed class ThingsSootSeagull : ThingsSpineMonster
         CardModel displayCard = heldCards.FirstOrDefault(c => c.Owner != null && LocalContext.IsMe(c.Owner))
             ?? heldCards[0];
 
+        // Use PileType.Deck (matching vanilla ThievingHopper) because displayCard is detached/removed-from-state
+        // and PileType.Hand triggers CanPlay / energy-cost hooks across third-party mods on a null-pile card.
         NCard? nCard = CardPreviewVisualFactory.TryAttachPreview(
             marker,
             displayCard,
-            PileType.Hand,
+            PileType.Deck,
             CardPreviewMode.Normal);
         if (nCard != null)
         {

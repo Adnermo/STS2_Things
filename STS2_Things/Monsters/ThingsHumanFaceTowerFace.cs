@@ -201,7 +201,10 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         string comboRotateMoveId)
     {
         var hiddenMove = new MoveState(hiddenMoveId, _ => Task.CompletedTask);
-        var emergencyStunMove = new MoveState(emergencyStunMoveId, RecoverFromStunAsync, new StunIntent());
+        var emergencyStunMove = new MoveState(emergencyStunMoveId, RecoverFromStunAsync, new StunIntent())
+        {
+            MustPerformOnceBeforeTransitioning = true
+        };
         var climaxMove = new MoveState(
             cycleClimaxMoveId,
             ExecuteClimaxMoveAsync,

@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
 using MegaCrit.Sts2.Core.ValueProps;
+using STS2_Things.Cards;
 using STS2_Things.Powers;
 using static STS2_Things.Platform.Sts2VersionSeam;
 
@@ -80,13 +81,7 @@ public sealed class ThingsWaterSponge : ThingsSpineMonster
     {
         var soak = new MoveState("SOAK_MOVE", Soak, new DefendIntent(), new BuffIntent());
         var slap = new MoveState("SLAP_MOVE", Slap, new SingleAttackIntent(AttackDamage));
-        _spray = new MoveState(SprayMoveId, Spray, new SingleAttackIntent(SprayDamage), new BuffIntent(), new HealIntent())
-        {
-            // Filling during our own Soak must not let the following RollMove skip
-            // the newly selected spray before it has actually been performed.
-            MustPerformOnceBeforeTransitioning = true,
-            FollowUpState = soak,
-        };
+        _spray = new MoveState(SprayMoveId, Spray, new SingleAttackIntent(SprayDamage), new BuffIntent(), new HealIntent());
         var afterSoak = new ConditionalBranchState("AFTER_SOAK");
         afterSoak.AddState(_spray, () => Water >= WaterCapacity);
         afterSoak.AddState(slap, () => true);
@@ -95,6 +90,10 @@ public sealed class ThingsWaterSponge : ThingsSpineMonster
         afterSlap.AddState(soak, () => true);
         soak.FollowUpState = afterSoak;
         slap.FollowUpState = afterSlap;
+        // Reuse afterSlap so a spray queued mid-Soak (Water still >= WaterCapacity) is retained
+        // by RollMove without locking MustPerformOnceBeforeTransitioning against Stun/Surrender.
+        // Once Spray executes, it drains Water to 0 and returns to soak.
+        _spray.FollowUpState = afterSlap;
         return new MonsterMoveStateMachine([soak, slap, _spray, afterSoak, afterSlap], soak);
     }
 
@@ -107,7 +106,13 @@ public sealed class ThingsWaterSponge : ThingsSpineMonster
 
     public void PrepareSpray()
     {
-        if (Creature.IsAlive && Water >= WaterCapacity && _spray != null && NextMove != _spray)
+        if (!Creature.IsAlive || Water < WaterCapacity || _spray == null) return;
+        if (ThingsSurrender.IsTransientOverrideMove(NextMove))
+        {
+            NextMove.FollowUpState = _spray;
+            return;
+        }
+        if (NextMove != _spray)
             SetMoveImmediate(_spray);
     }
 

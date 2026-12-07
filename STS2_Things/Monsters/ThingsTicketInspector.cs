@@ -69,6 +69,7 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
 
     private bool _isProvoked;
     private bool _fareCollected;
+    private bool _performedFareEvasion;
     private MoveState? _fareEvasionState;
 
     public bool IsProvoked => _isProvoked;
@@ -127,6 +128,7 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
         base.AfterCloned();
         _isProvoked = false;
         _fareCollected = false;
+        _performedFareEvasion = false;
         _fareEvasionState = null;
     }
 
@@ -200,9 +202,10 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
         if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
             return;
 
-        if (_fareEvasionState != null && NextMove?.Id != FareEvasionMoveId)
+        if (_fareEvasionState != null && NextMove?.Id != FareEvasionMoveId &&
+            !ThingsSurrender.TryDeferBehindTransientOverride(this, _fareEvasionState))
         {
-            if (NextMove != null && (Creature.IsStunned || NextMove.Id == stunnedMoveId || IsPerformingMove))
+            if (NextMove != null && IsPerformingMove)
             {
                 NextMove.FollowUpState = _fareEvasionState;
             }
@@ -226,14 +229,14 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
             CollectFareMove,
             new EscapeIntent());
 
+        // Leave MustPerformOnceBeforeTransitioning false so native overrides (ThingsSurrender, Stun)
+        // can interrupt FARE_EVASION_MOVE; postFareEvasionBranch prevents RollMove from skipping it
+        // if provoked after Inspector acted (e.g. enemy-turn retaliation / BeforeSideTurnStart).
         var fareEvasion = new MoveState(
             FareEvasionMoveId,
             FareEvasionMove,
             new SingleAttackIntent(FareEvasionDamage),
-            new StatusIntent(InitialScrapTickets))
-        {
-            MustPerformOnceBeforeTransitioning = true,
-        };
+            new StatusIntent(InitialScrapTickets));
 
         var punchClip = new MoveState(
             PunchClipMoveId,
@@ -254,6 +257,11 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
             EmergencyBrakeSlamMove,
             new SingleAttackIntent(EmergencyBrakeDamage));
 
+        var postFareEvasionBranch = new ConditionalBranchState("POST_FARE_EVASION_BRANCH");
+        postFareEvasionBranch.AddState(fareEvasion, () => !_performedFareEvasion);
+        postFareEvasionBranch.AddState(punchClip, () => _performedFareEvasion);
+
+        _performedFareEvasion = false;
         _fareEvasionState = fareEvasion;
 
         // Peaceful branch (Turns 1 -> 2): Scan -> Collect 150G Fare & Escape
@@ -261,13 +269,13 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
         collectFare.FollowUpState = collectFare;
 
         // Hostile enforcement cycle (13 / 7x2 / 11 / 16 A0 base damage)
-        fareEvasion.FollowUpState = punchClip;
+        fareEvasion.FollowUpState = postFareEvasionBranch;
         punchClip.FollowUpState = conductorFining;
         conductorFining.FollowUpState = emergencyBrakeSlam;
         emergencyBrakeSlam.FollowUpState = punchClip;
 
         return new MonsterMoveStateMachine(
-            [ticketCheck, collectFare, fareEvasion, punchClip, conductorFining, emergencyBrakeSlam],
+            [ticketCheck, collectFare, fareEvasion, punchClip, conductorFining, emergencyBrakeSlam, postFareEvasionBranch],
             ticketCheck);
     }
 
@@ -334,6 +342,7 @@ public sealed class ThingsTicketInspector : ThingsSpineMonster
         if (Creature == null || Creature.IsDead)
             return;
 
+        _performedFareEvasion = true;
         await DamageCmd.Attack(FareEvasionDamage)
             .FromMonster(this)
             .WithAttackerAnim(CreatureAnimator.castTrigger, 0.62f)
