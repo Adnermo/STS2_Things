@@ -25,13 +25,13 @@ description: >
 | --- | --- | --- |
 | 是，直接调用 | `STS2_Things/Features/MerchantBargain/MerchantBargainSession.cs` | `RegisterAttempt`（27–61，开战压制在 32–35，胜者报价在 37–42，消费与库存在 44–47，计数在 49–60）、`MarkFightWon`（68–73）、`MarkFightLost`（75–79）、`MarkPurchaseSucceeded`（81–85）、`ResetFightAfterError`（87–91）、`EndFight`（93–96） |
 | 只读常量 | `STS2_Things/Features/MerchantBargain/MerchantBargainRules.cs` | `TriggerAttempt`（15）。`IsEligibleShortfall` 与 `EvaluateRound` 不在这次检查里 |
-| 否，只对照调用顺序 | `STS2_Things/Features/MerchantBargain/MerchantBargainManager.cs` | `TryIntercept`（35–104）、`ResolveFightAndPurchaseAsync`（125–232）、`PurchaseAtNegotiatedPriceAsync`（234–281） |
+| 否，只对照调用顺序 | `STS2_Things/Features/MerchantBargain/MerchantBargainManager.cs` | `TryIntercept`（41–113）、`ResolveFightAndPurchaseAsync`（158–274）、`PurchaseAtNegotiatedPriceAsync`（276–356） |
 
-同步提交：`112e7c960d825827cd01d68f3d74960268e23944`。这次确认时，上表三个产品文件与该提交一致。只改检查器或本技能时，不要把同步提交往前拨。产品文件变了，要等下面的「改完以后」做完，再写成你复核通过的那次提交。若填写哈希本身又多出一次只改本技能的提交，产品文件相对该哈希必须没有新的差异。
+同步提交：`3e4bae832b81d3993085cfc00c53592b5e850555`。这次确认时，上表三个产品文件与该提交一致。只改检查器或本技能时，不要把同步提交往前拨。产品文件变了，要等下面的「改完以后」做完，再写成你复核通过的那次提交。若填写哈希本身又多出一次只改本技能的提交，产品文件相对该哈希必须没有新的差异。
 
 ## 工具
 
-没有能在这份 C# 上跑的验证器，仓库工具链里也没有。事件顺序通常会写成 TLA+，但那是会话方法的另一份抄本，改坏 `MerchantBargainSession.cs` 时它仍然会通过。这次检查编译真实的 `MerchantBargainSession.cs` 和 `MerchantBargainRules.cs`，对真实方法做穷尽执行。方法体没有手写模型。这不是 TLA+，不要对它用 `/statechart`。
+没有能在这份 C# 上跑的验证器，仓库工具链里也没有。事件顺序通常会写成 TLA+，但那是会话方法的另一份抄本，改坏 `MerchantBargainSession.cs` 时它仍然会通过。这次检查编译真实的 `MerchantBargainSession.cs` 和 `MerchantBargainRules.cs`，对真实方法做穷尽执行。方法体没有手写模型。
 
 `RelicPickingFightMove` 的桩只为让 `MerchantBargainRules.cs` 在没有 `sts2.dll` 时能编译。检查不调用 `EvaluateRound`，桩的枚举序不是游戏里的序。
 
@@ -43,7 +43,13 @@ description: >
 tools/MerchantBargainSessionVerify/verify.sh
 ```
 
-需要 .NET SDK 9.x。确认这次检查的版本是 SDK 9.0.321。脚本先进入自己的目录，让旁边的 `global.json` 选择 SDK 9，再看版本；PATH 上另有更新的 SDK 时也不会改用那个版本。选中的版本若不是 9.x，脚本以 127 退出。
+Windows PowerShell：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/test-merchant-bargain-session.ps1
+```
+
+需要 .NET SDK 9.x（兼容通过 `global.json` 向上滚动到更新主版本）。脚本优先查找 `dotnet`，找不到时尝试 `${HOME}/.dotnet/dotnet` 与 `/c/Program Files/dotnet/dotnet`。
 
 退出码：`0` 通过，`1` 性质失败，`2` 检查器自身有错或没走到该走到的局面。通过时会打印状态数和转移数。确认运行是 115 个状态、1040 次转移、`TriggerAttempt` 为 5。状态数不是断言；出口码和覆盖缺口才是。
 
@@ -53,10 +59,10 @@ tools/MerchantBargainSessionVerify/verify.sh
 
 - 两个不同引用（输出里叫 relic 和 card）。会话只用引用相等，报价槽只有一个，次数按商品分开。第三件商品的角色与「不是胜者的那一件」相同。
 - `isStocked` 与 `isEligible` 在每次点击上自由取值。金币、标价和库存会在点击之间变化；差价是否落在 20 金以内由 `IsEligibleShortfall` 决定，不在这里。
-- 搜索里的价格是 0 和 81。`MarkFightWon` 只保存这个 `int`，不做运算，所以它们代表每一个非负价格。快照分开记录 `WinningEntry` 和 `WinningPrice`：胜者被清掉时，留下的价格仍算报价还在。负数在搜索之外单独调用一次：必须抛 `ArgumentOutOfRangeException`，且会话保持刚构造的样子。管理器传入的是 `player.Gold`，不会为负。
+- 搜索里的价格是 0 和 81。`MarkFightWon` 只保存这个 `int`，不做运算，所以它们代表每一个非负价格。快照分开记录 `WinningEntry` 和 `WinningPrice`：胜者被清掉时，留下的价格仍算报价还在。负数在搜索之外单独调用一次：必须抛 `ArgumentOutOfRangeException`，且会话保持刚构造的样子。管理器传入的是 `Math.Min(player.Gold, entry.Cost)`（243 行），不会为负。
 - `TriggerAttempt` 必须在 1 到 12 之间，否则检查拒绝运行，不去抽样。当前值是 5，12 的上限没有裁掉这个值。
 - 一次 `MerchantBargainSession` 对应管理器里一个玩家库存上的一个 `InventoryState`。
-- `MarkFightLost` 与 `EndFight`、`MarkPurchaseSucceeded` 与 `EndFight`、`ResetFightAfterError` 与 `EndFight` 各是一步。管理器在这些调用之间没有 `await`（失败返回在 196–199 行，`finally` 在 221–222 行；成功购买在 269–271 行，同样落到这个 `finally`；异常在 211–212 行）。战斗已经结束后的重试购买只调用 `MarkPurchaseSucceeded`。
+- `MarkFightLost` 与 `EndFight`、`MarkPurchaseSucceeded` 与 `EndFight`、`ResetFightAfterError` 与 `EndFight` 各是一步。管理器在这些调用之间没有 `await`（失败返回在 237 行，`finally` 在 262–264 行；成功购买在 295 / 345 行，同样落到这个 `finally`；异常重置在 171–253 行）。战斗已经结束后的重试购买只调用 `MarkPurchaseSucceeded`。
 - 战斗标志为真时的 `RegisterAttempt` 包含在搜索里。这是会话自己的第一步，探针也会直接调用它。
 
 ## 读失败
@@ -92,9 +98,9 @@ tools/MerchantBargainSessionVerify/verify.sh
 ## 不覆盖
 
 - `IsEligibleShortfall` 的 20 金边界，以及猜拳的 `EvaluateRound`。探针 `tools/MerchantBargainProbe/MerchantBargainProbeNode.cs` 有固定用例，不是这次穷尽。
-- `TryIntercept` 在 48–53 行：战斗进行中且没有价格覆盖时，管理器在调用 `RegisterAttempt` 之前就返回。删掉这一行时，会话自己的压制仍然在。本检查不编译管理器。
-- `TryIntercept` 在 55–62 行：价格覆盖已经写下时，点击会交回原生购买，不进会话。战斗过程中的第一次购买有 `BlockInput`（132 行，`UnblockInput` 在 `finally`）。购买失败、战斗结束后的重试没有再挡住输入。这段要游戏程序集才能跑。
+- `TryIntercept` 在 55–58 行：战斗进行中且未命中价格覆盖或 `BypassInterceptEntries` 时，管理器在调用 `RegisterAttempt` 之前就返回。删掉这一行时，会话自己的压制仍然在。本检查不编译管理器。
+- `TryIntercept` 在 65–70 行：价格覆盖或 `BypassInterceptEntries`（38、285、303 行）已经写下时，点击会交回原生购买，不进会话。战斗过程中的第一次购买有 `BlockInput`（165 行，`UnblockInput` 在 `finally` 271 行）。购买失败、战斗结束后的重试没有再挡住输入。这段要游戏程序集才能跑。
 - 原生扣金、库存、遗物、多人价格消息 `ThingsMerchantBargainPriceMessage`。
 - 两个以上的商品，以及 `TriggerAttempt` 大于 12 的抽样。
 
-产品改动绕过了本技能时，用 `/maintain-formal-verification-skill` 把检查拉回源码。那次只改检查，不改产品，除非用户要求修缺陷。
+产品改动绕过了本技能时，按「改完以后」的步骤对照源码同步更新检查器与本文档；只改检查，不改产品，除非用户要求修缺陷。
