@@ -83,13 +83,19 @@ public sealed class JourneyRailwayPlan
     public int EntryEdgeSide { get; }
     public int StartRow { get; }
 
+    /// <summary>
+    /// <c>true</c> when reconstructed via topology trace fallback (mainline only; secondary branches omitted).
+    /// </summary>
+    public bool IsTopologyFallback { get; }
+
     public JourneyRailwayPlan(
         IReadOnlyList<JourneyRailBranch> branches,
         IReadOnlySet<(MapCoord From, MapCoord To)> railEdges,
         MapCoord railBossCoord,
         MapCoord corridorBossCoord,
         int entryEdgeSide,
-        int startRow)
+        int startRow,
+        bool isTopologyFallback = false)
     {
         JourneyRailBranch[] branchArray = branches.Where(b => b.Nodes.Count > 0).ToArray();
         Branches = branchArray;
@@ -154,6 +160,7 @@ public sealed class JourneyRailwayPlan
         CorridorBossCoord = corridorBossCoord;
         EntryEdgeSide = entryEdgeSide < 0 ? -1 : 1;
         StartRow = startRow;
+        IsTopologyFallback = isTopologyFallback;
     }
 
     public JourneyRailwayPlan(
@@ -424,6 +431,7 @@ public sealed class JourneyRailwayPlan
             railBoss.coord,
             map.BossMapPoint.coord,
             entrySide,
-            reversedStations[0].row);
+            reversedStations[0].row,
+            isTopologyFallback: true);
     }
 }

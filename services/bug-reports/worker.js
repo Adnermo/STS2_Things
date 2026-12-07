@@ -1,3 +1,4 @@
+import {readBoundedBytes} from "./bytes.js";
 import DASHBOARD from "./dashboard.html";
 import {canonical, validateReport} from "./validation.js";
 import {decodeCheckpoint} from "./checkpoint.js";
@@ -55,28 +56,7 @@ async function readJson(req, maximum) {
   }
   if (Number(req.headers.get("content-length") || 0) > maximum) throw new RequestFailure(413, "too_large");
   if (!req.body) throw new RequestFailure(400, "invalid_json");
-  const reader = req.body.getReader(), chunks = [];
-  let length = 0;
-  try {
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > maximum) {
-        await reader.cancel();
-        throw new RequestFailure(413, "too_large");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
+  const bytes = await readBoundedBytes(req.body, maximum, () => new RequestFailure(413, "too_large"));
   const raw = new TextDecoder().decode(bytes);
   try {
     return {raw, data: JSON.parse(raw)};
@@ -89,30 +69,9 @@ async function readOptionalJson(req, maximum) {
   const ct = (req.headers.get("content-type") || "").toLowerCase();
   if (!req.body) return {};
   if (Number(req.headers.get("content-length") || 0) > maximum) throw new RequestFailure(413, "too_large");
-  const reader = req.body.getReader(), chunks = [];
-  let length = 0;
-  try {
-    while (true) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      length += value.byteLength;
-      if (length > maximum) {
-        await reader.cancel();
-        throw new RequestFailure(413, "too_large");
-      }
-      chunks.push(value);
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (length === 0) return {};
+  const bytes = await readBoundedBytes(req.body, maximum, () => new RequestFailure(413, "too_large"));
+  if (!bytes.length) return {};
   if (ct && !ct.startsWith("application/json")) throw new RequestFailure(415, "invalid_content_type");
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.length;
-  }
   try {
     const parsed = JSON.parse(new TextDecoder().decode(bytes));
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not_object");

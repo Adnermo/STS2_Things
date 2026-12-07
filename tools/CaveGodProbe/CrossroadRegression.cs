@@ -151,14 +151,17 @@ public partial class CaveGodProbeNode
 
     private static void VerifyCrossroadOpenEdgeGenerationInvariance()
     {
+        for (int seed = 0; seed < 4; seed++)
+        for (int index = 0; index < CrossroadPlan.MaxRoads; index++)
         foreach (bool fromRight in new[] { false, true })
         {
-            var run = RunState.CreateForTest(seed: $"open-edge-invariance-{fromRight}");
+            var run = RunState.CreateForTest(seed: $"open-edge-invariance-{seed}");
             var map = new CrossroadFixtureMap();
             var baseline = CrossroadPlan.Generate(map, run.Rng.Seed, 0);
             Assert(baseline.Count == 3, "Fixture must generate 3 baseline crossroads");
 
-            var target = baseline[0];
+            ulong fingerprint = CrossroadPlan.Fingerprint(map);
+            var target = baseline[index];
             MapCoord from = fromRight ? target.B : target.A;
             MapCoord to = target.Other(from);
             map.GetPoint(from)!.AddChildPoint(map.GetPoint(to)!);
@@ -166,6 +169,7 @@ public partial class CaveGodProbeNode
             // Simulate a reloaded SavedActMap that already has the horizontal edge baked in (9249a16a).
             var savedMap = new SavedActMap(SerializableActMap.FromActMap(map));
             var regenerated = CrossroadPlan.Generate(savedMap, run.Rng.Seed, 0);
+            Assert(CrossroadPlan.Fingerprint(savedMap) == fingerprint, "Opening a side road changed the map fingerprint");
             Assert(regenerated.Count == baseline.Count &&
                    regenerated.Zip(baseline).All(pair =>
                        pair.First.Row == pair.Second.Row &&
@@ -180,6 +184,10 @@ public partial class CaveGodProbeNode
             var recoveredRoad = recoveredPlan.Roads.First(r => r.Row == target.Row && r.Left == target.Left && r.Right == target.Right);
             Assert(recoveredRoad.IsOpen && recoveredRoad.FromColumn == from.col,
                 $"EnsurePlan fallback failed to recover opened edge direction {from}->{to} (got FromColumn={recoveredRoad.FromColumn})");
+            freshLedger.EnsurePlan(run, savedMap, 0);
+            Assert(savedMap.GetPoint(from)!.Children.Contains(savedMap.GetPoint(to)!) &&
+                   !savedMap.GetPoint(to)!.Children.Contains(savedMap.GetPoint(from)!),
+                "Reapplying the recovered plan changed the side road direction");
             AssertAcyclic(savedMap);
         }
     }

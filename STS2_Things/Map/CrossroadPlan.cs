@@ -1,4 +1,7 @@
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves.Runs;
+using STS2_Things.Map.Journey;
 
 namespace STS2_Things.Map;
 
@@ -78,8 +81,18 @@ public static class CrossroadPlan
         return hash;
     }
 
-    public static List<CrossroadRecord> Generate(ActMap map, ulong seed, int act)
+    public static List<CrossroadRecord> Generate(ActMap map, ulong seed, int act) =>
+        Generate(map, seed, act, null);
+
+    internal static List<CrossroadRecord> Generate(ActMap map, ulong seed, int act, RunState? run)
     {
+        bool recoverEdges = map is SavedActMap;
+        JourneyRailwayPlan? railway = recoverEdges ? JourneyRailwayPlan.Resolve(run, map) : null;
+        bool isSideBySideDualBoss = map.SecondBossMapPoint != null
+            && map.BossMapPoint.coord.row == map.SecondBossMapPoint.coord.row
+            && map.BossMapPoint.coord.col != map.SecondBossMapPoint.coord.col;
+        if (railway is { IsTopologyFallback: true } || (railway == null && isSideBySideDualBoss))
+            recoverEdges = false;
         var candidates = new List<(CrossroadRecord road, int score, ulong tie)>();
         int rows = map.GetRowCount();
         for (int row = 2; row < rows - 2; row++)
@@ -88,10 +101,20 @@ public static class CrossroadPlan
             for (int i = 0; i + 1 < points.Length; i++)
             {
                 MapPoint a = points[i], b = points[i + 1];
-                if (!Suitable(a) || !Suitable(b) || a.PointType == b.PointType || b.coord.col - a.coord.col > 3 || a.Children.Contains(b) || b.Children.Contains(a)) continue;
+                if (!Suitable(a) || !Suitable(b) || a.PointType == b.PointType || b.coord.col - a.coord.col > 3) continue;
                 int score = Value(a) + Value(b);
                 if (score == 0) continue;
                 var road = new CrossroadRecord { Row = row, Left = a.coord.col, Right = b.coord.col };
+                // SavedActMap retains an opened side edge. Restore its direction without changing the draw.
+                bool fromLeft = a.Children.Contains(b);
+                bool fromRight = b.Children.Contains(a);
+                if (fromLeft || fromRight)
+                {
+                    if (!recoverEdges || (fromLeft && fromRight) ||
+                        railway?.IsRailEdge(a.coord, b.coord) == true ||
+                        railway?.IsRailEdge(b.coord, a.coord) == true) continue;
+                    road.FromColumn = fromLeft ? road.Left : road.Right;
+                }
                 ulong tie = Mix(seed ^ ((ulong)(uint)act << 40) ^ ((ulong)(uint)row << 24) ^ ((ulong)(uint)a.coord.col << 12) ^ (uint)b.coord.col);
                 candidates.Add((road, score, tie));
             }

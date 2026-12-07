@@ -34,6 +34,7 @@ static partial class Tests
             FaultTests(root);
             await FingerprintTests(root);
             await SchemaV4Tests(root);
+            await DiagnosticProperties(root);
 
             var store = new BugReportStore(root);
             Check(!store.Begin("first", Metadata(), Snapshot("a")), "first observation starts a run");

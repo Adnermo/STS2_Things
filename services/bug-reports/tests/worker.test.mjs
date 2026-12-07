@@ -791,3 +791,32 @@ test("malformed nested arrays, oversized streams (>1.5MB), parallel rate limits,
   assert.equal((await intake(payload(4))).status, 201);
   assert.equal(await db.prepare("SELECT bucket FROM intake_rate WHERE bucket='expired-test'").first(), null);
 });
+
+test("bounded reads preserve bytes for every chunk split and release the reader on overflow", async () => {
+  const {readBoundedBytes} = await import("../bytes.js");
+  for (const length of [0, 1, 8, 31]) {
+    const bytes = Uint8Array.from({length}, (_, i) => (i * 37) & 255);
+    for (let split = 0; split <= length; split++) {
+      for (const limit of new Set([Math.max(0, length - 1), length, length + 1])) {
+        const chunks = [bytes.slice(0, split), bytes.slice(split)];
+        let cancelled = false;
+        const stream = new ReadableStream({
+          pull(controller) {
+            if (chunks.length) controller.enqueue(chunks.shift());
+            else controller.close();
+          },
+          cancel() { cancelled = true; },
+        }, {highWaterMark: 0});
+        const result = readBoundedBytes(stream, limit, () => new RangeError("size limit"));
+        if (limit < length) {
+          await assert.rejects(result, /size limit/);
+          assert.equal(cancelled, true);
+        } else {
+          assert.deepEqual(await result, bytes);
+          assert.equal(cancelled, false);
+        }
+        assert.equal(stream.locked, false);
+      }
+    }
+  }
+});

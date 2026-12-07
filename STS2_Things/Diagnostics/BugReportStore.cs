@@ -1,5 +1,6 @@
 using System.Net.Http;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace STS2_Things.Diagnostics;
@@ -28,7 +29,7 @@ internal sealed class BugReportStore(string directory)
         try
         {
             File.WriteAllText(temporary, value, new UTF8Encoding(false));
-            if (File.Exists(path) && HasCompleteJsonEnvelope(path))
+            if (CanBackUp(path))
             {
                 // A torn/truncated primary must not overwrite the good recovery copy.
                 File.Copy(path, path + ".backup", true);
@@ -41,66 +42,60 @@ internal sealed class BugReportStore(string directory)
         }
     }
 
-    private static bool HasCompleteJsonEnvelope(string path)
+    private static string ReadAllTextShared(string path)
     {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    private static bool CanBackUp(string path)
+    {
+        if (!File.Exists(path)) return false;
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            if (stream.Length <= 2) return false;
-
-            Span<byte> head = stackalloc byte[(int)Math.Min(32, stream.Length)];
-            int headRead = stream.Read(head);
-            byte first = 0;
-            for (int i = 0; i < headRead; i++)
+            if (stream.Length < 2) return false;
+            Span<byte> bom = stackalloc byte[(int)Math.Min(3, stream.Length)];
+            int read = stream.Read(bom);
+            if (read >= 2 && ((bom[0] == 0xFF && bom[1] == 0xFE) || (bom[0] == 0xFE && bom[1] == 0xFF)))
             {
-                byte b = head[i];
-                if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') continue;
-                if (i == 0 && headRead >= 3 && head[0] == 0xEF && head[1] == 0xBB && head[2] == 0xBF)
-                {
-                    i = 2;
-                    continue;
-                }
-                first = b;
-                break;
+                // Legacy text may carry a UTF-16 BOM; decode once via StreamReader.
+                stream.Position = 0;
+                using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+                return ParseObject(reader.ReadToEnd()) is not null;
             }
-            if (first is not ((byte)'{' or (byte)'[')) return false;
-
-            int tailLen = (int)Math.Min(32, stream.Length);
-            stream.Seek(-tailLen, SeekOrigin.End);
-            Span<byte> tail = stackalloc byte[tailLen];
-            int tailRead = stream.Read(tail);
-            byte last = 0;
-            for (int i = tailRead - 1; i >= 0; i--)
-            {
-                byte b = tail[i];
-                if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') continue;
-                last = b;
-                break;
-            }
-            return (first == (byte)'{' && last == (byte)'}') || (first == (byte)'[' && last == (byte)']');
+            stream.Position = (read >= 3 && bom[0] == 0xEF && bom[1] == 0xBB && bom[2] == 0xBF) ? 3 : 0;
+            using var document = JsonDocument.Parse(stream);
+            return document.RootElement.ValueKind == JsonValueKind.Object;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
             return false;
         }
     }
 
-    internal static JsonObject? ReadObject(string path)
+    private static JsonObject? ReadSingleObject(string path)
     {
-        foreach (string candidate in new[] { path, path + ".backup" })
+        if (!File.Exists(path)) return null;
+        try
         {
-            if (!File.Exists(candidate)) continue;
-            try
-            {
-                return JsonNode.Parse(File.ReadAllText(candidate, Encoding.UTF8)) as JsonObject;
-            }
-            catch (Exception ex) when (ex is System.Text.Json.JsonException or IOException or UnauthorizedAccessException)
-            {
-                // Try backup candidate if primary is torn, invalid JSON, locked, or unreadable.
-            }
+            return ParseObject(ReadAllTextShared(path));
         }
-        return null;
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
+
+    internal static JsonObject? ParseObject(string json)
+    {
+        try { return JsonNode.Parse(json) as JsonObject; }
+        catch (JsonException) { return null; }
+    }
+
+    internal static JsonObject? ReadObject(string path) =>
+        ReadSingleObject(path) ?? ReadSingleObject(path + ".backup");
 
     internal bool Begin(string runKey, JsonObject metadata, JsonObject snapshot, bool syncArchive = true)
     {
@@ -409,10 +404,16 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
     {
         string trimmed = description.Trim();
         string normalized = trimmed[..Math.Min(4000, trimmed.Length)];
-        if (Directory.Exists(PendingDir))
+        string[] pending = Directory.Exists(PendingDir) ? Directory.GetFiles(PendingDir, "*.json") : [];
+        if (pending.Length > 0)
         {
-            foreach (string file in Directory.GetFiles(PendingDir, "*.json"))
+            byte[] expected = Encoding.UTF8.GetBytes(normalized);
+            // Enqueue creates immutable files. Only recovery copies already on disk need a full fallback read.
+            var backups = Directory.EnumerateFiles(PendingDir, "*.json.backup")
+                .Select(path => path[..^".backup".Length]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string file in pending)
             {
+                if (!backups.Contains(file) && HasDifferentDescription(file, expected)) continue;
                 var prior = ReadPending(file);
                 if (prior?["description"]?.GetValue<string>() == normalized
                     && prior["run"]?["client_run_id"]?.GetValue<string>() == journal["client_run_id"]?.GetValue<string>())
@@ -449,6 +450,32 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
         Reduce(payload);
         BugReportStore.WriteAtomic(Path.Combine(PendingDir, id + ".json"), payload.ToJsonString());
         return id;
+    }
+
+    // Current wire files put the description before the potentially large run payload.
+    // A positive match, an older layout, or a recovery copy still uses the complete reader.
+    private static bool HasDifferentDescription(string file, ReadOnlySpan<byte> expected)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 1);
+            Span<byte> prefix = stackalloc byte[4096];
+            int length = stream.ReadAtLeast(prefix, prefix.Length, throwOnEndOfStream: false);
+            var span = prefix[..length];
+            if (span.Length >= 3 && span[0] == 0xEF && span[1] == 0xBB && span[2] == 0xBF)
+                span = span[3..];
+            var reader = new Utf8JsonReader(span, isFinalBlock: false, state: default);
+            while (reader.Read())
+            {
+                if (reader.CurrentDepth != 1 || reader.TokenType != JsonTokenType.PropertyName) continue;
+                if (reader.ValueTextEquals("run"u8)) return false;
+                if (reader.ValueTextEquals("description"u8))
+                    return reader.Read() && reader.TokenType == JsonTokenType.String
+                        && !reader.ValueTextEquals(expected);
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
+        return false;
     }
 
     /// <summary>
@@ -646,33 +673,49 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
             Directory.CreateDirectory(ReportsDir);
             // Migration keeps the previous version's unsent report instead of overwriting it.
             string legacy = Path.Combine(directory, "pending-report.json");
+            string legacyBackup = legacy + ".backup";
             var old = BugReportStore.ReadObject(legacy);
             string? oldId = old?["client_report_id"]?.GetValue<string>();
             if (oldId is not null && System.Text.RegularExpressions.Regex.IsMatch(oldId, "^[a-fA-F0-9]{32}$"))
             {
                 string target = Path.Combine(PendingDir, oldId + ".json");
                 if (!File.Exists(target)) BugReportStore.WriteAtomic(target, old!.ToJsonString());
-                File.Move(legacy, legacy + ".migrated", true);
+                if (File.Exists(legacyBackup)) File.Move(legacyBackup, legacyBackup + ".migrated", true);
+                if (File.Exists(legacy)) File.Move(legacy, legacy + ".migrated", true);
             }
 
-            var files = Directory.GetFiles(PendingDir, "*.json").OrderBy(File.GetCreationTimeUtc).ToArray();
-            if (requestedId is not null) files = files.Where(p => Path.GetFileNameWithoutExtension(p) == requestedId).ToArray();
-            if (files.Length == 0) return new(true, null, "nothing_pending", PendingCount);
+            var pending = Directory.EnumerateFiles(PendingDir, "*.json");
+            var files = requestedId is null
+                ? pending.OrderBy(File.GetCreationTimeUtc).ToArray()
+                : pending.Where(p => Path.GetFileNameWithoutExtension(p) == requestedId).ToArray();
 
-            ReportSubmission? last = null;
+            string? lastId = null;
             bool skippedOversized = false;
             foreach (string file in files)
             {
                 string body = File.ReadAllText(file, Encoding.UTF8);
+                string backup = file + ".backup";
+                string reportName = Path.GetFileNameWithoutExtension(file);
+                if (File.Exists(backup) && BugReportStore.ParseObject(body) is null)
+                {
+                    string recovered = File.ReadAllText(backup, Encoding.UTF8);
+                    if (BugReportStore.ParseObject(recovered)?["client_report_id"] is JsonValue idVal &&
+                        idVal.TryGetValue<string>(out string? recoveredId) &&
+                        string.Equals(recoveredId, reportName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        BugReportStore.WriteAtomic(file, recovered);
+                        body = recovered;
+                    }
+                }
                 int byteCount = Encoding.UTF8.GetByteCount(body);
                 if (byteCount > MaxBytes)
                 {
                     skippedOversized = true;
-                    string reportName = Path.GetFileNameWithoutExtension(file);
                     string archivedOversized = Path.Combine(ReportsDir, reportName + ".oversized.json");
                     try
                     {
                         File.Move(file, archivedOversized, true);
+                        DeleteBackupQuietly(backup);
                         PruneOldReports();
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -698,9 +741,10 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
                         return new(false, null, "invalid_receipt", PendingCount);
                     }
                     BugReportStore.WriteAtomic(Path.Combine(directory, "last-receipt.json"), receiptText);
-                    File.Move(file, Path.Combine(ReportsDir, Path.GetFileNameWithoutExtension(file) + ".sent.json"), true);
+                    File.Move(file, Path.Combine(ReportsDir, reportName + ".sent.json"), true);
+                    DeleteBackupQuietly(backup);
                     PruneOldReports();
-                    last = new(true, reportId, "uploaded", PendingCount);
+                    lastId = reportId;
                 }
                 catch (HttpRequestException)
                 {
@@ -710,7 +754,7 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
                 {
                     return new(false, null, "timeout", PendingCount);
                 }
-                catch (System.Text.Json.JsonException)
+                catch (JsonException)
                 {
                     return new(false, null, "invalid_receipt", PendingCount);
                 }
@@ -719,8 +763,8 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
                     return new(false, null, "invalid_receipt", PendingCount);
                 }
             }
-            if (last is not null)
-                return last;
+            if (lastId is not null)
+                return new(true, lastId, "uploaded", PendingCount);
             if (skippedOversized)
                 return new(false, null, "too_large_saved_locally", PendingCount);
             return new(true, null, "nothing_pending", PendingCount);
@@ -729,5 +773,14 @@ internal sealed class BugReportOutbox(string directory, HttpClient client, Uri e
         {
             _sending.Release();
         }
+    }
+
+    private static void DeleteBackupQuietly(string backupPath)
+    {
+        try
+        {
+            if (File.Exists(backupPath)) File.Delete(backupPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 }

@@ -839,6 +839,47 @@ public partial class CaveGodProbeNode
                 run.Map = savedMap;
                 var restoredPlan = JourneyRailwayPlan.Resolve(run, savedMap);
                 AssertRailwayPlansEqual(plan, restoredPlan, $"{seed} SavedActMap");
+                Assert(restoredPlan != null && !restoredPlan.IsTopologyFallback,
+                    $"[{seed}] unmutated SavedActMap should resolve via deterministic replay, not topology fallback");
+                // A baked paid road and a native rail can both be horizontal on the saved map.
+                foreach (var paid in crossroads.Take(1))
+                {
+                    var from = i % 2 == 0 ? paid.A : paid.B;
+                    var to = i % 2 == 0 ? paid.B : paid.A;
+                    var copy = new SavedActMap(serialized);
+                    copy.GetPoint(from)!.AddChildPoint(copy.GetPoint(to)!);
+                    var ledger = (ThingsCrossroads)ModelDb.Modifier<ThingsCrossroads>().ToMutable();
+                    var restored = ledger.EnsurePlan(run, copy, 2)!;
+                    Assert(restored.Roads.Any(r => r.Touches(from) && r.Touches(to) && r.FromColumn == from.col),
+                        $"[{seed}] paid side road disappeared on a saved railway map");
+                    Assert(restored.Roads.All(r => !plan.IsRailEdge(r.A, r.B) && !plan.IsRailEdge(r.B, r.A)),
+                        $"[{seed}] native rail entered the purchase ledger");
+                }
+                // Mutating a railway forward edge (like ThingsTidalSmugglerTunnel sealing a track) forces Strategy 2 fallback;
+                // missing secondary branch horizontal rail edges must NOT leak into the Crossroad purchase ledger.
+                if (i < 2)
+                {
+                    var forwardRail = plan.RailEdges.FirstOrDefault(e => e.To.row > e.From.row && e.To != plan.RailBossCoord);
+                    if (forwardRail != default)
+                    {
+                        var mutated = new SavedActMap(serialized);
+                        MapPoint? parentPt = mutated.GetPoint(forwardRail.From);
+                        MapPoint? childPt = mutated.GetPoint(forwardRail.To);
+                        if (parentPt != null && childPt != null && parentPt.Children.Contains(childPt))
+                        {
+                            parentPt.RemoveChildPoint(childPt);
+                            run.Map = mutated;
+                            var fallbackPlan = JourneyRailwayPlan.Resolve(run, mutated);
+                            Assert(fallbackPlan == null || fallbackPlan.IsTopologyFallback,
+                                $"[{seed}] broken railway map must mark IsTopologyFallback");
+                            var fallbackLedger = (ThingsCrossroads)ModelDb.Modifier<ThingsCrossroads>().ToMutable();
+                            var fallbackRestored = fallbackLedger.EnsurePlan(run, mutated, 2)!;
+                            Assert(fallbackRestored.Roads.All(r => !plan.IsRailEdge(r.A, r.B) && !plan.IsRailEdge(r.B, r.A)),
+                                $"[{seed}] topology fallback leaked secondary native rail edge into Crossroad purchase ledger");
+                            run.Map = savedMap;
+                        }
+                    }
+                }
 
                 // BigGameHunter test on first 2 seeds
                 if (i < 2)

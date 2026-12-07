@@ -60,20 +60,11 @@ public sealed class ThingsCrossroads : ModifierModel
         CrossroadActPlan? plan = ledger.Acts.FirstOrDefault(p => p.Act == act);
         if (plan == null)
         {
-            List<CrossroadRecord> roads = CrossroadPlan.Generate(map, run.Rng.Seed, act);
-            foreach (CrossroadRecord road in roads)
-            {
-                if (map.GetPoint(road.A) is { } a && map.GetPoint(road.B) is { } b)
-                {
-                    if (a.Children.Contains(b)) road.FromColumn = road.Left;
-                    else if (b.Children.Contains(a)) road.FromColumn = road.Right;
-                }
-            }
             plan = new CrossroadActPlan
             {
                 Act = act,
                 Fingerprint = fingerprint,
-                Roads = roads,
+                Roads = CrossroadPlan.Generate(map, run.Rng.Seed, act, run),
                 History = run.CurrentActIndex == act ? run.VisitedMapCoords.ToList() : [],
             };
             ledger.Acts.Add(plan);
@@ -98,7 +89,7 @@ public sealed class ThingsCrossroads : ModifierModel
             }
             if (kept.Count < CrossroadPlan.MaxRoads)
             {
-                var generated = CrossroadPlan.Generate(map, run.Rng.Seed, act);
+                var generated = CrossroadPlan.Generate(map, run.Rng.Seed, act, run);
                 foreach (CrossroadRecord road in generated)
                 {
                     if (kept.Count >= CrossroadPlan.MaxRoads)
@@ -118,7 +109,7 @@ public sealed class ThingsCrossroads : ModifierModel
         foreach (CrossroadRecord road in plan.Roads.Where(r => r.IsOpen && ValidPair(map, r)))
         {
             MapPoint from = map.GetPoint(road.From)!, to = map.GetPoint(road.To)!;
-            if (!to.Children.Contains(from)) from.AddChildPoint(to);
+            if (!from.Children.Contains(to) && !to.Children.Contains(from)) from.AddChildPoint(to);
         }
         return plan;
     }
