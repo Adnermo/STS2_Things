@@ -465,8 +465,12 @@ public sealed class ThingsLunarFrostPower : ThingsPowerModel
 
     public override bool ShouldPlay(CardModel card, AutoPlayType autoPlayType)
     {
-        if (card.Owner.Creature == Owner && card.Affliction is ThingsFrozen { Amount: > 0 })
+        if (card.Owner.Creature == Owner &&
+            card.Affliction is ThingsFrozen { Amount: > 0 } &&
+            !ThingsFrozen.IsPlayOrderLockoutCard(card))
+        {
             return false;
+        }
         return true;
     }
 

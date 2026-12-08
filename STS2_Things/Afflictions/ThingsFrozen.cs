@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 
 namespace STS2_Things.Afflictions;
 
@@ -25,13 +26,20 @@ public sealed class ThingsFrozen : AfflictionModel
     public static bool IsInCombatCycle(CardModel card) =>
         card.Pile?.Type is PileType.Hand or PileType.Draw or PileType.Discard or PileType.Play;
 
+    /// <summary>
+    /// Cards such as vanilla <see cref="Enthralled"/> forbid playing any other card while in Hand.
+    /// Freezing them would create a permanent lockout (neither the card nor other cards to thaw it could be played).
+    /// </summary>
+    public static bool IsPlayOrderLockoutCard(CardModel? card) => card is Enthralled;
+
     public override bool CanAfflictCardType(CardType type) => true;
 
-    public override bool CanAfflict(CardModel card) => base.CanAfflict(card);
+    public override bool CanAfflict(CardModel card) =>
+        !IsPlayOrderLockoutCard(card) && base.CanAfflict(card);
 
     public override bool ShouldPlay(CardModel card, AutoPlayType autoPlayType)
     {
-        if (HasCard && ReferenceEquals(card, Card) && Amount > 0)
+        if (HasCard && ReferenceEquals(card, Card) && Amount > 0 && !IsPlayOrderLockoutCard(card))
             return false;
 
         return base.ShouldPlay(card, autoPlayType);

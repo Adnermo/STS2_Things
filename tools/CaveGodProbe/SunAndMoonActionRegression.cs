@@ -1032,6 +1032,77 @@ public partial class CaveGodProbeNode
             $"Solunar play 6 expected '2/3' + 3 Aflame + 2 Frozen + preserved Melting, got '{solunar0.CustomBadgeText}' (A={solHand.Count(c => c.Affliction is ThingsAflame)}, F={solHand.Count(c => c.Affliction is ThingsFrozen)})");
         CardCmd.ClearAffliction(solMelting);
 
+        // Regression (F2 f4a0cd2d): Vanilla Enthralled curse ("cannot play other cards while in Hand")
+        // must NEVER be afflicted by ThingsFrozen from any source (batch LunarFrost, direct FreezeCardNowAsync,
+        // cadence helper, FrostBindPower, or CardCmd.Afflict), and defensive ShouldPlay must never lock it out.
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel enthralled = state0.CreateCard<Enthralled>(player0);
+        CardModel enthralledBuddyStrike = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel bonusDefend1 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel bonusDefend2 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel bonusDefend3 = state0.CreateCard<DefendIronclad>(player0);
+        await CardPileCmd.Add([enthralled, enthralledBuddyStrike, bonusDefend1, bonusDefend2, bonusDefend3], PileType.Hand);
+        AfflictionModel frozenModel = ModelDb.Affliction<ThingsFrozen>();
+        Assert(!frozenModel.CanAfflict(enthralled), "ThingsFrozen.CanAfflict must reject Enthralled to prevent permanent play lockout");
+        bool directEnthralledFreeze = await ThingsLunarFrostPower.FreezeCardNowAsync(
+            new ThrowingPlayerChoiceContext(), hero0, enthralled, null, 2);
+        Assert(!directEnthralledFreeze && enthralled.Affliction == null,
+            "FreezeCardNowAsync must refuse to freeze Enthralled");
+
+        // Even when Hand contains [Enthralled, 1 likely-playable card] (anti-softlock fallback),
+        // firing Solunar cadence's 3-play freeze trigger must NEVER freeze Enthralled (and spares the lone playable card).
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        await CardPileCmd.Add([enthralled, enthralledBuddyStrike], PileType.Hand);
+        for (int p = 0; p < 3; p++)
+            await solunar0.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(solPlayCard, player0, eclipse0.Creature));
+        Assert(enthralled.Affliction is not ThingsFrozen && enthralledBuddyStrike.Affliction is not ThingsFrozen,
+            $"Cadence freeze with [Enthralled, loneStrike] must skip Enthralled and spare the lone playable card (enthralled={enthralled.Affliction?.GetType().Name}, strike={enthralledBuddyStrike.Affliction?.GetType().Name})");
+        if (enthralled.Affliction != null) CardCmd.ClearAffliction(enthralled);
+        if (enthralledBuddyStrike.Affliction != null) CardCmd.ClearAffliction(enthralledBuddyStrike);
+
+        // Batch LunarFrostPower with [Enthralled + 4 playables] must freeze only non-Enthralled cards.
+        await CardPileCmd.Add([bonusDefend1, bonusDefend2, bonusDefend3], PileType.Hand);
+        await ThingsLunarFrostPower.ApplyOrQueueAsync(
+            new ThrowingPlayerChoiceContext(), hero0, eclipse0.Creature, 2);
+        var lunarFrostReg = hero0.GetPower<ThingsLunarFrostPower>();
+        Assert(lunarFrostReg != null, "Queued ThingsLunarFrostPower for Enthralled regression");
+        await lunarFrostReg!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        Assert(enthralled.Affliction == null,
+            "ThingsLunarFrostPower batch freeze must never afflict Enthralled");
+        Assert(lunarFrostReg.ShouldPlay(enthralled, AutoPlayType.None),
+            "ThingsLunarFrostPower.ShouldPlay must never block Enthralled");
+
+        // FrostBindPower (Moon Totem) with ONLY Enthralled in Hand must freeze 0 cards and stay playable.
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        await CardPileCmd.Add([enthralled], PileType.Hand);
+        await ThingsFrostBindPower.ApplyOrQueueAsync(
+            new ThrowingPlayerChoiceContext(), hero0, eclipse0.Creature, 2, 2);
+        var frostBindReg = hero0.GetPower<ThingsFrostBindPower>();
+        Assert(frostBindReg != null, "Queued ThingsFrostBindPower for Enthralled regression");
+        await frostBindReg!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        Assert(enthralled.Affliction == null, "ThingsFrostBindPower must never afflict Enthralled");
+        Assert(frostBindReg.ShouldPlay(enthralled, AutoPlayType.None),
+            "ThingsFrostBindPower.ShouldPlay must never block Enthralled");
+
+        // Legacy-save defense: even if an older save already carries ThingsFrozen on Enthralled,
+        // ThingsFrozen.ShouldPlay / ThingsLunarFrostPower.ShouldPlay / ThingsFrostBindPower.ShouldPlay must never lock it out.
+        var forcedFrozen = (ThingsFrozen)frozenModel.ToMutable();
+        typeof(AfflictionModel).GetProperty("Card", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(forcedFrozen, enthralled);
+        typeof(AfflictionModel).GetProperty("Amount", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(forcedFrozen, 2);
+        typeof(CardModel).GetProperty("Affliction", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(enthralled, forcedFrozen);
+        Assert(forcedFrozen.ShouldPlay(enthralled, AutoPlayType.None)
+            && lunarFrostReg.ShouldPlay(enthralled, AutoPlayType.None)
+            && frostBindReg.ShouldPlay(enthralled, AutoPlayType.None),
+            "Legacy-save ThingsFrozen on Enthralled must not block playing Enthralled");
+        typeof(CardModel).GetProperty("Affliction", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            .SetValue(enthralled, null);
+
         // Defeating Eclipse cleanly completes the 3-Phase Boss combat AND clears both LunarFrost & SolarScorch!
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), eclipse0.Creature, 9999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
         Assert(eclipse0.Creature.IsDead && state0.HittableEnemies.Count == 0, "Defeating Eclipse must leave 0 hittable enemies");
