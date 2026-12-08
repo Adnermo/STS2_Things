@@ -32,6 +32,11 @@ MCP 和脚本操作路线由 `sts2-workbench` 提供。使用当前配方、参�
 
 **Steam、GitHub 与 R2 个人网盘同步发布。** 用户已确认：以后每次新的 Steam 工坊发布，同时同步对应源码到 GitHub、发布对应 GitHub Release，并通过 `scripts/publish-r2-release.ps1` 将统一 ZIP、拆包单文件、SHA256 与更新说明上传至 Cloudflare R2 个人网盘（`https://pan.adnermo.online`，自动更新 `latest`），无需另问是否同步。使用同一版本、对应源码提交／标签和同一套已验证运行文件。分别核对 Steam 更新结果、GitHub Release 公开状态与附件哈希、以及 R2 网盘直链可访问性与文件长度；交付三端链接（含最新版本的网盘直链 `https://pan.adnermo.online/STS2_Things/v<版本>/`）。若其中一端失败，明确报告已完成和待完成部分，继续处理本轮已授权的同步工作，不把单端成功称为全部发布完成。这是未来获准发布时的配套流程，不自动发布尚未获准发布的开发改动。
 
+**Steam 与 GitHub 对外更新日志规范（简洁、面向玩家、不写代码细节）。** 撰写 Steam 创意工坊 `changeNote`、GitHub Release 正文及对外 `docs/releases/release-<版本>.md` 时：
+- 直接用玩家能懂的简短条目说明**新增/调整了什么**、**修复了什么问题**，保持精炼克制、不堆砌长段落；
+- **不要写明具体代码改动**：不出现 C# 类名／方法名／字段名、Harmony 补丁／Hook 名称、着色器与源码文件路径、协议报文结构、F2 报告 ID 哈希或探针断言数（GitHub Release 末尾可照常保留简短安装指引与 `SHA-256` 校验表）；
+- 完整的代码改动路径、故障根因排查、数值推导与探针验证矩阵继续归档于仓库内 `docs/reports/`、`docs/deliverables/` 与 `git commit` 说明中。
+
 ## 每次研发的 Markdown、GIF 与侧边栏 Artifact 双轨交付规范
 
 - **双轨同步归档与展示**：
