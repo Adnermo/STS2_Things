@@ -136,7 +136,13 @@ internal static class JourneyMapSetMapVisualPatch
     [HarmonyPriority(Priority.High)]
     private static void Postfix(NMapScreen __instance, ActMap map, ulong seed)
     {
-        if (!GodotObject.IsInstanceValid(__instance))
+        if (!GodotObject.IsInstanceValid(__instance) || __instance.IsQueuedForDeletion())
+            return;
+
+        Control? pointsContainer = PointsRef(__instance);
+        Control? pathsContainer = PathsContainerRef(__instance);
+        if (pointsContainer == null || !GodotObject.IsInstanceValid(pointsContainer) || pointsContainer.IsQueuedForDeletion() ||
+            pathsContainer == null || !GodotObject.IsInstanceValid(pathsContainer) || pathsContainer.IsQueuedForDeletion())
             return;
 
         // Always synchronously detach any previous railway layer before evaluating the new map.
@@ -150,11 +156,6 @@ internal static class JourneyMapSetMapVisualPatch
         ApplyLegendIcons(__instance, isJourneyStandard);
 
         if (!isJourneyStandard || runState == null)
-            return;
-
-        Control? pointsContainer = PointsRef(__instance);
-        Control? pathsContainer = PathsContainerRef(__instance);
-        if (pointsContainer == null || pathsContainer == null)
             return;
 
         Dictionary<MapCoord, NMapPoint> pointDict = MapPointDictRef(__instance);
@@ -622,6 +623,9 @@ internal static class JourneyMapOpenCloseGuardPatch
     [HarmonyPostfix]
     private static void AfterOpen(NMapScreen __instance)
     {
+        if (!GodotObject.IsInstanceValid(__instance) || __instance.IsQueuedForDeletion())
+            return;
+
         RunState? runState = RunStateRef(__instance);
         if (runState == null || runState.Act is not ThingsJourney || runState.VisitedMapCoords.Count == 0)
             return;
@@ -629,10 +633,12 @@ internal static class JourneyMapOpenCloseGuardPatch
         MapCoord last = runState.VisitedMapCoords[runState.VisitedMapCoords.Count - 1];
         NBossMapPoint? boss = BossPointRef(__instance);
         NBossMapPoint? secondBoss = SecondBossPointRef(__instance);
-        if ((boss?.Point != null && last == boss.Point.coord) ||
-            (secondBoss?.Point != null && last == secondBoss.Point.coord))
+        if ((boss != null && GodotObject.IsInstanceValid(boss) && !boss.IsQueuedForDeletion() && boss.Point != null && last == boss.Point.coord) ||
+            (secondBoss != null && GodotObject.IsInstanceValid(secondBoss) && !secondBoss.IsQueuedForDeletion() && secondBoss.Point != null && last == secondBoss.Point.coord))
         {
-            MarkerRef(__instance)?.ResetMapPoint();
+            NMapMarker? marker = MarkerRef(__instance);
+            if (marker != null && GodotObject.IsInstanceValid(marker) && !marker.IsQueuedForDeletion())
+                marker.ResetMapPoint();
         }
     }
 
@@ -640,13 +646,16 @@ internal static class JourneyMapOpenCloseGuardPatch
     [HarmonyPostfix]
     private static void AfterClose(NMapScreen __instance)
     {
+        if (!GodotObject.IsInstanceValid(__instance) || __instance.IsQueuedForDeletion())
+            return;
+
         RunState? runState = RunStateRef(__instance);
         if (runState == null || runState.Act is not ThingsJourney)
             return;
 
         foreach (NMapPoint point in MapPointDictRef(__instance).Values)
         {
-            if (GodotObject.IsInstanceValid(point))
+            if (GodotObject.IsInstanceValid(point) && !point.IsQueuedForDeletion())
                 NHoverTipSet.Remove(point);
         }
     }

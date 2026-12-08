@@ -141,6 +141,7 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     [
         ModelDb.Power<ThingsCelestialCyclePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsLunarTidePower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsLunarChillCadencePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsLunarFrostPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<WeakPower>().ResolvedBigIconPath,
@@ -203,6 +204,16 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
                 new ThrowingPlayerChoiceContext(),
                 Creature,
                 1m,
+                Creature,
+                null);
+        }
+
+        if (!Creature.HasPower<ThingsLunarChillCadencePower>())
+        {
+            await PowerCmd.Apply<ThingsLunarChillCadencePower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                ThingsLunarChillCadencePower.CardInterval,
                 Creature,
                 null);
         }

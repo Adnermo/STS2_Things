@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
@@ -9,6 +10,7 @@ using MegaCrit.Sts2.Core.Nodes.Screens.Bestiary;
 using MegaCrit.Sts2.Core.Nodes.Screens.RunHistoryScreen;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Saves.Managers;
+using STS2_Things.Acts;
 using STS2_Things.Config;
 using STS2_Things.Encounters;
 
@@ -92,6 +94,96 @@ internal static class MonsterEncounterCatalog
         IEnumerator IEnumerable.GetEnumerator() => Resolve().GetEnumerator();
     }
 
+    /// <summary>
+    /// Deferred live view cached inside custom mod acts (<see cref="ThingsJourney"/> / <see cref="ThingsDepths"/>)
+    /// so <see cref="IsUnfilteredCatalogScope"/> and <see cref="ThingsModConfig"/> changes stay live even when
+    /// third-party act-content patchers eagerly materialize <c>GenerateAllEncounters()</c> at startup, while
+    /// preserving any third-party encounters appended by earlier postfixes.
+    /// </summary>
+    private sealed class LiveCustomActEncounterEnumerable<TAct> : IEnumerable<EncounterModel>
+        where TAct : ActModel
+    {
+        private readonly TAct _act;
+        private readonly Func<TAct, IEnumerable<EncounterModel>> _ownLiveFactory;
+        private readonly string? _slot;
+        private readonly EncounterModel[] _thirdParty;
+        private int _filteredConfigVersion = -1;
+        private EncounterModel[]? _filteredResult;
+        private EncounterModel[]? _unfilteredResult;
+
+        public LiveCustomActEncounterEnumerable(
+            TAct act,
+            Func<TAct, IEnumerable<EncounterModel>> ownLiveFactory,
+            string? slot,
+            EncounterModel[] thirdParty)
+        {
+            _act = act;
+            _ownLiveFactory = ownLiveFactory;
+            _slot = slot;
+            _thirdParty = thirdParty;
+        }
+
+        private EncounterModel[] Resolve()
+        {
+            if (IsUnfilteredCatalogScope)
+                return _unfilteredResult ??= Build(unfiltered: true);
+
+            int configVersion = ThingsModConfig.Version;
+            if (_filteredResult != null && _filteredConfigVersion == configVersion)
+                return _filteredResult;
+
+            EncounterModel[] built = Build(unfiltered: false);
+            _filteredConfigVersion = configVersion;
+            _filteredResult = built;
+            return built;
+        }
+
+        private EncounterModel[] Build(bool unfiltered)
+        {
+            var result = new List<EncounterModel>();
+            var seenRefs = new HashSet<object>(ReferenceEqualityComparer.Instance);
+            var seenIds = new HashSet<ModelId>();
+
+            foreach (EncounterModel encounter in _ownLiveFactory(_act))
+            {
+                if (encounter == null)
+                    continue;
+                if (seenRefs.Add(encounter) && seenIds.Add(encounter.Id))
+                    result.Add(encounter);
+            }
+
+            if (_thirdParty.Length > 0)
+            {
+                string? forcedBossKey = !unfiltered && _slot is not null
+                    ? ThingsModConfig.GetForcedBossKeyForSlot(_slot)
+                    : null;
+
+                for (int i = 0; i < _thirdParty.Length; i++)
+                {
+                    EncounterModel encounter = _thirdParty[i];
+                    if (encounter == null)
+                        continue;
+                    if (!unfiltered)
+                    {
+                        if (!EncounterSelectionPolicy.IsAvailable(encounter))
+                            continue;
+                        if (forcedBossKey is not null && encounter.RoomType == RoomType.Boss)
+                            continue;
+                    }
+                    if (seenRefs.Add(encounter) && seenIds.Add(encounter.Id))
+                        result.Add(encounter);
+                }
+            }
+
+            return result.ToArray();
+        }
+
+        public IEnumerator<EncounterModel> GetEnumerator() =>
+            ((IEnumerable<EncounterModel>)Resolve()).GetEnumerator();
+
+        IEnumerator IEnumerable.GetEnumerator() => Resolve().GetEnumerator();
+    }
+
     [ThreadStatic]
     private static int _unfilteredCatalogDepth;
 
@@ -158,6 +250,61 @@ internal static class MonsterEncounterCatalog
             (ThingsModConfig.BossCaveGodEnabled, ModelDb.Encounter<ThingsCaveGodBossEncounter>()),
         ];
         return WrapCachedEncounters(HiveEncounterCache, source, ThingsModConfig.SlotHive, _hiveEncounterCandidates);
+    }
+
+    public static IEnumerable<EncounterModel> WrapJourneyEncounters(
+        ThingsJourney act,
+        IEnumerable<EncounterModel>? source) =>
+        WrapLiveCustomActEncounters(
+            act,
+            source,
+            static journey => journey.GenerateOwnEncountersLive(),
+            ThingsModConfig.SlotJourney);
+
+    public static IEnumerable<EncounterModel> WrapDepthsEncounters(
+        ThingsDepths act,
+        IEnumerable<EncounterModel>? source) =>
+        WrapLiveCustomActEncounters(
+            act,
+            source,
+            static depths => depths.GenerateOwnEncountersLive(),
+            ThingsModConfig.SlotDepths);
+
+    private static IEnumerable<EncounterModel> WrapLiveCustomActEncounters<TAct>(
+        TAct act,
+        IEnumerable<EncounterModel>? source,
+        Func<TAct, IEnumerable<EncounterModel>> ownLiveFactory,
+        string? slot)
+        where TAct : ActModel
+    {
+        if (source is LiveCustomActEncounterEnumerable<TAct> existing)
+            return existing;
+
+        Assembly thingsAssembly = typeof(MonsterEncounterCatalog).Assembly;
+        Assembly baseGameAssembly = typeof(ActModel).Assembly;
+        var thirdPartyList = new List<EncounterModel>();
+        var seenThirdPartyRefs = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var seenThirdPartyIds = new HashSet<ModelId>();
+
+        if (source != null)
+        {
+            foreach (EncounterModel encounter in source)
+            {
+                if (encounter == null)
+                    continue;
+                Assembly asm = encounter.GetType().Assembly;
+                if (asm == thingsAssembly || asm == baseGameAssembly)
+                    continue;
+                if (seenThirdPartyRefs.Add(encounter) && seenThirdPartyIds.Add(encounter.Id))
+                    thirdPartyList.Add(encounter);
+            }
+        }
+
+        EncounterModel[] thirdParty = thirdPartyList.Count == 0
+            ? Array.Empty<EncounterModel>()
+            : DeterministicContentOrder.SortBaseThenMods(thirdPartyList).ToArray();
+
+        return new LiveCustomActEncounterEnumerable<TAct>(act, ownLiveFactory, slot, thirdParty);
     }
 
     public static IEnumerable<EncounterModel> AddOvergrowthBosses(IEnumerable<EncounterModel> source)
@@ -382,6 +529,28 @@ internal static class HiveEncounterPoolPatch
     private static void Postfix(ref IEnumerable<EncounterModel> __result)
     {
         __result = MonsterEncounterCatalog.AddHiveEncounters(__result);
+    }
+}
+
+[HarmonyPatch(typeof(ThingsJourney), nameof(ThingsJourney.GenerateAllEncounters))]
+internal static class ThingsJourneyEncounterPoolPatch
+{
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(ThingsJourney __instance, ref IEnumerable<EncounterModel> __result)
+    {
+        __result = MonsterEncounterCatalog.WrapJourneyEncounters(__instance, __result);
+    }
+}
+
+[HarmonyPatch(typeof(ThingsDepths), nameof(ThingsDepths.GenerateAllEncounters))]
+internal static class ThingsDepthsEncounterPoolPatch
+{
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(ThingsDepths __instance, ref IEnumerable<EncounterModel> __result)
+    {
+        __result = MonsterEncounterCatalog.WrapDepthsEncounters(__instance, __result);
     }
 }
 

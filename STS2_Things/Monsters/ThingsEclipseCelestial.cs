@@ -110,10 +110,33 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [
         ModelDb.Power<ThingsSyzygyCoronaPower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsSolunarCadencePower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsLunarFrostPower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsSolarScorchPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<WeakPower>().ResolvedBigIconPath,
         ModelDb.Card<ThingsTidalDrenchCard>().PortraitPath,
         ModelDb.Card<ThingsSunstrokeCard>().PortraitPath,
+        ModelDb.Affliction<ThingsFrozen>().OverlayPath,
+        NFrozenCardOverlay.EffectScenePath,
+        "res://shaders/cards/frozen_glaze.gdshader",
+        "res://materials/vfx/ui/card/frozen/frozen_glaze.tres",
+        "res://shaders/cards/frozen_rim.gdshader",
+        "res://materials/vfx/ui/card/frozen/frozen_rim.tres",
+        "res://images/vfx/ui/card/frozen/frozen_card_rim.png",
+        "res://images/vfx/ui/card/frozen/frozen_frost_noise.png",
+        "res://images/vfx/ui/card/frozen/frozen_shard_single.png",
+        "res://images/vfx/ui/card/frozen/frozen_shards.png",
+        ModelDb.Affliction<ThingsAflame>().OverlayPath,
+        NAflameCardOverlay.EffectScenePath,
+        "res://shaders/cards/aflame_surface.gdshader",
+        "res://materials/vfx/ui/card/aflame/aflame_surface.tres",
+        "res://shaders/cards/aflame_rim.gdshader",
+        "res://materials/vfx/ui/card/aflame/aflame_rim.tres",
+        "res://images/vfx/ui/card/aflame/aflame_card_rim.png",
+        "res://images/vfx/ui/card/aflame/aflame_noise.png",
+        "res://images/vfx/ui/card/aflame/aflame_ember_drop.png",
+        "res://images/vfx/ui/card/aflame/aflame_smoke_wisp.png",
         ModelDb.Affliction<ThingsMelting>().OverlayPath,
         NMeltingCardOverlay.EffectScenePath,
     ]).Concat(NMeltingCardOverlay.RequiredAssetPaths).Distinct();
@@ -155,6 +178,16 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
                 new ThrowingPlayerChoiceContext(),
                 Creature,
                 1m,
+                Creature,
+                null);
+        }
+
+        if (!Creature.HasPower<ThingsSolunarCadencePower>())
+        {
+            await PowerCmd.Apply<ThingsSolunarCadencePower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                ThingsSolunarCadencePower.IgniteInterval,
                 Creature,
                 null);
         }

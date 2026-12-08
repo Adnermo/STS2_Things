@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Godot;
 using MegaCrit.Sts2.Core.Animation;
 using MegaCrit.Sts2.Core.Audio;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
@@ -323,7 +324,19 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
 
         // 1. Trigger dramatic leftward topple animation + stone creak SFX
         SfxCmd.Play(CollapseCreakSfx);
-        await CreatureCmd.TriggerAnim(Creature, CollapseTrigger, 0f);
+        NCreature? liveNode = NCombatRoom.Instance?.GetCreatureNode(Creature);
+        if (liveNode != null && GodotObject.IsInstanceValid(liveNode))
+        {
+            await CreatureCmd.TriggerAnim(Creature, CollapseTrigger, 0f);
+        }
+        else
+        {
+            NCreature? dyingNode = GetCreatureNode(Creature)
+                ?? NCombatRoom.Instance?.RemovingCreatureNodes.FirstOrDefault(
+                    c => c != null && GodotObject.IsInstanceValid(c) && c.Entity == Creature);
+            if (dyingNode != null && GodotObject.IsInstanceValid(dyingNode) && !dyingNode.IsQueuedForDeletion() && dyingNode.IsInsideTree())
+                dyingNode.SetAnimationTrigger(CollapseTrigger);
+        }
         await WaitForCombatBeatAsync(CollapseContact);
 
         // 2. Impact frame: marble rubble & dust plume VFX + thunderous crash SFX + camera shake + 22 blockable damage!
@@ -355,11 +368,21 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
         Creature.GetPower<ThingsCrumblingPillarPower>()?.MarkCollapsed();
 
         NCreature? node = GetCreatureNode(Creature);
-        if (node != null)
+        if (node != null && GodotObject.IsInstanceValid(node))
         {
             node.AnimHideIntent();
             NCombatRoom.Instance?.RemoveCreatureNode(node);
             node.Visible = false;
+        }
+        else
+        {
+            NCreature? dyingNode = NCombatRoom.Instance?.RemovingCreatureNodes.FirstOrDefault(
+                c => c != null && GodotObject.IsInstanceValid(c) && c.Entity == Creature);
+            if (dyingNode != null)
+            {
+                dyingNode.AnimHideIntent();
+                dyingNode.Visible = false;
+            }
         }
 
         if (CombatState != null && CombatState.ContainsCreature(Creature))

@@ -352,7 +352,9 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private CpuParticles2D? _dustMotesBack;
     private CpuParticles2D? _dustMotesFront;
 
+    private CanvasItem? _lampGlowsContainer;
     private readonly List<Sprite2D> _lampGlows = new();
+    private bool _corsairWindowDepthActive;
     private readonly List<float> _lampBaseAlphas = new();
     private readonly List<Color> _lampBaseColors = new();
     private Sprite2D? _fireboxGlow;
@@ -1142,6 +1144,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 _lampBaseColors.Clear();
                 Node? lampContainer = _carriageMotionRoot.GetNodeOrNull<Node>("BrassLampGlows")
                     ?? _bgRoot.GetNodeOrNull<Node>("BrassLampGlows");
+                _lampGlowsContainer = lampContainer as CanvasItem;
                 if (lampContainer != null)
                 {
                     foreach (Node child in lampContainer.GetChildren())
@@ -1201,6 +1204,58 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
             _layersBound = true;
             ApplyPresetVisuals();
+            ApplyCorsairWindowDepth();
+        }
+    }
+
+    /// <summary>
+    /// Adjusts <c>Layer_00</c> and its back-atmosphere overlays (<c>BrassLampGlows</c>,
+    /// <c>TrainTyndallRaysBack</c>, <c>CoastalDustMotesBack</c>) during the Corsair Galleon encounter
+    /// so the ship hull (<c>-17</c>) and clipped ruined sill (<c>-16</c>) stay strictly behind
+    /// vanilla <c>AllyContainer</c> players (<c>-10</c>), while back sunbeams (<c>-15</c>) pass
+    /// seamlessly across the sill crop seam without creating a dark vertical cutoff band.
+    /// </summary>
+    internal void SetCorsairWindowDepthActive(bool active)
+    {
+        if (_corsairWindowDepthActive == active &&
+            _layer00 != null &&
+            GodotObject.IsInstanceValid(_layer00) &&
+            _layer00.ZIndex == (active ? NCorsairZiplineCable.BackgroundLayerZIndex : -2))
+        {
+            return;
+        }
+
+        _corsairWindowDepthActive = active;
+        ApplyCorsairWindowDepth();
+    }
+
+    private void ApplyCorsairWindowDepth()
+    {
+        int layerZ = _corsairWindowDepthActive ? NCorsairZiplineCable.BackgroundLayerZIndex : -2;
+        int atmoZ = _corsairWindowDepthActive ? NCorsairZiplineCable.BackAtmosphereRelativeZIndex : 0;
+
+        if (_layer00 != null && GodotObject.IsInstanceValid(_layer00))
+        {
+            _layer00.ZAsRelative = true;
+            _layer00.ZIndex = layerZ;
+        }
+
+        if (_lampGlowsContainer != null && GodotObject.IsInstanceValid(_lampGlowsContainer))
+        {
+            _lampGlowsContainer.ZAsRelative = true;
+            _lampGlowsContainer.ZIndex = atmoZ;
+        }
+
+        if (_tyndallBack != null && GodotObject.IsInstanceValid(_tyndallBack))
+        {
+            _tyndallBack.ZAsRelative = true;
+            _tyndallBack.ZIndex = atmoZ;
+        }
+
+        if (_dustMotesBack != null && GodotObject.IsInstanceValid(_dustMotesBack))
+        {
+            _dustMotesBack.ZAsRelative = true;
+            _dustMotesBack.ZIndex = atmoZ;
         }
     }
 

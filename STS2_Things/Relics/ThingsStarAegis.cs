@@ -20,8 +20,7 @@ public sealed class ThingsStarAegis : ThingsRelicModel
     public const int BlockBonus = 6;
 
     private bool _usedThisTurn;
-    private CardPlay? _activeSkillPlay;
-    private bool _boostedActivePlay;
+    private CardPlay? _affectedCardPlay;
 
     public override RelicRarity Rarity => RelicRarity.Event;
 
@@ -35,8 +34,7 @@ public sealed class ThingsStarAegis : ThingsRelicModel
     {
         base.AfterCloned();
         _usedThisTurn = false;
-        _activeSkillPlay = null;
-        _boostedActivePlay = false;
+        _affectedCardPlay = null;
     }
 
     public override Task BeforeSideTurnStart(
@@ -49,22 +47,8 @@ public sealed class ThingsStarAegis : ThingsRelicModel
             return Task.CompletedTask;
 
         _usedThisTurn = false;
-        _activeSkillPlay = null;
-        _boostedActivePlay = false;
+        _affectedCardPlay = null;
         Status = RelicStatus.Active;
-        return Task.CompletedTask;
-    }
-
-    public override Task BeforeCardPlayed(CardPlay cardPlay)
-    {
-        if (_usedThisTurn || _activeSkillPlay != null)
-            return Task.CompletedTask;
-
-        if (cardPlay.Card.Owner != Owner || cardPlay.Card.Type != CardType.Skill)
-            return Task.CompletedTask;
-
-        _activeSkillPlay = cardPlay;
-        _boostedActivePlay = false;
         return Task.CompletedTask;
     }
 
@@ -75,46 +59,46 @@ public sealed class ThingsStarAegis : ThingsRelicModel
         CardModel? cardSource,
         CardPlay? cardPlay)
     {
-        if (_usedThisTurn || target != Owner.Creature || cardSource == null || cardSource.Type != CardType.Skill)
+        if (_usedThisTurn || target != Owner?.Creature || cardSource == null || cardSource.Type != CardType.Skill)
             return 0m;
 
         if (cardSource.Owner != Owner || !props.IsPoweredCardOrMonsterMoveBlock())
             return 0m;
 
-        if (_activeSkillPlay != null && cardPlay != _activeSkillPlay)
+        if (_affectedCardPlay != null && cardPlay != _affectedCardPlay)
             return 0m;
-
-        if (cardPlay != null)
-            _boostedActivePlay = true;
 
         return DynamicVars.Block.BaseValue;
     }
 
-    public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    public override Task AfterModifyingBlockAmount(decimal modifiedAmount, CardModel? cardSource, CardPlay? cardPlay)
     {
-        if (_usedThisTurn || cardPlay.Card.Owner != Owner || cardPlay.Card.Type != CardType.Skill)
+        if (_usedThisTurn || modifiedAmount <= 0m || cardPlay == null)
             return Task.CompletedTask;
 
-        if (_activeSkillPlay != null && cardPlay != _activeSkillPlay)
+        if (_affectedCardPlay != null && _affectedCardPlay != cardPlay)
+            return Task.CompletedTask;
+
+        _affectedCardPlay = cardPlay;
+        return Task.CompletedTask;
+    }
+
+    public override Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
+    {
+        if (_affectedCardPlay == null || cardPlay != _affectedCardPlay)
             return Task.CompletedTask;
 
         _usedThisTurn = true;
-        _activeSkillPlay = null;
+        _affectedCardPlay = null;
         Status = RelicStatus.Normal;
-        if (_boostedActivePlay)
-        {
-            _boostedActivePlay = false;
-            Flash();
-        }
-
+        Flash();
         return Task.CompletedTask;
     }
 
     public override Task AfterCombatEnd(CombatRoom room)
     {
         _usedThisTurn = false;
-        _activeSkillPlay = null;
-        _boostedActivePlay = false;
+        _affectedCardPlay = null;
         Status = RelicStatus.Normal;
         return Task.CompletedTask;
     }

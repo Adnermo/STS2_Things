@@ -248,11 +248,35 @@ internal static partial class ThingsMinigameUiTheme
         return ResourceLoader.Load<Font>(resPath, null, ResourceLoader.CacheMode.Reuse);
     }
 
+    public static bool IsValidTexture(Texture2D? tex) =>
+        tex != null && GodotObject.IsInstanceValid(tex);
+
+    public static Texture2D? FirstValidTexture(Texture2D? primary, Texture2D? fallback = null) =>
+        IsValidTexture(primary) ? primary : (IsValidTexture(fallback) ? fallback : null);
+
+    public static Texture2D? FirstValidTexture(Texture2D? first, Texture2D? second, Texture2D? third) =>
+        IsValidTexture(first) ? first : FirstValidTexture(second, third);
+
     public static Texture2D? TryLoadTexture(string resPath)
     {
         if (string.IsNullOrWhiteSpace(resPath) || !ResourceLoader.Exists(resPath))
             return null;
-        return ResourceLoader.Load<Texture2D>(resPath, null, ResourceLoader.CacheMode.Reuse);
+        Texture2D? tex = ResourceLoader.Load<Texture2D>(resPath, null, ResourceLoader.CacheMode.Reuse);
+        if (IsValidTexture(tex))
+            return tex;
+        tex = ResourceLoader.Load<Texture2D>(resPath, null, ResourceLoader.CacheMode.Ignore);
+        return IsValidTexture(tex) ? tex : null;
+    }
+
+    public static Texture2D? TryEnsureValidTexture(ref Texture2D? slot, string resPath, string? fallbackResPath = null)
+    {
+        if (IsValidTexture(slot))
+            return slot;
+        Texture2D? reloaded = TryLoadTexture(resPath);
+        if (!IsValidTexture(reloaded) && !string.IsNullOrWhiteSpace(fallbackResPath))
+            reloaded = TryLoadTexture(fallbackResPath);
+        slot = IsValidTexture(reloaded) ? reloaded : null;
+        return slot;
     }
 
     public static Shader? TryLoadShader(string resPath)
@@ -380,7 +404,7 @@ internal static partial class ThingsMinigameUiTheme
     {
         try
         {
-            if (NGame.Instance == null || !owner.IsInsideTree())
+            if (NGame.Instance == null || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
                 return;
             NHoverTipSet.Remove(owner);
             NHoverTipSet.CreateAndShow(owner, tip, alignment);
@@ -395,7 +419,7 @@ internal static partial class ThingsMinigameUiTheme
     {
         try
         {
-            if (NGame.Instance == null || !owner.IsInsideTree())
+            if (NGame.Instance == null || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
                 return;
             NHoverTipSet.Remove(owner);
             NHoverTipSet.CreateAndShow(owner, tips, alignment);
@@ -410,14 +434,14 @@ internal static partial class ThingsMinigameUiTheme
     {
         if (string.IsNullOrWhiteSpace(titleKey))
             return;
-        ShowHoverTip(owner, new HoverTip(new LocString("events", titleKey), description, icon), alignment);
+        ShowHoverTip(owner, new HoverTip(new LocString("events", titleKey), description, IsValidTexture(icon) ? icon : null), alignment);
     }
 
     public static void ShowEnchantmentHoverTip(Control owner, EnchantmentModel enchantment, int amount = 1, HoverTipAlignment alignment = HoverTipAlignment.Right)
     {
         try
         {
-            if (NGame.Instance == null || !owner.IsInsideTree())
+            if (NGame.Instance == null || !GodotObject.IsInstanceValid(owner) || !owner.IsInsideTree())
                 return;
             EnchantmentModel mutable = enchantment.ToMutable();
             mutable.Amount = amount;
@@ -435,7 +459,7 @@ internal static partial class ThingsMinigameUiTheme
     {
         try
         {
-            if (NGame.Instance == null)
+            if (NGame.Instance == null || !GodotObject.IsInstanceValid(owner))
                 return;
             NHoverTipSet.Remove(owner);
         }
@@ -660,7 +684,7 @@ internal static partial class ThingsMinigameUiTheme
                 shown++;
                 var chip = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
                 chip.AddThemeConstantOverride("separation", 6);
-                if (icon != null)
+                if (IsValidTexture(icon))
                 {
                     var tex = new TextureRect
                     {
@@ -1264,13 +1288,14 @@ internal static partial class ThingsMinigameUiTheme
             btn._outline.OffsetRight = 5f;
             btn._outline.OffsetBottom = 5f;
 
+            Texture2D? validIcon = IsValidTexture(icon) ? icon : null;
             float textLeft = 18f;
-            if (icon != null)
+            if (validIcon != null)
             {
                 float iconDim = Math.Min(48f, size.Y - 24f);
                 btn._iconRect = new TextureRect
                 {
-                    Texture = icon,
+                    Texture = validIcon,
                     ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
                     StretchMode = TextureRect.StretchModeEnum.KeepAspectCentered,
                     MouseFilter = MouseFilterEnum.Ignore,
@@ -1290,7 +1315,7 @@ internal static partial class ThingsMinigameUiTheme
                 fontSize,
                 textColor ?? new Color(0.937f, 0.784f, 0.318f, 1f),
                 font,
-                icon != null ? HorizontalAlignment.Left : HorizontalAlignment.Center,
+                validIcon != null ? HorizontalAlignment.Left : HorizontalAlignment.Center,
                 wrap: false,
                 outlineSize: 0);
             btn._label.AddThemeColorOverride("font_shadow_color", new Color(0f, 0f, 0f, 0.42f));

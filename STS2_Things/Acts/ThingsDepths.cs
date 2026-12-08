@@ -111,7 +111,14 @@ public sealed class ThingsDepths : ActModel
         }
     }
 
-    public override IEnumerable<EncounterModel> GenerateAllEncounters()
+    public override IEnumerable<EncounterModel> GenerateAllEncounters() => GenerateOwnEncountersLive();
+
+    /// <summary>
+    /// Live unpatched generator invoked directly by <see cref="ThingsDepthsEncounterPoolPatch"/>'s deferred
+    /// wrapper so <see cref="MonsterEncounterCatalog.IsUnfilteredCatalogScope"/> and <see cref="ThingsModConfig"/>
+    /// remain live even after third-party eager materialization of <see cref="GenerateAllEncounters"/>.
+    /// </summary>
+    internal IEnumerable<EncounterModel> GenerateOwnEncountersLive()
     {
         bool unfiltered = MonsterEncounterCatalog.IsUnfilteredCatalogScope;
 

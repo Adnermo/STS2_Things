@@ -386,6 +386,7 @@ public partial class CaveGodProbeNode
             VerifyCrossroadOpenEdgeGenerationInvariance();
             VerifyCrossroadJsonSerializationRoundtrip();
             VerifyCrossroadUnknownRoomHistoryAndFloors();
+            await VerifyCrossroadMultiplayerAsync();
             foreach(int count in new[]{1,2,4})
             foreach(bool fromRight in new[]{false,true})
             {
@@ -440,7 +441,7 @@ public partial class CaveGodProbeNode
             }
             File.WriteAllText(Path.Combine(output,"generation.json"),JsonSerializer.Serialize(generated,new JsonSerializerOptions{WriteIndented=true}));
             File.WriteAllText(Path.Combine(output,"transactions.json"),JsonSerializer.Serialize(results,new JsonSerializerOptions{WriteIndented=true}));
-            GD.Print($"CROSSROADS_RULES_PASS maps={generated.Count} transactions={results.Count}; different-room routes only, six same-type save migrations/paid-edge preservation, act 1/2/3/4 pricing (50/75/100/100), all-players gold deduction, open-edge invariance, JSON ledger roundtrip, unknown-room history & floor numbers, save/network roundtrip, no cycles/revisits");
+            GD.Print($"CROSSROADS_RULES_PASS maps={generated.Count} transactions={results.Count}; different-room routes only, six same-type save migrations/paid-edge preservation, act 1/2/3/4 pricing (50/75/100/100), all-players gold deduction, open-edge invariance, JSON ledger roundtrip, unknown-room history & floor numbers, MP net registration/packets (2P/32P/fallback/0-payer), 2P/3P FIFO shop 2PC & FakeMerchant fight cancel, in-flight GoldLost FIFO ordering, gold mismatch, local busy guard, cancel-after-agree races, timeouts/watchdogs/OnLocationChanged buffer flush, disconnect exemptions & rejoin cancel, spoof strip & unvoted shop reject, CanEnqueueNow guards, buffered-rewards wait, save/network roundtrip, no cycles/revisits");
         }
         finally{harmony.UnpatchAll(harmony.Id);}
     }

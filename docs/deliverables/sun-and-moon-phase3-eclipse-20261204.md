@@ -1,6 +1,6 @@
 # 第三幕「征程」Boss《杰作 #A0002 日 · #A0003 月》与第三阶段《未竟之作 #A???? 明》全量交付
 
-> **最近更新**：2026-12-06（**阶段 1「月」改为击败后立即沉落、下一回合召唤「日」**（2 拍直转，与「日→明」及原版实验体一致）：① 击破 `ThingsMoonCelestial` 当下立即清空格挡/盈月/力量等能力（保留 `ImpaledPower` 由原生 `AfterDeath` 回收愚者箭矢）、播放 `BeginMoonSetToDawn(1.95f)` + `MoonSetSfx` + `DawnHold` BGM、隐藏意图与节点（`HideDeadCreatureNodeAfterArrowVfx` 保护在途箭矢 VFX），并直接切入 `DAWN_REST_MOVE`（`HiddenIntent`）；② 下个敌方回合单次 `PerformMove()` 即通过 `AccelerateMoonSetToHorizon`（若玩家在沉落中途提前结束回合则顺滑补完入海、绝不硬切闪消失）无缝衔接 `BeginSunRise(2.8f)` 召唤 `ThingsSunCelestial` 并移除月，玩家第 `N+1` 回合直接迎战「日」；③ 保留 `MOON_SET_MOVE` 兼容回退状态与 `IsMoonSetPending` 属性，同步更新 `powers.json`、`intentgraph.json` 及双语 `localization/*/intentgraph.json`；④ `v114.0` 全量构建、`v111.1` 同步构建、`test-sun-and-moon.ps1` 回归与 `-RenderPreview` 实机渲染全绿）  
+> **最近更新**：2026-12-08（**三阶段常驻出牌节奏 Buff 天文命名定稿 + 太阳图标 AI 精绘重出**（均跨回合累计、多人按玩家独立计数、仅抽无附着手牌）：① 月 **【潮汐锁定 / Tidal Lock】**（`ThingsLunarChillCadencePower`，保留原矢量图标）：每打 `3` 张牌随机**冻结（2）** 1 张手牌（保留 ≥1 张可打牌防死锁，剩余 `1` 时蓝字高亮）；② 日 **【太阳风暴 / Solar Storm】**（`ThingsSolarEmberCadencePower`，改由 `image-generator` / `gemini-3.1-flash-image` 实出原图归档至 `source_assets/powers/things_solar_ember_cadence_power_raw.jpg`，经边界泛洪 + `#48515C` 去白边抠底导出 `256×256` / `64×64`）：每打 `2` 张牌随机**着火（3）** 1 张手牌（剩余 `1` 时红字高亮）；③ 明（日食） **【日全食 / Total Eclipse】**（`ThingsSolunarCadencePower`）：双轨独立融合，每打 `2` 牌点燃 1 / 每打 `3` 牌冻结 1，第 `6` 牌同时触发点燃+冻结各 1 张不同手牌，经 `IThingsCustomBadgeTextPower` 显示双计数徽章 `{Ignite}/{Freeze}`（双临门 `1/1` 金字高亮）；④ `月霜` / `日灼` 批量附着上限同步下调至 `min(手牌数 - 3, 2)`；⑤ `v114.0` / `v111.1` 双版本零警告构建、双版本共享同 SHA256 PCK 与双版本回归全绿）  
 > **适用目标**：`STS2_Things`（尖塔：琐事）第三幕「征程」Boss 遭遇战 `ThingsSunAndMoonBossEncounter`（`v114.0` + `v111.1` 双版本零警告同步支持）  
 > **核心范围**：
 > 1. **全量更名对齐序列编号体系**：**`杰作 #A0002 日`**（`Masterpiece #A0002: Sun`）、**`杰作 #A0003 月`**（`Masterpiece #A0003: Moon`）、**`未竟之作 #A???? 明`**（`Unfinished #A????: Solunar`，呼应「日 + 月 = 明」）；
@@ -22,6 +22,28 @@
 ---
 
 ## 一、成品展示（实机 Godot 4.5.1 `gl_compatibility` 1080p 渲染）
+
+### 1.0c 三阶段常驻出牌节奏 Buff（潮汐锁定 / 太阳风暴 / 日全食）与批量上限平衡（2026-12-08）
+
+| 阶段 / Boss | 新增常驻 Buff | 触发规则（跨回合累计 · 多人独立计数） | 徽章显示与高亮 |
+| --- | --- | --- | --- |
+| **Phase 1 · 月** | **潮汐锁定 / Tidal Lock**（`ThingsLunarChillCadencePower`） | 每打 **3** 张牌，随机**冻结（2）** 1 张无附着手牌（至少保留 1 张可打牌防死锁） | `3 → 2 → 1 → 3`（`1` 时 `StsColors.blue`） |
+| **Phase 2 · 日** | **太阳风暴 / Solar Storm**（`ThingsSolarEmberCadencePower`） | 每打 **2** 张牌，随机**着火（3）** 1 张无附着手牌 | `2 → 1 → 2`（`1` 时 `_debuffAmountLabelColor`） |
+| **Phase 3 · 明** | **日全食 / Total Eclipse**（`ThingsSolunarCadencePower`） | **双轨独立融合**：每打 **2** 张牌随机**着火（3）** 1 张、每打 **3** 张牌随机**冻结（2）** 1 张（第 6 张同时触发点燃+冻结各 1 张不同手牌，绝不覆盖 `燃蚀`） | `2/3 → 1/2 → 2/1 → 1/3 → 2/2 → 1/1 → 2/3`（双临门 `1/1` `StsColors.gold`） |
+
+- **招式平衡同步下调**：为避免常驻节奏与批量招式叠加过猛，`ThingsLunarFrostPower`（霜月）与 `ThingsSolarScorchPower`（灼锋）的回合初手牌附着由 `min(手牌数 - 2, 4)` 同步下调至 **`min(手牌数 - 3, 2)`**（`HandReserveCount = 3`、`MaxAfflictedCardsInHand = 2`）。
+- **底层健壮性**：使用 `LocalContext.GetMe(combatState.Players)` 避免合成/图鉴场景异常；`FreezeCardNowAsync` / `IgniteCardNowAsync` 引入可选 `CardPlay? sourceCardPlay` 引用去重（`_justFrozenByPlay` / `_justIgnitedByPlay` + `_lastProcessedFirstPlay`），无论 `Hook.AfterCardPlayed` 正序或逆序执行均不自减且重抽零残留；`PlayIndex > 0`（回响/双发重复）不重复计数；`ThingsEclipseCelestial` 阵亡同步清理 `ThingsLunarFrostPower` 与 `ThingsSolarScorchPower`。
+- **3 枚能力图标对照**（太阳「太阳风暴」由 `image-generator` / `gemini-3.1-flash-image` 实出并经无白边透明抠底，原图归档至 `source_assets/powers/things_solar_ember_cadence_power_raw.jpg`；月亮「潮汐锁定」与明「日全食」保留原平涂矢量版；统一 `#48515C–#4B535E` 贴纸外描边，`256×256` + `64×64` `_packed` + `power_atlas.sprites/*.tres`）：
+
+![三阶段常驻节奏Buff图标与既有图标对照图](../previews/sun_and_moon_phase3/cadence_power_icons_sheet.png)
+
+- **三阶段徽章 6 牌周期演示循环 GIF**（基于实机渲染背景与最终能力图标合成，23 优化帧 / `6.3s` / `2.09 MB`）：
+
+![三阶段常驻节奏Buff徽章6牌周期循环演示](../previews/sun_and_moon_phase3/cadence_badge_cycle.gif)
+
+- **2×2 解码复核条带**（初始 / 第 2 牌 / 第 5 牌双临门 `1/1` / 第 6 牌双触发）：
+
+![三阶段常驻节奏Buff解码复核条带](../previews/sun_and_moon_phase3/cadence_badge_contact_sheet.png)
 
 ### 1.0b 阶段 1「月」击败立即月落 → 次回合召唤「日」2 拍转场（2026-12-06）
 
@@ -219,10 +241,10 @@
 
 | 验证项 | 目标版本 | 结果 | 关键摘要 |
 | --- | --- | --- | --- |
-| **源码审计 + FMOD 审计** | 公共 | **PASS** | `verify_project.py` + `verify_fmod.py` 0 错误（含 `intentgraph.json` 契约与背景 `.tscn` 0 静态 `z_index` 检查） |
-| **主程序集 + BaseLib 桥编译** | `v114.0` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `7,178,752` bytes，SHA256 `86E7E4A8321D880D0ADADC5293546731A9DD97CC2FD7B14250794CA6F6629761`） |
-| **PCK 资产包** | `v114.0` | **PASS** | `STS2_Things.pck` `692,180,396` bytes，SHA256 `7CB6E8CC3050772492EA6AB31C7F5EBC276BACB8AD945EDAF8CF774A3DD02C34`（全量重导，含更新后的双语 `powers.json`、`intentgraph.json` 与 `localization/*/intentgraph.json`；`PCK runtime asset contract: PASS`） |
-| **SavedProperty 缓存 + Harmony 探针** | `v114.0` | **PASS** | `47` 类型契约通过，`Harmony target probe: PASS (3.0.2.0)` |
-| **主程序集 + BaseLib 桥 + Harmony 探针** | `v111.1` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `7,129,600` bytes，SHA256 `0DCD88D70E1B1B30E21A4B5FBE779AAF2A96B18426CCEA849C5EDED8B1108FF1`；复用同 SHA256 `STS2_Things.pck`），`47` 类型缓存与 `Harmony target probe: PASS (3.0.2.0)` |
-| **日月 Boss 原生动作回归探针** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1 -TargetVersion v114.0`：覆盖 A0 1P & A9 4P 立即月落、清格挡/盈月/力量、0 可击敌人但战斗保持开启、追加伤害与重复 `PerformMove()` 幂等、敌方回合阵亡 `BeforeSideTurnStart` / `RollMove` 锁定 `DAWN_REST_MOVE`、单次 `PerformMove()` 召唤 `ThingsSunCelestial` 并移除月 |
-| **实机渲染 + 背景转场连续性校验** | `v114.0` | **PASS** | `scripts/test-sun-and-moon.ps1 -TargetVersion v114.0 -RenderPreview` **0 Godot `stderr` 错误（`preview/probe-v114.0.stderr.log` = `0` 字节）**；实测通过 `BeginMoonSetToDawn` → `AccelerateMoonSetToHorizon` → `DawnRest` → `BeginSunRise` 连续 `_dawnProgress`（`Δ < 0.03`）断言，导出并目视复核 `moon_immediate_set_to_sunrise.gif` 与 6 帧解码条带 |
+| **源码审计 + FMOD 审计** | 公共 | **PASS** | `verify_project.py` + `verify_fmod.py` 0 错误（含 `intentgraph.json` 398 键与 `powers.json` 441 键双语契约） |
+| **主程序集 + BaseLib 桥编译** | `v114.0` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `7,436,288` bytes，SHA256 `D70DF9CED0FEC254142A4A9516DD735D46C3EDFF9DCEBFDFBBCFC47117B1D638`） |
+| **PCK 资产包** | `v114.0` | **PASS** | `STS2_Things.pck` `669,452,796` bytes，SHA256 `A30206C36DA63663CB3881E34A0EE06CB2CC9EECB35FD1A8EA491E0E06873023`（全量重导，已含新版 AI「太阳风暴」`ctex`/`import`、3 份 `power_atlas.sprites/*.tres` 及更新后的双语「潮汐锁定 / 太阳风暴 / 日全食」文案；`PCK runtime asset contract: PASS`） |
+| **SavedProperty 缓存 + Harmony 探针** | `v114.0` | **PASS** | `47` 类型契约通过，`Harmony target probe: PASS (3.0.4.0)` |
+| **主程序集 + BaseLib 桥 + Harmony 探针** | `v111.1` | **PASS** | `0 警告 / 0 错误`（`STS2_Things.dll` `7,388,160` bytes，SHA256 `D666F71B15209B8BE237FAF0D5D0299EAD93CD1090C999CE3C562F020B6BE713`；共享同字节同 SHA256 `STS2_Things.pck`），`47` 类型缓存与 `Harmony target probe: PASS (3.0.4.0)` |
+| **日月 Boss 原生动作回归探针（双版本）** | `v114.0` & `v111.1` | **PASS** | `scripts/test-sun-and-moon.ps1` 双版本全绿：覆盖 `潮汐锁定`/`太阳风暴`/`日全食` 中英文名称、跨回合累计、第 6 牌双触发不同牌、正逆序 Hook 防自减与重抽零残留、`PlayIndex>0` 防重计、防死锁、4P 多人独立计数、阵亡清理、下调上限 `min(hand - 3, 2)`、2 拍立即月落与 PCK 图标加载校验 |
+| **实机渲染 + 图标/徽章视觉复核** | `v114.0` | **PASS** | 2026-12-08 AI 实出「太阳风暴」图标完成零白边透明抠底（半透明外缘均亮 `70.8`），与保留版「潮汐锁定」「日全食」共同通过 `256/64/32px` 深浅底色对照及更新版 `cadence_badge_cycle.gif` 解码条带目视复核 |

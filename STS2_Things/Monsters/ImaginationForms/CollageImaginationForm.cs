@@ -35,10 +35,9 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     overwriting their playable text &amp; energy cost (0..2); upon play, the paper scraps loosen and
 ///     flutter downward off the card!
 ///
-/// Form Cycle (3-move cadence):
-///   1. SCISSOR_SNIP_MOVE    — 2-hit twin_cleave attack + vintage cutout scissors snip VFX + queues 2 Collage patches
-///   2. SCRAP_PATCHWORK_MOVE — manic_draft Block + Strength + 1 Sloppy Doodle + queues 2 (A9+: 3) Collage patches + scrap burst VFX
-///   3. CUTOUT_REBIND_MOVE   — crisp single brush_sweep scissor lunge + Block + scrap burst VFX + switches form AFTER hit!
+/// Form Cycle (2-move cadence):
+///   1. SCISSOR_SNIP_MOVE  — 2-hit twin_cleave attack + 1 Sloppy Doodle + vintage cutout scissors snip VFX + queues 2 (A9+: 3) Collage patches
+///   2. CUTOUT_REBIND_MOVE — crisp single brush_sweep scissor lunge + Block + Strength + scrap burst VFX + switches form AFTER hit!
 /// </summary>
 public sealed class CollageImaginationForm : ImaginationBeastFormBase
 {
@@ -58,7 +57,7 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Collage;
 
     public static int ScissorSnipDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
 
     public static int ScrapPatchworkBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -66,10 +65,10 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
     public static int ScrapPatchworkStrength => 1;
 
     public static int CutoutRebindDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 26, 23) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 18, 15) + (IsDread() ? 2 : 0);
 
     public static int CutoutRebindBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
@@ -99,13 +98,6 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
             ScissorSnipMoveId,
             targets => ExecuteScissorSnipMoveAsync(boss, targets),
             new MultiAttackIntent(ScissorSnipDamage, ThingsImaginationBeast.TailSlamContacts.Length),
-            new DebuffIntent());
-
-        var scrapPatchwork = new MoveState(
-            ScrapPatchworkMoveId,
-            targets => ExecuteScrapPatchworkMoveAsync(boss, targets),
-            new DefendIntent(),
-            new BuffIntent(),
             new StatusIntent(1),
             new DebuffIntent());
 
@@ -113,11 +105,12 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
             CutoutRebindMoveId,
             targets => ExecuteCutoutRebindMoveAsync(boss, targets),
             new SingleAttackIntent(CutoutRebindDamage),
-            new DefendIntent());
+            new DefendIntent(),
+            new BuffIntent());
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [scissorSnip, scrapPatchwork, cutoutRebind]);
+            cycleMoves: [scissorSnip, cutoutRebind]);
     }
 
     internal static async Task ExecuteScissorSnipMoveAsync(ThingsImaginationBeast boss, IReadOnlyList<Creature> targets)
@@ -168,7 +161,17 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            scribbles?.QueuePendingCollagesForAllLivingPlayers(2);
+            Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
+            if (aliveTargets.Length > 0)
+            {
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
+                    aliveTargets,
+                    PileType.Discard,
+                    1,
+                    null,
+                    CardPilePosition.Random);
+            }
+            scribbles?.QueuePendingCollagesForAllLivingPlayers(boss.HeavyScribbleCount);
         }
 
         await boss.FinishMotionAsync("twin_cleave", ThingsImaginationBeast.TailSlamDuration);
@@ -251,6 +254,12 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await CreatureCmd.GainBlock(boss.Creature, CutoutRebindBlock, ValueProp.Move, null);
+            await PowerCmd.Apply<StrengthPower>(
+                new ThrowingPlayerChoiceContext(),
+                boss.Creature,
+                ScrapPatchworkStrength,
+                boss.Creature,
+                null);
             NCollageBeastTheatreProps.PlayScrapBurstVfx(bossNode, count: 16);
             await boss.WaitForPoseAsync("brush_sweep", 0.94f, 0.36f);
             await boss.CompleteCurrentFormCycleAsync(singleFormSurge: 0.85f);

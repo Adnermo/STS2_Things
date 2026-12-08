@@ -3,6 +3,7 @@ using System.Runtime.Loader;
 using Godot;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -10,6 +11,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers.Models;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
@@ -121,8 +123,16 @@ public partial class VakuuRemnantProbeNode : Node
             await CheckRelicAndPowerCompatibility();
             await CheckAscensionNineCommandScaling();
             await CheckInstinctiveBacklashAndLivePreview();
+            await CheckInstinctiveBacklashOstyInterceptionAndIntangible();
             await CheckAbruptDeckEvent();
             await CheckSurrenderAndStunSkipMonsterPhase();
+            await CheckOrbitPowerIsolation();
+            await CheckCostAndShouldPlayIsolation();
+            await CheckPhase2EnergyGainRedirectionAndCommandScope();
+            await CheckShuffleHandEmptyDiscardAndResultLocationIsolation();
+            await CheckCombatHistoryIsolation();
+            await CheckDebuffApplierIsolation();
+            await CheckMultiplayerPhase1IsolationDuringTeammatePhase2();
 
             DeactivateSyntheticCombat();
             GD.Print($"VakuuRemnant probe: PASS ({_checks} assertions)");
@@ -142,11 +152,15 @@ public partial class VakuuRemnantProbeNode : Node
         _checks++;
     }
 
-    private static async Task<Fixture> CreateScenario(int players = 1, int ascension = 0, string seed = "vakuu-probe")
+    private static Task<Fixture> CreateScenario(int players = 1, int ascension = 0, string seed = "vakuu-probe") =>
+        CreateScenario<Ironclad>(players, ascension, seed);
+
+    private static async Task<Fixture> CreateScenario<TCharacter>(int players = 1, int ascension = 0, string seed = "vakuu-probe")
+        where TCharacter : CharacterModel
     {
         DeactivateSyntheticCombat();
         var party = Enumerable.Range(1, players)
-            .Select(i => Player.CreateForNewRun<Ironclad>(UnlockState.all, (ulong)i))
+            .Select(i => Player.CreateForNewRun<TCharacter>(UnlockState.all, (ulong)i))
             .ToList();
         var run = ProbeRuntimeApi.CreateForNewRun(
             party,
@@ -1509,6 +1523,90 @@ public partial class VakuuRemnantProbeNode : Node
         Assert(s.Hand.QueuedInstinctBacklash == 0, "QueuedInstinctBacklash resets to 0 after execution.");
     }
 
+    private static async Task CheckInstinctiveBacklashOstyInterceptionAndIntangible()
+    {
+        Fixture s = await CreateScenario<Necrobinder>(players: 1, ascension: 0, seed: "vakuu-backlash-osty");
+        Player p = s.Player;
+
+        // Necrobinder's BoundPhylactery summons a 1 HP Osty in BeforeCombatStart; top up to 25 HP.
+        if (!p.IsOstyAlive)
+        {
+            await OstyCmd.Summon(Choice, p, 25, null);
+        }
+        else if (p.Osty!.CurrentHp < 25)
+        {
+            await OstyCmd.Summon(Choice, p, 25 - p.Osty.CurrentHp, null);
+        }
+
+        Assert(p.IsOstyAlive && p.Osty != null && p.Osty.CurrentHp == 25 && p.Osty.HasPower<DieForYouPower>(),
+            $"Necrobinder starts with a living 25 HP Osty carrying DieForYouPower (alive={p.IsOstyAlive}, hp={p.Osty?.CurrentHp}).");
+        Creature osty = p.Osty!;
+
+        // Stack +6 Strength + 2 Weak on Hand and 2 Vulnerable on Necrobinder:
+        // Backlash must STILL ignore Strength/Weak/Vulnerable while allowing Osty interception.
+        await PowerCmd.Apply<StrengthPower>(Choice, s.Hand.Creature, 6, s.Hand.Creature, null);
+        await PowerCmd.Apply<WeakPower>(Choice, s.Hand.Creature, 2, p.Creature, null);
+        await PowerCmd.Apply<VulnerablePower>(Choice, p.Creature, 2, s.Hand.Creature, null);
+
+        // (a1) Unblocked Backlash <= Osty HP (15 <= 25): Osty absorbs all 15; Necrobinder loses 0 HP.
+        s.Hand.QueueInstinctBacklash(15);
+        int preview1 = s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().Single()
+            .GetTotalDamage(s.Players.Select(pl => pl.Creature), s.Hand.Creature);
+        Assert(preview1 == 15,
+            $"Backlash intent preview ignores +6 Str / 2 Weak / 2 Vuln and stays exact 15 (got {preview1}).");
+
+        int necroHpBefore = p.Creature.CurrentHp;
+        int ostyHpBefore = osty.CurrentHp;
+        s.State.CurrentSide = CombatSide.Enemy;
+        await s.Hand.PerformMove();
+        Assert(p.Creature.CurrentHp == necroHpBefore,
+            $"Living Osty intercepts full 15 Backlash so Necrobinder loses 0 HP (lost {necroHpBefore - p.Creature.CurrentHp}).");
+        Assert(p.IsOstyAlive && ostyHpBefore - osty.CurrentHp == 15 && osty.CurrentHp == 10,
+            $"Osty absorbs exact 15 unscaled Backlash damage (25 -> {osty.CurrentHp}).");
+
+        // (a2) Unblocked Backlash > remaining Osty HP (18 > 10): Osty takes 10 and dies; ONLY 8 excess spills to Necrobinder.
+        s.Hand.QueueInstinctBacklash(18);
+        int preview2 = s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().Single()
+            .GetTotalDamage(s.Players.Select(pl => pl.Creature), s.Hand.Creature);
+        Assert(preview2 == 18,
+            $"Backlash intent preview stays exact 18 despite +6 Str / 2 Weak / 2 Vuln (got {preview2}).");
+
+        necroHpBefore = p.Creature.CurrentHp;
+        s.State.CurrentSide = CombatSide.Enemy;
+        await s.Hand.PerformMove();
+        Assert(!p.IsOstyAlive && osty.IsDead && osty.CurrentHp == 0,
+            $"Osty intercepts remaining 10 Backlash damage and dies (alive={p.IsOstyAlive}, hp={osty.CurrentHp}).");
+        Assert(necroHpBefore - p.Creature.CurrentHp == 8,
+            $"Only exact 18 - 10 = 8 excess Backlash spills to Necrobinder (lost {necroHpBefore - p.Creature.CurrentHp}).");
+
+        // Verify unscaled backlash scope does NOT leak onto normal powered attacks:
+        // Base 10 + 6 Str = 16; * 0.75 Weak = 12; * 1.5 Vuln = 18.
+        s.Hand.QueueAttack(10, 1);
+        int normalPreview = s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().Single()
+            .GetTotalDamage(s.Players.Select(pl => pl.Creature), s.Hand.Creature);
+        Assert(normalPreview == 18,
+            $"Normal powered attack preview still scales with +6 Str / 2 Weak / 2 Vuln to 18 (got {normalPreview}).");
+        necroHpBefore = p.Creature.CurrentHp;
+        s.State.CurrentSide = CombatSide.Enemy;
+        await s.Hand.PerformMove();
+        Assert(necroHpBefore - p.Creature.CurrentHp == 18,
+            $"Normal powered attack execution still scales to 18 after Backlash scope exit (lost {necroHpBefore - p.Creature.CurrentHp}).");
+
+        // (c) Intangible caps Instinctive Backlash via ModifyDamageCap -> 1 in BOTH intent preview and live execution.
+        await PowerCmd.Apply<IntangiblePower>(Choice, p.Creature, 1, p.Creature, null);
+        s.Hand.QueueInstinctBacklash(28);
+        int intangiblePreview = s.Hand.NextMove.Intents.OfType<SingleAttackIntent>().Single()
+            .GetTotalDamage(s.Players.Select(pl => pl.Creature), s.Hand.Creature);
+        Assert(intangiblePreview == 1,
+            $"Intangible caps Backlash intent preview to 1 (got {intangiblePreview}).");
+
+        necroHpBefore = p.Creature.CurrentHp;
+        s.State.CurrentSide = CombatSide.Enemy;
+        await s.Hand.PerformMove();
+        Assert(necroHpBefore - p.Creature.CurrentHp == 1,
+            $"Intangible caps Backlash live execution to 1 matching preview (lost {necroHpBefore - p.Creature.CurrentHp}).");
+    }
+
     private sealed class FirstCardSelector : MegaCrit.Sts2.Core.TestSupport.ICardSelector
     {
         public List<CardModel> LastOffered { get; } = [];
@@ -2163,6 +2261,508 @@ public partial class VakuuRemnantProbeNode : Node
                    handC.NextMove.Id == ThingsVakuuRemnant.ComposedMoveId,
                 "3P: CasualSwipe explicitly targeting surrendered handB redirects onto controllable handC.");
         }
+    }
+
+    private static int ReadOrbitInternalField(OrbitPower orbit, string fieldName)
+    {
+        object data = typeof(PowerModel)
+            .GetField("_internalData", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(orbit)!;
+        return (int)data.GetType().GetField(fieldName, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!
+            .GetValue(data)!;
+    }
+
+    private static bool InvokeTryModifyEnergyCostWithHooks(CardModel card, ICombatState state, out decimal hookModifiedCost)
+    {
+        MethodInfo method = typeof(CardCostHelper).GetMethod(
+            "TryModifyEnergyCostWithHooks",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        object?[] args = [card, state, 0m];
+        bool modified = (bool)method.Invoke(null, args)!;
+        hookModifiedCost = (decimal)args[2]!;
+        return modified;
+    }
+
+    private static async Task CheckOrbitPowerIsolation()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-orbit");
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        OrbitPower orbit = (await PowerCmd.Apply<OrbitPower>(Choice, p.Creature, 1, p.Creature, null))!;
+        Assert(orbit.DisplayAmount == 4 && ReadOrbitInternalField(orbit, "energySpent") == 0,
+            "OrbitPower starts at DisplayAmount=4, energySpent=0.");
+
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 6;
+
+        // Spend 4 Monster Energy on command cards + 1 on a simulated potion-generated real card in Phase 2.
+        var guarded = pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().First();
+        var slam = pcs.AllCards.OfType<ThingsVakuuDeckSlam>().First();
+        CardModel generatedDefend = s.State.CreateCard<DefendIronclad>(p);
+        MoveToHandSilent(pcs, guarded);
+        MoveToHandSilent(pcs, slam);
+        pcs.Hand.AddInternal(generatedDefend, -1, silent: true);
+
+        await PlayCommandCardAsync(guarded, p, null);
+        await PlayCommandCardAsync(slam, p, null);
+        await PlayCommandCardAsync(generatedDefend, p, null);
+
+        Assert(pcs.Energy == 1,
+            $"OrbitPower granted 0 extra Monster Energy across 5 energy spent in Phase 2 (expected 1, got {pcs.Energy}).");
+        Assert(orbit.DisplayAmount == 4 &&
+               ReadOrbitInternalField(orbit, "energySpent") == 0 &&
+               ReadOrbitInternalField(orbit, "triggerCount") == 0,
+            $"OrbitPower counter stayed untouched in Phase 2 (display={orbit.DisplayAmount}, spent={ReadOrbitInternalField(orbit, "energySpent")}).");
+
+        // Exit Phase 2 and verify spending 4 energy on real cards in Phase 1 STILL triggers OrbitPower normally!
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 0;
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        Assert(!proxy.IsInMonsterPhase, "Exited Phase 2 before testing real Phase 1 OrbitPower.");
+
+        pcs.Energy = 5;
+        List<CardModel> realDefends = [];
+        for (int i = 0; i < 4; i++)
+        {
+            CardModel d = s.State.CreateCard<DefendIronclad>(p);
+            pcs.Hand.AddInternal(d, -1, silent: true);
+            realDefends.Add(d);
+        }
+
+        foreach (CardModel d in realDefends)
+        {
+            await PlayCommandCardAsync(d, p, null);
+        }
+
+        Assert(ReadOrbitInternalField(orbit, "energySpent") == 4 &&
+               ReadOrbitInternalField(orbit, "triggerCount") == 1 &&
+               orbit.DisplayAmount == 4,
+            $"OrbitPower triggered normally on 4 energy spent in Phase 1 (spent={ReadOrbitInternalField(orbit, "energySpent")}, triggers={ReadOrbitInternalField(orbit, "triggerCount")}).");
+        Assert(pcs.Energy == 2,
+            $"OrbitPower granted +1 real Energy in Phase 1 (5 - 4 + 1 = 2, got {pcs.Energy}).");
+    }
+
+    private static async Task CheckCostAndShouldPlayIsolation()
+    {
+        CombatManager.Instance.History.Clear();
+        Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-cost");
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        var choker = ModelDb.Relic<VelvetChoker>().ToMutable();
+        await RelicCmd.Obtain(choker, p);
+        SlothPower sloth = (await PowerCmd.Apply<SlothPower>(Choice, p.Creature, 3, p.Creature, null))!;
+
+        // Play 3 real 1-cost cards in Phase 1 so SlothPower(3) and Normality(3) both actively block real plays.
+        pcs.Energy = 6;
+        for (int i = 0; i < 3; i++)
+        {
+            CardModel realDefend = s.State.CreateCard<DefendIronclad>(p);
+            pcs.Hand.AddInternal(realDefend, -1, silent: true);
+            await PlayCommandCardAsync(realDefend, p, null);
+        }
+
+        CardModel normality = s.State.CreateCard<Normality>(p);
+        pcs.Hand.AddInternal(normality, -1, silent: true);
+        CardModel probeRealCard = s.State.CreateCard<DefendIronclad>(p);
+        pcs.Hand.AddInternal(probeRealCard, -1, silent: true);
+        Assert(!Hook.ShouldPlay(s.State, probeRealCard, out AbstractModel? phase1Preventer, AutoPlayType.None) && phase1Preventer != null,
+            $"Sanity check: Sloth/Normality blocks real cards in Phase 1 after 3 plays (sloth={sloth.DisplayAmount}).");
+
+        // Apply BorrowedTimePower(+2), FreeAttackPower(1), and VoidFormPower(1).
+        await PowerCmd.Apply<BorrowedTimePower>(Choice, p.Creature, 2, p.Creature, null);
+        PowerModel freeAttack = (await PowerCmd.Apply<FreeAttackPower>(Choice, p.Creature, 1, p.Creature, null))!;
+        PowerModel voidForm = (await PowerCmd.Apply<VoidFormPower>(Choice, p.Creature, 1, p.Creature, null))!;
+
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 5;
+
+        // Also keep a Normality inside Phase 2 hand to confirm Hook.ShouldPlay isolates command cards against Normality too.
+        CardModel phase2Normality = s.State.CreateCard<Normality>(p);
+        pcs.Hand.AddInternal(phase2Normality, -1, silent: true);
+
+        var swipe = pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().First();
+        var guarded = pcs.AllCards.OfType<ThingsVakuuGuardedStrike>().First();
+        var wall = pcs.AllCards.OfType<ThingsVakuuStackedWall>().Single();
+        MoveToHandSilent(pcs, swipe);
+        MoveToHandSilent(pcs, guarded);
+        MoveToHandSilent(pcs, wall);
+
+        foreach (CardModel cmd in new CardModel[] { swipe, guarded, wall })
+        {
+            int actualCost = cmd.EnergyCost.GetWithModifiers(CostModifiers.All);
+            Assert(actualCost == cmd.EnergyCost.Canonical,
+                $"With BorrowedTime+FreeAttack+VoidForm, {cmd.Id.Entry} keeps canonical cost {cmd.EnergyCost.Canonical} (got {actualCost}).");
+            Assert(!InvokeTryModifyEnergyCostWithHooks(cmd, s.State, out decimal hookCost) &&
+                   hookCost == cmd.EnergyCost.Canonical,
+                $"CardCostHelper.TryModifyEnergyCostWithHooks returns false/canonical for {cmd.Id.Entry} (got {hookCost}).");
+            Assert(CardCostHelper.GetEnergyCostColor(cmd, s.State) == CardCostColor.Unmodified,
+                $"CardCostHelper.GetEnergyCostColor stays Unmodified for {cmd.Id.Entry} (got {CardCostHelper.GetEnergyCostColor(cmd, s.State)}).");
+            Assert(Hook.ShouldPlay(s.State, cmd, out AbstractModel? cmdPreventer, AutoPlayType.None) && cmdPreventer == null,
+                $"Hook.ShouldPlay allows {cmd.Id.Entry} despite VelvetChoker/SlothPower/Normality (preventer={cmdPreventer?.Id.Entry}).");
+        }
+
+        // Remove FreeAttack & VoidForm so BorrowedTimePower(+2) is tested in isolation (no literal +2 cost increase).
+        await PowerCmd.Remove(freeAttack);
+        await PowerCmd.Remove(voidForm);
+        foreach (CardModel cmd in new CardModel[] { swipe, guarded, wall })
+        {
+            int actualCost = cmd.EnergyCost.GetWithModifiers(CostModifiers.All);
+            Assert(actualCost == cmd.EnergyCost.Canonical,
+                $"With BorrowedTime(+2) alone, {cmd.Id.Entry} keeps canonical cost {cmd.EnergyCost.Canonical} (got {actualCost}).");
+            Assert(CardCostHelper.GetEnergyCostColor(cmd, s.State) == CardCostColor.Unmodified,
+                $"With BorrowedTime(+2) alone, {cmd.Id.Entry} UI cost color stays Unmodified.");
+        }
+
+        // Exit Phase 2 and verify BorrowedTime(+2) and SlothPower STILL affect real player cards normally!
+        pcs.Hand.RemoveInternal(phase2Normality, silent: true);
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 0;
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        pcs.Energy = 5;
+        Assert(probeRealCard.EnergyCost.GetWithModifiers(CostModifiers.All) == probeRealCard.EnergyCost.Canonical + 2,
+            $"Real player card still receives BorrowedTime(+2) in Phase 1 (got {probeRealCard.EnergyCost.GetWithModifiers(CostModifiers.All)}).");
+        Assert(!Hook.ShouldPlay(s.State, probeRealCard, out _, AutoPlayType.None),
+            "Real player card is still blocked by SlothPower/Normality after exiting Phase 2.");
+    }
+
+    private static async Task CheckPhase2EnergyGainRedirectionAndCommandScope()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-energy-redirect");
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        // Enter Phase 2 with 1 stashed real player energy.
+        pcs.Energy = 1;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 2;
+
+        // External energy gain during Phase 2 (e.g. MP BelieveInYou / EnergyPotion / PlasmaOrb) redirects to stash.
+        await PlayerCmd.GainEnergy(2, p);
+        Assert(pcs.Energy == 2,
+            $"External PlayerCmd.GainEnergy(2) during Phase 2 does NOT inflate Monster Energy (expected 2, got {pcs.Energy}).");
+
+        // Apply NoEnergyGainPower: external gain is blocked by Hook.ModifyEnergyGain,
+        // while all 6 legitimate command-card Monster Energy gains bypass NoEnergyGainPower immediately!
+        await PowerCmd.Apply<NoEnergyGainPower>(Choice, p.Creature, 1, p.Creature, null);
+        await PlayerCmd.GainEnergy(2, p);
+        Assert(pcs.Energy == 2,
+            "External PlayerCmd.GainEnergy(2) under NoEnergyGainPower leaves Monster Energy at 2.");
+
+        var throttle = pcs.AllCards.OfType<ThingsVakuuThrottleFlow>().Single(); // cost 0, +1
+        var overdraw = pcs.AllCards.OfType<ThingsVakuuOverdrawSurge>().Single(); // cost 1, +2
+        var slack = pcs.AllCards.OfType<ThingsVakuuSlackGrip>().Single(); // cost 1, +1
+        var expose = pcs.AllCards.OfType<ThingsVakuuExposeFlaw>().Single(); // cost 1, +1
+        var feed = pcs.AllCards.OfType<ThingsVakuuFeedVakuu>().Single(); // cost 1, +1
+        var lend = pcs.AllCards.OfType<ThingsVakuuLendEnergy>().Single(); // cost 0, +1
+
+        MoveToHandSilent(pcs, throttle);
+        await PlayCommandCardAsync(throttle, p, null);
+        Assert(pcs.Energy == 3, $"ThrottleFlow (+1) succeeds under NoEnergyGainPower (2 -> 3, got {pcs.Energy}).");
+
+        MoveToHandSilent(pcs, overdraw);
+        await PlayCommandCardAsync(overdraw, p, null);
+        Assert(pcs.Energy == 4, $"OverdrawSurge (-1 +2) succeeds under NoEnergyGainPower (3 -> 4, got {pcs.Energy}).");
+
+        MoveToHandSilent(pcs, slack);
+        await PlayCommandCardAsync(slack, p, null);
+        Assert(pcs.Energy == 4, $"SlackGrip (-1 +1) succeeds under NoEnergyGainPower (got {pcs.Energy}).");
+
+        MoveToHandSilent(pcs, expose);
+        await PlayCommandCardAsync(expose, p, null);
+        Assert(pcs.Energy == 4, $"ExposeFlaw (-1 +1) succeeds under NoEnergyGainPower (got {pcs.Energy}).");
+
+        MoveToHandSilent(pcs, feed);
+        await PlayCommandCardAsync(feed, p, null);
+        Assert(pcs.Energy == 4, $"FeedVakuu (-1 +1) succeeds under NoEnergyGainPower (got {pcs.Energy}).");
+
+        MoveToHandSilent(pcs, lend);
+        await PlayCommandCardAsync(lend, p, null);
+        Assert(pcs.Energy == 5, $"LendEnergy (+1) succeeds under NoEnergyGainPower (4 -> 5, got {pcs.Energy}).");
+
+        MethodInfo isInScopeMethod = typeof(ThingsVakuuProxyPower).GetMethod(
+            "IsInCommandEnergyGainScope",
+            BindingFlags.NonPublic | BindingFlags.Static)!;
+        Assert(!(bool)isInScopeMethod.Invoke(null, [p])!,
+            "Command energy-gain scope refcount returns cleanly to 0 after command card plays.");
+
+        // Exiting Phase 2 restores original 1 + redirected 2 (external gain under NoEnergyGainPower stayed 0) = 3!
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 0;
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        Assert(pcs.Energy == 3,
+            $"Exiting Phase 2 restores stashed player energy 1 + redirected 2 = 3 (got {pcs.Energy}).");
+    }
+
+    private static async Task CheckShuffleHandEmptyDiscardAndResultLocationIsolation()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-pile-hooks");
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        await RelicCmd.Obtain(ModelDb.Relic<TheAbacus>().ToMutable(), p);
+        await RelicCmd.Obtain(ModelDb.Relic<UnceasingTop>().ToMutable(), p);
+        await RelicCmd.Obtain(ModelDb.Relic<ToughBandages>().ToMutable(), p);
+        await RelicCmd.Obtain(ModelDb.Relic<Tingsha>().ToMutable(), p);
+        var gremlinHorn = (GremlinHorn)ModelDb.Relic<GremlinHorn>().ToMutable();
+        await RelicCmd.Obtain(gremlinHorn, p);
+        await PowerCmd.Apply<ReboundPower>(Choice, p.Creature, 1, p.Creature, null);
+        await PowerCmd.Apply<CorruptionPower>(Choice, p.Creature, 1, p.Creature, null);
+
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        pcs.Phase = PlayerTurnPhase.Play;
+        await CreatureCmd.LoseBlock(Choice, p.Creature, p.Creature.Block, null);
+        int handHpBefore = s.Hand.Creature.CurrentHp;
+
+        // 1) AfterShuffle (TheAbacus) does NOT fire during Phase 2 shuffle.
+        foreach (CardModel c in pcs.DrawPile.Cards.ToList())
+        {
+            pcs.DrawPile.RemoveInternal(c, silent: true);
+            pcs.DiscardPile.AddInternal(c, -1, silent: true);
+        }
+        await CardPileCmd.ShuffleIfNecessary(Choice, p);
+        Assert(p.Creature.Block == 0 && pcs.DrawPile.Cards.Count > 0,
+            $"TheAbacus did NOT grant Block on Phase 2 shuffle (block={p.Creature.Block}, draw={pcs.DrawPile.Cards.Count}).");
+
+        // 2) AfterHandEmptied (UnceasingTop) does NOT draw an extra command card in Phase 2.
+        await MoveAllMonsterHandToDiscard(pcs);
+        Assert(pcs.Hand.Cards.Count == 0 && pcs.DrawPile.Cards.Count > 0, "Hand empty with cards in draw pile.");
+        await Hook.AfterHandEmptied(s.State, Choice, p);
+        Assert(pcs.Hand.Cards.Count == 0,
+            $"UnceasingTop did NOT draw an extra command card in Phase 2 (hand={pcs.Hand.Cards.Count}).");
+
+        // 3) AfterCardDiscarded (ToughBandages & Tingsha) does NOT fire on discarded command card.
+        var swipe = pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().First();
+        MoveToHandSilent(pcs, swipe);
+        await CardCmd.Discard(Choice, swipe);
+        Assert(p.Creature.Block == 0,
+            $"ToughBandages did NOT grant Block on discarded command card (block={p.Creature.Block}).");
+        Assert(s.Hand.Creature.CurrentHp == handHpBefore,
+            $"Tingsha did NOT deal damage on discarded command card (hp={s.Hand.Creature.CurrentHp}/{handHpBefore}).");
+
+        // 4) ModifyCardPlayResultLocation (ReboundPower & CorruptionPower) does NOT hijack command card destination.
+        var wall = pcs.AllCards.OfType<ThingsVakuuStackedWall>().Single();
+        MoveToHandSilent(pcs, wall);
+        pcs.Energy = 3;
+        await PlayCommandCardAsync(wall, p, null);
+        Assert(wall.Pile?.Type == PileType.Discard,
+            $"ReboundPower/CorruptionPower did NOT hijack StackedWall destination (pile={wall.Pile?.Type}).");
+        Assert(p.Creature.GetPowerAmount<ReboundPower>() == 1,
+            $"ReboundPower was NOT consumed by StackedWall (amt={p.Creature.GetPowerAmount<ReboundPower>()}).");
+
+        // 5) GremlinHorn.AfterDeath does NOT draw a Monster Command card or grant Monster Energy during Phase 2.
+        int handBeforeKill = pcs.Hand.Cards.Count;
+        int energyBeforeKill = pcs.Energy;
+        MethodInfo afterDeath = typeof(GremlinHorn).GetMethod(nameof(GremlinHorn.AfterDeath))!;
+        object?[] deathArgs = afterDeath.GetParameters().Length == 5
+            ? [Choice, s.Hand.Creature, null, false, 0f]
+            : [Choice, s.Hand.Creature, false, 0f];
+        await (Task)afterDeath.Invoke(gremlinHorn, deathArgs)!;
+        Assert(pcs.Hand.Cards.Count == handBeforeKill && pcs.Energy == energyBeforeKill,
+            $"GremlinHorn did NOT draw or grant energy during Phase 2 (hand={pcs.Hand.Cards.Count}/{handBeforeKill}, energy={pcs.Energy}/{energyBeforeKill}).");
+
+        pcs.Energy = 0;
+        await MoveAllMonsterHandToDiscard(pcs);
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+    }
+
+    private static async Task CheckCombatHistoryIsolation()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-history");
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+        var history = CombatManager.Instance.History;
+        history.Clear();
+
+        // Enter Phase 2 (draws 5 command cards), play normal + exhaust command cards, discard 1, log generated 1.
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 5;
+
+        var swipe = pcs.AllCards.OfType<ThingsVakuuCasualSwipe>().First();
+        var thorned = pcs.AllCards.OfType<ThingsVakuuThornedDeck>().Single();
+        var wall = pcs.AllCards.OfType<ThingsVakuuStackedWall>().Single();
+        MoveToHandSilent(pcs, swipe);
+        MoveToHandSilent(pcs, thorned);
+        MoveToHandSilent(pcs, wall);
+
+        await PlayCommandCardAsync(swipe, p, null);
+        await PlayCommandCardAsync(thorned, p, null);
+        await CardCmd.Discard(Choice, wall);
+        history.CardGenerated(s.State, swipe, p);
+
+        Assert(!history.CardPlaysStarted.Any(),
+            $"CombatHistory.CardPlaysStarted recorded 0 Phase 2 command entries (got {history.CardPlaysStarted.Count()}).");
+        Assert(!history.CardPlaysFinished.Any(),
+            $"CombatHistory.CardPlaysFinished recorded 0 Phase 2 command entries (got {history.CardPlaysFinished.Count()}).");
+        Assert(!history.Entries.OfType<CardDrawnEntry>().Any(),
+            $"CombatHistory recorded 0 Phase 2 CardDrawnEntry items (got {history.Entries.OfType<CardDrawnEntry>().Count()}).");
+        Assert(!history.Entries.OfType<CardDiscardedEntry>().Any(),
+            $"CombatHistory recorded 0 Phase 2 CardDiscardedEntry items (got {history.Entries.OfType<CardDiscardedEntry>().Count()}).");
+        Assert(!history.Entries.OfType<CardExhaustedEntry>().Any(),
+            $"CombatHistory recorded 0 Phase 2 CardExhaustedEntry items (got {history.Entries.OfType<CardExhaustedEntry>().Count()}).");
+        Assert(!history.Entries.OfType<CardGeneratedEntry>().Any(),
+            $"CombatHistory recorded 0 Phase 2 CardGeneratedEntry items (got {history.Entries.OfType<CardGeneratedEntry>().Count()}).");
+        Assert(!history.Entries.OfType<EnergySpentEntry>().Any(),
+            $"CombatHistory recorded 0 Phase 2 EnergySpentEntry items (got {history.Entries.OfType<EnergySpentEntry>().Count()}).");
+
+        // Exit Phase 2 and verify real Phase 1 history recording still works normally.
+        pcs.Energy = 0;
+        await MoveAllMonsterHandToDiscard(pcs);
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+        pcs.Energy = 3;
+        await CardPileCmd.Draw(Choice, 1, p, fromHandDraw: true);
+        CardModel realDefend = s.State.CreateCard<DefendIronclad>(p);
+        pcs.Hand.AddInternal(realDefend, -1, silent: true);
+        await PlayCommandCardAsync(realDefend, p, null);
+
+        Assert(history.Entries.OfType<CardDrawnEntry>().Count() == 1, "Phase 1 real CardDrawnEntry still records.");
+        Assert(history.CardPlaysStarted.Count() == 1 && history.CardPlaysFinished.Count() == 1,
+            "Phase 1 real CardPlayStarted/Finished still record.");
+        Assert(history.Entries.OfType<EnergySpentEntry>().Sum(e => e.Amount) == 1,
+            "Phase 1 real EnergySpentEntry still records.");
+    }
+
+    private static async Task CheckDebuffApplierIsolation()
+    {
+        Fixture s = await CreateScenario(players: 1, ascension: 0, seed: "vakuu-applier");
+        Player p = s.Player;
+        PlayerCombatState pcs = p.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy = p.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        await PowerCmd.Apply<ViciousPower>(Choice, p.Creature, 2, p.Creature, null);
+        var lamp = (UnsettlingLamp)ModelDb.Relic<UnsettlingLamp>().ToMutable();
+        await RelicCmd.Obtain(lamp, p);
+        await lamp.BeforeCombatStart();
+
+        FieldInfo lampTriggerField = typeof(UnsettlingLamp).GetField(
+            "_triggeringCard",
+            BindingFlags.NonPublic | BindingFlags.Instance)!;
+        Assert(lampTriggerField.GetValue(lamp) == null, "UnsettlingLamp starts unlatched.");
+
+        await EnterMonsterPhaseViaEndTurnActionAsync(p);
+        await MoveAllMonsterHandToDiscard(pcs);
+        pcs.Energy = 6;
+
+        var expose = pcs.AllCards.OfType<ThingsVakuuExposeFlaw>().Single();
+        var slack = pcs.AllCards.OfType<ThingsVakuuSlackGrip>().Single();
+        var coiled = pcs.AllCards.OfType<ThingsVakuuCoiledRestraint>().Single();
+        MoveToHandSilent(pcs, expose);
+        MoveToHandSilent(pcs, slack);
+        MoveToHandSilent(pcs, coiled);
+
+        await PlayCommandCardAsync(expose, p, null);
+        Assert(pcs.Hand.Cards.Count == 2,
+            $"ViciousPower drew 0 command cards on ExposeFlaw (hand={pcs.Hand.Cards.Count}).");
+        Assert(s.Hand.Creature.GetPower<VulnerablePower>() is { Amount: 1, SkipNextDurationTick: true },
+            $"ExposeFlaw applied exact 1 Vulnerable with SkipNextDurationTick=true (got amt={s.Hand.Creature.GetPowerAmount<VulnerablePower>()}).");
+        Assert(s.Hand.Creature.GetPowerAmount<StrengthPower>() == -1,
+            $"ExposeFlaw applied exact -1 Strength (not doubled, got {s.Hand.Creature.GetPowerAmount<StrengthPower>()}).");
+        Assert(lampTriggerField.GetValue(lamp) == null,
+            "UnsettlingLamp did NOT latch onto ExposeFlaw.");
+
+        await PlayCommandCardAsync(slack, p, null);
+        Assert(s.Hand.Creature.GetPowerAmount<ShacklingPotionPower>() == 4,
+            $"SlackGrip applied exact 4 ShacklingPotionPower (not doubled, got {s.Hand.Creature.GetPowerAmount<ShacklingPotionPower>()}).");
+        Assert(lampTriggerField.GetValue(lamp) == null,
+            "UnsettlingLamp did NOT latch onto SlackGrip.");
+
+        await PlayCommandCardAsync(coiled, p, null);
+        Assert(s.Hand.Creature.GetPowerAmount<ShacklingPotionPower>() == 8,
+            $"CoiledRestraint added exact 4 ShacklingPotionPower (total 8, got {s.Hand.Creature.GetPowerAmount<ShacklingPotionPower>()}).");
+        Assert(s.Hand.Creature.GetPowerAmount<WeakPower>() == 1,
+            $"CoiledRestraint applied exact 1 WeakPower (not doubled, got {s.Hand.Creature.GetPowerAmount<WeakPower>()}).");
+        Assert(lampTriggerField.GetValue(lamp) == null,
+            "UnsettlingLamp did NOT latch onto CoiledRestraint.");
+
+        pcs.Energy = 0;
+        await MoveAllMonsterHandToDiscard(pcs);
+        await proxy.AfterAutoPostPlayPhaseEntered(Choice, p);
+    }
+
+    private static async Task CheckMultiplayerPhase1IsolationDuringTeammatePhase2()
+    {
+        Fixture s = await CreateScenario(players: 2, ascension: 0, seed: "vakuu-mp-isolation");
+        Player p1 = s.Players[0];
+        Player p2 = s.Players[1];
+        PlayerCombatState pcs1 = p1.PlayerCombatState!;
+        PlayerCombatState pcs2 = p2.PlayerCombatState!;
+        ThingsVakuuProxyPower proxy1 = p1.Creature.GetPower<ThingsVakuuProxyPower>()!;
+
+        OrbitPower orbit1 = (await PowerCmd.Apply<OrbitPower>(Choice, p1.Creature, 1, p1.Creature, null))!;
+        OrbitPower orbit2 = (await PowerCmd.Apply<OrbitPower>(Choice, p2.Creature, 1, p2.Creature, null))!;
+        await RelicCmd.Obtain(ModelDb.Relic<TheAbacus>().ToMutable(), p1);
+        await RelicCmd.Obtain(ModelDb.Relic<TheAbacus>().ToMutable(), p2);
+
+        // P1 enters Phase 2 with 1 stashed energy; P2 remains in Phase 1.
+        pcs1.Energy = 1;
+        pcs2.Energy = 3;
+        await EnterMonsterPhaseViaEndTurnActionAsync(p1);
+        Assert(ThingsVakuuProxyPower.IsPlayerInMonsterPhase(p1) && !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(p2),
+            "MP setup: P1 is in Phase 2 while P2 remains in Phase 1.");
+
+        // P2 external energy gain works immediately while P1 is in Phase 2.
+        await PlayerCmd.GainEnergy(2, p2);
+        Assert(pcs2.Energy == 5,
+            $"MP Phase 1 P2 PlayerCmd.GainEnergy(2) applied immediately (3 -> 5, got {pcs2.Energy}).");
+
+        // P2 spending 4 energy on real cards triggers P2's OrbitPower normally.
+        for (int i = 0; i < 4; i++)
+        {
+            CardModel d = s.State.CreateCard<DefendIronclad>(p2);
+            pcs2.Hand.AddInternal(d, -1, silent: true);
+            await PlayCommandCardAsync(d, p2, null);
+        }
+        Assert(pcs2.Energy == 2 && ReadOrbitInternalField(orbit2, "triggerCount") == 1,
+            $"MP Phase 1 P2 OrbitPower triggered normally (energy={pcs2.Energy}, triggers={ReadOrbitInternalField(orbit2, "triggerCount")}).");
+
+        // P2 shuffling triggers P2's TheAbacus (+6 Block), while P1 shuffling in Phase 2 grants 0 Block.
+        await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
+        await CreatureCmd.LoseBlock(Choice, p2.Creature, p2.Creature.Block, null);
+        foreach (CardModel c in pcs2.DrawPile.Cards.ToList())
+        {
+            pcs2.DrawPile.RemoveInternal(c, silent: true);
+            pcs2.DiscardPile.AddInternal(c, -1, silent: true);
+        }
+        await CardPileCmd.ShuffleIfNecessary(Choice, p2);
+        Assert(p2.Creature.Block == 6,
+            $"MP Phase 1 P2 TheAbacus granted +6 Block while P1 is in Phase 2 (got {p2.Creature.Block}).");
+
+        foreach (CardModel c in pcs1.DrawPile.Cards.ToList())
+        {
+            pcs1.DrawPile.RemoveInternal(c, silent: true);
+            pcs1.DiscardPile.AddInternal(c, -1, silent: true);
+        }
+        await CardPileCmd.ShuffleIfNecessary(Choice, p1);
+        Assert(p1.Creature.Block == 0,
+            $"MP Phase 2 P1 TheAbacus remained blocked (got {p1.Creature.Block}).");
+
+        // P1 spending 4 Monster Energy does NOT trigger P1's OrbitPower; P2 gifting energy to P1 redirects to P1 stash.
+        await MoveAllMonsterHandToDiscard(pcs1);
+        pcs1.Energy = 4;
+        var guarded1 = pcs1.AllCards.OfType<ThingsVakuuGuardedStrike>().First();
+        var slam1 = pcs1.AllCards.OfType<ThingsVakuuDeckSlam>().First();
+        MoveToHandSilent(pcs1, guarded1);
+        MoveToHandSilent(pcs1, slam1);
+        await PlayCommandCardAsync(guarded1, p1, null);
+        await PlayCommandCardAsync(slam1, p1, null);
+        Assert(pcs1.Energy == 0 && orbit1.DisplayAmount == 4 && ReadOrbitInternalField(orbit1, "energySpent") == 0,
+            $"MP Phase 2 P1 OrbitPower stayed untouched (energy={pcs1.Energy}, display={orbit1.DisplayAmount}).");
+
+        await PlayerCmd.GainEnergy(2, p1);
+        Assert(pcs1.Energy == 0, "Teammate PlayerCmd.GainEnergy(2, p1) does not leak into P1 Monster Energy.");
+        await proxy1.AfterAutoPostPlayPhaseEntered(Choice, p1);
+        Assert(pcs1.Energy == 3,
+            $"When P1 exits Phase 2, stashed 1 + teammate-gifted 2 = 3 real energy restored (got {pcs1.Energy}).");
     }
 
     private async Task RenderAllCardsPreviewPngs()

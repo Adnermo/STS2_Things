@@ -145,6 +145,9 @@ public partial class CaveGodProbeNode
         Assert(new LocString("monsters", "THINGS_MOON_CELESTIAL.moves.BLOOD_MOON.title").GetFormattedText() == "Blood Moon",
             "English Blood Moon title must match polished localization and avoid Eclipse collision");
         Assert(ModelDb.Power<ThingsSyzygyCoronaPower>().Title.GetFormattedText() == "Syzygy Corona", "Unexpected eng Syzygy Corona title");
+        Assert(ModelDb.Power<ThingsLunarChillCadencePower>().Title.GetFormattedText() == "Tidal Lock", "Unexpected eng Tidal Lock title");
+        Assert(ModelDb.Power<ThingsSolarEmberCadencePower>().Title.GetFormattedText() == "Solar Storm", "Unexpected eng Solar Storm title");
+        Assert(ModelDb.Power<ThingsSolunarCadencePower>().Title.GetFormattedText() == "Total Eclipse", "Unexpected eng Total Eclipse title");
         Assert(ModelDb.Affliction<ThingsMelting>().Title.GetFormattedText() == "Smoldering", "Unexpected eng Melting affliction title");
         foreach (string lang in new[] { "zhs", "eng" })
         {
@@ -159,15 +162,31 @@ public partial class CaveGodProbeNode
                 "THINGS_LUNAR_FROST_POWER.smartDescription",
                 "THINGS_LUNAR_FROST_POWER.activeDescription",
                 "THINGS_LUNAR_FROST_POWER.activePendingDescription",
+                "THINGS_LUNAR_CHILL_CADENCE_POWER.title",
+                "THINGS_LUNAR_CHILL_CADENCE_POWER.description",
+                "THINGS_LUNAR_CHILL_CADENCE_POWER.smartDescription",
                 "THINGS_SOLAR_SCORCH_POWER.smartDescription",
                 "THINGS_SOLAR_SCORCH_POWER.activeDescription",
                 "THINGS_SOLAR_SCORCH_POWER.activePendingDescription",
+                "THINGS_SOLAR_EMBER_CADENCE_POWER.title",
+                "THINGS_SOLAR_EMBER_CADENCE_POWER.description",
+                "THINGS_SOLAR_EMBER_CADENCE_POWER.smartDescription",
                 "THINGS_SYZYGY_CORONA_POWER.smartDescription",
+                "THINGS_SOLUNAR_CADENCE_POWER.title",
+                "THINGS_SOLUNAR_CADENCE_POWER.description",
+                "THINGS_SOLUNAR_CADENCE_POWER.smartDescription",
             })
             {
                 var loc = new LocString("powers", key);
                 loc.Add("Amount", 2);
                 loc.Add("ThawPlays", 2);
+                loc.Add("EmberPlays", 3);
+                loc.Add("Interval", 3);
+                loc.Add("Remaining", 2);
+                loc.Add("IgniteInterval", 2);
+                loc.Add("IgniteRemaining", 1);
+                loc.Add("FreezeInterval", 3);
+                loc.Add("FreezeRemaining", 2);
                 loc.Add("FrozenCount", 2);
                 loc.Add("Ticks", 3);
                 loc.Add("BonusDamage", 4);
@@ -179,8 +198,28 @@ public partial class CaveGodProbeNode
             }
         }
         LocManager.Instance.SetLanguage("zhs");
+        Assert(ModelDb.Power<ThingsLunarChillCadencePower>().Title.GetFormattedText() == "潮汐锁定", "Unexpected zhs 潮汐锁定 title");
+        Assert(ModelDb.Power<ThingsSolarEmberCadencePower>().Title.GetFormattedText() == "太阳风暴", "Unexpected zhs 太阳风暴 title");
+        Assert(ModelDb.Power<ThingsSolunarCadencePower>().Title.GetFormattedText() == "日全食", "Unexpected zhs 日全食 title");
 
-        static CardPlay MakePlay(CardModel card, Player player, Creature? target) => new()
+        // Verify the 3 new cadence power icons & packed atlas textures resolve cleanly
+        foreach (string resPath in new[]
+        {
+            ModelDb.Power<ThingsLunarChillCadencePower>().ResolvedBigIconPath,
+            ModelDb.Power<ThingsSolarEmberCadencePower>().ResolvedBigIconPath,
+            ModelDb.Power<ThingsSolunarCadencePower>().ResolvedBigIconPath,
+            "res://images/powers/things_lunar_chill_cadence_power_packed.png",
+            "res://images/powers/things_solar_ember_cadence_power_packed.png",
+            "res://images/powers/things_solunar_cadence_power_packed.png",
+            "res://images/atlases/power_atlas.sprites/things_lunar_chill_cadence_power.tres",
+            "res://images/atlases/power_atlas.sprites/things_solar_ember_cadence_power.tres",
+            "res://images/atlases/power_atlas.sprites/things_solunar_cadence_power.tres",
+        })
+        {
+            Assert(ResourceLoader.Exists(resPath), $"Missing cadence power icon/atlas asset: {resPath}");
+        }
+
+        static CardPlay MakePlay(CardModel card, Player player, Creature? target, int playIndex = 0, int playCount = 1) => new()
         {
             Card = card,
             Player = player,
@@ -188,8 +227,8 @@ public partial class CaveGodProbeNode
             ResultPile = PileType.Discard,
             Resources = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
             IsAutoPlay = false,
-            PlayIndex = 0,
-            PlayCount = 1,
+            PlayIndex = playIndex,
+            PlayCount = playCount,
         };
 
         // =========================================================================
@@ -260,25 +299,44 @@ public partial class CaveGodProbeNode
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
 
-        // 5-card mixed hand (1 pre-frozen external ThingsFrozen(3) + 4 unfrozen Attacks & Skills) -> tops up to 5 - 2 = 3 total Frozen!
+        // Rebalanced Any-Type Freezing (top-up to min(hand.Count - 3, 2)):
+        // Step A: 5-card mixed hand (1 pre-frozen external ThingsFrozen(3) + 4 unfrozen) -> tops up to min(5 - 3, 2) = 2 total Frozen (1 newly frozen)!
+        CardModel extCheck1 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel extCheck2 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel extCheck3 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel extCheck4 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel externalFrozen = state0.CreateCard<StrikeIronclad>(player0);
+        await CardPileCmd.Add([extCheck1, extCheck2, extCheck3, extCheck4, externalFrozen], PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsFrozen>([externalFrozen], 3, CardPreviewStyle.None);
+        await frostPower!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        CardModel[] extNewly = new[] { extCheck1, extCheck2, extCheck3, extCheck4 }.Where(c => c.Affliction is ThingsFrozen).ToArray();
+        Assert(extNewly.Length == 1 && externalFrozen.Affliction is ThingsFrozen { Amount: 3 },
+            $"Rebalanced LunarFrost must top up 5-card hand (1 external Frozen) to 2 total Frozen (1 newly frozen), got {extNewly.Length}");
+        await PowerCmd.Remove(frostPower!);
+        Assert(extNewly[0].Affliction == null && externalFrozen.Affliction is ThingsFrozen { Amount: 3 },
+            "Removing LunarFrost must clear owned Frozen card without stripping external ThingsFrozen");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+
+        // Step B: 5-card all-unfrozen hand -> freezes min(5 - 3, 2) = 2 cards; place externalFrozen back to verify Discard/Draw persistence & non-stripping!
+        await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
+        frostPower = hero0.GetPower<ThingsLunarFrostPower>()!;
         CardModel atk1 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel atk2 = state0.CreateCard<StrikeIronclad>(player0);
-        CardModel externalFrozen = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel atk3 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel skl1 = state0.CreateCard<DefendIronclad>(player0);
         CardModel skl2 = state0.CreateCard<DefendIronclad>(player0);
-        await CardPileCmd.Add([atk1, atk2, externalFrozen, skl1, skl2], PileType.Hand);
-        await CardCmd.AfflictAndPreview<ThingsFrozen>([externalFrozen], 3, CardPreviewStyle.None);
+        await CardPileCmd.Add([atk1, atk2, atk3, skl1, skl2], PileType.Hand);
 
-        await frostPower!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-        CardModel[] frostPool = [atk1, atk2, skl1, skl2];
+        await frostPower.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        CardModel[] frostPool = [atk1, atk2, atk3, skl1, skl2];
         CardModel[] newlyFrozen = frostPool.Where(c => c.Affliction is ThingsFrozen).ToArray();
         CardModel[] unfrozenCards = frostPool.Where(c => c.Affliction == null).ToArray();
-        Assert(newlyFrozen.Length == 2 && unfrozenCards.Length == 2,
-            $"LunarFrost must top up 5-card hand (1 external Frozen) to 3 total Frozen (expected 2 newly frozen + 2 unfrozen, got {newlyFrozen.Length}/{unfrozenCards.Length})");
+        Assert(newlyFrozen.Length == 2 && unfrozenCards.Length == 3,
+            $"Rebalanced LunarFrost must freeze min(5 - 3, 2) = 2 cards on 5-card unfrozen hand, got {newlyFrozen.Length}/{unfrozenCards.Length}");
         Assert(newlyFrozen.All(c => c.Affliction is ThingsFrozen { Amount: 2 }),
             "Newly frozen cards must start at Amount=2");
-        Assert(externalFrozen.Affliction is ThingsFrozen { Amount: 3 },
-            "LunarFrost must NOT reset existing external ThingsFrozen Amount");
+        await CardPileCmd.Add(externalFrozen, PileType.Hand);
         Assert(frostPower.Active && !frostPower.Pending && frostPower.CountFrozenCardsInCycle() == 3,
             "LunarFrost must track all 3 Frozen cards across combat cycle");
 
@@ -325,53 +383,57 @@ public partial class CaveGodProbeNode
             "Removing LunarFrost MUST NOT strip unrelated external ThingsFrozen cards!");
         CardCmd.ClearAffliction(externalFrozen);
 
-        // Verify anti-softlock safeguard (2 unplayable Wounds + 2 Strikes -> still freezes 2 via swap, leaving >=1 Strike unfrozen!)
+        // Verify anti-softlock safeguard (3 unplayable Wounds + 2 Strikes = 5 cards -> freezes min(5 - 3, 2) = 2 via swap, leaving >=1 Strike unfrozen!)
         for (int attempt = 0; attempt < 8; attempt++)
         {
             foreach (var existing in hand.Cards.ToArray())
                 await CardPileCmd.Add(existing, PileType.Discard);
             CardModel w1 = state0.CreateCard<Wound>(player0);
             CardModel w2 = state0.CreateCard<Wound>(player0);
+            CardModel w3 = state0.CreateCard<Wound>(player0);
             CardModel st1 = state0.CreateCard<StrikeIronclad>(player0);
             CardModel st2 = state0.CreateCard<StrikeIronclad>(player0);
-            await CardPileCmd.Add([w1, w2, st1, st2], PileType.Hand);
+            await CardPileCmd.Add([w1, w2, w3, st1, st2], PileType.Hand);
             await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
             var softlockFrost = hero0.GetPower<ThingsLunarFrostPower>()!;
             await softlockFrost.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-            int frozenTotal = new[] { w1, w2, st1, st2 }.Count(c => c.Affliction is ThingsFrozen);
-            Assert(frozenTotal == 2, $"Anti-softlock 4-card hand must still freeze 2 cards via Wound swap, got {frozenTotal}");
+            int frozenTotal = new[] { w1, w2, w3, st1, st2 }.Count(c => c.Affliction is ThingsFrozen);
+            Assert(frozenTotal == 2, $"Anti-softlock 5-card hand must still freeze 2 cards via Wound swap, got {frozenTotal}");
             Assert(st1.Affliction == null || st2.Affliction == null,
                 $"Anti-softlock must leave at least 1 Strike unfrozen (attempt {attempt})");
             await PowerCmd.Remove(softlockFrost);
         }
 
-        // Anti-softlock without unpicked non-playable swap candidate (2 afflicted Wounds + 1 lone Strike -> spare the Strike!)
+        // Anti-softlock without unpicked non-playable swap candidate (3 afflicted Wounds + 1 lone Strike = 4 cards -> 4 - 3 = 1 wanted, spare the Strike!)
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         CardModel wBusy1 = state0.CreateCard<Wound>(player0);
         CardModel wBusy2 = state0.CreateCard<Wound>(player0);
+        CardModel wBusy3 = state0.CreateCard<Wound>(player0);
         CardModel loneStrike = state0.CreateCard<StrikeIronclad>(player0);
-        await CardPileCmd.Add([wBusy1, wBusy2, loneStrike], PileType.Hand);
-        await CardCmd.AfflictAndPreview<ThingsAflame>([wBusy1, wBusy2], ThingsAflame.DefaultEmberPlays, CardPreviewStyle.None);
+        await CardPileCmd.Add([wBusy1, wBusy2, wBusy3, loneStrike], PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsAflame>([wBusy1, wBusy2, wBusy3], ThingsAflame.DefaultEmberPlays, CardPreviewStyle.None);
         await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
         await hero0.GetPower<ThingsLunarFrostPower>()!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
         Assert(loneStrike.Affliction == null && hero0.GetPower<ThingsLunarFrostPower>() == null,
             "Anti-softlock must spare lone playable card when no unpicked non-playable candidate exists, and remove empty power");
         CardCmd.ClearAffliction(wBusy1);
         CardCmd.ClearAffliction(wBusy2);
+        CardCmd.ClearAffliction(wBusy3);
 
-        // Verify hand.Count <= 2 freezes 0 cards and removes power cleanly!
+        // Verify hand.Count <= 3 freezes 0 cards and removes power cleanly!
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         CardModel pair1 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel pair2 = state0.CreateCard<DefendIronclad>(player0);
-        await CardPileCmd.Add([pair1, pair2], PileType.Hand);
+        CardModel pair3 = state0.CreateCard<Bash>(player0);
+        await CardPileCmd.Add([pair1, pair2, pair3], PileType.Hand);
         await ThingsLunarFrostPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, moon0.Creature);
         await hero0.GetPower<ThingsLunarFrostPower>()!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-        Assert(pair1.Affliction == null && pair2.Affliction == null && hero0.GetPower<ThingsLunarFrostPower>() == null,
-            "LunarFrost with hand.Count <= 2 must freeze 0 cards and remove power");
+        Assert(pair1.Affliction == null && pair2.Affliction == null && pair3.Affliction == null && hero0.GetPower<ThingsLunarFrostPower>() == null,
+            "Rebalanced LunarFrost with hand.Count <= 3 must freeze 0 cards and remove power");
 
-        // Verify 10-card Retain hand caps LunarFrost at min(10 - 2, 4) = 4 Frozen cards!
+        // Verify 10-card Retain hand caps LunarFrost at min(10 - 3, 2) = 2 Frozen cards!
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         CardModel[] bigFrostHand = Enumerable.Range(0, 10).Select(_ => (CardModel)state0.CreateCard<StrikeIronclad>(player0)).ToArray();
@@ -380,8 +442,8 @@ public partial class CaveGodProbeNode
         var capFrost = hero0.GetPower<ThingsLunarFrostPower>()!;
         await capFrost.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
         int frozenInTen = bigFrostHand.Count(c => c.Affliction is ThingsFrozen);
-        Assert(frozenInTen == ThingsLunarFrostPower.MaxAfflictedCardsInHand,
-            $"LunarFrost 10-card hand must cap at {ThingsLunarFrostPower.MaxAfflictedCardsInHand} Frozen cards, got {frozenInTen}");
+        Assert(frozenInTen == 2 && ThingsLunarFrostPower.MaxAfflictedCardsInHand == 2,
+            $"Rebalanced LunarFrost 10-card hand must cap at 2 Frozen cards, got {frozenInTen}");
         await PowerCmd.Remove(capFrost);
 
         // Verify standalone Tidal Drench OnPlay (NO prior ThingsLunarFrostPower): Pending stays false, thaws in 2 other plays & removes power!
@@ -404,7 +466,77 @@ public partial class CaveGodProbeNode
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         Assert(player0.PlayerCombatState!.AllCards.All(c => c.Affliction == null),
-            "All test cards must have zero lingering afflictions before Moon Turn 4");
+            "All test cards must have zero lingering afflictions before Moon permanent cadence check");
+
+        // Permanent Buff: ThingsLunarChillCadencePower (every 3 cards played -> freeze 1 random unafflicted Hand card, cross-turn persistent!)
+        var lunarChill = moon0.Creature.GetPower<ThingsLunarChillCadencePower>()!;
+        Assert(lunarChill != null && lunarChill.DisplayAmount == 3 && lunarChill.GetCardsRemaining(player0) == 3,
+            "Moon must start with permanent ThingsLunarChillCadencePower (remaining=3)");
+        CardModel lc1 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel lc2 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel lc3 = state0.CreateCard<Bash>(player0);
+        CardModel lcPreBurn = state0.CreateCard<StrikeIronclad>(player0);
+        await CardPileCmd.Add([lc1, lc2, lc3, lcPreBurn], PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsAflame>([lcPreBurn], 3, CardPreviewStyle.None);
+        CardModel lcTrigger = state0.CreateCard<StrikeIronclad>(player0);
+        await lunarChill!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        Assert(lunarChill.GetCardsRemaining(player0) == 2, "Moon cadence play 1 -> 2 remaining");
+        // Repeated Echo Form play (PlayIndex == 1) must NOT double-count!
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature, playIndex: 1, playCount: 2));
+        Assert(lunarChill.GetCardsRemaining(player0) == 2, "Repeated PlayIndex>0 must not advance Moon cadence");
+        // Cross-turn persistence check
+        await Hook.BeforeFlush(state0, player0);
+        await lunarChill.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Player, state0.Allies, state0);
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        Assert(lunarChill.GetCardsRemaining(player0) == 1 && lunarChill.AmountLabelColor == MegaCrit.Sts2.Core.Helpers.StsColors.blue,
+            "Moon cadence must persist across turn boundaries and turn blue at 1 remaining");
+        // 3rd play fires freeze on 1 unafflicted card (never overwriting lcPreBurn) without self-decrementing under reversed hook order!
+        CardPlay lcPlay3 = MakePlay(lcTrigger, player0, moon0.Creature);
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), lcPlay3);
+        var lcFrost = hero0.GetPower<ThingsLunarFrostPower>()!;
+        Assert(lunarChill.GetCardsRemaining(player0) == 3 && lcFrost != null && lcFrost.Active && !lcFrost.Pending,
+            "Moon cadence 3rd play must reset counter to 3 and attach active ThingsLunarFrostPower");
+        await lcFrost!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), lcPlay3); // Reversed order: must NOT decrement freshly frozen card!
+        CardModel[] lcFrozen = new[] { lc1, lc2, lc3 }.Where(c => c.Affliction is ThingsFrozen).ToArray();
+        Assert(lcFrozen.Length == 1 && lcFrozen[0].Affliction is ThingsFrozen { Amount: 2 } && lcPreBurn.Affliction is ThingsAflame { Amount: 3 },
+            "Moon cadence must freeze 1 unafflicted card at Amount=2 without self-decrement or overwriting existing Aflame");
+        // Replaying the EXACT same CardModel (new CardPlay) must decrement 2 -> 1 (proves zero stale CardModel leak!)
+        await lcFrost.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        Assert(lcFrozen[0].Affliction is ThingsFrozen { Amount: 1 },
+            "Replaying the same CardModel via a new CardPlay must decrement freshly frozen card 2 -> 1");
+        // Normal hook order (LunarFrost fires first, then LunarChill freezes) must also leave new card at Amount=2 and zero stale leak!
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature)); // 2 left
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature)); // 1 left
+        CardPlay lcPlay6 = MakePlay(lcTrigger, player0, moon0.Creature);
+        await lcFrost.AfterCardPlayed(new ThrowingPlayerChoiceContext(), lcPlay6); // thaws lcFrozen[0] 1 -> 0
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), lcPlay6); // freezes 1 fresh card at Amount=2
+        CardModel lcFresh2 = new[] { lc1, lc2, lc3 }.Single(c => c.Affliction is ThingsFrozen);
+        Assert(lcFresh2.Affliction is ThingsFrozen { Amount: 2 }, "Normal hook order Moon cadence freeze must stay at Amount=2");
+        await hero0.GetPower<ThingsLunarFrostPower>()!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        Assert(lcFresh2.Affliction is ThingsFrozen { Amount: 1 }, "Next play after normal-order freeze must decrement 2 -> 1 (no stale CardPlay)");
+        if (hero0.GetPower<ThingsLunarFrostPower>() is { } remLcFrost)
+            await PowerCmd.Remove(remLcFrost);
+        CardCmd.ClearAffliction(lcPreBurn);
+        // Anti-softlock: lone playable card in hand must be spared on 3rd play!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel lonePlayableMoon = state0.CreateCard<StrikeIronclad>(player0);
+        await CardPileCmd.Add(lonePlayableMoon, PileType.Hand);
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        Assert(lunarChill.GetCardsRemaining(player0) == 3 && lonePlayableMoon.Affliction == null,
+            "Moon cadence must spare the lone playable card in hand (anti-softlock) while resetting counter to 3");
+        // Keep 1 frozen card queued to confirm Moon lethal hit cleans up both LunarChillCadence and LunarFrost!
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        await CardPileCmd.Add([lc1, lc2], PileType.Hand);
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        Assert(hero0.HasPower<ThingsLunarFrostPower>(), "Expected active LunarFrost from Moon cadence before T4");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
 
         // Turn 4: BLOOD_MOON_MOVE ((6 + 9 + 1) x 2 = 32 dmg; resets Tide -> 1)
         moon0.RollMove(state0.Allies);
@@ -436,8 +568,17 @@ public partial class CaveGodProbeNode
             "Beat 1: Sunk Moon must leave 0 hittable enemies while keeping combat open");
         Assert(moon0.Creature.Block == 0
             && moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 0
+            && !moon0.Creature.HasPower<ThingsLunarChillCadencePower>()
+            && !hero0.HasPower<ThingsLunarFrostPower>()
             && moon0.Creature.GetPowerAmount<StrengthPower>() == 0,
-            "Beat 1: Immediate Moonset must strip Block, Tide, and Strength");
+            "Beat 1: Immediate Moonset must strip Block, Tide, LunarChillCadence, player LunarFrost, and Strength");
+        // Lethal card play firing AfterCardPlayed after Moon hits 0 HP must NOT freeze anything!
+        await CardPileCmd.Add([lc1, lc2], PileType.Hand);
+        for (int k = 0; k < 3; k++)
+            await lunarChill.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(lcTrigger, player0, moon0.Creature));
+        Assert(lc1.Affliction == null && lc2.Affliction == null, "Dead Moon cadence must never freeze cards");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.DawnRestMoveId && moon0.NextMove.Intents.Any(i => i is HiddenIntent),
             "Beat 1: Moon must immediately queue DAWN_REST_MOVE (HiddenIntent) for next enemy turn");
 
@@ -497,25 +638,44 @@ public partial class CaveGodProbeNode
         var scorchPower = hero0.GetPower<ThingsSolarScorchPower>()!;
         Assert(scorchPower != null && scorchPower.Pending, "Sun T3 must queue ThingsSolarScorchPower");
 
-        // Verify Any-Type Ignition (top-up to hand.Count - 2), External Isolation (NO stealing), No Forced Retain, Cross-Turn Persistence & Per-Card Independent Countdowns!
+        // Rebalanced Any-Type Ignition (top-up to min(hand.Count - 3, 2)), External Isolation (NO stealing), No Forced Retain, Cross-Turn Persistence & Per-Card Independent Countdowns!
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel sExt1 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel sExt2 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel sExt3 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel sExt4 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel externalAflame = state0.CreateCard<StrikeIronclad>(player0);
+        await CardPileCmd.Add([sExt1, sExt2, sExt3, sExt4, externalAflame], PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsAflame>([externalAflame], 2, CardPreviewStyle.None); // Pre-ignited external
+        await scorchPower!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        CardModel[] sExtNew = new[] { sExt1, sExt2, sExt3, sExt4 }.Where(c => c.Affliction is ThingsAflame).ToArray();
+        Assert(sExtNew.Length == 1 && !scorchPower.OwnsCard(externalAflame) && externalAflame.Affliction is ThingsAflame { Amount: 2 },
+            $"Rebalanced SolarScorch must top up 5-card hand (1 external Aflame) to 2 total Aflame without stealing external, got {sExtNew.Length}");
+        await PowerCmd.Remove(scorchPower);
+        Assert(sExtNew[0].Affliction == null && externalAflame.Affliction is ThingsAflame { Amount: 2 },
+            "Removing SolarScorch must not strip external Aflame");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+
+        await ThingsSolarScorchPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, sun0.Creature);
+        scorchPower = hero0.GetPower<ThingsSolarScorchPower>()!;
         CardModel satk1 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel satk2 = state0.CreateCard<StrikeIronclad>(player0);
-        CardModel externalAflame = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel satk3 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel sskl1 = state0.CreateCard<DefendIronclad>(player0);
         CardModel sskl2 = state0.CreateCard<DefendIronclad>(player0);
-        await CardPileCmd.Add([satk1, satk2, externalAflame, sskl1, sskl2], PileType.Hand);
-        await CardCmd.AfflictAndPreview<ThingsAflame>([externalAflame], 2, CardPreviewStyle.None); // Pre-ignited external (e.g. Sunscorched / SolarMark)
+        await CardPileCmd.Add([satk1, satk2, satk3, sskl1, sskl2], PileType.Hand);
 
-        await scorchPower!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-        CardModel[] scorchPool = [satk1, satk2, sskl1, sskl2];
+        await scorchPower.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
+        CardModel[] scorchPool = [satk1, satk2, satk3, sskl1, sskl2];
         CardModel[] newlyIgnited = scorchPool.Where(c => c.Affliction is ThingsAflame).ToArray();
         CardModel[] unburnedCards = scorchPool.Where(c => c.Affliction == null).ToArray();
-        Assert(newlyIgnited.Length == 2 && unburnedCards.Length == 2,
-            $"SolarScorch must top up 5-card hand (1 external Aflame) to 3 total Aflame (expected 2 newly ignited + 2 unburned, got {newlyIgnited.Length}/{unburnedCards.Length})");
+        Assert(newlyIgnited.Length == 2 && unburnedCards.Length == 3,
+            $"Rebalanced SolarScorch must ignite min(5 - 3, 2) = 2 cards on 5-card unfrozen hand, got {newlyIgnited.Length}/{unburnedCards.Length}");
         Assert(newlyIgnited.All(c => c.Affliction is ThingsAflame { Amount: 3 } && scorchPower.OwnsCard(c)),
             "Newly ignited cards must be owned by SolarScorch and start at per-card Amount=3");
+        await CardPileCmd.Add(externalAflame, PileType.Hand);
         Assert(!scorchPower.OwnsCard(externalAflame) && externalAflame.Affliction is ThingsAflame { Amount: 2 },
             "SolarScorch must NOT steal/adopt or reset unrelated external ThingsAflame cards");
 
@@ -546,7 +706,7 @@ public partial class CaveGodProbeNode
         Assert(ownedBurn.Affliction is ThingsAflame { Amount: 2 } && ownedBurn2.Affliction is ThingsAflame { Amount: 2 },
             "Playing a card while owned Aflame cards sit in Discard must NOT decrement their Amount");
 
-        // Redraw ownedBurn (Discard -> Draw -> Hand) alongside 3 new cards -> queued scorch tops up 4-card hand to 2 Aflame (1 fresh at Amount=3) WITHOUT resetting ownedBurn (Amount=2)!
+        // Redraw ownedBurn (Discard -> Draw -> Hand) alongside 4 new cards -> queued scorch tops up 5-card hand to min(5 - 3, 2) = 2 Aflame (1 fresh at Amount=3) WITHOUT resetting ownedBurn (Amount=2)!
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         await CardPileCmd.Add(ownedBurn, PileType.Draw);
@@ -555,9 +715,10 @@ public partial class CaveGodProbeNode
         CardModel fresh1 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel fresh2 = state0.CreateCard<DefendIronclad>(player0);
         CardModel fresh3 = state0.CreateCard<Bash>(player0);
-        await CardPileCmd.Add([fresh1, fresh2, fresh3], PileType.Hand);
+        CardModel fresh4 = state0.CreateCard<StrikeIronclad>(player0);
+        await CardPileCmd.Add([fresh1, fresh2, fresh3, fresh4], PileType.Hand);
         await scorchPower.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-        CardModel[] freshIgnited = new[] { fresh1, fresh2, fresh3 }.Where(c => c.Affliction is ThingsAflame).ToArray();
+        CardModel[] freshIgnited = new[] { fresh1, fresh2, fresh3, fresh4 }.Where(c => c.Affliction is ThingsAflame).ToArray();
         Assert(ownedBurn.Affliction is ThingsAflame { Amount: 2 } && freshIgnited.Length == 1 && freshIgnited[0].Affliction is ThingsAflame { Amount: 3 },
             $"Queued SolarScorch must keep redrawn card at Amount=2 and ignite 1 fresh card at Amount=3 (freshCount={freshIgnited.Length})");
         CardModel freshBurn = freshIgnited[0];
@@ -580,18 +741,19 @@ public partial class CaveGodProbeNode
             "Removing SolarScorch MUST NOT strip unrelated external ThingsAflame cards");
         CardCmd.ClearAffliction(externalAflame);
 
-        // Verify hand.Count <= 2 ignites 0 cards and removes power cleanly!
+        // Verify hand.Count <= 3 ignites 0 cards and removes power cleanly!
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         CardModel spair1 = state0.CreateCard<StrikeIronclad>(player0);
         CardModel spair2 = state0.CreateCard<DefendIronclad>(player0);
-        await CardPileCmd.Add([spair1, spair2], PileType.Hand);
+        CardModel spair3 = state0.CreateCard<Bash>(player0);
+        await CardPileCmd.Add([spair1, spair2, spair3], PileType.Hand);
         await ThingsSolarScorchPower.ApplyOrQueueAsync(new ThrowingPlayerChoiceContext(), hero0, sun0.Creature);
         await hero0.GetPower<ThingsSolarScorchPower>()!.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
-        Assert(spair1.Affliction == null && spair2.Affliction == null && hero0.GetPower<ThingsSolarScorchPower>() == null,
-            "SolarScorch with hand.Count <= 2 must ignite 0 cards and remove power");
+        Assert(spair1.Affliction == null && spair2.Affliction == null && spair3.Affliction == null && hero0.GetPower<ThingsSolarScorchPower>() == null,
+            "Rebalanced SolarScorch with hand.Count <= 3 must ignite 0 cards and remove power");
 
-        // Verify 10-card Retain hand caps SolarScorch at min(10 - 2, 4) = 4 Aflame cards!
+        // Verify 10-card Retain hand caps SolarScorch at min(10 - 3, 2) = 2 Aflame cards!
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
         CardModel[] bigScorchHand = Enumerable.Range(0, 10).Select(_ => (CardModel)state0.CreateCard<StrikeIronclad>(player0)).ToArray();
@@ -600,9 +762,40 @@ public partial class CaveGodProbeNode
         var capScorch = hero0.GetPower<ThingsSolarScorchPower>()!;
         await capScorch.AfterPlayerTurnStartLate(new ThrowingPlayerChoiceContext(), player0);
         int aflameInTen = bigScorchHand.Count(c => c.Affliction is ThingsAflame);
-        Assert(aflameInTen == ThingsSolarScorchPower.MaxAfflictedCardsInHand,
-            $"SolarScorch 10-card hand must cap at {ThingsSolarScorchPower.MaxAfflictedCardsInHand} Aflame cards, got {aflameInTen}");
+        Assert(aflameInTen == 2 && ThingsSolarScorchPower.MaxAfflictedCardsInHand == 2,
+            $"Rebalanced SolarScorch 10-card hand must cap at 2 Aflame cards, got {aflameInTen}");
         await PowerCmd.Remove(capScorch);
+
+        // Permanent Buff: ThingsSolarEmberCadencePower (every 2 cards played -> ignite 1 random unafflicted Hand card, cross-turn persistent!)
+        var solarEmber = sun0.Creature.GetPower<ThingsSolarEmberCadencePower>()!;
+        Assert(solarEmber != null && solarEmber.DisplayAmount == 2 && solarEmber.GetCardsRemaining(player0) == 2,
+            "Sun must spawn with permanent ThingsSolarEmberCadencePower (remaining=2)");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel se1 = state0.CreateCard<StrikeIronclad>(player0);
+        CardModel se2 = state0.CreateCard<DefendIronclad>(player0);
+        CardModel sePreFrozen = state0.CreateCard<Bash>(player0);
+        await CardPileCmd.Add([se1, se2, sePreFrozen], PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsFrozen>([sePreFrozen], 2, CardPreviewStyle.None);
+        CardModel seTrigger = state0.CreateCard<StrikeIronclad>(player0);
+        await solarEmber!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(seTrigger, player0, sun0.Creature));
+        await solarEmber.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(seTrigger, player0, sun0.Creature, playIndex: 1, playCount: 2));
+        await Hook.BeforeFlush(state0, player0);
+        await solarEmber.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Player, state0.Allies, state0);
+        Assert(solarEmber.GetCardsRemaining(player0) == 1, "Sun cadence play 1 must persist across turns and ignore repeat PlayIndex");
+        CardPlay sePlay2 = MakePlay(seTrigger, player0, sun0.Creature);
+        await solarEmber.AfterCardPlayed(new ThrowingPlayerChoiceContext(), sePlay2);
+        var seScorch = hero0.GetPower<ThingsSolarScorchPower>()!;
+        Assert(solarEmber.GetCardsRemaining(player0) == 2 && seScorch != null && seScorch.Active && !seScorch.Pending,
+            "Sun cadence 2nd play must reset to 2 and attach active ThingsSolarScorchPower");
+        await seScorch!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), sePlay2); // Reversed hook order: no self-decrement!
+        CardModel[] seIgnited = new[] { se1, se2 }.Where(c => c.Affliction is ThingsAflame).ToArray();
+        Assert(seIgnited.Length == 1 && seIgnited[0].Affliction is ThingsAflame { Amount: 3 } && sePreFrozen.Affliction is ThingsFrozen { Amount: 2 },
+            "Sun cadence must ignite 1 unafflicted card at Amount=3 without self-decrement or overwriting Frozen");
+        await seScorch.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(seTrigger, player0, sun0.Creature));
+        Assert(seIgnited[0].Affliction is ThingsAflame { Amount: 2 }, "Replaying same CardModel via new CardPlay must tick Aflame 3 -> 2");
+        await PowerCmd.Remove(seScorch);
+        CardCmd.ClearAffliction(sePreFrozen);
 
         // Verify standalone Sunstroke OnPlay (NO prior SolarScorch): ignites 1 random Hand card with independent 3-play countdown (excluding itself)!
         foreach (var existing in hand.Cards.ToArray())
@@ -788,9 +981,62 @@ public partial class CaveGodProbeNode
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.CoronalMeltMoveId,
             $"Eclipse T5 must loop cleanly back to CORONAL_MELT_MOVE, got {eclipse0.NextMove.Id}");
 
-        // Defeating Eclipse cleanly completes the 3-Phase Boss combat!
+        // Permanent Fused Buff: ThingsSolunarCadencePower (dual independent counters: every 2 -> ignite 1, every 3 -> freeze 1; 6th play fires BOTH on distinct cards!)
+        var solunar0 = eclipse0.Creature.GetPower<ThingsSolunarCadencePower>()!;
+        Assert(solunar0 != null && solunar0.CustomBadgeText == "2/3" && solunar0.DisplayAmount == 2,
+            $"Eclipse must spawn with ThingsSolunarCadencePower at badge '2/3', got '{solunar0?.CustomBadgeText}'");
+        foreach (var existing in hand.Cards.ToArray())
+            await CardPileCmd.Add(existing, PileType.Discard);
+        CardModel[] solHand = Enumerable.Range(0, 7).Select(_ => (CardModel)state0.CreateCard<StrikeIronclad>(player0)).ToArray();
+        CardModel solMelting = state0.CreateCard<DefendIronclad>(player0);
+        await CardPileCmd.Add(solHand.Append(solMelting), PileType.Hand);
+        await CardCmd.AfflictAndPreview<ThingsMelting>([solMelting], 1, CardPreviewStyle.None);
+        CardModel solPlayCard = state0.CreateCard<StrikeIronclad>(player0);
+
+        // Play 1 -> 1/2 (no trigger), persists across turn boundary
+        await solunar0!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(solPlayCard, player0, eclipse0.Creature));
+        await Hook.BeforeFlush(state0, player0);
+        await solunar0.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Player, state0.Allies, state0);
+        Assert(solunar0.CustomBadgeText == "1/2" && solHand.All(c => c.Affliction == null),
+            $"Solunar play 1 expected badge '1/2' and 0 afflictions, got '{solunar0.CustomBadgeText}'");
+
+        // Play 2 -> 2/1 (ignites 1)
+        await solunar0.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(solPlayCard, player0, eclipse0.Creature));
+        Assert(solunar0.CustomBadgeText == "2/1" && solHand.Count(c => c.Affliction is ThingsAflame { Amount: 3 }) == 1
+            && solHand.Count(c => c.Affliction is ThingsFrozen) == 0,
+            $"Solunar play 2 expected '2/1' + 1 Aflame, got '{solunar0.CustomBadgeText}'");
+
+        // Play 3 -> 1/3 (freezes 1 distinct card)
+        await solunar0.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(solPlayCard, player0, eclipse0.Creature));
+        Assert(solunar0.CustomBadgeText == "1/3" && solHand.Count(c => c.Affliction is ThingsAflame) == 1
+            && solHand.Count(c => c.Affliction is ThingsFrozen { Amount: 2 }) == 1,
+            $"Solunar play 3 expected '1/3' + 1 Aflame + 1 Frozen, got '{solunar0.CustomBadgeText}'");
+
+        // Play 4 -> 2/2 (ignites 2nd card)
+        await solunar0.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(solPlayCard, player0, eclipse0.Creature));
+        Assert(solunar0.CustomBadgeText == "2/2" && solHand.Count(c => c.Affliction is ThingsAflame) == 2
+            && solHand.Count(c => c.Affliction is ThingsFrozen) == 1,
+            $"Solunar play 4 expected '2/2' + 2 Aflame + 1 Frozen, got '{solunar0.CustomBadgeText}'");
+
+        // Play 5 -> 1/1 gold dual-warning (no trigger)
+        await solunar0.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(solPlayCard, player0, eclipse0.Creature));
+        Assert(solunar0.CustomBadgeText == "1/1" && solunar0.AmountLabelColor == MegaCrit.Sts2.Core.Helpers.StsColors.gold,
+            $"Solunar play 5 expected '1/1' gold warning, got '{solunar0.CustomBadgeText}'");
+
+        // Play 6 -> 2/3 (BOTH ignite 1 + freeze 1 on two distinct unafflicted cards, leaving ThingsMelting intact!)
+        await solunar0.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(solPlayCard, player0, eclipse0.Creature));
+        Assert(solunar0.CustomBadgeText == "2/3"
+            && solHand.Count(c => c.Affliction is ThingsAflame) == 3
+            && solHand.Count(c => c.Affliction is ThingsFrozen) == 2
+            && solMelting.Affliction is ThingsMelting,
+            $"Solunar play 6 expected '2/3' + 3 Aflame + 2 Frozen + preserved Melting, got '{solunar0.CustomBadgeText}' (A={solHand.Count(c => c.Affliction is ThingsAflame)}, F={solHand.Count(c => c.Affliction is ThingsFrozen)})");
+        CardCmd.ClearAffliction(solMelting);
+
+        // Defeating Eclipse cleanly completes the 3-Phase Boss combat AND clears both LunarFrost & SolarScorch!
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), eclipse0.Creature, 9999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
         Assert(eclipse0.Creature.IsDead && state0.HittableEnemies.Count == 0, "Defeating Eclipse must leave 0 hittable enemies");
+        Assert(!hero0.HasPower<ThingsLunarFrostPower>() && !hero0.HasPower<ThingsSolarScorchPower>(),
+            "Defeating Eclipse must clean up both player LunarFrost and SolarScorch afflictions");
         Assert(!state0.Enemies.Any(e => e.Powers.Any(p => p.ShouldStopCombatFromEnding())),
             "No power may hold combat open once Phase-3 Total Solar Eclipse is defeated");
 
@@ -872,6 +1118,37 @@ public partial class CaveGodProbeNode
         await syz9.AfterSideTurnStart(CombatSide.Enemy, [eclipse9.Creature], state9);
         Assert(eclipse9.Creature.Block == 72 && syz9.PendingMeltBlock == 0,
             $"A9 4P AfterSideTurnStart(Enemy) expected 72 persisted Block after ClearBlock, got blk={eclipse9.Creature.Block}, pending={syz9.PendingMeltBlock}");
+
+        // Verify 4P independent per-player counters on ThingsSolunarCadencePower (each player only afflicts their OWN hand!)
+        var solunar9 = eclipse9.Creature.GetPower<ThingsSolunarCadencePower>()!;
+        Assert(solunar9 != null, "A9 4P Eclipse must spawn with ThingsSolunarCadencePower");
+        foreach (Player mp in state9.Players)
+        {
+            var mpHand = mp.PlayerCombatState!.Hand;
+            foreach (var c in mpHand.Cards.ToArray()) await CardPileCmd.Add(c, PileType.Discard);
+            for (int k = 0; k < 5; k++) await CardPileCmd.Add(state9.CreateCard<StrikeIronclad>(mp), PileType.Hand);
+        }
+        Player p0 = state9.Players[0], p1 = state9.Players[1], p2 = state9.Players[2], p3 = state9.Players[3];
+        await solunar9!.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(state9.CreateCard<StrikeIronclad>(p0), p0, eclipse9.Creature));
+        for (int k = 0; k < 2; k++)
+            await solunar9.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(state9.CreateCard<StrikeIronclad>(p1), p1, eclipse9.Creature));
+        for (int k = 0; k < 3; k++)
+            await solunar9.AfterCardPlayed(new ThrowingPlayerChoiceContext(), MakePlay(state9.CreateCard<StrikeIronclad>(p2), p2, eclipse9.Creature));
+
+        Assert(solunar9.GetIgniteRemaining(p0) == 1 && solunar9.GetFreezeRemaining(p0) == 2
+            && p0.PlayerCombatState!.Hand.Cards.All(c => c.Affliction == null),
+            "4P Player 0 (1 play) must be at 1/2 with 0 afflicted cards");
+        Assert(solunar9.GetIgniteRemaining(p1) == 2 && solunar9.GetFreezeRemaining(p1) == 1
+            && p1.PlayerCombatState!.Hand.Cards.Count(c => c.Affliction is ThingsAflame) == 1
+            && p1.PlayerCombatState.Hand.Cards.Count(c => c.Affliction is ThingsFrozen) == 0,
+            "4P Player 1 (2 plays) must be at 2/1 with exactly 1 Aflame in own hand");
+        Assert(solunar9.GetIgniteRemaining(p2) == 1 && solunar9.GetFreezeRemaining(p2) == 3
+            && p2.PlayerCombatState!.Hand.Cards.Count(c => c.Affliction is ThingsAflame) == 1
+            && p2.PlayerCombatState.Hand.Cards.Count(c => c.Affliction is ThingsFrozen) == 1,
+            "4P Player 2 (3 plays) must be at 1/3 with 1 Aflame + 1 Frozen in own hand");
+        Assert(solunar9.GetIgniteRemaining(p3) == 2 && solunar9.GetFreezeRemaining(p3) == 3
+            && p3.PlayerCombatState!.Hand.Cards.All(c => c.Affliction == null),
+            "4P Player 3 (0 plays) must stay untouched at 2/3");
 
         // 8) Verify Bestiary move filtering hides internal transition states
         var showBestiary = typeof(MonsterModel).GetMethod("ShouldShowMoveInBestiary", BindingFlags.Instance | BindingFlags.NonPublic)!;

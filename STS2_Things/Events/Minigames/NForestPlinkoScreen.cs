@@ -70,7 +70,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
                 if (selected && Minigame.CanDrop())
                 {
                     DrawCircle(new Vector2(sx, ForestPlinkoMinigame.DropOriginY), 21f, new Color(1.0f, 0.80f, 0.25f, 0.28f));
-                    if (SeedTex != null)
+                    if (ThingsMinigameUiTheme.IsValidTexture(SeedTex))
                     {
                         DrawTextureRect(
                             SeedTex,
@@ -95,7 +95,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
                 {
                     float glowR = peg.Radius + 11f + peg.Flash * 10f;
                     DrawCircle(pos, glowR, new Color(0.24f, 0.90f, 0.78f, 0.22f + peg.Flash * 0.42f));
-                    if (ShroomTex != null)
+                    if (ThingsMinigameUiTheme.IsValidTexture(ShroomTex))
                     {
                         float dim = 46f + peg.Flash * 6f;
                         DrawTextureRect(ShroomTex, new Rect2(pos.X - dim * 0.5f, pos.Y - dim * 0.5f, dim, dim), false, Colors.White);
@@ -109,7 +109,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
                 {
                     if (peg.Flash > 0.01f)
                         DrawCircle(pos, peg.Radius + 6f + peg.Flash * 6f, new Color(1.0f, 0.84f, 0.34f, peg.Flash * 0.50f));
-                    if (PegTex != null)
+                    if (ThingsMinigameUiTheme.IsValidTexture(PegTex))
                     {
                         float dim = 26f + peg.Flash * 4f;
                         Color tint = peg.Flash > 0.01f ? Colors.White.Lerp(new Color("#fff0a8"), peg.Flash) : Colors.White;
@@ -142,7 +142,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
                 };
                 DrawCircle(new Vector2(cx, binY + 42f), 34f + bin.Flash * 8f, glowTint);
 
-                if (BowlTex != null)
+                if (ThingsMinigameUiTheme.IsValidTexture(BowlTex))
                 {
                     Color bowlMod = bin.Kind switch
                     {
@@ -163,15 +163,15 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
                 Texture2D? icon = bin.Kind switch
                 {
-                    PlinkoBinKind.RareRelic => RelicRareIcon ?? RelicCommonIcon,
-                    PlinkoBinKind.CommonRelic => RelicCommonIcon,
-                    PlinkoBinKind.Potion => PotionIcon,
-                    PlinkoBinKind.Gold or PlinkoBinKind.GoldBig => GoldIcon,
-                    PlinkoBinKind.Heal => HealIcon,
-                    PlinkoBinKind.CardReward => CardIcon,
-                    PlinkoBinKind.MaxHp => MaxHpIcon,
-                    PlinkoBinKind.UpgradeCard => UpgradeIcon,
-                    _ => GoldIcon,
+                    PlinkoBinKind.RareRelic => ThingsMinigameUiTheme.FirstValidTexture(RelicRareIcon, RelicCommonIcon),
+                    PlinkoBinKind.CommonRelic => ThingsMinigameUiTheme.FirstValidTexture(RelicCommonIcon),
+                    PlinkoBinKind.Potion => ThingsMinigameUiTheme.FirstValidTexture(PotionIcon),
+                    PlinkoBinKind.Gold or PlinkoBinKind.GoldBig => ThingsMinigameUiTheme.FirstValidTexture(GoldIcon),
+                    PlinkoBinKind.Heal => ThingsMinigameUiTheme.FirstValidTexture(HealIcon),
+                    PlinkoBinKind.CardReward => ThingsMinigameUiTheme.FirstValidTexture(CardIcon),
+                    PlinkoBinKind.MaxHp => ThingsMinigameUiTheme.FirstValidTexture(MaxHpIcon),
+                    PlinkoBinKind.UpgradeCard => ThingsMinigameUiTheme.FirstValidTexture(UpgradeIcon),
+                    _ => ThingsMinigameUiTheme.FirstValidTexture(GoldIcon),
                 };
                 if (icon != null)
                 {
@@ -209,7 +209,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             for (int d = 1; d < ForestPlinkoMinigame.BinCount; d++)
             {
                 float dx = d * ForestPlinkoMinigame.BinWidth;
-                if (PegTex != null)
+                if (ThingsMinigameUiTheme.IsValidTexture(PegTex))
                     DrawTextureRect(PegTex, new Rect2(dx - 8f, binY - 10f, 16f, 16f), false, Colors.White);
                 else
                     DrawCircle(new Vector2(dx, binY - 2f), 5f, new Color("#b8cc9e"));
@@ -233,7 +233,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             {
                 Vector2 bpos = new(ball.X, ball.Y);
                 DrawCircle(bpos, ForestPlinkoMinigame.BallRadius + 10f, new Color(1.0f, 0.80f, 0.24f, 0.36f));
-                if (SeedTex != null)
+                if (ThingsMinigameUiTheme.IsValidTexture(SeedTex))
                     DrawTextureRect(SeedTex, new Rect2(bpos.X - 16f, bpos.Y - 16f, 32f, 32f), false, Colors.White);
                 else
                     DrawCircle(bpos, ForestPlinkoMinigame.BallRadius, new Color("#ffd458"));
@@ -279,6 +279,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     private Font? _numberFont;
     private bool _hasOpened;
     private bool _configSubscribed;
+    private bool _configDirtyWhileHidden;
     private bool _boardTouchAiming;
     private bool _usedDirectionalNav;
     private int _stickHeldDir;
@@ -582,6 +583,11 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     {
         Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
+        if (_configDirtyWhileHidden)
+        {
+            _configDirtyWhileHidden = false;
+            ApplyConfigChangeRefresh();
+        }
     }
 
     public void AfterOverlayHidden()
@@ -592,12 +598,8 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
     public override void _ExitTree()
     {
-        ResetInteractionState();
-        if (_minigame != null)
-        {
-            UnsubscribeMinigameEvents();
-            _minigame.ForceEnd();
-        }
+        UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
     }
 
     private void ResetInteractionState()
@@ -632,6 +634,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
     private void UnsubscribeMinigameEvents()
     {
+        _configDirtyWhileHidden = false;
         ResetInteractionState();
         if (_configSubscribed)
         {
@@ -650,6 +653,20 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
+        if (!Visible)
+        {
+            _configDirtyWhileHidden = true;
+            return;
+        }
+        ApplyConfigChangeRefresh();
+    }
+
+    private void ApplyConfigChangeRefresh()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
         ClearPinnedHoverTip();
         _boardTouchAiming = false;
         ApplyMobileModeUi();
@@ -1251,14 +1268,14 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
             ("Max", _minigame.MaxDrops));
 
         _lootStrip.SetEntries(
-            (_relicRareIcon, _minigame.CollectedRareRelics > 0 ? $"×{_minigame.CollectedRareRelics}" : string.Empty, new Color("#ffe568")),
-            (_relicCommonIcon, _minigame.CollectedCommonRelics > 0 ? $"×{_minigame.CollectedCommonRelics}" : string.Empty, new Color("#ffe89c")),
-            (_upgradeIcon, _minigame.CollectedUpgrades > 0 ? $"×{_minigame.CollectedUpgrades}" : string.Empty, new Color("#ffc070")),
-            (_goldIcon, _minigame.CollectedGold > 0 ? $"+{_minigame.CollectedGold}G" : string.Empty, new Color("#ffe37d")),
-            (_healIcon, _minigame.CollectedHeal > 0 ? $"+{_minigame.CollectedHeal}" : string.Empty, new Color("#9cf2ad")),
-            (_maxHpIcon, _minigame.CollectedMaxHp > 0 ? $"+{_minigame.CollectedMaxHp}" : string.Empty, new Color("#ff9eb0")),
-            (_potionIcon, _minigame.CollectedPotions > 0 ? $"×{_minigame.CollectedPotions}" : string.Empty, new Color("#9cf0cc")),
-            (_cardIcon, _minigame.CollectedCards > 0 ? $"×{_minigame.CollectedCards}" : string.Empty, new Color("#a4d2ff")));
+            (ThingsMinigameUiTheme.FirstValidTexture(_relicRareIcon, _relicCommonIcon), _minigame.CollectedRareRelics > 0 ? $"×{_minigame.CollectedRareRelics}" : string.Empty, new Color("#ffe568")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_relicCommonIcon), _minigame.CollectedCommonRelics > 0 ? $"×{_minigame.CollectedCommonRelics}" : string.Empty, new Color("#ffe89c")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_upgradeIcon), _minigame.CollectedUpgrades > 0 ? $"×{_minigame.CollectedUpgrades}" : string.Empty, new Color("#ffc070")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_goldIcon), _minigame.CollectedGold > 0 ? $"+{_minigame.CollectedGold}G" : string.Empty, new Color("#ffe37d")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_healIcon), _minigame.CollectedHeal > 0 ? $"+{_minigame.CollectedHeal}" : string.Empty, new Color("#9cf2ad")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_maxHpIcon), _minigame.CollectedMaxHp > 0 ? $"+{_minigame.CollectedMaxHp}" : string.Empty, new Color("#ff9eb0")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_potionIcon), _minigame.CollectedPotions > 0 ? $"×{_minigame.CollectedPotions}" : string.Empty, new Color("#9cf0cc")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_cardIcon), _minigame.CollectedCards > 0 ? $"×{_minigame.CollectedCards}" : string.Empty, new Color("#a4d2ff")));
 
         if (_hasOpened && (_minigame.LastFeedbackKey != _lastFeedbackKey || _minigame.LastFeedbackValue != _lastFeedbackValue))
         {

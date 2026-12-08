@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -518,6 +519,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private Control? _theatreTargetSegment;
     private TextureRect? _theatreTargetInterior;
     private readonly Dictionary<string, Texture2D> _styleTexCache = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _threadedStyleTexRequests = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _threadedLowPerfKeepPaths = new(StringComparer.Ordinal);
     private ImaginationCorridorStyleSpec _activeImaginationStyle = ImaginationCorridorStyleSpec.StarryNight;
     private ImaginationCorridorStyleSpec _previousImaginationStyle = ImaginationCorridorStyleSpec.StarryNight;
     private Texture2D? _vanGoghPanoramaTex;
@@ -529,6 +532,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private Texture2D? _prevStyleCorridorTex;
     private Texture2D? _prevStyleCorridorFlowTex;
     private bool _vanGoghTexturesBound;
+    private bool _everBoundVanGoghTextures;
     private bool _prevStyleTexturesBound;
     private bool _styleWaveActive;
     private float _styleWaveProgress;
@@ -537,6 +541,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private int _styleWaveSdfMode;
     private float? _deathFlashbackCrtCap;
     private bool _inLowPerfDeathFlashback;
+    private bool _inLiveDeathFlashback;
     private Vector2 _styleWaveOrigin = new(0.65f, 0.50f);
 
     private Vector3 _currentWeights = new(1f, 0f, 0f);
@@ -690,6 +695,11 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         _actorScanDirty = true;
         _deathFlashbackCrtCap = null;
         _inLowPerfDeathFlashback = false;
+        _inLiveDeathFlashback = false;
+        _everBoundVanGoghTextures = false;
+        _threadedLowPerfKeepPaths.Clear();
+        DrainLoadedThreadedStyleTextures(cacheCompleted: false);
+        _threadedStyleTexRequests.Clear();
         _actorShadowAlphaOverrides.Clear();
         if (IsValidObject(_asciiCrtOverlay))
             _asciiCrtOverlay!.SetIntensity(0f, 0f);
@@ -834,6 +844,9 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             float smooth = 1f - t * t * (3f - 2f * t);
             _refractPulse = _refractPulseStart * smooth;
         }
+
+        if (!_deterministicTimeOverride.HasValue && _threadedStyleTexRequests.Count > 0)
+            DrainLoadedThreadedStyleTextures(cacheCompleted: !ThingsPerfProfile.IsLowPerfEnabled);
 
         ApplyAllParameters();
     }
@@ -1062,6 +1075,20 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     public void SetLowPerfDeathFlashbackActive(bool active)
     {
         _inLowPerfDeathFlashback = active;
+    }
+
+    /// <summary>
+    /// Marks whether a live (non-deterministic) death flashback is actively streaming style beats so
+    /// in-flight threaded corridor loads can defer across frames instead of blocking the lethal turn.
+    /// </summary>
+    public void SetLiveDeathFlashbackActive(bool active)
+    {
+        _inLiveDeathFlashback = active;
+        if (!active)
+        {
+            _threadedLowPerfKeepPaths.Clear();
+            DrainLoadedThreadedStyleTextures(cacheCompleted: !ThingsPerfProfile.IsLowPerfEnabled);
+        }
     }
 
     /// <summary>
@@ -2001,7 +2028,19 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             _realismNoiseLutMissing = true;
             return null;
         }
-        _realismNoiseLutTex = LoadValidResource<Texture2D>(RealismNoiseLutTexPath);
+        bool inProgress = false;
+        if (_threadedStyleTexRequests.Contains(RealismNoiseLutTexPath))
+        {
+            Texture2D? threaded = TryConsumeLoadedThreadedTexture(RealismNoiseLutTexPath, out inProgress);
+            if (threaded != null)
+            {
+                _realismNoiseLutTex = threaded;
+                return _realismNoiseLutTex;
+            }
+        }
+        _realismNoiseLutTex = inProgress
+            ? LoadValidResourceUncached<Texture2D>(RealismNoiseLutTexPath)
+            : LoadValidResource<Texture2D>(RealismNoiseLutTexPath);
         if (_realismNoiseLutTex == null)
             _realismNoiseLutMissing = true;
         return _realismNoiseLutTex;
@@ -2467,6 +2506,215 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         ImaginationCorridorStyleSpec.Realism,
     ];
 
+    private static bool ShouldReuseCorridorAsPanorama(ImaginationCorridorStyleSpec style) =>
+        style.IsFullWorld ||
+        string.Equals(style.SkyPanoramaTexPath, style.CorridorTexPath, StringComparison.Ordinal);
+
+    private static void AddStyleTexturePaths(ImaginationCorridorStyleSpec style, HashSet<string> target)
+    {
+        if (!string.IsNullOrWhiteSpace(style.CorridorTexPath))
+            target.Add(style.CorridorTexPath);
+        if (!string.IsNullOrWhiteSpace(style.CorridorFlowTexPath))
+            target.Add(style.CorridorFlowTexPath);
+        if (!ShouldReuseCorridorAsPanorama(style) && !string.IsNullOrWhiteSpace(style.SkyPanoramaTexPath))
+            target.Add(style.SkyPanoramaTexPath);
+        if (!style.IsFullWorld && !string.IsNullOrWhiteSpace(style.SkyFlowTexPath))
+            target.Add(style.SkyFlowTexPath);
+    }
+
+    /// <summary>
+    /// Non-blocking background preload of every painting-style corridor &amp; sky texture in Standard mode
+    /// so boss combat entry avoids a multi-second synchronous PNG decode hitch.
+    /// </summary>
+    public void RequestThreadedPrewarmAllImaginationStyles()
+    {
+        if (ThingsPerfProfile.IsLowPerfEnabled || _deterministicTimeOverride.HasValue || NonInteractiveMode.IsActive)
+            return;
+
+        for (int i = 0; i < AllImaginationStyles.Length; i++)
+            RequestThreadedPrewarmStyle(AllImaginationStyles[i]);
+        RequestThreadedTexturePath(RealismNoiseLutTexPath);
+    }
+
+    /// <summary>
+    /// Requests non-blocking Godot worker-thread loading for a single painting style's textures.
+    /// </summary>
+    public void RequestThreadedPrewarmStyle(ImaginationCorridorStyleSpec style)
+    {
+        if (style == null || _deterministicTimeOverride.HasValue || NonInteractiveMode.IsActive)
+            return;
+
+        RequestThreadedTexturePath(style.CorridorTexPath);
+        RequestThreadedTexturePath(style.CorridorFlowTexPath);
+        if (!ShouldReuseCorridorAsPanorama(style))
+            RequestThreadedTexturePath(style.SkyPanoramaTexPath);
+        if (!style.IsFullWorld)
+            RequestThreadedTexturePath(style.SkyFlowTexPath);
+        if (string.Equals(style.StyleId, ImaginationCorridorStyleSpec.RealismStyleId, StringComparison.Ordinal))
+            RequestThreadedTexturePath(RealismNoiseLutTexPath);
+    }
+
+    /// <summary>
+    /// Advances the bounded 1–2 beat low-performance threaded lookahead window during live death flashbacks
+    /// and drains any completed threaded requests outside active/previous/lookahead styles so VRAM stays bounded.
+    /// </summary>
+    public void SetLowPerfThreadedLookaheadStyles(string? lookaheadStyleA, string? lookaheadStyleB = null)
+    {
+        if (_deterministicTimeOverride.HasValue || NonInteractiveMode.IsActive)
+            return;
+
+        _threadedLowPerfKeepPaths.Clear();
+        AddStyleTexturePaths(_activeImaginationStyle, _threadedLowPerfKeepPaths);
+        AddStyleTexturePaths(_previousImaginationStyle, _threadedLowPerfKeepPaths);
+
+        for (int i = 0; i < AllImaginationStyles.Length; i++)
+        {
+            ImaginationCorridorStyleSpec style = AllImaginationStyles[i];
+            bool wanted =
+                (!string.IsNullOrEmpty(lookaheadStyleA) && string.Equals(style.StyleId, lookaheadStyleA, StringComparison.Ordinal)) ||
+                (!string.IsNullOrEmpty(lookaheadStyleB) && string.Equals(style.StyleId, lookaheadStyleB, StringComparison.Ordinal));
+            if (!wanted)
+                continue;
+
+            AddStyleTexturePaths(style, _threadedLowPerfKeepPaths);
+            if (string.Equals(style.StyleId, ImaginationCorridorStyleSpec.RealismStyleId, StringComparison.Ordinal))
+                _threadedLowPerfKeepPaths.Add(RealismNoiseLutTexPath);
+            RequestThreadedPrewarmStyle(style);
+        }
+
+        DrainLoadedThreadedStyleTextures(cacheCompleted: false);
+    }
+
+    private void RequestThreadedTexturePath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) ||
+            _deterministicTimeOverride.HasValue ||
+            NonInteractiveMode.IsActive ||
+            _threadedStyleTexRequests.Contains(path))
+        {
+            return;
+        }
+
+        if (string.Equals(path, RealismNoiseLutTexPath, StringComparison.Ordinal))
+        {
+            if (IsValidObject(_realismNoiseLutTex) || _realismNoiseLutMissing)
+                return;
+        }
+        else if (_styleTexCache.TryGetValue(path, out Texture2D? cached) && IsValidObject(cached))
+        {
+            return;
+        }
+
+        if (!ResourceLoader.Exists(path))
+            return;
+
+        try
+        {
+            if (ResourceLoader.HasCached(path))
+                return;
+
+            ResourceLoader.ThreadLoadStatus existing = ResourceLoader.LoadThreadedGetStatus(path);
+            if (existing == ResourceLoader.ThreadLoadStatus.InProgress ||
+                existing == ResourceLoader.ThreadLoadStatus.Loaded)
+            {
+                _threadedStyleTexRequests.Add(path);
+                return;
+            }
+
+            if (ResourceLoader.LoadThreadedRequest(path, "", useSubThreads: false, ResourceLoader.CacheMode.Reuse) == Error.Ok)
+                _threadedStyleTexRequests.Add(path);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[NJourneyCorridorBackground] Threaded texture preload failed for {path}: {ex.Message}");
+        }
+    }
+
+    private Texture2D? TryConsumeLoadedThreadedTexture(string path, out bool isInProgress)
+    {
+        isInProgress = false;
+        if (!_threadedStyleTexRequests.Contains(path))
+            return null;
+
+        try
+        {
+            ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+            if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+            {
+                _threadedStyleTexRequests.Remove(path);
+                if (ResourceLoader.LoadThreadedGet(path) is Texture2D threadedTex && IsValidObject(threadedTex))
+                    return threadedTex;
+                return null;
+            }
+
+            if (status == ResourceLoader.ThreadLoadStatus.InProgress)
+            {
+                isInProgress = true;
+                return null;
+            }
+
+            // Failed or InvalidResource: drop stale tracking so callers fall back cleanly.
+            _threadedStyleTexRequests.Remove(path);
+        }
+        catch (Exception ex)
+        {
+            _threadedStyleTexRequests.Remove(path);
+            Log.Warn($"[NJourneyCorridorBackground] Threaded texture collect failed for {path}: {ex.Message}");
+        }
+
+        return null;
+    }
+
+    private void DrainLoadedThreadedStyleTextures(bool cacheCompleted)
+    {
+        if (_threadedStyleTexRequests.Count == 0)
+            return;
+
+        List<string>? toRemove = null;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        foreach (string path in _threadedStyleTexRequests)
+        {
+            try
+            {
+                ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+                if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+                {
+                    if (lowPerf && !cacheCompleted && _threadedLowPerfKeepPaths.Contains(path))
+                    {
+                        // Keep completed low-perf lookahead ready until its upcoming beat consumes it,
+                        // leaving _styleTexCache strictly bounded to active + previous styles.
+                        continue;
+                    }
+
+                    (toRemove ??= new List<string>(4)).Add(path);
+                    Resource? res = ResourceLoader.LoadThreadedGet(path);
+                    if (cacheCompleted && !lowPerf && res is Texture2D tex && IsValidObject(tex))
+                    {
+                        if (string.Equals(path, RealismNoiseLutTexPath, StringComparison.Ordinal))
+                            _realismNoiseLutTex = tex;
+                        else
+                            _styleTexCache[path] = tex;
+                    }
+                }
+                else if (status != ResourceLoader.ThreadLoadStatus.InProgress)
+                {
+                    (toRemove ??= new List<string>(4)).Add(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                (toRemove ??= new List<string>(4)).Add(path);
+                Log.Warn($"[NJourneyCorridorBackground] Threaded texture drain skipped for {path}: {ex.Message}");
+            }
+        }
+
+        if (toRemove != null)
+        {
+            for (int i = 0; i < toRemove.Count; i++)
+                _threadedStyleTexRequests.Remove(toRemove[i]);
+        }
+    }
+
     /// <summary>
     /// Idempotently pre-loads every painting-style corridor &amp; sky texture into <see cref="_styleTexCache"/>
     /// so rapid multi-world transitions (such as the 8-form flashback death sequence) incur zero disk-load hitch.
@@ -2483,7 +2731,8 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             ImaginationCorridorStyleSpec style = AllImaginationStyles[i];
             LoadStyleTextureCached(style.CorridorTexPath);
             LoadStyleTextureCached(style.CorridorFlowTexPath);
-            LoadStyleTextureCached(style.SkyPanoramaTexPath);
+            if (!ShouldReuseCorridorAsPanorama(style))
+                LoadStyleTextureCached(style.SkyPanoramaTexPath);
             if (!style.IsFullWorld)
                 LoadStyleTextureCached(style.SkyFlowTexPath);
         }
@@ -2508,14 +2757,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             if ((!string.IsNullOrEmpty(keepStyleA) && string.Equals(style.StyleId, keepStyleA, StringComparison.Ordinal)) ||
                 (!string.IsNullOrEmpty(keepStyleB) && string.Equals(style.StyleId, keepStyleB, StringComparison.Ordinal)))
             {
-                if (!string.IsNullOrWhiteSpace(style.CorridorTexPath))
-                    keepPaths.Add(style.CorridorTexPath);
-                if (!string.IsNullOrWhiteSpace(style.CorridorFlowTexPath))
-                    keepPaths.Add(style.CorridorFlowTexPath);
-                if (!string.IsNullOrWhiteSpace(style.SkyPanoramaTexPath))
-                    keepPaths.Add(style.SkyPanoramaTexPath);
-                if (!style.IsFullWorld && !string.IsNullOrWhiteSpace(style.SkyFlowTexPath))
-                    keepPaths.Add(style.SkyFlowTexPath);
+                AddStyleTexturePaths(style, keepPaths);
             }
         }
 
@@ -2551,6 +2793,14 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         // If an external cache cleanup (e.g. AssetCache eviction or QuickSL reload) disposed the
         // managed Godot wrapper while the path remains in ResourceCache, reload an uncached wrapper.
         loaded = ResourceLoader.Load<T>(path, cacheMode: ResourceLoader.CacheMode.Ignore);
+        return IsValidObject(loaded) ? loaded : null;
+    }
+
+    private static T? LoadValidResourceUncached<T>(string path) where T : Resource
+    {
+        if (string.IsNullOrWhiteSpace(path) || !ResourceLoader.Exists(path))
+            return null;
+        T? loaded = ResourceLoader.Load<T>(path, cacheMode: ResourceLoader.CacheMode.Ignore);
         return IsValidObject(loaded) ? loaded : null;
     }
 
@@ -2608,13 +2858,36 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         return reloaded;
     }
 
-    private Texture2D? LoadStyleTextureCached(string path)
+    private Texture2D? LoadStyleTextureCached(string path) =>
+        TryLoadStyleTextureCached(path, allowDeferIfInProgress: false, out _);
+
+    private Texture2D? TryLoadStyleTextureCached(string path, bool allowDeferIfInProgress, out bool deferred)
     {
+        deferred = false;
         if (string.IsNullOrWhiteSpace(path))
             return null;
         if (_styleTexCache.TryGetValue(path, out Texture2D? cached) && IsValidObject(cached))
             return cached;
-        Texture2D? loaded = LoadValidResource<Texture2D>(path);
+
+        bool inProgress = false;
+        if (_threadedStyleTexRequests.Contains(path))
+        {
+            Texture2D? threaded = TryConsumeLoadedThreadedTexture(path, out inProgress);
+            if (threaded != null)
+            {
+                _styleTexCache[path] = threaded;
+                return threaded;
+            }
+            if (inProgress && allowDeferIfInProgress)
+            {
+                deferred = true;
+                return null;
+            }
+        }
+
+        Texture2D? loaded = inProgress
+            ? LoadValidResourceUncached<Texture2D>(path)
+            : LoadValidResource<Texture2D>(path);
         if (loaded != null)
             _styleTexCache[path] = loaded;
         else
@@ -2696,18 +2969,36 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         {
             _vanGoghTexturesBound = false;
         }
+        bool activeReuseCorridorAsPano = ShouldReuseCorridorAsPanorama(_activeImaginationStyle);
+        bool allowDeferActive = !_deterministicTimeOverride.HasValue &&
+            _inLiveDeathFlashback &&
+            activeIsFullWorld &&
+            _everBoundVanGoghTextures &&
+            IsValidObject(_vanGoghOilCorridorTex) &&
+            IsValidObject(_vanGoghPanoramaTex) &&
+            IsValidObject(_vanGoghCorridorFlowTex);
+        bool activeDeferred = false;
         if (needVgTex && !_vanGoghTexturesBound)
         {
-            _vanGoghPanoramaTex = LoadStyleTextureCached(_activeImaginationStyle.SkyPanoramaTexPath)
-                ?? LoadStyleTextureCached(VanGoghPanoramaTexPath);
-            _vanGoghFlowTex = activeIsFullWorld
-                ? null
-                : (LoadStyleTextureCached(_activeImaginationStyle.SkyFlowTexPath)
-                    ?? LoadStyleTextureCached(VanGoghFlowTexPath));
-            _vanGoghOilCorridorTex = LoadStyleTextureCached(_activeImaginationStyle.CorridorTexPath)
-                ?? LoadStyleTextureCached(VanGoghOilCorridorTexPath);
-            _vanGoghCorridorFlowTex = LoadStyleTextureCached(_activeImaginationStyle.CorridorFlowTexPath)
-                ?? LoadStyleTextureCached(VanGoghCorridorFlowTexPath);
+            Texture2D? corridorTex = TryLoadStyleTextureCached(_activeImaginationStyle.CorridorTexPath, allowDeferActive, out bool corridorDeferred);
+            Texture2D? corridorFlowTex = TryLoadStyleTextureCached(_activeImaginationStyle.CorridorFlowTexPath, allowDeferActive, out bool corridorFlowDeferred);
+            if (corridorDeferred || corridorFlowDeferred)
+            {
+                activeDeferred = true;
+            }
+            else
+            {
+                _vanGoghOilCorridorTex = corridorTex ?? LoadStyleTextureCached(VanGoghOilCorridorTexPath);
+                _vanGoghPanoramaTex = activeReuseCorridorAsPano
+                    ? _vanGoghOilCorridorTex
+                    : (LoadStyleTextureCached(_activeImaginationStyle.SkyPanoramaTexPath)
+                        ?? LoadStyleTextureCached(VanGoghPanoramaTexPath));
+                _vanGoghFlowTex = activeIsFullWorld
+                    ? null
+                    : (LoadStyleTextureCached(_activeImaginationStyle.SkyFlowTexPath)
+                        ?? LoadStyleTextureCached(VanGoghFlowTexPath));
+                _vanGoghCorridorFlowTex = corridorFlowTex ?? LoadStyleTextureCached(VanGoghCorridorFlowTexPath);
+            }
         }
         bool vgTexturesLoaded = IsValidObject(_vanGoghPanoramaTex) &&
             (activeIsFullWorld || IsValidObject(_vanGoghFlowTex)) &&
@@ -2722,20 +3013,35 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         {
             _prevStyleTexturesBound = false;
         }
+        bool prevReuseCorridorAsPano = ShouldReuseCorridorAsPanorama(_previousImaginationStyle);
+        bool allowDeferPrev = !_deterministicTimeOverride.HasValue && _inLiveDeathFlashback && prevIsFullWorld;
+        bool prevDeferred = false;
         if (needVgTex && _styleWaveActive && !_prevStyleTexturesBound)
         {
-            _prevStylePanoramaTex = LoadStyleTextureCached(_previousImaginationStyle.SkyPanoramaTexPath)
-                ?? (IsValidObject(_vanGoghPanoramaTex) ? _vanGoghPanoramaTex : null);
-            _prevStyleFlowTex = prevIsFullWorld
-                ? null
-                : (LoadStyleTextureCached(_previousImaginationStyle.SkyFlowTexPath)
-                    ?? (IsValidObject(_vanGoghFlowTex) ? _vanGoghFlowTex : LoadStyleTextureCached(VanGoghFlowTexPath)));
-            _prevStyleCorridorTex = LoadStyleTextureCached(_previousImaginationStyle.CorridorTexPath)
-                ?? (IsValidObject(_vanGoghOilCorridorTex) ? _vanGoghOilCorridorTex : null);
-            _prevStyleCorridorFlowTex = LoadStyleTextureCached(_previousImaginationStyle.CorridorFlowTexPath)
-                ?? (IsValidObject(_vanGoghCorridorFlowTex) ? _vanGoghCorridorFlowTex : null);
+            Texture2D? prevCorridor = TryLoadStyleTextureCached(_previousImaginationStyle.CorridorTexPath, allowDeferPrev, out bool prevCorridorDeferred);
+            Texture2D? prevCorridorFlow = TryLoadStyleTextureCached(_previousImaginationStyle.CorridorFlowTexPath, allowDeferPrev, out bool prevFlowDeferred);
+            if (prevCorridorDeferred || prevFlowDeferred)
+            {
+                prevDeferred = true;
+            }
+            else
+            {
+                _prevStyleCorridorTex = prevCorridor
+                    ?? (IsValidObject(_vanGoghOilCorridorTex) ? _vanGoghOilCorridorTex : null);
+                _prevStylePanoramaTex = prevReuseCorridorAsPano
+                    ? _prevStyleCorridorTex
+                    : (LoadStyleTextureCached(_previousImaginationStyle.SkyPanoramaTexPath)
+                        ?? (IsValidObject(_vanGoghPanoramaTex) ? _vanGoghPanoramaTex : null));
+                _prevStyleFlowTex = prevIsFullWorld
+                    ? null
+                    : (LoadStyleTextureCached(_previousImaginationStyle.SkyFlowTexPath)
+                        ?? (IsValidObject(_vanGoghFlowTex) ? _vanGoghFlowTex : LoadStyleTextureCached(VanGoghFlowTexPath)));
+                _prevStyleCorridorFlowTex = prevCorridorFlow
+                    ?? (IsValidObject(_vanGoghCorridorFlowTex) ? _vanGoghCorridorFlowTex : null);
+            }
         }
-        bool prevTexturesLoaded = IsValidObject(_prevStylePanoramaTex) &&
+        bool prevTexturesLoaded = !prevDeferred &&
+            IsValidObject(_prevStylePanoramaTex) &&
             (prevIsFullWorld || IsValidObject(_prevStyleFlowTex)) &&
             IsValidObject(_prevStyleCorridorTex) &&
             IsValidObject(_prevStyleCorridorFlowTex);
@@ -2754,7 +3060,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             SyncCorridorShaderBucket(desiredBucket);
         }
 
-        if (needVgTex && !_vanGoghTexturesBound && vgTexturesLoaded)
+        if (needVgTex && !_vanGoghTexturesBound && !activeDeferred && vgTexturesLoaded)
         {
             for (int i = 0; i < _syncedMaterials.Count; i++)
             {
@@ -2778,8 +3084,9 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 mat.SetShaderParameter(ParamVanGoghHasTex, 1.0f);
             }
             _vanGoghTexturesBound = true;
+            _everBoundVanGoghTextures = true;
         }
-        float vgHasTexFlag = (_vanGoghTexturesBound && vgTexturesLoaded) ? 1.0f : 0.0f;
+        float vgHasTexFlag = ((_vanGoghTexturesBound || activeDeferred) && vgTexturesLoaded) ? 1.0f : 0.0f;
 
         if (needVgTex && _styleWaveActive && !_prevStyleTexturesBound && prevTexturesLoaded)
         {

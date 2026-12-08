@@ -3552,35 +3552,66 @@ public partial class DepthsProbeNode : Node
             $"ThingsStarBlade resets next turn and adds +{ThingsStarBlade.DamageBonus} again (got {dmg3})");
         DeactivateSyntheticCombat();
 
-        // 5. Live combat verification: ThingsStarAegis (+6 Block on 1st Skill/turn, +0 on 2nd, resets next turn)
+        // 5. Live combat verification: ThingsStarAegis (+6 Block on 1st Block-granting Skill/turn;
+        //    non-block Skills do not consume it; +0 on 2nd Block-granting Skill; resets next turn)
         RunState runAegis = SetupTestRun("star-aegis");
         Player pAegis = runAegis.Players[0];
         await RelicCmd.Obtain<ThingsStarAegis>(pAegis);
-        Assert(pAegis.GetRelic<ThingsStarAegis>() != null, "Obtained ThingsStarAegis");
+        ThingsStarAegis? aegis = pAegis.GetRelic<ThingsStarAegis>();
+        Assert(aegis != null, "Obtained ThingsStarAegis");
+        if (aegis == null)
+            throw new InvalidOperationException("Obtained ThingsStarAegis");
+        int aegisFlashes = 0;
+        aegis.Flashed += (_, _) => aegisFlashes++;
         var (combatAegis, _, cpAegis) = StartSimpleCombat(runAegis);
         await Hook.BeforeSideTurnStart(combatAegis, CombatSide.Player, [cpAegis.Creature]);
+        Assert(aegis.Status == RelicStatus.Active, "ThingsStarAegis is Active at player turn start");
+
+        // Regression (a): Playing a non-block Skill first does NOT consume ThingsStarAegis.
+        CardModel nonBlockSkill = combatAegis.CreateCard<Zap>(cpAegis);
+        CardPlay playNonBlock = MakePlay(nonBlockSkill, null, 1);
+        await Hook.BeforeCardPlayed(combatAegis, playNonBlock);
+        await Hook.AfterCardPlayed(combatAegis, new ThrowingPlayerChoiceContext(), playNonBlock);
+        Assert(aegis.Status == RelicStatus.Active && aegisFlashes == 0,
+            $"Non-block Skill does not consume ThingsStarAegis (Status={aegis.Status}, flashes={aegisFlashes})");
+
+        // Preview check (pure ModifyBlock with cardPlay == null) still shows +6 without consuming.
         CardModel sk1 = combatAegis.CreateCard<DefendIronclad>(cpAegis);
         CardModel sk2 = combatAegis.CreateCard<DefendIronclad>(cpAegis);
+        decimal previewBlk = Hook.ModifyBlock(combatAegis, cpAegis.Creature, 5m, ValueProp.Move, sk1, null, out _);
+        Assert(previewBlk == 5m + ThingsStarAegis.BlockBonus && aegis.Status == RelicStatus.Active,
+            $"ThingsStarAegis preview remains +{ThingsStarAegis.BlockBonus} after non-block Skill (got {previewBlk})");
+
+        // Regression (b): Playing a Block-granting Skill right after STILL gets +6, flashes, and consumes charge.
         CardPlay playSk1 = MakePlay(sk1, null, 1);
         await Hook.BeforeCardPlayed(combatAegis, playSk1);
-        decimal blk1 = Hook.ModifyBlock(combatAegis, cpAegis.Creature, 5m, ValueProp.Move, sk1, playSk1, out _);
+        decimal blk1 = await CreatureCmd.GainBlock(cpAegis.Creature, 5m, ValueProp.Move, playSk1, fast: true);
         Assert(blk1 == 5m + ThingsStarAegis.BlockBonus,
-            $"ThingsStarAegis adds +{ThingsStarAegis.BlockBonus} Block to 1st Skill (got {blk1})");
+            $"ThingsStarAegis adds +{ThingsStarAegis.BlockBonus} Block to 1st Block-granting Skill (got {blk1})");
         await Hook.AfterCardPlayed(combatAegis, new ThrowingPlayerChoiceContext(), playSk1);
+        Assert(aegis.Status == RelicStatus.Normal && aegisFlashes == 1,
+            $"ThingsStarAegis flashes and consumes charge after 1st Block-granting Skill (Status={aegis.Status}, flashes={aegisFlashes})");
 
+        // Regression (c): 2nd Block-granting Skill in the same turn gets +0 bonus Block.
         CardPlay playSk2 = MakePlay(sk2, null, 1);
         await Hook.BeforeCardPlayed(combatAegis, playSk2);
-        decimal blk2 = Hook.ModifyBlock(combatAegis, cpAegis.Creature, 5m, ValueProp.Move, sk2, playSk2, out _);
-        Assert(blk2 == 5m, $"ThingsStarAegis adds +0 Block to 2nd Skill same turn (got {blk2})");
+        decimal blk2 = await CreatureCmd.GainBlock(cpAegis.Creature, 5m, ValueProp.Move, playSk2, fast: true);
+        Assert(blk2 == 5m, $"ThingsStarAegis adds +0 Block to 2nd Block-granting Skill same turn (got {blk2})");
         await Hook.AfterCardPlayed(combatAegis, new ThrowingPlayerChoiceContext(), playSk2);
+        Assert(aegis.Status == RelicStatus.Normal && aegisFlashes == 1,
+            $"ThingsStarAegis does not flash again on 2nd Block-granting Skill (flashes={aegisFlashes})");
 
         SetTurnNumber(combatAegis, cpAegis, 2);
         await Hook.BeforeSideTurnStart(combatAegis, CombatSide.Player, [cpAegis.Creature]);
+        Assert(aegis.Status == RelicStatus.Active, "ThingsStarAegis resets to Active on turn 2");
         CardPlay playSk3 = MakePlay(sk1, null, 1);
         await Hook.BeforeCardPlayed(combatAegis, playSk3);
-        decimal blk3 = Hook.ModifyBlock(combatAegis, cpAegis.Creature, 5m, ValueProp.Move, sk1, playSk3, out _);
+        decimal blk3 = await CreatureCmd.GainBlock(cpAegis.Creature, 5m, ValueProp.Move, playSk3, fast: true);
         Assert(blk3 == 5m + ThingsStarAegis.BlockBonus,
             $"ThingsStarAegis resets next turn and adds +{ThingsStarAegis.BlockBonus} Block again (got {blk3})");
+        await Hook.AfterCardPlayed(combatAegis, new ThrowingPlayerChoiceContext(), playSk3);
+        Assert(aegis.Status == RelicStatus.Normal && aegisFlashes == 2,
+            $"ThingsStarAegis flashes and consumes charge again on turn 2 (Status={aegis.Status}, flashes={aegisFlashes})");
         DeactivateSyntheticCombat();
 
         // 6. Live combat verification: ThingsStarMirror (1st Power plays twice, 2nd Power plays once, non-Power plays once)

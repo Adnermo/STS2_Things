@@ -37,10 +37,9 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     (text only, empty geometric easel portrait). Both produce NO effect when played; once both halves
 ///     have been played, the exact original card snaps back together directly into Hand!
 ///
-/// Form Cycle (3-move cadence):
-///   1. CUBIST_FACET_MOVE       — rewrite_surge Block + Strength + 1 Sloppy Doodle + prism burst VFX + queues 1 (A9+: 2) Deconstruction
-///   2. PERSPECTIVE_CLEAVE_MOVE — 3-hit impasto_tide attack + crossed Cubist cleave prism VFX + queues 1 Deconstruction
-///   3. PRISM_REFRACT_MOVE      — Heavy starry_deluge single hit + Block + prism burst VFX + switches form AFTER hit!
+/// Form Cycle (2-move cadence):
+///   1. PERSPECTIVE_CLEAVE_MOVE — 3-hit impasto_tide attack + 1 Sloppy Doodle + crossed Cubist cleave prism VFX + queues 1 (A9+: 2) Deconstruction
+///   2. PRISM_REFRACT_MOVE      — Heavy starry_deluge single hit + Block + Strength + prism burst VFX + switches form AFTER hit!
 /// </summary>
 public sealed class PicassoImaginationForm : ImaginationBeastFormBase
 {
@@ -60,7 +59,7 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Picasso;
 
     public static int PerspectiveCleaveDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 6, 5) + (IsDread() ? 1 : 0);
 
     public static int CubistFacetBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -71,10 +70,10 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
         AscensionLevel.DeadlyEnemies, 2, 1);
 
     public static int PrismRefractDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 27, 24) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 17, 15) + (IsDread() ? 2 : 0);
 
     public static int PrismRefractBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
@@ -100,29 +99,23 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
 
     public override ImaginationFormMoveSet BuildMoveSet(ThingsImaginationBeast boss)
     {
-        var cubistFacet = new MoveState(
-            CubistFacetMoveId,
-            targets => ExecuteCubistFacetMoveAsync(boss, targets),
-            new DefendIntent(),
-            new BuffIntent(),
-            new StatusIntent(1),
-            new DebuffIntent());
-
         var perspectiveCleave = new MoveState(
             PerspectiveCleaveMoveId,
             targets => ExecutePerspectiveCleaveMoveAsync(boss, targets),
             new MultiAttackIntent(PerspectiveCleaveDamage, ThingsImaginationBeast.ImpastoTideContacts.Length),
+            new StatusIntent(1),
             new DebuffIntent());
 
         var prismRefract = new MoveState(
             PrismRefractMoveId,
             targets => ExecutePrismRefractMoveAsync(boss, targets),
             new SingleAttackIntent(PrismRefractDamage),
-            new DefendIntent());
+            new DefendIntent(),
+            new BuffIntent());
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [cubistFacet, perspectiveCleave, prismRefract]);
+            cycleMoves: [perspectiveCleave, prismRefract]);
     }
 
     internal static async Task ExecutePerspectiveCleaveMoveAsync(ThingsImaginationBeast boss, IReadOnlyList<Creature> targets)
@@ -161,7 +154,7 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
                     ?.TriggerPulse(beat == 0 ? 0.95f : (beat == 1 ? 1.15f : 1.35f));
                 if (beat == 0)
                 {
-                    await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
                 }
                 if (beat > 0)
                 {
@@ -173,7 +166,17 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            scribbles?.QueuePendingDeconstructionsForAllLivingPlayers(1);
+            Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
+            if (aliveTargets.Length > 0)
+            {
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
+                    aliveTargets,
+                    PileType.Discard,
+                    1,
+                    null,
+                    CardPilePosition.Random);
+            }
+            scribbles?.QueuePendingDeconstructionsForAllLivingPlayers(CubistFacetDeconstructCount);
         }
 
         await boss.FinishMotionAsync("impasto_tide", ThingsImaginationBeast.ImpastoTideDuration);
@@ -264,6 +267,12 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await CreatureCmd.GainBlock(boss.Creature, PrismRefractBlock, ValueProp.Move, null);
+            await PowerCmd.Apply<StrengthPower>(
+                new ThrowingPlayerChoiceContext(),
+                boss.Creature,
+                CubistFacetStrength,
+                boss.Creature,
+                null);
             await boss.WaitForPoseAsync("starry_deluge", 1.14f, 0.36f);
             await boss.CompleteCurrentFormCycleAsync(singleFormSurge: 0.88f);
         }

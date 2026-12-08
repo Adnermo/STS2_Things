@@ -33,7 +33,7 @@ namespace STS2_Things.Powers;
 ///   - Queued on the player by <see cref="ThingsSunCelestial"/>'s 【灼锋烙日】 (SCORCHING_HALO_MOVE).
 ///   - At the start of the player's next turn (after draw), randomly ignites cards of any type in Hand
 ///     with <see cref="ThingsAflame"/> (着火, default 3-play per-card countdown stored in <see cref="AfflictionModel.Amount"/>)
-///     until at most <c>min(hand.Count - 2, 4)</c> cards in Hand are Aflame, without resetting existing counts or stealing external Aflame cards.
+///     until at most <c>min(max(0, hand.Count - 3), 2)</c> cards in Hand are Aflame, without resetting existing counts or stealing external Aflame cards.
 ///   - Playing an owned burning card extinguishes it cleanly; each owned burning card counts down independently only while in Hand
 ///     and Exhausts when reaching 0. Burning counts persist across turns and Draw/Discard piles without forcing Retain.
 ///   - Uses <see cref="PowerType.None"/> (matching <see cref="ThingsLunarFrostPower"/> and <see cref="ThingsArsonistEmberPower"/>)
@@ -42,7 +42,8 @@ namespace STS2_Things.Powers;
 public sealed class ThingsSolarScorchPower : ThingsPowerModel
 {
     public const int DefaultEmberPlays = ThingsAflame.DefaultEmberPlays;
-    public const int MaxAfflictedCardsInHand = 4;
+    public const int HandReserveCount = 3;
+    public const int MaxAfflictedCardsInHand = 2;
 
     private bool _pending = true;
     private bool _active;
@@ -50,6 +51,8 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
     private HashSet<CardModel> _ignitedCards = [];
     private Dictionary<CardModel, HashSet<CardModel>> _pendingExhaustByPlayed = [];
     private Dictionary<CardModel, CardModel> _justIgnitedBySourceCard = [];
+    private Dictionary<CardModel, CardPlay> _justIgnitedByPlay = [];
+    private CardPlay? _lastProcessedFirstPlay;
     private bool _isPulsing;
 
     public override PowerType Type => PowerType.None;
@@ -144,7 +147,8 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         Creature target,
         CardModel card,
         CardModel? sourceCard = null,
-        int emberPlays = DefaultEmberPlays)
+        int emberPlays = DefaultEmberPlays,
+        CardPlay? sourceCardPlay = null)
     {
         if (!target.IsAlive || CombatManager.Instance.IsOverOrEnding || card.Pile?.Type != PileType.Hand)
             return false;
@@ -160,13 +164,13 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
 
         if (target.GetPower<ThingsSolarScorchPower>() is { } existing)
         {
-            existing.AdoptImmediateIgnitedCard(card, sourceCard);
+            existing.AdoptImmediateIgnitedCard(card, sourceCard, sourceCardPlay);
         }
         else
         {
             await PowerCmd.Apply<ThingsSolarScorchPower>(choiceContext, target, plays, target, sourceCard);
             if (target.GetPower<ThingsSolarScorchPower>() is { } applied)
-                applied.ConfigureImmediateActive(card, sourceCard, plays);
+                applied.ConfigureImmediateActive(card, sourceCard, plays, sourceCardPlay);
         }
 
         NAflameCardOverlay.RefreshUrgency(card, ThingsAflame.GetUrgency(plays));
@@ -184,6 +188,8 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
             static entry => entry.Key,
             static entry => new HashSet<CardModel>(entry.Value));
         _justIgnitedBySourceCard = new Dictionary<CardModel, CardModel>(_justIgnitedBySourceCard);
+        _justIgnitedByPlay = new Dictionary<CardModel, CardPlay>(_justIgnitedByPlay);
+        _lastProcessedFirstPlay = null;
     }
 
     protected override void AfterCloned()
@@ -195,6 +201,8 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         _ignitedCards = [];
         _pendingExhaustByPlayed = [];
         _justIgnitedBySourceCard = [];
+        _justIgnitedByPlay = [];
+        _lastProcessedFirstPlay = null;
         _isPulsing = false;
     }
 
@@ -206,38 +214,55 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         _ignitedCards.Clear();
         _pendingExhaustByPlayed.Clear();
         _justIgnitedBySourceCard.Clear();
+        _justIgnitedByPlay.Clear();
+        _lastProcessedFirstPlay = null;
         UpdateDynamicVars();
         SyncWarningPulse();
         InvokeDisplayAmountChanged();
         return Task.CompletedTask;
     }
 
-    private void ConfigureImmediateActive(CardModel card, CardModel? sourceCard, int plays)
+    private void ConfigureImmediateActive(CardModel card, CardModel? sourceCard, int plays, CardPlay? sourceCardPlay)
     {
         AssertMutable();
         _pending = false;
         _active = true;
         _pendingEmberPlays = Math.Max(1, plays);
         _ignitedCards.Add(card);
-        if (sourceCard != null)
-            _justIgnitedBySourceCard[card] = sourceCard;
+        RegisterJustIgnited(card, sourceCard, sourceCardPlay);
         UpdateDynamicVars();
         SyncWarningPulse();
         InvokeDisplayAmountChanged();
     }
 
-    private void AdoptImmediateIgnitedCard(CardModel card, CardModel? sourceCard)
+    private void AdoptImmediateIgnitedCard(CardModel card, CardModel? sourceCard, CardPlay? sourceCardPlay)
     {
         AssertMutable();
         // Preserve any existing _pending next-turn ignition while immediately tracking this Aflame card!
         _active = true;
         _ignitedCards.Add(card);
-        if (sourceCard != null)
-            _justIgnitedBySourceCard[card] = sourceCard;
+        RegisterJustIgnited(card, sourceCard, sourceCardPlay);
         UpdateDynamicVars();
         SyncWarningPulse();
         InvokeDisplayAmountChanged();
         Flash();
+    }
+
+    private void RegisterJustIgnited(CardModel card, CardModel? sourceCard, CardPlay? sourceCardPlay)
+    {
+        if (sourceCardPlay != null)
+        {
+            // Key by CardPlay reference equality so freshly ignited cards never decrement from their
+            // own triggering play even under reversed hook order, and never leave stale CardModel
+            // collisions across shuffles or same-turn redraws. Skip recording when this power has
+            // already processed PlayIndex == 0 for sourceCardPlay.
+            if (!ReferenceEquals(_lastProcessedFirstPlay, sourceCardPlay))
+                _justIgnitedByPlay[card] = sourceCardPlay;
+            return;
+        }
+
+        if (sourceCard != null)
+            _justIgnitedBySourceCard[card] = sourceCard;
     }
 
     private void ClearJustIgnitedBySource(CardModel sourceCard)
@@ -248,6 +273,17 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         {
             if (ReferenceEquals(entry.Value, sourceCard))
                 _justIgnitedBySourceCard.Remove(entry.Key);
+        }
+    }
+
+    private void ClearJustIgnitedByPlay(CardPlay cardPlay)
+    {
+        if (_justIgnitedByPlay.Count == 0)
+            return;
+        foreach (KeyValuePair<CardModel, CardPlay> entry in _justIgnitedByPlay.ToArray())
+        {
+            if (ReferenceEquals(entry.Value, cardPlay))
+                _justIgnitedByPlay.Remove(entry.Key);
         }
     }
 
@@ -288,7 +324,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         AfflictionModel aflameModel = ModelDb.Affliction<ThingsAflame>();
         IReadOnlyList<CardModel> handCards = player.PlayerCombatState?.Hand.Cards ?? [];
 
-        int targetTotal = Math.Min(Math.Max(0, handCards.Count - 2), MaxAfflictedCardsInHand);
+        int targetTotal = Math.Min(Math.Max(0, handCards.Count - HandReserveCount), MaxAfflictedCardsInHand);
         int alreadyAflame = handCards.Count(static c => c.Affliction is ThingsAflame);
         int need = Math.Max(0, targetTotal - alreadyAflame);
 
@@ -330,21 +366,39 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         Flash();
     }
 
+    public override Task BeforeSideTurnStart(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        _justIgnitedByPlay.Clear();
+        _lastProcessedFirstPlay = null;
+        return Task.CompletedTask;
+    }
+
     public override async Task AfterCardPlayed(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
-        if (!_active || CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
+        if (CombatManager.Instance.IsOverOrEnding || Owner.IsDead)
             return;
         if (GetCardPlayActor(cardPlay) != Owner.Player)
             return;
 
         CardModel card = cardPlay.Card;
         bool isFirstPlay = cardPlay.PlayIndex == 0;
+        if (isFirstPlay)
+            _lastProcessedFirstPlay = cardPlay;
+
+        if (!_active)
+            return;
+
         bool isLastPlay = cardPlay.PlayIndex >= cardPlay.PlayCount - 1 ||
             ThingsGreedyTome.HasPendingTransformAfterPlay(card);
 
         if (isLastPlay)
         {
             _justIgnitedBySourceCard.Remove(card);
+            _justIgnitedByPlay.Remove(card);
             if (_ignitedCards.Remove(card) && card.Affliction is ThingsAflame)
             {
                 NAflameCardOverlay.PlayExtinguish(card);
@@ -363,6 +417,12 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
                     continue;
                 if (burning.Affliction is not ThingsAflame aflame)
                     continue;
+                if (_justIgnitedByPlay.TryGetValue(burning, out CardPlay? sourcePlay))
+                {
+                    _justIgnitedByPlay.Remove(burning);
+                    if (ReferenceEquals(sourcePlay, cardPlay))
+                        continue;
+                }
                 if (_justIgnitedBySourceCard.TryGetValue(burning, out CardModel? src) && ReferenceEquals(src, card))
                     continue;
 
@@ -408,6 +468,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         {
             _pendingExhaustByPlayed.Remove(card);
             ClearJustIgnitedBySource(card);
+            ClearJustIgnitedByPlay(cardPlay);
         }
 
         if (toExhaustNow.Count > 0)
@@ -467,6 +528,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         else if (!ThingsAflame.IsInCombatCycle(card))
         {
             _justIgnitedBySourceCard.Remove(card);
+            _justIgnitedByPlay.Remove(card);
             RemoveFromPendingExhaust(card);
             if (_ignitedCards.Remove(card) && card.Affliction is ThingsAflame)
                 CardCmd.ClearAffliction(card);
@@ -510,6 +572,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
             ClearOwnedAflameCards(playExtinguish: false);
             _pending = false;
             _active = false;
+            _lastProcessedFirstPlay = null;
             SyncWarningPulse();
             return;
         }
@@ -521,11 +584,16 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         bool combatEnding = CombatManager.Instance.IsOverOrEnding ||
             (!combatHeldOpen && !combatState.Enemies.Any(e => e.IsAlive && e != creature));
 
-        if (combatEnding || (creature.Monster is ThingsSunCelestial && !combatState.Enemies.Any(e => e.IsAlive && e != creature && e.Monster is ThingsSunCelestial)))
+        bool isSunOrEclipse = creature.Monster is ThingsSunCelestial or ThingsEclipseCelestial;
+        bool hasOtherSunOrEclipse = combatState.Enemies.Any(e =>
+            e.IsAlive && e != creature && e.Monster is ThingsSunCelestial or ThingsEclipseCelestial);
+
+        if (combatEnding || (isSunOrEclipse && !hasOtherSunOrEclipse))
         {
             ClearOwnedAflameCards(playExtinguish: !combatEnding);
             _pending = false;
             _active = false;
+            _lastProcessedFirstPlay = null;
             SyncWarningPulse();
             if (Owner.Powers.Contains(this))
                 await PowerCmd.Remove(this);
@@ -537,6 +605,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         ClearOwnedAflameCards(playExtinguish: false);
         _pending = false;
         _active = false;
+        _lastProcessedFirstPlay = null;
         StopPulseIfNeeded();
         return Task.CompletedTask;
     }
@@ -546,6 +615,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         ClearOwnedAflameCards(playExtinguish: false);
         _pending = false;
         _active = false;
+        _lastProcessedFirstPlay = null;
         StopPulseIfNeeded();
         return Task.CompletedTask;
     }
@@ -642,6 +712,7 @@ public sealed class ThingsSolarScorchPower : ThingsPowerModel
         _ignitedCards.Clear();
         _pendingExhaustByPlayed.Clear();
         _justIgnitedBySourceCard.Clear();
+        _justIgnitedByPlay.Clear();
     }
 
     private void StopPulseIfNeeded()

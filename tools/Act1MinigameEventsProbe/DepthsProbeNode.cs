@@ -110,6 +110,7 @@ public partial class DepthsProbeNode : Node
             await VerifyCloneEnchantmentRestSiteAsync();
             VerifyEncounterGates();
             VerifyMultiplayerPacketSerialization();
+            await VerifyBilgeSweepLifecycleAndTextureDisposalAsync();
 
             if (_hasVanillaPck)
                 await RenderLiveUiAndOverlaysAsync();
@@ -2421,6 +2422,125 @@ public partial class DepthsProbeNode : Node
 
         view.QueueFree();
         await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+    }
+
+    private async Task VerifyBilgeSweepLifecycleAndTextureDisposalAsync()
+    {
+        // 1. Disposed Texture2D wrapper check via ThingsMinigameUiTheme.IsValidTexture (no ObjectDisposedException).
+        Type themeType = typeof(NBilgeSweepScreen).Assembly.GetType("STS2_Things.Events.Minigames.ThingsMinigameUiTheme", throwOnError: true)!;
+        System.Reflection.MethodInfo isValidTexMethod = themeType.GetMethod(
+            "IsValidTexture",
+            BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing ThingsMinigameUiTheme.IsValidTexture");
+        bool IsValidTex(Texture2D? tex) => isValidTexMethod.Invoke(null, [tex]) is true;
+
+        var tempTex = new ImageTexture();
+        Assert(IsValidTex(tempTex),
+            "Fresh ImageTexture must report IsValidTexture == true");
+        tempTex.Dispose();
+        Assert(!IsValidTex(tempTex),
+            "Disposed ImageTexture wrapper must report IsValidTexture == false");
+        Assert(!IsValidTex(null),
+            "Null Texture2D must report IsValidTexture == false");
+
+        bool hasEventsLoc = false;
+        try
+        {
+            hasEventsLoc = LocManager.Instance != null &&
+                LocString.Exists("events", "THINGS_BILGE_MINES.ui.probesLabel");
+        }
+        catch (LocException)
+        {
+            hasEventsLoc = false;
+        }
+
+        if (_hasVanillaPck)
+            Assert(hasEventsLoc, "Events localization table must be loaded when vanilla PCK is mounted");
+        if (!hasEventsLoc)
+            return;
+
+        System.Reflection.MethodInfo notifyChanged = typeof(ThingsModConfig).GetMethod(
+            "NotifyEffectiveChanged",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing ThingsModConfig.NotifyEffectiveChanged");
+        FieldInfo dirtyField = typeof(NBilgeSweepScreen).GetField(
+            "_configDirtyWhileHidden",
+            BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing NBilgeSweepScreen._configDirtyWhileHidden");
+        FieldInfo subscribedField = typeof(NBilgeSweepScreen).GetField(
+            "_configSubscribed",
+            BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing NBilgeSweepScreen._configSubscribed");
+        FieldInfo coverTexField = typeof(NBilgeSweepScreen).GetField(
+            "_coverTex",
+            BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing NBilgeSweepScreen._coverTex");
+
+        var host = new Control { Size = new Vector2(1920f, 1080f) };
+        AddChild(host);
+        try
+        {
+            // 2. AfterOverlayHidden -> NotifyEffectiveChanged -> AfterOverlayShown (with a disposed cached Texture2D) -> AfterOverlayClosed teardown.
+            RunState runA = SetupTestRun("bilge-f2-lifecycle-a");
+            var gameA = new BilgeSweepMinigame(runA.Players[0], runA.Rng.Niche, BilgeSweepMinigame.FreeProbes);
+            NBilgeSweepScreen screenA = NBilgeSweepScreen.Create(gameA);
+            screenA.Size = host.Size;
+            host.AddChild(screenA);
+            screenA.AfterOverlayOpened();
+            screenA.AfterOverlayShown();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            Assert(subscribedField.GetValue(screenA) is true, "NBilgeSweepScreen must subscribe to ThingsModConfig.Changed in _Ready");
+
+            var disposedSlot = new ImageTexture();
+            disposedSlot.Dispose();
+            coverTexField.SetValue(screenA, disposedSlot);
+
+            screenA.AfterOverlayHidden();
+            Assert(!screenA.Visible, "AfterOverlayHidden must hide NBilgeSweepScreen");
+            notifyChanged.Invoke(null, null);
+            Assert(dirtyField.GetValue(screenA) is true,
+                "Config change while hidden must defer refresh via _configDirtyWhileHidden instead of throwing");
+
+            screenA.AfterOverlayShown();
+            Assert(screenA.Visible && dirtyField.GetValue(screenA) is false,
+                "AfterOverlayShown must flush deferred config refresh cleanly even with a disposed cached Texture2D");
+            Assert(!ReferenceEquals(coverTexField.GetValue(screenA), disposedSlot),
+                "AfterOverlayShown refresh must replace or clear disposed _coverTex wrapper");
+
+            screenA.AfterOverlayHidden();
+            notifyChanged.Invoke(null, null);
+            screenA.AfterOverlayClosed();
+            Assert(subscribedField.GetValue(screenA) is false,
+                "AfterOverlayClosed must unsubscribe from ThingsModConfig.Changed immediately");
+            notifyChanged.Invoke(null, null);
+
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(!GodotObject.IsInstanceValid(screenA),
+                "AfterOverlayClosed must free NBilgeSweepScreen cleanly");
+            notifyChanged.Invoke(null, null);
+
+            // 3. Abrupt _ExitTree() teardown (without calling AfterOverlayClosed first) while hidden.
+            RunState runB = SetupTestRun("bilge-f2-lifecycle-b");
+            var gameB = new BilgeSweepMinigame(runB.Players[0], runB.Rng.Niche, BilgeSweepMinigame.FreeProbes);
+            NBilgeSweepScreen screenB = NBilgeSweepScreen.Create(gameB);
+            screenB.Size = host.Size;
+            host.AddChild(screenB);
+            screenB.AfterOverlayOpened();
+            screenB.AfterOverlayShown();
+            screenB.AfterOverlayHidden();
+            host.RemoveChild(screenB);
+            Assert(subscribedField.GetValue(screenB) is false,
+                "_ExitTree must unsubscribe from ThingsModConfig.Changed");
+            screenB.Free();
+            notifyChanged.Invoke(null, null);
+        }
+        finally
+        {
+            host.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+        }
     }
 
     private sealed class ProbeCardSelector(int pickIndex = -1, Func<CardModel, bool>? targetPredicate = null, bool pickMax = false) : ICardSelector

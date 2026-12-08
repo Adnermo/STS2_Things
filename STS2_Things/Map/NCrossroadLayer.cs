@@ -8,7 +8,6 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
-using MegaCrit.Sts2.Core.Platform;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace STS2_Things.Map;
@@ -42,7 +41,13 @@ public partial class NCrossroadLayer : Node2D
 
     public static void Attach(NMapScreen screen, RunState run, ActMap map)
     {
-        var container = screen.GetNode<Control>("TheMap/Points");
+        if (screen == null || !GodotObject.IsInstanceValid(screen) || screen.IsQueuedForDeletion())
+            return;
+
+        Control? container = screen.GetNodeOrNull<Control>("TheMap/Points");
+        if (container == null || !GodotObject.IsInstanceValid(container) || container.IsQueuedForDeletion())
+            return;
+
         // SetMap queues its old children for deletion at the end of the frame.
         // Detach the old layer now so it cannot keep handling changes or keep
         // the replacement's name occupied during the same frame.
@@ -59,7 +64,7 @@ public partial class NCrossroadLayer : Node2D
             // Retiring points still share this container and the new points'
             // coordinates until Godot flushes its deletion queue.
             _points = container.GetChildren().OfType<NMapPoint>()
-                .Where(p => !p.IsQueuedForDeletion()).ToDictionary(p => p.Point.coord),
+                .Where(p => GodotObject.IsInstanceValid(p) && !p.IsQueuedForDeletion()).ToDictionary(p => p.Point.coord),
         };
         container.AddChild(layer);
     }
@@ -103,6 +108,7 @@ public partial class NCrossroadLayer : Node2D
     public override void _Ready()
     {
         Crossroads.Changed += OnChanged;
+        CrossroadMultiplayerSync.DismissLocalConfirmPopupsRequested += OnDismissPopupRequested;
         _roadDot = LoadNativeMapDotTexture(_screen);
         string regionKey = CrossroadLockTheme.ResolveRegion(_run.Act, _run.CurrentActIndex);
         Color mapBgColor = _run.Act.MapBgColor;
@@ -205,7 +211,7 @@ public partial class NCrossroadLayer : Node2D
         !(NCapstoneContainer.Instance?.InUse ?? false) &&
         _run.CurrentMapCoord is { } current && road.Touches(current) &&
         !_run.VisitedMapCoords.Contains(road.Other(current)) && (!road.IsOpen || road.From == current) &&
-        (road.IsOpen || Crossroads.CanPurchase(_run)) &&
+        (road.IsOpen || (Crossroads.CanPurchase(_run) && Crossroads.CanEnqueueNow(_run, out _))) &&
         _screen.Drawings.GetLocalDrawingMode() == DrawingMode.None;
 
     private void RefreshInteraction(bool refreshNavigation = false)
@@ -213,12 +219,22 @@ public partial class NCrossroadLayer : Node2D
         foreach (var (button, road) in _buttons)
         {
             bool enabled = CanInteract(road);
+            bool proposalActive = !road.IsOpen &&
+                CrossroadMultiplayerSync.IsRoadActiveProposal(_run.CurrentActIndex, road.A, road.B);
+            bool visualChanged = false;
             if (button.IsEnabled != enabled)
             {
                 if (enabled) button.Enable(); else button.Disable();
-                button.RefreshVisualState();
+                visualChanged = true;
                 refreshNavigation = true;
             }
+            if (button.IsProposalActive != proposalActive)
+            {
+                button.IsProposalActive = proposalActive;
+                visualChanged = true;
+            }
+            if (visualChanged)
+                button.RefreshVisualState();
             // Disabled locks must also let map scrolling/drawing pass through.
             Control.MouseFilterEnum desiredFilter = enabled
                 ? Control.MouseFilterEnum.Stop
@@ -251,26 +267,58 @@ public partial class NCrossroadLayer : Node2D
     public override void _ExitTree()
     {
         Crossroads.Changed -= OnChanged;
+        CrossroadMultiplayerSync.DismissLocalConfirmPopupsRequested -= OnDismissPopupRequested;
         RestoreFocusLinks();
-        if (_popup != null && GodotObject.IsInstanceValid(_popup))
+        DismissActivePopupImmediate();
+    }
+
+    private void OnDismissPopupRequested()
+    {
+        Callable.From(() =>
         {
-            if (NModalContainer.Instance?.OpenModal == _popup) NModalContainer.Instance.Clear();
-            else _popup.QueueFree();
+            if (GodotObject.IsInstanceValid(this) && !IsQueuedForDeletion())
+                DismissActivePopupImmediate();
+        }).CallDeferred();
+    }
+
+    private void DismissActivePopupImmediate()
+    {
+        if (_popup == null)
+            return;
+        NGenericPopup popup = _popup;
+        _popup = null;
+        if (!GodotObject.IsInstanceValid(popup) || popup.IsQueuedForDeletion())
+            return;
+        if (NModalContainer.Instance is { } modal &&
+            GodotObject.IsInstanceValid(modal) &&
+            modal.OpenModal == popup)
+        {
+            modal.Clear();
+        }
+        else
+        {
+            popup.QueueFree();
         }
     }
 
     private void OnChanged(IRunState run)
     {
-        if (!ReferenceEquals(run, _run) || !GodotObject.IsInstanceValid(_screen))
+        if (!ReferenceEquals(run, _run) ||
+            !GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() ||
+            !GodotObject.IsInstanceValid(_screen) || _screen.IsQueuedForDeletion())
             return;
         Callable.From(() =>
         {
-            if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() ||
-                !GodotObject.IsInstanceValid(_screen) || _screen.IsTraveling || !ReferenceEquals(_run.Map, _map))
+            if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() ||
+                !GodotObject.IsInstanceValid(_screen) || _screen.IsQueuedForDeletion() || !_screen.IsInsideTree() ||
+                _screen.IsTraveling || !ReferenceEquals(_run.Map, _map))
                 return;
             _screen.SetMap(_map, _run.Rng.Seed, clearDrawings: false);
+            if (!GodotObject.IsInstanceValid(_screen) || _screen.IsQueuedForDeletion())
+                return;
             if (_run.CurrentMapCoord is { } coord &&
-                _screen.GetNodeOrNull<Node>("TheMap/MapMarker") != null &&
+                _screen.GetNodeOrNull<Node>("TheMap/MapMarker") is { } marker &&
+                GodotObject.IsInstanceValid(marker) && !marker.IsQueuedForDeletion() &&
                 _map.GetPoint(coord) != null)
             {
                 _screen.InitMarker(coord);
@@ -280,74 +328,161 @@ public partial class NCrossroadLayer : Node2D
 
     private async Task Activate(CrossroadRecord road)
     {
-        if (_asking || !CanInteract(road) ||
-            NModalContainer.Instance is not { OpenModal: null } modal) return;
-        Player? payer = LocalContext.NetId is { } localId ? _run.GetPlayer(localId) : null;
-        if (payer == null) return;
-        MapCoord current = _run.CurrentMapCoord!.Value;
-        MapCoord target = road.Other(current);
-        if (road.IsOpen)
+        if (_asking || !_screen.IsOpen || !_screen.IsTravelEnabled || _screen.IsTraveling ||
+            (NCapstoneContainer.Instance?.InUse ?? false) ||
+            _screen.Drawings.GetLocalDrawingMode() != DrawingMode.None)
         {
-            if (_points.TryGetValue(target, out var destination)) _screen.OnMapPointSelectedLocally(destination);
             return;
         }
 
+        if (_run.CurrentMapCoord is not { } current || !road.Touches(current) ||
+            _run.VisitedMapCoords.Contains(road.Other(current)))
+        {
+            return;
+        }
+
+        MapCoord target = road.Other(current);
+        if (road.IsOpen)
+        {
+            if (road.From == current && _points.TryGetValue(target, out var destination))
+                _screen.OnMapPointSelectedLocally(destination);
+            return;
+        }
+
+        if (!Crossroads.CanPurchase(_run))
+        {
+            if (Crossroads.IsFakeMerchantFightStarted(_run))
+                CrossroadMultiplayerSync.ShowRejectToast(CrossroadRejectReason.CombatStarted, _run, 0UL);
+            return;
+        }
+
+        if (!Crossroads.CanEnqueueNow(_run, out CrossroadRejectReason preBlockReason))
+        {
+            CrossroadMultiplayerSync.ShowRejectToast(preBlockReason, _run, 0UL);
+            return;
+        }
+
+        bool isMultiplayer = _run.Players.Count > 1;
+        bool isShopVote = Crossroads.RequiresMultiplayerShopVote(_run);
+        if (isShopVote)
+        {
+            if (CrossroadMultiplayerSync.HasActiveProposal)
+            {
+                NCrossroadProposalHud.PulseActiveCard();
+                CrossroadMultiplayerSync.ShowRejectToast(CrossroadRejectReason.ProposalAlreadyActive, _run, 0UL);
+                return;
+            }
+            if (CrossroadMultiplayerSync.IsLocalShopBusy())
+            {
+                CrossroadMultiplayerSync.ShowRejectToast(CrossroadRejectReason.LocalBusy, _run, LocalContext.NetId ?? 0UL);
+                return;
+            }
+        }
+
+        if (NModalContainer.Instance is not { OpenModal: null } modal)
+            return;
+
+        Player? payer = LocalContext.NetId is { } localId ? _run.GetPlayer(localId) : null;
+        if (payer == null)
+            return;
+
         int act = _run.CurrentActIndex;
         int price = CrossroadPlan.PriceForAct(act);
-        bool isMultiplayer = _run.Players.Count > 1;
-        List<Player> shortPlayers = _run.Players.Where(p => p.Gold < price).ToList();
-        bool canPay = shortPlayers.Count == 0;
-        string key = (isMultiplayer, canPay) switch
+        List<Player> activePayers = isMultiplayer
+            ? Crossroads.ResolveConnectedPayers(_run)
+            : [.. _run.Players];
+        int exemptedCount = isMultiplayer ? Math.Max(0, _run.Players.Count - activePayers.Count) : 0;
+        List<Player> shortPlayers = activePayers.Where(p => p.Gold < price).ToList();
+        bool canPay = activePayers.Count > 0 && shortPlayers.Count == 0;
+
+        string headerKey = isShopVote ? "THINGS_CROSSROAD_SHOP_HEADER" : "THINGS_CROSSROAD_HEADER";
+        string bodyKey = (isMultiplayer, isShopVote, canPay, exemptedCount > 0) switch
         {
-            (false, true) => "THINGS_CROSSROAD_ASK",
-            (false, false) => "THINGS_CROSSROAD_POOR",
-            (true, true) => "THINGS_CROSSROAD_ASK_MP",
-            (true, false) => "THINGS_CROSSROAD_POOR_MP",
+            (false, _, true, _) => "THINGS_CROSSROAD_ASK",
+            (false, _, false, _) => "THINGS_CROSSROAD_POOR",
+            (true, true, true, false) => "THINGS_CROSSROAD_SHOP_ASK_MP",
+            (true, true, true, true) => "THINGS_CROSSROAD_SHOP_ASK_MP_EXEMPT",
+            (true, false, true, false) => "THINGS_CROSSROAD_ASK_MP",
+            (true, false, true, true) => "THINGS_CROSSROAD_ASK_MP_EXEMPT",
+            (true, _, false, false) => "THINGS_CROSSROAD_POOR_MP",
+            (true, _, false, true) => "THINGS_CROSSROAD_POOR_MP_EXEMPT",
         };
-        var body = Text(key);
+        var body = Text(bodyKey);
         body.Add("Price", price);
         body.Add("Gold", payer.Gold);
         body.Add("Room", RoomName(_map.GetPoint(target)!.PointType));
         body.Add("GoldIcon", "[img=top]res://images/packed/sprite_fonts/gold_icon.png[/img]");
+        if (exemptedCount > 0)
+            body.Add("ExemptCount", exemptedCount);
         if (isMultiplayer && !canPay)
         {
             string sep = Text("THINGS_CROSSROAD_PLAYER_SEP").GetFormattedText();
-            body.Add("ShortPlayers", string.Join(sep, shortPlayers.Select(FormatPlayerLabel)));
+            body.Add("ShortPlayers", string.Join(sep, shortPlayers.Select(p => FormatPlayerLabel(_run, p))));
         }
 
-        var buyButton = Text(isMultiplayer ? "THINGS_CROSSROAD_BUY_MP" : "THINGS_CROSSROAD_BUY");
+        string buttonKey = isShopVote
+            ? "THINGS_CROSSROAD_SHOP_PROPOSE_BTN"
+            : (isMultiplayer ? "THINGS_CROSSROAD_BUY_MP" : "THINGS_CROSSROAD_BUY");
+        var buyButton = Text(buttonKey);
         buyButton.Add("Price", price);
 
         NGenericPopup? popup = NGenericPopup.Create();
         if (popup == null) return;
         _asking = true; _popup = popup;
+        Task<bool>? answer = null;
         try
         {
             var closed = new TaskCompletionSource<bool>();
             popup.TreeExiting += () => closed.TrySetResult(false);
             modal.Add(popup);
-            Task<bool> answer = popup.WaitForConfirmation(body, Text("THINGS_CROSSROAD_HEADER"),
+            answer = popup.WaitForConfirmation(body, Text(headerKey),
                 Text("THINGS_CROSSROAD_CANCEL"), buyButton);
             if (!canPay) popup.GetNode<NVerticalPopup>("VerticalPopup").YesButton.Disable();
             ulong fingerprint = _plan.Fingerprint;
             await Task.WhenAny(answer, closed.Task);
             if (!canPay || !answer.IsCompletedSuccessfully || !answer.Result || !GodotObject.IsInstanceValid(this) ||
-                !GodotObject.IsInstanceValid(_screen) || !CanInteract(road) || _run.CurrentMapCoord != current) return;
+                !GodotObject.IsInstanceValid(_screen) || _run.CurrentMapCoord != current || road.IsOpen)
+            {
+                return;
+            }
+
+            if (!Crossroads.CanPurchase(_run))
+            {
+                if (Crossroads.IsFakeMerchantFightStarted(_run))
+                    CrossroadMultiplayerSync.ShowRejectToast(CrossroadRejectReason.CombatStarted, _run, 0UL);
+                return;
+            }
+
+            if (!Crossroads.CanEnqueueNow(_run, out CrossroadRejectReason postBlockReason))
+            {
+                CrossroadMultiplayerSync.ShowRejectToast(postBlockReason, _run, 0UL);
+                return;
+            }
+
+            if (Crossroads.RequiresMultiplayerShopVote(_run))
+            {
+                CrossroadMultiplayerSync.TryStartLocalProposal(act, fingerprint, current, target, price);
+                return;
+            }
+
             RunManager.Instance.ActionQueueSynchronizer.RequestEnqueue(new ThingsUnlockCrossroadAction(payer, act, fingerprint,
                 current, target, price));
         }
-        finally { _asking = false; _popup = null; }
+        finally
+        {
+            _asking = false;
+            if (ReferenceEquals(_popup, popup))
+            {
+                if (answer == null || !answer.IsCompleted)
+                    DismissActivePopupImmediate();
+                else
+                    _popup = null;
+            }
+        }
     }
 
-    private static string FormatPlayerLabel(Player player)
-    {
-        string? name = null;
-        if (RunManager.Instance?.NetService is { Platform: var platform } && platform != PlatformType.None)
-            name = PlatformUtil.GetPlayerName(platform, player.NetId);
-        if (string.IsNullOrWhiteSpace(name))
-            name = player.Character.Title.GetFormattedText();
-        return $"{name} ({player.Gold})";
-    }
+    private static string FormatPlayerLabel(IRunState run, Player player) =>
+        $"{Crossroads.ResolvePlayerDisplayName(run, player.NetId)} ({player.Gold})";
 
     private static LocString Text(string key) => new("settings_ui", key);
     private static string RoomName(MapPointType type) => Text("THINGS_CROSSROAD_ROOM_" + type.ToString().ToUpperInvariant()).GetFormattedText();

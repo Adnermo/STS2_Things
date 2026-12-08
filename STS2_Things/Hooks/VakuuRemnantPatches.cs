@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.ControllerInput;
@@ -15,6 +16,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Helpers.Models;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
@@ -27,6 +29,8 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Vfx;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.ValueProps;
 using MegaCrit.Sts2.addons.mega_text;
 using STS2_Things.Cards;
 using STS2_Things.Config;
@@ -42,12 +46,26 @@ namespace STS2_Things.Hooks;
 ///   switches from the player's own real deck into the Monster Command deck; the second ends the turn.
 /// - Context-aware <see cref="NEndTurnButton"/> label/tooltip ("操控鬼手 / Command Hand" in Phase 1,
 ///   mandatory Monster Energy spending lock in Phase 2).
-/// - Universal Phase 2 player relic/power hook isolation for Monster Command cards
-///   (<c>Hook.BeforeCardPlayed</c>, <c>AfterCardPlayed</c>, <c>AfterCardExhausted</c>,
-///   <c>AfterCardDrawn</c>, <c>ModifyCardPlayCount</c>), plus direct compatibility exemptions
-///   (<see cref="ConfusedPower"/>, <see cref="VelvetChoker"/>, <see cref="CorruptionPower"/>, <see cref="BurningSticks"/>).
+/// - Universal Phase 2 player relic/power/history isolation for Monster Command cards and Monster Energy:
+///   - Core card &amp; play hooks: <c>Hook.BeforeCardPlayed</c>, <c>AfterCardPlayed</c>, <c>AfterCardExhausted</c>,
+///     <c>AfterCardDrawn</c>, <c>AfterCardDiscarded</c>, <c>ModifyCardPlayCount</c>, <c>ShouldPlay</c>,
+///     <c>ModifyCardPlayResultLocation</c>, <c>AfterShuffle</c>, <c>AfterHandEmptied</c>, plus <see cref="GremlinHorn.AfterDeath"/>.
+///   - Energy &amp; cost isolation: <c>Hook.AfterEnergySpent</c>, <c>Hook.ModifyEnergyCostInCombat</c>,
+///     <c>CardCostHelper.TryModifyEnergyCostWithHooks</c> / <c>TryModifyStarCostWithHooks</c>,
+///     <c>Hook.ModifyEnergyGain</c> (exempting scoped command-card Monster Energy gains), and
+///     <c>PlayerCmd.GainEnergy</c> redirection into <c>_stashedPlayerEnergy</c> for external gains during Phase 2.
+///   - <see cref="CombatHistory"/> isolation: <c>CardPlayStarted</c>, <c>CardPlayFinished</c>, <c>CardDrawn</c>,
+///     <c>CardDiscarded</c>, <c>CardExhausted</c>, <c>CardGenerated</c>, <c>CardAfflicted</c>, and <c>EnergySpent</c>.
+///   - Defense-in-depth hooks: <c>AfterCardChangedPiles</c>, <c>AfterCardEnteredCombat</c>,
+///     <c>AfterCardGeneratedForCombat</c>, <c>BeforeCardAutoPlayed</c>, <c>ShouldAfflict</c>,
+///     <c>ModifyKeywordsInCombat</c>, <c>ModifyStarCost</c>, <c>ShouldPayExcessEnergyCostWithStars</c>,
+///     <c>ModifyShuffleOrder</c>, and <c>ModifyXValue</c>.
+///   - Direct compatibility exemptions (<see cref="ConfusedPower"/>, <see cref="VelvetChoker"/>,
+///     <see cref="CorruptionPower"/>, <see cref="BurningSticks"/>).
 /// - Self+ally targeting permission for <see cref="ThingsVakuuFeedVakuu"/> and <see cref="ThingsVakuuLendEnergy"/> in multiplayer.
 /// - Pre-turn-end real pile restoration before <c>Hook.AfterAutoPostPlayPhaseEntered</c>.
+/// - Unscaled Instinctive Backlash <c>Hook.ModifyDamageInternal</c> filter (preserves <see cref="ValueProp.Move"/>
+///   for Osty / defensive attack-interception powers while stripping Additive &amp; Multiplicative modifiers and retaining Cap).
 /// </summary>
 internal static class VakuuRemnantPatches
 {
@@ -187,6 +205,7 @@ internal static class VakuuRemnantPatches
         private static void Postfix()
         {
             ResetVoidFormTransitionState();
+            ThingsVakuuProxyPower.ResetCommandEnergyGainScopes();
         }
     }
 
@@ -795,6 +814,475 @@ internal static class VakuuRemnantPatches
             }
 
             return true;
+        }
+    }
+
+    // P0: Prevent OrbitPower (and any energy-spent listener) from counting Monster Energy spent during Phase 2.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterEnergySpent))]
+    private static class IsolateCommandCardsAfterEnergySpentPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard || ThingsVakuuProxyPower.IsPlayerInMonsterPhase(card?.Owner))
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P0: Keep command card energy costs immune to player powers/relics (BorrowedTime, FreeAttack, VoidForm, Corruption, etc.).
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyEnergyCostInCombat))]
+    private static class IsolateCommandCardsModifyEnergyCostPatch
+    {
+        private static bool Prefix(CardModel card, decimal originalCost, ref decimal __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = originalCost;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P0: Keep UI energy/star cost coloring unmodified for command cards.
+    [HarmonyPatch(typeof(CardCostHelper), "TryModifyEnergyCostWithHooks")]
+    private static class IsolateCommandCardsEnergyCostColorPatch
+    {
+        private static bool Prefix(CardModel card, ref decimal hookModifiedCost, ref bool __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                hookModifiedCost = card.EnergyCost.GetWithModifiers(CostModifiers.None);
+                __result = false;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(CardCostHelper), "TryModifyStarCostWithHooks")]
+    private static class IsolateCommandCardsStarCostColorPatch
+    {
+        private static bool Prefix(CardModel card, ref decimal hookModifiedCost, ref bool __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                hookModifiedCost = card.BaseStarCost;
+                __result = false;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P0: Prevent player card-play blockers (Encore, Sloth, VelvetChoker, Normality, etc.) from locking out command cards.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ShouldPlay))]
+    private static class IsolateCommandCardsShouldPlayPatch
+    {
+        private static bool Prefix(CardModel card, ref AbstractModel? preventer, ref bool __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                preventer = null;
+                __result = true;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P1: Protect legitimate command-card Monster Energy gains from NoEnergyGainPower and similar modifiers.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyEnergyGain))]
+    private static class IsolateCommandEnergyGainModifyPatch
+    {
+        private static bool Prefix(
+            Player player,
+            decimal originalAmount,
+            ref IEnumerable<AbstractModel> modifiers,
+            ref decimal __result)
+        {
+            if (ThingsVakuuProxyPower.IsInCommandEnergyGainScope(player))
+            {
+                modifiers = Array.Empty<AbstractModel>();
+                __result = originalAmount;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P1: Redirect external Phase 2 PlayerCmd.GainEnergy into _stashedPlayerEnergy instead of inflating Monster Energy.
+    [HarmonyPatch(typeof(PlayerCmd), nameof(PlayerCmd.GainEnergy))]
+    private static class RedirectExternalEnergyGainInMonsterPhasePatch
+    {
+        private static bool Prefix(decimal amount, Player player, ref Task __result)
+        {
+            if (player == null ||
+                !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player) ||
+                ThingsVakuuProxyPower.IsInCommandEnergyGainScope(player))
+            {
+                return true;
+            }
+
+            if (amount <= 0m || CombatManager.Instance.IsEnding)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            __result = RedirectExternalEnergyGainAsync(amount, player);
+            return false;
+        }
+
+        private static async Task RedirectExternalEnergyGainAsync(decimal amount, Player player)
+        {
+            ICombatState? combatState = player.Creature.CombatState;
+            if (combatState == null)
+                return;
+
+            decimal finalAmount = Hook.ModifyEnergyGain(combatState, player, amount, out IEnumerable<AbstractModel> modifiers);
+            await Hook.AfterModifyingEnergyGain(combatState, modifiers);
+            if (finalAmount <= 0m || CombatManager.Instance.IsEnding)
+                return;
+
+            if (player.Creature.GetPower<ThingsVakuuProxyPower>() is { IsInMonsterPhase: true } proxy)
+            {
+                int stashedDelta = (int)Math.Clamp(finalAmount, 0m, 999999999m);
+                if (stashedDelta > 0)
+                {
+                    proxy.AddStashedPlayerEnergy(stashedDelta);
+                }
+            }
+            else if (player.PlayerCombatState is { } pcs)
+            {
+                SfxCmd.Play("event:/sfx/ui/gain_energy");
+                pcs.GainEnergy(finalAmount);
+            }
+        }
+    }
+
+    // P1: Prevent GremlinHorn from drawing extra Monster Command cards when an enemy dies during Phase 2.
+    [HarmonyPatch(typeof(GremlinHorn), nameof(GremlinHorn.AfterDeath))]
+    private static class GremlinHornExemptMonsterPhasePatch
+    {
+        private static bool Prefix(GremlinHorn __instance, ref Task __result)
+        {
+            if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(__instance.Owner))
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P1: Keep command card play destination immune to Rebound, Nostalgia, Feral, Corruption, etc.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyCardPlayResultLocation))]
+    private static class IsolateCommandCardsModifyResultLocationPatch
+    {
+        private static bool Prefix(
+            CardModel card,
+            CardLocation cardLocation,
+            ref IEnumerable<AbstractModel> modifiers,
+            ref CardLocation __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                modifiers = Array.Empty<AbstractModel>();
+                __result = cardLocation;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P1: Prevent shuffle, empty-hand, and discard listeners from firing on Phase 2 command deck churn.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterShuffle))]
+    private static class IsolateMonsterPhaseAfterShufflePatch
+    {
+        private static bool Prefix(Player shuffler, ref Task __result)
+        {
+            if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(shuffler))
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterHandEmptied))]
+    private static class IsolateMonsterPhaseAfterHandEmptiedPatch
+    {
+        private static bool Prefix(Player player, ref Task __result)
+        {
+            if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player))
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardDiscarded))]
+    private static class IsolateCommandCardsAfterCardDiscardedPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // P1: CombatHistory isolation so HistoryCourse, RippleBasin, PaelsEye, GoldAxe, Finisher, etc. ignore Phase 2.
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardPlayStarted))]
+    private static class IsolateHistoryCardPlayStartedPatch
+    {
+        private static bool Prefix(CardPlay cardPlay) =>
+            cardPlay.Card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardPlayFinished))]
+    private static class IsolateHistoryCardPlayFinishedPatch
+    {
+        private static bool Prefix(CardPlay cardPlay) =>
+            cardPlay.Card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardDrawn))]
+    private static class IsolateHistoryCardDrawnPatch
+    {
+        private static bool Prefix(CardModel card) =>
+            card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardDiscarded))]
+    private static class IsolateHistoryCardDiscardedPatch
+    {
+        private static bool Prefix(CardModel card) =>
+            card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardExhausted))]
+    private static class IsolateHistoryCardExhaustedPatch
+    {
+        private static bool Prefix(CardModel card) =>
+            card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardGenerated))]
+    private static class IsolateHistoryCardGeneratedPatch
+    {
+        private static bool Prefix(CardModel card) =>
+            card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardAfflicted))]
+    private static class IsolateHistoryCardAfflictedPatch
+    {
+        private static bool Prefix(CardModel card) =>
+            card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.EnergySpent))]
+    private static class IsolateHistoryEnergySpentPatch
+    {
+        private static bool Prefix(Player player) =>
+            !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player);
+    }
+
+    // P2: Defense-in-depth Hook isolation for command cards and Monster Phase deck/resource queries.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardChangedPiles))]
+    private static class IsolateCommandCardsAfterCardChangedPilesPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardEnteredCombat))]
+    private static class IsolateCommandCardsAfterCardEnteredCombatPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardGeneratedForCombat))]
+    private static class IsolateCommandCardsAfterCardGeneratedForCombatPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardAutoPlayed))]
+    private static class IsolateCommandCardsBeforeCardAutoPlayedPatch
+    {
+        private static bool Prefix(CardModel card, ref Task __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = Task.CompletedTask;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ShouldAfflict))]
+    private static class IsolateCommandCardsShouldAfflictPatch
+    {
+        private static bool Prefix(CardModel card, ref bool __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = false;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyKeywordsInCombat))]
+    private static class IsolateCommandCardsModifyKeywordsInCombatPatch
+    {
+        private static bool Prefix(CardModel card) =>
+            card is not ThingsVakuuCommandCard;
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyStarCost))]
+    private static class IsolateCommandCardsModifyStarCostPatch
+    {
+        private static bool Prefix(CardModel card, decimal originalCost, ref decimal __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = originalCost;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ShouldPayExcessEnergyCostWithStars))]
+    private static class IsolateMonsterPhasePayExcessEnergyWithStarsPatch
+    {
+        private static bool Prefix(Player player, ref bool __result)
+        {
+            if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player))
+            {
+                __result = false;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyShuffleOrder))]
+    private static class IsolateMonsterPhaseModifyShuffleOrderPatch
+    {
+        private static bool Prefix(Player player) =>
+            !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player);
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyXValue))]
+    private static class IsolateCommandCardsModifyXValuePatch
+    {
+        private static bool Prefix(CardModel card, int originalValue, ref int __result)
+        {
+            if (card is ThingsVakuuCommandCard)
+            {
+                __result = originalValue;
+                return false;
+            }
+
+            return true;
+        }
+    }
+
+    // Keep Instinctive Backlash on ValueProp.Move so Osty (DieForYouPower), Wuppy, FlameBarrier,
+    // Thorns, Intercept, Guarded, and Tank intercept/trigger normally, while masking damage hooks
+    // to Cap-only (stripping Strength/Weak/Vulnerable while honoring Intangible, HardToKill, etc.).
+    [HarmonyPatch]
+    private static class UnscaledBacklashDamageHookPatch
+    {
+        private static readonly MethodInfo ModifyDamageInternalMethod = AccessTools.DeclaredMethod(
+            typeof(Hook),
+            "ModifyDamageInternal",
+            [
+                typeof(IRunState),
+                typeof(ICombatState),
+                typeof(Creature),
+                typeof(Creature),
+                typeof(decimal),
+                typeof(ValueProp),
+                typeof(CardModel),
+                typeof(CardPlay),
+                typeof(ModifyDamageHookType),
+                typeof(List<AbstractModel>).MakeByRefType(),
+            ])!;
+
+        private static MethodBase TargetMethod() => ModifyDamageInternalMethod;
+
+        [HarmonyPriority(Priority.First)]
+        private static void Prefix(
+            Creature? dealer,
+            ValueProp props,
+            CardModel? cardSource,
+            ref ModifyDamageHookType modifyDamageHookType)
+        {
+            if (dealer != null &&
+                ThingsVakuuRemnant.IsActiveUnscaledBacklashDealer(dealer) &&
+                props == ValueProp.Move &&
+                cardSource == null)
+            {
+                modifyDamageHookType &= ModifyDamageHookType.Cap;
+            }
         }
     }
 }

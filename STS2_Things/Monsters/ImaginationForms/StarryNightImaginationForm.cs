@@ -9,14 +9,12 @@ namespace STS2_Things.Monsters.ImaginationForms;
 /// Canonical opening painting-style form of 想象之兽 (Beast of Imagination):
 /// Van Gogh "The Starry Night" swirling oil-paint style.
 ///
-///   Opening Phase (once at combat start, full 0% -&gt; 100% on Turn 1):
-///     1. BRUSH_SWEEP_MOVE    (0% -&gt; 100% full Starry Night immediately on T1 impact)
-///     2. REWRITE_SURGE_MOVE  (paint-surge pulse; fallback 100% if T1 was skipped)
-///     3. STAR_TAIL_SLAM_MOVE (paint-surge pulse, immediately triggers radial wave switch to next form after T3)
-///   Form Cycle (entered when Starry Night is drawn in Round 2+ or when only 1 form is registered):
-///     1. STARRY_DELUGE_MOVE
-///     2. IMPASTO_TIDE_MOVE
-///     3. MANIC_DRAFT_MOVE    (cycle capstone -&gt; triggers radial wave switch to next form)
+///   Opening Phase (2-move cadence, once at combat start, full 0% -&gt; 100% on Turn 1, T1–T2):
+///     1. BRUSH_SWEEP_MOVE    (0% -&gt; 100% full Starry Night immediately on T1 impact; +2 Doodles to Draw, queues Scribbled)
+///     2. STAR_TAIL_SLAM_MOVE (2-hit + Block + Strength + 1 Doodle to Discard; paint-surge pulse, triggers radial wave switch after T2)
+///   Form Cycle (2-move cadence, entered when Starry Night is drawn in Round 2+ or when only 1 form is registered):
+///     1. IMPASTO_TIDE_MOVE   (3-hit + Block + 1 Doodle to Draw + queues Scribbled)
+///     2. STARRY_DELUGE_MOVE  (single torrent hit + Strength + 2 Doodles to Discard; cycle capstone -&gt; triggers radial wave switch)
 /// </summary>
 public sealed class StarryNightImaginationForm : ImaginationBeastFormBase
 {
@@ -36,44 +34,33 @@ public sealed class StarryNightImaginationForm : ImaginationBeastFormBase
             new StatusIntent(2),
             new DebuffIntent());
 
-        var rewriteSurgeMove = new MoveState(
-            ThingsImaginationBeast.RewriteSurgeMoveId,
-            boss.ExecuteRewriteSurgeMoveAsync,
-            new DefendIntent(),
-            new BuffIntent(),
-            new DebuffIntent());
-
         var starTailSlamMove = new MoveState(
             ThingsImaginationBeast.StarTailSlamMoveId,
             boss.ExecuteStarTailSlamMoveAsync,
             new MultiAttackIntent(boss.StarTailSlamDamage, ThingsImaginationBeast.TailSlamContacts.Length),
-            new StatusIntent(2));
-
-        var starryDelugeMove = new MoveState(
-            ThingsImaginationBeast.StarryDelugeMoveId,
-            boss.ExecuteStarryDelugeMoveAsync,
-            new SingleAttackIntent(boss.StarryDelugeDamage),
-            new StatusIntent(2),
-            new DebuffIntent());
+            new DefendIntent(),
+            new BuffIntent(),
+            new StatusIntent(1));
 
         var impastoTideMove = new MoveState(
             ThingsImaginationBeast.ImpastoTideMoveId,
             boss.ExecuteImpastoTideMoveAsync,
             new MultiAttackIntent(boss.ImpastoTideDamage, ThingsImaginationBeast.ImpastoTideContacts.Length),
             new DefendIntent(),
+            new StatusIntent(1),
             new DebuffIntent());
 
-        var manicDraftMove = new MoveState(
-            ThingsImaginationBeast.ManicDraftMoveId,
-            boss.ExecuteManicDraftMoveAsync,
-            new DefendIntent(),
+        var starryDelugeMove = new MoveState(
+            ThingsImaginationBeast.StarryDelugeMoveId,
+            boss.ExecuteStarryDelugeMoveAsync,
+            new SingleAttackIntent(boss.StarryDelugeDamage),
             new BuffIntent(),
             new StatusIntent(2));
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [starryDelugeMove, impastoTideMove, manicDraftMove],
-            openingMoves: [brushSweepMove, rewriteSurgeMove, starTailSlamMove]);
+            cycleMoves: [impastoTideMove, starryDelugeMove],
+            openingMoves: [brushSweepMove, starTailSlamMove]);
     }
 }
 

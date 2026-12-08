@@ -9,7 +9,7 @@ namespace STS2_Things.Monsters.ImaginationForms;
 /// 想象之兽 (Beast of Imagination) through its registered painting-style forms.
 ///
 /// Guarantees:
-///   - Starts on the combat's opening form (canonically Van Gogh Starry Night's 3-turn corridor paint-over).
+///   - Starts on the combat's opening form (canonically Van Gogh Starry Night's 2-turn corridor paint-over).
 ///   - Consumes zero RNG calls when only 1 form is registered.
 ///   - For N &gt;= 2 forms: visits every remaining form in random order once per shuffle round (never routing back
 ///     through Starry Night as a transit hub), and strictly never repeats the same form back-to-back across rounds.

@@ -38,10 +38,9 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     to another form, <see cref="OnExitFormAsync"/> dissolves transient hoard buffs in one synchronized
 ///     beat and distills them into permanent Strength.
 ///
-/// Form Cycle (3-move cadence):
-///   1. GILDED_MENAGERIE_MOVE   — 2-hit tail_slam attack + gilded pulse VFX + grants exact-scaled Plating, Thorns, Regen, Artifact
-///   2. WUNDERKAMMER_HOARD_MOVE — manic_draft Block (scaled by Maximalism!) + Strength, Blur(1), Vigor + 1 Sloppy Doodle
-///   3. KALEIDOSCOPE_FINALE_MOVE — Heavy starry_deluge single hit + Block (supercharged by Maximalism + Vigor) -&gt; switches form AFTER hit!
+/// Form Cycle (2-move cadence):
+///   1. GILDED_MENAGERIE_MOVE    — 2-hit tail_slam attack + gilded pulse VFX + grants exact-scaled Plating, Thorns, Regen, Artifact plus Blur(1) &amp; Vigor + 1 Sloppy Doodle to Discard
+///   2. KALEIDOSCOPE_FINALE_MOVE — Heavy starry_deluge single hit + Block (supercharged by Maximalism + Vigor) -&gt; switches form AFTER hit (distilling +1 permanent Strength)!
 /// </summary>
 public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
 {
@@ -63,7 +62,7 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Maximalist;
 
     public static int GildedMenagerieDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 9) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 6, 5) + (IsDread() ? 1 : 0);
 
     public static int MenageriePlating => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 4, 3);
@@ -94,10 +93,10 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
         AscensionLevel.DeadlyEnemies, 4, 3);
 
     public static int KaleidoscopeFinaleDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 18) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 14, 12) + (IsDread() ? 2 : 0);
 
     public static int KaleidoscopeFinaleBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 14, 12) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     public static int HoardDistillStrength => 1;
 
@@ -220,12 +219,6 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
             GildedMenagerieMoveId,
             targets => ExecuteGildedMenagerieMoveAsync(boss, targets),
             new MultiAttackIntent(GildedMenagerieDamage, GildedSlashHits),
-            new BuffIntent());
-
-        var wunderkammerHoard = new MoveState(
-            WunderkammerHoardMoveId,
-            targets => ExecuteWunderkammerHoardMoveAsync(boss, targets),
-            new DefendIntent(),
             new BuffIntent(),
             new StatusIntent(1));
 
@@ -237,7 +230,7 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [gildedMenagerie, wunderkammerHoard, kaleidoscopeFinale]);
+            cycleMoves: [gildedMenagerie, kaleidoscopeFinale]);
     }
 
     internal static async Task ExecuteGildedMenagerieMoveAsync(ThingsImaginationBeast boss, IReadOnlyList<Creature> targets)
@@ -309,6 +302,19 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
             await PowerCmd.Apply<ThornsPower>(ctx, boss.Creature, MenagerieThorns, boss.Creature, null);
             await ApplyExactHoardPowerAsync<RegenPower>(ctx, boss.Creature, MenagerieRegen);
             await ApplyExactHoardPowerAsync<ArtifactPower>(ctx, boss.Creature, MenagerieArtifact);
+            await PowerCmd.Apply<BlurPower>(ctx, boss.Creature, HoardBlur, boss.Creature, null);
+            await PowerCmd.Apply<VigorPower>(ctx, boss.Creature, HoardVigor, boss.Creature, null);
+
+            Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
+            if (aliveTargets.Length > 0)
+            {
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
+                    aliveTargets,
+                    PileType.Discard,
+                    1,
+                    null,
+                    CardPilePosition.Random);
+            }
         }
 
         await boss.FinishMotionAsync("tail_slam", ThingsImaginationBeast.TailSlamDuration);

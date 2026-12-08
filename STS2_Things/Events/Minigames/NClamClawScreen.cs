@@ -213,7 +213,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             Vector2 hinge = center + new Vector2(0f, -24f);
 
             DrawSetTransform(hinge, sway, Vector2.One);
-            if (MouthBackTex != null)
+            if (ThingsMinigameUiTheme.IsValidTexture(MouthBackTex))
             {
                 float mouthW = 92f + open * 48f;
                 float mouthH = 94f + open * 10f;
@@ -232,20 +232,20 @@ public partial class NClamClawScreen : Control, IOverlayScreen
             }
 
             float jawAngle = 0.04f + open * 0.44f;
-            if (UpperShellTex != null)
+            if (ThingsMinigameUiTheme.IsValidTexture(UpperShellTex))
             {
                 DrawSetTransform(hinge, sway + jawAngle, Vector2.One);
                 DrawTextureRect(UpperShellTex, new Rect2(-98f, -6f, 116f, 118f), false, Colors.White);
             }
 
-            if (LowerShellTex != null)
+            if (ThingsMinigameUiTheme.IsValidTexture(LowerShellTex))
             {
                 DrawSetTransform(hinge, sway - jawAngle, Vector2.One);
                 DrawTextureRect(LowerShellTex, new Rect2(-18f, -6f, 116f, 118f), false, Colors.White);
             }
 
             DrawSetTransform(hinge, sway, Vector2.One);
-            if (HingeTex != null)
+            if (ThingsMinigameUiTheme.IsValidTexture(HingeTex))
             {
                 DrawTextureRect(HingeTex, new Rect2(-26f, -46f, 52f, 62f), false, Colors.White);
             }
@@ -260,14 +260,19 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
         private Texture2D? ResolvePrizeTexture(ClamPrize p) => p.Kind switch
         {
-            ClamPrizeKind.RareRelic => RelicRareIcon ?? RelicCommonIcon,
-            ClamPrizeKind.CommonRelic => RelicCommonIcon,
-            ClamPrizeKind.GoldBig => (p.VisualVariant == 0 ? GoldPouchIcon : GoldIngotsIcon) ?? GoldPouchIcon ?? GoldSmallIcon,
-            ClamPrizeKind.GoldSmall => GoldSmallIcon ?? GoldPouchIcon,
-            ClamPrizeKind.Potion => (p.VisualVariant == 0 ? PotionEmeraldIcon : PotionAmberIcon) ?? PotionEmeraldIcon,
-            ClamPrizeKind.Card => CardIcon,
-            ClamPrizeKind.BarnacleScrap => ScrapIcon ?? GoldSmallIcon,
-            _ => GoldSmallIcon,
+            ClamPrizeKind.RareRelic => ThingsMinigameUiTheme.FirstValidTexture(RelicRareIcon, RelicCommonIcon),
+            ClamPrizeKind.CommonRelic => ThingsMinigameUiTheme.FirstValidTexture(RelicCommonIcon),
+            ClamPrizeKind.GoldBig => ThingsMinigameUiTheme.FirstValidTexture(
+                p.VisualVariant == 0 ? GoldPouchIcon : GoldIngotsIcon,
+                GoldPouchIcon,
+                GoldSmallIcon),
+            ClamPrizeKind.GoldSmall => ThingsMinigameUiTheme.FirstValidTexture(GoldSmallIcon, GoldPouchIcon),
+            ClamPrizeKind.Potion => ThingsMinigameUiTheme.FirstValidTexture(
+                p.VisualVariant == 0 ? PotionEmeraldIcon : PotionAmberIcon,
+                PotionEmeraldIcon),
+            ClamPrizeKind.Card => ThingsMinigameUiTheme.FirstValidTexture(CardIcon),
+            ClamPrizeKind.BarnacleScrap => ThingsMinigameUiTheme.FirstValidTexture(ScrapIcon, GoldSmallIcon),
+            _ => ThingsMinigameUiTheme.FirstValidTexture(GoldSmallIcon),
         };
 
         private static float GetPrizeBaseDim(ClamPrizeKind kind) => kind switch
@@ -359,6 +364,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     private Font? _numberFont;
     private bool _hasOpened;
     private bool _configSubscribed;
+    private bool _configDirtyWhileHidden;
     private bool _touchSteerLeft;
     private bool _touchSteerRight;
     private bool _pitTouchDragging;
@@ -590,6 +596,11 @@ public partial class NClamClawScreen : Control, IOverlayScreen
     {
         Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
+        if (_configDirtyWhileHidden)
+        {
+            _configDirtyWhileHidden = false;
+            ApplyConfigChangeRefresh();
+        }
     }
 
     public void AfterOverlayHidden()
@@ -600,12 +611,8 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
     public override void _ExitTree()
     {
-        ResetTouchAndInputState();
-        if (_minigame != null)
-        {
-            UnsubscribeMinigameEvents();
-            _minigame.ForceEnd();
-        }
+        UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
     }
 
     private void ResetTouchAndInputState()
@@ -636,6 +643,7 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
     private void UnsubscribeMinigameEvents()
     {
+        _configDirtyWhileHidden = false;
         ResetTouchAndInputState();
         if (_configSubscribed)
         {
@@ -654,6 +662,20 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
+        if (!Visible)
+        {
+            _configDirtyWhileHidden = true;
+            return;
+        }
+        ApplyConfigChangeRefresh();
+    }
+
+    private void ApplyConfigChangeRefresh()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
         if (!ThingsModConfig.IsMobileModeEnabled)
         {
             _touchSteerLeft = false;
@@ -1079,10 +1101,12 @@ public partial class NClamClawScreen : Control, IOverlayScreen
 
         int totalRelics = _minigame.CollectedCommonRelics + _minigame.CollectedRareRelics;
         _lootStrip.SetEntries(
-            (_goldPouchIcon, _minigame.CollectedGold > 0 ? $"+{_minigame.CollectedGold}G" : string.Empty, new Color("#ffe37d")),
-            (_potionEmeraldIcon, _minigame.CollectedPotions > 0 ? $"×{_minigame.CollectedPotions}" : string.Empty, new Color("#9cf0cc")),
-            (_cardIcon, _minigame.CollectedCards > 0 ? $"×{_minigame.CollectedCards}" : string.Empty, new Color("#a4d2ff")),
-            (_minigame.CollectedRareRelics > 0 ? _relicRareIcon : _relicCommonIcon,
+            (ThingsMinigameUiTheme.FirstValidTexture(_goldPouchIcon, _goldSmallIcon), _minigame.CollectedGold > 0 ? $"+{_minigame.CollectedGold}G" : string.Empty, new Color("#ffe37d")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_potionEmeraldIcon, _potionAmberIcon), _minigame.CollectedPotions > 0 ? $"×{_minigame.CollectedPotions}" : string.Empty, new Color("#9cf0cc")),
+            (ThingsMinigameUiTheme.FirstValidTexture(_cardIcon), _minigame.CollectedCards > 0 ? $"×{_minigame.CollectedCards}" : string.Empty, new Color("#a4d2ff")),
+            (_minigame.CollectedRareRelics > 0
+                ? ThingsMinigameUiTheme.FirstValidTexture(_relicRareIcon, _relicCommonIcon)
+                : ThingsMinigameUiTheme.FirstValidTexture(_relicCommonIcon),
                 totalRelics > 0 ? $"×{totalRelics}" : string.Empty,
                 new Color("#ffe89c")));
 

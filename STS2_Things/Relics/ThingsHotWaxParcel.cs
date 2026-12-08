@@ -1,3 +1,4 @@
+using Godot;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Factories;
@@ -5,6 +6,7 @@ using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
@@ -79,13 +81,7 @@ public sealed class ThingsHotWaxParcel : ThingsTimedWaxParcelRelic
 
     protected override async Task OnQuestExpiredAsync()
     {
-        await CreatureCmd.Damage(
-            new ThrowingPlayerChoiceContext(),
-            Owner.Creature,
-            CrackDamage,
-            ValueProp.Unblockable | ValueProp.Unpowered,
-            null,
-            null);
+        await ApplyExpiryDamageAsync();
 
         if (Owner.Creature.IsDead)
             return;
@@ -100,5 +96,45 @@ public sealed class ThingsHotWaxParcel : ThingsTimedWaxParcelRelic
 
         CardModel curse = curses[Owner.PlayerRng.Rewards.NextInt(curses.Count)];
         await CardPileCmd.AddCursesToDeck([curse], Owner);
+    }
+
+    private async Task ApplyExpiryDamageAsync()
+    {
+        // Expiry runs in BeforeRoomEntered (so any added Curse enters Deck before CombatRoom.SetUpCombat
+        // copies it into the draw pile), where the previous room may have cleared NGame's screen-shake
+        // target and the next room has not mounted yet. Bind a temporary detached Control sink when null
+        // so CreatureCmd.Damage preserves full damage semantics without logging "Missing screenShake target!".
+        NGame? game = NGame.Instance;
+        Control? fallbackShakeTarget = null;
+        if (game != null && GodotObject.IsInstanceValid(game) && game.ScreenshakeTarget == null)
+        {
+            fallbackShakeTarget = new Control();
+            game.SetScreenShakeTarget(fallbackShakeTarget);
+        }
+
+        try
+        {
+            await CreatureCmd.Damage(
+                new ThrowingPlayerChoiceContext(),
+                Owner.Creature,
+                CrackDamage,
+                ValueProp.Unblockable | ValueProp.Unpowered,
+                null,
+                null);
+        }
+        finally
+        {
+            if (fallbackShakeTarget != null)
+            {
+                if (game != null && GodotObject.IsInstanceValid(game) &&
+                    ReferenceEquals(game.ScreenshakeTarget, fallbackShakeTarget))
+                {
+                    game.ClearScreenShakeTarget();
+                }
+
+                if (GodotObject.IsInstanceValid(fallbackShakeTarget))
+                    fallbackShakeTarget.Free();
+            }
+        }
     }
 }

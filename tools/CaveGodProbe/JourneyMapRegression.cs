@@ -25,6 +25,7 @@ using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Modifiers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game.PeerInput;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
@@ -36,7 +37,9 @@ using MegaCrit.Sts2.Core.Saves.MapDrawing;
 using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
 using STS2_Things.Acts;
+using STS2_Things.Config;
 using STS2_Things.Encounters;
+using STS2_Things.Hooks;
 using STS2_Things.Map;
 using STS2_Things.Map.Journey;
 using STS2_Things.Modifiers;
@@ -72,7 +75,11 @@ public partial class CaveGodProbeNode
         [
             "STS2_Things.Hooks.DepthsActCatalogPatch",
             "STS2_Things.Hooks.DepthsEventPool",
+            "STS2_Things.Hooks.ThingsJourneyEncounterPoolPatch",
+            "STS2_Things.Hooks.ThingsDepthsEncounterPoolPatch",
             "STS2_Things.Hooks.ConfiguredEncounterDrawPatch",
+            "STS2_Things.Hooks.ConfiguredActGenerateRoomsBossFallbackPatch",
+            "STS2_Things.Hooks.ConfiguredValidateRoomsBossFallbackPatch",
             "STS2_Things.Map.Journey.JourneyActCreateMapPatch",
             "STS2_Things.Map.Journey.JourneyBigGameHunterPatch",
             "STS2_Things.Map.Journey.JourneyGenerateRoomsPatch",
@@ -104,6 +111,24 @@ public partial class CaveGodProbeNode
                 catch (Exception ex)
                 {
                     GD.PrintErr($"[JourneyProbe] Patch skipped for {typeName}: {ex.Message}");
+                }
+            }
+        }
+
+        Type? mapLifecycleGuard = ImplementationAssembly.GetType("STS2_Things.Hooks.DefensiveGuards.MapScreenLifecycleGuard", throwOnError: false);
+        if (mapLifecycleGuard != null)
+        {
+            foreach (Type nested in mapLifecycleGuard.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic))
+            {
+                if (nested.GetCustomAttributes(typeof(HarmonyPatch), inherit: false).Length == 0)
+                    continue;
+                try
+                {
+                    harmony.CreateClassProcessor(nested).Patch();
+                }
+                catch (Exception ex)
+                {
+                    GD.PrintErr($"[JourneyProbe] Patch skipped for {nested.FullName}: {ex.Message}");
                 }
             }
         }
@@ -218,32 +243,35 @@ public partial class CaveGodProbeNode
     }
 
     private static bool CreateHeadlessCircleVfx(
-        IRunState runState,
-        MapCoord mapCoord,
-        bool playAnim,
-        float minScale,
-        float maxScale,
+        object[] __args,
         ref MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx? __result)
     {
+        IRunState runState = (IRunState)__args[0];
+        MapCoord mapCoord = (MapCoord)__args[1];
         var vfx = PreloadManager.Cache.GetScene("res://scenes/vfx/map_circle_vfx.tscn")
             .Instantiate<MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx>(PackedScene.GenEditState.Disabled);
         var flags = BindingFlags.Instance | BindingFlags.NonPublic;
         typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx).GetField("_playAnim", flags)?.SetValue(vfx, false);
         typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx).GetField("_mapCoord", flags)?.SetValue(vfx, mapCoord);
         typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx).GetField("_runState", flags)?.SetValue(vfx, runState);
-        typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx).GetField("_minScale", flags)?.SetValue(vfx, minScale);
-        typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx).GetField("_maxScale", flags)?.SetValue(vfx, maxScale);
+        if (__args.Length >= 5)
+        {
+            typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx).GetField("_minScale", flags)?.SetValue(vfx, __args[3]);
+            typeof(MegaCrit.Sts2.Core.Nodes.Vfx.NMapCircleVfx).GetField("_maxScale", flags)?.SetValue(vfx, __args[4]);
+        }
         __result = vfx;
         return false;
     }
 
     private static bool CreateHeadlessBossMapPoint(
-        MapPoint point,
-        NMapScreen screen,
-        EncounterModel bossEncounter,
-        IRunState runState,
+        object[] __args,
         ref NBossMapPoint __result)
     {
+        MapPoint point = (MapPoint)__args[0];
+        NMapScreen screen = (NMapScreen)__args[1];
+        EncounterModel? bossEncounter = __args.OfType<EncounterModel>().FirstOrDefault();
+        IRunState runState = __args.OfType<IRunState>().First();
+        bossEncounter ??= runState.Act.BossEncounter;
         var node = new NBossMapPoint
         {
             Name = "BossMapPoint",
@@ -316,6 +344,7 @@ public partial class CaveGodProbeNode
         typeof(NMapPoint).GetProperty(nameof(NMapPoint.Point), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!.SetValue(node, point);
         typeof(NMapPoint).GetField("_screen", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, screen);
         typeof(NMapPoint).GetField("_runState", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(node, runState);
+        typeof(NBossMapPoint).GetField("_act", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(node, runState.Act);
         typeof(NBossMapPoint).GetField("_bossEncounter", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(node, bossEncounter);
         __result = node;
         return false;
@@ -1132,11 +1161,325 @@ public partial class CaveGodProbeNode
             }
             GD.Print("[JourneyVerify] 4/5 Native NMapScreen side-by-side bosses, travelability, A10 twin-boss & layer lifecycle: PASS");
 
+            // 5. Encounter pool live-deferred evaluation (simulated RitsuLib eager startup ToArray) & MapScreenLifecycleGuard
+            await VerifyJourneyEncounterIsolationAndMapLifecycleAsync();
+            GD.Print("[JourneyVerify] 5/5 Journey/Depths live deferred pools, v3.0.4.0 polluted save scrub & MapScreenLifecycleGuard: PASS");
+
             GD.Print("Journey 9-col Railway & Dual-Boss verification: PASS");
         }
         finally
         {
             harmony.UnpatchAll("Things.JourneyMap.Probe");
+        }
+    }
+
+    private static void SimulateRitsuLibEagerToArrayPostfix(ref IEnumerable<EncounterModel> __result)
+    {
+        __result = __result.ToArray();
+    }
+
+    private static void ClearActEncounterCaches(ActModel act)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        foreach (string fieldName in new[]
+        {
+            "_allEncounters",
+            "_allWeakEncounters",
+            "_allRegularEncounters",
+            "_allEliteEncounters",
+            "_allBossEncounters",
+            "_allMonsters",
+        })
+        {
+            typeof(ActModel).GetField(fieldName, flags)?.SetValue(act, null);
+        }
+    }
+
+    private async Task VerifyJourneyEncounterIsolationAndMapLifecycleAsync()
+    {
+        Type catalogType = ImplementationAssembly.GetType("STS2_Things.Hooks.MonsterEncounterCatalog", throwOnError: true)!;
+        MethodInfo enterUnfiltered = catalogType.GetMethod("EnterUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        MethodInfo exitUnfiltered = catalogType.GetMethod("ExitUnfilteredCatalogScope", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+        FieldInfo actRoomsField = typeof(ActModel).GetField("_rooms", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        // 5a. Simulate STS2-RitsuLib's DynamicActContentPatcher eagerly calling ToArray() inside startup UnfilteredCatalogScope
+        var ritsuSimHarmony = new Harmony("Things.JourneyMap.Probe.RitsuSim");
+        try
+        {
+            var eagerPostfix = new HarmonyMethod(typeof(CaveGodProbeNode), nameof(SimulateRitsuLibEagerToArrayPostfix))
+            {
+                priority = Priority.Normal,
+            };
+            ritsuSimHarmony.Patch(AccessTools.Method(typeof(ThingsJourney), nameof(ThingsJourney.GenerateAllEncounters)), postfix: eagerPostfix);
+            ritsuSimHarmony.Patch(AccessTools.Method(typeof(ThingsDepths), nameof(ThingsDepths.GenerateAllEncounters)), postfix: eagerPostfix);
+
+            // Verify Journey: startup unfiltered materialization still catalogs all Train encounters,
+            // while subsequent normal GenerateRooms produces ZERO Train-exclusive non-boss encounters.
+            for (int s = 0; s < 5; s++)
+            {
+                var journey = (ThingsJourney)ModelDb.Act<ThingsJourney>().ToMutable();
+                ClearActEncounterCaches(journey);
+
+                enterUnfiltered.Invoke(null, null);
+                EncounterModel[] unfilteredCatalog;
+                try
+                {
+                    unfilteredCatalog = journey.AllEncounters.ToArray();
+                }
+                finally
+                {
+                    exitUnfiltered.Invoke(null, null);
+                }
+
+                Assert(unfilteredCatalog.Any(ThingsJourney.IsTrainExclusiveNonBossEncounter),
+                    $"[{s}] Unfiltered catalog must include Train-exclusive encounters for Bestiary/Progress");
+
+                EncounterModel[] liveFiltered = journey.AllEncounters.ToArray();
+                Assert(liveFiltered.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                    $"[{s}] Journey.AllEncounters leaked Train-exclusive encounter after startup unfiltered ToArray(): " +
+                    string.Join(", ", liveFiltered.Where(ThingsJourney.IsTrainExclusiveNonBossEncounter).Select(e => e.Id.Entry)));
+
+                journey.GenerateRooms(new Rng((ulong)(9001 + s * 37)), UnlockState.all, isMultiplayer: s % 2 == 1);
+                var rooms = (RoomSet)actRoomsField.GetValue(journey)!;
+                Assert(rooms.normalEncounters.Count > 0 && rooms.normalEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                    $"[{s}] Journey GenerateRooms leaked Train-exclusive encounter into normalEncounters: " +
+                    string.Join(", ", rooms.normalEncounters.Where(ThingsJourney.IsTrainExclusiveNonBossEncounter).Select(e => e.Id.Entry)));
+                Assert(rooms.eliteEncounters.Count > 0 && rooms.eliteEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                    $"[{s}] Journey GenerateRooms leaked Train-exclusive encounter into eliteEncounters: " +
+                    string.Join(", ", rooms.eliteEncounters.Where(ThingsJourney.IsTrainExclusiveNonBossEncounter).Select(e => e.Id.Entry)));
+            }
+
+            // Verify DrawEncounter empty-bag refill fallback stays strictly Corridor-only even when all Corridor Regulars are disabled
+            var savedCorridorRegulars = new Dictionary<string, object?>(StringComparer.Ordinal);
+            var disableCorridorRegulars = new Dictionary<string, object?>(StringComparer.Ordinal);
+            foreach (EncounterModel corrReg in ThingsJourney.AllCorridorRegularEncounters)
+            {
+                if (EncounterSelectionPolicy.EnabledKey(corrReg) is { } key)
+                {
+                    savedCorridorRegulars[key] = ThingsModConfig.GetValue(key);
+                    disableCorridorRegulars[key] = false;
+                }
+            }
+            try
+            {
+                ThingsModConfig.SetValues(disableCorridorRegulars);
+                var fallbackJourney = (ThingsJourney)ModelDb.Act<ThingsJourney>().ToMutable();
+                ClearActEncounterCaches(fallbackJourney);
+                fallbackJourney.GenerateRooms(new Rng(7777UL), UnlockState.all, isMultiplayer: false);
+                var fallbackRooms = (RoomSet)actRoomsField.GetValue(fallbackJourney)!;
+                Assert(fallbackRooms.normalEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                    "Empty-bag DrawEncounter fallback leaked Train-exclusive encounter into Journey Corridor normalEncounters");
+                Assert(fallbackRooms.eliteEncounters.All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                    "Empty-bag DrawEncounter fallback leaked Train-exclusive encounter into Journey Corridor eliteEncounters");
+            }
+            finally
+            {
+                ThingsModConfig.SetValues(savedCorridorRegulars);
+            }
+
+            // Verify ValidateRoomsAfterLoad deterministically scrubs unvisited Train-exclusive entries from polluted v3.0.4.0 saves
+            // while preserving visited prefix and never consuming the passed Rng.
+            ThingsJourney BuildPollutedJourney()
+            {
+                var j = (ThingsJourney)ModelDb.Act<ThingsJourney>().ToMutable();
+                j.GenerateRooms(new Rng(112233UL), UnlockState.all, isMultiplayer: false);
+                var r = (RoomSet)actRoomsField.GetValue(j)!;
+                r.normalEncountersVisited = 1;
+                r.normalEncounters[0] = ModelDb.Encounter<ThingsTicketInspectorEncounter>();
+                r.normalEncounters[3] = ModelDb.Encounter<ThingsDiningCarWaiterEncounter>();
+                r.eliteEncountersVisited = 1;
+                r.eliteEncounters[0] = ModelDb.Encounter<ThingsBrakeFiendEncounter>();
+                r.eliteEncounters[2] = ModelDb.Encounter<ThingsCoalbellyFurnaceEncounter>();
+                return j;
+            }
+
+            ThingsJourney pollutedA = BuildPollutedJourney();
+            ThingsJourney pollutedB = BuildPollutedJourney();
+            var loadRngA = new Rng(54321UL);
+            var loadRngB = new Rng(54321UL);
+            var loadRngRef = new Rng(54321UL);
+
+            pollutedA.ValidateRoomsAfterLoad(loadRngA);
+            pollutedB.ValidateRoomsAfterLoad(loadRngB);
+
+            var roomsA = (RoomSet)actRoomsField.GetValue(pollutedA)!;
+            var roomsB = (RoomSet)actRoomsField.GetValue(pollutedB)!;
+            Assert(roomsA.normalEncounters[0] is ThingsTicketInspectorEncounter,
+                "ValidateRoomsAfterLoad must preserve already-visited normalEncounters prefix");
+            Assert(roomsA.eliteEncounters[0] is ThingsBrakeFiendEncounter,
+                "ValidateRoomsAfterLoad must preserve already-visited eliteEncounters prefix");
+            Assert(roomsA.normalEncounters.Skip(roomsA.normalEncountersVisited).All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                "ValidateRoomsAfterLoad failed to scrub unvisited Train-exclusive encounter from normalEncounters");
+            Assert(roomsA.eliteEncounters.Skip(roomsA.eliteEncountersVisited).All(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e)),
+                "ValidateRoomsAfterLoad failed to scrub unvisited Train-exclusive encounter from eliteEncounters");
+            Assert(roomsA.normalEncounters.Select(e => e.Id).SequenceEqual(roomsB.normalEncounters.Select(e => e.Id)) &&
+                   roomsA.eliteEncounters.Select(e => e.Id).SequenceEqual(roomsB.eliteEncounters.Select(e => e.Id)),
+                "ValidateRoomsAfterLoad scrub was not deterministic across peers");
+            Assert(loadRngA.NextInt(int.MaxValue) == loadRngRef.NextInt(int.MaxValue),
+                "ValidateRoomsAfterLoad scrub illegally consumed the run's UpFront Rng");
+
+            // 5b. Verify ThingsDepths.AllEncounters reflects dynamic ThingsModConfig changes after startup unfiltered ToArray()
+            var depths = (ThingsDepths)ModelDb.Act<ThingsDepths>().ToMutable();
+            ClearActEncounterCaches(depths);
+
+            enterUnfiltered.Invoke(null, null);
+            EncounterModel[] depthsStartup;
+            try
+            {
+                depthsStartup = depths.AllEncounters.ToArray();
+            }
+            finally
+            {
+                exitUnfiltered.Invoke(null, null);
+            }
+
+            EncounterModel lanternFish = ModelDb.Encounter<ThingsLanternFishEncounter>();
+            Assert(depthsStartup.Any(e => e.Id == lanternFish.Id),
+                "ThingsDepths startup unfiltered catalog missing ThingsLanternFishEncounter");
+
+            object? origLanternFish = ThingsModConfig.GetValue(ThingsModConfig.EncounterLanternFishEnabled);
+            try
+            {
+                ThingsModConfig.SetValue(ThingsModConfig.EncounterLanternFishEnabled, true);
+                Assert(depths.AllEncounters.Any(e => e.Id == lanternFish.Id),
+                    "ThingsDepths.AllEncounters missing enabled ThingsLanternFishEncounter after startup unfiltered enumeration");
+
+                ThingsModConfig.SetValue(ThingsModConfig.EncounterLanternFishEnabled, false);
+                Assert(!depths.AllEncounters.Any(e => e.Id == lanternFish.Id),
+                    "ThingsDepths.AllEncounters ignored disabling ThingsLanternFishEncounter after startup unfiltered enumeration");
+
+                enterUnfiltered.Invoke(null, null);
+                try
+                {
+                    Assert(depths.AllEncounters.Any(e => e.Id == lanternFish.Id),
+                        "ThingsDepths.AllEncounters must still expose disabled encounter inside UnfilteredCatalogScope");
+                }
+                finally
+                {
+                    exitUnfiltered.Invoke(null, null);
+                }
+
+                ThingsModConfig.SetValue(ThingsModConfig.EncounterLanternFishEnabled, true);
+                Assert(depths.AllEncounters.Any(e => e.Id == lanternFish.Id),
+                    "ThingsDepths.AllEncounters failed to reflect re-enabling ThingsLanternFishEncounter");
+            }
+            finally
+            {
+                ThingsModConfig.SetValue(ThingsModConfig.EncounterLanternFishEnabled, origLanternFish);
+            }
+        }
+        finally
+        {
+            ritsuSimHarmony.UnpatchAll("Things.JourneyMap.Probe.RitsuSim");
+        }
+
+        // 5c. Verify MapScreenLifecycleGuard detaches zombie NMapScreen, skips disposed SetMap, and sanitizes PeerInputSynchronizer
+        object? origGuardsEnabled = ThingsModConfig.GetValue(ThingsModConfig.FeatureDefensiveEngineGuardsEnabled);
+        PropertyInfo inputSyncProp = typeof(RunManager).GetProperty(nameof(RunManager.InputSynchronizer), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        object? origInputSync = inputSyncProp.GetValue(RunManager.Instance);
+        PeerInputSynchronizer? probeInputSync = null;
+        SubViewport? lifecycleViewport = null;
+        try
+        {
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureDefensiveEngineGuardsEnabled, true);
+
+            lifecycleViewport = new SubViewport
+            {
+                Size = new Vector2I(1920, 1080),
+                Disable3D = true,
+                RenderTargetUpdateMode = SubViewport.UpdateMode.Once,
+            };
+            AddChild(lifecycleViewport);
+
+            var (run, _, map) = BuildJourneyRun("JOURNEY_MAP_LIFECYCLE_GUARD", 1, ascension: 0);
+            probeInputSync = new PeerInputSynchronizer(RunManager.Instance.NetService)
+            {
+                mockDelay = _ => Task.CompletedTask,
+                mockWaitSmall = () => Task.CompletedTask,
+            };
+            inputSyncProp.SetValue(RunManager.Instance, probeInputSync);
+
+            NMapScreen zombieScreen = MountRealMapScreen(lifecycleViewport, run, map);
+            for (int f = 0; f < 2; f++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            probeInputSync.StartOverridingCursorPositioning(zombieScreen);
+            FieldInfo translatorField = typeof(PeerInputSynchronizer).GetField("_cursorTranslator", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Assert(ReferenceEquals(translatorField.GetValue(probeInputSync), zombieScreen),
+                "Probe failed to register zombieScreen as PeerInputSynchronizer._cursorTranslator");
+
+            FieldInfo? mapChangedField = typeof(RunManager).GetField("MapChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo? invokeMapChanged = typeof(RunManager).GetMethod("InvokeMapChanged", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            bool HasMapChangedTarget(object target) =>
+                mapChangedField?.GetValue(RunManager.Instance) is Delegate d &&
+                d.GetInvocationList().Any(item => ReferenceEquals(item.Target, target));
+
+            if (mapChangedField != null)
+            {
+                Assert(HasMapChangedTarget(zombieScreen),
+                    "Expected zombieScreen.OnMapChanged to be subscribed to RunManager.MapChanged after Initialize");
+            }
+
+            // Simulate abrupt MP reload / QuickSL teardown WITHOUT calling NMapScreen.CleanUp().
+            lifecycleViewport.RemoveChild(zombieScreen);
+            zombieScreen.QueueFree();
+
+            if (mapChangedField != null)
+            {
+                Assert(!HasMapChangedTarget(zombieScreen),
+                    "MapScreenLifecycleGuard failed to detach zombieScreen from RunManager.MapChanged on ExitTree");
+            }
+            Assert(translatorField.GetValue(probeInputSync) == null,
+                "MapScreenLifecycleGuard failed to clear PeerInputSynchronizer._cursorTranslator on ExitTree");
+
+            // Queued-for-deletion SetMap and InvokeMapChanged must both no-op cleanly without throwing.
+            zombieScreen.SetMap(map, run.Rng.Seed, clearDrawings: false);
+            invokeMapChanged?.Invoke(RunManager.Instance, [false]);
+
+            // Wait for Godot to flush QueueFree and dispose zombieScreen (NotificationPredelete).
+            for (int f = 0; f < 3; f++)
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(!GodotObject.IsInstanceValid(zombieScreen),
+                "Expected zombieScreen to be fully disposed after QueueFree + process frames");
+
+            // Disposed SetMap must short-circuit cleanly without throwing ObjectDisposedException.
+            zombieScreen.SetMap(map, run.Rng.Seed, clearDrawings: false);
+
+            // StartOverridingCursorPositioning must refuse a disposed NMapScreen translator.
+            probeInputSync.StartOverridingCursorPositioning(zombieScreen);
+            Assert(translatorField.GetValue(probeInputSync) == null,
+                "StartOverridingCursorPositioning must reject a disposed NMapScreen cursor translator");
+
+            // Even if a stale disposed NMapScreen remains in _cursorTranslator, PeerInputSynchronizer must sanitize and fall back cleanly.
+            var liveRoot = new Control { Size = new Vector2(1920f, 1080f) };
+            lifecycleViewport.AddChild(liveRoot);
+
+            translatorField.SetValue(probeInputSync, zombieScreen);
+            probeInputSync.SyncLocalMousePos(new Vector2(640f, 360f), liveRoot);
+            Assert(translatorField.GetValue(probeInputSync) == null,
+                "SyncLocalMousePos failed to clear disposed NMapScreen cursor translator");
+
+            translatorField.SetValue(probeInputSync, zombieScreen);
+            probeInputSync.SyncLocalControllerFocus(new Vector2(640f, 360f), liveRoot);
+            Assert(translatorField.GetValue(probeInputSync) == null,
+                "SyncLocalControllerFocus failed to clear disposed NMapScreen cursor translator");
+
+            translatorField.SetValue(probeInputSync, zombieScreen);
+            _ = probeInputSync.GetControlSpaceFocusPosition(RunManager.Instance.NetService.NetId, liveRoot);
+            Assert(translatorField.GetValue(probeInputSync) == null,
+                "GetControlSpaceFocusPosition failed to clear disposed NMapScreen cursor translator");
+        }
+        finally
+        {
+            ThingsModConfig.SetValue(ThingsModConfig.FeatureDefensiveEngineGuardsEnabled, origGuardsEnabled);
+            inputSyncProp.SetValue(RunManager.Instance, origInputSync);
+            probeInputSync?.Dispose();
+            if (lifecycleViewport != null && GodotObject.IsInstanceValid(lifecycleViewport))
+            {
+                lifecycleViewport.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            }
         }
     }
 

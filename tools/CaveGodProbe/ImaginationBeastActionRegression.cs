@@ -557,52 +557,89 @@ public partial class CaveGodProbeNode
                         $"BeforeFlush/{count}P expected +{ThingsFlowingScribblesPower.HarvestStrengthGain} Strength (capped once/round even in 4P!), got +{beast.Creature.GetPowerAmount<StrengthPower>() - strBefore}");
                 }
 
-                // T2: REWRITE_SURGE_MOVE -> stays at full 100% Starry Night (+ paint-surge pulse), Block + Strength + pending Scribbled
-                {
-                    ActionClock = 0;
-                    await (Task)typeof(ThingsImaginationBeast).GetMethod("RewriteSurgeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
-                    Assert(scribbles!.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage &&
-                           scribbles.IsStarryMaelstrom &&
-                           MathF.Abs(scribbles.CurrentVanGoghProgress - 1.00f) < 0.01f &&
-                           beast.Phase == ImaginationBeastPhase.OpeningPaintOver,
-                        $"RewriteSurge/{count}P expected full stage 3 (100%) while staying in OpeningPaintOver, got stage={scribbles.PaintStage}, phase={beast.Phase}");
-                    AssertVanGoghShaderState(bg, true, 1.00f, $"T2/{count}P");
-                }
-
-                // T3: STAR_TAIL_SLAM_MOVE -> 66% -> 100% boiling Starry Night, 2 hits, 2 Sloppy Doodles in Discard
+                // T2: STAR_TAIL_SLAM_MOVE -> 2 hits + Block + Strength + 1 Sloppy Doodle in Discard -> enters FormCycle & switches form!
                 {
                     ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                    int blkBeforeSlam = beast.Creature.Block;
+                    int strBeforeSlam = beast.Creature.GetPowerAmount<StrengthPower>();
+                    int[] discardDoodlesBeforeSlam = state.Players
+                        .Select(p => p.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard))
+                        .ToArray();
                     ActionClock = 0;
                     await (Task)typeof(ThingsImaginationBeast).GetMethod("StarTailSlamMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
                     Assert(ImaginationHitTimes.Count == 2, $"StarTailSlam/{count}P expected 2 hits, got {ImaginationHitTimes.Count}");
-                    Assert(scribbles!.PaintStage == 3 && scribbles.IsStarryMaelstrom,
-                        $"StarTailSlam/{count}P expected stage 3 (100% Starry Maelstrom), got {scribbles.PaintStage}");
-                    AssertVanGoghShaderState(bg, true, 1.00f, $"T3/{count}P");
+                    Assert(scribbles!.PaintStage == 3 && scribbles.IsStarryMaelstrom && beast.Phase == ImaginationBeastPhase.FormCycle,
+                        $"StarTailSlam/{count}P expected stage 3 (100% Starry Maelstrom) & FormCycle, got stage={scribbles.PaintStage}, phase={beast.Phase}");
+                    Assert(beast.Creature.Block > blkBeforeSlam && (count > 1 || beast.Creature.Block - blkBeforeSlam == 16),
+                        $"StarTailSlam/{count}P expected +16 A0 Block (scaled in 4P), got +{beast.Creature.Block - blkBeforeSlam}");
+                    Assert(beast.Creature.GetPowerAmount<StrengthPower>() == strBeforeSlam + 1,
+                        $"StarTailSlam/{count}P expected +1 RewriteStrength, got +{beast.Creature.GetPowerAmount<StrengthPower>() - strBeforeSlam}");
+                    for (int pi = 0; pi < state.Players.Count; pi++)
+                    {
+                        int afterDoodles = state.Players[pi].PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
+                        Assert(afterDoodles == discardDoodlesBeforeSlam[pi] + 1,
+                            $"StarTailSlam/{count}P player {pi} expected +1 Sloppy Doodle in Discard Pile, got +{afterDoodles - discardDoodlesBeforeSlam[pi]}");
+                    }
+                    Assert(beast.ActiveFormId != StarryNightImaginationForm.StarryNightFormId,
+                        $"StarTailSlam/{count}P in multi-form mode must switch out of starry_night, got {beast.ActiveFormId}");
+                    AssertVanGoghShaderState(bg, true, 1.00f, $"T2/{count}P");
                 }
 
-                // Phase 2 moves: STARRY_DELUGE (1 hit), IMPASTO_TIDE (3 hits + Block), MANIC_DRAFT (Block + Str + Scribbles)
+                // Phase 2 swapped 2-move Starry cycle: M1 IMPASTO_TIDE (3 hits + Block + 1 Draw Doodle + Scribbled) -> M2 STARRY_DELUGE (1 hit + Str + 2 Discard Doodles + switch out)
                 {
+                    await beast.SwitchToFormAsync(StarryNightImaginationForm.StarryNightFormId, triggerRadialWave: false);
+
                     ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                    int blkBeforeImpasto = beast.Creature.Block;
+                    int[] drawDoodlesBeforeImpasto = state.Players
+                        .Select(p => p.PlayerCombatState!.DrawPile.Cards.Count(c => c is ThingsDoodleCard))
+                        .ToArray();
+                    int[] pendingBeforeImpasto = state.Players
+                        .Select(p => scribbles!.GetPendingScribbles(p))
+                        .ToArray();
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("ImpastoTideMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
+                    Assert(ImaginationHitTimes.Count == 3 && ImaginationHitClips.All(c => c == "impasto_tide"),
+                        $"ImpastoTide/{count}P expected 3 impasto_tide hits, got {ImaginationHitTimes.Count}");
+                    Assert(beast.Creature.Block > blkBeforeImpasto && (count > 1 || beast.Creature.Block - blkBeforeImpasto == 24),
+                        $"ImpastoTide/{count}P expected +24 A0 Block (scaled in 4P), got +{beast.Creature.Block - blkBeforeImpasto}");
+                    for (int pi = 0; pi < state.Players.Count; pi++)
+                    {
+                        int afterDraw = state.Players[pi].PlayerCombatState!.DrawPile.Cards.Count(c => c is ThingsDoodleCard);
+                        Assert(afterDraw == drawDoodlesBeforeImpasto[pi] + 1,
+                            $"ImpastoTide/{count}P player {pi} expected +1 Sloppy Doodle in Draw Pile, got +{afterDraw - drawDoodlesBeforeImpasto[pi]}");
+                        int afterPending = scribbles!.GetPendingScribbles(state.Players[pi]);
+                        Assert(afterPending == pendingBeforeImpasto[pi] + 2,
+                            $"ImpastoTide/{count}P player {pi} expected +2 pending Scribbles at A0, got +{afterPending - pendingBeforeImpasto[pi]}");
+                    }
+                    float[] impastoHits = ImaginationHitTimes.ToArray();
+
+                    ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                    int strBeforeDeluge = beast.Creature.GetPowerAmount<StrengthPower>();
+                    int[] discardDoodlesBeforeDeluge = state.Players
+                        .Select(p => p.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard))
+                        .ToArray();
                     ActionClock = 0;
                     await (Task)typeof(ThingsImaginationBeast).GetMethod("StarryDelugeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
                     Assert(ImaginationHitTimes.Count == 1 && ImaginationHitClips[0] == "starry_deluge" &&
                            Math.Abs(ImaginationHitTimes[0] - ThingsImaginationBeast.StarryDelugeContact) < 0.04,
                         $"StarryDeluge/{count}P timing mismatch: {string.Join(",", ImaginationHitClips)}@{string.Join(",", ImaginationHitTimes)}");
-
-                    ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
-                    ActionClock = 0;
-                    await (Task)typeof(ThingsImaginationBeast).GetMethod("ImpastoTideMove", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
-                    Assert(ImaginationHitTimes.Count == 3 && ImaginationHitClips.All(c => c == "impasto_tide"),
-                        $"ImpastoTide/{count}P expected 3 impasto_tide hits, got {ImaginationHitTimes.Count}");
-
-                    ActionClock = 0;
-                    await (Task)typeof(ThingsImaginationBeast).GetMethod("ManicDraftMove", BindingFlags.Instance | BindingFlags.NonPublic)!
-                        .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
-                    results.Add(new { count, phase2 = "OK", impellerHits = ImaginationHitTimes.ToArray() });
+                    Assert(beast.Creature.GetPowerAmount<StrengthPower>() == strBeforeDeluge + 1,
+                        $"StarryDeluge/{count}P expected +1 ManicDraftStrength, got +{beast.Creature.GetPowerAmount<StrengthPower>() - strBeforeDeluge}");
+                    for (int pi = 0; pi < state.Players.Count; pi++)
+                    {
+                        int afterDiscard = state.Players[pi].PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
+                        Assert(afterDiscard == discardDoodlesBeforeDeluge[pi] + 2,
+                            $"StarryDeluge/{count}P player {pi} expected +2 Sloppy Doodles in Discard Pile, got +{afterDiscard - discardDoodlesBeforeDeluge[pi]}");
+                        Assert(scribbles!.GetPendingScribbles(state.Players[pi]) == 0,
+                            $"StarryDeluge/{count}P in multi-form mode must not queue Scribbled and must clear queues on switch out, got {scribbles.GetPendingScribbles(state.Players[pi])}");
+                    }
+                    Assert(beast.ActiveFormId != StarryNightImaginationForm.StarryNightFormId,
+                        $"StarryDeluge/{count}P in multi-form mode must switch out of starry_night, got {beast.ActiveFormId}");
+                    results.Add(new { count, phase2 = "OK", impellerHits = impastoHits });
                 }
 
                 // Boss death must restore sky to calm Journey Daylight (VanGoghSkyActive == false, 0%)!
@@ -622,7 +659,7 @@ public partial class CaveGodProbeNode
                 DeactivateSyntheticCombat();
             }
 
-            // 4. Act 3 A0/A8+/Dread HP Scaling, No Half-HP Surge Buff, Full 3-Turn Opening -> 7-Form Deterministic Sequence & ThingsDoodleCard Checks!
+            // 4. Act 3 A0/A8+/Dread HP Scaling, No Half-HP Surge Buff, Full 2-Turn Opening -> 8-Form Deterministic Sequence & ThingsDoodleCard Checks!
             {
                 var (state0, beast0) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-a0-hp");
                 await beast0.BeforeCombatStart();
@@ -679,26 +716,27 @@ public partial class CaveGodProbeNode
                     "Half-HP damage must arm pending Realism climax trigger!");
                 DeactivateSyntheticCombat();
 
-                // Verify full-HP (>50%) deterministic 8-form Act 3 cadence:
-                // Fixed StarryNight T1-T3 opening -> Round 1 visits 6 non-Realism worlds randomly -> 7th cycle lands on Realism climax -> Round 2 visits all 8 forms!
+                // Verify full-HP (>50%) deterministic 8-form Act 3 2-move cadence (9 sequences x 2 = 18 active MoveStates):
+                // Fixed StarryNight T1-T2 opening -> Round 1 visits 6 non-Realism worlds randomly -> 7th cycle lands on Realism climax -> Round 2 visits all 8 forms!
                 (state, beast) = ImaginationBeastScenario(count: 1, ascension: 9, seed: "imagination-a9-fullhp-seq");
                 await beast.BeforeCombatStart();
                 scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
                 var sm = beast.MoveStateMachine!;
+                int activeMoveCount = sm.States.Values.OfType<MoveState>().Count();
+                Assert(activeMoveCount == 18, $"Expected 18 active MoveStates across 9 two-move sequences, got {activeMoveCount}");
                 string[] starryOpeningMoves =
                 [
                     ThingsImaginationBeast.BrushSweepMoveId,
-                    ThingsImaginationBeast.RewriteSurgeMoveId,
                     ThingsImaginationBeast.StarTailSlamMoveId,
                 ];
-                string[] collageMoves = [CollageImaginationForm.ScissorSnipMoveId, CollageImaginationForm.ScrapPatchworkMoveId, CollageImaginationForm.CutoutRebindMoveId];
-                string[] picassoMoves = [PicassoImaginationForm.CubistFacetMoveId, PicassoImaginationForm.PerspectiveCleaveMoveId, PicassoImaginationForm.PrismRefractMoveId];
-                string[] inkwashMoves = [InkWashImaginationForm.InkCalligraphyMoveId, InkWashImaginationForm.WaterfallInkMoveId, InkWashImaginationForm.CloudBlankMoveId];
-                string[] aeroMoves = [AeroImaginationForm.AquaRippleMoveId, AeroImaginationForm.GlassAuroraMoveId, AeroImaginationForm.BubbleCascadeMoveId];
-                string[] maximalistMoves = [MaximalistImaginationForm.GildedMenagerieMoveId, MaximalistImaginationForm.WunderkammerHoardMoveId, MaximalistImaginationForm.KaleidoscopeFinaleMoveId];
-                string[] asciiMoves = [AsciiImaginationForm.AsciiPulseMoveId, AsciiImaginationForm.SyntaxCompileMoveId, AsciiImaginationForm.TerminalOverflowMoveId];
-                string[] realismMoves = [RealismImaginationForm.RealityCrushMoveId, RealismImaginationForm.ColdTideMoveId, RealismImaginationForm.AbyssalBreachMoveId];
-                string[] starryCycleMoves = [ThingsImaginationBeast.StarryDelugeMoveId, ThingsImaginationBeast.ImpastoTideMoveId, ThingsImaginationBeast.ManicDraftMoveId];
+                string[] collageMoves = [CollageImaginationForm.ScissorSnipMoveId, CollageImaginationForm.CutoutRebindMoveId];
+                string[] picassoMoves = [PicassoImaginationForm.PerspectiveCleaveMoveId, PicassoImaginationForm.PrismRefractMoveId];
+                string[] inkwashMoves = [InkWashImaginationForm.InkCalligraphyMoveId, InkWashImaginationForm.WaterfallInkMoveId];
+                string[] aeroMoves = [AeroImaginationForm.AquaRippleMoveId, AeroImaginationForm.BubbleCascadeMoveId];
+                string[] maximalistMoves = [MaximalistImaginationForm.GildedMenagerieMoveId, MaximalistImaginationForm.KaleidoscopeFinaleMoveId];
+                string[] asciiMoves = [AsciiImaginationForm.AsciiPulseMoveId, AsciiImaginationForm.TerminalOverflowMoveId];
+                string[] realismMoves = [RealismImaginationForm.ColdTideMoveId, RealismImaginationForm.AbyssalBreachMoveId];
+                string[] starryCycleMoves = [ThingsImaginationBeast.ImpastoTideMoveId, ThingsImaginationBeast.StarryDelugeMoveId];
 
                 string[] MovesForForm(string formId, bool isOpening) => formId switch
                 {
@@ -714,7 +752,7 @@ public partial class CaveGodProbeNode
 
                 string initialOpeningForm = beast.OpeningFormId;
                 Assert(initialOpeningForm == StarryNightImaginationForm.StarryNightFormId,
-                    $"Canonical combat opening must be fixed to starry_night 3-turn corridor paint-over, got {initialOpeningForm}");
+                    $"Canonical combat opening must be fixed to starry_night 2-turn corridor paint-over, got {initialOpeningForm}");
                 Assert(beast.ActiveFormId == initialOpeningForm, $"Initial active form must match OpeningFormId {initialOpeningForm}");
                 string[] openingMoves = MovesForForm(initialOpeningForm, isOpening: true);
                 for (int i = 0; i < openingMoves.Length; i++)
@@ -760,7 +798,7 @@ public partial class CaveGodProbeNode
                     }
                 }
                 Assert(seenRound1Others.Count == 7 && beast.HasTriggeredRealism,
-                    "Round 1 right after opening T1-T3 must visit all 7 remaining forms ending with Realism climax!");
+                    "Round 1 right after opening T1-T2 must visit all 7 remaining forms ending with Realism climax!");
 
                 // Round 2 (cycles 8..15) refills all 8 forms (StarryNight uses Cycle moves, Realism now joins regular rotation, zero back-to-back repeats across round boundary!)
                 var seenRound2All = new HashSet<string>();
@@ -786,8 +824,8 @@ public partial class CaveGodProbeNode
                        seenRound2All.Contains(RealismImaginationForm.RealismFormId),
                     "Round 2 GrabBag must visit all 8 forms including starry_night & realism!");
 
-                // Multi-seed verification: EVERY seed opens fixed on StarryNight 3-turn corridor paint-over,
-                // while the first post-T3 world at full HP NEVER picks Realism early and covers all 6 non-Realism worlds!
+                // Multi-seed verification: EVERY seed opens fixed on StarryNight 2-turn corridor paint-over,
+                // while the first post-T2 world at full HP NEVER picks Realism early and covers all 6 non-Realism worlds!
                 {
                     var postOpeningForms = new HashSet<string>(StringComparer.Ordinal);
                     for (int sIdx = 0; sIdx < 64; sIdx++)
@@ -797,34 +835,34 @@ public partial class CaveGodProbeNode
                                sBeast.NextMove.Id == ThingsImaginationBeast.BrushSweepMoveId,
                             $"Seed {sIdx} must open fixed on StarryNight BRUSH_SWEEP_MOVE, got {sBeast.OpeningFormId}/{sBeast.NextMove.Id}");
                         var sSm = sBeast.MoveStateMachine!;
-                        for (int step = 0; step < 3; step++)
+                        for (int step = 0; step < 2; step++)
                         {
                             sSm.OnMovePerformed(sBeast.NextMove);
                             sBeast.RollMove(sState.PlayerCreatures);
                         }
                         Assert(sBeast.ActiveFormId != StarryNightImaginationForm.StarryNightFormId &&
                                sBeast.ActiveFormId != RealismImaginationForm.RealismFormId,
-                            $"Seed {sIdx} post-T3 form at full HP must switch out of StarryNight and hold back Realism, got {sBeast.ActiveFormId}!");
+                            $"Seed {sIdx} post-T2 form at full HP must switch out of StarryNight and hold back Realism, got {sBeast.ActiveFormId}!");
                         postOpeningForms.Add(sBeast.ActiveFormId);
                         DeactivateSyntheticCombat();
                         if (sIdx >= 24 && postOpeningForms.Count == 6)
                             break;
                     }
                     Assert(postOpeningForms.Count == 6,
-                        $"Post-T3 random draw must cover all 6 non-Realism independent full-bleed worlds across seeds, saw only [{string.Join(", ", postOpeningForms)}]");
+                        $"Post-T2 random draw must cover all 6 non-Realism independent full-bleed worlds across seeds, saw only [{string.Join(", ", postOpeningForms)}]");
 
                     var (detStateA, detA) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-open-det-42");
-                    for (int step = 0; step < 3; step++) { detA.MoveStateMachine!.OnMovePerformed(detA.NextMove); detA.RollMove(detStateA.PlayerCreatures); }
+                    for (int step = 0; step < 2; step++) { detA.MoveStateMachine!.OnMovePerformed(detA.NextMove); detA.RollMove(detStateA.PlayerCreatures); }
                     string detPostA = detA.ActiveFormId;
                     string detMoveA = detA.NextMove.Id;
                     DeactivateSyntheticCombat();
                     var (detStateB, detB) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-open-det-42");
-                    for (int step = 0; step < 3; step++) { detB.MoveStateMachine!.OnMovePerformed(detB.NextMove); detB.RollMove(detStateB.PlayerCreatures); }
+                    for (int step = 0; step < 2; step++) { detB.MoveStateMachine!.OnMovePerformed(detB.NextMove); detB.RollMove(detStateB.PlayerCreatures); }
                     Assert(detB.ActiveFormId == detPostA && detB.NextMove.Id == detMoveA,
-                        "Identical combat seed must roll identical post-T3 form & move (multiplayer determinism)!");
+                        "Identical combat seed must roll identical post-T2 form & move (multiplayer determinism)!");
                     DeactivateSyntheticCombat();
 
-                    // Re-activate scenario for following live non-Starry progressive opening & doodle checks
+                    // Re-activate scenario for following live non-Starry 2-turn opening & doodle checks
                     var (nsState, nsBeast) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-ascii-open");
                     nsBeast.ConfigureFormsForTest(
                         ImaginationBeastFormCatalog.CreateDefaultForms(),
@@ -845,17 +883,12 @@ public partial class CaveGodProbeNode
                         $"ASCII opening T1 must advance PaintStage directly to 3 (100%) and activate IsAsciiFormActive while staying in OpeningPaintOver, got stage={nsScrib.PaintStage}, active={nsScrib.IsAsciiFormActive}, phase={nsBeast.Phase}");
                     nsBeast.MoveStateMachine!.OnMovePerformed(nsBeast.NextMove);
                     nsBeast.RollMove(nsState.PlayerCreatures);
-                    ActionClock = 0;
-                    await nsBeast.NextMove.PerformMove(nsState.PlayerCreatures.ToArray());
-                    Assert(nsScrib.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage &&
-                           nsBeast.Phase == ImaginationBeastPhase.OpeningPaintOver,
-                        $"ASCII opening T2 must remain at full stage 3 (100%) in OpeningPaintOver, got stage={nsScrib.PaintStage}, phase={nsBeast.Phase}");
-                    nsBeast.MoveStateMachine!.OnMovePerformed(nsBeast.NextMove);
-                    nsBeast.RollMove(nsState.PlayerCreatures);
+                    Assert(nsBeast.NextMove.Id == AsciiImaginationForm.TerminalOverflowMoveId,
+                        $"ASCII opening T2 must queue TERMINAL_OVERFLOW_MOVE, got {nsBeast.NextMove.Id}");
                     ActionClock = 0;
                     await nsBeast.NextMove.PerformMove(nsState.PlayerCreatures.ToArray());
                     Assert(nsScrib.PaintStage == 3 && nsBeast.Phase == ImaginationBeastPhase.FormCycle && nsBeast.ActiveFormId != AsciiImaginationForm.AsciiFormId,
-                        $"ASCII opening T3 must hit 100% and switch directly out of ascii, got stage={nsScrib.PaintStage}, phase={nsBeast.Phase}, form={nsBeast.ActiveFormId}");
+                        $"ASCII opening T2 must hit 100% and switch directly out of ascii, got stage={nsScrib.PaintStage}, phase={nsBeast.Phase}, form={nsBeast.ActiveFormId}");
                     DeactivateSyntheticCombat();
 
                     // Restore `state` & `beast` context cleanly for doodle check below
@@ -1124,7 +1157,7 @@ public partial class CaveGodProbeNode
                     formTrace = [mBeast.ActiveFormId];
                     string lastForm = mBeast.ActiveFormId;
 
-                    // Step 32 turns: T1-T3 StarryNight opening (switches out at end of T3!) + Round 1 (other 2 forms) + Rounds 2+ (all 3 forms)!
+                    // Step 32 turns: T1-T2 StarryNight opening (switches out at end of T2!) + Round 1 (other 2 forms) + Rounds 2+ (all 3 forms)!
                     for (int step = 0; step < 32; step++)
                     {
                         moveSeq.Add(mBeast.NextMove.Id);
@@ -1138,11 +1171,10 @@ public partial class CaveGodProbeNode
                         }
                     }
 
-                    // Validate Opening T1-T3 -> switches directly into another registered form on step 3!
+                    // Validate Opening T1-T2 -> switches directly into another registered form on step 2!
                     string[] expectedPrefix =
                     [
                         ThingsImaginationBeast.BrushSweepMoveId,
-                        ThingsImaginationBeast.RewriteSurgeMoveId,
                         ThingsImaginationBeast.StarTailSlamMoveId,
                     ];
                     for (int i = 0; i < expectedPrefix.Length; i++)
@@ -1151,13 +1183,14 @@ public partial class CaveGodProbeNode
                             $"Multi-form prefix[{i}] expected {expectedPrefix[i]}, got {moveSeq[i]}");
                     }
 
-                    // Validate opening never replays after T1-T3!
-                    for (int i = 3; i < moveSeq.Count; i++)
+                    // Validate opening (and retired moves) never replay after T1-T2!
+                    for (int i = 2; i < moveSeq.Count; i++)
                     {
                         Assert(moveSeq[i] != ThingsImaginationBeast.BrushSweepMoveId &&
                                moveSeq[i] != ThingsImaginationBeast.RewriteSurgeMoveId &&
-                               moveSeq[i] != ThingsImaginationBeast.StarTailSlamMoveId,
-                            $"Opening move {moveSeq[i]} must never replay after entering FormCycle (step {i})!");
+                               moveSeq[i] != ThingsImaginationBeast.StarTailSlamMoveId &&
+                               moveSeq[i] != ThingsImaginationBeast.ManicDraftMoveId,
+                            $"Opening/retired move {moveSeq[i]} must never replay after entering FormCycle (step {i})!");
                     }
 
                     // Validate fair GrabBag rounds:
@@ -1226,16 +1259,15 @@ public partial class CaveGodProbeNode
                     var wSm = wBeast.MoveStateMachine!;
                     var targets = wState.PlayerCreatures.ToArray();
 
-                    // Execute T1-T3 opening -> reaches 100% Starry Night on T3 and immediately triggers 1st radial wave switch out of starry_night!
-                    for (int turn = 0; turn < 2; turn++)
-                    {
-                        ActionClock = 0;
-                        await wBeast.NextMove.PerformMove(targets);
-                        wSm.OnMovePerformed(wBeast.NextMove);
-                        wBeast.RollMove(targets);
-                    }
-                    Assert(!bg.StyleWaveActive && wBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId,
-                        "T1-T2 opening must use progressive paint-over inside starry_night, not radial style wave");
+                    // Execute T1-T2 opening -> reaches 100% Starry Night on T1 and immediately triggers 1st radial wave switch out of starry_night on T2!
+                    ActionClock = 0;
+                    await wBeast.NextMove.PerformMove(targets);
+                    wSm.OnMovePerformed(wBeast.NextMove);
+                    wBeast.RollMove(targets);
+                    Assert(!bg.StyleWaveActive &&
+                           wBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId &&
+                           wBeast.NextMove.Id == ThingsImaginationBeast.StarTailSlamMoveId,
+                        $"T1 opening must stay inside starry_night without radial style wave and queue STAR_TAIL_SLAM_MOVE, got wave={bg.StyleWaveActive}, form={wBeast.ActiveFormId}, next={wBeast.NextMove.Id}");
 
                     ActionClock = 0;
                     await wBeast.NextMove.PerformMove(targets);
@@ -1243,13 +1275,13 @@ public partial class CaveGodProbeNode
                     wBeast.RollMove(targets);
 
                     Assert(wScribbles.PaintStage == ThingsFlowingScribblesPower.MaxPaintStage,
-                        "Opening T1-T3 must reach 100% Starry Night before first form transition");
+                        "Opening T1-T2 must reach 100% Starry Night before first form transition");
                     Assert(wBeast.Phase == ImaginationBeastPhase.FormCycle,
-                        $"After T3 StarTailSlam expected FormCycle phase, got {wBeast.Phase}");
+                        $"After T2 StarTailSlam expected FormCycle phase, got {wBeast.Phase}");
 
                     string switchedForm = wBeast.ActiveFormId;
                     Assert(switchedForm is "test_ink_wash" or "test_crayon_sketch",
-                        $"Expected immediate switch out of starry_night right after T3 StarTailSlam, got {switchedForm}");
+                        $"Expected immediate switch out of starry_night right after T2 StarTailSlam, got {switchedForm}");
                     Assert(wBeast.FormSwitchCount == 1,
                         $"Expected exactly 1 form switch (no double-draw on RollMove!), got {wBeast.FormSwitchCount}");
                     Assert(wScribbles.ActiveFormId == switchedForm && wScribbles.FormSwitchCount == 1,
@@ -1261,7 +1293,7 @@ public partial class CaveGodProbeNode
 
                     string expectedNextMove = switchedForm == "test_ink_wash" ? "INK_SLASH_MOVE" : "CRAYON_SCRATCH_MOVE";
                     Assert(wBeast.NextMove.Id == expectedNextMove,
-                        $"RollMove after T3 StarTailSlam must immediately preview {expectedNextMove}, got {wBeast.NextMove.Id}");
+                        $"RollMove after T2 StarTailSlam must immediately preview {expectedNextMove}, got {wBeast.NextMove.Id}");
 
                     // Verify one-shot radial wave is active on BOTH corridor and sky shaders, radiating from Beast's center!
                     ShaderMaterial skyMat = GetCorridorSkyMaterial(bg, "MultiFormWave");
@@ -1291,7 +1323,7 @@ public partial class CaveGodProbeNode
                            skyMat.GetShaderParameter("style_wave_active").AsSingle() < 0.01f,
                         "Both corridor and sky shaders must disable style_wave_active once the radial wave completes!");
 
-                    // Verify explicit SwitchToFormAsync channel back to StarryNight (must jump to STARRY_DELUGE, never replay opening!)
+                    // Verify explicit SwitchToFormAsync channel back to StarryNight (must jump to IMPASTO_TIDE, never replay opening!)
                     bool forcedOk = await wBeast.SwitchToFormAsync(
                         StarryNightImaginationForm.StarryNightFormId,
                         triggerRadialWave: true,
@@ -1299,20 +1331,19 @@ public partial class CaveGodProbeNode
                         waveDurationSeconds: 1.0f);
                     Assert(forcedOk &&
                            wBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId &&
-                           wBeast.NextMove.Id == ThingsImaginationBeast.StarryDelugeMoveId &&
+                           wBeast.NextMove.Id == ThingsImaginationBeast.ImpastoTideMoveId &&
                            bg.StyleWaveActive &&
                            bg.PreviousImaginationStyleId == switchedForm &&
                            bg.ActiveImaginationStyleId == StarryNightImaginationForm.StarryNightFormId,
-                        "Explicit SwitchToFormAsync must fire radial wave and jump directly to StarryNight's cycle move!");
+                        $"Explicit SwitchToFormAsync must fire radial wave and jump directly to StarryNight's IMPASTO_TIDE cycle move, got {wBeast.NextMove.Id}!");
 
-                    // Complete StarryNight's 3-move cycle (StarryDeluge -> ImpastoTide -> ManicDraft) -> cleanly switches back out!
+                    // Complete StarryNight's swapped 2-move cycle (ImpastoTide -> StarryDeluge) -> cleanly switches back out!
                     bg._Process(1.20);
                     int switchesBeforeCycle = wBeast.FormSwitchCount;
                     string[] starryCycleSeq =
                     [
-                        ThingsImaginationBeast.StarryDelugeMoveId,
                         ThingsImaginationBeast.ImpastoTideMoveId,
-                        ThingsImaginationBeast.ManicDraftMoveId,
+                        ThingsImaginationBeast.StarryDelugeMoveId,
                     ];
                     foreach (string expectedMoveId in starryCycleSeq)
                     {
@@ -1326,7 +1357,7 @@ public partial class CaveGodProbeNode
                     Assert(wBeast.FormSwitchCount == switchesBeforeCycle + 1 &&
                            wBeast.ActiveFormId != StarryNightImaginationForm.StarryNightFormId &&
                            bg.StyleWaveActive,
-                        $"Completing StarryNight's [StarryDeluge -> ImpastoTide -> ManicDraft] cycle must switch out cleanly, got form={wBeast.ActiveFormId}");
+                        $"Completing StarryNight's [ImpastoTide -> StarryDeluge] cycle must switch out cleanly, got form={wBeast.ActiveFormId}");
 
                     // Cleanup live node
                     ActionRoom = null;
@@ -1415,35 +1446,31 @@ public partial class CaveGodProbeNode
                 Assert(activeSkinName == "collage",
                     $"Expected active Spine skin 'collage', got '{activeSkinName}'");
 
-                // Execute Collage Form 3-move cycle: SCISSOR_SNIP -> SCRAP_PATCHWORK -> CUTOUT_REBIND!
+                // Execute Collage Form 2-move cycle: SCISSOR_SNIP -> CUTOUT_REBIND!
                 var cSm = cBeast.MoveStateMachine!;
                 var cTargets = cState.PlayerCreatures.ToArray();
 
-                // Move 1: SCISSOR_SNIP (2 hits + 2 pending Collages)
+                // Move 1: SCISSOR_SNIP (2 hits + 1 Doodle in Discard + HeavyScribbleCount pending Collages -> CUTOUT_REBIND)
                 ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                int hpBeforeC1 = p1.Creature.CurrentHp;
+                int doodlesBeforeC1 = pcs.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
                 ActionClock = 0;
                 await cBeast.NextMove.PerformMove(cTargets);
                 cSm.OnMovePerformed(cBeast.NextMove);
                 cBeast.RollMove(cTargets);
-                Assert(ImaginationHitTimes.Count == 2, $"SCISSOR_SNIP expected 2 hits, got {ImaginationHitTimes.Count}");
-                Assert(cScribbles.GetPendingCollages(p1) == 2, $"SCISSOR_SNIP expected 2 pending Collages, got {cScribbles.GetPendingCollages(p1)}");
-                Assert(cBeast.NextMove.Id == CollageImaginationForm.ScrapPatchworkMoveId,
-                    $"Expected SCRAP_PATCHWORK_MOVE after SCISSOR_SNIP, got {cBeast.NextMove.Id}");
-
-                // Move 2: SCRAP_PATCHWORK (Block + Strength + 1 Doodle + HeavyScribbleCount pending Collages)
-                int blkBefore = cBeast.Creature.Block;
-                int strBefore = cBeast.Creature.GetPowerAmount<StrengthPower>();
-                int pendingBefore = cScribbles.GetPendingCollages(p1);
-                ActionClock = 0;
-                await cBeast.NextMove.PerformMove(cTargets);
-                cSm.OnMovePerformed(cBeast.NextMove);
-                cBeast.RollMove(cTargets);
-                Assert(cBeast.Creature.Block > blkBefore && cBeast.Creature.GetPowerAmount<StrengthPower>() > strBefore,
-                    "SCRAP_PATCHWORK must grant Boss Block & Strength!");
-                Assert(cScribbles.GetPendingCollages(p1) == pendingBefore + 2,
-                    "SCRAP_PATCHWORK must queue 2 pending Collages at A0!");
+                int snipHits = ThingsImaginationBeast.TailSlamContacts.Length;
+                Assert(ImaginationHitTimes.Count == snipHits, $"SCISSOR_SNIP expected {snipHits} hits, got {ImaginationHitTimes.Count}");
+                Assert(hpBeforeC1 - p1.Creature.CurrentHp == CollageImaginationForm.ScissorSnipDamage * snipHits,
+                    $"SCISSOR_SNIP expected {CollageImaginationForm.ScissorSnipDamage * snipHits} dmg, took {hpBeforeC1 - p1.Creature.CurrentHp}");
+                Assert(pcs.DiscardPile.Cards.Count(c => c is ThingsDoodleCard) == doodlesBeforeC1 + 1,
+                    "SCISSOR_SNIP must add 1 ThingsDoodleCard to Discard!");
+                Assert(cScribbles.GetPendingCollages(p1) == 2, $"SCISSOR_SNIP expected 2 pending Collages at A0, got {cScribbles.GetPendingCollages(p1)}");
                 Assert(cBeast.NextMove.Id == CollageImaginationForm.CutoutRebindMoveId,
-                    $"Expected CUTOUT_REBIND_MOVE after SCRAP_PATCHWORK, got {cBeast.NextMove.Id}");
+                    $"Expected CUTOUT_REBIND_MOVE after SCISSOR_SNIP, got {cBeast.NextMove.Id}");
+
+                // Top up pending Collages 2 -> 4 so the 4-card hand uniqueness check, unplayedStrike harvest check,
+                // and 8b's exact 20-card (5 x 4) remainder drain of the 24-scrap Shuffle Bag remain unchanged.
+                cScribbles.QueuePendingCollages(p1, 2);
 
                 // Player turn: apply ThingsCollaged, test cost [0..2], TargetType override, live Dex/Str preview & execution parity,
                 // Power card Discard redirect, and unplayed Turn-End harvest!
@@ -1731,26 +1758,28 @@ public partial class CaveGodProbeNode
                     CardCmd.ClearAffliction(previewCard);
                 }
 
-                // Move 3: CUTOUT_REBIND -> heavy damage + Block BEFORE radial wave switches out of Collage!
+                // Move 2: CUTOUT_REBIND -> heavy damage + Block + Strength BEFORE radial wave switches out of Collage!
                 if (p1.Creature.Block > 0)
                     await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
                 if (cBeast.Creature.HasPower<WeakPower>())
                     await PowerCmd.Remove<WeakPower>(cBeast.Creature);
-                int hpBeforeC3 = p1.Creature.CurrentHp;
-                int blkBeforeC3 = cBeast.Creature.Block;
-                int strBeforeC3 = cBeast.Creature.GetPowerAmount<StrengthPower>();
+                int hpBeforeC2 = p1.Creature.CurrentHp;
+                int blkBeforeC2 = cBeast.Creature.Block;
+                int strBeforeC2 = cBeast.Creature.GetPowerAmount<StrengthPower>();
                 ActionClock = 0;
                 await cBeast.NextMove.PerformMove(cTargets);
                 cSm.OnMovePerformed(cBeast.NextMove);
                 cBeast.RollMove(cTargets);
-                Assert(hpBeforeC3 - p1.Creature.CurrentHp == CollageImaginationForm.CutoutRebindDamage + strBeforeC3,
-                    $"CUTOUT_REBIND must land {CollageImaginationForm.CutoutRebindDamage + strBeforeC3} dmg before morphing out, dealt {hpBeforeC3 - p1.Creature.CurrentHp}");
-                Assert(cBeast.Creature.Block - blkBeforeC3 == CollageImaginationForm.CutoutRebindBlock,
-                    $"CUTOUT_REBIND must grant +{CollageImaginationForm.CutoutRebindBlock} Block before morphing out, gained {cBeast.Creature.Block - blkBeforeC3}");
+                Assert(hpBeforeC2 - p1.Creature.CurrentHp == CollageImaginationForm.CutoutRebindDamage + strBeforeC2,
+                    $"CUTOUT_REBIND must land {CollageImaginationForm.CutoutRebindDamage + strBeforeC2} dmg before morphing out, dealt {hpBeforeC2 - p1.Creature.CurrentHp}");
+                Assert(cBeast.Creature.Block - blkBeforeC2 == CollageImaginationForm.CutoutRebindBlock,
+                    $"CUTOUT_REBIND must grant +{CollageImaginationForm.CutoutRebindBlock} Block before morphing out, gained {cBeast.Creature.Block - blkBeforeC2}");
+                Assert(cBeast.Creature.GetPowerAmount<StrengthPower>() == strBeforeC2 + CollageImaginationForm.ScrapPatchworkStrength,
+                    $"CUTOUT_REBIND must grant +{CollageImaginationForm.ScrapPatchworkStrength} Strength before morphing out, gained {cBeast.Creature.GetPowerAmount<StrengthPower>() - strBeforeC2}");
                 bool switchedToStarry = cBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId &&
-                    cBeast.NextMove.Id == ThingsImaginationBeast.StarryDelugeMoveId;
+                    cBeast.NextMove.Id == ThingsImaginationBeast.ImpastoTideMoveId;
                 bool switchedToPicasso = cBeast.ActiveFormId == PicassoImaginationForm.PicassoFormId &&
-                    cBeast.NextMove.Id == PicassoImaginationForm.CubistFacetMoveId;
+                    cBeast.NextMove.Id == PicassoImaginationForm.PerspectiveCleaveMoveId;
                 bool switchedToInkWash = cBeast.ActiveFormId == InkWashImaginationForm.InkWashFormId &&
                     cBeast.NextMove.Id == InkWashImaginationForm.InkCalligraphyMoveId;
                 bool switchedToAero = cBeast.ActiveFormId == AeroImaginationForm.AeroFormId &&
@@ -1817,8 +1846,8 @@ public partial class CaveGodProbeNode
                     waveDurationSeconds: 1.0f);
                 Assert(swPicasso &&
                        pBeast.ActiveFormId == PicassoImaginationForm.PicassoFormId &&
-                       pBeast.NextMove.Id == PicassoImaginationForm.CubistFacetMoveId,
-                    $"Expected immediate switch into PicassoForm/CUBIST_FACET, got form={pBeast.ActiveFormId}, next={pBeast.NextMove.Id}");
+                       pBeast.NextMove.Id == PicassoImaginationForm.PerspectiveCleaveMoveId,
+                    $"Expected immediate switch into PicassoForm/PERSPECTIVE_CLEAVE, got form={pBeast.ActiveFormId}, next={pBeast.NextMove.Id}");
 
                 var skeleton = sprite.Call("get_skeleton").AsGodotObject()!;
                 string skinName = skeleton.Call("get_skin").AsGodotObject()!.Call("get_name").AsString();
@@ -1858,18 +1887,26 @@ public partial class CaveGodProbeNode
                 Assert(pScribbles.PaintStage == stageBeforeHurt && pBeast.Creature.Block == blockBeforeHurt,
                     "AfterCurrentHpChanged hurt VFX must never mutate PaintStage or Block!");
 
-                // Move 1: CUBIST_FACET -> Block + Strength + 1 Doodle + queues CubistFacetDeconstructCount Deconstruction -> transitions to PERSPECTIVE_CLEAVE!
-                int blockBefore1 = pBeast.Creature.Block;
+                // Move 1: PERSPECTIVE_CLEAVE -> 3-hit attack (impasto_tide) + 1 Doodle in Discard + queues CubistFacetDeconstructCount Deconstruction -> PRISM_REFRACT!
+                ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                int hpBefore1 = p1.Creature.CurrentHp;
                 int strBefore1 = pBeast.Creature.GetPowerAmount<StrengthPower>();
+                int doodlesBefore1 = p1.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
                 ActionClock = 0;
                 await pBeast.NextMove.PerformMove(pTargets);
                 pSm.OnMovePerformed(pBeast.NextMove);
                 pBeast.RollMove(pTargets);
-                Assert(pBeast.Creature.Block == blockBefore1 + PicassoImaginationForm.CubistFacetBlock &&
-                       pBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore1 + PicassoImaginationForm.CubistFacetStrength &&
-                       pScribbles.GetPendingDeconstructions(p1) == PicassoImaginationForm.CubistFacetDeconstructCount &&
-                       pBeast.NextMove.Id == PicassoImaginationForm.PerspectiveCleaveMoveId,
-                    $"CUBIST_FACET expected +{PicassoImaginationForm.CubistFacetBlock} Blk, +{PicassoImaginationForm.CubistFacetStrength} Str, pending={PicassoImaginationForm.CubistFacetDeconstructCount}, next=PERSPECTIVE_CLEAVE; got blk={pBeast.Creature.Block - blockBefore1}, str={pBeast.Creature.GetPowerAmount<StrengthPower>() - strBefore1}, pending={pScribbles.GetPendingDeconstructions(p1)}, next={pBeast.NextMove.Id}");
+                int cleaveHits = ThingsImaginationBeast.ImpastoTideContacts.Length;
+                int expectedCleaveDmg = (PicassoImaginationForm.PerspectiveCleaveDamage + strBefore1) * cleaveHits;
+                Assert(ImaginationHitTimes.Count == cleaveHits && ImaginationHitClips.All(c => c == "impasto_tide"),
+                    $"PERSPECTIVE_CLEAVE expected {cleaveHits} impasto_tide hits, got {ImaginationHitTimes.Count} ({string.Join(",", ImaginationHitClips)})");
+                Assert(p1.Creature.CurrentHp == hpBefore1 - expectedCleaveDmg,
+                    $"PERSPECTIVE_CLEAVE expected {expectedCleaveDmg} dmg, took {hpBefore1 - p1.Creature.CurrentHp}");
+                Assert(p1.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard) == doodlesBefore1 + 1,
+                    "PERSPECTIVE_CLEAVE must add 1 ThingsDoodleCard to Discard!");
+                Assert(pScribbles.GetPendingDeconstructions(p1) == PicassoImaginationForm.CubistFacetDeconstructCount &&
+                       pBeast.NextMove.Id == PicassoImaginationForm.PrismRefractMoveId,
+                    $"PERSPECTIVE_CLEAVE expected pending={PicassoImaginationForm.CubistFacetDeconstructCount}, next=PRISM_REFRACT; got pending={pScribbles.GetPendingDeconstructions(p1)}, next={pBeast.NextMove.Id}");
 
                 // Clear Boss Block before 9a so restored original Bash+ damages Boss HP directly for HP assertion.
                 if (pBeast.Creature.Block > 0)
@@ -1954,37 +1991,20 @@ public partial class CaveGodProbeNode
                 Assert(pcs.DiscardPile.Cards.Contains(clashCard) && clashPair.DescriptionHalf.Pile == null && pScribbles.ActiveDeconstructedPairs.Count == 0,
                     "Exhausting a Deconstructed fragment must cleanly rescue the original card to Discard and remove its sibling!");
 
-                // Move 2: PERSPECTIVE_CLEAVE -> 3-hit attack (impasto_tide) + queues 1 Deconstruction -> transitions to PRISM_REFRACT!
-                ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
+                // Move 2: PRISM_REFRACT -> heavy hit + Block + Strength MUST land BEFORE inside-out prismatic morph out of Picasso!
                 int hpBefore2 = p1.Creature.CurrentHp;
+                int blkBefore2 = pBeast.Creature.Block;
                 int strBefore2 = pBeast.Creature.GetPowerAmount<StrengthPower>();
-                int pendingBefore2 = pScribbles.GetPendingDeconstructions(p1);
                 ActionClock = 0;
                 await pBeast.NextMove.PerformMove(pTargets);
                 pSm.OnMovePerformed(pBeast.NextMove);
                 pBeast.RollMove(pTargets);
-                int cleaveHits = ThingsImaginationBeast.ImpastoTideContacts.Length;
-                int expectedCleaveDmg = (PicassoImaginationForm.PerspectiveCleaveDamage + strBefore2) * cleaveHits;
-                Assert(ImaginationHitTimes.Count == cleaveHits && ImaginationHitClips.All(c => c == "impasto_tide"),
-                    $"PERSPECTIVE_CLEAVE expected {cleaveHits} impasto_tide hits, got {ImaginationHitTimes.Count} ({string.Join(",", ImaginationHitClips)})");
-                Assert(p1.Creature.CurrentHp == hpBefore2 - expectedCleaveDmg,
-                    $"PERSPECTIVE_CLEAVE expected {expectedCleaveDmg} dmg, took {hpBefore2 - p1.Creature.CurrentHp}");
-                Assert(pScribbles.GetPendingDeconstructions(p1) == pendingBefore2 + 1 &&
-                       pBeast.NextMove.Id == PicassoImaginationForm.PrismRefractMoveId,
-                    $"PERSPECTIVE_CLEAVE must queue +1 Deconstruction and transition to PRISM_REFRACT (got next={pBeast.NextMove.Id})!");
-
-                // Move 3: PRISM_REFRACT -> heavy hit + Block MUST land BEFORE inside-out prismatic morph out of Picasso!
-                int hpBefore3 = p1.Creature.CurrentHp;
-                int blkBefore3 = pBeast.Creature.Block;
-                int strBefore3 = pBeast.Creature.GetPowerAmount<StrengthPower>();
-                ActionClock = 0;
-                await pBeast.NextMove.PerformMove(pTargets);
-                pSm.OnMovePerformed(pBeast.NextMove);
-                pBeast.RollMove(pTargets);
-                Assert(hpBefore3 - p1.Creature.CurrentHp == PicassoImaginationForm.PrismRefractDamage + strBefore3,
-                    $"PRISM_REFRACT must land {PicassoImaginationForm.PrismRefractDamage + strBefore3} dmg before morphing out, dealt {hpBefore3 - p1.Creature.CurrentHp}");
-                Assert(pBeast.Creature.Block - blkBefore3 == PicassoImaginationForm.PrismRefractBlock,
-                    $"PRISM_REFRACT must grant +{PicassoImaginationForm.PrismRefractBlock} Block before morphing out, gained {pBeast.Creature.Block - blkBefore3}");
+                Assert(hpBefore2 - p1.Creature.CurrentHp == PicassoImaginationForm.PrismRefractDamage + strBefore2,
+                    $"PRISM_REFRACT must land {PicassoImaginationForm.PrismRefractDamage + strBefore2} dmg before morphing out, dealt {hpBefore2 - p1.Creature.CurrentHp}");
+                Assert(pBeast.Creature.Block - blkBefore2 == PicassoImaginationForm.PrismRefractBlock,
+                    $"PRISM_REFRACT must grant +{PicassoImaginationForm.PrismRefractBlock} Block before morphing out, gained {pBeast.Creature.Block - blkBefore2}");
+                Assert(pBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore2 + PicassoImaginationForm.CubistFacetStrength,
+                    $"PRISM_REFRACT must grant +{PicassoImaginationForm.CubistFacetStrength} Strength before morphing out, gained {pBeast.Creature.GetPowerAmount<StrengthPower>() - strBefore2}");
                 Assert(pBeast.ActiveFormId != PicassoImaginationForm.PicassoFormId &&
                        bg.StyleWaveActive && bg.ActiveImaginationStyleId == pBeast.ActiveFormId,
                     $"PRISM_REFRACT must switch out of Picasso via radial wave, got form={pBeast.ActiveFormId}");
@@ -2095,9 +2115,10 @@ public partial class CaveGodProbeNode
                 Assert(iScribbles.PaintStage == stageBeforeHurt && iBeast.Creature.Block == blockBeforeHurt,
                     "AfterCurrentHpChanged InkWash hurt VFX must never mutate PaintStage or Block!");
 
-                // Move 1: INK_CALLIGRAPHY -> heavy 1-hit brush sweep + queues 2 BlankSpace -> transitions to WATERFALL_INK!
+                // Move 1: INK_CALLIGRAPHY -> heavy 1-hit brush sweep + 1 Doodle in Discard + queues InkCalligraphyBlankCount BlankSpace -> transitions to WATERFALL_INK!
                 ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
                 int hpBefore = p1.Creature.CurrentHp;
+                int doodlesBeforeInk1 = p1.PlayerCombatState!.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count();
                 ActionClock = 0;
                 await iBeast.NextMove.PerformMove(iTargets);
                 iSm.OnMovePerformed(iBeast.NextMove);
@@ -2106,6 +2127,8 @@ public partial class CaveGodProbeNode
                     $"INK_CALLIGRAPHY expected 1 brush_sweep hit, got {ImaginationHitTimes.Count} ({string.Join(",", ImaginationHitClips)})");
                 Assert(p1.Creature.CurrentHp == hpBefore - InkWashImaginationForm.InkCalligraphyDamage,
                     $"INK_CALLIGRAPHY expected {InkWashImaginationForm.InkCalligraphyDamage} dmg, took {hpBefore - p1.Creature.CurrentHp}");
+                Assert(p1.PlayerCombatState!.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count() == doodlesBeforeInk1 + 1,
+                    "INK_CALLIGRAPHY must add 1 ThingsDoodleCard to Discard!");
                 Assert(iScribbles.GetPendingBlankSpaces(p1) == InkWashImaginationForm.InkCalligraphyBlankCount &&
                        iBeast.NextMove.Id == InkWashImaginationForm.WaterfallInkMoveId,
                     $"Expected {InkWashImaginationForm.InkCalligraphyBlankCount} pending BlankSpaces and next=WATERFALL_INK, got pending={iScribbles.GetPendingBlankSpaces(p1)}, next={iBeast.NextMove.Id}");
@@ -2222,44 +2245,28 @@ public partial class CaveGodProbeNode
                 clashBlank.InitializeBlankSpace(clashCard);
                 Assert(clashCard.CanPlay(out _, out _), "Blank-Spaced Clash must be playable even with Skill (Defend) in Hand!");
 
-                // Move 2: WATERFALL_INK -> heavy waterfall attack + Block + BlankSpace -> transitions to CLOUD_BLANK!
+                // Move 2: WATERFALL_INK -> heavy waterfall attack + Block + Strength (0 BlankSpace) MUST execute BEFORE capillary radial wave & reverse morph out of InkWash!
                 if (p1.Creature.Block > 0)
                     await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
                 int hpBefore2 = p1.Creature.CurrentHp;
                 int blockBefore2 = iBeast.Creature.Block;
                 int strBefore2 = iBeast.Creature.GetPowerAmount<StrengthPower>();
-                int pendingBefore2 = iScribbles.GetPendingBlankSpaces(p1);
                 ActionClock = 0;
                 await iBeast.NextMove.PerformMove(iTargets);
                 iSm.OnMovePerformed(iBeast.NextMove);
                 iBeast.RollMove(iTargets);
                 Assert(hpBefore2 - p1.Creature.CurrentHp == InkWashImaginationForm.WaterfallInkDamage + strBefore2 &&
                        iBeast.Creature.Block == blockBefore2 + InkWashImaginationForm.WaterfallInkBlock &&
-                       iScribbles.GetPendingBlankSpaces(p1) == pendingBefore2 + InkWashImaginationForm.CloudBlankBlankCount &&
-                       iBeast.ActiveFormId == InkWashImaginationForm.InkWashFormId &&
-                       iBeast.NextMove.Id == InkWashImaginationForm.CloudBlankMoveId,
-                    $"WATERFALL_INK expected {InkWashImaginationForm.WaterfallInkDamage + strBefore2} dmg + {InkWashImaginationForm.WaterfallInkBlock} Blk + {InkWashImaginationForm.CloudBlankBlankCount} BlankSpace and next=CLOUD_BLANK, got dmg={hpBefore2 - p1.Creature.CurrentHp}, blk={iBeast.Creature.Block - blockBefore2}, pending={iScribbles.GetPendingBlankSpaces(p1)}, next={iBeast.NextMove.Id}");
-
-                // Move 3: CLOUD_BLANK -> Block + Strength + 1 Doodle MUST execute BEFORE capillary morph out of InkWash (which cleanly hands off departing BlankSpace queues)!
-                int blockBefore3 = iBeast.Creature.Block;
-                int strBefore3 = iBeast.Creature.GetPowerAmount<StrengthPower>();
-                int doodlesBefore3 = p1.PlayerCombatState!.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count();
-                ActionClock = 0;
-                await iBeast.NextMove.PerformMove(iTargets);
-                iSm.OnMovePerformed(iBeast.NextMove);
-                iBeast.RollMove(iTargets);
-                Assert(iBeast.Creature.Block == blockBefore3 + InkWashImaginationForm.CloudBlankBlock &&
-                       iBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore3 + InkWashImaginationForm.CloudBlankStrength &&
-                       p1.PlayerCombatState!.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count() == doodlesBefore3 + 1 &&
+                       iBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore2 + InkWashImaginationForm.CloudBlankStrength &&
                        iScribbles.GetPendingBlankSpaces(p1) == 0,
-                    $"CLOUD_BLANK must grant +{InkWashImaginationForm.CloudBlankBlock} Blk, +{InkWashImaginationForm.CloudBlankStrength} Str, +1 Doodle, and hand off BlankSpace queues on morph out!");
+                    $"WATERFALL_INK expected {InkWashImaginationForm.WaterfallInkDamage + strBefore2} dmg, +{InkWashImaginationForm.WaterfallInkBlock} Blk, +{InkWashImaginationForm.CloudBlankStrength} Str, and 0 pending BlankSpace on morph out; got dmg={hpBefore2 - p1.Creature.CurrentHp}, blk={iBeast.Creature.Block - blockBefore2}, str={iBeast.Creature.GetPowerAmount<StrengthPower>() - strBefore2}, pending={iScribbles.GetPendingBlankSpaces(p1)}");
                 Assert(iBeast.ActiveFormId != InkWashImaginationForm.InkWashFormId &&
                        bg.StyleWaveActive && bg.ActiveImaginationStyleId == iBeast.ActiveFormId,
-                    $"CLOUD_BLANK must switch out of InkWash via radial wave after buffs land, got form={iBeast.ActiveFormId}");
+                    $"WATERFALL_INK must switch out of InkWash via radial wave after attack & buffs land, got form={iBeast.ActiveFormId}");
                 Assert(bodyMorph.IsMorphActive &&
                        ImaginationCorridorStyleSpec.IsInkWashMotionMode(whaleMat!.GetShaderParameter("prev_motion_mode").AsSingle()) &&
                        !ImaginationCorridorStyleSpec.IsInkWashMotionMode(whaleMat!.GetShaderParameter("style_motion_mode").AsSingle()),
-                    "CLOUD_BLANK must drive reverse inside-out body morph out of InkWash!");
+                    "WATERFALL_INK must drive reverse inside-out body morph out of InkWash!");
                 bodyMorph.StepDeterministic(bodyMorph.DurationSeconds);
                 bool switchedInkToAscii = iBeast.ActiveFormId == AsciiImaginationForm.AsciiFormId;
                 Assert(clashCard.Affliction is not ThingsBlankSpace && (switchedInkToAscii || clashCard.Affliction == null),
@@ -2366,7 +2373,7 @@ public partial class CaveGodProbeNode
                 Assert(aScribbles.PaintStage == stageBeforeHurt && aBeast.Creature.Block == blockBeforeHurt,
                     "AfterCurrentHpChanged Aero hurt VFX must never mutate PaintStage or Block!");
 
-                // Move 1: AQUA_RIPPLE -> 3-hit attack (impasto_tide) + grants permanent ThingsPurityPower + zero hand afflictions!
+                // Move 1: AQUA_RIPPLE -> 3-hit attack (impasto_tide) + grants permanent ThingsPurityPower + 1 Doodle in Discard + zero hand afflictions!
                 var pcs = p1.PlayerCombatState!;
                 foreach (var hc in pcs.Hand.Cards.ToArray())
                     await CardPileCmd.Add(hc, PileType.Discard);
@@ -2376,6 +2383,7 @@ public partial class CaveGodProbeNode
 
                 ImaginationHits.Clear(); ImaginationHitTimes.Clear(); ImaginationHitClips.Clear(); ImaginationAttackCommands = 0;
                 int hpBefore = p1.Creature.CurrentHp;
+                int doodlesBeforeAero1 = pcs.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
                 ActionClock = 0;
                 await aBeast.NextMove.PerformMove(aTargets);
                 aSm.OnMovePerformed(aBeast.NextMove);
@@ -2385,12 +2393,14 @@ public partial class CaveGodProbeNode
                     $"AQUA_RIPPLE expected {aquaHits} impasto_tide hits, got {ImaginationHitTimes.Count} ({string.Join(",", ImaginationHitClips)})");
                 Assert(p1.Creature.CurrentHp == hpBefore - AeroImaginationForm.AquaRippleDamage * aquaHits,
                     $"AQUA_RIPPLE expected {AeroImaginationForm.AquaRippleDamage * aquaHits} dmg, took {hpBefore - p1.Creature.CurrentHp}");
+                Assert(pcs.DiscardPile.Cards.Count(c => c is ThingsDoodleCard) == doodlesBeforeAero1 + 1,
+                    "AQUA_RIPPLE must add 1 ThingsDoodleCard to Discard!");
                 Assert(aBeast.Creature.HasPower<ThingsPurityPower>(),
                     "AQUA_RIPPLE must bestow permanent ThingsPurityPower onto the Boss!");
                 Assert(aeroForm.CanEnterForm(aBeast),
                     "Aero form CanEnterForm must REMAIN true on revisits even while Boss holds ThingsPurityPower!");
-                Assert(aBeast.NextMove.Id == AeroImaginationForm.GlassAuroraMoveId,
-                    $"Expected next move GLASS_AURORA, got {aBeast.NextMove.Id}");
+                Assert(aBeast.NextMove.Id == AeroImaginationForm.BubbleCascadeMoveId,
+                    $"Expected next move BUBBLE_CASCADE, got {aBeast.NextMove.Id}");
                 await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
                 Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
                     "Frutiger Aero form must NOT afflict player hand cards!");
@@ -2442,21 +2452,6 @@ public partial class CaveGodProbeNode
                 Assert(aBeast.Creature.HasPower<ThingsPurityPower>(),
                     "ThingsPurityPower is permanent and must NOT tick down or remove itself at turn end!");
 
-                // Move 2: GLASS_AURORA -> Block + Strength + 1 Doodle + zero hand afflictions!
-                int blockBefore2 = aBeast.Creature.Block;
-                int strBefore2 = aBeast.Creature.GetPowerAmount<StrengthPower>();
-                ActionClock = 0;
-                await aBeast.NextMove.PerformMove(aTargets);
-                aSm.OnMovePerformed(aBeast.NextMove);
-                aBeast.RollMove(aTargets);
-                Assert(aBeast.Creature.Block == blockBefore2 + AeroImaginationForm.GlassAuroraBlock &&
-                       aBeast.Creature.GetPowerAmount<StrengthPower>() == strBefore2 + AeroImaginationForm.GlassAuroraStrength &&
-                       aBeast.NextMove.Id == AeroImaginationForm.BubbleCascadeMoveId,
-                    "GLASS_AURORA must grant Block + Strength and transition to BUBBLE_CASCADE!");
-                await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
-                Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
-                    "GLASS_AURORA must NOT afflict player hand cards!");
-
                 // Verify ThingsDoodleCard held at Turn End during Aero grants Boss +DoodleSelfBlock in AfterPlayerTurnStartLate (NO ThingsScribbled leak!).
                 var aeroDoodle = aState.CreateCard<ThingsDoodleCard>(p1);
                 await CardPileCmd.Add(aeroDoodle, PileType.Hand);
@@ -2469,20 +2464,26 @@ public partial class CaveGodProbeNode
                 await aScribbles.AfterPlayerTurnStartLate(Choice, p1);
                 Assert(aBeast.Creature.Block == bossBlkBeforeAeroDoodle + ThingsFlowingScribblesPower.DoodleSelfBlock,
                     $"Aero Doodle turn-end must grant Boss +{ThingsFlowingScribblesPower.DoodleSelfBlock} Block at turn start, got +{aBeast.Creature.Block - bossBlkBeforeAeroDoodle}");
+                Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
+                    "Aero Doodle turn-end must NOT afflict player hand cards!");
                 await CardPileCmd.Add(aeroDoodle, PileType.Discard);
 
-                // Move 3: BUBBLE_CASCADE -> heavy single hit + Block MUST land BEFORE radial wave switches out of Aero!
-                int hpBeforeA3 = p1.Creature.CurrentHp;
-                int blkBeforeA3 = aBeast.Creature.Block;
-                int strBeforeA3 = aBeast.Creature.GetPowerAmount<StrengthPower>();
+                // Move 2: BUBBLE_CASCADE -> heavy single hit + Block + Strength MUST land BEFORE radial wave switches out of Aero!
+                int hpBeforeA2 = p1.Creature.CurrentHp;
+                int blkBeforeA2 = aBeast.Creature.Block;
+                int strBeforeA2 = aBeast.Creature.GetPowerAmount<StrengthPower>();
                 ActionClock = 0;
                 await aBeast.NextMove.PerformMove(aTargets);
                 aSm.OnMovePerformed(aBeast.NextMove);
                 aBeast.RollMove(aTargets);
-                Assert(hpBeforeA3 - p1.Creature.CurrentHp == AeroImaginationForm.BubbleCascadeDamage + strBeforeA3,
-                    $"BUBBLE_CASCADE must land {AeroImaginationForm.BubbleCascadeDamage + strBeforeA3} dmg before morphing out, dealt {hpBeforeA3 - p1.Creature.CurrentHp}");
-                Assert(aBeast.Creature.Block - blkBeforeA3 == AeroImaginationForm.BubbleCascadeBlock,
-                    $"BUBBLE_CASCADE must grant +{AeroImaginationForm.BubbleCascadeBlock} Block before morphing out, gained {aBeast.Creature.Block - blkBeforeA3}");
+                Assert(hpBeforeA2 - p1.Creature.CurrentHp == AeroImaginationForm.BubbleCascadeDamage + strBeforeA2,
+                    $"BUBBLE_CASCADE must land {AeroImaginationForm.BubbleCascadeDamage + strBeforeA2} dmg before morphing out, dealt {hpBeforeA2 - p1.Creature.CurrentHp}");
+                Assert(aBeast.Creature.Block - blkBeforeA2 == AeroImaginationForm.BubbleCascadeBlock,
+                    $"BUBBLE_CASCADE must grant +{AeroImaginationForm.BubbleCascadeBlock} Block before morphing out, gained {aBeast.Creature.Block - blkBeforeA2}");
+                Assert(aBeast.Creature.GetPowerAmount<StrengthPower>() == strBeforeA2 + AeroImaginationForm.GlassAuroraStrength,
+                    $"BUBBLE_CASCADE must grant +{AeroImaginationForm.GlassAuroraStrength} Strength before morphing out, gained {aBeast.Creature.GetPowerAmount<StrengthPower>() - strBeforeA2}");
+                Assert(aBeast.Creature.HasPower<ThingsPurityPower>(),
+                    "ThingsPurityPower must remain active after BUBBLE_CASCADE!");
                 Assert(aBeast.ActiveFormId != AeroImaginationForm.AeroFormId &&
                        bg.StyleWaveActive && bg.ActiveImaginationStyleId == aBeast.ActiveFormId,
                     $"BUBBLE_CASCADE must switch out of Aero via radial wave, got form={aBeast.ActiveFormId}");
@@ -2614,7 +2615,7 @@ public partial class CaveGodProbeNode
                 Assert(mScribbles.PaintStage == stageBeforeHurt && mBeast.Creature.Block == blockBeforeHurt,
                     "AfterCurrentHpChanged Maximalist hurt VFX must never mutate PaintStage or Block!");
 
-                // Move 1: GILDED_MENAGERIE -> ThingsMaximalismPower already granted on entry so M1 deals Maximalism-amplified 2-hit attack + Plating/Thorns/Regen/Artifact!
+                // Move 1: GILDED_MENAGERIE -> ThingsMaximalismPower already granted on entry so M1 deals Maximalism-amplified 2-hit attack + Plating/Thorns/Regen/Artifact/Blur/Vigor + 1 Doodle (NO HoardStrength, NO dead RitualPower)!
                 var maxPower = mBeast.Creature.GetPower<ThingsMaximalismPower>();
                 Assert(maxPower != null && maxPower.Amount == 1,
                     $"Entering Maximalist form must immediately grant ThingsMaximalismPower(1), got {maxPower?.Amount}");
@@ -2627,6 +2628,7 @@ public partial class CaveGodProbeNode
                 await CardPileCmd.Add([cleanStrike, cleanDefend], pcs.Hand, CardPilePosition.Bottom, null, true, true);
 
                 int hpBefore1 = p1.Creature.CurrentHp;
+                int doodlesBeforeMax1 = pcs.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
                 int expectedMove1PerHit = MaximalistImaginationForm.GildedMenagerieDamage + maxPower!.CurrentBonus;
                 ActionClock = 0;
                 await mBeast.NextMove.PerformMove(mTargets);
@@ -2639,52 +2641,34 @@ public partial class CaveGodProbeNode
                 Assert(mBeast.Creature.GetPowerAmount<PlatingPower>() == MaximalistImaginationForm.MenageriePlating &&
                        mBeast.Creature.GetPowerAmount<ThornsPower>() == MaximalistImaginationForm.MenagerieThorns &&
                        mBeast.Creature.GetPowerAmount<RegenPower>() == MaximalistImaginationForm.MenagerieRegen &&
-                       mBeast.Creature.GetPowerAmount<ArtifactPower>() == MaximalistImaginationForm.MenagerieArtifact,
-                    "GILDED_MENAGERIE must stack Plating, Thorns, Regen, and Artifact onto the Boss!");
+                       mBeast.Creature.GetPowerAmount<ArtifactPower>() == MaximalistImaginationForm.MenagerieArtifact &&
+                       mBeast.Creature.GetPowerAmount<BlurPower>() == MaximalistImaginationForm.HoardBlur &&
+                       mBeast.Creature.GetPowerAmount<VigorPower>() == MaximalistImaginationForm.HoardVigor &&
+                       !mBeast.Creature.HasPower<RitualPower>() &&
+                       mBeast.Creature.GetPowerAmount<StrengthPower>() == 0,
+                    $"GILDED_MENAGERIE must stack Plating, Thorns, Regen, Artifact, Blur(1), and Vigor onto Boss with NO HoardStrength or dead RitualPower (str={mBeast.Creature.GetPowerAmount<StrengthPower>()}, blur={mBeast.Creature.GetPowerAmount<BlurPower>()}, vig={mBeast.Creature.GetPowerAmount<VigorPower>()})!");
+                Assert(pcs.DiscardPile.Cards.Count(c => c is ThingsDoodleCard) == doodlesBeforeMax1 + 1,
+                    "GILDED_MENAGERIE must add 1 ThingsDoodleCard to Discard!");
                 int trackedAfterMove1 = maxPower!.GetTrackedPowerCount();
-                Assert(trackedAfterMove1 >= 6 && maxPower.CurrentBonus == trackedAfterMove1,
-                    $"Expected >= 6 tracked visible powers after GILDED_MENAGERIE, got {trackedAfterMove1} (bonus={maxPower.CurrentBonus})");
-                Assert(mBeast.NextMove.Id == MaximalistImaginationForm.WunderkammerHoardMoveId,
-                    $"Expected next move WUNDERKAMMER_HOARD, got {mBeast.NextMove.Id}");
+                Assert(trackedAfterMove1 == 8 && maxPower.CurrentBonus == trackedAfterMove1,
+                    $"Expected 8 distinct tracked visible powers after GILDED_MENAGERIE (0 prior Str), got {trackedAfterMove1} (bonus={maxPower.CurrentBonus})");
+                Assert(mBeast.NextMove.Id == MaximalistImaginationForm.KaleidoscopeFinaleMoveId,
+                    $"Expected next move KALEIDOSCOPE_FINALE, got {mBeast.NextMove.Id}");
                 await mScribbles.AfterPlayerTurnStartLate(Choice, p1);
                 Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
                     "Maximalist form must NOT afflict player hand cards!");
 
-                // 12a. Unpowered Block must NOT be scaled by ThingsMaximalismPower, while ValueProp.Move Block MUST be scaled!
+                // 12a. Unpowered Block must NOT be scaled by ThingsMaximalismPower, while ValueProp.Move Block MUST be scaled (verified on M2 KALEIDOSCOPE_FINALE)!
                 int blkPreUnpowered = mBeast.Creature.Block;
                 await CreatureCmd.GainBlock(mBeast.Creature, 5m, ValueProp.Unpowered, null);
                 Assert(mBeast.Creature.Block == blkPreUnpowered + 5,
                     $"ThingsMaximalismPower must NOT scale ValueProp.Unpowered Block (expected +5, got +{mBeast.Creature.Block - blkPreUnpowered})!");
 
-                // Move 2: WUNDERKAMMER_HOARD -> Maximalism-scaled Move Block + Strength + Blur(1) + Vigor + 1 Doodle (NO dead RitualPower!)
-                int blkBefore2 = mBeast.Creature.Block;
-                int expectedMove2Bonus = maxPower.CurrentBonus;
-                ActionClock = 0;
-                await mBeast.NextMove.PerformMove(mTargets);
-                mSm.OnMovePerformed(mBeast.NextMove);
-                mBeast.RollMove(mTargets);
-                int actualMove2Block = mBeast.Creature.Block - blkBefore2;
-                Assert(actualMove2Block == MaximalistImaginationForm.WunderkammerHoardBlock + expectedMove2Bonus,
-                    $"WUNDERKAMMER_HOARD expected Move Block {MaximalistImaginationForm.WunderkammerHoardBlock} + {expectedMove2Bonus}, got {actualMove2Block}");
-                Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == MaximalistImaginationForm.HoardStrength &&
-                       !mBeast.Creature.HasPower<RitualPower>() &&
-                       mBeast.Creature.GetPowerAmount<BlurPower>() == MaximalistImaginationForm.HoardBlur &&
-                       mBeast.Creature.GetPowerAmount<VigorPower>() == MaximalistImaginationForm.HoardVigor,
-                    "WUNDERKAMMER_HOARD must stack Strength, Blur(1), and Vigor onto the Boss with ZERO dead RitualPower!");
-                int trackedAfterMove2 = maxPower.GetTrackedPowerCount();
-                Assert(trackedAfterMove2 >= 9 && maxPower.CurrentBonus == trackedAfterMove2,
-                    $"Expected >= 9 distinct tracked visible powers after WUNDERKAMMER_HOARD, got {trackedAfterMove2}!");
-                Assert(mBeast.NextMove.Id == MaximalistImaginationForm.KaleidoscopeFinaleMoveId,
-                    $"Expected next move KALEIDOSCOPE_FINALE, got {mBeast.NextMove.Id}");
-                await mScribbles.AfterPlayerTurnStartLate(Choice, p1);
-                Assert(cleanStrike.Affliction == null && cleanDefend.Affliction == null,
-                    "WUNDERKAMMER_HOARD must NOT afflict player hand cards!");
-
                 // 12b. Player-applied debuffs ALSO count toward ThingsMaximalismPower!
                 await PowerCmd.Remove<ArtifactPower>(mBeast.Creature);
                 int countNoArtifact = maxPower.GetTrackedPowerCount();
-                Assert(countNoArtifact == trackedAfterMove2 - 1,
-                    $"Removing Artifact must reduce tracked power count by 1 ({trackedAfterMove2} -> {countNoArtifact})");
+                Assert(countNoArtifact == trackedAfterMove1 - 1,
+                    $"Removing Artifact must reduce tracked power count by 1 ({trackedAfterMove1} -> {countNoArtifact})");
                 await PowerCmd.Apply<VulnerablePower>(Choice, mBeast.Creature, 2m, p1.Creature, null, silent: true);
                 await PowerCmd.Apply<PoisonPower>(Choice, mBeast.Creature, 4m, p1.Creature, null, silent: true);
                 Assert(maxPower.GetTrackedPowerCount() == countNoArtifact + 2 &&
@@ -2717,35 +2701,37 @@ public partial class CaveGodProbeNode
                 Assert(!mBeast.Creature.HasPower<RegenPower>(),
                     $"Emergent Purity × Maximalist synergy: RegenPower must tick down by -3 and expire under ThingsPurityPower, got {mBeast.Creature.GetPowerAmount<RegenPower>()}!");
 
-                // Re-apply Blur(2) cleanly after Turn-End tick so Move 3 distill verifies full transient hoard cleanup.
+                // Re-apply Blur(1) cleanly after Turn-End tick so Move 2 distill verifies full transient hoard cleanup.
                 if (!mBeast.Creature.HasPower<BlurPower>())
                     await PowerCmd.Apply<BlurPower>(Choice, mBeast.Creature, MaximalistImaginationForm.HoardBlur, mBeast.Creature, null, silent: true);
 
-                // Move 3: KALEIDOSCOPE_FINALE -> Supercharged single hit (Maximalism + Strength + Vigor) + Maximalism-scaled Block MUST land BEFORE OnExitFormAsync distills hoard!
-                int hpBefore3 = p1.Creature.CurrentHp;
-                int blkBefore3 = mBeast.Creature.Block;
+                // Move 2: KALEIDOSCOPE_FINALE -> Supercharged single hit (Maximalism + Strength + Vigor) + Maximalism-scaled Block MUST land BEFORE OnExitFormAsync distills hoard!
+                int hpBefore2 = p1.Creature.CurrentHp;
+                int blkBefore2 = mBeast.Creature.Block;
                 int strPreExit = mBeast.Creature.GetPowerAmount<StrengthPower>();
+                Assert(strPreExit == 0,
+                    $"Maximalist 2-move cycle must not grant HoardStrength before exit distill, got str={strPreExit}");
                 int vigorPreExit = mBeast.Creature.GetPowerAmount<VigorPower>();
                 int trackedPreExit = maxPower.GetTrackedPowerCount();
-                int expectedDmg3 = MaximalistImaginationForm.KaleidoscopeFinaleDamage
+                int expectedDmg2 = MaximalistImaginationForm.KaleidoscopeFinaleDamage
                     + strPreExit
                     + vigorPreExit
                     + maxPower.CurrentBonus;
                 // Vigor is consumed right after the attack before GainBlock executes, lowering tracked power count by 1 when Vigor > 0!
-                int expectedBlk3 = MaximalistImaginationForm.KaleidoscopeFinaleBlock
+                int expectedBlk2 = MaximalistImaginationForm.KaleidoscopeFinaleBlock
                     + (trackedPreExit - (vigorPreExit > 0 ? 1 : 0)) * maxPower.Amount;
                 ActionClock = 0;
                 await mBeast.NextMove.PerformMove(mTargets);
                 mSm.OnMovePerformed(mBeast.NextMove);
                 mBeast.RollMove(mTargets);
-                int dealt3 = hpBefore3 - p1.Creature.CurrentHp;
-                int gainedBlk3 = mBeast.Creature.Block - blkBefore3;
-                Assert(dealt3 == expectedDmg3,
-                    $"KALEIDOSCOPE_FINALE expected supercharged dmg {expectedDmg3}, dealt {dealt3}");
-                Assert(gainedBlk3 == expectedBlk3,
-                    $"KALEIDOSCOPE_FINALE expected Maximalism-scaled Move Block {expectedBlk3}, gained {gainedBlk3}");
+                int dealt2 = hpBefore2 - p1.Creature.CurrentHp;
+                int gainedBlk2 = mBeast.Creature.Block - blkBefore2;
+                Assert(dealt2 == expectedDmg2,
+                    $"KALEIDOSCOPE_FINALE expected supercharged dmg {expectedDmg2}, dealt {dealt2}");
+                Assert(gainedBlk2 == expectedBlk2,
+                    $"KALEIDOSCOPE_FINALE expected Maximalism-scaled Move Block {expectedBlk2}, gained {gainedBlk2}");
 
-                // Bounded Hoard Distill check: exiting Maximalist must clear all 8 transient hoard buffs & distill permanent +HoardDistillStrength!
+                // Bounded Hoard Distill check: exiting Maximalist must clear all 8 transient hoard buffs & distill permanent +HoardDistillStrength (+1 net across 2-move cycle, NOT +2)!
                 Assert(!mBeast.Creature.HasPower<ThingsMaximalismPower>() &&
                        !mBeast.Creature.HasPower<RitualPower>() &&
                        !mBeast.Creature.HasPower<BlurPower>() &&
@@ -2755,8 +2741,9 @@ public partial class CaveGodProbeNode
                        !mBeast.Creature.HasPower<RegenPower>() &&
                        !mBeast.Creature.HasPower<ArtifactPower>(),
                     "Exiting Maximalist must distill/clear all 8 transient hoard powers!");
-                Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == strPreExit + MaximalistImaginationForm.HoardDistillStrength,
-                    $"Exiting Maximalist must distill +{MaximalistImaginationForm.HoardDistillStrength} permanent Strength, expected {strPreExit + MaximalistImaginationForm.HoardDistillStrength}, got {mBeast.Creature.GetPowerAmount<StrengthPower>()}");
+                Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == strPreExit + MaximalistImaginationForm.HoardDistillStrength &&
+                       mBeast.Creature.GetPowerAmount<StrengthPower>() == MaximalistImaginationForm.HoardDistillStrength,
+                    $"Exiting Maximalist must distill +{MaximalistImaginationForm.HoardDistillStrength} permanent Strength (+1 net), expected {strPreExit + MaximalistImaginationForm.HoardDistillStrength}, got {mBeast.Creature.GetPowerAmount<StrengthPower>()}");
                 Assert(mBeast.Creature.HasPower<ThingsPurityPower>(),
                     "Permanent ThingsPurityPower must NOT be stripped by Maximalist hoard distill!");
 
@@ -2888,7 +2875,7 @@ public partial class CaveGodProbeNode
                     DeactivateSyntheticCombat();
                 }
 
-                results.Add(new { maximalistForm = "PASS", maxTrackedPowers = trackedAfterMove2, superchargedFinaleDamage = dealt3, coopMaximalistExact = true });
+                results.Add(new { maximalistForm = "PASS", maxTrackedPowers = trackedAfterMove1, superchargedFinaleDamage = dealt2, coopMaximalistExact = true });
             }
 
             // 13. Ascii Form (【纯字符形态】) End-to-End Gameplay, Native 'ascii' Spine Skin, Full-Screen CRT+Fisheye Overlay,
@@ -3141,17 +3128,20 @@ public partial class CaveGodProbeNode
                        aBeast.Creature.Block == bossBlkBeforeFlush,
                     "Turn-end flush must cleanly clear unplayed ThingsAsciiEncoded without triggering Scribbled/Collaged harvest!");
 
-                // 13d. Move 1: ASCII_PULSE_MOVE -> 13×2 sonic pulse (no redundant pending encoded queue!)
+                // 13d. Move 1: ASCII_PULSE_MOVE -> 7x2 A0 sonic pulse + 1 Sloppy Doodle in Discard (no redundant pending encoded queue!)
                 if (p1.Creature.Block > 0)
                     await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
                 int hpBeforeA1 = p1.Creature.CurrentHp;
+                int discardBeforeA1 = p1.PlayerCombatState.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count();
                 await aBeast.NextMove.PerformMove(aTargets);
                 Assert(p1.Creature.CurrentHp == hpBeforeA1 - AsciiImaginationForm.AsciiPulseDamage * AsciiImaginationForm.AsciiPulseHits,
                     $"ASCII_PULSE expected {AsciiImaginationForm.AsciiPulseDamage * AsciiImaginationForm.AsciiPulseHits} dmg, took {hpBeforeA1 - p1.Creature.CurrentHp}");
+                Assert(p1.PlayerCombatState.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count() == discardBeforeA1 + 1,
+                    "ASCII_PULSE must add 1 ThingsDoodleCard to Discard!");
                 aSm.OnMovePerformed(aBeast.NextMove);
                 aBeast.RollMove(aTargets);
-                Assert(aBeast.NextMove.Id == AsciiImaginationForm.SyntaxCompileMoveId,
-                    $"Expected SYNTAX_COMPILE_MOVE next, got {aBeast.NextMove.Id}");
+                Assert(aBeast.NextMove.Id == AsciiImaginationForm.TerminalOverflowMoveId,
+                    $"Expected TERMINAL_OVERFLOW_MOVE next, got {aBeast.NextMove.Id}");
 
                 // 13d-2. Verify Dynamic Boss Title across all 7 forms + NImaginationNameplateController 5-phase loop!
                 Assert(aBeast.Title.GetFormattedText() == "字符之兽",
@@ -3174,28 +3164,19 @@ public partial class CaveGodProbeNode
                     $"After resolve must hold target '字符之兽', got phase={nameCtrl.CurrentPhase}, target='{nameCtrl.TargetName}'");
                 nameCtrl.QueueFree();
 
-                // 13e. Move 2: SYNTAX_COMPILE_MOVE -> Block 26 + Strength 2 + 1 Sloppy Doodle in Discard
-                int discardBeforeA2 = p1.PlayerCombatState.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count();
-                await aBeast.NextMove.PerformMove(aTargets);
-                Assert(aBeast.Creature.Block == AsciiImaginationForm.SyntaxCompileBlock &&
-                       aBeast.Creature.GetPowerAmount<StrengthPower>() == AsciiImaginationForm.SyntaxCompileStrength &&
-                       p1.PlayerCombatState.DiscardPile.Cards.OfType<ThingsDoodleCard>().Count() == discardBeforeA2 + 1,
-                    $"SYNTAX_COMPILE mismatch: blk={aBeast.Creature.Block}, str={aBeast.Creature.GetPowerAmount<StrengthPower>()}");
-                aSm.OnMovePerformed(aBeast.NextMove);
-                aBeast.RollMove(aTargets);
-                Assert(aBeast.NextMove.Id == AsciiImaginationForm.TerminalOverflowMoveId,
-                    $"Expected TERMINAL_OVERFLOW_MOVE next, got {aBeast.NextMove.Id}");
-
-                // 13f. Move 3: TERMINAL_OVERFLOW_MOVE -> 32+2=34 dmg + 18 Block + reverse inside-out morph cleanly turns CRT+Fisheye OFF!
+                // 13e. Move 2: TERMINAL_OVERFLOW_MOVE -> 16 dmg + 24 Block + 1 Strength (A0) + reverse inside-out morph cleanly turns CRT+Fisheye OFF!
                 if (aBeast.Creature.Block > 0)
                     await CreatureCmd.LoseBlock(Choice, aBeast.Creature, aBeast.Creature.Block, null);
-                int hpBeforeA3 = p1.Creature.CurrentHp;
+                int hpBeforeA2 = p1.Creature.CurrentHp;
+                int strBeforeA2 = aBeast.Creature.GetPowerAmount<StrengthPower>();
                 await aBeast.NextMove.PerformMove(aTargets);
-                int expectedA3Dmg = AsciiImaginationForm.TerminalOverflowDamage + AsciiImaginationForm.SyntaxCompileStrength;
-                Assert(p1.Creature.CurrentHp == hpBeforeA3 - expectedA3Dmg,
-                    $"TERMINAL_OVERFLOW expected {expectedA3Dmg} dmg, took {hpBeforeA3 - p1.Creature.CurrentHp}");
+                int expectedA2Dmg = AsciiImaginationForm.TerminalOverflowDamage + strBeforeA2;
+                Assert(p1.Creature.CurrentHp == hpBeforeA2 - expectedA2Dmg,
+                    $"TERMINAL_OVERFLOW expected {expectedA2Dmg} dmg, took {hpBeforeA2 - p1.Creature.CurrentHp}");
                 Assert(aBeast.Creature.Block == AsciiImaginationForm.TerminalOverflowBlock,
                     $"TERMINAL_OVERFLOW expected {AsciiImaginationForm.TerminalOverflowBlock} Block, got {aBeast.Creature.Block}");
+                Assert(aBeast.Creature.GetPowerAmount<StrengthPower>() == strBeforeA2 + AsciiImaginationForm.SyntaxCompileStrength,
+                    $"TERMINAL_OVERFLOW expected +{AsciiImaginationForm.SyntaxCompileStrength} Strength, got +{aBeast.Creature.GetPowerAmount<StrengthPower>() - strBeforeA2}");
                 aSm.OnMovePerformed(aBeast.NextMove);
                 aBeast.RollMove(aTargets);
                 Assert(aBeast.ActiveFormId != AsciiImaginationForm.AsciiFormId &&
@@ -3303,12 +3284,12 @@ public partial class CaveGodProbeNode
                        rBeast.ActiveFormId == StarryNightImaginationForm.StarryNightFormId,
                     $"Crossing <=50% HP must arm pending Realism switch for next turn start without mid-turn interrupt! pending={rBeast.HasPendingRealismSwitch}, form={rBeast.ActiveFormId}");
 
-                // Next player turn start (after PrepareForNextTurn/RollMove): MUST deterministically snap into Realism!
+                // Next player turn start (after PrepareForNextTurn/RollMove): MUST deterministically snap into Realism M1 (COLD_TIDE_MOVE)!
                 await rBeast.AfterSideTurnStart(CombatSide.Player, rState.Creatures.ToList(), rState);
                 Assert(rBeast.ActiveFormId == RealismImaginationForm.RealismFormId &&
-                       rBeast.NextMove.Id == RealismImaginationForm.RealityCrushMoveId &&
+                       rBeast.NextMove.Id == RealismImaginationForm.ColdTideMoveId &&
                        rBeast.HasTriggeredRealism && !rBeast.HasPendingRealismSwitch,
-                    $"AfterSideTurnStart(Player) must snap cleanly into Realism M1, got form={rBeast.ActiveFormId}, move={rBeast.NextMove.Id}");
+                    $"AfterSideTurnStart(Player) must snap cleanly into Realism M1 (COLD_TIDE_MOVE), got form={rBeast.ActiveFormId}, move={rBeast.NextMove.Id}");
 
                 var disenchanted = rBeast.Creature.GetPower<ThingsDisenchantedPower>();
                 Assert(disenchanted != null && disenchanted.Amount == 1 && ThingsDisenchantedPower.IsActiveInCombat(rState),
@@ -3353,30 +3334,33 @@ public partial class CaveGodProbeNode
                 Assert(p1.Creature.GetPowerAmount<VigorPower>() == 6,
                     $"Vigor must remain unconsumed (6) while Disenchanted, got {p1.Creature.GetPowerAmount<VigorPower>()}");
 
-                // Verify rebalanced A0 Realism base damages (18 / 9 / 22) and execute all 3 moves (M1 REALITY_CRUSH -> M2 COLD_TIDE -> M3 ABYSSAL_BREACH -> switches out!)
+                // Verify rebalanced A0 Realism base damages (10 / 20; retired RealityCrush remains 18) and execute both moves (M1 COLD_TIDE -> M2 ABYSSAL_BREACH -> switches out!)
                 Assert(RealismImaginationForm.RealityCrushDamage == 18 &&
-                       RealismImaginationForm.ColdTideDamage == 9 &&
-                       RealismImaginationForm.AbyssalBreachDamage == 22,
-                    $"A0 Realism base damages expected 18/9/22, got {RealismImaginationForm.RealityCrushDamage}/{RealismImaginationForm.ColdTideDamage}/{RealismImaginationForm.AbyssalBreachDamage}");
+                       RealismImaginationForm.ColdTideDamage == 10 &&
+                       RealismImaginationForm.AbyssalBreachDamage == 20,
+                    $"A0 Realism base damages expected 18/10/20, got {RealismImaginationForm.RealityCrushDamage}/{RealismImaginationForm.ColdTideDamage}/{RealismImaginationForm.AbyssalBreachDamage}");
                 ActionClock = 0;
-                await rBeast.NextMove.PerformMove(rTargets);
-                Assert(rBeast.Creature.Block == RealismImaginationForm.RealityCrushBlock,
-                    $"REALITY_CRUSH expected {RealismImaginationForm.RealityCrushBlock} Block, got {rBeast.Creature.Block}");
-                rSm.OnMovePerformed(rBeast.NextMove);
-                rBeast.RollMove(rTargets);
-                Assert(rBeast.NextMove.Id == RealismImaginationForm.ColdTideMoveId, $"Expected COLD_TIDE_MOVE, got {rBeast.NextMove.Id}");
-
-                ActionClock = 0;
+                int hpBeforeR1 = p1.Creature.CurrentHp;
                 int doodlesBefore = p1.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
                 await rBeast.NextMove.PerformMove(rTargets);
                 int doodlesAfter = p1.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
+                Assert(hpBeforeR1 - p1.Creature.CurrentHp == RealismImaginationForm.ColdTideDamage * RealismImaginationForm.ColdTideHits,
+                    $"COLD_TIDE_MOVE under Disenchanted expected bare {RealismImaginationForm.ColdTideDamage * RealismImaginationForm.ColdTideHits} dmg, took {hpBeforeR1 - p1.Creature.CurrentHp}");
+                Assert(rBeast.Creature.Block == RealismImaginationForm.ColdTideBlock,
+                    $"COLD_TIDE_MOVE expected {RealismImaginationForm.ColdTideBlock} Block, got {rBeast.Creature.Block}");
                 Assert(doodlesAfter == doodlesBefore + 1, "COLD_TIDE_MOVE must add 1 ThingsDoodleCard to Discard!");
                 rSm.OnMovePerformed(rBeast.NextMove);
                 rBeast.RollMove(rTargets);
                 Assert(rBeast.NextMove.Id == RealismImaginationForm.AbyssalBreachMoveId, $"Expected ABYSSAL_BREACH_MOVE, got {rBeast.NextMove.Id}");
 
                 ActionClock = 0;
+                int hpBeforeR2 = p1.Creature.CurrentHp;
+                int blkBeforeR2 = rBeast.Creature.Block;
                 await rBeast.NextMove.PerformMove(rTargets);
+                Assert(hpBeforeR2 - p1.Creature.CurrentHp == RealismImaginationForm.AbyssalBreachDamage,
+                    $"ABYSSAL_BREACH_MOVE under Disenchanted expected bare {RealismImaginationForm.AbyssalBreachDamage} dmg, took {hpBeforeR2 - p1.Creature.CurrentHp}");
+                Assert(rBeast.Creature.Block - blkBeforeR2 == RealismImaginationForm.AbyssalBreachBlock,
+                    $"ABYSSAL_BREACH_MOVE expected +{RealismImaginationForm.AbyssalBreachBlock} Block, gained {rBeast.Creature.Block - blkBeforeR2}");
                 rSm.OnMovePerformed(rBeast.NextMove);
                 rBeast.RollMove(rTargets);
                 Assert(rBeast.ActiveFormId != RealismImaginationForm.RealismFormId &&

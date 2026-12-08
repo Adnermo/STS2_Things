@@ -16,14 +16,18 @@ namespace STS2_Things.Visuals;
 
 /// <summary>
 /// Combat-room visual &amp; depth controller for <see cref="ThingsCorsairGalleonEncounter"/> (铁帆海盗船).
-/// - Maintains strict relative Z-order inside <c>SceneContainer</c> (<c>ZAsRelative = true</c>, effective
-///   <c>-10..-5</c>, strictly below <c>NCombatUi</c> at <c>0</c>):
-///   * <c>shipNode</c>: <c>ZIndex = 0</c> (its <c>%HealthBar</c> &amp; <c>%Intents</c> elevated to <c>5</c>)
-///   * Clipped ruined sill &amp; right steel-rib occluder (<c>x = 740..1920, y = 0..605</c>): <c>ZIndex = 1</c>
-///   * <c>zipline_a</c> / <c>zipline_b</c> anchors: <c>ZIndex = 2</c>
-///   * <see cref="NCorsairZiplineCable"/> braided hemp cables &amp; friction sparks: <c>ZIndex = 3</c>
-///   * Actively zip-lining pirate bots: <c>ZIndex = 4</c>
-///   * Landed pirate bots: <c>ZIndex = 5</c>, Y-sorted ascending via <c>MoveChild</c>
+/// - Maintains strict relative Z-order inside <c>SceneContainer</c> (<c>-10</c>, <c>ZAsRelative = true</c>,
+///   so vanilla <c>AllyContainer</c> players and landed bots share native <c>-10</c> depth, strictly
+///   below <c>CombatVfxContainer</c> (<c>-9</c>), <c>Foreground</c> (<c>-7</c>), and <c>NCombatUi</c> (<c>0</c>):
+///   * <c>NJourneyTrainBackground/Layer_00</c> (<c>OceanBackdrop</c> + <c>TrainInteriorPlate</c>): <c>ZIndex = -8</c> (effective <c>-18</c>)
+///   * <c>shipNode</c>: <c>ZIndex = -7</c> (effective <c>-17</c>; its <c>%HealthBar</c> &amp; <c>%Intents</c> elevated by <c>+7</c> to <c>-10</c>)
+///   * Clipped ruined sill &amp; right steel-rib occluder (<c>x = 740..1920, y = 0..605</c>): <c>ZIndex = -6</c> (effective <c>-16</c>, behind all players!)
+///   * Back atmosphere (<c>BrassLampGlows</c>, <c>TrainTyndallRaysBack</c>, <c>CoastalDustMotesBack</c>): <c>Layer_00 + 3</c> (effective <c>-15</c>, eliminates sill vertical seam)
+///   * <c>zipline_a</c> / <c>zipline_b</c> anchors: <c>ZIndex = -4</c> (effective <c>-14</c>)
+///   * <see cref="NCorsairZiplineCable"/> braided hemp cables &amp; friction sparks: <c>ZIndex = -3</c> (effective <c>-13</c>)
+///   * Actively zip-lining pirate bots: <c>ZIndex = -2</c> (effective <c>-12</c>)
+///   * Player &amp; landed-bot floor cast shadows: <c>-1</c> (effective <c>-11</c>)
+///   * Players (<c>AllyContainer</c>, unmodified) &amp; landed pirate bots: <c>ZIndex = 0</c> (effective <c>-10</c>), bots Y-sorted ascending via <c>MoveChild</c>
 /// - Dynamically tracks Spine bones <c>pulley_aft</c>/<c>pulley_fore</c> on the ship, <c>cable_ring</c>
 ///   on each anchor, and <c>trolley_hook</c> on sliding bots (using Spine-Godot's native Y-down
 ///   <c>GetGlobalBoneTransform</c>, falling back to <c>get_world_x/get_world_y</c> in Godot Y-down space
@@ -34,13 +38,15 @@ namespace STS2_Things.Visuals;
 public partial class NCorsairZiplineCable : Node2D
 {
     public const int LaneCount = 2;
-    public const int ShipZIndex = 0;
-    public const int SillOccluderZIndex = 1;
-    public const int AnchorZIndex = 2;
-    public const int CableZIndex = 3;
-    public const int SlidingBotZIndex = 4;
-    public const int LandedBotZIndex = 5;
-    public const int ShipUiZIndex = 5;
+    public const int BackgroundLayerZIndex = -8;
+    public const int ShipZIndex = -7;
+    public const int SillOccluderZIndex = -6;
+    public const int BackAtmosphereRelativeZIndex = 3;
+    public const int AnchorZIndex = -4;
+    public const int CableZIndex = -3;
+    public const int SlidingBotZIndex = -2;
+    public const int LandedBotZIndex = 0;
+    public const int ShipUiZIndex = 7;
 
     public const float SnapDurationSeconds = 0.55f;
     public const float SnapSplitT = 0.52f;
@@ -118,6 +124,7 @@ public partial class NCorsairZiplineCable : Node2D
     private NCreature? _shipNode;
     private readonly NCreature?[] _anchorNodes = new NCreature?[LaneCount];
     private NJourneyTrainBackground? _backgroundOverride;
+    private NJourneyTrainBackground? _depthConfiguredBg;
     private Control? _sillClip;
     private TextureRect? _sillTexRect;
     private float _time;
@@ -213,6 +220,9 @@ public partial class NCorsairZiplineCable : Node2D
         _exiting = true;
         if (_active == this)
             _active = null;
+        if (_depthConfiguredBg != null && GodotObject.IsInstanceValid(_depthConfiguredBg))
+            _depthConfiguredBg.SetCorsairWindowDepthActive(false);
+        _depthConfiguredBg = null;
         if (_sillClip != null && GodotObject.IsInstanceValid(_sillClip) && !_sillClip.IsQueuedForDeletion())
             _sillClip.QueueFreeSafely();
         _sillClip = null;
@@ -985,6 +995,14 @@ public partial class NCorsairZiplineCable : Node2D
         NJourneyTrainBackground? bg = _backgroundOverride != null && GodotObject.IsInstanceValid(_backgroundOverride)
             ? _backgroundOverride
             : NJourneyTrainBackground.FindActiveBackground();
+        if (!ReferenceEquals(_depthConfiguredBg, bg))
+        {
+            if (_depthConfiguredBg != null && GodotObject.IsInstanceValid(_depthConfiguredBg))
+                _depthConfiguredBg.SetCorsairWindowDepthActive(false);
+            _depthConfiguredBg = bg;
+        }
+        if (bg != null && GodotObject.IsInstanceValid(bg))
+            bg.SetCorsairWindowDepthActive(true);
         TextureRect? plate = bg?.InteriorPlate;
         if (plate == null || !GodotObject.IsInstanceValid(plate) || !plate.IsInsideTree() ||
             plate.Texture == null || !GodotObject.IsInstanceValid(plate.Texture) ||
@@ -1115,9 +1133,10 @@ public partial class NCorsairZiplineCable : Node2D
 
     private static void ElevateShipUi(NCreature shipNode)
     {
-        Node? healthBar = shipNode.GetNodeOrNull("%HealthBar")
-            ?? shipNode.GetNodeOrNull("HealthBar")
-            ?? shipNode.GetNodeOrNull("StateDisplay");
+        Node? healthBar = shipNode.GetNodeOrNull("%StateDisplay")
+            ?? shipNode.GetNodeOrNull("StateDisplay")
+            ?? shipNode.GetNodeOrNull("%HealthBar")
+            ?? shipNode.GetNodeOrNull("HealthBar");
         if (healthBar is CanvasItem hpCanvas)
         {
             hpCanvas.ZAsRelative = true;

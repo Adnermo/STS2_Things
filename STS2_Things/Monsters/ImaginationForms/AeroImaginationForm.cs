@@ -37,10 +37,9 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     when Purity is already held, Aqua Ripple grants <see cref="VigorPower"/> so its <see cref="BuffIntent"/>
 ///     is 100% truthful on every visit!
 ///
-/// Form Cycle (3-move cadence):
-///   1. AQUA_RIPPLE_MOVE    — 3-hit impasto_tide attack + escalating aqua slash VFX + grants Purity (or Vigor on revisit) with aurora bloom VFX
-///   2. GLASS_AURORA_MOVE   — rewrite_surge Block + Strength + 1 Sloppy Doodle + aurora bloom VFX (safeguard-applies Purity if missing)
-///   3. BUBBLE_CASCADE_MOVE — Heavy starry_deluge single hit + Block + tidal prism VFX + switches form AFTER hit!
+/// Form Cycle (2-move cadence):
+///   1. AQUA_RIPPLE_MOVE    — 3-hit impasto_tide attack + escalating aqua slash VFX + grants Purity (or Vigor on revisit) with aurora bloom VFX + 1 Sloppy Doodle to Discard
+///   2. BUBBLE_CASCADE_MOVE — Heavy starry_deluge single hit + Block + Strength (+ Purity safeguard) + tidal prism VFX + switches form AFTER hit!
 /// </summary>
 public sealed class AeroImaginationForm : ImaginationBeastFormBase
 {
@@ -60,7 +59,7 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Aero;
 
     public static int AquaRippleDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 6, 5) + (IsDread() ? 1 : 0);
 
     public static int AquaRippleRevisitVigor => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2) + (IsDread() ? 1 : 0);
@@ -71,10 +70,10 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
     public static int GlassAuroraStrength => 1;
 
     public static int BubbleCascadeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 27, 24) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 17, 15) + (IsDread() ? 2 : 0);
 
     public static int BubbleCascadeBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 22, 18) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 30, 26) + (IsDread() ? 4 : 0);
 
     public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
 
@@ -102,12 +101,6 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
             AquaRippleMoveId,
             targets => ExecuteAquaRippleMoveAsync(boss, targets),
             new MultiAttackIntent(AquaRippleDamage, ThingsImaginationBeast.ImpastoTideContacts.Length),
-            new BuffIntent());
-
-        var glassAurora = new MoveState(
-            GlassAuroraMoveId,
-            targets => ExecuteGlassAuroraMoveAsync(boss, targets),
-            new DefendIntent(),
             new BuffIntent(),
             new StatusIntent(1));
 
@@ -115,11 +108,12 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
             BubbleCascadeMoveId,
             targets => ExecuteBubbleCascadeMoveAsync(boss, targets),
             new SingleAttackIntent(BubbleCascadeDamage),
-            new DefendIntent());
+            new DefendIntent(),
+            new BuffIntent());
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [aquaRipple, glassAurora, bubbleCascade]);
+            cycleMoves: [aquaRipple, bubbleCascade]);
     }
 
     internal static async Task ExecuteAquaRippleMoveAsync(ThingsImaginationBeast boss, IReadOnlyList<Creature> targets)
@@ -197,6 +191,17 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
                     AquaRippleRevisitVigor,
                     boss.Creature,
                     null);
+            }
+
+            Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
+            if (aliveTargets.Length > 0)
+            {
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
+                    aliveTargets,
+                    PileType.Discard,
+                    1,
+                    null,
+                    CardPilePosition.Random);
             }
         }
 
@@ -305,6 +310,21 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await CreatureCmd.GainBlock(boss.Creature, BubbleCascadeBlock, ValueProp.Move, null);
+            await PowerCmd.Apply<StrengthPower>(
+                new ThrowingPlayerChoiceContext(),
+                boss.Creature,
+                GlassAuroraStrength,
+                boss.Creature,
+                null);
+            if (!boss.Creature.HasPower<ThingsPurityPower>())
+            {
+                await PowerCmd.Apply<ThingsPurityPower>(
+                    new ThrowingPlayerChoiceContext(),
+                    boss.Creature,
+                    1m,
+                    boss.Creature,
+                    null);
+            }
             if (bossNode != null)
             {
                 NAeroBeastTheatreProps.Find(bossNode)?.PlayAuroraBloomVfx();

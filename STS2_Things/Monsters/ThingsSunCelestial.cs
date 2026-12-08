@@ -136,6 +136,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     [
         ModelDb.Power<ThingsCelestialCyclePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsSolarCoronaPower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsSolarEmberCadencePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsSolarScorchPower>().ResolvedBigIconPath,
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<WeakPower>().ResolvedBigIconPath,
@@ -203,6 +204,16 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
                 new ThrowingPlayerChoiceContext(),
                 Creature,
                 1m,
+                Creature,
+                null);
+        }
+
+        if (!Creature.HasPower<ThingsSolarEmberCadencePower>())
+        {
+            await PowerCmd.Apply<ThingsSolarEmberCadencePower>(
+                new ThrowingPlayerChoiceContext(),
+                Creature,
+                ThingsSolarEmberCadencePower.CardInterval,
                 Creature,
                 null);
         }

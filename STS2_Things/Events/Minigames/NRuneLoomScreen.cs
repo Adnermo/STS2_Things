@@ -161,6 +161,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
     private Font? _numberFont;
     private long _lastHoverTickMs = -HoverTickDebounceMs;
     private bool _configSubscribed;
+    private bool _configDirtyWhileHidden;
     private bool _inspectMode;
     private (int X, int Y)? _pinnedTipTile;
     private RuneTileNode? _pinnedTipNode;
@@ -727,25 +728,30 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
     {
         Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
+        if (_configDirtyWhileHidden)
+        {
+            _configDirtyWhileHidden = false;
+            ApplyConfigChangeRefresh();
+        }
+        else if (GodotObject.IsInstanceValid(this) && !IsQueuedForDeletion() && IsInsideTree() && _minigame != null)
+        {
+            RefreshTiles();
+        }
     }
 
     public void AfterOverlayHidden()
     {
-        ResetInteractionState();
+        ResetInteractionState(refreshVisuals: false);
         Visible = false;
     }
 
     public override void _ExitTree()
     {
-        ResetInteractionState();
-        if (_minigame != null)
-        {
-            UnsubscribeMinigameEvents();
-            _minigame.ForceEnd();
-        }
+        UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
     }
 
-    private void ResetInteractionState()
+    private void ResetInteractionState(bool refreshVisuals = true)
     {
         CancelLongPress();
         ClearPinnedTileHoverTip();
@@ -767,7 +773,7 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
             node.IsHovered = false;
             node.ResetScaleImmediate();
             ThingsMinigameUiTheme.HideHoverTip(node);
-            if (_minigame != null && node.IsInsideTree())
+            if (refreshVisuals && _minigame != null && node.IsInsideTree())
                 RefreshTileVisual(node);
         }
         if (_modeToggleButton != null && GodotObject.IsInstanceValid(_modeToggleButton))
@@ -784,7 +790,8 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
 
     private void UnsubscribeMinigameEvents()
     {
-        ResetInteractionState();
+        _configDirtyWhileHidden = false;
+        ResetInteractionState(refreshVisuals: false);
         if (_configSubscribed)
         {
             _configSubscribed = false;
@@ -801,6 +808,20 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
+        if (!Visible)
+        {
+            _configDirtyWhileHidden = true;
+            return;
+        }
+        ApplyConfigChangeRefresh();
+    }
+
+    private void ApplyConfigChangeRefresh()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
         CancelLongPress();
         ClearPinnedTileHoverTip();
         if (!ThingsModConfig.IsMobileModeEnabled)
@@ -1574,6 +1595,17 @@ public partial class NRuneLoomScreen : Control, IOverlayScreen
 
     private void RefreshTileVisual(RuneTileNode node)
     {
+        if (!GodotObject.IsInstanceValid(this) ||
+            IsQueuedForDeletion() ||
+            _minigame == null ||
+            !GodotObject.IsInstanceValid(node) ||
+            !GodotObject.IsInstanceValid(node.StoneArt) ||
+            !GodotObject.IsInstanceValid(node.GlowOutline) ||
+            !GodotObject.IsInstanceValid(node.CursorOutline))
+        {
+            return;
+        }
+
         RuneLoomTile tile = node.Tile;
         int idx = _minigame.GetPathIndex(tile);
         bool inPath = idx >= 0;

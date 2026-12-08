@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using MegaCrit.Sts2.Core.Animation;
 using MegaCrit.Sts2.Core.Audio;
@@ -57,6 +58,37 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     private const float CastDurationSeconds = 1.45f;
     private const float FumbleMomentSeconds = 1.30f;
     private const float FumbleFallbackSeconds = 1.05f;
+
+    private static readonly AsyncLocal<Creature?> _activeUnscaledBacklashDealer = new();
+
+    internal static bool IsActiveUnscaledBacklashDealer(Creature? dealer) =>
+        dealer != null && ReferenceEquals(_activeUnscaledBacklashDealer.Value, dealer);
+
+    private static IDisposable BeginUnscaledBacklashScope(Creature dealer)
+    {
+        Creature? previous = _activeUnscaledBacklashDealer.Value;
+        _activeUnscaledBacklashDealer.Value = dealer;
+        return new UnscaledBacklashScope(previous);
+    }
+
+    private sealed class UnscaledBacklashScope : IDisposable
+    {
+        private readonly Creature? _previous;
+        private bool _disposed;
+
+        public UnscaledBacklashScope(Creature? previous)
+        {
+            _previous = previous;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _activeUnscaledBacklashDealer.Value = _previous;
+        }
+    }
 
     private int _partyCountForHpSplit = 1;
     private ulong? _boundPlayerNetId;
@@ -849,13 +881,16 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
 
         if (instinctBacklash > 0 && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            await DamageCmd.Attack(instinctBacklash)
-                .Unpowered()
-                .FromMonster(this)
-                .WithAttackerAnim(CreatureAnimator.attackTrigger, AttackContactSeconds)
-                .WithAttackerFx(null, AttackSfx)
-                .WithHitFx("vfx/vfx_attack_blunt")
-                .Execute(null);
+            using (BeginUnscaledBacklashScope(Creature))
+            {
+                await DamageCmd.Attack(instinctBacklash)
+                    .FromMonster(this)
+                    .WithAttackerAnim(CreatureAnimator.attackTrigger, AttackContactSeconds)
+                    .WithAttackerFx(null, AttackSfx)
+                    .WithHitFx("vfx/vfx_attack_blunt")
+                    .Execute(null);
+            }
+
             await WaitForCombatBeatAsync(AttackDurationSeconds - AttackContactSeconds);
         }
 
@@ -1076,8 +1111,10 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     }
 
     /// <summary>
-    /// Single-hit attack intent that previews unpowered damage (<see cref="ValueProp.Unpowered"/>),
-    /// ignoring Strength, Weak, and Vulnerable while still honoring unpowered caps such as Intangible.
+    /// Single-hit attack intent that previews unscaled Instinctive Backlash damage under
+    /// <see cref="ValueProp.Move"/> with <see cref="ModifyDamageHookType.Cap"/> only:
+    /// ignores Strength, Weak, and Vulnerable while preserving powered-attack interception
+    /// semantics (Osty, Thorns, Flame Barrier, etc.) and honoring caps such as Intangible.
     /// </summary>
     private sealed class UnpoweredSingleAttackIntent : SingleAttackIntent
     {
@@ -1115,10 +1152,10 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
                     me.Creature,
                     owner,
                     _damage,
-                    ValueProp.Move | ValueProp.Unpowered,
+                    ValueProp.Move,
                     null,
                     null,
-                    ModifyDamageHookType.All,
+                    ModifyDamageHookType.Cap,
                     CardPreviewMode.None,
                     out _);
             }

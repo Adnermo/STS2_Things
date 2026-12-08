@@ -2045,15 +2045,24 @@ public partial class CaveGodProbeNode
                         cable.EnforceCombatZOrder();
 
                         int zScene = sceneContainer.ZIndex;
+                        Control bgLayer00 = bg.GetNode<Control>("Layer_00");
+                        CanvasItem? backRays = bgLayer00.FindChild("TrainTyndallRaysBack", recursive: true, owned: false) as CanvasItem;
+                        int zBgLayer = ComputeEffectiveGlobalZ(bgLayer00);
                         int zShip = ComputeEffectiveGlobalZ(shipNc);
                         int zSill = ComputeEffectiveGlobalZ(sillClip);
+                        int zBackRays = backRays != null ? ComputeEffectiveGlobalZ(backRays) : zSill + 1;
                         int zAnchorA = ComputeEffectiveGlobalZ(anchorANc);
                         int zAnchorB = ComputeEffectiveGlobalZ(anchorBNc);
                         int zCable = ComputeEffectiveGlobalZ(cable);
                         int zSliding = ComputeEffectiveGlobalZ(lowNc);
+                        int zAlly = ComputeEffectiveGlobalZ(heroNc);
                         int zLanded = ComputeEffectiveGlobalZ(highNc);
+                        int zCombatVfx = ComputeEffectiveGlobalZ(vfxContainer);
+                        int zForeground = ComputeEffectiveGlobalZ(bg.GetNode<Control>("Foreground"));
 
                         Check(zScene == -10 &&
+                              allyContainer.ZIndex == 0 &&
+                              bgLayer00.ZAsRelative && bgLayer00.ZIndex == NCorsairZiplineCable.BackgroundLayerZIndex &&
                               shipNc.ZAsRelative && shipNc.ZIndex == NCorsairZiplineCable.ShipZIndex &&
                               sillClip.ZAsRelative && sillClip.ZIndex == NCorsairZiplineCable.SillOccluderZIndex &&
                               anchorANc.ZAsRelative && anchorANc.ZIndex == NCorsairZiplineCable.AnchorZIndex &&
@@ -2061,11 +2070,12 @@ public partial class CaveGodProbeNode
                               cable.ZAsRelative && cable.ZIndex == NCorsairZiplineCable.CableZIndex &&
                               lowNc.ZAsRelative && lowNc.ZIndex == NCorsairZiplineCable.SlidingBotZIndex &&
                               highNc.ZAsRelative && highNc.ZIndex == NCorsairZiplineCable.LandedBotZIndex &&
-                              zShip < zSill && zSill < zAnchorA && zAnchorA == zAnchorB &&
-                              zAnchorA < zCable && zCable < zSliding && zSliding < zLanded &&
-                              zLanded < 0 &&
-                              zScene + NCorsairBattleVfx.RelativeVfxZIndex < 0,
-                            $"Suite 3A: Strict relative Z-order below NCombatUi (0): ship={zShip}, sill={zSill}, anchor={zAnchorA}, cable={zCable}, slide={zSliding}, landed={zLanded}, vfx={zScene + NCorsairBattleVfx.RelativeVfxZIndex}");
+                              zBgLayer < zShip && zShip < zSill && zSill < zBackRays && zBackRays < zAnchorA &&
+                              zAnchorA == zAnchorB && zAnchorA < zCable && zCable < zSliding &&
+                              zSliding < zAlly && zAlly == -10 && zLanded == zAlly &&
+                              zLanded < zCombatVfx && zCombatVfx < zForeground && zForeground < 0 &&
+                              zCombatVfx + NCorsairBattleVfx.RelativeVfxZIndex < 0,
+                            $"Suite 3A: Strict relative Z-order keeping vanilla AllyContainer (-10) in front of sill/anchors/cables/sliding bots and landed bots below CombatVfx/Foreground/UI: bg={zBgLayer}, ship={zShip}, sill={zSill}, rays={zBackRays}, anchor={zAnchorA}, cable={zCable}, slide={zSliding}, ally={zAlly}, landed={zLanded}, vfxContainer={zCombatVfx}, fg={zForeground}, battleVfx={zCombatVfx + NCorsairBattleVfx.RelativeVfxZIndex}");
 
                         // Verify load-dip bends cable downward at midpoint
                         Vector2 midUnloaded = cable.EvaluateCablePoint(0, 0.5f, 0f);
@@ -2404,7 +2414,7 @@ public partial class CaveGodProbeNode
         Control fgContainer = bg.GetNode<Control>("Foreground");
         fgContainer.AddChild(fgLayer);
         fgContainer.ZAsRelative = true;
-        fgContainer.ZIndex = 8; // effective -2 (above VFX at -3, strictly below NCombatUi at 0)
+        fgContainer.ZIndex = 3; // effective -7 (matches NThingsCombatBackground._Ready)
         bgContainer.AddChild(bg);
 
         var backVfxContainer = new Control
@@ -2423,7 +2433,7 @@ public partial class CaveGodProbeNode
             Name = "AllyContainer",
             Position = new Vector2(960f, 540f),
             ZAsRelative = true,
-            ZIndex = NCorsairZiplineCable.LandedBotZIndex,
+            ZIndex = 0, // matches vanilla NCombatRoom (effective -10)
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         sceneContainer.AddChild(allyContainer);
@@ -2456,7 +2466,7 @@ public partial class CaveGodProbeNode
             Position = Vector2.Zero,
             Size = new Vector2(1920f, 1080f),
             ZAsRelative = true,
-            ZIndex = 0,
+            ZIndex = 1, // matches vanilla NCombatRoom (effective -9)
             MouseFilter = Control.MouseFilterEnum.Ignore,
         };
         sceneContainer.AddChild(vfxContainer);
@@ -2701,7 +2711,7 @@ public partial class CaveGodProbeNode
                 intentContainer.Visible = visible;
                 intentContainer.Modulate = Colors.White;
                 intentContainer.ZAsRelative = true;
-                intentContainer.ZIndex = 6;
+                intentContainer.ZIndex = NCorsairZiplineCable.ShipUiZIndex;
             }
 
             if (!visible)
@@ -2728,7 +2738,7 @@ public partial class CaveGodProbeNode
                         Size = new Vector2(76f, 76f),
                         Position = intentPos - new Vector2(38f, 38f),
                         ZAsRelative = true,
-                        ZIndex = 6,
+                        ZIndex = NCorsairZiplineCable.ShipUiZIndex,
                         MouseFilter = Control.MouseFilterEnum.Ignore,
                     };
                     ShipRig.Node.AddChild(ShipStunIntentBadge);
@@ -2784,7 +2794,7 @@ public partial class CaveGodProbeNode
                     if (disp.GetNodeOrNull<CanvasItem>("%Powers") is { } pw)
                         pw.Modulate = Colors.White;
                     disp.ZAsRelative = true;
-                    disp.ZIndex = nc == ShipRig.Node ? 6 : 1;
+                    disp.ZIndex = nc == ShipRig.Node ? NCorsairZiplineCable.ShipUiZIndex : 0;
                     CorsairStateDisplayRefreshMethod?.Invoke(disp, null);
                 }
             }

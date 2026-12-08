@@ -297,6 +297,9 @@ public static class EncounterSelectionPolicy
 
     public static void AddWeighted(GrabBag<EncounterModel> bag, EncounterModel encounter, double weight)
     {
+        if (ThingsJourney.IsTrainExclusiveNonBossEncounter(encounter))
+            return;
+
         double configuredWeight = weight * GetWeight(encounter);
         if (configuredWeight > 0)
             bag.Add(encounter, configuredWeight);
@@ -310,6 +313,14 @@ public static class EncounterSelectionPolicy
         _ => Array.Empty<EncounterModel>(),
     };
 
+    private static IReadOnlyList<EncounterModel> GetJourneyCorridorFallbackBucket(int bucket) => bucket switch
+    {
+        0 => ThingsJourney.GetCorridorEncountersForBucket(RoomType.Monster, weakOnly: true),
+        1 => ThingsJourney.GetCorridorEncountersForBucket(RoomType.Monster, weakOnly: false),
+        2 => ThingsJourney.GetCorridorEncountersForBucket(RoomType.Elite, weakOnly: false),
+        _ => Array.Empty<EncounterModel>(),
+    };
+
     public static void DrawEncounter(
         ICollection<EncounterModel> encounters,
         GrabBag<EncounterModel> bag,
@@ -319,19 +330,37 @@ public static class EncounterSelectionPolicy
     {
         if (!bag.Any())
         {
-            MonsterEncounterCatalog.EnterUnfilteredCatalogScope();
-            try
+            if (act is ThingsJourney)
             {
-                foreach (EncounterModel encounter in GetBucketEncounters(act, bucket))
-                    bag.Add(encounter, 1.0);
+                foreach (EncounterModel encounter in GetJourneyCorridorFallbackBucket(bucket))
+                {
+                    if (!ThingsJourney.IsTrainExclusiveNonBossEncounter(encounter))
+                        bag.Add(encounter, 1.0);
+                }
             }
-            finally
+            else
             {
-                MonsterEncounterCatalog.ExitUnfilteredCatalogScope();
+                MonsterEncounterCatalog.EnterUnfilteredCatalogScope();
+                try
+                {
+                    foreach (EncounterModel encounter in GetBucketEncounters(act, bucket))
+                    {
+                        if (!ThingsJourney.IsTrainExclusiveNonBossEncounter(encounter))
+                            bag.Add(encounter, 1.0);
+                    }
+                }
+                finally
+                {
+                    MonsterEncounterCatalog.ExitUnfilteredCatalogScope();
+                }
             }
         }
 
-        if (bucket == 0 || !GetBucketEncounters(act, bucket).Any(encounter => GetWeight(encounter) != 1.0))
+        IEnumerable<EncounterModel> weightCheckBucket = act is ThingsJourney
+            ? GetBucketEncounters(act, bucket).Where(e => !ThingsJourney.IsTrainExclusiveNonBossEncounter(e))
+            : GetBucketEncounters(act, bucket);
+
+        if (bucket == 0 || !weightCheckBucket.Any(encounter => GetWeight(encounter) != 1.0))
         {
             VanillaDraw(encounters, bag, rng);
             return;
@@ -345,6 +374,152 @@ public static class EncounterSelectionPolicy
                                    ?? bag.Grab(rng);
         if (selected is not null)
             encounters.Add(selected);
+    }
+
+    /// <summary>
+    /// Defense-in-depth scrub guaranteeing no Train-exclusive non-boss encounter can survive in
+    /// <see cref="ThingsJourney"/>'s Corridor <see cref="RoomSet"/> lists, even if a third-party
+    /// transpiler bypassed <see cref="ConfiguredEncounterDrawPatch"/> or an older v3.0.4.0 save
+    /// already serialized polluted rooms. Uses a deterministic <see cref="Rng"/> derived solely
+    /// from the room set state so downstream run RNG and multiplayer checksums are never disturbed.
+    /// </summary>
+    public static void ScrubTrainExclusiveCorridorEncounters(ThingsJourney journey, bool preserveVisitedPrefix)
+    {
+        RoomSet? rooms = TryGetRoomSet(journey);
+        if (rooms is null)
+            return;
+
+        int normalStart = preserveVisitedPrefix ? Math.Max(0, rooms.normalEncountersVisited) : 0;
+        int eliteStart = preserveVisitedPrefix ? Math.Max(0, rooms.eliteEncountersVisited) : 0;
+
+        bool hasPollutedNormal = HasTrainExclusiveEncounterFrom(rooms.normalEncounters, normalStart);
+        bool hasPollutedElite = HasTrainExclusiveEncounterFrom(rooms.eliteEncounters, eliteStart);
+        if (!hasPollutedNormal && !hasPollutedElite)
+            return;
+
+        ulong seed = ComputeJourneyRoomSetSeed(
+            journey,
+            rooms,
+            preserveVisitedPrefix ? "things_journey_scrub_load" : "things_journey_scrub_gen");
+        var scrubRng = new Rng(seed);
+
+        int normalReplaced = hasPollutedNormal
+            ? ScrubEncounterList(rooms.normalEncounters, normalStart, RoomType.Monster, scrubRng, useConfigWeights: !preserveVisitedPrefix)
+            : 0;
+        int eliteReplaced = hasPollutedElite
+            ? ScrubEncounterList(rooms.eliteEncounters, eliteStart, RoomType.Elite, scrubRng, useConfigWeights: !preserveVisitedPrefix)
+            : 0;
+
+        if (normalReplaced > 0 || eliteReplaced > 0)
+        {
+            Log.Warn(
+                $"STS2_Things: Scrubbed {normalReplaced} normal and {eliteReplaced} elite Train-exclusive " +
+                $"encounters from ThingsJourney Corridor RoomSet (preserveVisitedPrefix={preserveVisitedPrefix}).");
+        }
+    }
+
+    private static bool HasTrainExclusiveEncounterFrom(List<EncounterModel> list, int startIndex)
+    {
+        for (int i = startIndex; i < list.Count; i++)
+        {
+            if (ThingsJourney.IsTrainExclusiveNonBossEncounter(list[i]))
+                return true;
+        }
+        return false;
+    }
+
+    private static ulong ComputeJourneyRoomSetSeed(ThingsJourney journey, RoomSet rooms, string salt)
+    {
+        ulong hash = 0xCBF29CE484222325UL;
+        static void Mix(ref ulong h, ulong value)
+        {
+            unchecked
+            {
+                h ^= value;
+                h *= 0x100000001B3UL;
+            }
+        }
+
+        Mix(ref hash, StringHelper.GetDeterministicHashCode(journey.Id.Entry));
+        Mix(ref hash, StringHelper.GetDeterministicHashCode(salt));
+        Mix(ref hash, (ulong)(uint)rooms.normalEncountersVisited);
+        Mix(ref hash, (ulong)(uint)rooms.eliteEncountersVisited);
+        for (int i = 0; i < rooms.normalEncounters.Count; i++)
+            Mix(ref hash, StringHelper.GetDeterministicHashCode(rooms.normalEncounters[i].Id.Entry));
+        for (int i = 0; i < rooms.eliteEncounters.Count; i++)
+            Mix(ref hash, StringHelper.GetDeterministicHashCode(rooms.eliteEncounters[i].Id.Entry));
+        return hash == 0UL ? 0x9E3779B97F4A7C15UL : hash;
+    }
+
+    private static int ScrubEncounterList(
+        List<EncounterModel> list,
+        int startIndex,
+        RoomType roomType,
+        Rng scrubRng,
+        bool useConfigWeights)
+    {
+        int replaced = 0;
+        for (int i = startIndex; i < list.Count; i++)
+        {
+            EncounterModel current = list[i];
+            if (!ThingsJourney.IsTrainExclusiveNonBossEncounter(current))
+                continue;
+
+            bool weakOnly = roomType == RoomType.Monster && current.IsWeak;
+            IReadOnlyList<EncounterModel> bucket = ThingsJourney.GetCorridorEncountersForBucket(roomType, weakOnly);
+            if (bucket.Count == 0 && weakOnly)
+                bucket = ThingsJourney.GetCorridorEncountersForBucket(roomType, weakOnly: false);
+            if (bucket.Count == 0)
+                continue;
+
+            var bag = new GrabBag<EncounterModel>();
+            if (useConfigWeights)
+            {
+                for (int k = 0; k < bucket.Count; k++)
+                {
+                    EncounterModel candidate = bucket[k];
+                    if (ThingsJourney.IsTrainExclusiveNonBossEncounter(candidate) || !IsAvailable(candidate))
+                        continue;
+                    double weight = GetWeight(candidate);
+                    if (weight > 0.0)
+                        bag.Add(candidate, weight);
+                }
+            }
+
+            if (!bag.Any())
+            {
+                for (int k = 0; k < bucket.Count; k++)
+                {
+                    EncounterModel candidate = bucket[k];
+                    if (!ThingsJourney.IsTrainExclusiveNonBossEncounter(candidate))
+                        bag.Add(candidate, 1.0);
+                }
+            }
+
+            if (!bag.Any())
+                continue;
+
+            EncounterModel? prev = i > 0 ? list[i - 1] : null;
+            EncounterModel? next = i + 1 < list.Count && !ThingsJourney.IsTrainExclusiveNonBossEncounter(list[i + 1])
+                ? list[i + 1]
+                : null;
+
+            static bool Conflicts(EncounterModel candidate, EncounterModel? neighbor) =>
+                neighbor is not null && (candidate.Id == neighbor.Id || candidate.SharesTagsWith(neighbor));
+
+            EncounterModel? replacement =
+                bag.Grab(scrubRng, e => !Conflicts(e, prev) && !Conflicts(e, next))
+                ?? bag.Grab(scrubRng, e => !Conflicts(e, prev))
+                ?? bag.Grab(scrubRng);
+
+            if (replacement is not null)
+            {
+                list[i] = replacement;
+                replaced++;
+            }
+        }
+
+        return replaced;
     }
 
     private static RoomSet? TryGetRoomSet(ActModel? act) =>
@@ -598,6 +773,9 @@ internal static class ConfiguredActGenerateRoomsBossFallbackPatch
 
     private static void Postfix(ActModel __instance, Rng? rng)
     {
+        if (__instance is ThingsJourney journey)
+            EncounterSelectionPolicy.ScrubTrainExclusiveCorridorEncounters(journey, preserveVisitedPrefix: false);
+
         if (ConfiguredEncounterDrawPatch.IsActGenerateRoomsBossTranspilerMatched)
             return;
         EncounterSelectionPolicy.ApplyFallbackBossSelection(__instance, rng);
@@ -609,6 +787,9 @@ internal static class ConfiguredValidateRoomsBossFallbackPatch
 {
     private static void Postfix(ActModel __instance, Rng? rng)
     {
+        if (__instance is ThingsJourney journey)
+            EncounterSelectionPolicy.ScrubTrainExclusiveCorridorEncounters(journey, preserveVisitedPrefix: true);
+
         if (ConfiguredEncounterDrawPatch.IsValidateRoomsBossTranspilerMatched)
             return;
         EncounterSelectionPolicy.ApplyFallbackBossSelection(__instance, rng);

@@ -1065,4 +1065,71 @@ public static class Sts2VersionSeam
                 NGame.Instance?.ScreenRumble(ShakeStrength.Weak, ShakeDuration.Short, RumbleStyle.Rumble);
         }
     }
+
+#if STS2_V113_1
+    private static readonly FieldInfo? MerchantInventoryPurchaseInFlightField =
+        AccessTools.Field(typeof(MerchantInventory), "_purchaseInFlight");
+#endif
+
+    public static bool IsChangingRooms(RunManager? runManager) =>
+#if STS2_V113_1
+        runManager?.IsChangingRooms == true;
+#else
+        false;
+#endif
+
+    public static bool IsPotionUseLocked(RunManager? runManager) =>
+#if STS2_V113_1
+        runManager?.IsPotionUseLocked == true;
+#else
+        CombatManager.Instance?.IsStarting == true;
+#endif
+
+    public static bool IsMerchantPurchaseInFlight(Player? player, MerchantRoom? merchantRoom = null)
+    {
+#if STS2_V113_1
+        if (player is null || MerchantInventoryPurchaseInFlightField is null)
+            return false;
+
+        MerchantInventory? inventory = GetMerchantInventoryFor(player, merchantRoom);
+        if (inventory is not null &&
+            MerchantInventoryPurchaseInFlightField.GetValue(inventory) is true)
+        {
+            return true;
+        }
+
+        if (LocalContext.IsMe(player) &&
+            NMerchantRoom.Instance?.Inventory?.Inventory is { } uiInventory &&
+            !ReferenceEquals(uiInventory, inventory) &&
+            MerchantInventoryPurchaseInFlightField.GetValue(uiInventory) is true)
+        {
+            return true;
+        }
+
+        return false;
+#else
+        _ = player;
+        _ = merchantRoom;
+        return false;
+#endif
+    }
+
+    public static bool HasActiveLordsParasolPurchase(Player? player)
+    {
+#if STS2_V113_1
+        if (player is null)
+            return false;
+
+        foreach (RelicModel relic in player.Relics)
+        {
+            if (relic is LordsParasol { LastPurchaseEverythingTask: { IsCompleted: false } })
+                return true;
+        }
+
+        return false;
+#else
+        _ = player;
+        return false;
+#endif
+    }
 }

@@ -319,7 +319,9 @@ public partial class CaveGodProbeNode
             Assert(mpRoad.IsOpen&&mpP1.Gold==75&&mpP2.Gold==30,
                 $"MP confirm did not deduct 50 Gold from every player (got p1={mpP1.Gold}, p2={mpP2.Gold})");
 
-            GD.Print("CROSSROADS_UI_PASS node alignment, scaled/scrolled map, endpoint-only mouse/controller interaction, both endpoints, room completion, native dialog, cancel, insufficient funds, gold spending, act 2 pricing, multiplayer all-afford/dual-deduct UI, unlocked map");
+            await VerifyCrossroadProposalHudPreviewAsync(root, output);
+
+            GD.Print("CROSSROADS_UI_PASS node alignment, scaled/scrolled map, endpoint-only mouse/controller interaction, both endpoints, room completion, native dialog, cancel, insufficient funds, gold spending, act 2 pricing, multiplayer all-afford/dual-deduct UI, proposal HUD preview (zero CanvasLayer / ZIndex 0 / non-overlap / occlusion), unlocked map");
         }
         finally
         {
@@ -327,6 +329,285 @@ public partial class CaveGodProbeNode
             if(atlas!=null)ResourceLoader.RemoveResourceFormatLoader(atlas);
             mpSync?.Dispose();mpExecutor?.Cancel();
             sync.Dispose();executor.Cancel();RoadHotkeys=null;harmony.UnpatchAll(harmony.Id);
+        }
+    }
+
+    private async Task VerifyCrossroadProposalHudPreviewAsync(string root, string output)
+    {
+        var hudViewport = new SubViewport
+        {
+            Size = new Vector2I(1920, 1080),
+            Disable3D = true,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(hudViewport);
+
+        try
+        {
+            // Simulated merchant-room backdrop + top bar clearance guide so TopMargin = 98 reads clearly at 1920x1080.
+            var backdrop = new ColorRect
+            {
+                Size = new Vector2(1920f, 1080f),
+                Color = new Color(0.075f, 0.088f, 0.118f, 1f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            hudViewport.AddChild(backdrop);
+
+            var merchantRug = new ColorRect
+            {
+                Position = new Vector2(180f, 220f),
+                Size = new Vector2(1180f, 700f),
+                Color = new Color(0.165f, 0.102f, 0.114f, 0.72f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            hudViewport.AddChild(merchantRug);
+
+            var rugBorder = new Panel
+            {
+                Position = new Vector2(180f, 220f),
+                Size = new Vector2(1180f, 700f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            rugBorder.AddThemeStyleboxOverride("panel", new StyleBoxFlat
+            {
+                BgColor = new Color(0f, 0f, 0f, 0f),
+                BorderColor = new Color(0.58f, 0.44f, 0.24f, 0.45f),
+                BorderWidthLeft = 2,
+                BorderWidthTop = 2,
+                BorderWidthRight = 2,
+                BorderWidthBottom = 2,
+                CornerRadiusTopLeft = 10,
+                CornerRadiusTopRight = 10,
+                CornerRadiusBottomLeft = 10,
+                CornerRadiusBottomRight = 10,
+            });
+            hudViewport.AddChild(rugBorder);
+
+            var topBar = new ColorRect
+            {
+                Position = Vector2.Zero,
+                Size = new Vector2(1920f, 74f),
+                Color = new Color(0.045f, 0.055f, 0.078f, 0.92f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            hudViewport.AddChild(topBar);
+            hudViewport.AddChild(new ColorRect
+            {
+                Position = new Vector2(0f, 74f),
+                Size = new Vector2(1920f, 2f),
+                Color = new Color(0.847f, 0.694f, 0.369f, 0.45f),
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            });
+
+            Font? previewFont = ResourceLoader.Exists("res://fonts/zhs/SourceHanSerifSC-Medium.otf")
+                ? ResourceLoader.Load<Font>("res://fonts/zhs/SourceHanSerifSC-Medium.otf", null, ResourceLoader.CacheMode.Reuse)
+                : null;
+            var topBarLabel = new Label
+            {
+                Position = new Vector2(36f, 20f),
+                Text = "铁甲战士   ·   金币 125   ·   第 1 幕 · 商店（多人 3P，1 名队友掉线）",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            if (previewFont != null)
+                topBarLabel.AddThemeFontOverride("font", previewFont);
+            topBarLabel.AddThemeFontSizeOverride("font_size", 20);
+            topBarLabel.AddThemeColorOverride("font_color", new Color(0.88f, 0.85f, 0.78f, 0.88f));
+            hudViewport.AddChild(topBarLabel);
+
+            var rugHint = new Label
+            {
+                Position = new Vector2(220f, 540f),
+                Size = new Vector2(1100f, 44f),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Text = "商店货架区域（模拟 1920×1080 离屏背景，用于核验右上角投票卡与顶部提示条排版）",
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            if (previewFont != null)
+                rugHint.AddThemeFontOverride("font", previewFont);
+            rugHint.AddThemeFontSizeOverride("font_size", 19);
+            rugHint.AddThemeColorOverride("font_color", new Color(0.82f, 0.74f, 0.64f, 0.42f));
+            hudViewport.AddChild(rugHint);
+
+            var waitingState = new CrossroadProposalViewState(
+                ProposalId: 7U,
+                ProposerNetId: 2UL,
+                ProposerName: "静默猎手",
+                ActIndex: 0,
+                From: new MapCoord(2, 3),
+                To: new MapCoord(4, 3),
+                DestinationRoomType: MapPointType.RestSite,
+                DestinationRoomName: "休息处",
+                Price: 50,
+                RequiredPayerIds: [1UL, 2UL],
+                AgreedPayerIds: [2UL],
+                TotalRunPlayerCount: 3,
+                ExemptedDisconnectedCount: 1,
+                RemainingSeconds: 22.4f,
+                TotalTimeoutSeconds: 30f,
+                IsLocalProposer: false,
+                IsLocalRequiredPayer: true,
+                HasLocalAgreed: false,
+                IsLocalCancelPending: false,
+                IsCommitting: false,
+                IsLocalShopBusy: false,
+                LocalGold: 125);
+            const string sampleToast = "已暂锁商店购买与药水使用，等待队友确认开通横路";
+
+            NCrossroadProposalHud hud = NCrossroadProposalHud.CreatePreview(
+                waitingState,
+                sampleToast,
+                CrossroadToastTone.Warning);
+            hudViewport.AddChild(hud);
+
+            async Task PumpFrames(int count = 6)
+            {
+                for (int frame = 0; frame < count; frame++)
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                RenderingServer.ForceDraw(false);
+            }
+
+            static void AssertNoCanvasLayerAndZeroZ(Node node)
+            {
+                Assert(node is not CanvasLayer,
+                    $"NCrossroadProposalHud must not use CanvasLayer (found {node.Name})");
+                if (node is CanvasItem item)
+                {
+                    Assert(item.ZIndex == 0 && item.ZAsRelative,
+                        $"NCrossroadProposalHud node {node.Name} must keep relative ZIndex 0 (got ZIndex={item.ZIndex}, ZAsRelative={item.ZAsRelative})");
+                }
+                foreach (Node child in node.GetChildren())
+                    AssertNoCanvasLayerAndZeroZ(child);
+            }
+
+            await PumpFrames(8);
+            AssertNoCanvasLayerAndZeroZ(hud);
+
+            var card = hud.GetNode<PanelContainer>("ProposalCard");
+            var toast = hud.GetNode<PanelContainer>("CrossroadToastBanner");
+            Assert(card.Visible, "ProposalCard must be visible in waiting-to-vote preview");
+            Assert(toast.Visible, "CrossroadToastBanner must be visible when sample toast is set");
+
+            Rect2 cardRect = card.GetGlobalRect();
+            Rect2 toastRect = toast.GetGlobalRect();
+            Assert(cardRect.Position.Y >= 90f && cardRect.End.X <= 1920f && cardRect.End.Y <= 1080f && cardRect.Size.X >= 400f,
+                $"ProposalCard bounds out of 1920x1080 safe area: {cardRect}");
+            Assert(toastRect.Position.Y >= 90f && toastRect.Position.X >= 0f && toastRect.End.X <= 1920f,
+                $"CrossroadToastBanner bounds out of 1920x1080 safe area: {toastRect}");
+            Assert(!toastRect.Intersects(cardRect),
+                $"Toast banner overlapped ProposalCard at 1920x1080: toast={toastRect}, card={cardRect}");
+
+            Button agreeBtn = card.FindChild("AgreeButton", recursive: true, owned: false) as Button
+                ?? throw new InvalidOperationException("Missing AgreeButton inside NCrossroadProposalHud");
+            Button declineBtn = card.FindChild("DeclineButton", recursive: true, owned: false) as Button
+                ?? throw new InvalidOperationException("Missing DeclineButton inside NCrossroadProposalHud");
+            Button cancelBtn = card.FindChild("CancelButton", recursive: true, owned: false) as Button
+                ?? throw new InvalidOperationException("Missing CancelButton inside NCrossroadProposalHud");
+            Assert(agreeBtn.Visible && !agreeBtn.Disabled && agreeBtn.Size.Y >= 45.5f &&
+                   agreeBtn.Text.Contains("同意并锁店", StringComparison.Ordinal),
+                $"AgreeButton contract mismatch: visible={agreeBtn.Visible}, disabled={agreeBtn.Disabled}, size={agreeBtn.Size}, text='{agreeBtn.Text}'");
+            Assert(declineBtn.Visible && !declineBtn.Disabled && declineBtn.Size.Y >= 45.5f &&
+                   declineBtn.Text.Contains("拒绝", StringComparison.Ordinal),
+                $"DeclineButton contract mismatch: visible={declineBtn.Visible}, disabled={declineBtn.Disabled}, size={declineBtn.Size}, text='{declineBtn.Text}'");
+            Assert(!cancelBtn.Visible, "CancelButton must be hidden before local player agrees");
+
+            string previewsDir = Path.Combine(root, "docs", "previews");
+            Directory.CreateDirectory(previewsDir);
+            string canonicalPreviewPath = Path.Combine(previewsDir, "crossroad_mp_proposal_hud_preview.png");
+            using (Image waitingImg = hudViewport.GetTexture().GetImage())
+            {
+                Assert(waitingImg.GetWidth() == 1920 && waitingImg.GetHeight() == 1080,
+                    $"Expected 1920x1080 HUD preview, got {waitingImg.GetWidth()}x{waitingImg.GetHeight()}");
+                Assert(waitingImg.SavePng(canonicalPreviewPath) == Error.Ok,
+                    $"Failed to save {canonicalPreviewPath}");
+                Assert(waitingImg.SavePng(Path.Combine(output, "mp-proposal-hud-waiting.png")) == Error.Ok,
+                    "Failed to save mp-proposal-hud-waiting.png");
+            }
+
+            // Locked / urgent countdown state (<= 6s) -> shows CancelButton only.
+            hud.RenderPreviewState(
+                waitingState with { HasLocalAgreed = true, RemainingSeconds = 5.2f },
+                "已同意横路提议，等待队友确认",
+                CrossroadToastTone.Info);
+            await PumpFrames(4);
+            AssertNoCanvasLayerAndZeroZ(hud);
+            Assert(!agreeBtn.Visible && !declineBtn.Visible && cancelBtn.Visible && !cancelBtn.Disabled &&
+                   cancelBtn.Text.Contains("取消", StringComparison.Ordinal),
+                "Locked HUD state must show enabled CancelButton only");
+            using (Image lockedImg = hudViewport.GetTexture().GetImage())
+                lockedImg.SavePng(Path.Combine(output, "mp-proposal-hud-locked.png"));
+
+            // Cancel-pending state disables CancelButton while lock remains held awaiting Host ack.
+            hud.RenderPreviewState(waitingState with { HasLocalAgreed = true, IsLocalCancelPending = true });
+            await PumpFrames(2);
+            Assert(cancelBtn.Visible && cancelBtn.Disabled, "CancelButton must disable while cancel request is in flight");
+
+            // Busy / insufficient-gold states disable AgreeButton while keeping DeclineButton active.
+            hud.RenderPreviewState(waitingState with { IsLocalShopBusy = true });
+            await PumpFrames(2);
+            Assert(agreeBtn.Visible && agreeBtn.Disabled && !declineBtn.Disabled,
+                "Busy state must disable AgreeButton while keeping DeclineButton enabled");
+
+            hud.RenderPreviewState(waitingState with { LocalGold = 49 });
+            await PumpFrames(2);
+            Assert(agreeBtn.Visible && agreeBtn.Disabled && !declineBtn.Disabled,
+                "Insufficient-gold state must disable AgreeButton while keeping DeclineButton enabled");
+
+            // Committing + success toast state hides action buttons.
+            hud.RenderPreviewState(
+                waitingState with { AgreedPayerIds = [1UL, 2UL], HasLocalAgreed = true, IsCommitting = true },
+                "已开通前往「休息处」的横路（每人 50 金币）",
+                CrossroadToastTone.Success);
+            await PumpFrames(4);
+            Assert(!agreeBtn.IsVisibleInTree() && !declineBtn.IsVisibleInTree() && !cancelBtn.IsVisibleInTree(),
+                "Committing state must hide all action buttons");
+            using (Image commitImg = hudViewport.GetTexture().GetImage())
+                commitImg.SavePng(Path.Combine(output, "mp-proposal-hud-committing.png"));
+
+            // Narrow 1280x720 responsive non-overlap: toast shifts below ProposalCard instead of overlapping.
+            hudViewport.Size = new Vector2I(1280, 720);
+            await PumpFrames(2);
+            hud.RenderPreviewState(waitingState, sampleToast, CrossroadToastTone.Warning);
+            await PumpFrames(4);
+            Assert(!toast.GetGlobalRect().Intersects(card.GetGlobalRect()),
+                $"Toast banner overlapped ProposalCard at 1280x720: toast={toast.GetGlobalRect()}, card={card.GetGlobalRect()}");
+
+            // Verify a ZIndex-0 sibling overlay completely occludes both ProposalCard and toast banner (zero bleed-through).
+            Color coverColor = new(0.14f, 0.09f, 0.21f, 1f);
+            var cover = new ColorRect
+            {
+                Name = "MockHudCapstoneCover",
+                Size = new Vector2(1280f, 720f),
+                Color = coverColor,
+                ZIndex = 0,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            hudViewport.AddChild(cover);
+            await PumpFrames(4);
+            using (Image occluded = hudViewport.GetTexture().GetImage())
+            {
+                foreach (Rect2 r in new[] { card.GetGlobalRect(), toast.GetGlobalRect() })
+                {
+                    int px = Math.Clamp((int)MathF.Round(r.GetCenter().X), 0, occluded.GetWidth() - 1);
+                    int py = Math.Clamp((int)MathF.Round(r.GetCenter().Y), 0, occluded.GetHeight() - 1);
+                    Color sample = occluded.GetPixel(px, py);
+                    float diff = MathF.Max(MathF.Abs(sample.R - coverColor.R),
+                        MathF.Max(MathF.Abs(sample.G - coverColor.G), MathF.Abs(sample.B - coverColor.B)));
+                    Assert(diff < 0.02f,
+                        $"NCrossroadProposalHud bled through ZIndex-0 sibling overlay at ({px},{py}): sample={sample}, expected={coverColor}");
+                }
+            }
+            hudViewport.RemoveChild(cover);
+            cover.Free();
+
+            // Null state cleanly hides card and toast.
+            hud.RenderPreviewState(null, null);
+            await PumpFrames(2);
+            Assert(!card.Visible && !toast.Visible, "Null preview state must hide ProposalCard and toast banner");
+        }
+        finally
+        {
+            hudViewport.QueueFree();
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
     }
 }

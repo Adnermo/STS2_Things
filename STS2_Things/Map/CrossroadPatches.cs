@@ -2,9 +2,18 @@ using HarmonyLib;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization.Metadata;
 using Godot;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Events;
+using MegaCrit.Sts2.Core.Models.Potions;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
@@ -498,6 +507,7 @@ internal static class CrossroadMapDisplayPatch
     internal static readonly ConditionalWeakTable<NMapScreen, RunState> Owners = new();
     private static void Postfix(NMapScreen __instance, ActMap map)
     {
+        if (!GodotObject.IsInstanceValid(__instance) || __instance.IsQueuedForDeletion()) return;
         if (Owners.TryGetValue(__instance, out var run)) NCrossroadLayer.Attach(__instance, run, map);
     }
 }
@@ -510,5 +520,219 @@ internal static class CrossroadMapOwnerPatch
         if (__0 is not RunState run) return;
         CrossroadMapDisplayPatch.Owners.Remove(__instance);
         CrossroadMapDisplayPatch.Owners.Add(__instance, run);
+        NCrossroadProposalHud.EnsureMounted();
     }
 }
+
+[HarmonyPatch(typeof(OneOffSynchronizer), MethodType.Constructor,
+    [typeof(RunLocationTargetedMessageBuffer), typeof(INetGameService), typeof(IPlayerCollection), typeof(ulong)])]
+internal static class CrossroadSyncBindPatch
+{
+    private static void Postfix(
+        OneOffSynchronizer __instance,
+        RunLocationTargetedMessageBuffer messageBuffer,
+        INetGameService gameService,
+        IPlayerCollection playerCollection,
+        ulong localPlayerId) =>
+        CrossroadMultiplayerSync.Bind(__instance, messageBuffer, gameService, playerCollection, localPlayerId);
+}
+
+[HarmonyPatch(typeof(OneOffSynchronizer), nameof(OneOffSynchronizer.Dispose))]
+internal static class CrossroadSyncUnbindPatch
+{
+    private static void Prefix(OneOffSynchronizer __instance) =>
+        CrossroadMultiplayerSync.Unbind(__instance);
+}
+
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.CleanUp))]
+internal static class CrossroadSyncRunCleanUpPatch
+{
+    private static void Prefix(RunManager __instance) =>
+        CrossroadMultiplayerSync.OnRunCleanUp(__instance);
+}
+
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.EnterMapPointInternal),
+    [typeof(int), typeof(MapPointType), typeof(AbstractRoom), typeof(bool)])]
+internal static class CrossroadSyncEnterMapPointPatch
+{
+    private static void Prefix() =>
+        CrossroadMultiplayerSync.OnRoomTransitionStarting(CrossroadRejectReason.RoomChanged);
+}
+
+[HarmonyPatch(typeof(RunLocationTargetedMessageBuffer), nameof(RunLocationTargetedMessageBuffer.OnLocationChanged),
+    [typeof(RunLocation)])]
+internal static class CrossroadSyncLocationChangedPatch
+{
+    private static void Prefix(RunLocationTargetedMessageBuffer __instance, RunLocation location) =>
+        CrossroadMultiplayerSync.OnBufferLocationChanged(__instance, location);
+}
+
+[HarmonyPatch(typeof(ActionQueueSynchronizer), nameof(ActionQueueSynchronizer.SetCombatState),
+    [typeof(ActionSynchronizerCombatState)])]
+internal static class CrossroadSyncCombatStatePatch
+{
+    private static void Prefix(ActionQueueSynchronizer __instance, ActionSynchronizerCombatState combatState) =>
+        CrossroadMultiplayerSync.OnCombatTransitionStarting(__instance, combatState);
+}
+
+[HarmonyPatch(typeof(FakeMerchant), nameof(FakeMerchant.FoulPotionThrown), [typeof(FoulPotion)])]
+internal static class CrossroadSyncFakeMerchantFightPatch
+{
+    private static void Prefix() =>
+        CrossroadMultiplayerSync.OnRoomTransitionStarting(CrossroadRejectReason.CombatStarted);
+}
+
+[HarmonyPatch(typeof(ActionQueueSynchronizer), "EnqueueAction", [typeof(GameAction), typeof(ulong)])]
+internal static class CrossroadActionEnqueueStampPatch
+{
+    private static readonly AccessTools.FieldRef<ActionQueueSynchronizer, INetGameService> NetServiceRef =
+        AccessTools.FieldRefAccess<ActionQueueSynchronizer, INetGameService>("_netService");
+
+    private static bool Prefix(ActionQueueSynchronizer __instance, GameAction action, ulong actionOwnerId)
+    {
+        if (action is not ThingsUnlockCrossroadAction crossroadAction)
+            return true;
+
+        INetGameService netService = NetServiceRef(__instance);
+        // Clients also invoke EnqueueAction inside HandleActionEnqueuedMessage — NEVER overwrite Host's stamp.
+        if (netService.Type != NetGameType.Host)
+            return true;
+
+        return CrossroadMultiplayerSync.PrepareHostActionEnqueue(__instance, netService, crossroadAction, actionOwnerId);
+    }
+}
+
+[HarmonyPatch(typeof(ActionQueueSynchronizer), nameof(ActionQueueSynchronizer.RequestEnqueue), [typeof(GameAction)])]
+internal static class CrossroadRequestEnqueueGuardPatch
+{
+    private static readonly AccessTools.FieldRef<ActionQueueSynchronizer, INetGameService> NetServiceRef =
+        AccessTools.FieldRefAccess<ActionQueueSynchronizer, INetGameService>("_netService");
+
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix(ActionQueueSynchronizer __instance, GameAction action)
+    {
+        // Prevent local FoulPotion / potion use from drifting gold while locked in a shop 2PC crossroad vote.
+        if (action is UsePotionAction && CrossroadMultiplayerSync.IsLocalShopLocked)
+        {
+            CrossroadMultiplayerSync.ShowShopLockedToast();
+            return false;
+        }
+
+        if (action is ThingsUnlockCrossroadAction crossroadAction &&
+            NetServiceRef(__instance).Type != NetGameType.Host &&
+            crossroadAction.ProposalId == 0 &&
+            !Crossroads.CanEnqueueNow(crossroadAction.Player.RunState, out CrossroadRejectReason reason, __instance))
+        {
+            CrossroadMultiplayerSync.ShowRejectToast(reason, crossroadAction.Player.RunState, crossroadAction.OwnerId);
+            return false;
+        }
+
+        return true;
+    }
+}
+
+#if STS2_V113_1
+[HarmonyPatch(typeof(MerchantSynchronizer), nameof(MerchantSynchronizer.PurchaseLocalEntry), [typeof(MerchantEntry)])]
+internal static class CrossroadMerchantPurchaseLockPatch
+{
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix(MerchantEntry entry, ref Task<bool> __result, out int __state)
+    {
+        __state = -1;
+        bool isLocal = entry?.Player == null || LocalContext.IsMe(entry.Player);
+        if (CrossroadMultiplayerSync.ShouldBlockLocalMerchantPurchase(isLocal, ignoreCost: false))
+        {
+            __result = Task.FromResult(false);
+            return false;
+        }
+
+        if (isLocal)
+            __state = CrossroadMultiplayerSync.BeginLocalPurchase();
+        return true;
+    }
+
+    private static void Postfix(ref Task<bool> __result, ref int __state)
+    {
+        if (__state < 0)
+            return;
+        int generation = __state;
+        __state = -1;
+        __result = CrossroadMultiplayerSync.EndLocalPurchaseWhenCompleted(__result, generation);
+    }
+
+    private static void Finalizer(Exception? __exception, int __state)
+    {
+        _ = __exception;
+        if (__state >= 0)
+            CrossroadMultiplayerSync.EndLocalPurchaseNow(__state);
+    }
+}
+#else
+internal static class CrossroadV111MerchantLockHelper
+{
+    private static readonly AccessTools.FieldRef<MerchantEntry, Player> EntryPlayerRef =
+        AccessTools.FieldRefAccess<MerchantEntry, Player>("_player");
+
+    public static bool Prefix(MerchantEntry entry, bool ignoreCost, ref Task<bool> result, out int state)
+    {
+        state = -1;
+        Player? owner = EntryPlayerRef(entry);
+        bool isLocal = owner != null && LocalContext.IsMe(owner);
+        if (CrossroadMultiplayerSync.ShouldBlockLocalMerchantPurchase(isLocal, ignoreCost))
+        {
+            result = Task.FromResult(false);
+            return false;
+        }
+
+        if (isLocal)
+            state = CrossroadMultiplayerSync.BeginLocalPurchase();
+        return true;
+    }
+
+    public static void Postfix(ref Task<bool> result, ref int state)
+    {
+        if (state < 0)
+            return;
+        int generation = state;
+        state = -1;
+        result = CrossroadMultiplayerSync.EndLocalPurchaseWhenCompleted(result, generation);
+    }
+
+    public static void Finalizer(Exception? exception, int state)
+    {
+        _ = exception;
+        if (state >= 0)
+            CrossroadMultiplayerSync.EndLocalPurchaseNow(state);
+    }
+}
+
+[HarmonyPatch(typeof(MerchantEntry), nameof(MerchantEntry.OnTryPurchaseWrapper), [typeof(MerchantInventory), typeof(bool)])]
+internal static class CrossroadMerchantEntryLockPatch
+{
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix(MerchantEntry __instance, bool ignoreCost, ref Task<bool> __result, out int __state) =>
+        CrossroadV111MerchantLockHelper.Prefix(__instance, ignoreCost, ref __result, out __state);
+
+    private static void Postfix(ref Task<bool> __result, ref int __state) =>
+        CrossroadV111MerchantLockHelper.Postfix(ref __result, ref __state);
+
+    private static void Finalizer(Exception? __exception, int __state) =>
+        CrossroadV111MerchantLockHelper.Finalizer(__exception, __state);
+}
+
+// Critical: MerchantCardRemovalEntry shadows MerchantEntry.OnTryPurchaseWrapper with a 3-arg overload on v0.111.1.
+[HarmonyPatch(typeof(MerchantCardRemovalEntry), nameof(MerchantCardRemovalEntry.OnTryPurchaseWrapper),
+    [typeof(MerchantInventory), typeof(bool), typeof(bool)])]
+internal static class CrossroadMerchantCardRemovalLockPatch
+{
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix(MerchantCardRemovalEntry __instance, bool ignoreCost, ref Task<bool> __result, out int __state) =>
+        CrossroadV111MerchantLockHelper.Prefix(__instance, ignoreCost, ref __result, out __state);
+
+    private static void Postfix(ref Task<bool> __result, ref int __state) =>
+        CrossroadV111MerchantLockHelper.Postfix(ref __result, ref __state);
+
+    private static void Finalizer(Exception? __exception, int __state) =>
+        CrossroadV111MerchantLockHelper.Finalizer(__exception, __state);
+}
+#endif

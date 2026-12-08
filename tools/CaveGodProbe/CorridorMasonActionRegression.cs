@@ -43,6 +43,15 @@ public partial class CaveGodProbeNode
             : Path.Combine(root, "build/corridor-mason-actions", subdir);
     }
 
+    private static Creature? _corridorWatchedPillar;
+    private static readonly List<string> _corridorPillarTriggerAnims = [];
+
+    private static void RecordCorridorPillarTriggerAnim(Creature creature, string triggerName)
+    {
+        if (ReferenceEquals(creature, _corridorWatchedPillar))
+            _corridorPillarTriggerAnims.Add(triggerName);
+    }
+
     private static bool CorridorMasonCreatureNode(Creature __instance, ref NCreature? __result)
     {
         if (__instance.Monster is not (ThingsCorridorMason or ThingsCrumblingPillar)) return true;
@@ -252,6 +261,70 @@ public partial class CaveGodProbeNode
             DeactivateSyntheticCombat();
         }
 
+        // 4. F2 regression: CollapseCrushMove when Pillar Creature is at 0 HP with a live NCombatRoom.Instance
+        //    and NO active NCreature node must not invoke CreatureCmd.TriggerAnim (which logs
+        //    "[ERROR] Attempted to play animation on creature ... but its creature node doesn't exist!")
+        //    and must still deal exact collapse damage.
+        {
+            var (stateNoNode, pillarNoNode, masonNoNode) = CorridorMasonScenario(playerCount: 1, ascension: 0, seed: "mason-collapse-no-node");
+            var probeRoom = new CaveGodProbeRoom();
+            AddChild(probeRoom);
+            ActionRoom = probeRoom;
+            _corridorWatchedPillar = pillarNoNode.Creature;
+            _corridorPillarTriggerAnims.Clear();
+            var collapseHarmony = new Harmony("ThingsCorridorMason.CollapseNoNodeProbe");
+            try
+            {
+                collapseHarmony.Patch(
+                    AccessTools.PropertyGetter(typeof(NCombatRoom), nameof(NCombatRoom.Instance)),
+                    prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(ActionRoomGetter)));
+                collapseHarmony.Patch(
+                    AccessTools.Method(typeof(CreatureCmd), nameof(CreatureCmd.TriggerAnim), [typeof(Creature), typeof(string), typeof(float)]),
+                    prefix: new HarmonyMethod(typeof(CaveGodProbeNode), nameof(RecordCorridorPillarTriggerAnim)));
+
+                Creature player = stateNoNode.Players[0].Creature;
+                await pillarNoNode.BeforeCombatStart();
+                await pillarNoNode.AfterAddedToRoom();
+                await masonNoNode.BeforeCombatStart();
+                await masonNoNode.AfterAddedToRoom();
+                pillarNoNode.SetUpForCombat();
+                masonNoNode.SetUpForCombat();
+                pillarNoNode.Creature.OnSideSwitch();
+                masonNoNode.Creature.OnSideSwitch();
+                pillarNoNode.RollMove([player]);
+                masonNoNode.RollMove([player]);
+
+                await CreatureCmd.Damage(Choice, [pillarNoNode.Creature], 999m, ValueProp.Move, player, null, null);
+                Assert(pillarNoNode.Creature.CurrentHp == 0 && pillarNoNode.Creature.IsDead && pillarNoNode.IsTeetering,
+                    "Pillar must be at 0 HP and teetering before missing-node collapse check");
+                Assert(NCombatRoom.Instance != null &&
+                       NCombatRoom.Instance.GetCreatureNode(pillarNoNode.Creature) == null &&
+                       !NCombatRoom.Instance.RemovingCreatureNodes.Any(c => c.Entity == pillarNoNode.Creature),
+                    "Probe combat room must contain no active or removing NCreature node for the pillar");
+
+                _corridorPillarTriggerAnims.Clear();
+                int hpBefore = player.CurrentHp;
+                await pillarNoNode.Creature.TakeTurn();
+
+                Assert(_corridorPillarTriggerAnims.Count == 0,
+                    $"CollapseCrushMove called CreatureCmd.TriggerAnim on 0-HP pillar with no NCreature node: [{string.Join(", ", _corridorPillarTriggerAnims)}]");
+                Assert(hpBefore - player.CurrentHp == pillarNoNode.CollapseDamage && pillarNoNode.CollapseDamage == 22,
+                    $"CollapseCrushMove without NCreature node dealt {hpBefore - player.CurrentHp}, expected exact {pillarNoNode.CollapseDamage}");
+                Assert(pillarNoNode.HasCollapsed && !stateNoNode.ContainsCreature(pillarNoNode.Creature),
+                    "Collapsed pillar without NCreature node was not removed from CombatState");
+            }
+            finally
+            {
+                collapseHarmony.UnpatchAll(collapseHarmony.Id);
+                _corridorWatchedPillar = null;
+                _corridorPillarTriggerAnims.Clear();
+                ActionRoom = null;
+                probeRoom.QueueFree();
+                await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                DeactivateSyntheticCombat();
+            }
+        }
+
         File.WriteAllText(Path.Combine(output, "summary.json"), JsonSerializer.Serialize(new
         {
             pass = true,
@@ -262,9 +335,10 @@ public partial class CaveGodProbeNode
             rebuildSequenceHp = new[] { 44, 36 },
             coverReductionPct = 50,
             softLockChecksPassed = true,
+            missingNodeCollapseChecked = true,
         }, new JsonSerializerOptions { WriteIndented = true }));
 
-        GD.Print("ThingsCorridorMason action regression: PASS (cover=50%, teeter->22dmg->collapse->rebuild=44->36, A9+4P OK)");
+        GD.Print("ThingsCorridorMason action regression: PASS (cover=50%, teeter->22dmg->collapse->rebuild=44->36, missing-node 0-HP collapse clean, A9+4P OK)");
     }
 
     private async Task RenderCorridorMasonPreview()

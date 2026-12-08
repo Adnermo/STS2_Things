@@ -25,6 +25,14 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     private const string TileGlintPath = "res://images/events/minigames/things_bilge_tile_glint.png";
     private const string FlagIconPath = "res://images/events/minigames/things_bilge_flag_icon.png";
     private const string ProbeIconPath = "res://images/events/minigames/things_bilge_probe_icon.png";
+    private const string GoldIconPath = "res://images/events/crystal_sphere/crystal_sphere_gold.png";
+    private const string GoldIconFallbackPath = "res://images/ui/reward_screen/reward_icon_money.png";
+    private const string PotionIconPath = "res://images/events/crystal_sphere/crystal_sphere_common_potion.png";
+    private const string CardIconPath = "res://images/events/crystal_sphere/crystal_sphere_common_card_reward.png";
+    private const string CardIconFallbackPath = "res://images/ui/reward_screen/reward_icon_card.png";
+    private const string RelicIconPath = "res://images/events/crystal_sphere/crystal_sphere_relic.png";
+    private const string RelicIconFallbackPath = "res://images/ui/reward_screen/reward_icon_shared_relic.png";
+    private const string MineIconPath = "res://images/powers/poison_power.png";
     private const string WaterShaderPath = "res://shaders/things_bilge_water.gdshader";
 
     private sealed partial class BilgeCellNode : Control
@@ -95,6 +103,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     private Font? _numberFont;
     private long _lastHoverTickMs = -HoverTickDebounceMs;
     private bool _configSubscribed;
+    private bool _configDirtyWhileHidden;
     private BilgeCellNode? _pinnedTipNode;
     private BilgeCellNode? _cursorTipNode;
     private BilgeCellNode? _touchPressedNode;
@@ -592,25 +601,30 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     {
         Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
+        if (_configDirtyWhileHidden)
+        {
+            _configDirtyWhileHidden = false;
+            ApplyConfigChangeRefresh();
+        }
+        else if (GodotObject.IsInstanceValid(this) && !IsQueuedForDeletion() && IsInsideTree() && _minigame != null)
+        {
+            RefreshCells();
+        }
     }
 
     public void AfterOverlayHidden()
     {
-        ResetInteractionState();
+        ResetInteractionState(refreshVisuals: false);
         Visible = false;
     }
 
     public override void _ExitTree()
     {
-        ResetInteractionState();
-        if (_minigame != null)
-        {
-            UnsubscribeMinigameEvents();
-            _minigame.ForceEnd();
-        }
+        UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
     }
 
-    private void ResetInteractionState()
+    private void ResetInteractionState(bool refreshVisuals = true)
     {
         ResetTouchPress();
         ClearPinnedCellHoverTip();
@@ -632,7 +646,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
             node.IsHovered = false;
             node.ResetScaleImmediate();
             ThingsMinigameUiTheme.HideHoverTip(node);
-            if (_minigame != null && node.IsInsideTree())
+            if (refreshVisuals && _minigame != null && node.IsInsideTree())
                 RefreshCellVisual(node);
         }
         if (_probeModeButton != null && GodotObject.IsInstanceValid(_probeModeButton))
@@ -645,7 +659,8 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     private void UnsubscribeMinigameEvents()
     {
-        ResetInteractionState();
+        _configDirtyWhileHidden = false;
+        ResetInteractionState(refreshVisuals: false);
         if (_configSubscribed)
         {
             _configSubscribed = false;
@@ -660,6 +675,20 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
+        if (!Visible)
+        {
+            _configDirtyWhileHidden = true;
+            return;
+        }
+        ApplyConfigChangeRefresh();
+    }
+
+    private void ApplyConfigChangeRefresh()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
         ResetTouchPress();
         ClearPinnedCellHoverTip();
         ApplyMobileModeUi();
@@ -718,14 +747,14 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
         _glintTex = ThingsMinigameUiTheme.TryLoadTexture(TileGlintPath) ?? _coverTex;
         _flagTex = ThingsMinigameUiTheme.TryLoadTexture(FlagIconPath);
         _probeTex = ThingsMinigameUiTheme.TryLoadTexture(ProbeIconPath);
-        _goldIcon = ThingsMinigameUiTheme.TryLoadTexture("res://images/events/crystal_sphere/crystal_sphere_gold.png")
-            ?? ThingsMinigameUiTheme.TryLoadTexture("res://images/ui/reward_screen/reward_icon_money.png");
-        _potionIcon = ThingsMinigameUiTheme.TryLoadTexture("res://images/events/crystal_sphere/crystal_sphere_common_potion.png");
-        _cardIcon = ThingsMinigameUiTheme.TryLoadTexture("res://images/events/crystal_sphere/crystal_sphere_common_card_reward.png")
-            ?? ThingsMinigameUiTheme.TryLoadTexture("res://images/ui/reward_screen/reward_icon_card.png");
-        _relicIcon = ThingsMinigameUiTheme.TryLoadTexture("res://images/events/crystal_sphere/crystal_sphere_relic.png")
-            ?? ThingsMinigameUiTheme.TryLoadTexture("res://images/ui/reward_screen/reward_icon_shared_relic.png");
-        _mineIcon = ThingsMinigameUiTheme.TryLoadTexture("res://images/powers/poison_power.png");
+        _goldIcon = ThingsMinigameUiTheme.TryLoadTexture(GoldIconPath)
+            ?? ThingsMinigameUiTheme.TryLoadTexture(GoldIconFallbackPath);
+        _potionIcon = ThingsMinigameUiTheme.TryLoadTexture(PotionIconPath);
+        _cardIcon = ThingsMinigameUiTheme.TryLoadTexture(CardIconPath)
+            ?? ThingsMinigameUiTheme.TryLoadTexture(CardIconFallbackPath);
+        _relicIcon = ThingsMinigameUiTheme.TryLoadTexture(RelicIconPath)
+            ?? ThingsMinigameUiTheme.TryLoadTexture(RelicIconFallbackPath);
+        _mineIcon = ThingsMinigameUiTheme.TryLoadTexture(MineIconPath);
 
         // 1. Deep nocturnal canal outer fill
         var outerFill = new ColorRect
@@ -1138,7 +1167,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                 node,
                 "THINGS_BILGE_MINES.ui.cellSac",
                 ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.statusBurst", ("MineDamage", BilgeSweepMinigame.MineBurstDamage)),
-                _mineIcon,
+                ResolveCachedTexture(ref _mineIcon, MineIconPath),
                 HoverTipAlignment.Right);
             return;
         }
@@ -1151,7 +1180,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                     node,
                     "THINGS_BILGE_MINES.ui.haulTitle",
                     ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.statusFoundGold", ("Value", cell.GoldValue)),
-                    _goldIcon,
+                    ResolveCachedTexture(ref _goldIcon, GoldIconPath, GoldIconFallbackPath),
                     HoverTipAlignment.Right);
                 break;
             case BilgeLootKind.Potion:
@@ -1159,7 +1188,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                     node,
                     "THINGS_BILGE_MINES.ui.cellPotion",
                     ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.statusFoundPotion"),
-                    _potionIcon,
+                    ResolveCachedTexture(ref _potionIcon, PotionIconPath),
                     HoverTipAlignment.Right);
                 break;
             case BilgeLootKind.Card:
@@ -1167,7 +1196,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                     node,
                     "THINGS_BILGE_MINES.ui.cellCard",
                     ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.statusFoundCard"),
-                    _cardIcon,
+                    ResolveCachedTexture(ref _cardIcon, CardIconPath, CardIconFallbackPath),
                     HoverTipAlignment.Right);
                 break;
             case BilgeLootKind.CommonRelic:
@@ -1175,7 +1204,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
                     node,
                     "THINGS_BILGE_MINES.ui.cellRelic",
                     ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.statusFoundRelic"),
-                    _relicIcon,
+                    ResolveCachedTexture(ref _relicIcon, RelicIconPath, RelicIconFallbackPath),
                     HoverTipAlignment.Right);
                 break;
         }
@@ -1398,8 +1427,19 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
         _flagModeButton.Active = !disabled && _flagMode;
     }
 
+    private bool CanReloadTextures() =>
+        GodotObject.IsInstanceValid(this) && !IsQueuedForDeletion() && IsInsideTree() && Visible;
+
+    private Texture2D? ResolveCachedTexture(ref Texture2D? slot, string resPath, string? fallbackResPath = null) =>
+        CanReloadTextures()
+            ? ThingsMinigameUiTheme.TryEnsureValidTexture(ref slot, resPath, fallbackResPath)
+            : (ThingsMinigameUiTheme.IsValidTexture(slot) ? slot : null);
+
     private void RefreshStatus()
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || _minigame == null)
+            return;
+
         int curHp = _minigame.Owner.Creature.CurrentHp;
         bool lethal = !_minigame.IsComplete && curHp <= BilgeSweepMinigame.MineBurstDamage;
 
@@ -1419,11 +1459,15 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
             _bottomStatusRtl.Text = probesLine;
         }
 
+        Texture2D? goldIcon = ResolveCachedTexture(ref _goldIcon, GoldIconPath, GoldIconFallbackPath);
+        Texture2D? potionIcon = ResolveCachedTexture(ref _potionIcon, PotionIconPath);
+        Texture2D? cardIcon = ResolveCachedTexture(ref _cardIcon, CardIconPath, CardIconFallbackPath);
+        Texture2D? relicIcon = ResolveCachedTexture(ref _relicIcon, RelicIconPath, RelicIconFallbackPath);
         _lootStrip.SetEntries(
-            (_goldIcon, _minigame.CollectedGold > 0 ? $"+{_minigame.CollectedGold}G" : string.Empty, new Color("#ffe37d")),
-            (_potionIcon, _minigame.CollectedPotions > 0 ? $"×{_minigame.CollectedPotions}" : string.Empty, new Color("#9cf0cc")),
-            (_cardIcon, _minigame.CollectedCards > 0 ? $"×{_minigame.CollectedCards}" : string.Empty, new Color("#a4d2ff")),
-            (_relicIcon, _minigame.CollectedCommonRelics > 0 ? $"×{_minigame.CollectedCommonRelics}" : string.Empty, new Color("#ffe89c")));
+            (goldIcon, _minigame.CollectedGold > 0 ? $"+{_minigame.CollectedGold}G" : string.Empty, new Color("#ffe37d")),
+            (potionIcon, _minigame.CollectedPotions > 0 ? $"×{_minigame.CollectedPotions}" : string.Empty, new Color("#9cf0cc")),
+            (cardIcon, _minigame.CollectedCards > 0 ? $"×{_minigame.CollectedCards}" : string.Empty, new Color("#a4d2ff")),
+            (relicIcon, _minigame.CollectedCommonRelics > 0 ? $"×{_minigame.CollectedCommonRelics}" : string.Empty, new Color("#ffe89c")));
 
         bool hasLoot = _minigame.BuildOutcome().HasAnyLoot;
         if (_minigame.IsComplete)
@@ -1451,6 +1495,22 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     private void RefreshCellVisual(BilgeCellNode node)
     {
+        if (!GodotObject.IsInstanceValid(this) ||
+            IsQueuedForDeletion() ||
+            _minigame == null ||
+            !GodotObject.IsInstanceValid(node) ||
+            !GodotObject.IsInstanceValid(node.CoverArt) ||
+            !GodotObject.IsInstanceValid(node.LootIcon) ||
+            !GodotObject.IsInstanceValid(node.FlagIcon) ||
+            !GodotObject.IsInstanceValid(node.WaterWash) ||
+            !GodotObject.IsInstanceValid(node.NumberLabel) ||
+            !GodotObject.IsInstanceValid(node.SubLabel) ||
+            !GodotObject.IsInstanceValid(node.GlowOutline) ||
+            !GodotObject.IsInstanceValid(node.CursorOutline))
+        {
+            return;
+        }
+
         BilgeCell cell = node.Cell;
         node.LootIcon.Visible = false;
         node.FlagIcon.Visible = false;
@@ -1468,15 +1528,19 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
             if (cell.IsFlagged)
             {
-                node.CoverArt.Texture = _coverTex;
+                Texture2D? coverTex = ResolveCachedTexture(ref _coverTex, TileCoverPath);
+                Texture2D? flagTex = ResolveCachedTexture(ref _flagTex, FlagIconPath);
+                node.CoverArt.Texture = coverTex;
                 node.CoverArt.SelfModulate = node.IsHovered ? new Color("#d89096") : new Color("#ba787e");
-                node.FlagIcon.Visible = _flagTex != null;
+                node.FlagIcon.Texture = flagTex;
+                node.FlagIcon.Visible = flagTex != null;
                 node.GlowOutline.Visible = true;
                 node.GlowOutline.Modulate = new Color(0.95f, 0.44f, 0.40f, node.IsHovered ? 0.72f : 0.45f);
             }
             else if (cell.HasGlint)
             {
-                node.CoverArt.Texture = _glintTex;
+                Texture2D? glintTex = ResolveCachedTexture(ref _glintTex, TileGlintPath, TileCoverPath);
+                node.CoverArt.Texture = glintTex;
                 node.CoverArt.SelfModulate = node.IsHovered ? new Color("#fff2cc") : Colors.White;
                 if (node.IsHovered && !_minigame.IsComplete)
                 {
@@ -1486,7 +1550,8 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
             }
             else
             {
-                node.CoverArt.Texture = _coverTex;
+                Texture2D? coverTex = ResolveCachedTexture(ref _coverTex, TileCoverPath);
+                node.CoverArt.Texture = coverTex;
                 node.CoverArt.SelfModulate = node.IsHovered && !_minigame.IsComplete ? new Color("#cde8ef") : Colors.White;
                 if (node.IsHovered && !_minigame.IsComplete)
                 {
@@ -1515,8 +1580,9 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
             node.LootIcon.OffsetTop = 8f;
             node.LootIcon.OffsetRight = -16f;
             node.LootIcon.OffsetBottom = -24f;
-            node.LootIcon.Texture = _mineIcon;
-            node.LootIcon.Visible = _mineIcon != null;
+            Texture2D? mineIcon = ResolveCachedTexture(ref _mineIcon, MineIconPath);
+            node.LootIcon.Texture = mineIcon;
+            node.LootIcon.Visible = mineIcon != null;
             node.SubLabel.Text = ThingsMinigameUiTheme.Tr("THINGS_BILGE_MINES.ui.cellSac");
             node.SubLabel.AddThemeColorOverride("font_color", new Color("#ff9ba2"));
             return;
@@ -1527,15 +1593,16 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
             node.WaterWash.Color = new Color(0.08f, 0.23f, 0.19f, 0.58f);
             node.GlowOutline.Visible = true;
             node.GlowOutline.Modulate = new Color(0.88f, 0.78f, 0.38f, 0.55f);
-            node.LootIcon.Texture = cell.LootKind switch
+            Texture2D? lootTex = cell.LootKind switch
             {
-                BilgeLootKind.GoldSmall or BilgeLootKind.GoldMedium => _goldIcon,
-                BilgeLootKind.Potion => _potionIcon,
-                BilgeLootKind.Card => _cardIcon,
-                BilgeLootKind.CommonRelic => _relicIcon,
+                BilgeLootKind.GoldSmall or BilgeLootKind.GoldMedium => ResolveCachedTexture(ref _goldIcon, GoldIconPath, GoldIconFallbackPath),
+                BilgeLootKind.Potion => ResolveCachedTexture(ref _potionIcon, PotionIconPath),
+                BilgeLootKind.Card => ResolveCachedTexture(ref _cardIcon, CardIconPath, CardIconFallbackPath),
+                BilgeLootKind.CommonRelic => ResolveCachedTexture(ref _relicIcon, RelicIconPath, RelicIconFallbackPath),
                 _ => null,
             };
-            node.LootIcon.Visible = node.LootIcon.Texture != null;
+            node.LootIcon.Texture = lootTex;
+            node.LootIcon.Visible = lootTex != null;
 
             bool isGold = cell.LootKind is BilgeLootKind.GoldSmall or BilgeLootKind.GoldMedium;
             if (isGold)

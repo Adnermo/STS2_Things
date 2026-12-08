@@ -39,10 +39,9 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     playing out of order halves Attack damage &amp; Block gain and grants 想象之兽 Block!
 ///   - Regular cyclable form (<see cref="CanEnterForm"/> always returns <c>true</c>).
 ///
-/// Form Cycle (3-move cadence):
-///   1. ASCII_PULSE_MOVE       — 2-hit sonic pulse attack + ANSI glyph pulse VFX
-///   2. SYNTAX_COMPILE_MOVE    — Block + Strength + 1 Sloppy Doodle + octagonal compiler mandala VFX
-///   3. TERMINAL_OVERFLOW_MOVE — 3-phase throat-vortex inhale -&gt; ANSI organ cannon heavy hit + Block -&gt; switches form!
+/// Form Cycle (2-move cadence):
+///   1. ASCII_PULSE_MOVE       — 2-hit sonic pulse attack + ANSI glyph pulse VFX + 1 Sloppy Doodle to Discard
+///   2. TERMINAL_OVERFLOW_MOVE — 3-phase throat-vortex inhale -&gt; ANSI organ cannon heavy hit + Block + Strength -&gt; switches form!
 /// </summary>
 public sealed class AsciiImaginationForm : ImaginationBeastFormBase
 {
@@ -65,7 +64,7 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
     public ImaginationCorridorStyleSpec VisualStyle => CorridorStyle;
 
     public static int AsciiPulseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
 
     public static int SyntaxCompileBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -73,10 +72,10 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
     public static int SyntaxCompileStrength => 1;
 
     public static int TerminalOverflowDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 27, 24) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 18, 16) + (IsDread() ? 2 : 0);
 
     public static int TerminalOverflowBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
     public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
 
@@ -115,24 +114,19 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
         var asciiPulse = new MoveState(
             AsciiPulseMoveId,
             targets => ExecuteAsciiPulseMoveAsync(boss, targets),
-            new MultiAttackIntent(AsciiPulseDamage, AsciiPulseHits));
-
-        var syntaxCompile = new MoveState(
-            SyntaxCompileMoveId,
-            targets => ExecuteSyntaxCompileMoveAsync(boss, targets),
-            new DefendIntent(),
-            new BuffIntent(),
+            new MultiAttackIntent(AsciiPulseDamage, AsciiPulseHits),
             new StatusIntent(1));
 
         var terminalOverflow = new MoveState(
             TerminalOverflowMoveId,
             targets => ExecuteTerminalOverflowMoveAsync(boss, targets),
             new SingleAttackIntent(TerminalOverflowDamage),
-            new DefendIntent());
+            new DefendIntent(),
+            new BuffIntent());
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [asciiPulse, syntaxCompile, terminalOverflow]);
+            cycleMoves: [asciiPulse, terminalOverflow]);
     }
 
     internal static async Task ExecuteAsciiPulseMoveAsync(ThingsImaginationBeast boss, IReadOnlyList<Creature> targets)
@@ -194,6 +188,20 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
             })
             .WithHitFx("vfx/vfx_attack_slash")
             .Execute(null);
+
+        if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        {
+            Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
+            if (aliveTargets.Length > 0)
+            {
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
+                    aliveTargets,
+                    PileType.Discard,
+                    1,
+                    null,
+                    CardPilePosition.Random);
+            }
+        }
 
         await boss.FinishMotionAsync("twin_cleave", ThingsImaginationBeast.TailSlamDuration);
     }
@@ -289,6 +297,12 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await CreatureCmd.GainBlock(boss.Creature, TerminalOverflowBlock, ValueProp.Move, null);
+            await PowerCmd.Apply<StrengthPower>(
+                new ThrowingPlayerChoiceContext(),
+                boss.Creature,
+                SyntaxCompileStrength,
+                boss.Creature,
+                null);
             // Let Phase 2 Overflow Beam & CRT degauss pulse shine before turning CRT off via radial morph!
             await boss.WaitForPoseAsync("starry_deluge", 1.16f, 0.38f);
             await boss.CompleteCurrentFormCycleAsync(singleFormSurge: 0.88f);

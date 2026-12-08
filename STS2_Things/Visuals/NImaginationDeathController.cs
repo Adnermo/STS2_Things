@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Godot;
 using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Nodes.Audio;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -169,6 +171,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private readonly Dictionary<string, Texture2D?> _skinTexCache = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, string> _threadedSkinPathToStyleId = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _threadedSkinRequests = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _threadedSkinLowPerfKeepPaths = new(StringComparer.Ordinal);
     private readonly GodotObject?[] _cachedSlotObjects = new GodotObject?[PreservedSlotSpecs.Length];
 
     private NCreature? _creatureNode;
@@ -257,6 +262,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
     private float _actualDurationSec = StandardDurationSec;
     private float _durationScale = 1.0f;
     private float _actualElapsedSec;
+    private float _liveWallElapsedSec;
+    private long _liveWallLastTick;
+    private bool _hasLiveWallAnchor;
     private float _canonicalTimeSec;
     private int _triggeredBeatCount;
     private int _currentBeatIndex;
@@ -484,7 +492,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             return;
 
         _deterministicMode = true;
+        _hasLiveWallAnchor = false;
         SetProcess(false);
+        _bg?.SetLiveDeathFlashbackActive(false);
 
         float clamped = Math.Clamp(canonicalTimeSec, 0f, StandardDurationSec);
         if (clamped + 1e-4f < _canonicalTimeSec)
@@ -580,6 +590,7 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             return;
 
         _finished = true;
+        _hasLiveWallAnchor = false;
         SetProcess(false);
 
         if (_creatureNode != null && GodotObject.IsInstanceValid(_creatureNode))
@@ -625,6 +636,7 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             if (_lowPerfFlashback)
                 _bg.EvictLowPerfStyleTexturesExcept(ImaginationCorridorStyleSpec.StarryNightStyleId, null);
             _bg.SetLowPerfDeathFlashbackActive(false);
+            _bg.SetLiveDeathFlashbackActive(false);
 
             if (!_awakeningTriggered || snapBackgroundToCalm)
             {
@@ -663,6 +675,10 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         _cachedMaterial = null;
         _cachedUniformMat = null;
         _uPrevSkinTex = null;
+        _threadedSkinLowPerfKeepPaths.Clear();
+        DrainLoadedThreadedSkinTextures(cacheCompleted: false);
+        _threadedSkinRequests.Clear();
+        _threadedSkinPathToStyleId.Clear();
         _skinTexCache.Clear();
 
         _completionTcs.TrySetResult();
@@ -674,13 +690,46 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         base._ExitTree();
     }
 
+    public override void _Notification(int what)
+    {
+        base._Notification(what);
+        if (what == NotificationPaused)
+        {
+            _hasLiveWallAnchor = false;
+        }
+        else if (what == NotificationUnpaused && !_deterministicMode && !_finished)
+        {
+            _liveWallLastTick = Stopwatch.GetTimestamp();
+            _hasLiveWallAnchor = true;
+        }
+    }
+
     public override void _Process(double delta)
     {
         if (_deterministicMode || _finished)
             return;
 
+        if (GetTree()?.Paused == true)
+        {
+            _hasLiveWallAnchor = false;
+            return;
+        }
+
+        if (_threadedSkinRequests.Count > 0)
+            DrainLoadedThreadedSkinTextures(cacheCompleted: !_lowPerfFlashback);
+
         float dt = MathF.Max(0f, (float)delta);
-        _actualElapsedSec += dt;
+        long nowTick = Stopwatch.GetTimestamp();
+        if (_hasLiveWallAnchor)
+        {
+            double wallDelta = (nowTick - _liveWallLastTick) / (double)Stopwatch.Frequency;
+            if (wallDelta > 0.0)
+                _liveWallElapsedSec += (float)wallDelta;
+        }
+        _liveWallLastTick = nowTick;
+        _hasLiveWallAnchor = true;
+
+        _actualElapsedSec = MathF.Max(_actualElapsedSec + dt, _liveWallElapsedSec);
 
         float canonical = _actualDurationSec > 0.001f
             ? Math.Clamp(_actualElapsedSec * (StandardDurationSec / _actualDurationSec), 0f, StandardDurationSec)
@@ -712,6 +761,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         _actualDurationSec = fastMode ? FastDurationSec : StandardDurationSec;
         _durationScale = _actualDurationSec / StandardDurationSec;
         _actualElapsedSec = 0f;
+        _liveWallElapsedSec = 0f;
+        _hasLiveWallAnchor = !deterministicMode;
+        _liveWallLastTick = deterministicMode ? 0L : Stopwatch.GetTimestamp();
         _canonicalTimeSec = 0f;
         _triggeredBeatCount = 0;
         _currentBeatIndex = 0;
@@ -758,9 +810,17 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         if (_lowPerfFlashback)
             _bg?.SetLowPerfDeathFlashbackActive(true);
 
-        PreloadAllSkinTextures();
-        if (!_lowPerfFlashback)
-            _bg?.PrewarmAllImaginationStyleTextures();
+        if (_deterministicMode || NonInteractiveMode.IsActive)
+        {
+            PreloadAllSkinTextures();
+            if (!_lowPerfFlashback)
+                _bg?.PrewarmAllImaginationStyleTextures();
+        }
+        else
+        {
+            _bg?.SetLiveDeathFlashbackActive(true);
+            RequestLiveLookaheadFromBeat(0);
+        }
         NImaginationDeathVfx.PrewarmTextures();
 
         // Cap viewport-wide ASCII CRT intensity cleanly during fast death flashbacks.
@@ -1057,6 +1117,11 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
                 bool hasDistinctPrev = prevTex != null &&
                     GodotObject.IsInstanceValid(prevTex) &&
                     !string.Equals(previousStyleId, activeStyleId, StringComparison.Ordinal);
+                if (hasDistinctPrev && !ReferenceEquals(_uPrevSkinTex, prevTex))
+                {
+                    _uPrevSkinTex = prevTex;
+                    mat.SetShaderParameter(ParamPrevSkinTex, prevTex!);
+                }
 
                 float chroma = (0.18f + 0.26f * act2U) * (0.35f + 0.65f * beatPulse);
                 if (hasDistinctPrev && beatLocal01 < BeatBodyMorphFraction)
@@ -1456,12 +1521,19 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         {
             int nextBeat = _triggeredBeatCount + 1;
             bool isSkippedIntermediate = nextBeat < clamped;
-            EnterBeat(nextBeat, isSkippedIntermediate, isDeterministicStep);
+            // When multiple beats are skipped in one frame or seek, only snap the background once
+            // for clamped - 1 so _previousImaginationStyle is exact without loading discarded beats.
+            bool snapBackgroundForSkipped = isSkippedIntermediate && nextBeat == clamped - 1;
+            EnterBeat(nextBeat, isSkippedIntermediate, snapBackgroundForSkipped, isDeterministicStep);
             _triggeredBeatCount = nextBeat;
         }
     }
 
-    private void EnterBeat(int beatIndex, bool isSkippedIntermediate, bool isDeterministicStep)
+    private void EnterBeat(
+        int beatIndex,
+        bool isSkippedIntermediate,
+        bool snapBackgroundForSkipped,
+        bool isDeterministicStep)
     {
         string prevStyleId = _sequence[beatIndex - 1];
         string nextStyleId = _sequence[beatIndex];
@@ -1483,17 +1555,17 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         {
             ApplySkinImmediate(nextSpec);
             ApplyBaseStyleShaderParams(nextSpec, starryIntensity: 1.0f, paintSurge: 0.90f);
-            PushBeatMorphInvariantParams(prevSpec, nextSpec, waveSdfMode);
+            PushBeatMorphInvariantParams(prevSpec, nextSpec, waveSdfMode, isDeterministicStep);
         }
 
-        if (_bg != null && GodotObject.IsInstanceValid(_bg))
+        if (_bg != null && GodotObject.IsInstanceValid(_bg) && (!isSkippedIntermediate || snapBackgroundForSkipped))
         {
             if (_lowPerfFlashback)
                 _bg.EvictLowPerfStyleTexturesExcept(prevSpec.StyleId, nextSpec.StyleId);
             Vector2 originUv = _bg.ResolveCreatureCorridorUv(_creatureNode);
             if (isSkippedIntermediate)
             {
-                // Snap intermediate jumped beats cleanly so _previousImaginationStyle matches _sequence[targetBeat - 1].
+                // Snap only the immediately preceding jumped beat so _previousImaginationStyle matches _sequence[targetBeat - 1].
                 _bg.TriggerImaginationStyleWave(
                     nextSpec,
                     originUv,
@@ -1516,6 +1588,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
                     waveSdfMode: waveSdfMode);
             }
         }
+
+        if (!isSkippedIntermediate && !isDeterministicStep && !NonInteractiveMode.IsActive)
+            RequestLiveLookaheadFromBeat(beatIndex);
 
         if (_backHalo != null && GodotObject.IsInstanceValid(_backHalo))
         {
@@ -1940,21 +2015,23 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
     private void PushBeatMorphInvariantParams(
         ImaginationCorridorStyleSpec prevSpec,
         ImaginationCorridorStyleSpec nextSpec,
-        int waveSdfMode)
+        int waveSdfMode,
+        bool isDeterministicStep)
     {
         if (ResolveWhaleMaterial() is not { } mat)
             return;
 
+        bool allowBlocking = isDeterministicStep || NonInteractiveMode.IsActive;
         Texture2D? prevTex = null;
         if (_lowPerfFlashback)
         {
             EvictOtherLowPerfSkinTextures(prevSpec.StyleId, nextSpec.StyleId);
             if (!string.Equals(prevSpec.StyleId, nextSpec.StyleId, StringComparison.Ordinal))
-                prevTex = GetOrLoadSkinTexture(prevSpec);
+                prevTex = GetOrLoadSkinTexture(prevSpec, allowBlocking);
         }
-        else
+        else if (!string.Equals(prevSpec.StyleId, nextSpec.StyleId, StringComparison.Ordinal))
         {
-            _skinTexCache.TryGetValue(prevSpec.StyleId, out prevTex);
+            prevTex = GetOrLoadSkinTexture(prevSpec, allowBlocking);
         }
         if (prevTex != null && GodotObject.IsInstanceValid(prevTex) && !ReferenceEquals(_uPrevSkinTex, prevTex))
         {
@@ -2131,7 +2208,184 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         }
     }
 
-    private Texture2D? GetOrLoadSkinTexture(ImaginationCorridorStyleSpec spec)
+    private void RequestLiveLookaheadFromBeat(int currentBeatIndex)
+    {
+        if (_deterministicMode || NonInteractiveMode.IsActive || _sequence.Length == 0)
+            return;
+
+        if (_lowPerfFlashback)
+        {
+            _threadedSkinLowPerfKeepPaths.Clear();
+            string? nextStyleA = currentBeatIndex + 1 < _sequence.Length ? _sequence[currentBeatIndex + 1] : null;
+            string? nextStyleB = currentBeatIndex + 2 < _sequence.Length ? _sequence[currentBeatIndex + 2] : null;
+
+            // Keep/request skin textures needed as prev_skin_tex on the upcoming 1–2 beats only.
+            for (int offset = 0; offset <= 1; offset++)
+            {
+                int idx = currentBeatIndex + offset;
+                if (idx >= _sequence.Length - 1)
+                    break;
+                ImaginationCorridorStyleSpec spec = GetStyleSpec(_sequence[idx]);
+                if (!string.IsNullOrWhiteSpace(spec.SpineSkinTexPath))
+                    _threadedSkinLowPerfKeepPaths.Add(spec.SpineSkinTexPath);
+                RequestThreadedSkinPreload(spec);
+            }
+
+            if (currentBeatIndex > 0 && currentBeatIndex - 1 < _sequence.Length)
+            {
+                ImaginationCorridorStyleSpec curPrev = GetStyleSpec(_sequence[currentBeatIndex - 1]);
+                if (!string.IsNullOrWhiteSpace(curPrev.SpineSkinTexPath))
+                    _threadedSkinLowPerfKeepPaths.Add(curPrev.SpineSkinTexPath);
+            }
+
+            DrainLoadedThreadedSkinTextures(cacheCompleted: false);
+            if (_bg != null && GodotObject.IsInstanceValid(_bg))
+                _bg.SetLowPerfThreadedLookaheadStyles(nextStyleA, nextStyleB);
+            return;
+        }
+
+        // Standard mode: only enqueue full sequence once at beat 0 (in playback order so early beats finish first).
+        if (currentBeatIndex > 0)
+            return;
+
+        for (int i = 0; i < _sequence.Length; i++)
+        {
+            ImaginationCorridorStyleSpec spec = GetStyleSpec(_sequence[i]);
+            if (i < _sequence.Length - 1)
+                RequestThreadedSkinPreload(spec);
+            if (i > 0 && _bg != null && GodotObject.IsInstanceValid(_bg))
+                _bg.RequestThreadedPrewarmStyle(spec);
+        }
+    }
+
+    private void RequestThreadedSkinPreload(ImaginationCorridorStyleSpec spec)
+    {
+        string? path = spec.SpineSkinTexPath;
+        if (string.IsNullOrWhiteSpace(path) || _threadedSkinRequests.Contains(path))
+            return;
+
+        if (_skinTexCache.TryGetValue(spec.StyleId, out Texture2D? cached) &&
+            (cached == null || GodotObject.IsInstanceValid(cached)))
+        {
+            return;
+        }
+
+        if (!ResourceLoader.Exists(path))
+            return;
+
+        try
+        {
+            if (ResourceLoader.HasCached(path))
+                return;
+
+            ResourceLoader.ThreadLoadStatus existing = ResourceLoader.LoadThreadedGetStatus(path);
+            if (existing == ResourceLoader.ThreadLoadStatus.InProgress ||
+                existing == ResourceLoader.ThreadLoadStatus.Loaded)
+            {
+                _threadedSkinRequests.Add(path);
+                _threadedSkinPathToStyleId[path] = spec.StyleId;
+                return;
+            }
+
+            if (ResourceLoader.LoadThreadedRequest(path, "", useSubThreads: false, ResourceLoader.CacheMode.Reuse) == Error.Ok)
+            {
+                _threadedSkinRequests.Add(path);
+                _threadedSkinPathToStyleId[path] = spec.StyleId;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"[NImaginationDeathController] Threaded skin preload failed for {path}: {ex.Message}");
+        }
+    }
+
+    private Texture2D? TryConsumeLoadedThreadedSkin(string path, out bool isInProgress)
+    {
+        isInProgress = false;
+        if (!_threadedSkinRequests.Contains(path))
+            return null;
+
+        try
+        {
+            ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+            if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+            {
+                _threadedSkinRequests.Remove(path);
+                _threadedSkinPathToStyleId.Remove(path);
+                if (ResourceLoader.LoadThreadedGet(path) is Texture2D tex && GodotObject.IsInstanceValid(tex))
+                    return tex;
+                return null;
+            }
+
+            if (status == ResourceLoader.ThreadLoadStatus.InProgress)
+            {
+                isInProgress = true;
+                return null;
+            }
+
+            // Failed or InvalidResource: clear pending entry and fall back cleanly.
+            _threadedSkinRequests.Remove(path);
+            _threadedSkinPathToStyleId.Remove(path);
+        }
+        catch (Exception ex)
+        {
+            _threadedSkinRequests.Remove(path);
+            _threadedSkinPathToStyleId.Remove(path);
+            Log.Warn($"[NImaginationDeathController] Threaded skin collect failed for {path}: {ex.Message}");
+        }
+
+        return null;
+    }
+
+    private void DrainLoadedThreadedSkinTextures(bool cacheCompleted)
+    {
+        if (_threadedSkinRequests.Count == 0)
+            return;
+
+        List<string>? toRemove = null;
+        foreach (string path in _threadedSkinRequests)
+        {
+            try
+            {
+                ResourceLoader.ThreadLoadStatus status = ResourceLoader.LoadThreadedGetStatus(path);
+                if (status == ResourceLoader.ThreadLoadStatus.Loaded)
+                {
+                    if (_lowPerfFlashback && !cacheCompleted && _threadedSkinLowPerfKeepPaths.Contains(path))
+                        continue;
+
+                    (toRemove ??= new List<string>(4)).Add(path);
+                    Resource? res = ResourceLoader.LoadThreadedGet(path);
+                    if (cacheCompleted &&
+                        res is Texture2D tex &&
+                        GodotObject.IsInstanceValid(tex) &&
+                        _threadedSkinPathToStyleId.TryGetValue(path, out string? styleId))
+                    {
+                        _skinTexCache[styleId] = tex;
+                    }
+                }
+                else if (status != ResourceLoader.ThreadLoadStatus.InProgress)
+                {
+                    (toRemove ??= new List<string>(4)).Add(path);
+                }
+            }
+            catch (Exception ex)
+            {
+                (toRemove ??= new List<string>(4)).Add(path);
+                Log.Warn($"[NImaginationDeathController] Threaded skin drain skipped for {path}: {ex.Message}");
+            }
+        }
+
+        if (toRemove != null)
+        {
+            for (int i = 0; i < toRemove.Count; i++)
+            {
+                _threadedSkinRequests.Remove(toRemove[i]);
+                _threadedSkinPathToStyleId.Remove(toRemove[i]);
+            }
+        }
+    }
+
+    private Texture2D? GetOrLoadSkinTexture(ImaginationCorridorStyleSpec spec, bool allowBlocking = true)
     {
         if (_skinTexCache.TryGetValue(spec.StyleId, out Texture2D? cached) &&
             (cached == null || GodotObject.IsInstanceValid(cached)))
@@ -2139,15 +2393,47 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             return cached;
         }
 
-        Texture2D? tex = null;
-        if (!string.IsNullOrWhiteSpace(spec.SpineSkinTexPath) && ResourceLoader.Exists(spec.SpineSkinTexPath))
+        string? path = spec.SpineSkinTexPath;
+        if (string.IsNullOrWhiteSpace(path) || !ResourceLoader.Exists(path))
         {
-            tex = ResourceLoader.Load<Texture2D>(spec.SpineSkinTexPath, cacheMode: ResourceLoader.CacheMode.Reuse);
-            if (tex != null && !GodotObject.IsInstanceValid(tex))
-                tex = ResourceLoader.Load<Texture2D>(spec.SpineSkinTexPath, cacheMode: ResourceLoader.CacheMode.Ignore);
-            if (tex != null && !GodotObject.IsInstanceValid(tex))
-                tex = null;
+            _skinTexCache[spec.StyleId] = null;
+            return null;
         }
+
+        Texture2D? threaded = TryConsumeLoadedThreadedSkin(path, out bool isInProgress);
+        if (threaded != null)
+        {
+            _skinTexCache[spec.StyleId] = threaded;
+            return threaded;
+        }
+
+        if (!allowBlocking)
+        {
+            if (isInProgress)
+                return null;
+
+            if (ResourceLoader.HasCached(path))
+            {
+                Texture2D? cachedRes = ResourceLoader.Load<Texture2D>(path, cacheMode: ResourceLoader.CacheMode.Reuse);
+                if (cachedRes != null && GodotObject.IsInstanceValid(cachedRes))
+                {
+                    _skinTexCache[spec.StyleId] = cachedRes;
+                    return cachedRes;
+                }
+            }
+
+            // Non-essential _uPrevSkinTex in live mode: request async instead of stalling the lethal turn.
+            RequestThreadedSkinPreload(spec);
+            return null;
+        }
+
+        Texture2D? tex = isInProgress
+            ? ResourceLoader.Load<Texture2D>(path, cacheMode: ResourceLoader.CacheMode.Ignore)
+            : ResourceLoader.Load<Texture2D>(path, cacheMode: ResourceLoader.CacheMode.Reuse);
+        if (tex != null && !GodotObject.IsInstanceValid(tex))
+            tex = ResourceLoader.Load<Texture2D>(path, cacheMode: ResourceLoader.CacheMode.Ignore);
+        if (tex != null && !GodotObject.IsInstanceValid(tex))
+            tex = null;
 
         _skinTexCache[spec.StyleId] = tex;
         return tex;

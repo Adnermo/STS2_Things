@@ -18,9 +18,11 @@ public sealed class ThingsWindFinchRestSiteOption(Player owner) : RestSiteOption
         if (quest == null)
             return false;
 
+        // Obtain the reward relic before RemoveFromDeck so a broken third-party card-art mod
+        // throwing inside NCard.UpdateVisuals during the removal preview cannot consume the quest without reward.
+        await RelicCmd.Obtain<ThingsClockworkFinch>(Owner);
         PlayerCmd.CompleteQuest(quest);
         await CardPileCmd.RemoveFromDeck(quest);
-        await RelicCmd.Obtain<ThingsClockworkFinch>(Owner);
         return true;
     }
 }

@@ -70,6 +70,29 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
         }
     }
 
+    private static readonly object CommandEnergyGainLock = new();
+    private static readonly Dictionary<ulong, int> CommandEnergyGainRefCounts = new();
+
+    internal readonly struct CommandEnergyGainScope : IDisposable
+    {
+        private readonly ulong _netId;
+        private readonly bool _active;
+
+        internal CommandEnergyGainScope(ulong netId)
+        {
+            _netId = netId;
+            _active = true;
+        }
+
+        public void Dispose()
+        {
+            if (_active)
+            {
+                EndCommandEnergyGainScope(_netId);
+            }
+        }
+    }
+
     private PileSnapshot _monsterStash = new();
     private PileSnapshot _playerStash = new();
     private bool _monsterDeckInitialized;
@@ -145,6 +168,65 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
         _pendingVakuuBonusEnergy = 0;
         _stashedPlayerEnergy = 0;
         _turnCount = 0;
+    }
+
+    public static bool IsPlayerInMonsterPhase(Player? player) =>
+        player?.Creature.GetPower<ThingsVakuuProxyPower>() is { IsInMonsterPhase: true };
+
+    internal static CommandEnergyGainScope BeginCommandEnergyGainScope(Player? player)
+    {
+        if (player == null)
+            return default;
+
+        ulong netId = player.NetId;
+        lock (CommandEnergyGainLock)
+        {
+            CommandEnergyGainRefCounts.TryGetValue(netId, out int count);
+            CommandEnergyGainRefCounts[netId] = count + 1;
+        }
+
+        return new CommandEnergyGainScope(netId);
+    }
+
+    private static void EndCommandEnergyGainScope(ulong netId)
+    {
+        lock (CommandEnergyGainLock)
+        {
+            if (CommandEnergyGainRefCounts.TryGetValue(netId, out int count))
+            {
+                if (count <= 1)
+                    CommandEnergyGainRefCounts.Remove(netId);
+                else
+                    CommandEnergyGainRefCounts[netId] = count - 1;
+            }
+        }
+    }
+
+    internal static bool IsInCommandEnergyGainScope(Player? player)
+    {
+        if (player == null)
+            return false;
+
+        lock (CommandEnergyGainLock)
+        {
+            return CommandEnergyGainRefCounts.TryGetValue(player.NetId, out int count) && count > 0;
+        }
+    }
+
+    internal static void ResetCommandEnergyGainScopes()
+    {
+        lock (CommandEnergyGainLock)
+        {
+            CommandEnergyGainRefCounts.Clear();
+        }
+    }
+
+    internal void AddStashedPlayerEnergy(int amount)
+    {
+        if (amount > 0)
+        {
+            _stashedPlayerEnergy = (int)Math.Clamp((long)_stashedPlayerEnergy + amount, 0L, 999999999L);
+        }
     }
 
     public static bool IsVakuuRemnantCombatActive()

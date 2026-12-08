@@ -11,10 +11,12 @@ public partial class NCrossroadButton : NButton
     private static readonly Vector2 RegionalIconOffset = new(0f, -9f);
     private static readonly Vector2 FallbackIconSize = new(38, 42);
     private static readonly Color HoverOutlineColor = new(1f, 1f, 1f, 0.88f);
+    private static readonly Color ProposalActiveOutlineColor = new(0.976f, 0.835f, 0.467f, 0.94f);
     private static readonly Color DistantIconTint = new(1f, 1f, 1f, 0.62f);
 
     public Func<Task>? Activate { get; set; }
     public bool IsOpenRoad { get; set; }
+    public bool IsProposalActive { get; set; }
     public string RegionKey { get; set; } = CrossroadLockTheme.Overgrowth;
     public Color MapBgColor { get; set; } = new("A78A67");
 
@@ -81,12 +83,14 @@ public partial class NCrossroadButton : NButton
             Vector2 scale = _focused ? new Vector2(1.18f, 1.18f) : Vector2.One;
             if (_outline != null)
             {
-                _outline.Modulate = _focused ? HoverOutlineColor : MapBgColor;
+                _outline.Modulate = _focused
+                    ? HoverOutlineColor
+                    : (IsProposalActive ? ProposalActiveOutlineColor : MapBgColor);
                 _outline.Scale = scale;
             }
             if (_icon != null)
             {
-                bool vivid = _focused || IsEnabled || IsOpenRoad;
+                bool vivid = _focused || IsEnabled || IsOpenRoad || IsProposalActive;
                 _icon.SelfModulate = vivid ? Colors.White : DistantIconTint;
                 _icon.Scale = scale;
             }
@@ -104,7 +108,7 @@ public partial class NCrossroadButton : NButton
         // (matching NNormalMapPoint) instead of a dark circular medallion behind the icon.
         if (_usesRegionalStamp) return;
         DrawCircle(Size / 2, 23, new Color(0.12f, 0.10f, 0.08f, 0.32f), true, -1, true);
-        if (_focused) DrawArc(Size / 2, 26, 0, Mathf.Tau, 40, new Color("e8c878"), 2f, true);
+        if (_focused || IsProposalActive) DrawArc(Size / 2, 26, 0, Mathf.Tau, 40, new Color("e8c878"), 2f, true);
     }
 
     protected override void OnRelease()

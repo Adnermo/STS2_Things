@@ -35,10 +35,9 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     stripping all secondary text, buffs/debuffs, AoE/multi-hit clauses, and suppressing Exhaust
 ///     so only pure single-target Damage or pure Block remains. Persists across turns until played once!
 ///
-/// Form Cycle (3-move cadence):
-///   1. INK_CALLIGRAPHY_MOVE — 1 single master brush_sweep strike + climax ink sweep VFX + queues 2 BlankSpace
-///   2. WATERFALL_INK_MOVE   — Heavy starry_deluge single hit + Block + sumi torrent VFX + queues 2 (A9+: 3) BlankSpace
-///   3. CLOUD_BLANK_MOVE     — manic_draft Block + Strength + 1 Sloppy Doodle + blank mist VFX + switches form AFTER cast!
+/// Form Cycle (2-move cadence):
+///   1. INK_CALLIGRAPHY_MOVE — 1 single master brush_sweep strike + 1 Sloppy Doodle + climax ink sweep VFX + queues 2 (A9+: 3) BlankSpace
+///   2. WATERFALL_INK_MOVE   — Heavy starry_deluge single hit + Block + Strength + sumi torrent VFX + switches form AFTER hit!
 /// </summary>
 public sealed class InkWashImaginationForm : ImaginationBeastFormBase
 {
@@ -58,9 +57,9 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.InkWash;
 
     public static int InkCalligraphyDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 24, 21) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 16, 14) + (IsDread() ? 2 : 0);
 
-    public static int InkCalligraphyBlankCount => 2;
+    public static int InkCalligraphyBlankCount => CloudBlankBlankCount;
 
     public static int CloudBlankBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 30, 26) + (IsDread() ? 4 : 0);
@@ -71,10 +70,10 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     public static int WaterfallInkDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 29, 25) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 20, 17) + (IsDread() ? 2 : 0);
 
     public static int WaterfallInkBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [
@@ -104,6 +103,7 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
             InkCalligraphyMoveId,
             targets => ExecuteInkCalligraphyMoveAsync(boss, targets),
             new SingleAttackIntent(InkCalligraphyDamage),
+            new StatusIntent(1),
             new DebuffIntent());
 
         var waterfallInk = new MoveState(
@@ -111,18 +111,11 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
             targets => ExecuteWaterfallInkMoveAsync(boss, targets),
             new SingleAttackIntent(WaterfallInkDamage),
             new DefendIntent(),
-            new DebuffIntent());
-
-        var cloudBlank = new MoveState(
-            CloudBlankMoveId,
-            targets => ExecuteCloudBlankMoveAsync(boss, targets),
-            new DefendIntent(),
-            new BuffIntent(),
-            new StatusIntent(1));
+            new BuffIntent());
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [inkCalligraphy, waterfallInk, cloudBlank]);
+            cycleMoves: [inkCalligraphy, waterfallInk]);
     }
 
     internal static async Task ExecuteInkCalligraphyMoveAsync(ThingsImaginationBeast boss, IReadOnlyList<Creature> targets)
@@ -153,6 +146,16 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
+            if (aliveTargets.Length > 0)
+            {
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
+                    aliveTargets,
+                    PileType.Discard,
+                    1,
+                    null,
+                    CardPilePosition.Random);
+            }
             scribbles?.QueuePendingBlankSpacesForAllLivingPlayers(InkCalligraphyBlankCount);
         }
 
@@ -234,7 +237,10 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
+            if (!await boss.AdvanceOpeningPaintStageIfNeededAsync(3, surge: 0.90f, fadeSeconds: 0.45f))
+            {
+                scribbles?.TriggerPaintSurgePulse(surge: 0.80f, decaySeconds: 1.5f);
+            }
             NInkWashBeastTheatreProps.PlaySumiTorrentVfx(bossNode, firstTargetNode);
             await DamageCmd.Attack(WaterfallInkDamage)
                 .FromMonster(boss)
@@ -246,7 +252,14 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await CreatureCmd.GainBlock(boss.Creature, WaterfallInkBlock, ValueProp.Move, null);
-            scribbles?.QueuePendingBlankSpacesForAllLivingPlayers(CloudBlankBlankCount);
+            await PowerCmd.Apply<StrengthPower>(
+                new ThrowingPlayerChoiceContext(),
+                boss.Creature,
+                CloudBlankStrength,
+                boss.Creature,
+                null);
+            await boss.WaitForPoseAsync("starry_deluge", 1.45f, 0.34f);
+            await boss.CompleteCurrentFormCycleAsync(singleFormSurge: 0.80f);
         }
 
         await boss.FinishMotionAsync("starry_deluge", ThingsImaginationBeast.StarryDelugeDuration);

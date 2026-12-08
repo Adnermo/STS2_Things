@@ -42,17 +42,16 @@ namespace STS2_Things.Monsters;
 /// 想象之兽 (Beast of Imagination) — Act 3 "Journey" (征程) Boss.
 /// Colossal floating doodle-whale born from the Spire's timeline ("Scribbles" / "The Architect").
 ///
-/// Multi-Form State Machine Architecture:
+/// Multi-Form State Machine Architecture (2-move cadence, 18 active MoveStates across 8 forms + Starry Night opening):
 ///   - Opening Phase (<see cref="ImaginationBeastPhase.OpeningPaintOver"/>):
-///       Fixed opening form (<see cref="StarryNightImaginationForm"/>) progressively repaints the
-///       Journey corridor from 0% -&gt; 33% -&gt; 66% -&gt; 100% across T1–T3:
-///         T1 BRUSH_SWEEP_MOVE    (0% -&gt; 33%)
-///         T2 REWRITE_SURGE_MOVE  (33% -&gt; 66%)
-///         T3 STAR_TAIL_SLAM_MOVE (66% -&gt; 100%)
+///       Fixed opening form (<see cref="StarryNightImaginationForm"/>) immediately paints the Journey corridor
+///       0% -&gt; 100% on Turn 1 across a 2-move opening (T1–T2):
+///         T1 BRUSH_SWEEP_MOVE    (0% -&gt; 100% immediate full Starry Night paint-over)
+///         T2 STAR_TAIL_SLAM_MOVE (2-hit + Block + Strength + 1 Doodle; switches form after T2)
 ///   - Form Cycle Phase (<see cref="ImaginationBeastPhase.FormCycle"/>):
-///       Immediately after T3 (<see cref="StarTailSlamMoveId"/>) reaches 100%, <see cref="OpeningCompleteRouterId"/>
+///       Immediately after T2 (<see cref="StarTailSlamMoveId"/>), <see cref="OpeningCompleteRouterId"/>
 ///       switches via <see cref="ImaginationFormRotationBag"/> into the next registered form (or falls back
-///       into Starry Night's 3-move cycle STARRY_DELUGE -&gt; IMPASTO_TIDE -&gt; MANIC_DRAFT when only 1 form is registered).
+///       into Starry Night's 2-move cycle IMPASTO_TIDE -&gt; STARRY_DELUGE when only 1 form is registered).
 ///       At the completion of each form's cycle, <see cref="ImaginationFormRotationBag"/> deterministically draws the
 ///       next non-repeating form using synchronized <c>RunRng.MonsterAi</c>, invoking <c>OnExitFormAsync</c> -&gt;
 ///       card affliction handoff -&gt; one-shot radial wave scene replacement radiating from the Beast's center -&gt;
@@ -229,28 +228,30 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     public override int MaxInitialHp => MinInitialHp;
 
     internal int BrushSweepDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 19, 16) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 13, 11) + (IsDread() ? 2 : 0);
 
     internal int RewriteBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
-    internal int RewriteStrength => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 2, 1);
+    internal int RewriteStrength => 1;
 
     internal int HeavyScribbleCount => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     internal int StarTailSlamDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 12, 11) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 9, 8) + (IsDread() ? 1 : 0);
+
+    internal int StarTailSlamBlock => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     internal int StarryDelugeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 29, 25) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 19, 16) + (IsDread() ? 2 : 0);
 
     internal int ImpastoTideDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 6, 5) + (IsDread() ? 1 : 0);
 
     internal int ImpastoTideBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 22, 18) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
 
     internal int ManicDraftBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -740,13 +741,10 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             if (NCombatRoom.Instance?.Background is NJourneyCorridorBackground corridorBg &&
                 GodotObject.IsInstanceValid(corridorBg))
             {
-                if (!NonInteractiveMode.IsActive)
+                if (!NonInteractiveMode.IsActive && !ThingsPerfProfile.IsLowPerfEnabled)
                 {
-                    corridorBg.PrewarmAllImaginationStyleTextures();
-                    if (!ThingsPerfProfile.IsLowPerfEnabled)
-                    {
-                        NImaginationDeathVfx.PrewarmTextures();
-                    }
+                    corridorBg.RequestThreadedPrewarmAllImaginationStyles();
+                    NImaginationDeathVfx.PrewarmTextures();
                 }
 
                 _corridorInitialized = true;
@@ -830,7 +828,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             ImaginationFormMoveSet moveSet = form.BuildMoveSet(this);
             moveSetsByFormId.Add(form.FormId, moveSet);
 
-            // Wire optional opening sequence for ANY form that provides one (e.g. StarryNight's gentle T1–T3 ramp).
+            // Wire optional opening sequence for ANY form that provides one (e.g. StarryNight's T1–T2 opening).
             if (moveSet.OpeningMoves.Count > 0)
             {
                 anyOpeningMoves = true;
@@ -844,7 +842,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                 }
             }
 
-            // Wire this form's repeating 2–3 move cycle -> unified FormSwitchRouter.
+            // Wire this form's repeating 2-move cycle -> unified FormSwitchRouter.
             for (int i = 0; i < moveSet.CycleMoves.Count; i++)
             {
                 MoveState move = moveSet.CycleMoves[i];
@@ -855,8 +853,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             }
         }
 
-        // Use fixed canonical opening whenever a form declares IsOpeningForm (StarryNight 3-turn corridor paint-over)
-        // or a test pins forcedOpeningFormId; after T3, FormSwitchRouter rotates directly via non-repeating GrabBag!
+        // Use fixed canonical opening whenever a form declares IsOpeningForm (StarryNight 2-turn corridor paint-over)
+        // or a test pins forcedOpeningFormId; after T2, FormSwitchRouter rotates directly via non-repeating GrabBag!
         bool useRandomOpeningRouter = explicitOpeningForm == null && forms.Count > 1;
         if (useRandomOpeningRouter)
             allStates.Add(openingSelectRouter);
@@ -959,7 +957,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     /// first executed opening action if Turn 1 was skipped/stunned) when any randomly chosen
     /// non-Starry form opens combat. Keeps <see cref="ImaginationBeastPhase.OpeningPaintOver"/>
     /// active until <paramref name="targetStage"/> reaches <see cref="ThingsFlowingScribblesPower.MaxPaintStage"/>
-    /// (Turn 3) so opening-cycle state queries stay accurate, and fires the opening form's
+    /// (Turn 2) so opening-cycle state queries stay accurate, and fires the opening form's
     /// <see cref="IImaginationBeastForm.OnEnterFormAsync"/> &amp; nameplate morph on Turn 1.
     /// </summary>
     internal async Task<bool> AdvanceOpeningPaintStageIfNeededAsync(
@@ -1110,8 +1108,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     }
 
     /// <summary>
-    /// Invoked at the climax beat of the T3 opening finale (<see cref="StarTailSlamMoveId"/>) and any
-    /// form's final cycle move (e.g. Manic Draft).
+    /// Invoked at the climax beat of the T2 opening finale (<see cref="StarTailSlamMoveId"/>) and any
+    /// form's final cycle move (e.g. Starry Deluge).
     /// When multiple forms are registered, draws the next non-repeating form via synchronized
     /// <c>RunRng.MonsterAi</c>, fires form exit/enter hooks and card affliction handoff, and emits a
     /// one-shot radial brushstroke wave from the Imagination Beast's center replacing the entire scene.
@@ -1326,7 +1324,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                     null,
                     CardPilePosition.Random);
             }
-            scribbles?.QueuePendingScribblesForAllLivingPlayers(2);
+            scribbles?.QueuePendingScribblesForAllLivingPlayers(HeavyScribbleCount);
         }
 
         await FinishMotionAsync("brush_sweep", BrushSweepDuration);
@@ -1402,7 +1400,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                     {
                         if (scribbles.PaintStage < ThingsFlowingScribblesPower.MaxPaintStage)
                         {
-                            // Fallback fast surge if T1/T2 were skipped or stunned before reaching 100% Starry Night.
+                            // Fallback fast surge if T1 was skipped or stunned before reaching 100% Starry Night.
                             scribbles.SetPaintStage(ThingsFlowingScribblesPower.MaxPaintStage, surge: 1.0f, instant: false, fadeSeconds: 0.45f);
                             NImaginationNameplateController.NotifyBossFormChanged(Creature, StarryNightImaginationForm.StarryNightFormId);
                         }
@@ -1423,13 +1421,15 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             _phase = ImaginationBeastPhase.FormCycle;
+            await CreatureCmd.GainBlock(Creature, StarTailSlamBlock, ValueProp.Move, null);
+            await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), Creature, RewriteStrength, Creature, null);
             Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
             if (aliveTargets.Length > 0)
             {
                 await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
                     aliveTargets,
                     PileType.Discard,
-                    2,
+                    1,
                     null,
                     CardPilePosition.Random);
             }
@@ -1477,17 +1477,21 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
 
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), Creature, ManicDraftStrength, Creature, null);
             Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
             if (aliveTargets.Length > 0)
             {
                 await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
                     aliveTargets,
-                    PileType.Draw,
+                    PileType.Discard,
                     2,
                     null,
                     CardPilePosition.Random);
             }
-            scribbles?.QueuePendingScribblesForAllLivingPlayers(2);
+            if (_orderedFormIds.Length <= 1)
+                scribbles?.QueuePendingScribblesForAllLivingPlayers(2);
+            await WaitForPoseAsync("starry_deluge", 1.45f, 0.34f);
+            await CompleteCurrentFormCycleAsync(singleFormSurge: 0.72f);
         }
 
         await FinishMotionAsync("starry_deluge", StarryDelugeDuration);
@@ -1535,6 +1539,16 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
             await CreatureCmd.GainBlock(Creature, ImpastoTideBlock, ValueProp.Move, null);
+            Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
+            if (aliveTargets.Length > 0)
+            {
+                await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>(
+                    aliveTargets,
+                    PileType.Draw,
+                    1,
+                    null,
+                    CardPilePosition.Random);
+            }
             Creature.GetPower<ThingsFlowingScribblesPower>()?.QueuePendingScribblesForAllLivingPlayers(HeavyScribbleCount);
         }
 

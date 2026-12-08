@@ -119,6 +119,7 @@ public sealed class ThingsJourney : ActModel
     private static EncounterModel[]? _corridorBossEncounters;
     private static EncounterModel[]? _railBossEncounters;
     private static EventModel[]? _trainEvents;
+    private static HashSet<ModelId>? _trainExclusiveNonBossIds;
 
     public static IReadOnlyList<EncounterModel> AllCorridorWeakEncounters =>
         _corridorWeakEncounters ??=
@@ -220,6 +221,34 @@ public sealed class ThingsJourney : ActModel
 
     public static IReadOnlyList<EncounterModel> GetEnabledRailBossEncounters() =>
         FilterEnabled(AllRailBossEncounters);
+
+    private static HashSet<ModelId> GetTrainExclusiveNonBossIds()
+    {
+        if (_trainExclusiveNonBossIds is not null)
+            return _trainExclusiveNonBossIds;
+
+        var ids = new HashSet<ModelId>();
+        for (int i = 0; i < AllTrainWeakEncounters.Count; i++)
+            ids.Add(AllTrainWeakEncounters[i].Id);
+        for (int i = 0; i < AllTrainRegularEncounters.Count; i++)
+            ids.Add(AllTrainRegularEncounters[i].Id);
+        for (int i = 0; i < AllTrainEliteEncounters.Count; i++)
+            ids.Add(AllTrainEliteEncounters[i].Id);
+
+        _trainExclusiveNonBossIds = ids;
+        return ids;
+    }
+
+    public static bool IsTrainExclusiveNonBossEncounter(EncounterModel? encounter) =>
+        encounter is not null && GetTrainExclusiveNonBossIds().Contains(encounter.Id);
+
+    internal static IReadOnlyList<EncounterModel> GetCorridorEncountersForBucket(RoomType roomType, bool weakOnly = false) =>
+        roomType switch
+        {
+            RoomType.Monster => weakOnly ? AllCorridorWeakEncounters : AllCorridorRegularEncounters,
+            RoomType.Elite => AllCorridorEliteEncounters,
+            _ => Array.Empty<EncounterModel>(),
+        };
 
     public static IReadOnlyList<EventModel> GetEnabledTrainEvents()
     {
@@ -416,7 +445,15 @@ public sealed class ThingsJourney : ActModel
     ///   Train-exclusive encounters (which are drawn strictly by <c>JourneyEncounterRouter</c> on railway nodes),
     ///   while keeping both Corridor and Rail bosses available in <see cref="ActModel.AllBossEncounters"/>.
     /// </summary>
-    public override IEnumerable<EncounterModel> GenerateAllEncounters()
+    public override IEnumerable<EncounterModel> GenerateAllEncounters() => GenerateOwnEncountersLive();
+
+    /// <summary>
+    /// Live unpatched generator invoked directly by <see cref="ThingsJourneyEncounterPoolPatch"/>'s deferred
+    /// wrapper so <see cref="MonsterEncounterCatalog.IsUnfilteredCatalogScope"/> and <see cref="ThingsModConfig"/>
+    /// are re-evaluated dynamically even when third-party act-content patchers eagerly materialize
+    /// <see cref="GenerateAllEncounters"/> at startup.
+    /// </summary>
+    internal IEnumerable<EncounterModel> GenerateOwnEncountersLive()
     {
         bool unfiltered = MonsterEncounterCatalog.IsUnfilteredCatalogScope;
 

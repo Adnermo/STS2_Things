@@ -133,6 +133,17 @@ public abstract class ThingsVakuuCommandCard(
         return CreatureCmd.TriggerAnim(hand.Creature, ThingsVakuuRemnant.PlanCardTrigger, 0f);
     }
 
+    protected async Task GainMonsterEnergyAsync(decimal amount)
+    {
+        if (amount <= 0m || Owner == null)
+            return;
+
+        using (ThingsVakuuProxyPower.BeginCommandEnergyGainScope(Owner))
+        {
+            await PlayerCmd.GainEnergy(amount, Owner);
+        }
+    }
+
     protected async Task ApplyHandVulnerableAsync(
         PlayerChoiceContext choiceContext,
         Creature handCreature,
@@ -146,7 +157,7 @@ public abstract class ThingsVakuuCommandCard(
             choiceContext,
             handCreature,
             amount,
-            Owner.Creature,
+            handCreature,
             this);
         if (!hadVulnerable && applied != null && applied.Amount > 0 && handCreature.Powers.Contains(applied))
         {
@@ -710,7 +721,7 @@ public sealed class ThingsVakuuThrottleFlow : ThingsVakuuCommandCard
     {
         ResolveOwnerProxyPower()?.AddNextTurnMonsterEnergyPenalty(DynamicVars["EnergyLoss"].IntValue);
         ResolveTargetHand(cardPlay)?.MarkSabotageTouched();
-        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        await GainMonsterEnergyAsync(DynamicVars.Energy.BaseValue);
         RefreshOwnerBacklashPreview();
     }
 }
@@ -747,12 +758,12 @@ public sealed class ThingsVakuuSlackGrip : ThingsVakuuCommandCard
         if (ResolveTargetHand(cardPlay) is { } hand && hand.Creature.IsAlive)
         {
             int loss = DynamicVars["TempStrengthLoss"].IntValue;
-            await PowerCmd.Apply<ShacklingPotionPower>(choiceContext, hand.Creature, loss, Owner.Creature, this);
+            await PowerCmd.Apply<ShacklingPotionPower>(choiceContext, hand.Creature, loss, hand.Creature, this);
             hand.MarkSabotageTouched();
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
         }
 
-        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        await GainMonsterEnergyAsync(DynamicVars.Energy.BaseValue);
         RefreshOwnerBacklashPreview();
     }
 }
@@ -796,7 +807,7 @@ public sealed class ThingsVakuuExposeFlaw : ThingsVakuuCommandCard
                 choiceContext,
                 hand.Creature,
                 -DynamicVars["StrengthLoss"].IntValue,
-                Owner.Creature,
+                hand.Creature,
                 this);
             if (hand.Creature.IsAlive)
             {
@@ -810,7 +821,7 @@ public sealed class ThingsVakuuExposeFlaw : ThingsVakuuCommandCard
             Sts2VersionSeam.RefreshMonsterIntentsUi(hand.Creature);
         }
 
-        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        await GainMonsterEnergyAsync(DynamicVars.Energy.BaseValue);
         RefreshOwnerBacklashPreview();
     }
 }
@@ -869,7 +880,7 @@ public sealed class ThingsVakuuFeedVakuu : ThingsVakuuCommandCard
         targetPlayer.Creature.GetPower<ThingsVakuuProxyPower>()
             ?.AddPendingVakuuBonusEnergy(DynamicVars["EnergyGain"].IntValue);
         ResolveTargetHand(cardPlay)?.MarkSabotageTouched();
-        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        await GainMonsterEnergyAsync(DynamicVars.Energy.BaseValue);
         RefreshOwnerBacklashPreview();
     }
 }
@@ -1123,7 +1134,7 @@ public sealed class ThingsVakuuOverdrawSurge : ThingsVakuuCommandCard
             await TriggerHandPlanAnimAsync(hand);
         }
 
-        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        await GainMonsterEnergyAsync(DynamicVars.Energy.BaseValue);
         await CardPileCmd.Draw(choiceContext, DynamicVars["DrawCount"].IntValue, Owner, fromHandDraw: true);
         RefreshOwnerBacklashPreview();
     }
@@ -1174,7 +1185,7 @@ public sealed class ThingsVakuuCoiledRestraint : ThingsVakuuCommandCard
                 choiceContext,
                 hand.Creature,
                 DynamicVars["TempStrengthLoss"].IntValue,
-                Owner.Creature,
+                hand.Creature,
                 this);
             if (hand.Creature.IsAlive)
             {
@@ -1182,7 +1193,7 @@ public sealed class ThingsVakuuCoiledRestraint : ThingsVakuuCommandCard
                     choiceContext,
                     hand.Creature,
                     DynamicVars["WeakAmount"].IntValue,
-                    Owner.Creature,
+                    hand.Creature,
                     this);
             }
 
@@ -1346,7 +1357,7 @@ public sealed class ThingsVakuuLendEnergy : ThingsVakuuCommandCard
             await TriggerHandPlanAnimAsync(hand);
         }
 
-        await PlayerCmd.GainEnergy(DynamicVars.Energy.BaseValue, Owner);
+        await GainMonsterEnergyAsync(DynamicVars.Energy.BaseValue);
         RefreshOwnerBacklashPreview();
     }
 }

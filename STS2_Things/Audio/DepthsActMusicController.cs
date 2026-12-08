@@ -852,7 +852,7 @@ public sealed partial class DepthsActMusicController : Node
                 if (status == ResourceLoader.ThreadLoadStatus.Loaded ||
                     status == ResourceLoader.ThreadLoadStatus.InProgress)
                 {
-                    if (ResourceLoader.LoadThreadedGet(path) is AudioStream threadedStream)
+                    if (ResourceLoader.LoadThreadedGet(path) is AudioStream threadedStream && IsInstanceValid(threadedStream))
                         return NativeSfxPlayer.EnsureLoopingMusicStream(threadedStream);
                 }
             }

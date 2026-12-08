@@ -36,10 +36,9 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     on ALL creatures for a bare-numbers Act 3 brawl; cleanly lifts <see cref="ThingsDisenchantedPower"/>
 ///     upon exiting to another form so every original stack resumes immediately.
 ///
-/// Form Cycle (3-move bare-numbers physical cadence):
-///   1. REALITY_CRUSH_MOVE  — Heavy tail_slam single hit (18/20 +2 Dread) + Defend (16/20 +3 Dread)
-///   2. COLD_TIDE_MOVE      — Twin-cleave 2-hit attack (9/10 ×2 +1 Dread/hit) + 1 Sloppy Doodle to Discard
-///   3. ABYSSAL_BREACH_MOVE — Heavy starry_deluge breach hit (22/25 +3 Dread) + Defend (20/24 +4 Dread) -&gt; switches form AFTER hit!
+/// Form Cycle (2-move bare-numbers physical cadence):
+///   1. COLD_TIDE_MOVE      — Twin-cleave 2-hit attack (10/11 ×2 +1 Dread/hit) + Defend (10/12 +2 Dread) + 1 Sloppy Doodle to Discard
+///   2. ABYSSAL_BREACH_MOVE — Heavy starry_deluge breach hit (20/23 +2 Dread) + Defend (16/20 +3 Dread) -&gt; switches form AFTER hit!
 /// </summary>
 public sealed class RealismImaginationForm : ImaginationBeastFormBase
 {
@@ -69,13 +68,16 @@ public sealed class RealismImaginationForm : ImaginationBeastFormBase
         AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     public static int ColdTideDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 9) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
+
+    public static int ColdTideBlock => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 12, 10) + (IsDread() ? 2 : 0);
 
     public static int AbyssalBreachDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 25, 22) + (IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 23, 20) + (IsDread() ? 2 : 0);
 
     public static int AbyssalBreachBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 24, 20) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
 
     /// <summary>
     /// Deferred until the ≤50% HP climax trigger (or Round-1 fallback when no other form remains in the bag);
@@ -132,16 +134,11 @@ public sealed class RealismImaginationForm : ImaginationBeastFormBase
 
     public override ImaginationFormMoveSet BuildMoveSet(ThingsImaginationBeast boss)
     {
-        var realityCrush = new MoveState(
-            RealityCrushMoveId,
-            targets => ExecuteRealityCrushMoveAsync(boss, targets),
-            new SingleAttackIntent(RealityCrushDamage),
-            new DefendIntent());
-
         var coldTide = new MoveState(
             ColdTideMoveId,
             targets => ExecuteColdTideMoveAsync(boss, targets),
             new MultiAttackIntent(ColdTideDamage, ColdTideHits),
+            new DefendIntent(),
             new StatusIntent(1));
 
         var abyssalBreach = new MoveState(
@@ -152,7 +149,7 @@ public sealed class RealismImaginationForm : ImaginationBeastFormBase
 
         return new ImaginationFormMoveSet(
             FormId,
-            cycleMoves: [realityCrush, coldTide, abyssalBreach]);
+            cycleMoves: [coldTide, abyssalBreach]);
     }
 
     internal static async Task ExecuteRealityCrushMoveAsync(ThingsImaginationBeast boss, IReadOnlyList<Creature> targets)
@@ -215,7 +212,7 @@ public sealed class RealismImaginationForm : ImaginationBeastFormBase
 
                 if (beat == 0)
                 {
-                    await boss.AdvanceOpeningPaintStageIfNeededAsync(2, surge: 0.72f, fadeSeconds: 1.8f);
+                    await boss.AdvanceOpeningPaintStageIfNeededAsync(1, surge: 0.50f, fadeSeconds: 1.8f);
                 }
 
                 if (beat > 0)
@@ -228,6 +225,8 @@ public sealed class RealismImaginationForm : ImaginationBeastFormBase
 
         if (boss.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
+            await CreatureCmd.GainBlock(boss.Creature, ColdTideBlock, ValueProp.Move, null);
+
             Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
             if (aliveTargets.Length > 0)
             {

@@ -31,6 +31,10 @@ public sealed class ThingsForgeStarBlankRestSiteOption(Player owner) : RestSiteO
         if (chosen == null)
             return false;
 
+        // Obtain the chosen relic before RemoveFromDeck so a broken third-party card-art mod
+        // throwing inside NCard.UpdateVisuals during the removal preview cannot consume the quest without reward.
+        await RelicCmd.Obtain(chosen, Owner);
+
         quest = Owner.Deck.Cards.OfType<ThingsStarBlankQuest>().FirstOrDefault();
         if (quest != null)
         {
@@ -38,7 +42,6 @@ public sealed class ThingsForgeStarBlankRestSiteOption(Player owner) : RestSiteO
             await CardPileCmd.RemoveFromDeck(quest);
         }
 
-        await RelicCmd.Obtain(chosen, Owner);
         return true;
     }
 }

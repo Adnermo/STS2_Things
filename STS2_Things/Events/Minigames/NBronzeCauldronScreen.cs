@@ -110,13 +110,17 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
         private Texture2D? ResolveItemTexture(CauldronTreasureItem item) => item.Kind switch
         {
-            CauldronTreasureKind.RareRelic => RareRelicIcon ?? CommonRelicIcon,
-            CauldronTreasureKind.UncommonRelic or CauldronTreasureKind.CommonRelic => CommonRelicIcon,
-            CauldronTreasureKind.UpgradeCard => UpgradeIcon,
-            CauldronTreasureKind.MaxHp => MaxHpIcon,
-            CauldronTreasureKind.Potion => (item.VisualVariant == 0 ? PotionEmeraldIcon : PotionAmberIcon) ?? PotionEmeraldIcon,
-            CauldronTreasureKind.Card => CardIcon,
-            _ => (item.VisualVariant == 0 ? GoldSingleIcon : GoldStackIcon) ?? GoldSingleIcon,
+            CauldronTreasureKind.RareRelic => ThingsMinigameUiTheme.FirstValidTexture(RareRelicIcon, CommonRelicIcon),
+            CauldronTreasureKind.UncommonRelic or CauldronTreasureKind.CommonRelic => ThingsMinigameUiTheme.FirstValidTexture(CommonRelicIcon),
+            CauldronTreasureKind.UpgradeCard => ThingsMinigameUiTheme.FirstValidTexture(UpgradeIcon),
+            CauldronTreasureKind.MaxHp => ThingsMinigameUiTheme.FirstValidTexture(MaxHpIcon),
+            CauldronTreasureKind.Potion => ThingsMinigameUiTheme.FirstValidTexture(
+                item.VisualVariant == 0 ? PotionEmeraldIcon : PotionAmberIcon,
+                PotionEmeraldIcon),
+            CauldronTreasureKind.Card => ThingsMinigameUiTheme.FirstValidTexture(CardIcon),
+            _ => ThingsMinigameUiTheme.FirstValidTexture(
+                item.VisualVariant == 0 ? GoldSingleIcon : GoldStackIcon,
+                GoldSingleIcon),
         };
 
         private void DrawTreasureItem(CauldronTreasureItem item, bool hoveredByLocal)
@@ -269,7 +273,9 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
                 }
 
                 HandTextures.TryGetValue(hand.Player.NetId, out var texPair);
-                Texture2D? tex = hand.IsClenched ? (texPair.Rock ?? texPair.Paper) : (texPair.Paper ?? texPair.Rock);
+                Texture2D? tex = hand.IsClenched
+                    ? ThingsMinigameUiTheme.FirstValidTexture(texPair.Rock, texPair.Paper)
+                    : ThingsMinigameUiTheme.FirstValidTexture(texPair.Paper, texPair.Rock);
                 if (tex != null)
                 {
                     float baseRot = slot switch
@@ -376,7 +382,9 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
             else
             {
                 HandTextures.TryGetValue(hand.Player.NetId, out var texPair);
-                Texture2D? tex = hand.IsClenched ? (texPair.Rock ?? texPair.Paper) : (texPair.Paper ?? texPair.Rock);
+                Texture2D? tex = hand.IsClenched
+                    ? ThingsMinigameUiTheme.FirstValidTexture(texPair.Rock, texPair.Paper)
+                    : ThingsMinigameUiTheme.FirstValidTexture(texPair.Paper, texPair.Rock);
                 if (tex != null)
                 {
                     float tierScale = isLocal ? 1.0f : (totalPlayers <= 8 ? 0.72f : 0.48f);
@@ -481,6 +489,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     private bool _lastSentClenched;
     private bool _hasOpened;
     private bool _configSubscribed;
+    private bool _configDirtyWhileHidden;
     private bool _mobileAiming;
     private bool _mobileCountdownDragging;
     private bool _mobileDragOutOfBounds;
@@ -713,6 +722,11 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     {
         Visible = true;
         MouseFilter = MouseFilterEnum.Stop;
+        if (_configDirtyWhileHidden)
+        {
+            _configDirtyWhileHidden = false;
+            ApplyConfigChangeRefresh();
+        }
         _arenaCanvas?.QueueRedraw();
         _handsCanvas?.QueueRedraw();
     }
@@ -725,12 +739,8 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     public override void _ExitTree()
     {
-        ResetInteractionState();
-        if (_minigame != null)
-        {
-            UnsubscribeMinigameEvents();
-            _minigame.ForceEnd();
-        }
+        UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
     }
 
     private void ResetInteractionState()
@@ -744,6 +754,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     private void UnsubscribeMinigameEvents()
     {
+        _configDirtyWhileHidden = false;
         ResetInteractionState();
         if (_configSubscribed)
         {
@@ -760,6 +771,20 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
+        if (!Visible)
+        {
+            _configDirtyWhileHidden = true;
+            return;
+        }
+        ApplyConfigChangeRefresh();
+    }
+
+    private void ApplyConfigChangeRefresh()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
+            return;
         ClearMobileAimState();
         ApplyMobileModeUi();
         RefreshStatus();
