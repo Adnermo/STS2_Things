@@ -1,10 +1,14 @@
+using System.Collections.Generic;
+using System.Linq;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Runs;
 using STS2_Things.Core.Models;
+using STS2_Things.Hooks;
 
 namespace STS2_Things.Relics;
 
@@ -24,12 +28,31 @@ public sealed class ThingsNarrowViewfinder : ThingsRelicModel
         {
             return false;
         }
-        if (cardRewards.Count <= 1)
+        if (NarrowViewfinderRareOddsContext.IsInsideCreateForRewardCountScope)
+        {
+            return NarrowViewfinderRareOddsContext.WasCardCountReducedInScope;
+        }
+
+        int baseCount = 0;
+        int lastBaseIndex = -1;
+        for (int i = 0; i < cardRewards.Count; i++)
+        {
+            if (!IsRelicAddedBonusCard(cardRewards[i]))
+            {
+                baseCount++;
+                lastBaseIndex = i;
+            }
+        }
+        if (baseCount <= 1 || lastBaseIndex < 0)
             return false;
 
-        cardRewards.RemoveAt(cardRewards.Count - 1);
+        cardRewards.RemoveAt(lastBaseIndex);
         return true;
     }
+
+    private static bool IsRelicAddedBonusCard(CardCreationResult r) =>
+        r.ModifyingRelics.Any(static m => m is LastingCandy)
+        || (r.HasBeenModified && ReferenceEquals(r.Card, r.originalCard) && r.ModifyingRelics.Any());
 
     public override bool TryModifyCardRewardOptionsLate(
         Player player,

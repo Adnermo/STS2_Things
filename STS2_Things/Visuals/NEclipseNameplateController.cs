@@ -232,6 +232,22 @@ public partial class NEclipseNameplateController : Node
     private float _baseBgOffsetRight;
     private Color _baseBgModulate = Colors.White;
 
+    private bool? _lastContainerVisible;
+    private bool? _lastMainVisible;
+    private Color _lastMainModulate = new(-1f, -1f, -1f, -1f);
+    private float _lastMainJitterX = float.NaN;
+    private bool? _lastSplitLeftVisible;
+    private bool? _lastSplitRightVisible;
+    private float _lastSplitLeftOffsetX = float.NaN;
+    private float _lastSplitRightOffsetX = float.NaN;
+    private float _lastSplitContainerW = float.NaN;
+    private float _lastSplitContainerH = float.NaN;
+    private Color _lastSplitModulate = new(-1f, -1f, -1f, -1f);
+    private bool? _lastBgVisible;
+    private Color _lastBgModulate = new(-1f, -1f, -1f, -1f);
+    private float _lastBgOffsetLeft = float.NaN;
+    private float _lastBgOffsetRight = float.NaN;
+
     public EclipseNameplatePhase CurrentPhase => _phase;
     public float CycleTime => _cycleTime;
     public string CurrentMainText => _currentMainText;
@@ -1017,7 +1033,11 @@ public partial class NEclipseNameplateController : Node
 
         if (_nameplateContainer != null && GodotObject.IsInstanceValid(_nameplateContainer))
         {
-            _nameplateContainer.Visible = containerVisible;
+            if (forceUpdate || _lastContainerVisible != containerVisible)
+            {
+                _lastContainerVisible = containerVisible;
+                _nameplateContainer.Visible = containerVisible;
+            }
             if (_phase != EclipseNameplatePhase.DeathDissolve && _nameplateContainer.Modulate.A < 0.99f)
             {
                 _nameplateContainer.Modulate = Colors.White;
@@ -1030,8 +1050,8 @@ public partial class NEclipseNameplateController : Node
         }
 
         ApplyMainLabelVisual(mainText, mainColor, mainBoost, mainAlpha, mainJitterX, mainVisible, forceUpdate);
-        ApplySplitLabelVisuals(leftOff, rightOff, twinAlpha, twinBoost, twinsGhost);
-        ApplyBackdropVisual(MathF.Min(leftOff, rightOff), MathF.Max(leftOff, rightOff), backdropExpand, backdropAlphaScale);
+        ApplySplitLabelVisuals(leftOff, rightOff, twinAlpha, twinBoost, twinsGhost, forceUpdate);
+        ApplyBackdropVisual(MathF.Min(leftOff, rightOff), MathF.Max(leftOff, rightOff), backdropExpand, backdropAlphaScale, forceUpdate);
     }
 
     private void ApplyMainLabelVisual(
@@ -1047,7 +1067,11 @@ public partial class NEclipseNameplateController : Node
             return;
 
         bool shouldShow = visible && alpha > 0.003f && text.Length > 0;
-        _nameplateLabel.Visible = shouldShow;
+        if (forceUpdate || _lastMainVisible != shouldShow)
+        {
+            _lastMainVisible = shouldShow;
+            _nameplateLabel.Visible = shouldShow;
+        }
 
         if (shouldShow && (forceUpdate || !string.Equals(_lastMainText, text, StringComparison.Ordinal)))
         {
@@ -1075,16 +1099,22 @@ public partial class NEclipseNameplateController : Node
             _lastMainText = text;
         }
 
-        if (!ColorsClose(_lastMainFontColor, fontColor))
+        if (forceUpdate || !ColorsClose(_lastMainFontColor, fontColor))
         {
             _lastMainFontColor = fontColor;
             _nameplateLabel.AddThemeColorOverride(ThemeFontColor, fontColor);
         }
 
-        _nameplateLabel.Modulate = new Color(brightnessBoost, brightnessBoost, brightnessBoost, alpha);
-
-        if (_capturedLabelState)
+        Color nextModulate = new(brightnessBoost, brightnessBoost, brightnessBoost, alpha);
+        if (forceUpdate || !ColorsClose(_lastMainModulate, nextModulate))
         {
+            _lastMainModulate = nextModulate;
+            _nameplateLabel.Modulate = nextModulate;
+        }
+
+        if (_capturedLabelState && (forceUpdate || float.IsNaN(_lastMainJitterX) || MathF.Abs(_lastMainJitterX - jitterX) > 1e-3f))
+        {
+            _lastMainJitterX = jitterX;
             _nameplateLabel.OffsetLeft = _baseLabelOffsetLeft + jitterX;
             _nameplateLabel.OffsetRight = _baseLabelOffsetRight + jitterX;
         }
@@ -1095,15 +1125,22 @@ public partial class NEclipseNameplateController : Node
         float rightOffsetX,
         float alpha,
         float brightnessBoost,
-        bool ghostStyle)
+        bool ghostStyle,
+        bool forceUpdate)
     {
         bool show = alpha > 0.003f;
         if (!show)
         {
-            if (_splitLeftLabel != null && GodotObject.IsInstanceValid(_splitLeftLabel))
+            if ((forceUpdate || _lastSplitLeftVisible != false) && _splitLeftLabel != null && GodotObject.IsInstanceValid(_splitLeftLabel))
+            {
                 _splitLeftLabel.Visible = false;
-            if (_splitRightLabel != null && GodotObject.IsInstanceValid(_splitRightLabel))
+            }
+            if ((forceUpdate || _lastSplitRightVisible != false) && _splitRightLabel != null && GodotObject.IsInstanceValid(_splitRightLabel))
+            {
                 _splitRightLabel.Visible = false;
+            }
+            _lastSplitLeftVisible = false;
+            _lastSplitRightVisible = false;
             return;
         }
 
@@ -1113,29 +1150,62 @@ public partial class NEclipseNameplateController : Node
         float containerW = GetContainerWidth();
         float containerH = GetContainerHeight();
         float cx = containerW * 0.5f;
+        bool dimsChanged = forceUpdate
+            || float.IsNaN(_lastSplitContainerW)
+            || MathF.Abs(_lastSplitContainerW - containerW) > 0.05f
+            || MathF.Abs(_lastSplitContainerH - containerH) > 0.05f;
         Color mod = new(brightnessBoost, brightnessBoost, brightnessBoost, alpha);
+        bool modChanged = forceUpdate || !ColorsClose(_lastSplitModulate, mod);
 
         if (_splitLeftLabel != null && GodotObject.IsInstanceValid(_splitLeftLabel))
         {
             float boxW = _sunWidth + SplitLabelHorizontalPadPx;
-            _splitLeftLabel.Visible = true;
+            if (forceUpdate || _lastSplitLeftVisible != true)
+            {
+                _lastSplitLeftVisible = true;
+                _splitLeftLabel.Visible = true;
+            }
             if (!string.Equals(_splitLeftLabel.Text, _sunTitle, StringComparison.Ordinal))
                 _splitLeftLabel.Text = _sunTitle;
-            _splitLeftLabel.Size = new Vector2(boxW, containerH);
-            _splitLeftLabel.Position = new Vector2(cx + leftOffsetX - boxW * 0.5f, 0f);
-            _splitLeftLabel.Modulate = mod;
+            if (dimsChanged)
+                _splitLeftLabel.Size = new Vector2(boxW, containerH);
+            if (dimsChanged || float.IsNaN(_lastSplitLeftOffsetX) || MathF.Abs(_lastSplitLeftOffsetX - leftOffsetX) > 1e-3f)
+            {
+                _lastSplitLeftOffsetX = leftOffsetX;
+                _splitLeftLabel.Position = new Vector2(cx + leftOffsetX - boxW * 0.5f, 0f);
+            }
+            if (modChanged)
+                _splitLeftLabel.Modulate = mod;
         }
 
         if (_splitRightLabel != null && GodotObject.IsInstanceValid(_splitRightLabel))
         {
             float boxW = _moonWidth + SplitLabelHorizontalPadPx;
-            _splitRightLabel.Visible = true;
+            if (forceUpdate || _lastSplitRightVisible != true)
+            {
+                _lastSplitRightVisible = true;
+                _splitRightLabel.Visible = true;
+            }
             if (!string.Equals(_splitRightLabel.Text, _moonTitle, StringComparison.Ordinal))
                 _splitRightLabel.Text = _moonTitle;
-            _splitRightLabel.Size = new Vector2(boxW, containerH);
-            _splitRightLabel.Position = new Vector2(cx + rightOffsetX - boxW * 0.5f, 0f);
-            _splitRightLabel.Modulate = mod;
+            if (dimsChanged)
+                _splitRightLabel.Size = new Vector2(boxW, containerH);
+            if (dimsChanged || float.IsNaN(_lastSplitRightOffsetX) || MathF.Abs(_lastSplitRightOffsetX - rightOffsetX) > 1e-3f)
+            {
+                _lastSplitRightOffsetX = rightOffsetX;
+                _splitRightLabel.Position = new Vector2(cx + rightOffsetX - boxW * 0.5f, 0f);
+            }
+            if (modChanged)
+                _splitRightLabel.Modulate = mod;
         }
+
+        if (dimsChanged)
+        {
+            _lastSplitContainerW = containerW;
+            _lastSplitContainerH = containerH;
+        }
+        if (modChanged)
+            _lastSplitModulate = mod;
     }
 
     private void SetTwinLabelsGhostStyle(bool ghost)
@@ -1175,17 +1245,28 @@ public partial class NEclipseNameplateController : Node
         float leftOffsetX,
         float rightOffsetX,
         float expandWeight,
-        float alphaScale)
+        float alphaScale,
+        bool forceUpdate)
     {
         if (_nameplateBg == null || !GodotObject.IsInstanceValid(_nameplateBg))
             return;
 
         float bgAlpha = BackdropTintColor.A * Mathf.Clamp(alphaScale, 0f, 1f);
-        _nameplateBg.Visible = bgAlpha > 0.003f;
-        if (!_nameplateBg.Visible)
+        bool showBg = bgAlpha > 0.003f;
+        if (forceUpdate || _lastBgVisible != showBg)
+        {
+            _lastBgVisible = showBg;
+            _nameplateBg.Visible = showBg;
+        }
+        if (!showBg)
             return;
 
-        _nameplateBg.Modulate = new Color(BackdropTintColor.R, BackdropTintColor.G, BackdropTintColor.B, bgAlpha);
+        Color nextBgMod = new(BackdropTintColor.R, BackdropTintColor.G, BackdropTintColor.B, bgAlpha);
+        if (forceUpdate || !ColorsClose(_lastBgModulate, nextBgMod))
+        {
+            _lastBgModulate = nextBgMod;
+            _nameplateBg.Modulate = nextBgMod;
+        }
 
         float containerW = GetContainerWidth();
         float cx = containerW * 0.5f;
@@ -1196,8 +1277,15 @@ public partial class NEclipseNameplateController : Node
         float desiredHalfW = Mathf.Lerp(baseHalfW, MathF.Max(baseHalfW, activeSplitHalf), Mathf.Clamp(expandWeight, 0f, 1f));
 
         // Works accurately regardless of whether Background uses full-width (0..1) or centered anchors.
-        _nameplateBg.OffsetLeft = (cx - desiredHalfW) - _nameplateBg.AnchorLeft * containerW;
-        _nameplateBg.OffsetRight = (cx + desiredHalfW) - _nameplateBg.AnchorRight * containerW;
+        float nextLeft = (cx - desiredHalfW) - _nameplateBg.AnchorLeft * containerW;
+        float nextRight = (cx + desiredHalfW) - _nameplateBg.AnchorRight * containerW;
+        if (forceUpdate || float.IsNaN(_lastBgOffsetLeft) || MathF.Abs(_lastBgOffsetLeft - nextLeft) > 1e-3f || MathF.Abs(_lastBgOffsetRight - nextRight) > 1e-3f)
+        {
+            _lastBgOffsetLeft = nextLeft;
+            _lastBgOffsetRight = nextRight;
+            _nameplateBg.OffsetLeft = nextLeft;
+            _nameplateBg.OffsetRight = nextRight;
+        }
     }
 
     private void SyncTypographyAndMetrics(bool forceRefreshFont)

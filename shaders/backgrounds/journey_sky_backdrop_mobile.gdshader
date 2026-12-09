@@ -16,6 +16,13 @@ uniform float time_offset = 0.0;
 uniform float scroll_x = 0.0;
 uniform float parallax_factor : hint_range(0.0, 1.0) = 0.22;
 uniform float sky_horizon_y : hint_range(0.30, 0.70) = 0.40;
+uniform vec2 uv_y_range = vec2(0.0, 1.0);
+
+varying vec2 v_corridor_uv;
+
+void vertex() {
+	v_corridor_uv = vec2(UV.x, mix(uv_y_range.x, uv_y_range.y, UV.y));
+}
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
@@ -34,10 +41,10 @@ uniform vec2 eclipse_sun_pos = vec2(0.375, 0.48);
 uniform float van_gogh_active : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_progress : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
-uniform sampler2D van_gogh_tex : hint_default_black, repeat_enable, filter_linear;
+uniform sampler2D van_gogh_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D van_gogh_flow : hint_default_black, repeat_enable, filter_linear;
 uniform float van_gogh_has_tex = 0.0;
-uniform sampler2D prev_style_sky_tex : hint_default_black, repeat_enable, filter_linear;
+uniform sampler2D prev_style_sky_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D prev_style_sky_flow : hint_default_black, repeat_enable, filter_linear;
 uniform float prev_style_has_tex = 0.0;
 uniform vec3 style_target_tint = vec3(1.0, 1.0, 1.0);
@@ -202,11 +209,12 @@ vec3 grade_mobile_sky_sample(vec2 pano_uv, vec3 raw, vec3 flow_rgb, float mode, 
 }
 
 void fragment() {
-	if (UV.y > sky_horizon_y + 0.08) {
+	vec2 uv = v_corridor_uv;
+	if (uv.y > sky_horizon_y + 0.08) {
 		discard;
 	}
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
@@ -226,12 +234,14 @@ void fragment() {
 	if (vg_ready && !(target_full_w && !wave_on)) {
 		float progress = clamp(van_gogh_progress, 0.0, 1.0);
 		float surge = clamp(van_gogh_surge, 0.0, 1.0);
-		vec2 vg_uv = vec2(UV.x + scroll_x * parallax_factor, UV.y);
+		vec2 vg_uv = vec2(uv.x + scroll_x * parallax_factor, uv.y);
 		int sky_sample_mode = (target_full_w && wave_on && !prev_full_w)
 			? 1
 			: ((!target_full_w && wave_on && prev_full_w) ? 0 : 2);
 		bool wave_blend = (sky_sample_mode == 2 && wave_on);
+		bool calc_sdf = wave_on && (wave_blend || progress >= 0.995);
 
+		float sdf_mask = (sky_sample_mode == 1) ? 0.0 : 1.0;
 		float target_mask = (sky_sample_mode == 1) ? 0.0 : 1.0;
 		float wave_env = 0.0;
 		float sd = 0.0;
@@ -240,8 +250,8 @@ void fragment() {
 		bool use_realism_wave = false;
 		vec2 sample_vg_uv = vg_uv;
 
-		if (wave_blend) {
-			vec2 rel = (UV - style_wave_origin) * vec2(2.133333, 1.0);
+		if (calc_sdf) {
+			vec2 rel = (uv - style_wave_origin) * vec2(2.133333, 1.0);
 			float r = length(rel);
 			ang = (r > 0.0001) ? atan(rel.y, rel.x) : 0.0;
 			vec2 radial_dir = (r > 0.0001) ? (rel / r) : vec2(1.0, 0.0);
@@ -259,14 +269,21 @@ void fragment() {
 
 			if (use_realism_wave) {
 				sd = r - (wp * max_front + cos((ang + wp * 0.52) * 6.0) * 0.018);
-				target_mask = 1.0 - smoothstep(-0.010, 0.010, sd);
+				sdf_mask = 1.0 - smoothstep(-0.010, 0.010, sd);
 			} else {
 				float undul = sin(ang * 5.0 + wp * 4.5) * 0.044 + cos(ang * 9.0 - wp * 6.0) * 0.022;
 				sd = r - (wp * max_front + undul);
 				float feather = 0.036 + 0.020 * (1.0 - wp);
-				target_mask = 1.0 - smoothstep(-feather, feather, sd);
-				float crest_push = exp(-(sd * sd) * 84.0) * wave_env * 0.012;
-				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * crest_push;
+				sdf_mask = 1.0 - smoothstep(-feather, feather, sd);
+				if (wave_blend) {
+					float crest_push = exp(-(sd * sd) * 84.0) * wave_env * 0.012;
+					sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * crest_push;
+				}
+			}
+			if (wave_blend) {
+				target_mask = sdf_mask;
+			} else if ((sky_sample_mode == 1 && sdf_mask >= 0.998) || (sky_sample_mode == 0 && sdf_mask <= 0.002)) {
+				discard;
 			}
 		}
 
@@ -287,7 +304,7 @@ void fragment() {
 			float sky_prog = clamp(progress * 2.4, 0.0, 1.0);
 			if (sky_prog < 0.995) {
 				float n_brush = 0.5 + 0.35 * sin(pano_n.x * 24.0 - t * 0.6) * cos(pano_n.y * 16.0 + t * 0.5);
-				float reveal = (1.0 - clamp(UV.y / max(sky_horizon_y, 0.01), 0.0, 1.0)) * 0.42 + flow_n.b * 0.24 + n_brush * 0.38;
+				float reveal = (1.0 - clamp(uv.y / max(sky_horizon_y, 0.01), 0.0, 1.0)) * 0.42 + flow_n.b * 0.24 + n_brush * 0.38;
 				float thresh = mix(1.18, -0.22, sky_prog);
 				paint_mask = smoothstep(thresh - 0.16, thresh + 0.14, reveal) * smoothstep(0.0, 0.03, progress);
 			}
@@ -326,8 +343,8 @@ void fragment() {
 	if (vg_blend >= 0.998) {
 		COLOR = vec4(vg_col, 1.0);
 	} else {
-		vec2 sky_uv = vec2(UV.x + scroll_x * parallax_factor, clamp(UV.y / max(sky_horizon_y, 0.01), 0.0, 1.0));
-		vec2 body_uv = vec2(UV.x, sky_uv.y);
+		vec2 sky_uv = vec2(uv.x + scroll_x * parallax_factor, clamp(uv.y / max(sky_horizon_y, 0.01), 0.0, 1.0));
+		vec2 body_uv = vec2(uv.x, sky_uv.y);
 		vec2 sky_aspect = vec2(2.133333 / max(sky_horizon_y, 0.01), 1.0);
 
 		float w_sum = max(mood_day + mood_dusk + mood_night, 0.0001);

@@ -231,6 +231,7 @@ internal static class HumanFaceColumnScaleAndHueGuardPatch
 internal static class AfterBlockBrokenNullCombatStateGuardPatch
 {
     [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
     private static bool Prefix(ref ICombatState? combatState, ref Task __result)
     {
         if (combatState != null)

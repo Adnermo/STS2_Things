@@ -10,7 +10,7 @@ render_mode unshaded;
 
 uniform float van_gogh_progress : hint_range(0.0, 1.0) = 1.0;
 uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
-uniform sampler2D van_gogh_oil_corridor : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D van_gogh_oil_corridor : hint_default_black, repeat_disable, filter_linear_mipmap;
 uniform sampler2D van_gogh_corridor_flow : hint_default_black, repeat_disable, filter_linear;
 uniform float van_gogh_has_tex = 0.0;
 uniform vec3 style_target_tint = vec3(1.0, 1.0, 1.0);
@@ -589,9 +589,9 @@ vec3 sample_maximalist_steady(vec2 uv, vec3 style_tint, float flow_spd, float t,
 
 // World 6: Stepped ANSI BBS Orbital Mainframe Abyss (full-world steady state, ZERO UV warp!)
 vec3 sample_ascii_steady(vec2 uv, vec3 style_tint, float flow_spd, float t, float surge) {
-	vec4 fs = texture(van_gogh_corridor_flow, uv);
-	float coh = fs.b;
-	float paint_order = fs.a;
+	bool has_flow = false;
+	float coh = 0.5;
+	float paint_order = 1.0;
 
 	float eff_hor = 0.4875;
 	float eff_floor = smoothstep(eff_hor - 0.010, eff_hor + 0.025, uv.y);
@@ -631,6 +631,12 @@ vec3 sample_ascii_steady(vec2 uv, vec3 style_tint, float flow_spd, float t, floa
 		if (in_dyson_sky && orb_r > 0.10 && orb_r < 0.58) {
 			float orb_ang = orb_r > 0.001 ? atan(orb_d.y, orb_d.x) : 0.0;
 			if (glyph_ink > 0.12) {
+				if (!has_flow) {
+					vec4 fs = texture(van_gogh_corridor_flow, uv);
+					coh = fs.b;
+					paint_order = fs.a;
+					has_flow = true;
+				}
 				bool inner_ring = orb_r < 0.235;
 				float spin_phase = inner_ring ? (orb_ang * 3.0 + spd_t * 2.75) : (orb_ang * 3.0 - spd_t * 2.15 + orb_r * 5.0);
 				float ring_pulse = smoothstep(0.52, 0.98, 0.5 + 0.5 * sin(spin_phase));
@@ -647,12 +653,20 @@ vec3 sample_ascii_steady(vec2 uv, vec3 style_tint, float flow_spd, float t, floa
 		if (in_monolith_zone && glyph_ink > 0.14) {
 			float col_rnd = vg_hash21(vec2(glyph_cell.x, 7.1));
 			float col_active = step(0.58, col_rnd);
-			float cascade_p = fract(uv.y * 2.35 - spd_t * (0.36 + 0.32 * col_rnd) + col_rnd * 5.0);
-			float cascade_u = (cascade_p - 0.90) * 16.0;
-			float cascade_head = exp(-(cascade_u * cascade_u));
-			float cascade_tail = smoothstep(0.46, 0.90, cascade_p) * (1.0 - smoothstep(0.90, 0.98, cascade_p));
-			vec3 cascade_col = mix(vec3(0.086, 0.933, 1.000), vec3(0.141, 1.000, 0.620), fract(col_rnd * 3.7));
-			col += cascade_col * shoulder * glyph_ink * col_active * (0.45 + 0.55 * coh) * (cascade_tail * 0.30 + cascade_head * (0.50 + 0.28 * surge));
+			if (col_active > 0.5) {
+				if (!has_flow) {
+					vec4 fs = texture(van_gogh_corridor_flow, uv);
+					coh = fs.b;
+					paint_order = fs.a;
+					has_flow = true;
+				}
+				float cascade_p = fract(uv.y * 2.35 - spd_t * (0.36 + 0.32 * col_rnd) + col_rnd * 5.0);
+				float cascade_u = (cascade_p - 0.90) * 16.0;
+				float cascade_head = exp(-(cascade_u * cascade_u));
+				float cascade_tail = smoothstep(0.46, 0.90, cascade_p) * (1.0 - smoothstep(0.90, 0.98, cascade_p));
+				vec3 cascade_col = mix(vec3(0.086, 0.933, 1.000), vec3(0.141, 1.000, 0.620), fract(col_rnd * 3.7));
+				col += cascade_col * shoulder * glyph_ink * col_active * (0.45 + 0.55 * coh) * (cascade_tail * 0.30 + cascade_head * (0.50 + 0.28 * surge));
+			}
 			float is_bar = smoothstep(0.04, 0.16, max(col.r, col.g) - col.b * 0.88) * smoothstep(0.24, 0.50, luma);
 			float eq_scan = smoothstep(0.55, 0.95, 0.5 + 0.5 * sin(uv.x * 54.0 - qt * 7.5 + glyph_cell.y * 1.7));
 			col += vec3(0.22, 0.95, 0.72) * shoulder * is_bar * eq_scan * (0.30 + 0.25 * surge);
@@ -666,6 +680,12 @@ vec3 sample_ascii_steady(vec2 uv, vec3 style_tint, float flow_spd, float t, floa
 	}
 
 	if (eff_floor > 0.005) {
+		if (!has_flow) {
+			vec4 fs = texture(van_gogh_corridor_flow, uv);
+			coh = fs.b;
+			paint_order = fs.a;
+			has_flow = true;
+		}
 		float fy_exact = clamp((uv.y - 0.4875) / 0.5125, 0.0, 1.0);
 		float depth_exact = 1.0 / (0.19 + fy_exact * 1.28);
 		float uv_z = depth_exact * 2.55;
@@ -715,6 +735,12 @@ vec3 sample_ascii_steady(vec2 uv, vec3 style_tint, float flow_spd, float t, floa
 	col *= 1.0 - smoothstep(0.72, 1.0, edge_x) * 0.10;
 
 	if (surge > 0.01) {
+		if (!has_flow) {
+			vec4 fs = texture(van_gogh_corridor_flow, uv);
+			coh = fs.b;
+			paint_order = fs.a;
+			has_flow = true;
+		}
 		float wave_pos = fract(qt * 0.72);
 		float wave_dist = abs(paint_order - wave_pos);
 		float wave_band = exp(-(wave_dist * wave_dist) * 62.0) * surge;

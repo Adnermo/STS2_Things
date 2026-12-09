@@ -441,6 +441,10 @@ public sealed class NAsciiTheatreStage
     private static Font? _cachedMonoFont;
     private static ulong _cachedMonoFontKey;
     private static ImageTexture? _softGlowTexture;
+    private static Rid _softGlowTexRid;
+    internal static readonly GlyphAtlasBatch SharedGlyphBatch = new(1280);
+    internal static readonly NRealismTheatreStage.PuffQuadBatch SharedGlowBatch = new(256);
+    internal static readonly NRealismTheatreStage.CanvasTriBatch SharedTriBatch = new(1024, 3072);
     private static readonly Dictionary<(ulong FontRidId, int FontSize, string Text), Vector2> StringSizeCache = new(256);
     private static readonly Dictionary<(ulong FontRidId, int FontSize), float> AscentCache = new(64);
     private static readonly Dictionary<(ulong FontRidId, char Ch), bool> HasCharCache = new(64);
@@ -792,7 +796,7 @@ public sealed class NAsciiTheatreStage
         return ThemeDB.FallbackFont;
     }
 
-    private static ulong ResolveFontCacheKey(Font font)
+    internal static ulong ResolveFontCacheKey(Font font)
     {
         if (ReferenceEquals(font, _cachedMonoFont) && _cachedMonoFontKey != 0)
             return _cachedMonoFontKey;
@@ -852,7 +856,11 @@ public sealed class NAsciiTheatreStage
     internal static ImageTexture GetSoftGlowTexture()
     {
         if (_softGlowTexture != null && GodotObject.IsInstanceValid(_softGlowTexture))
+        {
+            if (!_softGlowTexRid.IsValid)
+                _softGlowTexRid = _softGlowTexture.GetRid();
             return _softGlowTexture;
+        }
 
         const int sz = 128;
         byte[] bytes = new byte[sz * sz * 4];
@@ -880,8 +888,17 @@ public sealed class NAsciiTheatreStage
         }
 
         using Image img = Image.CreateFromData(sz, sz, false, Image.Format.Rgba8, bytes);
+        img.GenerateMipmaps();
         _softGlowTexture = ImageTexture.CreateFromImage(img);
+        _softGlowTexRid = _softGlowTexture.GetRid();
         return _softGlowTexture;
+    }
+
+    internal static Rid GetSoftGlowTextureRid()
+    {
+        if (_softGlowTexture == null || !GodotObject.IsInstanceValid(_softGlowTexture) || !_softGlowTexRid.IsValid)
+            _ = GetSoftGlowTexture();
+        return _softGlowTexRid;
     }
 
     internal static void DrawSmoothGlow(CanvasItem item, Vector2 center, float radius, Color color, float alpha)
@@ -892,6 +909,21 @@ public sealed class NAsciiTheatreStage
         ImageTexture tex = GetSoftGlowTexture();
         var rect = new Rect2(center.X - radius, center.Y - radius, radius * 2f, radius * 2f);
         item.DrawTextureRect(tex, rect, false, WithAlpha(color, alpha));
+    }
+
+    internal static void AddSmoothGlow(
+        NRealismTheatreStage.PuffQuadBatch batch,
+        Rid canvasRid,
+        Rid glowTexRid,
+        Vector2 center,
+        float radius,
+        Color color,
+        float alpha)
+    {
+        if (alpha <= 0.004f || radius < 2f)
+            return;
+
+        batch.Add(canvasRid, glowTexRid, center, radius, radius, 0f, WithAlpha(color, alpha));
     }
 
     internal static string[] ResolveSafeGlyphTable(Font? font, (string Preferred, string Fallback)[] pairs)
@@ -927,16 +959,33 @@ public sealed class NAsciiTheatreStage
         Color coreColor,
         Color bloomColor,
         float bloomStrength = 0.34f,
-        int fallbackRampIdx = 6)
+        int fallbackRampIdx = 6) =>
+        DrawPhosphorStringCore(
+            item, font, rampTex, text, center, fontSize, coreColor, bloomColor,
+            bloomStrength, fallbackRampIdx, ThingsPerfProfile.IsLowPerfEnabled);
+
+    internal static void DrawPhosphorStringCore(
+        CanvasItem item,
+        Font? font,
+        Texture2D? rampTex,
+        string text,
+        Vector2 center,
+        int fontSize,
+        Color coreColor,
+        Color bloomColor,
+        float bloomStrength,
+        int fallbackRampIdx,
+        bool lowPerf)
     {
         if (coreColor.A <= 0.004f || fontSize < 6 || string.IsNullOrEmpty(text))
             return;
 
         if (text.Length == 1 && NAsciiBeastTheatreProps.IsProceduralCp437(text[0]))
         {
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
+            NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                 item, font, text[0], center, 0f, fontSize,
-                bloomColor, coreColor, coreColor.A, 1.0f, bloomStrength * 0.28f);
+                bloomColor, coreColor, coreColor.A, 1.0f, bloomStrength * 0.28f,
+                simplifyBloom: false, lowPerf: lowPerf);
             return;
         }
 
@@ -962,10 +1011,25 @@ public sealed class NAsciiTheatreStage
                     char ch = text[i];
                     if (ch == ' ')
                         continue;
-                    NAsciiBeastTheatreProps.DrawRotatedGlyph(
+                    NAsciiBeastTheatreProps.DrawRotatedGlyphCore(
                         item, font, ch, new Vector2(startX + i * step, center.Y), 0f, fontSize,
-                        bloomColor, coreColor, coreColor.A, 1.0f, bloomStrength * 0.24f);
+                        bloomColor, coreColor, coreColor.A, 1.0f, bloomStrength * 0.24f,
+                        simplifyBloom: false, lowPerf: lowPerf);
                 }
+                return;
+            }
+        }
+
+        if (AsciiGlyphAtlas.IsReady && AsciiGlyphAtlas.SupportsAllChars(text))
+        {
+            Rid canvasRid = item.GetCanvasItem();
+            Rid atlasRid = AsciiGlyphAtlas.AtlasRid;
+            if (canvasRid.IsValid && atlasRid.IsValid)
+            {
+                GlyphAtlasBatch scratch = AsciiGlyphAtlas.SingleCallScratchBatch;
+                scratch.Clear();
+                EmitAsciiTextToBatch(scratch, canvasRid, atlasRid, text, center, fontSize, coreColor, bloomColor, bloomStrength, lowPerf);
+                scratch.Flush(canvasRid, atlasRid);
                 return;
             }
         }
@@ -981,7 +1045,6 @@ public sealed class NAsciiTheatreStage
             // Pass 1: Single soft CRT phosphor outline halo (replaces 4 offset DrawString calls; ZERO blocky boxes!)
             if (bloomStrength > 0.01f)
             {
-                bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
                 bool emitOutline = lowPerf
                     ? (bloomStrength >= 0.26f && coreColor.A >= 0.26f)
                     : (coreColor.A >= 0.14f);
@@ -1004,6 +1067,190 @@ public sealed class NAsciiTheatreStage
         }
 
         DrawRampGlyph(item, rampTex, fallbackRampIdx, center, fontSize, coreColor);
+    }
+
+    internal static void AddPhosphorString(
+        GlyphAtlasBatch glyphBatch,
+        NRealismTheatreStage.PuffQuadBatch? glowBatch,
+        Rid canvasRid,
+        Rid atlasRid,
+        Rid glowTexRid,
+        CanvasItem fallbackItem,
+        Font? font,
+        Texture2D? rampTex,
+        string text,
+        Vector2 center,
+        int fontSize,
+        Color coreColor,
+        Color bloomColor,
+        float bloomStrength,
+        int fallbackRampIdx,
+        bool lowPerf)
+    {
+        if (coreColor.A <= 0.004f || fontSize < 6 || string.IsNullOrEmpty(text))
+            return;
+
+        if (!AsciiGlyphAtlas.IsReady || !atlasRid.IsValid || !canvasRid.IsValid || !AsciiGlyphAtlas.SupportsAllChars(text))
+        {
+            if (glowBatch != null && glowBatch.HasPending && glowTexRid.IsValid && canvasRid.IsValid)
+                glowBatch.Flush(canvasRid, glowTexRid);
+            if (glyphBatch.HasPending && atlasRid.IsValid && canvasRid.IsValid)
+                glyphBatch.Flush(canvasRid, atlasRid);
+            DrawPhosphorStringCore(
+                fallbackItem, font, rampTex, text, center, fontSize, coreColor,
+                bloomColor, bloomStrength, fallbackRampIdx, lowPerf);
+            return;
+        }
+
+        if (text.Length == 1 && NAsciiBeastTheatreProps.IsProceduralCp437(text[0]))
+        {
+            NAsciiBeastTheatreProps.AddRotatedGlyph(
+                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, fallbackItem,
+                font, text[0], center, 0f, fontSize, bloomColor, coreColor, coreColor.A,
+                1.0f, bloomStrength * 0.28f, simplifyBloom: false, lowPerf: lowPerf);
+            return;
+        }
+
+        if (text.Length > 1)
+        {
+            bool hasCp437 = false;
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (NAsciiBeastTheatreProps.IsProceduralCp437(text[i]))
+                {
+                    hasCp437 = true;
+                    break;
+                }
+            }
+            if (hasCp437)
+            {
+                float step = fontSize * 0.62f;
+                float startX = center.X - (text.Length - 1) * step * 0.5f;
+                for (int i = 0; i < text.Length; i++)
+                {
+                    char ch = text[i];
+                    if (ch == ' ')
+                        continue;
+                    NAsciiBeastTheatreProps.AddRotatedGlyph(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, fallbackItem,
+                        font, ch, new Vector2(startX + i * step, center.Y), 0f, fontSize,
+                        bloomColor, coreColor, coreColor.A, 1.0f, bloomStrength * 0.24f,
+                        simplifyBloom: false, lowPerf: lowPerf);
+                }
+                return;
+            }
+        }
+
+        EmitAsciiTextToBatch(glyphBatch, canvasRid, atlasRid, text, center, fontSize, coreColor, bloomColor, bloomStrength, lowPerf);
+    }
+
+    internal static void EmitAsciiTextToBatch(
+        GlyphAtlasBatch glyphBatch,
+        Rid canvasRid,
+        Rid atlasRid,
+        string text,
+        Vector2 center,
+        int fontSize,
+        Color coreColor,
+        Color bloomColor,
+        float bloomStrength,
+        bool lowPerf)
+    {
+        if (text.Length == 1)
+        {
+            char ch = text[0];
+            if (ch == ' ' || !AsciiGlyphAtlas.TryGetEntry(ch, out GlyphAtlasEntry entry))
+                return;
+
+            if (bloomStrength > 0.01f)
+            {
+                bool emitOutline = lowPerf
+                    ? (bloomStrength >= 0.26f && coreColor.A >= 0.26f)
+                    : (coreColor.A >= 0.14f);
+                if (emitOutline)
+                {
+                    bool strong = bloomStrength >= 0.24f;
+                    float boost = strong ? 1.15f : 1.05f;
+                    float maxA = strong ? 0.72f : 0.58f;
+                    float bAlpha = Godot.Mathf.Clamp(coreColor.A * bloomStrength * boost, 0f, maxA);
+                    glyphBatch.AddGlyph(
+                        canvasRid, atlasRid, in entry, haloPass: true,
+                        center, fontSize, 0f, strong ? 1.0f : 0.94f, WithAlpha(bloomColor, bAlpha));
+                }
+            }
+
+            glyphBatch.AddGlyph(canvasRid, atlasRid, in entry, haloPass: false, center, fontSize, 0f, 1.0f, coreColor);
+            return;
+        }
+
+        float totalW = 0f;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char ch = text[i];
+            totalW += (ch != ' ' && AsciiGlyphAtlas.TryGetEntry(ch, out GlyphAtlasEntry e))
+                ? e.AdvancePerEm * fontSize
+                : fontSize * 0.55f;
+        }
+
+        bool emitMultiOutline = false;
+        Color haloColor = default;
+        float haloScale = 1.0f;
+        if (bloomStrength > 0.01f)
+        {
+            emitMultiOutline = lowPerf
+                ? (bloomStrength >= 0.26f && coreColor.A >= 0.26f)
+                : (coreColor.A >= 0.14f);
+            if (emitMultiOutline)
+            {
+                bool strong = bloomStrength >= 0.24f;
+                float boost = strong ? 1.15f : 1.05f;
+                float maxA = strong ? 0.72f : 0.58f;
+                float bAlpha = Godot.Mathf.Clamp(coreColor.A * bloomStrength * boost, 0f, maxA);
+                haloColor = WithAlpha(bloomColor, bAlpha);
+                haloScale = strong ? 1.0f : 0.94f;
+            }
+        }
+
+        if (emitMultiOutline)
+        {
+            float cx = center.X - totalW * 0.5f;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch != ' ' && AsciiGlyphAtlas.TryGetEntry(ch, out GlyphAtlasEntry e))
+                {
+                    float adv = e.AdvancePerEm * fontSize;
+                    glyphBatch.AddGlyph(
+                        canvasRid, atlasRid, in e, haloPass: true,
+                        new Vector2(cx + adv * 0.5f, center.Y), fontSize, 0f, haloScale, haloColor);
+                    cx += adv;
+                }
+                else
+                {
+                    cx += fontSize * 0.55f;
+                }
+            }
+        }
+
+        {
+            float cx = center.X - totalW * 0.5f;
+            for (int i = 0; i < text.Length; i++)
+            {
+                char ch = text[i];
+                if (ch != ' ' && AsciiGlyphAtlas.TryGetEntry(ch, out GlyphAtlasEntry e))
+                {
+                    float adv = e.AdvancePerEm * fontSize;
+                    glyphBatch.AddGlyph(
+                        canvasRid, atlasRid, in e, haloPass: false,
+                        new Vector2(cx + adv * 0.5f, center.Y), fontSize, 0f, 1.0f, coreColor);
+                    cx += adv;
+                }
+                else
+                {
+                    cx += fontSize * 0.55f;
+                }
+            }
+        }
     }
 
     internal static void DrawRampGlyph(CanvasItem item, Texture2D? rampTex, int glyphIdx, Vector2 center, float sizePx, Color color)
@@ -1041,6 +1288,888 @@ public sealed class NAsciiTheatreStage
     }
 
     internal static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, Godot.Mathf.Clamp(a, 0f, 1f));
+}
+
+internal readonly struct GlyphAtlasEntry
+{
+    public readonly bool Valid;
+    public readonly float AdvancePerEm;
+    public readonly float CoreX0;
+    public readonly float CoreY0;
+    public readonly float CoreX1;
+    public readonly float CoreY1;
+    public readonly float CoreU0;
+    public readonly float CoreV0;
+    public readonly float CoreU1;
+    public readonly float CoreV1;
+    public readonly float HaloX0;
+    public readonly float HaloY0;
+    public readonly float HaloX1;
+    public readonly float HaloY1;
+    public readonly float HaloU0;
+    public readonly float HaloV0;
+    public readonly float HaloU1;
+    public readonly float HaloV1;
+
+    public GlyphAtlasEntry(
+        bool valid,
+        float advancePerEm,
+        float coreX0, float coreY0, float coreX1, float coreY1,
+        float coreU0, float coreV0, float coreU1, float coreV1,
+        float haloX0, float haloY0, float haloX1, float haloY1,
+        float haloU0, float haloV0, float haloU1, float haloV1)
+    {
+        Valid = valid;
+        AdvancePerEm = advancePerEm;
+        CoreX0 = coreX0;
+        CoreY0 = coreY0;
+        CoreX1 = coreX1;
+        CoreY1 = coreY1;
+        CoreU0 = coreU0;
+        CoreV0 = coreV0;
+        CoreU1 = coreU1;
+        CoreV1 = coreV1;
+        HaloX0 = haloX0;
+        HaloY0 = haloY0;
+        HaloX1 = haloX1;
+        HaloY1 = haloY1;
+        HaloU0 = haloU0;
+        HaloV0 = haloV0;
+        HaloU1 = haloU1;
+        HaloV1 = haloV1;
+    }
+}
+
+/// <summary>
+/// Zero-allocation reusable glyph-atlas quad batcher backed by
+/// <see cref="RenderingServer.CanvasItemAddTriangleArray"/>. Supports per-vertex colors,
+/// arbitrary rotation, anisotropic tight bounding boxes, and zero <c>DrawSetTransform</c> pipeline breaks.
+/// </summary>
+internal sealed class GlyphAtlasBatch
+{
+    private readonly Vector2[] _pts;
+    private readonly Vector2[] _uvs;
+    private readonly Color[] _cols;
+    private readonly int[] _indices;
+    private readonly int _maxQuads;
+    private int _quadCount;
+
+    public GlyphAtlasBatch(int maxQuads = 512)
+    {
+        _maxQuads = Math.Max(16, maxQuads);
+        _pts = new Vector2[_maxQuads * 4];
+        _uvs = new Vector2[_maxQuads * 4];
+        _cols = new Color[_maxQuads * 4];
+        _indices = new int[_maxQuads * 6];
+        for (int i = 0; i < _maxQuads; i++)
+        {
+            int vb = i * 4;
+            int ib = i * 6;
+            _indices[ib] = vb;
+            _indices[ib + 1] = vb + 1;
+            _indices[ib + 2] = vb + 2;
+            _indices[ib + 3] = vb;
+            _indices[ib + 4] = vb + 2;
+            _indices[ib + 5] = vb + 3;
+        }
+    }
+
+    public bool HasPending => _quadCount > 0;
+
+    public void Clear() => _quadCount = 0;
+
+    public void AddGlyph(
+        Rid canvasRid,
+        Rid texRid,
+        in GlyphAtlasEntry entry,
+        bool haloPass,
+        Vector2 center,
+        float fontSize,
+        float rotRad,
+        float scale,
+        Color color)
+    {
+        if (!entry.Valid || color.A <= 0.002f || fontSize < 2f || scale <= 0.01f)
+            return;
+
+        if (_quadCount >= _maxQuads)
+            Flush(canvasRid, texRid);
+
+        float s = fontSize * scale;
+        float x0, y0, x1, y1, u0, v0, u1, v1;
+        if (haloPass)
+        {
+            x0 = entry.HaloX0 * s;
+            y0 = entry.HaloY0 * s;
+            x1 = entry.HaloX1 * s;
+            y1 = entry.HaloY1 * s;
+            u0 = entry.HaloU0;
+            v0 = entry.HaloV0;
+            u1 = entry.HaloU1;
+            v1 = entry.HaloV1;
+        }
+        else
+        {
+            x0 = entry.CoreX0 * s;
+            y0 = entry.CoreY0 * s;
+            x1 = entry.CoreX1 * s;
+            y1 = entry.CoreY1 * s;
+            u0 = entry.CoreU0;
+            v0 = entry.CoreV0;
+            u1 = entry.CoreU1;
+            v1 = entry.CoreV1;
+        }
+
+        float cx = center.X;
+        float cy = center.Y;
+        int vb = _quadCount * 4;
+        if (MathF.Abs(rotRad) < 0.002f)
+        {
+            _pts[vb] = new Vector2(cx + x0, cy + y0);
+            _pts[vb + 1] = new Vector2(cx + x1, cy + y0);
+            _pts[vb + 2] = new Vector2(cx + x1, cy + y1);
+            _pts[vb + 3] = new Vector2(cx + x0, cy + y1);
+        }
+        else
+        {
+            (float sinR, float cosR) = MathF.SinCos(rotRad);
+            float x0c = x0 * cosR;
+            float x0s = x0 * sinR;
+            float x1c = x1 * cosR;
+            float x1s = x1 * sinR;
+            float y0s = y0 * sinR;
+            float y0c = y0 * cosR;
+            float y1s = y1 * sinR;
+            float y1c = y1 * cosR;
+            _pts[vb] = new Vector2(cx + x0c - y0s, cy + x0s + y0c);
+            _pts[vb + 1] = new Vector2(cx + x1c - y0s, cy + x1s + y0c);
+            _pts[vb + 2] = new Vector2(cx + x1c - y1s, cy + x1s + y1c);
+            _pts[vb + 3] = new Vector2(cx + x0c - y1s, cy + x0s + y1c);
+        }
+
+        _uvs[vb] = new Vector2(u0, v0);
+        _uvs[vb + 1] = new Vector2(u1, v0);
+        _uvs[vb + 2] = new Vector2(u1, v1);
+        _uvs[vb + 3] = new Vector2(u0, v1);
+        _cols[vb] = color;
+        _cols[vb + 1] = color;
+        _cols[vb + 2] = color;
+        _cols[vb + 3] = color;
+        _quadCount++;
+    }
+
+    public void AddDisc(
+        Rid canvasRid,
+        Rid texRid,
+        in GlyphAtlasEntry discEntry,
+        Vector2 center,
+        float radius,
+        Color color)
+    {
+        if (!discEntry.Valid || color.A <= 0.002f || radius < 0.3f)
+            return;
+
+        float virtualFontSize = radius * (AsciiGlyphAtlas.BakeFontSize / AsciiGlyphAtlas.DiscBakeRadius);
+        AddGlyph(canvasRid, texRid, in discEntry, haloPass: false, center, virtualFontSize, 0f, 1.0f, color);
+    }
+
+    public void Flush(Rid canvasRid, Rid texRid)
+    {
+        if (_quadCount > 0 && canvasRid.IsValid && texRid.IsValid)
+        {
+            RenderingServer.CanvasItemAddTriangleArray(
+                canvasRid,
+                _indices.AsSpan(0, _quadCount * 6),
+                _pts.AsSpan(0, _quadCount * 4),
+                _cols.AsSpan(0, _quadCount * 4),
+                _uvs.AsSpan(0, _quadCount * 4),
+                ReadOnlySpan<int>.Empty,
+                ReadOnlySpan<float>.Empty,
+                texRid,
+                -1);
+        }
+
+        _quadCount = 0;
+    }
+}
+
+/// <summary>
+/// Pre-baked single-texture RGBA8 mipmapped glyph atlas containing crisp Core + soft CRT Halo tiles
+/// for all printable ASCII (<c>33..126</c>), procedural CP437 box/shade/astrolabe glyphs, extra UI symbols,
+/// and an AA disc tile. Baked once per session via a one-shot <see cref="SubViewport"/> (<c>UpdateMode.Once</c>),
+/// then cached statically in an independent <see cref="ImageTexture"/> with zero per-frame TextServer calls.
+/// </summary>
+internal static class AsciiGlyphAtlas
+{
+    public const int BakeFontSize = 24;
+    public const float DiscBakeRadius = 20.0f;
+    public const int CellSize = 64;
+    public const int GridCols = 16;
+    public const int GridRows = 18;
+    public const int AtlasWidth = GridCols * CellSize;   // 1024
+    public const int AtlasHeight = GridRows * CellSize; // 1152
+
+    internal static readonly char[] AllGlyphs = BuildGlyphList();
+    private static readonly string[] AsciiStrings = BuildAsciiLookup();
+
+    internal static readonly GlyphAtlasBatch SingleCallScratchBatch = new(64);
+
+    private static readonly GlyphAtlasEntry[] AsciiEntries = new GlyphAtlasEntry[128];
+    private static readonly Dictionary<char, GlyphAtlasEntry> ExtraEntries = new(64);
+    private static readonly List<CanvasItem> PendingRedraws = new(16);
+    private static readonly byte[] BlurScratchA = new byte[CellSize * CellSize];
+    private static readonly byte[] BlurScratchB = new byte[CellSize * CellSize];
+
+    private static GlyphAtlasEntry _discEntry;
+    private static ImageTexture? _atlasTexture;
+    private static Rid _atlasRid;
+    private static ulong _bakedFontKey;
+    private static bool _atlasReady;
+    private static bool _bakeInFlight;
+    private static bool _bakeUnavailable;
+
+    public static bool IsReady =>
+        _atlasReady &&
+        _atlasTexture != null &&
+        GodotObject.IsInstanceValid(_atlasTexture) &&
+        _atlasRid.IsValid;
+
+    public static bool IsBakeInFlight => _bakeInFlight;
+
+    public static Rid AtlasRid => _atlasRid;
+
+    public static ImageTexture? AtlasTexture => _atlasTexture;
+
+    public static bool TryGetEntry(char ch, out GlyphAtlasEntry entry)
+    {
+        if (ch < 128)
+        {
+            entry = AsciiEntries[ch];
+            return entry.Valid;
+        }
+        return ExtraEntries.TryGetValue(ch, out entry) && entry.Valid;
+    }
+
+    public static bool TryGetDiscEntry(out GlyphAtlasEntry discEntry)
+    {
+        discEntry = _discEntry;
+        return discEntry.Valid;
+    }
+
+    public static bool SupportsAllChars(string text)
+    {
+        for (int i = 0; i < text.Length; i++)
+        {
+            char ch = text[i];
+            if (ch == ' ')
+                continue;
+            if (!TryGetEntry(ch, out _))
+                return false;
+        }
+        return true;
+    }
+
+    public static void RegisterPendingRedraw(CanvasItem item)
+    {
+        if (IsReady || !GodotObject.IsInstanceValid(item) || item.IsQueuedForDeletion())
+            return;
+
+        if (!PendingRedraws.Contains(item))
+            PendingRedraws.Add(item);
+    }
+
+    public static void EnsureBakeStarted(Node hostNode, Font? font)
+    {
+        if (_bakeUnavailable)
+            return;
+
+        ulong fontKey = font != null && GodotObject.IsInstanceValid(font)
+            ? NAsciiTheatreStage.ResolveFontCacheKey(font)
+            : 0UL;
+
+        if (IsReady && _bakedFontKey == fontKey)
+            return;
+
+        if (hostNode is CanvasItem ci)
+            RegisterPendingRedraw(ci);
+
+        if (_bakeInFlight)
+            return;
+
+        if (!GodotObject.IsInstanceValid(hostNode) || !hostNode.IsInsideTree())
+            return;
+
+        if (DisplayServer.GetName().Equals("headless", StringComparison.OrdinalIgnoreCase))
+        {
+            _bakeUnavailable = true;
+            PendingRedraws.Clear();
+            return;
+        }
+
+        Window? root = hostNode.GetTree()?.Root;
+        SceneTree? tree = hostNode.GetTree();
+        if (root == null || tree == null || !GodotObject.IsInstanceValid(root) || root.IsQueuedForDeletion())
+            return;
+
+        _bakeInFlight = true;
+        var advances = new float[AllGlyphs.Length];
+        var baker = new SubViewport
+        {
+            Name = "__ThingsAsciiGlyphAtlasBaker",
+            Size = new Vector2I(AtlasWidth, AtlasHeight),
+            TransparentBg = true,
+            Disable3D = true,
+            GuiDisableInput = true,
+            CanvasItemDefaultTextureFilter = Viewport.DefaultCanvasItemTextureFilter.Linear,
+            RenderTargetClearMode = SubViewport.ClearMode.Always,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        var canvas = new Control
+        {
+            Name = "AtlasBakeCanvas",
+            Position = Vector2.Zero,
+            Size = new Vector2(AtlasWidth, AtlasHeight),
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        bool drawRan = false;
+        bool finalized = false;
+        int waitFrames = 0;
+        int postDrawsAfterDraw = 0;
+
+        canvas.Draw += () =>
+        {
+            drawRan = true;
+            RenderAtlasToCanvas(canvas, font, advances);
+        };
+        baker.AddChild(canvas);
+
+        Action? onProcessFrame = null;
+        Action? onPostDraw = null;
+        void DetachAndFree(bool abort)
+        {
+            if (onProcessFrame != null && GodotObject.IsInstanceValid(tree))
+                tree.ProcessFrame -= onProcessFrame;
+            onProcessFrame = null;
+            if (onPostDraw != null && GodotObject.IsInstanceValid(RenderingServer.Singleton))
+                RenderingServer.Singleton.FramePostDraw -= onPostDraw;
+            onPostDraw = null;
+            if (abort)
+                OnBakerAborted(fontKey);
+            if (GodotObject.IsInstanceValid(baker))
+            {
+                baker.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+                if (!baker.IsQueuedForDeletion())
+                    baker.QueueFree();
+            }
+        }
+
+        onPostDraw = () =>
+        {
+            if (finalized)
+                return;
+            if (!GodotObject.IsInstanceValid(baker) || baker.IsQueuedForDeletion())
+            {
+                finalized = true;
+                DetachAndFree(abort: true);
+                return;
+            }
+            if (!drawRan || !baker.IsInsideTree())
+                return;
+            postDrawsAfterDraw++;
+            if (postDrawsAfterDraw >= 1)
+            {
+                finalized = true;
+                baker.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;
+                FinalizeFromViewport(baker, fontKey, advances);
+                DetachAndFree(abort: false);
+            }
+        };
+
+        onProcessFrame = () =>
+        {
+            if (finalized)
+            {
+                DetachAndFree(abort: false);
+                return;
+            }
+            if (!GodotObject.IsInstanceValid(baker) || baker.IsQueuedForDeletion())
+            {
+                finalized = true;
+                DetachAndFree(abort: true);
+                return;
+            }
+            waitFrames++;
+            if (!drawRan && GodotObject.IsInstanceValid(canvas))
+                canvas.QueueRedraw();
+            if (waitFrames > 30)
+            {
+                finalized = true;
+                MegaCrit.Sts2.Core.Logging.Log.Warn(
+                    $"[AsciiGlyphAtlas] Bake timed out (drawRan={drawRan}, postDraws={postDrawsAfterDraw}, mode={baker.RenderTargetUpdateMode}).");
+                DetachAndFree(abort: true);
+            }
+        };
+
+        baker.TreeExiting += () =>
+        {
+            if (!finalized)
+            {
+                finalized = true;
+                if (onProcessFrame != null && GodotObject.IsInstanceValid(tree))
+                    tree.ProcessFrame -= onProcessFrame;
+                onProcessFrame = null;
+                if (onPostDraw != null && GodotObject.IsInstanceValid(RenderingServer.Singleton))
+                    RenderingServer.Singleton.FramePostDraw -= onPostDraw;
+                onPostDraw = null;
+                OnBakerAborted(fontKey);
+            }
+        };
+
+        Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(root) && !root.IsQueuedForDeletion() &&
+                GodotObject.IsInstanceValid(baker) && !baker.IsQueuedForDeletion() && !baker.IsInsideTree())
+            {
+                root.AddChild(baker);
+                baker.RenderTargetUpdateMode = SubViewport.UpdateMode.Always;
+                if (GodotObject.IsInstanceValid(canvas))
+                    canvas.QueueRedraw();
+                tree.ProcessFrame += onProcessFrame;
+                if (GodotObject.IsInstanceValid(RenderingServer.Singleton))
+                    RenderingServer.Singleton.FramePostDraw += onPostDraw;
+            }
+            else
+            {
+                finalized = true;
+                OnBakerAborted(fontKey);
+                if (GodotObject.IsInstanceValid(baker) && !baker.IsQueuedForDeletion())
+                    baker.QueueFree();
+            }
+        }).CallDeferred();
+    }
+
+    internal static void OnBakerAborted(ulong fontKey)
+    {
+        if (_bakedFontKey != fontKey || !IsReady)
+        {
+            _bakeInFlight = false;
+            PendingRedraws.Clear();
+        }
+    }
+
+    internal static void FinalizeFromViewport(SubViewport baker, ulong fontKey, float[] advances)
+    {
+        try
+        {
+            using Image? rawImg = baker.GetTexture()?.GetImage();
+            if (rawImg == null || rawImg.IsEmpty())
+            {
+                _bakeUnavailable = true;
+                PendingRedraws.Clear();
+                return;
+            }
+
+            if (rawImg.GetFormat() != Image.Format.Rgba8)
+                rawImg.Convert(Image.Format.Rgba8);
+
+            int w = rawImg.GetWidth();
+            int h = rawImg.GetHeight();
+            if (w != AtlasWidth || h != AtlasHeight)
+            {
+                _bakeUnavailable = true;
+                PendingRedraws.Clear();
+                return;
+            }
+
+            byte[] data = rawImg.GetData();
+            bool anyNonZeroAlpha = false;
+            for (int idx = 3; idx < data.Length; idx += 4)
+            {
+                if (data[idx] > 0)
+                {
+                    anyNonZeroAlpha = true;
+                    break;
+                }
+            }
+
+            if (!anyNonZeroAlpha)
+            {
+                _bakeUnavailable = true;
+                PendingRedraws.Clear();
+                return;
+            }
+
+            // 1. Rasterize crisp AA solid white Disc into Slot 0 (x in [0..64), y in [0..64))
+            RasterizeAaDisc(data, w);
+
+            // 2. Soften Halo tiles (even slots 2..280) with a gentle 2-pass separable [0.25, 0.50, 0.25] alpha filter
+            int totalGlyphs = AllGlyphs.Length;
+            for (int i = 0; i < totalGlyphs; i++)
+            {
+                int haloSlot = 1 + i * 2 + 1;
+                SoftenCellAlpha(data, w, haloSlot);
+            }
+
+            // 3. Un-premultiply & eliminate dark bilinear/mipmap edge fringing by fixing RGB = (255, 255, 255)
+            for (int p = 0; p < data.Length; p += 4)
+            {
+                data[p] = 255;
+                data[p + 1] = 255;
+                data[p + 2] = 255;
+            }
+
+            // 4. Measure tight padded UV/em bounds for Slot 0 Disc + all 140 glyphs
+            Array.Clear(AsciiEntries);
+            ExtraEntries.Clear();
+
+            MeasureCellBounds(
+                data, w, h, slot: 0,
+                out float dx0, out float dy0, out float dx1, out float dy1,
+                out float du0, out float dv0, out float du1, out float dv1);
+            _discEntry = new GlyphAtlasEntry(
+                dx1 > dx0 && dy1 > dy0, 1.0f,
+                dx0, dy0, dx1, dy1, du0, dv0, du1, dv1,
+                dx0, dy0, dx1, dy1, du0, dv0, du1, dv1);
+
+            for (int i = 0; i < totalGlyphs; i++)
+            {
+                char ch = AllGlyphs[i];
+                int coreSlot = 1 + i * 2;
+                int haloSlot = coreSlot + 1;
+
+                bool okCore = MeasureCellBounds(
+                    data, w, h, coreSlot,
+                    out float cx0, out float cy0, out float cx1, out float cy1,
+                    out float cu0, out float cv0, out float cu1, out float cv1);
+                bool okHalo = MeasureCellBounds(
+                    data, w, h, haloSlot,
+                    out float hx0, out float hy0, out float hx1, out float hy1,
+                    out float hu0, out float hv0, out float hu1, out float hv1);
+
+                var entry = new GlyphAtlasEntry(
+                    okCore && okHalo,
+                    advances[i],
+                    cx0, cy0, cx1, cy1, cu0, cv0, cu1, cv1,
+                    hx0, hy0, hx1, hy1, hu0, hv0, hu1, hv1);
+
+                if (ch < 128)
+                    AsciiEntries[ch] = entry;
+                else
+                    ExtraEntries[ch] = entry;
+            }
+
+            using Image finalImg = Image.CreateFromData(w, h, false, Image.Format.Rgba8, data);
+            finalImg.GenerateMipmaps();
+            _atlasTexture = ImageTexture.CreateFromImage(finalImg);
+            _atlasRid = _atlasTexture.GetRid();
+            _bakedFontKey = fontKey;
+            _atlasReady = _atlasRid.IsValid;
+
+            for (int i = 0; i < PendingRedraws.Count; i++)
+            {
+                CanvasItem item = PendingRedraws[i];
+                if (GodotObject.IsInstanceValid(item) && !item.IsQueuedForDeletion())
+                    item.QueueRedraw();
+            }
+            PendingRedraws.Clear();
+        }
+        finally
+        {
+            _bakeInFlight = false;
+        }
+    }
+
+    internal static Vector2 SlotCenter(int slot)
+    {
+        int col = slot % GridCols;
+        int row = slot / GridCols;
+        return new Vector2(col * CellSize + CellSize * 0.5f, row * CellSize + CellSize * 0.5f);
+    }
+
+    internal static string GetAsciiString(char ch) => ch < 128 ? AsciiStrings[ch] : ch.ToString();
+
+    private static void RasterizeAaDisc(byte[] data, int strideW)
+    {
+        const float cx = CellSize * 0.5f;
+        const float cy = CellSize * 0.5f;
+        const float rInner = DiscBakeRadius - 1.0f;
+        const float rOuter = DiscBakeRadius + 1.0f;
+
+        for (int y = 0; y < CellSize; y++)
+        {
+            float dy = (y + 0.5f) - cy;
+            int rowBase = y * strideW * 4;
+            for (int x = 0; x < CellSize; x++)
+            {
+                float dx = (x + 0.5f) - cx;
+                float dist = MathF.Sqrt(dx * dx + dy * dy);
+                float a = dist <= rInner
+                    ? 1.0f
+                    : (dist >= rOuter ? 0.0f : (1.0f - Godot.Mathf.SmoothStep(rInner, rOuter, dist)));
+                data[rowBase + x * 4 + 3] = (byte)Math.Clamp((int)MathF.Round(a * 255f), 0, 255);
+            }
+        }
+    }
+
+    private static void SoftenCellAlpha(byte[] data, int strideW, int slot)
+    {
+        int cellX0 = (slot % GridCols) * CellSize;
+        int cellY0 = (slot / GridCols) * CellSize;
+
+        for (int y = 0; y < CellSize; y++)
+        {
+            int srcRow = (cellY0 + y) * strideW * 4;
+            int dstRow = y * CellSize;
+            for (int x = 0; x < CellSize; x++)
+            {
+                BlurScratchA[dstRow + x] = data[srcRow + (cellX0 + x) * 4 + 3];
+            }
+        }
+
+        // 2 passes of 3-tap separable [0.25, 0.50, 0.25] within [2..61] leaving 2px border strictly 0
+        for (int pass = 0; pass < 2; pass++)
+        {
+            Array.Clear(BlurScratchB);
+            for (int y = 2; y < CellSize - 2; y++)
+            {
+                int row = y * CellSize;
+                for (int x = 2; x < CellSize - 2; x++)
+                {
+                    int v = (BlurScratchA[row + x - 1] + (BlurScratchA[row + x] << 1) + BlurScratchA[row + x + 1] + 2) >> 2;
+                    BlurScratchB[row + x] = (byte)v;
+                }
+            }
+            for (int y = 2; y < CellSize - 2; y++)
+            {
+                int row = y * CellSize;
+                for (int x = 2; x < CellSize - 2; x++)
+                {
+                    int v = (BlurScratchB[row - CellSize + x] + (BlurScratchB[row + x] << 1) + BlurScratchB[row + CellSize + x] + 2) >> 2;
+                    BlurScratchA[row + x] = (byte)v;
+                }
+            }
+        }
+
+        for (int y = 0; y < CellSize; y++)
+        {
+            int dstRow = (cellY0 + y) * strideW * 4;
+            int srcRow = y * CellSize;
+            for (int x = 0; x < CellSize; x++)
+            {
+                data[dstRow + (cellX0 + x) * 4 + 3] = BlurScratchA[srcRow + x];
+            }
+        }
+    }
+
+    private static bool MeasureCellBounds(
+        byte[] data,
+        int texW,
+        int texH,
+        int slot,
+        out float x0Em,
+        out float y0Em,
+        out float x1Em,
+        out float y1Em,
+        out float u0,
+        out float v0,
+        out float u1,
+        out float v1)
+    {
+        int cellX0 = (slot % GridCols) * CellSize;
+        int cellY0 = (slot / GridCols) * CellSize;
+        int minX = CellSize;
+        int minY = CellSize;
+        int maxX = -1;
+        int maxY = -1;
+
+        for (int y = 1; y < CellSize - 1; y++)
+        {
+            int rowBase = (cellY0 + y) * texW * 4;
+            for (int x = 1; x < CellSize - 1; x++)
+            {
+                if (data[rowBase + (cellX0 + x) * 4 + 3] >= 2)
+                {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+
+        if (maxX < minX || maxY < minY)
+        {
+            x0Em = y0Em = x1Em = y1Em = 0f;
+            u0 = v0 = u1 = v1 = 0f;
+            return false;
+        }
+
+        int padMinX = Math.Max(1, minX - 2);
+        int padMinY = Math.Max(1, minY - 2);
+        int padMaxX = Math.Min(CellSize - 1, maxX + 3);
+        int padMaxY = Math.Min(CellSize - 1, maxY + 3);
+
+        const float halfCell = CellSize * 0.5f;
+        const float invEm = 1.0f / BakeFontSize;
+        x0Em = (padMinX - halfCell) * invEm;
+        y0Em = (padMinY - halfCell) * invEm;
+        x1Em = (padMaxX - halfCell) * invEm;
+        y1Em = (padMaxY - halfCell) * invEm;
+
+        u0 = (cellX0 + padMinX) / (float)texW;
+        v0 = (cellY0 + padMinY) / (float)texH;
+        u1 = (cellX0 + padMaxX) / (float)texW;
+        v1 = (cellY0 + padMaxY) / (float)texH;
+        return true;
+    }
+
+    private static char[] BuildGlyphList()
+    {
+        var list = new List<char>(144);
+        for (int c = 33; c <= 126; c++)
+            list.Add((char)c);
+
+        ReadOnlySpan<char> cp437 =
+        [
+            '█', '▓', '▒', '░',
+            '▁', '▂', '▃', '▄', '▅', '▆', '▇',
+            '▀', '▌', '▐',
+            '═', '─', '║', '│',
+            '╔', '╗', '╚', '╝',
+            '┌', '┐', '└', '┘',
+            '╤', '╧',
+            '╬', '┼', '·',
+            '◎', '◈', '●', '○',
+            '≈', '»', '«',
+        ];
+        for (int i = 0; i < cp437.Length; i++)
+            list.Add(cp437[i]);
+
+        ReadOnlySpan<char> extra = ['◆', '◇', '▲', '▼', '►', '◄', '•', '★'];
+        for (int i = 0; i < extra.Length; i++)
+            list.Add(extra[i]);
+
+        return list.ToArray();
+    }
+
+    private static string[] BuildAsciiLookup()
+    {
+        var table = new string[128];
+        for (int i = 0; i < 128; i++)
+            table[i] = ((char)i).ToString();
+        return table;
+    }
+
+    private static void RenderAtlasToCanvas(CanvasItem item, Font? font, float[] advances)
+    {
+        char[] glyphs = AllGlyphs;
+        const int fs = BakeFontSize;
+
+        for (int i = 0; i < glyphs.Length; i++)
+        {
+            char ch = glyphs[i];
+            int coreSlot = 1 + i * 2;
+            int haloSlot = coreSlot + 1;
+            Vector2 coreCenter = SlotCenter(coreSlot);
+            Vector2 haloCenter = SlotCenter(haloSlot);
+
+            if (NAsciiBeastTheatreProps.IsProceduralCp437(ch))
+            {
+                advances[i] = 0.58f;
+                NAsciiBeastTheatreProps.DrawProceduralCp437GlyphForAtlas(item, ch, coreCenter, fs, isHalo: false);
+                NAsciiBeastTheatreProps.DrawProceduralCp437GlyphForAtlas(item, ch, haloCenter, fs, isHalo: true);
+            }
+            else if (font != null && (ch <= 126 || NAsciiTheatreStage.GetCachedHasChar(font, ch)))
+            {
+                string s = GetAsciiString(ch);
+                Vector2 sz = NAsciiTheatreStage.GetCachedStringSize(font, s, fs);
+                float ascent = NAsciiTheatreStage.GetCachedAscent(font, fs);
+                advances[i] = MathF.Max(0.28f, sz.X / fs);
+                Vector2 org = new(-sz.X * 0.5f, ascent * 0.355f);
+
+                item.DrawString(font, coreCenter + org, s, HorizontalAlignment.Left, -1f, fs, Colors.White);
+                item.DrawStringOutline(font, haloCenter + org, s, HorizontalAlignment.Left, -1f, fs, 8, new Color(1f, 1f, 1f, 0.44f));
+                item.DrawStringOutline(font, haloCenter + org, s, HorizontalAlignment.Left, -1f, fs, 5, new Color(1f, 1f, 1f, 0.86f));
+                item.DrawString(font, haloCenter + org, s, HorizontalAlignment.Left, -1f, fs, new Color(1f, 1f, 1f, 0.96f));
+            }
+            else
+            {
+                advances[i] = 0.62f;
+                DrawExtraSymbolFallback(item, ch, coreCenter, fs, isHalo: false);
+                DrawExtraSymbolFallback(item, ch, haloCenter, fs, isHalo: true);
+            }
+        }
+    }
+
+    private static void DrawExtraSymbolFallback(CanvasItem item, char ch, Vector2 center, float sizePx, bool isHalo)
+    {
+        Color col = isHalo ? new Color(1f, 1f, 1f, 0.85f) : Colors.White;
+        float r = sizePx * 0.34f;
+        switch (ch)
+        {
+            case '◆':
+            {
+                float d = isHalo ? r * 1.24f : r;
+                item.DrawColoredPolygon(
+                    [
+                        new Vector2(center.X, center.Y - d),
+                        new Vector2(center.X + d, center.Y),
+                        new Vector2(center.X, center.Y + d),
+                        new Vector2(center.X - d, center.Y),
+                    ],
+                    col);
+                break;
+            }
+            case '◇':
+            {
+                Vector2[] pts =
+                [
+                    new Vector2(center.X, center.Y - r),
+                    new Vector2(center.X + r, center.Y),
+                    new Vector2(center.X, center.Y + r),
+                    new Vector2(center.X - r, center.Y),
+                    new Vector2(center.X, center.Y - r),
+                ];
+                if (isHalo)
+                    item.DrawPolyline(pts, new Color(1f, 1f, 1f, 0.55f), MathF.Max(3.2f, sizePx * 0.22f), true);
+                item.DrawPolyline(pts, col, MathF.Max(1.4f, sizePx * 0.09f), true);
+                break;
+            }
+            case '▲':
+            case '▼':
+            case '►':
+            case '◄':
+            {
+                float s = isHalo ? r * 1.24f : r;
+                Vector2[] tri = ch switch
+                {
+                    '▲' => [center + new Vector2(0f, -s), center + new Vector2(s * 0.92f, s * 0.78f), center + new Vector2(-s * 0.92f, s * 0.78f)],
+                    '▼' => [center + new Vector2(0f, s), center + new Vector2(-s * 0.92f, -s * 0.78f), center + new Vector2(s * 0.92f, -s * 0.78f)],
+                    '►' => [center + new Vector2(s, 0f), center + new Vector2(-s * 0.78f, -s * 0.92f), center + new Vector2(-s * 0.78f, s * 0.92f)],
+                    _ => [center + new Vector2(-s, 0f), center + new Vector2(s * 0.78f, s * 0.92f), center + new Vector2(s * 0.78f, -s * 0.92f)],
+                };
+                item.DrawColoredPolygon(tri, col);
+                break;
+            }
+            case '•':
+                item.DrawCircle(center, sizePx * (isHalo ? 0.24f : 0.16f), col);
+                break;
+            case '★':
+            {
+                float rOut = sizePx * (isHalo ? 0.42f : 0.36f);
+                float rIn = rOut * 0.42f;
+                var star = new Vector2[10];
+                for (int k = 0; k < 10; k++)
+                {
+                    float ang = -MathF.PI * 0.5f + k * (MathF.PI / 5f);
+                    float rr = (k & 1) == 0 ? rOut : rIn;
+                    star[k] = center + new Vector2(MathF.Cos(ang) * rr, MathF.Sin(ang) * rr);
+                }
+                item.DrawColoredPolygon(star, col);
+                break;
+            }
+        }
+    }
 }
 
 /// <summary>
@@ -1081,10 +2210,16 @@ public partial class NAsciiBehindWindowLayer : Control
 
     public NAsciiBehindWindowLayer()
     {
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         SetProcess(false);
     }
 
     public int EmitterCount => WindowCenterXs.Length * 10 + 16;
+
+    public override void _Ready()
+    {
+        AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
+    }
 
     internal void Deactivate()
     {
@@ -1115,6 +2250,8 @@ public partial class NAsciiBehindWindowLayer : Control
             return;
 
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float tickFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
         int tick = (int)MathF.Floor(_t * tickFps);
@@ -1134,9 +2271,10 @@ public partial class NAsciiBehindWindowLayer : Control
             return;
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        bool isMobile = lowPerf && ThingsPerfProfile.IsMobileHardware();
         float w = Size.X;
         float h = Size.Y;
-        float rainFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
+        float rainFps = lowPerf ? (isMobile ? 12f : 16f) : 24f;
         float qt24 = MathF.Floor(_t * rainFps) / rainFps;
         float qt12 = MathF.Floor(_t * 12f) / 12f;
         int tick12 = (int)MathF.Floor(_t * 12f);
@@ -1148,218 +2286,249 @@ public partial class NAsciiBehindWindowLayer : Control
             _sunHaloGlyphs = NAsciiTheatreStage.ResolveSafeGlyphTable(font, SunHaloPairs);
         }
 
-        // Exact Arch #3 stained-glass rose-astrolabe center matching build_ascii_assets.py & sky shader
-        Vector2 sunPos = new(w * 0.6253f, h * 0.2267f);
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, font);
 
-        // 1. Multi-layer emerald/cyan phosphor matrix waterfalls with trailing gradient tails across the 4 Gothic windows
-        int colsPerWin = lowPerf ? 7 : 10;
-        int streamLen = lowPerf ? 10 : 12; // 1 blazing ivory head + smoothly decaying trailing tail glyphs (~58% density in LowPerf)
-        for (int win = 0; win < WindowCenterXs.Length; win++)
+        Rid canvasRid = GetCanvasItem();
+        Rid atlasRid = AsciiGlyphAtlas.AtlasRid;
+        Rid glowTexRid = NAsciiTheatreStage.GetSoftGlowTextureRid();
+        GlyphAtlasBatch glyphBatch = NAsciiTheatreStage.SharedGlyphBatch;
+        NRealismTheatreStage.PuffQuadBatch glowBatch = NAsciiTheatreStage.SharedGlowBatch;
+        glyphBatch.Clear();
+        glowBatch.Clear();
+
+        try
         {
-            float winCx = WindowCenterXs[win] * w;
-            float spanW = w * 0.108f;
+            // Exact Arch #3 stained-glass rose-astrolabe center matching build_ascii_assets.py & sky shader
+            Vector2 sunPos = new(w * 0.6253f, h * 0.2267f);
 
-            for (int c = 0; c < colsPerWin; c++)
+            // 1. Multi-layer emerald/cyan phosphor matrix waterfalls with trailing gradient tails across the 4 Gothic windows
+            int colsPerWin = lowPerf ? 7 : 10;
+            int streamLen = lowPerf ? 10 : 12; // 1 blazing ivory head + smoothly decaying trailing tail glyphs (~58% density in LowPerf)
+            for (int win = 0; win < WindowCenterXs.Length; win++)
             {
-                int colKey = win * 23 + c * 11 + 5;
-                int depthTier = (win + c) % 3; // 0 = near bold, 1 = mid, 2 = far parallax
-                float uCol = (c + 0.5f) / colsPerWin - 0.5f;
-                float x = winCx + uCol * spanW;
+                float winCx = WindowCenterXs[win] * w;
+                float spanW = w * 0.108f;
 
-                float speed = depthTier switch
+                for (int c = 0; c < colsPerWin; c++)
                 {
-                    0 => 0.086f + (colKey % 3) * 0.013f,
-                    1 => 0.060f + (colKey % 4) * 0.010f,
-                    _ => 0.040f + (colKey % 3) * 0.008f,
-                };
-                int fontSize = depthTier switch
-                {
-                    0 => 15,
-                    1 => 13,
-                    _ => 10,
-                };
-                float depthAlpha = depthTier switch
-                {
-                    0 => 0.96f,
-                    1 => 0.70f,
-                    _ => 0.44f,
-                };
-                float rowSpacing = depthTier switch
-                {
-                    0 => 0.030f,
-                    1 => 0.026f,
-                    _ => 0.021f,
-                };
+                    int colKey = win * 23 + c * 11 + 5;
+                    int depthTier = (win + c) % 3; // 0 = near bold, 1 = mid, 2 = far parallax
+                    float uCol = (c + 0.5f) / colsPerWin - 0.5f;
+                    float x = winCx + uCol * spanW;
 
-                float phase = ((colKey * 0.371f) % 1.0f);
-                float headNorm = (qt24 * speed + phase) % 1.0f;
-
-                Color streamTint = ((win * 3 + c) % 4) switch
-                {
-                    0 or 1 => NAsciiTheatreStage.AnsiEmerald,
-                    2 => NAsciiTheatreStage.AnsiCyan,
-                    _ => NAsciiTheatreStage.AnsiEmerald.Lerp(NAsciiTheatreStage.AnsiCyan, 0.52f),
-                };
-
-                for (int r = 0; r < streamLen; r++)
-                {
-                    float trailNorm = headNorm - r * rowSpacing;
-                    if (trailNorm < 0f)
-                        trailNorm += 1.0f;
-
-                    float yNorm = 0.040f + trailNorm * 0.375f;
-                    float edgeFade = Godot.Mathf.SmoothStep(0.040f, 0.095f, yNorm)
-                                   * (1.0f - Godot.Mathf.SmoothStep(0.355f, 0.415f, yNorm));
-                    if (edgeFade <= 0.01f)
-                        continue;
-
-                    Vector2 pos = new(x, yNorm * h);
-
-                    // Keep Arch #3's celestial astrolabe ring clean & unobstructed behind stained glass
-                    float sunClear = 1.0f;
-                    if (win == 2)
+                    float speed = depthTier switch
                     {
-                        float dSunSq = pos.DistanceSquaredTo(sunPos);
-                        if (dSunSq < 114f * 114f)
+                        0 => 0.086f + (colKey % 3) * 0.013f,
+                        1 => 0.060f + (colKey % 4) * 0.010f,
+                        _ => 0.040f + (colKey % 3) * 0.008f,
+                    };
+                    int fontSize = depthTier switch
+                    {
+                        0 => 15,
+                        1 => 13,
+                        _ => 10,
+                    };
+                    float depthAlpha = depthTier switch
+                    {
+                        0 => 0.96f,
+                        1 => 0.70f,
+                        _ => 0.44f,
+                    };
+                    float rowSpacing = depthTier switch
+                    {
+                        0 => 0.030f,
+                        1 => 0.026f,
+                        _ => 0.021f,
+                    };
+
+                    float phase = ((colKey * 0.371f) % 1.0f);
+                    float headNorm = (qt24 * speed + phase) % 1.0f;
+
+                    Color streamTint = ((win * 3 + c) % 4) switch
+                    {
+                        0 or 1 => NAsciiTheatreStage.AnsiEmerald,
+                        2 => NAsciiTheatreStage.AnsiCyan,
+                        _ => NAsciiTheatreStage.AnsiEmerald.Lerp(NAsciiTheatreStage.AnsiCyan, 0.52f),
+                    };
+
+                    for (int r = 0; r < streamLen; r++)
+                    {
+                        float trailNorm = headNorm - r * rowSpacing;
+                        if (trailNorm < 0f)
+                            trailNorm += 1.0f;
+
+                        float yNorm = 0.040f + trailNorm * 0.375f;
+                        float edgeFade = Godot.Mathf.SmoothStep(0.040f, 0.095f, yNorm)
+                                       * (1.0f - Godot.Mathf.SmoothStep(0.355f, 0.415f, yNorm));
+                        if (edgeFade <= 0.01f)
+                            continue;
+
+                        Vector2 pos = new(x, yNorm * h);
+
+                        // Keep Arch #3's celestial astrolabe ring clean & unobstructed behind stained glass
+                        float sunClear = 1.0f;
+                        if (win == 2)
                         {
-                            if (dSunSq <= 56f * 56f)
-                                continue;
-                            sunClear = Godot.Mathf.SmoothStep(56f, 114f, MathF.Sqrt(dSunSq));
-                            if (sunClear <= 0.02f)
-                                continue;
+                            float dSunSq = pos.DistanceSquaredTo(sunPos);
+                            if (dSunSq < 114f * 114f)
+                            {
+                                if (dSunSq <= 56f * 56f)
+                                    continue;
+                                sunClear = Godot.Mathf.SmoothStep(56f, 114f, MathF.Sqrt(dSunSq));
+                                if (sunClear <= 0.02f)
+                                    continue;
+                            }
                         }
-                    }
 
-                    if (r == 0)
-                    {
-                        float alpha = 0.84f * depthAlpha * edgeFade * sunClear * a;
-                        if (alpha <= 0.015f)
-                            continue;
+                        if (r == 0)
+                        {
+                            float alpha = 0.84f * depthAlpha * edgeFade * sunClear * a;
+                            if (alpha <= 0.015f)
+                                continue;
 
-                        int hIdx = Math.Abs(colKey * 7 + tick12 + (win * 3)) % HeadGlyphs.Length;
-                        Color headCore = NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiWhite, alpha);
-                        NAsciiTheatreStage.DrawPhosphorString(
-                            this, font, _glyphRamp, HeadGlyphs[hIdx], pos, fontSize,
-                            headCore, streamTint, depthTier == 0 ? 0.40f : 0.26f, 9);
-                    }
-                    else
-                    {
-                        float frac = r / (float)(streamLen - 1);
-                        float inv = 1.0f - frac;
-                        float decay = inv * inv * 0.72f + inv * 0.28f;
-                        float alpha = 0.54f * decay * depthAlpha * edgeFade * sunClear * a;
-                        if (alpha <= 0.015f)
-                            continue;
+                            int hIdx = Math.Abs(colKey * 7 + tick12 + (win * 3)) % HeadGlyphs.Length;
+                            Color headCore = NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiWhite, alpha);
+                            NAsciiTheatreStage.AddPhosphorString(
+                                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                                this, font, _glyphRamp, HeadGlyphs[hIdx], pos, fontSize,
+                                headCore, streamTint, depthTier == 0 ? 0.40f : 0.26f, 9, lowPerf);
+                        }
+                        else
+                        {
+                            float frac = r / (float)(streamLen - 1);
+                            float inv = 1.0f - frac;
+                            float decay = inv * inv * 0.72f + inv * 0.28f;
+                            float alpha = 0.54f * decay * depthAlpha * edgeFade * sunClear * a;
+                            if (alpha <= 0.015f)
+                                continue;
 
-                        Color tailHue = frac < 0.45f
-                            ? streamTint.Lerp(NAsciiTheatreStage.AnsiCyan, frac * 1.1f)
-                            : NAsciiTheatreStage.AnsiCyan.Lerp(NAsciiTheatreStage.AnsiIndigo, Godot.Mathf.Clamp((frac - 0.45f) * 1.65f, 0f, 0.94f));
-                        int tTick = tick12 / 3 + (r % 2 == 0 ? 0 : 1);
-                        int tIdx = Math.Abs(colKey * 5 + r * 7 + tTick) % TailGlyphs.Length;
-                        float bloom = r <= 3 ? 0.24f : 0.0f;
-                        NAsciiTheatreStage.DrawPhosphorString(
-                            this, font, _glyphRamp, TailGlyphs[tIdx], pos, fontSize,
-                            NAsciiTheatreStage.WithAlpha(tailHue, alpha), streamTint, bloom, Math.Max(1, 8 - r));
+                            Color tailHue = frac < 0.45f
+                                ? streamTint.Lerp(NAsciiTheatreStage.AnsiCyan, frac * 1.1f)
+                                : NAsciiTheatreStage.AnsiCyan.Lerp(NAsciiTheatreStage.AnsiIndigo, Godot.Mathf.Clamp((frac - 0.45f) * 1.65f, 0f, 0.94f));
+                            int tTick = tick12 / 3 + (r % 2 == 0 ? 0 : 1);
+                            int tIdx = Math.Abs(colKey * 5 + r * 7 + tTick) % TailGlyphs.Length;
+                            float bloom = r <= 3 ? 0.24f : 0.0f;
+                            NAsciiTheatreStage.AddPhosphorString(
+                                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                                this, font, _glyphRamp, TailGlyphs[tIdx], pos, fontSize,
+                                NAsciiTheatreStage.WithAlpha(tailHue, alpha), streamTint, bloom, Math.Max(1, 8 - r), lowPerf);
+                        }
                     }
                 }
             }
-        }
 
-        // 2. Subtle Arch #3 counter-rotating celestial astrolabe ring halos (◎, ◈, ·) calibrated gently
-        //    to sit cleanly behind stained glass without competing with the foreground whale!
-        float breath = 0.96f + 0.04f * MathF.Sin(_t * 1.35f);
-        NAsciiTheatreStage.DrawSmoothGlow(this, sunPos, 114f * breath, NAsciiTheatreStage.AnsiGold, 0.052f * a);
-        NAsciiTheatreStage.DrawSmoothGlow(this, sunPos, 74f * breath, NAsciiTheatreStage.AnsiWhite, 0.044f * a);
+            // 2. Subtle Arch #3 counter-rotating celestial astrolabe ring halos (◎, ◈, ·) calibrated gently
+            //    to sit cleanly behind stained glass without competing with the foreground whale!
+            float breath = 0.96f + 0.04f * MathF.Sin(_t * 1.35f);
+            NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, sunPos, 114f * breath, NAsciiTheatreStage.AnsiGold, 0.052f * a);
+            NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, sunPos, 74f * breath, NAsciiTheatreStage.AnsiWhite, 0.044f * a);
 
-        string gStar = _sunHaloGlyphs[0];
-        string gPlus = _sunHaloGlyphs[1];
-        string gColon = _sunHaloGlyphs[2];
-        string gDot = _sunHaloGlyphs[3];
-        string gEq = _sunHaloGlyphs[4];
-        string gSlash = _sunHaloGlyphs[5];
-        string gBack = _sunHaloGlyphs[6];
+            string gStar = _sunHaloGlyphs[0];
+            string gPlus = _sunHaloGlyphs[1];
+            string gColon = _sunHaloGlyphs[2];
+            string gDot = _sunHaloGlyphs[3];
+            string gEq = _sunHaloGlyphs[4];
+            string gSlash = _sunHaloGlyphs[5];
+            string gBack = _sunHaloGlyphs[6];
 
-        float rotOuter = _t * 0.11f;
-        float rotInner = -_t * 0.16f;
+            float rotOuter = _t * 0.11f;
+            float rotInner = -_t * 0.16f;
 
-        // 8 subtle radial astrolabe spokes confined cleanly within the Arch #3 glass pane
-        const int rayCount = 8;
-        for (int k = 0; k < rayCount; k++)
-        {
-            float ang = rotOuter + k * (MathF.Tau / rayCount);
-            float cosA = MathF.Cos(ang);
-            float sinA = MathF.Sin(ang);
-            Vector2 dir = new(cosA, sinA);
-
-            float rayPulse = 0.78f + 0.22f * MathF.Sin(qt12 * 2.4f - k * 0.75f);
-            float absCos = MathF.Abs(cosA);
-            float absSin = MathF.Abs(sinA);
-            string rayGlyph = absCos > 0.82f
-                ? gEq
-                : (absSin > 0.82f ? gPlus : (cosA * sinA < 0f ? gSlash : gBack));
-
-            Color cRay = NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiWhite, 0.28f * rayPulse);
-            NAsciiTheatreStage.DrawPhosphorString(
-                this, font, _glyphRamp, rayGlyph, sunPos + dir * (56f * breath), 13,
-                NAsciiTheatreStage.WithAlpha(cRay, 0.36f * rayPulse * a),
-                NAsciiTheatreStage.AnsiGold, 0.22f, 4);
-
-            NAsciiTheatreStage.DrawPhosphorString(
-                this, font, _glyphRamp, (k % 2 == 0) ? gColon : gDot, sunPos + dir * (88f * breath), 12,
-                NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiCyan, 0.28f * rayPulse * a),
-                NAsciiTheatreStage.AnsiCyan, 0.16f, 2);
-        }
-
-        // Outer counter-clockwise astrolabe ring (◎, ◈, ·)
-        int outerAstrolabeCount = lowPerf ? 12 : 16;
-        float rAstroOuter = 102f * breath;
-        for (int m = 0; m < outerAstrolabeCount; m++)
-        {
-            float ang = rotInner + m * (MathF.Tau / outerAstrolabeCount);
-            Vector2 gp = sunPos + new Vector2(MathF.Cos(ang) * rAstroOuter, MathF.Sin(ang) * rAstroOuter);
-            float twinkle = 0.76f + 0.24f * MathF.Sin(qt12 * 3.2f + m * 0.95f);
-
-            char sym = (m % 4) switch
+            // 8 subtle radial astrolabe spokes confined cleanly within the Arch #3 glass pane
+            const int rayCount = 8;
+            for (int k = 0; k < rayCount; k++)
             {
-                0 => '◎',
-                2 => '◈',
-                _ => '·',
-            };
-            Color col = (m % 4 == 0)
-                ? NAsciiTheatreStage.AnsiGold
-                : (m % 2 == 0 ? NAsciiTheatreStage.AnsiCyan : NAsciiTheatreStage.AnsiCobalt);
-            int fs = sym == '·' ? 12 : 14;
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                this, font, sym, gp, ang + MathF.PI * 0.5f, fs,
-                col, col.Lerp(NAsciiTheatreStage.AnsiWhite, 0.36f),
-                0.34f * twinkle * a, 1.0f, 0.08f);
-        }
+                float ang = rotOuter + k * (MathF.Tau / rayCount);
+                float cosA = MathF.Cos(ang);
+                float sinA = MathF.Sin(ang);
+                Vector2 dir = new(cosA, sinA);
 
-        // Inner clockwise astrolabe ring (◈, *, ·)
-        int innerAstrolabeCount = lowPerf ? 8 : 12;
-        float rAstroInner = 70f * breath;
-        for (int m = 0; m < innerAstrolabeCount; m++)
-        {
-            float ang = rotOuter * 1.4f + m * (MathF.Tau / innerAstrolabeCount);
-            Vector2 gp = sunPos + new Vector2(MathF.Cos(ang) * rAstroInner, MathF.Sin(ang) * rAstroInner);
-            float twinkle = 0.76f + 0.24f * MathF.Sin(qt12 * 3.8f - m * 1.15f);
+                float rayPulse = 0.78f + 0.22f * MathF.Sin(qt12 * 2.4f - k * 0.75f);
+                float absCos = MathF.Abs(cosA);
+                float absSin = MathF.Abs(sinA);
+                string rayGlyph = absCos > 0.82f
+                    ? gEq
+                    : (absSin > 0.82f ? gPlus : (cosA * sinA < 0f ? gSlash : gBack));
 
-            if (m % 3 == 0)
-            {
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                    this, font, '◈', gp, ang + MathF.PI * 0.5f, 13,
-                    NAsciiTheatreStage.AnsiGold, NAsciiTheatreStage.AnsiWhite,
-                    0.42f * twinkle * a, 1.0f, 0.10f);
+                Color cRay = NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiWhite, 0.28f * rayPulse);
+                NAsciiTheatreStage.AddPhosphorString(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                    this, font, _glyphRamp, rayGlyph, sunPos + dir * (56f * breath), 13,
+                    NAsciiTheatreStage.WithAlpha(cRay, 0.36f * rayPulse * a),
+                    NAsciiTheatreStage.AnsiGold, 0.22f, 4, lowPerf);
+
+                NAsciiTheatreStage.AddPhosphorString(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                    this, font, _glyphRamp, (k % 2 == 0) ? gColon : gDot, sunPos + dir * (88f * breath), 12,
+                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiCyan, 0.28f * rayPulse * a),
+                    NAsciiTheatreStage.AnsiCyan, 0.16f, 2, lowPerf);
             }
-            else
+
+            // Outer counter-clockwise astrolabe ring (◎, ◈, ·)
+            int outerAstrolabeCount = lowPerf ? 12 : 16;
+            float rAstroOuter = 102f * breath;
+            for (int m = 0; m < outerAstrolabeCount; m++)
             {
-                string g = (m % 2 == 0) ? gStar : gDot;
-                Color col = (m % 2 == 0) ? NAsciiTheatreStage.AnsiGold : NAsciiTheatreStage.AnsiCyan;
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, g, gp, 11,
-                    NAsciiTheatreStage.WithAlpha(col, 0.34f * twinkle * a),
-                    col, 0.16f, 5);
+                float ang = rotInner + m * (MathF.Tau / outerAstrolabeCount);
+                Vector2 gp = sunPos + new Vector2(MathF.Cos(ang) * rAstroOuter, MathF.Sin(ang) * rAstroOuter);
+                float twinkle = 0.76f + 0.24f * MathF.Sin(qt12 * 3.2f + m * 0.95f);
+
+                char sym = (m % 4) switch
+                {
+                    0 => '◎',
+                    2 => '◈',
+                    _ => '·',
+                };
+                Color col = (m % 4 == 0)
+                    ? NAsciiTheatreStage.AnsiGold
+                    : (m % 2 == 0 ? NAsciiTheatreStage.AnsiCyan : NAsciiTheatreStage.AnsiCobalt);
+                int fs = sym == '·' ? 12 : 14;
+                NAsciiBeastTheatreProps.AddRotatedGlyph(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                    this, font, sym, gp, ang + MathF.PI * 0.5f, fs,
+                    col, col.Lerp(NAsciiTheatreStage.AnsiWhite, 0.36f),
+                    0.34f * twinkle * a, 1.0f, 0.08f, simplifyBloom: false, lowPerf: lowPerf);
             }
+
+            // Inner clockwise astrolabe ring (◈, *, ·)
+            int innerAstrolabeCount = lowPerf ? 8 : 12;
+            float rAstroInner = 70f * breath;
+            for (int m = 0; m < innerAstrolabeCount; m++)
+            {
+                float ang = rotOuter * 1.4f + m * (MathF.Tau / innerAstrolabeCount);
+                Vector2 gp = sunPos + new Vector2(MathF.Cos(ang) * rAstroInner, MathF.Sin(ang) * rAstroInner);
+                float twinkle = 0.76f + 0.24f * MathF.Sin(qt12 * 3.8f - m * 1.15f);
+
+                if (m % 3 == 0)
+                {
+                    NAsciiBeastTheatreProps.AddRotatedGlyph(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, '◈', gp, ang + MathF.PI * 0.5f, 13,
+                        NAsciiTheatreStage.AnsiGold, NAsciiTheatreStage.AnsiWhite,
+                        0.42f * twinkle * a, 1.0f, 0.10f, simplifyBloom: false, lowPerf: lowPerf);
+                }
+                else
+                {
+                    string g = (m % 2 == 0) ? gStar : gDot;
+                    Color col = (m % 2 == 0) ? NAsciiTheatreStage.AnsiGold : NAsciiTheatreStage.AnsiCyan;
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, g, gp, 11,
+                        NAsciiTheatreStage.WithAlpha(col, 0.34f * twinkle * a),
+                        col, 0.16f, 5, lowPerf);
+                }
+            }
+
+            if (glowBatch.HasPending)
+                glowBatch.Flush(canvasRid, glowTexRid);
+            if (glyphBatch.HasPending)
+                glyphBatch.Flush(canvasRid, atlasRid);
+        }
+        finally
+        {
+            glowBatch.Clear();
+            glyphBatch.Clear();
         }
     }
 }
@@ -1452,10 +2621,16 @@ public partial class NAsciiFrontAmbientLayer : Control
 
     public NAsciiFrontAmbientLayer()
     {
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         SetProcess(false);
     }
 
     public int EmitterCount => HangingLampXs.Length * 2 + WallSconceXs.Length * 2 + 28;
+
+    public override void _Ready()
+    {
+        AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
+    }
 
     internal void Deactivate()
     {
@@ -1488,6 +2663,8 @@ public partial class NAsciiFrontAmbientLayer : Control
             return;
 
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float tickFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
         int tick = (int)MathF.Floor(_t * tickFps);
@@ -1527,271 +2704,322 @@ public partial class NAsciiFrontAmbientLayer : Control
             _dysonGlyphs = NAsciiTheatreStage.ResolveSafeGlyphTable(font, DysonTelemetryPairs);
         }
 
-        if (_isFullWorld)
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, font);
+
+        Rid canvasRid = GetCanvasItem();
+        Rid atlasRid = AsciiGlyphAtlas.AtlasRid;
+        Rid glowTexRid = NAsciiTheatreStage.GetSoftGlowTextureRid();
+        GlyphAtlasBatch glyphBatch = NAsciiTheatreStage.SharedGlyphBatch;
+        NRealismTheatreStage.PuffQuadBatch glowBatch = NAsciiTheatreStage.SharedGlowBatch;
+        glyphBatch.Clear();
+        glowBatch.Clear();
+
+        try
         {
-            // Full-bleed orbital mainframe abyss: hide ALL HangingLampXs & WallSconceXs corridor fixtures;
-            // render monolith-weighted code rain with Boss/Dyson cutout, counter-rotating Dyson telemetry nodes,
-            // and 12 FPS asynchronous server-monolith rooftop beacon ticks (100% zero-alloc!).
-            DrawFullWorldCosmosCodeRain(font, w, h, a, qt24, tick12, lowPerf);
-            DrawFullWorldDysonTelemetryNodes(font, w, h, a, qt12, tick12, lowPerf);
-            DrawFullWorldServerBeacons(font, w, h, a, qt12);
-        }
-        else
-        {
-            // 1. Hanging chandelier lamps (y = 0.015) with breathing ASCII corona flares (* + · ░) & swaying micro-sparks
-            for (int i = 0; i < HangingLampXs.Length; i++)
+            if (_isFullWorld)
             {
-                Vector2 pos = new(HangingLampXs[i] * w, HangingLampY * h + 16f);
-                float pulse = 0.85f + 0.15f * MathF.Sin(qt10 * 3.8f + i * 1.65f);
-                float sway = MathF.Sin(qt10 * 5.2f + i * 2.1f) * 2.2f;
-
-                NAsciiTheatreStage.DrawSmoothGlow(this, pos + new Vector2(0f, 10f), 54f * pulse, NAsciiTheatreStage.AnsiGold, 0.095f * a);
-                NAsciiTheatreStage.DrawSmoothGlow(this, pos + new Vector2(0f, 6f), 24f * pulse, NAsciiTheatreStage.AnsiWhite, 0.090f * a);
-
-                int coreIdx = Math.Abs(step10 + i * 3) % FlameCores.Length;
-                int tipIdx = Math.Abs(step10 + i * 5 + 1) % FlameTips.Length;
-                Color warmCore = NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiWhite, 0.45f * pulse);
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, FlameCores[coreIdx], pos + new Vector2(sway * 0.4f, 4f), 15,
-                    NAsciiTheatreStage.WithAlpha(warmCore, 0.82f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.36f, 6);
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, FlameTips[tipIdx], pos + new Vector2(-sway, 16f), 13,
-                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.56f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.24f, 5);
-
-                // Breathing ASCII corona flare wings (* + · ░) & swaying micro-spark
-                if (!isMobile)
+                // Full-bleed orbital mainframe abyss: hide ALL HangingLampXs & WallSconceXs corridor fixtures;
+                // render monolith-weighted code rain with Boss/Dyson cutout, counter-rotating Dyson telemetry nodes,
+                // and 12 FPS asynchronous server-monolith rooftop beacon ticks (100% zero-alloc!).
+                DrawFullWorldCosmosCodeRain(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, font, w, h, a, qt24, tick12, lowPerf);
+                DrawFullWorldDysonTelemetryNodes(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, font, w, h, a, qt12, tick12, lowPerf);
+                DrawFullWorldServerBeacons(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, font, w, h, a, qt12, lowPerf);
+            }
+            else
+            {
+                // 1. Hanging chandelier lamps (y = 0.015) with breathing ASCII corona flares (* + · ░) & swaying micro-sparks
+                for (int i = 0; i < HangingLampXs.Length; i++)
                 {
-                    float wingDist = 14f + 4f * pulse;
-                    float wingBloom = lowPerf ? 0.12f : 0.18f;
-                    string wingGlyph = CoronaGlyphs[(step10 / 2 + i) % CoronaGlyphs.Length];
-                    NAsciiTheatreStage.DrawPhosphorString(
-                        this, font, _glyphRamp, wingGlyph, pos + new Vector2(-wingDist, 8f), 11,
-                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, wingBloom, 3);
-                    NAsciiTheatreStage.DrawPhosphorString(
-                        this, font, _glyphRamp, wingGlyph, pos + new Vector2(wingDist, 8f), 11,
-                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, wingBloom, 3);
+                    Vector2 pos = new(HangingLampXs[i] * w, HangingLampY * h + 16f);
+                    float pulse = 0.85f + 0.15f * MathF.Sin(qt10 * 3.8f + i * 1.65f);
+                    float sway = MathF.Sin(qt10 * 5.2f + i * 2.1f) * 2.2f;
+
+                    NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, pos + new Vector2(0f, 10f), 54f * pulse, NAsciiTheatreStage.AnsiGold, 0.095f * a);
+                    NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, pos + new Vector2(0f, 6f), 24f * pulse, NAsciiTheatreStage.AnsiWhite, 0.090f * a);
+
+                    int coreIdx = Math.Abs(step10 + i * 3) % FlameCores.Length;
+                    int tipIdx = Math.Abs(step10 + i * 5 + 1) % FlameTips.Length;
+                    Color warmCore = NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiWhite, 0.45f * pulse);
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, FlameCores[coreIdx], pos + new Vector2(sway * 0.4f, 4f), 15,
+                        NAsciiTheatreStage.WithAlpha(warmCore, 0.82f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.36f, 6, lowPerf);
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, FlameTips[tipIdx], pos + new Vector2(-sway, 16f), 13,
+                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.56f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.24f, 5, lowPerf);
+
+                    // Breathing ASCII corona flare wings (* + · ░) & swaying micro-spark
+                    if (!isMobile)
+                    {
+                        float wingDist = 14f + 4f * pulse;
+                        float wingBloom = lowPerf ? 0.12f : 0.18f;
+                        string wingGlyph = CoronaGlyphs[(step10 / 2 + i) % CoronaGlyphs.Length];
+                        NAsciiTheatreStage.AddPhosphorString(
+                            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                            this, font, _glyphRamp, wingGlyph, pos + new Vector2(-wingDist, 8f), 11,
+                            NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
+                            NAsciiTheatreStage.AnsiGold, wingBloom, 3, lowPerf);
+                        NAsciiTheatreStage.AddPhosphorString(
+                            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                            this, font, _glyphRamp, wingGlyph, pos + new Vector2(wingDist, 8f), 11,
+                            NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.38f * pulse * a),
+                            NAsciiTheatreStage.AnsiGold, wingBloom, 3, lowPerf);
+                    }
+
+                    float sparkCycle = ((_t * 0.55f + i * 0.31f) % 1.0f);
+                    float sparkFade = MathF.Sin(sparkCycle * MathF.PI);
+                    if (sparkFade > 0.08f && (!lowPerf || (i & 1) == 0))
+                    {
+                        Vector2 sparkPos = pos + new Vector2(sway * 1.4f, 22f + sparkCycle * 12f);
+                        NAsciiTheatreStage.AddPhosphorString(
+                            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                            this, font, _glyphRamp, "·", sparkPos, 11,
+                            NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.40f * sparkFade * a),
+                            NAsciiTheatreStage.AnsiGold, 0.18f, 2, lowPerf);
+                    }
                 }
 
-                float sparkCycle = ((_t * 0.55f + i * 0.31f) % 1.0f);
-                float sparkFade = MathF.Sin(sparkCycle * MathF.PI);
-                if (sparkFade > 0.08f && (!lowPerf || (i & 1) == 0))
+                // 2. Wall sconces (y = 0.309) with breathing ASCII corona flares (* + · ░) & swaying micro-sparks
+                for (int i = 0; i < WallSconceXs.Length; i++)
                 {
-                    Vector2 sparkPos = pos + new Vector2(sway * 1.4f, 22f + sparkCycle * 12f);
-                    NAsciiTheatreStage.DrawPhosphorString(
-                        this, font, _glyphRamp, "·", sparkPos, 11,
-                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.40f * sparkFade * a),
-                        NAsciiTheatreStage.AnsiGold, 0.18f, 2);
+                    Vector2 pos = new(WallSconceXs[i] * w, WallSconceY * h);
+                    float pulse = 0.84f + 0.12f * MathF.Sin(qt10 * 4.6f + i * 1.37f) + 0.06f * MathF.Cos(qt10 * 8.4f - i * 0.9f);
+                    float sway = MathF.Sin(qt10 * 6.4f + i * 1.9f) * 2.0f;
+                    float emberCycle = ((_t * 0.65f + i * 0.27f) % 1.0f);
+                    float emberFade = MathF.Sin(emberCycle * MathF.PI);
+
+                    NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, pos, 48f * pulse, NAsciiTheatreStage.AnsiGold, 0.092f * a);
+                    NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, pos + new Vector2(0f, -4f), 20f * pulse, NAsciiTheatreStage.AnsiWhite, 0.095f * a);
+
+                    int coreIdx = Math.Abs(step10 + i * 2) % FlameCores.Length;
+                    int tipIdx = Math.Abs(step10 + i * 3 + 1) % FlameTips.Length;
+                    Color wickCore = NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiWhite, 0.55f * pulse);
+
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, FlameCores[coreIdx], pos + new Vector2(0f, -2f), 15,
+                        NAsciiTheatreStage.WithAlpha(wickCore, 0.86f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.38f, 6, lowPerf);
+
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, FlameTips[tipIdx], pos + new Vector2(sway, -13f), 14,
+                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.70f * pulse * a),
+                        NAsciiTheatreStage.AnsiGold, 0.28f, 5, lowPerf);
+
+                    // Subtle breathing lateral corona petals (* + · ░)
+                    if (!isMobile)
+                    {
+                        float cSpan = 13f + 4f * pulse;
+                        float petalBloom = lowPerf ? 0.10f : 0.16f;
+                        string petal = CoronaGlyphs[(step10 / 3 + i) % CoronaGlyphs.Length];
+                        NAsciiTheatreStage.AddPhosphorString(
+                            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                            this, font, _glyphRamp, petal, pos + new Vector2(-cSpan, -5f), 11,
+                            NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
+                            NAsciiTheatreStage.AnsiGold, petalBloom, 3, lowPerf);
+                        NAsciiTheatreStage.AddPhosphorString(
+                            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                            this, font, _glyphRamp, petal, pos + new Vector2(cSpan, -5f), 11,
+                            NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
+                            NAsciiTheatreStage.AnsiGold, petalBloom, 3, lowPerf);
+                    }
+
+                    if (emberFade > 0.06f && (!lowPerf || (i & 1) == 0))
+                    {
+                        Vector2 emberPos = pos + new Vector2(sway * 1.45f, -22f - emberCycle * 15f);
+                        NAsciiTheatreStage.AddPhosphorString(
+                            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                            this, font, _glyphRamp, (i % 2 == 0) ? ":" : "·", emberPos, 11,
+                            NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.44f * emberFade * a),
+                            NAsciiTheatreStage.AnsiGold, 0.18f, 2, lowPerf);
+                    }
+
+                    // 2b. Subtle wall sconce ASCII ground pool reflection shimmering quietly near the baseboard
+                    if (!isMobile)
+                    {
+                        float poolPulse = 0.76f + 0.24f * MathF.Sin(qt10 * 3.4f + i * 1.5f);
+                        Vector2 poolPos = new(WallSconceXs[i] * w, h * (0.456f + (i % 2) * 0.011f));
+                        string poolText = ((step10 / 4 + i) % 2 == 0) ? "· ~ ░ ~ ·" : "· ░ ~ ░ ·";
+                        NAsciiTheatreStage.AddPhosphorString(
+                            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                            this, font, _glyphRamp, poolText, poolPos, 11,
+                            NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiCyan, 0.22f), 0.19f * poolPulse * a),
+                            NAsciiTheatreStage.AnsiGold, lowPerf ? 0.08f : 0.14f, 3, lowPerf);
+                    }
                 }
             }
 
-            // 2. Wall sconces (y = 0.309) with breathing ASCII corona flares (* + · ░) & swaying micro-sparks
-            for (int i = 0; i < WallSconceXs.Length; i++)
+            // 3. Animated perspective floor data-packet pulses aligned with the perspective floor grid
+            //    (corridor horizon = 0.4375f, full-world horizon = 0.4875f; cleanly attenuated near hero/boss HP bars!)
+            float horizonY = _isFullWorld ? 0.4875f : 0.4375f;
+            float floorSpanY = 1.0f - horizonY;
+            int laneCount = _isFullWorld ? FullWorldFloorLaneRelXs.Length : HangingLampXs.Length;
+            float baseFloorAlpha = _isFullWorld ? 0.31f : 0.26f;
+            int pulseRows = lowPerf ? 3 : 5;
+            for (int i = 0; i < laneCount; i++)
             {
-                Vector2 pos = new(WallSconceXs[i] * w, WallSconceY * h);
-                float pulse = 0.84f + 0.12f * MathF.Sin(qt10 * 4.6f + i * 1.37f) + 0.06f * MathF.Cos(qt10 * 8.4f - i * 0.9f);
-                float sway = MathF.Sin(qt10 * 6.4f + i * 1.9f) * 2.0f;
-                float emberCycle = ((_t * 0.65f + i * 0.27f) % 1.0f);
-                float emberFade = MathF.Sin(emberCycle * MathF.PI);
-
-                NAsciiTheatreStage.DrawSmoothGlow(this, pos, 48f * pulse, NAsciiTheatreStage.AnsiGold, 0.092f * a);
-                NAsciiTheatreStage.DrawSmoothGlow(this, pos + new Vector2(0f, -4f), 20f * pulse, NAsciiTheatreStage.AnsiWhite, 0.095f * a);
-
-                int coreIdx = Math.Abs(step10 + i * 2) % FlameCores.Length;
-                int tipIdx = Math.Abs(step10 + i * 3 + 1) % FlameTips.Length;
-                Color wickCore = NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiWhite, 0.55f * pulse);
-
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, FlameCores[coreIdx], pos + new Vector2(0f, -2f), 15,
-                    NAsciiTheatreStage.WithAlpha(wickCore, 0.86f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.38f, 6);
-
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, FlameTips[tipIdx], pos + new Vector2(sway, -13f), 14,
-                    NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.70f * pulse * a),
-                    NAsciiTheatreStage.AnsiGold, 0.28f, 5);
-
-                // Subtle breathing lateral corona petals (* + · ░)
-                if (!isMobile)
+                float baseRelX = _isFullWorld ? FullWorldFloorLaneRelXs[i] : (HangingLampXs[i] - 0.5f);
+                Color aisleCol = i switch
                 {
-                    float cSpan = 13f + 4f * pulse;
-                    float petalBloom = lowPerf ? 0.10f : 0.16f;
-                    string petal = CoronaGlyphs[(step10 / 3 + i) % CoronaGlyphs.Length];
-                    NAsciiTheatreStage.DrawPhosphorString(
-                        this, font, _glyphRamp, petal, pos + new Vector2(-cSpan, -5f), 11,
-                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, petalBloom, 3);
-                    NAsciiTheatreStage.DrawPhosphorString(
-                        this, font, _glyphRamp, petal, pos + new Vector2(cSpan, -5f), 11,
-                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.36f * pulse * a),
-                        NAsciiTheatreStage.AnsiGold, petalBloom, 3);
-                }
+                    0 => NAsciiTheatreStage.AnsiCyan,
+                    1 => NAsciiTheatreStage.AnsiEmerald,
+                    2 => NAsciiTheatreStage.AnsiGold,
+                    _ => NAsciiTheatreStage.AnsiCyan.Lerp(NAsciiTheatreStage.AnsiGold, 0.40f),
+                };
 
-                if (emberFade > 0.06f && (!lowPerf || (i & 1) == 0))
+                for (int r = 0; r < pulseRows; r++)
                 {
-                    Vector2 emberPos = pos + new Vector2(sway * 1.45f, -22f - emberCycle * 15f);
-                    NAsciiTheatreStage.DrawPhosphorString(
-                        this, font, _glyphRamp, (i % 2 == 0) ? ":" : "·", emberPos, 11,
-                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold, 0.44f * emberFade * a),
-                        NAsciiTheatreStage.AnsiGold, 0.18f, 2);
-                }
+                    float progress = ((qt24 * 0.22f + i * 0.19f + r / (float)pulseRows) % 1.0f);
+                    // Uniform motion in world depth -> true perspective screen-space acceleration
+                    float depthInv = Godot.Mathf.Lerp(0.32f, 1.08f, progress);
+                    float fy = _isFullWorld
+                        ? Godot.Mathf.Clamp((depthInv - 0.295f) / 1.45f, 0.015f, 0.54f)
+                        : Godot.Mathf.Clamp((depthInv - 0.20f) / 1.25f, 0.08f, 0.72f);
+                    float uy = horizonY + fy * floorSpanY;
 
-                // 2b. Subtle wall sconce ASCII ground pool reflection shimmering quietly near the baseboard
-                if (!isMobile)
-                {
-                    float poolPulse = 0.76f + 0.24f * MathF.Sin(qt10 * 3.4f + i * 1.5f);
-                    Vector2 poolPos = new(WallSconceXs[i] * w, h * (0.456f + (i % 2) * 0.011f));
-                    string poolText = ((step10 / 4 + i) % 2 == 0) ? "· ~ ░ ~ ·" : "· ░ ~ ░ ·";
-                    NAsciiTheatreStage.DrawPhosphorString(
-                        this, font, _glyphRamp, poolText, poolPos, 11,
-                        NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiGold.Lerp(NAsciiTheatreStage.AnsiCyan, 0.22f), 0.19f * poolPulse * a),
-                        NAsciiTheatreStage.AnsiGold, lowPerf ? 0.08f : 0.14f, 3);
+                    float alpha;
+                    float perspExpand;
+                    float halfSpan;
+                    int gSize;
+                    if (_isFullWorld)
+                    {
+                        if (uy >= 0.76f)
+                            continue;
+                        // Bright crisp data-bus packets in y in [0.495, 0.67], smoothly fading to 0 across y = 0.67..0.76
+                        float env = Godot.Mathf.SmoothStep(0.492f, 0.514f, uy)
+                                  * (1.0f - Godot.Mathf.SmoothStep(0.67f, 0.76f, uy));
+                        alpha = baseFloorAlpha * env * a;
+                        if (alpha <= 0.015f)
+                            continue;
+                        perspExpand = (0.19f + fy * 1.28f) / 0.82f;
+                        halfSpan = w * (0.010f + fy * 0.032f);
+                        gSize = (int)MathF.Round(Godot.Mathf.Lerp(9f, 14f, fy / 0.54f));
+                    }
+                    else
+                    {
+                        float env = Godot.Mathf.SmoothStep(0.05f, 0.22f, progress)
+                                  * (1.0f - Godot.Mathf.SmoothStep(0.68f, 0.98f, progress));
+                        float hpCalm = uy > 0.68f ? 0.50f : 1.0f;
+                        alpha = baseFloorAlpha * env * hpCalm * a;
+                        if (alpha <= 0.015f)
+                            continue;
+                        perspExpand = 0.78f + fy * 0.74f;
+                        halfSpan = w * (0.022f + fy * 0.052f);
+                        gSize = (int)MathF.Round(Godot.Mathf.Lerp(10f, 15f, fy));
+                    }
+
+                    float rowX = (0.5f + baseRelX * perspExpand) * w;
+                    float rowY = uy * h;
+                    bool isLeadPacket = r == 0;
+
+                    Color gCol = NAsciiTheatreStage.WithAlpha(aisleCol, alpha);
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, isLeadPacket ? _floorGlyphs[2] : _floorGlyphs[0],
+                        new Vector2(rowX - halfSpan, rowY), gSize,
+                        gCol, aisleCol, 0.20f, 3, lowPerf);
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, _floorGlyphs[1], new Vector2(rowX, rowY), gSize,
+                        NAsciiTheatreStage.WithAlpha(aisleCol.Lerp(NAsciiTheatreStage.AnsiWhite, isLeadPacket ? 0.42f : 0.26f), alpha * (isLeadPacket ? 1.32f : 1.12f)),
+                        aisleCol, 0.26f, 5, lowPerf);
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, _glyphRamp, isLeadPacket ? _floorGlyphs[2] : _floorGlyphs[3],
+                        new Vector2(rowX + halfSpan, rowY), gSize,
+                        gCol, aisleCol, 0.20f, 3, lowPerf);
                 }
             }
-        }
 
-        // 3. Animated perspective floor data-packet pulses aligned with the perspective floor grid
-        //    (corridor horizon = 0.4375f, full-world horizon = 0.4875f; cleanly attenuated near hero/boss HP bars!)
-        float horizonY = _isFullWorld ? 0.4875f : 0.4375f;
-        float floorSpanY = 1.0f - horizonY;
-        int laneCount = _isFullWorld ? FullWorldFloorLaneRelXs.Length : HangingLampXs.Length;
-        float baseFloorAlpha = _isFullWorld ? 0.31f : 0.26f;
-        int pulseRows = lowPerf ? 3 : 5;
-        for (int i = 0; i < laneCount; i++)
-        {
-            float baseRelX = _isFullWorld ? FullWorldFloorLaneRelXs[i] : (HangingLampXs[i] - 0.5f);
-            Color aisleCol = i switch
+            // 4. Delicate drifting typographic dust glyphs (· + ~ 0 1 * :) floating lazily in slow depth-parallax currents
+            int dustCount = lowPerf ? 14 : 24;
+            float actorCalmTop = _isFullWorld ? 0.4875f : 0.44f;
+            for (int i = 0; i < dustCount; i++)
             {
-                0 => NAsciiTheatreStage.AnsiCyan,
-                1 => NAsciiTheatreStage.AnsiEmerald,
-                2 => NAsciiTheatreStage.AnsiGold,
-                _ => NAsciiTheatreStage.AnsiCyan.Lerp(NAsciiTheatreStage.AnsiGold, 0.40f),
-            };
-
-            for (int r = 0; r < pulseRows; r++)
-            {
-                float progress = ((qt24 * 0.22f + i * 0.19f + r / (float)pulseRows) % 1.0f);
-                // Uniform motion in world depth -> true perspective screen-space acceleration
-                float depthInv = Godot.Mathf.Lerp(0.32f, 1.08f, progress);
-                float fy = _isFullWorld
-                    ? Godot.Mathf.Clamp((depthInv - 0.295f) / 1.45f, 0.015f, 0.54f)
-                    : Godot.Mathf.Clamp((depthInv - 0.20f) / 1.25f, 0.08f, 0.72f);
-                float uy = horizonY + fy * floorSpanY;
-
-                float alpha;
-                float perspExpand;
-                float halfSpan;
-                int gSize;
-                if (_isFullWorld)
+                float seed = i * 1.6180339f;
+                int tier = i % 3;
+                float speed = tier switch
                 {
-                    if (uy >= 0.76f)
-                        continue;
-                    // Bright crisp data-bus packets in y in [0.495, 0.67], smoothly fading to 0 across y = 0.67..0.76
-                    float env = Godot.Mathf.SmoothStep(0.492f, 0.514f, uy)
-                              * (1.0f - Godot.Mathf.SmoothStep(0.67f, 0.76f, uy));
-                    alpha = baseFloorAlpha * env * a;
-                    if (alpha <= 0.015f)
-                        continue;
-                    perspExpand = (0.19f + fy * 1.28f) / 0.82f;
-                    halfSpan = w * (0.010f + fy * 0.032f);
-                    gSize = (int)MathF.Round(Godot.Mathf.Lerp(9f, 14f, fy / 0.54f));
-                }
-                else
+                    0 => 0.036f + (i % 4) * 0.006f,
+                    1 => 0.025f + (i % 3) * 0.005f,
+                    _ => 0.016f + (i % 3) * 0.004f,
+                };
+                float cycle = (_t * speed + (seed % 1.0f)) % 1.0f;
+                float fade = MathF.Sin(cycle * MathF.PI);
+                float twinkle = 0.64f + 0.36f * MathF.Sin(qt12 * (3.2f + (i % 4) * 0.9f) + seed * 7.5f);
+
+                float ux = _isFullWorld
+                    ? 0.085f + (((i * 0.173f + MathF.Sin(_t * (0.22f + tier * 0.08f) + seed * 3.1f) * 0.020f) % 0.83f + 0.83f) % 0.83f)
+                    : 0.05f + (((i * 0.173f + MathF.Sin(_t * (0.22f + tier * 0.08f) + seed * 3.1f) * 0.024f) % 0.90f + 0.90f) % 0.90f);
+                float uy = _isFullWorld
+                    ? 0.62f - cycle * 0.54f
+                    : 0.78f - cycle * 0.68f;
+
+                float actorCalm = (uy > actorCalmTop && uy < 0.74f && ux > 0.22f && ux < 0.78f) ? 0.60f : 1.0f;
+                if (_isFullWorld && ux > 0.51f && ux < 0.86f && uy > 0.21f && uy < 0.60f)
+                    actorCalm *= 0.24f;
+                float tierAlpha = tier switch
                 {
-                    float env = Godot.Mathf.SmoothStep(0.05f, 0.22f, progress)
-                              * (1.0f - Godot.Mathf.SmoothStep(0.68f, 0.98f, progress));
-                    float hpCalm = uy > 0.68f ? 0.50f : 1.0f;
-                    alpha = baseFloorAlpha * env * hpCalm * a;
-                    if (alpha <= 0.015f)
-                        continue;
-                    perspExpand = 0.78f + fy * 0.74f;
-                    halfSpan = w * (0.022f + fy * 0.052f);
-                    gSize = (int)MathF.Round(Godot.Mathf.Lerp(10f, 15f, fy));
-                }
+                    0 => 0.40f,
+                    1 => 0.30f,
+                    _ => 0.20f,
+                };
+                float alpha = tierAlpha * fade * twinkle * actorCalm * a;
+                if (alpha <= 0.015f)
+                    continue;
 
-                float rowX = (0.5f + baseRelX * perspExpand) * w;
-                float rowY = uy * h;
-                bool isLeadPacket = r == 0;
-
-                Color gCol = NAsciiTheatreStage.WithAlpha(aisleCol, alpha);
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, isLeadPacket ? _floorGlyphs[2] : _floorGlyphs[0],
-                    new Vector2(rowX - halfSpan, rowY), gSize,
-                    gCol, aisleCol, 0.20f, 3);
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, _floorGlyphs[1], new Vector2(rowX, rowY), gSize,
-                    NAsciiTheatreStage.WithAlpha(aisleCol.Lerp(NAsciiTheatreStage.AnsiWhite, isLeadPacket ? 0.42f : 0.26f), alpha * (isLeadPacket ? 1.32f : 1.12f)),
-                    aisleCol, 0.26f, 5);
-                NAsciiTheatreStage.DrawPhosphorString(
-                    this, font, _glyphRamp, isLeadPacket ? _floorGlyphs[2] : _floorGlyphs[3],
-                    new Vector2(rowX + halfSpan, rowY), gSize,
-                    gCol, aisleCol, 0.20f, 3);
+                Vector2 sp = new(ux * w, uy * h);
+                Color col = (i % 4) switch
+                {
+                    0 => NAsciiTheatreStage.AnsiCyan,
+                    1 => NAsciiTheatreStage.AnsiGold,
+                    2 => NAsciiTheatreStage.AnsiEmerald,
+                    _ => NAsciiTheatreStage.AnsiMagenta,
+                };
+                int gSize = tier switch
+                {
+                    0 => 14,
+                    1 => 12,
+                    _ => 10,
+                };
+                string dustGlyph = _dustGlyphs[Math.Abs(i + (int)MathF.Floor(qt10 * 0.8f)) % _dustGlyphs.Length];
+                NAsciiTheatreStage.AddPhosphorString(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                    this, font, _glyphRamp, dustGlyph, sp, gSize,
+                    NAsciiTheatreStage.WithAlpha(col.Lerp(NAsciiTheatreStage.AnsiWhite, tier == 0 ? 0.25f : 0.10f), alpha),
+                    col, tier == 0 ? 0.28f : 0.16f, 5, lowPerf);
             }
+
+            if (glowBatch.HasPending)
+                glowBatch.Flush(canvasRid, glowTexRid);
+            if (glyphBatch.HasPending)
+                glyphBatch.Flush(canvasRid, atlasRid);
         }
-
-        // 4. Delicate drifting typographic dust glyphs (· + ~ 0 1 * :) floating lazily in slow depth-parallax currents
-        int dustCount = lowPerf ? 14 : 24;
-        float actorCalmTop = _isFullWorld ? 0.4875f : 0.44f;
-        for (int i = 0; i < dustCount; i++)
+        finally
         {
-            float seed = i * 1.6180339f;
-            int tier = i % 3;
-            float speed = tier switch
-            {
-                0 => 0.036f + (i % 4) * 0.006f,
-                1 => 0.025f + (i % 3) * 0.005f,
-                _ => 0.016f + (i % 3) * 0.004f,
-            };
-            float cycle = (_t * speed + (seed % 1.0f)) % 1.0f;
-            float fade = MathF.Sin(cycle * MathF.PI);
-            float twinkle = 0.64f + 0.36f * MathF.Sin(qt12 * (3.2f + (i % 4) * 0.9f) + seed * 7.5f);
-
-            float ux = _isFullWorld
-                ? 0.085f + (((i * 0.173f + MathF.Sin(_t * (0.22f + tier * 0.08f) + seed * 3.1f) * 0.020f) % 0.83f + 0.83f) % 0.83f)
-                : 0.05f + (((i * 0.173f + MathF.Sin(_t * (0.22f + tier * 0.08f) + seed * 3.1f) * 0.024f) % 0.90f + 0.90f) % 0.90f);
-            float uy = _isFullWorld
-                ? 0.62f - cycle * 0.54f
-                : 0.78f - cycle * 0.68f;
-
-            float actorCalm = (uy > actorCalmTop && uy < 0.74f && ux > 0.22f && ux < 0.78f) ? 0.60f : 1.0f;
-            if (_isFullWorld && ux > 0.51f && ux < 0.86f && uy > 0.21f && uy < 0.60f)
-                actorCalm *= 0.24f;
-            float tierAlpha = tier switch
-            {
-                0 => 0.40f,
-                1 => 0.30f,
-                _ => 0.20f,
-            };
-            float alpha = tierAlpha * fade * twinkle * actorCalm * a;
-            if (alpha <= 0.015f)
-                continue;
-
-            Vector2 sp = new(ux * w, uy * h);
-            Color col = (i % 4) switch
-            {
-                0 => NAsciiTheatreStage.AnsiCyan,
-                1 => NAsciiTheatreStage.AnsiGold,
-                2 => NAsciiTheatreStage.AnsiEmerald,
-                _ => NAsciiTheatreStage.AnsiMagenta,
-            };
-            int gSize = tier switch
-            {
-                0 => 14,
-                1 => 12,
-                _ => 10,
-            };
-            string dustGlyph = _dustGlyphs[Math.Abs(i + (int)MathF.Floor(qt10 * 0.8f)) % _dustGlyphs.Length];
-            NAsciiTheatreStage.DrawPhosphorString(
-                this, font, _glyphRamp, dustGlyph, sp, gSize,
-                NAsciiTheatreStage.WithAlpha(col.Lerp(NAsciiTheatreStage.AnsiWhite, tier == 0 ? 0.25f : 0.10f), alpha),
-                col, tier == 0 ? 0.28f : 0.16f, 5);
+            glowBatch.Clear();
+            glyphBatch.Clear();
         }
     }
 
-    private void DrawFullWorldCosmosCodeRain(Font? font, float w, float h, float a, float qt24, int tick12, bool lowPerf)
+    private void DrawFullWorldCosmosCodeRain(
+        GlyphAtlasBatch glyphBatch,
+        NRealismTheatreStage.PuffQuadBatch glowBatch,
+        Rid canvasRid,
+        Rid atlasRid,
+        Rid glowTexRid,
+        Font? font,
+        float w,
+        float h,
+        float a,
+        float qt24,
+        int tick12,
+        bool lowPerf)
     {
         // Monolith-weighted Matrix code rain (crisp emerald/cyan phosphor on left [0.085, 0.375] &
         // far-right [0.875, 0.935] server monolith skylines) with smooth Boss/Dyson oval cutout &
@@ -1895,9 +3123,10 @@ public partial class NAsciiFrontAmbientLayer : Control
 
                     int hIdx = Math.Abs(colKey * 7 + tick12) % CosmosRainHeadGlyphs.Length;
                     Color headCore = NAsciiTheatreStage.WithAlpha(NAsciiTheatreStage.AnsiWhite, alpha);
-                    NAsciiTheatreStage.DrawPhosphorString(
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
                         this, font, _glyphRamp, CosmosRainHeadGlyphs[hIdx], pos, fontSize,
-                        headCore, streamTint, isMonolith && depthTier == 0 ? 0.36f : 0.22f, 9);
+                        headCore, streamTint, isMonolith && depthTier == 0 ? 0.36f : 0.22f, 9, lowPerf);
                 }
                 else
                 {
@@ -1914,15 +3143,28 @@ public partial class NAsciiFrontAmbientLayer : Control
                     int tTick = tick12 / 3 + (r % 2 == 0 ? 0 : 1);
                     int tIdx = Math.Abs(colKey * 5 + r * 7 + tTick) % CosmosRainTailGlyphs.Length;
                     float bloom = r <= 2 ? (isMonolith ? 0.22f : 0.16f) : 0.0f;
-                    NAsciiTheatreStage.DrawPhosphorString(
+                    NAsciiTheatreStage.AddPhosphorString(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
                         this, font, _glyphRamp, CosmosRainTailGlyphs[tIdx], pos, fontSize,
-                        NAsciiTheatreStage.WithAlpha(tailHue, alpha), streamTint, bloom, Math.Max(1, 8 - r));
+                        NAsciiTheatreStage.WithAlpha(tailHue, alpha), streamTint, bloom, Math.Max(1, 8 - r), lowPerf);
                 }
             }
         }
     }
 
-    private void DrawFullWorldDysonTelemetryNodes(Font? font, float w, float h, float a, float qt12, int tick12, bool lowPerf)
+    private void DrawFullWorldDysonTelemetryNodes(
+        GlyphAtlasBatch glyphBatch,
+        NRealismTheatreStage.PuffQuadBatch glowBatch,
+        Rid canvasRid,
+        Rid atlasRid,
+        Rid glowTexRid,
+        Font? font,
+        float w,
+        float h,
+        float a,
+        float qt12,
+        int tick12,
+        bool lowPerf)
     {
         if (_dysonGlyphs == null)
             return;
@@ -1931,16 +3173,23 @@ public partial class NAsciiFrontAmbientLayer : Control
         // 12 crisp cyan/emerald/gold typographic telemetry packets along two counter-rotating tilted ellipses
         // centered on the measured Dyson core (0.637, 0.259): 7 on outer wide ring + 5 on inner orbital ring.
         DrawDysonOrbitRing(
+            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
             font, core, w, h, a, qt12, tick12,
             rx: w * 0.248f, ry: h * 0.106f, tiltRad: 0.22f,
-            angularSpeed: 0.13f, count: lowPerf ? 5 : 7, seedOffset: 0, fontSize: 13);
+            angularSpeed: 0.13f, count: lowPerf ? 5 : 7, seedOffset: 0, fontSize: 13, lowPerf);
         DrawDysonOrbitRing(
+            glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
             font, core, w, h, a, qt12, tick12,
             rx: h * 0.186f, ry: h * 0.198f, tiltRad: -0.14f,
-            angularSpeed: -0.21f, count: lowPerf ? 4 : 5, seedOffset: 17, fontSize: 12);
+            angularSpeed: -0.21f, count: lowPerf ? 4 : 5, seedOffset: 17, fontSize: 12, lowPerf);
     }
 
     private void DrawDysonOrbitRing(
+        GlyphAtlasBatch glyphBatch,
+        NRealismTheatreStage.PuffQuadBatch glowBatch,
+        Rid canvasRid,
+        Rid atlasRid,
+        Rid glowTexRid,
         Font? font,
         Vector2 core,
         float w,
@@ -1954,11 +3203,14 @@ public partial class NAsciiFrontAmbientLayer : Control
         float angularSpeed,
         int count,
         int seedOffset,
-        int fontSize)
+        int fontSize,
+        bool lowPerf)
     {
         float cosT = MathF.Cos(tiltRad);
         float sinT = MathF.Sin(tiltRad);
         float dirSign = angularSpeed >= 0f ? 1f : -1f;
+        GlyphAtlasEntry discEntry = default;
+        bool hasDisc = AsciiGlyphAtlas.IsReady && AsciiGlyphAtlas.TryGetDiscEntry(out discEntry);
 
         for (int i = 0; i < count; i++)
         {
@@ -1997,19 +3249,44 @@ public partial class NAsciiFrontAmbientLayer : Control
             float wx = MathF.Cos(wakeAng) * rx;
             float wy = MathF.Sin(wakeAng) * ry;
             Vector2 wakePos = new(core.X + wx * cosT - wy * sinT, core.Y + wx * sinT + wy * cosT);
-            DrawCircle(wakePos, 1.65f, NAsciiTheatreStage.WithAlpha(tint, alpha * 0.48f));
+            Color wakeCol = NAsciiTheatreStage.WithAlpha(tint, alpha * 0.48f);
+            Color dotCol = NAsciiTheatreStage.WithAlpha(tint, alpha * 0.34f);
 
-            DrawCircle(pos, 2.2f, NAsciiTheatreStage.WithAlpha(tint, alpha * 0.34f));
+            if (hasDisc && atlasRid.IsValid && canvasRid.IsValid)
+            {
+                glyphBatch.AddDisc(canvasRid, atlasRid, in discEntry, wakePos, 1.65f, wakeCol);
+                glyphBatch.AddDisc(canvasRid, atlasRid, in discEntry, pos, 2.2f, dotCol);
+            }
+            else
+            {
+                DrawCircle(wakePos, 1.65f, wakeCol);
+                DrawCircle(pos, 2.2f, dotCol);
+            }
+
             string glyph = _dysonGlyphs![Math.Abs(i * 3 + seedOffset + tick12 / 6) % _dysonGlyphs.Length];
             Color coreCol = NAsciiTheatreStage.WithAlpha(tint.Lerp(NAsciiTheatreStage.AnsiWhite, 0.42f * pulse), alpha);
-            NAsciiTheatreStage.DrawPhosphorString(
+            NAsciiTheatreStage.AddPhosphorString(
+                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
                 this, font, _glyphRamp, glyph, pos, fontSize,
-                coreCol, tint, 0.26f, 5);
+                coreCol, tint, 0.26f, 5, lowPerf);
         }
     }
 
-    private void DrawFullWorldServerBeacons(Font? font, float w, float h, float a, float qt12)
+    private void DrawFullWorldServerBeacons(
+        GlyphAtlasBatch glyphBatch,
+        NRealismTheatreStage.PuffQuadBatch glowBatch,
+        Rid canvasRid,
+        Rid atlasRid,
+        Rid glowTexRid,
+        Font? font,
+        float w,
+        float h,
+        float a,
+        float qt12,
+        bool lowPerf)
     {
+        GlyphAtlasEntry discEntry = default;
+        bool hasDisc = AsciiGlyphAtlas.IsReady && AsciiGlyphAtlas.TryGetDiscEntry(out discEntry);
         // 5 asynchronous 12 FPS rooftop telemetry beacons on the measured server-monolith peaks
         for (int i = 0; i < FullWorldBeaconUvs.Length; i++)
         {
@@ -2028,12 +3305,19 @@ public partial class NAsciiFrontAmbientLayer : Control
             if (glyphAlpha <= 0.02f)
                 continue;
 
-            NAsciiTheatreStage.DrawSmoothGlow(this, pos, isPeak ? 17.0f : 10.5f, col, glowAlpha);
-            DrawCircle(pos, isPeak ? 2.2f : 1.5f, NAsciiTheatreStage.WithAlpha(col.Lerp(NAsciiTheatreStage.AnsiWhite, isPeak ? 0.65f : 0.30f), glyphAlpha));
-            NAsciiTheatreStage.DrawPhosphorString(
+            NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, pos, isPeak ? 17.0f : 10.5f, col, glowAlpha);
+            Color dotCol = NAsciiTheatreStage.WithAlpha(col.Lerp(NAsciiTheatreStage.AnsiWhite, isPeak ? 0.65f : 0.30f), glyphAlpha);
+            float dotR = isPeak ? 2.2f : 1.5f;
+            if (hasDisc && atlasRid.IsValid && canvasRid.IsValid)
+                glyphBatch.AddDisc(canvasRid, atlasRid, in discEntry, pos, dotR, dotCol);
+            else
+                DrawCircle(pos, dotR, dotCol);
+
+            NAsciiTheatreStage.AddPhosphorString(
+                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
                 this, font, _glyphRamp, isPeak ? "+" : "·", pos, isPeak ? 12 : 10,
                 NAsciiTheatreStage.WithAlpha(col.Lerp(NAsciiTheatreStage.AnsiWhite, isPeak ? 0.55f : 0.25f), glyphAlpha),
-                col, isPeak ? 0.30f : 0.16f, isPeak ? 5 : 2);
+                col, isPeak ? 0.30f : 0.16f, isPeak ? 5 : 2, lowPerf);
         }
     }
 }
@@ -2109,10 +3393,16 @@ public partial class NAsciiWaveFrontLayer : Control
 
     public NAsciiWaveFrontLayer()
     {
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
         SetProcess(false);
     }
 
     public int RiderCount => 72;
+
+    public override void _Ready()
+    {
+        AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
+    }
 
     internal void Deactivate()
     {
@@ -2143,6 +3433,8 @@ public partial class NAsciiWaveFrontLayer : Control
             return;
 
         _glyphRamp ??= NAsciiTheatreStage.LoadGlyphRamp();
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float tickFps = lowPerf ? 12f : 16f;
         int tick = (int)MathF.Floor(_t * tickFps);
@@ -2201,29 +3493,60 @@ public partial class NAsciiWaveFrontLayer : Control
             _wakeGlyphs = NAsciiTheatreStage.ResolveSafeGlyphTable(font, WakeGlyphPairs);
         }
 
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, font);
+
         float dirSign = _entering ? 1.0f : -1.0f;
+        Rid canvasRid = GetCanvasItem();
+        Rid atlasRid = AsciiGlyphAtlas.AtlasRid;
+        Rid glowTexRid = NAsciiTheatreStage.GetSoftGlowTextureRid();
+        GlyphAtlasBatch glyphBatch = NAsciiTheatreStage.SharedGlyphBatch;
+        NRealismTheatreStage.PuffQuadBatch glowBatch = NAsciiTheatreStage.SharedGlowBatch;
+        glyphBatch.Clear();
+        glowBatch.Clear();
 
-        // 3-band sparkling typographic compilation curtain (26 lead + 24 mid hex opcodes + 22 wake = 72 riders; 44 in LowPerf ~61%)
-        DrawBand(
-            font, _wakeGlyphs, count: lowPerf ? 13 : 22, seedOffset: 103,
-            baseFront, dirSign, minRadOff: -0.078f, maxRadOff: -0.022f,
-            minFontSize: 12, maxFontSize: 16, baseAlpha: 0.72f, bloomStrength: 0.28f,
-            bandKind: 2, env, qt16, step16);
+        try
+        {
+            // 3-band sparkling typographic compilation curtain (26 lead + 24 mid hex opcodes + 22 wake = 72 riders; 44 in LowPerf ~61%)
+            DrawBand(
+                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                font, _wakeGlyphs, count: lowPerf ? 13 : 22, seedOffset: 103,
+                baseFront, dirSign, minRadOff: -0.078f, maxRadOff: -0.022f,
+                minFontSize: 12, maxFontSize: 16, baseAlpha: 0.72f, bloomStrength: 0.28f,
+                bandKind: 2, env, qt16, step16, lowPerf);
 
-        DrawBand(
-            font, _tokenGlyphs, count: lowPerf ? 15 : 24, seedOffset: 47,
-            baseFront, dirSign, minRadOff: -0.024f, maxRadOff: 0.008f,
-            minFontSize: 14, maxFontSize: 18, baseAlpha: 0.92f, bloomStrength: 0.40f,
-            bandKind: 1, env, qt16, step16);
+            DrawBand(
+                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                font, _tokenGlyphs, count: lowPerf ? 15 : 24, seedOffset: 47,
+                baseFront, dirSign, minRadOff: -0.024f, maxRadOff: 0.008f,
+                minFontSize: 14, maxFontSize: 18, baseAlpha: 0.92f, bloomStrength: 0.40f,
+                bandKind: 1, env, qt16, step16, lowPerf);
 
-        DrawBand(
-            font, _leadGlyphs, count: lowPerf ? 16 : 26, seedOffset: 11,
-            baseFront, dirSign, minRadOff: 0.002f, maxRadOff: 0.026f,
-            minFontSize: 17, maxFontSize: 23, baseAlpha: 0.98f, bloomStrength: 0.46f,
-            bandKind: 0, env, qt16, step16);
+            DrawBand(
+                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                font, _leadGlyphs, count: lowPerf ? 16 : 26, seedOffset: 11,
+                baseFront, dirSign, minRadOff: 0.002f, maxRadOff: 0.026f,
+                minFontSize: 17, maxFontSize: 23, baseAlpha: 0.98f, bloomStrength: 0.46f,
+                bandKind: 0, env, qt16, step16, lowPerf);
+
+            if (glowBatch.HasPending)
+                glowBatch.Flush(canvasRid, glowTexRid);
+            if (glyphBatch.HasPending)
+                glyphBatch.Flush(canvasRid, atlasRid);
+        }
+        finally
+        {
+            glowBatch.Clear();
+            glyphBatch.Clear();
+        }
     }
 
     private void DrawBand(
+        GlyphAtlasBatch glyphBatch,
+        NRealismTheatreStage.PuffQuadBatch glowBatch,
+        Rid canvasRid,
+        Rid atlasRid,
+        Rid glowTexRid,
         Font? font,
         string[] glyphTable,
         int count,
@@ -2239,7 +3562,8 @@ public partial class NAsciiWaveFrontLayer : Control
         int bandKind,
         float env,
         float qt16,
-        int step16)
+        int step16,
+        bool lowPerf)
     {
         for (int i = 0; i < count; i++)
         {
@@ -2308,20 +3632,22 @@ public partial class NAsciiWaveFrontLayer : Control
                 bloomCol = (i % 2 == 0) ? NAsciiTheatreStage.AnsiCyan : wakeHue;
             }
 
-            NAsciiTheatreStage.DrawPhosphorString(
+            NAsciiTheatreStage.AddPhosphorString(
+                glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
                 this, font, _glyphRamp, token, pos, fontSize,
                 NAsciiTheatreStage.WithAlpha(coreCol, alpha),
-                bloomCol, bloomStrength, 9 - bandKind * 2);
+                bloomCol, bloomStrength, 9 - bandKind * 2, lowPerf);
 
             // Stepped CP437 companion frontier block on Band 0 leads
             if (bandKind == 0 && (i & 1) == 0)
             {
                 char blockCh = (i % 4 == 0) ? '▓' : '░';
                 float stepOffX = (Size.X / 256f) * (MathF.Cos(ang) >= 0f ? -1f : 1f);
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
+                NAsciiBeastTheatreProps.AddRotatedGlyph(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
                     this, font, blockCh, pos + new Vector2(stepOffX, 0f), 0f, fontSize - 2,
                     bloomCol, bloomCol.Lerp(NAsciiTheatreStage.AnsiWhite, 0.40f),
-                    alpha * 0.85f, 1.0f, 0.14f);
+                    alpha * 0.85f, 1.0f, 0.14f, simplifyBloom: false, lowPerf: lowPerf);
             }
         }
     }

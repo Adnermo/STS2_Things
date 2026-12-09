@@ -83,7 +83,7 @@ public sealed class BilgeSweepMinigame
     public const int GoldMediumMax = 34;
 
     private readonly BilgeCell[,] _cells = new BilgeCell[GridWidth, GridHeight];
-    private readonly TaskCompletionSource<ThingsBilgeSweepOutcome> _completion = new();
+    private readonly TaskCompletionSource<ThingsBilgeSweepOutcome> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _finishedNotified;
 
     public Player Owner { get; }

@@ -31,7 +31,8 @@ namespace STS2_Things.Powers;
 /// 【合朔蚀冠】 (Syzygy Corona) — Innate Phase-3 Boss passive on “日与月” ("Sun and Moon") — Eclipse Phase.
 /// Combines two tightly linked Total Solar Eclipse mechanics:
 ///   1. Coronal Charge (1..3 stacks): Each stack increases 【钻石环蚀】 (Diamond Ring) damage by
-///      <see cref="DamagePerCoronaStack"/> per hit and widens the background pearlescent eclipse corona streamers.
+///      <see cref="ActiveDamagePerCoronaStack"/> (<see cref="DamagePerCoronaStack"/> A0 / <see cref="ThingsEclipseCelestial.AscensionDiamondRingDamagePerSyzygy"/> A9+)
+///      per hit and widens the background pearlescent eclipse corona streamers.
 ///   2. Hand-Melting Warning &amp; Liquefaction (<see cref="ThingsMelting"/>):
 ///      - At the start of EVERY player turn after drawing (<see cref="AfterPlayerTurnStartLate"/>), deterministically
 ///        warns <see cref="BaseMeltCountPerTurn"/> card (plus any bonus queued by 【日冕熔蚀】) in each player's Hand
@@ -65,10 +66,21 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
     public int PendingMeltBlock => _pendingMeltBlock;
     public int CurrentTurnMeltTargetCount => BaseMeltCountPerTurn + _activeBonusMeltCount;
     public int NextTurnMeltTargetCount => BaseMeltCountPerTurn + _pendingBonusMeltCount;
-    public int CurrentBonusDamage => Math.Max(0, Amount) * DamagePerCoronaStack;
+    public int ActiveDamagePerCoronaStack => ThingsEclipseCelestial.GetDiamondRingDamagePerSyzygy();
+    public int CurrentBonusDamage => Math.Max(0, Amount) * ActiveDamagePerCoronaStack;
 
     public int MeltEmpowerBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 6, 4);
+
+    protected override string SmartDescriptionLocKey
+    {
+        get
+        {
+            if (IsMutable)
+                SyncDynamicVars();
+            return base.SmartDescriptionLocKey;
+        }
+    }
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -460,14 +472,21 @@ public sealed class ThingsSyzygyCoronaPower : ThingsPowerModel
         SyncDynamicVarsAndBackdrop();
     }
 
+    private void SyncDynamicVars()
+    {
+        if (!IsMutable)
+            return;
+        DynamicVars["DamagePerStack"].BaseValue = ActiveDamagePerCoronaStack;
+        DynamicVars["BonusDamage"].BaseValue = CurrentBonusDamage;
+        DynamicVars["MeltCount"].BaseValue = _activeBonusMeltCount > 0 ? CurrentTurnMeltTargetCount : NextTurnMeltTargetCount;
+        DynamicVars["MeltBlock"].BaseValue = MeltEmpowerBlock;
+    }
+
     private void SyncDynamicVarsAndBackdrop()
     {
         if (!IsMutable)
             return;
-        DynamicVars["DamagePerStack"].BaseValue = DamagePerCoronaStack;
-        DynamicVars["BonusDamage"].BaseValue = CurrentBonusDamage;
-        DynamicVars["MeltCount"].BaseValue = _activeBonusMeltCount > 0 ? CurrentTurnMeltTargetCount : NextTurnMeltTargetCount;
-        DynamicVars["MeltBlock"].BaseValue = MeltEmpowerBlock;
+        SyncDynamicVars();
         InvokeDisplayAmountChanged();
         NSunAndMoonBossBackground.Current?.SetSyzygyCoronaStacks(Amount);
     }

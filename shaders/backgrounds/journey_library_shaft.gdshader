@@ -29,6 +29,27 @@ uniform float story_phase_y : hint_range(-1.0, 1.0) = 0.15;
 uniform float tier_gap_frac : hint_range(0.02, 0.18) = 0.095;
 uniform float rotation_seed = 10.0;
 uniform float zenith_haze_strength : hint_range(0.10, 0.90) = 0.56;
+uniform vec4 uv_rect = vec4(0.0, 0.0, 1.0, 1.0);
+
+varying vec2 v_shaft_uv;
+varying vec4 v_cam; // (b, c, dz2, t)
+varying vec4 v_inv; // (inv_one_minus_gap, inv_gap, v_deriv_scale, 0.0)
+
+void vertex() {
+	v_shaft_uv = uv_rect.xy + UV * uv_rect.zw;
+	v_cam = vec4(
+		-2.0 * camera_offset_z * camera_focal,
+		camera_offset_z * camera_offset_z - 1.0,
+		camera_focal * camera_focal,
+		time_sec >= 0.0 ? time_sec : TIME
+	);
+	v_inv = vec4(
+		1.0 / max(1.0 - tier_gap_frac, 0.05),
+		1.0 / max(tier_gap_frac, 0.001),
+		-1.0 / (3.0 * max(1.0 - tier_gap_frac, 0.2)),
+		0.0
+	);
+}
 
 // Precision-safe deterministic hash (consistent across all GPU/GLSL backends)
 float hash11(float p) {
@@ -39,24 +60,22 @@ float hash11(float p) {
 }
 
 void fragment() {
-	// Skip ~64% of full-screen pixels strictly occluded behind opaque LibraryDaisPlate & flanking mahogany columns!
-	if (UV.y > 0.52 || UV.x < 0.15 || UV.x > 0.85) {
-		discard;
-	}
+	// Continuous architectural derivatives MUST run across live 2x2 quads before early-culling occluded pixels!
+	vec2 suv = v_shaft_uv;
+	bool skip_pixel = (suv.y > 0.52 || suv.x < 0.15 || suv.x > 0.85);
 
-	float t = time_sec >= 0.0 ? time_sec : TIME;
+	float t = v_cam.w;
 
 	// Unified normal-lens architectural camera ray matched to journey_library_dais.png
 	const float ASPECT = 2048.0 / 960.0;
-	float dx = (UV.x - 0.5) * ASPECT;
-	float dy = horizon_uv_y - UV.y;
+	float dx = (suv.x - 0.5) * ASPECT;
+	float dy = horizon_uv_y - suv.y;
 	float dz = camera_focal;
 
 	// Analytic 3D ray-cylinder intersection with X^2 + Z^2 = 1.0 from O = (0, 0, -camera_offset_z)
-	float a = max(dx * dx + dz * dz, 0.0001);
-	float b = -2.0 * camera_offset_z * dz;
-	float c = camera_offset_z * camera_offset_z - 1.0;
-	float disc = max(b * b - 4.0 * a * c, 0.0);
+	float a = max(dx * dx + v_cam.z, 0.0001);
+	float b = v_cam.x;
+	float disc = max(b * b - 4.0 * a * v_cam.y, 0.0);
 	float t_hit = (-b + sqrt(disc)) / (2.0 * a);
 
 	float px = t_hit * dx;
@@ -74,9 +93,13 @@ void fragment() {
 
 	// Continuous smooth derivatives BEFORE per-floor horizontal discontinuity -> zero mipmap seam jump!
 	float u_base = theta_turns * horiz_repeats;
-	float v_deriv = -h_story / (3.0 * max(1.0 - tier_gap_frac, 0.2));
+	float v_deriv = h_story * v_inv.z;
 	vec2 ddx = dFdx(vec2(u_base, v_deriv));
 	vec2 ddy = dFdy(vec2(u_base, v_deriv));
+
+	if (skip_pixel) {
+		discard;
+	}
 
 	// Per-floor independent randomized direction (CW vs CCW), subtle speed, and staggered phase
 	float r_dir = hash11(floor_idx * 17.3 + rotation_seed * 3.7);
@@ -88,7 +111,7 @@ void fragment() {
 	float u_floor = u_base - floor_dir * floor_spd * ascent_offset + r_phs;
 
 	// Map solid story band [tier_gap_frac .. 1.0] cleanly onto its 1/3 slice of shaft_ring_tex
-	float local_v = clamp((story_frac - tier_gap_frac) / max(1.0 - tier_gap_frac, 0.05), 0.008, 0.992);
+	float local_v = clamp((story_frac - tier_gap_frac) * v_inv.x, 0.008, 0.992);
 	float story_band = mod(floor_idx, 3.0);
 	float v_ring = (2.0 - story_band + (1.0 - local_v)) / 3.0;
 
@@ -96,7 +119,7 @@ void fragment() {
 
 	// Crisp shadowed architectural separation groove + stationary recessed antique-brass runner between floors!
 	float in_gap = 1.0 - smoothstep(tier_gap_frac - 0.008, tier_gap_frac + 0.006, story_frac);
-	float gap_pos = clamp(story_frac / max(tier_gap_frac, 0.001), 0.0, 1.0);
+	float gap_pos = clamp(story_frac * v_inv.y, 0.0, 1.0);
 	float brass_d = (gap_pos - 0.48) / 0.14;
 	float brass_runner = exp(-(brass_d * brass_d));
 	float track_shadow = 0.65 + 0.35 * sin(gap_pos * PI);
@@ -116,11 +139,11 @@ void fragment() {
 	// Cozy warm candlelight flicker on brass sconces gliding with each independent floor ring
 	float warm_key = smoothstep(0.16, 0.42, ring.r - ring.b) * smoothstep(0.42, 0.78, ring.r) * (1.0 - in_gap);
 	float flicker = 0.88 + 0.16 * sin(t * 2.8 + u_floor * TAU * 2.0 + floor_idx * 1.7);
-	shaded += vec3(0.46, 0.24, 0.06) * warm_key * flicker * (0.55 + 0.45 * clamp(UV.y / 0.48, 0.0, 1.0));
+	shaded += vec3(0.46, 0.24, 0.06) * warm_key * flicker * (0.55 + 0.45 * clamp(suv.y / 0.48, 0.0, 1.0));
 
 	// Soft upward atmospheric haze dissolving rising stories into warm infinite library height above y -> 0
-	float height_t = clamp(1.0 - UV.y / 0.48, 0.0, 1.0);
-	float haze = clamp(pow(height_t, 1.65) * zenith_haze_strength, 0.0, 0.80);
+	float height_t = clamp(1.0 - suv.y / 0.48, 0.0, 1.0);
+	float haze = clamp(pow(max(height_t, 1e-4), 1.65) * zenith_haze_strength, 0.0, 0.80);
 	float mist_swirl = 0.5 + 0.5 * sin(theta * 3.0 - t * 0.35 + height_t * 4.5);
 	vec3 lower_mist = vec3(0.24, 0.18, 0.20);
 	vec3 zenith_mist = vec3(0.54, 0.42, 0.31) + vec3(0.07, 0.05, 0.02) * mist_swirl;
@@ -129,14 +152,14 @@ void fragment() {
 	vec3 final_col = mix(shaded, mist_col, haze);
 
 	// Soft warm overhead light column descending through the hollow cylindrical well
-	float center_dx = (UV.x - 0.5) / 0.24;
-	float center_well = exp(-(center_dx * center_dx)) * clamp(1.0 - UV.y * 1.6, 0.0, 1.0);
+	float center_dx = (suv.x - 0.5) / 0.24;
+	float center_well = exp(-(center_dx * center_dx)) * clamp(1.0 - suv.y * 1.6, 0.0, 1.0);
 	final_col += vec3(1.00, 0.84, 0.56) * center_well * 0.15;
 
 	// Subtle contact depth shadow directly behind the left/right foreground wooden columns & balustrade rim
-	float pillar_clear = smoothstep(0.195, 0.250, UV.x) * (1.0 - smoothstep(0.750, 0.805, UV.x));
+	float pillar_clear = smoothstep(0.195, 0.250, suv.x) * (1.0 - smoothstep(0.750, 0.805, suv.x));
 	float pillar_ao = mix(0.66, 1.0, pillar_clear);
-	float rim_ao = 1.0 - smoothstep(0.43, 0.50, UV.y) * 0.24;
+	float rim_ao = 1.0 - smoothstep(0.43, 0.50, suv.y) * 0.24;
 	final_col *= pillar_ao * rim_ao;
 
 	COLOR = vec4(clamp(final_col, vec3(0.0), vec3(1.0)), 1.0);

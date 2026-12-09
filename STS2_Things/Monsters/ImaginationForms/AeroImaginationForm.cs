@@ -59,10 +59,10 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Aero;
 
     public static int AquaRippleDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 6, 5) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 7, 6) + (IsDread() ? 1 : 0);
 
     public static int AquaRippleRevisitVigor => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 3, 2) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 5, 2) + (IsDread() ? 1 : 0);
 
     public static int GlassAuroraBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 32, 28) + (IsDread() ? 4 : 0);
@@ -70,7 +70,7 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
     public static int GlassAuroraStrength => 1;
 
     public static int BubbleCascadeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 17, 15) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 23, 20) + (IsDread() ? 2 : 0);
 
     public static int BubbleCascadeBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 30, 26) + (IsDread() ? 4 : 0);

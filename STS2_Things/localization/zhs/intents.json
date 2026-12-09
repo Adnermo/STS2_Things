@@ -1,0 +1,8 @@
+{
+  "THINGS_VAKUU_BACKLASH_PENDING.title": "本能反扑（待定）",
+  "THINGS_VAKUU_BACKLASH_PENDING.label": "[color=#D9A6FF]{Damage}[/color]",
+  "THINGS_VAKUU_BACKLASH_PENDING.description": "若此时切回手牌，{UnplayedAttacks:choose(0):|[blue]{UnplayedAttacks}[/blue]张未打出的攻击指令（还需{RemainingQuota:choose(1):|至多}[blue]{RemainingQuota}[/blue]张）{UnspentEnergy:choose(0):|和}}{UnspentEnergy:choose(0):|[blue]{UnspentEnergy}[/blue]点剩余怪物能量}将对{IsMultiplayer:所有人|你}造成[blue]{Damage}[/blue]点固定伤害（可被[gold]格挡[/gold]，不受[gold]力量[/gold]、[gold]虚弱[/gold]或[gold]易伤[/gold]影响）。打出攻击指令可降低此预警。",
+  "THINGS_VAKUU_BACKLASH.title": "本能反扑",
+  "THINGS_VAKUU_BACKLASH.label": "[color=#FF78B8]{Damage}[/color]",
+  "THINGS_VAKUU_BACKLASH.description": "因未打出的攻击指令或剩余怪物能量锁定的反扑伤害。将对{IsMultiplayer:所有人|你}造成[blue]{Damage}[/blue]点固定伤害（可被[gold]格挡[/gold]，不受[gold]力量[/gold]、[gold]虚弱[/gold]或[gold]易伤[/gold]影响）。"
+}

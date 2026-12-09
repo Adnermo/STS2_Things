@@ -110,5 +110,7 @@
   "THINGS_UNFRAMED_PORTRAIT_ENCOUNTER.title": "Unframed Portrait and Still-Life",
   "THINGS_UNFRAMED_PORTRAIT_ENCOUNTER.loss": "{character} was painted onto wet canvas by the [gold]{encounter}[/gold].",
   "THINGS_GILDED_SCARAB_ENCOUNTER.title": "Fleeing Gilded Scarab",
-  "THINGS_GILDED_SCARAB_ENCOUNTER.loss": "{character} somehow fell while chasing [gold]{encounter}[/gold]."
+  "THINGS_GILDED_SCARAB_ENCOUNTER.loss": "{character} somehow fell while chasing [gold]{encounter}[/gold].",
+  "THINGS_LAGAVULIN_HATCHLING_WEAK.title": "Lagavulin Hatchling",
+  "THINGS_LAGAVULIN_HATCHLING_WEAK.loss": "{character} woke a [gold]{encounter}[/gold] and fell to its frantic pincers."
 }

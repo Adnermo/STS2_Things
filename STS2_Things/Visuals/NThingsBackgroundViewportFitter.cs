@@ -21,9 +21,12 @@ public partial class NThingsBackgroundViewportFitter : Node
     private Window? _connectedRootWindow;
     private Control? _bgControl;
     private CanvasItem? _bgParent;
+    private CanvasItem? _connectedBgParent;
     private Control? _sceneContainer;
+    private Control? _connectedSceneContainer;
     private bool _isLiveBgContainer;
     private bool _hasLastState;
+    private bool _transformDirty = true;
     private Vector2 _lastViewportSize;
     private Transform2D _lastParentGlobal;
     private Vector2 _lastScenePos;
@@ -35,28 +38,46 @@ public partial class NThingsBackgroundViewportFitter : Node
         {
             _nominalSize = nominalSize;
             _hasLastState = false;
+            _transformDirty = true;
         }
+    }
+
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        EnsureViewportSignalsConnected();
+        _transformDirty = true;
+        SetProcess(true);
     }
 
     public override void _Ready()
     {
+        EnsureViewportSignalsConnected();
+
+        // Sync immediately to prevent a 1-frame oversized pop on combat entry, then re-sync after layout settles.
+        SyncTransform(fromProcess: false);
+        Callable.From(DeferredInitialSync).CallDeferred();
+    }
+
+    private void EnsureViewportSignalsConnected()
+    {
         Viewport? viewport = GetViewport();
-        if (viewport != null)
+        if (viewport != null && !ReferenceEquals(_connectedViewport, viewport))
         {
+            if (_connectedViewport != null && GodotObject.IsInstanceValid(_connectedViewport))
+                _connectedViewport.SizeChanged -= OnViewportSizeChanged;
             _connectedViewport = viewport;
             viewport.SizeChanged += OnViewportSizeChanged;
         }
 
         Window? rootWindow = GetTree()?.Root;
-        if (rootWindow != null && !ReferenceEquals(rootWindow, viewport))
+        if (rootWindow != null && !ReferenceEquals(rootWindow, viewport) && !ReferenceEquals(_connectedRootWindow, rootWindow))
         {
+            if (_connectedRootWindow != null && GodotObject.IsInstanceValid(_connectedRootWindow))
+                _connectedRootWindow.SizeChanged -= OnViewportSizeChanged;
             _connectedRootWindow = rootWindow;
             rootWindow.SizeChanged += OnViewportSizeChanged;
         }
-
-        // Sync immediately to prevent a 1-frame oversized pop on combat entry, then re-sync after layout settles.
-        SyncTransform();
-        Callable.From(SyncTransform).CallDeferred();
     }
 
     public override void _ExitTree()
@@ -65,6 +86,8 @@ public partial class NThingsBackgroundViewportFitter : Node
             _connectedViewport.SizeChanged -= OnViewportSizeChanged;
         if (_connectedRootWindow != null && GodotObject.IsInstanceValid(_connectedRootWindow))
             _connectedRootWindow.SizeChanged -= OnViewportSizeChanged;
+        DetachParentSignals();
+        DetachSceneContainerSignals();
         _connectedViewport = null;
         _connectedRootWindow = null;
         _initialScenePos = null;
@@ -73,20 +96,91 @@ public partial class NThingsBackgroundViewportFitter : Node
         _sceneContainer = null;
         _isLiveBgContainer = false;
         _hasLastState = false;
+        _transformDirty = true;
+        SetProcess(false);
     }
 
     public override void _Process(double delta)
     {
-        SyncTransform();
+        if (_hasLastState && !_transformDirty && _isLiveBgContainer)
+        {
+            if (_bgControl == null || !GodotObject.IsInstanceValid(_bgControl) ||
+                _bgParent == null || !GodotObject.IsInstanceValid(_bgParent))
+            {
+                _transformDirty = true;
+            }
+            else if (_sceneContainer != null)
+            {
+                if (!GodotObject.IsInstanceValid(_sceneContainer))
+                    _transformDirty = true;
+                else if (_sceneContainer.Position == _lastScenePos)
+                    return;
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        SyncTransform(fromProcess: true);
+    }
+
+    private void DeferredInitialSync()
+    {
+        if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
+            return;
+        SyncTransform(fromProcess: false);
+        if (!_isLiveBgContainer)
+            SetProcess(false);
     }
 
     private void OnViewportSizeChanged()
     {
         _hasLastState = false;
-        SyncTransform();
+        _transformDirty = true;
+        SyncTransform(fromProcess: false);
     }
 
-    public void SyncTransform()
+    private void OnContainerGeometryChanged()
+    {
+        _transformDirty = true;
+    }
+
+    private void AttachParentSignals(CanvasItem parent)
+    {
+        if (ReferenceEquals(_connectedBgParent, parent))
+            return;
+        DetachParentSignals();
+        _connectedBgParent = parent;
+        parent.ItemRectChanged += OnContainerGeometryChanged;
+    }
+
+    private void DetachParentSignals()
+    {
+        if (_connectedBgParent != null && GodotObject.IsInstanceValid(_connectedBgParent))
+            _connectedBgParent.ItemRectChanged -= OnContainerGeometryChanged;
+        _connectedBgParent = null;
+    }
+
+    private void AttachSceneContainerSignals(Control sceneContainer)
+    {
+        if (ReferenceEquals(_connectedSceneContainer, sceneContainer))
+            return;
+        DetachSceneContainerSignals();
+        _connectedSceneContainer = sceneContainer;
+        sceneContainer.Resized += OnContainerGeometryChanged;
+    }
+
+    private void DetachSceneContainerSignals()
+    {
+        if (_connectedSceneContainer != null && GodotObject.IsInstanceValid(_connectedSceneContainer))
+            _connectedSceneContainer.Resized -= OnContainerGeometryChanged;
+        _connectedSceneContainer = null;
+    }
+
+    public void SyncTransform() => SyncTransform(fromProcess: false);
+
+    private void SyncTransform(bool fromProcess)
     {
         if (!GodotObject.IsInstanceValid(this) || !IsInsideTree())
             return;
@@ -99,6 +193,9 @@ public partial class NThingsBackgroundViewportFitter : Node
             _initialScenePos = null;
             _isLiveBgContainer = false;
             _hasLastState = false;
+            _transformDirty = true;
+            DetachParentSignals();
+            DetachSceneContainerSignals();
         }
         if (_bgControl == null || !GodotObject.IsInstanceValid(_bgControl))
             return;
@@ -110,6 +207,9 @@ public partial class NThingsBackgroundViewportFitter : Node
             _initialScenePos = null;
             _isLiveBgContainer = false;
             _hasLastState = false;
+            _transformDirty = true;
+            DetachParentSignals();
+            DetachSceneContainerSignals();
         }
         if (_bgParent == null || !GodotObject.IsInstanceValid(_bgParent))
             return;
@@ -124,6 +224,9 @@ public partial class NThingsBackgroundViewportFitter : Node
                 return;
             }
             _isLiveBgContainer = true;
+            AttachParentSignals(_bgParent);
+            if (!IsProcessing())
+                SetProcess(true);
         }
 
         Vector2 viewportSize = _bgControl.GetViewportRect().Size;
@@ -135,6 +238,11 @@ public partial class NThingsBackgroundViewportFitter : Node
             _sceneContainer = NCombatRoom.Instance?.SceneContainer ?? _bgParent.GetParent() as Control;
             _initialScenePos = null;
             _hasLastState = false;
+            _transformDirty = true;
+            if (_sceneContainer != null && GodotObject.IsInstanceValid(_sceneContainer))
+                AttachSceneContainerSignals(_sceneContainer);
+            else
+                DetachSceneContainerSignals();
         }
 
         Vector2 scenePos = Vector2.Zero;
@@ -143,12 +251,24 @@ public partial class NThingsBackgroundViewportFitter : Node
             scenePos = _sceneContainer!.Position;
 
         Transform2D parentGlobal = _bgParent.GetGlobalTransform();
-        if (_hasLastState &&
+        if (fromProcess &&
+            _hasLastState &&
+            !_transformDirty &&
             viewportSize == _lastViewportSize &&
             parentGlobal == _lastParentGlobal &&
             scenePos == _lastScenePos &&
             _nominalSize == _lastNominalSize)
         {
+            return;
+        }
+        if (!fromProcess &&
+            _hasLastState &&
+            viewportSize == _lastViewportSize &&
+            parentGlobal == _lastParentGlobal &&
+            scenePos == _lastScenePos &&
+            _nominalSize == _lastNominalSize)
+        {
+            _transformDirty = false;
             return;
         }
 
@@ -183,6 +303,7 @@ public partial class NThingsBackgroundViewportFitter : Node
             _lastScenePos = scenePos;
             _lastNominalSize = _nominalSize;
             _hasLastState = true;
+            _transformDirty = false;
         }
     }
 }

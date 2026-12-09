@@ -22,6 +22,7 @@ internal static class CrossroadNeowPatch
             yield return generateModifiers;
     }
 
+    [HarmonyPriority(Priority.Last)]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         MethodInfo getter = AccessTools.PropertyGetter(typeof(IRunState), nameof(IRunState.Modifiers));

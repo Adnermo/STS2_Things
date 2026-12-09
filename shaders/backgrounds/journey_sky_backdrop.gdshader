@@ -21,6 +21,13 @@ uniform float time_offset = 0.0;
 uniform float scroll_x = 0.0;
 uniform float parallax_factor : hint_range(0.0, 1.0) = 0.22;
 uniform float sky_horizon_y : hint_range(0.30, 0.70) = 0.40;
+uniform vec2 uv_y_range = vec2(0.0, 1.0);
+
+varying vec2 v_corridor_uv;
+
+void vertex() {
+	v_corridor_uv = vec2(UV.x, mix(uv_y_range.x, uv_y_range.y, UV.y));
+}
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
@@ -39,10 +46,10 @@ uniform vec2 eclipse_sun_pos = vec2(0.375, 0.48);
 uniform float van_gogh_active : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_progress : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
-uniform sampler2D van_gogh_tex : hint_default_black, repeat_enable, filter_linear;
+uniform sampler2D van_gogh_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D van_gogh_flow : hint_default_black, repeat_enable, filter_linear;
 uniform float van_gogh_has_tex = 0.0;
-uniform sampler2D prev_style_sky_tex : hint_default_black, repeat_enable, filter_linear;
+uniform sampler2D prev_style_sky_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D prev_style_sky_flow : hint_default_black, repeat_enable, filter_linear;
 uniform float prev_style_has_tex = 0.0;
 uniform vec3 style_target_tint = vec3(1.0, 1.0, 1.0);
@@ -217,7 +224,9 @@ vec3 render_day_sky(vec2 sky_uv, vec2 sun_p, vec2 sky_aspect, float t) {
 	float c2 = fbm3(c2_uv);
 	float cloud_body = smoothstep(0.45, 0.70, c2) * smoothstep(0.16, 0.44, h) * (1.0 - smoothstep(0.84, 1.0, h));
 	if (cloud_body > 0.004) {
-		vec2 to_sun = normalize((sun_p - sky_uv) * sky_aspect + vec2(0.001));
+		vec2 sun_v = (sun_p - sky_uv) * sky_aspect;
+		float sun_v_len2 = dot(sun_v, sun_v);
+		vec2 to_sun = sun_v_len2 > 1e-8 ? sun_v * inversesqrt(sun_v_len2) : vec2(-0.5, -0.5);
 		float c2_lit_sample = fbm3(c2_uv + to_sun * vec2(0.10, 0.07));
 		// Painterly 2-tone gouache cumulus separation (crisp sunlit cream tops, soft azure-slate undersides)
 		float cloud_lit = smoothstep(-0.07, 0.10, c2_lit_sample - c2 + 0.038);
@@ -1226,8 +1235,10 @@ float eval_sky_realism_aperture_sd(vec2 uv, float wp, float max_front) {
 
 // sample_mode: 0 = target only (unclamped), 1 = prev only (unclamped), 2 = radial wave blend (clamped).
 // Collapses all target/prev sky branches to 1 target + 1 prev call so D3D12 DXIL inlining stays compact.
-vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float progress, float surge, int sample_mode, out float paint_mask) {
-	bool wave_blend = (sample_mode == 2 && style_wave_active > 0.005 && prev_style_has_tex > 0.5);
+vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float progress, float surge, int sample_mode, out float paint_mask, out bool should_discard) {
+	bool wave_active = (style_wave_active > 0.005 && prev_style_has_tex > 0.5);
+	bool wave_blend = (sample_mode == 2 && wave_active);
+	bool calc_sdf = wave_active && (wave_blend || progress >= 0.995);
 
 	float wp = 0.0;
 	vec2 rel = vec2(0.0);
@@ -1253,6 +1264,7 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 	float wave_env = 0.0;
 
 	float sd = 0.0;
+	float sdf_mask = (sample_mode == 1) ? 0.0 : 1.0;
 	float target_mask = (sample_mode == 1) ? 0.0 : 1.0;
 	vec2 sample_vg_uv = vg_uv;
 	float wp_live = 0.0;
@@ -1261,9 +1273,10 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 	float trailing_wake = 0.0;
 	float halo = 0.0;
 	paint_mask = 1.0;
+	should_discard = false;
 
 	// Phase A: compute signed distance, mask, and refracted UV.
-	if (wave_blend) {
+	if (calc_sdf) {
 		wp = clamp(style_wave_progress, 0.0, 1.0);
 		rel = (corridor_uv - style_wave_origin) * vec2(2.133333, 1.0);
 		r = length(rel);
@@ -1301,8 +1314,8 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 
 		if (use_realism_wave) {
 			sd = eval_sky_realism_aperture_sd(corridor_uv, wp, max_front);
-			target_mask = 1.0 - smoothstep(-0.0075, 0.0075, sd);
-			if (abs(sd) < 0.075) {
+			sdf_mask = 1.0 - smoothstep(-0.0075, 0.0075, sd);
+			if (wave_blend && abs(sd) < 0.075) {
 				float pinch_u = sd / 0.022;
 				float lens_pinch = exp(-(pinch_u * pinch_u)) * wave_env * (0.0050 * sin(sd * 92.0));
 				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_pinch;
@@ -1311,36 +1324,36 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 			wp_live = mix(wp, floor(wp * 24.0) / 24.0, 0.34);
 			frame_idx = floor(t * 14.0);
 			sd = eval_sky_ascii_compile_sd(corridor_uv, wp_live, max_front);
-			target_mask = 1.0 - smoothstep(-0.0018, 0.0018, sd);
+			sdf_mask = 1.0 - smoothstep(-0.0018, 0.0018, sd);
 		} else if (use_maximalist_wave) {
 			sd = eval_sky_maximalist_kaleidoscope_sd(corridor_uv, wp, max_front);
-			target_mask = 1.0 - smoothstep(-0.012, 0.012, sd);
-			if (abs(sd) < 0.12) {
+			sdf_mask = 1.0 - smoothstep(-0.012, 0.012, sd);
+			if (wave_blend && abs(sd) < 0.12) {
 				float refr_u = sd / 0.036;
 				float prism_bend = exp(-(refr_u * refr_u)) * wave_env * (0.0085 * sin(sd * 74.0));
 				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * prism_bend;
 			}
 		} else if (use_aero_wave) {
 			sd = eval_sky_aero_bubble_sd(corridor_uv, wp, max_front);
-			target_mask = 1.0 - smoothstep(-0.018, 0.018, sd);
-			if (abs(sd) < 0.17) {
+			sdf_mask = 1.0 - smoothstep(-0.018, 0.018, sd);
+			if (wave_blend && abs(sd) < 0.17) {
 				float refr_u = sd / 0.052;
 				float lens_bend = exp(-(refr_u * refr_u)) * wave_env * (0.016 * sin(sd * 55.0));
 				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * lens_bend;
 			}
 		} else if (use_inkwash_wave) {
 			sd = eval_sky_inkwash_bleed_sd(corridor_uv, wp, max_front);
-			target_mask = 1.0 - smoothstep(-0.020, 0.020, sd);
+			sdf_mask = 1.0 - smoothstep(-0.020, 0.020, sd);
 		} else if (use_picasso_wave) {
 			wp_live = mix(wp, floor(wp * 11.0) / 11.0, 0.36);
 			frame_idx = floor(t * 9.0);
 			sd = eval_sky_picasso_prism_sd(corridor_uv, wp_live, max_front);
-			target_mask = 1.0 - smoothstep(-0.004, 0.004, sd);
+			sdf_mask = 1.0 - smoothstep(-0.004, 0.004, sd);
 		} else if (use_collage_wave) {
 			wp_live = mix(wp, floor(wp * 13.0) / 13.0, 0.34);
 			frame_idx = floor(t * 7.0);
 			sd = eval_sky_collage_tear_sd(corridor_uv, wp_live, max_front);
-			target_mask = 1.0 - smoothstep(-0.0045, 0.0045, sd);
+			sdf_mask = 1.0 - smoothstep(-0.0045, 0.0045, sd);
 		} else {
 			float undul = sin(ang * 5.0 + wp * 4.5) * 0.048
 			            + cos(ang * 9.0 - wp * 6.0) * 0.024;
@@ -1349,11 +1362,19 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 			float front = wp * max_front;
 			sd = r - (front + undul + bristle_coarse + bristle_fine);
 			float feather = 0.045 + 0.025 * (1.0 - wp);
-			target_mask = 1.0 - smoothstep(-feather, feather, sd);
-			crest = exp(-sd * sd * 92.0) * wave_env;
-			trailing_wake = exp(-sd * sd * 14.0) * (1.0 - smoothstep(-0.02, 0.06, sd)) * wave_env;
-			halo = exp(-sd * sd * 24.0) * wave_env;
-			sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * crest * 0.017;
+			sdf_mask = 1.0 - smoothstep(-feather, feather, sd);
+			if (wave_blend) {
+				crest = exp(-sd * sd * 92.0) * wave_env;
+				trailing_wake = exp(-sd * sd * 14.0) * (1.0 - smoothstep(-0.02, 0.06, sd)) * wave_env;
+				halo = exp(-sd * sd * 24.0) * wave_env;
+				sample_vg_uv = vg_uv - radial_dir * vec2(0.46875, 1.0) * crest * 0.017;
+			}
+		}
+
+		if (wave_blend) {
+			target_mask = sdf_mask;
+		} else {
+			should_discard = ((sample_mode == 1 && sdf_mask >= 0.998) || (sample_mode == 0 && sdf_mask <= 0.002));
 		}
 	}
 
@@ -1362,24 +1383,26 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 	vec3 prev_col = vec3(0.0);
 	int pass_begin = (sample_mode == 1) ? 1 : 0;
 	int pass_end = (sample_mode == 1 || wave_blend) ? 2 : 1;
-	for (int pass_idx = 0; pass_idx < 2; pass_idx++) {
-		if (pass_idx < pass_begin) {
-			continue;
-		}
-		if (pass_idx >= pass_end) {
-			break;
-		}
-		bool use_prev = (pass_idx == 1);
-		if ((!use_prev && target_mask <= 0.002) || (use_prev && target_mask >= 0.998)) {
-			continue;
-		}
-		float p_mask = 1.0;
-		vec3 sampled = sample_style_sky_flowing(use_prev, sample_vg_uv, t, progress, surge, p_mask);
-		if (use_prev) {
-			prev_col = sampled;
-		} else {
-			next_col = sampled;
-			paint_mask = p_mask;
+	if (!should_discard) {
+		for (int pass_idx = 0; pass_idx < 2; pass_idx++) {
+			if (pass_idx < pass_begin) {
+				continue;
+			}
+			if (pass_idx >= pass_end) {
+				break;
+			}
+			bool use_prev = (pass_idx == 1);
+			if ((!use_prev && target_mask <= 0.002) || (use_prev && target_mask >= 0.998)) {
+				continue;
+			}
+			float p_mask = 1.0;
+			vec3 sampled = sample_style_sky_flowing(use_prev, sample_vg_uv, t, progress, surge, p_mask);
+			if (use_prev) {
+				prev_col = sampled;
+			} else {
+				next_col = sampled;
+				paint_mask = p_mask;
+			}
 		}
 	}
 	vec3 col = (target_mask >= 0.998)
@@ -1784,8 +1807,9 @@ vec3 sample_sky_with_radial_wave(vec2 corridor_uv, vec2 vg_uv, float t, float pr
 }
 
 void fragment() {
+	vec2 uv = v_corridor_uv;
 	// Skip bottom half occluded beneath solid opaque corridor floor
-	if (UV.y > sky_horizon_y + 0.08) {
+	if (uv.y > sky_horizon_y + 0.08) {
 		discard;
 	}
 
@@ -1807,7 +1831,7 @@ void fragment() {
 	// Single-segment fast-path: skip ~55%-85% of upper pixels hidden behind opaque stone pillars!
 	// Uses LOD 2.5 (~6px dilation) so Gothic tracery & anti-aliased window edges NEVER clip.
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
@@ -1817,7 +1841,7 @@ void fragment() {
 	float vg_blend = 0.0;
 	vec3 vg_col = vec3(0.0);
 	if (vg_ready && !(target_full_w && !wave_on)) {
-		vec2 vg_uv = vec2(UV.x + scroll_x * parallax_factor, UV.y);
+		vec2 vg_uv = vec2(uv.x + scroll_x * parallax_factor, uv.y);
 		// mode 1: Exiting Starry Night corridor -> Full-bleed world (hold outgoing starry sky alive)
 		// mode 0: Exiting Full-bleed world -> Starry Night corridor (reveal live shimmering starry sky)
 		// mode 2: Standard target or radial wave blend
@@ -1825,17 +1849,21 @@ void fragment() {
 			? 1
 			: ((!target_full_w && wave_on && prev_full_w) ? 0 : 2);
 		float vg_mask = 0.0;
+		bool wave_occluded = false;
 		vg_col = sample_sky_with_radial_wave(
-			UV, vg_uv, t, clamp(van_gogh_progress, 0.0, 1.0), clamp(van_gogh_surge, 0.0, 1.0), sky_sample_mode, vg_mask
+			uv, vg_uv, t, clamp(van_gogh_progress, 0.0, 1.0), clamp(van_gogh_surge, 0.0, 1.0), sky_sample_mode, vg_mask, wave_occluded
 		);
+		if (wave_occluded) {
+			discard;
+		}
 		vg_blend = clamp(vg_mask * van_gogh_active, 0.0, 1.0);
 	}
 
 	if (vg_blend >= 0.998) {
 		COLOR = vec4(vg_col, 1.0);
 	} else {
-	vec2 sky_uv = vec2(UV.x + scroll_x * parallax_factor, clamp(UV.y / max(sky_horizon_y, 0.01), 0.0, 1.0));
-	vec2 body_uv = vec2(UV.x, sky_uv.y);
+	vec2 sky_uv = vec2(uv.x + scroll_x * parallax_factor, clamp(uv.y / max(sky_horizon_y, 0.01), 0.0, 1.0));
+	vec2 body_uv = vec2(uv.x, sky_uv.y);
 	vec2 sky_aspect = vec2(2.133333 / max(sky_horizon_y, 0.01), 1.0);
 
 	float w_sum = max(mood_day + mood_dusk + mood_night, 0.0001);
@@ -1950,7 +1978,7 @@ void fragment() {
 			float ang = safe_atan(sd.y, sd.x);
 			float ray_wave = 0.5 + 0.5 * sin(ang * 6.0 + t * 0.85);
 			float ray_wave2 = 0.5 + 0.5 * sin(ang * 6.0 - t * 0.45 + 1.2);
-			float rays = pow(max(mix(ray_wave, ray_wave2, 0.45), 0.0), 2.4) * exp(-max(sr - 0.142, 0.0) * 6.8) * smoothstep(0.118, 0.148, sr);
+			float rays = pow(max(mix(ray_wave, ray_wave2, 0.45), 1e-4), 2.4) * exp(-max(sr - 0.142, 0.0) * 6.8) * smoothstep(0.118, 0.148, sr);
 			float outer_corona = exp(-max(sr - 0.144, 0.0) * 4.2) * smoothstep(0.125, 0.150, sr);
 
 			vec3 ring_col = vec3(1.00, 0.82, 0.34);

@@ -17,10 +17,16 @@ namespace STS2_Things.Visuals;
 public partial class NAflameCardOverlay : Control
 {
     public const string EffectScenePath = "res://scenes/vfx/ui/card/aflame/aflame_card_effect.tscn";
+    public const string SurfaceShaderPath = "res://shaders/cards/aflame_surface.gdshader";
+    public const string SurfaceLowPerfShaderPath = "res://shaders/cards/aflame_surface_lowperf.gdshader";
+    public const string RimShaderPath = "res://shaders/cards/aflame_rim.gdshader";
+    public const string RimLowPerfShaderPath = "res://shaders/cards/aflame_rim_lowperf.gdshader";
     internal static readonly StringName TransientVfxMetaKey = "things_transient_vfx";
 
     private static float ParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.38f : 0.52f;
     private const int ParticleMinAmount = 3;
+    private const float MotionUpdateInterval = 1f / 30f;
+    private const string MetaBaseFixedFps = "things_base_fixed_fps";
 
     private static readonly StringName ParamPhaseOffset = "phase_offset";
     private static readonly StringName ParamTimeSec = "time_sec";
@@ -33,8 +39,10 @@ public partial class NAflameCardOverlay : Control
 
     private float _phaseOffset;
     private float _elapsed;
+    private float _motionAccum;
     private float _urgency;
     private bool _perfProfileSubscribed;
+    private bool _visibilityHooked;
     private bool _initialized;
     private float? _deterministicTime;
 
@@ -42,8 +50,10 @@ public partial class NAflameCardOverlay : Control
     {
         if (!_initialized)
             return;
+        EnsureVisibilitySubscribed();
         SubscribePerfProfile();
         SyncPerfProfile();
+        SyncProcessState();
     }
 
     public override void _Ready()
@@ -84,23 +94,65 @@ public partial class NAflameCardOverlay : Control
         }
 
         _initialized = true;
+        EnsureVisibilitySubscribed();
         SubscribePerfProfile();
         SyncPerfProfile();
+        SyncProcessState();
         UpdateLivingMotion(0f);
+    }
+
+    private void EnsureVisibilitySubscribed()
+    {
+        if (_visibilityHooked)
+            return;
+        _visibilityHooked = true;
+        VisibilityChanged += OnVisibilityChanged;
     }
 
     public override void _ExitTree()
     {
+        if (_visibilityHooked)
+        {
+            _visibilityHooked = false;
+            VisibilityChanged -= OnVisibilityChanged;
+        }
         UnsubscribePerfProfile();
     }
 
     public override void _Process(double delta)
     {
-        if (!_deterministicTime.HasValue && !IsVisibleInTree())
-            return;
         if (!_deterministicTime.HasValue)
-            _elapsed += (float)delta;
+        {
+            if (!IsVisibleInTree())
+            {
+                SetProcess(false);
+                return;
+            }
+
+            float dt = (float)delta;
+            _elapsed += dt;
+            _motionAccum += dt;
+            if (_motionAccum < MotionUpdateInterval)
+                return;
+            _motionAccum = 0f;
+        }
+
         UpdateLivingMotion(_deterministicTime ?? _elapsed);
+    }
+
+    private void OnVisibilityChanged()
+    {
+        SyncProcessState();
+        if (IsVisibleInTree() && !_deterministicTime.HasValue)
+        {
+            _motionAccum = 0f;
+            UpdateLivingMotion(_elapsed);
+        }
+    }
+
+    private void SyncProcessState()
+    {
+        SetProcess(_deterministicTime.HasValue || (IsInsideTree() && IsVisibleInTree()));
     }
 
     private void SubscribePerfProfile()
@@ -128,7 +180,30 @@ public partial class NAflameCardOverlay : Control
 
     private void SyncPerfProfile()
     {
+        ThingsPerfProfile.SyncMaterialShaderVariant(_surfaceMat, SurfaceShaderPath, SurfaceLowPerfShaderPath);
+        ThingsPerfProfile.SyncMaterialShaderVariant(_rimMat, RimShaderPath, RimLowPerfShaderPath);
         ThingsPerfProfile.ApplyParticleScaleRecursive(this, ParticleLowPerfRatio, ParticleMinAmount);
+        ApplyParticleFixedFpsRecursive(this);
+    }
+
+    private static void ApplyParticleFixedFpsRecursive(Node? root)
+    {
+        if (root == null || !GodotObject.IsInstanceValid(root))
+            return;
+
+        if (root is GpuParticles2D gpu && gpu.ProcessMaterial is ParticleProcessMaterial { TurbulenceEnabled: true })
+        {
+            if (!gpu.HasMeta(MetaBaseFixedFps))
+                gpu.SetMeta(MetaBaseFixedFps, gpu.FixedFps);
+            int baseFps = (int)gpu.GetMeta(MetaBaseFixedFps);
+            gpu.FixedFps = ThingsPerfProfile.IsLowPerfEnabled
+                ? (baseFps <= 0 ? 30 : Math.Min(baseFps, 30))
+                : baseFps;
+        }
+
+        int count = root.GetChildCount();
+        for (int i = 0; i < count; i++)
+            ApplyParticleFixedFpsRecursive(root.GetChild(i));
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -139,6 +214,7 @@ public partial class NAflameCardOverlay : Control
             _surfaceMat.SetShaderParameter(ParamTimeSec, tParam);
         if (_rimMat != null && GodotObject.IsInstanceValid(_rimMat))
             _rimMat.SetShaderParameter(ParamTimeSec, tParam);
+        SyncProcessState();
         UpdateLivingMotion(timeSeconds ?? _elapsed);
     }
 
@@ -255,11 +331,18 @@ public partial class NAflameCardOverlay : Control
         effect.MouseFilter = MouseFilterEnum.Ignore;
         effect.ProcessMode = ProcessModeEnum.Inherit;
         ThingsPerfProfile.ApplyParticleScaleRecursive(effect, ParticleLowPerfRatio, ParticleMinAmount);
+        ApplyParticleFixedFpsRecursive(effect);
 
         if (effect.GetNodeOrNull<TextureRect>("card_mask/aflame_surface") is { Material: ShaderMaterial surfMat })
+        {
+            ThingsPerfProfile.SyncMaterialShaderVariant(surfMat, SurfaceShaderPath, SurfaceLowPerfShaderPath);
             surfMat.SetShaderParameter(ParamPhaseOffset, inheritedPhase);
+        }
         if (effect.GetNodeOrNull<TextureRect>("flame_rim") is { Material: ShaderMaterial rimMat })
+        {
+            ThingsPerfProfile.SyncMaterialShaderVariant(rimMat, RimShaderPath, RimLowPerfShaderPath);
             rimMat.SetShaderParameter(ParamPhaseOffset, inheritedPhase);
+        }
 
         Node cleanupTarget;
         if (useCombatUi)

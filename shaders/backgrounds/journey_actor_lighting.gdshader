@@ -45,9 +45,40 @@ uniform vec4 sconce_xs_b = vec4(0.723, 0.777, -1.0, -1.0);
 uniform float h : hint_range(0.0, 1.0) = 1.0;
 
 varying vec4 modulate_color;
+varying vec4 v_mood;      // (wd, wk, wn, dawn_k)
+varying vec4 v_ray_light; // (mood_ray.xy, light_from.xy)
+varying vec4 v_timing;    // (t, inv_ry, lantern_mood, vg_k)
+varying vec4 v_inv_scale; // (1 / seg_a_uv_size.xy, 1 / actor_extent_screen_uv.xy)
 
 void vertex() {
 	modulate_color = COLOR;
+
+	float w_sum = max(mood_day + mood_dusk + mood_night, 0.0001);
+	float wd = mood_day / w_sum;
+	float wk = mood_dusk / w_sum;
+	float wn = mood_night / w_sum;
+	float dawn_k = dawn_cool_bias * dynamic_ray_active;
+
+	vec2 static_ray = ray_vector * (wd * vec2(0.94, 0.98) + wk * vec2(1.18, 1.04) + wn * vec2(0.86, 0.96));
+	vec2 mood_ray = mix(static_ray, ray_vector, dynamic_ray_active);
+	float inv_ry = 1.0 / max(mood_ray.y, 0.01);
+
+	vec2 raw_screen_ray = vec2(mood_ray.x * 2.1333, mood_ray.y);
+	vec2 screen_ray = (dot(raw_screen_ray, raw_screen_ray) > 1e-8) ? normalize(raw_screen_ray) : vec2(0.0, 1.0);
+	vec2 light_from = mix(normalize(vec2(-0.62, -0.78)), -screen_ray, dynamic_ray_active);
+
+	float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
+	float lantern_mood = wd * 0.06 + wk * 0.45 + wn * 0.88;
+	float vg_p = clamp(van_gogh_progress, 0.0, 1.0);
+	float vg_k = vg_p > 0.005 ? smoothstep(0.05, 0.85, vg_p) : 0.0;
+
+	v_mood = vec4(wd, wk, wn, dawn_k);
+	v_ray_light = vec4(mood_ray, light_from);
+	v_timing = vec4(t, inv_ry, lantern_mood, vg_k);
+	v_inv_scale = vec4(
+		1.0 / max(seg_a_uv_size, vec2(0.0001)),
+		1.0 / max(actor_extent_screen_uv, vec2(0.01))
+	);
 }
 
 float sample_chain_mask_lod(vec2 cuv, float lod) {
@@ -112,20 +143,15 @@ void fragment() {
 	if (base.a < 0.004) {
 		COLOR = base;
 	} else {
-		float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
+		float t = v_timing.x;
+		float wd = v_mood.x;
+		float wk = v_mood.y;
+		float wn = v_mood.z;
+		float dawn_k = v_mood.w;
 
-		float w_sum = max(mood_day + mood_dusk + mood_night, 0.0001);
-		float wd = mood_day / w_sum;
-		float wk = mood_dusk / w_sum;
-		float wn = mood_night / w_sum;
-		float dawn_k = dawn_cool_bias * dynamic_ray_active;
-
-		vec2 cuv = (SCREEN_UV - seg_a_uv_min) / max(seg_a_uv_size, vec2(0.0001));
-
-		vec2 static_ray = ray_vector * (wd * vec2(0.94, 0.98) + wk * vec2(1.18, 1.04) + wn * vec2(0.86, 0.96));
-		vec2 mood_ray = mix(static_ray, ray_vector, dynamic_ray_active);
-
-		float inv_ry = 1.0 / max(mood_ray.y, 0.01);
+		vec2 cuv = (SCREEN_UV - seg_a_uv_min) * v_inv_scale.xy;
+		vec2 mood_ray = v_ray_light.xy;
+		float inv_ry = v_timing.y;
 		float dist_min = max(0.0, (cuv.y - 0.45) * inv_ry);
 		float dist_max = min(1.0, cuv.y * inv_ry);
 		float span = dist_max - dist_min;
@@ -141,8 +167,9 @@ void fragment() {
 			float dist = dist_min + 0.5 * dist_step;
 			float w_exp = exp(-dist * DECAY);
 			float w_step_mul = exp(-dist_step * DECAY);
+			vec2 ray_step = mood_ray * dist_step;
+			vec2 suv = cuv - mood_ray * dist;
 			for (int i = 0; i < STEPS; i++) {
-				vec2 suv = cuv - mood_ray * dist;
 				float lod = 2.6 + dist * 2.4;
 				float m = sample_chain_mask_lod(suv, lod);
 				float w = w_exp * (1.0 - dist * 0.30);
@@ -152,6 +179,7 @@ void fragment() {
 					glass_accum += sample_chain_glass_lod(suv, 1.8 + dist * 1.8) * mw;
 				}
 				dist += dist_step;
+				suv -= ray_step;
 				w_exp *= w_step_mul;
 			}
 			float norm_s = dist_step / 0.4408;
@@ -162,12 +190,10 @@ void fragment() {
 		}
 
 		float cloud_mod = wk > 0.001 ? mix(1.0, periodic_cloud_pulse(cuv.x, t), wk) : 1.0;
-		float beam = clamp(pow(clamp(shaft * 2.05, 0.0, 1.0), 0.78) * cloud_mod * cycle_beam_scale, 0.0, 1.0);
+		float beam = clamp(pow(clamp(shaft * 2.05, 1e-4, 1.0), 0.78) * cloud_mod * cycle_beam_scale, 0.0, 1.0);
 
-		vec2 rel_body = (SCREEN_UV - actor_center_screen_uv) / max(actor_extent_screen_uv, vec2(0.01));
-		vec2 raw_screen_ray = vec2(mood_ray.x * 2.1333, mood_ray.y);
-		vec2 screen_ray = (dot(raw_screen_ray, raw_screen_ray) > 1e-8) ? normalize(raw_screen_ray) : vec2(0.0, 1.0);
-		vec2 light_from = mix(normalize(vec2(-0.62, -0.78)), -screen_ray, dynamic_ray_active);
+		vec2 rel_body = (SCREEN_UV - actor_center_screen_uv) * v_inv_scale.zw;
+		vec2 light_from = v_ray_light.zw;
 		float dir_dot = dot(clamp(rel_body, vec2(-1.4), vec2(1.4)), light_from);
 		float body_lit_grad = smoothstep(-0.95, 0.85, dir_dot);
 		float foot_ao = 1.0 - smoothstep(0.45, 1.15, rel_body.y) * 0.20;
@@ -206,10 +232,9 @@ void fragment() {
 
 		// Living Van Gogh Starry Night actor grounding:
 		// Deep cobalt shadow bounce + warm ochre-gold starlight rimlight so players inhabit the Starry Night cathedral!
-		float vg_p = clamp(van_gogh_progress, 0.0, 1.0);
-		if (vg_p > 0.005) {
+		float vg_k = v_timing.w;
+		if (vg_k > 0.001) {
 			float vg_s = clamp(van_gogh_surge, 0.0, 1.0);
-			float vg_k = smoothstep(0.05, 0.85, vg_p);
 			vec3 vg_body = base.rgb * mix(style_actor_shadow_tint, style_actor_key_tint, key_weight);
 			// Warm golden Starry Night rimlight on upper/lit edge + subtle ultramarine ambient fill on shadow side
 			float star_pulse = 0.92 + 0.08 * sin(t * 2.4 + SCREEN_UV.x * 12.0);
@@ -227,7 +252,7 @@ void fragment() {
 			lit += vivid * stain_k * (0.28 + 0.42 * spec_luma);
 		}
 
-		float lantern_mood = wd * 0.06 + wk * 0.45 + wn * 0.88;
+		float lantern_mood = v_timing.z;
 		if (cycle_beam_scale > 0.004 && lantern_mood > 0.01 && abs(cuv.y - sconce_y) < 0.52) {
 			float flicker = 0.93 + 0.07 * sin(t * 2.3 + cuv.x * TAU * 2.0);
 			float l_acc = 0.0;

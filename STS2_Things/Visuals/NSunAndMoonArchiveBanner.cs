@@ -119,10 +119,10 @@ public partial class NSunAndMoonArchiveBanner : Control
     private static readonly Dictionary<string, Font?> s_fontCache = new(StringComparer.Ordinal);
     private static readonly Dictionary<(Font BaseFont, int Spacing), FontVariation> s_variationCache = new();
 
-    private readonly Vector2[] _quadPts = new Vector2[4];
-    private readonly Color[] _quadCols = new Color[4];
-    private readonly Vector2[] _triPts = new Vector2[3];
-    private readonly Color[] _triCols = new Color[3];
+    private Vector2[] _batchPts = new Vector2[1536];
+    private Color[] _batchCols = new Color[1536];
+    private int[] _batchIndices = CreateSequentialIndices(1536);
+    private int _batchCount;
 
     private SunAndMoonBannerMode _mode;
     private bool _deterministic;
@@ -245,6 +245,7 @@ public partial class NSunAndMoonArchiveBanner : Control
     {
         float cx = BannerWidth * 0.5f;
         float ry = RuleCenterY + _ruleJitterY;
+        _batchCount = 0;
 
         if (_bandAlpha > 0.003f)
         {
@@ -270,6 +271,8 @@ public partial class NSunAndMoonArchiveBanner : Control
         {
             DrawRuleEmbers(cx, ry);
         }
+
+        FlushTriBatch();
     }
 
     private static void ShowLive(SunAndMoonBannerMode mode)
@@ -977,12 +980,17 @@ public partial class NSunAndMoonArchiveBanner : Control
                     c0, c1, c1, c0);
             }
 
-            // Tiny archival framing ticks flanking the center diamond pip.
+            // Tiny archival framing ticks flanking the center diamond pip (batched quad).
             float tickX = cx + side * (pipGap + 14f);
             if (_ruleHalfWidth > pipGap + 36f)
             {
                 Color tickCol = new(ruleColor.R, ruleColor.G, ruleColor.B, ruleColor.A * _ruleAlpha * 0.48f);
-                DrawLine(new Vector2(tickX, ry - 2.4f), new Vector2(tickX, ry + 2.4f), tickCol, 1.0f, true);
+                DrawVertexQuad(
+                    new Vector2(tickX - 0.5f, ry - 2.4f),
+                    new Vector2(tickX + 0.5f, ry - 2.4f),
+                    new Vector2(tickX + 0.5f, ry + 2.4f),
+                    new Vector2(tickX - 0.5f, ry + 2.4f),
+                    tickCol, tickCol, tickCol, tickCol);
             }
         }
     }
@@ -1078,8 +1086,79 @@ public partial class NSunAndMoonArchiveBanner : Control
             Vector2 pos = new(cx + driftX + swayX, ry + riseY);
             float radius = 1.15f + 0.65f * (1f - cycle);
             DrawFeatheredDot(pos, radius * 3.2f, new Color(EclipseEmberColor.R, EclipseEmberColor.G, EclipseEmberColor.B, a * 0.38f));
-            DrawCircle(pos, radius, new Color(1.00f, 0.95f, 0.80f, a));
+            DrawSolidCircle(pos, radius, new Color(1.00f, 0.95f, 0.80f, a));
         }
+    }
+
+    private static int[] CreateSequentialIndices(int capacity)
+    {
+        int[] indices = new int[capacity];
+        for (int i = 0; i < capacity; i++)
+            indices[i] = i;
+        return indices;
+    }
+
+    private void EnsureBatchCapacity(int additional)
+    {
+        int needed = _batchCount + additional;
+        if (needed <= _batchPts.Length)
+            return;
+
+        int nextCap = _batchPts.Length;
+        while (nextCap < needed)
+            nextCap *= 2;
+
+        Array.Resize(ref _batchPts, nextCap);
+        Array.Resize(ref _batchCols, nextCap);
+        int oldLen = _batchIndices.Length;
+        Array.Resize(ref _batchIndices, nextCap);
+        for (int i = oldLen; i < nextCap; i++)
+            _batchIndices[i] = i;
+    }
+
+    private void AddTri(Vector2 p0, Vector2 p1, Vector2 p2, Color c0, Color c1, Color c2)
+    {
+        if (!float.IsFinite(p0.X) || !float.IsFinite(p0.Y) ||
+            !float.IsFinite(p1.X) || !float.IsFinite(p1.Y) ||
+            !float.IsFinite(p2.X) || !float.IsFinite(p2.Y))
+        {
+            return;
+        }
+
+        float area2 = MathF.Abs((p1 - p0).Cross(p2 - p0));
+        if (!float.IsFinite(area2) || area2 < 0.002f)
+            return;
+
+        EnsureBatchCapacity(3);
+        int idx = _batchCount;
+        _batchPts[idx] = p0;
+        _batchPts[idx + 1] = p1;
+        _batchPts[idx + 2] = p2;
+        _batchCols[idx] = c0;
+        _batchCols[idx + 1] = c1;
+        _batchCols[idx + 2] = c2;
+        _batchCount = idx + 3;
+    }
+
+    private void FlushTriBatch()
+    {
+        if (_batchCount < 3)
+        {
+            _batchCount = 0;
+            return;
+        }
+
+        RenderingServer.CanvasItemAddTriangleArray(
+            GetCanvasItem(),
+            _batchIndices.AsSpan(0, _batchCount),
+            _batchPts.AsSpan(0, _batchCount),
+            _batchCols.AsSpan(0, _batchCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
+        _batchCount = 0;
     }
 
     private void DrawDiamond(Vector2 center, float radius, Color color)
@@ -1087,15 +1166,30 @@ public partial class NSunAndMoonArchiveBanner : Control
         if (radius <= 0.1f || color.A <= 0.002f)
             return;
 
-        _quadPts[0] = new Vector2(center.X, center.Y - radius);
-        _quadPts[1] = new Vector2(center.X + radius, center.Y);
-        _quadPts[2] = new Vector2(center.X, center.Y + radius);
-        _quadPts[3] = new Vector2(center.X - radius, center.Y);
-        _quadCols[0] = color;
-        _quadCols[1] = color;
-        _quadCols[2] = color;
-        _quadCols[3] = color;
-        DrawPolygon(_quadPts, _quadCols);
+        DrawVertexQuad(
+            new Vector2(center.X, center.Y - radius),
+            new Vector2(center.X + radius, center.Y),
+            new Vector2(center.X, center.Y + radius),
+            new Vector2(center.X - radius, center.Y),
+            color, color, color, color);
+    }
+
+    private void DrawSolidCircle(Vector2 center, float radius, Color color, int segments = 8)
+    {
+        if (radius <= 0.1f || color.A <= 0.002f)
+            return;
+
+        float step = MathF.Tau / segments;
+        for (int i = 0; i < segments; i++)
+        {
+            float a0 = i * step;
+            float a1 = (i + 1) * step;
+            AddTri(
+                center,
+                center + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * radius,
+                center + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * radius,
+                color, color, color);
+        }
     }
 
     private void DrawFeatheredDot(Vector2 center, float radius, Color centerColor)
@@ -1110,13 +1204,11 @@ public partial class NSunAndMoonArchiveBanner : Control
         {
             float a0 = i * step;
             float a1 = (i + 1) * step;
-            _triPts[0] = center;
-            _triPts[1] = center + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * radius;
-            _triPts[2] = center + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * radius;
-            _triCols[0] = centerColor;
-            _triCols[1] = edgeColor;
-            _triCols[2] = edgeColor;
-            DrawPolygon(_triPts, _triCols);
+            AddTri(
+                center,
+                center + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * radius,
+                center + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * radius,
+                centerColor, edgeColor, edgeColor);
         }
     }
 
@@ -1130,15 +1222,8 @@ public partial class NSunAndMoonArchiveBanner : Control
         Color c2,
         Color c3)
     {
-        _quadPts[0] = p0;
-        _quadPts[1] = p1;
-        _quadPts[2] = p2;
-        _quadPts[3] = p3;
-        _quadCols[0] = c0;
-        _quadCols[1] = c1;
-        _quadCols[2] = c2;
-        _quadCols[3] = c3;
-        DrawPolygon(_quadPts, _quadCols);
+        AddTri(p0, p1, p2, c0, c1, c2);
+        AddTri(p0, p2, p3, c0, c2, c3);
     }
 
     private static int SelectGlitchSequenceIndex(float t, int tick)

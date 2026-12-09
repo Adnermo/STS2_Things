@@ -109,7 +109,7 @@ public sealed class ClamClawMinigame
 
     private readonly Rng _rng;
     private readonly List<ClamPrize> _prizes = [];
-    private readonly TaskCompletionSource<ThingsClamClawOutcome> _completion = new();
+    private readonly TaskCompletionSource<ThingsClamClawOutcome> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private float _elapsed;
     private float _horizontalInput;

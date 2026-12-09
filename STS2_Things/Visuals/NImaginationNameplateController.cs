@@ -115,6 +115,20 @@ public partial class NImaginationNameplateController : Node
     private float _baseLabelOffsetLeft = -5f;
     private float _baseLabelOffsetRight = 5f;
     private bool _capturedLabelOffsets;
+    private bool _capturedLabelAutoSize;
+    private bool _baseLabelAutoSizeEnabled = true;
+
+    private bool _fontSizeCacheValid;
+    private string _fontSizedFromName = string.Empty;
+    private string _fontSizedToName = string.Empty;
+    private float _fontSizedLabelWidth = -1f;
+    private float _fontSizedLabelHeight = -1f;
+    private Font? _fontSizedFont;
+    private int _cachedFontSize;
+    private int _appliedCachedFontSize = -1;
+
+    private Godot.Timer? _holdWakeTimer;
+    private float _holdWakeWaitSec;
 
     public NameplateMorphPhase CurrentPhase => _phase;
     public string CurrentRenderedText => _lastRenderedText;
@@ -178,15 +192,42 @@ public partial class NImaginationNameplateController : Node
         }
     }
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        SyncProcessState();
+    }
+
+    public override void _ExitTree()
+    {
+        StopHoldWakeTimer();
+        if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel))
+        {
+            if (_capturedLabelAutoSize)
+                _nameplateLabel.AutoSizeEnabled = _baseLabelAutoSizeEnabled;
+            if (_capturedLabelOffsets)
+            {
+                _nameplateLabel.OffsetLeft = _baseLabelOffsetLeft;
+                _nameplateLabel.OffsetRight = _baseLabelOffsetRight;
+            }
+        }
+    }
+
     internal void Bind(NCreatureStateDisplay stateDisplay, Creature creature, ThingsImaginationBeast boss)
     {
+        StopHoldWakeTimer();
         _stateDisplay = stateDisplay;
         _creature = creature;
         _nameplateContainer = stateDisplay.GetNodeOrNull<Control>("%NameplateContainer");
         MegaLabel? nextLabel = stateDisplay.GetNodeOrNull<MegaLabel>("%NameplateLabel");
         if (!ReferenceEquals(nextLabel, _nameplateLabel))
         {
+            if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel) && _capturedLabelAutoSize)
+                _nameplateLabel.AutoSizeEnabled = _baseLabelAutoSizeEnabled;
             _capturedLabelOffsets = false;
+            _capturedLabelAutoSize = false;
+            _fontSizeCacheValid = false;
+            _appliedCachedFontSize = -1;
         }
         _nameplateLabel = nextLabel;
         _powerContainer = stateDisplay.GetNodeOrNull<Control>("%PowerContainer");
@@ -198,11 +239,20 @@ public partial class NImaginationNameplateController : Node
         _lastJitterX = float.NaN;
         _hasTextCache = false;
 
-        if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel) && !_capturedLabelOffsets)
+        if (_nameplateLabel != null && GodotObject.IsInstanceValid(_nameplateLabel))
         {
-            _baseLabelOffsetLeft = _nameplateLabel.OffsetLeft;
-            _baseLabelOffsetRight = _nameplateLabel.OffsetRight;
-            _capturedLabelOffsets = true;
+            if (!_capturedLabelOffsets)
+            {
+                _baseLabelOffsetLeft = _nameplateLabel.OffsetLeft;
+                _baseLabelOffsetRight = _nameplateLabel.OffsetRight;
+                _capturedLabelOffsets = true;
+            }
+
+            if (!_capturedLabelAutoSize)
+            {
+                _baseLabelAutoSizeEnabled = _nameplateLabel.AutoSizeEnabled;
+                _capturedLabelAutoSize = true;
+            }
         }
 
         _baseName = boss.GetBaseDisplayName();
@@ -229,6 +279,7 @@ public partial class NImaginationNameplateController : Node
         _suppressedForDeathFlashback = suppressed;
         if (suppressed)
         {
+            StopHoldWakeTimer();
             HideNameplateContainer();
             SetProcess(false);
         }
@@ -293,6 +344,7 @@ public partial class NImaginationNameplateController : Node
     {
         if (_suppressedForDeathFlashback)
         {
+            StopHoldWakeTimer();
             HideNameplateContainer();
             SetProcess(false);
             return;
@@ -344,6 +396,8 @@ public partial class NImaginationNameplateController : Node
                 _lastOutlineColor = outlineCol;
                 _hasAppliedOutlineColor = true;
             }
+
+            EnsureTransitionFontSize();
         }
 
         SyncProcessState();
@@ -367,6 +421,7 @@ public partial class NImaginationNameplateController : Node
 
     public void StartMorph(string fromName, string toName, bool targetIsStyleName)
     {
+        StopHoldWakeTimer();
         _fromName = string.IsNullOrWhiteSpace(fromName) ? _baseName : fromName;
         _toName = string.IsNullOrWhiteSpace(toName) ? _baseName : toName;
         _targetIsStyleName = targetIsStyleName;
@@ -390,6 +445,7 @@ public partial class NImaginationNameplateController : Node
         float elapsedInMorphSeconds,
         bool targetIsStyleName = true)
     {
+        StopHoldWakeTimer();
         _deterministicMode = true;
         _activeFormId = formId;
         _fromName = fromName;
@@ -445,12 +501,8 @@ public partial class NImaginationNameplateController : Node
             return false;
         if (_creature is { IsAlive: false })
             return false;
-        if (_phase == NameplateMorphPhase.Hold &&
-            _phaseTimer >= 0.25f &&
-            (!_hasEnteredStyledForm || string.Equals(_activeStyleName, _baseName, StringComparison.Ordinal)))
-        {
+        if (_phase == NameplateMorphPhase.Hold && _phaseTimer >= 0.25f)
             return false;
-        }
 
         return true;
     }
@@ -460,12 +512,89 @@ public partial class NImaginationNameplateController : Node
         bool want = ShouldProcess();
         if (IsProcessing() != want)
             SetProcess(want);
+
+        bool shouldArmHoldTimer = !want &&
+            !_suppressedForDeathFlashback &&
+            !_deterministicMode &&
+            _creature is not { IsAlive: false } &&
+            _phase == NameplateMorphPhase.Hold &&
+            _phaseTimer >= 0.25f &&
+            _hasEnteredStyledForm &&
+            !string.Equals(_activeStyleName, _baseName, StringComparison.Ordinal) &&
+            IsInsideTree();
+
+        if (!shouldArmHoldTimer)
+        {
+            StopHoldWakeTimer();
+            return;
+        }
+
+        float holdLimit = _targetIsStyleName ? HoldStyleDuration : HoldBaseDuration;
+        float remaining = holdLimit - _phaseTimer;
+        if (remaining <= 0f)
+        {
+            StopHoldWakeTimer();
+            bool nextIsStyle = !_targetIsStyleName;
+            string nextTarget = nextIsStyle ? _activeStyleName : _baseName;
+            StartMorph(_toName, nextTarget, nextIsStyle);
+            return;
+        }
+
+        if (_holdWakeTimer == null || !GodotObject.IsInstanceValid(_holdWakeTimer))
+        {
+            _holdWakeTimer = new Godot.Timer
+            {
+                Name = "HoldWakeTimer",
+                OneShot = true,
+            };
+            _holdWakeTimer.Timeout += OnHoldWakeTimerTimeout;
+            AddChild(_holdWakeTimer);
+        }
+
+        if (_holdWakeTimer.IsStopped())
+        {
+            _holdWakeWaitSec = MathF.Max(0.01f, remaining);
+            _holdWakeTimer.Start(_holdWakeWaitSec);
+        }
+    }
+
+    private void StopHoldWakeTimer()
+    {
+        if (_holdWakeTimer != null && GodotObject.IsInstanceValid(_holdWakeTimer) && !_holdWakeTimer.IsStopped())
+            _holdWakeTimer.Stop();
+        _holdWakeWaitSec = 0f;
+    }
+
+    private void OnHoldWakeTimerTimeout()
+    {
+        float waited = _holdWakeWaitSec;
+        _holdWakeWaitSec = 0f;
+        if (!GodotObject.IsInstanceValid(this) ||
+            _suppressedForDeathFlashback ||
+            _deterministicMode ||
+            _creature is { IsAlive: false })
+        {
+            return;
+        }
+
+        if (_phase != NameplateMorphPhase.Hold ||
+            !_hasEnteredStyledForm ||
+            string.Equals(_activeStyleName, _baseName, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _elapsed += waited;
+        bool nextIsStyle = !_targetIsStyleName;
+        string nextTarget = nextIsStyle ? _activeStyleName : _baseName;
+        StartMorph(_toName, nextTarget, nextIsStyle);
     }
 
     public override void _Process(double delta)
     {
         if (_suppressedForDeathFlashback)
         {
+            StopHoldWakeTimer();
             HideNameplateContainer();
             SetProcess(false);
             return;
@@ -473,13 +602,13 @@ public partial class NImaginationNameplateController : Node
 
         if (_deterministicMode || _creature is { IsAlive: false })
         {
+            StopHoldWakeTimer();
             SetProcess(false);
             return;
         }
 
         Advance((float)delta);
-        if (!ShouldProcess())
-            SetProcess(false);
+        SyncProcessState();
     }
 
     /// <summary>
@@ -767,10 +896,14 @@ public partial class NImaginationNameplateController : Node
             return;
         }
 
+        bool hasFixedFontSize = EnsureTransitionFontSize();
         if (forceUpdate || !string.Equals(_lastRenderedText, text, StringComparison.Ordinal))
         {
             _lastRenderedText = text;
-            _nameplateLabel.SetTextAutoSize(text);
+            if (hasFixedFontSize)
+                _nameplateLabel.Text = text;
+            else
+                _nameplateLabel.SetTextAutoSize(text);
         }
 
         Color targetAccent = _targetIsStyleName ? GetStyleAccentColor(_activeFormId) : BaseNameColor;
@@ -785,8 +918,10 @@ public partial class NImaginationNameplateController : Node
         }
         else if (_phase == NameplateMorphPhase.ResolveNewName)
         {
-            float u = Mathf.Clamp(_phaseTimer / ResolveNewNameDuration, 0f, 1f);
-            Color glitchCol = ((int)MathF.Floor(_elapsed * 18f) % 2 == 0) ? GlitchTintA : GlitchTintB;
+            float qTimer = MathF.Floor(_phaseTimer * 24f) / 24f;
+            float qElapsed = MathF.Floor(_elapsed * 24f) / 24f;
+            float u = Mathf.Clamp(qTimer / ResolveNewNameDuration, 0f, 1f);
+            Color glitchCol = ((int)MathF.Floor(qElapsed * 18f) % 2 == 0) ? GlitchTintA : GlitchTintB;
             textColor = glitchCol.Lerp(targetAccent, u);
             jitterX = MathF.Sin(MathF.Floor(_elapsed * 24f) * 13.7f) * (1.8f * (1f - u));
         }
@@ -817,10 +952,117 @@ public partial class NImaginationNameplateController : Node
         if (_capturedLabelOffsets &&
             (forceUpdate || float.IsNaN(_lastJitterX) || MathF.Abs(jitterX - _lastJitterX) > 0.001f))
         {
+            // Symmetrically shift horizontal offsets so both anchored and full-width stretched
+            // %NameplateLabel nodes preserve their exact bounds when %NameplateContainer resizes.
             _nameplateLabel.OffsetLeft = _baseLabelOffsetLeft + jitterX;
             _nameplateLabel.OffsetRight = _baseLabelOffsetRight + jitterX;
             _lastJitterX = jitterX;
         }
+    }
+
+    private bool EnsureTransitionFontSize()
+    {
+        if (_nameplateLabel == null || !GodotObject.IsInstanceValid(_nameplateLabel))
+            return false;
+
+        Vector2 rectSize = _nameplateLabel.GetRect().Size;
+        if (rectSize.X <= 1f || rectSize.Y <= 1f)
+        {
+            if (_capturedLabelAutoSize && _nameplateLabel.AutoSizeEnabled != _baseLabelAutoSizeEnabled)
+                _nameplateLabel.AutoSizeEnabled = _baseLabelAutoSizeEnabled;
+            return false;
+        }
+
+        Font? font = _nameplateLabel.GetThemeFont(ThemeFont, "Label");
+        if (font == null)
+            return false;
+
+        if (!_fontSizeCacheValid ||
+            !string.Equals(_fontSizedFromName, _fromName, StringComparison.Ordinal) ||
+            !string.Equals(_fontSizedToName, _toName, StringComparison.Ordinal) ||
+            MathF.Abs(_fontSizedLabelWidth - rectSize.X) > 0.5f ||
+            MathF.Abs(_fontSizedLabelHeight - rectSize.Y) > 0.5f ||
+            !ReferenceEquals(_fontSizedFont, font))
+        {
+            int minSize = Math.Max(1, _nameplateLabel.MinFontSize);
+            int maxSize = Math.Max(minSize, _nameplateLabel.MaxFontSize);
+            int fitFrom = ComputeFitFontSize(font, _fromName, _nameplateLabel, rectSize, minSize, maxSize);
+            int fitTo = ComputeFitFontSize(font, _toName, _nameplateLabel, rectSize, minSize, maxSize);
+            _cachedFontSize = Math.Clamp(Math.Min(fitFrom, fitTo), minSize, maxSize);
+            _fontSizedFromName = _fromName;
+            _fontSizedToName = _toName;
+            _fontSizedLabelWidth = rectSize.X;
+            _fontSizedLabelHeight = rectSize.Y;
+            _fontSizedFont = font;
+            _fontSizeCacheValid = true;
+        }
+
+        if (_nameplateLabel.AutoSizeEnabled)
+            _nameplateLabel.AutoSizeEnabled = false;
+
+        if (_appliedCachedFontSize != _cachedFontSize)
+        {
+            _nameplateLabel.AddThemeFontSizeOverride(ThemeFontSize, _cachedFontSize);
+            _appliedCachedFontSize = _cachedFontSize;
+        }
+
+        return true;
+    }
+
+    private static int ComputeFitFontSize(
+        Font font,
+        string text,
+        MegaLabel label,
+        Vector2 rectSize,
+        int minSize,
+        int maxSize)
+    {
+        if (string.IsNullOrEmpty(text))
+            return maxSize;
+
+        bool wrap = label.AutowrapMode != TextServer.AutowrapMode.Off;
+        HorizontalAlignment align = label.HorizontalAlignment;
+        if (!IsMeasuredTextTooBig(font, text, align, wrap, rectSize, maxSize))
+            return maxSize;
+
+        int lo = minSize;
+        int hi = maxSize - 1;
+        int best = minSize;
+        while (lo <= hi)
+        {
+            int mid = lo + ((hi - lo) >> 1);
+            if (IsMeasuredTextTooBig(font, text, align, wrap, rectSize, mid))
+            {
+                hi = mid - 1;
+            }
+            else
+            {
+                best = mid;
+                lo = mid + 1;
+            }
+        }
+
+        return best;
+    }
+
+    private static bool IsMeasuredTextTooBig(
+        Font font,
+        string text,
+        HorizontalAlignment align,
+        bool wrap,
+        Vector2 rectSize,
+        int fontSize)
+    {
+        Vector2 measured = wrap
+            ? font.GetMultilineStringSize(
+                text,
+                align,
+                rectSize.X,
+                fontSize,
+                -1,
+                TextServer.LineBreakFlag.Mandatory | TextServer.LineBreakFlag.WordBound)
+            : font.GetStringSize(text, align, -1f, fontSize);
+        return measured.X > rectSize.X || measured.Y > rectSize.Y;
     }
 
     public static string ResolveTitleForStyle(string? styleId)

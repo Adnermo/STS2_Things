@@ -44,6 +44,15 @@ public partial class NMisprintStampVfx : Node2D
     private float _age;
     private bool _exiting;
 
+    // Cached scratch polygon buffers eliminate per-frame Vector2[] allocations inside _Draw().
+    private readonly Vector2[] _pts4 = new Vector2[4];
+    private readonly Vector2[] _pts4Inner = new Vector2[4];
+    private readonly Vector2[] _pts5 = new Vector2[5];
+    private readonly Vector2[] _pts6 = new Vector2[6];
+    private readonly Vector2[] _pts7 = new Vector2[7];
+    private readonly Vector2[] _pts8 = new Vector2[8];
+    private readonly Vector2[] _pts9 = new Vector2[9];
+
     /// <summary>When true (preview capture only), automatic _Process is disabled so caller steps exact dt.</summary>
     public bool ManualStepOnly { get; set; }
 
@@ -295,26 +304,25 @@ public partial class NMisprintStampVfx : Node2D
         Color faceInk = showNewFace ? ink : oldInk;
         float diamondSize = Mathf.Lerp(18f, 28f, MathF.Sin(u * Mathf.Pi)) * (showNewFace ? 1.06f : 0.95f);
 
-        var outerPts = new Vector2[]
-        {
-            _localOrigin + new Vector2(0f, -diamondSize),
-            _localOrigin + new Vector2(diamondSize * scaleX, 0f),
-            _localOrigin + new Vector2(0f, diamondSize),
-            _localOrigin + new Vector2(-diamondSize * scaleX, 0f),
-        };
-        var innerPts = new Vector2[]
-        {
-            _localOrigin + new Vector2(0f, -diamondSize * 0.72f),
-            _localOrigin + new Vector2(diamondSize * 0.72f * scaleX, 0f),
-            _localOrigin + new Vector2(0f, diamondSize * 0.72f),
-            _localOrigin + new Vector2(-diamondSize * 0.72f * scaleX, 0f),
-        };
+        _pts4[0] = _localOrigin + new Vector2(0f, -diamondSize);
+        _pts4[1] = _localOrigin + new Vector2(diamondSize * scaleX, 0f);
+        _pts4[2] = _localOrigin + new Vector2(0f, diamondSize);
+        _pts4[3] = _localOrigin + new Vector2(-diamondSize * scaleX, 0f);
 
-        DrawColoredPolygon(outerPts, WithAlpha(WoodblockCharcoal, 0.52f * alpha));
-        DrawColoredPolygon(innerPts, WithAlpha(faceInk, 0.86f * alpha));
+        _pts4Inner[0] = _localOrigin + new Vector2(0f, -diamondSize * 0.72f);
+        _pts4Inner[1] = _localOrigin + new Vector2(diamondSize * 0.72f * scaleX, 0f);
+        _pts4Inner[2] = _localOrigin + new Vector2(0f, diamondSize * 0.72f);
+        _pts4Inner[3] = _localOrigin + new Vector2(-diamondSize * 0.72f * scaleX, 0f);
 
-        var rimLoop = new Vector2[5] { outerPts[0], outerPts[1], outerPts[2], outerPts[3], outerPts[0] };
-        DrawPolyline(rimLoop, WithAlpha(showNewFace ? ParchmentRim : hi, 0.88f * alpha), 2.4f, antialiased: true);
+        DrawColoredPolygon(_pts4, WithAlpha(WoodblockCharcoal, 0.52f * alpha));
+        DrawColoredPolygon(_pts4Inner, WithAlpha(faceInk, 0.86f * alpha));
+
+        _pts5[0] = _pts4[0];
+        _pts5[1] = _pts4[1];
+        _pts5[2] = _pts4[2];
+        _pts5[3] = _pts4[3];
+        _pts5[4] = _pts4[0];
+        DrawPolyline(_pts5, WithAlpha(showNewFace ? ParchmentRim : hi, 0.88f * alpha), 2.4f, antialiased: true);
 
         // Snap-flash cross right at flip completion (u around 0.46)
         float snapDist = MathF.Abs(u - 0.46f);
@@ -366,8 +374,11 @@ public partial class NMisprintStampVfx : Node2D
         Vector2 leftWing = center + Rotate(new Vector2(-size * 0.45f, -size * 0.16f), rot);
         Vector2 rightWing = center + Rotate(new Vector2(size * 0.24f, size * 0.52f), rot);
 
-        var bladePoly = new Vector2[] { tip, rightWing, butt, leftWing };
-        DrawColoredPolygon(bladePoly, WithAlpha(ink, 0.92f * alpha));
+        _pts4[0] = tip;
+        _pts4[1] = rightWing;
+        _pts4[2] = butt;
+        _pts4[3] = leftWing;
+        DrawColoredPolygon(_pts4, WithAlpha(ink, 0.92f * alpha));
         DrawLine(butt, tip, WithAlpha(ParchmentRim, 0.80f * alpha), 2.6f, antialiased: true);
         DrawLine(leftWing, rightWing, WithAlpha(hi, 0.85f * alpha), 3.0f, antialiased: true);
     }
@@ -375,18 +386,17 @@ public partial class NMisprintStampVfx : Node2D
     private void DrawShieldEmblem(Vector2 center, float size, float rot, Color ink, Color hi, float alpha)
     {
         // Stylized woodblock heater-shield glyph with inner parchment rib
-        var pts = new Vector2[]
-        {
-            center + Rotate(new Vector2(0f, -size * 0.92f), rot),
-            center + Rotate(new Vector2(size * 0.80f, -size * 0.46f), rot),
-            center + Rotate(new Vector2(size * 0.64f, size * 0.36f), rot),
-            center + Rotate(new Vector2(0f, size * 0.96f), rot),
-            center + Rotate(new Vector2(-size * 0.64f, size * 0.36f), rot),
-            center + Rotate(new Vector2(-size * 0.80f, -size * 0.46f), rot),
-        };
-        DrawColoredPolygon(pts, WithAlpha(ink, 0.88f * alpha));
-        var loop = new Vector2[7] { pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[0] };
-        DrawPolyline(loop, WithAlpha(hi, 0.92f * alpha), 2.8f, antialiased: true);
+        _pts6[0] = center + Rotate(new Vector2(0f, -size * 0.92f), rot);
+        _pts6[1] = center + Rotate(new Vector2(size * 0.80f, -size * 0.46f), rot);
+        _pts6[2] = center + Rotate(new Vector2(size * 0.64f, size * 0.36f), rot);
+        _pts6[3] = center + Rotate(new Vector2(0f, size * 0.96f), rot);
+        _pts6[4] = center + Rotate(new Vector2(-size * 0.64f, size * 0.36f), rot);
+        _pts6[5] = center + Rotate(new Vector2(-size * 0.80f, -size * 0.46f), rot);
+        DrawColoredPolygon(_pts6, WithAlpha(ink, 0.88f * alpha));
+        for (int i = 0; i < 6; i++)
+            _pts7[i] = _pts6[i];
+        _pts7[6] = _pts6[0];
+        DrawPolyline(_pts7, WithAlpha(hi, 0.92f * alpha), 2.8f, antialiased: true);
         DrawLine(
             center + Rotate(new Vector2(0f, -size * 0.56f), rot),
             center + Rotate(new Vector2(0f, size * 0.62f), rot),
@@ -400,55 +410,45 @@ public partial class NMisprintStampVfx : Node2D
         float hx = size.X * 0.5f;
         float hy = size.Y * 0.5f;
         float cut = MathF.Min(hx, hy) * 0.20f;
-        var pts = new Vector2[]
-        {
-            center + Rotate(new Vector2(-hx + cut, -hy), rot),
-            center + Rotate(new Vector2(hx - cut, -hy), rot),
-            center + Rotate(new Vector2(hx, -hy + cut), rot),
-            center + Rotate(new Vector2(hx, hy - cut), rot),
-            center + Rotate(new Vector2(hx - cut, hy), rot),
-            center + Rotate(new Vector2(-hx + cut, hy), rot),
-            center + Rotate(new Vector2(-hx, hy - cut), rot),
-            center + Rotate(new Vector2(-hx, -hy + cut), rot),
-        };
+        _pts8[0] = center + Rotate(new Vector2(-hx + cut, -hy), rot);
+        _pts8[1] = center + Rotate(new Vector2(hx - cut, -hy), rot);
+        _pts8[2] = center + Rotate(new Vector2(hx, -hy + cut), rot);
+        _pts8[3] = center + Rotate(new Vector2(hx, hy - cut), rot);
+        _pts8[4] = center + Rotate(new Vector2(hx - cut, hy), rot);
+        _pts8[5] = center + Rotate(new Vector2(-hx + cut, hy), rot);
+        _pts8[6] = center + Rotate(new Vector2(-hx, hy - cut), rot);
+        _pts8[7] = center + Rotate(new Vector2(-hx, -hy + cut), rot);
 
         if (filled)
         {
-            DrawColoredPolygon(pts, color);
+            DrawColoredPolygon(_pts8, color);
         }
         else
         {
-            var closed = new Vector2[9]
-            {
-                pts[0], pts[1], pts[2], pts[3], pts[4], pts[5], pts[6], pts[7], pts[0],
-            };
-            DrawPolyline(closed, color, lineWidth, antialiased: true);
+            for (int i = 0; i < 8; i++)
+                _pts9[i] = _pts8[i];
+            _pts9[8] = _pts8[0];
+            DrawPolyline(_pts9, color, lineWidth, antialiased: true);
         }
     }
 
     private void DrawTeardrop(Vector2 center, Vector2 dir, float radius, Color color)
     {
         Vector2 n = new(-dir.Y, dir.X);
-        var pts = new Vector2[]
-        {
-            center + dir * (radius * 1.45f),
-            center + n * (radius * 0.68f),
-            center - dir * (radius * 0.85f),
-            center - n * (radius * 0.68f),
-        };
-        DrawColoredPolygon(pts, color);
+        _pts4[0] = center + dir * (radius * 1.45f);
+        _pts4[1] = center + n * (radius * 0.68f);
+        _pts4[2] = center - dir * (radius * 0.85f);
+        _pts4[3] = center - n * (radius * 0.68f);
+        DrawColoredPolygon(_pts4, color);
     }
 
     private void DrawDiamond(Vector2 center, float size, Color color)
     {
-        var pts = new Vector2[]
-        {
-            center + new Vector2(0f, -size * 1.25f),
-            center + new Vector2(size * 0.78f, 0f),
-            center + new Vector2(0f, size * 1.25f),
-            center + new Vector2(-size * 0.78f, 0f),
-        };
-        DrawColoredPolygon(pts, color);
+        _pts4[0] = center + new Vector2(0f, -size * 1.25f);
+        _pts4[1] = center + new Vector2(size * 0.78f, 0f);
+        _pts4[2] = center + new Vector2(0f, size * 1.25f);
+        _pts4[3] = center + new Vector2(-size * 0.78f, 0f);
+        DrawColoredPolygon(_pts4, color);
     }
 
     private static Vector2 Rotate(Vector2 v, float angle)

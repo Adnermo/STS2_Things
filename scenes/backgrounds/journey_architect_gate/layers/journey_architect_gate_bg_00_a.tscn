@@ -1,12 +1,10 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_sky_backdrop_base.gdshader" id="1_sky_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_lighting_base.gdshader" id="2_light_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_tyndall_rays.gdshader" id="3_tyndall_shader"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor/journey_architect_gate_interior.png" id="4_interior"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor/journey_architect_gate_window_mask.png" id="5_mask"]
-[ext_resource type="Texture2D" path="res://images/rooms/architect_victory/cloud_sheet_architect.png" id="6_cloud_dark"]
-[ext_resource type="Texture2D" path="res://images/rooms/architect_victory/cloud_sheet_architect_2.png" id="7_cloud_gold"]
 [ext_resource type="Texture2D" path="res://images/vfx/dot.png" id="8_dot"]
 [ext_resource type="Texture2D" path="res://images/vfx/light.png" id="9_light"]
 
@@ -21,16 +19,7 @@ shader_parameter/time_offset = 0.0
 shader_parameter/scroll_x = 0.0
 shader_parameter/parallax_factor = 0.22
 shader_parameter/sky_horizon_y = 0.40
-
-[sub_resource type="CanvasItemMaterial" id="CloudAnimMat"]
-particles_animation = true
-particles_anim_h_frames = 1
-particles_anim_v_frames = 4
-particles_anim_loop = false
-
-[sub_resource type="Gradient" id="CloudFade"]
-offsets = PackedFloat32Array(0, 0.16, 0.84, 1)
-colors = PackedColorArray(1, 1, 1, 0, 1, 1, 1, 0.82, 1, 1, 1, 0.82, 1, 1, 1, 0)
+shader_parameter/uv_y_range = Vector2(0, 0.48)
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
 blend_mode = 1
@@ -70,6 +59,7 @@ shader_parameter/ray_vector = Vector2(0.24, 0.56)
 shader_parameter/ray_intensity = 0.72
 shader_parameter/haze_strength = 0.46
 shader_parameter/floor_reach_y = 0.90
+shader_parameter/uv_y_range = Vector2(0.015, 0.9)
 shader_parameter/front_veil_mode = 0.0
 
 [node name="JourneyArchitectGateBg00" type="Control"]
@@ -80,78 +70,11 @@ material = SubResource("SkyMaterial")
 offset_left = -1382.4
 offset_top = -648.0
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = -25.92
 mouse_filter = 2
 
 [node name="SkyParticles" type="Control" parent="."]
 mouse_filter = 2
-
-[node name="DuskOnlyClouds" type="Node2D" parent="SkyParticles"]
-
-[node name="DuskCloudBack" type="CPUParticles2D" parent="SkyParticles/DuskOnlyClouds"]
-material = SubResource("CloudAnimMat")
-position = Vector2(-1520, -340)
-amount = 9
-lifetime = 26.0
-preprocess = 24.0
-local_coords = true
-texture = ExtResource("7_cloud_gold")
-emission_shape = 3
-emission_rect_extents = Vector2(80, 145)
-direction = Vector2(1, -0.04)
-spread = 4.0
-gravity = Vector2(0, 0)
-initial_velocity_min = 115.0
-initial_velocity_max = 155.0
-scale_amount_min = 0.45
-scale_amount_max = 0.82
-color = Color(1, 0.84, 0.62, 0.68)
-color_ramp = SubResource("CloudFade")
-anim_offset_max = 1.0
-
-[node name="DuskCloudFront" type="CPUParticles2D" parent="SkyParticles/DuskOnlyClouds"]
-material = SubResource("CloudAnimMat")
-position = Vector2(-1540, -250)
-amount = 7
-lifetime = 20.0
-preprocess = 19.0
-local_coords = true
-texture = ExtResource("6_cloud_dark")
-emission_shape = 3
-emission_rect_extents = Vector2(90, 115)
-direction = Vector2(1, -0.02)
-spread = 3.0
-gravity = Vector2(0, 0)
-initial_velocity_min = 155.0
-initial_velocity_max = 215.0
-scale_amount_min = 0.36
-scale_amount_max = 0.68
-color = Color(0.92, 0.72, 0.62, 0.56)
-color_ramp = SubResource("CloudFade")
-anim_offset_max = 1.0
-
-[node name="DayOnlyClouds" type="Node2D" parent="SkyParticles"]
-
-[node name="DayCloudWisps" type="CPUParticles2D" parent="SkyParticles/DayOnlyClouds"]
-material = SubResource("CloudAnimMat")
-position = Vector2(-1520, -330)
-amount = 6
-lifetime = 32.0
-preprocess = 28.0
-local_coords = true
-texture = ExtResource("7_cloud_gold")
-emission_shape = 3
-emission_rect_extents = Vector2(80, 130)
-direction = Vector2(1, -0.02)
-spread = 3.0
-gravity = Vector2(0, 0)
-initial_velocity_min = 82.0
-initial_velocity_max = 118.0
-scale_amount_min = 0.42
-scale_amount_max = 0.74
-color = Color(1, 0.98, 0.95, 0.34)
-color_ramp = SubResource("CloudFade")
-anim_offset_max = 1.0
 
 [node name="NightOnlyStarGlints" type="Node2D" parent="SkyParticles"]
 
@@ -229,9 +152,9 @@ texture = ExtResource("9_light")
 [node name="TyndallShaftsBack" type="ColorRect" parent="CorridorSegment"]
 material = SubResource("TyndallBackMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -628.56
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 518.4
 mouse_filter = 2
 
 [node name="SunbeamDustMotes" type="CPUParticles2D" parent="CorridorSegment"]

@@ -24,6 +24,9 @@ public static class ThingsPerfProfile
     private static readonly StringName MetaBaseShaderPath = "things_base_shader_path";
 
     private static bool? _detectedMobileHardware;
+    private static bool? _detectedMobileOs;
+    private static bool _isHeadlessOs;
+    private static bool _adapterChecked;
     private static bool _lastNotifiedLowPerf;
     private static bool _hookedConfig;
     private static bool? _forceLowPerfForProbe;
@@ -59,31 +62,52 @@ public static class ThingsPerfProfile
     {
         if (_detectedMobileHardware.HasValue)
             return _detectedMobileHardware.Value;
+        if (_adapterChecked)
+            return false;
 
-        bool isMobileOs = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
-        try
+        if (!_detectedMobileOs.HasValue)
         {
-            if (OS.HasFeature("android") || OS.HasFeature("ios") || OS.HasFeature("mobile"))
-                isMobileOs = true;
-            string osName = OS.GetName() ?? string.Empty;
-            if (string.Equals(osName, "Android", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(osName, "iOS", StringComparison.OrdinalIgnoreCase))
+            bool isMobileOs = OperatingSystem.IsAndroid() || OperatingSystem.IsIOS();
+            bool isHeadless = false;
+            try
             {
-                isMobileOs = true;
+                if (OS.HasFeature("android") || OS.HasFeature("ios") || OS.HasFeature("mobile"))
+                    isMobileOs = true;
+                if (OS.HasFeature("headless"))
+                    isHeadless = true;
+                string osName = OS.GetName() ?? string.Empty;
+                if (string.Equals(osName, "Android", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(osName, "iOS", StringComparison.OrdinalIgnoreCase))
+                {
+                    isMobileOs = true;
+                }
+                string displayName = DisplayServer.GetName() ?? string.Empty;
+                if (string.Equals(displayName, "headless", StringComparison.OrdinalIgnoreCase))
+                    isHeadless = true;
+
+                _detectedMobileOs = isMobileOs;
+                _isHeadlessOs = isHeadless;
+            }
+            catch (Exception ex)
+            {
+                Log.Debug($"[ThingsPerfProfile] OS singleton unavailable during mobile detection: {ex.Message}");
+            }
+
+            if (isMobileOs)
+            {
+                _detectedMobileHardware = true;
+                _adapterChecked = true;
+                return true;
             }
         }
-        catch (Exception ex)
-        {
-            Log.Debug($"[ThingsPerfProfile] OS singleton unavailable during mobile detection: {ex.Message}");
-        }
-
-        if (isMobileOs)
+        else if (_detectedMobileOs.Value)
         {
             _detectedMobileHardware = true;
+            _adapterChecked = true;
             return true;
         }
 
-        string adapter = TryGetVideoAdapterName();
+        string adapter = TryGetVideoAdapterName(out bool adapterQuerySucceeded);
         if (adapter.Length > 0)
         {
             bool isMobileGpu =
@@ -93,21 +117,33 @@ public static class ThingsPerfProfile
                 adapter.Contains("Xclipse", StringComparison.OrdinalIgnoreCase) ||
                 adapter.Contains("Immortalis", StringComparison.OrdinalIgnoreCase);
             _detectedMobileHardware = isMobileGpu;
+            _adapterChecked = true;
             return isMobileGpu;
+        }
+
+        if (_isHeadlessOs || (adapterQuerySucceeded && Engine.GetProcessFrames() > 0))
+        {
+            _detectedMobileHardware = false;
+            _adapterChecked = true;
         }
 
         return false;
     }
 
-    public static string TryGetVideoAdapterName()
+    public static string TryGetVideoAdapterName() => TryGetVideoAdapterName(out _);
+
+    private static string TryGetVideoAdapterName(out bool querySucceeded)
     {
         try
         {
-            return RenderingServer.GetVideoAdapterName() ?? string.Empty;
+            string adapter = RenderingServer.GetVideoAdapterName() ?? string.Empty;
+            querySucceeded = true;
+            return adapter;
         }
         catch (Exception ex)
         {
             Log.Debug($"[ThingsPerfProfile] RenderingServer adapter query skipped: {ex.Message}");
+            querySucceeded = false;
             return string.Empty;
         }
     }

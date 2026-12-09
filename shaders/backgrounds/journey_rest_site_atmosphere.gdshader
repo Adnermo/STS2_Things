@@ -10,15 +10,19 @@ render_mode unshaded;
 
 uniform float time_sec = -1.0;
 uniform float lights_out : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 uv_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
 const float OMEGA = 1.5707963268; // TAU / 4.0s -> exact seamless 4-second loop
 
 float star_point(vec2 uv, vec2 pos, float t, float phase, float size_px) {
 	vec2 d = (uv - pos) * vec2(2048.0, 960.0);
+	if (abs(d.x) > 10.0 || abs(d.y) > 10.0) {
+		return 0.0;
+	}
 	float dist2 = dot(d, d);
 	float core = exp(-dist2 / (size_px * size_px));
 	float halo = exp(-dist2 / (size_px * size_px * 7.5)) * 0.34;
-	float tw = 0.42 + 0.58 * pow(0.5 + 0.5 * sin(t * OMEGA + phase), 2.2);
+	float tw = 0.42 + 0.58 * pow(max(0.5 + 0.5 * sin(t * OMEGA + phase), 1e-4), 2.2);
 	return (core + halo) * tw;
 }
 
@@ -46,7 +50,7 @@ float distant_seabird(vec2 uv, float t, float x_start, float x_end, float y_base
 
 void fragment() {
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
-	vec2 uv = UV;
+	vec2 uv = mix(uv_rect.xy, uv_rect.zw, UV);
 
 	vec3 accum_col = vec3(0.0);
 	float accum_a = 0.0;

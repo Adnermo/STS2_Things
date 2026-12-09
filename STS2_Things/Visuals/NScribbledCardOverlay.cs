@@ -43,21 +43,32 @@ public partial class NScribbledCardOverlay : Control
     private float _phaseOffset;
     private float _elapsed;
     private float? _deterministicTime;
+    private bool _isLowPerf;
+    private bool _visibilityHooked;
+    private int _lastPoseTick = int.MinValue;
 
     public override void _EnterTree()
     {
         base._EnterTree();
+        EnsureVisibilitySubscribed();
         EnsurePerfSubscribed();
         ApplyPerfProfile();
+        SyncProcessState();
     }
 
     public override void _ExitTree()
     {
+        if (_visibilityHooked)
+        {
+            VisibilityChanged -= SyncProcessState;
+            _visibilityHooked = false;
+        }
         if (_subscribedPerfChanged)
         {
             ThingsPerfProfile.Changed -= ApplyPerfProfile;
             _subscribedPerfChanged = false;
         }
+        SetProcess(false);
         base._ExitTree();
     }
 
@@ -90,9 +101,27 @@ public partial class NScribbledCardOverlay : Control
         if (_crescentBottomRight != null) _crescentBottomRightBase = _crescentBottomRight.Position;
         if (_starMidLeft != null) _starMidLeftBase = _starMidLeft.Position;
 
+        EnsureVisibilitySubscribed();
         EnsurePerfSubscribed();
         ApplyPerfProfile();
+        _lastPoseTick = int.MinValue;
         UpdateLivingMotion(0f);
+        SyncProcessState();
+    }
+
+    private void EnsureVisibilitySubscribed()
+    {
+        if (_visibilityHooked || !IsInsideTree())
+            return;
+        VisibilityChanged += SyncProcessState;
+        _visibilityHooked = true;
+    }
+
+    private void SyncProcessState()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SetProcess(!_deterministicTime.HasValue && Visible && IsVisibleInTree());
     }
 
     private void EnsurePerfSubscribed()
@@ -105,6 +134,8 @@ public partial class NScribbledCardOverlay : Control
 
     private void ApplyPerfProfile()
     {
+        _isLowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        _lastPoseTick = int.MinValue;
         if (_effectRoot != null && GodotObject.IsInstanceValid(_effectRoot))
         {
             ThingsPerfProfile.ApplyParticleScaleRecursive(_effectRoot, ParticleLowPerfRatio, ParticleMinAmount);
@@ -113,18 +144,31 @@ public partial class NScribbledCardOverlay : Control
 
     public override void _Process(double delta)
     {
-        if (!_deterministicTime.HasValue && !IsVisibleInTree())
+        if (_deterministicTime.HasValue || !Visible || !IsVisibleInTree())
+        {
+            SetProcess(false);
             return;
-        if (!_deterministicTime.HasValue)
-            _elapsed += (float)delta;
-        UpdateLivingMotion(_deterministicTime ?? _elapsed);
+        }
+
+        _elapsed += (float)delta;
+        float poseHz = _isLowPerf ? 15f : 24f;
+        float shifted = _elapsed + _phaseOffset;
+        int poseTick = (int)MathF.Floor(shifted * poseHz);
+        if (poseTick == _lastPoseTick)
+            return;
+
+        _lastPoseTick = poseTick;
+        float qt = poseTick / poseHz - _phaseOffset;
+        UpdateLivingMotion(qt);
     }
 
     public void SetDeterministicTime(float? timeSeconds)
     {
         _deterministicTime = timeSeconds;
+        _lastPoseTick = int.MinValue;
         if (_rimMaterial != null && GodotObject.IsInstanceValid(_rimMaterial))
             _rimMaterial.SetShaderParameter(ParamTimeSec, timeSeconds ?? -1.0f);
+        SyncProcessState();
         UpdateLivingMotion(timeSeconds ?? _elapsed);
     }
 

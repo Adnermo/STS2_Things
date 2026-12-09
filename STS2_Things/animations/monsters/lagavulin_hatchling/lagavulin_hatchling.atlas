@@ -1,0 +1,159 @@
+lagavulin_hatchling.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+shell_dome
+  rotate: false
+  xy: 2, 2
+  size: 665, 409
+  orig: 665, 409
+  offset: 0, 0
+  index: -1
+leg_rr_tip
+  rotate: false
+  xy: 671, 2
+  size: 88, 293
+  orig: 88, 293
+  offset: 0, 0
+  index: -1
+claw_smear
+  rotate: false
+  xy: 763, 2
+  size: 198, 263
+  orig: 198, 263
+  offset: 0, 0
+  index: -1
+shell_cave_back
+  rotate: false
+  xy: 965, 2
+  size: 361, 253
+  orig: 361, 253
+  offset: 0, 0
+  index: -1
+shell_amber_glow
+  rotate: false
+  xy: 1330, 2
+  size: 463, 252
+  orig: 463, 252
+  offset: 0, 0
+  index: -1
+siphon_mist
+  rotate: false
+  xy: 2, 415
+  size: 345, 223
+  orig: 345, 223
+  offset: 0, 0
+  index: -1
+leg_rf_tip
+  rotate: false
+  xy: 351, 415
+  size: 130, 220
+  orig: 130, 220
+  offset: 0, 0
+  index: -1
+leg_mr_u
+  rotate: false
+  xy: 485, 415
+  size: 78, 216
+  orig: 78, 216
+  offset: 0, 0
+  index: -1
+claw_l_upper
+  rotate: false
+  xy: 567, 415
+  size: 207, 199
+  orig: 207, 199
+  offset: 0, 0
+  index: -1
+leg_fl_u
+  rotate: false
+  xy: 778, 415
+  size: 75, 185
+  orig: 75, 185
+  offset: 0, 0
+  index: -1
+leg_ml_u
+  rotate: false
+  xy: 857, 415
+  size: 51, 182
+  orig: 51, 182
+  offset: 0, 0
+  index: -1
+claw_r_arm
+  rotate: false
+  xy: 912, 415
+  size: 181, 170
+  orig: 181, 170
+  offset: 0, 0
+  index: -1
+leg_mr_tip
+  rotate: false
+  xy: 1097, 415
+  size: 55, 160
+  orig: 55, 160
+  offset: 0, 0
+  index: -1
+claw_r_upper
+  rotate: false
+  xy: 1156, 415
+  size: 263, 132
+  orig: 263, 132
+  offset: 0, 0
+  index: -1
+leg_rr_u
+  rotate: false
+  xy: 1423, 415
+  size: 182, 131
+  orig: 182, 131
+  offset: 0, 0
+  index: -1
+claw_r_jaw
+  rotate: false
+  xy: 1609, 415
+  size: 165, 122
+  orig: 165, 122
+  offset: 0, 0
+  index: -1
+claw_l_jaw
+  rotate: false
+  xy: 1778, 415
+  size: 98, 120
+  orig: 98, 120
+  offset: 0, 0
+  index: -1
+leg_fl_tip
+  rotate: false
+  xy: 1880, 415
+  size: 52, 116
+  orig: 52, 116
+  offset: 0, 0
+  index: -1
+claw_l_arm
+  rotate: false
+  xy: 2, 642
+  size: 231, 107
+  orig: 231, 107
+  offset: 0, 0
+  index: -1
+leg_ml_tip
+  rotate: false
+  xy: 237, 642
+  size: 49, 106
+  orig: 49, 106
+  offset: 0, 0
+  index: -1
+ground_shadow
+  rotate: false
+  xy: 290, 642
+  size: 797, 93
+  orig: 797, 93
+  offset: 0, 0
+  index: -1
+leg_rf_u
+  rotate: false
+  xy: 1091, 642
+  size: 220, 68
+  orig: 220, 68
+  offset: 0, 0
+  index: -1

@@ -1,4 +1,4 @@
-[gd_scene load_steps=14 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_library_shaft.gdshader" id="1_shaft_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_library_shaft_rays.gdshader" id="2_rays_shader"]
@@ -23,6 +23,7 @@ shader_parameter/story_phase_y = 0.15
 shader_parameter/tier_gap_frac = 0.095
 shader_parameter/rotation_seed = 10.0
 shader_parameter/zenith_haze_strength = 0.56
+shader_parameter/uv_rect = Vector4(0.19, 0.0, 0.62, 0.5)
 
 [sub_resource type="ShaderMaterial" id="ZenithRaysBackMat"]
 resource_local_to_scene = true
@@ -31,6 +32,7 @@ shader_parameter/time_sec = -1.0
 shader_parameter/ray_intensity = 0.46
 shader_parameter/front_veil_mode = 0.0
 shader_parameter/ascent_offset = 0.0
+shader_parameter/uv_rect = Vector4(0.02, 0.0, 0.96, 0.9)
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
 blend_mode = 1
@@ -48,10 +50,10 @@ mouse_filter = 2
 
 [node name="InfiniteLibraryShaft" type="ColorRect" parent="."]
 material = SubResource("ShaftMaterial")
-offset_left = -1382.4
+offset_left = -857.088
 offset_top = -648.0
-offset_right = 1382.4
-offset_bottom = 648.0
+offset_right = 857.088
+offset_bottom = 0.0
 mouse_filter = 2
 metadata/asset_contract = "res://images/rooms/journey_infinite_library/journey_library_shaft_ring.png"
 
@@ -104,10 +106,10 @@ texture = ExtResource("7_light")
 
 [node name="ZenithShaftRaysBack" type="ColorRect" parent="."]
 material = SubResource("ZenithRaysBackMat")
-offset_left = -1382.4
+offset_left = -1327.104
 offset_top = -648.0
-offset_right = 1382.4
-offset_bottom = 648.0
+offset_right = 1327.104
+offset_bottom = 518.4
 mouse_filter = 2
 
 [node name="ZenithDustMotes" type="CPUParticles2D" parent="."]

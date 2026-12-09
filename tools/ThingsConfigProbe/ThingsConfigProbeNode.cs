@@ -8,6 +8,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -37,6 +38,7 @@ using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
+using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardLibrary;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -52,11 +54,13 @@ using STS2_Things.Cards;
 using STS2_Things.Config;
 using STS2_Things.Encounters;
 using STS2_Things.Events;
+using STS2_Things.Events.Minigames;
 using STS2_Things.Hooks;
 using STS2_Things.Modifiers;
 using STS2_Things.Monsters;
 using STS2_Things.Potions;
 using STS2_Things.Powers;
+using STS2_Things.Visuals;
 
 public partial class ThingsConfigProbeNode : Node
 {
@@ -167,7 +171,9 @@ public partial class ThingsConfigProbeNode : Node
             VerifyCardPoolGating();
             await VerifyPotionPoolGatingAndSealingWaxAsync(this);
             MultiplayerConfigChecks.Run();
+            VerifyConfigBulkActionsAndShareCode();
             BugFixRegressions.Run(this);
+            await VerifyMinigameCleanupAndCardForegroundHostRegressionsAsync();
 
             GD.Print("Things config probe: PASS");
             GetTree().Quit(0);
@@ -2398,6 +2404,144 @@ public partial class ThingsConfigProbeNode : Node
                 DeactivateSyntheticCombatForPotion();
             }
         }
+
+        // Case 6 (F2 08f97ea1 & ae1284de regression): 4-player AoE enemy CreatureCmd.Damage where P2 (3rd target,
+        // after P0 and P1) holds Porcelain Seal + 5 Block + BufferPower(2), while interleaved Hook.ModifyDamage(...,
+        // CardPreviewMode.None, out _) queries fire between targets AND right before Hook.AfterModifyingDamageAmount.
+        // Verifies P2's Seal still shatters pre-damage (Buffer stays 2, 0 HP lost, 1 Block left), applies 2 Weak to
+        // the attacker BEFORE hitting P3, and P3 receives weakened damage (15 instead of 20).
+        {
+            Player p0 = Player.CreateForNewRun<Ironclad>(UnlockState.all, 5061UL);
+            Player p1 = Player.CreateForNewRun<Silent>(UnlockState.all, 5062UL);
+            Player p2 = Player.CreateForNewRun<Defect>(UnlockState.all, 5063UL);
+            Player p3 = Player.CreateForNewRun<Regent>(UnlockState.all, 5064UL);
+            RunState runState = RunState.CreateForTest([p0, p1, p2, p3], seed: "PORCELAIN_SEAL_MP_AOE_INTERLEAVE");
+            var room = new CombatRoom(ModelDb.Encounter<CultistsNormal>().ToMutable(), runState);
+            runState.PushRoom(room);
+            foreach (Player p in new[] { p0, p1, p2, p3 })
+            {
+                p.ResetCombatState();
+                room.CombatState.AddPlayer(p);
+            }
+            Creature enemy = room.CombatState.CreateCreature(
+                ModelDb.Monster<DampCultist>().ToMutable(), CombatSide.Enemy, "seal_enemy_6");
+            room.CombatState.AddCreature(enemy);
+
+            ActivateSyntheticCombatForPotion(room.CombatState, p0);
+            Harmony? interleaver = null;
+            int interleavedBetweenTargets = 0;
+            int interleavedBeforeAfterMod = 0;
+            Action<int, int>? onP1HpChanged = null;
+            try
+            {
+                var choiceContext = new BlockingPlayerChoiceContext();
+                await PotionCmd.TryToProcure(ModelDb.Potion<ThingsPorcelainSeal>().ToMutable(), p2);
+                await CreatureCmd.GainBlock(p2.Creature, 5m, ValueProp.Unpowered, null);
+                await PowerCmd.Apply<BufferPower>(choiceContext, p2.Creature, 2m, p2.Creature, null);
+
+                int p2HpBefore = p2.Creature.CurrentHp;
+                int p3HpBefore = p3.Creature.CurrentHp;
+
+                onP1HpChanged = (_, _) =>
+                {
+                    interleavedBetweenTargets++;
+                    _ = Hook.ModifyDamage(
+                        runState,
+                        room.CombatState,
+                        p0.Creature,
+                        enemy,
+                        20m,
+                        ValueProp.Move,
+                        null,
+                        null,
+                        ModifyDamageHookType.All,
+                        CardPreviewMode.None,
+                        out _);
+                };
+                p1.Creature.CurrentHpChanged += onP1HpChanged;
+
+                _porcelainSealInterleaveCallback = () =>
+                {
+                    interleavedBeforeAfterMod++;
+                    _ = Hook.ModifyDamage(
+                        runState,
+                        room.CombatState,
+                        p0.Creature,
+                        enemy,
+                        20m,
+                        ValueProp.Move,
+                        null,
+                        null,
+                        ModifyDamageHookType.All,
+                        CardPreviewMode.None,
+                        out _);
+                };
+                interleaver = new Harmony($"ThingsConfigProbe.PorcelainInterleave.{Guid.NewGuid():N}");
+                MethodInfo afterModMethod = AccessTools.Method(
+                    typeof(Hook),
+                    nameof(Hook.AfterModifyingDamageAmount),
+                    [
+                        typeof(IRunState),
+                        typeof(ICombatState),
+                        typeof(CardModel),
+                        typeof(IEnumerable<AbstractModel>),
+                    ])
+                    ?? throw new MissingMethodException(typeof(Hook).FullName, nameof(Hook.AfterModifyingDamageAmount));
+                interleaver.Patch(
+                    afterModMethod,
+                    prefix: new HarmonyMethod(typeof(ThingsConfigProbeNode), nameof(PorcelainSealInterleavePrefix)));
+
+                await CreatureCmd.Damage(
+                    choiceContext,
+                    new[] { p0.Creature, p1.Creature, p2.Creature, p3.Creature },
+                    20m,
+                    ValueProp.Move,
+                    enemy);
+
+                Assert(interleavedBetweenTargets > 0 && interleavedBeforeAfterMod > 0,
+                    $"Porcelain Seal 4P AoE interleave probe did not fire expected preview queries (between={interleavedBetweenTargets}, preAfterMod={interleavedBeforeAfterMod}).");
+                Assert(!p2.Potions.OfType<ThingsPorcelainSeal>().Any(),
+                    "Porcelain Seal on P2 was not discarded during 4P AoE with interleaved ModifyDamage.");
+                Assert(p2.Creature.Block == 1,
+                    $"Porcelain Seal on P2 (5+16 vs 20) expected Block=1, got {p2.Creature.Block}.");
+                Assert(p2.Creature.CurrentHp == p2HpBefore,
+                    $"Porcelain Seal on P2 expected 0 HP loss, got {p2HpBefore - p2.Creature.CurrentHp}.");
+                Assert(p2.Creature.GetPowerAmount<BufferPower>() == 2,
+                    $"Porcelain Seal on P2 must shatter pre-damage without consuming BufferPower(2), got {p2.Creature.GetPowerAmount<BufferPower>()}.");
+                Assert(enemy.GetPowerAmount<WeakPower>() == 2,
+                    $"Porcelain Seal on P2 expected 2 Weak on attacker, got {enemy.GetPowerAmount<WeakPower>()}.");
+                Assert(p3HpBefore - p3.Creature.CurrentHp == 15,
+                    $"Porcelain Seal on P2 must apply Weak before hitting P3 (expected 15 dmg on P3, got {p3HpBefore - p3.Creature.CurrentHp}).");
+            }
+            finally
+            {
+                if (onP1HpChanged is not null)
+                    p1.Creature.CurrentHpChanged -= onP1HpChanged;
+                if (interleaver is not null)
+                    interleaver.UnpatchAll(interleaver.Id);
+                _porcelainSealInterleaveCallback = null;
+                DeactivateSyntheticCombatForPotion();
+            }
+        }
+    }
+
+    private static Action? _porcelainSealInterleaveCallback;
+
+    private static void PorcelainSealInterleavePrefix()
+    {
+        Action? callback = _porcelainSealInterleaveCallback;
+        if (callback is null)
+            return;
+
+        _porcelainSealInterleaveCallback = null;
+        try
+        {
+            callback();
+        }
+        finally
+        {
+            _porcelainSealInterleaveCallback = callback;
+        }
     }
 
     private static async System.Threading.Tasks.Task VerifyPrismPhialCombatAsync()
@@ -4403,6 +4547,479 @@ public partial class ThingsConfigProbeNode : Node
         Assert(bosses.Select(boss => boss.CustomBgm).SequenceEqual(original), "Music on did not restore the original tracks.");
     }
 
+    private static void VerifyConfigBulkActionsAndShareCode()
+    {
+        try
+        {
+            VerifySetAllModContentEnabled();
+            VerifyUniformAndBulkEncounterStatPercent();
+            VerifyConfigShareCode();
+            GD.Print("Config bulk actions & share code: PASS");
+        }
+        finally
+        {
+            MultiplayerConfig.Clear();
+            ResetAll();
+            ThingsModConfig.Save();
+        }
+    }
+
+    private static void VerifySetAllModContentEnabled()
+    {
+        MultiplayerConfig.Clear();
+        ResetAll();
+        ThingsModConfig.Save();
+
+        int expectedToggleTotal =
+            2 +
+            ThingsSettingsCatalog.Bosses.Count +
+            ThingsSettingsCatalog.Encounters.Count +
+            ThingsSettingsCatalog.Events.Count +
+            (1 + ThingsSettingsCatalog.Cards.Count) +
+            (1 + ThingsSettingsCatalog.Potions.Count) +
+            ThingsSettingsCatalog.Relics.Count +
+            3 +
+            1;
+
+        var initialState = ThingsModConfig.GetAllModContentToggleState();
+        Assert(initialState.TotalCount == expectedToggleTotal && initialState.EnabledCount == expectedToggleTotal,
+            $"Expected default AllModContentToggleState=({expectedToggleTotal}/{expectedToggleTotal}), got ({initialState.EnabledCount}/{initialState.TotalCount}).");
+
+        ThingsModConfig.SetValues(new Dictionary<string, object?>
+        {
+            [ThingsModConfig.BossOnlyModBosses] = true,
+            [ThingsModConfig.FeatureGuaranteedDepthsEnabled] = true,
+            [ThingsModConfig.FeatureGuaranteedJourneyEnabled] = true,
+            [ThingsModConfig.BossOriginFogmogForced] = true,
+            [ThingsModConfig.BossGravetideSlugForced] = true,
+            [ThingsModConfig.BossCaveGodForced] = true,
+            [ThingsModConfig.BossHumanFaceTowerForced] = true,
+            [ThingsModConfig.BossImaginationBeastForced] = true,
+            [ThingsModConfig.BossScaleBeetleWeightPercent] = 350,
+            [ThingsModConfig.EncounterSoulRoesWeightPercent] = 225,
+            [ThingsModConfig.EventBackroomsWeightPercent] = 700,
+            [ThingsModConfig.BossScaleBeetleStatPercent] = 140,
+            [ThingsModConfig.EncounterSoulRoesStatPercent] = 85,
+            [ThingsModConfig.FeatureDefensiveEngineGuardsEnabled] = false,
+            [ThingsModConfig.FeatureMobileModeEnabled] = true,
+            [ThingsModConfig.FeatureLowPerfModeEnabled] = false,
+        });
+
+        Assert(ThingsModConfig.SetAllModContentEnabled(false),
+            "SetAllModContentEnabled(false) must report changed=true.");
+
+        var disabledState = ThingsModConfig.GetAllModContentToggleState();
+        Assert(disabledState.EnabledCount == 0 && disabledState.TotalCount == expectedToggleTotal,
+            $"SetAllModContentEnabled(false) left {disabledState.EnabledCount}/{disabledState.TotalCount} toggles enabled.");
+
+        Assert(!ThingsModConfig.IsActDepthsEnabled && !ThingsModConfig.IsActJourneyEnabled,
+            "SetAllModContentEnabled(false) did not disable both acts.");
+        Assert(!ThingsModConfig.CustomBgmEnabled &&
+               !ThingsModConfig.MerchantBargainEnabled &&
+               !ThingsModConfig.CrossroadsEnabled &&
+               !ThingsModConfig.JourneyCombatPropsEnabled,
+            "SetAllModContentEnabled(false) did not disable synced features and BGM.");
+        Assert(!ThingsModConfig.GetBool(ThingsModConfig.CardsEnabled) &&
+               !ThingsModConfig.GetBool(ThingsModConfig.CardCollisionEnabled) &&
+               !ThingsModConfig.GetBool(ThingsModConfig.PotionsEnabled) &&
+               !ThingsModConfig.GetBool(ThingsModConfig.PotionSealingWaxEnabled) &&
+               !ThingsModConfig.GetBool(ThingsModConfig.NeowRelicWhiteFlagEnabled),
+            "SetAllModContentEnabled(false) did not disable cards, potions, and Neow relics.");
+        Assert(!ThingsModConfig.BossOnlyModBossesEnabled &&
+               !ThingsModConfig.GuaranteedDepthsEnabled &&
+               !ThingsModConfig.GuaranteedJourneyEnabled,
+            "SetAllModContentEnabled(false) did not clear BossOnlyModBosses and Guaranteed* toggles.");
+        foreach (ThingsModConfig.Entry entry in ThingsModConfig.Entries)
+        {
+            if (entry.Key.EndsWith("Forced", StringComparison.Ordinal))
+            {
+                Assert(!ThingsModConfig.IsForced(entry.Key),
+                    $"SetAllModContentEnabled(false) did not clear {entry.Key}.");
+            }
+            else if (entry.Category is ThingsModConfig.Category.Boss
+                         or ThingsModConfig.Category.Encounter
+                         or ThingsModConfig.Category.Event &&
+                     entry.Key.EndsWith("Enabled", StringComparison.Ordinal))
+            {
+                Assert(!ThingsModConfig.GetBool(entry.Key),
+                    $"SetAllModContentEnabled(false) left {entry.Key} enabled.");
+            }
+        }
+
+        Assert(ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleWeightPercent) == 350 &&
+               ThingsModConfig.GetInt(ThingsModConfig.EncounterSoulRoesWeightPercent) == 225 &&
+               ThingsModConfig.GetInt(ThingsModConfig.EventBackroomsWeightPercent) == 700 &&
+               ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleStatPercent) == 140 &&
+               ThingsModConfig.GetInt(ThingsModConfig.EncounterSoulRoesStatPercent) == 85 &&
+               !ThingsModConfig.DefensiveEngineGuardsEnabled &&
+               ThingsModConfig.IsMobileModeEnabled &&
+               !ThingsModConfig.IsLowPerfModeEnabled,
+            "SetAllModContentEnabled(false) mutated excluded weight/stat/stability/LocalOnly keys.");
+
+        ThingsModConfig.Load();
+        Assert(ThingsModConfig.GetAllModContentToggleState().EnabledCount == 0,
+            "SetAllModContentEnabled(false) did not persist to disk.");
+        Assert(!ThingsModConfig.SetAllModContentEnabled(false),
+            "Repeated SetAllModContentEnabled(false) must return changed=false.");
+
+        Assert(ThingsModConfig.SetAllModContentEnabled(true),
+            "SetAllModContentEnabled(true) must report changed=true.");
+        var reEnabledState = ThingsModConfig.GetAllModContentToggleState();
+        Assert(reEnabledState.EnabledCount == expectedToggleTotal && reEnabledState.TotalCount == expectedToggleTotal,
+            $"SetAllModContentEnabled(true) resulted in {reEnabledState.EnabledCount}/{reEnabledState.TotalCount}.");
+        Assert(!ThingsModConfig.BossOnlyModBossesEnabled &&
+               !ThingsModConfig.GuaranteedDepthsEnabled &&
+               !ThingsModConfig.GuaranteedJourneyEnabled &&
+               ThingsModConfig.Entries
+                   .Where(entry => entry.Key.EndsWith("Forced", StringComparison.Ordinal))
+                   .All(entry => !ThingsModConfig.IsForced(entry.Key)),
+            "SetAllModContentEnabled(true) must NOT enable BossOnlyModBosses, Guaranteed*, or Boss*Forced.");
+        Assert(ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleWeightPercent) == 350 &&
+               ThingsModConfig.GetInt(ThingsModConfig.EncounterSoulRoesWeightPercent) == 225 &&
+               ThingsModConfig.GetInt(ThingsModConfig.EventBackroomsWeightPercent) == 700 &&
+               ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleStatPercent) == 140 &&
+               ThingsModConfig.GetInt(ThingsModConfig.EncounterSoulRoesStatPercent) == 85 &&
+               !ThingsModConfig.DefensiveEngineGuardsEnabled &&
+               ThingsModConfig.IsMobileModeEnabled &&
+               !ThingsModConfig.IsLowPerfModeEnabled,
+            "SetAllModContentEnabled(true) mutated excluded weight/stat/stability/LocalOnly keys.");
+        Assert(!ThingsModConfig.SetAllModContentEnabled(true),
+            "Repeated SetAllModContentEnabled(true) must return changed=false.");
+
+        ResetAll();
+        ThingsModConfig.Save();
+    }
+
+    private static void VerifyUniformAndBulkEncounterStatPercent()
+    {
+        MultiplayerConfig.Clear();
+        ResetAll();
+        ThingsModConfig.Save();
+
+        ThingsModConfig.Entry[] statEntries = ThingsModConfig.Entries
+            .Where(entry => entry.Key.EndsWith("StatPercent", StringComparison.Ordinal))
+            .ToArray();
+        int expectedStatCount = ThingsSettingsCatalog.Bosses.Count + ThingsSettingsCatalog.Encounters.Count;
+        Assert(statEntries.Length == expectedStatCount,
+            $"Expected {expectedStatCount} *StatPercent entries, got {statEntries.Length}.");
+
+        Assert(ThingsModConfig.GetUniformEncounterStatPercent(out int min0, out int max0) == 100 &&
+               min0 == 100 && max0 == 100 && !ThingsModConfig.HasAnyMonsterStatOverride,
+            "Default uniform encounter stat percent must be 100.");
+
+        Assert(ThingsModConfig.SetAllEncounterStatPercent(150),
+            "SetAllEncounterStatPercent(150) must return changed=true.");
+        Assert(statEntries.All(entry => ThingsModConfig.GetInt(entry.Key) == 150),
+            $"SetAllEncounterStatPercent(150) did not update all {expectedStatCount} *StatPercent entries.");
+        Assert(ThingsModConfig.GetUniformEncounterStatPercent(out int min1, out int max1) == 150 &&
+               min1 == 150 && max1 == 150 && ThingsModConfig.HasAnyMonsterStatOverride,
+            $"Expected uniform 150 (min=150, max=150, HasAny=true), got min={min1}, max={max1}.");
+        Assert(!ThingsModConfig.SetAllEncounterStatPercent(150),
+            "Repeated SetAllEncounterStatPercent(150) must return changed=false.");
+
+        ThingsModConfig.Load();
+        Assert(ThingsModConfig.GetUniformEncounterStatPercent(out _, out _) == 150,
+            "SetAllEncounterStatPercent(150) did not persist to disk.");
+
+        ThingsModConfig.SetValue(ThingsModConfig.BossOriginFogmogStatPercent, 80);
+        Assert(ThingsModConfig.GetUniformEncounterStatPercent(out int min2, out int max2) is null &&
+               min2 == 80 && max2 == 150,
+            $"Mixed stat percents must return null with min=80, max=150 (got min={min2}, max={max2}).");
+
+        Assert(ThingsModConfig.SetAllEncounterStatPercent(100),
+            "SetAllEncounterStatPercent(100) must return changed=true.");
+        Assert(statEntries.All(entry => ThingsModConfig.GetInt(entry.Key) == 100) &&
+               ThingsModConfig.GetUniformEncounterStatPercent(out int min3, out int max3) == 100 &&
+               min3 == 100 && max3 == 100 &&
+               !ThingsModConfig.HasAnyMonsterStatOverride,
+            $"SetAllEncounterStatPercent(100) did not reset all {expectedStatCount} entries and HasAnyMonsterStatOverride.");
+
+        Assert(ThingsModConfig.SetAllEncounterStatPercent(10) &&
+               ThingsModConfig.GetUniformEncounterStatPercent(out int minLow, out int maxLow) == 50 &&
+               minLow == 50 && maxLow == 50,
+            "SetAllEncounterStatPercent(10) did not clamp to 50.");
+        Assert(ThingsModConfig.SetAllEncounterStatPercent(999) &&
+               ThingsModConfig.GetUniformEncounterStatPercent(out int minHigh, out int maxHigh) == 300 &&
+               minHigh == 300 && maxHigh == 300,
+            "SetAllEncounterStatPercent(999) did not clamp to 300.");
+
+        Assert(ThingsModConfig.SetAllEncounterStatPercent(120, save: false) &&
+               ThingsModConfig.GetUniformEncounterStatPercent(out _, out _) == 120,
+            "SetAllEncounterStatPercent(120, save: false) did not apply in memory.");
+        ThingsModConfig.Load();
+        Assert(ThingsModConfig.GetUniformEncounterStatPercent(out _, out _) == 300,
+            "SetAllEncounterStatPercent(save: false) unexpectedly wrote to disk.");
+
+        ResetAll();
+        ThingsModConfig.Save();
+    }
+
+    private static void VerifyConfigShareCode()
+    {
+        MultiplayerConfig.Clear();
+        ResetAll();
+        ThingsModConfig.Save();
+
+        // 1) Default config exports short THINGS1: code (< 40 chars) and imports cleanly.
+        string defaultCode = ThingsConfigShareCode.ExportCurrent();
+        Assert(defaultCode.StartsWith(ThingsConfigShareCode.Prefix, StringComparison.Ordinal) &&
+               defaultCode.Length < 40,
+            $"Default share code expected to start with {ThingsConfigShareCode.Prefix} and be <40 chars, got '{defaultCode}' (len={defaultCode.Length}).");
+
+        ThingsConfigShareCode.ShareCodeImportResult defaultNoOp = ThingsConfigShareCode.TryImport(defaultCode);
+        Assert(defaultNoOp.Status == ThingsConfigShareCode.ShareCodeImportStatus.Success &&
+               defaultNoOp.AppliedOverrideCount == 0 &&
+               defaultNoOp.SkippedUnknownCount == 0 &&
+               !defaultNoOp.AnyValueChanged,
+            $"Re-importing default share code returned unexpected result: {defaultNoOp}.");
+
+        ThingsModConfig.SetValue(ThingsModConfig.BossOriginFogmogEnabled, false);
+        ThingsConfigShareCode.ShareCodeImportResult defaultRestore = ThingsConfigShareCode.TryImport(defaultCode);
+        Assert(defaultRestore.Status == ThingsConfigShareCode.ShareCodeImportStatus.Success &&
+               defaultRestore.AppliedOverrideCount == 0 &&
+               defaultRestore.SkippedUnknownCount == 0 &&
+               defaultRestore.AnyValueChanged &&
+               ThingsModConfig.IsEnabled(ThingsModConfig.BossOriginFogmogEnabled),
+            $"Importing default share code did not restore modified config: {defaultRestore}.");
+
+        // 2) Rich config round-trips bit-for-bit across all 379 synced keys while leaving LocalOnly untouched.
+        ThingsModConfig.SetValues(new Dictionary<string, object?>
+        {
+            [ThingsModConfig.FeatureCustomBgmEnabled] = false,
+            [ThingsModConfig.FeatureGuaranteedDepthsEnabled] = true,
+            [ThingsModConfig.ActJourneyEnabled] = false,
+            [ThingsModConfig.BossOnlyModBosses] = true,
+            [ThingsModConfig.BossOriginFogmogEnabled] = false,
+            [ThingsModConfig.BossScaleBeetleForced] = true,
+            [ThingsModConfig.BossScaleBeetleWeightPercent] = 650,
+            [ThingsModConfig.BossScaleBeetleStatPercent] = 185,
+            [ThingsModConfig.BossGravetideSlugForced] = true,
+            [ThingsModConfig.EncounterSoulRoesEnabled] = false,
+            [ThingsModConfig.EncounterLanternFishWeakWeightPercent] = 20,
+            [ThingsModConfig.EncounterLanternFishWeakStatPercent] = 75,
+            [ThingsModConfig.EventBackroomsEnabled] = false,
+            [ThingsModConfig.EventCuttingItCloseWeightPercent] = 825,
+            [ThingsModConfig.CardsEnabled] = false,
+            [ThingsModConfig.CardCollisionEnabled] = false,
+            [ThingsModConfig.PotionSealingWaxEnabled] = false,
+            [ThingsModConfig.FeatureMerchantBargainEnabled] = false,
+            [ThingsModConfig.FeatureCrossroadsEnabled] = false,
+            [ThingsModConfig.NeowRelicWhiteFlagEnabled] = false,
+            [ThingsModConfig.FeatureDefensiveEngineGuardsEnabled] = false,
+            [ThingsModConfig.FeatureMobileModeEnabled] = true,
+            [ThingsModConfig.FeatureLowPerfModeEnabled] = false,
+        });
+
+        Dictionary<string, object?> expectedRich = SnapshotSyncedConfig();
+        string richCode = ThingsConfigShareCode.ExportCurrent();
+        Assert(richCode.StartsWith(ThingsConfigShareCode.Prefix, StringComparison.Ordinal),
+            "Rich share code is missing THINGS1: prefix.");
+
+        // Reset to different values AND opposite LocalOnly settings before importing.
+        ResetAll();
+        ThingsModConfig.SetValues(new Dictionary<string, object?>
+        {
+            [ThingsModConfig.BossCaveGodEnabled] = false,
+            [ThingsModConfig.BossCaveGodStatPercent] = 250,
+            [ThingsModConfig.FeatureMobileModeEnabled] = false,
+            [ThingsModConfig.FeatureLowPerfModeEnabled] = true,
+        });
+
+        ThingsConfigShareCode.ShareCodeImportResult richImport = ThingsConfigShareCode.TryImport(richCode);
+        Assert(richImport.Status == ThingsConfigShareCode.ShareCodeImportStatus.Success &&
+               richImport.SkippedUnknownCount == 0 &&
+               richImport.AppliedOverrideCount >= 20 &&
+               richImport.AnyValueChanged,
+            $"Rich share code import failed: {richImport}.");
+        AssertSyncedConfigMatches(expectedRich, "Rich share code round-trip");
+        Assert(!ThingsModConfig.IsMobileModeEnabled && ThingsModConfig.IsLowPerfModeEnabled,
+            "Share code import mutated LocalOnly settings.");
+
+        ThingsModConfig.Load();
+        AssertSyncedConfigMatches(expectedRich, "Rich share code disk persistence");
+
+        // 3) Chat-wrapped, line-wrapped, lowercase prefix, and trailing English prose paste.
+        string payloadPart = richCode[ThingsConfigShareCode.Prefix.Length..];
+        int split = payloadPart.Length / 2;
+        string chatWrapped = $"给你配置码：\n  {ThingsConfigShareCode.Prefix}{payloadPart[..split]}\r\n  {payloadPart[split..]}  拿去用";
+        ResetAll();
+        ThingsConfigShareCode.ShareCodeImportResult wrappedImport = ThingsConfigShareCode.TryImport(chatWrapped);
+        Assert(wrappedImport.Status == ThingsConfigShareCode.ShareCodeImportStatus.Success &&
+               wrappedImport.AnyValueChanged,
+            $"Chat-wrapped share code import failed: {wrappedImport}.");
+        AssertSyncedConfigMatches(expectedRich, "Chat-wrapped share code import");
+
+        string lowerPrefixWrapped = $"我的配置：things1:{payloadPart}\n欢迎使用";
+        ResetAll();
+        Assert(ThingsConfigShareCode.TryImport(lowerPrefixWrapped).Status == ThingsConfigShareCode.ShareCodeImportStatus.Success,
+            "Lowercase things1: prefix share code failed to import.");
+        AssertSyncedConfigMatches(expectedRich, "Lowercase prefix share code import");
+
+        string englishWrapped = $"Here is my build: {richCode} enjoy!";
+        ResetAll();
+        Assert(ThingsConfigShareCode.TryImport(englishWrapped).Status == ThingsConfigShareCode.ShareCodeImportStatus.Success,
+            "English chat-wrapped share code with trailing prose failed to import.");
+        AssertSyncedConfigMatches(expectedRich, "English trailing prose share code import");
+
+        // 4) Error handling must return exact error statuses without mutating config.
+        Dictionary<string, object?> beforeErrors = SnapshotSyncedConfig();
+        Assert(ThingsConfigShareCode.TryImport(null).Status == ThingsConfigShareCode.ShareCodeImportStatus.EmptyInput &&
+               ThingsConfigShareCode.TryImport("   \r\n\t ").Status == ThingsConfigShareCode.ShareCodeImportStatus.EmptyInput,
+            "Empty/whitespace input did not return EmptyInput.");
+        Assert(ThingsConfigShareCode.TryImport("totally invalid text").Status == ThingsConfigShareCode.ShareCodeImportStatus.InvalidFormat &&
+               ThingsConfigShareCode.TryImport("THINGS1:   ").Status == ThingsConfigShareCode.ShareCodeImportStatus.InvalidFormat &&
+               ThingsConfigShareCode.TryImport("THINGS1:" + new string('A', 33000)).Status == ThingsConfigShareCode.ShareCodeImportStatus.InvalidFormat,
+            "Malformed or oversized input did not return InvalidFormat.");
+
+        char[] mutatedMiddle = richCode.ToCharArray();
+        int midIdx = ThingsConfigShareCode.Prefix.Length + payloadPart.Length / 2;
+        mutatedMiddle[midIdx] = mutatedMiddle[midIdx] == 'A' ? 'B' : 'A';
+        Assert(ThingsConfigShareCode.TryImport(new string(mutatedMiddle)).Status == ThingsConfigShareCode.ShareCodeImportStatus.CorruptedChecksum,
+            "Single-character middle mutation did not return CorruptedChecksum.");
+
+        char[] mutatedTail = richCode.ToCharArray();
+        int tailIdx = mutatedTail.Length - 1;
+        mutatedTail[tailIdx] = mutatedTail[tailIdx] == 'A' ? 'B' : 'A';
+        Assert(ThingsConfigShareCode.TryImport(new string(mutatedTail)).Status == ThingsConfigShareCode.ShareCodeImportStatus.CorruptedChecksum,
+            "Single-character tail mutation did not return CorruptedChecksum.");
+
+        string futureVersionCode = ThingsConfigShareCode.BuildCustomCodeForProbe(
+            [new KeyValuePair<string, object>(ThingsModConfig.BossOriginFogmogEnabled, false)],
+            formatVersion: 2);
+        Assert(ThingsConfigShareCode.TryImport(futureVersionCode).Status == ThingsConfigShareCode.ShareCodeImportStatus.UnsupportedVersion,
+            "Unsupported format version 2 did not return UnsupportedVersion.");
+
+        string futureModeCode = ThingsConfigShareCode.BuildCustomCodeForProbe(
+            [new KeyValuePair<string, object>(ThingsModConfig.BossOriginFogmogEnabled, false)],
+            forceMode: 2);
+        Assert(ThingsConfigShareCode.TryImport(futureModeCode).Status == ThingsConfigShareCode.ShareCodeImportStatus.UnsupportedVersion,
+            "Unsupported compression mode 2 did not return UnsupportedVersion.");
+
+        AssertSyncedConfigMatches(beforeErrors, "Error paths must not mutate config");
+
+        // 5) Forward compatibility: unknown future keys are skipped cleanly while valid keys apply.
+        ResetAll();
+        ThingsModConfig.SetValues(new Dictionary<string, object?>
+        {
+            [ThingsModConfig.FeatureMobileModeEnabled] = false,
+            [ThingsModConfig.FeatureLowPerfModeEnabled] = true,
+        });
+
+        string forwardCompatCode = ThingsConfigShareCode.BuildCustomCodeForProbe(
+        [
+            new KeyValuePair<string, object>(ThingsModConfig.BossScaleBeetleStatPercent, 210),
+            new KeyValuePair<string, object>(ThingsModConfig.EventBackroomsEnabled, false),
+            new KeyValuePair<string, object>("FutureFeatureXEnabled", true),
+        ]);
+        ThingsConfigShareCode.ShareCodeImportResult forwardResult = ThingsConfigShareCode.TryImport(forwardCompatCode);
+        Assert(forwardResult.Status == ThingsConfigShareCode.ShareCodeImportStatus.Success &&
+               forwardResult.AppliedOverrideCount == 2 &&
+               forwardResult.SkippedUnknownCount == 1 &&
+               forwardResult.AnyValueChanged &&
+               ThingsModConfig.GetInt(ThingsModConfig.BossScaleBeetleStatPercent) == 210 &&
+               !ThingsModConfig.IsEnabled(ThingsModConfig.EventBackroomsEnabled),
+            $"Forward compatibility share code import failed: {forwardResult}.");
+
+        string localOnlyAttemptCode = ThingsConfigShareCode.BuildCustomCodeForProbe(
+        [
+            new KeyValuePair<string, object>("CustomBgmEnabled", false),
+            new KeyValuePair<string, object>(ThingsModConfig.FeatureMobileModeEnabled, true),
+            new KeyValuePair<string, object>(ThingsModConfig.FeatureLowPerfModeEnabled, false),
+        ]);
+        ThingsConfigShareCode.ShareCodeImportResult localOnlyResult = ThingsConfigShareCode.TryImport(localOnlyAttemptCode);
+        Assert(localOnlyResult.Status == ThingsConfigShareCode.ShareCodeImportStatus.Success &&
+               localOnlyResult.AppliedOverrideCount == 1 &&
+               localOnlyResult.SkippedUnknownCount == 2 &&
+               !ThingsModConfig.CustomBgmEnabled &&
+               !ThingsModConfig.IsMobileModeEnabled &&
+               ThingsModConfig.IsLowPerfModeEnabled,
+            $"Hand-crafted LocalOnly keys must be ignored while legacy aliases resolve: {localOnlyResult}.");
+
+        // 6) Multiplayer lock: client & locked host reject TryImport / bulk edits; client ExportCurrent exports host config.
+        ResetAll();
+        ThingsModConfig.SetValues(new Dictionary<string, object?>
+        {
+            [ThingsModConfig.BossScaleBeetleStatPercent] = 190,
+            [ThingsModConfig.BossOriginFogmogEnabled] = false,
+            [ThingsModConfig.FeatureGuaranteedDepthsEnabled] = true,
+            [ThingsModConfig.EventBackroomsEnabled] = false,
+            [ThingsModConfig.FeatureCustomBgmEnabled] = false,
+        });
+        Dictionary<string, object?> hostExpected = SnapshotSyncedConfig();
+
+        var (host, hostWire) = ConfigNetworkFake.Host();
+        MultiplayerConfig.Bind(host);
+        Assert(MultiplayerConfig.PrepareRun(host), "Host failed to prepare locked session for share code probe.");
+        var hostFinalSnapshot = (ThingsConfigSnapshotMessage)hostWire.Sent.Last();
+
+        Assert(ThingsConfigShareCode.TryImport(defaultCode).Status == ThingsConfigShareCode.ShareCodeImportStatus.BlockedByMultiplayerLock,
+            "Locked MP host must reject share code import with BlockedByMultiplayerLock.");
+        Assert(!ThingsModConfig.SetAllModContentEnabled(true) && !ThingsModConfig.CustomBgmEnabled,
+            "Locked MP host must reject SetAllModContentEnabled(true) without partially toggling BGM.");
+        Assert(!ThingsModConfig.SetAllModContentEnabled(false) && ThingsModConfig.IsActDepthsEnabled,
+            "Locked MP host must reject SetAllModContentEnabled(false).");
+        Assert(!ThingsModConfig.SetAllEncounterStatPercent(150),
+            "Locked MP host must reject SetAllEncounterStatPercent.");
+        MultiplayerConfig.Clear();
+
+        ResetAll();
+        ThingsModConfig.SetValues(new Dictionary<string, object?>
+        {
+            [ThingsModConfig.BossCaveGodEnabled] = false,
+            [ThingsModConfig.BossCaveGodStatPercent] = 120,
+            [ThingsModConfig.FeatureMobileModeEnabled] = true,
+        });
+        ThingsModConfig.Save();
+        Dictionary<string, object?> clientLocalBefore = SnapshotSyncedConfig();
+
+        var (client, clientWire) = ConfigNetworkFake.Peer();
+        MultiplayerConfig.Bind(client);
+        clientWire.Deliver(hostFinalSnapshot);
+
+        ThingsConfigShareCode.ShareCodeImportResult clientBlocked = ThingsConfigShareCode.TryImport(defaultCode);
+        Assert(clientBlocked.Status == ThingsConfigShareCode.ShareCodeImportStatus.BlockedByMultiplayerLock &&
+               !clientBlocked.AnyValueChanged,
+            $"MP client must reject TryImport with BlockedByMultiplayerLock, got {clientBlocked}.");
+        Assert(!ThingsModConfig.SetAllModContentEnabled(false) &&
+               !ThingsModConfig.SetAllEncounterStatPercent(150),
+            "MP client must reject SetAllModContentEnabled and SetAllEncounterStatPercent.");
+
+        string exportedHostCode = ThingsConfigShareCode.ExportCurrent();
+        MultiplayerConfig.Clear();
+
+        AssertSyncedConfigMatches(clientLocalBefore, "MP client local config must stay untouched after blocked imports/bulk edits");
+        Assert(ThingsModConfig.IsMobileModeEnabled,
+            "MP client LocalOnly setting was altered.");
+
+        ResetAll();
+        ThingsConfigShareCode.ShareCodeImportResult importedHostCode = ThingsConfigShareCode.TryImport(exportedHostCode);
+        Assert(importedHostCode.Status == ThingsConfigShareCode.ShareCodeImportStatus.Success,
+            $"Exported MP host share code failed to import locally: {importedHostCode}.");
+        AssertSyncedConfigMatches(hostExpected, "MP client ExportCurrent() must export active effective host config");
+    }
+
+    private static Dictionary<string, object?> SnapshotSyncedConfig()
+    {
+        var snapshot = new Dictionary<string, object?>(ThingsModConfig.SyncedEntries.Count, StringComparer.Ordinal);
+        foreach (ThingsModConfig.Entry entry in ThingsModConfig.SyncedEntries)
+            snapshot[entry.Key] = entry.Default is bool ? ThingsModConfig.GetBool(entry.Key) : ThingsModConfig.GetInt(entry.Key);
+        return snapshot;
+    }
+
+    private static void AssertSyncedConfigMatches(Dictionary<string, object?> expected, string context)
+    {
+        int expectedSyncedCount = ThingsModConfig.Entries.Count(entry => !entry.LocalOnly);
+        Assert(ThingsModConfig.SyncedEntries.Count == expectedSyncedCount &&
+               ThingsModConfig.SyncedEntries.Count == expected.Count,
+            $"Expected {expectedSyncedCount} SyncedEntries (snapshot={expected.Count}), got {ThingsModConfig.SyncedEntries.Count}.");
+        foreach (ThingsModConfig.Entry entry in ThingsModConfig.SyncedEntries)
+        {
+            object actual = entry.Default is bool ? ThingsModConfig.GetBool(entry.Key) : ThingsModConfig.GetInt(entry.Key);
+            Assert(Equals(actual, expected[entry.Key]),
+                $"{context}: mismatch on {entry.Key} (got {actual}, expected {expected[entry.Key]}).");
+        }
+    }
+
     private static void ResetAll()
     {
         ThingsModConfig.SetValues(ThingsModConfig.Entries.ToDictionary(entry => entry.Key, entry => (object?)entry.Default));
@@ -4519,6 +5136,341 @@ public partial class ThingsConfigProbeNode : Node
             Path.Combine(assemblyDirectory ?? string.Empty, $"{assemblyName}.dll"),
         ];
         return candidates.FirstOrDefault(File.Exists);
+    }
+
+    private sealed partial class ProbeBlackoutVeilStub : NInkBlackoutCardVeil
+    {
+        public override void _EnterTree() { }
+        public override void _Ready() { }
+        public override void _ExitTree() { }
+    }
+
+    private async System.Threading.Tasks.Task VerifyMinigameCleanupAndCardForegroundHostRegressionsAsync()
+    {
+        // ---- Bug C.1: ThingsEventMinigameSync cleanup flag gates IsRunActive ----
+        PropertyInfo isRunActiveProp = typeof(ThingsEventMinigameSync).GetProperty(
+            "IsRunActive",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing ThingsEventMinigameSync.IsRunActive");
+        MethodInfo beginCleanUpMethod = typeof(ThingsEventMinigameSync).GetMethod(
+            "BeginRunCleanUp",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing ThingsEventMinigameSync.BeginRunCleanUp");
+        MethodInfo endCleanUpMethod = typeof(ThingsEventMinigameSync).GetMethod(
+            "EndRunCleanUp",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing ThingsEventMinigameSync.EndRunCleanUp");
+
+        bool GetIsRunActive() => (bool)isRunActiveProp.GetValue(null)!;
+
+        Player cleanupPlayer = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9901UL);
+        RunState cleanupRun = ProbeRuntimeApi.CreateForNewRun(
+            [cleanupPlayer],
+            ActModel.GetDefaultList().Select(act => act.ToMutable()).ToList(),
+            [],
+            GameMode.Standard,
+            0,
+            "things-bugc-cleanup-flag");
+        try
+        {
+            SetRunManagerStateForTest(cleanupRun);
+            Assert(GetIsRunActive(), "IsRunActive must be true while run is active and cleanup flag is clear.");
+            beginCleanUpMethod.Invoke(null, null);
+            Assert(!GetIsRunActive(),
+                "IsRunActive must immediately become false once ThingsEventMinigameSyncRunCleanUpPatch sets _isRunCleaningUp.");
+            endCleanUpMethod.Invoke(null, null);
+            Assert(GetIsRunActive(), "IsRunActive must recover once _isRunCleaningUp is cleared.");
+        }
+        finally
+        {
+            endCleanUpMethod.Invoke(null, null);
+            SetRunManagerStateForTest(null);
+        }
+        Assert(!GetIsRunActive(), "IsRunActive must be false when no run is active.");
+
+        // ---- Bug C.2: Async TCS continuations on BilgeSweepMinigame & all siblings ----
+        static async System.Threading.Tasks.Task AssertCancelsAsynchronouslyAsync(
+            System.Threading.Tasks.Task task,
+            Action triggerCancel,
+            string label)
+        {
+            bool insideTrigger = false;
+            bool ranSynchronously = false;
+            System.Threading.Tasks.Task cont = task.ContinueWith(_ =>
+            {
+                if (insideTrigger)
+                    ranSynchronously = true;
+            }, System.Threading.Tasks.TaskContinuationOptions.ExecuteSynchronously);
+
+            insideTrigger = true;
+            try
+            {
+                triggerCancel();
+            }
+            finally
+            {
+                insideTrigger = false;
+            }
+
+            await cont;
+            Assert(!ranSynchronously, $"{label} ran continuation synchronously on caller stack.");
+            Assert(task.IsCanceled, $"{label} did not transition to Canceled when run is inactive.");
+        }
+
+        Player minigamePlayer = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9902UL);
+        var bilgeGame = new BilgeSweepMinigame(minigamePlayer, new Rng(101u, "probe_bilge"), BilgeSweepMinigame.FreeProbes);
+        await AssertCancelsAsynchronouslyAsync(bilgeGame.CompletionTask, bilgeGame.ForceEnd, "BilgeSweepMinigame");
+
+        var clamGame = new ClamClawMinigame(minigamePlayer, new Rng(102u, "probe_clam"), ClamClawMinigame.Tier1Grabs);
+        await AssertCancelsAsynchronouslyAsync(clamGame.CompletionTask, clamGame.ForceEnd, "ClamClawMinigame");
+
+        var plinkoGame = new ForestPlinkoMinigame(minigamePlayer, new Rng(103u, "probe_plinko"), ForestPlinkoMinigame.Tier1Drops);
+        await AssertCancelsAsynchronouslyAsync(plinkoGame.CompletionTask, plinkoGame.ForceEnd, "ForestPlinkoMinigame");
+
+        CardModel loomCard = minigamePlayer.Deck.Cards[0];
+        var loomGame = new RuneLoomMinigame(minigamePlayer, loomCard, 0, new Rng(104u, "probe_loom"));
+        await AssertCancelsAsynchronouslyAsync(loomGame.CompletionTask, loomGame.ForceEnd, "RuneLoomMinigame");
+
+        var cauldronGame = new BronzeCauldronMinigame([minigamePlayer], minigamePlayer.NetId, isHostAuthority: true, sharedSeed: 105u);
+        System.Threading.Tasks.Task cauldronOutcomeTask = cauldronGame.WaitForPlayerOutcomeAsync(minigamePlayer.NetId);
+        await AssertCancelsAsynchronouslyAsync(cauldronGame.UiDismissedTask, cauldronGame.ForceEnd, "BronzeCauldronMinigame.UiDismissedTask");
+        Assert(cauldronOutcomeTask.IsCanceled, "BronzeCauldronMinigame outcome waiter must cancel when run is inactive.");
+
+        // ---- Bug C.3: Esc / MegaInput.pauseAndBack propagation check ----
+        Type themeType = typeof(NBilgeSweepScreen).Assembly.GetType(
+            "STS2_Things.Events.Minigames.ThingsMinigameUiTheme",
+            throwOnError: true)!;
+        MethodInfo isCancelMethod = themeType.GetMethod("IsCancelPressed", BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing ThingsMinigameUiTheme.IsCancelPressed");
+        MethodInfo isPauseOrEscMethod = themeType.GetMethod("IsPauseOrEscapeEvent", BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing ThingsMinigameUiTheme.IsPauseOrEscapeEvent");
+
+        var escKey = new InputEventKey { Pressed = true, Keycode = Key.Escape };
+        Assert(isPauseOrEscMethod.Invoke(null, [escKey]) is true,
+            "Key.Escape must be recognized by IsPauseOrEscapeEvent.");
+        Assert(isCancelMethod.Invoke(null, [escKey]) is false,
+            "Key.Escape must not be treated as minigame cancel so NPauseMenu can open.");
+
+        var joyB = new InputEventJoypadButton { Pressed = true, ButtonIndex = JoyButton.B };
+        Assert(isPauseOrEscMethod.Invoke(null, [joyB]) is false,
+            "Controller JoyButton.B must not be treated as pause/escape.");
+        Assert(isCancelMethod.Invoke(null, [joyB]) is true,
+            "Controller JoyButton.B must remain recognized by IsCancelPressed.");
+
+        if (InputMap.HasAction(MegaInput.pauseAndBack))
+        {
+            var pauseAction = new InputEventAction { Action = MegaInput.pauseAndBack, Pressed = true };
+            Assert(isPauseOrEscMethod.Invoke(null, [pauseAction]) is true,
+                "MegaInput.pauseAndBack must be recognized by IsPauseOrEscapeEvent.");
+            Assert(isCancelMethod.Invoke(null, [pauseAction]) is false,
+                "MegaInput.pauseAndBack must not be treated as minigame cancel.");
+        }
+
+        // ---- Bug D: Pooled NCard / Body tree-entry foreground host zero-error & ordering check ----
+        MethodInfo tryEnsureHostMethod = typeof(NCollagedCardOverlay).GetMethod(
+            "TryEnsureCardForegroundHost",
+            BindingFlags.Static | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("Missing NCollagedCardOverlay.TryEnsureCardForegroundHost");
+        PropertyInfo cardBodyProp = typeof(NCard).GetProperty(nameof(NCard.Body), BindingFlags.Public | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Missing NCard.Body property");
+
+        FieldInfo collagedBoundCardField = typeof(NCollagedCardOverlay).GetField("_boundCard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo collagedFgHostField = typeof(NCollagedCardOverlay).GetField("_foregroundHost", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo collagedQueuedField = typeof(NCollagedCardOverlay).GetField("_foregroundMountQueued", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        FieldInfo deconBoundCardField = typeof(NDeconstructedCardOverlay).GetField("_boundCard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo deconFgHostField = typeof(NDeconstructedCardOverlay).GetField("_foregroundHost", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo deconQueuedField = typeof(NDeconstructedCardOverlay).GetField("_foregroundMountQueued", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        FieldInfo asciiBoundCardField = typeof(NAsciiCardOverlay).GetField("_boundCard", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo asciiFgHostField = typeof(NAsciiCardOverlay).GetField("_foregroundHost", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo asciiQueuedField = typeof(NAsciiCardOverlay).GetField("_foregroundMountQueued", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        var fakeCard = new NCard();
+        var body = new Control { Name = "CardContainer", Size = new Vector2(300f, 422f) };
+        cardBodyProp.SetValue(fakeCard, body);
+        var overlayContainer = new Control { Name = "OverlayContainer" };
+        body.AddChild(overlayContainer);
+        var veil = new ProbeBlackoutVeilStub { Name = "AbyssalInkBlackoutVeil" };
+        body.AddChild(veil);
+
+        try
+        {
+            // Warm up body so body.IsNodeReady() == true (exact pooled NCard invariant).
+            AddChild(body);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Assert(body.IsInsideTree() && body.IsNodeReady(), "Pooled CardContainer warm-up failed.");
+
+            // Direct TryEnsureCardForegroundHost deferral + ordering check.
+            var directOverlay = new Control { Name = "DirectProbeOverlay" };
+            var directEffect = new Control { Name = "DirectProbeEffect", Size = new Vector2(300f, 422f) };
+            var directChild = new Control { Name = "DirectProbeChild" };
+            directEffect.AddChild(directChild);
+            directOverlay.AddChild(directEffect);
+            overlayContainer.AddChild(directOverlay);
+
+            object?[] deferredArgs =
+            [
+                directOverlay,
+                directEffect,
+                null,
+                "ThingsDirectProbeFgHost",
+                fakeCard,
+                false,
+                new Control?[] { directChild },
+            ];
+            bool deferredOk = (bool)tryEnsureHostMethod.Invoke(null, deferredArgs)!;
+            Assert(!deferredOk, "TryEnsureCardForegroundHost(allowImmediateBodyMutation: false) must defer on in-tree ready body.");
+            Assert(deferredArgs[2] == null && body.GetNodeOrNull("ThingsDirectProbeFgHost") == null,
+                "Deferred TryEnsureCardForegroundHost must not allocate or attach a foreground host.");
+            Assert(ReferenceEquals(directChild.GetParent(), directEffect),
+                "Deferred TryEnsureCardForegroundHost must not reparent overlay children.");
+
+            object?[] immediateArgs =
+            [
+                directOverlay,
+                directEffect,
+                null,
+                "ThingsDirectProbeFgHost",
+                fakeCard,
+                true,
+                new Control?[] { directChild },
+            ];
+            bool immediateOk = (bool)tryEnsureHostMethod.Invoke(null, immediateArgs)!;
+            Control? directHost = immediateArgs[2] as Control;
+            Assert(immediateOk && directHost != null && ReferenceEquals(directHost.GetParent(), body),
+                "Immediate TryEnsureCardForegroundHost must mount host directly under CardContainer.");
+            Assert(directHost!.ZIndex == 0 && directHost.ZAsRelative,
+                "Foreground host must preserve ZIndex = 0 and ZAsRelative = true.");
+            Assert(directHost.GetIndex() < veil.GetIndex(),
+                "Foreground host must mount strictly before NInkBlackoutCardVeil.");
+            Assert(ReferenceEquals(directChild.GetParent(), directHost),
+                "Foreground child must reparent into foreground host on immediate mount.");
+
+            // Move host past veil, verify allowImmediateBodyMutation: false defers MoveChild cleanly.
+            body.MoveChild(directHost, body.GetChildCount() - 1);
+            Assert(directHost.GetIndex() > veil.GetIndex(), "Setup failed to place directHost after veil.");
+            object?[] reorderDeferredArgs =
+            [
+                directOverlay,
+                directEffect,
+                directHost,
+                "ThingsDirectProbeFgHost",
+                fakeCard,
+                false,
+                new Control?[] { directChild },
+            ];
+            Assert(!(bool)tryEnsureHostMethod.Invoke(null, reorderDeferredArgs)!,
+                "Reorder check must defer when allowImmediateBodyMutation is false.");
+            Assert(directHost.GetIndex() > veil.GetIndex(),
+                "Deferred reorder check must not invoke MoveChild synchronously.");
+
+            object?[] reorderImmediateArgs =
+            [
+                directOverlay,
+                directEffect,
+                directHost,
+                "ThingsDirectProbeFgHost",
+                fakeCard,
+                true,
+                new Control?[] { directChild },
+            ];
+            Assert((bool)tryEnsureHostMethod.Invoke(null, reorderImmediateArgs)!,
+                "Immediate reorder check must succeed.");
+            Assert(directHost.GetIndex() < veil.GetIndex(),
+                "Immediate reorder must restore sibling index strictly before NInkBlackoutCardVeil.");
+
+            overlayContainer.RemoveChild(directOverlay);
+            directOverlay.Free();
+            body.RemoveChild(directHost);
+            directHost.Free();
+
+            // Pooled NCard/Body tree re-entry simulation across all 3 overlays.
+            RemoveChild(body);
+            Assert(body.IsNodeReady() && !body.IsInsideTree(),
+                "Detached pooled CardContainer must retain IsNodeReady() == true.");
+
+            var collaged = new NCollagedCardOverlay { Name = "ProbeCollagedOverlay" };
+            var collagedEffect = new Control { Name = "CollagedEffect", Size = new Vector2(300f, 422f) };
+            var cornerScrap = new Control { Name = "CornerScrap" };
+            var costPatchRoot = new Control { Name = "CostPatchRoot" };
+            collagedEffect.AddChild(cornerScrap);
+            collagedEffect.AddChild(costPatchRoot);
+            collaged.AddChild(collagedEffect);
+            collagedBoundCardField.SetValue(collaged, fakeCard);
+            overlayContainer.AddChild(collaged);
+
+            var deconstructed = new NDeconstructedCardOverlay { Name = "ProbeDeconstructedOverlay" };
+            var deconEffect = new Control { Name = "DeconstructedEffect", Size = new Vector2(300f, 422f) };
+            var cornerShard = new Control { Name = "CornerShard" };
+            var costBadgeRoot = new Control { Name = "CostBadgeRoot" };
+            deconEffect.AddChild(cornerShard);
+            deconEffect.AddChild(costBadgeRoot);
+            deconstructed.AddChild(deconEffect);
+            deconBoundCardField.SetValue(deconstructed, fakeCard);
+            overlayContainer.AddChild(deconstructed);
+
+            var ascii = new NAsciiCardOverlay { Name = "ProbeAsciiOverlay" };
+            asciiBoundCardField.SetValue(ascii, fakeCard);
+            overlayContainer.AddChild(ascii);
+
+            // Re-enter pooled body into live SceneTree (body.IsNodeReady() == true while body->data.blocked > 0).
+            AddChild(body);
+            Assert(collagedFgHostField.GetValue(collaged) == null && collagedQueuedField.GetValue(collaged) is true,
+                "NCollagedCardOverlay must defer foreground host mount during pooled tree entry.");
+            Assert(deconFgHostField.GetValue(deconstructed) == null && deconQueuedField.GetValue(deconstructed) is true,
+                "NDeconstructedCardOverlay must defer foreground host mount during pooled tree entry.");
+            Assert(asciiFgHostField.GetValue(ascii) == null && asciiQueuedField.GetValue(ascii) is true,
+                "NAsciiCardOverlay must defer foreground host mount during pooled tree entry.");
+
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            static void AssertMountedBeforeVeil(Control bodyNode, Control veilNode, Control? host, bool queued, string label)
+            {
+                Assert(host != null && GodotObject.IsInstanceValid(host) && ReferenceEquals(host.GetParent(), bodyNode),
+                    $"{label} did not mount foreground host under CardContainer after deferred flush.");
+                Assert(!queued, $"{label} did not clear _foregroundMountQueued after deferred flush.");
+                Assert(host!.ZIndex == 0 && host.ZAsRelative,
+                    $"{label} foreground host must keep ZIndex = 0 and ZAsRelative = true.");
+                Assert(host.GetIndex() < veilNode.GetIndex(),
+                    $"{label} foreground host index {host.GetIndex()} must precede NInkBlackoutCardVeil index {veilNode.GetIndex()}.");
+            }
+
+            AssertMountedBeforeVeil(body, veil, collagedFgHostField.GetValue(collaged) as Control, (bool)collagedQueuedField.GetValue(collaged)!, "NCollagedCardOverlay");
+            AssertMountedBeforeVeil(body, veil, deconFgHostField.GetValue(deconstructed) as Control, (bool)deconQueuedField.GetValue(deconstructed)!, "NDeconstructedCardOverlay");
+            AssertMountedBeforeVeil(body, veil, asciiFgHostField.GetValue(ascii) as Control, (bool)asciiQueuedField.GetValue(ascii)!, "NAsciiCardOverlay");
+
+            // Second recycle cycle: exercises _EnterTree() on already-readied overlays inside already-readied pooled body.
+            RemoveChild(body);
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            collagedBoundCardField.SetValue(collaged, fakeCard);
+            deconBoundCardField.SetValue(deconstructed, fakeCard);
+            asciiBoundCardField.SetValue(ascii, fakeCard);
+
+            AddChild(body);
+            Assert(collagedFgHostField.GetValue(collaged) == null && collagedQueuedField.GetValue(collaged) is true,
+                "Recycled NCollagedCardOverlay must defer foreground host remount on _EnterTree.");
+            Assert(deconFgHostField.GetValue(deconstructed) == null && deconQueuedField.GetValue(deconstructed) is true,
+                "Recycled NDeconstructedCardOverlay must defer foreground host remount on _EnterTree.");
+            Assert(asciiFgHostField.GetValue(ascii) == null && asciiQueuedField.GetValue(ascii) is true,
+                "Recycled NAsciiCardOverlay must defer foreground host remount on _EnterTree.");
+
+            await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+            AssertMountedBeforeVeil(body, veil, collagedFgHostField.GetValue(collaged) as Control, (bool)collagedQueuedField.GetValue(collaged)!, "NCollagedCardOverlay (recycled)");
+            AssertMountedBeforeVeil(body, veil, deconFgHostField.GetValue(deconstructed) as Control, (bool)deconQueuedField.GetValue(deconstructed)!, "NDeconstructedCardOverlay (recycled)");
+            AssertMountedBeforeVeil(body, veil, asciiFgHostField.GetValue(ascii) as Control, (bool)asciiQueuedField.GetValue(ascii)!, "NAsciiCardOverlay (recycled)");
+        }
+        finally
+        {
+            if (GodotObject.IsInstanceValid(body))
+            {
+                body.GetParent()?.RemoveChild(body);
+                body.Free();
+            }
+            if (GodotObject.IsInstanceValid(fakeCard))
+                fakeCard.Free();
+        }
     }
 
     private static void Assert(bool condition, string message)

@@ -32,6 +32,7 @@ shader_parameter/coastal_mid_tex = ExtResource("9_coastal_mid")
 shader_parameter/coastal_near_tex = ExtResource("10_coastal_near")
 shader_parameter/sky_occluder_mask = ExtResource("5_window_mask")
 shader_parameter/has_sky_occluder_mask = 1.0
+shader_parameter/rect_uv_y_range = Vector2(0.0, 0.48)
 
 [sub_resource type="ShaderMaterial" id="InteriorLightMat"]
 resource_local_to_scene = true
@@ -63,6 +64,7 @@ shader_parameter/ray_intensity = 0.36
 shader_parameter/floor_reach_y = 0.87
 shader_parameter/front_veil_mode = 0.0
 shader_parameter/ruined_vista = 1.0
+shader_parameter/rect_uv_y_range = Vector2(0.02, 0.87)
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
 blend_mode = 1
@@ -79,7 +81,7 @@ material = SubResource("OceanBackdropMat")
 offset_left = -1382.4
 offset_top = -648.0
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = -25.92
 mouse_filter = 2
 
 [node name="CarriageMotionRoot" type="Control" parent="."]
@@ -140,9 +142,9 @@ texture = ExtResource("7_light")
 [node name="TrainTyndallRaysBack" type="ColorRect" parent="CarriageMotionRoot"]
 material = SubResource("TyndallRaysBackMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -622.08
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 479.52
 mouse_filter = 2
 
 [node name="CoastalDustMotesBack" type="CPUParticles2D" parent="CarriageMotionRoot"]

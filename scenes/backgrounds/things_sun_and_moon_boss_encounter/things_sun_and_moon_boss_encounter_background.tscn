@@ -47,6 +47,8 @@ shader_parameter/diamond_ring_pulse = 0.0
 shader_parameter/syzygy_level = 0.0
 shader_parameter/sky_occluder_mask = ExtResource("9_win_mask")
 shader_parameter/has_sky_occluder_mask = 1.0
+shader_parameter/mobile_mode = 0.0
+shader_parameter/uv_y_range = Vector2(0, 0.5)
 
 [sub_resource type="ShaderMaterial" id="MoonOrbMat"]
 resource_local_to_scene = true
@@ -94,6 +96,8 @@ shader_parameter/pole_spacing = 0.62
 shader_parameter/pole_opacity = 0.86
 shader_parameter/viaduct_y = 0.448
 shader_parameter/viaduct_strength = 0.82
+shader_parameter/mobile_mode = 0.0
+shader_parameter/uv_y_range = Vector2(0, 0.52)
 
 [sub_resource type="ShaderMaterial" id="TidalRearMat"]
 resource_local_to_scene = true
@@ -109,6 +113,9 @@ shader_parameter/blood_moon_mix = 0.0
 shader_parameter/frost_chill_mix = 0.0
 shader_parameter/eclipse_mix = 0.0
 shader_parameter/horizon_y = 0.472
+shader_parameter/mobile_mode = 0.0
+shader_parameter/uv_x_range = Vector2(0, 1)
+shader_parameter/uv_y_range = Vector2(0.125, 0.5)
 
 [sub_resource type="ShaderMaterial" id="TrainLightMat"]
 resource_local_to_scene = true
@@ -137,6 +144,7 @@ shader_parameter/eclipse_corona_boost = 0.0
 shader_parameter/sconce_y = 0.235
 shader_parameter/sconce_x = 0.216
 shader_parameter/sconce_glow_strength = 0.56
+shader_parameter/mobile_mode = 0.0
 
 [sub_resource type="ShaderMaterial" id="TidalFrontMat"]
 resource_local_to_scene = true
@@ -152,6 +160,9 @@ shader_parameter/blood_moon_mix = 0.0
 shader_parameter/frost_chill_mix = 0.0
 shader_parameter/eclipse_mix = 0.0
 shader_parameter/horizon_y = 0.472
+shader_parameter/mobile_mode = 0.0
+shader_parameter/uv_x_range = Vector2(0.045, 0.955)
+shader_parameter/uv_y_range = Vector2(0.455, 0.975)
 
 [sub_resource type="ShaderMaterial" id="SolarFlareFrontMat"]
 resource_local_to_scene = true
@@ -163,6 +174,8 @@ shader_parameter/flare_recede = 0.0
 shader_parameter/flare_hit_pulse = 0.0
 shader_parameter/sun_center_uv = Vector2(0.50, 0.152)
 shader_parameter/eclipse_mix = 0.0
+shader_parameter/uv_x_range = Vector2(0.075, 0.925)
+shader_parameter/uv_y_range = Vector2(0.215, 0.9)
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
 blend_mode = 1
@@ -204,7 +217,7 @@ material = SubResource("SeaBackdropMat")
 offset_left = -1382.4
 offset_top = -648.0
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 0.0
 mouse_filter = 2
 
 [node name="MoonOrbLayer" type="ColorRect" parent="SunAndMoonRig"]
@@ -213,7 +226,7 @@ material = SubResource("MoonOrbMat")
 offset_left = -1382.4
 offset_top = -648.0
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 25.92
 mouse_filter = 2
 metadata/asset_contract = "res://images/rooms/sun_and_moon/moon_surface_equirect.png"
 metadata/asset_contract_sun = "res://images/rooms/sun_and_moon/sun_surface_equirect.png"
@@ -222,9 +235,9 @@ metadata/asset_contract_sun = "res://images/rooms/sun_and_moon/sun_surface_equir
 unique_name_in_owner = true
 material = SubResource("TidalRearMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -486.0
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 0.0
 mouse_filter = 2
 
 [node name="CarriageMotionRoot" type="Control" parent="SunAndMoonRig"]
@@ -275,18 +288,18 @@ unique_name_in_owner = true
 
 [node name="TidalWaveFront" type="ColorRect" parent="SunAndMoonRig/FrontWaveOverlay"]
 material = SubResource("TidalFrontMat")
-offset_left = -1382.4
-offset_top = -648.0
-offset_right = 1382.4
-offset_bottom = 648.0
+offset_left = -1257.984
+offset_top = -58.32
+offset_right = 1257.984
+offset_bottom = 615.6
 mouse_filter = 2
 
 [node name="SolarFlareFront" type="ColorRect" parent="SunAndMoonRig/FrontWaveOverlay"]
 material = SubResource("SolarFlareFrontMat")
-offset_left = -1382.4
-offset_top = -648.0
-offset_right = 1382.4
-offset_bottom = 648.0
+offset_left = -1175.04
+offset_top = -369.36
+offset_right = 1175.04
+offset_bottom = 518.4
 mouse_filter = 2
 
 [node name="SeaSprayParticles" type="CPUParticles2D" parent="SunAndMoonRig/FrontWaveOverlay"]

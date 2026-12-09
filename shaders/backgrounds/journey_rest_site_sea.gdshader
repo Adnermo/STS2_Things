@@ -26,6 +26,7 @@ uniform float wave_strength : hint_range(0.0, 2.0) = 1.05;
 uniform float sparkle_strength : hint_range(0.0, 2.0) = 0.90;
 uniform float foam_strength : hint_range(0.0, 2.0) = 0.98;
 uniform float lights_out_dim : hint_range(0.0, 1.0) = 0.0;
+uniform vec4 uv_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
 const float TAU_F = 6.2831853072;
 const float SWELL_PERIOD = 8.0;   // 1 serene open-sea swell every 8.0s
@@ -54,7 +55,7 @@ float gouache_step(float x, float levels, float softness) {
 float swash_envelope(float p, out float rush_speed, out float foam_life) {
 	float up = smoothstep(0.02, 0.36, p);
 	float down = 1.0 - smoothstep(0.42, 0.96, p);
-	float env = pow(clamp(up * down, 0.0, 1.0), 0.80);
+	float env = pow(clamp(up * down, 1e-4, 1.0), 0.80);
 	rush_speed = smoothstep(0.03, 0.18, p) * (1.0 - smoothstep(0.25, 0.45, p));
 	// Softly blooms foam as the wave runs in and dissolves cleanly before hiding under the sibling wave
 	foam_life = smoothstep(0.01, 0.14, p) * (1.0 - smoothstep(0.78, 0.97, p));
@@ -62,16 +63,17 @@ float swash_envelope(float p, out float rush_speed, out float foam_life) {
 }
 
 void fragment() {
-	vec4 sdf = texture(ocean_sdf_tex, UV);
+	vec2 p_uv = mix(uv_rect.xy, uv_rect.zw, UV);
+	vec4 sdf = texture(ocean_sdf_tex, p_uv);
 	float clip = sdf.b;
-	vec4 raw_m = texture(ocean_mask_tex, UV);
+	vec4 raw_m = texture(ocean_mask_tex, p_uv);
 
 	vec3 out_rgb = vec3(0.0);
 	float out_a = 0.0;
 
 	if (clip > 0.004) {
 		float t = (time_sec >= 0.0 ? time_sec : TIME);
-		vec3 base_col = texture(TEXTURE, UV).rgb;
+		vec3 base_col = texture(TEXTURE, p_uv).rgb;
 
 		// Signed distance to smoothed shoreline in source-plate pixels (2048x960):
 		//   d_px > 0 -> seaward open ocean
@@ -79,15 +81,15 @@ void fragment() {
 		//   d_px < 0 -> inland sandy beach swash zone
 		float d_px = (sdf.r - 0.20) * 400.0;
 		float s_arc = sdf.g; // 0 = horizon, 1 = bottom foreground
-		float persp = clamp((UV.y - 0.260) / 0.680, 0.0, 1.0);
-		float persp_s = pow(persp, 0.72);
+		float persp = clamp((p_uv.y - 0.260) / 0.680, 0.0, 1.0);
+		float persp_s = pow(max(persp, 1e-4), 0.72);
 		float ws = clamp(wave_strength, 0.0, 2.0);
 		float fs = clamp(foam_strength, 0.0, 2.0);
 
 		// =====================================================================
 		// 1) CLEAN TWILIGHT SAND BASELINE (eliminates frozen static painted foam ghosts!)
 		// =====================================================================
-		float sand_grain = texture(wave_tile_tex, UV * vec2(12.0, 10.0)).a;
+		float sand_grain = texture(wave_tile_tex, p_uv * vec2(12.0, 10.0)).a;
 		vec3 clean_sand = mix(vec3(0.392, 0.371, 0.392), vec3(0.341, 0.330, 0.360), persp);
 		clean_sand *= 0.94 + 0.12 * sand_grain;
 		float use_clean_sand = smoothstep(-28.0, -4.0, d_px);
@@ -151,17 +153,17 @@ void fragment() {
 		// 3) UNHURRIED INWARD-MARCHING PAINTERLY GOUACHE OCEAN SWELLS (Snell refraction!)
 		//    Pure continuous toroidal scrolling -> liquid-smooth eternal evening tide.
 		// =====================================================================
-		float d_open = (0.435 - UV.x) * 760.0 * mix(0.55, 1.05, persp) + (0.62 - UV.y) * 145.0;
+		float d_open = (0.435 - p_uv.x) * 760.0 * mix(0.55, 1.05, persp) + (0.62 - p_uv.y) * 145.0;
 		float refract_w = smoothstep(42.0, 235.0, d_px);
 		float d_eff = mix(d_px, mix(d_px, d_open, 0.62), refract_w);
 
 		// Perspective-compressed spatial wavelength (tight near horizon, broad & lush in foreground)
 		float wavelength = mix(19.0, 64.0, persp_s);
-		float w_space = pow(max(d_eff + 18.0, 0.0) / wavelength, 0.88);
+		float w_space = pow(max(d_eff + 18.0, 1e-4) / wavelength, 0.88);
 
 		// Slow direct toroidal flow moving calmly SHOREWARD (+x / decreasing d_px)
-		vec4 flow_m = texture(wave_tile_tex, vec2(UV.x * 2.2 - t * 0.0115, UV.y * 4.4 - t * 0.0022));
-		vec4 flow_f = texture(wave_tile_tex, vec2(UV.x * 4.8 + 0.37 - t * 0.0175, UV.y * 9.6 + 0.19 - t * 0.0034));
+		vec4 flow_m = texture(wave_tile_tex, vec2(p_uv.x * 2.2 - t * 0.0115, p_uv.y * 4.4 - t * 0.0022));
+		vec4 flow_f = texture(wave_tile_tex, vec2(p_uv.x * 4.8 + 0.37 - t * 0.0175, p_uv.y * 9.6 + 0.19 - t * 0.0034));
 		float curve_warp = (flow_m.b - 0.5) * 1.38 + (flow_m.r - 0.5) * 0.46;
 
 		// Primary wave train: 1 full serene swell glides shoreward every 8.0s (C-infinity smooth!)
@@ -201,7 +203,7 @@ void fragment() {
 
 		// Calm drifting surf whitecaps & trailing lacy foam streaks (pure continuous toroidal scroll!)
 		float breaker_zone = (1.0 - smoothstep(32.0, 145.0, d_px)) * smoothstep(2.0, 26.0, d_px);
-		float foam_g = texture(wave_tile_tex, vec2(UV.x * 4.5 + 0.13 - t * 0.0155, UV.y * 6.0 + 0.29 - t * 0.0028)).g;
+		float foam_g = texture(wave_tile_tex, vec2(p_uv.x * 4.5 + 0.13 - t * 0.0155, p_uv.y * 6.0 + 0.29 - t * 0.0028)).g;
 		float whitecap = smoothstep(0.68, 0.93, swell1 + (foam_g - 0.38) * 0.40)
 			* (0.12 * deep_t + 0.80 * breaker_zone) * smoothstep(0.04, 0.28, persp);
 		float whitecap_cel = mix(whitecap, smoothstep(0.22, 0.60, whitecap), 0.50);
@@ -215,8 +217,8 @@ void fragment() {
 		// =====================================================================
 		// 4) WARM DUSK-ROSE HORIZON SKY REFLECTION & GENTLE SLOW WATER GLINTS
 		// =====================================================================
-		float horizon_band = (1.0 - smoothstep(0.265, 0.58, UV.y)) * smoothstep(0.252, 0.295, UV.y);
-		float west_glow = 1.0 - smoothstep(0.02, 0.46, UV.x);
+		float horizon_band = (1.0 - smoothstep(0.265, 0.58, p_uv.y)) * smoothstep(0.252, 0.295, p_uv.y);
+		float west_glow = 1.0 - smoothstep(0.02, 0.46, p_uv.x);
 		float refl_strokes = smoothstep(0.34, 0.82, swell1 * 0.60 + flow_f.r * 0.40);
 		vec3 sky_refl_lit = vec3(0.79, 0.50, 0.41);
 		vec3 sky_refl_moon = vec3(0.35, 0.58, 0.82);
@@ -224,13 +226,13 @@ void fragment() {
 		water_col = mix(water_col, mix(water_col, sky_refl, 0.56), horizon_band * west_glow * (0.28 + 0.72 * refl_strokes) * 0.62);
 
 		// Distant misty sea horizon softening
-		float hor_mist = 1.0 - smoothstep(0.262, 0.325, UV.y);
+		float hor_mist = 1.0 - smoothstep(0.262, 0.325, p_uv.y);
 		vec3 hor_col = mix(vec3(0.155, 0.295, 0.435), vec3(0.36, 0.35, 0.44), west_glow * 0.48 * (1.0 - lights_out_dim));
 		water_col = mix(water_col, hor_col, hor_mist * 0.68);
 
 		// Slow breathing cell-windowed twilight sea-glint streaks (~7-10s dreamy twinkle)
-		float dist_fade = smoothstep(0.27, 0.42, UV.y);
-		vec2 sp_uv = vec2(UV.x * 36.0, UV.y * 58.0);
+		float dist_fade = smoothstep(0.27, 0.42, p_uv.y);
+		vec2 sp_uv = vec2(p_uv.x * 36.0, p_uv.y * 58.0);
 		vec2 sp_cell = floor(sp_uv);
 		vec2 sp_f = fract(sp_uv) - 0.5;
 		float sp_seed = hash21_pure(sp_cell + vec2(13.7, 29.1));
@@ -238,7 +240,7 @@ void fragment() {
 		vec2 sp_d = (sp_f - sp_jit) * vec2(1.55, 5.8);
 		float sp_win = 1.0 - smoothstep(0.20, 0.47, max(abs(sp_f.x), abs(sp_f.y)));
 		float sp_streak = exp(-dot(sp_d, sp_d) * 16.0) * sp_win;
-		float sp_tw = pow(0.5 + 0.5 * sin(t * (0.58 + sp_seed * 0.42) + sp_seed * 24.0), 2.8);
+		float sp_tw = pow(max(0.5 + 0.5 * sin(t * (0.58 + sp_seed * 0.42) + sp_seed * 24.0), 1e-4), 2.8);
 		float sp_mask = smoothstep(0.70, 0.95, sp_seed) * dist_fade * smoothstep(14.0, 75.0, d_px) * (0.45 + 0.55 * crest_band);
 		vec3 glint_col = mix(vec3(0.76, 0.90, 0.98), vec3(0.56, 0.82, 1.0), lights_out_dim);
 		water_col += glint_col * sp_streak * sp_tw * sp_mask * 0.34 * sparkle_strength * (1.0 - lights_out_dim * 0.18);
@@ -279,12 +281,12 @@ void fragment() {
 		col = mix(col, col_foam_white, foamA_inner * mix(0.55, 0.90, persp_s));
 
 		// Slow delicate wet-sand specular pinpoints blooming behind retreating swash
-		vec2 wet_uv = vec2(UV.x * 54.0, UV.y * 78.0);
+		vec2 wet_uv = vec2(p_uv.x * 54.0, p_uv.y * 78.0);
 		vec2 wet_cell = floor(wet_uv);
 		vec2 wet_f = fract(wet_uv) - 0.5;
 		float wet_seed = hash21_pure(wet_cell + vec2(71.3, 19.7));
 		float wet_dot = exp(-dot(wet_f, wet_f) * 26.0) * (1.0 - smoothstep(0.18, 0.46, max(abs(wet_f.x), abs(wet_f.y))));
-		float wet_pulse = pow(0.5 + 0.5 * sin(t * (0.72 + wet_seed * 0.45) + wet_seed * 19.0), 3.2);
+		float wet_pulse = pow(max(0.5 + 0.5 * sin(t * (0.72 + wet_seed * 0.45) + wet_seed * 19.0), 1e-4), 3.2);
 		float wet_glint = wet_dot * wet_pulse * smoothstep(0.72, 0.96, wet_seed) * wetness * (1.0 - water_cov * 0.85);
 		vec3 wet_glint_col = mix(vec3(0.92, 0.86, 0.90), vec3(0.68, 0.88, 1.0), lights_out_dim);
 		col += wet_glint_col * wet_glint * 0.40 * sparkle_strength;
@@ -295,7 +297,7 @@ void fragment() {
 		vec3 twilight_col = col * vec3(0.69, 0.78, 0.92);
 		col = mix(col, twilight_col, lights_out_dim);
 
-		float edge_alpha = clamp(max(clip, raw_m.r * smoothstep(0.250, 0.268, UV.y)), 0.0, 1.0);
+		float edge_alpha = clamp(max(clip, raw_m.r * smoothstep(0.250, 0.268, p_uv.y)), 0.0, 1.0);
 		out_rgb = clamp(col, vec3(0.0), vec3(1.0));
 		out_a = edge_alpha;
 	}

@@ -634,6 +634,8 @@ public partial class NAeroBeastTheatreProps : Node2D
         FlushAeroHaloRibbonBatch();
 
         // 2. Delicate tapered luminous cyan/lime/pearl-rose aurora polylines (width 1.8..3.8px)
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
         for (int s = 0; s < 5; s++)
         {
             float baseAng = spin * (s % 2 == 0 ? 1.18f : -0.96f) + s * (MathF.Tau / 5f);
@@ -656,7 +658,12 @@ public partial class NAeroBeastTheatreProps : Node2D
                 2 => AeroLime,
                 _ => AeroPearlRose,
             };
-            DrawPolyline(pts, WithAlpha(lineCol, (0.50f + 0.24f * pulse) * a), (2.0f + (s % 2) * 1.2f) * bloom, true);
+            _triBatch.AddFeatheredPolyline(
+                canvasRid,
+                pts,
+                segs + 1,
+                (2.0f + (s % 2) * 1.2f) * bloom,
+                WithAlpha(lineCol, (0.50f + 0.24f * pulse) * a));
         }
 
         // 3. Buoyant rising micro soap-bubbles & sparkling 4-point star lens glints
@@ -676,8 +683,8 @@ public partial class NAeroBeastTheatreProps : Node2D
 
             if (i % 3 == 0)
             {
-                NStarryBeastVfx.DrawFourPointStar(
-                    this,
+                _triBatch.AddFourPointStar(
+                    canvasRid,
                     mPos,
                     sz * 1.55f,
                     t * 1.4f + seed,
@@ -686,16 +693,18 @@ public partial class NAeroBeastTheatreProps : Node2D
             else
             {
                 Color bCol = (i % 2 == 0) ? AeroAqua : AeroPearlRose;
-                DrawCircle(mPos, sz, WithAlpha(bCol, 0.18f * fade * a));
-                DrawArc(mPos, sz, 0f, MathF.Tau, bubbleArcPts, WithAlpha(AeroCrystalWhite, 0.68f * fade * a), 1.6f, true);
-                DrawCircle(mPos + new Vector2(-sz * 0.32f, -sz * 0.32f), sz * 0.26f, WithAlpha(AeroCrystalWhite, 0.85f * fade * a));
+                _triBatch.AddDisc(canvasRid, mPos, sz, WithAlpha(bCol, 0.18f * fade * a), bubbleArcPts);
+                _triBatch.AddFeatheredEllipticalArc(canvasRid, mPos, sz, 1.0f, 0f, MathF.Tau, bubbleArcPts, WithAlpha(AeroCrystalWhite, 0.68f * fade * a), 1.6f);
+                _triBatch.AddDisc(canvasRid, mPos + new Vector2(-sz * 0.32f, -sz * 0.32f), sz * 0.26f, WithAlpha(AeroCrystalWhite, 0.85f * fade * a), 8);
             }
         }
+        _triBatch.Flush(canvasRid);
     }
 
     private const int HaloRibbonSteps = 16;
     private const int HaloRibbonVertsPerRibbon = (HaloRibbonSteps + 1) * 2;
     private const int HaloRibbonIndicesPerRibbon = HaloRibbonSteps * 6;
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private readonly Vector2[] _auroraTrailBuf = new Vector2[15];
     private readonly Vector2[] _haloBatchVerts = new Vector2[4 * HaloRibbonVertsPerRibbon];
     private readonly Color[] _haloBatchCols = new Color[4 * HaloRibbonVertsPerRibbon];
@@ -845,6 +854,67 @@ public partial class NAeroBeastTheatreProps : Node2D
             -1);
     }
 
+    internal static void AddCrystalDropletBatched(
+        NRealismTheatreStage.CanvasTriBatch triBatch,
+        Rid canvasRid,
+        Vector2 center,
+        Vector2 dir,
+        float length,
+        float halfWidth,
+        Color color)
+    {
+        if (length < 1.2f || halfWidth < 0.6f || color.A <= 0.004f)
+            return;
+
+        Vector2 d = dir.LengthSquared() > 0.0001f ? dir.Normalized() : Vector2.Right;
+        Vector2 p = new(-d.Y, d.X);
+        triBatch.AddQuad(
+            canvasRid,
+            center + d * (length * 0.56f),
+            center + d * (length * 0.14f) + p * halfWidth,
+            center - d * (length * 0.76f),
+            center + d * (length * 0.14f) - p * halfWidth,
+            color);
+    }
+
+    internal static void AddConvexAnnularRingBatched(
+        NRealismTheatreStage.CanvasTriBatch triBatch,
+        Rid canvasRid,
+        Vector2 center,
+        float outerRadius,
+        float innerRadius,
+        float startAngle,
+        float endAngle,
+        int segments,
+        Color color,
+        float wobbleAmp = 0f,
+        float wobbleFreq = 6f,
+        float wobblePhase = 0f)
+    {
+        if (color.A <= 0.004f || segments < 3)
+            return;
+
+        float rOutBase = MathF.Max(outerRadius, 7.0f);
+        float rInBase = Mathf.Clamp(innerRadius, 1.5f, rOutBase - 5.0f);
+        int count = segments + 1;
+        Vector2[] outerPts = EnsureScratch(ref _annularOuterBuf, count);
+        Vector2[] innerPts = EnsureScratch(ref _annularInnerBuf, count);
+
+        for (int i = 0; i <= segments; i++)
+        {
+            float u = i / (float)segments;
+            float ang = Mathf.Lerp(startAngle, endAngle, u);
+            float wob = wobbleAmp > 0.001f ? MathF.Sin(ang * wobbleFreq + wobblePhase) * wobbleAmp : 0f;
+            float rOut = MathF.Max(7.0f, rOutBase + wob);
+            float rIn = Mathf.Clamp(rInBase + wob * 0.65f, 1.5f, rOut - 5.0f);
+            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            outerPts[i] = center + dir * rOut;
+            innerPts[i] = center + dir * rIn;
+        }
+
+        triBatch.AddQuadStrip(canvasRid, outerPts, innerPts, segments, color);
+    }
+
     internal static void DrawCrystalDroplet(CanvasItem item, Vector2 center, Vector2 dir, float length, float halfWidth, Color color)
     {
         if (length < 1.2f || halfWidth < 0.6f || color.A <= 0.004f)
@@ -912,6 +982,7 @@ public partial class NAeroAquaSlashVfx : Node2D
 {
     private const float DurationSec = 0.74f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private int _beat;
     private Sprite2D? _slashA;
     private Sprite2D? _slashB;
@@ -919,6 +990,8 @@ public partial class NAeroAquaSlashVfx : Node2D
     private readonly Vector2[] _bubbleVels = new Vector2[7];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1000,7 +1073,8 @@ public partial class NAeroAquaSlashVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1008,7 +1082,8 @@ public partial class NAeroAquaSlashVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -1086,11 +1161,14 @@ public partial class NAeroAquaSlashVfx : Node2D
         if (fadeOut <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         float sign = _beat == 0 ? 1f : -1f;
         float headA = 1.0f - MathF.Pow(1.0f - Mathf.Clamp(p / 0.34f, 0f, 1f), 2.8f);
         float tailA = Mathf.Clamp((p - 0.16f) / 0.72f, 0f, 1f);
         tailA *= tailA;
-        DrawAquaSlashArc(new Vector2(34f * sign, 16f), 178f, -1.62f * sign, 0.88f * sign, tailA, headA, 1.0f, fadeOut);
+        AddAquaSlashArcBatched(canvasRid, new Vector2(34f * sign, 16f), 178f, -1.62f * sign, 0.88f * sign, tailA, headA, 1.0f, fadeOut);
 
         float rawB = Mathf.Clamp((p - 0.14f) / 0.34f, 0f, 1f);
         if (rawB > 0.02f)
@@ -1098,15 +1176,15 @@ public partial class NAeroAquaSlashVfx : Node2D
             float headB = 1.0f - MathF.Pow(1.0f - rawB, 2.8f);
             float tailB = Mathf.Clamp((p - 0.30f) / 0.64f, 0f, 1f);
             tailB *= tailB;
-            DrawAquaSlashArc(new Vector2(-32f * sign, -14f), 192f, 1.54f * sign, -0.94f * sign, tailB, headB, 1.12f, fadeOut);
+            AddAquaSlashArcBatched(canvasRid, new Vector2(-32f * sign, -14f), 192f, 1.54f * sign, -0.94f * sign, tailB, headB, 1.12f, fadeOut);
         }
 
         // Translucent iridescent bubble-ripple impact ring (strictly convex quads!)
         float ringEase = 1.0f - MathF.Pow(1.0f - p, 2.3f);
         float rOut = Mathf.Lerp(26f, 168f, ringEase);
         float rIn = MathF.Min(rOut - 5.0f, rOut * 0.86f);
-        NAeroBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 28,
+        NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 28,
             NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroAqua, 0.22f * fadeOut),
             wobbleAmp: 5.0f, wobbleFreq: 6f, wobblePhase: p * 4.2f);
 
@@ -1123,21 +1201,24 @@ public partial class NAeroAquaSlashVfx : Node2D
 
             if (i % 3 == 0)
             {
-                NStarryBeastVfx.DrawFourPointStar(
-                    this, dPos, (8.5f + (i % 3) * 2.8f) * fadeOut, p * 4.2f + fi,
+                _triBatch.AddFourPointStar(
+                    canvasRid, dPos, (8.5f + (i % 3) * 2.8f) * fadeOut, p * 4.2f + fi,
                     NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.94f * fadeOut));
             }
             else
             {
                 Color c = (i % 2 == 0) ? NAeroBeastTheatreProps.AeroAqua : NAeroBeastTheatreProps.AeroMint;
-                NAeroBeastTheatreProps.DrawCrystalDroplet(
-                    this, dPos, dir, (15f + (i % 3) * 6.5f) * fadeOut, (3.8f + (i % 2) * 1.6f) * fadeOut,
+                NAeroBeastTheatreProps.AddCrystalDropletBatched(
+                    _triBatch, canvasRid, dPos, dir, (15f + (i % 3) * 6.5f) * fadeOut, (3.8f + (i % 2) * 1.6f) * fadeOut,
                     NAeroBeastTheatreProps.WithAlpha(c, 0.86f * fadeOut));
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawAquaSlashArc(
+    private void AddAquaSlashArcBatched(
+        Rid canvasRid,
         Vector2 center,
         float radius,
         float startAng,
@@ -1153,18 +1234,18 @@ public partial class NAeroAquaSlashVfx : Node2D
             return;
 
         // Soft translucent aqua/lime washes (alpha 0.16..0.24) + delicate tapered luminous polylines (width 1.8..4.2px)
-        DrawTaperedAquaRibbon(center, radius, curStart, curEnd, 26f * scaleMul * fadeOut, NAeroBeastTheatreProps.AeroCerulean, 0.20f * fadeOut);
-        DrawTaperedAquaRibbon(center, radius + 4f, curStart, curEnd, 14f * scaleMul * fadeOut, NAeroBeastTheatreProps.AeroAqua, 0.24f * fadeOut);
-        DrawShimmerStrand(center, radius - 2f, curStart, curEnd, 3.8f * scaleMul * fadeOut + 0.8f, NAeroBeastTheatreProps.AeroCrystalWhite, 0.82f * fadeOut, 0.0f);
-        DrawShimmerStrand(center, radius + 7f, curStart, curEnd, 2.2f * scaleMul * fadeOut + 0.6f, NAeroBeastTheatreProps.AeroLime, 0.70f * fadeOut, 1.4f);
-        DrawShimmerStrand(center, radius - 8f, curStart, curEnd, 1.8f * scaleMul * fadeOut + 0.5f, NAeroBeastTheatreProps.AeroPearlRose, 0.62f * fadeOut, 2.6f);
+        AddTaperedAquaRibbonBatched(canvasRid, center, radius, curStart, curEnd, 26f * scaleMul * fadeOut, NAeroBeastTheatreProps.AeroCerulean, 0.20f * fadeOut);
+        AddTaperedAquaRibbonBatched(canvasRid, center, radius + 4f, curStart, curEnd, 14f * scaleMul * fadeOut, NAeroBeastTheatreProps.AeroAqua, 0.24f * fadeOut);
+        AddShimmerStrandBatched(canvasRid, center, radius - 2f, curStart, curEnd, 3.8f * scaleMul * fadeOut + 0.8f, NAeroBeastTheatreProps.AeroCrystalWhite, 0.82f * fadeOut, 0.0f);
+        AddShimmerStrandBatched(canvasRid, center, radius + 7f, curStart, curEnd, 2.2f * scaleMul * fadeOut + 0.6f, NAeroBeastTheatreProps.AeroLime, 0.70f * fadeOut, 1.4f);
+        AddShimmerStrandBatched(canvasRid, center, radius - 8f, curStart, curEnd, 1.8f * scaleMul * fadeOut + 0.5f, NAeroBeastTheatreProps.AeroPearlRose, 0.62f * fadeOut, 2.6f);
     }
 
     private readonly Vector2[] _shimmerBuf = new Vector2[21];
     private readonly Vector2[] _aquaOuterBuf = new Vector2[19];
     private readonly Vector2[] _aquaInnerBuf = new Vector2[19];
 
-    private void DrawShimmerStrand(Vector2 center, float radius, float a0, float a1, float width, Color color, float alpha, float phaseOff)
+    private void AddShimmerStrandBatched(Rid canvasRid, Vector2 center, float radius, float a0, float a1, float width, Color color, float alpha, float phaseOff)
     {
         if (width < 0.6f || alpha <= 0.005f)
             return;
@@ -1180,10 +1261,10 @@ public partial class NAeroAquaSlashVfx : Node2D
             pts[i] = center + new Vector2(MathF.Cos(ang) * r, MathF.Sin(ang) * r);
         }
 
-        DrawPolyline(pts, NAeroBeastTheatreProps.WithAlpha(color, alpha), width, true);
+        _triBatch.AddFeatheredPolyline(canvasRid, pts, steps + 1, width, NAeroBeastTheatreProps.WithAlpha(color, alpha));
     }
 
-    private void DrawTaperedAquaRibbon(Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
+    private void AddTaperedAquaRibbonBatched(Rid canvasRid, Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
     {
         if (maxWidth < 2.0f || alpha <= 0.005f)
             return;
@@ -1207,7 +1288,7 @@ public partial class NAeroAquaSlashVfx : Node2D
         }
 
         Color fill = NAeroBeastTheatreProps.WithAlpha(color, alpha);
-        NAeroBeastTheatreProps.DrawQuadStripBatched(this, outerPts, innerPts, steps, fill);
+        _triBatch.AddQuadStrip(canvasRid, outerPts, innerPts, steps, fill);
     }
 }
 
@@ -1219,6 +1300,7 @@ public partial class NAeroAuroraBloomVfx : Node2D
 {
     private const float DurationSec = 0.94f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private Sprite2D? _haloPulse;
     private readonly Sprite2D?[] _ribbons = new Sprite2D?[4];
     private readonly Sprite2D?[] _bubbles = new Sprite2D?[8];
@@ -1226,6 +1308,8 @@ public partial class NAeroAuroraBloomVfx : Node2D
     private readonly Vector2[] _bloomFilamentBuf = new Vector2[25];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1309,7 +1393,8 @@ public partial class NAeroAuroraBloomVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1317,7 +1402,8 @@ public partial class NAeroAuroraBloomVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -1377,19 +1463,21 @@ public partial class NAeroAuroraBloomVfx : Node2D
             return;
 
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.4f);
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         // 1. Expanding soft translucent iridescent aqua/lime/pearl-rose convex bloom rings
         float outerR = Mathf.Lerp(42f, 294f, ease);
         float outerIn = MathF.Min(outerR - 5.0f, outerR * Mathf.Lerp(0.56f, 0.78f, ease));
-        NAeroBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, outerR, outerIn, 0f, MathF.Tau, 32,
+        NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, outerR, outerIn, 0f, MathF.Tau, 32,
             NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroAqua, 0.20f * a),
             wobbleAmp: 10f * (1.0f - 0.3f * p), wobbleFreq: 6f, wobblePhase: p * 3.0f);
 
         float midOut = outerR * 0.88f;
         float midIn = MathF.Min(midOut - 5.0f, midOut * 0.86f);
-        NAeroBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, midOut, midIn, p * 1.4f, p * 1.4f + MathF.Tau * 0.80f, 28,
+        NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, midOut, midIn, p * 1.4f, p * 1.4f + MathF.Tau * 0.80f, 28,
             NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroLime, 0.18f * a),
             wobbleAmp: 6.5f, wobbleFreq: 4f, wobblePhase: -p * 2.4f);
 
@@ -1413,7 +1501,7 @@ public partial class NAeroAuroraBloomVfx : Node2D
                 1 => NAeroBeastTheatreProps.AeroAqua,
                 _ => NAeroBeastTheatreProps.AeroPearlRose,
             };
-            DrawPolyline(pts, NAeroBeastTheatreProps.WithAlpha(col, 0.72f * a), (3.4f - b * 0.7f) * a + 0.8f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, pts, segs + 1, (3.4f - b * 0.7f) * a + 0.8f, NAeroBeastTheatreProps.WithAlpha(col, 0.72f * a));
         }
 
         // 3. 16 sparkling 4-point lens-flare glints expanding with the aurora bloom!
@@ -1424,8 +1512,10 @@ public partial class NAeroAuroraBloomVfx : Node2D
             float dist = outerR * (0.72f + (i % 3) * 0.16f);
             Vector2 gp = new(MathF.Cos(ang) * dist, MathF.Sin(ang) * dist - p * 28f);
             Color gc = (i % 3 == 0) ? NAeroBeastTheatreProps.AeroCrystalWhite : (i % 3 == 1 ? NAeroBeastTheatreProps.AeroAqua : NAeroBeastTheatreProps.AeroLime);
-            NStarryBeastVfx.DrawFourPointStar(this, gp, (8.5f + (i % 3) * 3.2f) * a, p * 4.2f + fi, NAeroBeastTheatreProps.WithAlpha(gc, 0.92f * a));
+            _triBatch.AddFourPointStar(canvasRid, gp, (8.5f + (i % 3) * 3.2f) * a, p * 4.2f + fi, NAeroBeastTheatreProps.WithAlpha(gc, 0.92f * a));
         }
+
+        _triBatch.Flush(canvasRid);
     }
 }
 
@@ -1439,6 +1529,7 @@ public partial class NAeroTidalPrismVfx : Node2D
     private const float DurationSec = 0.94f;
     private const float ArrivalProgress = 0.22f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private Vector2 _from;
     private Vector2 _to;
     private Sprite2D? _haloImpact;
@@ -1450,6 +1541,8 @@ public partial class NAeroTidalPrismVfx : Node2D
     private readonly bool[] _burstIsFish = new bool[12];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1584,7 +1677,8 @@ public partial class NAeroTidalPrismVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1592,7 +1686,8 @@ public partial class NAeroTidalPrismVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -1714,6 +1809,9 @@ public partial class NAeroTidalPrismVfx : Node2D
         if (fadeOut <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         // 1. Boss-to-Player sweeping iridescent aqua-lime-pearl aurora stream (soft translucent convex washes + luminous filaments!)
         Vector2 mid = (_from + _to) * 0.5f + new Vector2(0f, -142f);
         float headU = Mathf.Clamp(p / ArrivalProgress, 0f, 1f);
@@ -1724,19 +1822,19 @@ public partial class NAeroTidalPrismVfx : Node2D
         if (headEase - tailEase > 0.02f)
         {
             // Soft translucent layered aurora washes (alpha 0.15..0.26, NEVER opaque blocks!)
-            DrawAuroraStreamRibbon(_from, mid, _to, tailEase, headEase, 82f * fadeOut, 0f, NAeroBeastTheatreProps.AeroCerulean, 0.18f * fadeOut, p);
-            DrawAuroraStreamRibbon(_from, mid, _to, tailEase, headEase, 48f * fadeOut, -8f, NAeroBeastTheatreProps.AeroAqua, 0.24f * fadeOut, p + 0.18f);
-            DrawAuroraStreamRibbon(_from, mid, _to, tailEase, headEase, 34f * fadeOut, 10f, NAeroBeastTheatreProps.AeroLime, 0.20f * fadeOut, p + 0.42f);
-            DrawAuroraStreamRibbon(_from, mid, _to, tailEase, headEase, 22f * fadeOut, -4f, NAeroBeastTheatreProps.AeroPearlRose, 0.18f * fadeOut, p + 0.66f);
+            AddAuroraStreamRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 82f * fadeOut, 0f, NAeroBeastTheatreProps.AeroCerulean, 0.18f * fadeOut, p);
+            AddAuroraStreamRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 48f * fadeOut, -8f, NAeroBeastTheatreProps.AeroAqua, 0.24f * fadeOut, p + 0.18f);
+            AddAuroraStreamRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 34f * fadeOut, 10f, NAeroBeastTheatreProps.AeroLime, 0.20f * fadeOut, p + 0.42f);
+            AddAuroraStreamRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 22f * fadeOut, -4f, NAeroBeastTheatreProps.AeroPearlRose, 0.18f * fadeOut, p + 0.66f);
 
             // 7 delicate shimmering Vista/XMB aurora filaments undulating gracefully along the stream!
-            DrawAuroraFilamentStrand(_from, mid, _to, tailEase, headEase, -18f, 4.4f * fadeOut + 0.8f, NAeroBeastTheatreProps.AeroCrystalWhite, 0.86f * fadeOut, p);
-            DrawAuroraFilamentStrand(_from, mid, _to, tailEase, headEase, -5f, 3.6f * fadeOut + 0.7f, NAeroBeastTheatreProps.AeroAqua, 0.80f * fadeOut, p + 0.20f);
-            DrawAuroraFilamentStrand(_from, mid, _to, tailEase, headEase, 14f, 3.2f * fadeOut + 0.7f, NAeroBeastTheatreProps.AeroLime, 0.76f * fadeOut, p + 0.44f);
-            DrawAuroraFilamentStrand(_from, mid, _to, tailEase, headEase, -12f, 2.6f * fadeOut + 0.6f, NAeroBeastTheatreProps.AeroMint, 0.78f * fadeOut, p + 0.34f);
-            DrawAuroraFilamentStrand(_from, mid, _to, tailEase, headEase, 6f, 2.2f * fadeOut + 0.5f, NAeroBeastTheatreProps.AeroCrystalWhite, 0.76f * fadeOut, p + 0.60f);
-            DrawAuroraFilamentStrand(_from, mid, _to, tailEase, headEase, 20f, 2.0f * fadeOut + 0.5f, NAeroBeastTheatreProps.AeroPearlRose, 0.72f * fadeOut, p + 0.76f);
-            DrawAuroraFilamentStrand(_from, mid, _to, tailEase, headEase, -24f, 1.8f * fadeOut + 0.4f, NAeroBeastTheatreProps.AeroAqua, 0.62f * fadeOut, p + 0.90f);
+            AddAuroraFilamentStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -18f, 4.4f * fadeOut + 0.8f, NAeroBeastTheatreProps.AeroCrystalWhite, 0.86f * fadeOut, p);
+            AddAuroraFilamentStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -5f, 3.6f * fadeOut + 0.7f, NAeroBeastTheatreProps.AeroAqua, 0.80f * fadeOut, p + 0.20f);
+            AddAuroraFilamentStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, 14f, 3.2f * fadeOut + 0.7f, NAeroBeastTheatreProps.AeroLime, 0.76f * fadeOut, p + 0.44f);
+            AddAuroraFilamentStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -12f, 2.6f * fadeOut + 0.6f, NAeroBeastTheatreProps.AeroMint, 0.78f * fadeOut, p + 0.34f);
+            AddAuroraFilamentStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, 6f, 2.2f * fadeOut + 0.5f, NAeroBeastTheatreProps.AeroCrystalWhite, 0.76f * fadeOut, p + 0.60f);
+            AddAuroraFilamentStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, 20f, 2.0f * fadeOut + 0.5f, NAeroBeastTheatreProps.AeroPearlRose, 0.72f * fadeOut, p + 0.76f);
+            AddAuroraFilamentStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -24f, 1.8f * fadeOut + 0.4f, NAeroBeastTheatreProps.AeroAqua, 0.62f * fadeOut, p + 0.90f);
         }
 
         // 2. Glowing crystal bubble-halo impact detonation at _to (p >= ArrivalProgress)
@@ -1750,15 +1848,15 @@ public partial class NAeroTidalPrismVfx : Node2D
             {
                 float outerR = Mathf.Lerp(36f, 248f, iEase);
                 float outerIn = MathF.Min(outerR - 6.0f, outerR * 0.80f);
-                NAeroBeastTheatreProps.DrawConvexAnnularRing(
-                    this, _to, outerR, outerIn, 0f, MathF.Tau, 32,
+                NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+                    _triBatch, canvasRid, _to, outerR, outerIn, 0f, MathF.Tau, 32,
                     NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroAqua, 0.22f * iFade),
                     wobbleAmp: 10f, wobbleFreq: 6f, wobblePhase: ip * 4.2f);
 
                 float midR = outerR * 0.86f;
                 float midIn = MathF.Min(midR - 5.0f, midR * 0.86f);
-                NAeroBeastTheatreProps.DrawConvexAnnularRing(
-                    this, _to, midR, midIn, ip * 2.0f, ip * 2.0f + MathF.Tau * 0.82f, 28,
+                NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+                    _triBatch, canvasRid, _to, midR, midIn, ip * 2.0f, ip * 2.0f + MathF.Tau * 0.82f, 28,
                     NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroLime, 0.20f * iFade),
                     wobbleAmp: 6.5f, wobbleFreq: 5f, wobblePhase: -ip * 3.6f);
 
@@ -1777,7 +1875,7 @@ public partial class NAeroTidalPrismVfx : Node2D
                     }
 
                     Color c = b == 0 ? NAeroBeastTheatreProps.AeroCrystalWhite : (b == 1 ? NAeroBeastTheatreProps.AeroAqua : NAeroBeastTheatreProps.AeroPearlRose);
-                    DrawPolyline(aPts, NAeroBeastTheatreProps.WithAlpha(c, 0.74f * iFade), (3.4f - b * 0.6f) * iFade + 0.8f, true);
+                    _triBatch.AddFeatheredPolyline(canvasRid, aPts, segs + 1, (3.4f - b * 0.6f) * iFade + 0.8f, NAeroBeastTheatreProps.WithAlpha(c, 0.74f * iFade));
                 }
 
                 // 18 sparkling water droplets & 4-point star lens glints bursting outward
@@ -1791,20 +1889,22 @@ public partial class NAeroTidalPrismVfx : Node2D
 
                     if (i % 3 == 0)
                     {
-                        NStarryBeastVfx.DrawFourPointStar(
-                            this, dPos, (10.0f + (i % 3) * 3.2f) * iFade, ip * 5.0f + fi,
+                        _triBatch.AddFourPointStar(
+                            canvasRid, dPos, (10.0f + (i % 3) * 3.2f) * iFade, ip * 5.0f + fi,
                             NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.94f * iFade));
                     }
                     else
                     {
                         Color col = (i % 4 == 1) ? NAeroBeastTheatreProps.AeroLime : (i % 4 == 2 ? NAeroBeastTheatreProps.AeroAqua : NAeroBeastTheatreProps.AeroPearlRose);
-                        NAeroBeastTheatreProps.DrawCrystalDroplet(
-                            this, dPos, dDir, (17f + (i % 3) * 6.5f) * iFade, (4.2f + (i % 2) * 1.8f) * iFade,
+                        NAeroBeastTheatreProps.AddCrystalDropletBatched(
+                            _triBatch, canvasRid, dPos, dDir, (17f + (i % 3) * 6.5f) * iFade, (4.2f + (i % 2) * 1.8f) * iFade,
                             NAeroBeastTheatreProps.WithAlpha(col, 0.88f * iFade));
                     }
                 }
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
     private readonly Vector2[] _impactArcBuf = new Vector2[25];
@@ -1812,7 +1912,8 @@ public partial class NAeroTidalPrismVfx : Node2D
     private readonly Vector2[] _streamBotBuf = new Vector2[25];
     private readonly Vector2[] _filamentStrandBuf = new Vector2[27];
 
-    private void DrawAuroraStreamRibbon(
+    private void AddAuroraStreamRibbonBatched(
+        Rid canvasRid,
         Vector2 p0,
         Vector2 p1,
         Vector2 p2,
@@ -1849,10 +1950,11 @@ public partial class NAeroTidalPrismVfx : Node2D
         }
 
         Color fill = NAeroBeastTheatreProps.WithAlpha(color, alpha);
-        NAeroBeastTheatreProps.DrawQuadStripBatched(this, topPts, botPts, steps, fill);
+        _triBatch.AddQuadStrip(canvasRid, topPts, botPts, steps, fill);
     }
 
-    private void DrawAuroraFilamentStrand(
+    private void AddAuroraFilamentStrandBatched(
+        Rid canvasRid,
         Vector2 p0,
         Vector2 p1,
         Vector2 p2,
@@ -1882,7 +1984,7 @@ public partial class NAeroTidalPrismVfx : Node2D
             pts[i] = pos + norm * (normalBias * (0.35f + 0.65f * env) + wave * (0.45f + 0.55f * env));
         }
 
-        DrawPolyline(pts, NAeroBeastTheatreProps.WithAlpha(color, alpha), width, true);
+        _triBatch.AddFeatheredPolyline(canvasRid, pts, steps + 1, width, NAeroBeastTheatreProps.WithAlpha(color, alpha));
     }
 }
 
@@ -1894,10 +1996,13 @@ public partial class NAeroHurtBubbleSplashVfx : Node2D
 {
     private const float DurationSec = 0.38f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private readonly Sprite2D?[] _bubbles = new Sprite2D?[8];
     private readonly Vector2[] _vels = new Vector2[8];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1960,7 +2065,8 @@ public partial class NAeroHurtBubbleSplashVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1968,7 +2074,8 @@ public partial class NAeroHurtBubbleSplashVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -2004,21 +2111,25 @@ public partial class NAeroHurtBubbleSplashVfx : Node2D
             return;
 
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.4f);
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         // 1. Snappy translucent soap-bubble & crystal-water recoil shockwave (strictly convex quads!)
         float rOut = Mathf.Lerp(24f, 138f, ease);
         float rIn = MathF.Min(rOut - 5.0f, rOut * 0.80f);
-        NAeroBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 24,
+        NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 24,
             NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroAqua, 0.24f * alpha),
             wobbleAmp: 7.0f, wobbleFreq: 6f, wobblePhase: p * 4.5f);
 
-        DrawArc(Vector2.Zero, rOut * 0.92f, 0f, MathF.Tau, 28,
+        _triBatch.AddFeatheredEllipticalArc(
+            canvasRid, Vector2.Zero, rOut * 0.92f, 1.0f, 0f, MathF.Tau, 28,
             NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.78f * alpha),
-            2.6f * alpha + 0.8f, true);
-        DrawArc(Vector2.Zero, rOut * 0.74f, p * 1.8f, p * 1.8f + MathF.Tau * 0.75f, 22,
+            2.6f * alpha + 0.8f);
+        _triBatch.AddFeatheredEllipticalArc(
+            canvasRid, Vector2.Zero, rOut * 0.74f, 1.0f, p * 1.8f, p * 1.8f + MathF.Tau * 0.75f, 22,
             NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroPearlRose, 0.68f * alpha),
-            2.0f * alpha + 0.6f, true);
+            2.0f * alpha + 0.6f);
 
         // 2. 14 radiating crystal water teardrops & sparkling 4-point prism glints
         const int dropCount = 14;
@@ -2032,17 +2143,19 @@ public partial class NAeroHurtBubbleSplashVfx : Node2D
 
             if (i % 3 == 0)
             {
-                NStarryBeastVfx.DrawFourPointStar(
-                    this, dPos, (7.5f + (i % 3) * 2.4f) * alpha, p * 5.0f + fi,
+                _triBatch.AddFourPointStar(
+                    canvasRid, dPos, (7.5f + (i % 3) * 2.4f) * alpha, p * 5.0f + fi,
                     NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.94f * alpha));
             }
             else
             {
                 Color col = (i % 4 == 1) ? NAeroBeastTheatreProps.AeroMint : NAeroBeastTheatreProps.AeroCerulean;
-                NAeroBeastTheatreProps.DrawCrystalDroplet(
-                    this, dPos, dir, (15f + (i % 3) * 6.0f) * alpha, (3.8f + (i % 2) * 1.6f) * alpha,
+                NAeroBeastTheatreProps.AddCrystalDropletBatched(
+                    _triBatch, canvasRid, dPos, dir, (15f + (i % 3) * 6.0f) * alpha, (3.8f + (i % 2) * 1.6f) * alpha,
                     NAeroBeastTheatreProps.WithAlpha(col, 0.90f * alpha));
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 }

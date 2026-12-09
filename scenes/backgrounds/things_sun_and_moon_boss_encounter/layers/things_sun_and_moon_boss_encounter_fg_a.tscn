@@ -7,7 +7,7 @@ mouse_filter = 2
 
 [node name="BottomShadowLip" type="TextureRect" parent="."]
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = 486.0
 offset_right = 1382.4
 offset_bottom = 648.0
 mouse_filter = 2

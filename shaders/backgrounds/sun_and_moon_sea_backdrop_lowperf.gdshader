@@ -40,6 +40,8 @@ uniform float syzygy_level : hint_range(0.0, 1.0) = 0.0;
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform float mobile_mode = 0.0;
+uniform vec2 uv_y_range = vec2(0.0, 1.0);
 
 const float TAU_VAL = 6.28318530718;
 const float NOISE_PERIOD = 256.0;
@@ -94,6 +96,16 @@ float fbm2(highp vec2 p) {
 	return 0.62 * value_noise(p) + 0.38 * value_noise(rot * p * 2.03 + vec2(11.3, 7.1));
 }
 
+vec3 fbm2_grad(highp vec2 p) {
+	const mat2 rot = mat2(vec2(0.80, -0.60), vec2(0.60, 0.80));
+	const vec2 c0 = vec2(0.80, -0.60) * 2.03;
+	const vec2 c1 = vec2(0.60, 0.80) * 2.03;
+	vec3 n1 = vnoise_grad(p);
+	vec3 n2 = vnoise_grad(rot * p * 2.03 + vec2(11.3, 7.1));
+	vec2 g2 = vec2(dot(n2.yz, c0), dot(n2.yz, c1));
+	return vec3(0.62 * n1.x + 0.38 * n2.x, 0.62 * n1.yz + 0.38 * g2);
+}
+
 float ocean_glint_layer(highp vec2 p_local, highp vec2 p_shift, highp float t, float wave_warp, float seed) {
 	highp vec2 p = vec2(p_local.x + p_local.y * 0.19 + p_shift.x, p_local.y + wave_warp + p_shift.y);
 	float row_shift = hash21_periodic(vec2(mod(floor(p.y), NOISE_PERIOD), seed + 13.7)) * 17.3;
@@ -108,8 +120,8 @@ float ocean_glint_layer(highp vec2 p_local, highp vec2 p_shift, highp float t, f
 	return blade * (tw_s * tw_s) * smoothstep(0.30, 0.84, rnd.x);
 }
 
-// Lightweight analytical ocean wave field: 2 sweeping swells + optional surge + 1 rotated noise octave
-vec3 ocean_height_and_grad(highp vec2 wp_local, highp float travel_x, highp float t, float chop, float surge) {
+// Lightweight analytical ocean wave field: 2 sweeping swells + optional surge + 1-2 rotated noise octaves
+vec3 ocean_height_and_grad(highp vec2 wp_local, highp float travel_x, highp float t, float chop, float surge, float detail_w, bool is_mobile) {
 	highp float ph1_shift = mod(0.84 * travel_x - t * 1.02, TAU_VAL);
 	float ph1 = float(0.84 * wp_local.x + 0.74 * wp_local.y + ph1_shift);
 	float a1 = 0.32 + 0.14 * surge;
@@ -136,33 +148,92 @@ vec3 ocean_height_and_grad(highp vec2 wp_local, highp float travel_x, highp floa
 	const vec2 m1_c1 = vec2(-0.56, 1.62);
 	highp vec2 sh1 = mod(m1_c0 * travel_x + vec2(t * 0.24, -t * 0.54), NOISE_PERIOD);
 	vec3 n1 = vnoise_grad(m1_c0 * wp_local.x + m1_c1 * wp_local.y + sh1);
-	h += n1.x * n_amp;
-	grad += vec2(dot(n1.yz, m1_c0), dot(n1.yz, m1_c1)) * n_amp;
+	vec2 g1 = vec2(dot(n1.yz, m1_c0), dot(n1.yz, m1_c1));
+	float n_val = n1.x;
+	vec2 n_grad = g1;
+
+	if (!is_mobile && detail_w > 0.002) {
+		const vec2 m2_c0 = vec2(1.05139, -0.53571);
+		const vec2 m2_c1 = vec2(1.24847, 2.45027);
+		highp vec2 sh2 = mod(m2_c0 * travel_x + vec2(-t * 0.36, -t * 0.78) + vec2(7.3, 4.1), NOISE_PERIOD);
+		vec3 n2 = vnoise_grad(m2_c0 * wp_local.x + m2_c1 * wp_local.y + sh2);
+		vec2 g2 = vec2(dot(n2.yz, m2_c0), dot(n2.yz, m2_c1));
+		float w2 = 0.36 * detail_w;
+		float w1 = 1.0 - 0.28 * detail_w;
+		n_val = n1.x * w1 + n2.x * w2;
+		n_grad = g1 * w1 + g2 * w2;
+	}
+
+	h += n_val * n_amp;
+	grad += n_grad * n_amp;
 	return vec3(h, grad);
 }
 
-// Single-layer isotropic pinpoint astronomical starfield
-vec3 star_field_lite(vec2 uv, highp float travel, highp float t) {
+// Astronomical pinpoint starfield: 2-layer + diamond sparkles on Desktop LowPerf; ultra-light single-layer on Mobile
+vec3 star_field_lite(vec2 uv, highp float travel, highp float t, bool is_mobile) {
 	highp float s_shift = mod(travel * 0.14, NOISE_PERIOD);
-	highp vec2 p1 = vec2(uv.x * 52.0 + s_shift, uv.y * 24.375);
+	if (is_mobile) {
+		highp vec2 p1 = vec2(uv.x * 52.0 + s_shift, uv.y * 24.375);
+		highp vec2 c1 = floor(p1);
+		float pres = hash21_periodic(c1 + vec2(31.7, 73.1));
+		if (pres <= 0.78) {
+			return vec3(0.0);
+		}
+		vec2 rnd = hash22_periodic(c1 + vec2(5.1, 11.3));
+		vec2 diff = (vec2(p1 - c1) - 0.5) - (rnd - 0.5) * 0.58;
+		float d2 = dot(diff, diff);
+		if (d2 >= 0.036) {
+			return vec3(0.0);
+		}
+		float d = sqrt(d2);
+		float mag = smoothstep(0.78, 0.995, pres);
+		float core = 1.0 - smoothstep(0.0, mix(0.024, 0.048, mag), d);
+		float halo = exp(-d * 52.0) * (0.16 + 0.18 * mag);
+		float tw = 0.66 + 0.34 * sin(float(mod(t * mix(1.8, 4.4, rnd.y), TAU_VAL)) + rnd.x * 24.0);
+		vec3 col = mix(vec3(0.75, 0.88, 1.00), vec3(1.00, 0.94, 0.82), rnd.x);
+		return col * (core * 1.12 + halo) * tw * (0.36 + 0.76 * mag);
+	}
+
+	vec3 stars = vec3(0.0);
+	highp vec2 p1 = vec2(uv.x * 40.0 + s_shift, uv.y * 18.75);
 	highp vec2 c1 = floor(p1);
-	float pres = hash21_periodic(c1 + vec2(31.7, 73.1));
-	if (pres <= 0.78) {
-		return vec3(0.0);
+	float pres1 = hash21_periodic(c1 + vec2(31.7, 73.1));
+	if (pres1 > 0.855) {
+		vec2 rnd1 = hash22_periodic(c1 + vec2(5.1, 11.3));
+		vec2 diff1 = (vec2(p1 - c1) - 0.5) - (rnd1 - 0.5) * 0.58;
+		float d2 = dot(diff1, diff1);
+		if (d2 < 0.045) {
+			float d1 = sqrt(d2);
+			float mag1 = smoothstep(0.855, 0.996, pres1);
+			float core1 = (1.0 - smoothstep(0.0, mix(0.020, 0.036, mag1), d1));
+			float halo1 = exp(-d1 * 64.0) * (0.18 + 0.16 * mag1);
+			float tw1 = 0.68 + 0.32 * sin(float(mod(t * mix(2.1, 4.8, rnd1.y), TAU_VAL)) + rnd1.x * 24.0);
+			float cross_h = exp(-abs(diff1.y) * 175.0) * exp(-abs(diff1.x) * 24.0);
+			float cross_v = exp(-abs(diff1.x) * 175.0) * exp(-abs(diff1.y) * 24.0);
+			float diamond = (cross_h + cross_v) * smoothstep(0.32, 0.95, mag1) * (0.45 + 0.55 * tw1) * 0.48;
+			vec3 col1 = mix(vec3(0.76, 0.89, 1.00), vec3(1.00, 0.94, 0.82), rnd1.x);
+			stars += col1 * (core1 * 1.08 + halo1 + diamond) * tw1 * (0.55 + 0.58 * mag1);
+		}
 	}
-	vec2 rnd = hash22_periodic(c1 + vec2(5.1, 11.3));
-	vec2 diff = (vec2(p1 - c1) - 0.5) - (rnd - 0.5) * 0.58;
-	float d2 = dot(diff, diff);
-	if (d2 >= 0.036) {
-		return vec3(0.0);
+
+	highp vec2 p2 = vec2(uv.x * 96.0 + s_shift + 19.7, uv.y * 45.0 + 7.3);
+	highp vec2 c2 = floor(p2);
+	float pres2 = hash21_periodic(c2 + vec2(61.3, 19.9));
+	if (pres2 > 0.72) {
+		vec2 rnd2 = hash22_periodic(c2 + vec2(13.7, 29.1));
+		vec2 diff2 = (vec2(p2 - c2) - 0.5) - (rnd2 - 0.5) * 0.62;
+		float d2_sq = dot(diff2, diff2);
+		if (d2_sq < 0.016) {
+			float d2 = sqrt(d2_sq);
+			float mag2 = smoothstep(0.72, 0.995, pres2);
+			float core2 = (1.0 - smoothstep(0.0, mix(0.032, 0.058, mag2), d2));
+			float halo2 = exp(-d2 * 42.0) * 0.14;
+			float tw2 = 0.62 + 0.38 * sin(float(mod(t * mix(1.6, 4.2, rnd2.y), TAU_VAL)) + rnd2.x * 31.0);
+			vec3 col2 = mix(vec3(0.74, 0.86, 1.00), vec3(0.98, 0.95, 0.88), rnd2.x);
+			stars += col2 * (core2 + halo2) * tw2 * (0.20 + 0.38 * mag2);
+		}
 	}
-	float d = sqrt(d2);
-	float mag = smoothstep(0.78, 0.995, pres);
-	float core = 1.0 - smoothstep(0.0, mix(0.024, 0.048, mag), d);
-	float halo = exp(-d * 52.0) * (0.16 + 0.18 * mag);
-	float tw = 0.66 + 0.34 * sin(float(mod(t * mix(1.8, 4.4, rnd.y), TAU_VAL)) + rnd.x * 24.0);
-	vec3 col = mix(vec3(0.75, 0.88, 1.00), vec3(1.00, 0.94, 0.82), rnd.x);
-	return col * (core * 1.12 + halo) * tw * (0.36 + 0.76 * mag);
+	return stars;
 }
 
 void eval_sky_palette(
@@ -239,8 +310,9 @@ vec3 render_celestial_sky(vec2 uv, float h_norm, highp float travel, highp float
 	float star_clear = mix(smoothstep(0.16, 0.50, mdist), smoothstep(0.26, 0.62, sdist), max(ecl_star_fade, warn_star_fade));
 	float star_band = 1.0 - smoothstep(mix(0.62, 0.52, ecl_star_fade), mix(0.98, 0.88, ecl_star_fade), h_norm);
 	float star_vis = star_band * star_clear * (1.0 - blood * 0.45 * (1.0 - ecl)) * star_day_fade;
+	bool is_mobile = (mobile_mode >= 0.5);
 	if (star_vis > 0.02) {
-		col += star_field_lite(uv, travel, t) * star_vis * mix(0.96 - 0.24 * rise, 1.22, ecl_star_fade);
+		col += star_field_lite(uv, travel, t, is_mobile) * star_vis * mix(0.96 - 0.24 * rise, 1.22, ecl_star_fade);
 	}
 
 	float dawn_rays_env = smoothstep(0.16, 0.85, dawn) * (1.0 - smoothstep(0.18, 0.92, day)) * (1.0 - ecl);
@@ -295,16 +367,26 @@ vec3 render_celestial_sky(vec2 uv, float h_norm, highp float travel, highp float
 		}
 	}
 
-	// Single 2-octave fbm2 coastal cloud layer (analytic rim replaces second fbm3!)
+	// 2-octave fbm2 coastal cloud layer (analytic gradient directional rim on Desktop LowPerf; zero extra fbm passes!)
 	highp float c1_shift = mod(travel * 0.16 + t * 0.014 + 2.4, NOISE_PERIOD);
-	float c1_n = fbm2(vec2(uv.x * 3.8 + c1_shift, h_norm * 2.5));
+	highp vec2 c1_uv = vec2(uv.x * 3.8 + c1_shift, h_norm * 2.5);
+	vec3 c1_g = is_mobile ? vec3(fbm2(c1_uv), 0.0, 0.0) : fbm2_grad(c1_uv);
+	float c1_n = c1_g.x;
 	float c1_body = smoothstep(0.45, 0.70, c1_n) * smoothstep(0.08, 0.40, h_norm) * (1.0 - smoothstep(0.80, 1.0, h_norm));
 	if (c1_body > 0.004) {
 		float sum_rs = rise + srise;
 		float w_sun = sum_rs > 0.001 ? clamp(srise / sum_rs, 0.0, 1.0) : 0.0;
 		float light_dist = mix(mdist, sdist, w_sun);
 		float light_vis = max(rise, max(srise, dawn * 0.85));
-		float rim = smoothstep(0.46, 0.76, c1_n + (1.0 - h_norm) * 0.12) * exp(-light_dist * 1.05) * smoothstep(0.06, 0.55, light_vis);
+		float rim;
+		if (is_mobile) {
+			rim = smoothstep(0.46, 0.76, c1_n + (1.0 - h_norm) * 0.12) * exp(-light_dist * 1.05) * smoothstep(0.06, 0.55, light_vis);
+		} else {
+			vec2 light_uv = mix(moon_center_uv, sun_center_uv, w_sun);
+			vec2 to_light = normalize((light_uv - uv) * aspect + vec2(0.001));
+			float d_lit = dot(c1_g.yz, to_light * vec2(0.11, 0.08));
+			rim = smoothstep(-0.04, 0.11, d_lit + 0.035) * exp(-light_dist * 1.05) * smoothstep(0.06, 0.55, light_vis);
+		}
 
 		vec3 c_dark = mix(mix(vec3(0.04, 0.09, 0.19), vec3(0.12, 0.26, 0.40), frost * 0.6), vec3(0.12, 0.022, 0.042), blood);
 		vec3 c_rim = mix(mix(vec3(0.78, 0.90, 1.00), vec3(0.86, 0.98, 1.00), frost * 0.75), vec3(1.00, 0.48, 0.22), blood) * clamp(lum, 0.8, 1.85);
@@ -368,7 +450,9 @@ vec3 render_celestial_ocean(vec2 uv, float sea_t_raw, float eff_horizon, highp f
 	highp vec2 wp_local = vec2((uv.x - 0.50) * z_dist * 4.4, z_dist * 1.45);
 	highp float travel_x = travel * 4.2;
 
-	vec3 hg = ocean_height_and_grad(wp_local, travel_x, t, chop, lift_pos);
+	bool is_mobile = (mobile_mode >= 0.5);
+	float detail_w = is_mobile ? 0.0 : smoothstep(0.05, 0.30, sea_t);
+	vec3 hg = ocean_height_and_grad(wp_local, travel_x, t, chop, lift_pos, detail_w, is_mobile);
 	float h_c = hg.x;
 	float slope_scale = mix(0.20, 0.50, sea_sqrt) * (1.0 + 0.65 * lift_pos);
 	vec3 N = normalize(vec3(-hg.y * slope_scale, 1.0, -hg.z * slope_scale * 1.42));
@@ -541,7 +625,19 @@ vec3 render_celestial_ocean(vec2 uv, float sea_t_raw, float eff_horizon, highp f
 		vec3 ecl_ring_c = mix(vec3(0.66, 0.60, 0.90), vec3(1.00, 0.91, 0.72), clamp(hollow_ring * 1.05 + wing_kiss * 0.75 + dring * 0.45, 0.0, 1.0));
 		vec3 ecl_glint_c = mix(vec3(0.95, 0.94, 1.00), vec3(1.00, 0.97, 0.86), 0.52 + 0.48 * dring);
 		float amb_fade = 1.0 - smoothstep(0.20, 0.58, sea_t);
-		float ecl_glints = gl_raw * 1.95 * (0.09 * amb_fade + 2.15 * ring_zone) + spec_sharp * 0.58 * clamp(ring_band, 0.0, 1.0);
+		float ecl_glints;
+		if (is_mobile) {
+			ecl_glints = gl_raw * 1.95 * (0.09 * amb_fade + 2.15 * ring_zone) + spec_sharp * 0.58 * clamp(ring_band, 0.0, 1.0);
+		} else {
+			float ecl_sparkles = 0.0;
+			if (ring_zone > 0.008 || amb_fade > 0.02) {
+				highp vec2 ef_a_shift = mod(vec2(travel_x * 2.55 + travel * 1.40, -t * 0.74), NOISE_PERIOD);
+				float ecl_facet_a = ocean_glint_layer(vec2(wp_local.x * 2.55, wp_local.y * 7.60), ef_a_shift, t, wave_gl_warp * 1.15, 3.1);
+				ecl_sparkles = ecl_facet_a * 0.92 * smoothstep(0.26, 0.78, h_c + N.z * 0.38);
+			}
+			ecl_glints = (ecl_sparkles * 1.55 + gl_raw * 0.72) * (0.09 * amb_fade + 2.30 * ring_zone)
+				+ spec_sharp * 0.58 * clamp(ring_band, 0.0, 1.0);
+		}
 
 		vec3 ecl_sh = max(vec3(1.0) - col * 0.28, vec3(0.32));
 		col += ecl_ring_c * ecl_sh * ring_band * 0.82 * ecl * (1.0 + 0.42 * dring + 0.24 * strike_pulse);
@@ -569,12 +665,24 @@ vec3 render_celestial_ocean(vec2 uv, float sea_t_raw, float eff_horizon, highp f
 		col += mix(vec3(1.00, 0.92, 0.58), vec3(0.96, 0.84, 0.98), ecl * 0.65) * (exp(-(mu_c * mu_c)) * 0.92 * (1.0 - ecl * 0.88) + exp(-(su_c * su_c)) * 0.78 * mix(1.0, 1.15, ecl)) * boil * 1.28;
 	}
 
-	// Lightweight wave-crest whitecaps during surge / high tide
+	// Wave-crest whitecaps during surge / high tide (wind-sheared fbm2 lace on Desktop LowPerf; fast slope whitecaps on Mobile)
 	float foam_env = max(smoothstep(0.015, 0.14, lift_pos), smoothstep(0.52, 0.74, tide_level) * max(1.0 - day, ecl));
 	if (sea_t > 0.04 && foam_env > 0.005) {
 		float foam_thresh = mix(0.76, 0.52, clamp(lift_pos * 1.05 + tide_level * 0.24 * (1.0 - day * (1.0 - ecl)), 0.0, 1.0));
-		float crest_slope = smoothstep(foam_thresh, foam_thresh + 0.22, h_c + max(-N.z, 0.0) * 0.36);
-		float foam_lace = crest_slope * smoothstep(0.04, 0.34, sea_t) * foam_env;
+		float crest_slope;
+		float foam_lace;
+		if (is_mobile) {
+			crest_slope = smoothstep(foam_thresh, foam_thresh + 0.22, h_c + max(-N.z, 0.0) * 0.36);
+			foam_lace = crest_slope * smoothstep(0.04, 0.34, sea_t) * foam_env;
+		} else {
+			const vec2 fm_c0 = vec2(1.14, 0.42);
+			const vec2 fm_c1 = vec2(-0.88, 2.38);
+			highp vec2 fm_sh = mod(fm_c0 * travel_x + vec2(travel * 0.8 + 2.1, -t * 1.70), NOISE_PERIOD);
+			float foam_n = fbm2(fm_c0 * wp_local.x + fm_c1 * wp_local.y + fm_sh);
+			crest_slope = smoothstep(0.48, 0.84, h_c + max(-N.z, 0.0) * 0.38);
+			float fm_d_th = mix(0.72, 0.44, clamp(lift_pos * 1.05 + tide_level * 0.24 * (1.0 - day * (1.0 - ecl)), 0.0, 1.0));
+			foam_lace = smoothstep(fm_d_th, fm_d_th + 0.19, foam_n) * crest_slope * smoothstep(0.04, 0.34, sea_t) * foam_env;
+		}
 		vec3 foam_col = mix(mix(vec3(0.88, 0.96, 1.00), vec3(0.86, 0.99, 1.00), frost * 0.75), vec3(1.00, 0.64, 0.48), blood * 0.78);
 		foam_col = mix(foam_col, vec3(1.00, 0.91, 0.70), ecl * 0.88);
 		col = mix(col, foam_col, clamp(foam_lace * (0.24 + 0.48 * lift_pos), 0.0, 0.78));
@@ -605,11 +713,12 @@ vec3 render_celestial_ocean(vec2 uv, float sea_t_raw, float eff_horizon, highp f
 }
 
 void fragment() {
-	if (UV.y > cutoff_y) {
+	vec2 full_uv = vec2(UV.x, mix(uv_y_range.x, uv_y_range.y, UV.y));
+	if (full_uv.y > cutoff_y) {
 		discard;
 	}
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, full_uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
@@ -624,18 +733,18 @@ void fragment() {
 	highp float we_p1 = mod(travel * 2.4 - t * 1.5, TAU_VAL);
 	highp float we_p2 = mod(-travel * 1.4 - t * 2.2, TAU_VAL);
 	float split_y = eff_horizon
-		+ sin(UV.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
-		+ sin(UV.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
+		+ sin(full_uv.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
+		+ sin(full_uv.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
 
-	float sea_blend = smoothstep(split_y - 0.0045, split_y + 0.0045, UV.y);
+	float sea_blend = smoothstep(split_y - 0.0045, split_y + 0.0045, full_uv.y);
 	vec3 col;
 	if (sea_blend <= 0.001) {
-		col = render_celestial_sky(UV, clamp(UV.y / max(split_y, 0.01), 0.0, 1.0), travel, t);
+		col = render_celestial_sky(full_uv, clamp(full_uv.y / max(split_y, 0.01), 0.0, 1.0), travel, t);
 	} else if (sea_blend >= 0.999) {
-		col = render_celestial_ocean(UV, max(0.0, UV.y - split_y) / max(0.50 - split_y, 0.05), eff_horizon, travel, t);
+		col = render_celestial_ocean(full_uv, max(0.0, full_uv.y - split_y) / max(0.50 - split_y, 0.05), eff_horizon, travel, t);
 	} else {
-		vec3 c_sky = render_celestial_sky(UV, clamp(UV.y / max(split_y, 0.01), 0.0, 1.0), travel, t);
-		vec3 c_sea = render_celestial_ocean(UV, max(0.0, UV.y - split_y) / max(0.50 - split_y, 0.05), eff_horizon, travel, t);
+		vec3 c_sky = render_celestial_sky(full_uv, clamp(full_uv.y / max(split_y, 0.01), 0.0, 1.0), travel, t);
+		vec3 c_sea = render_celestial_ocean(full_uv, max(0.0, full_uv.y - split_y) / max(0.50 - split_y, 0.05), eff_horizon, travel, t);
 		col = mix(c_sky, c_sea, sea_blend);
 	}
 

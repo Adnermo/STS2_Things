@@ -17,7 +17,8 @@ namespace STS2_Things.Powers;
 /// <summary>
 /// 【潮汐盈月】 (Lunar Tide) — Permanent passive on “日与月” ("Sun and Moon") — Moon Phase.
 /// Tracks the waxing tide level (1..3 stacks). Each stack increases 【血月高悬】 (Blood Moon) damage by
-/// <see cref="DamagePerTideStack"/> per hit and visibly elevates the background ocean swell and moonpath!
+/// <see cref="ActiveDamagePerTideStack"/> (<see cref="DamagePerTideStack"/> A0 / <see cref="ThingsMoonCelestial.AscensionBloodMoonDamagePerTide"/> A9+)
+/// per hit and visibly elevates the background ocean swell and moonpath!
 /// </summary>
 public sealed class ThingsLunarTidePower : ThingsPowerModel
 {
@@ -34,7 +35,19 @@ public sealed class ThingsLunarTidePower : ThingsPowerModel
         new IntVar("BonusDamage", DamagePerTideStack),
     ];
 
-    public int CurrentBonusDamage => Math.Max(0, Amount) * DamagePerTideStack;
+    public int ActiveDamagePerTideStack => ThingsMoonCelestial.GetBloodMoonDamagePerTide();
+
+    public int CurrentBonusDamage => Math.Max(0, Amount) * ActiveDamagePerTideStack;
+
+    protected override string SmartDescriptionLocKey
+    {
+        get
+        {
+            if (IsMutable)
+                SyncDynamicVars();
+            return base.SmartDescriptionLocKey;
+        }
+    }
 
     protected override decimal OnModifyDamageAdditive(
         Creature? target,
@@ -91,12 +104,19 @@ public sealed class ThingsLunarTidePower : ThingsPowerModel
         SyncDynamicVarsAndBackdrop();
     }
 
+    private void SyncDynamicVars()
+    {
+        if (!IsMutable)
+            return;
+        DynamicVars["DamagePerStack"].BaseValue = ActiveDamagePerTideStack;
+        DynamicVars["BonusDamage"].BaseValue = CurrentBonusDamage;
+    }
+
     private void SyncDynamicVarsAndBackdrop()
     {
         if (!IsMutable)
             return;
-        DynamicVars["DamagePerStack"].BaseValue = DamagePerTideStack;
-        DynamicVars["BonusDamage"].BaseValue = CurrentBonusDamage;
+        SyncDynamicVars();
         InvokeDisplayAmountChanged();
         NSunAndMoonBossBackground.Current?.SetTideStacks(Amount);
     }

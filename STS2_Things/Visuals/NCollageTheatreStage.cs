@@ -1016,6 +1016,7 @@ public partial class NCollageDustMoteLayer : Control
     private static readonly Color ParchmentDust = new(0.98f, 0.93f, 0.81f, 1.0f);
     private static readonly Color BrassDust = new(0.93f, 0.76f, 0.44f, 1.0f);
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
     private float _qt;
     private float _presence;
     private float _lastDrawQt = float.NaN;
@@ -1052,6 +1053,8 @@ public partial class NCollageDustMoteLayer : Control
         float w = Size.X;
         float h = Size.Y;
         int moteCount = ThingsPerfProfile.IsLowPerfEnabled ? 17 : 28;
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
         for (int i = 0; i < moteCount; i++)
         {
             float seed = i * 1.6180339f;
@@ -1081,8 +1084,9 @@ public partial class NCollageDustMoteLayer : Control
             float haloA = (0.11f + (i % 3) * 0.025f) * alpha;
             float coreA = (0.34f + (i % 3) * 0.07f) * alpha;
             Color col = (i % 3 == 0) ? BrassDust : ParchmentDust;
-            DrawCircle(pos, radius * 2.15f, new Color(col.R, col.G, col.B, haloA));
-            DrawCircle(pos, radius, new Color(col.R, col.G, col.B, coreA));
+            _triBatch.AddDisc(canvasRid, pos, radius * 2.15f, new Color(col.R, col.G, col.B, haloA), 12);
+            _triBatch.AddDisc(canvasRid, pos, radius, new Color(col.R, col.G, col.B, coreA), 10);
         }
+        _triBatch.Flush(canvasRid);
     }
 }

@@ -867,6 +867,15 @@ public partial class NJourneyTrainBackground
         if (!GodotObject.IsInstanceValid(carNode))
             return;
 
+        if (!carNode.Visible)
+        {
+            if (GodotObject.IsInstanceValid(rig.Turret2D))
+                rig.Turret2D.SetRenderActive(false);
+            if (GodotObject.IsInstanceValid(rig.LockAimBeam))
+                rig.LockAimBeam.Visible = false;
+            return;
+        }
+
         float wreck = rig.WreckedProgress;
         float sagY = wreck * 10.5f;
         float wreckTiltDeg = wreck * 2.15f * rig.WreckTiltSign;
@@ -914,7 +923,7 @@ public partial class NJourneyTrainBackground
 
         UpdateLockAimBeam(rig);
 
-        if (GodotObject.IsInstanceValid(rig.TurretWreckedRect))
+        if (GodotObject.IsInstanceValid(rig.TurretWreckedRect) && rig.TurretWreckedRect.Visible)
         {
             float turretRoomUMin = roomUMin + (rig.TurretRoofBaseLocalPos.X / SegmentNominalWidth);
             SyncTurretShaderParams(

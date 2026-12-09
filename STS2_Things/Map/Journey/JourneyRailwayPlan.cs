@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Runs.History;
@@ -56,6 +58,14 @@ public sealed class JourneyRailwayPlan
     }
 
     private static readonly ConditionalWeakTable<ActMap, CachedPlan> PlanCache = new();
+    private static readonly ConditionalWeakTable<RunState, HashSet<int>> DoubleBossActIndicesByRun = new();
+    private static readonly AccessTools.FieldRef<ActModel, RoomSet?> ActRoomsRef =
+        AccessTools.FieldRefAccess<ActModel, RoomSet?>("_rooms");
+    private static readonly AccessTools.FieldRef<RoomSet, EncounterModel?> RoomSetBossRef =
+        AccessTools.FieldRefAccess<RoomSet, EncounterModel?>("_boss");
+
+    [ThreadStatic]
+    private static RunState? _recordingGenerateRoomsState;
 
     /// <summary>Mainline stations in strict traversal order (start -&gt; terminal RestSite).</summary>
     public IReadOnlyList<MapCoord> StationCoords { get; }
@@ -214,27 +224,115 @@ public sealed class JourneyRailwayPlan
         return IsDualBossA10Active(runState);
     }
 
+    internal static bool IsRecordingGenerateRoomsFor(RunState? state) =>
+        state != null && ReferenceEquals(_recordingGenerateRoomsState, state);
+
+    internal static void BeginGenerateRoomsCapture(RunState? state)
+    {
+        _recordingGenerateRoomsState = state;
+        if (state == null)
+            return;
+
+        HashSet<int> indices = DoubleBossActIndicesByRun.GetOrCreateValue(state);
+        indices.Clear();
+    }
+
+    internal static void RecordGenerateRoomsSecondBossTarget(ActModel? act)
+    {
+        RunState? state = _recordingGenerateRoomsState;
+        if (state == null || act == null)
+            return;
+
+        IReadOnlyList<ActModel> acts = state.Acts;
+        for (int i = 0; i < acts.Count; i++)
+        {
+            if (ReferenceEquals(acts[i], act))
+            {
+                DoubleBossActIndicesByRun.GetOrCreateValue(state).Add(i);
+                return;
+            }
+        }
+    }
+
+    internal static void EndGenerateRoomsCapture(RunState? state)
+    {
+        if (state == null || ReferenceEquals(_recordingGenerateRoomsState, state))
+        {
+            _recordingGenerateRoomsState = null;
+        }
+    }
+
+    private static bool TryReadHasSecondBoss(ActModel? act) =>
+        act != null && ActRoomsRef(act)?.HasSecondBoss == true;
+
+    private static bool HasGeneratedBoss(ActModel? act) =>
+        act != null && ActRoomsRef(act) is { } rooms && RoomSetBossRef(rooms) != null;
+
     internal static bool IsDualBossA10Active(IRunState? runState)
     {
         if (Sts2VersionSeam.IsBlitz(runState))
             return false;
 
-        // Vanilla RunManager.GenerateRooms only enables Double Boss on the final act.
-        if (runState != null &&
-            runState.Acts.Count > 0 &&
-            runState.CurrentActIndex >= 0 &&
-            runState.CurrentActIndex != runState.Acts.Count - 1)
-        {
-            return false;
-        }
-
         RunManager? runManager = RunManager.Instance;
-        if (runManager is { IsInProgress: true, AscensionManager: not null })
+        bool doubleBossAscension = runManager is { IsInProgress: true, AscensionManager: not null }
+            ? runManager.AscensionManager.HasLevel(AscensionLevel.DoubleBoss)
+            : Sts2VersionSeam.HasDoubleBossAscension(runState);
+        if (!doubleBossAscension)
+            return false;
+
+        if (runState == null)
+            return true;
+
+        IReadOnlyList<ActModel> acts = runState.Acts;
+        int currentActIndex = runState.CurrentActIndex;
+        if (acts.Count == 0 || currentActIndex < 0 || currentActIndex >= acts.Count)
+            return true;
+
+        // Layer 1: exact runtime signal recorded during RunManager.GenerateRooms (covers vanilla,
+        // Act4Heart's IL-shifted Act 3 double-boss slot, ActLikeIt2 swaps, and arbitrary multi-act mods).
+        if (runState is RunState concreteState &&
+            DoubleBossActIndicesByRun.TryGetValue(concreteState, out HashSet<int>? recordedIndices))
         {
-            return runManager.AscensionManager.HasLevel(AscensionLevel.DoubleBoss);
+            return recordedIndices.Contains(currentActIndex);
         }
 
-        return Sts2VersionSeam.HasDoubleBossAscension(runState);
+        // Layer 2: structural fallback for save/reload, upgraded Act-4 saves, and test fixtures
+        // where RunManager.GenerateRooms did not run in the current process.
+        for (int j = currentActIndex + 1; j < acts.Count; j++)
+        {
+            if (TryReadHasSecondBoss(acts[j]))
+                return false;
+        }
+
+        if (currentActIndex == acts.Count - 1)
+        {
+            // Journey is the final act. Stay active unless an earlier non-Journey act (excluding an
+            // all-acts double-boss run where Act 1 also has a second boss) already holds the slot.
+            bool act0HasSecondBoss = acts.Count > 1 && TryReadHasSecondBoss(acts[0]);
+            if (!act0HasSecondBoss)
+            {
+                for (int j = 1; j < currentActIndex; j++)
+                {
+                    if (acts[j] is not ThingsJourney && TryReadHasSecondBoss(acts[j]))
+                        return false;
+                }
+            }
+
+            return true;
+        }
+
+        // Trailing acts exist after currentActIndex (e.g. Act 4 epilogue such as TheEnding):
+        // double-boss applies here only when every trailing act is a non-Double-Boss epilogue
+        // (single-boss pool or already generated without a second boss).
+        for (int j = currentActIndex + 1; j < acts.Count; j++)
+        {
+            ActModel trailing = acts[j];
+            bool singleBossPool = trailing.AllBossEncounters.Take(2).Count() <= 1;
+            if (!singleBossPool && !HasGeneratedBoss(trailing))
+                return false;
+        }
+
+        return true;
     }
 
     internal static bool IsInActiveBossCombat(IRunState? runState) =>

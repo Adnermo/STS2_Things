@@ -16,6 +16,13 @@ uniform float time_offset = 0.0;
 uniform float scroll_x = 0.0;
 uniform float parallax_factor : hint_range(0.0, 1.0) = 0.22;
 uniform float sky_horizon_y : hint_range(0.30, 0.70) = 0.40;
+uniform vec2 uv_y_range = vec2(0.0, 1.0);
+
+varying vec2 v_corridor_uv;
+
+void vertex() {
+	v_corridor_uv = vec2(UV.x, mix(uv_y_range.x, uv_y_range.y, UV.y));
+}
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
@@ -175,7 +182,9 @@ vec3 render_day_sky(vec2 sky_uv, vec2 sun_p, vec2 sky_aspect, float t) {
 	float c2 = fbm3(c2_uv);
 	float cloud_body = smoothstep(0.45, 0.70, c2) * smoothstep(0.16, 0.44, h) * (1.0 - smoothstep(0.84, 1.0, h));
 	if (cloud_body > 0.004) {
-		vec2 to_sun = normalize((sun_p - sky_uv) * sky_aspect + vec2(0.001));
+		vec2 sun_v = (sun_p - sky_uv) * sky_aspect;
+		float sun_v_len2 = dot(sun_v, sun_v);
+		vec2 to_sun = sun_v_len2 > 1e-8 ? sun_v * inversesqrt(sun_v_len2) : vec2(-0.5, -0.5);
 		float c2_lit_sample = fbm3(c2_uv + to_sun * vec2(0.10, 0.07));
 		float cloud_lit = smoothstep(-0.07, 0.10, c2_lit_sample - c2 + 0.038);
 		float silver_rim = smoothstep(0.42, 0.68, c2) * exp(-sun_dist * 1.1) * 0.40;
@@ -320,18 +329,19 @@ vec3 render_night_sky(vec2 sky_uv, vec2 moon_p, vec2 sky_aspect, float t) {
 }
 
 void fragment() {
-	if (UV.y > sky_horizon_y + 0.08) {
+	vec2 uv = v_corridor_uv;
+	if (uv.y > sky_horizon_y + 0.08) {
 		discard;
 	}
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
 
 	float t = (time_sec >= 0.0 ? time_sec : TIME) + time_offset;
-	vec2 sky_uv = vec2(UV.x + scroll_x * parallax_factor, clamp(UV.y / max(sky_horizon_y, 0.01), 0.0, 1.0));
-	vec2 body_uv = vec2(UV.x, sky_uv.y);
+	vec2 sky_uv = vec2(uv.x + scroll_x * parallax_factor, clamp(uv.y / max(sky_horizon_y, 0.01), 0.0, 1.0));
+	vec2 body_uv = vec2(uv.x, sky_uv.y);
 	vec2 sky_aspect = vec2(2.133333 / max(sky_horizon_y, 0.01), 1.0);
 
 	float w_sum = max(mood_day + mood_dusk + mood_night, 0.0001);
@@ -440,7 +450,7 @@ void fragment() {
 			float ang = (dot(sd, sd) > 1e-8) ? atan(sd.y, sd.x) : 0.0;
 			float ray_wave = 0.5 + 0.5 * sin(ang * 6.0 + t * 0.85);
 			float ray_wave2 = 0.5 + 0.5 * sin(ang * 6.0 - t * 0.45 + 1.2);
-			float rays = pow(max(mix(ray_wave, ray_wave2, 0.45), 0.0), 2.4) * exp(-max(sr - 0.142, 0.0) * 6.8) * smoothstep(0.118, 0.148, sr);
+			float rays = pow(max(mix(ray_wave, ray_wave2, 0.45), 1e-4), 2.4) * exp(-max(sr - 0.142, 0.0) * 6.8) * smoothstep(0.118, 0.148, sr);
 			float outer_corona = exp(-max(sr - 0.144, 0.0) * 4.2) * smoothstep(0.125, 0.150, sr);
 
 			vec3 ring_col = vec3(1.00, 0.82, 0.34);

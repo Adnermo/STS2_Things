@@ -9,4 +9,4 @@ grow_horizontal = 2
 grow_vertical = 2
 
 [node name="furnace" type="Marker2D" parent="."]
-position = Vector2(1624, 864)
+position = Vector2(1664, 788)

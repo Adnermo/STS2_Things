@@ -130,9 +130,23 @@ internal static partial class ThingsMinigameUiTheme
             || ev is InputEventJoypadButton { Pressed: false, ButtonIndex: JoyButton.A };
     }
 
+    internal static bool IsPauseOrEscapeEvent(InputEvent ev)
+    {
+        if (ev is InputEventMouseButton || ev is InputEventMouseMotion)
+            return false;
+        if (ev is InputEventKey key && (key.Keycode == Key.Escape || key.PhysicalKeycode == Key.Escape))
+            return true;
+        return IsActionPressedSafe(ev, MegaInput.pauseAndBack)
+            || IsActionReleasedSafe(ev, MegaInput.pauseAndBack);
+    }
+
     internal static bool IsCancelPressed(InputEvent ev)
     {
         if (ev is InputEventMouseButton || ev is InputEventMouseMotion || ev.IsEcho())
+            return false;
+        if (IsPauseOrEscapeEvent(ev))
+            return false;
+        if (ev is InputEventAction && (Input.IsKeyPressed(Key.Escape) || Input.IsPhysicalKeyPressed(Key.Escape)))
             return false;
         return IsActionPressedSafe(ev, UiCancelAction)
             || IsActionPressedSafe(ev, MegaInput.cancel)

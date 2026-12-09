@@ -125,6 +125,8 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     private const string ParallelForestBackdropShaderPath = "res://shaders/backgrounds/train_parallel_forest_backdrop.gdshader";
     private const string ParallelForestBackdropLowPerfShaderPath = "res://shaders/backgrounds/train_parallel_forest_backdrop_lowperf.gdshader";
+    private const string InteriorLightingShaderPath = "res://shaders/backgrounds/train_interior_lighting.gdshader";
+    private const string InteriorLightingLowPerfShaderPath = "res://shaders/backgrounds/train_interior_lighting_lowperf.gdshader";
     private const string ParallelCarLightingShaderPath = "res://shaders/backgrounds/train_parallel_car_lighting.gdshader";
     private const string TyndallRaysShaderPath = "res://shaders/backgrounds/train_tyndall_rays.gdshader";
     private const string TyndallRaysLowPerfShaderPath = "res://shaders/backgrounds/train_tyndall_rays_lowperf.gdshader";
@@ -192,6 +194,9 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     private static readonly StringName ParamRayIntensity = "ray_intensity";
     private static readonly StringName ParamRayVector = "ray_vector";
     private static readonly StringName ParamRuinedVista = "ruined_vista";
+    private static readonly StringName ParamMobileMode = "mobile_mode";
+    private static readonly StringName ParamPlateUvYRange = "plate_uv_y_range";
+    private static readonly StringName ParamRectUvYRange = "rect_uv_y_range";
     private static readonly StringName ParamSconceGlowStrength = "sconce_glow_strength";
     private static readonly StringName ParamSconceXsA = "sconce_xs_a";
     private static readonly StringName ParamSconceXsB = "sconce_xs_b";
@@ -441,6 +446,9 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     ];
     private float _actorRefreshCooldown;
     private bool _layersBound;
+    private float _bottomShadowLipBaseTopY = -648.0f;
+    private Control? _hookedLayer00;
+    private Control? _hookedForeground;
 
     private int _activeSpeedGear = -1;
     private float? _targetScrollSpeed;
@@ -521,6 +529,22 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         public bool UsesShader;
     }
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        if (!_presetExplicitlySet)
+            _currentPreset = InitialPreset;
+        if (!_themeExplicitlySet)
+            _currentTheme = InitialTheme;
+
+        _layer00 = GetNodeOrNull<Control>("Layer_00");
+        _foreground = GetNodeOrNull<Control>("Foreground");
+        ConnectLayerChildSignals();
+
+        TryBindLayers();
+        ApplyPerfProfile();
+    }
+
     public override void _Ready()
     {
         base._Ready();
@@ -529,17 +553,59 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             ThingsPerfProfile.Changed += OnPerfProfileChanged;
             _perfProfileSubscribed = true;
         }
-        _currentPreset = InitialPreset;
-        _currentTheme = InitialTheme;
-        _coastalVoyageOffset = PickDeterministicCoastalVoyageOffset();
-        _layer00 = GetNodeOrNull<Control>("Layer_00");
-        _foreground = GetNodeOrNull<Control>("Foreground");
-        _actorLightShader = ResolveActiveActorLightShader();
-        _actorShadowShader = ResourceLoader.Load<Shader>(ActorShadowShaderPath);
+        if (!_layersBound && !_presetExplicitlySet)
+            _currentPreset = InitialPreset;
+        if (!_layersBound && !_themeExplicitlySet)
+            _currentTheme = InitialTheme;
+        if (_coastalVoyageOffset <= 0.0f)
+            _coastalVoyageOffset = PickDeterministicCoastalVoyageOffset();
+        _layer00 ??= GetNodeOrNull<Control>("Layer_00");
+        _foreground ??= GetNodeOrNull<Control>("Foreground");
+        ConnectLayerChildSignals();
+        _actorLightShader ??= ResolveActiveActorLightShader();
+        _actorShadowShader ??= ResourceLoader.Load<Shader>(ActorShadowShaderPath);
 
         TryBindLayers();
         ApplyPerfProfile();
         CallDeferred(nameof(DeferredPostMountInit));
+    }
+
+    private void ConnectLayerChildSignals()
+    {
+        if (_layer00 != null && GodotObject.IsInstanceValid(_layer00) && _hookedLayer00 != _layer00)
+        {
+            if (_hookedLayer00 != null && GodotObject.IsInstanceValid(_hookedLayer00))
+                _hookedLayer00.ChildEnteredTree -= OnLayerChildEnteredTree;
+            _layer00.ChildEnteredTree += OnLayerChildEnteredTree;
+            _hookedLayer00 = _layer00;
+        }
+
+        if (_foreground != null && GodotObject.IsInstanceValid(_foreground) && _hookedForeground != _foreground)
+        {
+            if (_hookedForeground != null && GodotObject.IsInstanceValid(_hookedForeground))
+                _hookedForeground.ChildEnteredTree -= OnLayerChildEnteredTree;
+            _foreground.ChildEnteredTree += OnLayerChildEnteredTree;
+            _hookedForeground = _foreground;
+        }
+    }
+
+    private void DisconnectLayerChildSignals()
+    {
+        if (_hookedLayer00 != null && GodotObject.IsInstanceValid(_hookedLayer00))
+            _hookedLayer00.ChildEnteredTree -= OnLayerChildEnteredTree;
+        _hookedLayer00 = null;
+
+        if (_hookedForeground != null && GodotObject.IsInstanceValid(_hookedForeground))
+            _hookedForeground.ChildEnteredTree -= OnLayerChildEnteredTree;
+        _hookedForeground = null;
+    }
+
+    private void OnLayerChildEnteredTree(Node _)
+    {
+        if (!IsInsideTree() || IsQueuedForDeletion())
+            return;
+        TryBindLayers();
+        ApplyPerfProfile();
     }
 
     /// <summary>
@@ -575,6 +641,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     public override void _ExitTree()
     {
+        DisconnectLayerChildSignals();
         if (_perfProfileSubscribed)
         {
             ThingsPerfProfile.Changed -= OnPerfProfileChanged;
@@ -648,6 +715,11 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             ThingsPerfProfile.SyncMaterialShaderVariant(_oceanMat, ParallelForestBackdropShaderPath, ParallelForestBackdropLowPerfShaderPath);
         if (oceanSwapped)
             _oceanCache?.Clear();
+        if (_oceanCache != null && _currentTheme == TrainBackdropTheme.SparklingBlueSea)
+            _oceanCache.SetFloat(ParamMobileMode, ThingsPerfProfile.IsLowPerfEnabled && ThingsPerfProfile.IsMobileHardware() ? 1.0f : 0.0f);
+
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_interiorMat, InteriorLightingShaderPath, InteriorLightingLowPerfShaderPath))
+            _interiorCache?.Clear();
 
         if (ThingsPerfProfile.SyncMaterialShaderVariant(_tyndallBackMat, TyndallRaysShaderPath, TyndallRaysLowPerfShaderPath))
             _tyndallBackCache?.Clear();
@@ -1324,11 +1396,40 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         Texture2D? fgTex = ResourceLoader.Load<Texture2D>(fgPath);
         _activeWindowMask = windowMaskTex;
 
-        if (_interiorPlate != null && interiorTex != null)
-            _interiorPlate.Texture = interiorTex;
+        if (_interiorPlate != null)
+        {
+            if (interiorTex != null)
+                _interiorPlate.Texture = interiorTex;
+            float plateTopY = isOpenDeck ? -25.92f : -648.0f;
+            _interiorPlate.OffsetLeft = -1382.4f;
+            _interiorPlate.OffsetRight = 1382.4f;
+            _interiorPlate.OffsetTop = plateTopY;
+            _interiorPlate.OffsetBottom = 648.0f;
+        }
 
-        if (_bottomShadowLip != null && fgTex != null)
-            _bottomShadowLip.Texture = fgTex;
+        _bottomShadowLipBaseTopY = isLocomotive ? 604.8f : (isOpenAir ? 486.0f : 513.0f);
+        if (_bottomShadowLip != null)
+        {
+            if (fgTex != null)
+                _bottomShadowLip.Texture = fgTex;
+            _bottomShadowLip.OffsetLeft = -1382.4f;
+            _bottomShadowLip.OffsetRight = 1382.4f;
+            _bottomShadowLip.OffsetTop = _bottomShadowLipBaseTopY;
+            _bottomShadowLip.OffsetBottom = 648.0f;
+        }
+
+        Vector2 oceanUvYRange = isOpenDeck
+            ? new Vector2(0.0f, 0.58f)
+            : (isRuined
+                ? new Vector2(0.0f, 0.48f)
+                : (isLocomotive ? new Vector2(0.22f, 0.46f) : new Vector2(0.06f, 0.37f)));
+        if (_oceanBackdrop != null)
+        {
+            _oceanBackdrop.OffsetLeft = -1382.4f;
+            _oceanBackdrop.OffsetRight = 1382.4f;
+            _oceanBackdrop.OffsetTop = -648.0f + 1296.0f * oceanUvYRange.X;
+            _oceanBackdrop.OffsetBottom = -648.0f + 1296.0f * oceanUvYRange.Y;
+        }
 
         if (_oceanMat != null)
         {
@@ -1341,6 +1442,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             }
 
             DirtyShaderCache oceanCache = _oceanCache!;
+            oceanCache.SetVec2(ParamRectUvYRange, oceanUvYRange);
             oceanCache.SetFloat(ParamRuinedVista, ruinedVal);
             oceanCache.SetFloat(ParamCutoffY, isParallelForest ? 0.60f : 0.56f);
             oceanCache.SetFloat(ParamPoleSpacing, 0.62f);
@@ -1386,6 +1488,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             }
             else
             {
+                oceanCache.SetFloat(ParamMobileMode, ThingsPerfProfile.IsLowPerfEnabled && ThingsPerfProfile.IsMobileHardware() ? 1.0f : 0.0f);
                 oceanCache.SetFloat(ParamViaductStrength, isOpenAir ? 0.84f : 0.0f);
                 oceanCache.SetFloat(ParamViaductY, 0.448f);
                 oceanCache.SetFloat(ParamSeaHorizonY, 0.224f);
@@ -1411,7 +1514,10 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         if (_interiorMat != null)
         {
             _interiorCache = SyncShaderCache(_interiorCache, _interiorMat);
+            if (ThingsPerfProfile.SyncMaterialShaderVariant(_interiorMat, InteriorLightingShaderPath, InteriorLightingLowPerfShaderPath))
+                _interiorCache!.Clear();
             DirtyShaderCache interiorCache = _interiorCache!;
+            interiorCache.SetVec2(ParamPlateUvYRange, isOpenDeck ? new Vector2(0.48f, 1.0f) : new Vector2(0.0f, 1.0f));
             if (windowMaskTex != null)
                 interiorCache.SetTexture(ParamWindowMask, windowMaskTex);
             interiorCache.SetFloat(ParamRuinedVista, ruinedVal);
@@ -1463,12 +1569,21 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             }
         }
 
+        if (_tyndallBack != null)
+        {
+            _tyndallBack.OffsetLeft = -1382.4f;
+            _tyndallBack.OffsetRight = 1382.4f;
+            _tyndallBack.OffsetTop = -622.08f;
+            _tyndallBack.OffsetBottom = 479.52f;
+        }
+
         if (_tyndallBackMat != null)
         {
             _tyndallBackCache = SyncShaderCache(_tyndallBackCache, _tyndallBackMat);
             if (ThingsPerfProfile.SyncMaterialShaderVariant(_tyndallBackMat, TyndallRaysShaderPath, TyndallRaysLowPerfShaderPath))
                 _tyndallBackCache!.Clear();
             DirtyShaderCache tyndallBackCache = _tyndallBackCache!;
+            tyndallBackCache.SetVec2(ParamRectUvYRange, new Vector2(0.02f, 0.87f));
             if (windowMaskTex != null)
                 tyndallBackCache.SetTexture(ParamWindowMask, windowMaskTex);
             tyndallBackCache.SetFloat(ParamRuinedVista, ruinedVal);
@@ -1487,12 +1602,21 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                     : (isParallelForest ? 0.50f : (isSnowForest ? 0.58f : 0.50f))));
         }
 
+        if (_tyndallFront != null)
+        {
+            _tyndallFront.OffsetLeft = -1382.4f;
+            _tyndallFront.OffsetRight = 1382.4f;
+            _tyndallFront.OffsetTop = -622.08f;
+            _tyndallFront.OffsetBottom = 466.56f;
+        }
+
         if (_tyndallFrontMat != null)
         {
             _tyndallFrontCache = SyncShaderCache(_tyndallFrontCache, _tyndallFrontMat);
             if (ThingsPerfProfile.SyncMaterialShaderVariant(_tyndallFrontMat, TyndallRaysShaderPath, TyndallRaysLowPerfShaderPath))
                 _tyndallFrontCache!.Clear();
             DirtyShaderCache tyndallFrontCache = _tyndallFrontCache!;
+            tyndallFrontCache.SetVec2(ParamRectUvYRange, new Vector2(0.02f, 0.86f));
             if (windowMaskTex != null)
                 tyndallFrontCache.SetTexture(ParamWindowMask, windowMaskTex);
             tyndallFrontCache.SetFloat(ParamRuinedVista, ruinedVal);
@@ -2149,6 +2273,16 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 continue;
 
             float centerX = (i - activePos) * ParallelCarPitch + breatheX;
+            bool carOnScreen = MathF.Abs(centerX) < 2200.0f;
+            bool wasVisible = carNode.Visible;
+            carNode.Visible = carOnScreen;
+            if (!carOnScreen)
+            {
+                if (wasVisible)
+                    ApplyArmedParallelCarFrameOverlay(i, t, travel, dir, accelFx, brakeFx, 0.0f);
+                continue;
+            }
+
             float leftX = centerX - ParallelCarWidth * 0.5f;
 
             // Independent per-car rail-joint clack + subtle braking judder
@@ -2185,6 +2319,10 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             if (!GodotObject.IsInstanceValid(coupler))
                 continue;
             float midX = ((c + 0.5f) - activePos) * ParallelCarPitch + breatheX;
+            bool couplerOnScreen = MathF.Abs(midX) < 1600.0f;
+            coupler.Visible = couplerOnScreen;
+            if (!couplerOnScreen)
+                continue;
             float midSwayY = Mathf.Sin(t * 1.9f + (c + 0.5f) * 1.35f) * 0.70f;
             coupler.Position = new Vector2(midX, midSwayY);
         }
@@ -2256,20 +2394,30 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             _parallelBrakeMistRight.Emitting = brakingActive;
         }
 
-        float[] glowOffsets =
-        [
-            nearestCarCenterX - ParallelCarPitch + ParallelCarWidth * 0.28f,
-            bogieLeftX,
-            bogieRightX,
-            nearestCarCenterX + ParallelCarPitch - ParallelCarWidth * 0.28f,
-        ];
-        for (int g = 0; g < _parallelBrakeGlows.Count && g < glowOffsets.Length; g++)
+        bool showBrakeGlows = brakeFx > 0.005f;
+        for (int g = 0; g < _parallelBrakeGlows.Count && g < 4; g++)
         {
             Sprite2D glow = _parallelBrakeGlows[g];
             if (!GodotObject.IsInstanceValid(glow))
                 continue;
+            if (!showBrakeGlows)
+            {
+                if (glow.Visible)
+                    glow.Visible = false;
+                continue;
+            }
+
+            if (!glow.Visible)
+                glow.Visible = true;
+            float glowX = g switch
+            {
+                0 => nearestCarCenterX - ParallelCarPitch + ParallelCarWidth * 0.28f,
+                1 => bogieLeftX,
+                2 => bogieRightX,
+                _ => nearestCarCenterX + ParallelCarPitch - ParallelCarWidth * 0.28f,
+            };
             float flicker = 0.72f + 0.28f * Mathf.Sin(t * 26.0f + g * 3.1f);
-            glow.Position = new Vector2(glowOffsets[g], ParallelRailTopY - 46.0f);
+            glow.Position = new Vector2(glowX, ParallelRailTopY - 46.0f);
             glow.Modulate = new Color(1.0f, 0.44f, 0.12f, brakeFx * 0.78f * flicker);
         }
     }
@@ -2413,7 +2561,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             _carriageMotionRoot.Position = new Vector2(offsetX, offsetY);
             _carriageMotionRoot.RotationDegrees = rotDeg;
             if (_bottomShadowLip != null && GodotObject.IsInstanceValid(_bottomShadowLip))
-                _bottomShadowLip.Position = new Vector2(-1382.4f + offsetX * 0.75f, -648.0f + offsetY * 0.85f);
+                _bottomShadowLip.Position = new Vector2(-1382.4f + offsetX * 0.75f, _bottomShadowLipBaseTopY + offsetY * 0.85f);
         }
 
         // Compute boiler overpressure / emergency brake intensity (drives diegetic firebox flare, dynamo lamp flicker,
@@ -2649,7 +2797,20 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
         Vector2 segUvMin = Vector2.Zero;
         Vector2 segUvSize = Vector2.One;
-        if (_interiorPlate != null && GodotObject.IsInstanceValid(_interiorPlate))
+        Control? segRoot = _carriageMotionRoot != null && GodotObject.IsInstanceValid(_carriageMotionRoot)
+            ? _carriageMotionRoot
+            : _bgRoot;
+        if (segRoot != null && GodotObject.IsInstanceValid(segRoot))
+        {
+            Rect2 rect = segRoot.GetGlobalTransformWithCanvas() * new Rect2(
+                -SegmentNominalWidth * 0.5f,
+                -SegmentNominalHeight * 0.5f,
+                SegmentNominalWidth,
+                SegmentNominalHeight);
+            segUvMin = new Vector2(rect.Position.X / vpSize.X, rect.Position.Y / vpSize.Y);
+            segUvSize = new Vector2(Mathf.Max(rect.Size.X / vpSize.X, 0.001f), Mathf.Max(rect.Size.Y / vpSize.Y, 0.001f));
+        }
+        else if (_interiorPlate != null && GodotObject.IsInstanceValid(_interiorPlate))
         {
             Rect2 rect = _interiorPlate.GetGlobalTransformWithCanvas() * new Rect2(Vector2.Zero, _interiorPlate.Size);
             segUvMin = new Vector2(rect.Position.X / vpSize.X, rect.Position.Y / vpSize.Y);

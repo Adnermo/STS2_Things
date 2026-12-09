@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_sky_backdrop_base.gdshader" id="1_sky_shader"]
 [ext_resource type="Shader" path="res://shaders/backgrounds/journey_corridor_lighting_base.gdshader" id="2_light_shader"]
@@ -21,6 +21,7 @@ shader_parameter/time_offset = 0.0
 shader_parameter/scroll_x = 0.0
 shader_parameter/parallax_factor = 0.22
 shader_parameter/sky_horizon_y = 0.40
+shader_parameter/uv_y_range = Vector2(0, 0.48)
 
 [sub_resource type="CanvasItemMaterial" id="CloudAnimMat"]
 particles_animation = true
@@ -70,6 +71,7 @@ shader_parameter/ray_vector = Vector2(0.24, 0.56)
 shader_parameter/ray_intensity = 0.72
 shader_parameter/haze_strength = 0.46
 shader_parameter/floor_reach_y = 0.90
+shader_parameter/uv_y_range = Vector2(0.015, 0.9)
 shader_parameter/front_veil_mode = 0.0
 
 [node name="JourneyCorridor01Bg00" type="Control"]
@@ -80,7 +82,7 @@ material = SubResource("SkyMaterial")
 offset_left = -1382.4
 offset_top = -648.0
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = -25.92
 mouse_filter = 2
 
 [node name="SkyParticles" type="Control" parent="."]
@@ -236,9 +238,9 @@ texture = ExtResource("9_light")
 [node name="TyndallShaftsBack" type="ColorRect" parent="CorridorSegment"]
 material = SubResource("TyndallBackMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -628.56
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 518.4
 mouse_filter = 2
 
 [node name="SunbeamDustMotes" type="CPUParticles2D" parent="CorridorSegment"]

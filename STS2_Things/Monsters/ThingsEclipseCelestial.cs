@@ -36,10 +36,10 @@ namespace STS2_Things.Monsters;
 ///     unplayed warned cards melt and Exhaust at turn end, empowering the Eclipse (+1 Syzygy stack at most once/round &amp; +4/6 deferred Block each).
 ///
 /// Deterministic 4-Move Climactic Eclipse Cycle:
-///   T1 TOTALITY_DESCENT_MOVE   (【蚀暗初临】): 15/17 (+2D) dmg + 1 Weak + 1 Tidal Drench + 1 Sunstroke -> Discard + Syzygy 1->2
-///   T2 CORONAL_MELT_MOVE       (【日冕熔蚀】): 20/24 (+4D) Block + +1 Strength + queues +1 (A0) / +2 (A9+) extra Melting warnings next turn!
-///   T3 CORONAL_MAELSTROM_MOVE  (【日冕海啸】): Dual-shader Obsidian Tide + Eclipse Sun-Lance barrage: fixed 2x15 base (T3 after T2 +1 Str -> 3x15=45) + 1 Tidal Drench + 1 Sunstroke + Syzygy 2->3
-///   T4 DIAMOND_RING_MOVE       (【钻石环蚀】): (6 + 4*Syzygy)x2 / (7 + 4*Syzygy)x2 (+1D/hit) -> 19x2 (38) / 20x2 (40) (+1 Str) at Syzygy 3; resets Syzygy -> 1 -> loops to T2!
+///   T1 TOTALITY_DESCENT_MOVE   (【蚀暗初临】): 18/21 (+2D) dmg + 1 Weak + 1 Tidal Drench + 1 Sunstroke -> Discard + Syzygy 1->2
+///   T2 CORONAL_MELT_MOVE       (【日冕熔蚀】): 24/28 (+4D) Block + +1 Strength + queues +1 (A0) / +2 (A9+) extra Melting warnings next turn!
+///   T3 CORONAL_MAELSTROM_MOVE  (【日冕海啸】): Dual-shader Obsidian Tide + Eclipse Sun-Lance barrage: fixed 2x16 base (T3 after T2 +1 Str -> 3x16=48) + 1 Tidal Drench + 1 Sunstroke + Syzygy 2->3
+///   T4 DIAMOND_RING_MOVE       (【钻石环蚀】): (8 + 4*Syzygy)x2 A0 / (9 + 5*Syzygy)x2 A9+ (+1D/hit) -> 21x2 (42) / 25x2 (50) (+1 Str) at Syzygy 3; resets Syzygy -> 1 -> loops to T2!
 /// </summary>
 public sealed class ThingsEclipseCelestial : ThingsMonsterModel
 {
@@ -50,7 +50,11 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
 
     public const int MaxSyzygyStacks = 3;
     public const int DiamondRingDamagePerSyzygy = 4;
+    public const int AscensionDiamondRingDamagePerSyzygy = 5;
     public const int DiamondRingHitCount = 2;
+
+    public static int GetDiamondRingDamagePerSyzygy() => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionDiamondRingDamagePerSyzygy, DiamondRingDamagePerSyzygy);
 
     // All FMOD SFX event paths verified in shipped v114.0 & v111.1 banks!
     public const string EclipseConvergeSfx = "event:/sfx/characters/regent/regent_guiding_star";
@@ -68,34 +72,34 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public bool IsDiamondRingIntentOrActive =>
         _isExecutingDiamondRing || string.Equals(NextMove?.Id, DiamondRingMoveId, StringComparison.Ordinal);
 
-    // Phase 3 Boss HP budget (3-Phase total: 160 + 190 + 210 = 560 A0 / 172 + 204 + 224 = 600 A8 / 635 Dread)
+    // Phase 3 Boss HP budget (3-Phase total: 200 + 235 + 265 = 700 A0 / 216 + 254 + 285 = 755 A8 / 790 Dread)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 224, 210) + (Sts2VersionSeam.IsDread() ? 13 : 0);
+        AscensionLevel.ToughEnemies, 285, 265) + (Sts2VersionSeam.IsDread() ? 13 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int TotalityDescentDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 17, 15) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 21, 18) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public int CoronalMeltBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 24, 20) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 28, 24) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
-    // Fixed +1 Strength across all difficulties (matching Moon FrostMoonStrength = 1) so fixed 2x15 Coronal Maelstrom
-    // scales smoothly (T3 -> 3x15=45, T6 -> 4x15=60) instead of spiking to 6x15=90 on A9+.
+    // Fixed +1 Strength across all difficulties (matching Moon FrostMoonStrength = 1) so fixed 2x16 Coronal Maelstrom
+    // scales smoothly (T3 -> 3x16=48, T6 -> 4x16=64) instead of spiking to 6x16=96 on A9+.
     public int CoronalMeltStrength => 1;
 
     // Bonus melting warnings on top of the constant 1/turn passive (total: 2 on A0, 3 on A9+!)
     public int CoronalMeltBonusCards => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 2, 1);
 
-    // Dual-element eclipse maelstrom: fixed 15 hits, base 2 dmg (first cast T3 follows T2 +1 Str -> 3x15=45, T6 -> 4x15=60)
+    // Dual-element eclipse maelstrom: fixed 16 hits, base 2 dmg (first cast T3 follows T2 +1 Str -> 3x16=48, T6 -> 4x16=64)
     public int CoronalMaelstromDamage => 2;
 
-    public int CoronalMaelstromHitCount => 15;
+    public int CoronalMaelstromHitCount => 16;
 
-    // Base per-hit BEFORE ThingsSyzygyCoronaPower (+4 * Syzygy). At Syzygy 3 + 1 Str -> 19x2 (38) A0 / 20x2 (40) A9+ / 21x2 (42) Dread!
+    // Base per-hit BEFORE ThingsSyzygyCoronaPower (+4 A0 / +5 A9+ * Syzygy). At Syzygy 3 + 1 Str -> 21x2 (42) A0 / 25x2 (50) A9+ / 26x2 (52) Dread!
     public int DiamondRingBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     protected override string VisualsPath => "res://scenes/creature_visuals/things_eclipse_celestial.tscn";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;

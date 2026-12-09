@@ -23,6 +23,8 @@ public partial class NArmorSiphonVfx : Node2D
     private const int MaxBurstShards = 48;
     private readonly List<Vector2> _sources = [];
     private readonly List<BurstShard> _burstShards = [];
+    private readonly Vector2[] _shardPoly = new Vector2[4];
+    private readonly Vector2[] _shardHighlight = new Vector2[3];
     private Creature? _owner;
     private Vector2 _burstOrigin;
     private int _rawSourceCount;
@@ -221,22 +223,16 @@ public partial class NArmorSiphonVfx : Node2D
     {
         Vector2 dir = new(Mathf.Cos(angle), Mathf.Sin(angle));
         Vector2 perp = dir.Orthogonal();
-        Vector2[] poly =
-        [
-            center + dir * (size * 1.45f),
-            center + perp * (size * 0.62f),
-            center - dir * (size * 1.05f),
-            center - perp * (size * 0.62f),
-        ];
-        DrawColoredPolygon(poly, new Color(0.46f, 0.88f, 0.96f, 0.92f * alpha));
+        _shardPoly[0] = center + dir * (size * 1.45f);
+        _shardPoly[1] = center + perp * (size * 0.62f);
+        _shardPoly[2] = center - dir * (size * 1.05f);
+        _shardPoly[3] = center - perp * (size * 0.62f);
+        DrawColoredPolygon(_shardPoly, new Color(0.46f, 0.88f, 0.96f, 0.92f * alpha));
 
-        Vector2[] highlight =
-        [
-            center + dir * (size * 1.25f),
-            center + perp * (size * 0.42f),
-            center - dir * (size * 0.25f),
-        ];
-        DrawColoredPolygon(highlight, new Color(0.86f, 0.98f, 1.0f, 0.78f * alpha));
+        _shardHighlight[0] = center + dir * (size * 1.25f);
+        _shardHighlight[1] = center + perp * (size * 0.42f);
+        _shardHighlight[2] = center - dir * (size * 0.25f);
+        DrawColoredPolygon(_shardHighlight, new Color(0.86f, 0.98f, 1.0f, 0.78f * alpha));
     }
 
     private Vector2 ResolveMouthGlobalPosition()

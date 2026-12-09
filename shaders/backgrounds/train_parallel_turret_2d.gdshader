@@ -14,9 +14,10 @@ uniform float target_highlight : hint_range(0.0, 1.0) = 0.0;
 uniform float hit_flash : hint_range(0.0, 1.0) = 0.0;
 uniform float barrel_heat : hint_range(0.0, 1.0) = 0.0;
 uniform float wrap_u : hint_range(0.0, 1.0) = 0.0;
+uniform float u_offset = 0.0;
 
 void fragment() {
-	vec2 sample_uv = wrap_u > 0.5 ? vec2(fract(UV.x), clamp(UV.y, 0.002, 0.998)) : UV;
+	vec2 sample_uv = wrap_u > 0.5 ? vec2(fract(UV.x + u_offset), clamp(UV.y, 0.002, 0.998)) : UV;
 	vec4 tex;
 	if (wrap_u > 0.5) {
 		tex = textureLod(TEXTURE, sample_uv, 0.0);

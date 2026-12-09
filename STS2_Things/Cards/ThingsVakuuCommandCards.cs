@@ -122,6 +122,9 @@ public abstract class ThingsVakuuCommandCard(
     protected ThingsVakuuProxyPower? ResolveOwnerProxyPower()
         => Owner?.Creature.GetPower<ThingsVakuuProxyPower>();
 
+    protected void RecordOwnerAttackCommandPlayed()
+        => ResolveOwnerProxyPower()?.RecordCommandAttackPlayed();
+
     protected void RefreshOwnerBacklashPreview(ThingsVakuuRemnant? alreadyRefreshedHand = null)
         => ResolveOwnerProxyPower()?.RefreshBoundOrFallbackHandIntent(alreadyRefreshedHand);
 
@@ -152,21 +155,14 @@ public abstract class ThingsVakuuCommandCard(
         if (amount <= 0 || !handCreature.IsAlive)
             return;
 
-        bool hadVulnerable = handCreature.HasPower<VulnerablePower>();
-        VulnerablePower? applied = await PowerCmd.Apply<VulnerablePower>(
+        // Under Scheme 1A, Phase 2 (the player's real hand) happens immediately THIS turn
+        // before Enemy Turn End, so vanilla 1-stack Vulnerable already covers 1 full player turn.
+        await PowerCmd.Apply<VulnerablePower>(
             choiceContext,
             handCreature,
             amount,
             handCreature,
             this);
-        if (!hadVulnerable && applied != null && applied.Amount > 0 && handCreature.Powers.Contains(applied))
-        {
-            // Command cards execute during Phase 2 (after the player's own play phase, while
-            // CombatSide is still Player), so vanilla PowerCmd never sets SkipNextDurationTick
-            // on enemy targets. Skipping the immediately following enemy turn-end tick ensures
-            // newly applied Vulnerable (especially 1-stack in 2P-8P) covers a full player turn.
-            applied.SkipNextDurationTick = true;
-        }
     }
 }
 
@@ -189,6 +185,7 @@ public sealed class ThingsVakuuCasualSwipe : ThingsVakuuCommandCard
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
+        RecordOwnerAttackCommandPlayed();
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
         RefreshOwnerBacklashPreview(hand);
@@ -219,6 +216,7 @@ public sealed class ThingsVakuuCardFlurry : ThingsVakuuCommandCard
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
+        RecordOwnerAttackCommandPlayed();
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueAttack(
             DynamicVars["PrepareDamage"].IntValue,
@@ -228,11 +226,11 @@ public sealed class ThingsVakuuCardFlurry : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>3. 护身打击 / Guarded Strike — 2 Energy Attack: prepare 16 (A9: 19) damage + 12 (A8: 14) Block.</summary>
+/// <summary>3. 护身打击 / Guarded Strike — 2 Energy Attack: prepare 15 (A9: 18) damage + 12 (A8: 14) Block.</summary>
 public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 16;
-    public const int AscensionPrepareDamage = 19;
+    public const int BasePrepareDamage = 15;
+    public const int AscensionPrepareDamage = 18;
     public const int BasePrepareBlock = 12;
     public const int AscensionPrepareBlock = 14;
 
@@ -257,6 +255,7 @@ public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
+        RecordOwnerAttackCommandPlayed();
         if (ResolveTargetHand(cardPlay) is { } hand)
         {
             hand.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
@@ -270,11 +269,11 @@ public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>4. 猛拍 / Deck Slam — 2 Energy Attack: prepare 24 (A9: 28) damage to ALL players.</summary>
+/// <summary>4. 猛拍 / Deck Slam — 2 Energy Attack: prepare 22 (A9: 26) damage to ALL players.</summary>
 public sealed class ThingsVakuuDeckSlam : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 24;
-    public const int AscensionPrepareDamage = 28;
+    public const int BasePrepareDamage = 22;
+    public const int AscensionPrepareDamage = 26;
 
     public ThingsVakuuDeckSlam() : base(2, CardType.Attack) { }
 
@@ -289,6 +288,7 @@ public sealed class ThingsVakuuDeckSlam : ThingsVakuuCommandCard
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
+        RecordOwnerAttackCommandPlayed();
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
         RefreshOwnerBacklashPreview(hand);
@@ -441,6 +441,7 @@ public sealed class ThingsVakuuCardStorm : ThingsVakuuCommandCard
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
+        RecordOwnerAttackCommandPlayed();
         ThingsVakuuRemnant? hand = ResolveTargetHand(cardPlay);
         hand?.QueueAttack(
             DynamicVars["PrepareDamage"].IntValue,
@@ -509,7 +510,7 @@ public sealed class ThingsVakuuThornedDeck : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>12. 护身符 / Ward — 1 Energy Exhaust Skill: prepare 8 (A8: 10) Block and 1 Artifact for the Hand.</summary>
+/// <summary>12. 护身符 / Ward — 1 Energy Skill: prepare 8 (A8: 10) Block and 1 Artifact for the Hand.</summary>
 public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
 {
     public const int BasePrepareBlock = 8;
@@ -517,8 +518,6 @@ public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
     public const int BaseArtifactAmount = 1;
 
     public ThingsVakuuSealedWard() : base(1, CardType.Skill) { }
-
-    public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
@@ -684,6 +683,7 @@ public sealed class ThingsVakuuDazeCascade : ThingsVakuuCommandCard
 
     protected override Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
+        RecordOwnerAttackCommandPlayed();
         if (ResolveTargetHand(cardPlay) is { } hand)
         {
             hand.QueueAttack(DynamicVars["PrepareDamage"].IntValue, 1);
@@ -1016,7 +1016,7 @@ public sealed class ThingsVakuuScorchedSurge : ThingsVakuuCommandCard
 }
 
 /// <summary>
-/// 24. 死守 / Last Stand — 2 Energy Exhaust Skill (Short-term buff / Long-term nerf):
+/// 24. 死守 / Last Stand — 2 Energy Skill (Short-term buff / Long-term nerf):
 /// Prepare 20 (A8: 24) Block for the Hand; Hand immediately gains 1 Vulnerable.
 /// </summary>
 public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
@@ -1026,8 +1026,6 @@ public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
     public const int BaseVulnerable = 1;
 
     public ThingsVakuuBrittleBastion() : base(2, CardType.Skill) { }
-
-    public override IEnumerable<CardKeyword> CanonicalKeywords => [CardKeyword.Exhaust];
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [

@@ -23,6 +23,7 @@ shader_parameter/ruined_vista = 0.0
 shader_parameter/forest_theme = 1.0
 shader_parameter/forest_canopy_tex = ExtResource("5_forest_near")
 shader_parameter/stone_arch_tex = ExtResource("6_stone_arch")
+shader_parameter/rect_uv_y_range = Vector2(0.02, 0.86)
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
 blend_mode = 1
@@ -37,14 +38,14 @@ mouse_filter = 2
 [node name="TrainTyndallRaysFront" type="ColorRect" parent="."]
 material = SubResource("TyndallRaysFrontMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -622.08
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 466.56
 mouse_filter = 2
 
 [node name="BottomShadowLip" type="TextureRect" parent="."]
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = 513.0
 offset_right = 1382.4
 offset_bottom = 648.0
 mouse_filter = 2

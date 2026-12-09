@@ -27,6 +27,7 @@ uniform float emerald_forest_theme : hint_range(0.0, 1.0) = 0.0;
 uniform float parallel_train_glow : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D forest_canopy_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D stone_arch_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform vec2 plate_uv_y_range = vec2(0.0, 1.0);
 
 float lantern_halo(vec2 uv, float sx, float sy) {
 	if (sx < -0.2) {
@@ -63,11 +64,12 @@ void fragment() {
 		discard;
 	}
 
+	vec2 room_uv = vec2(UV.x, mix(plate_uv_y_range.x, plate_uv_y_range.y, UV.y));
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
 	float travel = travel_offset * motion_direction;
-	float is_floor = smoothstep(horizon_y - 0.020, horizon_y + 0.045, UV.y);
-	float floor_depth = clamp((UV.y - horizon_y) / max(1.0 - horizon_y, 0.01), 0.0, 1.0);
-	float ui_bottom_calm = 1.0 - smoothstep(0.84, 0.98, UV.y) * 0.26;
+	float is_floor = smoothstep(horizon_y - 0.020, horizon_y + 0.045, room_uv.y);
+	float floor_depth = clamp((room_uv.y - horizon_y) / max(1.0 - horizon_y, 0.01), 0.0, 1.0);
+	float ui_bottom_calm = 1.0 - smoothstep(0.84, 0.98, room_uv.y) * 0.26;
 
 	vec3 base = tex.rgb;
 	float luma = dot(base, vec3(0.299, 0.587, 0.114));
@@ -82,7 +84,7 @@ void fragment() {
 	// Rhythmic gentle passing telegraph-pole shadow sweeping softly across sunlit window pools!
 	float pole_sweep = 1.0;
 	if (pole_spacing > 0.08) {
-		float proj_pole_x = (UV.x - floor_depth * floor_light_slope_x) + travel * 0.85;
+		float proj_pole_x = (room_uv.x - floor_depth * floor_light_slope_x) + travel * 0.85;
 		float cell = fract(proj_pole_x / pole_spacing);
 		float dist_pole = abs(cell - 0.5) * pole_spacing;
 		float soft_shadow = exp(-(dist_pole * dist_pole) / 0.0022);
@@ -92,7 +94,7 @@ void fragment() {
 	// Real-time passing snowy conifer / colossal stone-arch OR emerald cathedral trunk shadow sweep!
 	float forest_dapple = 1.0;
 	if (forest_theme > 0.01) {
-		float proj_base_x = UV.x - floor_depth * floor_light_slope_x;
+		float proj_base_x = room_uv.x - floor_depth * floor_light_slope_x;
 		float proj_tree_x = proj_base_x * 0.63 + travel * 0.379;
 		float canopy_a = textureLod(forest_canopy_tex, vec2(proj_tree_x, 0.42), 5.2).a;
 		float proj_arch_x = proj_base_x * 0.38 + travel * 0.271;
@@ -102,7 +104,7 @@ void fragment() {
 		forest_dapple = mix(1.0, mix(0.46, 1.24, canopy_open), forest_theme);
 	}
 	if (emerald_forest_theme > 0.01) {
-		float proj_base_x = UV.x - floor_depth * floor_light_slope_x;
+		float proj_base_x = room_uv.x - floor_depth * floor_light_slope_x;
 		float proj_trunk_x = proj_base_x * 0.88 + travel * 0.72;
 		float lod_em = mix(5.8, 6.8, ruined_vista);
 		float trunk_a = textureLod(forest_canopy_tex, vec2(proj_trunk_x, 0.46), lod_em).a;
@@ -118,12 +120,12 @@ void fragment() {
 		float m_soft;
 		if (emerald_forest_theme > 0.5 && ruined_vista > 0.5) {
 			// OpenDeck has no window mullions (100% open above rail): skip 9-tap mask blur for velvety sun-kissed deck glow + faster GPU!
-			float sun_dx = (UV.x - 0.34) / 0.48;
+			float sun_dx = (room_uv.x - 0.34) / 0.48;
 			float sun_spread = 0.72 + 0.34 * exp(-(sun_dx * sun_dx));
 			m_soft = clamp(sun_spread, 0.0, 1.0);
 		} else {
 			float proj_y = clamp(horizon_y - 0.085 - floor_depth * 0.28, 0.04, horizon_y - 0.02);
-			float proj_x = clamp(UV.x - floor_depth * floor_light_slope_x, 0.002, 0.998);
+			float proj_x = clamp(room_uv.x - floor_depth * floor_light_slope_x, 0.002, 0.998);
 			float blur_rx = mix(0.024, 0.056, floor_depth);
 			float blur_ry = mix(0.032, 0.072, floor_depth);
 			m_soft = sample_soft_window_pool(vec2(proj_x, proj_y), blur_rx, blur_ry, 4.4 + floor_depth * 1.4);
@@ -134,8 +136,8 @@ void fragment() {
 		// Soft dancing coastal water-reflection shimmer (Bay) vs calm forest sunlight glow (Snow / Emerald Forest)
 		float any_forest = clamp(max(forest_theme, emerald_forest_theme), 0.0, 1.0);
 		float sea_shimmer = mix(
-			0.92 + 0.08 * sin((UV.x * 16.0 + travel * 3.8) + sin(UV.y * 12.0 - t * 1.6)),
-			0.96 + 0.04 * sin(UV.x * 9.0 + travel * 1.6 - t * 0.6),
+			0.92 + 0.08 * sin((room_uv.x * 16.0 + travel * 3.8) + sin(room_uv.y * 12.0 - t * 1.6)),
+			0.96 + 0.04 * sin(room_uv.x * 9.0 + travel * 1.6 - t * 0.6),
 			any_forest
 		);
 		float pool_fade = is_floor * smoothstep(0.02, 0.26, floor_depth) * (1.0 - smoothstep(0.54, 0.88, floor_depth));
@@ -151,13 +153,13 @@ void fragment() {
 	}
 
 	// --- Subtle sunlit coastal azure / Spire twilight rose-amethyst / emerald-gold rim-bounce hugging wooden window frames ---
-	if (UV.y < horizon_y + 0.04) {
-		float embrasure = sample_soft_window_pool(UV, 0.010, 0.016, 3.0);
+	if (room_uv.y < horizon_y + 0.04) {
+		float embrasure = sample_soft_window_pool(room_uv, 0.010, 0.016, 3.0);
 		if (embrasure > 0.01) {
 			float any_forest = clamp(max(forest_theme, emerald_forest_theme), 0.0, 1.0);
 			float sea_bounce_shimmer = mix(
-				0.92 + 0.08 * sin(t * 2.1 + UV.x * 16.0 + travel * 3.0),
-				0.96 + 0.04 * sin(t * 0.9 + UV.x * 10.0 + travel * 1.5),
+				0.92 + 0.08 * sin(t * 2.1 + room_uv.x * 16.0 + travel * 3.0),
+				0.96 + 0.04 * sin(t * 0.9 + room_uv.x * 10.0 + travel * 1.5),
 				any_forest
 			);
 			vec3 em_rim = mix(vec3(0.56, 0.86, 0.58), vec3(0.98, 0.78, 0.44), parallel_train_glow * 0.40);
@@ -168,15 +170,15 @@ void fragment() {
 	}
 
 	// --- Warm gently flickering antique brass carriage wall lamps ---
-	if (sconce_glow_strength > 0.001 && abs(UV.y - sconce_y) < 0.28) {
-		float flicker = 0.93 + 0.07 * sin(t * 2.4 + UV.x * TAU * 1.5) * (0.72 + 0.28 * sin(t * 5.3 + UV.x * 7.0));
+	if (sconce_glow_strength > 0.001 && abs(room_uv.y - sconce_y) < 0.28) {
+		float flicker = 0.93 + 0.07 * sin(t * 2.4 + room_uv.x * TAU * 1.5) * (0.72 + 0.28 * sin(t * 5.3 + room_uv.x * 7.0));
 		float s_acc = 0.0;
-		s_acc += lantern_halo(UV, sconce_xs_a.x, sconce_y);
-		s_acc += lantern_halo(UV, sconce_xs_a.y, sconce_y);
-		s_acc += lantern_halo(UV, sconce_xs_a.z, sconce_y);
-		s_acc += lantern_halo(UV, sconce_xs_a.w, sconce_y);
-		s_acc += lantern_halo(UV, sconce_xs_b.x, sconce_y);
-		s_acc += lantern_halo(UV, sconce_xs_b.y, sconce_y);
+		s_acc += lantern_halo(room_uv, sconce_xs_a.x, sconce_y);
+		s_acc += lantern_halo(room_uv, sconce_xs_a.y, sconce_y);
+		s_acc += lantern_halo(room_uv, sconce_xs_a.z, sconce_y);
+		s_acc += lantern_halo(room_uv, sconce_xs_a.w, sconce_y);
+		s_acc += lantern_halo(room_uv, sconce_xs_b.x, sconce_y);
+		s_acc += lantern_halo(room_uv, sconce_xs_b.y, sconce_y);
 		if (s_acc > 0.001) {
 			float wall_weight = 1.0 - is_floor * 0.85;
 			vec3 lamp_col = vec3(1.00, 0.70, 0.30);

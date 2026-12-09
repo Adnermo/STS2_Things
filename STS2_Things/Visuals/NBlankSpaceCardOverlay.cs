@@ -3,12 +3,14 @@ using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using STS2_Things.Afflictions;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -65,6 +67,16 @@ public partial class NBlankSpaceCardOverlay : Control
     private Font? _cachedBoldFont;
     private NCard? _boundCard;
     private CanvasItem? _boundDescLabel;
+    private bool _subscribedPerfChanged;
+    private bool _isLowPerf;
+    private int _lastPoseTick = int.MinValue;
+    private bool _hasSyncedState;
+    private bool _syncedUseChineseSeal;
+    private string? _syncedRawText;
+    private Vector2 _syncedDescGlobalPos = new(float.NaN, float.NaN);
+    private Vector2 _syncedDescSize = new(float.NaN, float.NaN);
+    private Font? _appliedNormalFont;
+    private Font? _appliedBoldFont;
 
     public override void _Ready()
     {
@@ -106,6 +118,8 @@ public partial class NBlankSpaceCardOverlay : Control
             VisibilityChanged += SyncProcessState;
             _visibilityHooked = true;
         }
+        EnsurePerfSubscribed();
+        ApplyPerfProfile();
         SyncProcessState();
         if (Visible && _boundDescLabel != null && GodotObject.IsInstanceValid(_boundDescLabel))
         {
@@ -119,6 +133,11 @@ public partial class NBlankSpaceCardOverlay : Control
         {
             VisibilityChanged -= SyncProcessState;
             _visibilityHooked = false;
+        }
+        if (_subscribedPerfChanged)
+        {
+            ThingsPerfProfile.Changed -= ApplyPerfProfile;
+            _subscribedPerfChanged = false;
         }
         SetProcess(false);
 
@@ -149,6 +168,20 @@ public partial class NBlankSpaceCardOverlay : Control
         }).CallDeferred();
     }
 
+    private void EnsurePerfSubscribed()
+    {
+        if (_subscribedPerfChanged || !IsInsideTree())
+            return;
+        ThingsPerfProfile.Changed += ApplyPerfProfile;
+        _subscribedPerfChanged = true;
+    }
+
+    private void ApplyPerfProfile()
+    {
+        _isLowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        _lastPoseTick = int.MinValue;
+    }
+
     private void SyncProcessState()
     {
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
@@ -158,28 +191,39 @@ public partial class NBlankSpaceCardOverlay : Control
 
     public override void _Process(double delta)
     {
-        if (!_deterministicTime.HasValue && (!Visible || !IsVisibleInTree()))
+        if (_deterministicTime.HasValue || !Visible || !IsVisibleInTree())
         {
             SetProcess(false);
             return;
         }
 
         float dt = (float)delta;
-        if (!_deterministicTime.HasValue)
+        _elapsed += dt;
+        bool wasStamping = _stampTimer < StampDurationSec;
+        _stampTimer = MathF.Min(StampDurationSec, _stampTimer + dt);
+
+        if (wasStamping)
         {
-            _elapsed += dt;
-            _stampTimer = MathF.Min(StampDurationSec, _stampTimer + dt);
+            _lastPoseTick = int.MinValue;
+            ApplyInkWashPose(_elapsed, _stampTimer);
+            return;
         }
 
-        float t = _deterministicTime ?? _elapsed;
-        float stampT = _deterministicStampTime ?? (_deterministicTime.HasValue ? StampDurationSec : _stampTimer);
-        ApplyInkWashPose(t, stampT);
+        float poseHz = _isLowPerf ? 15f : 24f;
+        float shifted = _elapsed + _phaseOffset;
+        int poseTick = (int)MathF.Floor(shifted * poseHz);
+        if (poseTick == _lastPoseTick)
+            return;
+
+        _lastPoseTick = poseTick;
+        ApplyInkWashPose(poseTick / poseHz - _phaseOffset, StampDurationSec);
     }
 
     public void SetDeterministicTime(float? timeSeconds, float? stampElapsed = null)
     {
         _deterministicTime = timeSeconds;
         _deterministicStampTime = stampElapsed;
+        _lastPoseTick = int.MinValue;
         SyncProcessState();
         ApplyInkWashPose(timeSeconds ?? _elapsed, stampElapsed ?? StampDurationSec);
     }
@@ -195,9 +239,16 @@ public partial class NBlankSpaceCardOverlay : Control
         MegaRichTextLabel? nativeDescLabel,
         Creature? previewTarget = null)
     {
+        bool boundChanged = !ReferenceEquals(_boundCard, cardNode) || !ReferenceEquals(_boundDescLabel, nativeDescLabel);
         _boundCard = cardNode;
         _boundDescLabel = nativeDescLabel;
-        UpdateChopSealTexture();
+
+        bool chineseSeal = IsChineseLocale();
+        if (!_hasSyncedState || _syncedUseChineseSeal != chineseSeal)
+        {
+            _syncedUseChineseSeal = chineseSeal;
+            UpdateChopSealTexture();
+        }
 
         if (_washBg != null && GodotObject.IsInstanceValid(_washBg) && _washBg.Texture == null)
         {
@@ -210,15 +261,17 @@ public partial class NBlankSpaceCardOverlay : Control
             {
                 Font? normalFont = nativeDescLabel.GetThemeFont("normal_font");
                 Font? boldFont = nativeDescLabel.GetThemeFont("bold_font");
-                if (normalFont != null)
+                if (normalFont != null && !ReferenceEquals(_appliedNormalFont, normalFont))
                 {
                     _cachedNormalFont = normalFont;
+                    _appliedNormalFont = normalFont;
                     _blankText.AddThemeFontOverride("normal_font", normalFont);
                 }
 
-                if (boldFont != null)
+                if (boldFont != null && !ReferenceEquals(_appliedBoldFont, boldFont))
                 {
                     _cachedBoldFont = boldFont;
+                    _appliedBoldFont = boldFont;
                     _blankText.AddThemeFontOverride("bold_font", boldFont);
                 }
             }
@@ -227,11 +280,15 @@ public partial class NBlankSpaceCardOverlay : Control
                 card,
                 darkInkStyle: true,
                 target: previewTarget);
-            int fontSize = ChooseCalligraphyFontSize(rawText);
-            _blankText.AddThemeFontSizeOverride("normal_font_size", fontSize);
-            _blankText.AddThemeFontSizeOverride("bold_font_size", fontSize + 1);
-            _cachedInkBbcode = $"[center]{rawText}[/center]";
-            _blankText.Text = _cachedInkBbcode;
+            if (!_hasSyncedState || !string.Equals(rawText, _syncedRawText, StringComparison.Ordinal))
+            {
+                _syncedRawText = rawText;
+                int fontSize = ChooseCalligraphyFontSize(rawText);
+                _blankText.AddThemeFontSizeOverride("normal_font_size", fontSize);
+                _blankText.AddThemeFontSizeOverride("bold_font_size", fontSize + 1);
+                _cachedInkBbcode = $"[center]{rawText}[/center]";
+                _blankText.Text = _cachedInkBbcode;
+            }
         }
 
         // Align Xuan rice-paper wash panel cleanly over native %DescriptionLabel when live in tree
@@ -244,18 +301,26 @@ public partial class NBlankSpaceCardOverlay : Control
             _effectRoot.IsInsideTree() &&
             nativeDescLabel.IsInsideTree())
         {
-            Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * nativeDescLabel.GlobalPosition;
-            Vector2 pad = new(26f, 22f);
-            Vector2 targetSize = new(
-                Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 276f, 300f),
-                Mathf.Clamp(nativeDescLabel.Size.Y + pad.Y * 2f, 142f, 184f));
-            Vector2 center = localTopLeft + nativeDescLabel.Size * 0.5f;
-            _washBaseSize = targetSize;
-            _washBasePos = center - targetSize * 0.5f;
-            _washPanelRoot.Size = _washBaseSize;
-            _washPanelRoot.PivotOffset = _washBaseSize * 0.5f;
+            Vector2 globalPos = nativeDescLabel.GlobalPosition;
+            Vector2 labelSize = nativeDescLabel.Size;
+            if (!_hasSyncedState || boundChanged || globalPos != _syncedDescGlobalPos || labelSize != _syncedDescSize)
+            {
+                _syncedDescGlobalPos = globalPos;
+                _syncedDescSize = labelSize;
+                Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * globalPos;
+                Vector2 pad = new(26f, 22f);
+                Vector2 targetSize = new(
+                    Mathf.Clamp(labelSize.X + pad.X * 2f, 276f, 300f),
+                    Mathf.Clamp(labelSize.Y + pad.Y * 2f, 142f, 184f));
+                Vector2 center = localTopLeft + labelSize * 0.5f;
+                _washBaseSize = targetSize;
+                _washBasePos = center - targetSize * 0.5f;
+                _washPanelRoot.Size = _washBaseSize;
+                _washPanelRoot.PivotOffset = _washBaseSize * 0.5f;
+            }
         }
 
+        _hasSyncedState = true;
         SyncProcessState();
         float t = _deterministicTime ?? _elapsed;
         float stampT = _deterministicStampTime ?? (_deterministicTime.HasValue ? StampDurationSec : _stampTimer);
@@ -441,7 +506,19 @@ public partial class NBlankSpaceCardOverlay : Control
             return cached;
         }
 
-        Texture2D? loaded = ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+        if (PreloadManager.Cache.ContainsKey(path))
+        {
+            Texture2D? preloaded = PreloadManager.Cache.GetTexture2D(path);
+            if (preloaded != null && GodotObject.IsInstanceValid(preloaded))
+            {
+                TexCache[path] = preloaded;
+                return preloaded;
+            }
+        }
+
+        Texture2D? loaded = ResourceLoader.Exists(path)
+            ? ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse)
+            : null;
         TexCache[path] = loaded;
         return loaded;
     }

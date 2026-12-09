@@ -19,23 +19,25 @@ uniform float forest_theme : hint_range(0.0, 1.0) = 0.0;
 uniform float emerald_forest_theme : hint_range(0.0, 1.0) = 0.0;
 uniform sampler2D forest_canopy_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D stone_arch_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
+uniform vec2 rect_uv_y_range = vec2(0.0, 1.0);
 
 float ign(vec2 px) {
 	return fract(52.9829189 * fract(dot(px, vec2(0.06711056, 0.00583715))));
 }
 
 void fragment() {
-	if (UV.y < 0.02 || UV.y > floor_reach_y || ray_intensity < 0.002) {
+	vec2 uv = vec2(UV.x, mix(rect_uv_y_range.x, rect_uv_y_range.y, UV.y));
+	if (uv.y < 0.02 || uv.y > floor_reach_y || ray_intensity < 0.002) {
 		discard;
 	}
 
 	float inv_ry = 1.0 / max(ray_vector.y, 0.01);
-	float dist_min = max(0.0, (UV.y - 0.46) * inv_ry);
-	float dist_max = min(1.0, UV.y * inv_ry);
+	float dist_min = max(0.0, (uv.y - 0.46) * inv_ry);
+	float dist_max = min(1.0, uv.y * inv_ry);
 	float span = dist_max - dist_min;
 
-	float win_c = textureLod(window_mask, UV, 0.0).r;
-	float win_blur = textureLod(window_mask, UV, 3.6).r;
+	float win_c = textureLod(window_mask, uv, 0.0).r;
+	float win_blur = textureLod(window_mask, uv, 3.6).r;
 	if (span <= 0.001 && win_blur < 0.004) {
 		discard;
 	}
@@ -46,17 +48,17 @@ void fragment() {
 	// Fast-path for OpenDeck / ParallelForestTrain (1 smooth wide-mip canopy tap vs 18 loop taps!):
 	// Eliminates streaky diagonal floor/air bars, periodic sine stripes & wasted full-screen mask loops.
 	if (emerald_forest_theme > 0.5 && ruined_vista > 0.5) {
-		float sun_d = length((UV - vec2(0.24, 0.085)) * vec2(1.45, 1.0));
+		float sun_d = length((uv - vec2(0.24, 0.085)) * vec2(1.45, 1.0));
 		float radial_bloom = exp(-sun_d * 1.25) * 0.72 + 0.28;
-		float proj_fx = (UV.x - UV.y * 0.36) * 0.88 + travel * 0.72;
+		float proj_fx = (uv.x - uv.y * 0.36) * 0.88 + travel * 0.72;
 		float trunk_a = textureLod(forest_canopy_tex, vec2(proj_fx, 0.48), 6.6).a;
 		float canopy_breath = mix(0.76, 1.10, 1.0 - smoothstep(0.18, 0.84, trunk_a));
 
-		float top_f = smoothstep(0.02, 0.14, UV.y);
-		float bot_f = 1.0 - smoothstep(floor_reach_y - 0.36, floor_reach_y, UV.y);
-		float edge_f = smoothstep(0.0, 0.04, UV.x) * (1.0 - smoothstep(0.96, 1.0, UV.x));
+		float top_f = smoothstep(0.02, 0.14, uv.y);
+		float bot_f = 1.0 - smoothstep(floor_reach_y - 0.36, floor_reach_y, uv.y);
+		float edge_f = smoothstep(0.0, 0.04, uv.x) * (1.0 - smoothstep(0.96, 1.0, uv.x));
 		float sky_protect_open = 1.0 - win_blur * 0.88;
-		float hp_protect_open = mix(1.0, 1.0 - smoothstep(0.58, 0.76, UV.y) * 0.82, front_veil_mode);
+		float hp_protect_open = mix(1.0, 1.0 - smoothstep(0.58, 0.76, uv.y) * 0.82, front_veil_mode);
 
 		vec3 em_col = mix(vec3(0.98, 0.93, 0.64), vec3(0.74, 0.94, 0.66), 0.24);
 		float veil_w = mix(0.19, 0.09, front_veil_mode) * hp_protect_open;
@@ -75,7 +77,7 @@ void fragment() {
 					break;
 				}
 				float dist = dist_min + (float(i) * inv_steps + jitter) * span;
-				vec2 suv = UV - ray_vector * dist;
+				vec2 suv = uv - ray_vector * dist;
 				if (suv.x >= 0.0 && suv.x <= 1.0 && suv.y >= 0.0 && suv.y <= 0.46) {
 					float lod = 3.2 + dist * 2.6;
 					float m = textureLod(window_mask, clamp(suv, vec2(0.002), vec2(0.998)), lod).r;
@@ -90,7 +92,7 @@ void fragment() {
 		// Synced gentle passing telegraph-pole shadow cutting softly through the volumetric sunbeams
 		float pole_mod = 1.0;
 		if (pole_spacing > 0.08) {
-			float proj_x = (UV.x - max(UV.y - 0.16, 0.0) * (ray_vector.x * inv_ry)) + travel * 0.85;
+			float proj_x = (uv.x - max(uv.y - 0.16, 0.0) * (ray_vector.x * inv_ry)) + travel * 0.85;
 			float cell = fract(proj_x / pole_spacing);
 			float dist_pole = abs(cell - 0.5) * pole_spacing;
 			float shadow_cut = exp(-(dist_pole * dist_pole) / 0.0016);
@@ -100,7 +102,7 @@ void fragment() {
 		// Real-time passing snowy conifer & colossal stone-arch OR emerald forest trunk modulation!
 		float forest_mod = 1.0;
 		if (forest_theme > 0.01) {
-			float proj_base_x = UV.x - max(UV.y - 0.14, 0.0) * (ray_vector.x * inv_ry);
+			float proj_base_x = uv.x - max(uv.y - 0.14, 0.0) * (ray_vector.x * inv_ry);
 			float proj_fx = proj_base_x * 0.63 + travel * 0.379;
 			float tree_a = textureLod(forest_canopy_tex, vec2(proj_fx, 0.42), 5.2).a;
 			float proj_ax = proj_base_x * 0.38 + travel * 0.271;
@@ -110,18 +112,18 @@ void fragment() {
 			forest_mod = mix(1.0, mix(0.42, 1.28, gap_open), forest_theme);
 		}
 		if (emerald_forest_theme > 0.01) {
-			float proj_base_x = UV.x - max(UV.y - 0.14, 0.0) * (ray_vector.x * inv_ry);
+			float proj_base_x = uv.x - max(uv.y - 0.14, 0.0) * (ray_vector.x * inv_ry);
 			float proj_fx = proj_base_x * 0.88 + travel * 0.72;
 			float trunk_a = textureLod(forest_canopy_tex, vec2(proj_fx, 0.42), 5.4).a;
 			float gap_open = 1.0 - smoothstep(0.14, 0.84, trunk_a);
 			forest_mod = mix(forest_mod, mix(0.72, 1.14, gap_open), emerald_forest_theme);
 		}
 
-		float air_wisp = 0.88 + 0.12 * sin(UV.x * TAU * 3.0 + travel * 1.4 - UV.y * 4.5 + t * 0.35);
+		float air_wisp = 0.88 + 0.12 * sin(uv.x * TAU * 3.0 + travel * 1.4 - uv.y * 4.5 + t * 0.35);
 
-		float top_fade = smoothstep(0.02, 0.12, UV.y);
-		float bot_fade = 1.0 - smoothstep(floor_reach_y - 0.34, floor_reach_y, UV.y);
-		float edge_fade = smoothstep(0.0, 0.03, UV.x) * (1.0 - smoothstep(0.97, 1.0, UV.x));
+		float top_fade = smoothstep(0.02, 0.12, uv.y);
+		float bot_fade = 1.0 - smoothstep(floor_reach_y - 0.34, floor_reach_y, uv.y);
+		float edge_fade = smoothstep(0.0, 0.03, uv.x) * (1.0 - smoothstep(0.97, 1.0, uv.x));
 
 		// Warm coastal sunlit golden-cream (Bay) vs molten Spire twilight amber-rose (Snow) vs sunlit cathedral emerald-gold (Parallel Forest)
 		vec3 sea_beam = mix(vec3(1.00, 0.94, 0.78), vec3(0.88, 0.96, 1.00), 0.18 + 0.18 * ruined_vista);
@@ -139,7 +141,7 @@ void fragment() {
 		float bloom = win_blur * (1.0 - win_c) * mix(0.055, 0.032, ruined_vista);
 		float energy = (beam_core * air_wisp + bloom) * pole_mod * forest_mod * top_fade * bot_fade * edge_fade;
 
-		float hp_protect = mix(1.0, 1.0 - smoothstep(0.62, 0.78, UV.y) * 0.76, front_veil_mode);
+		float hp_protect = mix(1.0, 1.0 - smoothstep(0.62, 0.78, uv.y) * 0.76, front_veil_mode);
 		float ruined_calm = mix(1.0, 0.52, ruined_vista);
 		float veil_scale = mix(0.46, 0.17, front_veil_mode) * hp_protect * ruined_calm;
 

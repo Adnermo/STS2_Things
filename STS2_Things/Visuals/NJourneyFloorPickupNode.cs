@@ -97,7 +97,7 @@ public partial class NJourneyFloorPickupNode : Control
         _shadowSprite = new Sprite2D
         {
             Name = "PickupShadow",
-            Texture = CreateShadowTexture(),
+            Texture = GetOrCreateSharedShadowTexture(),
             Position = new Vector2(0f, -2f),
             Scale = new Vector2(1.1f, 0.72f),
             Modulate = new Color(1f, 1f, 1f, 0.78f),
@@ -113,7 +113,7 @@ public partial class NJourneyFloorPickupNode : Control
                 Position = new Vector2(0f, _iconRestingY),
                 Scale = new Vector2(0.28f, 0.28f),
                 Modulate = new Color(glowColor.R, glowColor.G, glowColor.B, 0.36f),
-                Material = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add },
+                Material = GetOrCreateSharedAdditiveMaterial(),
             };
             AddChild(_glowSprite);
         }
@@ -480,14 +480,20 @@ public partial class NJourneyFloorPickupNode : Control
         _ => Colors.White,
     };
 
-    private static GradientTexture2D CreateShadowTexture()
+    private static GradientTexture2D? _sharedShadowTexture;
+    private static CanvasItemMaterial? _sharedAdditiveMaterial;
+
+    private static GradientTexture2D GetOrCreateSharedShadowTexture()
     {
+        if (_sharedShadowTexture != null && GodotObject.IsInstanceValid(_sharedShadowTexture))
+            return _sharedShadowTexture;
+
         var gradient = new Gradient();
         gradient.SetOffset(0, 0f);
         gradient.SetColor(0, new Color(0.04f, 0.03f, 0.03f, 0.54f));
         gradient.SetOffset(1, 1f);
         gradient.SetColor(1, new Color(0.04f, 0.03f, 0.03f, 0f));
-        return new GradientTexture2D
+        _sharedShadowTexture = new GradientTexture2D
         {
             Gradient = gradient,
             Fill = GradientTexture2D.FillEnum.Radial,
@@ -496,5 +502,15 @@ public partial class NJourneyFloorPickupNode : Control
             Width = 48,
             Height = 24,
         };
+        return _sharedShadowTexture;
+    }
+
+    private static CanvasItemMaterial GetOrCreateSharedAdditiveMaterial()
+    {
+        if (_sharedAdditiveMaterial != null && GodotObject.IsInstanceValid(_sharedAdditiveMaterial))
+            return _sharedAdditiveMaterial;
+
+        _sharedAdditiveMaterial = new CanvasItemMaterial { BlendMode = CanvasItemMaterial.BlendModeEnum.Add };
+        return _sharedAdditiveMaterial;
     }
 }

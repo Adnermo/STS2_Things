@@ -34,6 +34,7 @@ uniform sampler2D near_forest_tex : source_color, hint_default_black, repeat_ena
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform vec2 rect_uv_y_range = vec2(0.0, 1.0);
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -125,7 +126,9 @@ vec3 render_cathedral_forest_sky(vec2 uv, float travel, float t) {
 		float c = fbm3(c_uv);
 		float c_body = smoothstep(0.50, 0.74, c) * smoothstep(0.08, 0.34, h_norm) * (1.0 - smoothstep(0.58, 0.76, h_norm));
 		if (c_body > 0.004) {
-			vec2 to_sun = normalize((sun_pos - uv) * aspect + vec2(0.001));
+			vec2 sun_v = (sun_pos - uv) * aspect;
+			float sun_v_len2 = dot(sun_v, sun_v);
+			vec2 to_sun = sun_v_len2 > 1e-8 ? sun_v * inversesqrt(sun_v_len2) : vec2(-0.34, -0.64);
 			float c_lit = fbm3(c_uv + to_sun * vec2(0.10, 0.07));
 			float lit_plane = smoothstep(-0.05, 0.09, c_lit - c + 0.036);
 			vec3 c_shadow = vec3(0.18, 0.36, 0.36);
@@ -215,12 +218,13 @@ vec3 composite_parallel_railway_bed(vec3 bg_col, vec2 uv, float travel, float su
 }
 
 void fragment() {
-	if (UV.y > cutoff_y) {
+	vec2 uv = vec2(UV.x, mix(rect_uv_y_range.x, rect_uv_y_range.y, UV.y));
+	if (uv.y > cutoff_y) {
 		discard;
 	}
 
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
@@ -228,11 +232,11 @@ void fragment() {
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
 	float travel = travel_offset * motion_direction;
 	vec2 aspect = vec2(2.1333, 1.0);
-	float sdist = length((UV - sun_pos) * aspect);
+	float sdist = length((uv - sun_pos) * aspect);
 	float sun_prox = exp(-sdist * 1.15);
 
 	// 1) Cathedral Emerald-Teal & Sunlit Gold-Jade Fantasy Forest Sky
-	vec3 col = render_cathedral_forest_sky(UV, travel, t);
+	vec3 col = render_cathedral_forest_sky(uv, travel, t);
 
 	// Exact 1:1 isotropic UV scales & true 3-plane seamless painted forest parallax speeds (ZERO fract(u)!)
 	const float EPIC_Y_TOP   = -0.015;
@@ -251,28 +255,31 @@ void fragment() {
 	const float NEAR_SPEED   = 0.72;
 
 	// 2) EPIC FAR FOREST VISTA: Colossal ancient mossy Spire aqueducts, overgrown bronze wheels & emerald waterfalls!
-	float u_epic = UV.x * EPIC_U_SCALE + travel * EPIC_SPEED;
-	vec4 epic_s = sample_layer(epic_forest_tex, u_epic, UV.y, EPIC_Y_TOP, EPIC_Y_BOT, 0.0);
+	float u_epic = uv.x * EPIC_U_SCALE + travel * EPIC_SPEED;
+	vec4 epic_s = sample_layer(epic_forest_tex, u_epic, uv.y, EPIC_Y_TOP, EPIC_Y_BOT, 0.0);
 	if (epic_s.a > 0.004) {
 		vec3 epic_haze = mix(vec3(0.18, 0.42, 0.39), vec3(0.88, 0.90, 0.62), sun_prox * 0.64);
-		float epic_mist_t = mix(0.16, 0.38, smoothstep(0.06, 0.42, UV.y));
+		float epic_mist_t = mix(0.16, 0.38, smoothstep(0.06, 0.42, uv.y));
 		col = mix(col, mix(epic_s.rgb, epic_haze, epic_mist_t), epic_s.a);
 	}
 
 	// 3) DEEP CATHEDRAL FOREST MIST (aerial perspective separating epic ancient ruins from straight trunk colonnade!)
-	vec2 to_sun_ray = normalize(mix(vec2(-0.34, -0.64), normalize((sun_pos - UV) * vec2(1.0, 1.35)), 0.28));
-	float glade_mist = smoothstep(0.18, 0.46, UV.y) * (0.14 + 0.14 * sun_prox);
+	vec2 sv = (sun_pos - uv) * vec2(1.0, 1.35);
+	float sv_len2 = dot(sv, sv);
+	vec2 sun_dir = sv_len2 > 1e-8 ? sv * inversesqrt(sv_len2) : vec2(-0.34, -0.64);
+	vec2 to_sun_ray = normalize(mix(vec2(-0.34, -0.64), sun_dir, 0.28));
+	float glade_mist = smoothstep(0.18, 0.46, uv.y) * (0.14 + 0.14 * sun_prox);
 	vec3 glade_mist_col = mix(vec3(0.24, 0.50, 0.44), vec3(0.92, 0.92, 0.64), sun_prox * 0.70);
 	col = mix(col, glade_mist_col, glade_mist);
 
 	// 4) MID LAYER: Dense colonnade of ramrod-straight soaring ancient forest trunks disappearing past y < 0
-	float u_mid = UV.x * MID_U_SCALE + travel * MID_SPEED;
-	vec4 mid_s = sample_layer(mid_forest_tex, u_mid, UV.y, MID_Y_TOP, MID_Y_BOT, 0.0);
+	float u_mid = uv.x * MID_U_SCALE + travel * MID_SPEED;
+	vec4 mid_s = sample_layer(mid_forest_tex, u_mid, uv.y, MID_Y_TOP, MID_Y_BOT, 0.0);
 	if (mid_s.a > 0.004) {
-		vec2 rim_p = UV + to_sun_ray * 0.011;
+		vec2 rim_p = uv + to_sun_ray * 0.011;
 		float mid_up_a = sample_layer_alpha_lod(mid_forest_tex, rim_p.x * MID_U_SCALE + travel * MID_SPEED, rim_p.y, MID_Y_TOP, MID_Y_BOT, 0.7);
 		float backlit_rim = clamp(mid_s.a - mid_up_a, 0.0, 1.0) * (0.60 + 0.60 * sun_prox);
-		vec3 mid_col = mix(mid_s.rgb, vec3(0.22, 0.46, 0.40), smoothstep(0.28, 0.47, UV.y) * 0.24);
+		vec3 mid_col = mix(mid_s.rgb, vec3(0.22, 0.46, 0.40), smoothstep(0.28, 0.47, uv.y) * 0.24);
 		mid_col += vec3(0.98, 0.92, 0.52) * backlit_rim * 0.46;
 		col = mix(col, mid_col, mid_s.a);
 	}
@@ -280,17 +287,17 @@ void fragment() {
 	// 5) ZERO-BANDING ANALYTIC SUN-FAN CATHEDRAL GOD-RAYS (4 wide-mip taps vs 24-tap raymarch: 6x fewer GPU fetches, ZERO horizontal rings!)
 	float hero_beam_energy = 0.0;
 	float near_open_broad = 0.5;
-	if (sunbeam_intensity > 0.01 && UV.y > 0.002 && UV.y < 0.56) {
+	if (sunbeam_intensity > 0.01 && uv.y > 0.002 && uv.y < 0.56) {
 		// Smooth C-infinity sun-fan perspective projection from upper-left canopy sun (no discrete steps, no p.y cutoff bands!)
-		vec2 from_sun = UV - sun_pos;
+		vec2 from_sun = uv - sun_pos;
 		float fan_scale = 0.28 / max(from_sun.y + 0.36, 0.22);
-		float fan_x = mix(sun_pos.x + from_sun.x * fan_scale, UV.x - UV.y * 0.42, 0.42);
+		float fan_x = mix(sun_pos.x + from_sun.x * fan_scale, uv.x - uv.y * 0.42, 0.42);
 
 		float u_beam_mid = fan_x * MID_U_SCALE + travel * MID_SPEED;
 		float mid_open_broad = 1.0 - textureLod(mid_forest_tex, vec2(u_beam_mid, 0.42), 5.8).a;
 		float mid_open_shaft = 1.0 - textureLod(mid_forest_tex, vec2(u_beam_mid, 0.56), 4.8).a;
 
-		float u_beam_near = (UV.x - UV.y * 0.44) * NEAR_U_SCALE + travel * NEAR_SPEED;
+		float u_beam_near = (uv.x - uv.y * 0.44) * NEAR_U_SCALE + travel * NEAR_SPEED;
 		near_open_broad = 1.0 - textureLod(near_forest_tex, vec2(u_beam_near, 0.48), 5.8).a;
 		float near_open_soft = 1.0 - textureLod(near_forest_tex, vec2(u_beam_near, 0.62), 4.8).a;
 
@@ -300,10 +307,10 @@ void fragment() {
 			0.0,
 			1.0
 		);
-		float shaft_core = pow(smoothstep(0.14, 0.88, gap_open), 1.32);
+		float shaft_core = pow(max(smoothstep(0.14, 0.88, gap_open), 0.0001), 1.32);
 		float mie_glow = exp(-sdist * 1.15) * 0.56 + exp(-sdist * 2.65) * 0.32;
-		float vert_env = smoothstep(0.0, 0.075, UV.y) * (1.0 - smoothstep(0.45, 0.56, UV.y));
-		float height_att = mix(1.06, 0.58, smoothstep(0.05, 0.48, UV.y));
+		float vert_env = smoothstep(0.0, 0.075, uv.y) * (1.0 - smoothstep(0.45, 0.56, uv.y));
+		float height_att = mix(1.06, 0.58, smoothstep(0.05, 0.48, uv.y));
 
 		hero_beam_energy = (shaft_core * (0.66 + 0.56 * mie_glow) + mie_glow * 0.24) * vert_env * height_att * sunbeam_intensity;
 
@@ -319,10 +326,10 @@ void fragment() {
 	}
 
 	// 6) NEAR LAYER: Monumental close-up straight ancient redwood/cedar trunks soaring cleanly past y < 0!
-	float u_near = UV.x * NEAR_U_SCALE + travel * NEAR_SPEED;
-	vec4 near_s = sample_layer(near_forest_tex, u_near, UV.y, NEAR_Y_TOP, NEAR_Y_BOT, 0.0);
+	float u_near = uv.x * NEAR_U_SCALE + travel * NEAR_SPEED;
+	vec4 near_s = sample_layer(near_forest_tex, u_near, uv.y, NEAR_Y_TOP, NEAR_Y_BOT, 0.0);
 	if (near_s.a > 0.004) {
-		vec2 near_rim_p = UV + to_sun_ray * 0.010;
+		vec2 near_rim_p = uv + to_sun_ray * 0.010;
 		float near_up_a = sample_layer_alpha_lod(near_forest_tex, near_rim_p.x * NEAR_U_SCALE + travel * NEAR_SPEED, near_rim_p.y, NEAR_Y_TOP, NEAR_Y_BOT, 0.6);
 		float near_rim = clamp(near_s.a - near_up_a, 0.0, 1.0) * (0.62 + 0.56 * sun_prox);
 		vec3 near_col = near_s.rgb;
@@ -342,7 +349,7 @@ void fragment() {
 		col += fg_gold * fg_shoulder * hero_beam_energy * soft_veil * shadow_catch * fg_occ_mod;
 
 		if (spore_glint_intensity > 0.01) {
-			vec2 sp_uv = vec2(UV.x * 24.0 + travel * 3.6, UV.y * 12.0 - t * 0.28);
+			vec2 sp_uv = vec2(uv.x * 24.0 + travel * 3.6, uv.y * 12.0 - t * 0.28);
 			vec2 sp_id = floor(sp_uv);
 			vec2 sp_f = fract(sp_uv) - 0.5;
 			vec2 sp_rnd = hash22(sp_id + vec2(17.3, 41.9));
@@ -357,9 +364,9 @@ void fragment() {
 	}
 
 	// 8) Adjacent Twin-Track Mossy Stone Viaduct & Twin Steel Rails supporting the parallel train!
-	col = composite_parallel_railway_bed(col, UV, travel, sun_prox);
+	col = composite_parallel_railway_bed(col, uv, travel, sun_prox);
 
-	float top_shade = smoothstep(0.0, 0.045, UV.y);
+	float top_shade = smoothstep(0.0, 0.045, uv.y);
 	col *= mix(0.90, 1.0, top_shade);
 
 	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);

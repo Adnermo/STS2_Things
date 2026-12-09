@@ -16,6 +16,13 @@ uniform float actor_alpha : hint_range(0.0, 1.0) = 1.0;
 uniform float shadow_dir_x : hint_range(-1.2, 1.2) = 0.58;
 uniform float shadow_cycle_scale : hint_range(0.0, 1.2) = 1.0;
 
+varying vec2 rot_cs;
+
+void vertex() {
+	float angle = shadow_dir_x * 0.36;
+	rot_cs = vec2(cos(angle), sin(angle));
+}
+
 void fragment() {
 	if (actor_alpha < 0.004) {
 		discard;
@@ -37,9 +44,8 @@ void fragment() {
 	vec2 cast_offset = vec2(shadow_dir_x * 0.22, 0.06 + abs_dir * 0.10);
 	vec2 cast_center = boot_uv + cast_offset;
 
-	float angle = shadow_dir_x * 0.36;
-	float cs = cos(angle);
-	float sn = sin(angle);
+	float cs = rot_cs.x;
+	float sn = rot_cs.y;
 	vec2 rel = UV - cast_center;
 	vec2 rot = vec2(rel.x * cs + rel.y * sn, -rel.x * sn + rel.y * cs);
 	vec2 p_cast = rot / vec2(max(stretch_x, 0.05), max(stretch_y * 0.62, 0.05));

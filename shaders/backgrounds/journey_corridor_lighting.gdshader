@@ -25,12 +25,12 @@ uniform float mood_night : hint_range(0.0, 1.0) = 0.0;
 uniform float dawn_cool_bias : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_progress : hint_range(0.0, 1.0) = 0.0;
 uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
-uniform sampler2D van_gogh_oil_corridor : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D van_gogh_oil_corridor : hint_default_black, repeat_disable, filter_linear_mipmap;
 uniform sampler2D van_gogh_corridor_flow : hint_default_black, repeat_disable, filter_linear;
 uniform float van_gogh_has_tex = 0.0;
 uniform sampler2D realism_noise_lut : hint_default_white, repeat_enable, filter_linear;
 uniform float realism_has_noise_lut = 0.0;
-uniform sampler2D prev_style_corridor : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D prev_style_corridor : hint_default_black, repeat_disable, filter_linear_mipmap;
 uniform sampler2D prev_style_flow : hint_default_black, repeat_disable, filter_linear;
 uniform float prev_style_has_tex = 0.0;
 uniform vec3 style_target_tint = vec3(1.0, 1.0, 1.0);
@@ -117,8 +117,12 @@ float vg_vnoise(vec2 p) {
 }
 
 float realism_vnoise(vec2 p) {
-	// Keep transition uber-shader compact (avoid 50x inlined dual-branch VGPR bloat);
-	// realism_noise_lut is baked with exact vg_hash21 so steady_realism matches seamlessly.
+	if (realism_has_noise_lut > 0.5) {
+		vec2 i = floor(p);
+		vec2 f = fract(p);
+		vec2 u = f * f * (3.0 - 2.0 * f);
+		return texture(realism_noise_lut, (i + u + 0.5) * 0.00390625).r;
+	}
 	return vg_vnoise(p);
 }
 

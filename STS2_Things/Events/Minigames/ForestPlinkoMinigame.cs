@@ -105,7 +105,7 @@ public sealed class ForestPlinkoMinigame
     private readonly Rng _rng;
     private readonly List<PlinkoPeg> _pegs = [];
     private readonly List<PlinkoBin> _bins = [];
-    private readonly TaskCompletionSource<ThingsForestPlinkoOutcome> _completion = new();
+    private readonly TaskCompletionSource<ThingsForestPlinkoOutcome> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private float _accumulator;
     private float _dropElapsed;

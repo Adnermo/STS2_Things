@@ -33,6 +33,7 @@ uniform float eclipse_corona_boost : hint_range(0.0, 1.0) = 0.0;
 uniform float sconce_y = 0.235;
 uniform float sconce_x = 0.216;
 uniform float sconce_glow_strength : hint_range(0.0, 0.9) = 0.56;
+uniform float mobile_mode = 0.0;
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -212,11 +213,13 @@ void fragment() {
 
 	// Creeping crystalline hoarfrost wave advancing inward from the steel sill during 【寒月霜寂】
 	if (frost > 0.01) {
-		float crystal_n = fbm2(vec2(UV.x * 34.0, UV.y * 28.0));
 		float reach_dist = abs(UV.y - horizon_y);
-		float frost_front = 1.0 - smoothstep(frost * 0.02, frost * 0.20 + crystal_n * 0.07, reach_dist);
-		float ice_glint = smoothstep(0.46, 0.80, crystal_n) * (0.70 + 0.30 * sin(UV.x * 60.0 + t * 3.0));
-		graded += vec3(0.56, 0.90, 1.00) * frost_front * ice_glint * frost * 0.44;
+		if (reach_dist < frost * 0.20 + 0.072) {
+			float crystal_n = fbm2(vec2(UV.x * 34.0, UV.y * 28.0));
+			float frost_front = 1.0 - smoothstep(frost * 0.02, frost * 0.20 + crystal_n * 0.07, reach_dist);
+			float ice_glint = smoothstep(0.46, 0.80, crystal_n) * (0.70 + 0.30 * sin(UV.x * 60.0 + t * 3.0));
+			graded += vec3(0.56, 0.90, 1.00) * frost_front * ice_glint * frost * 0.44;
+		}
 	}
 
 	// Grazed molten-gold / silver-champagne sill highlight reusing cached embrasure (zero extra texture taps!)

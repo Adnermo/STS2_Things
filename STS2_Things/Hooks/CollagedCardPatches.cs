@@ -35,8 +35,13 @@ internal static class CollagedCardOnPlayPatch
 
     private static CardOnPlayInvoker? _wrappedExternalOnPlay;
 
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "OnPlay")]
-    private static extern Task InvokeNativeOnPlay(CardModel card, PlayerChoiceContext choiceContext, CardPlay cardPlay);
+    private static readonly CardOnPlayInvoker InvokeNativeOnPlay =
+        (AccessTools.DeclaredMethod(
+             typeof(CardModel),
+             "OnPlay",
+             [typeof(PlayerChoiceContext), typeof(CardPlay)])
+         ?? throw new MissingMethodException(typeof(CardModel).FullName, "OnPlay"))
+        .CreateDelegate<CardOnPlayInvoker>();
 
     private static MethodBase TargetMethod() => AccessTools.AsyncMoveNext(
         AccessTools.DeclaredMethod(typeof(CardModel), nameof(CardModel.OnPlayWrapper)));
@@ -284,16 +289,21 @@ internal static class CollagedCardDescriptionPatch
 [HarmonyPatch(typeof(NCard), nameof(NCard.UpdateVisuals), typeof(PileType), typeof(CardPreviewMode))]
 internal static class CollagedCardVisualsPatch
 {
-    private static readonly FieldInfo? DescriptionLabelField =
-        AccessTools.Field(typeof(NCard), "_descriptionLabel");
-    private static readonly FieldInfo? EnergyIconField =
-        AccessTools.Field(typeof(NCard), "_energyIcon");
-    private static readonly FieldInfo? EnergyLabelField =
-        AccessTools.Field(typeof(NCard), "_energyLabel");
-    private static readonly FieldInfo? PreviewTargetField =
-        AccessTools.Field(typeof(NCard), "_previewTarget");
+    private static readonly AccessTools.FieldRef<NCard, MegaRichTextLabel?>? DescriptionLabelRef =
+        TryCreateFieldRef<NCard, MegaRichTextLabel?>("_descriptionLabel");
+    private static readonly AccessTools.FieldRef<NCard, TextureRect?>? EnergyIconRef =
+        TryCreateFieldRef<NCard, TextureRect?>("_energyIcon");
+    private static readonly AccessTools.FieldRef<NCard, MegaLabel?>? EnergyLabelRef =
+        TryCreateFieldRef<NCard, MegaLabel?>("_energyLabel");
+    private static readonly AccessTools.FieldRef<NCard, Creature?>? PreviewTargetRef =
+        TryCreateFieldRef<NCard, Creature?>("_previewTarget");
     private static readonly ConditionalWeakTable<NCard, object> TouchedCards = new();
     private static readonly object TouchedSentinel = new();
+
+    private static AccessTools.FieldRef<TOwner, TField>? TryCreateFieldRef<TOwner, TField>(string fieldName) =>
+        AccessTools.Field(typeof(TOwner), fieldName) != null
+            ? AccessTools.FieldRefAccess<TOwner, TField>(fieldName)
+            : null;
 
     private static void Prefix(NCard __instance, CardPreviewMode previewMode)
     {
@@ -328,15 +338,15 @@ internal static class CollagedCardVisualsPatch
 
         var (portraitRef, ancientPortraitRef, descLabelRef) = EngineAccess.GetCardVisualParts(__instance);
         MegaRichTextLabel? descLabel = descLabelRef
-            ?? DescriptionLabelField?.GetValue(__instance) as MegaRichTextLabel
+            ?? (DescriptionLabelRef != null ? DescriptionLabelRef(__instance) : null)
             ?? __instance.GetNodeOrNull<MegaRichTextLabel>("%DescriptionLabel");
         TextureRect? portrait = portraitRef ?? __instance.GetNodeOrNull<TextureRect>("%Portrait");
         TextureRect? ancientPortrait = ancientPortraitRef ?? __instance.GetNodeOrNull<TextureRect>("%AncientPortrait");
-        TextureRect? energyIcon = EnergyIconField?.GetValue(__instance) as TextureRect
+        TextureRect? energyIcon = (EnergyIconRef != null ? EnergyIconRef(__instance) : null)
             ?? __instance.GetNodeOrNull<TextureRect>("%EnergyIcon");
-        MegaLabel? energyLabel = EnergyLabelField?.GetValue(__instance) as MegaLabel
+        MegaLabel? energyLabel = (EnergyLabelRef != null ? EnergyLabelRef(__instance) : null)
             ?? __instance.GetNodeOrNull<MegaLabel>("%EnergyLabel");
-        Creature? previewTarget = PreviewTargetField?.GetValue(__instance) as Creature
+        Creature? previewTarget = (PreviewTargetRef != null ? PreviewTargetRef(__instance) : null)
             ?? __instance.Model.CurrentTarget;
 
         bool activeCollage = previewMode != CardPreviewMode.Upgrade &&

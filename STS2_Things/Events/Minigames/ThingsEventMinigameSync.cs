@@ -584,8 +584,14 @@ public static class ThingsEventMinigameSync
         Math.Clamp(outcome.RareRelicCount, 0, 8),
         Math.Clamp(outcome.ItemsGrabbed, 0, 128));
 
+    private static volatile bool _isRunCleaningUp;
+
     internal static bool IsRunActive =>
-        RunManager.Instance is { IsInProgress: true, IsCleaningUp: false };
+        !_isRunCleaningUp && RunManager.Instance is { IsInProgress: true, IsCleaningUp: false };
+
+    internal static void BeginRunCleanUp() => _isRunCleaningUp = true;
+
+    internal static void EndRunCleanUp() => _isRunCleaningUp = false;
 
     private static readonly AccessTools.FieldRef<RewardsSetSynchronizer, IPlayerCollection?>? RewardsSyncPlayersRef =
         AccessTools.Field(typeof(RewardsSetSynchronizer), "_playerCollection") is { } playersField &&
@@ -1189,6 +1195,14 @@ internal static class ThingsEventMinigameSyncUnbindPatch
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.CleanUp))]
 internal static class ThingsEventMinigameSyncRunCleanUpPatch
 {
+    [HarmonyPriority(Priority.First)]
     private static void Prefix(RunManager __instance)
-        => ThingsEventMinigameSync.OnRunCleanUp(__instance);
+    {
+        ThingsEventMinigameSync.BeginRunCleanUp();
+        ThingsEventMinigameSync.OnRunCleanUp(__instance);
+    }
+
+    [HarmonyFinalizer]
+    private static void Finalizer()
+        => ThingsEventMinigameSync.EndRunCleanUp();
 }

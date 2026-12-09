@@ -50,6 +50,7 @@ public static class EncounterSelectionPolicy
         ThingsHangingWormsWeak => ThingsModConfig.EncounterHangingWormsWeakEnabled,
         ThingsHangingCocoonWeak => ThingsModConfig.EncounterHangingCocoonWeakEnabled,
         ThingsBloodwingMothNormal => ThingsModConfig.EncounterBloodwingMothNormalEnabled,
+        ThingsLagavulinHatchlingWeak => ThingsModConfig.EncounterLagavulinHatchlingWeakEnabled,
         ThingsLanternFishWeak => ThingsModConfig.EncounterLanternFishWeakEnabled,
         ThingsSanguineLeechWeak => ThingsModConfig.EncounterSanguineLeechWeakEnabled,
         ThingsCaveMawWeak => ThingsModConfig.EncounterCaveMawWeakEnabled,
@@ -109,6 +110,7 @@ public static class EncounterSelectionPolicy
         ThingsHangingWormsWeak => ThingsModConfig.EncounterHangingWormsWeakWeightPercent,
         ThingsHangingCocoonWeak => ThingsModConfig.EncounterHangingCocoonWeakWeightPercent,
         ThingsBloodwingMothNormal => ThingsModConfig.EncounterBloodwingMothNormalWeightPercent,
+        ThingsLagavulinHatchlingWeak => ThingsModConfig.EncounterLagavulinHatchlingWeakWeightPercent,
         ThingsLanternFishWeak => ThingsModConfig.EncounterLanternFishWeakWeightPercent,
         ThingsSanguineLeechWeak => ThingsModConfig.EncounterSanguineLeechWeakWeightPercent,
         ThingsCaveMawWeak => ThingsModConfig.EncounterCaveMawWeakWeightPercent,
@@ -168,6 +170,7 @@ public static class EncounterSelectionPolicy
         ThingsHangingWormsWeak => ThingsModConfig.EncounterHangingWormsWeakStatPercent,
         ThingsHangingCocoonWeak => ThingsModConfig.EncounterHangingCocoonWeakStatPercent,
         ThingsBloodwingMothNormal => ThingsModConfig.EncounterBloodwingMothNormalStatPercent,
+        ThingsLagavulinHatchlingWeak => ThingsModConfig.EncounterLagavulinHatchlingWeakStatPercent,
         ThingsLanternFishWeak => ThingsModConfig.EncounterLanternFishWeakStatPercent,
         ThingsSanguineLeechWeak => ThingsModConfig.EncounterSanguineLeechWeakStatPercent,
         ThingsCaveMawWeak => ThingsModConfig.EncounterCaveMawWeakStatPercent,
@@ -661,7 +664,7 @@ internal static class ConfiguredEncounterDrawPatch
         && method.IsGenericMethod
         && method.GetGenericArguments().SequenceEqual([typeof(EncounterModel)]);
 
-    [HarmonyPriority(Priority.First)]
+    [HarmonyPriority(Priority.Last)]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
     {
         bool generation = original.DeclaringType == typeof(ActModel) && original.Name == nameof(ActModel.GenerateRooms);
@@ -755,6 +758,41 @@ internal static class ConfiguredEncounterDrawPatch
         }
         return output;
     }
+
+    [HarmonyCleanup]
+    private static Exception? Cleanup(MethodBase? original, Exception? exception)
+    {
+        if (exception is null)
+            return null;
+
+        if (original is null)
+        {
+            IsActGenerateRoomsBossTranspilerMatched = false;
+            IsActGenerateRoomsBagsTranspilerMatched = false;
+            IsValidateRoomsBossTranspilerMatched = false;
+            IsRunGenerateRoomsSecondBossTranspilerMatched = false;
+            return exception;
+        }
+
+        if (original.DeclaringType == typeof(ActModel) && original.Name == nameof(ActModel.GenerateRooms))
+        {
+            IsActGenerateRoomsBossTranspilerMatched = false;
+            IsActGenerateRoomsBagsTranspilerMatched = false;
+        }
+        else if (original.DeclaringType == typeof(ActModel) && original.Name == nameof(ActModel.ValidateRoomsAfterLoad))
+        {
+            IsValidateRoomsBossTranspilerMatched = false;
+        }
+        else if (original.DeclaringType == typeof(RunManager) && original.Name == nameof(RunManager.GenerateRooms))
+        {
+            IsRunGenerateRoomsSecondBossTranspilerMatched = false;
+        }
+
+        Log.Warn(
+            $"STS2_Things: Encounter draw transpiler rolled back on {original.DeclaringType?.Name}.{original.Name} " +
+            $"due to external patch conflict (postfix fallback remains active): {exception.Message}");
+        return null;
+    }
 }
 
 [HarmonyPatch]
@@ -805,9 +843,12 @@ internal static class ConfiguredRunGenerateRoomsSecondBossFallbackPatch
             return;
         if (__instance.DebugOnlyGetState() is not { Acts.Count: > 0 } state)
             return;
-        ActModel lastAct = state.Acts[^1];
-        if (lastAct.HasSecondBoss)
-            EncounterSelectionPolicy.ApplyFallbackSecondBossSelection(lastAct, state.Rng.UpFront);
+        for (int i = 0; i < state.Acts.Count; i++)
+        {
+            ActModel act = state.Acts[i];
+            if (act is not ThingsJourney && act.HasSecondBoss)
+                EncounterSelectionPolicy.ApplyFallbackSecondBossSelection(act, state.Rng.UpFront);
+        }
     }
 }
 
@@ -825,7 +866,9 @@ internal static class ConfiguredSingleBossSecondEncounterPatch
         if (__instance.AllBossEncounters.Any(candidate => candidate.Id != __instance.BossEncounter.Id))
             return;
         if (RunManager.Instance.DebugOnlyGetState() is { } state &&
-            (state.Acts.Count == 0 || !ReferenceEquals(__instance, state.Acts[^1]) ||
+            (state.Acts.Count == 0 ||
+             (!STS2_Things.Map.Journey.JourneyRailwayPlan.IsRecordingGenerateRoomsFor(state) &&
+              !ReferenceEquals(__instance, state.Acts[^1])) ||
              !Sts2VersionSeam.HasDoubleBossAscension(state)))
             return;
         encounter = __instance.BossEncounter;

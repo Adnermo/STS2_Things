@@ -468,7 +468,7 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyCrackedBrazierAsync()
     {
-        // Option 1: Temper -> Tezcatara's Ember (0 cost + Eternal + non-X filter) for 8 Max HP + Eternal Burn
+        // Option 1: Temper -> Tezcatara's Ember (0 cost + Eternal + non-X filter) for 8 Max HP + 2 Eternal Burns
         RunState run1 = SetupTestRun("cb-temper");
         Player p1 = run1.Players[0];
         CardModel bash = p1.Deck.Cards.First(c => c is Bash);
@@ -487,22 +487,24 @@ public partial class DepthsProbeNode : Node
             await ev1.CurrentOptions[0].Chosen();
         Assert(!ev1.IsFinished && p1.Creature.MaxHp == maxHpBefore && !cancelSel.LastOffered.Contains(whirlwind)
                && !p1.Deck.Cards.Any(c => c is Burn),
-            "Temper excludes X-cost cards and cancel preserves Max HP without adding Eternal Burn");
+            "Temper excludes X-cost cards and cancel preserves Max HP without adding Eternal Burns");
 
         using (ProbeRuntimeApi.UseSelector(new ProbeCardSelector(targetPredicate: c => c == bash)))
             await ev1.CurrentOptions[0].Chosen();
-        CardModel? burn = p1.Deck.Cards.FirstOrDefault(c => c is Burn);
+        List<CardModel> burns = p1.Deck.Cards.Where(c => c is Burn).ToList();
+        CardModel? burn = burns.FirstOrDefault();
         Assert(ev1.IsFinished && ThingsCrackedBrazier.TemperMaxHpLoss == 8
+               && ThingsCrackedBrazier.TemperEternalBurnCount == 2
                && p1.Creature.MaxHp == maxHpBefore - ThingsCrackedBrazier.TemperMaxHpLoss
                && bash.Enchantment is TezcatarasEmber
                && bash.EnergyCost.GetWithModifiers(CostModifiers.None) == 0
                && bash.Keywords.Contains(CardKeyword.Eternal)
-               && burn != null
-               && burn.Type == CardType.Status
-               && !burn.CanonicalKeywords.Contains(CardKeyword.Eternal)
-               && burn.Keywords.Contains(CardKeyword.Eternal)
-               && !burn.IsRemovable,
-            "Temper deducts 8 Max HP, adds non-canonical Eternal Burn status card, drops cost to 0, and grants Eternal via Tezcatara's Ember");
+               && burns.Count == ThingsCrackedBrazier.TemperEternalBurnCount
+               && burns.All(b => b.Type == CardType.Status
+                                 && !b.CanonicalKeywords.Contains(CardKeyword.Eternal)
+                                 && b.Keywords.Contains(CardKeyword.Eternal)
+                                 && !b.IsRemovable),
+            "Temper deducts 8 Max HP, adds 2 non-canonical Eternal Burn status cards, drops cost to 0, and grants Eternal via Tezcatara's Ember");
 
         CardModel clonedBurn = (CardModel)burn!.MutableClone();
         Assert(clonedBurn.Keywords.Contains(CardKeyword.Eternal) && !clonedBurn.IsRemovable,

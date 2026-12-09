@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -23,6 +25,10 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
     public const float NominalWidth = 2764.8f;
     public const float NominalHeight = 1296.0f;
 
+    private const string ShaftShaderPath = "res://shaders/backgrounds/journey_library_shaft.gdshader";
+    private const string ShaftLowPerfShaderPath = "res://shaders/backgrounds/journey_library_shaft_lowperf.gdshader";
+    private const string ShaftRaysShaderPath = "res://shaders/backgrounds/journey_library_shaft_rays.gdshader";
+    private const string ShaftRaysLowPerfShaderPath = "res://shaders/backgrounds/journey_library_shaft_rays_lowperf.gdshader";
     private const string ActorShadowShaderPath = "res://shaders/backgrounds/journey_actor_shadow.gdshader";
 
     private static readonly StringName ParamTimeSec = "time_sec";
@@ -51,6 +57,14 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
     [Export]
     public bool EnableActorLightIntegration { get; set; } = true;
 
+    private sealed class ShaftMaterialCache
+    {
+        public bool Initialized { get; set; }
+        public float TimeSec { get; set; }
+        public float AscentOffset { get; set; }
+        public float RotationSeed { get; set; }
+    }
+
     private sealed class LibraryActorBinding
     {
         public required ulong CreatureInstanceId { get; init; }
@@ -67,6 +81,7 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
     }
 
     private readonly List<ShaderMaterial> _shaftMaterials = new();
+    private readonly List<ShaftMaterialCache> _shaftMaterialCaches = new();
     private readonly List<CanvasItem> _lanternNodes = new();
     private readonly List<(CpuParticles2D Node, Vector2 TargetGravity)> _pageParticles = new();
     private readonly Dictionary<NCreature, LibraryActorBinding> _actorBindings = new();
@@ -76,6 +91,15 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
 
     private Control? _actorShadowHost;
     private Shader? _actorShadowShader;
+    private bool _hasHostInvCache;
+    private Transform2D _cachedHostGlobal = Transform2D.Identity;
+    private Transform2D _cachedHostInv = Transform2D.Identity;
+
+    private bool _subscribedPerfProfile;
+    private bool _subscribedCombatEvents;
+    private bool _paramsDirty = true;
+    private bool _actorScanDirty = true;
+    private float _actorScanCooldown;
 
     private float _elapsedTime;
     private float _ascentOffset;
@@ -96,9 +120,21 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
         if (GetNodeOrNull<Control>("Foreground") is { } foreground)
             foreground.ZIndex = 3;
 
+        if (!_subscribedPerfProfile)
+        {
+            _subscribedPerfProfile = true;
+            ThingsPerfProfile.Changed += OnPerfProfileChanged;
+        }
+        if (!_subscribedCombatEvents && CombatManager.Instance != null)
+        {
+            _subscribedCombatEvents = true;
+            CombatManager.Instance.CreaturesChanged += OnCombatCreaturesChanged;
+        }
+
         if (RandomizeRotationSeedOnEnter && !_rotationSeedOverride.HasValue)
             RotationSeed = DeriveRoomRotationSeed(RotationSeed);
 
+        _paramsDirty = true;
         DiscoverSceneBindings();
         ApplyAllParameters();
         Callable.From(RefreshBindingsAndApply).CallDeferred();
@@ -106,19 +142,75 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
 
     public override void _ExitTree()
     {
+        if (_subscribedPerfProfile)
+        {
+            _subscribedPerfProfile = false;
+            ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+        }
+        if (_subscribedCombatEvents && CombatManager.Instance != null)
+        {
+            _subscribedCombatEvents = false;
+            CombatManager.Instance.CreaturesChanged -= OnCombatCreaturesChanged;
+        }
+        _actorScanCooldown = 0f;
+        _actorScanDirty = true;
+        _paramsDirty = true;
+        _hasHostInvCache = false;
         RestoreAllActorBindings();
         base._ExitTree();
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        ApplyPerfProfile(applyParameters: true);
+    }
+
+    private void OnCombatCreaturesChanged(CombatState _)
+    {
+        _actorScanDirty = true;
     }
 
     public override void _Process(double delta)
     {
         float dt = (float)delta;
+        if (_actorScanCooldown > 0f)
+            _actorScanCooldown = MathF.Max(0f, _actorScanCooldown - dt);
         if (!_deterministicTimeOverride.HasValue)
             _elapsedTime += dt;
         if (EnableInfiniteAscent && !_deterministicAscentOverride.HasValue && !_deterministicTimeOverride.HasValue)
+        {
             _ascentOffset = (_ascentOffset + dt * AscentSpeedTiersPerSecond) % 1000.0f;
+            _paramsDirty = true;
+        }
 
         ApplyAllParameters();
+    }
+
+    public void ApplyPerfProfile(bool applyParameters = true)
+    {
+        _paramsDirty = true;
+        for (int i = 0; i < _shaftMaterials.Count; i++)
+        {
+            ShaderMaterial mat = _shaftMaterials[i];
+            if (!GodotObject.IsInstanceValid(mat))
+                continue;
+            bool swapped =
+                ThingsPerfProfile.SyncMaterialShaderVariant(mat, ShaftShaderPath, ShaftLowPerfShaderPath) ||
+                ThingsPerfProfile.SyncMaterialShaderVariant(mat, ShaftRaysShaderPath, ShaftRaysLowPerfShaderPath);
+            if (swapped && i < _shaftMaterialCaches.Count)
+                _shaftMaterialCaches[i].Initialized = false;
+        }
+
+        float particleRatio = ThingsPerfProfile.IsMobileHardware() ? 0.45f : 0.60f;
+        ThingsPerfProfile.ApplyParticleScaleRecursive(this, particleRatio, minAmount: 4);
+
+        if (applyParameters && IsInsideTree())
+        {
+            _actorScanDirty = true;
+            ApplyAllParameters();
+        }
     }
 
     public void SetInfiniteAscent(bool enabled, float speedTiersPerSecond = 0.028f)
@@ -127,6 +219,7 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
         AscentSpeedTiersPerSecond = speedTiersPerSecond;
         if (!enabled)
             _deterministicAscentOverride = null;
+        _paramsDirty = true;
         ApplyAllParameters();
     }
 
@@ -134,12 +227,14 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
     {
         _deterministicTimeOverride = timeSeconds;
         _deterministicAscentOverride = ascentOffset;
+        _paramsDirty = true;
         ApplyAllParameters();
     }
 
     public void SetRotationSeed(float? seed)
     {
         _rotationSeedOverride = seed;
+        _paramsDirty = true;
         ApplyAllParameters();
     }
 
@@ -165,6 +260,8 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
     {
         if (!GodotObject.IsInstanceValid(this))
             return;
+        _paramsDirty = true;
+        _actorScanDirty = true;
         DiscoverSceneBindings();
         ApplyAllParameters();
     }
@@ -172,10 +269,22 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
     private void DiscoverSceneBindings()
     {
         _shaftMaterials.Clear();
+        _shaftMaterialCaches.Clear();
         _lanternNodes.Clear();
         _pageParticles.Clear();
+        _hasHostInvCache = false;
         CollectRecursive(this);
         EnsureActorShadowHost();
+
+        for (int i = 0; i < _pageParticles.Count; i++)
+        {
+            (CpuParticles2D pages, Vector2 targetG) = _pageParticles[i];
+            if (GodotObject.IsInstanceValid(pages) && pages.Gravity != targetG)
+                pages.Gravity = targetG;
+        }
+
+        _actorScanDirty = true;
+        ApplyPerfProfile(applyParameters: false);
     }
 
     private void CollectRecursive(Node node)
@@ -195,7 +304,10 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
                     mat = dup;
                 }
                 if (!_shaftMaterials.Contains(mat))
+                {
                     _shaftMaterials.Add(mat);
+                    _shaftMaterialCaches.Add(new ShaftMaterialCache());
+                }
             }
 
             string name = ci.Name.ToString();
@@ -233,51 +345,69 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
                 };
                 layer00.AddChild(_actorShadowHost);
             }
+            _hasHostInvCache = false;
         }
         int lastIdx = layer00.GetChildCount() - 1;
         if (_actorShadowHost.GetIndex() != lastIdx)
+        {
             layer00.MoveChild(_actorShadowHost, lastIdx);
+            _hasHostInvCache = false;
+        }
     }
 
     private void ApplyAllParameters()
     {
         float t = _deterministicTimeOverride ?? _elapsedTime;
-        float shaderTimeSec = _deterministicTimeOverride ?? -1.0f;
-        float scroll = _deterministicAscentOverride ?? (EnableInfiniteAscent ? _ascentOffset : 0f);
-        float rotSeed = EffectiveRotationSeed;
 
-        for (int i = 0; i < _shaftMaterials.Count; i++)
+        if (_paramsDirty)
         {
-            ShaderMaterial mat = _shaftMaterials[i];
-            if (!GodotObject.IsInstanceValid(mat))
-                continue;
-            mat.SetShaderParameter(ParamTimeSec, shaderTimeSec);
-            mat.SetShaderParameter(ParamAscentOffset, scroll);
-            mat.SetShaderParameter(ParamRotationSeed, rotSeed);
-        }
+            float shaderTimeSec = _deterministicTimeOverride ?? -1.0f;
+            float scroll = _deterministicAscentOverride ?? (EnableInfiniteAscent ? _ascentOffset : 0f);
+            float rotSeed = EffectiveRotationSeed;
 
-        float flicker = 0.90f + 0.10f * MathF.Sin(t * 2.4f);
-        float lanAlpha = 0.68f * flicker;
-        for (int i = 0; i < _lanternNodes.Count; i++)
-        {
-            CanvasItem lan = _lanternNodes[i];
-            if (!GodotObject.IsInstanceValid(lan))
-                continue;
-            Color c = lan.Modulate;
-            if (MathF.Abs(c.A - lanAlpha) > 0.002f)
+            for (int i = 0; i < _shaftMaterials.Count; i++)
             {
-                c.A = lanAlpha;
-                lan.Modulate = c;
+                ShaderMaterial mat = _shaftMaterials[i];
+                if (!GodotObject.IsInstanceValid(mat))
+                    continue;
+                ShaftMaterialCache cache = _shaftMaterialCaches[i];
+                bool init = !cache.Initialized;
+                if (init || MathF.Abs(cache.TimeSec - shaderTimeSec) > 1e-5f)
+                {
+                    cache.TimeSec = shaderTimeSec;
+                    mat.SetShaderParameter(ParamTimeSec, shaderTimeSec);
+                }
+                if (init || MathF.Abs(cache.AscentOffset - scroll) > 1e-5f)
+                {
+                    cache.AscentOffset = scroll;
+                    mat.SetShaderParameter(ParamAscentOffset, scroll);
+                }
+                if (init || MathF.Abs(cache.RotationSeed - rotSeed) > 1e-5f)
+                {
+                    cache.RotationSeed = rotSeed;
+                    mat.SetShaderParameter(ParamRotationSeed, rotSeed);
+                }
+                cache.Initialized = true;
             }
+            _paramsDirty = false;
         }
 
-        for (int i = 0; i < _pageParticles.Count; i++)
+        if (_lanternNodes.Count > 0)
         {
-            (CpuParticles2D pages, Vector2 targetG) = _pageParticles[i];
-            if (!GodotObject.IsInstanceValid(pages))
-                continue;
-            if (pages.Gravity != targetG)
-                pages.Gravity = targetG;
+            float flicker = 0.90f + 0.10f * MathF.Sin(t * 2.4f);
+            float lanAlpha = 0.68f * flicker;
+            for (int i = 0; i < _lanternNodes.Count; i++)
+            {
+                CanvasItem lan = _lanternNodes[i];
+                if (!GodotObject.IsInstanceValid(lan))
+                    continue;
+                Color c = lan.Modulate;
+                if (MathF.Abs(c.A - lanAlpha) > 0.002f)
+                {
+                    c.A = lanAlpha;
+                    lan.Modulate = c;
+                }
+            }
         }
 
         if (EnableActorLightIntegration && IsInsideTree())
@@ -290,38 +420,59 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
         if (viewport == null)
             return;
 
-        EnsureActorShadowHost();
+        if (_actorShadowHost == null || !GodotObject.IsInstanceValid(_actorShadowHost))
+            EnsureActorShadowHost();
 
-        _actorScanBuffer.Clear();
-        CollectActiveCreatures(_actorScanBuffer);
-
-        for (int i = 0; i < _actorScanBuffer.Count; i++)
+        bool shouldRescanActors =
+            _deterministicTimeOverride.HasValue ||
+            _actorScanDirty ||
+            _actorBindings.Count == 0 ||
+            _actorScanCooldown <= 0f;
+        if (shouldRescanActors)
         {
-            NCreature creature = _actorScanBuffer[i];
-            if (!_actorBindings.ContainsKey(creature))
-                TryBindActor(creature);
-        }
+            _actorScanDirty = false;
+            _actorScanCooldown = ThingsPerfProfile.IsLowPerfEnabled ? 0.25f : 0.20f;
+            _actorScanBuffer.Clear();
+            CollectActiveCreatures(_actorScanBuffer);
 
-        _staleActors.Clear();
-        foreach (KeyValuePair<NCreature, LibraryActorBinding> kv in _actorBindings)
-        {
-            if (!GodotObject.IsInstanceValid(kv.Key) || !kv.Key.IsInsideTree() || !GodotObject.IsInstanceValid(kv.Value.Visuals))
-                _staleActors.Add(kv.Key);
+            for (int i = 0; i < _actorScanBuffer.Count; i++)
+            {
+                NCreature creature = _actorScanBuffer[i];
+                if (!_actorBindings.ContainsKey(creature))
+                    TryBindActor(creature);
+            }
         }
-        for (int i = 0; i < _staleActors.Count; i++)
-            UnbindActor(_staleActors[i]);
 
         if (_actorBindings.Count == 0)
             return;
 
-        Transform2D shadowHostInv = _actorShadowHost != null && GodotObject.IsInstanceValid(_actorShadowHost)
-            ? _actorShadowHost.GetGlobalTransform().AffineInverse()
-            : Transform2D.Identity;
+        Transform2D shadowHostInv;
+        if (_actorShadowHost != null && GodotObject.IsInstanceValid(_actorShadowHost))
+        {
+            Transform2D hostGlobal = _actorShadowHost.GetGlobalTransform();
+            if (!_hasHostInvCache || hostGlobal != _cachedHostGlobal)
+            {
+                _cachedHostGlobal = hostGlobal;
+                _cachedHostInv = hostGlobal.AffineInverse();
+                _hasHostInvCache = true;
+            }
+            shadowHostInv = _cachedHostInv;
+        }
+        else
+        {
+            shadowHostInv = Transform2D.Identity;
+        }
 
+        bool hasStale = false;
         foreach (LibraryActorBinding binding in _actorBindings.Values)
         {
             NCreature creature = binding.Creature;
             NCreatureVisuals visuals = binding.Visuals;
+            if (!GodotObject.IsInstanceValid(creature) || !creature.IsInsideTree() || !GodotObject.IsInstanceValid(visuals))
+            {
+                hasStale = true;
+                continue;
+            }
 
             if (binding.FloorShadowRect != null &&
                 GodotObject.IsInstanceValid(binding.FloorShadowRect) &&
@@ -367,6 +518,18 @@ public partial class NJourneyLibraryBackground : NThingsCombatBackground
                     binding.FloorShadowMaterial.SetShaderParameter(ParamActorAlpha, aAlpha);
                 }
             }
+        }
+
+        if (hasStale)
+        {
+            _staleActors.Clear();
+            foreach (KeyValuePair<NCreature, LibraryActorBinding> kv in _actorBindings)
+            {
+                if (!GodotObject.IsInstanceValid(kv.Key) || !kv.Key.IsInsideTree() || !GodotObject.IsInstanceValid(kv.Value.Visuals))
+                    _staleActors.Add(kv.Key);
+            }
+            for (int i = 0; i < _staleActors.Count; i++)
+                UnbindActor(_staleActors[i]);
         }
     }
 

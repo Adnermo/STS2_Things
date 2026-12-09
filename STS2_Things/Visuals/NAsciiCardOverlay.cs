@@ -39,8 +39,7 @@ public partial class NAsciiCardOverlay : Control
     private const float CardWidth = 300f;
     private const float CardHeight = 422f;
     private const float TerminalFps = 10.0f;
-    private const float PillScanFpsNormal = 15.0f;
-    private const float PillScanFpsLowPerf = 10.0f;
+    private const float PillScanFps = 10.0f;
 
     internal static readonly StringName ThemePanel = "panel";
     internal static readonly StringName ThemeFont = "font";
@@ -89,6 +88,9 @@ public partial class NAsciiCardOverlay : Control
     private Font? _cachedFont;
     private Font? _appliedBadgeFont;
     private bool _visibilityHooked;
+    private bool _foregroundMountQueued;
+    private bool _perfSubscribed;
+    private bool _isLowPerf;
 
     // Pre-built badge cursor strings & measured widths (updated only on SyncFromCard / state / font change).
     private string _metricsCanonicalBadge = string.Empty;
@@ -119,7 +121,9 @@ public partial class NAsciiCardOverlay : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         _phaseOffset = ((GetInstanceId() * 2654435761UL) % 10000UL) / 10000.0f * MathF.Tau;
-        EnsureVisualNodes();
+        EnsurePerfSubscribed();
+        ApplyPerfProfile();
+        EnsureVisualNodes(allowImmediateMount: false);
         ApplyVisualState(_deterministicTime ?? 0f, force: true);
         SyncProcessState();
     }
@@ -132,20 +136,29 @@ public partial class NAsciiCardOverlay : Control
             VisibilityChanged += SyncProcessState;
             _visibilityHooked = true;
         }
-        EnsureForegroundHostMounted();
+        EnsurePerfSubscribed();
+        ApplyPerfProfile();
+        EnsureForegroundHostMounted(allowImmediateMount: false);
         SyncProcessState();
     }
 
     public override void _ExitTree()
     {
+        _foregroundMountQueued = false;
         if (_visibilityHooked)
         {
             VisibilityChanged -= SyncProcessState;
             _visibilityHooked = false;
         }
+        if (_perfSubscribed)
+        {
+            ThingsPerfProfile.Changed -= ApplyPerfProfile;
+            _perfSubscribed = false;
+        }
         SetProcess(false);
 
         Control? fgHost = _foregroundHost;
+        NCollagedCardOverlay.InvalidateForegroundHostCache(fgHost);
         if (fgHost != null && GodotObject.IsInstanceValid(fgHost))
         {
             fgHost.Visible = false;
@@ -167,6 +180,19 @@ public partial class NAsciiCardOverlay : Control
         }
 
         base._ExitTree();
+    }
+
+    private void EnsurePerfSubscribed()
+    {
+        if (_perfSubscribed || !IsInsideTree())
+            return;
+        ThingsPerfProfile.Changed += ApplyPerfProfile;
+        _perfSubscribed = true;
+    }
+
+    private void ApplyPerfProfile()
+    {
+        _isLowPerf = ThingsPerfProfile.IsLowPerfEnabled;
     }
 
     private void SyncProcessState()
@@ -274,7 +300,7 @@ public partial class NAsciiCardOverlay : Control
         ApplyVisualState(_deterministicTime ?? _elapsed, force: true);
     }
 
-    private void EnsureVisualNodes(NCard? explicitCard = null)
+    private void EnsureVisualNodes(NCard? explicitCard = null, bool allowImmediateMount = true)
     {
         if (_effectRoot == null || !GodotObject.IsInstanceValid(_effectRoot))
         {
@@ -338,8 +364,8 @@ public partial class NAsciiCardOverlay : Control
                     CornerRadiusTopRight = 4,
                     CornerRadiusBottomLeft = 4,
                     CornerRadiusBottomRight = 4,
-                    ShadowColor = new Color(OkSecondary.R, OkSecondary.G, OkSecondary.B, 0.34f),
-                    ShadowSize = 6,
+                    ShadowColor = Colors.Transparent,
+                    ShadowSize = 0,
                     ShadowOffset = Vector2.Zero,
                     ContentMarginLeft = 9f,
                     ContentMarginRight = 9f,
@@ -406,10 +432,10 @@ public partial class NAsciiCardOverlay : Control
             }
         }
 
-        EnsureForegroundHostMounted(explicitCard);
+        EnsureForegroundHostMounted(explicitCard, allowImmediateMount);
     }
 
-    private void EnsureForegroundHostMounted(NCard? explicitCard = null)
+    private void EnsureForegroundHostMounted(NCard? explicitCard = null, bool allowImmediateMount = true)
     {
         if (_effectRoot == null || !GodotObject.IsInstanceValid(_effectRoot))
             return;
@@ -423,15 +449,22 @@ public partial class NAsciiCardOverlay : Control
                 ref _foregroundHost,
                 "ThingsAsciiFgHost",
                 explicitCard ?? _boundCard,
+                allowImmediateMount,
                 _frameDraw,
                 _badgePill,
                 _pillScanOverlay))
         {
+            if (_foregroundMountQueued)
+                return;
+            _foregroundMountQueued = true;
             var self = this;
             Callable.From(() =>
             {
-                if (GodotObject.IsInstanceValid(self) && !self.IsQueuedForDeletion() && self.IsInsideTree())
-                    self.EnsureForegroundHostMounted();
+                if (!GodotObject.IsInstanceValid(self) || self.IsQueuedForDeletion())
+                    return;
+                self._foregroundMountQueued = false;
+                if (self.IsInsideTree())
+                    self.EnsureForegroundHostMounted(allowImmediateMount: true);
             }).CallDeferred();
         }
     }
@@ -505,9 +538,8 @@ public partial class NAsciiCardOverlay : Control
         bool frameDirty = force || stateChanged || qt != _lastQt || errChanged || pillWidth != _lastPillWidth;
         bool cursorDirty = force || badgeChanged || cursorOn != _lastCursorOn;
 
-        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float scanFps = lowPerf ? PillScanFpsLowPerf : PillScanFpsNormal;
-        int scanTick = (int)MathF.Floor(t * scanFps);
+        bool lowPerf = _isLowPerf;
+        int scanTick = (int)MathF.Floor(t * PillScanFps);
         bool scanDirty = force || frameDirty || scanTick != _lastScanTick || lowPerf != _lastScanLowPerf;
 
         if (!frameDirty && !cursorDirty && !scanDirty)
@@ -566,14 +598,8 @@ public partial class NAsciiCardOverlay : Control
             if (_badgeStyle != null)
             {
                 Color borderCol = primary.Lerp(secondary, pulse * 0.30f);
-                _badgeStyle.BorderColor = borderCol;
-                _badgeStyle.ShadowColor = new Color(
-                    secondary.R,
-                    secondary.G,
-                    secondary.B,
-                    effectiveState == AsciiOrderVisualState.WaitOutOfOrder
-                        ? (0.16f + pulse * 0.14f)
-                        : (0.30f + pulse * 0.24f));
+                if (_badgeStyle.BorderColor != borderCol)
+                    _badgeStyle.BorderColor = borderCol;
             }
 
             if (_badgePill != null && GodotObject.IsInstanceValid(_badgePill))
@@ -675,16 +701,14 @@ public partial class NAsciiCardOverlay : Control
         _refreshingHand = true;
         try
         {
-            // Single mode-sync pass (no duplicate preview), followed by one preview pass + one UpdateVisuals pass.
+            // Single mode-sync pass followed by single RecalculateCardValues + single UpdateVisuals pass
+            // (NCard.UpdateVisuals already performs ClearPreview + UpdateDynamicVarPreview internally).
             ThingsAsciiEncoded.SyncHandScalingModesOnly(player);
             pcs.RecalculateCardValues();
             System.Collections.Generic.IReadOnlyList<CardModel> handCards = pcs.Hand.Cards;
             for (int i = 0; i < handCards.Count; i++)
             {
                 CardModel card = handCards[i];
-                card.DynamicVars.ClearPreview();
-                card.UpdateDynamicVarPreview(CardPreviewMode.Normal, card.CurrentTarget, card.DynamicVars);
-
                 if (NCard.FindOnTable(card, PileType.Hand) is { } cardNode &&
                     GodotObject.IsInstanceValid(cardNode) &&
                     cardNode.IsNodeReady())
@@ -695,9 +719,14 @@ public partial class NAsciiCardOverlay : Control
                         encoded.MarkSyncedForHand(handCards.Count, visualsUpdated: true);
                     }
                 }
-                else if (card.Affliction is ThingsAsciiEncoded encoded)
+                else
                 {
-                    encoded.MarkSyncedForHand(handCards.Count, visualsUpdated: false);
+                    card.DynamicVars.ClearPreview();
+                    card.UpdateDynamicVarPreview(CardPreviewMode.Normal, card.CurrentTarget, card.DynamicVars);
+                    if (card.Affliction is ThingsAsciiEncoded encoded)
+                    {
+                        encoded.MarkSyncedForHand(handCards.Count, visualsUpdated: false);
+                    }
                 }
             }
         }
@@ -970,6 +999,13 @@ internal sealed partial class NAsciiCardFrameDraw : Control
         NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, trChar, new Vector2(right + 1f, top + 19f), 0f, 15, _secondary, coreWhite, cornerAlpha * 0.92f, 1.0f, 0.08f);
         NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, blChar, new Vector2(left - 1f, bottom + 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f);
         NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, brChar, new Vector2(right + 1f, bottom + 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f);
+
+        // Soft quantized neon border halo behind OrderBadgePill (replaces per-tick StyleBox shadow mesh rebuilds).
+        float bobY = isErr ? 0f : MathF.Sin(_qt * 2.2f) * 1.1f;
+        Rect2 pillGlowRect = new(w + 8f - _pillWidth + _glitchX - 2f, -17f + bobY - 2f, _pillWidth + 4f, 33f);
+        float haloAlpha = isWait ? (0.15f + _pulse * 0.12f) : (0.26f + _pulse * 0.20f);
+        DrawRect(pillGlowRect, new Color(_secondary.R, _secondary.G, _secondary.B, haloAlpha * 0.55f), filled: false, width: 6.0f);
+        DrawRect(pillGlowRect, new Color(_secondary.R, _secondary.G, _secondary.B, haloAlpha), filled: false, width: 2.8f);
 
         // 3. Perimeter rails + animated chasing signal trace & live ● / ○ status pips!
         float topSpanStart = left + 74f;

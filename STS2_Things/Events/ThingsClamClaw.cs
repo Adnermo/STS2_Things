@@ -219,8 +219,16 @@ public sealed class ThingsClamClaw : ThingsEventModel
                 }
                 finally
                 {
-                    if (screen != null && NOverlayStack.Instance != null)
+                    if (screen != null &&
+                        !screen.WasClosedByOverlayStack &&
+                        Godot.GodotObject.IsInstanceValid(screen) &&
+                        screen.IsInsideTree() &&
+                        !screen.IsQueuedForDeletion() &&
+                        ThingsEventMinigameSync.IsRunActive &&
+                        NOverlayStack.Instance != null)
+                    {
                         NOverlayStack.Instance.Remove(screen);
+                    }
                 }
 
                 if (!ThingsEventMinigameSync.IsRunActive)
@@ -273,7 +281,7 @@ public sealed class ThingsClamClaw : ThingsEventModel
             return buffered;
         }
 
-        var waiter = new TaskCompletionSource<ThingsClamClawOutcome>();
+        var waiter = new TaskCompletionSource<ThingsClamClawOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         _remoteOutcomeWaiter = waiter;
         Action cancel = () =>
         {
@@ -304,6 +312,9 @@ public sealed class ThingsClamClaw : ThingsEventModel
         List<Reward> rewards = BuildRewards(player, outcome);
         if (rewards.Count > 0)
             await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
+
+        if (!ThingsEventMinigameSync.IsRunActive)
+            return;
 
         Finish(outcome.HasAnyLoot ? "CLAW_HAUL.description" : "CLAW_EMPTY.description");
     }

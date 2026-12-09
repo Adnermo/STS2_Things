@@ -2,7 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
-using System.Threading;
+using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
@@ -13,8 +14,6 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Powers;
-using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Compatibility;
@@ -24,129 +23,72 @@ using STS2_Things.Potions;
 namespace STS2_Things.Hooks;
 
 /// <summary>
-/// Intercepts live <see cref="CreatureCmd.Damage"/> executions immediately after
-/// <see cref="Hook.ModifyDamage"/> (via <see cref="Hook.AfterModifyingDamageAmount"/>, which runs
-/// before <c>GetDamageResults</c> on v114.0 and before <c>DamageBlockInternal</c> on v111.1) so
-/// <see cref="ThingsPorcelainSeal"/> can shatter when an enemy hit breaks the player's Block and
-/// grant 16 Block in time to continue absorbing the remaining damage of that exact same hit.
+/// Intercepts live <see cref="CreatureCmd.Damage"/> executions directly inside the
+/// <c>CreatureCmd.&lt;Damage&gt;d__*.MoveNext</c> async state machine immediately after
+/// <see cref="Hook.AfterModifyingDamageAmount"/> (which runs before <c>GetDamageResults</c> on v114.0
+/// and before <c>DamageBlockInternal</c> on v111.1), reading target/dealer/amount/props straight from
+/// state-machine-local fields so <see cref="ThingsPorcelainSeal"/> shatters pre-damage deterministically
+/// regardless of interleaved <see cref="Hook.ModifyDamage"/> previews, third-party hooks, or
+/// <c>ExecutionContext</c> changes across multiplayer peers.
 /// </summary>
 internal static class PorcelainSealDamageCoordinator
 {
-    internal sealed class PendingHitInfo(
-        Creature target,
+    private static readonly HashSet<Creature> ActiveTriggeringTargets = new(ReferenceEqualityComparer.Instance);
+
+    internal static Task AfterModifyingDamageInLiveCommandAsync(
+        Task originalTask,
+        IRunState runState,
+        ICombatState? combatState,
+        PlayerChoiceContext choiceContext,
+        Creature? target,
         Creature? dealer,
         decimal modifiedAmount,
         ValueProp props,
         CardModel? cardSource)
     {
-        public Creature Target { get; } = target;
-        public Creature? Dealer { get; } = dealer;
-        public decimal ModifiedAmount { get; } = modifiedAmount;
-        public ValueProp Props { get; } = props;
-        public CardModel? CardSource { get; } = cardSource;
-    }
-
-    internal sealed class DamageHitScope(PlayerChoiceContext choiceContext)
-    {
-        public PlayerChoiceContext ChoiceContext { get; } = choiceContext;
-        public PendingHitInfo? PendingHit { get; set; }
-        public bool IsTriggering { get; set; }
-    }
-
-    private static readonly AsyncLocal<DamageHitScope?> ActiveScope = new();
-    private static readonly AsyncLocal<int> SuppressPreviewDepth = new();
-
-    internal static DamageHitScope? EnterLiveDamageCommand(PlayerChoiceContext choiceContext)
-    {
-        DamageHitScope? previous = ActiveScope.Value;
-        ActiveScope.Value = new DamageHitScope(choiceContext);
-        return previous;
-    }
-
-    internal static void ExitLiveDamageCommand(DamageHitScope? previous)
-    {
-        ActiveScope.Value = previous;
-    }
-
-    internal static int EnterSuppressedPreview()
-    {
-        int previous = SuppressPreviewDepth.Value;
-        SuppressPreviewDepth.Value = previous + 1;
-        return previous;
-    }
-
-    internal static void ExitSuppressedPreview(int previous)
-    {
-        SuppressPreviewDepth.Value = previous;
-    }
-
-    internal static void StagePendingHit(
-        Creature? target,
-        Creature? dealer,
-        decimal modifiedAmount,
-        ValueProp props,
-        CardModel? cardSource,
-        CardPreviewMode previewMode)
-    {
-        DamageHitScope? scope = ActiveScope.Value;
-        if (scope is null || scope.IsTriggering)
-            return;
-
-        if (SuppressPreviewDepth.Value > 0 || previewMode != CardPreviewMode.None)
-            return;
-
-        // Always clear any stale entry from an earlier target before evaluating this target.
-        scope.PendingHit = null;
-
         if (target is not { IsPlayer: true, IsAlive: true, Block: > 0, Player: { } owner } ||
             dealer is not { IsAlive: true } ||
             dealer.Side == target.Side ||
             props.HasFlag(ValueProp.Unblockable) ||
             modifiedAmount <= 0m ||
-            ExternalCombatSimulationGuard.IsActive(target))
+            ExternalCombatSimulationGuard.IsActive(target) ||
+            IsTargetTriggering(target) ||
+            FindActiveSeal(owner) is null)
         {
-            return;
+            return originalTask;
         }
 
-        if (FindActiveSeal(owner) is null)
-            return;
-
-        scope.PendingHit = new PendingHitInfo(target, dealer, modifiedAmount, props, cardSource);
+        return WrapAfterModifyingDamageAsync(
+            originalTask,
+            runState,
+            combatState,
+            choiceContext,
+            target,
+            dealer,
+            modifiedAmount,
+            props,
+            cardSource);
     }
 
-    internal static bool TryPopPendingHit(out DamageHitScope? scope, out PendingHitInfo? pending)
-    {
-        DamageHitScope? active = ActiveScope.Value;
-        if (active?.PendingHit is not { } hit)
-        {
-            scope = null;
-            pending = null;
-            return false;
-        }
-
-        // Clear synchronously BEFORE awaiting so nested Damage calls (e.g. Juggernaut on Block gain)
-        // never observe or re-trigger this pending hit.
-        active.PendingHit = null;
-        scope = active;
-        pending = hit;
-        return true;
-    }
-
-    internal static async Task WrapAfterModifyingDamageAsync(
+    private static async Task WrapAfterModifyingDamageAsync(
         Task originalTask,
-        DamageHitScope scope,
         IRunState runState,
         ICombatState? combatState,
-        PendingHitInfo pending)
+        PlayerChoiceContext choiceContext,
+        Creature target,
+        Creature dealer,
+        decimal modifiedAmount,
+        ValueProp props,
+        CardModel? cardSource)
     {
         await originalTask;
 
-        Creature target = pending.Target;
-        if (!target.IsAlive || target.Player is not { } owner)
+        if (!target.IsAlive || target.Block <= 0 || target.Player is not { } owner)
             return;
 
-        bool wasTriggering = scope.IsTriggering;
-        scope.IsTriggering = true;
+        if (!TryEnterTriggering(target))
+            return;
+
         try
         {
             int guard = 0;
@@ -156,10 +98,10 @@ internal static class PorcelainSealDamageCoordinator
                     runState,
                     combatState,
                     target,
-                    pending.ModifiedAmount,
-                    pending.Props,
-                    pending.Dealer,
-                    pending.CardSource);
+                    modifiedAmount,
+                    props,
+                    dealer,
+                    cardSource);
                 if (effectiveDamage < target.Block)
                     break;
 
@@ -167,13 +109,31 @@ internal static class PorcelainSealDamageCoordinator
                 if (seal is null)
                     break;
 
-                await seal.TriggerOnBlockBrokenAsync(scope.ChoiceContext, target, pending.Dealer);
+                await seal.TriggerOnBlockBrokenAsync(choiceContext, target, dealer);
             }
         }
         finally
         {
-            scope.IsTriggering = wasTriggering;
+            ExitTriggering(target);
         }
+    }
+
+    private static bool IsTargetTriggering(Creature target)
+    {
+        lock (ActiveTriggeringTargets)
+            return ActiveTriggeringTargets.Contains(target);
+    }
+
+    private static bool TryEnterTriggering(Creature target)
+    {
+        lock (ActiveTriggeringTargets)
+            return ActiveTriggeringTargets.Add(target);
+    }
+
+    private static void ExitTriggering(Creature target)
+    {
+        lock (ActiveTriggeringTargets)
+            ActiveTriggeringTargets.Remove(target);
     }
 
     private static ThingsPorcelainSeal? FindActiveSeal(Player owner)
@@ -186,13 +146,36 @@ internal static class PorcelainSealDamageCoordinator
 }
 
 [HarmonyPatch]
-internal static class PorcelainSealCreatureCmdDamageScopePatch
+internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
 {
-    private static MethodBase TargetMethod()
+    private const BindingFlags InstanceFieldFlags =
+        BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    private static readonly MethodInfo AfterModifyingDamageAmountMethod =
+        AccessTools.Method(
+            typeof(Hook),
+            nameof(Hook.AfterModifyingDamageAmount),
+            [
+                typeof(IRunState),
+                typeof(ICombatState),
+                typeof(CardModel),
+                typeof(IEnumerable<AbstractModel>),
+            ])
+        ?? throw new MissingMethodException(typeof(Hook).FullName, nameof(Hook.AfterModifyingDamageAmount));
+
+    private static readonly MethodInfo CoordinatorHookMethod =
+        AccessTools.Method(
+            typeof(PorcelainSealDamageCoordinator),
+            nameof(PorcelainSealDamageCoordinator.AfterModifyingDamageInLiveCommandAsync))
+        ?? throw new MissingMethodException(
+            typeof(PorcelainSealDamageCoordinator).FullName,
+            nameof(PorcelainSealDamageCoordinator.AfterModifyingDamageInLiveCommandAsync));
+
+    private static MethodInfo ResolveCoreDamageMethod()
     {
         MethodInfo? v113Core = typeof(CreatureCmd)
             .GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .FirstOrDefault(m =>
+            .FirstOrDefault(static m =>
             {
                 if (m.Name != nameof(CreatureCmd.Damage))
                     return false;
@@ -221,90 +204,164 @@ internal static class PorcelainSealCreatureCmdDamageScopePatch
         return v111Core ?? throw new MissingMethodException(typeof(CreatureCmd).FullName, nameof(CreatureCmd.Damage));
     }
 
-    [HarmonyPrefix]
-    private static void Prefix(PlayerChoiceContext choiceContext, out PorcelainSealDamageCoordinator.DamageHitScope? __state)
+    private static MethodBase TargetMethod()
     {
-        __state = PorcelainSealDamageCoordinator.EnterLiveDamageCommand(choiceContext);
-    }
-
-    [HarmonyFinalizer]
-    private static void Finalizer(PorcelainSealDamageCoordinator.DamageHitScope? __state)
-    {
-        PorcelainSealDamageCoordinator.ExitLiveDamageCommand(__state);
-    }
-}
-
-[HarmonyPatch(typeof(PoisonPower), nameof(PoisonPower.CalculateTotalDamageNextTurn))]
-internal static class PorcelainSealPoisonPreviewScopePatch
-{
-    [HarmonyPrefix]
-    private static void Prefix(out int __state)
-    {
-        __state = PorcelainSealDamageCoordinator.EnterSuppressedPreview() + 1;
-    }
-
-    [HarmonyFinalizer]
-    private static void Finalizer(int __state)
-    {
-        if (__state > 0)
-            PorcelainSealDamageCoordinator.ExitSuppressedPreview(__state - 1);
-    }
-}
-
-[HarmonyPatch(typeof(AttackIntent), nameof(AttackIntent.GetSingleDamage))]
-internal static class PorcelainSealAttackIntentPreviewScopePatch
-{
-    [HarmonyPrefix]
-    private static void Prefix(out int __state)
-    {
-        __state = PorcelainSealDamageCoordinator.EnterSuppressedPreview() + 1;
-    }
-
-    [HarmonyFinalizer]
-    private static void Finalizer(int __state)
-    {
-        if (__state > 0)
-            PorcelainSealDamageCoordinator.ExitSuppressedPreview(__state - 1);
-    }
-}
-
-[HarmonyPatch(typeof(Hook), nameof(Hook.ModifyDamage))]
-internal static class PorcelainSealModifyDamagePatch
-{
-    [HarmonyPriority(Priority.Last)]
-    private static void Postfix(
-        Creature? target,
-        Creature? dealer,
-        ValueProp props,
-        CardModel? cardSource,
-        CardPreviewMode previewMode,
-        decimal __result)
-    {
-        PorcelainSealDamageCoordinator.StagePendingHit(target, dealer, __result, props, cardSource, previewMode);
-    }
-}
-
-[HarmonyPatch(typeof(Hook), nameof(Hook.AfterModifyingDamageAmount))]
-internal static class PorcelainSealAfterModifyingDamagePatch
-{
-    [HarmonyPriority(Priority.Last)]
-    private static void Postfix(
-        IRunState runState,
-        ICombatState? combatState,
-        ref Task __result)
-    {
-        if (!PorcelainSealDamageCoordinator.TryPopPendingHit(out var scope, out var pending) ||
-            scope is null ||
-            pending is null)
+        MethodInfo coreDamageMethod = ResolveCoreDamageMethod();
+        AsyncStateMachineAttribute? attr = coreDamageMethod.GetCustomAttribute<AsyncStateMachineAttribute>();
+        if (attr?.StateMachineType is not { } stateMachineType)
         {
-            return;
+            throw new InvalidOperationException(
+                $"Expected [AsyncStateMachine] on {coreDamageMethod.DeclaringType?.FullName}.{coreDamageMethod.Name}.");
         }
 
-        __result = PorcelainSealDamageCoordinator.WrapAfterModifyingDamageAsync(
-            __result,
-            scope,
-            runState,
-            combatState,
-            pending);
+        return AccessTools.DeclaredMethod(stateMachineType, nameof(IAsyncStateMachine.MoveNext))
+            ?? throw new MissingMethodException(stateMachineType.FullName, nameof(IAsyncStateMachine.MoveNext));
+    }
+
+    [HarmonyTranspiler]
+    [HarmonyPriority(Priority.Last)]
+    private static IEnumerable<CodeInstruction> Transpiler(
+        IEnumerable<CodeInstruction> instructions,
+        MethodBase original)
+    {
+        Type stateMachineType = original.DeclaringType
+            ?? throw new InvalidOperationException("CreatureCmd.Damage MoveNext has no declaring type.");
+
+        FieldInfo[] fields = stateMachineType.GetFields(InstanceFieldFlags);
+        FieldInfo runStateField = RequireSingleField(
+            stateMachineType,
+            fields,
+            static f => f.FieldType == typeof(IRunState),
+            "IRunState");
+        FieldInfo combatStateField = RequireSingleField(
+            stateMachineType,
+            fields,
+            static f => f.FieldType == typeof(ICombatState),
+            "ICombatState");
+        FieldInfo choiceContextField = RequireNamedField(
+            stateMachineType,
+            "choiceContext",
+            typeof(PlayerChoiceContext));
+        FieldInfo originalTargetField = RequireSingleField(
+            stateMachineType,
+            fields,
+            static f => f.Name.StartsWith("<originalTarget>", StringComparison.Ordinal) &&
+                        f.FieldType == typeof(Creature),
+            "<originalTarget> (Creature)");
+        FieldInfo dealerField = RequireNamedField(
+            stateMachineType,
+            "dealer",
+            typeof(Creature));
+        FieldInfo modifiedAmountField = RequireSingleField(
+            stateMachineType,
+            fields,
+            static f => f.Name.StartsWith("<modifiedAmount>", StringComparison.Ordinal) &&
+                        f.FieldType == typeof(decimal),
+            "<modifiedAmount> (decimal)");
+        FieldInfo cardSourceField = RequireNamedField(
+            stateMachineType,
+            "cardSource",
+            typeof(CardModel));
+
+        // On both v114.0 (<Damage>d__13) and v111.1 (<Damage>d__12), MoveNext copies this.props into
+        // <>8__1.props at entry and reads <>8__1.props at Hook.ModifyDamage / GetDamageResults /
+        // DamageBlockInternal. Prefer the exact same <>8__1.props closure slot, with direct this.props fallback.
+        FieldInfo? displayClassField = fields.FirstOrDefault(static f =>
+            f.Name.StartsWith("<>8__", StringComparison.Ordinal) &&
+            AccessTools.Field(f.FieldType, "props")?.FieldType == typeof(ValueProp));
+        FieldInfo? displayClassPropsField = displayClassField is not null
+            ? AccessTools.Field(displayClassField.FieldType, "props")
+            : null;
+        FieldInfo? directPropsField = displayClassPropsField is null
+            ? RequireNamedField(stateMachineType, "props", typeof(ValueProp))
+            : null;
+
+        var output = new List<CodeInstruction>();
+        int matchCount = 0;
+
+        foreach (CodeInstruction instruction in instructions)
+        {
+            output.Add(instruction);
+
+            if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                instruction.operand is MethodInfo called &&
+                called == AfterModifyingDamageAmountMethod)
+            {
+                matchCount++;
+
+                // Task returned by Hook.AfterModifyingDamageAmount is already on top of the evaluation stack.
+                output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                output.Add(new CodeInstruction(OpCodes.Ldfld, runStateField));
+
+                output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                output.Add(new CodeInstruction(OpCodes.Ldfld, combatStateField));
+
+                output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                output.Add(new CodeInstruction(OpCodes.Ldfld, choiceContextField));
+
+                output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                output.Add(new CodeInstruction(OpCodes.Ldfld, originalTargetField));
+
+                output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                output.Add(new CodeInstruction(OpCodes.Ldfld, dealerField));
+
+                output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                output.Add(new CodeInstruction(OpCodes.Ldfld, modifiedAmountField));
+
+                if (displayClassField is not null && displayClassPropsField is not null)
+                {
+                    output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                    output.Add(new CodeInstruction(OpCodes.Ldfld, displayClassField));
+                    output.Add(new CodeInstruction(OpCodes.Ldfld, displayClassPropsField));
+                }
+                else
+                {
+                    output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                    output.Add(new CodeInstruction(OpCodes.Ldfld, directPropsField!));
+                }
+
+                output.Add(new CodeInstruction(OpCodes.Ldarg_0));
+                output.Add(new CodeInstruction(OpCodes.Ldfld, cardSourceField));
+
+                output.Add(new CodeInstruction(OpCodes.Call, CoordinatorHookMethod));
+            }
+        }
+
+        if (matchCount != 1)
+        {
+            throw new InvalidOperationException(
+                $"PorcelainSealCreatureCmdDamageMoveNextPatch expected exactly 1 call to " +
+                $"Hook.AfterModifyingDamageAmount in {stateMachineType.FullName}.MoveNext, found {matchCount}.");
+        }
+
+        return output;
+    }
+
+    private static FieldInfo RequireSingleField(
+        Type declaringType,
+        FieldInfo[] fields,
+        Func<FieldInfo, bool> predicate,
+        string description)
+    {
+        FieldInfo[] matches = fields.Where(predicate).ToArray();
+        if (matches.Length != 1)
+        {
+            throw new InvalidOperationException(
+                $"Expected exactly 1 {description} field on {declaringType.FullName}, found {matches.Length}.");
+        }
+
+        return matches[0];
+    }
+
+    private static FieldInfo RequireNamedField(Type declaringType, string name, Type expectedType)
+    {
+        FieldInfo? field = AccessTools.Field(declaringType, name);
+        if (field is null || field.FieldType != expectedType)
+        {
+            throw new InvalidOperationException(
+                $"Expected field '{name}' of type {expectedType.FullName} on {declaringType.FullName}.");
+        }
+
+        return field;
     }
 }

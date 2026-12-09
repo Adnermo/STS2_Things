@@ -678,16 +678,22 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         bool afflictedAny = false;
         if (asciiCandidates.Count > 0)
         {
-            await CardCmd.AfflictAndPreview<ThingsAsciiEncoded>(
-                asciiCandidates,
-                1,
-                CardPreviewStyle.None);
+            using (ThingsAsciiEncoded.BeginPlayerBatch(player))
+            {
+                await CardCmd.AfflictAndPreview<ThingsAsciiEncoded>(
+                    asciiCandidates,
+                    1,
+                    CardPreviewStyle.None);
+            }
             afflictedAny = true;
         }
 
         if (syncNow)
         {
-            ThingsAsciiEncoded.SyncHandScaling(player);
+            if (afflictedAny)
+                NAsciiCardOverlay.RefreshHandOverlays(player);
+            else
+                ThingsAsciiEncoded.SyncHandScaling(player);
         }
         return afflictedAny;
     }
@@ -1128,12 +1134,15 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             return;
 
         bool clearedAny = false;
-        foreach (CardModel card in handCards.ToArray())
+        using (ThingsAsciiEncoded.BeginPlayerBatch(player))
         {
-            if (card.Affliction is ThingsAsciiEncoded)
+            foreach (CardModel card in handCards.ToArray())
             {
-                CardCmd.ClearAffliction(card);
-                clearedAny = true;
+                if (card.Affliction is ThingsAsciiEncoded)
+                {
+                    CardCmd.ClearAffliction(card);
+                    clearedAny = true;
+                }
             }
         }
 
@@ -1294,34 +1303,37 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
 
             bool clearedAnyForPlayer = false;
             bool clearedAsciiForPlayer = false;
-            foreach (CardModel card in pcs.AllCards.ToArray())
+            using (ThingsAsciiEncoded.BeginPlayerBatch(keepAscii ? null : player))
             {
-                if (card.Pile?.Type == PileType.Play)
-                    continue;
+                foreach (CardModel card in pcs.AllCards.ToArray())
+                {
+                    if (card.Pile?.Type == PileType.Play)
+                        continue;
 
-                if (!keepScribbled && card.Affliction is ThingsScribbled)
-                {
-                    NScribbledCardOverlay.PlayWashOff(card);
-                    CardCmd.ClearAffliction(card);
-                    clearedAnyForPlayer = true;
-                }
-                else if (!keepCollaged && card.Affliction is ThingsCollaged)
-                {
-                    NCollagedCardOverlay.PlayPeelOff(card);
-                    CardCmd.ClearAffliction(card);
-                    clearedAnyForPlayer = true;
-                }
-                else if (!keepBlankSpace && card.Affliction is ThingsBlankSpace)
-                {
-                    NBlankSpaceCardOverlay.PlayInkLiftVfx(card);
-                    CardCmd.ClearAffliction(card);
-                    clearedAnyForPlayer = true;
-                }
-                else if (!keepAscii && card.Affliction is ThingsAsciiEncoded)
-                {
-                    CardCmd.ClearAffliction(card);
-                    clearedAnyForPlayer = true;
-                    clearedAsciiForPlayer = true;
+                    if (!keepScribbled && card.Affliction is ThingsScribbled)
+                    {
+                        NScribbledCardOverlay.PlayWashOff(card);
+                        CardCmd.ClearAffliction(card);
+                        clearedAnyForPlayer = true;
+                    }
+                    else if (!keepCollaged && card.Affliction is ThingsCollaged)
+                    {
+                        NCollagedCardOverlay.PlayPeelOff(card);
+                        CardCmd.ClearAffliction(card);
+                        clearedAnyForPlayer = true;
+                    }
+                    else if (!keepBlankSpace && card.Affliction is ThingsBlankSpace)
+                    {
+                        NBlankSpaceCardOverlay.PlayInkLiftVfx(card);
+                        CardCmd.ClearAffliction(card);
+                        clearedAnyForPlayer = true;
+                    }
+                    else if (!keepAscii && card.Affliction is ThingsAsciiEncoded)
+                    {
+                        CardCmd.ClearAffliction(card);
+                        clearedAnyForPlayer = true;
+                        clearedAsciiForPlayer = true;
+                    }
                 }
             }
 
@@ -1519,7 +1531,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             {
                 NAsciiBeastTheatreProps.EnsureAttached(targetOwner);
             }
-            NAsciiBeastTheatreProps.SyncOnCreature(targetOwner, asciiActive ? progress : 0.0f);
+            NAsciiBeastTheatreProps.SyncOnCreature(targetOwner, asciiActive ? progress : 0.0f, instant: instant);
             NRealismBeastTheatreProps.SyncOnCreature(targetOwner, realismActive);
             NStarryBeastAuraProps.SyncOnCreature(
                 creatureNode,

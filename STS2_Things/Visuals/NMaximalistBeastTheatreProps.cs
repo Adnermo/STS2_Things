@@ -747,10 +747,9 @@ public partial class NMaximalistBeastTheatreProps : Node2D
     private static Vector2[] _staticPolyBuf = new Vector2[64];
     private static Vector2[] _staticRingOuterBuf = new Vector2[64];
     private static Vector2[] _staticRingInnerBuf = new Vector2[64];
-    private static readonly Vector2[] _staticQuadBuf = new Vector2[4];
     private static readonly Vector2[] _staticShardRimBuf = new Vector2[5];
     // Dedicated to self-contained internal static helpers (always cleared and flushed before return!)
-    private static readonly NRealismTheatreStage.CanvasTriBatch _staticTriBatch = new(512, 1536);
+    private static readonly NRealismTheatreStage.CanvasTriBatch _staticTriBatch = new(2048, 8192);
 
     private static Vector2[] EnsureScratch(ref Vector2[] buf, int requiredLen)
     {
@@ -771,9 +770,12 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (pts.Length < 2 || alpha <= 0.004f || coreWidth < 0.35f)
             return;
 
-        item.DrawPolyline(pts, WithAlpha(glowColor, alpha * 0.14f), coreWidth * 4.5f, true);
-        item.DrawPolyline(pts, WithAlpha(midColor, alpha * 0.36f), coreWidth * 2.1f, true);
-        item.DrawPolyline(pts, WithAlpha(coreColor, alpha * 0.92f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredPolyline(rid, pts, pts.Length, coreWidth * 4.5f, WithAlpha(glowColor, alpha * 0.14f), closed: true);
+        _staticTriBatch.AddFeatheredPolyline(rid, pts, pts.Length, coreWidth * 2.1f, WithAlpha(midColor, alpha * 0.36f), closed: true);
+        _staticTriBatch.AddFeatheredPolyline(rid, pts, pts.Length, coreWidth, WithAlpha(coreColor, alpha * 0.92f), closed: true);
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
@@ -792,9 +794,12 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (alpha <= 0.004f || coreWidth < 0.35f || p0.DistanceSquaredTo(p1) < 0.25f)
             return;
 
-        item.DrawLine(p0, p1, WithAlpha(glowColor, alpha * 0.14f), coreWidth * 4.5f, true);
-        item.DrawLine(p0, p1, WithAlpha(midColor, alpha * 0.36f), coreWidth * 2.1f, true);
-        item.DrawLine(p0, p1, WithAlpha(coreColor, alpha * 0.92f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredSegment(rid, p0, p1, coreWidth * 4.5f, WithAlpha(glowColor, alpha * 0.14f));
+        _staticTriBatch.AddFeatheredSegment(rid, p0, p1, coreWidth * 2.1f, WithAlpha(midColor, alpha * 0.36f));
+        _staticTriBatch.AddFeatheredSegment(rid, p0, p1, coreWidth, WithAlpha(coreColor, alpha * 0.92f));
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
@@ -816,9 +821,12 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (alpha <= 0.004f || coreWidth < 0.35f || segments < 4 || radius < 1.5f)
             return;
 
-        item.DrawArc(center, radius, startAng, endAng, segments, WithAlpha(glowColor, alpha * 0.14f), coreWidth * 4.5f, true);
-        item.DrawArc(center, radius, startAng, endAng, segments, WithAlpha(midColor, alpha * 0.36f), coreWidth * 2.1f, true);
-        item.DrawArc(center, radius, startAng, endAng, segments, WithAlpha(coreColor, alpha * 0.92f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredEllipticalArc(rid, center, radius, 1.0f, startAng, endAng, segments, WithAlpha(glowColor, alpha * 0.14f), coreWidth * 4.5f);
+        _staticTriBatch.AddFeatheredEllipticalArc(rid, center, radius, 1.0f, startAng, endAng, segments, WithAlpha(midColor, alpha * 0.36f), coreWidth * 2.1f);
+        _staticTriBatch.AddFeatheredEllipticalArc(rid, center, radius, 1.0f, startAng, endAng, segments, WithAlpha(coreColor, alpha * 0.92f), coreWidth);
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
@@ -838,8 +846,11 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (alpha <= 0.004f || coreWidth < 0.35f || segments < 4 || radius < 1.5f)
             return;
 
-        item.DrawArc(center, radius, startAng, endAng, segments, WithAlpha(MoltenAmber, alpha * 0.14f), coreWidth * 4.2f, true);
-        item.DrawArc(center, radius, startAng, endAng, segments, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredEllipticalArc(rid, center, radius, 1.0f, startAng, endAng, segments, WithAlpha(MoltenAmber, alpha * 0.14f), coreWidth * 4.2f);
+        _staticTriBatch.AddFeatheredEllipticalArc(rid, center, radius, 1.0f, startAng, endAng, segments, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth);
+        _staticTriBatch.Flush(rid);
     }
 
     internal static void DrawAntiqueGoldPolyline(CanvasItem item, ReadOnlySpan<Vector2> pts, float coreWidth, float alpha)
@@ -847,8 +858,11 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (pts.Length < 2 || alpha <= 0.004f || coreWidth < 0.35f)
             return;
 
-        item.DrawPolyline(pts, WithAlpha(MoltenAmber, alpha * 0.14f), coreWidth * 4.2f, true);
-        item.DrawPolyline(pts, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredPolyline(rid, pts, pts.Length, coreWidth * 4.2f, WithAlpha(MoltenAmber, alpha * 0.14f), closed: true);
+        _staticTriBatch.AddFeatheredPolyline(rid, pts, pts.Length, coreWidth, WithAlpha(AntiqueGold, alpha * 0.58f), closed: true);
+        _staticTriBatch.Flush(rid);
     }
 
     internal static void DrawLuminousMultiline(
@@ -863,9 +877,20 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (pts.Length < 2 || alpha <= 0.004f || coreWidth < 0.35f)
             return;
 
-        item.DrawMultiline(pts, WithAlpha(glowColor, alpha * 0.14f), coreWidth * 4.5f, true);
-        item.DrawMultiline(pts, WithAlpha(midColor, alpha * 0.36f), coreWidth * 2.1f, true);
-        item.DrawMultiline(pts, WithAlpha(coreColor, alpha * 0.92f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        Color glowCol = WithAlpha(glowColor, alpha * 0.14f);
+        Color midCol = WithAlpha(midColor, alpha * 0.36f);
+        Color coreCol = WithAlpha(coreColor, alpha * 0.92f);
+        float glowW = coreWidth * 4.5f;
+        float midW = coreWidth * 2.1f;
+        for (int i = 0; i + 1 < pts.Length; i += 2)
+            _staticTriBatch.AddFeatheredSegment(rid, pts[i], pts[i + 1], glowW, glowCol);
+        for (int i = 0; i + 1 < pts.Length; i += 2)
+            _staticTriBatch.AddFeatheredSegment(rid, pts[i], pts[i + 1], midW, midCol);
+        for (int i = 0; i + 1 < pts.Length; i += 2)
+            _staticTriBatch.AddFeatheredSegment(rid, pts[i], pts[i + 1], coreWidth, coreCol);
+        _staticTriBatch.Flush(rid);
     }
 
     internal static void DrawAntiqueGoldMultiline(CanvasItem item, ReadOnlySpan<Vector2> pts, float coreWidth, float alpha)
@@ -873,8 +898,16 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (pts.Length < 2 || alpha <= 0.004f || coreWidth < 0.35f)
             return;
 
-        item.DrawMultiline(pts, WithAlpha(MoltenAmber, alpha * 0.14f), coreWidth * 4.2f, true);
-        item.DrawMultiline(pts, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        Color glowCol = WithAlpha(MoltenAmber, alpha * 0.14f);
+        Color coreCol = WithAlpha(AntiqueGold, alpha * 0.58f);
+        float glowW = coreWidth * 4.2f;
+        for (int i = 0; i + 1 < pts.Length; i += 2)
+            _staticTriBatch.AddFeatheredSegment(rid, pts[i], pts[i + 1], glowW, glowCol);
+        for (int i = 0; i + 1 < pts.Length; i += 2)
+            _staticTriBatch.AddFeatheredSegment(rid, pts[i], pts[i + 1], coreWidth, coreCol);
+        _staticTriBatch.Flush(rid);
     }
 
     internal static void DrawAntiqueGoldLine(CanvasItem item, Vector2 p0, Vector2 p1, float coreWidth, float alpha)
@@ -882,8 +915,11 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         if (alpha <= 0.004f || coreWidth < 0.35f || p0.DistanceSquaredTo(p1) < 0.25f)
             return;
 
-        item.DrawLine(p0, p1, WithAlpha(MoltenAmber, alpha * 0.14f), coreWidth * 4.2f, true);
-        item.DrawLine(p0, p1, WithAlpha(AntiqueGold, alpha * 0.58f), coreWidth, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredSegment(rid, p0, p1, coreWidth * 4.2f, WithAlpha(MoltenAmber, alpha * 0.14f));
+        _staticTriBatch.AddFeatheredSegment(rid, p0, p1, coreWidth, WithAlpha(AntiqueGold, alpha * 0.58f));
+        _staticTriBatch.Flush(rid);
     }
 
     internal static void DrawAntiqueGoldTiltedEllipse(
@@ -1080,7 +1116,10 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             pts[i] = center + new Vector2(ex * cosR - ey * sinR, ex * sinR + ey * cosR);
         }
 
-        item.DrawPolyline(pts.AsSpan(0, count), color, width, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredPolyline(rid, pts, count, width, color, closed: true);
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
@@ -1116,7 +1155,10 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             pts[i] = center + fwd * (MathF.Cos(ang) * rx * mod) + perp * (MathF.Sin(ang) * ry * mod);
         }
 
-        item.DrawPolyline(pts.AsSpan(0, count), color, width, true);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddFeatheredPolyline(rid, pts, count, width, color, closed: true);
+        _staticTriBatch.Flush(rid);
     }
 
     /// <summary>
@@ -1184,11 +1226,9 @@ public partial class NMaximalistBeastTheatreProps : Node2D
         Vector2 tail = center - d * (length * 0.56f);
         Vector2 right = center + d * (length * 0.06f) - p * halfWidth;
 
-        _staticQuadBuf[0] = tip;
-        _staticQuadBuf[1] = left;
-        _staticQuadBuf[2] = tail;
-        _staticQuadBuf[3] = right;
-        item.DrawColoredPolygon(_staticQuadBuf, fillColor);
+        Rid rid = item.GetCanvasItem();
+        _staticTriBatch.Clear();
+        _staticTriBatch.AddQuad(rid, tip, left, tail, right, fillColor);
         if (rimColor.A > 0.01f)
         {
             _staticShardRimBuf[0] = tip;
@@ -1196,8 +1236,9 @@ public partial class NMaximalistBeastTheatreProps : Node2D
             _staticShardRimBuf[2] = tail;
             _staticShardRimBuf[3] = right;
             _staticShardRimBuf[4] = tip;
-            item.DrawPolyline(_staticShardRimBuf, rimColor, 1.25f, true);
+            _staticTriBatch.AddFeatheredPolyline(rid, _staticShardRimBuf, 5, 1.25f, rimColor, closed: true);
         }
+        _staticTriBatch.Flush(rid);
     }
 
     internal static void AddFacetedJewelShardBatched(

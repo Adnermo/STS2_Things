@@ -594,8 +594,14 @@ public sealed class NInkWashTheatreStage
         if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != inkWashWaveRunning)
             _waveFrontHost.Visible = inkWashWaveRunning;
 
+        if (!skyVisible && !wallVisible && _lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
+            _lightLayer.MarkHidden();
+
         if (!skyVisible && !wallVisible && !inkWashWaveRunning)
+        {
+            _hasStageSyncCache = false;
             return;
+        }
 
         // Smooth 60 FPS continuous Song-Yuan scroll motion in Normal mode; throttled to 30 FPS in LowPerf mode.
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
@@ -972,24 +978,56 @@ public partial class NInkWashScrollLightLayer : Control
     private static readonly Color WaterRippleJade = new(0.14f, 0.22f, 0.21f, 1.0f);
     private static readonly Color JadeInkDroplet = new(0.36f, 0.45f, 0.43f, 1.0f);
 
-    private readonly Vector2[] _quadBuf = new Vector2[4];
-    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private float _t;
     private float _presence;
     private bool _isFullWorld;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastDrawnPresence;
+    private bool _lastDrawnFullWorld;
+    private bool _lastDrawnLowPerf;
+
+    internal void MarkHidden()
+    {
+        _hasDrawnFrame = false;
+    }
 
     public void SyncState(float timeSeconds, float presence, Vector2 size, bool isFullWorld = false)
     {
         _t = timeSeconds;
         _presence = Mathf.Clamp(presence, 0f, 1f);
         _isFullWorld = isFullWorld;
-        if (Size != size)
+        bool sizeChanged = Size != size;
+        if (sizeChanged)
             Size = size;
         bool wantVisible = _presence > 0.01f;
         if (Visible != wantVisible)
             Visible = wantVisible;
-        if (wantVisible)
-            QueueRedraw();
+        if (!wantVisible)
+        {
+            _hasDrawnFrame = false;
+            return;
+        }
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float minTimeStep = lowPerf ? NRealismTheatreStage.LowPerfRedrawInterval * 0.99f : 0.0001f;
+        if (!sizeChanged &&
+            _hasDrawnFrame &&
+            _isFullWorld == _lastDrawnFullWorld &&
+            lowPerf == _lastDrawnLowPerf &&
+            MathF.Abs(_presence - _lastDrawnPresence) <= 0.004f &&
+            MathF.Abs(_t - _lastDrawnTime) < minTimeStep)
+        {
+            return;
+        }
+
+        _hasDrawnFrame = true;
+        _lastDrawnTime = _t;
+        _lastDrawnPresence = _presence;
+        _lastDrawnFullWorld = _isFullWorld;
+        _lastDrawnLowPerf = lowPerf;
+        QueueRedraw();
     }
 
     public override void _Draw()
@@ -1000,6 +1038,8 @@ public partial class NInkWashScrollLightLayer : Control
 
         float w = Size.X;
         float h = Size.Y;
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         // 1. Soft misty light shafts slanting gently from the 4 Gothic lancet arches (corridor mode only)
         if (!_isFullWorld)
@@ -1020,26 +1060,27 @@ public partial class NInkWashScrollLightLayer : Control
                 Vector2 bl = new(ax + slantDx - botHalfW, h * 0.62f);
 
                 Color outerCol = isSunArch ? XuanIvory.Lerp(CinnabarSun, 0.34f) : XuanIvory;
-                _quadBuf[0] = tl;
-                _quadBuf[1] = tr;
-                _quadBuf[2] = br;
-                _quadBuf[3] = bl;
-                DrawColoredPolygon(_quadBuf, new Color(outerCol.R, outerCol.G, outerCol.B, (isSunArch ? 0.072f : 0.056f) * breath * a));
+                _triBatch.AddQuad(
+                    canvasRid, tl, tr, br, bl,
+                    new Color(outerCol.R, outerCol.G, outerCol.B, (isSunArch ? 0.072f : 0.056f) * breath * a));
 
-                _quadBuf[0] = tl.Lerp(tr, 0.28f);
-                _quadBuf[1] = tl.Lerp(tr, 0.72f);
-                _quadBuf[2] = bl.Lerp(br, 0.70f);
-                _quadBuf[3] = bl.Lerp(br, 0.30f);
                 Color innerCol = isSunArch ? XuanIvory.Lerp(CinnabarSun, 0.18f) : MistWarm;
-                DrawColoredPolygon(_quadBuf, new Color(innerCol.R, innerCol.G, innerCol.B, 0.048f * breath * a));
+                _triBatch.AddQuad(
+                    canvasRid,
+                    tl.Lerp(tr, 0.28f),
+                    tl.Lerp(tr, 0.72f),
+                    bl.Lerp(br, 0.70f),
+                    bl.Lerp(br, 0.30f),
+                    new Color(innerCol.R, innerCol.G, innerCol.B, 0.048f * breath * a));
             }
         }
 
         if (_isFullWorld)
         {
-            DrawFullWorldValleyMist(w, h, a);
-            DrawFullWorldBoatRipples(w, h, a);
-            DrawFullWorldBambooPineFlecks(w, h, a);
+            DrawFullWorldValleyMist(canvasRid, w, h, a);
+            DrawFullWorldBoatRipples(canvasRid, w, h, a);
+            DrawFullWorldBambooPineFlecks(canvasRid, w, h, a);
+            _triBatch.Flush(canvasRid);
             return;
         }
 
@@ -1063,22 +1104,15 @@ public partial class NInkWashScrollLightLayer : Control
             Vector2 q1 = new(cx + halfW * 0.78f, cy - halfH * 0.62f);
             Vector2 q2 = new(cx + halfW * 0.88f, cy + halfH * 0.74f);
             Vector2 q3 = new(cx - halfW * 0.82f, cy + halfH * 0.68f);
-            _quadBuf[0] = q0;
-            _quadBuf[1] = q1;
-            _quadBuf[2] = q2;
-            _quadBuf[3] = q3;
-            DrawColoredPolygon(_quadBuf, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, alpha));
+            _triBatch.AddQuad(canvasRid, q0, q1, q2, q3, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, alpha));
 
             // Tapered leading & trailing soft mist wisps (convex triangles)
-            _triBuf[0] = q0;
-            _triBuf[1] = q3;
-            _triBuf[2] = new Vector2(cx - halfW * 1.18f, cy + halfH * 0.08f);
-            DrawColoredPolygon(_triBuf, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, alpha * 0.62f));
-
-            _triBuf[0] = q1;
-            _triBuf[1] = new Vector2(cx + halfW * 1.20f, cy - halfH * 0.05f);
-            _triBuf[2] = q2;
-            DrawColoredPolygon(_triBuf, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, alpha * 0.62f));
+            _triBatch.AddTriangle(
+                canvasRid, q0, q3, new Vector2(cx - halfW * 1.18f, cy + halfH * 0.08f),
+                new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, alpha * 0.62f));
+            _triBatch.AddTriangle(
+                canvasRid, q1, new Vector2(cx + halfW * 1.20f, cy - halfH * 0.05f), q2,
+                new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, alpha * 0.62f));
         }
 
         // 3. Six pixel-locked warm cinnabar-amber soft radial lantern halos on all corridor sconces (NO octagons!)
@@ -1087,9 +1121,9 @@ public partial class NInkWashScrollLightLayer : Control
             Vector2 scPos = new(SconceXs[i] * w, h * 0.313f);
             float breath = 0.88f + 0.12f * MathF.Sin(_t * 2.1f + i * 1.65f)
                          + 0.04f * MathF.Cos(_t * 3.8f - i * 2.1f);
-            DrawCircle(scPos, 54f * breath, new Color(LanternRed.R, LanternRed.G, LanternRed.B, 0.085f * breath * a));
-            DrawCircle(scPos, 34f * breath, new Color(LanternAmber.R, LanternAmber.G, LanternAmber.B, 0.145f * breath * a));
-            DrawCircle(scPos, 17f * breath, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, 0.21f * breath * a));
+            _triBatch.AddDisc(canvasRid, scPos, 54f * breath, new Color(LanternRed.R, LanternRed.G, LanternRed.B, 0.085f * breath * a));
+            _triBatch.AddDisc(canvasRid, scPos, 34f * breath, new Color(LanternAmber.R, LanternAmber.G, LanternAmber.B, 0.145f * breath * a));
+            _triBatch.AddDisc(canvasRid, scPos, 17f * breath, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, 0.21f * breath * a));
         }
 
         // 4. Delicate hanging silk-scroll calligraphy plumb / vermilion tassel cords framing upper arch corners
@@ -1102,24 +1136,28 @@ public partial class NInkWashScrollLightLayer : Control
             Vector2 knot = new(tx + sway, cordLen);
             Vector2 tip = new(tx + sway * 1.32f, cordLen + 28f);
 
-            DrawLine(top, knot, new Color(SumiSilk.R, SumiSilk.G, SumiSilk.B, 0.56f * a), 1.8f, true);
-            DrawCircle(knot, 3.6f, new Color(VermilionTassel.R, VermilionTassel.G, VermilionTassel.B, 0.84f * a));
+            _triBatch.AddFeatheredSegment(canvasRid, top, knot, 1.8f, new Color(SumiSilk.R, SumiSilk.G, SumiSilk.B, 0.56f * a));
+            _triBatch.AddDisc(canvasRid, knot, 3.6f, new Color(VermilionTassel.R, VermilionTassel.G, VermilionTassel.B, 0.84f * a), 10);
 
             Vector2 tDir = (tip - knot).Normalized();
             Vector2 tPerp = new(-tDir.Y, tDir.X);
-            _quadBuf[0] = knot - tPerp * 2.2f;
-            _quadBuf[1] = knot + tPerp * 2.2f;
-            _quadBuf[2] = tip + tPerp * 5.2f;
-            _quadBuf[3] = tip - tPerp * 5.2f;
-            DrawColoredPolygon(_quadBuf, new Color(VermilionTassel.R, VermilionTassel.G, VermilionTassel.B, 0.74f * a));
-            DrawLine(knot, tip, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, 0.26f * a), 1.0f, true);
+            _triBatch.AddQuad(
+                canvasRid,
+                knot - tPerp * 2.2f,
+                knot + tPerp * 2.2f,
+                tip + tPerp * 5.2f,
+                tip - tPerp * 5.2f,
+                new Color(VermilionTassel.R, VermilionTassel.G, VermilionTassel.B, 0.74f * a));
+            _triBatch.AddFeatheredSegment(canvasRid, knot, tip, 1.0f, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, 0.26f * a));
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawFullWorldValleyMist(float w, float h, float a)
+    private void DrawFullWorldValleyMist(Rid canvasRid, float w, float h, float a)
     {
         // Contrasting tonal Song-Yuan valley cloud-sea washes spanning y = 0.468..0.552 (aligned to eff_hor = 0.530, mist_center = 0.515).
-        // Zero allocations: reuses _quadBuf & _triBuf strictly as convex quads & tapered tip triangles.
+        // Zero allocations: batched directly into _triBatch as convex quads & tapered tip triangles.
         int mistBandCount = ThingsPerfProfile.IsLowPerfEnabled ? 5 : 8;
         const float wrapSpan = 1.36f;
         for (int i = 0; i < mistBandCount; i++)
@@ -1144,21 +1182,11 @@ public partial class NInkWashScrollLightLayer : Control
             Vector2 u1 = new(cx + halfW * 0.80f, uy - uHalfH * 0.60f);
             Vector2 u2 = new(cx + halfW * 0.90f, uy + uHalfH * 0.76f);
             Vector2 u3 = new(cx - halfW * 0.86f, uy + uHalfH * 0.70f);
-            _quadBuf[0] = u0;
-            _quadBuf[1] = u1;
-            _quadBuf[2] = u2;
-            _quadBuf[3] = u3;
-            DrawColoredPolygon(_quadBuf, new Color(MistJadeSlate.R, MistJadeSlate.G, MistJadeSlate.B, underAlpha));
-
-            _triBuf[0] = u0;
-            _triBuf[1] = u3;
-            _triBuf[2] = new Vector2(cx - halfW * 1.22f, uy + uHalfH * 0.10f);
-            DrawColoredPolygon(_triBuf, new Color(MistJadeSlate.R, MistJadeSlate.G, MistJadeSlate.B, underAlpha * 0.58f));
-
-            _triBuf[0] = u1;
-            _triBuf[1] = new Vector2(cx + halfW * 1.24f, uy - uHalfH * 0.04f);
-            _triBuf[2] = u2;
-            DrawColoredPolygon(_triBuf, new Color(MistJadeSlate.R, MistJadeSlate.G, MistJadeSlate.B, underAlpha * 0.58f));
+            Color underCol = new(MistJadeSlate.R, MistJadeSlate.G, MistJadeSlate.B, underAlpha);
+            Color underTipCol = new(MistJadeSlate.R, MistJadeSlate.G, MistJadeSlate.B, underAlpha * 0.58f);
+            _triBatch.AddQuad(canvasRid, u0, u1, u2, u3, underCol);
+            _triBatch.AddTriangle(canvasRid, u0, u3, new Vector2(cx - halfW * 1.22f, uy + uHalfH * 0.10f), underTipCol);
+            _triBatch.AddTriangle(canvasRid, u1, new Vector2(cx + halfW * 1.24f, uy - uHalfH * 0.04f), u2, underTipCol);
 
             // Paired pale warm Xuan mist crest gliding slightly offset above the jade underside
             float crestAlpha = (0.135f + (i % 3) * 0.022f) * breath * a;
@@ -1169,31 +1197,21 @@ public partial class NInkWashScrollLightLayer : Control
             Vector2 c1 = new(px + halfW * 0.72f, py - pHalfH * 0.64f);
             Vector2 c2 = new(px + halfW * 0.82f, py + pHalfH * 0.70f);
             Vector2 c3 = new(px - halfW * 0.76f, py + pHalfH * 0.66f);
-            _quadBuf[0] = c0;
-            _quadBuf[1] = c1;
-            _quadBuf[2] = c2;
-            _quadBuf[3] = c3;
-            DrawColoredPolygon(_quadBuf, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, crestAlpha));
-
-            _triBuf[0] = c0;
-            _triBuf[1] = c3;
-            _triBuf[2] = new Vector2(px - halfW * 1.12f, py + pHalfH * 0.08f);
-            DrawColoredPolygon(_triBuf, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, crestAlpha * 0.56f));
-
-            _triBuf[0] = c1;
-            _triBuf[1] = new Vector2(px + halfW * 1.14f, py - pHalfH * 0.05f);
-            _triBuf[2] = c2;
-            DrawColoredPolygon(_triBuf, new Color(XuanIvory.R, XuanIvory.G, XuanIvory.B, crestAlpha * 0.56f));
+            Color crestCol = new(XuanIvory.R, XuanIvory.G, XuanIvory.B, crestAlpha);
+            Color crestTipCol = new(XuanIvory.R, XuanIvory.G, XuanIvory.B, crestAlpha * 0.56f);
+            _triBatch.AddQuad(canvasRid, c0, c1, c2, c3, crestCol);
+            _triBatch.AddTriangle(canvasRid, c0, c3, new Vector2(px - halfW * 1.12f, py + pHalfH * 0.08f), crestTipCol);
+            _triBatch.AddTriangle(canvasRid, c1, new Vector2(px + halfW * 1.14f, py - pHalfH * 0.05f), c2, crestTipCol);
         }
     }
 
-    private void DrawFullWorldBoatRipples(float w, float h, float a)
+    private void DrawFullWorldBoatRipples(Rid canvasRid, float w, float h, float a)
     {
         // Delicate foreshortened concentric ink water ripples expanding gently around the painted lone sampan boat
-        // at (0.247, 0.681); zero allocations via DrawSetTransform + DrawArc (rx = r, ry = r * 0.22, r = 26..68px).
+        // at (0.247, 0.681); zero allocations and zero DrawSetTransform overhead via AddFeatheredEllipticalArc!
         Vector2 boatPos = new(0.247f * w, 0.681f * h);
-        DrawSetTransform(boatPos, 0f, new Vector2(1.0f, 0.22f));
         const int ringCount = 3;
+        int ringSegs = ThingsPerfProfile.IsLowPerfEnabled ? 20 : 32;
         for (int i = 0; i < ringCount; i++)
         {
             float cyc = (_t * 0.26f + i * (1.0f / ringCount)) % 1.0f;
@@ -1207,20 +1225,20 @@ public partial class NInkWashScrollLightLayer : Control
                 continue;
 
             float strokeW = Mathf.Lerp(4.0f, 2.4f, cyc);
-            DrawArc(
-                Vector2.Zero,
+            _triBatch.AddFeatheredEllipticalArc(
+                canvasRid,
+                boatPos,
                 r,
+                0.22f,
                 0f,
                 MathF.Tau,
-                ThingsPerfProfile.IsLowPerfEnabled ? 20 : 32,
+                ringSegs,
                 new Color(WaterRippleJade.R, WaterRippleJade.G, WaterRippleJade.B, rippleAlpha),
-                strokeW,
-                true);
+                strokeW);
         }
-        DrawSetTransform(Vector2.Zero, 0f, Vector2.One);
     }
 
-    private void DrawFullWorldBambooPineFlecks(float w, float h, float a)
+    private void DrawFullWorldBambooPineFlecks(Rid canvasRid, float w, float h, float a)
     {
         // 24 crisp Song-Yuan dark sumi pine-needle slivers, pale jade-slate ink droplets & vermilion seal-petal flecks
         // drifting gently downward-right from the painted cliff pine (x ~ 0.10..0.26, y <= 0.48; zero allocations!).
@@ -1263,12 +1281,14 @@ public partial class NInkWashScrollLightLayer : Control
                 Vector2 perp = new(-dir.Y, dir.X);
                 float halfLen = 2.6f + vIdx * 0.48f;
                 float halfWid = 1.35f + vIdx * 0.22f;
-                _quadBuf[0] = pos + dir * halfLen;
-                _quadBuf[1] = pos + perp * halfWid;
-                _quadBuf[2] = pos - dir * halfLen;
-                _quadBuf[3] = pos - perp * halfWid;
                 float petalAlpha = (0.38f + vIdx * 0.065f) * env;
-                DrawColoredPolygon(_quadBuf, new Color(CinnabarSun.R, CinnabarSun.G, CinnabarSun.B, petalAlpha));
+                _triBatch.AddQuad(
+                    canvasRid,
+                    pos + dir * halfLen,
+                    pos + perp * halfWid,
+                    pos - dir * halfLen,
+                    pos - perp * halfWid,
+                    new Color(CinnabarSun.R, CinnabarSun.G, CinnabarSun.B, petalAlpha));
             }
             else if (mod == 3)
             {
@@ -1276,8 +1296,8 @@ public partial class NInkWashScrollLightLayer : Control
                 int jIdx = (i / 6) % 2;
                 float rad = 2.5f + jIdx * 0.85f;
                 float dropAlpha = (0.34f + jIdx * 0.08f) * env;
-                DrawCircle(pos, rad * 1.65f, new Color(JadeInkDroplet.R, JadeInkDroplet.G, JadeInkDroplet.B, dropAlpha * 0.28f));
-                DrawCircle(pos, rad, new Color(JadeInkDroplet.R, JadeInkDroplet.G, JadeInkDroplet.B, dropAlpha));
+                _triBatch.AddDisc(canvasRid, pos, rad * 1.65f, new Color(JadeInkDroplet.R, JadeInkDroplet.G, JadeInkDroplet.B, dropAlpha * 0.28f), 10);
+                _triBatch.AddDisc(canvasRid, pos, rad, new Color(JadeInkDroplet.R, JadeInkDroplet.G, JadeInkDroplet.B, dropAlpha), 10);
             }
             else
             {
@@ -1287,13 +1307,15 @@ public partial class NInkWashScrollLightLayer : Control
                 Vector2 perp = new(-dir.Y, dir.X);
                 float halfLen = (8.0f + (i % 5) * 1.75f) * 0.5f;
                 float halfWid = (1.9f + (i % 4) * 0.23f) * 0.5f;
-                _quadBuf[0] = pos + dir * halfLen;
-                _quadBuf[1] = pos + perp * halfWid;
-                _quadBuf[2] = pos - dir * halfLen;
-                _quadBuf[3] = pos - perp * halfWid;
                 Color leafCol = (i % 2 == 0) ? PineInkFleck : SumiSilk;
                 float needleAlpha = (0.36f + (i % 4) * 0.06f) * env;
-                DrawColoredPolygon(_quadBuf, new Color(leafCol.R, leafCol.G, leafCol.B, needleAlpha));
+                _triBatch.AddQuad(
+                    canvasRid,
+                    pos + dir * halfLen,
+                    pos + perp * halfWid,
+                    pos - dir * halfLen,
+                    pos - perp * halfWid,
+                    new Color(leafCol.R, leafCol.G, leafCol.B, needleAlpha));
             }
         }
     }

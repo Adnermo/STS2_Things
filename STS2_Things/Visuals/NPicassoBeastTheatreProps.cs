@@ -429,6 +429,9 @@ public partial class NPicassoBeastTheatreProps : Node2D
         Color ivory = new(1.00f, 0.97f, 0.88f, 1f);
         Color charcoal = new(0.08f, 0.09f, 0.12f, 1f);
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         // 1. Four shifting Synthetic Cubism multi-perspective translucent color planes behind the whale
         Color[] planeCols = _planeColsBuf;
         planeCols[0] = terracotta;
@@ -443,23 +446,27 @@ public partial class NPicassoBeastTheatreProps : Node2D
             float pw = (74f + (i % 2) * 20f) * scale;
             float ph = (52f + ((i + 1) % 2) * 18f) * scale;
             float skew = (i % 2 == 0 ? 18f : -18f) * scale;
-            Vector2[] quad = _planeQuadBuf;
-            quad[0] = center + new Vector2(-pw + skew, -ph);
-            quad[1] = center + new Vector2(pw, -ph * 0.72f);
-            quad[2] = center + new Vector2(pw - skew, ph);
-            quad[3] = center + new Vector2(-pw * 0.86f, ph * 0.78f);
+            Vector2 q0 = center + new Vector2(-pw + skew, -ph);
+            Vector2 q1 = center + new Vector2(pw, -ph * 0.72f);
+            Vector2 q2 = center + new Vector2(pw - skew, ph);
+            Vector2 q3 = center + new Vector2(-pw * 0.86f, ph * 0.78f);
             Color pc = planeCols[i].Lerp(terracotta, hurt * 0.55f);
-            DrawColoredPolygon(quad, new Color(pc.R, pc.G, pc.B, (0.24f + 0.16f * pulse) * a));
-            _quadOutlineBuf[0] = quad[0]; _quadOutlineBuf[1] = quad[1]; _quadOutlineBuf[2] = quad[2]; _quadOutlineBuf[3] = quad[3]; _quadOutlineBuf[4] = quad[0];
-            DrawPolyline(_quadOutlineBuf,
-                new Color(charcoal.R, charcoal.G, charcoal.B, (0.64f + 0.22f * pulse) * a), 2.4f, true);
+            _triBatch.AddQuad(canvasRid, q0, q1, q2, q3, new Color(pc.R, pc.G, pc.B, (0.24f + 0.16f * pulse) * a));
+            _quadOutlineBuf[0] = q0; _quadOutlineBuf[1] = q1; _quadOutlineBuf[2] = q2; _quadOutlineBuf[3] = q3; _quadOutlineBuf[4] = q0;
+            _triBatch.AddFeatheredPolyline(
+                canvasRid,
+                _quadOutlineBuf,
+                5,
+                2.4f,
+                new Color(charcoal.R, charcoal.G, charcoal.B, (0.64f + 0.22f * pulse) * a),
+                closed: true);
         }
 
         // 2. Dual counter-rotating Cubist perspective drafting triangles framing the hollow Eye Halo
         float triRotA = MathF.Floor((qt * 0.40f + facetStepsExtra * 0.07f) * 16f) / 16f * MathF.Tau;
         float triRotB = -triRotA * 1.25f + 0.52f;
-        DrawDraftTriangle(215f * scale, triRotA, new Color(cadmium.R, cadmium.G, cadmium.B, (0.48f + 0.28f * pulse) * a), 2.2f);
-        DrawDraftTriangle(184f * scale, triRotB, new Color(ivory.R, ivory.G, ivory.B, (0.40f + 0.28f * pulse) * a), 1.8f);
+        AddDraftTriangleBatched(canvasRid, 215f * scale, triRotA, new Color(cadmium.R, cadmium.G, cadmium.B, (0.48f + 0.28f * pulse) * a), 2.2f);
+        AddDraftTriangleBatched(canvasRid, 184f * scale, triRotB, new Color(ivory.R, ivory.G, ivory.B, (0.40f + 0.28f * pulse) * a), 1.8f);
 
         // 3. Radiating charcoal & cadmium architectural construction lines + 6 snapping diamond catchlights
         for (int i = 0; i < 6; i++)
@@ -469,31 +476,36 @@ public partial class NPicassoBeastTheatreProps : Node2D
             Vector2 p0 = dir * (112f * scale);
             Vector2 p1 = dir * ((238f + (i % 2) * 28f) * scale);
             Color lineCol = (i % 2 == 0) ? charcoal : cadmium;
-            DrawLine(p0, p1, new Color(lineCol.R, lineCol.G, lineCol.B, (0.34f + 0.26f * pulse) * a), 1.8f, true);
+            _triBatch.AddFeatheredSegment(canvasRid, p0, p1, 1.8f, new Color(lineCol.R, lineCol.G, lineCol.B, (0.34f + 0.26f * pulse) * a));
 
             // Snapping Cubist diamond catchlight riding along the construction ray
             float glintT = 0.5f + 0.5f * MathF.Sin(qt * 4.2f + i * 1.6f);
             Vector2 dPos = p0.Lerp(p1, 0.72f + 0.20f * glintT);
             float dr = (7.5f + 4.5f * glintT + 5.0f * pulse) * bloom;
-            Vector2[] diamond = _diamondBuf;
-            diamond[0] = dPos + new Vector2(0f, -dr);
-            diamond[1] = dPos + new Vector2(dr * 0.72f, 0f);
-            diamond[2] = dPos + new Vector2(0f, dr);
-            diamond[3] = dPos + new Vector2(-dr * 0.72f, 0f);
-            DrawColoredPolygon(diamond, new Color(ivory.R, ivory.G, ivory.B, (0.68f + 0.28f * pulse) * a));
-            _quadOutlineBuf[0] = diamond[0]; _quadOutlineBuf[1] = diamond[1]; _quadOutlineBuf[2] = diamond[2]; _quadOutlineBuf[3] = diamond[3]; _quadOutlineBuf[4] = diamond[0];
-            DrawPolyline(_quadOutlineBuf,
-                new Color(charcoal.R, charcoal.G, charcoal.B, 0.78f * a), 1.5f, true);
+            Vector2 d0 = dPos + new Vector2(0f, -dr);
+            Vector2 d1 = dPos + new Vector2(dr * 0.72f, 0f);
+            Vector2 d2 = dPos + new Vector2(0f, dr);
+            Vector2 d3 = dPos + new Vector2(-dr * 0.72f, 0f);
+            _triBatch.AddQuad(canvasRid, d0, d1, d2, d3, new Color(ivory.R, ivory.G, ivory.B, (0.68f + 0.28f * pulse) * a));
+            _quadOutlineBuf[0] = d0; _quadOutlineBuf[1] = d1; _quadOutlineBuf[2] = d2; _quadOutlineBuf[3] = d3; _quadOutlineBuf[4] = d0;
+            _triBatch.AddFeatheredPolyline(
+                canvasRid,
+                _quadOutlineBuf,
+                5,
+                1.5f,
+                new Color(charcoal.R, charcoal.G, charcoal.B, 0.78f * a),
+                closed: true);
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private readonly Vector2[] _planeQuadBuf = new Vector2[4];
-    private readonly Vector2[] _diamondBuf = new Vector2[4];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
     private readonly Vector2[] _quadOutlineBuf = new Vector2[5];
     private readonly Vector2[] _draftTriBuf = new Vector2[4];
     private readonly Color[] _planeColsBuf = new Color[4];
 
-    private void DrawDraftTriangle(float radius, float rotation, Color color, float width)
+    private void AddDraftTriangleBatched(Rid canvasRid, float radius, float rotation, Color color, float width)
     {
         if (radius < 4f || color.A <= 0.004f)
             return;
@@ -505,7 +517,7 @@ public partial class NPicassoBeastTheatreProps : Node2D
             pts[i] = new Vector2(MathF.Cos(ang) * radius * 1.12f, MathF.Sin(ang) * radius * 0.84f);
         }
         pts[3] = pts[0];
-        DrawPolyline(pts, color, width, true);
+        _triBatch.AddFeatheredPolyline(canvasRid, pts, 4, width, color, closed: true);
     }
 
     /// <summary>
@@ -1488,6 +1500,7 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
 
     private static readonly Color[] SplashPalette = [Terracotta, CadmiumYellow, CobaltBlue, ViridianTeal];
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
     private readonly Sprite2D?[] _shards = new Sprite2D?[8];
     private readonly Vector2[] _vels = new Vector2[8];
     private readonly Vector2[] _flashPolyBuf = new Vector2[8];
@@ -1614,6 +1627,8 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
 
         float ease = 1.0f - MathF.Pow(1.0f - MathF.Max(t, 0.08f), 2.0f);
         Color[] palette = SplashPalette;
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         // 9 angular geometric crack lines radiating from the Boss
         const int crackCount = 9;
@@ -1633,8 +1648,8 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
             Vector2 p2 = dir * r2 - perp * (kink * 0.45f);
 
             _triBuf[0] = p0; _triBuf[1] = p1; _triBuf[2] = p2;
-            DrawPolyline(_triBuf, WithAlpha(CharcoalInk, 0.92f * alpha), 3.4f, antialiased: true);
-            DrawLine(p0, p1, WithAlpha(i % 2 == 0 ? Terracotta : CadmiumYellow, 0.88f * alpha), 1.8f, antialiased: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _triBuf, 3, 3.4f, WithAlpha(CharcoalInk, 0.92f * alpha));
+            _triBatch.AddFeatheredSegment(canvasRid, p0, p1, 1.8f, WithAlpha(i % 2 == 0 ? Terracotta : CadmiumYellow, 0.88f * alpha));
         }
 
         // 8 angular leaded Cubist mini-shard triangles bursting between the crack lines
@@ -1651,10 +1666,9 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
             Vector2 v0 = c + dir * sz * 1.35f;
             Vector2 v1 = c - dir * sz * 0.70f + perp * sz * 0.92f;
             Vector2 v2 = c - dir * sz * 0.50f - perp * sz * 0.82f;
-            _triBuf[0] = v0; _triBuf[1] = v1; _triBuf[2] = v2;
-            DrawColoredPolygon(_triBuf, WithAlpha(palette[i % palette.Length], 0.88f * alpha));
+            _triBatch.AddTriangle(canvasRid, v0, v1, v2, WithAlpha(palette[i % palette.Length], 0.88f * alpha));
             _triLineBuf[0] = v0; _triLineBuf[1] = v1; _triLineBuf[2] = v2; _triLineBuf[3] = v0;
-            DrawPolyline(_triLineBuf, WithAlpha(CharcoalInk, 0.92f * alpha), 2.4f, antialiased: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _triLineBuf, 4, 2.4f, WithAlpha(CharcoalInk, 0.92f * alpha), closed: true);
         }
 
         // Snappy 7-sided Cubist vermilion/ivory center shatter flash
@@ -1672,15 +1686,20 @@ public partial class NPicassoHurtPrismSplashVfx : Node2D
                 poly[i] = new Vector2(MathF.Cos(a), MathF.Sin(a)) * (r * mod);
             }
 
-            _triBuf[0] = Vector2.Zero;
             for (int i = 0; i < sides; i++)
             {
-                _triBuf[1] = poly[i]; _triBuf[2] = poly[i + 1];
-                DrawColoredPolygon(_triBuf, WithAlpha(i % 2 == 0 ? Terracotta : BlazingIvory, 0.72f * flashAlpha));
+                _triBatch.AddTriangle(
+                    canvasRid,
+                    Vector2.Zero,
+                    poly[i],
+                    poly[i + 1],
+                    WithAlpha(i % 2 == 0 ? Terracotta : BlazingIvory, 0.72f * flashAlpha));
             }
 
-            DrawPolyline(poly, WithAlpha(CharcoalInk, 0.94f * flashAlpha), 3.0f, antialiased: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, poly, sides + 1, 3.0f, WithAlpha(CharcoalInk, 0.94f * flashAlpha), closed: true);
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
     private static Color WithAlpha(Color c, float a) => new(c.R, c.G, c.B, Mathf.Clamp(a, 0f, 1f));

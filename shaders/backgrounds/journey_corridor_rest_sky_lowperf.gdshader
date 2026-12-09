@@ -11,6 +11,7 @@ uniform sampler2D cloud_tile_tex : hint_default_black, filter_linear_mipmap, rep
 uniform float time_sec = -1.0;
 uniform float lights_out : hint_range(0.0, 1.0) = 0.0;
 uniform vec3 mood_weights = vec3(0.0, 1.0, 0.0);
+uniform vec4 uv_rect = vec4(0.0, 0.0, 1.0, 1.0);
 
 const float TAU_F = 6.2831853072;
 const float OMEGA_BREATH = 0.5235987756;
@@ -53,7 +54,8 @@ float bird_silhouette(vec2 uv, vec2 center, float sz, float flap_phase) {
 
 void fragment() {
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
-	vec3 mask = texture(sky_mask_tex, UV).rgb;
+	vec2 p_uv = mix(uv_rect.xy, uv_rect.zw, UV);
+	vec3 mask = texture(sky_mask_tex, p_uv).rgb;
 	float m_sky = mask.r;
 	float m_cloud = mask.g;
 	float m_win = mask.b;
@@ -63,20 +65,20 @@ void fragment() {
 
 	if (m_sky >= 0.004 || m_cloud >= 0.004 || m_win >= 0.004) {
 		vec3 mw = mood_weights / max(mood_weights.x + mood_weights.y + mood_weights.z, 0.0001);
-		vec3 base = texture(TEXTURE, UV).rgb;
+		vec3 base = texture(TEXTURE, p_uv).rgb;
 		float base_luma = dot(base, vec3(0.299, 0.587, 0.114));
 		out_rgb = base;
 
 		// 1) OPEN SKY (R channel)
 		if (m_sky > 0.004) {
-			float h_t = clamp(UV.y / 0.495, 0.0, 1.0);
+			float h_t = clamp(p_uv.y / 0.495, 0.0, 1.0);
 			float horiz = smoothstep(0.32, 0.98, h_t);
 			float horiz2 = horiz * horiz;
 			float detail = clamp((base_luma - 0.18) / 0.55, 0.0, 1.0);
 			float ruin_occ = (1.0 - smoothstep(0.23, 0.45, base_luma)) * smoothstep(0.24, 0.54, h_t);
 
 			// Single continuous cirrus tap (B + subtle G mix) for smooth left-to-right drift
-			vec4 sky_c = texture(cloud_tile_tex, vec2(UV.x * 2.15 - t * 0.0048, UV.y * 3.4));
+			vec4 sky_c = texture(cloud_tile_tex, vec2(p_uv.x * 2.15 - t * 0.0048, p_uv.y * 3.4));
 			float cirrus = smoothstep(0.38, 0.80, sky_c.b * 0.72 + sky_c.g * 0.28);
 			float cirrus_step = mix(cirrus, gouache_step(cirrus, 2.0, 0.24), 0.42);
 			float cirrus_mask = smoothstep(0.03, 0.18, h_t) * (1.0 - smoothstep(0.56, 0.98, h_t)) * (1.0 - ruin_occ * 0.85);
@@ -98,17 +100,17 @@ void fragment() {
 			night_sky = mix(night_sky, vec3(0.24, 0.31, 0.49), wisp_band * 0.22);
 
 			float star_weight = mw.z + mw.y * 0.18;
-			if (star_weight > 0.02 && UV.y < 0.40) {
+			if (star_weight > 0.02 && p_uv.y < 0.40) {
 				vec2 grid = vec2(140.0, 58.0);
-				vec2 cell = floor(UV * grid);
-				vec2 fuv = fract(UV * grid) - 0.5;
+				vec2 cell = floor(p_uv * grid);
+				vec2 fuv = fract(p_uv * grid) - 0.5;
 				float rnd = hash21(cell);
 				if (rnd > 0.946) {
 					vec2 jitter = vec2(hash21(cell + 17.3), hash21(cell + 41.9)) - 0.5;
 					float d_star = length(fuv - jitter * 0.56);
 					float tw = 0.52 + 0.48 * sin(t * OMEGA_STAR + rnd * 95.0);
 					float sz_s = mix(0.09, 0.18, fract(rnd * 37.0));
-					float star = (1.0 - smoothstep(0.01, sz_s, d_star)) * tw * (1.0 - smoothstep(0.08, 0.40, UV.y))
+					float star = (1.0 - smoothstep(0.01, sz_s, d_star)) * tw * (1.0 - smoothstep(0.08, 0.40, p_uv.y))
 						* (1.0 - ruin_occ) * (1.0 - wisp_band * 0.45);
 					vec3 s_tint = mix(vec3(0.80, 0.90, 1.0), vec3(1.0, 0.94, 0.80), fract(rnd * 71.0));
 					night_sky += s_tint * star * 0.92;
@@ -117,10 +119,10 @@ void fragment() {
 			}
 
 			if (mw.z > 0.01) {
-				vec2 d_moon = (UV - vec2(0.245, 0.115)) * vec2(2.625, 1.0);
+				vec2 d_moon = (p_uv - vec2(0.245, 0.115)) * vec2(2.625, 1.0);
 				float m_dist = length(d_moon);
 				float m_d2 = m_dist * m_dist;
-				float halo_fade = 1.0 - smoothstep(0.22, 0.50, UV.y);
+				float halo_fade = 1.0 - smoothstep(0.22, 0.50, p_uv.y);
 				float moon_halo = (exp(-m_d2 * 42.0) * 0.28 + exp(-m_d2 * 11.0) * 0.10) * halo_fade;
 				float moon_disc = 1.0 - smoothstep(0.023, 0.028, m_dist);
 				float moon_cut = 1.0 - smoothstep(0.019, 0.024, length(d_moon - vec2(0.010, -0.005)));
@@ -130,13 +132,13 @@ void fragment() {
 
 			vec3 sky_col = day_sky * mw.x + dusk_sky * mw.y + night_sky * mw.z;
 
-			float bird_vis = (mw.x * 0.65 + mw.y * 0.50 + mw.z * 0.08) * (1.0 - ruin_occ) * (1.0 - smoothstep(0.22, 0.44, UV.y));
+			float bird_vis = (mw.x * 0.65 + mw.y * 0.50 + mw.z * 0.08) * (1.0 - ruin_occ) * (1.0 - smoothstep(0.22, 0.44, p_uv.y));
 			if (bird_vis > 0.02) {
 				float b_sum = 0.0;
 				vec2 b1 = vec2(0.305 + 0.018 * sin(t * OMEGA_BREATH), 0.195 + 0.005 * cos(t * OMEGA_BREATH));
 				vec2 b2 = vec2(0.326 + 0.015 * sin(t * OMEGA_BREATH + 0.9), 0.214 + 0.004 * cos(t * OMEGA_BREATH + 1.1));
-				b_sum += bird_silhouette(UV, b1, 0.0068, t * 2.6);
-				b_sum += bird_silhouette(UV, b2, 0.0054, t * 2.4 + 1.7);
+				b_sum += bird_silhouette(p_uv, b1, 0.0068, t * 2.6);
+				b_sum += bird_silhouette(p_uv, b2, 0.0054, t * 2.4 + 1.7);
 				vec3 bird_col = mix(vec3(0.24, 0.22, 0.34), vec3(0.18, 0.28, 0.44), mw.x);
 				sky_col = mix(sky_col, bird_col, clamp(b_sum, 0.0, 1.0) * bird_vis);
 			}
@@ -175,10 +177,10 @@ void fragment() {
 				+ vec3(0.39, 0.40, 0.55) * mw.y
 				+ vec3(0.17, 0.22, 0.37) * mw.z;
 
-			float moon_dx = (UV.x - 0.245) * 4.0;
+			float moon_dx = (p_uv.x - 0.245) * 4.0;
 			float moon_path = exp(-(moon_dx * moon_dx)) * mw.z;
 
-			vec4 sh_tex = texture(cloud_tile_tex, vec2(UV.x * 0.78 - t * 0.0049, UV.y * 1.15 + 0.19));
+			vec4 sh_tex = texture(cloud_tile_tex, vec2(p_uv.x * 0.78 - t * 0.0049, p_uv.y * 1.15 + 0.19));
 			float sun_patch = smoothstep(0.20, 0.82, sh_tex.b * 0.60 + sh_tex.r * 0.40);
 			vec3 sun_kiss = vec3(1.0, 0.97, 0.90) * mw.x + vec3(0.95, 0.69, 0.58) * mw.y;
 
@@ -193,7 +195,7 @@ void fragment() {
 				float yb = BANK_Y_BASE[k];
 				float amp = BANK_AMP[k];
 				float thick = BANK_THICK[k];
-				if (UV.y < yb - amp * 0.95 - thick * 0.85) {
+				if (p_uv.y < yb - amp * 0.95 - thick * 0.85) {
 					continue;
 				}
 
@@ -205,19 +207,19 @@ void fragment() {
 				float v_swell = 0.0010 * t * (0.6 + 0.4 * tk);
 
 				// Tap 1: ridge silhouette & valley mist density from packed RGBA channels
-				vec4 s_row = texture(cloud_tile_tex, vec2(UV.x * sx + rseed - drift_big, rseed + v_swell));
+				vec4 s_row = texture(cloud_tile_tex, vec2(p_uv.x * sx + rseed - drift_big, rseed + v_swell));
 				float dome_lin = clamp(s_row.r * 0.67 + s_row.g * 0.33, 0.0, 1.0);
 				float dome = mix(dome_lin, sqrt(dome_lin), 0.52);
-				float diag = 0.011 * sin((UV.x * 2.2 + rseed * 3.0) * TAU_F - t * 0.14 * (0.5 + tk));
+				float diag = 0.011 * sin((p_uv.x * 2.2 + rseed * 3.0) * TAU_F - t * 0.14 * (0.5 + tk));
 				float top_y = yb - amp * (dome - 0.34) + diag;
 
-				float below = UV.y - top_y;
+				float below = p_uv.y - top_y;
 				float cov = smoothstep(-feath, feath, below);
 
 				if (cov > 0.002) {
 					// Taps 2-3: sculpted plump 2D gouache cumulus body + upward crescent derivative
 					float sy = sx / 2.625 * 1.18;
-					vec2 tuv = vec2(UV.x * sx + rseed - drift_big, (UV.y - yb) * sy + rseed + v_swell);
+					vec2 tuv = vec2(p_uv.x * sx + rseed - drift_big, (p_uv.y - yb) * sy + rseed + v_swell);
 					vec4 tf_b = texture(cloud_tile_tex, tuv);
 					vec2 tf_up = texture(cloud_tile_tex, tuv - vec2(0.0, 0.023 * sy)).rg;
 
@@ -265,24 +267,24 @@ void fragment() {
 			vec3 cloud_col = cloud_accum + (1.0 - cloud_alpha) * hor_col;
 
 			// Foreground mist ribbon + spire collar (1 shared tap)
-			float depth = clamp((UV.y - 0.458) / 0.542, 0.0, 1.0);
-			float fg_mb = texture(cloud_tile_tex, vec2(UV.x * 1.45 - t * 0.016, UV.y * 2.4 + 0.74 + t * 0.0012)).b;
+			float depth = clamp((p_uv.y - 0.458) / 0.542, 0.0, 1.0);
+			float fg_mb = texture(cloud_tile_tex, vec2(p_uv.x * 1.45 - t * 0.016, p_uv.y * 2.4 + 0.74 + t * 0.0012)).b;
 			float fg_ribbon = smoothstep(0.52, 0.90, fg_mb) * smoothstep(0.28, 0.95, depth) * 0.23;
 			cloud_col = mix(cloud_col, mix(mist_far, mist_near, depth), fg_ribbon);
 
-			float under_balcony = smoothstep(0.31, 0.44, UV.x) * smoothstep(0.64, 0.79, UV.y) * (1.0 - smoothstep(0.76, 0.95, UV.y));
+			float under_balcony = smoothstep(0.31, 0.44, p_uv.x) * smoothstep(0.64, 0.79, p_uv.y) * (1.0 - smoothstep(0.76, 0.95, p_uv.y));
 			cloud_col *= 1.0 - under_balcony * 0.16;
 
-			vec2 sp_d = (UV - vec2(0.362, 0.515)) * vec2(2.625, 1.40);
+			vec2 sp_d = (p_uv - vec2(0.362, 0.515)) * vec2(2.625, 1.40);
 			float spire_collar = exp(-dot(sp_d, sp_d) * 16.0) * (0.28 + 0.32 * fg_mb);
 			cloud_col = mix(cloud_col, mist_far, spire_collar);
 
-			float parapet_dx = (UV.x - 0.465) * 10.5;
-			float parapet_prox = exp(-(parapet_dx * parapet_dx)) * smoothstep(0.49, 0.69, UV.y) * (1.0 - smoothstep(0.74, 0.96, UV.y));
+			float parapet_dx = (p_uv.x - 0.465) * 10.5;
+			float parapet_prox = exp(-(parapet_dx * parapet_dx)) * smoothstep(0.49, 0.69, p_uv.y) * (1.0 - smoothstep(0.74, 0.96, p_uv.y));
 			float hearth_flicker = 0.90 + 0.10 * sin(t * 1.85 + 0.5);
 			cloud_col += vec3(0.20, 0.10, 0.042) * parapet_prox * (0.45 + 0.55 * fg_mb) * (1.0 - lights_out) * hearth_flicker * (0.45 + 0.55 * (mw.y + mw.z));
 
-			float hor_veil = (1.0 - smoothstep(0.462, 0.540, UV.y)) * 0.62;
+			float hor_veil = (1.0 - smoothstep(0.462, 0.540, p_uv.y)) * 0.62;
 			cloud_col = mix(cloud_col, hor_col, hor_veil);
 
 			float w_mix = m_cloud / max(m_sky + m_cloud, 0.0001);
@@ -292,7 +294,7 @@ void fragment() {
 
 		// 3) STAINED-GLASS LANCET WINDOWS (B channel)
 		if (m_win > 0.004) {
-			float shimmer = 0.95 + 0.05 * sin(t * OMEGA_BREATH + UV.y * 18.0 + UV.x * 12.0);
+			float shimmer = 0.95 + 0.05 * sin(t * OMEGA_BREATH + p_uv.y * 18.0 + p_uv.x * 12.0);
 			vec3 day_w = clamp(base * vec3(1.26, 1.24, 1.18) + vec3(0.08, 0.07, 0.04), vec3(0.0), vec3(1.0));
 			vec3 dusk_w = clamp(base * vec3(1.10, 0.98, 0.96) + vec3(0.05, 0.02, 0.01), vec3(0.0), vec3(1.0));
 			vec3 night_w = clamp(base * vec3(0.58, 0.68, 1.04) + vec3(0.02, 0.04, 0.09), vec3(0.0), vec3(1.0));

@@ -137,7 +137,9 @@ public static class UnifiedBootstrap
             $"BeforeActEntered={hasBeforeActEntered}, " +
             $"UpgradeInternalBool={hasV114UpgradeSig}, " +
             $"ArrowDestroyAfterImpaled={hasDestroyAfterImpaled}). " +
-            "Supported targets: v0.111.0, v0.111.1, and v0.114.0.");
+            "Supported targets: v0.111.0, v0.111.1, and v0.114.0. " +
+            "Outdated v0.113.x beta builds are ABI-incompatible with both v0.114.0 and v0.111.1; " +
+            "please update Slay the Spire 2 to v0.114.0 (beta) or switch to v0.111.1 (main).");
     }
 
     private static Assembly LoadImplementation(string target)

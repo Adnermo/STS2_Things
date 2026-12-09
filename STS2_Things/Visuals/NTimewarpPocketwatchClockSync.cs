@@ -35,6 +35,10 @@ public partial class NTimewarpPocketwatchClockSync : Node
     public float SpringSpeed { get; set; } = 8.5f;
 
     private MegaSprite? _spineBody;
+    private MegaSkeleton? _cachedSkeleton;
+    private MegaBone? _hourBone;
+    private MegaBone? _minuteBone;
+    private MegaBone? _secondBone;
     private Callable _beforeTransformCallable;
     private bool _beforeTransformConnected;
 
@@ -63,6 +67,7 @@ public partial class NTimewarpPocketwatchClockSync : Node
     public override void _ExitTree()
     {
         DisconnectSpineSignal();
+        DisposeCachedBones();
         _spineBody = null;
         base._ExitTree();
     }
@@ -91,7 +96,8 @@ public partial class NTimewarpPocketwatchClockSync : Node
         }
 
         UpdateRatchetDetent(dt);
-        ApplyBoneRotations();
+        if (!_beforeTransformConnected)
+            ApplyBoneRotations();
     }
 
     /// <summary>
@@ -161,9 +167,11 @@ public partial class NTimewarpPocketwatchClockSync : Node
         if (_spineBody != null && GodotObject.IsInstanceValid(_spineBody.BoundObject))
         {
             EnsureConnected();
+            EnsureCachedBones();
             return;
         }
 
+        DisposeCachedBones();
         _spineBody = null;
         _beforeTransformConnected = false;
 
@@ -181,6 +189,63 @@ public partial class NTimewarpPocketwatchClockSync : Node
         }
 
         EnsureConnected();
+        EnsureCachedBones();
+    }
+
+    private void EnsureCachedBones()
+    {
+        if (_spineBody == null || !GodotObject.IsInstanceValid(_spineBody.BoundObject))
+            return;
+
+        if (_cachedSkeleton == null || !GodotObject.IsInstanceValid(_cachedSkeleton.BoundObject))
+        {
+            DisposeCachedBones();
+            _cachedSkeleton = _spineBody.GetSkeleton();
+            if (_cachedSkeleton == null || !GodotObject.IsInstanceValid(_cachedSkeleton.BoundObject))
+            {
+                _cachedSkeleton = null;
+                return;
+            }
+        }
+
+        if (_hourBone == null || !GodotObject.IsInstanceValid(_hourBone.BoundObject))
+        {
+            SafeDisposeSpineWrapper(ref _hourBone);
+            _hourBone = _cachedSkeleton.FindBone(HourHandBoneName);
+        }
+        if (_minuteBone == null || !GodotObject.IsInstanceValid(_minuteBone.BoundObject))
+        {
+            SafeDisposeSpineWrapper(ref _minuteBone);
+            _minuteBone = _cachedSkeleton.FindBone(MinuteHandBoneName);
+        }
+        if (_secondBone == null || !GodotObject.IsInstanceValid(_secondBone.BoundObject))
+        {
+            SafeDisposeSpineWrapper(ref _secondBone);
+            _secondBone = _cachedSkeleton.FindBone(SecondHandBoneName);
+        }
+    }
+
+    private static void SafeDisposeSpineWrapper(ref MegaBone? bone)
+    {
+        if (bone != null)
+        {
+            if (GodotObject.IsInstanceValid(bone.BoundObject))
+                bone.Dispose();
+            bone = null;
+        }
+    }
+
+    private void DisposeCachedBones()
+    {
+        SafeDisposeSpineWrapper(ref _hourBone);
+        SafeDisposeSpineWrapper(ref _minuteBone);
+        SafeDisposeSpineWrapper(ref _secondBone);
+        if (_cachedSkeleton != null)
+        {
+            if (GodotObject.IsInstanceValid(_cachedSkeleton.BoundObject))
+                _cachedSkeleton.Dispose();
+            _cachedSkeleton = null;
+        }
     }
 
     private void EnsureConnected()
@@ -287,20 +352,15 @@ public partial class NTimewarpPocketwatchClockSync : Node
         if (_spineBody == null || !GodotObject.IsInstanceValid(_spineBody.BoundObject))
             return;
 
-        MegaSkeleton? skeleton = _spineBody.GetSkeleton();
-        if (skeleton == null || !GodotObject.IsInstanceValid(skeleton.BoundObject))
-            return;
+        EnsureCachedBones();
 
-        MegaBone? hourBone = skeleton.FindBone(HourHandBoneName);
-        if (hourBone != null && GodotObject.IsInstanceValid(hourBone.BoundObject))
-            hourBone.SetRotation(HourHandRotationDegrees + DetentOffsetDegrees / 12.0f);
+        if (_hourBone != null && GodotObject.IsInstanceValid(_hourBone.BoundObject))
+            _hourBone.SetRotation(HourHandRotationDegrees + DetentOffsetDegrees / 12.0f);
 
-        MegaBone? minuteBone = skeleton.FindBone(MinuteHandBoneName);
-        if (minuteBone != null && GodotObject.IsInstanceValid(minuteBone.BoundObject))
-            minuteBone.SetRotation(MinuteHandRotationDegrees + DetentOffsetDegrees);
+        if (_minuteBone != null && GodotObject.IsInstanceValid(_minuteBone.BoundObject))
+            _minuteBone.SetRotation(MinuteHandRotationDegrees + DetentOffsetDegrees);
 
-        MegaBone? secondBone = skeleton.FindBone(SecondHandBoneName);
-        if (secondBone != null && GodotObject.IsInstanceValid(secondBone.BoundObject))
-            secondBone.SetRotation(SecondHandRotationDegrees);
+        if (_secondBone != null && GodotObject.IsInstanceValid(_secondBone.BoundObject))
+            _secondBone.SetRotation(SecondHandRotationDegrees);
     }
 }

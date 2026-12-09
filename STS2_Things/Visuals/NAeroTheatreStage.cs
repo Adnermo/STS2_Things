@@ -326,8 +326,16 @@ public sealed class NAeroTheatreStage
         if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != aeroWaveRunning)
             _waveFrontHost.Visible = aeroWaveRunning;
 
+        if (!skyVisible && _skyBackdropProps != null && GodotObject.IsInstanceValid(_skyBackdropProps))
+            _skyBackdropProps.MarkHidden();
+        if (!wallVisible && _lightLayer != null && GodotObject.IsInstanceValid(_lightLayer))
+            _lightLayer.MarkHidden();
+
         if (!skyVisible && !wallVisible && !aeroWaveRunning)
+        {
+            _hasStageSyncCache = false;
             return;
+        }
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float t = lowPerf ? MathF.Floor(timeSeconds * 30.0f) / 30.0f : timeSeconds;
@@ -575,10 +583,19 @@ public partial class NAeroSkyBackdropProps : Control
     private static readonly Color PearlRose = new(0.98f, 0.78f, 0.95f, 1.0f);
     private static readonly Color SunWhite = new(0.95f, 1.00f, 1.00f, 1.0f);
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(256, 768);
     private readonly List<SkyPropEntry> _entries = new();
-    private readonly Vector2[] _rayQuadBuf = new Vector2[4];
     private float _t;
     private float _presence;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastDrawnPresence;
+    private bool _lastDrawnLowPerf;
+
+    internal void MarkHidden()
+    {
+        _hasDrawnFrame = false;
+    }
 
     public int PropCount => _entries.Count;
 
@@ -698,7 +715,8 @@ public partial class NAeroSkyBackdropProps : Control
     {
         _t = t;
         _presence = Mathf.Clamp(layerPresence, 0f, 1f);
-        if (Size != hostSize)
+        bool sizeChanged = Size != hostSize;
+        if (sizeChanged)
             Size = hostSize;
 
         for (int i = 0; i < _entries.Count; i++)
@@ -749,6 +767,27 @@ public partial class NAeroSkyBackdropProps : Control
             }
         }
 
+        if (_presence <= 0.01f)
+        {
+            _hasDrawnFrame = false;
+            return;
+        }
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float minTimeStep = lowPerf ? NRealismTheatreStage.LowPerfRedrawInterval * 0.99f : 0.0001f;
+        if (!sizeChanged &&
+            _hasDrawnFrame &&
+            lowPerf == _lastDrawnLowPerf &&
+            MathF.Abs(_presence - _lastDrawnPresence) <= 0.004f &&
+            MathF.Abs(t - _lastDrawnTime) < minTimeStep)
+        {
+            return;
+        }
+
+        _hasDrawnFrame = true;
+        _lastDrawnTime = t;
+        _lastDrawnPresence = _presence;
+        _lastDrawnLowPerf = lowPerf;
         QueueRedraw();
     }
 
@@ -761,10 +800,12 @@ public partial class NAeroSkyBackdropProps : Control
         // Radiant soft sunlit bubble sun-corona pulse centered cleanly inside Arch #3 (0.626, 0.208)!
         Vector2 sunPos = new(Size.X * 0.626f, Size.Y * 0.208f);
         float breath = 0.90f + 0.10f * MathF.Sin(_t * 1.65f) + 0.04f * MathF.Cos(_t * 2.95f);
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
-        DrawCircle(sunPos, 235f * breath, new Color(CyanCorona.R, CyanCorona.G, CyanCorona.B, 0.075f * a));
-        DrawCircle(sunPos, 165f * breath, new Color(AquaMint.R, AquaMint.G, AquaMint.B, 0.105f * a));
-        DrawCircle(sunPos, 108f * breath, new Color(SunWhite.R, SunWhite.G, SunWhite.B, 0.145f * a));
+        _triBatch.AddDisc(canvasRid, sunPos, 235f * breath, new Color(CyanCorona.R, CyanCorona.G, CyanCorona.B, 0.075f * a), 40);
+        _triBatch.AddDisc(canvasRid, sunPos, 165f * breath, new Color(AquaMint.R, AquaMint.G, AquaMint.B, 0.105f * a), 36);
+        _triBatch.AddDisc(canvasRid, sunPos, 108f * breath, new Color(SunWhite.R, SunWhite.G, SunWhite.B, 0.145f * a), 32);
 
         // Delicate rotating iridescent bubble sun-corona lens flare rays (strictly convex quads!)
         for (int i = 0; i < 4; i++)
@@ -780,14 +821,15 @@ public partial class NAeroSkyBackdropProps : Control
                 1 => SpringLime,
                 _ => PearlRose,
             };
-            _rayQuadBuf[0] = sunPos + axis * rayLen;
-            _rayQuadBuf[1] = sunPos + perp * rayW;
-            _rayQuadBuf[2] = sunPos - axis * rayLen;
-            _rayQuadBuf[3] = sunPos - perp * rayW;
-            DrawColoredPolygon(
-                _rayQuadBuf,
+            _triBatch.AddQuad(
+                canvasRid,
+                sunPos + axis * rayLen,
+                sunPos + perp * rayW,
+                sunPos - axis * rayLen,
+                sunPos - perp * rayW,
                 new Color(rayCol.R, rayCol.G, rayCol.B, (i % 2 == 0 ? 0.12f : 0.085f) * a));
         }
+        _triBatch.Flush(canvasRid);
     }
 }
 
@@ -812,24 +854,57 @@ public partial class NAeroGlassLightLayer : Control
 
     private static readonly Color BokehRose = new(0.96f, 0.80f, 0.96f, 1.0f);
 
-    private readonly Vector2[] _starQuadBuf = new Vector2[4];
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private readonly Vector2[] _hexBuf = new Vector2[6];
     private float _t;
     private float _presence;
     private bool _isFullWorld;
+    private bool _hasDrawnFrame;
+    private float _lastDrawnTime;
+    private float _lastDrawnPresence;
+    private bool _lastDrawnFullWorld;
+    private bool _lastDrawnLowPerf;
+
+    internal void MarkHidden()
+    {
+        _hasDrawnFrame = false;
+    }
 
     public void SyncState(float timeSeconds, float presence, Vector2 size, bool isFullWorld = false)
     {
         _t = timeSeconds;
         _presence = Mathf.Clamp(presence, 0f, 1f);
         _isFullWorld = isFullWorld;
-        if (Size != size)
+        bool sizeChanged = Size != size;
+        if (sizeChanged)
             Size = size;
         bool wantVisible = _presence > 0.01f;
         if (Visible != wantVisible)
             Visible = wantVisible;
-        if (wantVisible)
-            QueueRedraw();
+        if (!wantVisible)
+        {
+            _hasDrawnFrame = false;
+            return;
+        }
+
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        float minTimeStep = lowPerf ? NRealismTheatreStage.LowPerfRedrawInterval * 0.99f : 0.0001f;
+        if (!sizeChanged &&
+            _hasDrawnFrame &&
+            _isFullWorld == _lastDrawnFullWorld &&
+            lowPerf == _lastDrawnLowPerf &&
+            MathF.Abs(_presence - _lastDrawnPresence) <= 0.004f &&
+            MathF.Abs(_t - _lastDrawnTime) < minTimeStep)
+        {
+            return;
+        }
+
+        _hasDrawnFrame = true;
+        _lastDrawnTime = _t;
+        _lastDrawnPresence = _presence;
+        _lastDrawnFullWorld = _isFullWorld;
+        _lastDrawnLowPerf = lowPerf;
+        QueueRedraw();
     }
 
     public override void _Draw()
@@ -840,10 +915,13 @@ public partial class NAeroGlassLightLayer : Control
 
         float w = Size.X;
         float h = Size.Y;
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         if (_isFullWorld)
         {
-            DrawFullWorldSkyAtmosphere(w, h, a);
+            DrawFullWorldSkyAtmosphere(canvasRid, w, h, a);
+            _triBatch.Flush(canvasRid);
             return;
         }
 
@@ -864,18 +942,17 @@ public partial class NAeroGlassLightLayer : Control
             Vector2 bl = new(ax + slantDx - botHalfW, h * 0.62f);
 
             Color outerCol = isSunArch ? AquaBeam.Lerp(PearlWhite, 0.25f) : AquaBeam;
-            _starQuadBuf[0] = tl; _starQuadBuf[1] = tr; _starQuadBuf[2] = br; _starQuadBuf[3] = bl;
-            DrawColoredPolygon(
-                _starQuadBuf,
+            _triBatch.AddQuad(
+                canvasRid, tl, tr, br, bl,
                 new Color(outerCol.R, outerCol.G, outerCol.B, (isSunArch ? 0.082f : 0.056f) * breath * a));
 
-            _starQuadBuf[0] = tl.Lerp(tr, 0.26f);
-            _starQuadBuf[1] = tl.Lerp(tr, 0.74f);
-            _starQuadBuf[2] = bl.Lerp(br, 0.72f);
-            _starQuadBuf[3] = bl.Lerp(br, 0.28f);
             Color innerCol = isSunArch ? PearlWhite.Lerp(LimeBeam, 0.35f) : LimeBeam;
-            DrawColoredPolygon(
-                _starQuadBuf,
+            _triBatch.AddQuad(
+                canvasRid,
+                tl.Lerp(tr, 0.26f),
+                tl.Lerp(tr, 0.74f),
+                bl.Lerp(br, 0.72f),
+                bl.Lerp(br, 0.28f),
                 new Color(innerCol.R, innerCol.G, innerCol.B, (isSunArch ? 0.064f : 0.046f) * breath * a));
         }
 
@@ -886,11 +963,11 @@ public partial class NAeroGlassLightLayer : Control
             float breath = 0.88f + 0.12f * MathF.Sin(_t * 2.25f + i * 1.55f)
                          + 0.04f * MathF.Cos(_t * 3.90f - i * 1.95f);
 
-            DrawCircle(scPos, 52f * breath, new Color(DropletTeal.R, DropletTeal.G, DropletTeal.B, 0.088f * breath * a));
-            DrawCircle(scPos, 32f * breath, new Color(DropletMint.R, DropletMint.G, DropletMint.B, 0.145f * breath * a));
-            DrawCircle(scPos, 15f * breath, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.220f * breath * a));
-            NStarryBeastVfx.DrawFourPointStar(
-                this,
+            _triBatch.AddDisc(canvasRid, scPos, 52f * breath, new Color(DropletTeal.R, DropletTeal.G, DropletTeal.B, 0.088f * breath * a));
+            _triBatch.AddDisc(canvasRid, scPos, 32f * breath, new Color(DropletMint.R, DropletMint.G, DropletMint.B, 0.145f * breath * a));
+            _triBatch.AddDisc(canvasRid, scPos, 15f * breath, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.220f * breath * a));
+            _triBatch.AddFourPointStar(
+                canvasRid,
                 scPos + new Vector2(-2f, -3f),
                 9.5f * breath,
                 _t * 0.65f + i * 0.8f,
@@ -919,26 +996,29 @@ public partial class NAeroGlassLightLayer : Control
 
             Color cCol = (i % 3 == 0) ? LimeBeam.Lerp(PearlWhite, 0.55f) : CausticCyan;
             // Strictly convex diamond-ribbon quad
-            _starQuadBuf[0] = new Vector2(cx - halfW, cy);
-            _starQuadBuf[1] = new Vector2(cx, cy - halfH);
-            _starQuadBuf[2] = new Vector2(cx + halfW, cy);
-            _starQuadBuf[3] = new Vector2(cx, cy + halfH);
-            DrawColoredPolygon(
-                _starQuadBuf,
+            _triBatch.AddQuad(
+                canvasRid,
+                new Vector2(cx - halfW, cy),
+                new Vector2(cx, cy - halfH),
+                new Vector2(cx + halfW, cy),
+                new Vector2(cx, cy + halfH),
                 new Color(cCol.R, cCol.G, cCol.B, alpha));
 
             if (i % 3 == 0 && shimmer > 0.62f)
             {
-                DrawStarZeroAlloc(
+                AddStarBatched(
+                    canvasRid,
                     new Vector2(cx, cy),
                     (6.5f + rowT * 3.5f) * shimmer,
                     0f,
                     new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.24f * shimmer * depthCalm * a));
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawStarZeroAlloc(Vector2 center, float radius, float rotRad, Color color)
+    private void AddStarBatched(Rid canvasRid, Vector2 center, float radius, float rotRad, Color color)
     {
         float thin = radius * 0.20f;
         float ca = MathF.Cos(rotRad);
@@ -946,30 +1026,34 @@ public partial class NAeroGlassLightLayer : Control
         Vector2 axX = new(ca, sa);
         Vector2 axY = new(-sa, ca);
 
-        _starQuadBuf[0] = center - axX * radius;
-        _starQuadBuf[1] = center + axY * thin;
-        _starQuadBuf[2] = center + axX * radius;
-        _starQuadBuf[3] = center - axY * thin;
-        DrawColoredPolygon(_starQuadBuf, color);
+        _triBatch.AddQuad(
+            canvasRid,
+            center - axX * radius,
+            center + axY * thin,
+            center + axX * radius,
+            center - axY * thin,
+            color);
 
-        _starQuadBuf[0] = center - axY * radius;
-        _starQuadBuf[1] = center + axX * thin;
-        _starQuadBuf[2] = center + axY * radius;
-        _starQuadBuf[3] = center - axX * thin;
-        DrawColoredPolygon(_starQuadBuf, color);
+        _triBatch.AddQuad(
+            canvasRid,
+            center - axY * radius,
+            center + axX * thin,
+            center + axY * radius,
+            center - axX * thin,
+            color);
     }
 
-    private void DrawHexBokehZeroAlloc(Vector2 center, float radius, float rotRad, Color color)
+    private void AddHexBokehBatched(Rid canvasRid, Vector2 center, float radius, float rotRad, Color color)
     {
         for (int k = 0; k < 6; k++)
         {
             float ang = rotRad + k * (MathF.Tau / 6f);
             _hexBuf[k] = new Vector2(center.X + MathF.Cos(ang) * radius, center.Y + MathF.Sin(ang) * radius);
         }
-        DrawColoredPolygon(_hexBuf, color);
+        _triBatch.AddPolygonFan(canvasRid, center, _hexBuf, 6, color);
     }
 
-    private void DrawFullWorldSkyAtmosphere(float w, float h, float a)
+    private void DrawFullWorldSkyAtmosphere(Rid canvasRid, float w, float h, float a)
     {
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         // 1. 18 rising iridescent bokeh discs & soft soap-bubble rings strictly in upper sky (y < 0.52, zero allocs, Boss-calmed!)
@@ -1008,11 +1092,11 @@ public partial class NAeroGlassLightLayer : Control
                 _ => BokehRose,
             };
 
-            DrawCircle(pos, rad, new Color(tint.R, tint.G, tint.B, 0.125f * alpha));
+            _triBatch.AddDisc(canvasRid, pos, rad, new Color(tint.R, tint.G, tint.B, 0.125f * alpha), arcPts);
             if (i % 2 == 0)
             {
-                DrawArc(pos, rad, 0f, MathF.Tau, arcPts, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.28f * alpha), 1.35f, true);
-                DrawCircle(pos + new Vector2(-rad * 0.32f, -rad * 0.30f), rad * 0.22f, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.38f * alpha));
+                _triBatch.AddFeatheredEllipticalArc(canvasRid, pos, rad, 1.0f, 0f, MathF.Tau, arcPts, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.28f * alpha), 1.35f);
+                _triBatch.AddDisc(canvasRid, pos + new Vector2(-rad * 0.32f, -rad * 0.30f), rad * 0.22f, new Color(PearlWhite.R, PearlWhite.G, PearlWhite.B, 0.38f * alpha), 10);
             }
         }
 
@@ -1039,12 +1123,12 @@ public partial class NAeroGlassLightLayer : Control
             };
             if (i % 2 == 0)
             {
-                DrawHexBokehZeroAlloc(fPos, fRad, 0.26f + i * 0.12f, new Color(fCol.R, fCol.G, fCol.B, fAlpha));
+                AddHexBokehBatched(canvasRid, fPos, fRad, 0.26f + i * 0.12f, new Color(fCol.R, fCol.G, fCol.B, fAlpha));
             }
             else
             {
-                DrawCircle(fPos, fRad, new Color(fCol.R, fCol.G, fCol.B, fAlpha * 0.90f));
-                DrawArc(fPos, fRad, 0f, MathF.Tau, flareArcPts, new Color(BokehRose.R, BokehRose.G, BokehRose.B, fAlpha * 1.55f), 1.6f, true);
+                _triBatch.AddDisc(canvasRid, fPos, fRad, new Color(fCol.R, fCol.G, fCol.B, fAlpha * 0.90f), flareArcPts);
+                _triBatch.AddFeatheredEllipticalArc(canvasRid, fPos, fRad, 1.0f, 0f, MathF.Tau, flareArcPts, new Color(BokehRose.R, BokehRose.G, BokehRose.B, fAlpha * 1.55f), 1.6f);
             }
         }
 
@@ -1066,7 +1150,8 @@ public partial class NAeroGlassLightLayer : Control
                 ? (0.524f + (i % 2) * 0.018f)
                 : (0.550f + (i % 4) * 0.029f); // 0.550..0.637 — safely above white HP bars!
             float sz = (6.5f + (i % 3) * 3.2f) * (0.55f + 0.45f * tw);
-            DrawStarZeroAlloc(
+            AddStarBatched(
+                canvasRid,
                 new Vector2(gx * w, gy * h),
                 sz,
                 MathF.Sin(_t * 0.6f + phase) * 0.16f,

@@ -44,6 +44,7 @@ public partial class NJourneyRailwayLayer : Node2D
     private const float JunctionInnerRadius = 36.5f;
     private const float JunctionOuterRadius = 42.0f;
     private const float BossBridgeClearance = 138f;
+    private const float BridgePulseRedrawInterval = 1f / 30f;
 
     private static readonly Color GildedBronzeGlint = new("A8864D");
     private static readonly Color CelestialGoldHalo = new("C89F55");
@@ -90,6 +91,110 @@ public partial class NJourneyRailwayLayer : Node2D
         public Vector2 EntryTangent { get; } = entryTangent;
     }
 
+    private readonly struct SleeperDrawCmd(Vector2 start, Vector2 end, Color color, float width)
+    {
+        public Vector2 Start { get; } = start;
+        public Vector2 End { get; } = end;
+        public Color Color { get; } = color;
+        public float Width { get; } = width;
+    }
+
+    private readonly struct RailRunDrawCmd(
+        Vector2[] leftPts,
+        Vector2[] rightPts,
+        Color[] cols,
+        float railWidth,
+        bool isTraveled,
+        Vector2[]? leftGlint,
+        Vector2[]? rightGlint,
+        Color[]? glintCols)
+    {
+        public Vector2[] LeftPts { get; } = leftPts;
+        public Vector2[] RightPts { get; } = rightPts;
+        public Color[] Cols { get; } = cols;
+        public float RailWidth { get; } = railWidth;
+        public bool IsTraveled { get; } = isTraveled;
+        public Vector2[]? LeftGlint { get; } = leftGlint;
+        public Vector2[]? RightGlint { get; } = rightGlint;
+        public Color[]? GlintCols { get; } = glintCols;
+    }
+
+    private readonly struct TaperedRailDrawCmd(
+        Vector2 leftA,
+        Vector2 leftB,
+        Vector2 rightA,
+        Vector2 rightB,
+        Color railColor,
+        float railWidth,
+        bool isTraveled,
+        Vector2 glintLeftA,
+        Vector2 glintLeftB,
+        Vector2 glintRightA,
+        Vector2 glintRightB,
+        Color glintColor,
+        float glintWidth)
+    {
+        public Vector2 LeftA { get; } = leftA;
+        public Vector2 LeftB { get; } = leftB;
+        public Vector2 RightA { get; } = rightA;
+        public Vector2 RightB { get; } = rightB;
+        public Color RailColor { get; } = railColor;
+        public float RailWidth { get; } = railWidth;
+        public bool IsTraveled { get; } = isTraveled;
+        public Vector2 GlintLeftA { get; } = glintLeftA;
+        public Vector2 GlintLeftB { get; } = glintLeftB;
+        public Vector2 GlintRightA { get; } = glintRightA;
+        public Vector2 GlintRightB { get; } = glintRightB;
+        public Color GlintColor { get; } = glintColor;
+        public float GlintWidth { get; } = glintWidth;
+    }
+
+    private readonly struct BakedBranchDrawData(
+        Vector2[] haloPts,
+        Color[] haloCols,
+        SleeperDrawCmd[] untraveledSleepers,
+        SleeperDrawCmd[] traveledSleepers,
+        RailRunDrawCmd[] untraveledRails,
+        RailRunDrawCmd[] traveledRails,
+        TaperedRailDrawCmd[] untraveledTapered,
+        TaperedRailDrawCmd[] traveledTapered,
+        bool hasEntryStub,
+        Vector2 entryPos,
+        Vector2 entryTangent,
+        Color entryInk,
+        bool entryVisited)
+    {
+        public Vector2[] HaloPts { get; } = haloPts;
+        public Color[] HaloCols { get; } = haloCols;
+        public SleeperDrawCmd[] UntraveledSleepers { get; } = untraveledSleepers;
+        public SleeperDrawCmd[] TraveledSleepers { get; } = traveledSleepers;
+        public RailRunDrawCmd[] UntraveledRails { get; } = untraveledRails;
+        public RailRunDrawCmd[] TraveledRails { get; } = traveledRails;
+        public TaperedRailDrawCmd[] UntraveledTapered { get; } = untraveledTapered;
+        public TaperedRailDrawCmd[] TraveledTapered { get; } = traveledTapered;
+        public bool HasEntryStub { get; } = hasEntryStub;
+        public Vector2 EntryPos { get; } = entryPos;
+        public Vector2 EntryTangent { get; } = entryTangent;
+        public Color EntryInk { get; } = entryInk;
+        public bool EntryVisited { get; } = entryVisited;
+    }
+
+    private readonly struct BridgeDashData(
+        Vector2 a,
+        Vector2 b,
+        bool hasPip,
+        Vector2 pipPos,
+        Vector2 pipTan,
+        Vector2 pipNorm)
+    {
+        public Vector2 A { get; } = a;
+        public Vector2 B { get; } = b;
+        public bool HasPip { get; } = hasPip;
+        public Vector2 PipPos { get; } = pipPos;
+        public Vector2 PipTan { get; } = pipTan;
+        public Vector2 PipNorm { get; } = pipNorm;
+    }
+
     private RenderRole _role = RenderRole.Tracks;
     private NMapScreen _screen = null!;
     private IRunState _run = null!;
@@ -107,7 +212,29 @@ public partial class NJourneyRailwayLayer : Node2D
     private long _lastStateFingerprint = long.MinValue;
     private bool _isA10BridgeActive;
     private float _bridgePulseTime;
+    private float _bridgeRedrawAccum;
     private bool _snapshotInitialized;
+    private bool _tracksGeometryDirty = true;
+    private bool _screenSignalsHooked;
+
+    private readonly HashSet<MapCoord> _visitedSet = [];
+    private readonly HashSet<(MapCoord From, MapCoord To)> _traveledEdges = [];
+    private readonly HashSet<MapCoord> _borderEntries = [];
+    private bool _borderEntriesBuilt;
+    private readonly Vector2[] _diamondVerts = new Vector2[4];
+    private readonly List<BakedBranchDrawData> _bakedBranches = [];
+
+    private const int BridgeArcSamples = 32;
+    private readonly Vector2[] _bridgeCurvePts = new Vector2[BridgeArcSamples + 1];
+    private readonly Vector2[] _bridgeUpperGuide = new Vector2[BridgeArcSamples + 1];
+    private readonly Vector2[] _bridgeLowerGuide = new Vector2[BridgeArcSamples + 1];
+    private readonly List<BridgeDashData> _bridgeDashes = [];
+    private Vector2 _bridgeFromBoss;
+    private Vector2 _bridgeToBoss;
+    private Vector2 _bridgeEndTip;
+    private Vector2 _bridgeWingL;
+    private Vector2 _bridgeWingR;
+    private bool _bridgeCacheValid;
 
     /// <summary>
     /// Synchronously detaches and frees any existing Journey railway track or station layers
@@ -196,7 +323,14 @@ public partial class NJourneyRailwayLayer : Node2D
             return;
         }
 
+        HookScreenSignals();
         RefreshSnapshotAndCheckDirty(forceRedraw: true);
+        SyncProcessState();
+    }
+
+    public override void _ExitTree()
+    {
+        UnhookScreenSignals();
     }
 
     public override void _Process(double delta)
@@ -205,15 +339,75 @@ public partial class NJourneyRailwayLayer : Node2D
             return;
 
         if (!GodotObject.IsInstanceValid(_screen) || (!_screen.IsOpen && !_screen.Visible))
+        {
+            SetProcess(false);
             return;
+        }
 
         bool changed = RefreshSnapshotAndCheckDirty(forceRedraw: false);
         if (_isA10BridgeActive)
         {
             _bridgePulseTime += (float)delta;
-            if (!changed)
+            _bridgeRedrawAccum += (float)delta;
+            if (!changed && _bridgeRedrawAccum >= BridgePulseRedrawInterval)
+            {
+                _bridgeRedrawAccum = 0f;
                 QueueRedraw();
+            }
         }
+        else
+        {
+            _bridgeRedrawAccum = 0f;
+        }
+    }
+
+    private void HookScreenSignals()
+    {
+        if (_screenSignalsHooked || _screen == null || !GodotObject.IsInstanceValid(_screen))
+            return;
+
+        _screenSignalsHooked = true;
+        _screen.Opened += OnScreenOpened;
+        _screen.Closed += OnScreenClosed;
+        _screen.VisibilityChanged += OnScreenVisibilityChanged;
+    }
+
+    private void UnhookScreenSignals()
+    {
+        if (!_screenSignalsHooked || _screen == null || !GodotObject.IsInstanceValid(_screen))
+            return;
+
+        _screenSignalsHooked = false;
+        _screen.Opened -= OnScreenOpened;
+        _screen.Closed -= OnScreenClosed;
+        _screen.VisibilityChanged -= OnScreenVisibilityChanged;
+    }
+
+    private void OnScreenOpened()
+    {
+        SyncProcessState();
+        RefreshSnapshotAndCheckDirty(forceRedraw: true);
+    }
+
+    private void OnScreenClosed()
+    {
+        SyncProcessState();
+    }
+
+    private void OnScreenVisibilityChanged()
+    {
+        bool active = SyncProcessState();
+        if (active)
+            RefreshSnapshotAndCheckDirty(forceRedraw: false);
+    }
+
+    private bool SyncProcessState()
+    {
+        bool active = _role == RenderRole.Tracks &&
+                      GodotObject.IsInstanceValid(_screen) &&
+                      (_screen.IsOpen || _screen.Visible);
+        SetProcess(active);
+        return active;
     }
 
     public override void _Draw()
@@ -298,6 +492,7 @@ public partial class NJourneyRailwayLayer : Node2D
         _snapshotInitialized = true;
         if (dirty)
         {
+            _tracksGeometryDirty = true;
             QueueRedraw();
             if (_stationsSibling != null &&
                 GodotObject.IsInstanceValid(_stationsSibling) &&
@@ -357,84 +552,57 @@ public partial class NJourneyRailwayLayer : Node2D
         if (_plan.Branches.Count == 0)
             return;
 
-        HashSet<MapCoord> visitedSet = BuildVisitedSet();
-        HashSet<(MapCoord From, MapCoord To)> traveledEdges = BuildTraveledEdgeSet();
+        if (_tracksGeometryDirty)
+            RebuildCachedTrackGeometry();
 
         Color bgColor = ThingsJourney.JourneyMapBgColor;
-        Color untraveledInk = ThingsJourney.JourneyMapUntraveledColor;
         Color traveledInk = ThingsJourney.JourneyMapTraveledColor;
 
-        bool hasRailBoss = TryGetLivePointLocalCenter(_plan.RailBossCoord, out Vector2 railBossPos);
-        List<BranchRenderData> renderedBranches = new(_plan.Branches.Count);
-
-        for (int b = 0; b < _plan.Branches.Count; b++)
-        {
-            JourneyRailBranch branch = _plan.Branches[b];
-            if (TryBuildBranchRenderData(
-                    branch,
-                    b,
-                    visitedSet,
-                    traveledEdges,
-                    hasRailBoss,
-                    railBossPos,
-                    out BranchRenderData renderData))
-            {
-                renderedBranches.Add(renderData);
-            }
-        }
-
-        if (renderedBranches.Count > 0)
+        if (_bakedBranches.Count > 0)
         {
             // Pass 1: Soft parchment halo knockout across ALL branches FIRST so branches never erase each other's
             // steel rails near junctions while cleanly knocking out Corridor dotted arrows at level crossings.
-            foreach (BranchRenderData br in renderedBranches)
+            for (int i = 0; i < _bakedBranches.Count; i++)
             {
-                if (br.Samples.Count >= 2)
-                    DrawHaloPass(br.Samples, bgColor);
+                BakedBranchDrawData br = _bakedBranches[i];
+                if (br.HaloPts.Length >= 2)
+                    DrawPolylineColors(br.HaloPts, br.HaloCols, HaloWidth, antialiased: true);
             }
 
             // Pass 2: Perpendicular wooden sleepers (untraveled first, traveled on top for crisp junction hierarchy).
-            foreach (BranchRenderData br in renderedBranches)
+            for (int i = 0; i < _bakedBranches.Count; i++)
             {
-                if (br.Samples.Count >= 2)
-                    DrawSleepersPass(br.Samples, br.BranchIndex, untraveledInk, traveledInk, drawTraveledOnly: false);
+                DrawSleeperCmds(_bakedBranches[i].UntraveledSleepers);
             }
-            foreach (BranchRenderData br in renderedBranches)
+            for (int i = 0; i < _bakedBranches.Count; i++)
             {
-                if (br.Samples.Count >= 2)
-                    DrawSleepersPass(br.Samples, br.BranchIndex, untraveledInk, traveledInk, drawTraveledOnly: true);
+                DrawSleeperCmds(_bakedBranches[i].TraveledSleepers);
             }
 
             // Pass 3: Twin steel rails + gilded bronze inner glint (untraveled first, traveled on top).
-            foreach (BranchRenderData br in renderedBranches)
+            for (int i = 0; i < _bakedBranches.Count; i++)
             {
-                if (br.Samples.Count >= 2)
-                    DrawTwinRailsPass(br.Samples, untraveledInk, traveledInk, drawTraveledOnly: false);
+                DrawRailCmds(_bakedBranches[i].UntraveledRails, _bakedBranches[i].UntraveledTapered);
             }
-            foreach (BranchRenderData br in renderedBranches)
+            for (int i = 0; i < _bakedBranches.Count; i++)
             {
-                if (br.Samples.Count >= 2)
-                    DrawTwinRailsPass(br.Samples, untraveledInk, traveledInk, drawTraveledOnly: true);
+                DrawRailCmds(_bakedBranches[i].TraveledRails, _bakedBranches[i].TraveledTapered);
             }
 
             // Pass 4: Antique whistle-stop diamond ticks at every border-entry station (Mainline & Cross-Express).
-            foreach (BranchRenderData br in renderedBranches)
+            for (int i = 0; i < _bakedBranches.Count; i++)
             {
+                BakedBranchDrawData br = _bakedBranches[i];
                 if (!br.HasEntryStub)
                     continue;
-                bool entryVisited = visitedSet.Contains(br.EntryCoord) || IsPointTraveled(br.EntryCoord);
-                DrawStartStationWhistleStop(
-                    br.EntryPos,
-                    br.EntryTangent,
-                    entryVisited ? traveledInk : untraveledInk,
-                    entryVisited);
+                DrawStartStationWhistleStop(br.EntryPos, br.EntryTangent, br.EntryInk, br.EntryVisited);
             }
         }
 
         // Pass 5: A10 Twin-Boss celestial unlock bridge once Boss #1 is actually defeated (pre-finished).
-        if (JourneyRailwayPlan.IsA10SecondBossUnlocked(_run))
+        if (_isA10BridgeActive && _bridgeCacheValid)
         {
-            DrawA10TwinBossBridge(visitedSet, bgColor, traveledInk);
+            DrawA10TwinBossBridge(bgColor, traveledInk);
         }
     }
 
@@ -443,12 +611,16 @@ public partial class NJourneyRailwayLayer : Node2D
         if (_allTrackedStations.Length == 0)
             return;
 
-        HashSet<MapCoord> visitedSet = BuildVisitedSet();
-        HashSet<MapCoord> borderEntries = [];
-        foreach (JourneyRailBranch branch in _plan.Branches)
+        PopulateVisitedSet();
+        if (!_borderEntriesBuilt)
         {
-            if (branch.EntryEdgeSide != 0 && branch.Nodes.Count > 0)
-                borderEntries.Add(branch.Nodes[0]);
+            _borderEntries.Clear();
+            foreach (JourneyRailBranch branch in _plan.Branches)
+            {
+                if (branch.EntryEdgeSide != 0 && branch.Nodes.Count > 0)
+                    _borderEntries.Add(branch.Nodes[0]);
+            }
+            _borderEntriesBuilt = true;
         }
 
         Color bgColor = ThingsJourney.JourneyMapBgColor;
@@ -461,10 +633,10 @@ public partial class NJourneyRailwayLayer : Node2D
             if (!TryGetLivePointLocalCenter(coord, out Vector2 pos))
                 continue;
 
-            bool isTraveled = visitedSet.Contains(coord) || IsPointTraveled(coord);
+            bool isTraveled = _visitedSet.Contains(coord) || IsPointTraveled(coord);
             bool isTravelable = IsPointTravelable(coord);
             bool isActive = isTraveled || isTravelable;
-            bool isEntry = borderEntries.Contains(coord);
+            bool isEntry = _borderEntries.Contains(coord);
             bool isJunction = _plan.IsJunctionStation(coord);
 
             if (isJunction)
@@ -808,29 +980,108 @@ public partial class NJourneyRailwayLayer : Node2D
         return samples.Count >= 2;
     }
 
-    private void DrawHaloPass(List<TrackSample> samples, Color bgColor)
+    private void RebuildCachedTrackGeometry()
     {
-        var pts = new Vector2[samples.Count];
-        var cols = new Color[samples.Count];
-        for (int i = 0; i < samples.Count; i++)
+        _tracksGeometryDirty = false;
+        _bakedBranches.Clear();
+        PopulateVisitedSet();
+        PopulateTraveledEdgeSet();
+
+        Color bgColor = ThingsJourney.JourneyMapBgColor;
+        Color untraveledInk = ThingsJourney.JourneyMapUntraveledColor;
+        Color traveledInk = ThingsJourney.JourneyMapTraveledColor;
+
+        bool hasRailBoss = TryGetLivePointLocalCenter(_plan.RailBossCoord, out Vector2 railBossPos);
+        for (int b = 0; b < _plan.Branches.Count; b++)
         {
-            pts[i] = samples[i].Position;
-            cols[i] = new Color(bgColor, 0.58f * samples[i].Alpha * samples[i].Taper);
+            JourneyRailBranch branch = _plan.Branches[b];
+            if (TryBuildBranchRenderData(
+                    branch,
+                    b,
+                    _visitedSet,
+                    _traveledEdges,
+                    hasRailBoss,
+                    railBossPos,
+                    out BranchRenderData renderData) &&
+                renderData.Samples.Count >= 2)
+            {
+                _bakedBranches.Add(BakeBranchDrawData(renderData, bgColor, untraveledInk, traveledInk));
+            }
         }
 
-        DrawPolylineColors(pts, cols, HaloWidth, antialiased: true);
+        RebuildA10BridgeCache();
     }
 
-    private void DrawSleepersPass(
+    private BakedBranchDrawData BakeBranchDrawData(
+        BranchRenderData renderData,
+        Color bgColor,
+        Color untraveledInk,
+        Color traveledInk)
+    {
+        List<TrackSample> samples = renderData.Samples;
+        var haloPts = new Vector2[samples.Count];
+        var haloCols = new Color[samples.Count];
+        for (int i = 0; i < samples.Count; i++)
+        {
+            haloPts[i] = samples[i].Position;
+            haloCols[i] = new Color(bgColor, 0.58f * samples[i].Alpha * samples[i].Taper);
+        }
+
+        BakeSleepers(
+            samples,
+            renderData.BranchIndex,
+            untraveledInk,
+            traveledInk,
+            out SleeperDrawCmd[] untraveledSleepers,
+            out SleeperDrawCmd[] traveledSleepers);
+
+        BakeTwinRails(
+            samples,
+            untraveledInk,
+            traveledInk,
+            out RailRunDrawCmd[] untraveledRails,
+            out RailRunDrawCmd[] traveledRails,
+            out TaperedRailDrawCmd[] untraveledTapered,
+            out TaperedRailDrawCmd[] traveledTapered);
+
+        bool entryVisited = renderData.HasEntryStub &&
+                            (_visitedSet.Contains(renderData.EntryCoord) || IsPointTraveled(renderData.EntryCoord));
+        Color entryInk = entryVisited ? traveledInk : untraveledInk;
+
+        return new BakedBranchDrawData(
+            haloPts,
+            haloCols,
+            untraveledSleepers,
+            traveledSleepers,
+            untraveledRails,
+            traveledRails,
+            untraveledTapered,
+            traveledTapered,
+            renderData.HasEntryStub,
+            renderData.EntryPos,
+            renderData.EntryTangent,
+            entryInk,
+            entryVisited);
+    }
+
+    private static void BakeSleepers(
         List<TrackSample> samples,
         int branchIndex,
         Color untraveledInk,
         Color traveledInk,
-        bool drawTraveledOnly)
+        out SleeperDrawCmd[] untraveledSleepers,
+        out SleeperDrawCmd[] traveledSleepers)
     {
         float totalArc = samples[samples.Count - 1].ArcLength;
         if (totalArc < SleeperSpacing)
+        {
+            untraveledSleepers = [];
+            traveledSleepers = [];
             return;
+        }
+
+        var untraveledList = new List<SleeperDrawCmd>();
+        var traveledList = new List<SleeperDrawCmd>();
 
         int cursor = 0;
         int sleeperIndex = 0;
@@ -846,9 +1097,6 @@ public partial class NJourneyRailwayLayer : Node2D
             float frac = span > 1e-4f ? Mathf.Clamp((d - a.ArcLength) / span, 0f, 1f) : 0f;
 
             bool isTraveled = frac < 0.5f ? a.IsTraveled : b.IsTraveled;
-            if (isTraveled != drawTraveledOnly)
-                continue;
-
             Vector2 pos = a.Position.Lerp(b.Position, frac);
             Vector2 tan = a.Tangent.Lerp(b.Tangent, frac);
             tan = tan.LengthSquared() > 1e-5f ? tan.Normalized() : a.Tangent;
@@ -869,16 +1117,31 @@ public partial class NJourneyRailwayLayer : Node2D
 
             Color baseInk = isTraveled ? traveledInk : untraveledInk;
             Color col = new(baseInk, (isTraveled ? 0.90f : 0.78f) * alpha);
-            DrawLine(pos - sleeperDir * halfLen, pos + sleeperDir * halfLen, col, width, antialiased: true);
+            var cmd = new SleeperDrawCmd(pos - sleeperDir * halfLen, pos + sleeperDir * halfLen, col, width);
+            if (isTraveled)
+                traveledList.Add(cmd);
+            else
+                untraveledList.Add(cmd);
         }
+
+        untraveledSleepers = untraveledList.ToArray();
+        traveledSleepers = traveledList.ToArray();
     }
 
-    private void DrawTwinRailsPass(
+    private static void BakeTwinRails(
         List<TrackSample> samples,
         Color untraveledInk,
         Color traveledInk,
-        bool drawTraveledOnly)
+        out RailRunDrawCmd[] untraveledRails,
+        out RailRunDrawCmd[] traveledRails,
+        out TaperedRailDrawCmd[] untraveledTapered,
+        out TaperedRailDrawCmd[] traveledTapered)
     {
+        var untraveledRunList = new List<RailRunDrawCmd>();
+        var traveledRunList = new List<RailRunDrawCmd>();
+        var untraveledTapList = new List<TaperedRailDrawCmd>();
+        var traveledTapList = new List<TaperedRailDrawCmd>();
+
         int start = 0;
         while (start < samples.Count - 1)
         {
@@ -887,9 +1150,11 @@ public partial class NJourneyRailwayLayer : Node2D
 
             if (runTapered)
             {
-                bool segTraveled = samples[start].IsTraveled || samples[start + 1].IsTraveled;
-                if (segTraveled == drawTraveledOnly)
-                    DrawTaperedRailSegment(samples[start], samples[start + 1], untraveledInk, traveledInk);
+                TaperedRailDrawCmd tapCmd = BakeTaperedRailSegment(samples[start], samples[start + 1], untraveledInk, traveledInk);
+                if (tapCmd.IsTraveled)
+                    traveledTapList.Add(tapCmd);
+                else
+                    untraveledTapList.Add(tapCmd);
                 start++;
                 continue;
             }
@@ -903,54 +1168,71 @@ public partial class NJourneyRailwayLayer : Node2D
                 end++;
             }
 
-            if (runTraveled == drawTraveledOnly)
+            int count = end - start + 1;
+            if (count >= 2)
             {
-                int count = end - start + 1;
-                if (count >= 2)
+                var leftPts = new Vector2[count];
+                var rightPts = new Vector2[count];
+                var railCols = new Color[count];
+
+                Color ink = runTraveled ? traveledInk : untraveledInk;
+                float railAlpha = runTraveled ? 0.96f : 0.88f;
+                float railWidth = runTraveled ? 2.5f : 2.1f;
+
+                for (int i = 0; i < count; i++)
                 {
-                    var leftPts = new Vector2[count];
-                    var rightPts = new Vector2[count];
-                    var railCols = new Color[count];
+                    TrackSample s = samples[start + i];
+                    leftPts[i] = s.Position - s.Normal * RailHalfGauge;
+                    rightPts[i] = s.Position + s.Normal * RailHalfGauge;
+                    railCols[i] = new Color(ink, railAlpha * s.Alpha);
+                }
 
-                    Color ink = runTraveled ? traveledInk : untraveledInk;
-                    float railAlpha = runTraveled ? 0.96f : 0.88f;
-                    float railWidth = runTraveled ? 2.5f : 2.1f;
-
+                Vector2[]? leftGlint = null;
+                Vector2[]? rightGlint = null;
+                Color[]? glintCols = null;
+                if (runTraveled)
+                {
+                    leftGlint = new Vector2[count];
+                    rightGlint = new Vector2[count];
+                    glintCols = new Color[count];
                     for (int i = 0; i < count; i++)
                     {
                         TrackSample s = samples[start + i];
-                        leftPts[i] = s.Position - s.Normal * RailHalfGauge;
-                        rightPts[i] = s.Position + s.Normal * RailHalfGauge;
-                        railCols[i] = new Color(ink, railAlpha * s.Alpha);
-                    }
-
-                    DrawPolylineColors(leftPts, railCols, railWidth, antialiased: true);
-                    DrawPolylineColors(rightPts, railCols, railWidth, antialiased: true);
-
-                    if (runTraveled)
-                    {
-                        var leftGlint = new Vector2[count];
-                        var rightGlint = new Vector2[count];
-                        var glintCols = new Color[count];
-                        for (int i = 0; i < count; i++)
-                        {
-                            TrackSample s = samples[start + i];
-                            leftGlint[i] = s.Position - s.Normal * GlintHalfGauge;
-                            rightGlint[i] = s.Position + s.Normal * GlintHalfGauge;
-                            glintCols[i] = new Color(GildedBronzeGlint, 0.66f * s.Alpha);
-                        }
-
-                        DrawPolylineColors(leftGlint, glintCols, 1.15f, antialiased: true);
-                        DrawPolylineColors(rightGlint, glintCols, 1.15f, antialiased: true);
+                        leftGlint[i] = s.Position - s.Normal * GlintHalfGauge;
+                        rightGlint[i] = s.Position + s.Normal * GlintHalfGauge;
+                        glintCols[i] = new Color(GildedBronzeGlint, 0.66f * s.Alpha);
                     }
                 }
+
+                var runCmd = new RailRunDrawCmd(
+                    leftPts,
+                    rightPts,
+                    railCols,
+                    railWidth,
+                    runTraveled,
+                    leftGlint,
+                    rightGlint,
+                    glintCols);
+                if (runTraveled)
+                    traveledRunList.Add(runCmd);
+                else
+                    untraveledRunList.Add(runCmd);
             }
 
             start = end;
         }
+
+        untraveledRails = untraveledRunList.ToArray();
+        traveledRails = traveledRunList.ToArray();
+        untraveledTapered = untraveledTapList.ToArray();
+        traveledTapered = traveledTapList.ToArray();
     }
 
-    private void DrawTaperedRailSegment(TrackSample a, TrackSample b, Color untraveledInk, Color traveledInk)
+    private static TaperedRailDrawCmd BakeTaperedRailSegment(
+        TrackSample a,
+        TrackSample b,
+        Color untraveledInk,
+        Color traveledInk)
     {
         bool isTraveled = a.IsTraveled || b.IsTraveled;
         Color ink = isTraveled ? traveledInk : untraveledInk;
@@ -961,17 +1243,70 @@ public partial class NJourneyRailwayLayer : Node2D
 
         float gaugeA = RailHalfGauge * Mathf.Lerp(0.88f, 1f, a.Taper);
         float gaugeB = RailHalfGauge * Mathf.Lerp(0.88f, 1f, b.Taper);
+        Vector2 leftA = a.Position - a.Normal * gaugeA;
+        Vector2 leftB = b.Position - b.Normal * gaugeB;
+        Vector2 rightA = a.Position + a.Normal * gaugeA;
+        Vector2 rightB = b.Position + b.Normal * gaugeB;
 
-        DrawLine(a.Position - a.Normal * gaugeA, b.Position - b.Normal * gaugeB, railCol, railWidth, antialiased: true);
-        DrawLine(a.Position + a.Normal * gaugeA, b.Position + b.Normal * gaugeB, railCol, railWidth, antialiased: true);
-
-        if (isTraveled)
+        if (!isTraveled)
         {
-            Color glintCol = new(GildedBronzeGlint, 0.62f * avgAlpha);
-            float gA = GlintHalfGauge * Mathf.Lerp(0.88f, 1f, a.Taper);
-            float gB = GlintHalfGauge * Mathf.Lerp(0.88f, 1f, b.Taper);
-            DrawLine(a.Position - a.Normal * gA, b.Position - b.Normal * gB, glintCol, 1.05f * avgTaper, antialiased: true);
-            DrawLine(a.Position + a.Normal * gA, b.Position + b.Normal * gB, glintCol, 1.05f * avgTaper, antialiased: true);
+            return new TaperedRailDrawCmd(
+                leftA, leftB, rightA, rightB, railCol, railWidth, false,
+                Vector2.Zero, Vector2.Zero, Vector2.Zero, Vector2.Zero, Colors.Transparent, 0f);
+        }
+
+        Color glintCol = new(GildedBronzeGlint, 0.62f * avgAlpha);
+        float gA = GlintHalfGauge * Mathf.Lerp(0.88f, 1f, a.Taper);
+        float gB = GlintHalfGauge * Mathf.Lerp(0.88f, 1f, b.Taper);
+        return new TaperedRailDrawCmd(
+            leftA,
+            leftB,
+            rightA,
+            rightB,
+            railCol,
+            railWidth,
+            true,
+            a.Position - a.Normal * gA,
+            b.Position - b.Normal * gB,
+            a.Position + a.Normal * gA,
+            b.Position + b.Normal * gB,
+            glintCol,
+            1.05f * avgTaper);
+    }
+
+    private void DrawSleeperCmds(SleeperDrawCmd[] sleepers)
+    {
+        for (int i = 0; i < sleepers.Length; i++)
+        {
+            SleeperDrawCmd s = sleepers[i];
+            DrawLine(s.Start, s.End, s.Color, s.Width, antialiased: true);
+        }
+    }
+
+    private void DrawRailCmds(RailRunDrawCmd[] runs, TaperedRailDrawCmd[] tapered)
+    {
+        for (int i = 0; i < runs.Length; i++)
+        {
+            RailRunDrawCmd r = runs[i];
+            DrawPolylineColors(r.LeftPts, r.Cols, r.RailWidth, antialiased: true);
+            DrawPolylineColors(r.RightPts, r.Cols, r.RailWidth, antialiased: true);
+            if (r.IsTraveled && r.LeftGlint != null && r.RightGlint != null && r.GlintCols != null)
+            {
+                DrawPolylineColors(r.LeftGlint, r.GlintCols, 1.15f, antialiased: true);
+                DrawPolylineColors(r.RightGlint, r.GlintCols, 1.15f, antialiased: true);
+            }
+        }
+
+        for (int i = 0; i < tapered.Length; i++)
+        {
+            TaperedRailDrawCmd t = tapered[i];
+            DrawLine(t.LeftA, t.LeftB, t.RailColor, t.RailWidth, antialiased: true);
+            DrawLine(t.RightA, t.RightB, t.RailColor, t.RailWidth, antialiased: true);
+            if (t.IsTraveled)
+            {
+                DrawLine(t.GlintLeftA, t.GlintLeftB, t.GlintColor, t.GlintWidth, antialiased: true);
+                DrawLine(t.GlintRightA, t.GlintRightB, t.GlintColor, t.GlintWidth, antialiased: true);
+            }
         }
     }
 
@@ -997,14 +1332,19 @@ public partial class NJourneyRailwayLayer : Node2D
         }
     }
 
-    private void DrawA10TwinBossBridge(HashSet<MapCoord> visitedSet, Color bgColor, Color traveledInk)
+    private void RebuildA10BridgeCache()
     {
+        _bridgeCacheValid = false;
+        _bridgeDashes.Clear();
+        if (!_isA10BridgeActive)
+            return;
+
         if (!TryGetLivePointLocalCenter(_plan.CorridorBossCoord, out _) ||
             !TryGetLivePointLocalCenter(_plan.RailBossCoord, out _))
             return;
 
-        bool corridorDefeated = visitedSet.Contains(_plan.CorridorBossCoord) || IsPointTraveled(_plan.CorridorBossCoord);
-        bool railDefeated = visitedSet.Contains(_plan.RailBossCoord) || IsPointTraveled(_plan.RailBossCoord);
+        bool corridorDefeated = _visitedSet.Contains(_plan.CorridorBossCoord) || IsPointTraveled(_plan.CorridorBossCoord);
+        bool railDefeated = _visitedSet.Contains(_plan.RailBossCoord) || IsPointTraveled(_plan.RailBossCoord);
         if (corridorDefeated == railDefeated)
             return;
 
@@ -1026,121 +1366,134 @@ public partial class NJourneyRailwayLayer : Node2D
         Vector2 endPt = toBoss - chordDir * BossBridgeClearance;
         Vector2 mid = (startPt + endPt) * 0.5f + new Vector2(0f, 34f);
 
-        float pulse = 0.85f + 0.15f * MathF.Sin(_bridgePulseTime * 2.4f);
-
-        const int arcSamples = 32;
-        var curvePts = new Vector2[arcSamples + 1];
-        var curveNormals = new Vector2[arcSamples + 1];
-        var arcLengths = new float[arcSamples + 1];
-        for (int i = 0; i <= arcSamples; i++)
+        Span<float> arcLengths = stackalloc float[BridgeArcSamples + 1];
+        for (int i = 0; i <= BridgeArcSamples; i++)
         {
-            float t = (float)i / arcSamples;
-            curvePts[i] = EvalQuadBezier(startPt, mid, endPt, t);
-            if (i > 0)
-                arcLengths[i] = arcLengths[i - 1] + curvePts[i - 1].DistanceTo(curvePts[i]);
+            float t = (float)i / BridgeArcSamples;
+            _bridgeCurvePts[i] = EvalQuadBezier(startPt, mid, endPt, t);
+            arcLengths[i] = i > 0 ? arcLengths[i - 1] + _bridgeCurvePts[i - 1].DistanceTo(_bridgeCurvePts[i]) : 0f;
         }
 
-        for (int i = 0; i <= arcSamples; i++)
+        for (int i = 0; i <= BridgeArcSamples; i++)
         {
-            Vector2 prev = curvePts[Math.Max(0, i - 1)];
-            Vector2 next = curvePts[Math.Min(arcSamples, i + 1)];
+            Vector2 prev = _bridgeCurvePts[Math.Max(0, i - 1)];
+            Vector2 next = _bridgeCurvePts[Math.Min(BridgeArcSamples, i + 1)];
             Vector2 tan = (next - prev).LengthSquared() > 1e-4f ? (next - prev).Normalized() : chordDir;
-            curveNormals[i] = new Vector2(-tan.Y, tan.X);
+            Vector2 norm = new(-tan.Y, tan.X);
+            _bridgeUpperGuide[i] = _bridgeCurvePts[i] - norm * 4.4f;
+            _bridgeLowerGuide[i] = _bridgeCurvePts[i] + norm * 4.4f;
         }
 
-        // Soft parchment + pulsing celestial gold halo beneath the bridge.
-        DrawPolyline(curvePts, new Color(bgColor, 0.52f), 15f, antialiased: true);
-        DrawPolyline(curvePts, new Color(CelestialGoldHalo, 0.30f * pulse), 9.5f, antialiased: true);
-
-        // Twin hairline cartographic ink guide rails flanking the celestial dashes.
-        var upperGuide = new Vector2[arcSamples + 1];
-        var lowerGuide = new Vector2[arcSamples + 1];
-        for (int i = 0; i <= arcSamples; i++)
-        {
-            upperGuide[i] = curvePts[i] - curveNormals[i] * 4.4f;
-            lowerGuide[i] = curvePts[i] + curveNormals[i] * 4.4f;
-        }
-        Color guideColor = new(traveledInk, 0.44f * pulse);
-        DrawPolyline(upperGuide, guideColor, 1.15f, antialiased: true);
-        DrawPolyline(lowerGuide, guideColor, 1.15f, antialiased: true);
-
-        // Crisp alternating celestial gold dashes + tiny diamond pips along the arc.
-        float totalLen = arcLengths[arcSamples];
+        float totalLen = arcLengths[BridgeArcSamples];
         const float dashLen = 12f;
         const float gapLen = 10f;
         float stride = dashLen + gapLen;
+        float[] arcLengthsArr = arcLengths.ToArray();
         for (float s = 4f; s < totalLen - 16f; s += stride)
         {
             float sEnd = MathF.Min(s + dashLen, totalLen - 14f);
-            Vector2 pA = SamplePolylineAtArc(curvePts, arcLengths, s);
-            Vector2 pB = SamplePolylineAtArc(curvePts, arcLengths, sEnd);
-            DrawLine(pA, pB, new Color(CelestialGoldDash, 0.94f * pulse), 2.5f, antialiased: true);
-            DrawLine(pA, pB, new Color(CelestialMoonHighlight, 0.55f * pulse), 1.0f, antialiased: true);
+            Vector2 pA = SamplePolylineAtArc(_bridgeCurvePts, arcLengthsArr, s);
+            Vector2 pB = SamplePolylineAtArc(_bridgeCurvePts, arcLengthsArr, sEnd);
 
             float pipArc = sEnd + gapLen * 0.5f;
-            if (pipArc < totalLen - 15f)
+            bool hasPip = pipArc < totalLen - 15f;
+            Vector2 pipPos = Vector2.Zero;
+            Vector2 pipTan = chordDir;
+            Vector2 pipNorm = new(-chordDir.Y, chordDir.X);
+            if (hasPip)
             {
-                Vector2 pipPos = SamplePolylineAtArc(curvePts, arcLengths, pipArc);
-                Vector2 pipTan = (pB - pA).LengthSquared() > 1e-4f ? (pB - pA).Normalized() : chordDir;
-                Vector2 pipNorm = new(-pipTan.Y, pipTan.X);
-                DrawDiamond(pipPos, pipTan, pipNorm, 3.2f, 2.4f, new Color(CelestialGoldDash, 0.90f * pulse));
+                pipPos = SamplePolylineAtArc(_bridgeCurvePts, arcLengthsArr, pipArc);
+                pipTan = (pB - pA).LengthSquared() > 1e-4f ? (pB - pA).Normalized() : chordDir;
+                pipNorm = new(-pipTan.Y, pipTan.X);
+            }
+
+            _bridgeDashes.Add(new BridgeDashData(pA, pB, hasPip, pipPos, pipTan, pipNorm));
+        }
+
+        Vector2 endTan = (_bridgeCurvePts[BridgeArcSamples] - _bridgeCurvePts[BridgeArcSamples - 2]).Normalized();
+        Vector2 endNorm = new(-endTan.Y, endTan.X);
+        _bridgeFromBoss = fromBoss;
+        _bridgeToBoss = toBoss;
+        _bridgeEndTip = endPt + endTan * 4f;
+        _bridgeWingL = _bridgeEndTip - endTan * 12f + endNorm * 8.5f;
+        _bridgeWingR = _bridgeEndTip - endTan * 12f - endNorm * 8.5f;
+        _bridgeCacheValid = true;
+    }
+
+    private void DrawA10TwinBossBridge(Color bgColor, Color traveledInk)
+    {
+        float sinWave = MathF.Sin(_bridgePulseTime * 2.4f);
+        float pulse = 0.85f + 0.15f * sinWave;
+
+        // Soft parchment + pulsing celestial gold halo beneath the bridge.
+        DrawPolyline(_bridgeCurvePts, new Color(bgColor, 0.52f), 15f, antialiased: true);
+        DrawPolyline(_bridgeCurvePts, new Color(CelestialGoldHalo, 0.30f * pulse), 9.5f, antialiased: true);
+
+        // Twin hairline cartographic ink guide rails flanking the celestial dashes.
+        Color guideColor = new(traveledInk, 0.44f * pulse);
+        DrawPolyline(_bridgeUpperGuide, guideColor, 1.15f, antialiased: true);
+        DrawPolyline(_bridgeLowerGuide, guideColor, 1.15f, antialiased: true);
+
+        // Crisp alternating celestial gold dashes + tiny diamond pips along the arc.
+        Color dashColor = new(CelestialGoldDash, 0.94f * pulse);
+        Color dashHiColor = new(CelestialMoonHighlight, 0.55f * pulse);
+        Color pipColor = new(CelestialGoldDash, 0.90f * pulse);
+        for (int i = 0; i < _bridgeDashes.Count; i++)
+        {
+            BridgeDashData d = _bridgeDashes[i];
+            DrawLine(d.A, d.B, dashColor, 2.5f, antialiased: true);
+            DrawLine(d.A, d.B, dashHiColor, 1.0f, antialiased: true);
+            if (d.HasPip)
+            {
+                DrawDiamond(d.PipPos, d.PipTan, d.PipNorm, 3.2f, 2.4f, pipColor);
             }
         }
 
         // Subtle defeated cartographic ring at Boss #1 so cleared vs newly unlocked Boss #2 read distinctly
         // (vanilla NBossMapPoint shades both Traveled and Travelable in the same MapTraveledColor ink).
-        DrawArc(fromBoss, BossBridgeClearance - 10f, 0f, MathF.Tau, 40, new Color(traveledInk, 0.24f), 2.0f, antialiased: true);
+        DrawArc(_bridgeFromBoss, BossBridgeClearance - 10f, 0f, MathF.Tau, 40, new Color(traveledInk, 0.24f), 2.0f, antialiased: true);
 
         // Pulsing celestial gold unlock halo framing the newly unlocked adjacent Boss #2.
-        float haloRadius = BossBridgeClearance - 4f + 3.5f * MathF.Sin(_bridgePulseTime * 2.4f);
-        DrawArc(toBoss, haloRadius, 0f, MathF.Tau, 48, new Color(CelestialGoldHalo, 0.34f * pulse), 7.5f, antialiased: true);
-        DrawArc(toBoss, haloRadius, 0f, MathF.Tau, 48, new Color(CelestialGoldDash, 0.82f * pulse), 2.2f, antialiased: true);
-        DrawArc(toBoss, haloRadius - 5f, 0f, MathF.Tau, 48, new Color(CelestialMoonHighlight, 0.42f * pulse), 1.0f, antialiased: true);
+        float haloRadius = BossBridgeClearance - 4f + 3.5f * sinWave;
+        DrawArc(_bridgeToBoss, haloRadius, 0f, MathF.Tau, 48, new Color(CelestialGoldHalo, 0.34f * pulse), 7.5f, antialiased: true);
+        DrawArc(_bridgeToBoss, haloRadius, 0f, MathF.Tau, 48, new Color(CelestialGoldDash, 0.82f * pulse), 2.2f, antialiased: true);
+        DrawArc(_bridgeToBoss, haloRadius - 5f, 0f, MathF.Tau, 48, new Color(CelestialMoonHighlight, 0.42f * pulse), 1.0f, antialiased: true);
 
         // Crisp directional chevron pointing into the newly unlocked opposite Boss.
-        Vector2 endTan = (curvePts[arcSamples] - curvePts[arcSamples - 2]).Normalized();
-        Vector2 endNorm = new(-endTan.Y, endTan.X);
-        Vector2 tip = endPt + endTan * 4f;
-        Vector2 wingL = tip - endTan * 12f + endNorm * 8.5f;
-        Vector2 wingR = tip - endTan * 12f - endNorm * 8.5f;
         Color chevronInk = new(traveledInk, 0.92f);
         Color chevronGold = new(CelestialGoldDash, 0.96f * pulse);
-        DrawLine(wingL, tip, chevronInk, 3.6f, antialiased: true);
-        DrawLine(wingR, tip, chevronInk, 3.6f, antialiased: true);
-        DrawLine(wingL, tip, chevronGold, 2.0f, antialiased: true);
-        DrawLine(wingR, tip, chevronGold, 2.0f, antialiased: true);
+        DrawLine(_bridgeWingL, _bridgeEndTip, chevronInk, 3.6f, antialiased: true);
+        DrawLine(_bridgeWingR, _bridgeEndTip, chevronInk, 3.6f, antialiased: true);
+        DrawLine(_bridgeWingL, _bridgeEndTip, chevronGold, 2.0f, antialiased: true);
+        DrawLine(_bridgeWingR, _bridgeEndTip, chevronGold, 2.0f, antialiased: true);
     }
 
     private void DrawDiamond(Vector2 center, Vector2 axisA, Vector2 axisB, float halfA, float halfB, Color color)
     {
-        Vector2[] verts =
-        [
-            center + axisA * halfA,
-            center + axisB * halfB,
-            center - axisA * halfA,
-            center - axisB * halfB,
-        ];
-        DrawColoredPolygon(verts, color);
+        _diamondVerts[0] = center + axisA * halfA;
+        _diamondVerts[1] = center + axisB * halfB;
+        _diamondVerts[2] = center - axisA * halfA;
+        _diamondVerts[3] = center - axisB * halfB;
+        DrawColoredPolygon(_diamondVerts, color);
     }
 
     private IReadOnlyList<MapCoord> GetVisitedMapCoords() =>
         _run is RunState concrete ? concrete.VisitedMapCoords : Array.Empty<MapCoord>();
 
-    private HashSet<MapCoord> BuildVisitedSet()
+    private void PopulateVisitedSet()
     {
-        var set = new HashSet<MapCoord>();
-        foreach (MapCoord coord in GetVisitedMapCoords())
-            set.Add(coord);
-        return set;
+        _visitedSet.Clear();
+        IReadOnlyList<MapCoord> visited = GetVisitedMapCoords();
+        for (int i = 0; i < visited.Count; i++)
+            _visitedSet.Add(visited[i]);
     }
 
-    private HashSet<(MapCoord From, MapCoord To)> BuildTraveledEdgeSet()
+    private void PopulateTraveledEdgeSet()
     {
-        var set = new HashSet<(MapCoord From, MapCoord To)>();
+        _traveledEdges.Clear();
         IReadOnlyList<MapCoord> visited = GetVisitedMapCoords();
         for (int i = 0; i < visited.Count - 1; i++)
-            set.Add((visited[i], visited[i + 1]));
-        return set;
+            _traveledEdges.Add((visited[i], visited[i + 1]));
     }
 
     private bool IsPointTraveled(MapCoord coord) =>

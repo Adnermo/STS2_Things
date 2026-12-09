@@ -76,7 +76,9 @@ public sealed class ThingsSunAndMoonBossEncounter : ModBossEncounter
             "res://shaders/backgrounds/sun_and_moon_tidal_wave.gdshader",
             "res://shaders/backgrounds/sun_and_moon_tidal_wave_lowperf.gdshader"),
         "res://shaders/backgrounds/sun_and_moon_solar_flare.gdshader",
-        "res://shaders/backgrounds/sun_and_moon_train_lighting.gdshader",
+        ResolveShaderAssetPath(
+            "res://shaders/backgrounds/sun_and_moon_train_lighting.gdshader",
+            "res://shaders/backgrounds/sun_and_moon_train_lighting_lowperf.gdshader"),
         ModelDb.Power<ThingsCelestialCyclePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsLunarTidePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsLunarChillCadencePower>().ResolvedBigIconPath,

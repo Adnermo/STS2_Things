@@ -18,6 +18,13 @@ namespace STS2_Things.Visuals;
 public partial class NMarbleCollapseVfx : Node2D
 {
     private const float TotalLifetime = 1.05f;
+    private static readonly Color[] MarbleTones =
+    [
+        new Color(0.80f, 0.75f, 0.71f, 1f),
+        new Color(0.68f, 0.65f, 0.64f, 1f),
+        new Color(0.56f, 0.54f, 0.55f, 1f),
+        new Color(0.58f, 0.45f, 0.27f, 1f), // Tarnished antique bronze clamp shard
+    ];
     private static ImageTexture? _softDustTex;
 
     private sealed class MarbleShard
@@ -27,6 +34,8 @@ public partial class NMarbleCollapseVfx : Node2D
         public float Rot;
         public float AngVel;
         public Vector2[] Poly = [];
+        public Vector2[] TransformedPoly = [];
+        public Vector2[] TransformedClosed = [];
         public Color Fill;
         public Color Rim;
         public float FloorY;
@@ -46,6 +55,7 @@ public partial class NMarbleCollapseVfx : Node2D
 
     private readonly List<MarbleShard> _shards = [];
     private readonly List<DustPuff> _puffs = [];
+    private readonly Vector2[] _ellipseRingPts = new Vector2[29];
     private Vector2 _impactOrigin;
     private float _elapsed;
 
@@ -135,15 +145,6 @@ public partial class NMarbleCollapseVfx : Node2D
 
         var rng = new Random(unchecked(origin.GetHashCode() * 397 ^ impactPos.GetHashCode()));
 
-        // Warm weathered marble & tarnished antique bronze palette harmonized with Journey Corridor lighting
-        Color[] marbleTones =
-        [
-            new Color(0.80f, 0.75f, 0.71f, 1f),
-            new Color(0.68f, 0.65f, 0.64f, 1f),
-            new Color(0.56f, 0.54f, 0.55f, 1f),
-            new Color(0.58f, 0.45f, 0.27f, 1f), // Tarnished antique bronze clamp shard
-        ];
-
         float floorY = impactPos.Y + 24f;
         for (int i = 0; i < 16; i++)
         {
@@ -156,7 +157,7 @@ public partial class NMarbleCollapseVfx : Node2D
             float vy = (float)(-200.0 - rng.NextDouble() * 290.0);
 
             bool isBronze = i is 3 or 9 or 14;
-            Color fill = isBronze ? marbleTones[3] : marbleTones[i % 3];
+            Color fill = isBronze ? MarbleTones[3] : MarbleTones[i % 3];
             Color rim = fill.Darkened(0.36f);
 
             float rx = (float)(9.0 + rng.NextDouble() * 14.0);
@@ -177,6 +178,8 @@ public partial class NMarbleCollapseVfx : Node2D
                 Rot = (float)(rng.NextDouble() * Mathf.Tau),
                 AngVel = (float)((rng.NextDouble() * 2.0 - 1.0) * 10.0),
                 Poly = poly,
+                TransformedPoly = new Vector2[sides],
+                TransformedClosed = new Vector2[sides + 1],
                 Fill = fill,
                 Rim = rim,
                 FloorY = floorY + (float)(rng.NextDouble() * 24.0 - 10.0),
@@ -282,22 +285,24 @@ public partial class NMarbleCollapseVfx : Node2D
         {
             foreach (MarbleShard s in _shards)
             {
-                var transformed = new Vector2[s.Poly.Length];
+                Vector2[] poly = s.Poly;
+                Vector2[] transformed = s.TransformedPoly;
+                Vector2[] closed = s.TransformedClosed;
                 float cs = Mathf.Cos(s.Rot);
                 float sn = Mathf.Sin(s.Rot);
-                for (int k = 0; k < s.Poly.Length; k++)
+                for (int k = 0; k < poly.Length; k++)
                 {
-                    Vector2 v = s.Poly[k];
-                    transformed[k] = s.Pos + new Vector2(v.X * cs - v.Y * sn, v.X * sn + v.Y * cs);
+                    Vector2 v = poly[k];
+                    Vector2 pt = s.Pos + new Vector2(v.X * cs - v.Y * sn, v.X * sn + v.Y * cs);
+                    transformed[k] = pt;
+                    closed[k] = pt;
                 }
+                closed[poly.Length] = closed[0];
 
                 Color fCol = new(s.Fill.R, s.Fill.G, s.Fill.B, s.Fill.A * shardFade);
                 Color rCol = new(s.Rim.R, s.Rim.G, s.Rim.B, s.Rim.A * shardFade);
                 DrawColoredPolygon(transformed, fCol);
-                for (int k = 0; k < transformed.Length; k++)
-                {
-                    DrawLine(transformed[k], transformed[(k + 1) % transformed.Length], rCol, 1.4f, antialiased: true);
-                }
+                DrawPolyline(closed, rCol, 1.4f, antialiased: true);
             }
         }
     }
@@ -305,13 +310,11 @@ public partial class NMarbleCollapseVfx : Node2D
     private void DrawEllipseRing(Vector2 center, float rx, float ry, Color col, float width)
     {
         const int segs = 28;
-        Vector2 prev = center + new Vector2(rx, 0f);
-        for (int i = 1; i <= segs; i++)
+        for (int i = 0; i <= segs; i++)
         {
             float ang = (i / (float)segs) * Mathf.Tau;
-            Vector2 next = center + new Vector2(Mathf.Cos(ang) * rx, Mathf.Sin(ang) * ry);
-            DrawLine(prev, next, col, width, antialiased: true);
-            prev = next;
+            _ellipseRingPts[i] = center + new Vector2(Mathf.Cos(ang) * rx, Mathf.Sin(ang) * ry);
         }
+        DrawPolyline(_ellipseRingPts, col, width, antialiased: true);
     }
 }

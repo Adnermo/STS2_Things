@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.HoverTips;
@@ -52,8 +52,8 @@ public sealed class ThingsScribbled : AfflictionModel
 
     internal readonly record struct PreviewPair(int OriginalValue, int ScribbledValue);
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_localModifiers")]
-    private static extern ref List<LocalCostModifier> GetLocalModifiersRef(CardEnergyCost energyCost);
+    private static readonly AccessTools.FieldRef<CardEnergyCost, List<LocalCostModifier>?> GetLocalModifiersRef =
+        AccessTools.FieldRefAccess<CardEnergyCost, List<LocalCostModifier>?>("_localModifiers");
 
     private Dictionary<string, decimal> _ratios = new(StringComparer.Ordinal);
     private Dictionary<string, ScribbleVarKind> _kinds = new(StringComparer.Ordinal);

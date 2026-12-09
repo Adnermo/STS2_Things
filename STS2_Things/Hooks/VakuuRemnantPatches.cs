@@ -21,7 +21,6 @@ using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes.Combat;
@@ -41,19 +40,22 @@ using STS2_Things.Powers;
 namespace STS2_Things.Hooks;
 
 /// <summary>
-/// Scoped Harmony hooks for the Act 3 Elite 「我（瓦库之余孽）」 (Me (Remnant of Vakuu)):
-/// - Two-phase player turn transition: first <see cref="EndPlayerTurnAction"/> (or <see cref="VoidForm"/>)
-///   switches from the player's own real deck into the Monster Command deck; the second ends the turn.
-/// - Context-aware <see cref="NEndTurnButton"/> label/tooltip ("操控鬼手 / Command Hand" in Phase 1,
-///   mandatory Monster Energy spending lock in Phase 2).
-/// - Universal Phase 2 player relic/power/history isolation for Monster Command cards and Monster Energy:
+/// Scoped Harmony hooks for the Act 3 Elite 「我（瓦库之余孽）」 (Me (Remnant of Vakuu)) (Scheme 1A):
+/// - Two-phase player turn order: after all <c>Hook.AfterAutoPrePlayPhaseEntered</c> hooks complete on the real deck,
+///   each player automatically enters Phase 1 (Monster Command deck) once per combat round; pressing the
+///   <see cref="NEndTurnButton"/> (<see cref="EndPlayerTurnAction"/>) once Monster Energy is spent commits Instinctive
+///   Backlash and restores their real deck/energy for Phase 2; the second <see cref="EndPlayerTurnAction"/> ends the turn.
+/// - Context-aware <see cref="NEndTurnButton"/> label/tooltip ("开始出牌 / Play Hand" with mandatory Monster Energy
+///   spending lock in Phase 1; vanilla "结束回合 / End Turn" in Phase 2).
+/// - Distinct violet/magenta tinting on <see cref="NIntent"/> for <see cref="ThingsVakuuRemnant.InstinctiveBacklashIntent"/>.
+/// - Universal Monster Phase (Phase 1) player relic/power/history isolation for Monster Command cards and Monster Energy:
 ///   - Core card &amp; play hooks: <c>Hook.BeforeCardPlayed</c>, <c>AfterCardPlayed</c>, <c>AfterCardExhausted</c>,
 ///     <c>AfterCardDrawn</c>, <c>AfterCardDiscarded</c>, <c>ModifyCardPlayCount</c>, <c>ShouldPlay</c>,
 ///     <c>ModifyCardPlayResultLocation</c>, <c>AfterShuffle</c>, <c>AfterHandEmptied</c>, plus <see cref="GremlinHorn.AfterDeath"/>.
 ///   - Energy &amp; cost isolation: <c>Hook.AfterEnergySpent</c>, <c>Hook.ModifyEnergyCostInCombat</c>,
 ///     <c>CardCostHelper.TryModifyEnergyCostWithHooks</c> / <c>TryModifyStarCostWithHooks</c>,
 ///     <c>Hook.ModifyEnergyGain</c> (exempting scoped command-card Monster Energy gains), and
-///     <c>PlayerCmd.GainEnergy</c> redirection into <c>_stashedPlayerEnergy</c> for external gains during Phase 2.
+///     <c>PlayerCmd.GainEnergy</c> redirection into <c>_stashedPlayerEnergy</c> for external gains during Monster Phase.
 ///   - <see cref="CombatHistory"/> isolation: <c>CardPlayStarted</c>, <c>CardPlayFinished</c>, <c>CardDrawn</c>,
 ///     <c>CardDiscarded</c>, <c>CardExhausted</c>, <c>CardGenerated</c>, <c>CardAfflicted</c>, and <c>EnergySpent</c>.
 ///   - Defense-in-depth hooks: <c>AfterCardChangedPiles</c>, <c>AfterCardEnteredCombat</c>,
@@ -63,7 +65,7 @@ namespace STS2_Things.Hooks;
 ///   - Direct compatibility exemptions (<see cref="ConfusedPower"/>, <see cref="VelvetChoker"/>,
 ///     <see cref="CorruptionPower"/>, <see cref="BurningSticks"/>).
 /// - Self+ally targeting permission for <see cref="ThingsVakuuFeedVakuu"/> and <see cref="ThingsVakuuLendEnergy"/> in multiplayer.
-/// - Pre-turn-end real pile restoration before <c>Hook.AfterAutoPostPlayPhaseEntered</c>.
+/// - Pre-turn-end real pile restoration safety net before <c>Hook.AfterAutoPostPlayPhaseEntered</c>.
 /// - Unscaled Instinctive Backlash <c>Hook.ModifyDamageInternal</c> filter (preserves <see cref="ValueProp.Move"/>
 ///   for Osty / defensive attack-interception powers while stripping Additive &amp; Multiplicative modifiers and retaining Cap).
 /// </summary>
@@ -101,11 +103,13 @@ internal static class VakuuRemnantPatches
     private static readonly FieldInfo? HandCurrentCardPlayField =
         AccessTools.Field(typeof(NPlayerHand), "_currentCardPlay");
 
-    private static readonly Vector2 LockedHoverTipOffset = new(-76f, -302f);
+    private static readonly FieldInfo? IntentField =
+        AccessTools.Field(typeof(NIntent), "_intent");
 
-    private static readonly object VoidFormLock = new();
-    private static readonly Dictionary<ulong, int> VoidFormSuppressRefCounts = new();
-    private static readonly HashSet<ulong> VoidFormInterceptedEndTurn = new();
+    private static readonly FieldInfo? IntentSpriteField =
+        AccessTools.Field(typeof(NIntent), "_intentSprite");
+
+    private static readonly Vector2 LockedHoverTipOffset = new(-76f, -302f);
 
     private static Player? GetLocalPlayerFromEndTurnButton(NEndTurnButton button)
     {
@@ -116,13 +120,13 @@ internal static class VakuuRemnantPatches
         return fallback != null ? LocalContext.GetMe(fallback) : null;
     }
 
-    private static string ResolveEnterMonsterPhaseLabel()
+    private static string ResolveExitMonsterPhaseLabel()
     {
         try
         {
-            if (LocManager.Instance != null && LocString.Exists("powers", "THINGS_VAKUU_PROXY_POWER.enterMonsterPhaseBtn"))
+            if (LocManager.Instance != null && LocString.Exists("powers", "THINGS_VAKUU_PROXY_POWER.exitMonsterPhaseBtn"))
             {
-                string text = new LocString("powers", "THINGS_VAKUU_PROXY_POWER.enterMonsterPhaseBtn").GetFormattedText();
+                string text = new LocString("powers", "THINGS_VAKUU_PROXY_POWER.exitMonsterPhaseBtn").GetFormattedText();
                 if (!string.IsNullOrWhiteSpace(text))
                     return text;
             }
@@ -132,7 +136,7 @@ internal static class VakuuRemnantPatches
             // Fall back cleanly if localization tables are unavailable.
         }
 
-        return LocManager.Instance?.Language is "zhs" or "zht" ? "操控鬼手" : "Command Hand";
+        return LocManager.Instance?.Language is "zhs" or "zht" ? "开始出牌" : "Play Hand";
     }
 
     private static string ResolveVanillaEndTurnLabel(Player player)
@@ -182,30 +186,74 @@ internal static class VakuuRemnantPatches
         }
     }
 
-    private static void ResetVoidFormTransitionState()
-    {
-        lock (VoidFormLock)
-        {
-            VoidFormSuppressRefCounts.Clear();
-            VoidFormInterceptedEndTurn.Clear();
-        }
-    }
-
-    private static bool IsVoidFormSuppressActive(ulong netId)
-    {
-        lock (VoidFormLock)
-        {
-            return VoidFormSuppressRefCounts.TryGetValue(netId, out int count) && count > 0;
-        }
-    }
-
     [HarmonyPatch(typeof(CombatManager), nameof(CombatManager.Reset))]
     private static class CombatResetCleanupPatch
     {
         private static void Postfix()
         {
-            ResetVoidFormTransitionState();
             ThingsVakuuProxyPower.ResetCommandEnergyGainScopes();
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterAutoPrePlayPhaseEntered))]
+    private static class EnterMonsterPhaseAfterAutoPrePlayPatch
+    {
+        private static void Postfix(
+            HookPlayerChoiceContext playerChoiceContext,
+            Player? player,
+            ref Task __result)
+        {
+            if (player == null || __result == null)
+                return;
+
+            if (!ThingsVakuuProxyPower.IsVakuuRemnantCombatActive())
+                return;
+
+            if (player.Creature.GetPower<ThingsVakuuProxyPower>() is not { } proxy)
+                return;
+
+            __result = CompleteAutoPrePlayAndEnterMonsterPhaseAsync(__result, playerChoiceContext, player, proxy);
+        }
+
+        private static async Task CompleteAutoPrePlayAndEnterMonsterPhaseAsync(
+            Task originalTask,
+            HookPlayerChoiceContext playerChoiceContext,
+            Player player,
+            ThingsVakuuProxyPower proxy)
+        {
+            await originalTask;
+
+            if (ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(player) &&
+                player.Creature.GetPower<ThingsVakuuProxyPower>() == proxy)
+            {
+                await proxy.EnterMonsterPhaseAsync(playerChoiceContext, player);
+            }
+        }
+    }
+
+    [HarmonyPatch(typeof(NIntent), "UpdateVisuals")]
+    private static class TintVakuuBacklashIntentPatch
+    {
+        private static void Postfix(NIntent __instance)
+        {
+            if (!GodotObject.IsInstanceValid(__instance))
+                return;
+
+            if (IntentSpriteField?.GetValue(__instance) is not Sprite2D sprite ||
+                !GodotObject.IsInstanceValid(sprite))
+            {
+                return;
+            }
+
+            // Always reset modulate first because NCreature reuses NIntent child nodes across moves.
+            sprite.Modulate = Colors.White;
+
+            if (IntentField?.GetValue(__instance) is ThingsVakuuRemnant.InstinctiveBacklashIntent backlash)
+            {
+                sprite.Modulate = backlash.IsPendingPreview
+                    ? new Color(0.76f, 0.50f, 1.0f, 0.90f)
+                    : new Color(0.96f, 0.44f, 0.84f, 1.0f);
+            }
         }
     }
 
@@ -237,16 +285,16 @@ internal static class VakuuRemnantPatches
             if (localPlayer == null)
                 return;
 
-            bool needsMonsterPhase = ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(localPlayer);
+            bool isInMonsterPhase = ThingsVakuuProxyPower.IsPlayerInMonsterPhase(localPlayer);
             bool isBlocked = ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(localPlayer);
 
             if (EndTurnLabelField?.GetValue(__instance) is MegaLabel label && GodotObject.IsInstanceValid(label))
             {
                 if (!CombatManager.Instance.IsPlayerReadyToEndTurn(localPlayer))
                 {
-                    if (needsMonsterPhase)
+                    if (isInMonsterPhase)
                     {
-                        label.SetTextAutoSize(ResolveEnterMonsterPhaseLabel());
+                        label.SetTextAutoSize(ResolveExitMonsterPhaseLabel());
                     }
                     else if (ThingsVakuuProxyPower.IsVakuuRemnantCombatActive())
                     {
@@ -283,6 +331,18 @@ internal static class VakuuRemnantPatches
         }
     }
 
+    [HarmonyPatch(typeof(NEndTurnButton), "OnTurnStarted")]
+    private static class EndTurnButtonTurnStartedSyncPatch
+    {
+        private static void Postfix(NEndTurnButton __instance)
+        {
+            if (GodotObject.IsInstanceValid(__instance) && ThingsVakuuProxyPower.IsVakuuRemnantCombatActive())
+            {
+                __instance.RefreshEnabled();
+            }
+        }
+    }
+
     [HarmonyPatch(typeof(NEndTurnButton), "OnFocus")]
     private static class EndTurnButtonFocusTooltipPatch
     {
@@ -292,43 +352,36 @@ internal static class VakuuRemnantPatches
                 return;
 
             Player? localPlayer = GetLocalPlayerFromEndTurnButton(__instance);
-            if (localPlayer == null)
+            if (localPlayer == null || !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(localPlayer))
                 return;
 
-            if (ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(localPlayer))
+            LocString title = LocString.Exists("powers", "THINGS_VAKUU_PROXY_POWER.exitMonsterPhaseTipTitle")
+                ? new LocString("powers", "THINGS_VAKUU_PROXY_POWER.exitMonsterPhaseTipTitle")
+                : new LocString("static_hover_tips", "END_TURN.title");
+            string hotkey = ThingsModConfig.IsMobileModeEnabled
+                ? "None"
+                : NInputManager.Instance?.GetCurrentHotkey(MegaInput.endTurn).ToString() ?? "None";
+            title.Add("Hotkey", hotkey);
+
+            if (ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(localPlayer))
             {
+                if (EndTurnLabelField?.GetValue(__instance) is MegaLabel label && GodotObject.IsInstanceValid(label))
+                {
+                    label.Modulate = StsColors.red;
+                }
+
                 NHoverTipSet.Remove(__instance);
-                LocString title = LocString.Exists("powers", "THINGS_VAKUU_PROXY_POWER.enterMonsterPhaseTipTitle")
-                    ? new LocString("powers", "THINGS_VAKUU_PROXY_POWER.enterMonsterPhaseTipTitle")
-                    : new LocString("static_hover_tips", "END_TURN.title");
-                string hotkey = ThingsModConfig.IsMobileModeEnabled
-                    ? "None"
-                    : NInputManager.Instance?.GetCurrentHotkey(MegaInput.endTurn).ToString() ?? "None";
-                title.Add("Hotkey", hotkey);
-                LocString desc = LocString.Exists("powers", "THINGS_VAKUU_PROXY_POWER.enterMonsterPhaseHint")
-                    ? new LocString("powers", "THINGS_VAKUU_PROXY_POWER.enterMonsterPhaseHint")
-                    : new LocString("static_hover_tips", "END_TURN.description");
-                NHoverTipSet.CreateAndShow(__instance, new HoverTip(title, desc))
+                LocString lockedDesc = new("powers", "THINGS_VAKUU_PROXY_POWER.endTurnLockedHint");
+                NHoverTipSet.CreateAndShow(__instance, new HoverTip(title, lockedDesc))
                     ?.SetGlobalPosition(__instance.GlobalPosition + LockedHoverTipOffset);
                 return;
             }
 
-            if (!ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(localPlayer))
-                return;
-
-            if (EndTurnLabelField?.GetValue(__instance) is MegaLabel label && GodotObject.IsInstanceValid(label))
-            {
-                label.Modulate = StsColors.red;
-            }
-
             NHoverTipSet.Remove(__instance);
-            LocString lockedTitle = new("static_hover_tips", "END_TURN.title");
-            string lockedHotkey = ThingsModConfig.IsMobileModeEnabled
-                ? "None"
-                : NInputManager.Instance?.GetCurrentHotkey(MegaInput.endTurn).ToString() ?? "None";
-            lockedTitle.Add("Hotkey", lockedHotkey);
-            LocString lockedDesc = new("powers", "THINGS_VAKUU_PROXY_POWER.endTurnLockedHint");
-            NHoverTipSet.CreateAndShow(__instance, new HoverTip(lockedTitle, lockedDesc))
+            LocString desc = LocString.Exists("powers", "THINGS_VAKUU_PROXY_POWER.exitMonsterPhaseHint")
+                ? new LocString("powers", "THINGS_VAKUU_PROXY_POWER.exitMonsterPhaseHint")
+                : new LocString("static_hover_tips", "END_TURN.description");
+            NHoverTipSet.CreateAndShow(__instance, new HoverTip(title, desc))
                 ?.SetGlobalPosition(__instance.GlobalPosition + LockedHoverTipOffset);
         }
     }
@@ -447,14 +500,6 @@ internal static class VakuuRemnantPatches
                 return true;
             }
 
-            if (ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(player) &&
-                player.Creature.GetPower<ThingsVakuuProxyPower>() is { } proxy)
-            {
-                PlayerChoiceContext choiceContext = new GameActionPlayerChoiceContext(__instance);
-                __result = proxy.EnterMonsterPhaseAsync(choiceContext, player);
-                return false;
-            }
-
             if (ThingsVakuuProxyPower.IsMonsterPhaseBlockingEndTurn(player))
             {
                 Sts2VersionSeam.ResetEndTurnButtonForPhaseTransition(player);
@@ -462,111 +507,15 @@ internal static class VakuuRemnantPatches
                 return false;
             }
 
-            return true;
-        }
-    }
-
-    [HarmonyPatch(typeof(PlayerCmd), nameof(PlayerCmd.EndTurn))]
-    private static class VoidFormSuppressDirectEndTurnPatch
-    {
-        private static bool Prefix(Player player, bool canBackOut)
-        {
-            if (!canBackOut &&
-                player != null &&
-                IsVoidFormSuppressActive(player.NetId) &&
-                ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(player))
+            if (player.Creature.GetPower<ThingsVakuuProxyPower>() is { IsInMonsterPhase: true } proxy)
             {
-                lock (VoidFormLock)
-                {
-                    VoidFormInterceptedEndTurn.Add(player.NetId);
-                }
-
+                proxy.ExitMonsterPhaseAndRestoreVakuuPiles(player, commitBacklash: true);
+                Sts2VersionSeam.ResetEndTurnButtonForPhaseTransition(player);
+                __result = Task.CompletedTask;
                 return false;
             }
 
             return true;
-        }
-    }
-
-    [HarmonyPatch(typeof(VoidForm), "OnPlay")]
-    private static class VoidFormEnterMonsterPhasePatch
-    {
-        private static void Prefix(VoidForm __instance, out ulong? __state)
-        {
-            __state = null;
-            Player? owner = __instance.Owner;
-            if (owner == null || !ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(owner))
-                return;
-
-            lock (VoidFormLock)
-            {
-                VoidFormSuppressRefCounts.TryGetValue(owner.NetId, out int count);
-                VoidFormSuppressRefCounts[owner.NetId] = count + 1;
-                VoidFormInterceptedEndTurn.Remove(owner.NetId);
-            }
-
-            __state = owner.NetId;
-        }
-
-        private static void Postfix(VoidForm __instance, PlayerChoiceContext choiceContext, ref ulong? __state, ref Task __result)
-        {
-            if (__state is not { } netId)
-                return;
-
-            if (__instance.Owner is not { } owner || __result == null)
-            {
-                DecrementVoidFormSuppress(netId);
-                __state = null;
-                return;
-            }
-
-            __result = CompleteVoidFormTransitionAsync(__result, owner, netId, choiceContext);
-            __state = null;
-        }
-
-        [HarmonyFinalizer]
-        private static void Finalizer(ulong? __state, Exception? __exception)
-        {
-            if (__exception != null && __state is { } netId)
-            {
-                DecrementVoidFormSuppress(netId);
-            }
-        }
-
-        private static bool DecrementVoidFormSuppress(ulong netId)
-        {
-            lock (VoidFormLock)
-            {
-                if (VoidFormSuppressRefCounts.TryGetValue(netId, out int count))
-                {
-                    if (count <= 1)
-                        VoidFormSuppressRefCounts.Remove(netId);
-                    else
-                        VoidFormSuppressRefCounts[netId] = count - 1;
-                }
-
-                return VoidFormInterceptedEndTurn.Remove(netId);
-            }
-        }
-
-        private static async Task CompleteVoidFormTransitionAsync(Task originalTask, Player owner, ulong netId, PlayerChoiceContext choiceContext)
-        {
-            bool intercepted;
-            try
-            {
-                await originalTask;
-            }
-            finally
-            {
-                intercepted = DecrementVoidFormSuppress(netId);
-            }
-
-            if (intercepted &&
-                ThingsVakuuProxyPower.NeedsMonsterPhaseTransition(owner) &&
-                owner.Creature.GetPower<ThingsVakuuProxyPower>() is { } proxy)
-            {
-                await proxy.EnterMonsterPhaseAsync(choiceContext, owner);
-            }
         }
     }
 

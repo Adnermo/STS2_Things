@@ -18,6 +18,7 @@ shader_parameter/ray_vector = Vector2(0.24, 0.56)
 shader_parameter/ray_intensity = 0.46
 shader_parameter/haze_strength = 0.44
 shader_parameter/floor_reach_y = 0.90
+shader_parameter/uv_y_range = Vector2(0.015, 0.9)
 shader_parameter/front_veil_mode = 1.0
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
@@ -33,14 +34,14 @@ mouse_filter = 2
 [node name="TyndallFrontVeil" type="ColorRect" parent="."]
 material = SubResource("TyndallFrontMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -628.56
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 518.4
 mouse_filter = 2
 
 [node name="BottomShadowLip" type="TextureRect" parent="."]
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = 534.6
 offset_right = 1382.4
 offset_bottom = 648.0
 mouse_filter = 2

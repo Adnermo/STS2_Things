@@ -1,6 +1,7 @@
 using System;
 using Godot;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -37,6 +38,8 @@ public partial class NImaginationBeastFormMorph : Node
 
     private static readonly Vector2 DefaultChestLocalOrigin = new(-67f, -640f);
     private const float DefaultMorphMaxRadius = 960f;
+    private const float LowPerfMorphUpdateIntervalSec = 1f / 30f;
+    private const float MorphOriginEpsilonSq = 0.25f;
 
     private enum MorphPropKind
     {
@@ -64,6 +67,9 @@ public partial class NImaginationBeastFormMorph : Node
     private float _elapsed;
     private float _duration = 0.72f;
     private float _morphProgress = 1.0f;
+    private float _morphUpdateAccum;
+    private bool _hasCachedMorphOrigin;
+    private Vector2 _cachedMorphOrigin;
 
     public override void _Ready()
     {
@@ -131,6 +137,8 @@ public partial class NImaginationBeastFormMorph : Node
         _elapsed = 0f;
         _morphProgress = 0f;
         _morphActive = true;
+        _morphUpdateAccum = 0f;
+        _hasCachedMorphOrigin = false;
         _constantsUploadedMat = null;
         _enteringPropNode = null;
         _enteringPropKind = MorphPropKind.None;
@@ -170,6 +178,8 @@ public partial class NImaginationBeastFormMorph : Node
         _morphActive = false;
         _elapsed = 0f;
         _morphProgress = 1.0f;
+        _morphUpdateAccum = 0f;
+        _hasCachedMorphOrigin = false;
         _prevSkinTexture = null;
         _constantsUploadedMat = null;
         SetProcess(false);
@@ -224,10 +234,12 @@ public partial class NImaginationBeastFormMorph : Node
         }
 
         _morphActive = true;
+        _morphUpdateAccum = 0f;
         if (_prevSkinTexture == null)
         {
             _prevSkinTexture = LoadTex(_prevStyle.SpineSkinTexPath);
             _constantsUploadedMat = null;
+            _hasCachedMorphOrigin = false;
         }
         EnsureCachedTransitionProps();
         ApplyMorphParameters();
@@ -243,6 +255,11 @@ public partial class NImaginationBeastFormMorph : Node
 
         if (_creatureNode != null && GodotObject.IsInstanceValid(_creatureNode))
         {
+            _creatureNode.GetNodeOrNull<NCollageBeastTheatreProps>(NCollageBeastTheatreProps.NodeName)?.SetDeterministicTime(timeSeconds);
+            _creatureNode.GetNodeOrNull<NPicassoBeastTheatreProps>(NPicassoBeastTheatreProps.NodeName)?.SetDeterministicTime(timeSeconds);
+            _creatureNode.GetNodeOrNull<NAeroBeastTheatreProps>(NAeroBeastTheatreProps.NodeName)?.SetDeterministicTime(timeSeconds);
+            _creatureNode.GetNodeOrNull<NInkWashBeastTheatreProps>(NInkWashBeastTheatreProps.NodeName)?.SetDeterministicTime(timeSeconds);
+            _creatureNode.GetNodeOrNull<NStarryBeastAuraProps>(NStarryBeastAuraProps.NodeName)?.SetDeterministicTime(timeSeconds);
             NAsciiBeastTheatreProps.FindOnNode(_creatureNode)?.SetDeterministicTime(timeSeconds);
             NMaximalistBeastTheatreProps.Find(_creatureNode)?.SetDeterministicTime(timeSeconds);
             NRealismBeastTheatreProps.FindOnNode(_creatureNode)?.SetDeterministicTime(timeSeconds);
@@ -257,7 +274,22 @@ public partial class NImaginationBeastFormMorph : Node
             return;
         }
 
-        Advance((float)delta);
+        float dt = MathF.Max(0f, (float)delta);
+        if (ThingsPerfProfile.IsLowPerfEnabled)
+        {
+            _morphUpdateAccum += dt;
+            if (_morphUpdateAccum < LowPerfMorphUpdateIntervalSec && _elapsed + _morphUpdateAccum < _duration)
+                return;
+
+            dt = _morphUpdateAccum;
+            _morphUpdateAccum = 0f;
+        }
+        else
+        {
+            _morphUpdateAccum = 0f;
+        }
+
+        Advance(dt);
     }
 
     private void Advance(float dt)
@@ -282,6 +314,8 @@ public partial class NImaginationBeastFormMorph : Node
         _morphActive = false;
         _elapsed = _duration;
         _morphProgress = 1.0f;
+        _morphUpdateAccum = 0f;
+        _hasCachedMorphOrigin = false;
         _prevSkinTexture = null;
         _constantsUploadedMat = null;
         _enteringPropNode = null;
@@ -388,11 +422,17 @@ public partial class NImaginationBeastFormMorph : Node
             if (!ReferenceEquals(mat, _constantsUploadedMat))
             {
                 UploadConstantMorphParameters(mat);
+                _hasCachedMorphOrigin = false;
             }
 
             Vector2 originLocal = ResolveChestOriginLocal();
             mat.SetShaderParameter(ParamMorphProgress, _morphProgress);
-            mat.SetShaderParameter(ParamMorphOrigin, originLocal);
+            if (!_hasCachedMorphOrigin || _cachedMorphOrigin.DistanceSquaredTo(originLocal) > MorphOriginEpsilonSq)
+            {
+                _cachedMorphOrigin = originLocal;
+                _hasCachedMorphOrigin = true;
+                mat.SetShaderParameter(ParamMorphOrigin, originLocal);
+            }
         }
 
         // Sync cached entering/exiting behind-body theatre props without per-frame GetNodeOrNull lookups!

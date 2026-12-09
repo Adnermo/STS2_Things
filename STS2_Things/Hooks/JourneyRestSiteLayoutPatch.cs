@@ -6,8 +6,14 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Nodes;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.RestSite;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
+using MegaCrit.Sts2.Core.Nodes.Screens.Map;
+using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
+using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 using STS2_Things.Config;
 using STS2_Things.Audio;
 using STS2_Things.Platform;
@@ -49,11 +55,24 @@ public static class JourneyRestSiteLayoutPatch
 
     private const string ActorShaderPath = "res://shaders/backgrounds/journey_rest_site_actor.gdshader";
     private const string SoulFireShaderPath = "res://shaders/backgrounds/journey_rest_site_soulfire.gdshader";
+    private const string StationSeaShaderPath = "res://shaders/backgrounds/journey_rest_site_sea.gdshader";
+    private const string StationSeaLowPerfShaderPath = "res://shaders/backgrounds/journey_rest_site_sea_lowperf.gdshader";
+    private const string StationAtmoShaderPath = "res://shaders/backgrounds/journey_rest_site_atmosphere.gdshader";
+    private const string StationAtmoLowPerfShaderPath = "res://shaders/backgrounds/journey_rest_site_atmosphere_lowperf.gdshader";
+    private const string FirelightShaderPath = "res://shaders/backgrounds/journey_rest_site_firelight.gdshader";
+    private const string FirelightLowPerfShaderPath = "res://shaders/backgrounds/journey_rest_site_firelight_lowperf.gdshader";
+    private const string CorridorBgGradeShaderPath = "res://shaders/backgrounds/journey_corridor_rest_bg_grade.gdshader";
+    private const string CorridorBgGradeLowPerfShaderPath = "res://shaders/backgrounds/journey_corridor_rest_bg_grade_lowperf.gdshader";
     private const string CorridorSkyShaderPath = "res://shaders/backgrounds/journey_corridor_rest_sky.gdshader";
     private const string CorridorSkyLowPerfShaderPath = "res://shaders/backgrounds/journey_corridor_rest_sky_lowperf.gdshader";
+    private const string CorridorLightShaftsShaderPath = "res://shaders/backgrounds/journey_corridor_rest_lightshafts.gdshader";
+    private const string CorridorLightShaftsLowPerfShaderPath = "res://shaders/backgrounds/journey_corridor_rest_lightshafts_lowperf.gdshader";
     private const string HeatHazeShaderPath = "res://shaders/backgrounds/journey_rest_site_heat_haze.gdshader";
     private const string HeatHazeLowPerfShaderPath = "res://shaders/vfx/journey_rest_site_heat_haze_lowperf.gdshader";
     private const string BrazierHeatHazeNodeName = "BrazierHeatHaze";
+    private const string MetaPerfProfileBound = "things_rest_perf_bound";
+    private const string MetaBaseProcessMode = "things_rest_base_process_mode";
+    private const string MetaBaseFixedFps = "things_rest_base_fixed_fps";
     private static float RestSiteParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.45f : 0.65f;
     private const int RestSiteParticleMinAmount = 4;
     private static readonly StringName ParamMoodWeights = "mood_weights";
@@ -464,17 +483,89 @@ public static class JourneyRestSiteLayoutPatch
         }
 
         BindRestSitePerfProfile(room, journeyBg, isCorridor);
+        SyncJourneyLightingState(room, JourneyRestSiteExtinguishPatch.IsLightingVisible(room));
+    }
+
+    private static bool IsRestSiteCoveredByOverlay()
+    {
+        if (NOverlayStack.Instance is { } overlayStack &&
+            GodotObject.IsInstanceValid(overlayStack) &&
+            overlayStack.ScreenCount > 0)
+        {
+            return true;
+        }
+
+        if (NCapstoneContainer.Instance is { } capstone &&
+            GodotObject.IsInstanceValid(capstone) &&
+            capstone.InUse)
+        {
+            return true;
+        }
+
+        if (NMapScreen.Instance is { } mapScreen &&
+            GodotObject.IsInstanceValid(mapScreen) &&
+            mapScreen.IsOpen)
+        {
+            return true;
+        }
+
+        if (NModalContainer.Instance is { } modalContainer &&
+            GodotObject.IsInstanceValid(modalContainer) &&
+            modalContainer.OpenModal != null)
+        {
+            return true;
+        }
+
+        if (NGame.Instance is { } game && GodotObject.IsInstanceValid(game))
+        {
+            if (game.InspectCardScreen is { } cardScreen &&
+                GodotObject.IsInstanceValid(cardScreen) &&
+                cardScreen.Visible)
+            {
+                return true;
+            }
+
+            if (game.InspectRelicScreen is { } relicScreen &&
+                GodotObject.IsInstanceValid(relicScreen) &&
+                relicScreen.Visible)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void BindRestSitePerfProfile(NRestSiteRoom room, Control journeyBg, bool isCorridor)
     {
         ApplyRestSitePerfProfile(room, journeyBg, isCorridor);
 
+        if (journeyBg.HasMeta(MetaPerfProfileBound))
+            return;
+        journeyBg.SetMeta(MetaPerfProfileBound, true);
+
+        ActiveScreenContext? screenContext = ActiveScreenContext.Instance;
+
         void OnPerfProfileChanged()
         {
             if (!GodotObject.IsInstanceValid(journeyBg) || journeyBg.IsQueuedForDeletion())
             {
                 ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+                if (screenContext != null)
+                    screenContext.Updated -= OnScreenContextUpdated;
+                return;
+            }
+
+            ApplyRestSitePerfProfile(room, journeyBg, isCorridor);
+        }
+
+        void OnScreenContextUpdated()
+        {
+            if (!GodotObject.IsInstanceValid(journeyBg) || journeyBg.IsQueuedForDeletion())
+            {
+                ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+                if (screenContext != null)
+                    screenContext.Updated -= OnScreenContextUpdated;
                 return;
             }
 
@@ -484,62 +575,114 @@ public static class JourneyRestSiteLayoutPatch
         void OnTreeExiting()
         {
             ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+            if (screenContext != null)
+                screenContext.Updated -= OnScreenContextUpdated;
             if (GodotObject.IsInstanceValid(journeyBg))
+            {
+                if (journeyBg.HasMeta(MetaPerfProfileBound))
+                    journeyBg.RemoveMeta(MetaPerfProfileBound);
                 journeyBg.TreeExiting -= OnTreeExiting;
+            }
         }
 
         ThingsPerfProfile.Changed += OnPerfProfileChanged;
+        if (screenContext != null)
+            screenContext.Updated += OnScreenContextUpdated;
         journeyBg.TreeExiting += OnTreeExiting;
     }
 
-    private static void ApplyRestSitePerfProfile(NRestSiteRoom room, Control journeyBg, bool isCorridor)
+    public static void ApplyRestSitePerfProfile(NRestSiteRoom? room, Control journeyBg, bool isCorridor)
     {
         if (!GodotObject.IsInstanceValid(journeyBg) || journeyBg.IsQueuedForDeletion())
             return;
 
         Control? lighting = journeyBg.GetNodeOrNull<Control>("%RestSiteLighting")
             ?? journeyBg.GetNodeOrNull<Control>("RestSiteLighting");
+        bool coveredByOverlay = IsRestSiteCoveredByOverlay();
+        bool lit = lighting == null || !GodotObject.IsInstanceValid(lighting) || lighting.Visible;
 
-        if (isCorridor &&
-            journeyBg.GetNodeOrNull<CanvasItem>("CorridorSkyCloudsOverlay")?.Material is ShaderMaterial skyMat &&
-            ThingsPerfProfile.SyncMaterialShaderVariant(skyMat, CorridorSkyShaderPath, CorridorSkyLowPerfShaderPath))
+        if (isCorridor)
         {
-            JourneySkyMood mood = journeyBg.HasMeta("journey_corridor_mood")
-                ? (JourneySkyMood)(int)journeyBg.GetMeta("journey_corridor_mood")
-                : JourneySkyMood.Dusk;
-            Vector3 weights = mood switch
+            if (journeyBg.GetNodeOrNull<CanvasItem>("CorridorSkybridgeBg")?.Material is ShaderMaterial bgGradeMat)
             {
-                JourneySkyMood.Daylight => new Vector3(1f, 0f, 0f),
-                JourneySkyMood.StarryNight => new Vector3(0f, 0f, 1f),
-                _ => new Vector3(0f, 1f, 0f),
-            };
-            skyMat.SetShaderParameter(ParamMoodWeights, weights);
-            bool lit = lighting == null || !GodotObject.IsInstanceValid(lighting) || lighting.Visible;
-            skyMat.SetShaderParameter(ParamLightsOut, lit ? 0.0f : 1.0f);
+                ThingsPerfProfile.SyncMaterialShaderVariant(
+                    bgGradeMat, CorridorBgGradeShaderPath, CorridorBgGradeLowPerfShaderPath);
+            }
+
+            if (journeyBg.GetNodeOrNull<CanvasItem>("CorridorSkyCloudsOverlay")?.Material is ShaderMaterial skyMat &&
+                ThingsPerfProfile.SyncMaterialShaderVariant(skyMat, CorridorSkyShaderPath, CorridorSkyLowPerfShaderPath))
+            {
+                JourneySkyMood mood = journeyBg.HasMeta("journey_corridor_mood")
+                    ? (JourneySkyMood)(int)journeyBg.GetMeta("journey_corridor_mood")
+                    : JourneySkyMood.Dusk;
+                Vector3 weights = mood switch
+                {
+                    JourneySkyMood.Daylight => new Vector3(1f, 0f, 0f),
+                    JourneySkyMood.StarryNight => new Vector3(0f, 0f, 1f),
+                    _ => new Vector3(0f, 1f, 0f),
+                };
+                skyMat.SetShaderParameter(ParamMoodWeights, weights);
+                skyMat.SetShaderParameter(ParamLightsOut, lit ? 0.0f : 1.0f);
+            }
+
+            if (journeyBg.GetNodeOrNull<CanvasItem>("CorridorLightShaftsOverlay")?.Material is ShaderMaterial shaftsMat)
+            {
+                ThingsPerfProfile.SyncMaterialShaderVariant(
+                    shaftsMat, CorridorLightShaftsShaderPath, CorridorLightShaftsLowPerfShaderPath);
+            }
+        }
+        else
+        {
+            if (journeyBg.GetNodeOrNull<CanvasItem>("OceanWaterOverlay")?.Material is ShaderMaterial seaMat)
+            {
+                ThingsPerfProfile.SyncMaterialShaderVariant(
+                    seaMat, StationSeaShaderPath, StationSeaLowPerfShaderPath);
+            }
+
+            if (journeyBg.GetNodeOrNull<CanvasItem>("CoastalAtmosphereOverlay")?.Material is ShaderMaterial atmoMat)
+            {
+                ThingsPerfProfile.SyncMaterialShaderVariant(
+                    atmoMat, StationAtmoShaderPath, StationAtmoLowPerfShaderPath);
+            }
         }
 
-        if (lighting != null && GodotObject.IsInstanceValid(lighting) &&
-            lighting.GetNodeOrNull<CanvasItem>(BrazierHeatHazeNodeName) is { } heatHaze &&
-            GodotObject.IsInstanceValid(heatHaze))
+        if (lighting != null && GodotObject.IsInstanceValid(lighting))
         {
-            if (heatHaze.Material is ShaderMaterial hazeMat &&
-                GodotObject.IsInstanceValid(hazeMat) &&
-                (!ThingsPerfProfile.IsLowPerfEnabled || ResourceLoader.Exists(HeatHazeLowPerfShaderPath)))
+            foreach (Node child in lighting.GetChildren())
             {
-                ThingsPerfProfile.SyncMaterialShaderVariant(hazeMat, HeatHazeShaderPath, HeatHazeLowPerfShaderPath);
-                string? activePath = hazeMat.Shader != null && GodotObject.IsInstanceValid(hazeMat.Shader)
-                    ? hazeMat.Shader.ResourcePath
-                    : null;
-                heatHaze.Visible = !ThingsPerfProfile.IsLowPerfEnabled ||
-                    string.Equals(activePath, HeatHazeLowPerfShaderPath, StringComparison.Ordinal);
+                if (child is CanvasItem ci && ci.Material is ShaderMaterial childMat)
+                {
+                    ThingsPerfProfile.SyncMaterialShaderVariant(
+                        childMat, FirelightShaderPath, FirelightLowPerfShaderPath);
+                }
             }
-            else
+
+            ApplyBrazierFirePerfProfile(lighting);
+
+            if (lighting.GetNodeOrNull<CanvasItem>(BrazierHeatHazeNodeName) is { } heatHaze &&
+                GodotObject.IsInstanceValid(heatHaze))
             {
-                heatHaze.Visible = !ThingsPerfProfile.IsLowPerfEnabled;
+                if (heatHaze.Material is ShaderMaterial hazeMat &&
+                    GodotObject.IsInstanceValid(hazeMat) &&
+                    (!ThingsPerfProfile.IsLowPerfEnabled || ResourceLoader.Exists(HeatHazeLowPerfShaderPath)))
+                {
+                    ThingsPerfProfile.SyncMaterialShaderVariant(hazeMat, HeatHazeShaderPath, HeatHazeLowPerfShaderPath);
+                    string? activePath = hazeMat.Shader != null && GodotObject.IsInstanceValid(hazeMat.Shader)
+                        ? hazeMat.Shader.ResourcePath
+                        : null;
+                    heatHaze.Visible = !coveredByOverlay &&
+                        (!ThingsPerfProfile.IsLowPerfEnabled ||
+                         string.Equals(activePath, HeatHazeLowPerfShaderPath, StringComparison.Ordinal));
+                }
+                else
+                {
+                    heatHaze.Visible = !coveredByOverlay && !ThingsPerfProfile.IsLowPerfEnabled;
+                }
             }
         }
 
         ThingsPerfProfile.ApplyParticleScaleRecursive(journeyBg, RestSiteParticleLowPerfRatio, RestSiteParticleMinAmount);
+        ApplyOverlayPauseRecursive(journeyBg, coveredByOverlay);
 
         if (GodotObject.IsInstanceValid(room))
         {
@@ -547,12 +690,71 @@ public static class JourneyRestSiteLayoutPatch
             {
                 if (ch == null || !GodotObject.IsInstanceValid(ch))
                     continue;
-                if (ch.GetNodeOrNull<Node2D>(CustomActorRootName)?.GetNodeOrNull<CpuParticles2D>("SoulFireWisps") is { } wisps)
+                if (ch.GetNodeOrNull<Node2D>(CustomActorRootName) is { } actorRoot &&
+                    GodotObject.IsInstanceValid(actorRoot))
                 {
-                    ThingsPerfProfile.ApplyParticleScale(wisps, RestSiteParticleLowPerfRatio, RestSiteParticleMinAmount);
+                    if (actorRoot.GetNodeOrNull<CpuParticles2D>("SoulFireWisps") is { } wisps)
+                    {
+                        ThingsPerfProfile.ApplyParticleScale(wisps, RestSiteParticleLowPerfRatio, RestSiteParticleMinAmount);
+                        SetPausedProcessMode(wisps, coveredByOverlay);
+                    }
+                    ApplyOverlayPauseRecursive(actorRoot, coveredByOverlay);
                 }
             }
         }
+    }
+
+    private static void ApplyBrazierFirePerfProfile(Control lighting)
+    {
+        if (lighting.GetNodeOrNull<Node>("BrazierFire") is not { } brazierFire ||
+            !GodotObject.IsInstanceValid(brazierFire))
+        {
+            return;
+        }
+
+        if (brazierFire.GetNodeOrNull<CanvasItem>("SteppedFireAdd1") is { } fireAdd1 &&
+            GodotObject.IsInstanceValid(fireAdd1))
+        {
+            fireAdd1.Visible = !ThingsPerfProfile.IsMobileHardware();
+        }
+
+        if (brazierFire.GetNodeOrNull<GpuParticles2D>("sparks big") is { } sparksBig &&
+            GodotObject.IsInstanceValid(sparksBig))
+        {
+            if (!sparksBig.HasMeta(MetaBaseFixedFps))
+                sparksBig.SetMeta(MetaBaseFixedFps, sparksBig.FixedFps);
+            int baseFps = (int)sparksBig.GetMeta(MetaBaseFixedFps);
+            sparksBig.FixedFps = ThingsPerfProfile.IsLowPerfEnabled
+                ? (baseFps <= 0 ? 30 : Math.Min(baseFps, 30))
+                : baseFps;
+        }
+    }
+
+    private static void ApplyOverlayPauseRecursive(Node? root, bool paused)
+    {
+        if (root == null || !GodotObject.IsInstanceValid(root))
+            return;
+
+        if (root is CpuParticles2D or GpuParticles2D or AnimationPlayer)
+        {
+            SetPausedProcessMode(root, paused);
+        }
+
+        int childCount = root.GetChildCount();
+        for (int i = 0; i < childCount; i++)
+        {
+            ApplyOverlayPauseRecursive(root.GetChild(i), paused);
+        }
+    }
+
+    private static void SetPausedProcessMode(Node node, bool paused)
+    {
+        if (!node.HasMeta(MetaBaseProcessMode))
+            node.SetMeta(MetaBaseProcessMode, (int)node.ProcessMode);
+
+        node.ProcessMode = paused
+            ? Node.ProcessModeEnum.Disabled
+            : (Node.ProcessModeEnum)(int)node.GetMeta(MetaBaseProcessMode);
     }
 
     internal static void SyncJourneyCorridorMoodMeta(Control corridorBg, NRestSiteRoom room, JourneySkyMood mood)

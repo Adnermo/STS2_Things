@@ -54,9 +54,13 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
 
     public const int MaxTideStacks = 3;
     public const int BloodMoonDamagePerTide = 3;
+    public const int AscensionBloodMoonDamagePerTide = 4;
     public const int BloodMoonHitCount = 2;
     public const int TidalDrenchCount = 2;
     public const int LunarFrostThawPlays = ThingsLunarFrostPower.DefaultThawPlays;
+
+    public static int GetBloodMoonDamagePerTide() => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionBloodMoonDamagePerTide, BloodMoonDamagePerTide);
 
     // All FMOD SFX event paths verified in shipped v114.0 & v111.1 banks!
     private const string MoonRiseSfx = "event:/sfx/characters/regent/regent_guiding_star";
@@ -94,35 +98,35 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     public bool IsBloodMoonIntentOrActive =>
         _isExecutingBloodMoon || string.Equals(NextMove?.Id, BloodMoonMoveId, StringComparison.Ordinal);
 
-    // Phase 1 tri-phase Boss HP budget (160 A0 / 172 A8 Tough / 182 Dread -> 560 / 600 / 635 total across Moon+Sun+Eclipse)
+    // Phase 1 tri-phase Boss HP budget (200 A0 / 216 A8 Tough / 226 Dread -> 700 / 755 / 790 total across Moon+Sun+Eclipse)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 172, 160) + (Sts2VersionSeam.IsDread() ? 10 : 0);
+        AscensionLevel.ToughEnemies, 216, 200) + (Sts2VersionSeam.IsDread() ? 10 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int LunarPullDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 14) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 20, 17) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
-    // Relentless multi-hit crashing wave barrage: fixed 10 hits — starts at 2x10 (20), scales via Frost Moon Strength!
+    // Relentless multi-hit crashing wave barrage: fixed 11 hits — starts at 2x11 (22), scales via Frost Moon Strength!
     public int TidalSurgeDamage => 2;
 
-    public int TidalSurgeHitCount => 10;
+    public int TidalSurgeHitCount => 11;
 
     public int FrostMoonBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 22, 18) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
-    // Fixed +1 Strength across all difficulties so fixed 2x10 Tidal Surge scales smoothly (T6 -> 3x10=30).
+    // Fixed +1 Strength across all difficulties so fixed 2x11 Tidal Surge scales smoothly (T6 -> 3x11=33).
     public int FrostMoonStrength => 1;
 
-    // Base damage per hit BEFORE ThingsLunarTidePower (+3 * Tide stacks). At Tide 3 + 1 Str -> 16x2 (32) A0 / 17x2 (34) A9+ / 18x2 (36) Dread!
+    // Base damage per hit BEFORE ThingsLunarTidePower (+3 A0 / +4 A9+ * Tide stacks). At Tide 3 + 1 Str -> 18x2 (36) A0 / 22x2 (44) A9+ / 23x2 (46) Dread!
     public int BloodMoonBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int WaningEbbDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 18) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 24, 21) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public int WaningEbbBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 15, 12) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 18, 14) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
     protected override string VisualsPath => "res://scenes/creature_visuals/things_moon_celestial.tscn";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;

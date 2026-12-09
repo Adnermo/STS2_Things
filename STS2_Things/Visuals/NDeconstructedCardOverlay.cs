@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using MegaCrit.Sts2.addons.mega_text;
+using MegaCrit.Sts2.Core.Assets;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
@@ -33,6 +35,9 @@ public partial class NDeconstructedCardOverlay : Control
     private const float SnapInDurationSec = 0.28f;
 
     private static readonly Dictionary<string, Texture2D?> TexCache = new(StringComparer.Ordinal);
+    private static string? s_cachedBadgeLang;
+    private static string? s_cachedPortraitBadgeText;
+    private static string? s_cachedDescriptionBadgeText;
 
     private Control? _effectRoot;
     private Control? _foregroundHost;
@@ -62,6 +67,7 @@ public partial class NDeconstructedCardOverlay : Control
     private float _lastQt = float.NaN;
     private bool _lastSnapComplete;
     private bool _visibilityHooked;
+    private bool _foregroundMountQueued;
     private float? _deterministicTime;
     private float? _deterministicSnapTime;
     private bool _hasCostBadge = true;
@@ -70,6 +76,20 @@ public partial class NDeconstructedCardOverlay : Control
     private CanvasItem? _boundDescLabel;
     private CanvasItem? _boundPortrait;
     private CanvasItem? _boundAncientPortrait;
+    private bool _hasSyncedState;
+    private DeconstructedFragmentKind _syncedFragmentKind = (DeconstructedFragmentKind)(-1);
+    private string? _syncedBadgeText;
+    private Font? _syncedNativeFont;
+    private Font? _syncedEnergyFont;
+    private Vector2 _syncedDescGlobalPos = new(float.NaN, float.NaN);
+    private Vector2 _syncedDescSize = new(float.NaN, float.NaN);
+    private CanvasItem? _syncedPortraitNode;
+    private Vector2 _syncedPortraitGlobalPos = new(float.NaN, float.NaN);
+    private Vector2 _syncedPortraitSize = new(float.NaN, float.NaN);
+    private bool _syncedShowCost;
+    private string? _syncedCostText;
+    private Vector2 _syncedEnergyGlobalPos = new(float.NaN, float.NaN);
+    private Vector2 _syncedEnergySize = new(float.NaN, float.NaN);
 
     internal bool IsHidingDescription => Visible && _fragmentKind == DeconstructedFragmentKind.Portrait;
     internal bool IsHidingPortrait => Visible && _fragmentKind != DeconstructedFragmentKind.Portrait;
@@ -110,7 +130,7 @@ public partial class NDeconstructedCardOverlay : Control
         if (_moteTopLeft != null) _moteTopLeftBase = _moteTopLeft.Position;
         if (_moteBottomRight != null) _moteBottomRightBase = _moteBottomRight.Position;
 
-        EnsureForegroundHostMounted();
+        EnsureForegroundHostMounted(allowImmediateMount: false);
         _snapTimer = 0f;
         ApplyCubismPose(0f, snapElapsed: 0f, force: true);
         SyncProcessState();
@@ -124,7 +144,7 @@ public partial class NDeconstructedCardOverlay : Control
             VisibilityChanged += SyncProcessState;
             _visibilityHooked = true;
         }
-        EnsureForegroundHostMounted();
+        EnsureForegroundHostMounted(allowImmediateMount: false);
         SyncProcessState();
         if (!Visible)
             return;
@@ -145,6 +165,7 @@ public partial class NDeconstructedCardOverlay : Control
 
     public override void _ExitTree()
     {
+        _foregroundMountQueued = false;
         if (_visibilityHooked)
         {
             VisibilityChanged -= SyncProcessState;
@@ -153,6 +174,7 @@ public partial class NDeconstructedCardOverlay : Control
         SetProcess(false);
 
         Control? fgHost = _foregroundHost;
+        NCollagedCardOverlay.InvalidateForegroundHostCache(fgHost);
         if (fgHost != null && GodotObject.IsInstanceValid(fgHost))
         {
             fgHost.Visible = false;
@@ -207,7 +229,7 @@ public partial class NDeconstructedCardOverlay : Control
         }).CallDeferred();
     }
 
-    private void EnsureForegroundHostMounted(NCard? explicitCard = null)
+    private void EnsureForegroundHostMounted(NCard? explicitCard = null, bool allowImmediateMount = true)
     {
         if (_effectRoot == null || !GodotObject.IsInstanceValid(_effectRoot))
             return;
@@ -218,14 +240,21 @@ public partial class NDeconstructedCardOverlay : Control
                 ref _foregroundHost,
                 "ThingsDeconstructedFgHost",
                 explicitCard ?? _boundCard,
+                allowImmediateMount,
                 _cornerShard,
                 _costBadgeRoot))
         {
+            if (_foregroundMountQueued)
+                return;
+            _foregroundMountQueued = true;
             var self = this;
             Callable.From(() =>
             {
-                if (GodotObject.IsInstanceValid(self) && !self.IsQueuedForDeletion() && self.IsInsideTree())
-                    self.EnsureForegroundHostMounted();
+                if (!GodotObject.IsInstanceValid(self) || self.IsQueuedForDeletion())
+                    return;
+                self._foregroundMountQueued = false;
+                if (self.IsInsideTree())
+                    self.EnsureForegroundHostMounted(allowImmediateMount: true);
             }).CallDeferred();
         }
     }
@@ -307,6 +336,24 @@ public partial class NDeconstructedCardOverlay : Control
         ApplyCubismPose(timeSeconds ?? _elapsed, snapElapsed ?? SnapInDurationSec, force: true);
     }
 
+    private static string ResolveCachedBadgeText(ThingsDeconstructed deconstructed)
+    {
+        string? lang = LocManager.Instance?.Language;
+        if (!string.Equals(lang, s_cachedBadgeLang, StringComparison.Ordinal))
+        {
+            s_cachedBadgeLang = lang;
+            s_cachedPortraitBadgeText = null;
+            s_cachedDescriptionBadgeText = null;
+        }
+
+        if (deconstructed.FragmentKind == DeconstructedFragmentKind.Portrait)
+        {
+            return s_cachedPortraitBadgeText ??= deconstructed.GetBadgeText();
+        }
+
+        return s_cachedDescriptionBadgeText ??= deconstructed.GetBadgeText();
+    }
+
     public void SyncFromCard(
         NCard cardNode,
         CardModel card,
@@ -317,6 +364,7 @@ public partial class NDeconstructedCardOverlay : Control
         TextureRect? nativeEnergyIcon,
         MegaLabel? nativeEnergyLabel)
     {
+        bool boundCardChanged = !ReferenceEquals(_boundCard, cardNode) || !ReferenceEquals(_boundDescLabel, nativeDescLabel);
         _fragmentKind = deconstructed.FragmentKind;
         _boundCard = cardNode;
         _boundDescLabel = nativeDescLabel;
@@ -325,16 +373,25 @@ public partial class NDeconstructedCardOverlay : Control
         EnsureForegroundHostMounted(cardNode);
 
         bool isPortraitHalf = _fragmentKind == DeconstructedFragmentKind.Portrait;
-        string badgeText = deconstructed.GetBadgeText();
+        bool fragmentChanged = !_hasSyncedState || _syncedFragmentKind != _fragmentKind;
+        _syncedFragmentKind = _fragmentKind;
+        string badgeText = ResolveCachedBadgeText(deconstructed);
 
         Font? nativeFont = nativeDescLabel != null && GodotObject.IsInstanceValid(nativeDescLabel)
             ? nativeDescLabel.GetThemeFont("bold_font") ?? nativeDescLabel.GetThemeFont("normal_font")
             : null;
+        bool fontChanged = nativeFont != null && !ReferenceEquals(_syncedNativeFont, nativeFont);
+        bool badgeChanged = !_hasSyncedState || !string.Equals(_syncedBadgeText, badgeText, StringComparison.Ordinal);
+        if (fontChanged)
+            _syncedNativeFont = nativeFont;
+        _syncedBadgeText = badgeText;
 
         // 1. Portrait Half: show Cubist blank canvas over Description box; hide Description text
         if (_descVoidRoot != null && GodotObject.IsInstanceValid(_descVoidRoot))
         {
-            _descVoidRoot.Visible = isPortraitHalf;
+            if (fragmentChanged || _descVoidRoot.Visible != isPortraitHalf)
+                _descVoidRoot.Visible = isPortraitHalf;
+
             if (isPortraitHalf &&
                 _effectRoot != null &&
                 nativeDescLabel != null &&
@@ -344,31 +401,42 @@ public partial class NDeconstructedCardOverlay : Control
                 _effectRoot.IsInsideTree() &&
                 nativeDescLabel.IsInsideTree())
             {
-                Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * nativeDescLabel.GlobalPosition;
-                Vector2 pad = new(24f, 18f);
-                Vector2 targetSize = new(
-                    Mathf.Clamp(nativeDescLabel.Size.X + pad.X * 2f, 272f, 300f),
-                    Mathf.Clamp(nativeDescLabel.Size.Y + pad.Y * 2f, 134f, 178f));
-                Vector2 center = localTopLeft + nativeDescLabel.Size * 0.5f;
-                _descBaseSize = targetSize;
-                _descBasePos = center - targetSize * 0.5f;
-                _descVoidRoot.Size = _descBaseSize;
-                _descVoidRoot.PivotOffset = _descBaseSize * 0.5f;
+                Vector2 globalPos = nativeDescLabel.GlobalPosition;
+                Vector2 labelSize = nativeDescLabel.Size;
+                if (fragmentChanged || boundCardChanged || globalPos != _syncedDescGlobalPos || labelSize != _syncedDescSize)
+                {
+                    _syncedDescGlobalPos = globalPos;
+                    _syncedDescSize = labelSize;
+                    Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * globalPos;
+                    Vector2 pad = new(24f, 18f);
+                    Vector2 targetSize = new(
+                        Mathf.Clamp(labelSize.X + pad.X * 2f, 272f, 300f),
+                        Mathf.Clamp(labelSize.Y + pad.Y * 2f, 134f, 178f));
+                    Vector2 center = localTopLeft + labelSize * 0.5f;
+                    _descBaseSize = targetSize;
+                    _descBasePos = center - targetSize * 0.5f;
+                    _descVoidRoot.Size = _descBaseSize;
+                    _descVoidRoot.PivotOffset = _descBaseSize * 0.5f;
+                }
             }
         }
 
         if (_descVoidBadge != null && GodotObject.IsInstanceValid(_descVoidBadge))
         {
-            if (nativeFont != null)
-                _descVoidBadge.AddThemeFontOverride("font", nativeFont);
-            _descVoidBadge.Text = badgeText;
+            if (fontChanged)
+                _descVoidBadge.AddThemeFontOverride("font", nativeFont!);
+            if (badgeChanged)
+                _descVoidBadge.Text = badgeText;
         }
 
         // 2. Description Half: show Cubist blank easel over Portrait window; hide Portrait artwork
         if (_portraitVoidRoot != null && GodotObject.IsInstanceValid(_portraitVoidRoot))
         {
-            _portraitVoidRoot.Visible = !isPortraitHalf;
-            if (!isPortraitHalf && _effectRoot != null && _effectRoot.IsInsideTree())
+            bool showPortraitVoid = !isPortraitHalf;
+            if (fragmentChanged || _portraitVoidRoot.Visible != showPortraitVoid)
+                _portraitVoidRoot.Visible = showPortraitVoid;
+
+            if (showPortraitVoid && _effectRoot != null && _effectRoot.IsInsideTree())
             {
                 TextureRect? livePortrait = nativePortrait != null &&
                     GodotObject.IsInstanceValid(nativePortrait) &&
@@ -387,29 +455,41 @@ public partial class NDeconstructedCardOverlay : Control
 
                 if (livePortrait != null)
                 {
-                    Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * livePortrait.GlobalPosition;
-                    // Keep the dark Cubist easel cleanly framed INSIDE the portrait window so neither the
-                    // top title banner nor the bottom card-type plaque is ever overlapped!
-                    float rawH = livePortrait == nativeAncientPortrait
-                        ? Mathf.Min(livePortrait.Size.Y * 0.46f, 168f)
-                        : livePortrait.Size.Y;
-                    Vector2 targetSize = new(
-                        Mathf.Clamp(livePortrait.Size.X - 6f, 224f, 250f),
-                        Mathf.Clamp(rawH - 28f, 134f, 152f));
-                    Vector2 center = localTopLeft + new Vector2(livePortrait.Size.X * 0.5f, rawH * 0.5f + 4f);
-                    _portraitBaseSize = targetSize;
-                    _portraitBasePos = center - targetSize * 0.5f;
-                    _portraitVoidRoot.Size = _portraitBaseSize;
-                    _portraitVoidRoot.PivotOffset = _portraitBaseSize * 0.5f;
+                    Vector2 portraitPos = livePortrait.GlobalPosition;
+                    Vector2 portraitSize = livePortrait.Size;
+                    if (fragmentChanged ||
+                        !ReferenceEquals(_syncedPortraitNode, livePortrait) ||
+                        portraitPos != _syncedPortraitGlobalPos ||
+                        portraitSize != _syncedPortraitSize)
+                    {
+                        _syncedPortraitNode = livePortrait;
+                        _syncedPortraitGlobalPos = portraitPos;
+                        _syncedPortraitSize = portraitSize;
+                        Vector2 localTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * portraitPos;
+                        // Keep the dark Cubist easel cleanly framed INSIDE the portrait window so neither the
+                        // top title banner nor the bottom card-type plaque is ever overlapped!
+                        float rawH = livePortrait == nativeAncientPortrait
+                            ? Mathf.Min(portraitSize.Y * 0.46f, 168f)
+                            : portraitSize.Y;
+                        Vector2 targetSize = new(
+                            Mathf.Clamp(portraitSize.X - 6f, 224f, 250f),
+                            Mathf.Clamp(rawH - 28f, 134f, 152f));
+                        Vector2 center = localTopLeft + new Vector2(portraitSize.X * 0.5f, rawH * 0.5f + 4f);
+                        _portraitBaseSize = targetSize;
+                        _portraitBasePos = center - targetSize * 0.5f;
+                        _portraitVoidRoot.Size = _portraitBaseSize;
+                        _portraitVoidRoot.PivotOffset = _portraitBaseSize * 0.5f;
+                    }
                 }
             }
         }
 
         if (_portraitVoidBadge != null && GodotObject.IsInstanceValid(_portraitVoidBadge))
         {
-            if (nativeFont != null)
-                _portraitVoidBadge.AddThemeFontOverride("font", nativeFont);
-            _portraitVoidBadge.Text = badgeText;
+            if (fontChanged)
+                _portraitVoidBadge.AddThemeFontOverride("font", nativeFont!);
+            if (badgeChanged)
+                _portraitVoidBadge.Text = badgeText;
         }
 
         // 3. Isometric Cubist Energy Cost block ("1") aligned directly over %EnergyIcon
@@ -421,7 +501,12 @@ public partial class NDeconstructedCardOverlay : Control
 
         if (_costBadgeRoot != null && GodotObject.IsInstanceValid(_costBadgeRoot))
         {
-            _costBadgeRoot.Visible = showCost;
+            if (!_hasSyncedState || _syncedShowCost != showCost || _costBadgeRoot.Visible != showCost)
+            {
+                _syncedShowCost = showCost;
+                _costBadgeRoot.Visible = showCost;
+            }
+
             if (showCost &&
                 _effectRoot != null &&
                 nativeEnergyIcon != null &&
@@ -430,9 +515,16 @@ public partial class NDeconstructedCardOverlay : Control
                 _effectRoot.IsInsideTree() &&
                 nativeEnergyIcon.IsInsideTree())
             {
-                Vector2 iconLocalTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * nativeEnergyIcon.GlobalPosition;
-                Vector2 iconCenter = iconLocalTopLeft + nativeEnergyIcon.Size * 0.5f;
-                _costBasePos = iconCenter - _costBadgeRoot.Size * 0.5f;
+                Vector2 iconPos = nativeEnergyIcon.GlobalPosition;
+                Vector2 iconSize = nativeEnergyIcon.Size;
+                if (!_hasSyncedState || boundCardChanged || iconPos != _syncedEnergyGlobalPos || iconSize != _syncedEnergySize)
+                {
+                    _syncedEnergyGlobalPos = iconPos;
+                    _syncedEnergySize = iconSize;
+                    Vector2 iconLocalTopLeft = _effectRoot.GetGlobalTransform().AffineInverse() * iconPos;
+                    Vector2 iconCenter = iconLocalTopLeft + iconSize * 0.5f;
+                    _costBasePos = iconCenter - _costBadgeRoot.Size * 0.5f;
+                }
             }
         }
 
@@ -441,15 +533,21 @@ public partial class NDeconstructedCardOverlay : Control
             if (nativeEnergyLabel != null && GodotObject.IsInstanceValid(nativeEnergyLabel))
             {
                 Font? energyFont = nativeEnergyLabel.GetThemeFont("font");
-                if (energyFont != null)
+                if (energyFont != null && !ReferenceEquals(_syncedEnergyFont, energyFont))
                 {
+                    _syncedEnergyFont = energyFont;
                     _costLabel.AddThemeFontOverride("font", energyFont);
                 }
             }
 
-            _costLabel.Text = _cachedCostText;
+            if (!_hasSyncedState || !string.Equals(_syncedCostText, costText, StringComparison.Ordinal))
+            {
+                _syncedCostText = costText;
+                _costLabel.Text = costText;
+            }
         }
 
+        _hasSyncedState = true;
         SyncProcessState();
         ApplyCubismPose(_deterministicTime ?? _elapsed, _deterministicTime.HasValue ? SnapInDurationSec : _snapTimer, force: true);
     }
@@ -579,7 +677,19 @@ public partial class NDeconstructedCardOverlay : Control
             return cached;
         }
 
-        Texture2D? loaded = ResourceLoader.Exists(path) ? GD.Load<Texture2D>(path) : null;
+        if (PreloadManager.Cache.ContainsKey(path))
+        {
+            Texture2D? preloaded = PreloadManager.Cache.GetTexture2D(path);
+            if (preloaded != null && GodotObject.IsInstanceValid(preloaded))
+            {
+                TexCache[path] = preloaded;
+                return preloaded;
+            }
+        }
+
+        Texture2D? loaded = ResourceLoader.Exists(path)
+            ? ResourceLoader.Load<Texture2D>(path, null, ResourceLoader.CacheMode.Reuse)
+            : null;
         TexCache[path] = loaded;
         return loaded;
     }

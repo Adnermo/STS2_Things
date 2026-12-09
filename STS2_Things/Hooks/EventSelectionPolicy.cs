@@ -325,7 +325,7 @@ internal static class ConfiguredEventShufflePatch
         && method.IsGenericMethod
         && method.GetGenericArguments().SequenceEqual([typeof(EventModel)]);
 
-    [HarmonyPriority(Priority.First)]
+    [HarmonyPriority(Priority.Last)]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         List<CodeInstruction> code = instructions.ToList();
@@ -355,5 +355,13 @@ internal static class ConfiguredEventShufflePatch
         if (IsEventShuffleTranspilerMatched)
             return;
         EventSelectionPolicy.ApplyFallbackEventSelection(__instance, rng);
+    }
+
+    [HarmonyCleanup]
+    private static Exception? Cleanup(Exception? exception)
+    {
+        if (exception is not null)
+            IsEventShuffleTranspilerMatched = false;
+        return exception;
     }
 }

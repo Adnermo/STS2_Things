@@ -302,7 +302,7 @@ public static class NStarryBeastVfx
             : fallbackLocal;
     }
 
-    private static NCreature? ResolveLiveImaginationBeastNode()
+    internal static NCreature? ResolveLiveImaginationBeastNode()
     {
         if (NCombatRoom.Instance is not { } room)
             return null;
@@ -386,6 +386,7 @@ public partial class NStarryBrushSlashVfx : Node2D
 {
     private const float DurationSec = 0.64f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private int _beat;
     private bool _isTailWave;
     private bool _isImpastoBeat;
@@ -495,6 +496,8 @@ public partial class NStarryBrushSlashVfx : Node2D
         }
 
         // Fast leading-edge brushstroke sweep -> lingering pigment trail
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
         float headT = Mathf.Clamp(p / 0.34f, 0f, 1f);
         float headEase = 1.0f - MathF.Pow(1.0f - headT, 3.0f);
         float tailT = Mathf.Clamp((p - 0.16f) / 0.72f, 0f, 1f);
@@ -508,23 +511,23 @@ public partial class NStarryBrushSlashVfx : Node2D
         if (MathF.Abs(curEnd - curStart) > 0.03f)
         {
             Vector2 arcCenter = new(sweepSign * 44f, _isTailWave ? 26f : 14f);
-            DrawImpastoRibbonArc(arcCenter, arcRadius, curStart, curEnd, 36f * fadeOut, NStarryBeastVfx.DeepIndigo, 0.52f * fadeOut);
-            DrawImpastoRibbonArc(arcCenter, arcRadius, curStart, curEnd, 24f * fadeOut, primary, 0.90f * fadeOut);
-            DrawImpastoRibbonArc(arcCenter, arcRadius + 10f * sweepSign, curStart, curEnd, 11f * fadeOut, accent, 0.95f * fadeOut);
-            DrawImpastoRibbonArc(arcCenter, arcRadius - 12f * sweepSign, curStart, curEnd, 6.5f * fadeOut, NStarryBeastVfx.StarIvory, 0.85f * fadeOut);
+            AddImpastoRibbonArcBatched(canvasRid, arcCenter, arcRadius, curStart, curEnd, 36f * fadeOut, NStarryBeastVfx.DeepIndigo, 0.52f * fadeOut);
+            AddImpastoRibbonArcBatched(canvasRid, arcCenter, arcRadius, curStart, curEnd, 24f * fadeOut, primary, 0.90f * fadeOut);
+            AddImpastoRibbonArcBatched(canvasRid, arcCenter, arcRadius + 10f * sweepSign, curStart, curEnd, 11f * fadeOut, accent, 0.95f * fadeOut);
+            AddImpastoRibbonArcBatched(canvasRid, arcCenter, arcRadius - 12f * sweepSign, curStart, curEnd, 6.5f * fadeOut, NStarryBeastVfx.StarIvory, 0.85f * fadeOut);
 
             if (_isTailWave || (_isImpastoBeat && _beat == 2))
             {
                 // Twin heavy outer crescent rim
-                DrawImpastoRibbonArc(arcCenter, arcRadius * 1.18f, curStart, curEnd, 12f * fadeOut, accent, 0.72f * fadeOut);
+                AddImpastoRibbonArcBatched(canvasRid, arcCenter, arcRadius * 1.18f, curStart, curEnd, 12f * fadeOut, accent, 0.72f * fadeOut);
             }
         }
 
         // Expanding painted impact ring right at the target core
         float ringR = Mathf.Lerp(18f, _isTailWave ? 158f : 126f, 1.0f - MathF.Pow(1.0f - p, 2.2f));
         float ringAlpha = (1.0f - p) * 0.76f;
-        DrawArc(Vector2.Zero, ringR, 0f, MathF.Tau, 28, new Color(accent.R, accent.G, accent.B, ringAlpha), (1.0f - p) * 7.5f + 1.5f, true);
-        DrawArc(Vector2.Zero, ringR * 0.76f, 0f, MathF.Tau, 24, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, ringAlpha * 0.85f), (1.0f - p) * 4.0f + 1.0f, true);
+        _triBatch.AddFeatheredEllipticalArc(canvasRid, Vector2.Zero, ringR, 1.0f, 0f, MathF.Tau, 28, new Color(accent.R, accent.G, accent.B, ringAlpha), (1.0f - p) * 7.5f + 1.5f);
+        _triBatch.AddFeatheredEllipticalArc(canvasRid, Vector2.Zero, ringR * 0.76f, 1.0f, 0f, MathF.Tau, 24, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, ringAlpha * 0.85f), (1.0f - p) * 4.0f + 1.0f);
 
         // Tangential impasto paint droplets & twinkling chalk star sparks
         int dropCount = (_isTailWave || (_isImpastoBeat && _beat == 2)) ? 14 : 10;
@@ -539,21 +542,22 @@ public partial class NStarryBrushSlashVfx : Node2D
 
             if (i % 3 == 0)
             {
-                NStarryBeastVfx.DrawFourPointStar(this, dPos, rad * 2.1f, p * 4.5f + fi, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, fadeOut));
+                _triBatch.AddFourPointStar(canvasRid, dPos, rad * 2.1f, p * 4.5f + fi, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, fadeOut));
             }
             else
             {
                 Color c = (i % 2 == 0) ? accent : primary;
-                DrawCircle(dPos, rad, new Color(c.R, c.G, c.B, 0.92f * fadeOut));
+                _triBatch.AddDisc(canvasRid, dPos, rad, new Color(c.R, c.G, c.B, 0.92f * fadeOut), 12);
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
     private readonly Vector2[] _impastoOuterBuf = new Vector2[19];
     private readonly Vector2[] _impastoInnerBuf = new Vector2[19];
-    private readonly Vector2[] _quadBuf = new Vector2[4];
 
-    private void DrawImpastoRibbonArc(Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
+    private void AddImpastoRibbonArcBatched(Rid canvasRid, Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
     {
         if (maxWidth < 0.8f || alpha <= 0.005f)
             return;
@@ -575,15 +579,7 @@ public partial class NStarryBrushSlashVfx : Node2D
         }
 
         Color fill = new(color.R, color.G, color.B, alpha);
-        Vector2[] q = _quadBuf;
-        for (int i = 0; i < steps; i++)
-        {
-            q[0] = outerPts[i];
-            q[1] = outerPts[i + 1];
-            q[2] = innerPts[i + 1];
-            q[3] = innerPts[i];
-            DrawColoredPolygon(q, fill);
-        }
+        _triBatch.AddQuadStrip(canvasRid, outerPts, innerPts, steps, fill);
     }
 }
 
@@ -595,6 +591,7 @@ public partial class NStarryRewriteVortexVfx : Node2D
 {
     private const float DurationSec = 0.92f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private bool _isShieldMode;
     private float _elapsed;
     private float _lowPerfAccum;
@@ -656,6 +653,9 @@ public partial class NStarryRewriteVortexVfx : Node2D
         if (a <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         if (_isShieldMode)
         {
             // Swirling elliptical Van Gogh protective paint-vortex dome wrapping tightly around the Boss
@@ -684,7 +684,7 @@ public partial class NStarryRewriteVortexVfx : Node2D
                         pts[s] = new Vector2(MathF.Cos(ang) * rx * rScale, MathF.Sin(ang) * ry * rScale);
                     }
 
-                    DrawPolyline(pts, new Color(col.R, col.G, col.B, 0.85f * a), (8.0f - ring * 1.6f) * a, true);
+                    _triBatch.AddFeatheredPolyline(canvasRid, pts, 10, (8.0f - ring * 1.6f) * a, new Color(col.R, col.G, col.B, 0.85f * a));
                 }
             }
 
@@ -693,7 +693,7 @@ public partial class NStarryRewriteVortexVfx : Node2D
             {
                 float ang = p * 4.4f + i * (MathF.Tau / 10f);
                 Vector2 sPos = new(MathF.Cos(ang) * rx * 1.04f, MathF.Sin(ang) * ry * 1.04f);
-                NStarryBeastVfx.DrawFourPointStar(this, sPos, (10f + (i % 3) * 3f) * a, p * 5f + i, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, a));
+                _triBatch.AddFourPointStar(canvasRid, sPos, (10f + (i % 3) * 3f) * a, p * 5f + i, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, a));
             }
         }
         else
@@ -703,9 +703,9 @@ public partial class NStarryRewriteVortexVfx : Node2D
             float rOuter = Mathf.Lerp(26f, 290f, ease);
             float rInner = Mathf.Lerp(14f, 205f, ease);
 
-            DrawArc(Vector2.Zero, rOuter, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.72f * a), 14f * fadeOut + 2f, true);
-            DrawArc(Vector2.Zero, rOuter * 0.94f, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.90f * a), 7.5f * fadeOut + 1.5f, true);
-            DrawArc(Vector2.Zero, rInner, 0f, MathF.Tau, 30, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.82f * a), 4.5f * fadeOut + 1f, true);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, Vector2.Zero, rOuter, 1.0f, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.72f * a), 14f * fadeOut + 2f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, Vector2.Zero, rOuter * 0.94f, 1.0f, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.90f * a), 7.5f * fadeOut + 1.5f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, Vector2.Zero, rInner, 1.0f, 0f, MathF.Tau, 30, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.82f * a), 4.5f * fadeOut + 1f);
 
             // 3 spiral impasto brushstroke streamers erupting outward
             for (int arm = 0; arm < 3; arm++)
@@ -721,7 +721,7 @@ public partial class NStarryRewriteVortexVfx : Node2D
                 }
 
                 Color col = arm == 1 ? NStarryBeastVfx.CadmiumGold : NStarryBeastVfx.CeruleanGlow;
-                DrawPolyline(pts, new Color(col.R, col.G, col.B, 0.85f * a), 8.5f * fadeOut, true);
+                _triBatch.AddFeatheredPolyline(canvasRid, pts, 14, 8.5f * fadeOut, new Color(col.R, col.G, col.B, 0.85f * a));
             }
 
             // 12 ascending & outward-spiraling twinkling chalk stars
@@ -732,10 +732,12 @@ public partial class NStarryRewriteVortexVfx : Node2D
                 float dist = Mathf.Lerp(24f, 240f + (i % 3) * 44f, ease);
                 Vector2 sPos = new(MathF.Cos(ang) * dist, MathF.Sin(ang) * dist - p * 48f);
                 float sr = (8.5f + (i % 3) * 3.2f) * a;
-                DrawCircle(sPos, sr * 1.6f, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.22f * a));
-                NStarryBeastVfx.DrawFourPointStar(this, sPos, sr, p * 4.5f + fi, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, a));
+                _triBatch.AddDisc(canvasRid, sPos, sr * 1.6f, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.22f * a));
+                _triBatch.AddFourPointStar(canvasRid, sPos, sr, p * 4.5f + fi, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, a));
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 }
 
@@ -747,6 +749,7 @@ public partial class NStarryDelugeChargeVfx : Node2D
 {
     private const float DurationSec = 0.46f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(512, 2048);
     private float _elapsed;
     private float _lowPerfAccum;
     private bool _lastLowPerf;
@@ -802,11 +805,14 @@ public partial class NStarryDelugeChargeVfx : Node2D
         if (a <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         // Blazing star-core growing inside the whale's jaws
         float coreR = Mathf.Lerp(10f, 52f, p * p);
-        DrawCircle(Vector2.Zero, coreR * 1.85f, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.28f * a));
-        DrawCircle(Vector2.Zero, coreR * 1.15f, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.56f * a));
-        NStarryBeastVfx.DrawFourPointStar(this, Vector2.Zero, coreR * 1.35f, p * 6.5f, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.95f * a));
+        _triBatch.AddDisc(canvasRid, Vector2.Zero, coreR * 1.85f, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.28f * a));
+        _triBatch.AddDisc(canvasRid, Vector2.Zero, coreR * 1.15f, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.56f * a));
+        _triBatch.AddFourPointStar(canvasRid, Vector2.Zero, coreR * 1.35f, p * 6.5f, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.95f * a));
 
         // 14 inward-sucking painterly stardust streaks spiraling into the maw
         for (int i = 0; i < 14; i++)
@@ -819,9 +825,11 @@ public partial class NStarryDelugeChargeVfx : Node2D
             Vector2 p0 = new(MathF.Cos(baseAng) * rHead, MathF.Sin(baseAng) * rHead);
             Vector2 p1 = new(MathF.Cos(baseAng - 0.28f) * rTail, MathF.Sin(baseAng - 0.28f) * rTail);
             Color col = (i % 2 == 0) ? NStarryBeastVfx.CadmiumGold : NStarryBeastVfx.CeruleanGlow;
-            DrawLine(p0, p1, new Color(col.R, col.G, col.B, 0.82f * a), 4.5f * a + 1f, true);
-            DrawCircle(p0, 3.8f * a, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, a));
+            _triBatch.AddFeatheredSegment(canvasRid, p0, p1, 4.5f * a + 1f, new Color(col.R, col.G, col.B, 0.82f * a));
+            _triBatch.AddDisc(canvasRid, p0, 3.8f * a, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, a), 10);
         }
+
+        _triBatch.Flush(canvasRid);
     }
 }
 
@@ -833,6 +841,7 @@ public partial class NStarryDelugeTorrentVfx : Node2D
 {
     private const float DurationSec = 0.86f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private Vector2 _from;
     private Vector2 _to;
     private float _elapsed;
@@ -892,6 +901,9 @@ public partial class NStarryDelugeTorrentVfx : Node2D
         if (fadeOut <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         // Sweeping high arched torrent trajectory from Boss jaws -> Player center
         Vector2 mid = (_from + _to) * 0.5f + new Vector2(0f, -135f);
         float headU = Mathf.Clamp(p / 0.24f, 0f, 1f);
@@ -901,11 +913,11 @@ public partial class NStarryDelugeTorrentVfx : Node2D
 
         if (headEase - tailEase > 0.02f)
         {
-            DrawTorrentRibbon(_from, mid, _to, tailEase, headEase, 68f * fadeOut, 0f, NStarryBeastVfx.DeepIndigo, 0.55f * fadeOut, p);
-            DrawTorrentRibbon(_from, mid, _to, tailEase, headEase, 44f * fadeOut, 0f, NStarryBeastVfx.CobaltBlue, 0.90f * fadeOut, p);
-            DrawTorrentRibbon(_from, mid, _to, tailEase, headEase, 26f * fadeOut, -14f, NStarryBeastVfx.CeruleanGlow, 0.88f * fadeOut, p + 0.3f);
-            DrawTorrentRibbon(_from, mid, _to, tailEase, headEase, 20f * fadeOut, 14f, NStarryBeastVfx.CadmiumGold, 0.94f * fadeOut, p + 0.6f);
-            DrawTorrentRibbon(_from, mid, _to, tailEase, headEase, 9.5f * fadeOut, 0f, NStarryBeastVfx.StarIvory, 0.96f * fadeOut, p + 0.9f);
+            AddTorrentRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 68f * fadeOut, 0f, NStarryBeastVfx.DeepIndigo, 0.55f * fadeOut, p);
+            AddTorrentRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 44f * fadeOut, 0f, NStarryBeastVfx.CobaltBlue, 0.90f * fadeOut, p);
+            AddTorrentRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 26f * fadeOut, -14f, NStarryBeastVfx.CeruleanGlow, 0.88f * fadeOut, p + 0.3f);
+            AddTorrentRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 20f * fadeOut, 14f, NStarryBeastVfx.CadmiumGold, 0.94f * fadeOut, p + 0.6f);
+            AddTorrentRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 9.5f * fadeOut, 0f, NStarryBeastVfx.StarIvory, 0.96f * fadeOut, p + 0.9f);
         }
 
         // Giant celestial impact detonation at the player once the torrent arrives (p >= 0.18)
@@ -916,10 +928,10 @@ public partial class NStarryDelugeTorrentVfx : Node2D
             float iFade = 1.0f - Mathf.SmoothStep(0.50f, 1.0f, ip);
 
             float outerR = Mathf.Lerp(26f, 245f, iEase);
-            DrawCircle(_to, outerR * 0.58f, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.24f * iFade));
-            DrawArc(_to, outerR, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.80f * iFade), 14f * iFade + 2f, true);
-            DrawArc(_to, outerR * 0.82f, 0f, MathF.Tau, 32, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.92f * iFade), 8f * iFade + 1.5f, true);
-            NStarryBeastVfx.DrawFourPointStar(this, _to, Mathf.Lerp(120f, 24f, iEase), ip * 3.2f, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.92f * iFade));
+            _triBatch.AddDisc(canvasRid, _to, outerR * 0.58f, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.24f * iFade));
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, _to, outerR, 1.0f, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.80f * iFade), 14f * iFade + 2f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, _to, outerR * 0.82f, 1.0f, 0f, MathF.Tau, 32, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.92f * iFade), 8f * iFade + 1.5f);
+            _triBatch.AddFourPointStar(canvasRid, _to, Mathf.Lerp(120f, 24f, iEase), ip * 3.2f, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.92f * iFade));
 
             // 18 bursting stars & luminous oil-paint splash drops
             for (int i = 0; i < 18; i++)
@@ -930,18 +942,21 @@ public partial class NStarryDelugeTorrentVfx : Node2D
                 Vector2 dPos = _to + new Vector2(MathF.Cos(ang) * dist, MathF.Sin(ang) * dist + ip * ip * 65f);
                 if (i % 3 == 0)
                 {
-                    NStarryBeastVfx.DrawFourPointStar(this, dPos, (10f + (i % 3) * 3.5f) * iFade, ip * 6f + fi, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, iFade));
+                    _triBatch.AddFourPointStar(canvasRid, dPos, (10f + (i % 3) * 3.5f) * iFade, ip * 6f + fi, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, iFade));
                 }
                 else
                 {
                     Color col = (i % 2 == 0) ? NStarryBeastVfx.CadmiumGold : NStarryBeastVfx.CeruleanGlow;
-                    DrawCircle(dPos, (5.5f + (i % 3) * 2.5f) * iFade, new Color(col.R, col.G, col.B, 0.92f * iFade));
+                    _triBatch.AddDisc(canvasRid, dPos, (5.5f + (i % 3) * 2.5f) * iFade, new Color(col.R, col.G, col.B, 0.92f * iFade), 12);
                 }
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawTorrentRibbon(
+    private void AddTorrentRibbonBatched(
+        Rid canvasRid,
         Vector2 p0,
         Vector2 p1,
         Vector2 p2,
@@ -978,20 +993,11 @@ public partial class NStarryDelugeTorrentVfx : Node2D
         }
 
         Color fill = new(color.R, color.G, color.B, alpha);
-        Vector2[] q = _quadBuf;
-        for (int i = 0; i < steps; i++)
-        {
-            q[0] = topPts[i];
-            q[1] = topPts[i + 1];
-            q[2] = botPts[i + 1];
-            q[3] = botPts[i];
-            DrawColoredPolygon(q, fill);
-        }
+        _triBatch.AddQuadStrip(canvasRid, topPts, botPts, steps, fill);
     }
 
     private readonly Vector2[] _torrentTopBuf = new Vector2[23];
     private readonly Vector2[] _torrentBotBuf = new Vector2[23];
-    private readonly Vector2[] _quadBuf = new Vector2[4];
 }
 
 /// <summary>
@@ -1001,6 +1007,7 @@ public partial class NStarryHurtSplashVfx : Node2D
 {
     private const float DurationSec = 0.54f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(512, 2048);
     private float _elapsed;
     private float _lowPerfAccum;
     private bool _lastLowPerf;
@@ -1057,9 +1064,13 @@ public partial class NStarryHurtSplashVfx : Node2D
             return;
 
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.4f);
-        DrawArc(Vector2.Zero, Mathf.Lerp(14f, 118f, ease), 0f, MathF.Tau, 24,
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
+        _triBatch.AddFeatheredEllipticalArc(
+            canvasRid, Vector2.Zero, Mathf.Lerp(14f, 118f, ease), 1.0f, 0f, MathF.Tau, 24,
             new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.72f * fade),
-            6.0f * fade, true);
+            6.0f * fade);
 
         for (int i = 0; i < 12; i++)
         {
@@ -1074,13 +1085,16 @@ public partial class NStarryHurtSplashVfx : Node2D
                 _ => NStarryBeastVfx.ImpastoCrimson,
             };
             float rad = (5.0f + (i % 3) * 2.4f) * fade;
-            DrawCircle(pos, rad, new Color(col.R, col.G, col.B, 0.92f * fade));
+            _triBatch.AddDisc(canvasRid, pos, rad, new Color(col.R, col.G, col.B, 0.92f * fade), 12);
             if (i % 4 == 0)
             {
-                NStarryBeastVfx.DrawFourPointStar(this, pos, rad * 1.9f, p * 5f + fi,
+                _triBatch.AddFourPointStar(
+                    canvasRid, pos, rad * 1.9f, p * 5f + fi,
                     new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, fade));
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 }
 
@@ -1107,6 +1121,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
         NStarryBeastVfx.CubistTeal,
     ];
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(2048, 8192);
     private readonly Vector2[] _realismHexOuter = new Vector2[7];
     private readonly Vector2[] _realismHexInner = new Vector2[7];
     private readonly Vector2[] _realismCornerBuf = new Vector2[3];
@@ -1116,11 +1131,11 @@ public partial class NImaginationMorphBurstVfx : Node2D
     private readonly Vector2[] _styleArcBuf = new Vector2[29];
     private readonly Vector2[] _cubistOuterBuf = new Vector2[12];
     private readonly Vector2[] _cubistInnerBuf = new Vector2[12];
-    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _shardRimBuf = new Vector2[5];
 
     private int _styleMode;
     private float _elapsed;
-    private int _lastAsciiTick = int.MinValue;
+    private int _lastStopMotionTick = int.MinValue;
     private float _lowPerfAccum;
     private bool _lastLowPerf;
     private float? _deterministicProgress;
@@ -1145,7 +1160,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         SetProcess(!_deterministicProgress.HasValue);
-        _lastAsciiTick = int.MinValue;
+        _lastStopMotionTick = int.MinValue;
         _lowPerfAccum = 0f;
         QueueRedraw();
     }
@@ -1173,10 +1188,22 @@ public partial class NImaginationMorphBurstVfx : Node2D
         {
             bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
             int tick = (int)MathF.Floor(_elapsed * (lowPerf ? 15f : 24f));
-            if (tick != _lastAsciiTick || lowPerf != _lastLowPerf)
+            if (tick != _lastStopMotionTick || lowPerf != _lastLowPerf)
             {
-                _lastAsciiTick = tick;
+                _lastStopMotionTick = tick;
                 _lastLowPerf = lowPerf;
+                QueueRedraw();
+            }
+            return;
+        }
+
+        if (_styleMode is 1 or 2)
+        {
+            float stopMotionFps = _styleMode == 1 ? 9f : 11f;
+            int tick = (int)MathF.Floor(_elapsed * stopMotionFps);
+            if (tick != _lastStopMotionTick)
+            {
+                _lastStopMotionTick = tick;
                 QueueRedraw();
             }
             return;
@@ -1210,13 +1237,15 @@ public partial class NImaginationMorphBurstVfx : Node2D
             float outerR = radius;
             float innerR = outerR * 0.84f;
             float irisRot = p * 0.56f;
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
 
             // 1. Brief clean optical shutter focus-flash veil at ignition (0.00..0.38)
             float flashEnv = (1.0f - Godot.Mathf.SmoothStep(0.08f, 0.44f, rawP)) * fade;
             if (flashEnv > 0.01f)
             {
-                DrawCircle(Vector2.Zero, outerR * 0.86f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.14f * flashEnv));
-                DrawCircle(Vector2.Zero, outerR * 0.46f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.24f * flashEnv));
+                _triBatch.AddDisc(canvasRid, Vector2.Zero, outerR * 0.86f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.14f * flashEnv), 36);
+                _triBatch.AddDisc(canvasRid, Vector2.Zero, outerR * 0.46f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.24f * flashEnv), 28);
             }
 
             // 2. Expanding 6-blade hexagonal optical aperture iris contour + inner focus ring + blade seam ticks
@@ -1229,10 +1258,10 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 _realismHexInner[s] = new Vector2(cosA * innerR, sinA * innerR);
             }
 
-            DrawPolyline(_realismHexOuter, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.58f * fade), 6.0f * fade + 1.4f, true);
-            DrawPolyline(_realismHexOuter, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.78f * fade), 3.0f * fade + 0.8f, true);
-            DrawPolyline(_realismHexOuter, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.92f * fade), 1.45f, true);
-            DrawPolyline(_realismHexInner, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.StormTeal, 0.48f * fade), 1.6f * fade + 0.6f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismHexOuter, 7, 6.0f * fade + 1.4f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.58f * fade), closed: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismHexOuter, 7, 3.0f * fade + 0.8f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaMistSilver, 0.78f * fade), closed: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismHexOuter, 7, 1.45f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.92f * fade), closed: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismHexInner, 7, 1.6f * fade + 0.6f, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.StormTeal, 0.48f * fade), closed: true);
 
             for (int b = 0; b < 6; b++)
             {
@@ -1240,12 +1269,12 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
                 Vector2 tan = new(-dir.Y, dir.X);
                 Vector2 vPt = _realismHexOuter[b];
-                DrawLine(
+                _triBatch.AddFeatheredSegment(
+                    canvasRid,
                     vPt - tan * 16f * fade,
                     vPt + tan * 22f * fade + dir * 6f,
-                    NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.72f * fade),
                     1.5f,
-                    true);
+                    NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.OpticalFlashWhite, 0.72f * fade));
             }
 
             // 3. Expanding 35mm documentary viewfinder corner crop marks framing the focus pull
@@ -1256,22 +1285,22 @@ public partial class NImaginationMorphBurstVfx : Node2D
             _realismCornerBuf[0] = new Vector2(-bw, -bh + arm);
             _realismCornerBuf[1] = new Vector2(-bw, -bh);
             _realismCornerBuf[2] = new Vector2(-bw + arm, -bh);
-            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismCornerBuf, 3, 1.8f, cCol);
 
             _realismCornerBuf[0] = new Vector2(bw - arm, -bh);
             _realismCornerBuf[1] = new Vector2(bw, -bh);
             _realismCornerBuf[2] = new Vector2(bw, -bh + arm);
-            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismCornerBuf, 3, 1.8f, cCol);
 
             _realismCornerBuf[0] = new Vector2(-bw, bh - arm);
             _realismCornerBuf[1] = new Vector2(-bw, bh);
             _realismCornerBuf[2] = new Vector2(-bw + arm, bh);
-            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismCornerBuf, 3, 1.8f, cCol);
 
             _realismCornerBuf[0] = new Vector2(bw - arm, bh);
             _realismCornerBuf[1] = new Vector2(bw, bh);
             _realismCornerBuf[2] = new Vector2(bw, bh - arm);
-            DrawPolyline(_realismCornerBuf, cCol, 1.8f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismCornerBuf, 3, 1.8f, cCol);
 
             // 4. 24 ballistic cold Atlantic sea-spray droplets & fine saltwater streaks bursting outward!
             const int sprayCount = 24;
@@ -1287,9 +1316,11 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 Color dCol = (i % 3 == 0)
                     ? NRealismBeastTheatreProps.SeaFoamWhite
                     : ((i % 3 == 1) ? NRealismBeastTheatreProps.SeaMistSilver : NRealismBeastTheatreProps.StormTeal);
-                DrawLine(sp - dir * ((14f + h2 * 18f) * fade), sp, NRealismBeastTheatreProps.WithAlpha(dCol, dropAlpha * 0.78f), 1.4f + h2 * 1.1f, true);
-                DrawCircle(sp, (2.0f + h2 * 2.2f) * fade, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, dropAlpha));
+                _triBatch.AddFeatheredSegment(canvasRid, sp - dir * ((14f + h2 * 18f) * fade), sp, 1.4f + h2 * 1.1f, NRealismBeastTheatreProps.WithAlpha(dCol, dropAlpha * 0.78f));
+                _triBatch.AddDisc(canvasRid, sp, (2.0f + h2 * 2.2f) * fade, NRealismBeastTheatreProps.WithAlpha(NRealismBeastTheatreProps.SeaFoamWhite, dropAlpha), 10);
             }
+
+            _triBatch.Flush(canvasRid);
         }
         else if (_styleMode == 6)
         {
@@ -1443,17 +1474,22 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 innerRosePts[i] = dir * rIn;
             }
 
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
+
             // 1. Ethereal translucent stained-glass prism veil (strictly convex quads, alpha 0.16!)
-            Vector2[] q = _quadBuf;
             for (int i = 0; i < petals; i++)
             {
                 Color jc = NMaximalistBeastTheatreProps.PickJewelColor(i / 2);
-                q[0] = outerRosePts[i];
-                q[1] = outerRosePts[i + 1];
-                q[2] = innerRosePts[i + 1];
-                q[3] = innerRosePts[i];
-                DrawColoredPolygon(q, NMaximalistBeastTheatreProps.WithAlpha(jc, 0.16f * fade));
+                _triBatch.AddQuad(
+                    canvasRid,
+                    outerRosePts[i],
+                    outerRosePts[i + 1],
+                    innerRosePts[i + 1],
+                    innerRosePts[i],
+                    NMaximalistBeastTheatreProps.WithAlpha(jc, 0.16f * fade));
             }
+            _triBatch.Flush(canvasRid);
 
             // 2. Multi-pass luminous antique-gold rose-window contours + 16 softly glowing astrolabe ticks
             NMaximalistBeastTheatreProps.DrawLuminousPolyline(
@@ -1478,6 +1514,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
             }
 
             // 3. 8 ultra-slender golden cathedral light rays (strictly convex diamond spikes!)
+            _triBatch.Clear();
             float flashAlpha = (1.0f - Mathf.SmoothStep(0.16f, 0.82f, p)) * fade;
             if (flashAlpha > 0.01f)
             {
@@ -1491,11 +1528,13 @@ public partial class NImaginationMorphBurstVfx : Node2D
                     Color rayCol = (r % 2 == 0)
                         ? NMaximalistBeastTheatreProps.BurnishedGold
                         : NMaximalistBeastTheatreProps.GildedIvory;
-                    q[0] = axis * rayLen;
-                    q[1] = perp * rayW;
-                    q[2] = -axis * (rayLen * 0.16f);
-                    q[3] = -perp * rayW;
-                    DrawColoredPolygon(q, NMaximalistBeastTheatreProps.WithAlpha(rayCol, 0.18f * flashAlpha));
+                    _triBatch.AddQuad(
+                        canvasRid,
+                        axis * rayLen,
+                        perp * rayW,
+                        -axis * (rayLen * 0.16f),
+                        -perp * rayW,
+                        NMaximalistBeastTheatreProps.WithAlpha(rayCol, 0.18f * flashAlpha));
                 }
             }
 
@@ -1511,34 +1550,52 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 if (i % 2 == 0)
                 {
                     float starR = (7.2f + (i % 3) * 2.2f) * fade;
-                    NStarryBeastVfx.DrawFourPointStar(
-                        this, mp, starR, p * 4.0f + fi,
+                    _triBatch.AddFourPointStar(
+                        canvasRid, mp, starR, p * 4.0f + fi,
                         NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.GildedIvory, 0.92f * fade));
                 }
                 else
                 {
                     Color jCol = NMaximalistBeastTheatreProps.PickJewelColor(i);
-                    NMaximalistBeastTheatreProps.DrawFacetedJewelShard(
-                        this, mp, dir, (12.5f + (i % 3) * 3.8f) * fade, (3.2f + (i % 2) * 1.1f) * fade,
-                        NMaximalistBeastTheatreProps.WithAlpha(jCol, 0.88f * fade),
-                        NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.BurnishedGold, 0.84f * fade));
+                    float shardLen = (12.5f + (i % 3) * 3.8f) * fade;
+                    float shardHw = (3.2f + (i % 2) * 1.1f) * fade;
+                    if (shardLen >= 1.4f && shardHw >= 0.7f && fade > 0.005f)
+                    {
+                        Vector2 sp = new(-dir.Y, dir.X);
+                        Vector2 tip = mp + dir * (shardLen * 0.56f);
+                        Vector2 left = mp + dir * (shardLen * 0.06f) + sp * shardHw;
+                        Vector2 tail = mp - dir * (shardLen * 0.56f);
+                        Vector2 right = mp + dir * (shardLen * 0.06f) - sp * shardHw;
+                        _triBatch.AddQuad(canvasRid, tip, left, tail, right, NMaximalistBeastTheatreProps.WithAlpha(jCol, 0.88f * fade));
+                        _shardRimBuf[0] = tip;
+                        _shardRimBuf[1] = left;
+                        _shardRimBuf[2] = tail;
+                        _shardRimBuf[3] = right;
+                        _shardRimBuf[4] = tip;
+                        _triBatch.AddFeatheredPolyline(canvasRid, _shardRimBuf, 5, 1.25f, NMaximalistBeastTheatreProps.WithAlpha(NMaximalistBeastTheatreProps.BurnishedGold, 0.84f * fade), closed: true);
+                    }
                 }
             }
+
+            _triBatch.Flush(canvasRid);
         }
         else if (_styleMode == 4)
         {
             // Frutiger Aero (smooth 60 FPS): iridescent soap-bubble refraction shockwave + sparkling cyan-white 4-point lens glints!
             float outerR = radius;
             float veilIn = MathF.Min(outerR - 6.0f, outerR * 0.78f);
-            NAeroBeastTheatreProps.DrawConvexAnnularRing(
-                this, Vector2.Zero, outerR * 1.05f, veilIn, 0f, MathF.Tau, 32,
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
+
+            NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+                _triBatch, canvasRid, Vector2.Zero, outerR * 1.05f, veilIn, 0f, MathF.Tau, 32,
                 NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroAqua, 0.22f * fade),
                 wobbleAmp: 10f * (1.0f - 0.25f * p), wobbleFreq: 6f, wobblePhase: p * 4.0f);
 
             float midOut = outerR * 0.94f;
             float midIn = MathF.Min(midOut - 5.0f, midOut * 0.85f);
-            NAeroBeastTheatreProps.DrawConvexAnnularRing(
-                this, Vector2.Zero, midOut, midIn, p * 1.6f, p * 1.6f + MathF.Tau * 0.84f, 28,
+            NAeroBeastTheatreProps.AddConvexAnnularRingBatched(
+                _triBatch, canvasRid, Vector2.Zero, midOut, midIn, p * 1.6f, p * 1.6f + MathF.Tau * 0.84f, 28,
                 NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroLime, 0.20f * fade),
                 wobbleAmp: 6.5f, wobbleFreq: 4f, wobblePhase: -p * 3.2f);
 
@@ -1566,7 +1623,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
                     _ => NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroPearlRose, 0.66f * fade),
                 };
                 float w = (b == 0 ? 3.8f : 2.4f) * fade + 0.8f;
-                DrawPolyline(pts, arcCol, w, true);
+                _triBatch.AddFeatheredPolyline(canvasRid, pts, arcSegs + 1, w, arcCol);
             }
 
             // Buoyant translucent mini soap bubbles & sparkling cyan-white 4-point star lens glints!
@@ -1582,34 +1639,39 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 {
                     float starR = (9.5f + (i % 3) * 3.2f) * fade;
                     Color glowCol = (i % 4 == 0) ? NAeroBeastTheatreProps.AeroAqua : NAeroBeastTheatreProps.AeroLime;
-                    DrawCircle(sp, starR * 1.35f, NAeroBeastTheatreProps.WithAlpha(glowCol, 0.22f * fade));
-                    NStarryBeastVfx.DrawFourPointStar(
-                        this, sp, starR, p * 4.5f + fi,
+                    _triBatch.AddDisc(canvasRid, sp, starR * 1.35f, NAeroBeastTheatreProps.WithAlpha(glowCol, 0.22f * fade), 14);
+                    _triBatch.AddFourPointStar(
+                        canvasRid, sp, starR, p * 4.5f + fi,
                         NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.96f * fade));
                 }
                 else
                 {
                     float br = (6.5f + (i % 3) * 2.8f) * fade;
-                    DrawCircle(sp, br, NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroAqua, 0.20f * fade));
-                    DrawArc(sp, br, 0f, MathF.Tau, 16, NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.78f * fade), 1.6f, true);
-                    DrawCircle(sp + new Vector2(-br * 0.30f, -br * 0.30f), br * 0.28f, NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.88f * fade));
+                    _triBatch.AddDisc(canvasRid, sp, br, NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroAqua, 0.20f * fade), 14);
+                    _triBatch.AddFeatheredEllipticalArc(canvasRid, sp, br, 1.0f, 0f, MathF.Tau, 16, NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.78f * fade), 1.6f);
+                    _triBatch.AddDisc(canvasRid, sp + new Vector2(-br * 0.30f, -br * 0.30f), br * 0.28f, NAeroBeastTheatreProps.WithAlpha(NAeroBeastTheatreProps.AeroCrystalWhite, 0.88f * fade), 8);
                 }
             }
+
+            _triBatch.Flush(canvasRid);
         }
         else if (_styleMode == 3)
         {
             // Song-Yuan InkWash (smooth 60 FPS): soft translucent wet-ink wash veil + split-bristle feibai hairlines + cinnabar embers!
             float outerR = radius;
             float veilIn = MathF.Min(outerR - 6.0f, outerR * 0.78f);
-            NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-                this, Vector2.Zero, outerR * 1.06f, veilIn, 0f, MathF.Tau, 32,
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
+
+            NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+                _triBatch, canvasRid, Vector2.Zero, outerR * 1.06f, veilIn, 0f, MathF.Tau, 32,
                 NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.WetInkWash, 0.22f * fade),
                 wobbleAmp: 12f * (1.0f - 0.25f * p), wobbleFreq: 5f, wobblePhase: p * 3.6f);
 
             float innerMistOut = outerR * 0.96f;
             float innerMistIn = MathF.Min(innerMistOut - 5.0f, innerMistOut * 0.86f);
-            NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-                this, Vector2.Zero, innerMistOut, innerMistIn, p * 1.4f, p * 1.4f + MathF.Tau * 0.84f, 28,
+            NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+                _triBatch, canvasRid, Vector2.Zero, innerMistOut, innerMistIn, p * 1.4f, p * 1.4f + MathF.Tau * 0.84f, 28,
                 NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.XuanIvory, 0.28f * fade),
                 wobbleAmp: 7f, wobbleFreq: 6f, wobblePhase: -p * 3.0f);
 
@@ -1635,7 +1697,7 @@ public partial class NImaginationMorphBurstVfx : Node2D
                     _ => NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarRed, 0.56f * fade),
                 };
                 float w = (b == 0 ? 4.4f : (b == 4 ? 2.2f : 2.8f)) * fade + 0.8f;
-                DrawPolyline(pts, bristleCol, w, true);
+                _triBatch.AddFeatheredPolyline(canvasRid, pts, arcSegs + 1, w, bristleCol);
             }
 
             // Radiating wet sumi ink-splatter droplets & subtle cinnabar embers leaping off the capillary front!
@@ -1648,17 +1710,19 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 Vector2 sp = dir * r;
                 if (i % 3 == 0)
                 {
-                    NInkWashBeastTheatreProps.DrawEmberDiamond(
-                        this, sp, (7.0f + (i % 3) * 2.2f) * fade, ang + p * 3.5f,
+                    NInkWashBeastTheatreProps.AddEmberDiamondBatched(
+                        _triBatch, canvasRid, sp, (7.0f + (i % 3) * 2.2f) * fade, ang + p * 3.5f,
                         NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarGlow, 0.86f * fade));
                 }
                 else
                 {
-                    NInkWashBeastTheatreProps.DrawInkDroplet(
-                        this, sp, dir, (16f + (i % 3) * 5.5f) * fade, (3.4f + (i % 2) * 1.4f) * fade,
+                    NInkWashBeastTheatreProps.AddInkDropletBatched(
+                        _triBatch, canvasRid, sp, dir, (16f + (i % 3) * 5.5f) * fade, (3.4f + (i % 2) * 1.4f) * fade,
                         NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CharredSumi, 0.78f * fade));
                 }
             }
+
+            _triBatch.Flush(canvasRid);
         }
         else if (_styleMode == 2)
         {
@@ -1675,20 +1739,18 @@ public partial class NImaginationMorphBurstVfx : Node2D
             }
 
             Color[] cubistCols = CubistBurstCols;
-            Vector2[] q = _quadBuf;
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
             for (int i = 0; i < sides; i++)
             {
                 Color fc = cubistCols[i % cubistCols.Length];
-                q[0] = innerPts[i];
-                q[1] = outerPts[i];
-                q[2] = outerPts[i + 1];
-                q[3] = innerPts[i + 1];
-                DrawColoredPolygon(q, new Color(fc.R, fc.G, fc.B, 0.62f * fade));
+                _triBatch.AddQuad(canvasRid, innerPts[i], outerPts[i], outerPts[i + 1], innerPts[i + 1], new Color(fc.R, fc.G, fc.B, 0.62f * fade));
                 Vector2 dir = outerPts[i].Normalized();
-                DrawLine(outerPts[i], outerPts[i] + dir * (28f * fade), new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.72f * fade), 2.2f, true);
+                _triBatch.AddFeatheredSegment(canvasRid, outerPts[i], outerPts[i] + dir * (28f * fade), 2.2f, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.72f * fade));
             }
-            DrawPolyline(outerPts, new Color(NStarryBeastVfx.CharcoalInk.R, NStarryBeastVfx.CharcoalInk.G, NStarryBeastVfx.CharcoalInk.B, 0.86f * fade), 3.6f * fade + 1f, true);
-            DrawPolyline(innerPts, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.84f * fade), 2.2f * fade + 1f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, outerPts, sides + 1, 3.6f * fade + 1f, new Color(NStarryBeastVfx.CharcoalInk.R, NStarryBeastVfx.CharcoalInk.G, NStarryBeastVfx.CharcoalInk.B, 0.86f * fade), closed: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, innerPts, sides + 1, 2.2f * fade + 1f, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, 0.84f * fade), closed: true);
+            _triBatch.Flush(canvasRid);
         }
         else if (_styleMode == 1)
         {
@@ -1702,31 +1764,37 @@ public partial class NImaginationMorphBurstVfx : Node2D
                 tornPts[i] = new Vector2(MathF.Cos(ang) * r, MathF.Sin(ang) * r);
             }
 
-            DrawPolyline(tornPts, new Color(NStarryBeastVfx.ParchmentCream.R, NStarryBeastVfx.ParchmentCream.G, NStarryBeastVfx.ParchmentCream.B, 0.92f * fade), 10f * fade + 2f, true);
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
+            _triBatch.AddFeatheredPolyline(canvasRid, tornPts, teeth + 1, 10f * fade + 2f, new Color(NStarryBeastVfx.ParchmentCream.R, NStarryBeastVfx.ParchmentCream.G, NStarryBeastVfx.ParchmentCream.B, 0.92f * fade), closed: true);
             for (int i = 0; i < 16; i++)
             {
                 float a0 = i * (MathF.Tau / 16f) - p * 0.55f;
                 float a1 = a0 + 0.20f;
                 float sr = radius * 0.84f;
-                DrawLine(
+                _triBatch.AddFeatheredSegment(
+                    canvasRid,
                     new Vector2(MathF.Cos(a0) * sr, MathF.Sin(a0) * sr),
                     new Vector2(MathF.Cos(a1) * sr, MathF.Sin(a1) * sr),
-                    new Color(NStarryBeastVfx.CollageCrimson.R, NStarryBeastVfx.CollageCrimson.G, NStarryBeastVfx.CollageCrimson.B, 0.92f * fade),
                     3.8f * fade + 1f,
-                    true);
+                    new Color(NStarryBeastVfx.CollageCrimson.R, NStarryBeastVfx.CollageCrimson.G, NStarryBeastVfx.CollageCrimson.B, 0.92f * fade));
             }
+            _triBatch.Flush(canvasRid);
         }
         else
         {
             // Starry Night: swirling Van Gogh cobalt-gold impasto shockwave + outward chalk stars
-            DrawArc(Vector2.Zero, radius, 0f, MathF.Tau, 40, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.82f * fade), 14f * fade + 2f, true);
-            DrawArc(Vector2.Zero, radius * 0.88f, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.94f * fade), 7.5f * fade + 1.5f, true);
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, Vector2.Zero, radius, 1.0f, 0f, MathF.Tau, 40, new Color(NStarryBeastVfx.CobaltBlue.R, NStarryBeastVfx.CobaltBlue.G, NStarryBeastVfx.CobaltBlue.B, 0.82f * fade), 14f * fade + 2f);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, Vector2.Zero, radius * 0.88f, 1.0f, 0f, MathF.Tau, 36, new Color(NStarryBeastVfx.CadmiumGold.R, NStarryBeastVfx.CadmiumGold.G, NStarryBeastVfx.CadmiumGold.B, 0.94f * fade), 7.5f * fade + 1.5f);
             for (int i = 0; i < 12; i++)
             {
                 float ang = i * (MathF.Tau / 12f) + p * 2.6f;
                 Vector2 sp = new(MathF.Cos(ang) * radius * 0.96f, MathF.Sin(ang) * radius * 0.96f);
-                NStarryBeastVfx.DrawFourPointStar(this, sp, (11f + (i % 3) * 3f) * fade, p * 5f + i, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, fade));
+                _triBatch.AddFourPointStar(canvasRid, sp, (11f + (i % 3) * 3f) * fade, p * 5f + i, new Color(NStarryBeastVfx.StarIvory.R, NStarryBeastVfx.StarIvory.G, NStarryBeastVfx.StarIvory.B, fade));
             }
+            _triBatch.Flush(canvasRid);
         }
     }
 }
@@ -1746,6 +1814,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
     private static readonly Color CollageSepia = new(0.71f, 0.54f, 0.29f, 1.0f);
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(4096, 12288);
     private Vector2 _from;
     private Vector2 _to;
     private Vector2 _cachedMouthLocal;
@@ -1753,11 +1822,12 @@ public partial class NImaginationSonicWaveVfx : Node2D
     private int _beat;
     private bool _isFinaleCannon;
     private float _elapsed;
-    private int _lastAsciiTick = int.MinValue;
+    private int _lastStopMotionTick = int.MinValue;
     private float _lowPerfAccum;
     private bool _lastLowPerf;
     private float? _deterministicProgress;
     private NCreature? _sourceBoss;
+    private bool _bossLookupDone;
     private static readonly float[] WaveDelays = [0.00f, 0.09f, 0.18f];
     private static readonly Color[] PicassoFacetCols =
     [
@@ -1779,18 +1849,30 @@ public partial class NImaginationSonicWaveVfx : Node2D
     private readonly Vector2[] _picassoRingOuterBuf = new Vector2[9];
     private readonly Vector2[] _picassoRingInnerBuf = new Vector2[9];
     private readonly Vector2[] _impactOctBuf = new Vector2[9];
-    private readonly Vector2[] _quadBuf = new Vector2[4];
+
+    private void RefreshCachedMouthLocal()
+    {
+        if (!_bossLookupDone && (_sourceBoss == null || !GodotObject.IsInstanceValid(_sourceBoss)))
+        {
+            _bossLookupDone = true;
+            _sourceBoss = NStarryBeastVfx.ResolveLiveImaginationBeastNode();
+        }
+
+        if (_sourceBoss != null && GodotObject.IsInstanceValid(_sourceBoss) && _sourceBoss.IsInsideTree())
+            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+    }
 
     internal void BindSourceBoss(NCreature? bossNode)
     {
         _sourceBoss = bossNode;
+        _bossLookupDone = true;
         if (IsInsideTree())
-            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+            RefreshCachedMouthLocal();
     }
 
     public override void _Ready()
     {
-        _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+        RefreshCachedMouthLocal();
         SetProcess(!_deterministicProgress.HasValue);
     }
 
@@ -1826,10 +1908,10 @@ public partial class NImaginationSonicWaveVfx : Node2D
     {
         _deterministicProgress = progress01.HasValue ? Mathf.Clamp(progress01.Value, 0f, 1f) : null;
         SetProcess(!_deterministicProgress.HasValue);
-        _lastAsciiTick = int.MinValue;
+        _lastStopMotionTick = int.MinValue;
         _lowPerfAccum = 0f;
         if (_deterministicProgress.HasValue && IsInsideTree())
-            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+            RefreshCachedMouthLocal();
         QueueRedraw();
     }
 
@@ -1857,11 +1939,24 @@ public partial class NImaginationSonicWaveVfx : Node2D
         {
             bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
             int tick = (int)MathF.Floor(_elapsed * (lowPerf ? 15f : 24f));
-            if (tick != _lastAsciiTick || lowPerf != _lastLowPerf)
+            if (tick != _lastStopMotionTick || lowPerf != _lastLowPerf)
             {
-                _lastAsciiTick = tick;
+                _lastStopMotionTick = tick;
                 _lastLowPerf = lowPerf;
-                _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+                RefreshCachedMouthLocal();
+                QueueRedraw();
+            }
+            return;
+        }
+
+        if (_styleMode is 1 or 2)
+        {
+            float stopMotionFps = _styleMode == 1 ? 10f : 11f;
+            int tick = (int)MathF.Floor(_elapsed * stopMotionFps);
+            if (tick != _lastStopMotionTick)
+            {
+                _lastStopMotionTick = tick;
+                RefreshCachedMouthLocal();
                 QueueRedraw();
             }
             return;
@@ -1869,7 +1964,7 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
         if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
         {
-            _cachedMouthLocal = NStarryBeastVfx.ResolveLiveMouthLocal(this, _sourceBoss, _from);
+            RefreshCachedMouthLocal();
             QueueRedraw();
         }
     }
@@ -2030,23 +2125,22 @@ public partial class NImaginationSonicWaveVfx : Node2D
                 innerBot[i] = c - perp * innerH;
             }
 
-            Vector2[] q = _quadBuf;
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
             for (int i = 0; i < coneSteps; i++)
             {
                 float sMid = (i + 0.5f) / coneSteps;
                 float sliceEnv = MathF.Pow(MathF.Sin(sMid * MathF.PI), 0.75f);
-                q[0] = outerTop[i];
-                q[1] = outerTop[i + 1];
-                q[2] = outerBot[i + 1];
-                q[3] = outerBot[i];
-                DrawColoredPolygon(q, WithAlpha(wash, 0.070f * sliceEnv * strandFade));
-
-                q[0] = innerTop[i];
-                q[1] = innerTop[i + 1];
-                q[2] = innerBot[i + 1];
-                q[3] = innerBot[i];
-                DrawColoredPolygon(q, WithAlpha(primary, 0.090f * sliceEnv * strandFade));
+                _triBatch.AddQuad(
+                    canvasRid,
+                    outerTop[i], outerTop[i + 1], outerBot[i + 1], outerBot[i],
+                    WithAlpha(wash, 0.070f * sliceEnv * strandFade));
+                _triBatch.AddQuad(
+                    canvasRid,
+                    innerTop[i], innerTop[i + 1], innerBot[i + 1], innerBot[i],
+                    WithAlpha(primary, 0.090f * sliceEnv * strandFade));
             }
+            _triBatch.Flush(canvasRid);
 
             Color ribbonCore = _styleMode is 2 or 3 ? secondary : highlight;
             for (int st = 0; st < 2; st++)
@@ -2131,6 +2225,10 @@ public partial class NImaginationSonicWaveVfx : Node2D
             wash, primary, luminousCore,
             (0.40f + 0.42f * cp) * fadeIn);
 
+        // 1 & 2. Batched logarithmic vacuum filaments + accelerating inward sparks (486 draw calls -> 1!)
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         // 1. 14 tapered feathered logarithmic inward vacuum light-filaments spiraling into mouthNow
         const int streams = 14;
         for (int i = 0; i < streams; i++)
@@ -2159,9 +2257,9 @@ public partial class NImaginationSonicWaveVfx : Node2D
                 Color outerCol = wash.Lerp(sc, uMid * 0.5f);
                 Color coreCol = sc.Lerp(luminousCore, 0.30f + 0.70f * headHot);
 
-                DrawLine(pts[k], pts[k + 1], WithAlpha(outerCol, (0.11f + 0.14f * uMid) * tailFade * fadeIn), Mathf.Lerp(5.4f, 3.4f, uMid), true);
-                DrawLine(pts[k], pts[k + 1], WithAlpha(sc, (0.24f + 0.24f * uMid) * tailFade * fadeIn), Mathf.Lerp(2.2f, 2.5f, uMid), true);
-                DrawLine(pts[k], pts[k + 1], WithAlpha(coreCol, (0.34f + 0.58f * headHot) * tailFade * fadeIn), Mathf.Lerp(0.85f, 1.75f, uMid), true);
+                _triBatch.AddFeatheredSegment(canvasRid, pts[k], pts[k + 1], Mathf.Lerp(5.4f, 3.4f, uMid), WithAlpha(outerCol, (0.11f + 0.14f * uMid) * tailFade * fadeIn));
+                _triBatch.AddFeatheredSegment(canvasRid, pts[k], pts[k + 1], Mathf.Lerp(2.2f, 2.5f, uMid), WithAlpha(sc, (0.24f + 0.24f * uMid) * tailFade * fadeIn));
+                _triBatch.AddFeatheredSegment(canvasRid, pts[k], pts[k + 1], Mathf.Lerp(0.85f, 1.75f, uMid), WithAlpha(coreCol, (0.34f + 0.58f * headHot) * tailFade * fadeIn));
             }
         }
 
@@ -2183,10 +2281,12 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
             Color mc = (i % 2 == 0) ? primary : secondary;
             float streakLen = Mathf.Lerp(7f, 22f, mAccel);
-            DrawLine(pos, pos - inward * streakLen, WithAlpha(mc, 0.24f * mAlpha), 3.8f, true);
-            DrawLine(pos, pos - inward * (streakLen * 0.8f), WithAlpha(luminousCore, 0.72f * mAlpha), 1.2f, true);
-            DrawCircle(pos, 3.4f + 1.5f * mAccel, WithAlpha(luminousCore, 0.82f * mAlpha));
+            _triBatch.AddFeatheredSegment(canvasRid, pos, pos - inward * streakLen, 3.8f, WithAlpha(mc, 0.24f * mAlpha));
+            _triBatch.AddFeatheredSegment(canvasRid, pos, pos - inward * (streakLen * 0.8f), 1.2f, WithAlpha(luminousCore, 0.72f * mAlpha));
+            _triBatch.AddDisc(canvasRid, pos, 3.4f + 1.5f * mAccel, WithAlpha(luminousCore, 0.82f * mAlpha), 10);
         }
+
+        _triBatch.Flush(canvasRid);
 
         // 3. Contracting multi-pass harmonic focusing ring + refined vocal core singularity inside mouthNow
         float focusR = Mathf.Lerp(178f, 22f, MathF.Pow(cp, 1.4f));
@@ -2433,16 +2533,14 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
                 // Translucent cubist facet edge blocks (strictly convex quads!)
                 Color[] facets = PicassoFacetCols;
-                Vector2[] q = _quadBuf;
+                Rid canvasRid = GetCanvasItem();
+                _triBatch.Clear();
                 for (int i = 0; i < sides; i++)
                 {
                     Color fc = facets[(i + ringIndex) % facets.Length];
-                    q[0] = outerPts[i];
-                    q[1] = outerPts[i + 1];
-                    q[2] = innerPts[i + 1];
-                    q[3] = innerPts[i];
-                    DrawColoredPolygon(q, WithAlpha(fc, 0.24f * alpha));
+                    _triBatch.AddQuad(canvasRid, outerPts[i], outerPts[i + 1], innerPts[i + 1], innerPts[i], WithAlpha(fc, 0.24f * alpha));
                 }
+                _triBatch.Flush(canvasRid);
 
                 NMaximalistBeastTheatreProps.DrawLuminousPolyline(this, outerPts, secondary, primary, highlight, 2.2f, 0.90f * alpha);
                 NMaximalistBeastTheatreProps.DrawLuminousPolyline(this, innerPts, wash, primary, NStarryBeastVfx.StarIvory, 1.45f, 0.86f * alpha);
@@ -2489,10 +2587,13 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
                 Vector2 topP = center + perp * ry;
                 Vector2 botP = center - perp * ry;
-                DrawCircle(topP, 11f * alpha, WithAlpha(primary, 0.20f * alpha));
-                NStarryBeastVfx.DrawFourPointStar(this, topP, 6.2f * alpha, phase * 5f + ringIndex, WithAlpha(highlight, 0.94f * alpha));
-                DrawCircle(botP, 4.4f * alpha, WithAlpha(primary, 0.22f * alpha));
-                DrawArc(botP, 4.4f * alpha, 0f, MathF.Tau, 14, WithAlpha(highlight, 0.82f * alpha), 1.3f, true);
+                Rid canvasRid = GetCanvasItem();
+                _triBatch.Clear();
+                _triBatch.AddDisc(canvasRid, topP, 11f * alpha, WithAlpha(primary, 0.20f * alpha), 16);
+                _triBatch.AddFourPointStar(canvasRid, topP, 6.2f * alpha, phase * 5f + ringIndex, WithAlpha(highlight, 0.94f * alpha));
+                _triBatch.AddDisc(canvasRid, botP, 4.4f * alpha, WithAlpha(primary, 0.22f * alpha), 12);
+                _triBatch.AddFeatheredEllipticalArc(canvasRid, botP, 4.4f * alpha, 1.0f, 0f, MathF.Tau, 14, WithAlpha(highlight, 0.82f * alpha), 1.3f);
+                _triBatch.Flush(canvasRid);
                 break;
             }
 
@@ -2534,17 +2635,20 @@ public partial class NImaginationSonicWaveVfx : Node2D
                     float ang = (i % 6) * (MathF.Tau / 6f) + spin;
                     _realismHexPts[i] = center + fwd * (MathF.Cos(ang) * rx) + perp * (MathF.Sin(ang) * ry);
                 }
-                DrawPolyline(_realismHexPts, WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.46f * alpha), 3.6f, true);
-                DrawPolyline(_realismHexPts, WithAlpha(primary, 0.84f * alpha), 1.9f, true);
-                DrawPolyline(_realismHexPts, WithAlpha(highlight, 0.90f * alpha), 1.05f, true);
+                Rid canvasRid = GetCanvasItem();
+                _triBatch.Clear();
+                _triBatch.AddFeatheredPolyline(canvasRid, _realismHexPts, 7, 3.6f, WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.46f * alpha), closed: true);
+                _triBatch.AddFeatheredPolyline(canvasRid, _realismHexPts, 7, 1.9f, WithAlpha(primary, 0.84f * alpha), closed: true);
+                _triBatch.AddFeatheredPolyline(canvasRid, _realismHexPts, 7, 1.05f, WithAlpha(highlight, 0.90f * alpha), closed: true);
 
                 // Cold sea-spray droplet beads along upper & lower wave crests
                 Vector2 topP = center + perp * ry;
                 Vector2 botP = center - perp * ry;
-                DrawCircle(topP, 5.2f * alpha, WithAlpha(wash, 0.34f * alpha));
-                DrawCircle(topP, 2.4f * alpha, WithAlpha(highlight, 0.90f * alpha));
-                DrawCircle(botP, 4.4f * alpha, WithAlpha(wash, 0.30f * alpha));
-                DrawCircle(botP, 2.0f * alpha, WithAlpha(highlight, 0.86f * alpha));
+                _triBatch.AddDisc(canvasRid, topP, 5.2f * alpha, WithAlpha(wash, 0.34f * alpha), 12);
+                _triBatch.AddDisc(canvasRid, topP, 2.4f * alpha, WithAlpha(highlight, 0.90f * alpha), 10);
+                _triBatch.AddDisc(canvasRid, botP, 4.4f * alpha, WithAlpha(wash, 0.30f * alpha), 12);
+                _triBatch.AddDisc(canvasRid, botP, 2.0f * alpha, WithAlpha(highlight, 0.86f * alpha), 10);
+                _triBatch.Flush(canvasRid);
                 break;
             }
 
@@ -2563,10 +2667,13 @@ public partial class NImaginationSonicWaveVfx : Node2D
 
                 Vector2 starTop = center + perp * ry;
                 Vector2 starBot = center - perp * ry;
-                DrawCircle(starTop, 11f * alpha, WithAlpha(primary, 0.18f * alpha));
-                DrawCircle(starBot, 9f * alpha, WithAlpha(wash, 0.18f * alpha));
-                NStarryBeastVfx.DrawFourPointStar(this, starTop, 6.6f * alpha, phase * 5.2f + ringIndex, WithAlpha(highlight, 0.94f * alpha));
-                NStarryBeastVfx.DrawFourPointStar(this, starBot, 5.2f * alpha, -phase * 4.5f + ringIndex, WithAlpha(primary, 0.88f * alpha));
+                Rid canvasRid = GetCanvasItem();
+                _triBatch.Clear();
+                _triBatch.AddDisc(canvasRid, starTop, 11f * alpha, WithAlpha(primary, 0.18f * alpha), 16);
+                _triBatch.AddDisc(canvasRid, starBot, 9f * alpha, WithAlpha(wash, 0.18f * alpha), 14);
+                _triBatch.AddFourPointStar(canvasRid, starTop, 6.6f * alpha, phase * 5.2f + ringIndex, WithAlpha(highlight, 0.94f * alpha));
+                _triBatch.AddFourPointStar(canvasRid, starBot, 5.2f * alpha, -phase * 4.5f + ringIndex, WithAlpha(primary, 0.88f * alpha));
+                _triBatch.Flush(canvasRid);
                 break;
             }
         }
@@ -2595,17 +2702,20 @@ public partial class NImaginationSonicWaveVfx : Node2D
                 float ang = (i % 6) * (MathF.Tau / 6f) + spin;
                 _realismHexPts[i] = center + new Vector2(MathF.Cos(ang) * radius, MathF.Sin(ang) * radius);
             }
-            DrawPolyline(_realismHexPts, WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.52f * alpha), 4.4f, true);
-            DrawPolyline(_realismHexPts, WithAlpha(primary, 0.82f * alpha), 2.1f, true);
-            DrawPolyline(_realismHexPts, WithAlpha(highlight, 0.92f * alpha), 1.15f, true);
-            DrawArc(center, radius * 0.80f, 0f, MathF.Tau, 30, WithAlpha(wash, 0.58f * alpha), 2.2f, true);
+            Rid canvasRid = GetCanvasItem();
+            _triBatch.Clear();
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismHexPts, 7, 4.4f, WithAlpha(NRealismBeastTheatreProps.ShutterSlate, 0.52f * alpha), closed: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismHexPts, 7, 2.1f, WithAlpha(primary, 0.82f * alpha), closed: true);
+            _triBatch.AddFeatheredPolyline(canvasRid, _realismHexPts, 7, 1.15f, WithAlpha(highlight, 0.92f * alpha), closed: true);
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, center, radius * 0.80f, 1.0f, 0f, MathF.Tau, 30, WithAlpha(wash, 0.58f * alpha), 2.2f);
             for (int i = 0; i < 6; i++)
             {
                 Vector2 pt = _realismHexPts[i];
                 Vector2 dir = (pt - center).LengthSquared() > 1f ? (pt - center).Normalized() : Vector2.Right;
-                DrawLine(pt, pt + dir * (16f * alpha), WithAlpha(highlight, 0.72f * alpha), 1.4f, true);
-                DrawCircle(pt, 2.4f * alpha, WithAlpha(highlight, 0.88f * alpha));
+                _triBatch.AddFeatheredSegment(canvasRid, pt, pt + dir * (16f * alpha), 1.4f, WithAlpha(highlight, 0.72f * alpha));
+                _triBatch.AddDisc(canvasRid, pt, 2.4f * alpha, WithAlpha(highlight, 0.88f * alpha), 10);
             }
+            _triBatch.Flush(canvasRid);
             return;
         }
 

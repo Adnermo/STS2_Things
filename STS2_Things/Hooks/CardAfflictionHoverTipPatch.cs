@@ -29,12 +29,34 @@ internal static class CardAfflictionHoverTipPatch
     private const float TipGap = 10f;
 
     private static readonly StringName WideRimTipMetaKey = "things_wide_rim_tip";
+    private static readonly ConditionalWeakTable<NHoverTipSet, HoverTipZCache> ZCaches = new();
 
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "CorrectHorizontalOverflow")]
-    private static extern void CallCorrectHorizontalOverflow(NHoverTipSet tipSet);
+    private sealed class HoverTipZCache
+    {
+        public NCardHolder? Holder;
+        public int HolderZIndex = int.MinValue;
+        public bool Blocked;
+        public float ExtraPadLocal = float.NaN;
+        public Vector2 HolderPos = new(float.NaN, float.NaN);
+        public Vector2 HolderScale = new(float.NaN, float.NaN);
+        public Vector2 HitboxPos = new(float.NaN, float.NaN);
+        public Vector2 HitboxSize = new(float.NaN, float.NaN);
+        public Vector2 CardPos = new(float.NaN, float.NaN);
+        public Vector2 TipTextPos = new(float.NaN, float.NaN);
+        public Vector2 TipTextSize = new(float.NaN, float.NaN);
+        public Vector2 TipCardPos = new(float.NaN, float.NaN);
+        public Vector2 TipCardSize = new(float.NaN, float.NaN);
+        public int LastZIndex = int.MinValue;
+        public bool HasCache;
+    }
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_owner")]
-    private static extern ref Control? GetOwnerRef(NHoverTipSet tipSet);
+    private static readonly Action<NHoverTipSet> CallCorrectHorizontalOverflow =
+        (AccessTools.DeclaredMethod(typeof(NHoverTipSet), "CorrectHorizontalOverflow", Type.EmptyTypes)
+         ?? throw new MissingMethodException(typeof(NHoverTipSet).FullName, "CorrectHorizontalOverflow"))
+        .CreateDelegate<Action<NHoverTipSet>>();
+
+    private static readonly AccessTools.FieldRef<NHoverTipSet, Control?> GetOwnerRef =
+        AccessTools.FieldRefAccess<NHoverTipSet, Control?>("_owner");
 
     private static float GetWideRimExtraPadLocal(AfflictionModel? affliction) => affliction switch
     {
@@ -137,31 +159,85 @@ internal static class CardAfflictionHoverTipPatch
         }
     }
 
-    private static void SyncWideRimZIndex(NHoverTipSet tipSet, NCardHolder holder, float extraPadLocal)
+    private static void SyncWideRimZIndex(NHoverTipSet tipSet, NCardHolder holder, float extraPadLocal, bool force = false)
     {
-        int desiredZ = 0;
         bool blockedByOverlay = NModalContainer.Instance?.OpenModal != null ||
                                 (NGame.Instance?.Transition?.InTransition ?? false);
+        HoverTipZCache cache = ZCaches.GetOrCreateValue(tipSet);
+        int holderZ = holder.ZIndex;
+
+        Control? hitbox = holder.Hitbox;
+        bool hitboxReady = hitbox != null && GodotObject.IsInstanceValid(hitbox) && hitbox.IsInsideTree();
+        (VFlowContainer? textContainer, NHoverTipCardContainer? cardContainer) =
+            (!blockedByOverlay && holder is NHandCardHolder && holderZ > 0 && hitboxReady)
+                ? EngineAccess.GetHoverTipContainers(tipSet)
+                : (null, null);
+
+        Vector2 cardPos = holder.CardNode is { } cardNode && GodotObject.IsInstanceValid(cardNode)
+            ? cardNode.GlobalPosition
+            : Vector2.Zero;
+        Vector2 holderPos = holder.GlobalPosition;
+        Vector2 holderScale = holder.Scale;
+        Vector2 hitboxPos = hitboxReady ? hitbox!.GlobalPosition : Vector2.Zero;
+        Vector2 hitboxSize = hitboxReady ? hitbox!.Size : Vector2.Zero;
+        Vector2 tipTextPos = textContainer != null && GodotObject.IsInstanceValid(textContainer) ? textContainer.GlobalPosition : Vector2.Zero;
+        Vector2 tipTextSize = textContainer != null && GodotObject.IsInstanceValid(textContainer) ? textContainer.Size : Vector2.Zero;
+        Vector2 tipCardPos = cardContainer != null && GodotObject.IsInstanceValid(cardContainer) ? cardContainer.GlobalPosition : Vector2.Zero;
+        Vector2 tipCardSize = cardContainer != null && GodotObject.IsInstanceValid(cardContainer) ? cardContainer.Size : Vector2.Zero;
+
+        if (!force &&
+            cache.HasCache &&
+            ReferenceEquals(cache.Holder, holder) &&
+            cache.HolderZIndex == holderZ &&
+            cache.Blocked == blockedByOverlay &&
+            cache.ExtraPadLocal == extraPadLocal &&
+            cache.HolderPos == holderPos &&
+            cache.HolderScale == holderScale &&
+            cache.HitboxPos == hitboxPos &&
+            cache.HitboxSize == hitboxSize &&
+            cache.CardPos == cardPos &&
+            cache.TipTextPos == tipTextPos &&
+            cache.TipTextSize == tipTextSize &&
+            cache.TipCardPos == tipCardPos &&
+            cache.TipCardSize == tipCardSize &&
+            tipSet.ZIndex == cache.LastZIndex)
+        {
+            return;
+        }
+
+        int desiredZ = 0;
         if (!blockedByOverlay &&
             holder is NHandCardHolder &&
-            holder.ZIndex > 0 &&
-            holder.Hitbox is { } hitbox &&
-            GodotObject.IsInstanceValid(hitbox) &&
-            hitbox.IsInsideTree())
+            holderZ > 0 &&
+            hitboxReady)
         {
-            (VFlowContainer? textContainer, NHoverTipCardContainer? cardContainer) =
-                EngineAccess.GetHoverTipContainers(tipSet);
-            Rect2 expandedRim = ComputeExpandedRimRect(holder, hitbox, extraPadLocal);
+            Rect2 expandedRim = ComputeExpandedRimRect(holder, hitbox!, extraPadLocal);
             bool overlapsText = HasVisibleTipContent(textContainer, out Rect2 textRect) && expandedRim.Intersects(textRect);
             bool overlapsCard = HasVisibleTipContent(cardContainer, out Rect2 cardRect) && expandedRim.Intersects(cardRect);
             if (overlapsText || overlapsCard)
-                desiredZ = holder.ZIndex;
+                desiredZ = holderZ;
         }
 
         if (!tipSet.ZAsRelative)
             tipSet.ZAsRelative = true;
         if (tipSet.ZIndex != desiredZ)
             tipSet.ZIndex = desiredZ;
+
+        cache.Holder = holder;
+        cache.HolderZIndex = holderZ;
+        cache.Blocked = blockedByOverlay;
+        cache.ExtraPadLocal = extraPadLocal;
+        cache.HolderPos = holderPos;
+        cache.HolderScale = holderScale;
+        cache.HitboxPos = hitboxPos;
+        cache.HitboxSize = hitboxSize;
+        cache.CardPos = cardPos;
+        cache.TipTextPos = tipTextPos;
+        cache.TipTextSize = tipTextSize;
+        cache.TipCardPos = tipCardPos;
+        cache.TipCardSize = tipCardSize;
+        cache.LastZIndex = desiredZ;
+        cache.HasCache = true;
     }
 
     [HarmonyPatch(typeof(NHoverTipSet), nameof(NHoverTipSet.SetAlignmentForCardHolder), typeof(NCardHolder))]
@@ -180,6 +256,7 @@ internal static class CardAfflictionHoverTipPatch
                     __instance.RemoveMeta(WideRimTipMetaKey);
                     __instance.ZIndex = 0;
                 }
+                ZCaches.Remove(__instance);
                 return;
             }
 
@@ -258,7 +335,7 @@ internal static class CardAfflictionHoverTipPatch
 
             __instance.SetFollowOwner();
             __instance.SetMeta(WideRimTipMetaKey, extraPadLocal);
-            SyncWideRimZIndex(__instance, holder, extraPadLocal);
+            SyncWideRimZIndex(__instance, holder, extraPadLocal, force: true);
         }
     }
 
@@ -274,11 +351,13 @@ internal static class CardAfflictionHoverTipPatch
             Control? owner = GetOwnerRef(__instance);
             if (owner is NCardHolder holder && GodotObject.IsInstanceValid(holder))
             {
-                SyncWideRimZIndex(__instance, holder, extraPadLocal);
+                SyncWideRimZIndex(__instance, holder, extraPadLocal, force: false);
             }
-            else if (__instance.ZIndex != 0)
+            else
             {
-                __instance.ZIndex = 0;
+                ZCaches.Remove(__instance);
+                if (__instance.ZIndex != 0)
+                    __instance.ZIndex = 0;
             }
         }
     }

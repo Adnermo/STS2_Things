@@ -140,6 +140,7 @@ public partial class NCaveGodBossBackground : Node2D
     private const int StolenCardZIndex = BackgroundZIndex + 1;
     private const int CapturedPlayerZIndex = BackgroundZIndex + 3;
     private const int FrontFistOverlayZIndex = BackgroundZIndex + 4;
+    private const int CapturedPlayerUiZIndex = NCaveGodHandCreatureVisuals.CreatureUiZIndex + 1;
 
     private Polygon2D? _frontFistOverlay;
     private FistBoneRig? _armsFistRig;
@@ -392,6 +393,7 @@ public partial class NCaveGodBossBackground : Node2D
                 (NCreature node, _, _, Vector2 origScale) = _capturedPlayers[i];
                 if (GodotObject.IsInstanceValid(node))
                 {
+                    SetCapturedPlayerStateDisplayZ(node, elevate: true);
                     Vector2 clusterOffset = GetClusterOffset(i, _capturedPlayers.Count);
                     node.GlobalPosition = grabWorldPos + clusterOffset;
                     node.Rotation = GetClusterTilt(i, _capturedPlayers.Count);
@@ -1685,12 +1687,40 @@ public partial class NCaveGodBossBackground : Node2D
 
     private void AddEmptyReactionAnimation() => ClearReactionTrackBoth(0.1f);
 
+    private static void SetCapturedPlayerStateDisplayZ(NCreature node, bool elevate)
+    {
+        if (!GodotObject.IsInstanceValid(node))
+            return;
+
+        NCreatureStateDisplay? stateDisplay = node.GetNodeOrNull<NCreatureStateDisplay>("%HealthBar");
+        if (stateDisplay == null || !GodotObject.IsInstanceValid(stateDisplay))
+            return;
+
+        if (elevate)
+        {
+            if (stateDisplay.ZAsRelative || stateDisplay.ZIndex != CapturedPlayerUiZIndex)
+            {
+                stateDisplay.ZAsRelative = false;
+                stateDisplay.ZIndex = CapturedPlayerUiZIndex;
+            }
+        }
+        else
+        {
+            if (!stateDisplay.ZAsRelative || stateDisplay.ZIndex != 0)
+            {
+                stateDisplay.ZAsRelative = true;
+                stateDisplay.ZIndex = 0;
+            }
+        }
+    }
+
     /// <summary>
     /// Starts real-time bone tracking for grabbed players.
     /// Uses a 2.5D sandwich occlusion stack:
     /// - CaveGodArms remains at relative ZIndex 2 (global -18, behind captives so forearm &amp; back-of-hand stay behind);
     /// - Captured players render at global ZIndex -17 (emerging out the top of the clenched fist pocket);
-    /// - FrontFistOverlay renders the Spine-weighted curled fingers &amp; thumb at global ZIndex -16 in front of captives.
+    /// - FrontFistOverlay renders the Spine-weighted curled fingers &amp; thumb at global ZIndex -16 in front of captives;
+    /// - Captured player state displays (%HealthBar / Block / Powers) elevate to global ZIndex -5 above hand UI (-6) and below CombatUi (0).
     /// </summary>
     public void StartGrabTracking(IReadOnlyList<Creature> targets, bool isFlipped = false)
     {
@@ -1716,6 +1746,7 @@ public partial class NCaveGodBossBackground : Node2D
                 _capturedPlayers.Add((node, node.Position, node.Rotation, node.Scale));
                 node.ZAsRelative = false;
                 node.ZIndex = CapturedPlayerZIndex;
+                SetCapturedPlayerStateDisplayZ(node, elevate: true);
                 if (node.Entity.IsAlive) node.SetAnimationTrigger("Hit");
             }
         }
@@ -1947,6 +1978,7 @@ public partial class NCaveGodBossBackground : Node2D
             {
                 node.ZAsRelative = true;
                 node.ZIndex = 0;
+                SetCapturedPlayerStateDisplayZ(node, elevate: false);
                 node.Position = origPos;
                 node.Rotation = origRot;
                 node.Scale = origScale;

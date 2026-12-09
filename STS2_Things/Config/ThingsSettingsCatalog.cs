@@ -196,6 +196,14 @@ public static class ThingsSettingsCatalog
             ThingsModConfig.EncounterBloodwingMothNormalWeightPercent,
             ThingsModConfig.EncounterBloodwingMothNormalStatPercent,
             static () => ModelDb.Encounter<ThingsBloodwingMothNormal>()),
+        new(
+            "lagavulin_hatchling_weak",
+            "THINGS_CFG_SEC_VANILLA_ENCOUNTERS",
+            "THINGS_CFG_ROLE_WEAK",
+            ThingsModConfig.EncounterLagavulinHatchlingWeakEnabled,
+            ThingsModConfig.EncounterLagavulinHatchlingWeakWeightPercent,
+            ThingsModConfig.EncounterLagavulinHatchlingWeakStatPercent,
+            static () => ModelDb.Encounter<ThingsLagavulinHatchlingWeak>()),
 
         // Depths weak encounters (6)
         new(

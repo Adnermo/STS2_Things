@@ -322,6 +322,33 @@ internal static class ThingsConfigUiHelpers
         return $"{template} {valueText}";
     }
 
+    public static string LocFormatted(
+        string key,
+        string fallbackZh,
+        string fallbackEn,
+        string value0,
+        string value1)
+    {
+        string template = IsChinese() ? fallbackZh : fallbackEn;
+        try
+        {
+            if (LocManager.Instance != null && LocString.Exists(SettingsUiTable, key))
+            {
+                string raw = new LocString(SettingsUiTable, key).GetRawText();
+                if (!string.IsNullOrEmpty(raw))
+                    template = raw;
+            }
+        }
+        catch (Exception)
+        {
+            // Keep inline fallback template.
+        }
+
+        int index = 0;
+        string[] values = [value0, value1];
+        return PlaceholderRegex.Replace(template, match => index < values.Length ? values[index++] : match.Value);
+    }
+
     public static LocString CreateLocStringOrFallback(string key, string fallbackTable, string fallbackKey)
     {
         try
@@ -1061,6 +1088,361 @@ internal static class ThingsConfigUiHelpers
         };
 
         return tickbox;
+    }
+
+    public static bool TrySetClipboard(string text)
+    {
+        if (text == null)
+            return false;
+
+        try
+        {
+            if (string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            DisplayServer.ClipboardSet(text);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    public static string? TryGetClipboard()
+    {
+        try
+        {
+            if (string.Equals(DisplayServer.GetName(), "headless", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            string text = DisplayServer.ClipboardGet();
+            return string.IsNullOrWhiteSpace(text) ? null : text;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    public static NSlider CreateVanillaSlider(double maxValue, double step, float width)
+        => CreateVanillaSlider(maxValue, step, width, out _);
+
+    public static NSlider CreateVanillaSlider(
+        double maxValue,
+        double step,
+        float width,
+        out NSelectionReticle? reticle)
+    {
+        NSlider slider;
+        PackedScene? sliderScene = ResourceLoader.Exists(VolumeSliderScenePath)
+            ? ResourceLoader.Load<PackedScene>(VolumeSliderScenePath, null, ResourceLoader.CacheMode.Reuse)
+            : null;
+
+        if (sliderScene != null)
+        {
+            slider = sliderScene.Instantiate<NSlider>(PackedScene.GenEditState.Disabled);
+        }
+        else
+        {
+            slider = new NSlider();
+            var handle = new ColorRect
+            {
+                Name = "Handle",
+                CustomMinimumSize = new Vector2(24f, 24f),
+                Color = StsColors.gold,
+                MouseFilter = Control.MouseFilterEnum.Ignore,
+            };
+            slider.AddChild(handle);
+            handle.Owner = slider;
+            handle.UniqueNameInOwner = true;
+        }
+
+        slider.MinValue = 0.0;
+        slider.MaxValue = maxValue;
+        slider.Step = step;
+        slider.Rounded = true;
+        slider.CustomMinimumSize = new Vector2(width, 32f);
+        slider.SizeFlagsVertical = Control.SizeFlags.ShrinkCenter;
+        slider.ClipContents = false;
+        slider.MouseFilter = Control.MouseFilterEnum.Stop;
+        slider.FocusMode = Control.FocusModeEnum.All;
+
+        reticle = AttachSelectionReticle(slider, 2f);
+        NSelectionReticle? capturedReticle = reticle;
+        slider.MouseEntered += () =>
+        {
+            if (slider.FocusMode != Control.FocusModeEnum.None)
+                capturedReticle?.OnSelect();
+        };
+        slider.MouseExited += () =>
+        {
+            if (!slider.HasFocus())
+                capturedReticle?.OnDeselect();
+        };
+        slider.FocusEntered += () =>
+        {
+            if (slider.FocusMode != Control.FocusModeEnum.None)
+                capturedReticle?.OnSelect();
+        };
+        slider.FocusExited += () => capturedReticle?.OnDeselect();
+        slider.TreeExiting += () => capturedReticle?.OnDeselect();
+
+        // Support keyboard / gamepad directional stepping (NSlider inherits Godot.Range directly).
+        slider.GuiInput += ev =>
+        {
+            if (slider.FocusMode == Control.FocusModeEnum.None)
+                return;
+
+            if (ev.IsActionPressed(MegaInput.left))
+            {
+                slider.Value = Math.Max(slider.MinValue, slider.Value - slider.Step);
+                slider.AcceptEvent();
+            }
+            else if (ev.IsActionPressed(MegaInput.right))
+            {
+                slider.Value = Math.Min(slider.MaxValue, slider.Value + slider.Step);
+                slider.AcceptEvent();
+            }
+        };
+
+        return slider;
+    }
+
+    public static NMegaLineEdit CreateStyledLineEdit(string placeholder, float minWidth, float height = 46f)
+        => CreateStyledLineEdit(placeholder, minWidth, height, out _);
+
+    public static NMegaLineEdit CreateStyledLineEdit(
+        string placeholder,
+        float minWidth,
+        float height,
+        out NSelectionReticle? reticle)
+    {
+        var edit = new NMegaLineEdit
+        {
+            PlaceholderText = placeholder,
+            CustomMinimumSize = new Vector2(minWidth, height),
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            SelectAllOnFocus = true,
+            ClearButtonEnabled = true,
+            CaretBlink = true,
+            FocusMode = Control.FocusModeEnum.All,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+        };
+
+        edit.AddThemeStyleboxOverride(
+            "normal",
+            CreatePanelStyle(
+                new Color(0.055f, 0.072f, 0.098f, 0.96f),
+                new Color(0.46f, 0.54f, 0.64f, 0.52f),
+                borderWidth: 2,
+                cornerRadius: 8,
+                padH: 14,
+                padV: 6));
+        edit.AddThemeStyleboxOverride(
+            "focus",
+            CreatePanelStyle(
+                new Color(0.072f, 0.094f, 0.128f, 0.98f),
+                CardBorderHover,
+                borderWidth: 2,
+                cornerRadius: 8,
+                padH: 14,
+                padV: 6));
+        edit.AddThemeStyleboxOverride(
+            "read_only",
+            CreatePanelStyle(
+                new Color(0.048f, 0.058f, 0.078f, 0.88f),
+                CardBorderOff,
+                borderWidth: 2,
+                cornerRadius: 8,
+                padH: 14,
+                padV: 6));
+
+        edit.AddThemeFontOverride(ThemeConstants.LineEdit.Font, LoadFont(KreonRegularPath));
+        edit.AddThemeFontSizeOverride("font_size", 18);
+        edit.AddThemeColorOverride("font_color", StsColors.cream);
+        edit.AddThemeColorOverride("font_uneditable_color", new Color(0.74f, 0.78f, 0.84f, 0.88f));
+        edit.AddThemeColorOverride("font_placeholder_color", new Color(0.56f, 0.62f, 0.70f, 0.78f));
+        edit.AddThemeColorOverride("caret_color", StsColors.gold);
+        edit.AddThemeColorOverride("selection_color", new Color(0.79f, 0.65f, 0.33f, 0.36f));
+        edit.AddThemeColorOverride("clear_button_color", new Color(0.72f, 0.76f, 0.82f, 0.80f));
+        edit.AddThemeColorOverride("clear_button_color_pressed", StsColors.gold);
+
+        reticle = AttachSelectionReticle(edit, 3f);
+        NSelectionReticle? capturedReticle = reticle;
+        edit.MouseEntered += () =>
+        {
+            if (edit.FocusMode != Control.FocusModeEnum.None)
+                capturedReticle?.OnSelect();
+        };
+        edit.MouseExited += () =>
+        {
+            if (!edit.HasFocus())
+                capturedReticle?.OnDeselect();
+        };
+        edit.FocusEntered += () =>
+        {
+            if (edit.FocusMode != Control.FocusModeEnum.None)
+                capturedReticle?.OnSelect();
+        };
+        edit.FocusExited += () => capturedReticle?.OnDeselect();
+        edit.TreeExiting += () => capturedReticle?.OnDeselect();
+
+        return edit;
+    }
+
+    public static NButton CreateCompactPresetPill(
+        string text,
+        Action onClick,
+        float minWidth = 66f,
+        float height = 34f)
+        => CreateCompactPresetPill(text, onClick, out _, out _, minWidth, height);
+
+    public static NButton CreateCompactPresetPill(
+        string text,
+        Action onClick,
+        out Action<bool> setActive,
+        out NSelectionReticle? reticle,
+        float minWidth = 66f,
+        float height = 34f)
+    {
+        var minSize = new Vector2(minWidth, height);
+        var button = new NButton
+        {
+            CustomMinimumSize = minSize,
+            SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter,
+            SizeFlagsVertical = Control.SizeFlags.ShrinkCenter,
+            FocusMode = Control.FocusModeEnum.All,
+            MouseFilter = Control.MouseFilterEnum.Stop,
+            PivotOffset = minSize * 0.5f,
+        };
+
+        StyleBoxFlat normalStyle = CreatePanelStyle(
+            new Color(0.092f, 0.118f, 0.154f, 0.94f),
+            new Color(0.44f, 0.50f, 0.58f, 0.50f),
+            borderWidth: 2,
+            cornerRadius: 7,
+            padH: 8,
+            padV: 2);
+        StyleBoxFlat hoverStyle = CreatePanelStyle(
+            new Color(0.145f, 0.185f, 0.240f, 0.98f),
+            CardBorderHover,
+            borderWidth: 2,
+            cornerRadius: 7,
+            padH: 8,
+            padV: 2);
+        StyleBoxFlat activeStyle = CreatePanelStyle(
+            new Color(0.200f, 0.165f, 0.088f, 0.96f),
+            CardBorderForced,
+            borderWidth: 2,
+            cornerRadius: 7,
+            padH: 8,
+            padV: 2);
+        StyleBoxFlat activeHoverStyle = CreatePanelStyle(
+            new Color(0.250f, 0.205f, 0.110f, 0.98f),
+            new Color(1.0f, 0.88f, 0.44f, 1.0f),
+            borderWidth: 2,
+            cornerRadius: 7,
+            padH: 8,
+            padV: 2);
+
+        var bgPanel = new Panel
+        {
+            Name = "PillBackground",
+            MouseFilter = Control.MouseFilterEnum.Ignore,
+        };
+        bgPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        bgPanel.AddThemeStyleboxOverride("panel", normalStyle);
+        button.AddChild(bgPanel);
+
+        MegaLabel label = CreateMegaLabel(
+            text,
+            15,
+            StsColors.cream,
+            bold: true,
+            minFontSize: 12,
+            hAlign: HorizontalAlignment.Center,
+            vAlign: VerticalAlignment.Center,
+            outline: true,
+            outlineSize: 3);
+        label.Name = "Label";
+        label.AutoSizeEnabled = false;
+        label.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
+        button.AddChild(label);
+
+        reticle = AttachSelectionReticle(button, 3f);
+        NSelectionReticle? capturedReticle = reticle;
+
+        bool isActive = false;
+        bool isFocused = false;
+        Tween? scaleTween = null;
+
+        void ApplyStyle()
+        {
+            if (!GodotObject.IsInstanceValid(bgPanel) || !GodotObject.IsInstanceValid(label))
+                return;
+
+            StyleBoxFlat style = isActive
+                ? (isFocused ? activeHoverStyle : activeStyle)
+                : (isFocused ? hoverStyle : normalStyle);
+            bgPanel.AddThemeStyleboxOverride("panel", style);
+            label.AddThemeColorOverride(ThemeConstants.Label.FontColor, isActive ? StsColors.gold : StsColors.cream);
+        }
+
+        void TweenScale(Vector2 target, double duration)
+        {
+            if (!GodotObject.IsInstanceValid(button) || !button.IsInsideTree())
+                return;
+            scaleTween?.Kill();
+            scaleTween = button.CreateTween();
+            scaleTween.TweenProperty(button, "scale", target, duration)
+                .SetEase(Tween.EaseType.Out)
+                .SetTrans(Tween.TransitionType.Expo);
+        }
+
+        setActive = active =>
+        {
+            if (isActive == active)
+                return;
+            isActive = active;
+            ApplyStyle();
+        };
+
+        button.Resized += () => button.PivotOffset = button.Size * 0.5f;
+        button.Connect(NClickableControl.SignalName.Focused, Callable.From<NClickableControl>(_ =>
+        {
+            if (!button.IsEnabled)
+                return;
+            isFocused = true;
+            ApplyStyle();
+            TweenScale(Vector2.One * 1.04f, 0.06);
+            capturedReticle?.OnSelect();
+        }));
+        button.Connect(NClickableControl.SignalName.Unfocused, Callable.From<NClickableControl>(_ =>
+        {
+            isFocused = false;
+            ApplyStyle();
+            TweenScale(Vector2.One, 0.20);
+            capturedReticle?.OnDeselect();
+        }));
+        button.TreeExiting += () => capturedReticle?.OnDeselect();
+        button.Connect(NClickableControl.SignalName.MousePressed, Callable.From<InputEvent>(ev =>
+        {
+            if (button.IsEnabled && ev is InputEventMouseButton { ButtonIndex: MouseButton.Left })
+                TweenScale(Vector2.One * 0.95f, 0.10);
+        }));
+        button.Connect(NClickableControl.SignalName.MouseReleased, Callable.From<InputEvent>(ev =>
+        {
+            if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Left })
+                TweenScale(isFocused && button.IsEnabled ? Vector2.One * 1.04f : Vector2.One, 0.08);
+        }));
+        button.Connect(NClickableControl.SignalName.Released, Callable.From<NClickableControl>(_ =>
+        {
+            if (button.IsEnabled)
+                onClick();
+        }));
+
+        return button;
     }
 
     public static void PlayUiClick()

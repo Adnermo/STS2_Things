@@ -39,9 +39,9 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
 
     private ColorRect? _rect;
     private ShaderMaterial? _material;
+    private Viewport? _connectedViewport;
     private Vector2 _lastViewportSize = Vector2.Zero;
     private ulong _lastLayoutSyncFrame = ulong.MaxValue;
-    private float _elapsed;
     private float? _deterministicTimeSec;
     private bool _degaussActive;
     private float _degaussElapsed;
@@ -94,6 +94,15 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
         {
             ActiveInstances.Add(this);
         }
+        Viewport? vp = GetViewport();
+        if (vp != _connectedViewport)
+        {
+            if (_connectedViewport != null && GodotObject.IsInstanceValid(_connectedViewport))
+                _connectedViewport.SizeChanged -= OnViewportSizeChanged;
+            _connectedViewport = vp;
+            if (_connectedViewport != null && GodotObject.IsInstanceValid(_connectedViewport))
+                _connectedViewport.SizeChanged += OnViewportSizeChanged;
+        }
     }
 
     public override void _Ready()
@@ -110,6 +119,9 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
     public override void _ExitTree()
     {
         ActiveInstances.Remove(this);
+        if (_connectedViewport != null && GodotObject.IsInstanceValid(_connectedViewport))
+            _connectedViewport.SizeChanged -= OnViewportSizeChanged;
+        _connectedViewport = null;
         Intensity = 0f;
         _degaussActive = false;
         _degaussElapsed = 0f;
@@ -138,7 +150,7 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
 
     public override void _Process(double delta)
     {
-        if (!Visible || _deterministicTimeSec.HasValue)
+        if (!Visible || _deterministicTimeSec.HasValue || !_degaussActive)
         {
             SyncProcessState();
             return;
@@ -147,36 +159,27 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
         SyncViewportLayout(force: false);
 
         float dt = (float)delta;
-        _elapsed += dt;
-
-        if (_degaussActive)
+        _degaussElapsed += dt;
+        float p = _degaussDurationSec > 0.001f
+            ? Math.Clamp(_degaussElapsed / _degaussDurationSec, 0f, 1f)
+            : 1f;
+        if (p >= 1f)
         {
-            _degaussElapsed += dt;
-            float p = _degaussDurationSec > 0.001f
-                ? Math.Clamp(_degaussElapsed / _degaussDurationSec, 0f, 1f)
-                : 1f;
-            if (p >= 1f)
-            {
-                _degaussActive = false;
-                _degaussElapsed = 0f;
-                _degaussProgress = 0f;
-                _degaussStrength = 0f;
-            }
-            else
-            {
-                _degaussProgress = p;
-            }
+            _degaussActive = false;
+            _degaussElapsed = 0f;
+            _degaussProgress = 0f;
+            _degaussStrength = 0f;
+        }
+        else
+        {
+            _degaussProgress = p;
         }
 
-        if (_material != null && GodotObject.IsInstanceValid(_material))
-        {
-            if (float.IsNaN(_lastAppliedTime) || MathF.Abs(_lastAppliedTime - _elapsed) > 1e-4f)
-            {
-                _lastAppliedTime = _elapsed;
-                _material.SetShaderParameter(ParamTimeSec, _lastAppliedTime);
-            }
+        ApplyDegaussUniforms();
 
-            ApplyDegaussUniforms();
+        if (!_degaussActive)
+        {
+            SyncProcessState();
         }
     }
 
@@ -224,7 +227,7 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
         if (!Visible && !_wasVisible)
             return;
 
-        float targetTime = _deterministicTimeSec ?? _elapsed;
+        float targetTime = _deterministicTimeSec ?? -1.0f;
         if (_material != null && GodotObject.IsInstanceValid(_material) &&
             (float.IsNaN(_lastAppliedTime) || MathF.Abs(_lastAppliedTime - targetTime) > 1e-4f))
         {
@@ -253,9 +256,17 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
     {
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
             return;
-        bool shouldProcess = Visible && !_deterministicTimeSec.HasValue;
+        bool shouldProcess = Visible && !_deterministicTimeSec.HasValue && _degaussActive;
         if (IsProcessing() != shouldProcess)
             SetProcess(shouldProcess);
+    }
+
+    private void OnViewportSizeChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        if (Visible || _wasVisible || Intensity > 0.001f)
+            SyncViewportLayout(force: true);
     }
 
     private void SyncViewportLayout(bool force = false)
@@ -374,7 +385,7 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
             _material.SetShaderParameter(ParamCrtIntensity, Intensity);
         }
 
-        float timeVal = _deterministicTimeSec ?? _elapsed;
+        float timeVal = _deterministicTimeSec ?? -1.0f;
         if (float.IsNaN(_lastAppliedTime) || MathF.Abs(_lastAppliedTime - timeVal) > 1e-4f)
         {
             _lastAppliedTime = timeVal;

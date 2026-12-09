@@ -129,6 +129,13 @@ public sealed partial class ImaginationBeastBossMusicController : Node
     private bool _pendingSkipStarryIntro;
     private bool _defeatStingerPrewarmed;
 
+    // Cached resolved base linear volume (refreshed on transitions, RefreshVolume, or at ~2 Hz in _Process).
+    private const ulong VolumeRefreshIntervalMsec = 500;
+    private float _cachedBaseLinear = 1f;
+    private float _cachedAuthoredDb = float.NaN;
+    private ulong _lastVolumeResolveMsec;
+    private bool _hasCachedBaseLinear;
+
     public static bool IsActive => _active;
     public static bool IsPlayingDefeatStinger => _active && _playingDefeatStinger;
     public static bool IsFadingOut => _active && _fadingOut;
@@ -400,7 +407,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
         DispatchOnMainThread(() =>
         {
             if (_active && _instance != null && IsInstanceValid(_instance))
-                _instance.UpdateAllDeckVolumes();
+                _instance.UpdateAllDeckVolumes(forceRefreshBaseVolume: true);
         });
     }
 
@@ -521,6 +528,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
             _filterIdx = foundEffectIdx;
             _busFilter = found;
             _filterEnabled = AudioServer.IsBusEffectEnabled(idx, foundEffectIdx);
+            _hasCachedBaseLinear = false;
         }
 
         if (_deckA == null || !IsInstanceValid(_deckA))
@@ -635,7 +643,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
             ? StarryNightIntroSec
             : 0f;
         fg.Play(startPos);
-        UpdateAllDeckVolumes();
+        UpdateAllDeckVolumes(forceRefreshBaseVolume: true);
     }
 
     private string _activeFormOnDeck = ImaginationCorridorStyleSpec.StarryNightStyleId;
@@ -658,7 +666,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
             _curCutoffHz = cutoff;
             _curPaintGain = gain;
             UpdateBusFilter(force: true);
-            UpdateAllDeckVolumes();
+            UpdateAllDeckVolumes(forceRefreshBaseVolume: true);
             return;
         }
 
@@ -760,7 +768,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
             _xfadeDuration = xfadeDurationSec;
         }
 
-        UpdateAllDeckVolumes();
+        UpdateAllDeckVolumes(forceRefreshBaseVolume: true);
         SetProcess(true);
     }
 
@@ -818,7 +826,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
         sd.VolumeLinear = 0f;
         sd.Play(seekSec);
 
-        UpdateAllDeckVolumes();
+        UpdateAllDeckVolumes(forceRefreshBaseVolume: true);
         SetProcess(true);
     }
 
@@ -936,10 +944,29 @@ public sealed partial class ImaginationBeastBossMusicController : Node
             SetProcess(false);
     }
 
-    private void UpdateAllDeckVolumes()
+    private float ResolveCachedBaseLinear(bool forceRefresh)
     {
+        ulong nowMsec = Time.GetTicksMsec();
+        if (!forceRefresh &&
+            _hasCachedBaseLinear &&
+            _cachedAuthoredDb == _authoredVolumeDb &&
+            nowMsec >= _lastVolumeResolveMsec &&
+            nowMsec - _lastVolumeResolveMsec < VolumeRefreshIntervalMsec)
+        {
+            return _cachedBaseLinear;
+        }
+
+        _cachedAuthoredDb = _authoredVolumeDb;
+        _lastVolumeResolveMsec = nowMsec;
+        _hasCachedBaseLinear = true;
         float baseDb = NativeSfxPlayer.ResolveMusicVolumeDb(_authoredVolumeDb);
-        float baseLinear = baseDb <= -79.5f ? 0f : Mathf.DbToLinear(baseDb);
+        _cachedBaseLinear = baseDb <= -79.5f ? 0f : Mathf.DbToLinear(baseDb);
+        return _cachedBaseLinear;
+    }
+
+    private void UpdateAllDeckVolumes(bool forceRefreshBaseVolume = false)
+    {
+        float baseLinear = ResolveCachedBaseLinear(forceRefreshBaseVolume);
         float deckScale = baseLinear * _masterFadeGain * _curPaintGain;
 
         float fgGain = 1f;
@@ -1004,6 +1031,7 @@ public sealed partial class ImaginationBeastBossMusicController : Node
         _stingerActive = false;
         _masterFadingOut = false;
         _defeatStingerPrewarmed = false;
+        _hasCachedBaseLinear = false;
         ClearPendingFormTransition();
         _curCutoffHz = MaxCutoffHz;
         _targetCutoffHz = MaxCutoffHz;

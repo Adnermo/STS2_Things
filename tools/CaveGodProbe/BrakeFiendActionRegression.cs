@@ -584,9 +584,164 @@ public partial class CaveGodProbeNode
             }
         }
 
+        // Suite 6 — Regression (F2 8b251f91): Sly Survivor safety in EmergencyBrakeMove & Redline Lurch
+        {
+            PropertyInfo choiceSyncProp = typeof(RunManager).GetProperty(
+                "PlayerChoiceSynchronizer", BindingFlags.Instance | BindingFlags.Public)!;
+            PropertyInfo? netServiceProp = typeof(RunManager).GetProperty(
+                "NetService", BindingFlags.Instance | BindingFlags.Public);
+
+            bool HasActiveCardSelector(Player p)
+            {
+                object? stack = typeof(RunManager).GetProperty("CardSelectorStack", BindingFlags.Instance | BindingFlags.Public)
+                    ?.GetValue(RunManager.Instance);
+                if (stack != null)
+                    return stack.GetType().GetMethod("GetSelector", [typeof(Player)])?.Invoke(stack, [p]) != null;
+                return typeof(CardSelectCmd).GetProperty("Selector", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                    ?.GetValue(null) != null;
+            }
+
+            // Test 6a: EmergencyBrakeMove during enemy turn with Sly + Retain Survivor + companion Retained card
+            // and EMPTY CardSelectorStack (must flush via CardPileCmd.Add without Sly auto-play or ThrowingPlayerChoiceContext crash).
+            {
+                var (state, fiend) = BrakeFiendScenario(playerCount: 1, ascension: 0, seed: "bf-suite6a-sly-survivor");
+                Player player = state.Players[0];
+                object? prevChoiceSync = choiceSyncProp.GetValue(RunManager.Instance);
+                object? prevNetService = netServiceProp?.GetValue(RunManager.Instance);
+                var testNetService = new MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService();
+                using var testChoiceSync = new PlayerChoiceSynchronizer(
+                    testNetService,
+                    state.RunState);
+                netServiceProp?.SetValue(RunManager.Instance, testNetService);
+                choiceSyncProp.SetValue(RunManager.Instance, testChoiceSync);
+                try
+                {
+                    await StartBrakeFiendCombatAsync(state, fiend);
+                    Assert(!HasActiveCardSelector(player),
+                        "Suite 6a: CardSelectorStack is empty (no probe selector overriding SignalPlayerChoiceBegun)");
+
+                    ThingsTrainSpeedPower speed = fiend.Creature.GetPower<ThingsTrainSpeedPower>()!;
+                    await speed.SetGearDirectAsync(new BlockingPlayerChoiceContext(), ThingsBrakeFiend.MaxGear);
+                    Assert(fiend.NextMove?.Id == ThingsBrakeFiend.EmergencyBrakeMoveId,
+                        $"Suite 6a: Brake Fiend queued EMERGENCY_BRAKE_MOVE at Gear 5 (got {fiend.NextMove?.Id})");
+
+                    CardPile handPile = PileType.Hand.GetPile(player);
+                    CardPile discardPile = PileType.Discard.GetPile(player);
+                    CardModel slySurvivor = state.CreateCard<Survivor>(player);
+                    slySurvivor.AddKeyword(CardKeyword.Sly);
+                    slySurvivor.AddKeyword(CardKeyword.Retain);
+                    await CardPileCmd.Add(slySurvivor, PileType.Hand, skipVisuals: true);
+
+                    CardModel companionRetained = state.CreateCard<DefendIronclad>(player);
+                    companionRetained.AddKeyword(CardKeyword.Retain);
+                    await CardPileCmd.Add(companionRetained, PileType.Hand, skipVisuals: true);
+
+                    ResetCreatureBlock(player.Creature);
+                    int discardBefore = discardPile.Cards.Count;
+                    int hpBefore = player.Creature.CurrentHp;
+                    Assert(handPile.Cards.Count == 2
+                        && slySurvivor.IsSlyThisTurn
+                        && slySurvivor.ShouldRetainThisTurn
+                        && companionRetained.ShouldRetainThisTurn
+                        && player.Creature.Block == 0,
+                        "Suite 6a: Hand holds Sly+Retain Survivor and companion Retained card with 0 Block");
+
+                    await ExecuteBrakeFiendTurnAsync(state, fiend);
+
+                    Assert(hpBefore - player.Creature.CurrentHp == 39,
+                        $"Suite 6a: EmergencyBrakeMove completed cleanly with exact 39 dmg (lost {hpBefore - player.Creature.CurrentHp})");
+                    Assert(handPile.Cards.Count == 0
+                        && slySurvivor.Pile?.Type == PileType.Discard
+                        && companionRetained.Pile?.Type == PileType.Discard
+                        && discardPile.Cards.Count == discardBefore + 2,
+                        $"Suite 6a: Both Retained cards flushed cleanly to Discard and Hand is empty (hand={handPile.Cards.Count}, discardDelta={discardPile.Cards.Count - discardBefore})");
+                    Assert(player.Creature.Block == 0,
+                        $"Suite 6a: Player Block remained 0 (Sly Survivor did NOT auto-play during enemy turn; block={player.Creature.Block})");
+                    Assert(speed.CurrentGear == 0,
+                        $"Suite 6a: Brake Fiend reset Train Speed to Gear 0 (gear={speed.CurrentGear})");
+                }
+                finally
+                {
+                    choiceSyncProp.SetValue(RunManager.Instance, prevChoiceSync);
+                    netServiceProp?.SetValue(RunManager.Instance, prevNetService);
+                    DeactivateSyntheticCombat();
+                }
+            }
+
+            // Test 6b: Player-turn OnGearChangedAsync Redline Lurch flinging a Sly Survivor when given
+            // ThrowingPlayerChoiceContext with empty CardSelectorStack (must harden to BlockingPlayerChoiceContext
+            // with zero NotImplementedException, and non-player side must flush via CardPileCmd.Add).
+            {
+                var (state, fiend) = BrakeFiendScenario(playerCount: 1, ascension: 0, seed: "bf-suite6b-redline-sly");
+                Player player = state.Players[0];
+                object? prevChoiceSync = choiceSyncProp.GetValue(RunManager.Instance);
+                object? prevNetService = netServiceProp?.GetValue(RunManager.Instance);
+                var testNetService = new MegaCrit.Sts2.Core.Multiplayer.NetSingleplayerGameService();
+                using var testChoiceSync = new PlayerChoiceSynchronizer(
+                    testNetService,
+                    state.RunState);
+                netServiceProp?.SetValue(RunManager.Instance, testNetService);
+                choiceSyncProp.SetValue(RunManager.Instance, testChoiceSync);
+                try
+                {
+                    await StartBrakeFiendCombatAsync(state, fiend);
+                    Assert(state.CurrentSide == CombatSide.Player && !HasActiveCardSelector(player),
+                        "Suite 6b: Player turn with empty CardSelectorStack so SignalPlayerChoiceBegun is exercised");
+
+                    ThingsTrainSpeedPower speed = fiend.Creature.GetPower<ThingsTrainSpeedPower>()!;
+                    await speed.SetGearDirectAsync(new BlockingPlayerChoiceContext(), ThingsBrakeFiend.MaxGear - 1);
+
+                    CardPile handPile = PileType.Hand.GetPile(player);
+                    CardModel slySurvivor = state.CreateCard<Survivor>(player);
+                    slySurvivor.AddKeyword(CardKeyword.Sly);
+                    await CardPileCmd.Add(slySurvivor, PileType.Hand, skipVisuals: true);
+                    ResetCreatureBlock(player.Creature);
+
+                    await speed.AdjustGearAsync(
+                        new ThrowingPlayerChoiceContext(),
+                        +1,
+                        triggeringPlayer: player,
+                        playedCard: null);
+
+                    Assert(speed.CurrentGear == ThingsBrakeFiend.MaxGear
+                        && fiend.NextMove?.Id == ThingsBrakeFiend.EmergencyBrakeMoveId,
+                        $"Suite 6b: Redline Lurch reached Gear 5 and snapped intent to EMERGENCY_BRAKE_MOVE (gear={speed.CurrentGear}, move={fiend.NextMove?.Id})");
+                    Assert(handPile.Cards.Count == 0 && slySurvivor.Pile?.Type == PileType.Discard,
+                        $"Suite 6b: Sly Survivor flung to Discard without NotImplementedException (hand={handPile.Cards.Count}, pile={slySurvivor.Pile?.Type})");
+                    Assert(player.Creature.Block == 8,
+                        $"Suite 6b: Player-turn Sly Survivor auto-played cleanly for 8 Block via BlockingPlayerChoiceContext (block={player.Creature.Block})");
+
+                    // Enemy-side defensive guard in OnGearChangedAsync: must flush via CardPileCmd.Add without Sly auto-play.
+                    state.CurrentSide = CombatSide.Enemy;
+                    ResetCreatureBlock(player.Creature);
+                    CardModel enemySideSlySurvivor = state.CreateCard<Survivor>(player);
+                    enemySideSlySurvivor.AddKeyword(CardKeyword.Sly);
+                    await CardPileCmd.Add(enemySideSlySurvivor, PileType.Hand, skipVisuals: true);
+
+                    await fiend.OnGearChangedAsync(
+                        ThingsBrakeFiend.MaxGear - 1,
+                        ThingsBrakeFiend.MaxGear,
+                        player,
+                        playedCard: null,
+                        new ThrowingPlayerChoiceContext());
+
+                    Assert(handPile.Cards.Count == 0
+                        && enemySideSlySurvivor.Pile?.Type == PileType.Discard
+                        && player.Creature.Block == 0,
+                        $"Suite 6b: Enemy-side OnGearChangedAsync flushed Sly Survivor cleanly without auto-play (hand={handPile.Cards.Count}, pile={enemySideSlySurvivor.Pile?.Type}, block={player.Creature.Block})");
+                }
+                finally
+                {
+                    choiceSyncProp.SetValue(RunManager.Instance, prevChoiceSync);
+                    netServiceProp?.SetValue(RunManager.Instance, prevNetService);
+                    DeactivateSyntheticCombat();
+                }
+            }
+        }
+
         File.WriteAllText(Path.Combine(output, "checks.json"),
             JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
-        GD.Print($"ThingsBrakeFiend actions regression: PASS ({checks.Count} checks: static & Journey Train Elite routing, T1 Throttle Surge + card-to-gear, live Chain Whip 2->3 & Gear 5 Redline Lurch + intent snap, Emergency Brake 39 dmg + +1 permanent Str + Retained fling + Gear 0 + 1-turn self-Vulnerable + Repressurize, anti-turtle Pressure Stroke, A9+ 4P scaling OK)");
+        GD.Print($"ThingsBrakeFiend actions regression: PASS ({checks.Count} checks: static & Journey Train Elite routing, T1 Throttle Surge + card-to-gear, live Chain Whip 2->3 & Gear 5 Redline Lurch + intent snap, Emergency Brake 39 dmg + +1 permanent Str + Retained fling + Gear 0 + 1-turn self-Vulnerable + Repressurize, anti-turtle Pressure Stroke, A9+ 4P scaling, Sly Survivor safety OK)");
     }
 
     private async Task RenderBrakeFiendPreview()

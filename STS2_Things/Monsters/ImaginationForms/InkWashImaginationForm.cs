@@ -57,7 +57,7 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.InkWash;
 
     public static int InkCalligraphyDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 14) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 22, 19) + (IsDread() ? 2 : 0);
 
     public static int InkCalligraphyBlankCount => CloudBlankBlankCount;
 
@@ -70,7 +70,7 @@ public sealed class InkWashImaginationForm : ImaginationBeastFormBase
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     public static int WaterfallInkDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 17) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 26, 22) + (IsDread() ? 2 : 0);
 
     public static int WaterfallInkBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);

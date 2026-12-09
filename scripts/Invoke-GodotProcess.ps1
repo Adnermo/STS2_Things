@@ -49,7 +49,7 @@ function Start-HeadlessSafeProcess {
     try {
         [void]$proc.Start()
         if ($redirectOut) { $outTask = $proc.StandardOutput.ReadToEndAsync() }
-        if ($redirectErr) { $proc.StandardError.ReadToEndAsync() | ForEach-Object { $errTask = $_ } }
+        if ($redirectErr) { $errTask = $proc.StandardError.ReadToEndAsync() }
 
         $exited = $proc.WaitForExit($TimeoutMs)
         if (-not $exited) {

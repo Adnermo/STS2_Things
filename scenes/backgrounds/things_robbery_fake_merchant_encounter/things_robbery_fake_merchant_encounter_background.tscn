@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://src/Core/Nodes/Rooms/NCombatBackground.cs" id="1_k4s8v"]
+[ext_resource type="Script" path="res://STS2_Things/Visuals/NThingsCombatBackground.cs" id="1_k4s8v"]
 
 [node name="FakeMerchantBackground" type="Control"]
 layout_mode = 3

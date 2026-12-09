@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -66,8 +67,87 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
 
     internal readonly record struct DirectAsciiEntry(int OriginalBase, decimal AppliedDelta);
 
+    private readonly record struct DynamicVarShapeInfo(bool IsPowerVar, Type? PowerType);
+
+    private readonly record struct CachedVarSlot(string Name, AsciiVarKind KindIgnoringBaseValue);
+
+    private sealed class CardTypeVarLayout(
+        CachedVarSlot[] slots,
+        bool baseHasCalculatedVar,
+        bool baseHasHookedOrHitCountCalculated,
+        bool baseHasDamageVar)
+    {
+        public CachedVarSlot[] Slots { get; } = slots;
+        public bool BaseHasCalculatedVar { get; } = baseHasCalculatedVar;
+        public bool BaseHasHookedOrHitCountCalculated { get; } = baseHasHookedOrHitCountCalculated;
+        public bool BaseHasDamageVar { get; } = baseHasDamageVar;
+    }
+
+    internal readonly struct PlayerBatchScope : IDisposable
+    {
+        private readonly Player? _player;
+
+        internal PlayerBatchScope(Player? player)
+        {
+            _player = player;
+            EnterPlayerBatch(player);
+        }
+
+        public void Dispose()
+        {
+            ExitPlayerBatch(_player);
+        }
+    }
+
+    private static readonly ConcurrentDictionary<Type, DynamicVarShapeInfo> s_varShapeCache = new();
+    private static readonly ConcurrentDictionary<Type, CardTypeVarLayout> s_cardTypeLayoutCache = new();
+    private static readonly object s_batchLock = new();
+    private static readonly Dictionary<Player, int> s_batchingPlayers = new(ReferenceEqualityComparer.Instance);
+
     [ThreadStatic]
     private static bool _syncingHand;
+
+    internal static PlayerBatchScope BeginPlayerBatch(Player? player) => new(player);
+
+    private static void EnterPlayerBatch(Player? player)
+    {
+        if (player == null)
+            return;
+
+        lock (s_batchLock)
+        {
+            s_batchingPlayers.TryGetValue(player, out int count);
+            s_batchingPlayers[player] = count + 1;
+        }
+    }
+
+    private static void ExitPlayerBatch(Player? player)
+    {
+        if (player == null)
+            return;
+
+        lock (s_batchLock)
+        {
+            if (s_batchingPlayers.TryGetValue(player, out int count))
+            {
+                if (count <= 1)
+                    s_batchingPlayers.Remove(player);
+                else
+                    s_batchingPlayers[player] = count - 1;
+            }
+        }
+    }
+
+    private static bool IsBatchingPlayer(Player? player)
+    {
+        if (player == null)
+            return false;
+
+        lock (s_batchLock)
+        {
+            return s_batchingPlayers.ContainsKey(player);
+        }
+    }
 
     private Dictionary<string, AsciiVarKind> _kinds = new(StringComparer.Ordinal);
     private Dictionary<string, DirectAsciiEntry> _directEntries = new(StringComparer.Ordinal);
@@ -279,22 +359,31 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
                 bool calcHandChanged = encoded._hasCalculatedVar && encoded._previewSyncedHandCount != handCount;
                 bool needsPreview = updatePreviews &&
                                     (!wasInitialized || changed || encoded._previewSyncedMode != desiredMode || calcHandChanged);
-                if (needsPreview)
+                bool needsVisual = refreshVisuals && (needsPreview || changed || encoded._visualSyncedMode != desiredMode);
+                NCard? cardNode = needsVisual ? NCard.FindOnTable(card) : null;
+                bool canUpdateVisualsNow = needsVisual &&
+                                           cardNode != null &&
+                                           Godot.GodotObject.IsInstanceValid(cardNode) &&
+                                           cardNode.IsNodeReady();
+
+                // NCard.UpdateVisuals already performs ClearPreview + UpdateDynamicVarPreview internally;
+                // only invoke manual preview recomputation when no visual update will run for this card.
+                if (canUpdateVisualsNow)
+                {
+                    cardNode!.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
+                    encoded._visualSyncedMode = desiredMode;
+                    if (needsPreview)
+                    {
+                        encoded._previewSyncedMode = desiredMode;
+                        encoded._previewSyncedHandCount = handCount;
+                    }
+                }
+                else if (needsPreview)
                 {
                     card.DynamicVars.ClearPreview();
                     card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
                     encoded._previewSyncedMode = desiredMode;
                     encoded._previewSyncedHandCount = handCount;
-                }
-
-                bool needsVisual = refreshVisuals && (needsPreview || changed || encoded._visualSyncedMode != desiredMode);
-                if (needsVisual && NCard.FindOnTable(card) is { } cardNode && Godot.GodotObject.IsInstanceValid(cardNode))
-                {
-                    if (cardNode.IsNodeReady())
-                    {
-                        cardNode.UpdateVisuals(PileType.Hand, CardPreviewMode.Normal);
-                        encoded._visualSyncedMode = desiredMode;
-                    }
                 }
             }
         }
@@ -365,7 +454,7 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         if (HasCard)
         {
             EnsureVarClassification(Card);
-            if (Card.Pile?.Type == PileType.Hand)
+            if (Card.Pile?.Type == PileType.Hand && !IsBatchingPlayer(Card.Owner))
             {
                 AsciiScaleMode initialMode = GetSyntaxOrderIndex() == 1
                     ? AsciiScaleMode.HeadDouble
@@ -381,6 +470,7 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         if (HasCard)
         {
             CardModel card = Card;
+            bool skipHandPreviewRefresh = card.Pile?.Type == PileType.Hand && IsBatchingPlayer(card.Owner);
             RestoreDirectVars(card);
             _appliedMode = AsciiScaleMode.None;
             _previewSyncedMode = AsciiScaleMode.None;
@@ -392,8 +482,11 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
             _initialized = false;
             _suppressHooks = false;
             card.InvokeEnergyCostChanged();
-            card.DynamicVars.ClearPreview();
-            card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
+            if (!skipHandPreviewRefresh)
+            {
+                card.DynamicVars.ClearPreview();
+                card.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, card.DynamicVars);
+            }
         }
 
         _kinds.Clear();
@@ -447,6 +540,196 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         _suppressHooks = false;
     }
 
+    private static DynamicVarShapeInfo GetVarShape(DynamicVar dv) =>
+        s_varShapeCache.GetOrAdd(dv.GetType(), static t =>
+        {
+            bool isPower = t.IsGenericType && t.GetGenericTypeDefinition() == typeof(PowerVar<>);
+            return new DynamicVarShapeInfo(isPower, isPower ? t.GetGenericArguments()[0] : null);
+        });
+
+    private static bool IsHookedOrHitCountCalculatedVar(DynamicVar dv) =>
+        dv is CalculatedDamageVar or CalculatedBlockVar ||
+        (dv is CalculatedVar &&
+         (string.Equals(dv.GetType().Name, "CalculatedHitCountVar", StringComparison.Ordinal) ||
+          string.Equals(dv.Name, "CalculatedHits", StringComparison.Ordinal)));
+
+    private static bool IsHitCountVar(DynamicVar dv) =>
+        string.Equals(dv.GetType().Name, "HitCountVar", StringComparison.Ordinal);
+
+    private static bool IsIntegralPositiveBaseValue(decimal baseValue) =>
+        baseValue > 0m &&
+        baseValue <= int.MaxValue &&
+        baseValue == decimal.Truncate(baseValue);
+
+    /// <summary>
+    /// Identifies cards whose <see cref="PowerVar{T}"/>, <see cref="DamageVar"/>, or <see cref="BlockVar"/>
+    /// is passed verbatim into a differently-typed wrapper power (e.g. <c>PowerVar&lt;StrengthPower&gt;</c>
+    /// applied to <c>DemonFormPower</c> or <c>TemporaryStrengthPower</c>, or <c>BlockVar</c>/<c>DamageVar</c>
+    /// applied to <c>ShroudPower</c>/<c>CacophonyPower</c>/<c>GodByrdPower</c>) or negated into a negative
+    /// power stack (<c>Friendship</c>). Scaling these via <see cref="AsciiVarKind.DirectValue"/> keeps
+    /// preview and execution aligned and prevents permanent stat leaks on temporary-stat powers whose
+    /// <c>BeforeApplied</c> re-applies the inner stat power with the same <c>cardSource</c>.
+    /// </summary>
+    private static bool ShouldUseDirectValueInsteadOfHook(CardModel card, DynamicVar dv)
+    {
+        string entry = card.Id.Entry;
+        string name = dv.Name;
+
+        return entry switch
+        {
+            "DEMON_FORM" or "RUPTURE" or "SETUP_STRIKE" or "COORDINATE" or "FEEDING_FRENZY"
+                or "FRIENDSHIP" or "THINGS_COAL_FIRED_SKEWER"
+                => string.Equals(name, "StrengthPower", StringComparison.Ordinal),
+
+            "ANTICIPATE" or "FADE" or "THINGS_COASTAL_OYSTERS"
+                => string.Equals(name, "DexterityPower", StringComparison.Ordinal),
+
+            "FOCUSED_STRIKE" or "HOTFIX" or "HYPERBEAM"
+                => string.Equals(name, "FocusPower", StringComparison.Ordinal),
+
+            "OBLIVION"
+                => string.Equals(name, "DoomPower", StringComparison.Ordinal),
+
+            "ARCHERY"
+                => string.Equals(name, "AimPower", StringComparison.Ordinal),
+
+            "SHROUD" or "PILLAR_OF_CREATION"
+                => string.Equals(name, "Block", StringComparison.Ordinal),
+
+            "CACOPHONY" or "GOD_BYRD"
+                => string.Equals(name, "Damage", StringComparison.Ordinal),
+
+            _ => false,
+        };
+    }
+
+    internal static bool ShouldExcludeDirectVar(CardModel card, DynamicVar dv)
+    {
+        bool hasDamageVar = false;
+        foreach (DynamicVar v in card.DynamicVars.Values)
+        {
+            if (v is DamageVar or OstyDamageVar or CalculatedDamageVar)
+            {
+                hasDamageVar = true;
+                break;
+            }
+        }
+
+        return ShouldExcludeDirectVar(card, dv, hasDamageVar);
+    }
+
+    private static bool ShouldExcludeDirectVar(CardModel card, DynamicVar dv, bool hasDamageVar)
+    {
+        // v114.0 refactored multi-hit attacks (TwinStrike, DaggerSpray, etc.) to carry HitCountVar
+        // alongside DamageVar; scaling both would ×4 / ÷4 on v114.0 while v111.1 scales ×2 / ÷2.
+        if (hasDamageVar && IsHitCountVar(dv))
+            return true;
+
+        string entry = card.Id.Entry;
+        string name = dv.Name;
+
+        // Inverted-polarity divisors, thresholds, requirements, countdowns, and unread/display-only constants.
+        return entry switch
+        {
+            "NO_ESCAPE" => string.Equals(name, "DoomThreshold", StringComparison.Ordinal),
+            "MY_SHINIES" => string.Equals(name, "Gold", StringComparison.Ordinal),
+            "HEAVENLY_DRILL" => string.Equals(name, "Energy", StringComparison.Ordinal),
+            "PACTS_END" => string.Equals(name, "Cards", StringComparison.Ordinal),
+            "MAKE_IT_SO" => string.Equals(name, "Cards", StringComparison.Ordinal),
+            "RIGHT_HAND_HAND" => string.Equals(name, "Energy", StringComparison.Ordinal),
+            "THE_BOMB" => string.Equals(name, "Turns", StringComparison.Ordinal),
+            "PANIC_BUTTON" => string.Equals(name, "Turns", StringComparison.Ordinal),
+            "THINGS_ICED_CITRUS_FIZZ" => string.Equals(name, "TargetCost", StringComparison.Ordinal),
+            "THINGS_BOUND_FOLIO" => string.Equals(name, "VolleyTrigger", StringComparison.Ordinal),
+            "DOMINATE" => string.Equals(name, "StrengthPerVulnerable", StringComparison.Ordinal),
+            "PALE_BLUE_DOT" => string.Equals(name, "CardPlay", StringComparison.Ordinal),
+            "ROLLING_BOULDER" => string.Equals(name, "IncrementAmount", StringComparison.Ordinal),
+            "RADIATE" => string.Equals(name, "Stars", StringComparison.Ordinal),
+            "TEAR_ASUNDER" => string.Equals(name, "Repeat", StringComparison.Ordinal),
+            "CACOPHONY" => string.Equals(name, "Cards", StringComparison.Ordinal),
+            "KNIFE_TRAP" => string.Equals(name, "CalculationBase", StringComparison.Ordinal) ||
+                            string.Equals(name, "CalculationExtra", StringComparison.Ordinal),
+            "NORMALITY" => string.Equals(name, "CalculationBase", StringComparison.Ordinal) ||
+                           string.Equals(name, "CalculationExtra", StringComparison.Ordinal),
+            "TANK" => string.Equals(name, "DamageIncrease", StringComparison.Ordinal) ||
+                      string.Equals(name, "DamageDecrease", StringComparison.Ordinal),
+            _ => false,
+        };
+    }
+
+    private static CardTypeVarLayout GetOrBuildCardLayout(CardModel card) =>
+        s_cardTypeLayoutCache.GetOrAdd(card.GetType(), _ =>
+        {
+            List<DynamicVar> ordered = card.DynamicVars.Values
+                .OrderBy(static v => v.Name, StringComparer.Ordinal)
+                .ToList();
+            bool hasCalculated = false;
+            bool hasHookedOrHitCountCalculated = false;
+            bool hasDamageVar = false;
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                DynamicVar v = ordered[i];
+                if (v is CalculatedVar)
+                {
+                    hasCalculated = true;
+                    if (IsHookedOrHitCountCalculatedVar(v))
+                        hasHookedOrHitCountCalculated = true;
+                }
+
+                if (v is DamageVar or OstyDamageVar or CalculatedDamageVar)
+                {
+                    hasDamageVar = true;
+                }
+            }
+
+            var slots = new CachedVarSlot[ordered.Count];
+            for (int i = 0; i < ordered.Count; i++)
+            {
+                DynamicVar dv = ordered[i];
+                slots[i] = new CachedVarSlot(
+                    dv.Name,
+                    ClassifyVarTemplate(card, dv, hasHookedOrHitCountCalculated, hasDamageVar));
+            }
+
+            return new CardTypeVarLayout(slots, hasCalculated, hasHookedOrHitCountCalculated, hasDamageVar);
+        });
+
+    private static AsciiVarKind ClassifyVarTemplate(
+        CardModel card,
+        DynamicVar dv,
+        bool hasHookedOrHitCountCalculated,
+        bool hasDamageVar)
+    {
+        if (dv is BoolVar or StringVar or IfUpgradedVar)
+            return AsciiVarKind.Ignored;
+
+        if (ShouldUseDirectValueInsteadOfHook(card, dv))
+            return AsciiVarKind.DirectValue;
+
+        if (dv is DamageVar or OstyDamageVar or CalculatedDamageVar)
+            return AsciiVarKind.DamageHook;
+
+        if (dv is BlockVar or CalculatedBlockVar)
+            return AsciiVarKind.BlockHook;
+
+        if (GetVarShape(dv).IsPowerVar)
+            return AsciiVarKind.PowerHook;
+
+        // Avoid double-scaling sub-components of CalculatedDamageVar / CalculatedBlockVar / CalculatedHits,
+        // while allowing plain CalculatedVar cards (NoEscape, BeatIntoShape, CompileDriver, SteadyCadence,
+        // Synchronize, Voltaic) to scale their CalculationBase / CalculationExtra cleanly.
+        if (hasHookedOrHitCountCalculated && dv is CalculationBaseVar or CalculationExtraVar or ExtraDamageVar)
+            return AsciiVarKind.Ignored;
+
+        if (dv is CalculatedVar)
+            return AsciiVarKind.Ignored;
+
+        if (ShouldExcludeDirectVar(card, dv, hasDamageVar))
+            return AsciiVarKind.Ignored;
+
+        return AsciiVarKind.DirectValue;
+    }
+
     private void EnsureVarClassification(CardModel card)
     {
         if (_initialized)
@@ -458,6 +741,69 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
         _directKeys.Clear();
         _hasCalculatedVar = false;
 
+        CardTypeVarLayout layout = GetOrBuildCardLayout(card);
+        CachedVarSlot[] slots = layout.Slots;
+        if (card.DynamicVars.Count == slots.Length)
+        {
+            bool matched = true;
+            bool anyCalculatedNow = false;
+            bool anyHookedCalcNow = false;
+            bool anyDamageNow = false;
+            for (int i = 0; i < slots.Length; i++)
+            {
+                CachedVarSlot slot = slots[i];
+                if (!card.DynamicVars.TryGetValue(slot.Name, out DynamicVar? dv))
+                {
+                    matched = false;
+                    break;
+                }
+
+                if (dv is CalculatedVar)
+                {
+                    anyCalculatedNow = true;
+                    if (IsHookedOrHitCountCalculatedVar(dv))
+                        anyHookedCalcNow = true;
+                }
+
+                if (dv is DamageVar or OstyDamageVar or CalculatedDamageVar)
+                    anyDamageNow = true;
+
+                AsciiVarKind kind = slot.KindIgnoringBaseValue;
+                if (kind == AsciiVarKind.Ignored)
+                    continue;
+
+                if (kind == AsciiVarKind.DirectValue && !IsIntegralPositiveBaseValue(dv.BaseValue))
+                    continue;
+
+                _kinds[slot.Name] = kind;
+                if (kind == AsciiVarKind.DirectValue)
+                {
+                    int origBase = (int)dv.BaseValue;
+                    _directEntries[slot.Name] = new DirectAsciiEntry(origBase, 0m);
+                    _directKeys.Add(slot.Name);
+                }
+            }
+
+            if (matched &&
+                anyCalculatedNow == layout.BaseHasCalculatedVar &&
+                anyHookedCalcNow == layout.BaseHasHookedOrHitCountCalculated &&
+                anyDamageNow == layout.BaseHasDamageVar)
+            {
+                _hasCalculatedVar = anyCalculatedNow;
+                return;
+            }
+
+            _kinds.Clear();
+            _directEntries.Clear();
+            _directKeys.Clear();
+            _hasCalculatedVar = false;
+        }
+
+        EnsureVarClassificationFallback(card);
+    }
+
+    private void EnsureVarClassificationFallback(CardModel card)
+    {
         foreach (DynamicVar dv in card.DynamicVars.Values.OrderBy(static v => v.Name, StringComparer.Ordinal))
         {
             if (dv is CalculatedVar)
@@ -544,50 +890,24 @@ public sealed class ThingsAsciiEncoded : AfflictionModel
 
     internal static AsciiVarKind ClassifyVar(CardModel card, DynamicVar dv)
     {
-        // Exclude non-numeric metadata variables.
-        if (dv is BoolVar or StringVar or IfUpgradedVar)
-            return AsciiVarKind.Ignored;
-
-        if (dv is DamageVar or OstyDamageVar or CalculatedDamageVar)
-            return AsciiVarKind.DamageHook;
-
-        if (dv is BlockVar or CalculatedBlockVar)
-            return AsciiVarKind.BlockHook;
-
-        if (IsPowerVar(dv))
-            return AsciiVarKind.PowerHook;
-
-        // Avoid double-scaling sub-components of CalculatedDamageVar / CalculatedBlockVar.
-        if (dv is CalculationBaseVar or CalculationExtraVar or ExtraDamageVar)
+        bool hasHookedOrHitCountCalculated = false;
+        bool hasDamageVar = false;
+        foreach (DynamicVar v in card.DynamicVars.Values)
         {
-            bool hasCalculatedMaster = card.DynamicVars.Values.Any(static v => v is CalculatedVar);
-            if (hasCalculatedMaster)
-                return AsciiVarKind.Ignored;
+            if (IsHookedOrHitCountCalculatedVar(v))
+                hasHookedOrHitCountCalculated = true;
+            if (v is DamageVar or OstyDamageVar or CalculatedDamageVar)
+                hasDamageVar = true;
         }
 
-        if (dv is CalculatedVar)
+        AsciiVarKind kind = ClassifyVarTemplate(card, dv, hasHookedOrHitCountCalculated, hasDamageVar);
+        if (kind == AsciiVarKind.DirectValue && !IsIntegralPositiveBaseValue(dv.BaseValue))
             return AsciiVarKind.Ignored;
 
-        // Scale ALL positive numeric DirectValue vars (Cards, Repeat, Energy, Stars, Heal, HpLoss, Forge, Summon, Gold, MaxHp, IntVar...).
-        if (dv.BaseValue <= 0m)
-            return AsciiVarKind.Ignored;
-
-        return AsciiVarKind.DirectValue;
+        return kind;
     }
 
-    private static bool IsPowerVar(DynamicVar dv)
-    {
-        Type t = dv.GetType();
-        return t.IsGenericType && t.GetGenericTypeDefinition() == typeof(PowerVar<>);
-    }
-
-    private static Type? GetPowerVarPowerType(DynamicVar dv)
-    {
-        Type t = dv.GetType();
-        if (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(PowerVar<>))
-            return t.GetGenericArguments()[0];
-        return null;
-    }
+    private static Type? GetPowerVarPowerType(DynamicVar dv) => GetVarShape(dv).PowerType;
 
     private static bool TryGetDamageVarProps(DynamicVar dv, out ValueProp props)
     {

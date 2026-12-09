@@ -232,6 +232,7 @@ internal static class MonsterEncounterCatalog
     {
         _underdocksEncounterCandidates ??=
         [
+            (ThingsModConfig.EncounterLagavulinHatchlingWeakEnabled, ModelDb.Encounter<ThingsLagavulinHatchlingWeak>()),
             (ThingsModConfig.BossGravetideSlugEnabled, ModelDb.Encounter<ThingsGravetideSlugBossEncounter>()),
             (ThingsModConfig.EncounterSoulRoesEnabled, ModelDb.Encounter<ThingsSoulRoesEncounter>()),
             (ThingsModConfig.BossTheLegacyEnabled, ModelDb.Encounter<ThingsTheLegacyBossEncounter>()),

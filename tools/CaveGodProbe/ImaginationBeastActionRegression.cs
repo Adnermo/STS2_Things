@@ -661,9 +661,37 @@ public partial class CaveGodProbeNode
 
             // 4. Act 3 A0/A8+/Dread HP Scaling, No Half-HP Surge Buff, Full 2-Turn Opening -> 8-Form Deterministic Sequence & ThingsDoodleCard Checks!
             {
+                static int ReadBeastInternalInt(ThingsImaginationBeast target, string propertyName) =>
+                    (int)typeof(ThingsImaginationBeast).GetProperty(propertyName, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(target)!;
+
                 var (state0, beast0) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-a0-hp");
                 await beast0.BeforeCombatStart();
-                Assert(beast0.Creature.MaxHp == 515, $"A0 HP must be 515, got {beast0.Creature.MaxHp}");
+                Assert(beast0.Creature.MaxHp == 565, $"A0 HP must be 565, got {beast0.Creature.MaxHp}");
+                Assert(ReadBeastInternalInt(beast0, "BrushSweepDamage") == 16 &&
+                       ReadBeastInternalInt(beast0, "StarTailSlamDamage") == 10 &&
+                       ReadBeastInternalInt(beast0, "RewriteStrength") == 1 &&
+                       ReadBeastInternalInt(beast0, "ImpastoTideDamage") == 6 &&
+                       ReadBeastInternalInt(beast0, "StarryDelugeDamage") == 21,
+                    $"A0 StarryNight stats mismatch: Brush={ReadBeastInternalInt(beast0, "BrushSweepDamage")}, Tail={ReadBeastInternalInt(beast0, "StarTailSlamDamage")}, RewriteStr={ReadBeastInternalInt(beast0, "RewriteStrength")}, Impasto={ReadBeastInternalInt(beast0, "ImpastoTideDamage")}, Deluge={ReadBeastInternalInt(beast0, "StarryDelugeDamage")}");
+                Assert(CollageImaginationForm.ScissorSnipDamage == 9 &&
+                       CollageImaginationForm.CutoutRebindDamage == 20 &&
+                       PicassoImaginationForm.PerspectiveCleaveDamage == 6 &&
+                       PicassoImaginationForm.PrismRefractDamage == 20 &&
+                       InkWashImaginationForm.InkCalligraphyDamage == 19 &&
+                       InkWashImaginationForm.WaterfallInkDamage == 22 &&
+                       AeroImaginationForm.AquaRippleDamage == 6 &&
+                       AeroImaginationForm.AquaRippleRevisitVigor == 2 &&
+                       AeroImaginationForm.BubbleCascadeDamage == 20 &&
+                       MaximalistImaginationForm.GildedMenagerieDamage == 7 &&
+                       MaximalistImaginationForm.HoardVigor == 3 &&
+                       MaximalistImaginationForm.KaleidoscopeFinaleDamage == 14 &&
+                       MaximalistImaginationForm.HoardDistillStrength == 1 &&
+                       AsciiImaginationForm.AsciiPulseDamage == 9 &&
+                       AsciiImaginationForm.TerminalOverflowDamage == 21 &&
+                       RealismImaginationForm.ColdTideDamage == 13 &&
+                       RealismImaginationForm.AbyssalBreachDamage == 26 &&
+                       RealismImaginationForm.RealityCrushDamage == 18,
+                    $"A0 multi-form stats/I1/I2 mismatch (AeroRevisitVigor={AeroImaginationForm.AquaRippleRevisitVigor}, HoardVigor={MaximalistImaginationForm.HoardVigor}, HoardDistillStr={MaximalistImaginationForm.HoardDistillStrength})");
                 DeactivateSyntheticCombat();
 
 #if STS2_V114_0
@@ -674,7 +702,11 @@ public partial class CaveGodProbeNode
                         ModelDb.Act<STS2_Things.Acts.ThingsDepths>().ToMutable(),
                         ModelDb.Act<MegaCrit.Sts2.Core.Models.Acts.Glory>().ToMutable(),
                     ];
-                    foreach (var (asc, expectedHp) in new[] { (0, 540), (9, 575) })
+                    foreach (var (asc, expectedHp, expectedAeroRevisitVigor, expectedRewriteStr, expectedHoardVigor, expectedHoardDistillStr) in new[]
+                    {
+                        (0, 590, 3, 1, 3, 1),
+                        (9, 630, 6, 2, 5, 2),
+                    })
                     {
                         var dPlayers = new List<Player> { Player.CreateForNewRun<Ironclad>(UnlockState.all, 1) };
                         var dRun = RunState.CreateForNewRun(dPlayers, dreadActs.Select(a => (ActModel)a.MutableClone()).ToList(), Array.Empty<ModifierModel>(), GameMode.Dread, false, asc, $"imagination-dread-a{asc}");
@@ -693,6 +725,17 @@ public partial class CaveGodProbeNode
                         ActivateSyntheticCombat(dRoom.CombatState);
                         await dBeast.BeforeCombatStart();
                         Assert(dBeast.Creature.MaxHp == expectedHp, $"Dread A{asc} HP must be {expectedHp}, got {dBeast.Creature.MaxHp}");
+                        Assert(AeroImaginationForm.AquaRippleRevisitVigor == expectedAeroRevisitVigor,
+                            $"Dread A{asc} Aero AquaRippleRevisitVigor (I2) must be {expectedAeroRevisitVigor}, got {AeroImaginationForm.AquaRippleRevisitVigor}");
+                        Assert(ReadBeastInternalInt(dBeast, "RewriteStrength") == expectedRewriteStr &&
+                               MaximalistImaginationForm.HoardVigor == expectedHoardVigor &&
+                               MaximalistImaginationForm.HoardDistillStrength == expectedHoardDistillStr,
+                            $"Dread A{asc} I1 mismatch: RewriteStr={ReadBeastInternalInt(dBeast, "RewriteStrength")}/{expectedRewriteStr}, HoardVigor={MaximalistImaginationForm.HoardVigor}/{expectedHoardVigor}, HoardDistillStr={MaximalistImaginationForm.HoardDistillStrength}/{expectedHoardDistillStr}");
+                        Assert(ReadBeastInternalInt(dBeast, "BrushSweepDamage") == (asc >= 9 ? 21 : 18) &&
+                               MaximalistImaginationForm.KaleidoscopeFinaleDamage == (asc >= 9 ? 19 : 16) &&
+                               RealismImaginationForm.ColdTideDamage == (asc >= 9 ? 16 : 14) &&
+                               RealismImaginationForm.AbyssalBreachDamage == (asc >= 9 ? 32 : 28),
+                            $"Dread A{asc} damage bonus mismatch: Brush={ReadBeastInternalInt(dBeast, "BrushSweepDamage")}, Finale={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, ColdTide={RealismImaginationForm.ColdTideDamage}, Breach={RealismImaginationForm.AbyssalBreachDamage}");
                         DeactivateSyntheticCombat();
                     }
                 }
@@ -700,7 +743,32 @@ public partial class CaveGodProbeNode
 
                 var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 9, seed: "imagination-a9-seq");
                 await beast.BeforeCombatStart();
-                Assert(beast.Creature.MaxHp == 550, $"A8+/A9 HP must be 550, got {beast.Creature.MaxHp}");
+                Assert(beast.Creature.MaxHp == 605, $"A8+/A9 HP must be 605, got {beast.Creature.MaxHp}");
+                Assert(ReadBeastInternalInt(beast, "BrushSweepDamage") == 19 &&
+                       ReadBeastInternalInt(beast, "StarTailSlamDamage") == 11 &&
+                       ReadBeastInternalInt(beast, "RewriteStrength") == 2 &&
+                       ReadBeastInternalInt(beast, "ImpastoTideDamage") == 7 &&
+                       ReadBeastInternalInt(beast, "StarryDelugeDamage") == 25,
+                    $"A9 StarryNight stats mismatch: Brush={ReadBeastInternalInt(beast, "BrushSweepDamage")}, Tail={ReadBeastInternalInt(beast, "StarTailSlamDamage")}, RewriteStr={ReadBeastInternalInt(beast, "RewriteStrength")}, Impasto={ReadBeastInternalInt(beast, "ImpastoTideDamage")}, Deluge={ReadBeastInternalInt(beast, "StarryDelugeDamage")}");
+                Assert(CollageImaginationForm.ScissorSnipDamage == 10 &&
+                       CollageImaginationForm.CutoutRebindDamage == 24 &&
+                       PicassoImaginationForm.PerspectiveCleaveDamage == 7 &&
+                       PicassoImaginationForm.PrismRefractDamage == 23 &&
+                       InkWashImaginationForm.InkCalligraphyDamage == 22 &&
+                       InkWashImaginationForm.WaterfallInkDamage == 26 &&
+                       AeroImaginationForm.AquaRippleDamage == 7 &&
+                       AeroImaginationForm.AquaRippleRevisitVigor == 5 &&
+                       AeroImaginationForm.BubbleCascadeDamage == 23 &&
+                       MaximalistImaginationForm.GildedMenagerieDamage == 8 &&
+                       MaximalistImaginationForm.HoardVigor == 5 &&
+                       MaximalistImaginationForm.KaleidoscopeFinaleDamage == 17 &&
+                       MaximalistImaginationForm.HoardDistillStrength == 2 &&
+                       AsciiImaginationForm.AsciiPulseDamage == 10 &&
+                       AsciiImaginationForm.TerminalOverflowDamage == 24 &&
+                       RealismImaginationForm.ColdTideDamage == 15 &&
+                       RealismImaginationForm.AbyssalBreachDamage == 30 &&
+                       RealismImaginationForm.RealityCrushDamage == 20,
+                    $"A9 multi-form stats/I1/I2 mismatch (AeroRevisitVigor={AeroImaginationForm.AquaRippleRevisitVigor}, HoardVigor={MaximalistImaginationForm.HoardVigor}, HoardDistillStr={MaximalistImaginationForm.HoardDistillStrength})");
 
                 var scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
                 Assert(scribbles.PaintStage == 0, "Starts at stage 0");
@@ -715,6 +783,42 @@ public partial class CaveGodProbeNode
                 Assert(beast.HasPendingRealismSwitch && !beast.HasTriggeredRealism,
                     "Half-HP damage must arm pending Realism climax trigger!");
                 DeactivateSyntheticCombat();
+
+                // Live A9 I1 (StarTailSlam +2 RewriteStrength) & I2 (Aero revisit +5 Vigor) execution verification
+                {
+                    var (a9State, a9Beast) = ImaginationBeastScenario(count: 1, ascension: 9, seed: "imagination-a9-i1-i2-live");
+                    a9Beast.ConfigureFormsForTest(
+                        [new StarryNightImaginationForm(), new AeroImaginationForm()],
+                        forcedOpeningFormId: StarryNightImaginationForm.StarryNightFormId);
+                    await a9Beast.BeforeCombatStart();
+                    var a9Target = a9State.Players[0].Creature;
+                    int hpBeforeA9Slam = a9Target.CurrentHp;
+                    int strBeforeA9Slam = a9Beast.Creature.GetPowerAmount<StrengthPower>();
+                    ActionClock = 0;
+                    await (Task)typeof(ThingsImaginationBeast).GetMethod("StarTailSlamMove", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(a9Beast, [a9State.PlayerCreatures.ToArray()])!;
+                    Assert(hpBeforeA9Slam - a9Target.CurrentHp == 22 &&
+                           a9Beast.Creature.Block == 20 &&
+                           a9Beast.Creature.GetPowerAmount<StrengthPower>() == strBeforeA9Slam + 2,
+                        $"A9 StarTailSlam expected 22 dmg (11x2), 20 Block & +2 RewriteStrength (I1), got dmg={hpBeforeA9Slam - a9Target.CurrentHp}, blk={a9Beast.Creature.Block}, str=+{a9Beast.Creature.GetPowerAmount<StrengthPower>() - strBeforeA9Slam}");
+
+                    await a9Beast.SwitchToFormAsync(
+                        AeroImaginationForm.AeroFormId,
+                        triggerRadialWave: false,
+                        forceImmediateMove: true,
+                        waveDurationSeconds: 0f);
+                    Assert(a9Beast.NextMove.Id == AeroImaginationForm.AquaRippleMoveId,
+                        $"A9 Aero revisit setup expected AQUA_RIPPLE_MOVE, got {a9Beast.NextMove.Id}");
+                    await PowerCmd.Apply<ThingsPurityPower>(Choice, a9Beast.Creature, 1m, a9Beast.Creature, null, silent: true);
+                    int hpBeforeA9Ripple = a9Target.CurrentHp;
+                    int vigorBeforeA9Ripple = a9Beast.Creature.GetPowerAmount<VigorPower>();
+                    ActionClock = 0;
+                    await a9Beast.NextMove.PerformMove(a9State.PlayerCreatures.ToArray());
+                    Assert(hpBeforeA9Ripple - a9Target.CurrentHp == (7 + 2) * 3 &&
+                           a9Beast.Creature.GetPowerAmount<VigorPower>() == vigorBeforeA9Ripple + 5,
+                        $"A9 Aero revisit AQUA_RIPPLE expected 27 dmg ((7+2)x3) & +5 Vigor (I2), got dmg={hpBeforeA9Ripple - a9Target.CurrentHp}, vig=+{a9Beast.Creature.GetPowerAmount<VigorPower>() - vigorBeforeA9Ripple}");
+                    DeactivateSyntheticCombat();
+                }
 
                 // Verify full-HP (>50%) deterministic 8-form Act 3 2-move cadence (9 sequences x 2 = 18 active MoveStates):
                 // Fixed StarryNight T1-T2 opening -> Round 1 visits 6 non-Realism worlds randomly -> 7th cycle lands on Realism climax -> Round 2 visits all 8 forms!
@@ -2520,8 +2624,9 @@ public partial class CaveGodProbeNode
                 int vigorBeforeRevisitRipple = aBeast.Creature.GetPowerAmount<VigorPower>();
                 ActionClock = 0;
                 await aBeast.NextMove.PerformMove(aTargets);
-                Assert(aBeast.Creature.GetPowerAmount<VigorPower>() == vigorBeforeRevisitRipple + AeroImaginationForm.AquaRippleRevisitVigor,
-                    $"Revisit AQUA_RIPPLE with Purity already active must grant +{AeroImaginationForm.AquaRippleRevisitVigor} Vigor, got +{aBeast.Creature.GetPowerAmount<VigorPower>() - vigorBeforeRevisitRipple}");
+                Assert(AeroImaginationForm.AquaRippleRevisitVigor == 2 &&
+                       aBeast.Creature.GetPowerAmount<VigorPower>() == vigorBeforeRevisitRipple + AeroImaginationForm.AquaRippleRevisitVigor,
+                    $"Revisit AQUA_RIPPLE with Purity already active must grant +{AeroImaginationForm.AquaRippleRevisitVigor} (A0=2) Vigor, got +{aBeast.Creature.GetPowerAmount<VigorPower>() - vigorBeforeRevisitRipple}");
 
                 ActionRoom = null;
                 nodes.Clear();
@@ -2615,7 +2720,110 @@ public partial class CaveGodProbeNode
                 Assert(mScribbles.PaintStage == stageBeforeHurt && mBeast.Creature.Block == blockBeforeHurt,
                     "AfterCurrentHpChanged Maximalist hurt VFX must never mutate PaintStage or Block!");
 
-                // Move 1: GILDED_MENAGERIE -> ThingsMaximalismPower already granted on entry so M1 deals Maximalism-amplified 2-hit attack + Plating/Thorns/Regen/Artifact/Blur/Vigor + 1 Doodle (NO HoardStrength, NO dead RitualPower)!
+                static int ExpectedNativeScaledAmount<TPower>(Creature creature, int baseAmount) where TPower : PowerModel
+                {
+                    PowerModel canonical = ModelDb.Power<TPower>();
+                    ICombatState? cs = creature.CombatState;
+                    if (cs != null && cs.Players.Count > 1 && canonical.ShouldScaleInMultiplayer)
+                    {
+                        return (int)canonical.GetScaledAmountForMultiplayer(cs, creature, baseAmount, creature, null);
+                    }
+                    return baseAmount;
+                }
+
+                static (string Slot1, string Slot2, string Slot3) AssertMaximalistCuriositySlots(Creature creature, string context)
+                {
+                    int expectedEnrage = ExpectedNativeScaledAmount<EnragePower>(creature, MaximalistImaginationForm.CuriosityEnrage);
+                    int expectedCurlUp = ExpectedNativeScaledAmount<CurlUpPower>(creature, MaximalistImaginationForm.CuriosityCurlUp);
+                    int expectedSkittish = ExpectedNativeScaledAmount<SkittishPower>(creature, MaximalistImaginationForm.CuriositySkittish);
+                    int enrage = creature.GetPowerAmount<EnragePower>();
+                    int curlUp = creature.GetPowerAmount<CurlUpPower>();
+                    int skittish = creature.GetPowerAmount<SkittishPower>();
+                    int s1Present = (creature.HasPower<EnragePower>() ? 1 : 0)
+                        + (creature.HasPower<CurlUpPower>() ? 1 : 0)
+                        + (creature.HasPower<SkittishPower>() ? 1 : 0);
+                    int s1Exact = (enrage == expectedEnrage ? 1 : 0)
+                        + (curlUp == expectedCurlUp ? 1 : 0)
+                        + (skittish == expectedSkittish ? 1 : 0);
+                    Assert(s1Present == 1 && s1Exact == 1,
+                        $"{context}: Slot 1 must grant exactly 1 curiosity at expected native-scaled stacks " +
+                        $"(Enrage={enrage}/{expectedEnrage}, CurlUp={curlUp}/{expectedCurlUp}, Skittish={skittish}/{expectedSkittish})!");
+                    string slot1Name = creature.HasPower<EnragePower>() ? "Enrage"
+                        : creature.HasPower<CurlUpPower>() ? "CurlUp"
+                        : "Skittish";
+
+                    int suck = creature.GetPowerAmount<SuckPower>();
+                    int territorial = creature.GetPowerAmount<TerritorialPower>();
+                    int hardToKill = creature.GetPowerAmount<HardToKillPower>();
+                    int s2Present = (creature.HasPower<SuckPower>() ? 1 : 0)
+                        + (creature.HasPower<TerritorialPower>() ? 1 : 0)
+                        + (creature.HasPower<HardToKillPower>() ? 1 : 0);
+                    int s2Exact = (suck == MaximalistImaginationForm.CuriositySuck ? 1 : 0)
+                        + (territorial == MaximalistImaginationForm.CuriosityTerritorial ? 1 : 0)
+                        + (hardToKill == MaximalistImaginationForm.CuriosityHardToKill ? 1 : 0);
+                    Assert(s2Present == 1 && s2Exact == 1,
+                        $"{context}: Slot 2 must grant exactly 1 curiosity at exact stacks " +
+                        $"(Suck={suck}/{MaximalistImaginationForm.CuriositySuck}, Territorial={territorial}/{MaximalistImaginationForm.CuriosityTerritorial}, HardToKill={hardToKill}/{MaximalistImaginationForm.CuriosityHardToKill})!");
+                    string slot2Name = creature.HasPower<SuckPower>() ? "Suck"
+                        : creature.HasPower<TerritorialPower>() ? "Territorial"
+                        : "HardToKill";
+
+                    int boilingShell = creature.GetPowerAmount<ThingsBoilingShellPower>();
+                    int totalEclipse = creature.GetPowerAmount<ThingsTotalEclipsePower>();
+                    int invertedSuspend = creature.GetPowerAmount<ThingsInvertedSuspendPower>();
+                    int scaleUp = creature.GetPowerAmount<ThingsScaleUpPower>();
+                    int s3Present = (creature.HasPower<ThingsBoilingShellPower>() ? 1 : 0)
+                        + (creature.HasPower<ThingsTotalEclipsePower>() ? 1 : 0)
+                        + (creature.HasPower<ThingsInvertedSuspendPower>() ? 1 : 0)
+                        + (creature.HasPower<ThingsScaleUpPower>() ? 1 : 0);
+                    int s3Exact = (boilingShell == MaximalistImaginationForm.CuriosityBoilingShell ? 1 : 0)
+                        + (totalEclipse == MaximalistImaginationForm.CuriosityTotalEclipse ? 1 : 0)
+                        + (invertedSuspend == MaximalistImaginationForm.CuriosityInvertedSuspend ? 1 : 0)
+                        + (scaleUp == MaximalistImaginationForm.CuriosityScaleUp ? 1 : 0);
+                    Assert(s3Present == 1 && s3Exact == 1,
+                        $"{context}: Slot 3 must grant exactly 1 curiosity at exact stacks " +
+                        $"(BoilingShell={boilingShell}/{MaximalistImaginationForm.CuriosityBoilingShell}, TotalEclipse={totalEclipse}/{MaximalistImaginationForm.CuriosityTotalEclipse}, InvertedSuspend={invertedSuspend}/{MaximalistImaginationForm.CuriosityInvertedSuspend}, ScaleUp={scaleUp}/{MaximalistImaginationForm.CuriosityScaleUp})!");
+                    string slot3Name = creature.HasPower<ThingsBoilingShellPower>() ? "BoilingShell"
+                        : creature.HasPower<ThingsTotalEclipsePower>() ? "TotalEclipse"
+                        : creature.HasPower<ThingsInvertedSuspendPower>() ? "InvertedSuspend"
+                        : "ScaleUp";
+
+                    return (slot1Name, slot2Name, slot3Name);
+                }
+
+                static void AssertNoTransientMaximalistHoardPowers(Creature creature, string context)
+                {
+                    bool allCleared = !creature.HasPower<ThingsMaximalismPower>() &&
+                        !creature.HasPower<RitualPower>() &&
+                        !creature.HasPower<BlurPower>() &&
+                        !creature.HasPower<VigorPower>() &&
+                        !creature.HasPower<PlatingPower>() &&
+                        !creature.HasPower<ThornsPower>() &&
+                        !creature.HasPower<RegenPower>() &&
+                        !creature.HasPower<ArtifactPower>() &&
+                        !creature.HasPower<SlipperyPower>() &&
+                        !creature.HasPower<EnragePower>() &&
+                        !creature.HasPower<CurlUpPower>() &&
+                        !creature.HasPower<SkittishPower>() &&
+                        !creature.HasPower<SuckPower>() &&
+                        !creature.HasPower<TerritorialPower>() &&
+                        !creature.HasPower<HardToKillPower>() &&
+                        !creature.HasPower<ThingsBoilingShellPower>() &&
+                        !creature.HasPower<ThingsTotalEclipsePower>() &&
+                        !creature.HasPower<ThingsInvertedSuspendPower>() &&
+                        !creature.HasPower<ThingsScaleUpPower>();
+                    Assert(allCleared,
+                        $"{context}: Exiting Maximalist must dissolve ALL 19 transient hoard & curiosity powers! Remaining=[{string.Join(", ", creature.Powers.Select(p => $"{p.GetType().Name}({p.Amount})"))}]");
+                }
+
+                // Move 1: GILDED_MENAGERIE -> ThingsMaximalismPower already granted on entry so M1 deals Maximalism-amplified 2-hit attack + Plating/Thorns/Regen/Artifact/Blur/Vigor + guaranteed Slippery(3) + 3 deterministic monster-unique curiosities + 1 Doodle (NO HoardStrength, NO dead RitualPower)!
+                Assert(MaximalistImaginationForm.MenagerieSlippery == 3 &&
+                       MaximalistImaginationForm.GildedMenagerieDamage == 7 &&
+                       MaximalistImaginationForm.HoardVigor == 3 &&
+                       MaximalistImaginationForm.KaleidoscopeFinaleDamage == 14 &&
+                       MaximalistImaginationForm.KaleidoscopeFinaleBlock == 12 &&
+                       MaximalistImaginationForm.HoardDistillStrength == 1,
+                    $"Expected A0 Maximalist baseline Slippery=3, MenagerieDmg=7, HoardVigor=3, FinaleDmg=14, FinaleBlk=12, DistillStr=1, got Slippery={MaximalistImaginationForm.MenagerieSlippery}, MenagerieDmg={MaximalistImaginationForm.GildedMenagerieDamage}, HoardVigor={MaximalistImaginationForm.HoardVigor}, FinaleDmg={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, FinaleBlk={MaximalistImaginationForm.KaleidoscopeFinaleBlock}, DistillStr={MaximalistImaginationForm.HoardDistillStrength}");
                 var maxPower = mBeast.Creature.GetPower<ThingsMaximalismPower>();
                 Assert(maxPower != null && maxPower.Amount == 1,
                     $"Entering Maximalist form must immediately grant ThingsMaximalismPower(1), got {maxPower?.Amount}");
@@ -2644,14 +2852,16 @@ public partial class CaveGodProbeNode
                        mBeast.Creature.GetPowerAmount<ArtifactPower>() == MaximalistImaginationForm.MenagerieArtifact &&
                        mBeast.Creature.GetPowerAmount<BlurPower>() == MaximalistImaginationForm.HoardBlur &&
                        mBeast.Creature.GetPowerAmount<VigorPower>() == MaximalistImaginationForm.HoardVigor &&
+                       mBeast.Creature.GetPowerAmount<SlipperyPower>() == MaximalistImaginationForm.MenagerieSlippery &&
                        !mBeast.Creature.HasPower<RitualPower>() &&
                        mBeast.Creature.GetPowerAmount<StrengthPower>() == 0,
-                    $"GILDED_MENAGERIE must stack Plating, Thorns, Regen, Artifact, Blur(1), and Vigor onto Boss with NO HoardStrength or dead RitualPower (str={mBeast.Creature.GetPowerAmount<StrengthPower>()}, blur={mBeast.Creature.GetPowerAmount<BlurPower>()}, vig={mBeast.Creature.GetPowerAmount<VigorPower>()})!");
+                    $"GILDED_MENAGERIE must stack Plating, Thorns, Regen, Artifact, Blur(1), Vigor, and exact Slippery({MaximalistImaginationForm.MenagerieSlippery}) onto Boss with NO HoardStrength or dead RitualPower (str={mBeast.Creature.GetPowerAmount<StrengthPower>()}, blur={mBeast.Creature.GetPowerAmount<BlurPower>()}, vig={mBeast.Creature.GetPowerAmount<VigorPower>()}, slip={mBeast.Creature.GetPowerAmount<SlipperyPower>()})!");
+                var (m1Slot1, m1Slot2, m1Slot3) = AssertMaximalistCuriositySlots(mBeast.Creature, "Section12-M1");
                 Assert(pcs.DiscardPile.Cards.Count(c => c is ThingsDoodleCard) == doodlesBeforeMax1 + 1,
                     "GILDED_MENAGERIE must add 1 ThingsDoodleCard to Discard!");
                 int trackedAfterMove1 = maxPower!.GetTrackedPowerCount();
-                Assert(trackedAfterMove1 == 8 && maxPower.CurrentBonus == trackedAfterMove1,
-                    $"Expected 8 distinct tracked visible powers after GILDED_MENAGERIE (0 prior Str), got {trackedAfterMove1} (bonus={maxPower.CurrentBonus})");
+                Assert(trackedAfterMove1 == 12 && maxPower.CurrentBonus == trackedAfterMove1,
+                    $"Expected 12 distinct tracked visible powers after GILDED_MENAGERIE (Scribbles + Maximalism + 6 core hoard + Slippery + 3 curiosities, 0 prior Str), got {trackedAfterMove1} (bonus={maxPower.CurrentBonus})");
                 Assert(mBeast.NextMove.Id == MaximalistImaginationForm.KaleidoscopeFinaleMoveId,
                     $"Expected next move KALEIDOSCOPE_FINALE, got {mBeast.NextMove.Id}");
                 await mScribbles.AfterPlayerTurnStartLate(Choice, p1);
@@ -2693,9 +2903,11 @@ public partial class CaveGodProbeNode
 
                 // 12c. Emergent Form 5 (【纯净】) × Form 6 (【极繁】) Synergy BEFORE Form Exit:
                 //      ThingsPurityPower accelerates Boss's own RegenPower -1 -> -3 at Turn End!
+                //      If Slot 2 rolled TerritorialPower, AfterSideTurnEnd(Enemy) also legitimately grants +CuriosityTerritorial Strength!
                 await PowerCmd.Apply<ThingsPurityPower>(Choice, mBeast.Creature, 1m, mBeast.Creature, null, silent: true);
                 Assert(mBeast.Creature.GetPowerAmount<RegenPower>() == MaximalistImaginationForm.MenagerieRegen,
                     "Expected MenagerieRegen on Boss before Purity turn-end check!");
+                int expectedTerritorialStr = mBeast.Creature.GetPowerAmount<TerritorialPower>();
                 await MegaCrit.Sts2.Core.Hooks.Hook.BeforeSideTurnEnd(mState, CombatSide.Enemy, [mBeast.Creature]);
                 await MegaCrit.Sts2.Core.Hooks.Hook.AfterSideTurnEnd(mState, CombatSide.Enemy, [mBeast.Creature]);
                 Assert(!mBeast.Creature.HasPower<RegenPower>(),
@@ -2705,21 +2917,33 @@ public partial class CaveGodProbeNode
                 if (!mBeast.Creature.HasPower<BlurPower>())
                     await PowerCmd.Apply<BlurPower>(Choice, mBeast.Creature, MaximalistImaginationForm.HoardBlur, mBeast.Creature, null, silent: true);
 
-                // Move 2: KALEIDOSCOPE_FINALE -> Supercharged single hit (Maximalism + Strength + Vigor) + Maximalism-scaled Block MUST land BEFORE OnExitFormAsync distills hoard!
+                // Move 2: KALEIDOSCOPE_FINALE -> Supercharged single hit (Maximalism + Strength + Vigor, × ThingsScaleUpPower if rolled)
+                //         + Maximalism-scaled Block (accounting for Vigor consumption and SuckPower Strength grant if rolled) MUST land BEFORE OnExitFormAsync distills hoard!
                 int hpBefore2 = p1.Creature.CurrentHp;
                 int blkBefore2 = mBeast.Creature.Block;
                 int strPreExit = mBeast.Creature.GetPowerAmount<StrengthPower>();
-                Assert(strPreExit == 0,
-                    $"Maximalist 2-move cycle must not grant HoardStrength before exit distill, got str={strPreExit}");
+                Assert(strPreExit == expectedTerritorialStr,
+                    $"Maximalist 2-move cycle must only hold Territorial-earned Strength ({expectedTerritorialStr}) before exit distill (NO HoardStrength), got str={strPreExit}");
                 int vigorPreExit = mBeast.Creature.GetPowerAmount<VigorPower>();
+                int scaleUpPreExit = mBeast.Creature.GetPowerAmount<ThingsScaleUpPower>();
+                int suckPreExit = mBeast.Creature.GetPowerAmount<SuckPower>();
                 int trackedPreExit = maxPower.GetTrackedPowerCount();
-                int expectedDmg2 = MaximalistImaginationForm.KaleidoscopeFinaleDamage
+                int rawDmg2 = MaximalistImaginationForm.KaleidoscopeFinaleDamage
                     + strPreExit
                     + vigorPreExit
                     + maxPower.CurrentBonus;
-                // Vigor is consumed right after the attack before GainBlock executes, lowering tracked power count by 1 when Vigor > 0!
+                int expectedDmg2 = scaleUpPreExit > 0
+                    ? (int)((decimal)rawDmg2 * (100m + scaleUpPreExit) / 100m)
+                    : rawDmg2;
+                int expectedSuckStr = (suckPreExit > 0 && expectedDmg2 > 0) ? suckPreExit : 0;
+                // Vigor is consumed right after the attack before GainBlock executes (-1 tracked power when Vigor > 0),
+                // while SuckPower.AfterAttack grants Strength on unblocked damage (+1 tracked power if Boss had 0 prior Strength)!
+                int trackedForFinaleBlock = trackedPreExit
+                    - (vigorPreExit > 0 ? 1 : 0)
+                    + (expectedSuckStr > 0 && strPreExit == 0 ? 1 : 0);
                 int expectedBlk2 = MaximalistImaginationForm.KaleidoscopeFinaleBlock
-                    + (trackedPreExit - (vigorPreExit > 0 ? 1 : 0)) * maxPower.Amount;
+                    + trackedForFinaleBlock * maxPower.Amount;
+                int expectedFinalStr = strPreExit + expectedSuckStr + MaximalistImaginationForm.HoardDistillStrength;
                 ActionClock = 0;
                 await mBeast.NextMove.PerformMove(mTargets);
                 mSm.OnMovePerformed(mBeast.NextMove);
@@ -2727,23 +2951,14 @@ public partial class CaveGodProbeNode
                 int dealt2 = hpBefore2 - p1.Creature.CurrentHp;
                 int gainedBlk2 = mBeast.Creature.Block - blkBefore2;
                 Assert(dealt2 == expectedDmg2,
-                    $"KALEIDOSCOPE_FINALE expected supercharged dmg {expectedDmg2}, dealt {dealt2}");
+                    $"KALEIDOSCOPE_FINALE expected supercharged dmg {expectedDmg2} (raw={rawDmg2}, scaleUp={scaleUpPreExit}%, str={strPreExit}, vig={vigorPreExit}, tracked={trackedPreExit}), dealt {dealt2}");
                 Assert(gainedBlk2 == expectedBlk2,
-                    $"KALEIDOSCOPE_FINALE expected Maximalism-scaled Move Block {expectedBlk2}, gained {gainedBlk2}");
+                    $"KALEIDOSCOPE_FINALE expected Maximalism-scaled Move Block {expectedBlk2} (trackedPre={trackedPreExit}, trackedForBlk={trackedForFinaleBlock}, suckStr={expectedSuckStr}), gained {gainedBlk2}");
 
-                // Bounded Hoard Distill check: exiting Maximalist must clear all 8 transient hoard buffs & distill permanent +HoardDistillStrength (+1 net across 2-move cycle, NOT +2)!
-                Assert(!mBeast.Creature.HasPower<ThingsMaximalismPower>() &&
-                       !mBeast.Creature.HasPower<RitualPower>() &&
-                       !mBeast.Creature.HasPower<BlurPower>() &&
-                       !mBeast.Creature.HasPower<VigorPower>() &&
-                       !mBeast.Creature.HasPower<PlatingPower>() &&
-                       !mBeast.Creature.HasPower<ThornsPower>() &&
-                       !mBeast.Creature.HasPower<RegenPower>() &&
-                       !mBeast.Creature.HasPower<ArtifactPower>(),
-                    "Exiting Maximalist must distill/clear all 8 transient hoard powers!");
-                Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == strPreExit + MaximalistImaginationForm.HoardDistillStrength &&
-                       mBeast.Creature.GetPowerAmount<StrengthPower>() == MaximalistImaginationForm.HoardDistillStrength,
-                    $"Exiting Maximalist must distill +{MaximalistImaginationForm.HoardDistillStrength} permanent Strength (+1 net), expected {strPreExit + MaximalistImaginationForm.HoardDistillStrength}, got {mBeast.Creature.GetPowerAmount<StrengthPower>()}");
+                // Bounded Hoard Distill check: exiting Maximalist must clear all 19 transient hoard & curiosity powers & distill permanent +HoardDistillStrength (+1 A0 / +2 A9+ net, preserving earned Strength & ThingsPurityPower)!
+                AssertNoTransientMaximalistHoardPowers(mBeast.Creature, "Section12-M2-ExitDistill");
+                Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == expectedFinalStr,
+                    $"Exiting Maximalist must distill +{MaximalistImaginationForm.HoardDistillStrength} permanent Strength on top of earned Strength (pre={strPreExit}, suck={expectedSuckStr}), expected {expectedFinalStr}, got {mBeast.Creature.GetPowerAmount<StrengthPower>()}");
                 Assert(mBeast.Creature.HasPower<ThingsPurityPower>(),
                     "Permanent ThingsPurityPower must NOT be stripped by Maximalist hoard distill!");
 
@@ -2851,9 +3066,15 @@ public partial class CaveGodProbeNode
                 ActionRoom = room;
                 DeactivateSyntheticCombat();
 
-                // 12f. 4-Player Co-op Maximalist Exact Scaling Regression: Plating/Regen/Artifact must NOT multiply 7x/5.2x/+3!
+                // 12f. 4-Player Co-op Maximalist Scaling Regression: Plating/Regen/Artifact stay exact while Slippery/CurlUp/Skittish scale natively with player count!
                 {
                     var (coopState, coopBeast) = ImaginationBeastScenario(count: 4, ascension: 9, seed: "imagination-maximalist-4p");
+                    Assert(MaximalistImaginationForm.GildedMenagerieDamage == 8 &&
+                           MaximalistImaginationForm.HoardVigor == 5 &&
+                           MaximalistImaginationForm.KaleidoscopeFinaleDamage == 17 &&
+                           MaximalistImaginationForm.KaleidoscopeFinaleBlock == 16 &&
+                           MaximalistImaginationForm.HoardDistillStrength == 2,
+                        $"Expected A9 Maximalist MenagerieDmg=8, HoardVigor=5, FinaleDmg=17, FinaleBlk=16, DistillStr=2, got menagerie={MaximalistImaginationForm.GildedMenagerieDamage}, vig={MaximalistImaginationForm.HoardVigor}, dmg={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, blk={MaximalistImaginationForm.KaleidoscopeFinaleBlock}, distill={MaximalistImaginationForm.HoardDistillStrength}");
                     await coopBeast.BeforeCombatStart();
                     await coopBeast.SwitchToFormAsync(
                         MaximalistImaginationForm.MaximalistFormId,
@@ -2863,6 +3084,7 @@ public partial class CaveGodProbeNode
                     ActionClock = 0;
                     await coopBeast.NextMove.PerformMove(coopState.PlayerCreatures.ToArray());
                     int expectedCoopPlating = MaximalistImaginationForm.GetEffectiveMenageriePlating(4);
+                    int expectedCoopSlippery = ExpectedNativeScaledAmount<SlipperyPower>(coopBeast.Creature, MaximalistImaginationForm.MenagerieSlippery);
                     Assert(coopBeast.Creature.GetPowerAmount<PlatingPower>() == expectedCoopPlating &&
                            expectedCoopPlating > coopState.RunState.Players.Count,
                         $"4P co-op Maximalist Plating must floor at max(base, players+1)={expectedCoopPlating} so it survives 1 tick, got {coopBeast.Creature.GetPowerAmount<PlatingPower>()}!");
@@ -2872,10 +3094,108 @@ public partial class CaveGodProbeNode
                         $"4P co-op Maximalist Regen must stay exact {MaximalistImaginationForm.MenagerieRegen}, got {coopBeast.Creature.GetPowerAmount<RegenPower>()}!");
                     Assert(coopBeast.Creature.GetPowerAmount<ArtifactPower>() == MaximalistImaginationForm.MenagerieArtifact,
                         $"4P co-op Maximalist Artifact must stay exact {MaximalistImaginationForm.MenagerieArtifact}, got {coopBeast.Creature.GetPowerAmount<ArtifactPower>()}!");
+                    Assert(expectedCoopSlippery == MaximalistImaginationForm.MenagerieSlippery * 4 &&
+                           coopBeast.Creature.GetPowerAmount<SlipperyPower>() == expectedCoopSlippery,
+                        $"4P co-op Maximalist Slippery must scale natively 4x to {expectedCoopSlippery}, got {coopBeast.Creature.GetPowerAmount<SlipperyPower>()}!");
+                    _ = AssertMaximalistCuriositySlots(coopBeast.Creature, "Section12f-4P-A9");
+                    int coopTracked = coopBeast.Creature.GetPower<ThingsMaximalismPower>()!.GetTrackedPowerCount();
+                    Assert(coopTracked == 12,
+                        $"4P co-op Maximalist tracked powers after M1 expected 12, got {coopTracked}!");
+                    await coopBeast.SwitchToFormAsync(
+                        AeroImaginationForm.AeroFormId,
+                        triggerRadialWave: false,
+                        forceImmediateMove: true,
+                        waveDurationSeconds: 0f);
+                    AssertNoTransientMaximalistHoardPowers(coopBeast.Creature, "Section12f-4P-Exit");
+                    Assert(coopBeast.Creature.GetPowerAmount<StrengthPower>() == MaximalistImaginationForm.HoardDistillStrength,
+                        $"4P co-op Maximalist exit distill expected Strength={MaximalistImaginationForm.HoardDistillStrength}, got {coopBeast.Creature.GetPowerAmount<StrengthPower>()}");
                     DeactivateSyntheticCombat();
                 }
 
-                results.Add(new { maximalistForm = "PASS", maxTrackedPowers = trackedAfterMove1, superchargedFinaleDamage = dealt2, coopMaximalistExact = true });
+                // 12g. Wunderkammer Curiosity Pool Multi-Seed Coverage, 4P Native-Scaled Slippery/CurlUp/Skittish, Determinism & Zero-Leak Exit Dissolve!
+                int seenCuriositiesTotal;
+                {
+                    var seenSlot1 = new HashSet<string>(StringComparer.Ordinal);
+                    var seenSlot2 = new HashSet<string>(StringComparer.Ordinal);
+                    var seenSlot3 = new HashSet<string>(StringComparer.Ordinal);
+
+                    for (int sIdx = 0; sIdx < 48; sIdx++)
+                    {
+                        var (poolState, poolBeast) = ImaginationBeastScenario(count: 4, ascension: 9, seed: $"imagination-maximalist-pool-{sIdx}");
+                        int expectedPoolPlating = MaximalistImaginationForm.GetEffectiveMenageriePlating(4);
+                        int expectedPoolSlippery = ExpectedNativeScaledAmount<SlipperyPower>(poolBeast.Creature, MaximalistImaginationForm.MenagerieSlippery);
+                        await poolBeast.BeforeCombatStart();
+                        await poolBeast.SwitchToFormAsync(
+                            MaximalistImaginationForm.MaximalistFormId,
+                            triggerRadialWave: false,
+                            forceImmediateMove: true,
+                            waveDurationSeconds: 0f);
+                        ActionClock = 0;
+                        await poolBeast.NextMove.PerformMove(poolState.PlayerCreatures.ToArray());
+
+                        Assert(poolBeast.Creature.GetPowerAmount<PlatingPower>() == expectedPoolPlating &&
+                               poolBeast.Creature.GetPowerAmount<SlipperyPower>() == expectedPoolSlippery,
+                            $"Seed {sIdx} 4P Maximalist must grant exact Plating={expectedPoolPlating} & native 4P Slippery={expectedPoolSlippery}, got Plating={poolBeast.Creature.GetPowerAmount<PlatingPower>()}, Slippery={poolBeast.Creature.GetPowerAmount<SlipperyPower>()}!");
+                        var (s1, s2, s3) = AssertMaximalistCuriositySlots(poolBeast.Creature, $"Section12g-4P-seed-{sIdx}");
+                        int poolTracked = poolBeast.Creature.GetPower<ThingsMaximalismPower>()!.GetTrackedPowerCount();
+                        Assert(poolTracked == 12,
+                            $"Seed {sIdx} expected 12 tracked powers after M1, got {poolTracked}!");
+                        seenSlot1.Add(s1);
+                        seenSlot2.Add(s2);
+                        seenSlot3.Add(s3);
+
+                        await poolBeast.SwitchToFormAsync(
+                            AeroImaginationForm.AeroFormId,
+                            triggerRadialWave: false,
+                            forceImmediateMove: true,
+                            waveDurationSeconds: 0f);
+                        AssertNoTransientMaximalistHoardPowers(poolBeast.Creature, $"Section12g-exit-seed-{sIdx}");
+                        Assert(poolBeast.Creature.GetPowerAmount<StrengthPower>() == MaximalistImaginationForm.HoardDistillStrength,
+                            $"Seed {sIdx} exit distill must grant exact +{MaximalistImaginationForm.HoardDistillStrength} Strength, got {poolBeast.Creature.GetPowerAmount<StrengthPower>()}!");
+                        DeactivateSyntheticCombat();
+
+                        if (sIdx >= 23 && seenSlot1.Count == 3 && seenSlot2.Count == 3 && seenSlot3.Count == 4)
+                            break;
+                    }
+
+                    Assert(seenSlot1.Count == 3 && seenSlot2.Count == 3 && seenSlot3.Count == 4,
+                        $"Wunderkammer curiosity pool must cover all 3+3+4=10 distinct curiosities across deterministic 4P seeds (including native-scaled CurlUp & Skittish)! " +
+                        $"Slot1=[{string.Join(", ", seenSlot1)}], Slot2=[{string.Join(", ", seenSlot2)}], Slot3=[{string.Join(", ", seenSlot3)}]");
+                    seenCuriositiesTotal = seenSlot1.Count + seenSlot2.Count + seenSlot3.Count;
+
+                    // Identical-seed determinism check (A0 1P): same combat seed must roll the exact same 3 curiosities!
+                    (string Slot1, string Slot2, string Slot3) detRollA;
+                    {
+                        var (detStateA, detBeastA) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-maximalist-det-77");
+                        await detBeastA.BeforeCombatStart();
+                        await detBeastA.SwitchToFormAsync(MaximalistImaginationForm.MaximalistFormId, triggerRadialWave: false, forceImmediateMove: true, waveDurationSeconds: 0f);
+                        ActionClock = 0;
+                        await detBeastA.NextMove.PerformMove(detStateA.PlayerCreatures.ToArray());
+                        detRollA = AssertMaximalistCuriositySlots(detBeastA.Creature, "Section12g-det-A");
+                        DeactivateSyntheticCombat();
+                    }
+                    {
+                        var (detStateB, detBeastB) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-maximalist-det-77");
+                        await detBeastB.BeforeCombatStart();
+                        await detBeastB.SwitchToFormAsync(MaximalistImaginationForm.MaximalistFormId, triggerRadialWave: false, forceImmediateMove: true, waveDurationSeconds: 0f);
+                        ActionClock = 0;
+                        await detBeastB.NextMove.PerformMove(detStateB.PlayerCreatures.ToArray());
+                        var detRollB = AssertMaximalistCuriositySlots(detBeastB.Creature, "Section12g-det-B");
+                        Assert(detRollA == detRollB,
+                            $"Identical seed must roll identical Wunderkammer curiosities (multiplayer determinism), got A={detRollA} vs B={detRollB}!");
+                        DeactivateSyntheticCombat();
+                    }
+                }
+
+                results.Add(new
+                {
+                    maximalistForm = "PASS",
+                    maxTrackedPowers = trackedAfterMove1,
+                    m1Curiosities = $"{m1Slot1}+{m1Slot2}+{m1Slot3}",
+                    superchargedFinaleDamage = dealt2,
+                    coopMaximalistExact = true,
+                    curiosityPoolCovered = seenCuriositiesTotal,
+                });
             }
 
             // 13. Ascii Form (【纯字符形态】) End-to-End Gameplay, Native 'ascii' Spine Skin, Full-Screen CRT+Fisheye Overlay,
@@ -3119,6 +3439,270 @@ public partial class CaveGodProbeNode
                 if (aBeast.Creature.GetPower<VulnerablePower>() is { } vulnPwr)
                     await PowerCmd.Remove(vulnPwr);
 
+                // 13b-2. F2 483b3706 & Cross-Version Scaling Audit Regression:
+                //        Plain CalculatedVar scaling (NoEscape, BeatIntoShape, Synchronize),
+                //        inverted-polarity / unread-constant / non-integer exclusions
+                //        (NoEscape.DoomThreshold, TheBomb.Turns, HeavenlyDrill.Energy, PactsEnd.Cards,
+                //         Tank decimal multipliers, KnifeTrap, MyShinies), HitCountVar non-double-scaling
+                //        (TwinStrike), and wrapper-power preview/execution parity + zero temp-stat leak
+                //        (DemonForm, Anticipate, Shroud, Friendship)!
+                {
+                    var zeroEnergyRes = new ResourceInfo { EnergySpent = 0, EnergyValue = 0, StarsSpent = 0, StarValue = 0 };
+
+                    async Task ClearHandToDiscardAsync()
+                    {
+                        foreach (var c in p1.PlayerCombatState!.Hand.Cards.ToArray())
+                            await CardPileCmd.Add(c, PileType.Discard, CardPilePosition.Bottom, null, true);
+                    }
+
+                    // (i) NoEscape HeadDouble (×2): CalculationBase 10->20, CalculationExtra 5->10, DoomThreshold stays 10;
+                    //     on a 20-Doom target, CalculatedDoom previews & applies exact 40 (20 + 2*10), then restores cleanly!
+                    await ClearHandToDiscardAsync();
+                    if (aBeast.Creature.GetPower<DoomPower>() is { } oldDoom0)
+                        await PowerCmd.Remove(oldDoom0);
+                    await PowerCmd.Apply<DoomPower>(Choice, aBeast.Creature, 20m, p1.Creature, null, silent: true);
+
+                    var noEscapeHead = aState.CreateCard<NoEscape>(p1);
+                    await CardPileCmd.Add([noEscapeHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    noEscapeHead.UpdateDynamicVarPreview(CardPreviewMode.Normal, aBeast.Creature, noEscapeHead.DynamicVars);
+                    Assert(noEscapeHead.DynamicVars.CalculationBase.BaseValue == 20m &&
+                           noEscapeHead.DynamicVars.CalculationExtra.BaseValue == 10m &&
+                           noEscapeHead.DynamicVars["DoomThreshold"].BaseValue == 10m &&
+                           noEscapeHead.DynamicVars["CalculatedDoom"].PreviewValue == 40m,
+                        $"HeadDouble NoEscape must scale Base 10->20, Extra 5->10, keep DoomThreshold=10, and preview 40 Doom on 20-Doom target; got Base={noEscapeHead.DynamicVars.CalculationBase.BaseValue}, Extra={noEscapeHead.DynamicVars.CalculationExtra.BaseValue}, Threshold={noEscapeHead.DynamicVars["DoomThreshold"].BaseValue}, Preview={noEscapeHead.DynamicVars["CalculatedDoom"].PreviewValue}");
+
+                    await noEscapeHead.OnPlayWrapper(Choice, aBeast.Creature, isAutoPlay: false, twoEnergyRes, skipCardPileVisuals: true);
+                    Assert(aBeast.Creature.GetPowerAmount<DoomPower>() == 60,
+                        $"HeadDouble NoEscape on 20-Doom target must apply +40 Doom (total 60), got {aBeast.Creature.GetPowerAmount<DoomPower>()}");
+                    Assert(noEscapeHead.Affliction == null &&
+                           noEscapeHead.DynamicVars.CalculationBase.BaseValue == 10m &&
+                           noEscapeHead.DynamicVars.CalculationExtra.BaseValue == 5m &&
+                           noEscapeHead.DynamicVars["DoomThreshold"].BaseValue == 10m,
+                        $"Played HeadDouble NoEscape must restore Base=10/Extra=5/Threshold=10, got {noEscapeHead.DynamicVars.CalculationBase.BaseValue}/{noEscapeHead.DynamicVars.CalculationExtra.BaseValue}/{noEscapeHead.DynamicVars["DoomThreshold"].BaseValue}");
+
+                    // (ii) NoEscape TailHalf (÷2): CalculationBase 10->5, CalculationExtra 5->2, DoomThreshold stays 10;
+                    //      on a 20-Doom target, CalculatedDoom previews & applies exact 9 (5 + 2*2), then restores cleanly!
+                    await ClearHandToDiscardAsync();
+                    if (aBeast.Creature.GetPower<DoomPower>() is { } oldDoom1)
+                        await PowerCmd.Remove(oldDoom1);
+                    await PowerCmd.Apply<DoomPower>(Choice, aBeast.Creature, 20m, p1.Creature, null, silent: true);
+
+                    var anchorHead = aState.CreateCard<StrikeIronclad>(p1);
+                    var noEscapeTail = aState.CreateCard<NoEscape>(p1);
+                    await CardPileCmd.Add([anchorHead, noEscapeTail], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    noEscapeTail.UpdateDynamicVarPreview(CardPreviewMode.Normal, aBeast.Creature, noEscapeTail.DynamicVars);
+                    Assert(noEscapeTail.DynamicVars.CalculationBase.BaseValue == 5m &&
+                           noEscapeTail.DynamicVars.CalculationExtra.BaseValue == 2m &&
+                           noEscapeTail.DynamicVars["DoomThreshold"].BaseValue == 10m &&
+                           noEscapeTail.DynamicVars["CalculatedDoom"].PreviewValue == 9m,
+                        $"TailHalf NoEscape must scale Base 10->5, Extra 5->2, keep DoomThreshold=10, and preview 9 Doom on 20-Doom target; got Base={noEscapeTail.DynamicVars.CalculationBase.BaseValue}, Extra={noEscapeTail.DynamicVars.CalculationExtra.BaseValue}, Threshold={noEscapeTail.DynamicVars["DoomThreshold"].BaseValue}, Preview={noEscapeTail.DynamicVars["CalculatedDoom"].PreviewValue}");
+
+                    await noEscapeTail.OnPlayWrapper(Choice, aBeast.Creature, isAutoPlay: false, oneEnergyRes, skipCardPileVisuals: true);
+                    Assert(aBeast.Creature.GetPowerAmount<DoomPower>() == 29,
+                        $"TailHalf NoEscape on 20-Doom target must apply +9 Doom (total 29), got {aBeast.Creature.GetPowerAmount<DoomPower>()}");
+                    Assert(noEscapeTail.Affliction == null &&
+                           noEscapeTail.DynamicVars.CalculationBase.BaseValue == 10m &&
+                           noEscapeTail.DynamicVars.CalculationExtra.BaseValue == 5m &&
+                           noEscapeTail.DynamicVars["DoomThreshold"].BaseValue == 10m,
+                        $"Played TailHalf NoEscape must restore Base=10/Extra=5/Threshold=10, got {noEscapeTail.DynamicVars.CalculationBase.BaseValue}/{noEscapeTail.DynamicVars.CalculationExtra.BaseValue}/{noEscapeTail.DynamicVars["DoomThreshold"].BaseValue}");
+
+                    if (aBeast.Creature.GetPower<DoomPower>() is { } oldDoom2)
+                        await PowerCmd.Remove(oldDoom2);
+
+                    // (iii) Plain CalculatedVar cards: BeatIntoShape & Synchronize scale CalculationBase / CalculationExtra cleanly!
+                    await ClearHandToDiscardAsync();
+                    var beatHead = aState.CreateCard<BeatIntoShape>(p1);
+                    var syncTail = aState.CreateCard<Synchronize>(p1);
+                    await CardPileCmd.Add([beatHead, syncTail], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(beatHead.DynamicVars.CalculationBase.BaseValue == 10m &&
+                           beatHead.DynamicVars.CalculationExtra.BaseValue == 10m,
+                        $"HeadDouble BeatIntoShape must scale Base 5->10 & Extra 5->10, got {beatHead.DynamicVars.CalculationBase.BaseValue}/{beatHead.DynamicVars.CalculationExtra.BaseValue}");
+                    Assert(syncTail.DynamicVars.CalculationBase.BaseValue == 0m &&
+                           syncTail.DynamicVars.CalculationExtra.BaseValue == 1m,
+                        $"TailHalf Synchronize must keep Base=0 & Extra=1, got {syncTail.DynamicVars.CalculationBase.BaseValue}/{syncTail.DynamicVars.CalculationExtra.BaseValue}");
+
+                    await ClearHandToDiscardAsync();
+                    var syncHead = aState.CreateCard<Synchronize>(p1);
+                    var beatTail = aState.CreateCard<BeatIntoShape>(p1);
+                    await CardPileCmd.Add([syncHead, beatTail], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(syncHead.DynamicVars.CalculationBase.BaseValue == 0m &&
+                           syncHead.DynamicVars.CalculationExtra.BaseValue == 2m,
+                        $"HeadDouble Synchronize must keep Base=0 & scale Extra 1->2, got {syncHead.DynamicVars.CalculationBase.BaseValue}/{syncHead.DynamicVars.CalculationExtra.BaseValue}");
+                    Assert(beatTail.DynamicVars.CalculationBase.BaseValue == 2m &&
+                           beatTail.DynamicVars.CalculationExtra.BaseValue == 2m,
+                        $"TailHalf BeatIntoShape must scale Base 5->2 & Extra 5->2, got {beatTail.DynamicVars.CalculationBase.BaseValue}/{beatTail.DynamicVars.CalculationExtra.BaseValue}");
+
+                    // (iv) Inverted-polarity / unread-constant / non-integer exclusions:
+                    //      TheBomb (BombDamage scales, Turns stays 3), HeavenlyDrill (Energy stays 4),
+                    //      PactsEnd (Cards stays 3), Tank (1.5m/0.5m untouched), KnifeTrap (CalculationExtra stays 1),
+                    //      and dynamic MyShinies (Gold stays 25 on v114.0 without #if)!
+                    await ClearHandToDiscardAsync();
+                    var bombHead = aState.CreateCard<TheBomb>(p1);
+                    var drillTail = aState.CreateCard<HeavenlyDrill>(p1);
+                    var pactsTail = aState.CreateCard<PactsEnd>(p1);
+                    var tankTail = aState.CreateCard<Tank>(p1);
+                    var knifeTail = aState.CreateCard<KnifeTrap>(p1);
+                    await CardPileCmd.Add([bombHead, drillTail, pactsTail, tankTail, knifeTail],
+                        p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(bombHead.DynamicVars["BombDamage"].BaseValue == 80m &&
+                           bombHead.DynamicVars["Turns"].BaseValue == 3m,
+                        $"HeadDouble TheBomb must scale BombDamage 40->80 while keeping Turns=3, got {bombHead.DynamicVars["BombDamage"].BaseValue}/{bombHead.DynamicVars["Turns"].BaseValue}");
+                    Assert(drillTail.DynamicVars.Energy.BaseValue == 4m,
+                        $"TailHalf HeavenlyDrill must keep Energy threshold=4, got {drillTail.DynamicVars.Energy.BaseValue}");
+                    Assert(pactsTail.DynamicVars.Cards.BaseValue == 3m,
+                        $"TailHalf PactsEnd must keep Exhaust Cards requirement=3, got {pactsTail.DynamicVars.Cards.BaseValue}");
+                    Assert(tankTail.DynamicVars["DamageIncrease"].BaseValue == 1.5m &&
+                           tankTail.DynamicVars["DamageDecrease"].BaseValue == 0.5m,
+                        $"TailHalf Tank must preserve non-integer multipliers 1.5/0.5, got {tankTail.DynamicVars["DamageIncrease"].BaseValue}/{tankTail.DynamicVars["DamageDecrease"].BaseValue}");
+                    Assert(knifeTail.DynamicVars.CalculationExtra.BaseValue == 1m,
+                        $"TailHalf KnifeTrap must keep unread CalculationExtra=1, got {knifeTail.DynamicVars.CalculationExtra.BaseValue}");
+
+                    // Also verify HeadDouble exclusion on HeavenlyDrill, PactsEnd, Tank, KnifeTrap, TheBomb TailHalf, and v114 MyShinies!
+                    await ClearHandToDiscardAsync();
+                    var drillHead = aState.CreateCard<HeavenlyDrill>(p1);
+                    var bombTail = aState.CreateCard<TheBomb>(p1);
+                    await CardPileCmd.Add([drillHead, bombTail], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(drillHead.DynamicVars.Energy.BaseValue == 4m,
+                        $"HeadDouble HeavenlyDrill must keep Energy threshold=4, got {drillHead.DynamicVars.Energy.BaseValue}");
+                    Assert(bombTail.DynamicVars["BombDamage"].BaseValue == 20m &&
+                           bombTail.DynamicVars["Turns"].BaseValue == 3m,
+                        $"TailHalf TheBomb must halve BombDamage 40->20 while keeping Turns=3, got {bombTail.DynamicVars["BombDamage"].BaseValue}/{bombTail.DynamicVars["Turns"].BaseValue}");
+
+                    await ClearHandToDiscardAsync();
+                    var tankHead = aState.CreateCard<Tank>(p1);
+                    var knifeHead = aState.CreateCard<KnifeTrap>(p1);
+                    var pactsHead = aState.CreateCard<PactsEnd>(p1);
+                    await CardPileCmd.Add([tankHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(tankHead.DynamicVars["DamageIncrease"].BaseValue == 1.5m &&
+                           tankHead.DynamicVars["DamageDecrease"].BaseValue == 0.5m,
+                        $"HeadDouble Tank must preserve 1.5/0.5, got {tankHead.DynamicVars["DamageIncrease"].BaseValue}/{tankHead.DynamicVars["DamageDecrease"].BaseValue}");
+
+                    await ClearHandToDiscardAsync();
+                    await CardPileCmd.Add([knifeHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(knifeHead.DynamicVars.CalculationExtra.BaseValue == 1m,
+                        $"HeadDouble KnifeTrap must keep CalculationExtra=1, got {knifeHead.DynamicVars.CalculationExtra.BaseValue}");
+
+                    await ClearHandToDiscardAsync();
+                    await CardPileCmd.Add([pactsHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(pactsHead.DynamicVars.Cards.BaseValue == 3m,
+                        $"HeadDouble PactsEnd must keep Cards=3, got {pactsHead.DynamicVars.Cards.BaseValue}");
+
+                    if (ModelDb.AllCards.FirstOrDefault(static c => c.Id.Entry == "MY_SHINIES") is { } myShiniesCanonical)
+                    {
+                        await ClearHandToDiscardAsync();
+                        var shiniesHead = aState.CreateCard(myShiniesCanonical, p1);
+                        await CardPileCmd.Add([shiniesHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                        await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                        Assert(shiniesHead.DynamicVars["Gold"].BaseValue == 25m &&
+                               shiniesHead.DynamicVars.CalculationBase.BaseValue == 1m &&
+                               shiniesHead.DynamicVars.CalculationExtra.BaseValue == 1m,
+                            $"HeadDouble MyShinies must keep Gold=25 and CalculatedHitCount Base/Extra=1/1, got Gold={shiniesHead.DynamicVars["Gold"].BaseValue}, Base={shiniesHead.DynamicVars.CalculationBase.BaseValue}, Extra={shiniesHead.DynamicVars.CalculationExtra.BaseValue}");
+                    }
+
+                    // (v) TwinStrike HitCountVar non-double-scaling guard: Damage doubles 5->10, HitCount stays 2 on v114.0 -> 20 dmg (not 40)!
+                    await ClearHandToDiscardAsync();
+                    var twinHead = aState.CreateCard<TwinStrike>(p1);
+                    await CardPileCmd.Add([twinHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    if (twinHead.DynamicVars.TryGetValue("HitCount", out var twinHitsVar))
+                    {
+                        Assert(twinHitsVar.BaseValue == 2m,
+                            $"HeadDouble TwinStrike must NOT double-scale HitCountVar on v114.0 (expected 2, got {twinHitsVar.BaseValue})");
+                    }
+
+                    int bossHpBeforeTwin = aBeast.Creature.CurrentHp;
+                    await twinHead.OnPlayWrapper(Choice, aBeast.Creature, isAutoPlay: false, twoEnergyRes, skipCardPileVisuals: true);
+                    Assert(aBeast.Creature.CurrentHp == bossHpBeforeTwin - 20,
+                        $"HeadDouble TwinStrike must deal 20 damage (10x2, not 40), dealt {bossHpBeforeTwin - aBeast.Creature.CurrentHp}");
+
+                    // (vi) Wrapper-power preview/execution parity & zero temporary-stat leak (DemonForm, Anticipate, Shroud, Friendship)!
+                    await ClearHandToDiscardAsync();
+                    var demonHead = aState.CreateCard<DemonForm>(p1);
+                    await CardPileCmd.Add([demonHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    demonHead.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, demonHead.DynamicVars);
+                    Assert(demonHead.DynamicVars["StrengthPower"].BaseValue == 6m &&
+                           demonHead.DynamicVars["StrengthPower"].PreviewValue == 6m,
+                        $"HeadDouble DemonForm must scale & preview 6 Strength/turn, got Base={demonHead.DynamicVars["StrengthPower"].BaseValue}, Preview={demonHead.DynamicVars["StrengthPower"].PreviewValue}");
+                    await demonHead.OnPlayWrapper(Choice, null, isAutoPlay: false, threeEnergyRes, skipCardPileVisuals: true);
+                    Assert(p1.Creature.GetPowerAmount<DemonFormPower>() == 6 &&
+                           demonHead.DynamicVars["StrengthPower"].BaseValue == 3m,
+                        $"HeadDouble DemonForm must apply 6 DemonFormPower and restore BaseValue=3, got Power={p1.Creature.GetPowerAmount<DemonFormPower>()}, Base={demonHead.DynamicVars["StrengthPower"].BaseValue}");
+                    if (p1.Creature.GetPower<DemonFormPower>() is { } dfPwr)
+                        await PowerCmd.Remove(dfPwr);
+
+                    await ClearHandToDiscardAsync();
+                    var antHead = aState.CreateCard<Anticipate>(p1);
+                    await CardPileCmd.Add([antHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    antHead.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, antHead.DynamicVars);
+                    Assert(antHead.DynamicVars.Dexterity.BaseValue == 4m &&
+                           antHead.DynamicVars.Dexterity.PreviewValue == 4m,
+                        $"HeadDouble Anticipate must scale & preview 4 temp Dexterity, got Base={antHead.DynamicVars.Dexterity.BaseValue}, Preview={antHead.DynamicVars.Dexterity.PreviewValue}");
+                    await antHead.OnPlayWrapper(Choice, null, isAutoPlay: false, zeroEnergyRes, skipCardPileVisuals: true);
+                    Assert(p1.Creature.GetPowerAmount<AnticipatePower>() == 4 &&
+                           p1.Creature.GetPowerAmount<DexterityPower>() == 4 &&
+                           antHead.DynamicVars.Dexterity.BaseValue == 2m,
+                        $"HeadDouble Anticipate must grant 4 AnticipatePower + 4 Dexterity (no mismatch) and restore Base=2, got Ant={p1.Creature.GetPowerAmount<AnticipatePower>()}, Dex={p1.Creature.GetPowerAmount<DexterityPower>()}, Base={antHead.DynamicVars.Dexterity.BaseValue}");
+                    await p1.Creature.GetPower<AnticipatePower>()!.AfterSideTurnEnd(Choice, CombatSide.Player, [p1.Creature]);
+                    Assert(p1.Creature.GetPowerAmount<DexterityPower>() == 0 &&
+                           p1.Creature.GetPower<AnticipatePower>() == null,
+                        $"Anticipate turn-end revert must leave 0 permanent Dexterity leak, got Dex={p1.Creature.GetPowerAmount<DexterityPower>()}");
+
+                    await ClearHandToDiscardAsync();
+                    var shroudHead = aState.CreateCard<Shroud>(p1);
+                    await CardPileCmd.Add([shroudHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    shroudHead.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, shroudHead.DynamicVars);
+                    Assert(shroudHead.DynamicVars.Block.BaseValue == 6m &&
+                           shroudHead.DynamicVars.Block.PreviewValue == 6m,
+                        $"HeadDouble Shroud must scale & preview 6 Block/Doom, got Base={shroudHead.DynamicVars.Block.BaseValue}, Preview={shroudHead.DynamicVars.Block.PreviewValue}");
+                    await shroudHead.OnPlayWrapper(Choice, null, isAutoPlay: false, twoEnergyRes, skipCardPileVisuals: true);
+                    Assert(p1.Creature.GetPowerAmount<ShroudPower>() == 6 &&
+                           shroudHead.DynamicVars.Block.BaseValue == 3m,
+                        $"HeadDouble Shroud must apply 6 ShroudPower and restore Base=3, got Power={p1.Creature.GetPowerAmount<ShroudPower>()}, Base={shroudHead.DynamicVars.Block.BaseValue}");
+                    if (p1.Creature.GetPower<ShroudPower>() is { } shPwr)
+                        await PowerCmd.Remove(shPwr);
+
+                    await ClearHandToDiscardAsync();
+                    var friendHead = aState.CreateCard<Friendship>(p1);
+                    await CardPileCmd.Add([friendHead], p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    friendHead.UpdateDynamicVarPreview(CardPreviewMode.Normal, null, friendHead.DynamicVars);
+                    Assert(friendHead.DynamicVars["StrengthPower"].BaseValue == 4m &&
+                           friendHead.DynamicVars["StrengthPower"].PreviewValue == 4m &&
+                           friendHead.DynamicVars.Energy.BaseValue == 2m,
+                        $"HeadDouble Friendship must preview & scale StrengthPower=4 and Energy=2, got Str={friendHead.DynamicVars["StrengthPower"].BaseValue}/{friendHead.DynamicVars["StrengthPower"].PreviewValue}, Energy={friendHead.DynamicVars.Energy.BaseValue}");
+                    await friendHead.OnPlayWrapper(Choice, null, isAutoPlay: false, twoEnergyRes, skipCardPileVisuals: true);
+                    Assert(p1.Creature.GetPowerAmount<StrengthPower>() == -4 &&
+                           p1.Creature.GetPowerAmount<FriendshipPower>() == 2 &&
+                           friendHead.DynamicVars["StrengthPower"].BaseValue == 2m &&
+                           friendHead.DynamicVars.Energy.BaseValue == 1m,
+                        $"HeadDouble Friendship must apply -4 Strength + 2 FriendshipPower and restore Base=2/1, got Str={p1.Creature.GetPowerAmount<StrengthPower>()}, Friend={p1.Creature.GetPowerAmount<FriendshipPower>()}, Base={friendHead.DynamicVars["StrengthPower"].BaseValue}/{friendHead.DynamicVars.Energy.BaseValue}");
+                    if (p1.Creature.GetPower<StrengthPower>() is { } fStrPwr)
+                        await PowerCmd.Remove(fStrPwr);
+                    if (p1.Creature.GetPower<FriendshipPower>() is { } fPwr)
+                        await PowerCmd.Remove(fPwr);
+
+                    // Leave an encoded card in Hand so 13c genuinely tests turn-end flush cleanup!
+                    await ClearHandToDiscardAsync();
+                    await CardPileCmd.Add([aState.CreateCard<StrikeIronclad>(p1), aState.CreateCard<DefendIronclad>(p1)],
+                        p1.PlayerCombatState.Hand, CardPilePosition.Bottom, null, true, true);
+                    await aScribbles.ApplyAsciiEncodingToWholeHandAsync(p1);
+                    Assert(p1.PlayerCombatState.Hand.Cards.Count == 2 &&
+                           p1.PlayerCombatState.Hand.Cards.All(static c => c.Affliction is ThingsAsciiEncoded),
+                        "Expected 2 encoded hand cards ready for 13c flush test.");
+                }
+
                 // 13c. Verify Turn-End cleanup clears unplayed ThingsAsciiEncoded WITHOUT triggering Scribbled/Collaged harvest!
                 int bossStrBeforeFlush = aBeast.Creature.GetPowerAmount<StrengthPower>();
                 int bossBlkBeforeFlush = aBeast.Creature.Block;
@@ -3128,7 +3712,7 @@ public partial class CaveGodProbeNode
                        aBeast.Creature.Block == bossBlkBeforeFlush,
                     "Turn-end flush must cleanly clear unplayed ThingsAsciiEncoded without triggering Scribbled/Collaged harvest!");
 
-                // 13d. Move 1: ASCII_PULSE_MOVE -> 7x2 A0 sonic pulse + 1 Sloppy Doodle in Discard (no redundant pending encoded queue!)
+                // 13d. Move 1: ASCII_PULSE_MOVE -> 9x2 A0 sonic pulse + 1 Sloppy Doodle in Discard (no redundant pending encoded queue!)
                 if (p1.Creature.Block > 0)
                     await CreatureCmd.LoseBlock(Choice, p1.Creature, p1.Creature.Block, null);
                 int hpBeforeA1 = p1.Creature.CurrentHp;
@@ -3164,7 +3748,7 @@ public partial class CaveGodProbeNode
                     $"After resolve must hold target '字符之兽', got phase={nameCtrl.CurrentPhase}, target='{nameCtrl.TargetName}'");
                 nameCtrl.QueueFree();
 
-                // 13e. Move 2: TERMINAL_OVERFLOW_MOVE -> 16 dmg + 24 Block + 1 Strength (A0) + reverse inside-out morph cleanly turns CRT+Fisheye OFF!
+                // 13e. Move 2: TERMINAL_OVERFLOW_MOVE -> 21 dmg + 24 Block + 1 Strength (A0) + reverse inside-out morph cleanly turns CRT+Fisheye OFF!
                 if (aBeast.Creature.Block > 0)
                     await CreatureCmd.LoseBlock(Choice, aBeast.Creature, aBeast.Creature.Block, null);
                 int hpBeforeA2 = p1.Creature.CurrentHp;
@@ -3334,11 +3918,11 @@ public partial class CaveGodProbeNode
                 Assert(p1.Creature.GetPowerAmount<VigorPower>() == 6,
                     $"Vigor must remain unconsumed (6) while Disenchanted, got {p1.Creature.GetPowerAmount<VigorPower>()}");
 
-                // Verify rebalanced A0 Realism base damages (10 / 20; retired RealityCrush remains 18) and execute both moves (M1 COLD_TIDE -> M2 ABYSSAL_BREACH -> switches out!)
+                // Verify rebalanced A0 Realism base damages (13 / 26; retired RealityCrush remains 18) and execute both moves (M1 COLD_TIDE -> M2 ABYSSAL_BREACH -> switches out!)
                 Assert(RealismImaginationForm.RealityCrushDamage == 18 &&
-                       RealismImaginationForm.ColdTideDamage == 10 &&
-                       RealismImaginationForm.AbyssalBreachDamage == 20,
-                    $"A0 Realism base damages expected 18/10/20, got {RealismImaginationForm.RealityCrushDamage}/{RealismImaginationForm.ColdTideDamage}/{RealismImaginationForm.AbyssalBreachDamage}");
+                       RealismImaginationForm.ColdTideDamage == 13 &&
+                       RealismImaginationForm.AbyssalBreachDamage == 26,
+                    $"A0 Realism base damages expected 18/13/26, got {RealismImaginationForm.RealityCrushDamage}/{RealismImaginationForm.ColdTideDamage}/{RealismImaginationForm.AbyssalBreachDamage}");
                 ActionClock = 0;
                 int hpBeforeR1 = p1.Creature.CurrentHp;
                 int doodlesBefore = p1.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
@@ -3872,7 +4456,7 @@ public partial class CaveGodProbeNode
             Vector2 beastJawLocal = node.Position + new Vector2(-175f, -315f);
 
             // 1. Stage 0 Idle (Daylight 0%)
-            await CaptureSegment("stage0_idle", "想象之兽 · 0% 征程白昼初临 (515 HP)", "idle_loop", 1.25f, loop: true, saveCloseup: false);
+            await CaptureSegment("stage0_idle", "想象之兽 · 0% 征程白昼初临 (565 HP)", "idle_loop", 1.25f, loop: true, saveCloseup: false);
 
             // 2. T1 Brush Sweep (0% -> 33%: Starry windows + Van Gogh impasto calligraphy slash!)
             bool didStage1 = false;

@@ -290,6 +290,7 @@ internal static class JourneyPropTargetManagerPatches
     {
         // Potions and non-card callers use the Vector2 overload — props are NEVER valid for them.
         JourneyPropTargetingState.BeginTargeting(allowProps: false);
+        HideAllLivePropHoverTips();
     }
 
     [HarmonyPatch(
@@ -303,6 +304,33 @@ internal static class JourneyPropTargetManagerPatches
         JourneyPropTargetingState.BeginTargeting(allowProps);
         if (allowProps)
             NotifyLivePropsTargetingStarted();
+        else
+            HideAllLivePropHoverTips();
+    }
+
+    private static void HideAllLivePropHoverTips()
+    {
+        NCombatRoom? room = NCombatRoom.Instance;
+        if (room == null || !GodotObject.IsInstanceValid(room))
+            return;
+
+        CombatState? combatState = null;
+        foreach (NCreature c in room.CreatureNodes)
+        {
+            if (GodotObject.IsInstanceValid(c) && c.Entity?.CombatState is CombatState cs)
+            {
+                combatState = cs;
+                break;
+            }
+        }
+
+        if (combatState == null)
+            return;
+
+        foreach (NCreature propCreature in ThingsJourneyPropRegistry.EnumerateLivePropNodes(combatState))
+        {
+            propCreature.HideHoverTips();
+        }
     }
 
     [HarmonyPatch("FinishTargeting", [typeof(bool)])]
@@ -452,8 +480,9 @@ internal static class JourneyPropEnableControllerNavPatch
 }
 
 /// <summary>
-/// Suppresses normal mouse-hover tooltips, nameplates, and selection reticles on background props
-/// outside active single-target Attack aiming, while still allowing targeting indicator focus!
+/// Suppresses normal mouse-hover tooltips, nameplates, and selection reticles on passive decorative
+/// background props outside active single-target Attack aiming, while allowing active Armed Parallel
+/// Train carriages to expose normal mouse-hover nameplate, carriage highlight, and localized tooltips.
 /// </summary>
 [HarmonyPatch(typeof(NCreature))]
 internal static class JourneyPropCreatureFocusPatches
@@ -463,6 +492,26 @@ internal static class JourneyPropCreatureFocusPatches
 
     private static readonly MethodInfo? SetIsFocusedMethod =
         IsFocusedProp?.GetSetMethod(nonPublic: true);
+
+    private static NParallelTrainCarTarget? TryGetBoundParallelTrainCarTarget(NCreature creatureNode)
+    {
+        if (creatureNode.Entity == null ||
+            creatureNode.Entity.Monster is not ThingsCombatPropMonster { IsParallelTrainCar: true })
+        {
+            return null;
+        }
+
+        if (ThingsJourneyPropRegistry.TryGetProp(creatureNode.Entity, out _, out ThingsPropInstance? prop) &&
+            prop?.BoundVisualTarget != null &&
+            prop.BoundVisualTarget.TryGetTarget(out IJourneyPropVisualTarget? boundVisual) &&
+            boundVisual is NParallelTrainCarTarget carTarget &&
+            GodotObject.IsInstanceValid(carTarget))
+        {
+            return carTarget;
+        }
+
+        return null;
+    }
 
     [HarmonyPatch("OnFocus")]
     [HarmonyPrefix]
@@ -476,11 +525,21 @@ internal static class JourneyPropCreatureFocusPatches
 
         SetIsFocusedMethod?.Invoke(__instance, [true]);
 
-        if (NTargetManager.Instance != null &&
-            NTargetManager.Instance.IsInSelection &&
-            JourneyPropTargetingState.IsTargetingSingleAttack)
+        if (NTargetManager.Instance != null && NTargetManager.Instance.IsInSelection)
         {
-            NTargetManager.Instance.OnNodeHovered(__instance);
+            if (JourneyPropTargetingState.IsTargetingSingleAttack)
+                NTargetManager.Instance.OnNodeHovered(__instance);
+            return false;
+        }
+
+        if (__instance.Entity.Monster is ThingsCombatPropMonster { IsParallelTrainCar: true, IsActiveTarget: true } propMonster)
+        {
+            NParallelTrainCarTarget? carTarget = TryGetBoundParallelTrainCarTarget(__instance);
+            if (carTarget != null && carTarget.IsActiveTarget)
+                carTarget.SetMouseHovered(true);
+
+            if (NCombatRoom.Instance?.Ui?.Hand != null)
+                __instance.ShowHoverTips(propMonster.GetInspectHoverTips());
         }
 
         return false;
@@ -496,6 +555,7 @@ internal static class JourneyPropCreatureFocusPatches
         SetIsFocusedMethod?.Invoke(__instance, [false]);
         __instance.HideSingleSelectReticle();
         __instance.HideHoverTips();
+        TryGetBoundParallelTrainCarTarget(__instance)?.SetMouseHovered(false);
         JourneyPropTargetingState.ClearHoveredProp(__instance);
 
         if (NTargetManager.Instance != null)

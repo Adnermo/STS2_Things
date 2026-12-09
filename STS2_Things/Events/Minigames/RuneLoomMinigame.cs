@@ -115,7 +115,7 @@ public sealed class RuneLoomMinigame
 
     private readonly RuneLoomTile[,] _tiles = new RuneLoomTile[GridWidth, GridHeight];
     private readonly List<RuneLoomTile> _path = new(MaxPathLength);
-    private readonly TaskCompletionSource<ThingsRuneLoomOutcome> _completion = new();
+    private readonly TaskCompletionSource<ThingsRuneLoomOutcome> _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Player Owner { get; }
     public CardModel SelectedCard { get; }

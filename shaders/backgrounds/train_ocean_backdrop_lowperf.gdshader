@@ -25,6 +25,8 @@ uniform sampler2D coastal_near_tex : source_color, hint_default_transparent, rep
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform vec2 rect_uv_y_range = vec2(0.0, 1.0);
+uniform float mobile_mode : hint_range(0.0, 1.0) = 0.0;
 
 const float STRIP_WATERLINE_V = 0.94;
 const float VOYAGE_TOTAL_TRAVEL = 179.6;
@@ -354,7 +356,35 @@ vec3 render_sparkling_ocean(vec2 uv, float sea_t_raw, float travel, float t) {
 
 		vec3 glint_col = mix(vec3(0.64, 0.94, 0.98), vec3(0.95, 0.96, 0.84), clamp(sun_path * 0.76 + 0.12, 0.0, 1.0));
 		vec3 shoulder = max(vec3(1.0) - col * 0.40, vec3(0.24));
-		col += glint_col * shoulder * (sp * 1.38 + horizon_glitter * 0.44) * sparkle_intensity;
+		if (mobile_mode < 0.5) {
+			float sp2_y = depth_z * 16.0 - t * 0.64;
+			float sp2_row = floor(sp2_y);
+			float sp2_shift = hash21(vec2(sp2_row, 29.3)) * 19.7;
+			vec2 sp2_uv = vec2(uv.x * (24.0 + depth_z * 3.2) + travel * row_speed * 6.2 + 7.1 + sp2_shift, sp2_y);
+			vec2 sp2_id = floor(sp2_uv);
+			vec2 sp2_f = fract(sp2_uv) - 0.5;
+			vec2 sp2_rnd = hash22(sp2_id + vec2(19.3, 41.7));
+			float sp2 = 0.0;
+			if (sp2_rnd.x > 0.54 && swell > 0.34) {
+				vec2 sp2_d = sp2_f - (sp2_rnd - 0.5) * vec2(0.22, 0.18);
+				float sp2_win = (1.0 - smoothstep(0.14, 0.50, abs(sp2_f.x))) * (1.0 - smoothstep(0.18, 0.50, abs(sp2_f.y)));
+				float sp2_bar = exp(-abs(sp2_d.x) * 5.2 - abs(sp2_d.y) * 11.8);
+				float sp2_cross = exp(-abs(sp2_d.x) * 9.5 - abs(sp2_d.y) * 6.0) * 0.62;
+				float sp2_star = exp(-length(sp2_d * vec2(1.1, 2.2)) * 9.2);
+				float tw2 = 0.5 + 0.5 * sin(t * mix(2.2, 4.6, sp2_rnd.x) + sp2_rnd.y * 25.0);
+				float sp2_mask = smoothstep(0.54, 0.90, sp2_rnd.x) * smoothstep(0.34, 0.74, swell);
+				sp2 = (sp2_bar * 0.85 + sp2_star * 0.92 + sp2_cross) * sp2_win * (tw2 * tw2) * sp2_mask * (0.48 + 1.30 * sun_path);
+			}
+			col += glint_col * shoulder * (sp * 0.98 + sp2 * 1.24 + horizon_glitter * 0.44) * sparkle_intensity;
+		} else {
+			col += glint_col * shoulder * (sp * 1.38 + horizon_glitter * 0.44) * sparkle_intensity;
+		}
+	}
+
+	if (mobile_mode < 0.5 && sea_t > 0.22 && swell > 0.52) {
+		float foam_n = value_noise(vec2(wx * 2.2 + 2.1, wy * 4.4));
+		float foam_streak = smoothstep(0.72, 0.89, foam_n) * smoothstep(0.52, 0.78, swell) * smoothstep(0.22, 0.62, sea_t);
+		col = mix(col, vec3(0.62, 0.84, 0.90), foam_streak * 0.28);
 	}
 
 	col = mix(col, vec3(0.62, 0.79, 0.86), exp(-sea_t * 15.0) * 0.60);
@@ -413,36 +443,37 @@ vec3 composite_trackside_motion(vec3 bg_col, vec2 uv, float travel) {
 }
 
 void fragment() {
-	if (UV.y > cutoff_y) {
+	vec2 uv = vec2(UV.x, mix(rect_uv_y_range.x, rect_uv_y_range.y, UV.y));
+	if (uv.y > cutoff_y) {
 		discard;
 	}
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
 
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
 	float travel = travel_offset * motion_direction;
-	float sdist = length((UV - sun_pos) * vec2(2.1333, 1.0));
+	float sdist = length((uv - sun_pos) * vec2(2.1333, 1.0));
 	float sun_prox = exp(-sdist * 1.18);
 
 	vec3 col;
-	if (UV.y <= sea_horizon_y) {
-		float h_norm = clamp(UV.y / max(sea_horizon_y, 0.01), 0.0, 1.0);
-		col = render_coastal_sky(UV, h_norm, travel, t, sdist);
+	if (uv.y <= sea_horizon_y) {
+		float h_norm = clamp(uv.y / max(sea_horizon_y, 0.01), 0.0, 1.0);
+		col = render_coastal_sky(uv, h_norm, travel, t, sdist);
 	} else {
-		float sea_t_raw = max(0.0, UV.y - sea_horizon_y) / max(0.50 - sea_horizon_y, 0.05);
-		col = render_sparkling_ocean(UV, sea_t_raw, travel, t);
+		float sea_t_raw = max(0.0, uv.y - sea_horizon_y) / max(0.50 - sea_horizon_y, 0.05);
+		col = render_sparkling_ocean(uv, sea_t_raw, travel, t);
 	}
 
 	if (coastal_scenery_strength > 0.01) {
-		vec3 with_scenery = composite_rare_coastal_wonder(col, UV, travel, t, sun_prox);
+		vec3 with_scenery = composite_rare_coastal_wonder(col, uv, travel, t, sun_prox);
 		col = mix(col, with_scenery, clamp(coastal_scenery_strength, 0.0, 1.0));
 	}
 
-	col = composite_trackside_motion(col, UV, travel);
-	col *= mix(0.88, 1.0, smoothstep(0.0, 0.06, UV.y));
+	col = composite_trackside_motion(col, uv, travel);
+	col *= mix(0.88, 1.0, smoothstep(0.0, 0.06, uv.y));
 
 	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
 }

@@ -244,8 +244,16 @@ public sealed class ThingsMossRuneLoom : ThingsEventModel
                 }
                 finally
                 {
-                    if (screen != null && NOverlayStack.Instance != null)
+                    if (screen != null &&
+                        !screen.WasClosedByOverlayStack &&
+                        Godot.GodotObject.IsInstanceValid(screen) &&
+                        screen.IsInsideTree() &&
+                        !screen.IsQueuedForDeletion() &&
+                        ThingsEventMinigameSync.IsRunActive &&
+                        NOverlayStack.Instance != null)
+                    {
                         NOverlayStack.Instance.Remove(screen);
+                    }
                 }
 
                 if (!ThingsEventMinigameSync.IsRunActive)
@@ -299,7 +307,7 @@ public sealed class ThingsMossRuneLoom : ThingsEventModel
             return buffered;
         }
 
-        var waiter = new TaskCompletionSource<ThingsRuneLoomOutcome>();
+        var waiter = new TaskCompletionSource<ThingsRuneLoomOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         _remoteOutcomeWaiter = waiter;
         Action cancel = () =>
         {

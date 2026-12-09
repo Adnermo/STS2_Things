@@ -110,5 +110,7 @@
   "THINGS_UNFRAMED_PORTRAIT_ENCOUNTER.title": "越框肖像画与静物陪框",
   "THINGS_UNFRAMED_PORTRAIT_ENCOUNTER.loss": "{character}被[gold]{encounter}[/gold]定格在了画布里。",
   "THINGS_GILDED_SCARAB_ENCOUNTER.title": "逃跑的黄金甲虫",
-  "THINGS_GILDED_SCARAB_ENCOUNTER.loss": "{character}在追逐[gold]{encounter}[/gold]时意外倒下。"
+  "THINGS_GILDED_SCARAB_ENCOUNTER.loss": "{character}在追逐[gold]{encounter}[/gold]时意外倒下。",
+  "THINGS_LAGAVULIN_HATCHLING_WEAK.title": "乐加维林幼体",
+  "THINGS_LAGAVULIN_HATCHLING_WEAK.loss": "{character}吵醒了[gold]{encounter}[/gold]，被一对惊慌的幼螯夹倒在地。"
 }

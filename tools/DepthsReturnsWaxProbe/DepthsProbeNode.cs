@@ -795,6 +795,115 @@ public partial class DepthsProbeNode : Node
         GD.Print($"NarrowViewfinder elite-pity sample: without={eliteRareWithout}/{eliteWithout} ({eliteRateWithout:P2}), with={eliteRareWith}/{eliteWith} ({eliteRateWith:P2}, {eliteRatio:F2}x)");
         Assert(eliteRatio >= 1.25,
             $"Expected boosted Rare rate in RoomType.Elite progression (observed {eliteRatio:F2}x)");
+
+        // Regression (Steam bananice): ThingsNarrowViewfinder + LastingCandy compatibility
+        FieldInfo cardRewardResultsField = typeof(CardReward).GetField(
+            "_cards", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(typeof(CardReward).FullName, "_cards");
+        List<CardCreationResult> GetRewardResults(CardReward reward) =>
+            (List<CardCreationResult>)cardRewardResultsField.GetValue(reward)!;
+
+        // 1. Order A (LastingCandy before ThingsNarrowViewfinder) + 3. CardReward.Reroll() with Order A
+        ModelId[] orderACardIds;
+        {
+            RunState runOrderA = SetupTestRun("vf-candy-order-parity");
+            runOrderA.AppendToMapPointHistory(MapPointType.Monster, RoomType.Monster, FindFirstEncounter(RoomType.Monster).Id);
+            Player playerA = runOrderA.Players[0];
+            var candyA = (LastingCandy)ObtainRelicSync(ModelDb.Relic<LastingCandy>(), playerA);
+            candyA.CombatRewardsSeen = 1;
+            ObtainRelicSync(ModelDb.Relic<ThingsNarrowViewfinder>(), playerA);
+
+            CardCreationOptions optsA = CardCreationOptions.ForRoom(playerA, RoomType.Monster)
+                .WithFlags(CardCreationFlags.IsFromCombat);
+            CardReward rewardA = new(optsA, 3, playerA);
+            rewardA.Populate();
+            List<CardCreationResult> resultsA = GetRewardResults(rewardA);
+            Assert(resultsA.Count == 3,
+                $"Order A (LastingCandy -> Viewfinder) yields 3 cards (got {resultsA.Count})");
+            Assert(resultsA.All(r => !r.Card.IsUpgradable || r.Card.IsUpgraded),
+                "Order A upgrades all upgradable reward cards");
+            CardCreationResult? candyCardA = resultsA.SingleOrDefault(r => r.ModifyingRelics.Any(m => m is LastingCandy));
+            Assert(candyCardA != null && candyCardA.Card.Type == CardType.Power,
+                $"Order A preserves guaranteed LastingCandy Power card (found={candyCardA?.Card.Id}, type={candyCardA?.Card.Type})");
+            orderACardIds = resultsA.Select(r => r.Card.Id).ToArray();
+
+            // 3. CardReward.Reroll() with Order A
+            rewardA.CanReroll = true;
+            rewardA.Reroll();
+            List<CardCreationResult> rerolledA = GetRewardResults(rewardA);
+            Assert(rerolledA.Count == 3,
+                $"Order A Reroll() still yields 3 cards (got {rerolledA.Count})");
+            Assert(rerolledA.All(r => !r.Card.IsUpgradable || r.Card.IsUpgraded),
+                "Order A Reroll() upgrades all upgradable reward cards");
+            CardCreationResult? rerolledCandy = rerolledA.SingleOrDefault(r => r.ModifyingRelics.Any(m => m is LastingCandy));
+            Assert(rerolledCandy != null && rerolledCandy.Card.Type == CardType.Power,
+                $"Order A Reroll() preserves guaranteed LastingCandy Power card (found={rerolledCandy?.Card.Id}, type={rerolledCandy?.Card.Type})");
+            rewardA.OnSkipped();
+        }
+
+        // 2. Order B (ThingsNarrowViewfinder before LastingCandy): identical 3 upgraded cards + guaranteed LastingCandy Power card
+        {
+            RunState runOrderB = SetupTestRun("vf-candy-order-parity");
+            runOrderB.AppendToMapPointHistory(MapPointType.Monster, RoomType.Monster, FindFirstEncounter(RoomType.Monster).Id);
+            Player playerB = runOrderB.Players[0];
+            ObtainRelicSync(ModelDb.Relic<ThingsNarrowViewfinder>(), playerB);
+            var candyB = (LastingCandy)ObtainRelicSync(ModelDb.Relic<LastingCandy>(), playerB);
+            candyB.CombatRewardsSeen = 1;
+
+            CardCreationOptions optsB = CardCreationOptions.ForRoom(playerB, RoomType.Monster)
+                .WithFlags(CardCreationFlags.IsFromCombat);
+            CardReward rewardB = new(optsB, 3, playerB);
+            rewardB.Populate();
+            List<CardCreationResult> resultsB = GetRewardResults(rewardB);
+            Assert(resultsB.Count == 3,
+                $"Order B (Viewfinder -> LastingCandy) yields 3 cards (got {resultsB.Count})");
+            Assert(resultsB.All(r => !r.Card.IsUpgradable || r.Card.IsUpgraded),
+                "Order B upgrades all upgradable reward cards");
+            CardCreationResult? candyCardB = resultsB.SingleOrDefault(r => r.ModifyingRelics.Any(m => m is LastingCandy));
+            Assert(candyCardB != null && candyCardB.Card.Type == CardType.Power,
+                $"Order B preserves guaranteed LastingCandy Power card (found={candyCardB?.Card.Id}, type={candyCardB?.Card.Type})");
+            Assert(resultsB.Select(r => r.Card.Id).SequenceEqual(orderACardIds),
+                "Order B yields identical 3 reward cards as Order A on the same seed");
+            rewardB.OnSkipped();
+        }
+
+        // 4. CardReward.OnRelicObtained(viewfinder) on already-populated LastingCandy + FrozenEgg reward
+        {
+            RunState runMid = SetupTestRun("vf-candy-mid-obtain");
+            runMid.AppendToMapPointHistory(MapPointType.Monster, RoomType.Monster, FindFirstEncounter(RoomType.Monster).Id);
+            Player playerMid = runMid.Players[0];
+            var candyMid = (LastingCandy)ObtainRelicSync(ModelDb.Relic<LastingCandy>(), playerMid);
+            candyMid.CombatRewardsSeen = 1;
+            ObtainRelicSync(ModelDb.Relic<FrozenEgg>(), playerMid);
+
+            CardCreationOptions optsMid = CardCreationOptions.ForRoom(playerMid, RoomType.Monster)
+                .WithFlags(CardCreationFlags.IsFromCombat);
+            CardReward rewardMid = new(optsMid, 3, playerMid);
+            rewardMid.Populate();
+            List<CardCreationResult> resultsMid = GetRewardResults(rewardMid);
+            Assert(resultsMid.Count == 4,
+                $"Pre-populated LastingCandy + FrozenEgg reward has 4 cards before Viewfinder (got {resultsMid.Count})");
+            CardCreationResult? candyBefore = resultsMid.SingleOrDefault(r => r.ModifyingRelics.Any(m => m is LastingCandy));
+            Assert(candyBefore != null
+                && candyBefore.Card.Type == CardType.Power
+                && (!candyBefore.Card.IsUpgradable || candyBefore.Card.IsUpgraded),
+                "Pre-populated LastingCandy Power card exists and was upgraded by FrozenEgg");
+            CardCreationResult removedBaseCandidate = resultsMid.Last(r => !r.ModifyingRelics.Any(m => m is LastingCandy));
+
+            ObtainRelicSync(ModelDb.Relic<ThingsNarrowViewfinder>(), playerMid);
+
+            Assert(resultsMid.Count == 3,
+                $"OnRelicObtained(viewfinder) trims populated reward 4 -> 3 (got {resultsMid.Count})");
+            Assert(!resultsMid.Contains(removedBaseCandidate),
+                "OnRelicObtained(viewfinder) removed the last base card rather than LastingCandy's Power card");
+            Assert(resultsMid.Contains(candyBefore!)
+                && candyBefore!.Card.Type == CardType.Power
+                && candyBefore.ModifyingRelics.Any(m => m is LastingCandy),
+                "OnRelicObtained(viewfinder) preserved LastingCandy's Power card even after FrozenEgg replaced Card");
+            Assert(resultsMid.All(r => !r.Card.IsUpgradable || r.Card.IsUpgraded),
+                "OnRelicObtained(viewfinder) upgraded all 3 remaining cards");
+            rewardMid.OnSkipped();
+        }
     }
 
     private async Task VerifyHotWaxBoxAndParcelsAsync()

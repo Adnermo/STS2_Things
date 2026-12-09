@@ -1,4 +1,4 @@
-[gd_scene load_steps=43 format=3]
+[gd_scene load_steps=42 format=3]
 
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/journey_corridor_rest_site_bg.png" id="bg"]
 [ext_resource type="Texture2D" path="res://images/rooms/journey_corridor_rest_site/journey_corridor_rest_site_sky_mask.png" id="sky_mask"]
@@ -18,6 +18,7 @@
 [ext_resource type="Shader" path="res://shaders/backgrounds/depths_camp_light.gdshader" id="additive_shader"]
 
 [sub_resource type="ShaderMaterial" id="bg_grade_material"]
+resource_local_to_scene = true
 shader = ExtResource("bg_grade_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/lights_out = 0.0
@@ -28,20 +29,25 @@ shader_parameter/far_armillary_uv = Vector2(0.6736, 0.4688)
 shader_parameter/near_armillary_uv = Vector2(0.8194, 0.5104)
 
 [sub_resource type="ShaderMaterial" id="sky_material"]
+resource_local_to_scene = true
 shader = ExtResource("sky_shader")
 shader_parameter/sky_mask_tex = ExtResource("sky_mask")
 shader_parameter/cloud_tile_tex = ExtResource("cloud_tile")
 shader_parameter/time_sec = -1.0
 shader_parameter/lights_out = 0.0
 shader_parameter/mood_weights = Vector3(0, 1, 0)
+shader_parameter/uv_rect = Vector4(0, 0, 0.78, 1)
 
 [sub_resource type="ShaderMaterial" id="shafts_material"]
+resource_local_to_scene = true
 shader = ExtResource("shafts_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/lights_out = 0.0
 shader_parameter/mood_weights = Vector3(0, 1, 0)
+shader_parameter/uv_rect = Vector4(0.41, 0.28, 0.83, 0.8)
 
 [sub_resource type="ShaderMaterial" id="spire_beacon_mat"]
+resource_local_to_scene = true
 shader = ExtResource("beacon_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/phase_offset = 0.9
@@ -55,9 +61,11 @@ shader_parameter/lights_out_scale = 0.88
 shader_parameter/lights_out = 0.0
 
 [sub_resource type="ShaderMaterial" id="additive"]
+resource_local_to_scene = true
 shader = ExtResource("additive_shader")
 
 [sub_resource type="ShaderMaterial" id="floor_firepool_mat"]
+resource_local_to_scene = true
 shader = ExtResource("firelight_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/phase_offset = 0.0
@@ -68,6 +76,7 @@ shader_parameter/falloff_power = 1.72
 shader_parameter/flicker_amp = 0.10
 
 [sub_resource type="ShaderMaterial" id="parapet_sheen_mat"]
+resource_local_to_scene = true
 shader = ExtResource("firelight_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/phase_offset = 0.45
@@ -78,11 +87,13 @@ shader_parameter/falloff_power = 2.05
 shader_parameter/flicker_amp = 0.12
 
 [sub_resource type="ShaderMaterial" id="heat_haze_mat"]
+resource_local_to_scene = true
 shader = ExtResource("heat_haze_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/heat_strength = 1.05
 
 [sub_resource type="ShaderMaterial" id="hearth_flicker_mat"]
+resource_local_to_scene = true
 shader = ExtResource("lit_flicker_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/phase_offset = 0.25
@@ -90,6 +101,7 @@ shader_parameter/base_strength = 0.96
 shader_parameter/flicker_amp = 0.15
 
 [sub_resource type="ShaderMaterial" id="brazier_core_mat"]
+resource_local_to_scene = true
 shader = ExtResource("firelight_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/phase_offset = 0.7
@@ -100,6 +112,7 @@ shader_parameter/falloff_power = 2.15
 shader_parameter/flicker_amp = 0.12
 
 [sub_resource type="ShaderMaterial" id="lantern_near_mat"]
+resource_local_to_scene = true
 shader = ExtResource("firelight_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/phase_offset = 1.6
@@ -110,6 +123,7 @@ shader_parameter/falloff_power = 2.40
 shader_parameter/flicker_amp = 0.08
 
 [sub_resource type="ShaderMaterial" id="lantern_far_mat"]
+resource_local_to_scene = true
 shader = ExtResource("firelight_shader")
 shader_parameter/time_sec = -1.0
 shader_parameter/phase_offset = 2.4
@@ -200,7 +214,7 @@ mouse_filter = 2
 material = SubResource("sky_material")
 offset_left = -504.0
 offset_top = -84.0
-offset_right = 2383.5
+offset_right = 1748.25
 offset_bottom = 1016.0
 texture = ExtResource("bg")
 expand_mode = 1
@@ -208,10 +222,10 @@ mouse_filter = 2
 
 [node name="CorridorLightShaftsOverlay" type="TextureRect" parent="."]
 material = SubResource("shafts_material")
-offset_left = -504.0
-offset_top = -84.0
-offset_right = 2383.5
-offset_bottom = 1016.0
+offset_left = 679.875
+offset_top = 224.0
+offset_right = 1892.625
+offset_bottom = 796.0
 texture = SubResource("uv_quad")
 expand_mode = 1
 mouse_filter = 2

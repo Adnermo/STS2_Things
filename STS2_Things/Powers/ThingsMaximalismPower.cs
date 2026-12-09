@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using Godot;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands.Builders;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -31,6 +32,10 @@ public sealed class ThingsMaximalismPower : ThingsPowerModel
     public const int MaxTrackedDebuffs = 6;
 
     private Creature? _subscribedOwner;
+    private bool _uiRefreshQueued;
+    private bool _intentRefreshPending;
+    private bool _displayAmountDirty;
+    private Creature? _pendingRefreshOwner;
 
     public override PowerType Type => PowerType.Buff;
     public override PowerStackType StackType => PowerStackType.Counter;
@@ -96,12 +101,20 @@ public sealed class ThingsMaximalismPower : ThingsPowerModel
     {
         base.DeepCloneFields();
         _subscribedOwner = null;
+        _uiRefreshQueued = false;
+        _intentRefreshPending = false;
+        _displayAmountDirty = false;
+        _pendingRefreshOwner = null;
     }
 
     protected override void AfterCloned()
     {
         base.AfterCloned();
         _subscribedOwner = null;
+        _uiRefreshQueued = false;
+        _intentRefreshPending = false;
+        _displayAmountDirty = false;
+        _pendingRefreshOwner = null;
     }
 
     public override Task AfterApplied(Creature? applier, CardModel? cardSource)
@@ -142,7 +155,7 @@ public sealed class ThingsMaximalismPower : ThingsPowerModel
             !CombatManager.Instance.IsOverOrEnding &&
             !ExternalCombatSimulationGuard.IsActive(oldOwner))
         {
-            Sts2VersionSeam.RefreshMonsterIntentsUi(oldOwner);
+            ScheduleDeferredUiSync(oldOwner, refreshIntents: true);
         }
 
         return Task.CompletedTask;
@@ -158,6 +171,9 @@ public sealed class ThingsMaximalismPower : ThingsPowerModel
         if (creature == Owner && !wasRemovalPrevented)
         {
             DetachOwnerEvents();
+            _intentRefreshPending = false;
+            _displayAmountDirty = false;
+            _pendingRefreshOwner = null;
         }
 
         return Task.CompletedTask;
@@ -281,7 +297,7 @@ public sealed class ThingsMaximalismPower : ThingsPowerModel
                 !CombatManager.Instance.IsOverOrEnding &&
                 !ExternalCombatSimulationGuard.IsActive(owner))
             {
-                Sts2VersionSeam.RefreshMonsterIntentsUi(owner);
+                ScheduleDeferredUiSync(owner, refreshIntents: true);
             }
 
             return;
@@ -321,18 +337,82 @@ public sealed class ThingsMaximalismPower : ThingsPowerModel
         DynamicVars["PowerCount"].BaseValue = count;
         DynamicVars["Bonus"].BaseValue = bonus;
 
-        if (refreshIntents &&
+        if (changed)
+        {
+            _displayAmountDirty = true;
+        }
+
+        bool needsIntents = refreshIntents &&
             owner.IsAlive &&
             owner.IsMonster &&
             !CombatManager.Instance.IsOverOrEnding &&
-            !ExternalCombatSimulationGuard.IsActive(owner))
+            !ExternalCombatSimulationGuard.IsActive(owner);
+        if (needsIntents || (_displayAmountDirty && !ExternalCombatSimulationGuard.IsActive(owner)))
         {
-            Sts2VersionSeam.RefreshMonsterIntentsUi(owner);
+            ScheduleDeferredUiSync(owner, needsIntents);
+        }
+    }
+
+    private void ScheduleDeferredUiSync(Creature owner, bool refreshIntents)
+    {
+        if (refreshIntents)
+        {
+            _intentRefreshPending = true;
+            _pendingRefreshOwner = owner;
         }
 
-        if (changed)
+        if (!_intentRefreshPending && !_displayAmountDirty)
+            return;
+
+        if (Engine.GetMainLoop() is not SceneTree)
+        {
+            FlushDeferredUiSync();
+            return;
+        }
+
+        if (_uiRefreshQueued)
+            return;
+
+        _uiRefreshQueued = true;
+        Callable.From(FlushDeferredUiSync).CallDeferred();
+    }
+
+    private void FlushDeferredUiSync()
+    {
+        _uiRefreshQueued = false;
+        bool doIntents = _intentRefreshPending;
+        bool doDisplay = _displayAmountDirty;
+        Creature? pendingOwner = _pendingRefreshOwner;
+        _intentRefreshPending = false;
+        _displayAmountDirty = false;
+        _pendingRefreshOwner = null;
+
+        if (!IsMutable)
+            return;
+
+        Creature? liveOwner = Owner;
+        if (doDisplay &&
+            liveOwner != null &&
+            liveOwner.IsAlive &&
+            !CombatManager.Instance.IsOverOrEnding &&
+            !ExternalCombatSimulationGuard.IsActive(liveOwner))
         {
             InvokeDisplayAmountChanged();
+        }
+
+        Creature? intentOwner = (liveOwner != null && liveOwner.IsAlive) ? liveOwner : pendingOwner;
+        if (doIntents &&
+            intentOwner != null &&
+            intentOwner.IsAlive &&
+            intentOwner.IsMonster &&
+            !CombatManager.Instance.IsOverOrEnding &&
+            !ExternalCombatSimulationGuard.IsActive(intentOwner))
+        {
+            var creatureNode = Sts2VersionSeam.GetCreatureNode(intentOwner);
+            if (creatureNode != null && GodotObject.IsInstanceValid(creatureNode))
+            {
+                Sts2VersionSeam.RefreshMonsterIntentsUi(intentOwner);
+            }
         }
     }
 }

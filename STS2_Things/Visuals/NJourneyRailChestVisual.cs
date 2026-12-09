@@ -159,6 +159,16 @@ public partial class NJourneyRailChestVisual : Node2D
     private GradientTexture2D? _softGlowTex;
     private GradientTexture2D? _softSteamTex;
 
+    private static GradientTexture2D? _sharedGlowTex;
+    private static GradientTexture2D? _sharedSteamTex;
+    private static Shader? _sharedBrassShader;
+
+    private static readonly StringName ParamGlintPos = new("glint_pos");
+    private static readonly StringName ParamGlintWidth = new("glint_width");
+    private static readonly StringName ParamGlintStrength = new("glint_strength");
+    private static readonly StringName ParamHoverWarmth = new("hover_warmth");
+    private static readonly StringName ParamHitFlash = new("hit_flash");
+
     // Child scene tree nodes (structured so brass shader applies strictly to trunk hardware)
     private Node2D? _bodyPivot;
     private Sprite2D? _poolSprite;
@@ -178,6 +188,13 @@ public partial class NJourneyRailChestVisual : Node2D
     private Node2D? _stampLayer;
     private Node2D? _vfxFrontLayer;
     private ShaderMaterial? _brassMat;
+    private float _lastBrassGlintPos = float.NaN;
+    private float _lastBrassGlintStrength = float.NaN;
+    private float _lastBrassHoverWarmth = float.NaN;
+    private float _lastBrassHitFlash = float.NaN;
+    private bool _seamGlowHadContent;
+    private float _shadowRedrawAccum;
+    private float _vfxRedrawAccum;
 
     // Reusable vector buffers for _Draw polygons (zero GC)
     private readonly Vector2[] _arcPts = new Vector2[6];
@@ -376,7 +393,7 @@ public partial class NJourneyRailChestVisual : Node2D
         _tagAngVel += tagAcc * dt;
         _tagAngle = Mathf.Clamp(_tagAngle + _tagAngVel * dt, -0.78f, 0.78f);
 
-        ApplyVisualState();
+        ApplyVisualState(forceRedrawLayers: false, stepDt: dt);
     }
 
     public void SetHovered(bool hovered)
@@ -500,56 +517,67 @@ public partial class NJourneyRailChestVisual : Node2D
 
         // Smooth Gaussian-like radial texture for feather-soft contact shadows, golden lantern spills,
         // coastal night mist, keyhole halos, and zero-hard-edge mouth flashes.
-        var glowGrad = new Gradient();
-        glowGrad.SetOffsets([0.0f, 0.25f, 0.55f, 0.82f, 1.0f]);
-        glowGrad.SetColors([
-            new Color(1f, 1f, 1f, 1.0f),
-            new Color(1f, 1f, 1f, 0.68f),
-            new Color(1f, 1f, 1f, 0.28f),
-            new Color(1f, 1f, 1f, 0.06f),
-            new Color(1f, 1f, 1f, 0.0f),
-        ]);
-        _softGlowTex = new GradientTexture2D
+        if (_sharedGlowTex == null || !GodotObject.IsInstanceValid(_sharedGlowTex))
         {
-            Gradient = glowGrad,
-            Fill = GradientTexture2D.FillEnum.Radial,
-            FillFrom = new Vector2(0.5f, 0.5f),
-            FillTo = new Vector2(1.0f, 0.5f),
-            Width = 128,
-            Height = 128,
-        };
-
-        // Painterly soft-edged puff texture for warm coastal locomotive steam clouds
-        var steamGrad = new Gradient();
-        steamGrad.SetOffsets([0.0f, 0.45f, 0.76f, 1.0f]);
-        steamGrad.SetColors([
-            new Color(1f, 1f, 1f, 0.95f),
-            new Color(1f, 1f, 1f, 0.72f),
-            new Color(1f, 1f, 1f, 0.24f),
-            new Color(1f, 1f, 1f, 0.0f),
-        ]);
-        _softSteamTex = new GradientTexture2D
-        {
-            Gradient = steamGrad,
-            Fill = GradientTexture2D.FillEnum.Radial,
-            FillFrom = new Vector2(0.5f, 0.5f),
-            FillTo = new Vector2(1.0f, 0.5f),
-            Width = 96,
-            Height = 96,
-        };
-
-        if (ResourceLoader.Exists(ShaderPath))
-        {
-            Shader? sh = ResourceLoader.Load<Shader>(ShaderPath, null, ResourceLoader.CacheMode.Reuse);
-            if (sh != null)
+            var glowGrad = new Gradient();
+            glowGrad.SetOffsets([0.0f, 0.25f, 0.55f, 0.82f, 1.0f]);
+            glowGrad.SetColors([
+                new Color(1f, 1f, 1f, 1.0f),
+                new Color(1f, 1f, 1f, 0.68f),
+                new Color(1f, 1f, 1f, 0.28f),
+                new Color(1f, 1f, 1f, 0.06f),
+                new Color(1f, 1f, 1f, 0.0f),
+            ]);
+            _sharedGlowTex = new GradientTexture2D
             {
-                _brassMat = new ShaderMaterial { Shader = sh };
-                _brassMat.SetShaderParameter("glint_pos", -1.2f);
-                _brassMat.SetShaderParameter("glint_width", 0.085f);
-                _brassMat.SetShaderParameter("glint_strength", 0.58f);
-                _brassMat.SetShaderParameter("hover_warmth", 0.0f);
-                _brassMat.SetShaderParameter("hit_flash", 0.0f);
-            }
+                Gradient = glowGrad,
+                Fill = GradientTexture2D.FillEnum.Radial,
+                FillFrom = new Vector2(0.5f, 0.5f),
+                FillTo = new Vector2(1.0f, 0.5f),
+                Width = 128,
+                Height = 128,
+            };
+        }
+        _softGlowTex = _sharedGlowTex;
+
+        if (_sharedSteamTex == null || !GodotObject.IsInstanceValid(_sharedSteamTex))
+        {
+            var steamGrad = new Gradient();
+            steamGrad.SetOffsets([0.0f, 0.45f, 0.76f, 1.0f]);
+            steamGrad.SetColors([
+                new Color(1f, 1f, 1f, 0.95f),
+                new Color(1f, 1f, 1f, 0.72f),
+                new Color(1f, 1f, 1f, 0.24f),
+                new Color(1f, 1f, 1f, 0.0f),
+            ]);
+            _sharedSteamTex = new GradientTexture2D
+            {
+                Gradient = steamGrad,
+                Fill = GradientTexture2D.FillEnum.Radial,
+                FillFrom = new Vector2(0.5f, 0.5f),
+                FillTo = new Vector2(1.0f, 0.5f),
+                Width = 96,
+                Height = 96,
+            };
+        }
+        _softSteamTex = _sharedSteamTex;
+
+        if ((_sharedBrassShader == null || !GodotObject.IsInstanceValid(_sharedBrassShader)) && ResourceLoader.Exists(ShaderPath))
+        {
+            _sharedBrassShader = ResourceLoader.Load<Shader>(ShaderPath, null, ResourceLoader.CacheMode.Reuse);
+        }
+        if (_sharedBrassShader != null && GodotObject.IsInstanceValid(_sharedBrassShader))
+        {
+            _brassMat = new ShaderMaterial { Shader = _sharedBrassShader };
+            _brassMat.SetShaderParameter(ParamGlintPos, -1.2f);
+            _brassMat.SetShaderParameter(ParamGlintWidth, 0.085f);
+            _brassMat.SetShaderParameter(ParamGlintStrength, 0.58f);
+            _brassMat.SetShaderParameter(ParamHoverWarmth, 0.0f);
+            _brassMat.SetShaderParameter(ParamHitFlash, 0.0f);
+            _lastBrassGlintPos = -1.2f;
+            _lastBrassGlintStrength = 0.58f;
+            _lastBrassHoverWarmth = 0.0f;
+            _lastBrassHitFlash = 0.0f;
         }
     }
 
@@ -905,7 +933,7 @@ public partial class NJourneyRailChestVisual : Node2D
         }
     }
 
-    private void ApplyVisualState()
+    private void ApplyVisualState(bool forceRedrawLayers = true, float stepDt = 0f)
     {
         if (_bodyPivot == null || _poolSprite == null || _strokeSprite == null || _closedSprite == null
             || _lidOpenSprite == null || _cavitySprite == null || _shineSprite == null
@@ -1094,18 +1122,73 @@ public partial class NJourneyRailChestVisual : Node2D
         float tagWarm = _isOpened ? 0.94f : Mathf.Lerp(0.84f, 0.93f, hoverEase);
         _tagSprite.Modulate = new Color(tagWarm, tagWarm * 0.975f, tagWarm * 0.925f, 1f);
 
-        // Update antique-brass glint shader uniforms
+        // Update antique-brass glint shader uniforms (cached StringName keys + dirty value checks)
         if (_brassMat != null)
         {
-            _brassMat.SetShaderParameter("glint_pos", _glintPos);
-            _brassMat.SetShaderParameter("glint_strength", _isHovered ? 0.78f : 0.56f);
-            _brassMat.SetShaderParameter("hover_warmth", hoverEase);
-            _brassMat.SetShaderParameter("hit_flash", hitFlash);
+            float glintStrength = _isHovered ? 0.78f : 0.56f;
+            if (float.IsNaN(_lastBrassGlintPos) || MathF.Abs(_glintPos - _lastBrassGlintPos) > 1e-4f)
+            {
+                _lastBrassGlintPos = _glintPos;
+                _brassMat.SetShaderParameter(ParamGlintPos, _glintPos);
+            }
+            if (float.IsNaN(_lastBrassGlintStrength) || MathF.Abs(glintStrength - _lastBrassGlintStrength) > 1e-4f)
+            {
+                _lastBrassGlintStrength = glintStrength;
+                _brassMat.SetShaderParameter(ParamGlintStrength, glintStrength);
+            }
+            if (float.IsNaN(_lastBrassHoverWarmth) || MathF.Abs(hoverEase - _lastBrassHoverWarmth) > 1e-4f)
+            {
+                _lastBrassHoverWarmth = hoverEase;
+                _brassMat.SetShaderParameter(ParamHoverWarmth, hoverEase);
+            }
+            if (float.IsNaN(_lastBrassHitFlash) || MathF.Abs(hitFlash - _lastBrassHitFlash) > 1e-4f)
+            {
+                _lastBrassHitFlash = hitFlash;
+                _brassMat.SetShaderParameter(ParamHitFlash, hitFlash);
+            }
         }
 
-        _shadowLayer?.QueueRedraw();
-        _seamGlowLayer?.QueueRedraw();
-        _vfxFrontLayer?.QueueRedraw();
+        float targetDim = _isDimmed ? 1f : 0f;
+        bool dimMoving = MathF.Abs(_dimBlend - targetDim) > 0.002f;
+        float targetHover = (_isHovered && !_isOpened) ? 1f : 0f;
+        bool hoverMoving = MathF.Abs(_hoverBlend - targetHover) > 0.002f;
+
+        bool seamActive = (!_isOpened && _hoverBlend > 0.01f) || (_isOpened && _openTime < FlipMid + 0.14f);
+        if (seamActive || _seamGlowHadContent)
+        {
+            _seamGlowLayer?.QueueRedraw();
+            _seamGlowHadContent = seamActive;
+        }
+
+        if (forceRedrawLayers || dimMoving || (_isOpened && _openTime <= 1.38f))
+        {
+            _shadowRedrawAccum = 0f;
+            _shadowLayer?.QueueRedraw();
+        }
+        else if (stepDt > 0f)
+        {
+            _shadowRedrawAccum += stepDt;
+            if (_shadowRedrawAccum >= 0.05f)
+            {
+                _shadowRedrawAccum = 0f;
+                _shadowLayer?.QueueRedraw();
+            }
+        }
+
+        if (forceRedrawLayers || dimMoving || hoverMoving || (_isOpened && _openTime <= 2.25f))
+        {
+            _vfxRedrawAccum = 0f;
+            _vfxFrontLayer?.QueueRedraw();
+        }
+        else if (stepDt > 0f)
+        {
+            _vfxRedrawAccum += stepDt;
+            if (_vfxRedrawAccum >= 0.033f)
+            {
+                _vfxRedrawAccum = 0f;
+                _vfxFrontLayer?.QueueRedraw();
+            }
+        }
     }
 
     private void DrawGroundLayer(Node2D canvas)

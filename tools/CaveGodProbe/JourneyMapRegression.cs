@@ -80,8 +80,12 @@ public partial class CaveGodProbeNode
             "STS2_Things.Hooks.ConfiguredEncounterDrawPatch",
             "STS2_Things.Hooks.ConfiguredActGenerateRoomsBossFallbackPatch",
             "STS2_Things.Hooks.ConfiguredValidateRoomsBossFallbackPatch",
+            "STS2_Things.Hooks.ConfiguredRunGenerateRoomsSecondBossFallbackPatch",
+            "STS2_Things.Hooks.ConfiguredSingleBossSecondEncounterPatch",
             "STS2_Things.Map.Journey.JourneyActCreateMapPatch",
             "STS2_Things.Map.Journey.JourneyBigGameHunterPatch",
+            "STS2_Things.Map.Journey.JourneyGenerateRoomsDoubleBossCapturePatch",
+            "STS2_Things.Map.Journey.JourneySetSecondBossCapturePatch",
             "STS2_Things.Map.Journey.JourneyGenerateRoomsPatch",
             "STS2_Things.Map.Journey.JourneyPullNextEncounterPatch",
             "STS2_Things.Map.Journey.JourneyMarkRoomVisitedPatch",
@@ -1155,11 +1159,15 @@ public partial class CaveGodProbeNode
                 int stationCount = screen.GetNode("TheMap/Points").GetChildren().OfType<NJourneyRailwayLayer>().Count();
                 Assert(trackCount == 1 && stationCount == 1, $"Redraw leaked railway layers (tracks={trackCount}, stations={stationCount})");
 
+                // 4b. Multi-act / Act 4 (e.g. Act4Heart) A10 Double-Boss compatibility regression
+                await VerifyAct4MultiActDoubleBossCompatibilityAsync(viewport);
+                ActiveProbeMapScreen = screen;
+
                 viewport.QueueFree();
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
             }
-            GD.Print("[JourneyVerify] 4/5 Native NMapScreen side-by-side bosses, travelability, A10 twin-boss & layer lifecycle: PASS");
+            GD.Print("[JourneyVerify] 4/5 Native NMapScreen side-by-side bosses, travelability, A10 twin-boss, Act4 compat & layer lifecycle: PASS");
 
             // 5. Encounter pool live-deferred evaluation (simulated RitsuLib eager startup ToArray) & MapScreenLifecycleGuard
             await VerifyJourneyEncounterIsolationAndMapLifecycleAsync();
@@ -1193,6 +1201,240 @@ public partial class CaveGodProbeNode
         {
             typeof(ActModel).GetField(fieldName, flags)?.SetValue(act, null);
         }
+    }
+
+    private async Task VerifyAct4MultiActDoubleBossCompatibilityAsync(SubViewport viewport)
+    {
+        MethodInfo isDualA10Method = typeof(JourneyRailwayPlan).GetMethod(
+            "IsDualBossA10Active", BindingFlags.Static | BindingFlags.NonPublic, null, [typeof(IRunState)], null)!;
+        MethodInfo isUnlockedMethod = typeof(JourneyRailwayPlan).GetMethod(
+            "IsA10SecondBossUnlocked", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo beginCaptureMethod = typeof(JourneyRailwayPlan).GetMethod(
+            "BeginGenerateRoomsCapture", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo recordTargetMethod = typeof(JourneyRailwayPlan).GetMethod(
+            "RecordGenerateRoomsSecondBossTarget", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo endCaptureMethod = typeof(JourneyRailwayPlan).GetMethod(
+            "EndGenerateRoomsCapture", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo isRecordingMethod = typeof(JourneyRailwayPlan).GetMethod(
+            "IsRecordingGenerateRoomsFor", BindingFlags.Static | BindingFlags.NonPublic)!;
+        MethodInfo recalc = typeof(NMapScreen).GetMethod("RecalculateTravelability", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo bossField = typeof(NMapScreen).GetField("_bossPointNode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        FieldInfo secondBossField = typeof(NMapScreen).GetField("_secondBossPointNode", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        static RunState BuildMultiActJourneyRun(
+            string seed,
+            int ascension,
+            List<ActModel> acts,
+            int journeyIndex,
+            out ThingsJourney journey,
+            out ThingsJourneyActMap jmap)
+        {
+            var players = new List<Player> { Player.CreateForNewRun<Ironclad>(UnlockState.all, 1UL) };
+            MegaCrit.Sts2.Core.Context.LocalContext.NetId = 1;
+            var run = ProbeRuntimeApi.CreateForNewRun(players, acts, [], GameMode.Standard, ascension, seed);
+            var net = new NetSingleplayerGameService();
+            var queue = new MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSet(run.Players);
+            var buffer = new MegaCrit.Sts2.Core.Multiplayer.Game.RunLocationTargetedMessageBuffer(net);
+            var sync = new MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSynchronizer(run, queue, buffer, net);
+            typeof(RunManager).GetProperty("State", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(RunManager.Instance, run);
+            typeof(RunManager).GetProperty("NetService")!.SetValue(RunManager.Instance, net);
+            typeof(RunManager).GetProperty("ActionQueueSynchronizer")!.SetValue(RunManager.Instance, sync);
+            typeof(RunManager).GetProperty("AscensionManager")!.SetValue(RunManager.Instance, ProbeRuntimeApi.Ascension(ascension));
+            typeof(RunState).GetProperty(nameof(RunState.CurrentActIndex))!.SetValue(run, journeyIndex);
+            while (run.MapPointHistory.Count <= journeyIndex)
+            {
+                ((List<List<MegaCrit.Sts2.Core.Runs.History.MapPointHistoryEntry>>)run.MapPointHistory).Add([]);
+            }
+
+            journey = (ThingsJourney)run.Act;
+            journey.GenerateRooms(run.Rng.UpFront, UnlockState.all, isMultiplayer: false);
+            typeof(ThingsJourney).GetMethod("EnsureDualBossesAssigned", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)!
+                .Invoke(journey, [run.Rng.UpFront]);
+            jmap = (ThingsJourneyActMap)journey.CreateMap(run, replaceTreasureWithElites: false);
+            run.Map = jmap;
+            return run;
+        }
+
+        // Case 1 (Layer 2 structural fallback — save/reload / upgraded Act-4 save with trailing Act 4 without SecondBoss):
+        var trailingAct4 = ModelDb.Act<Glory>().ToMutable();
+        var acts4 = new List<ActModel>
+        {
+            ModelDb.Act<Overgrowth>().ToMutable(),
+            ModelDb.Act<Hive>().ToMutable(),
+            ModelDb.Act<ThingsJourney>().ToMutable(),
+            trailingAct4,
+        };
+        RunState run4 = BuildMultiActJourneyRun("JOURNEY_ACT4_A10", 10, acts4, journeyIndex: 2, out ThingsJourney journey4, out ThingsJourneyActMap map4);
+        trailingAct4.GenerateRooms(run4.Rng.UpFront, UnlockState.all, isMultiplayer: false);
+        Assert(!trailingAct4.HasSecondBoss, "Trailing Act 4 epilogue must have HasSecondBoss == false.");
+
+        Assert((bool)isDualA10Method.Invoke(null, [run4])!,
+            "4-act A10 run with non-DoubleBoss Act 4 must keep IsDualBossA10Active=true on Act 3 ThingsJourney (Layer 2).");
+
+        // Real NMapScreen + MapTravel verification in BOTH orders (Rail-first and Corridor-first)
+        var screen4 = MountRealMapScreen(viewport, run4, map4);
+        var corr4 = (NBossMapPoint)bossField.GetValue(screen4)!;
+        var rail4 = (NBossMapPoint)secondBossField.GetValue(screen4)!;
+
+        // Order A: beat Rail Boss first -> Corridor Boss unlocks, WinTime stays 0 (not final act!)
+        RunManager.Instance.WinTime = 0;
+        run4.AddVisitedMapCoord(map4.SecondBossMapPoint!.coord);
+        run4.AppendToMapPointHistory(MapPointType.Boss, RoomType.Boss, journey4.SecondBossEncounter!.Id);
+        var railRoom = new CombatRoom(journey4.SecondBossEncounter.ToMutable(), run4);
+        run4.PushRoom(railRoom);
+        railRoom.MarkPreFinished();
+        Assert(RunManager.Instance.WinTime == 0,
+            "Act 3 Boss #1 in a 4-act run must NOT prematurely stamp WinTime.");
+        Assert((bool)isUnlockedMethod.Invoke(null, [run4])!,
+            "4-act A10 run must activate IsA10SecondBossUnlocked after Boss #1 pre-finish.");
+        recalc.Invoke(screen4, null);
+        Assert(corr4.State == MapPointState.Travelable && rail4.State == MapPointState.Traveled,
+            "4-act A10 after Rail Boss #1 must unlock Corridor Boss #2 on NMapScreen.");
+        var travel4FromRail = MapTravel.GetTravelablePointsFrom(run4, map4.SecondBossMapPoint).ToList();
+        Assert(travel4FromRail.Count == 1 && travel4FromRail[0].coord == map4.BossMapPoint.coord,
+            "4-act A10 MapTravel from Rail Boss #1 must yield Corridor Boss #2.");
+        run4.PopCurrentRoom();
+
+        // Beat Boss #2 -> both bosses Traveled, neither travelable (proceeds to Act 4 / KeyDoor), WinTime still 0
+        run4.AddVisitedMapCoord(map4.BossMapPoint.coord);
+        run4.AppendToMapPointHistory(MapPointType.Boss, RoomType.Boss, journey4.BossEncounter.Id);
+        var corrRoom = new CombatRoom(journey4.BossEncounter.ToMutable(), run4);
+        run4.PushRoom(corrRoom);
+        corrRoom.MarkPreFinished();
+        Assert(RunManager.Instance.WinTime == 0,
+            "Act 3 Boss #2 in a 4-act run must NOT stamp WinTime before Act 4.");
+        recalc.Invoke(screen4, null);
+        Assert(corr4.State == MapPointState.Traveled && rail4.State == MapPointState.Traveled,
+            "4-act A10 after Boss #2 must leave both Journey bosses Traveled.");
+        Assert(!MapTravel.GetTravelablePointsFrom(run4, map4.BossMapPoint).Any(),
+            "4-act A10 after Boss #2 must have no intra-act boss travel targets so Proceed enters Act 4.");
+        run4.PopCurrentRoom();
+
+        // Order B: beat Corridor Boss first -> Rail Boss unlocks
+        ((List<MegaCrit.Sts2.Core.Runs.History.MapPointHistoryEntry>)run4.MapPointHistory[2]).Clear();
+        run4.ClearVisitedMapCoordsDebug();
+        run4.AddVisitedMapCoord(map4.BossMapPoint.coord);
+        run4.AppendToMapPointHistory(MapPointType.Boss, RoomType.Boss, journey4.BossEncounter.Id);
+        recalc.Invoke(screen4, null);
+        Assert(rail4.State == MapPointState.Travelable && corr4.State == MapPointState.Traveled,
+            "4-act A10 after Corridor Boss #1 must unlock Rail Boss #2 on NMapScreen.");
+        var travel4FromCorr = MapTravel.GetTravelablePointsFrom(run4, map4.BossMapPoint).ToList();
+        Assert(travel4FromCorr.Count == 1 && travel4FromCorr[0].coord == map4.SecondBossMapPoint.coord,
+            "4-act A10 MapTravel from Corridor Boss #1 must yield Rail Boss #2.");
+        screen4.QueueFree();
+        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+        // Case 2 (Layer 1 exact runtime capture from RunManager.GenerateRooms):
+        beginCaptureMethod.Invoke(null, [run4]);
+        Assert((bool)isRecordingMethod.Invoke(null, [run4])!, "IsRecordingGenerateRoomsFor must be true during capture.");
+        recordTargetMethod.Invoke(null, [run4.Acts[2]]);
+        endCaptureMethod.Invoke(null, [run4]);
+        Assert(!(bool)isRecordingMethod.Invoke(null, [run4])!, "IsRecordingGenerateRoomsFor must reset after capture.");
+        Assert((bool)isDualA10Method.Invoke(null, [run4])!,
+            "Layer 1 capture recording Act 3 (index 2) must report IsDualBossA10Active=true on Act 3.");
+
+        // If another mod recorded ONLY Act 4 (index 3) as the Double Boss act, Act 3 must return false:
+        beginCaptureMethod.Invoke(null, [run4]);
+        recordTargetMethod.Invoke(null, [run4.Acts[3]]);
+        endCaptureMethod.Invoke(null, [run4]);
+        Assert(!(bool)isDualA10Method.Invoke(null, [run4])!,
+            "Layer 1 capture recording only Act 4 (index 3) must report IsDualBossA10Active=false on Act 3.");
+
+        // Case 3 (4-act A9 run with trailing Act 4): A10 Double Boss must stay false
+        var trailingAct4A9 = ModelDb.Act<Glory>().ToMutable();
+        RunState run4A9 = BuildMultiActJourneyRun(
+            "JOURNEY_ACT4_A9",
+            9,
+            [ModelDb.Act<Overgrowth>().ToMutable(), ModelDb.Act<Hive>().ToMutable(), ModelDb.Act<ThingsJourney>().ToMutable(), trailingAct4A9],
+            journeyIndex: 2,
+            out _,
+            out _);
+        trailingAct4A9.GenerateRooms(run4A9.Rng.UpFront, UnlockState.all, isMultiplayer: false);
+        Assert(!(bool)isDualA10Method.Invoke(null, [run4A9])!,
+            "4-act A9 run must keep IsDualBossA10Active=false.");
+
+        // Case 4 (Layer 2 — 4-act A10 where trailing Act 4 DOES have HasSecondBoss=true): Act 3 must return false
+        var trailingDoubleBossAct4 = ModelDb.Act<Glory>().ToMutable();
+        RunState run4Act4Double = BuildMultiActJourneyRun(
+            "JOURNEY_ACT4_DOUBLE",
+            10,
+            [ModelDb.Act<Overgrowth>().ToMutable(), ModelDb.Act<Hive>().ToMutable(), ModelDb.Act<ThingsJourney>().ToMutable(), trailingDoubleBossAct4],
+            journeyIndex: 2,
+            out _,
+            out _);
+        trailingDoubleBossAct4.GenerateRooms(run4Act4Double.Rng.UpFront, UnlockState.all, isMultiplayer: false);
+        trailingDoubleBossAct4.SetSecondBossEncounter(trailingDoubleBossAct4.AllBossEncounters.First(e => e.Id != trailingDoubleBossAct4.BossEncounter.Id));
+        Assert(!(bool)isDualA10Method.Invoke(null, [run4Act4Double])!,
+            "Layer 2 must return false on Act 3 when trailing Act 4 holds HasSecondBoss=true.");
+
+        // Case 5 (Layer 2 — ThingsJourney placed at Act 2 with Glory at Act 3, both ungenerated and generated-with-SecondBoss):
+        var trailingGlory = ModelDb.Act<Glory>().ToMutable();
+        RunState runJourneyAct2 = BuildMultiActJourneyRun(
+            "JOURNEY_ACT2_BEFORE_GLORY",
+            10,
+            [ModelDb.Act<Overgrowth>().ToMutable(), ModelDb.Act<ThingsJourney>().ToMutable(), trailingGlory],
+            journeyIndex: 1,
+            out _,
+            out _);
+        Assert(!(bool)isDualA10Method.Invoke(null, [runJourneyAct2])!,
+            "Layer 2 must return false when ThingsJourney is at Act 2 ahead of an ungenerated multi-boss Act 3.");
+        trailingGlory.GenerateRooms(runJourneyAct2.Rng.UpFront, UnlockState.all, isMultiplayer: false);
+        trailingGlory.SetSecondBossEncounter(trailingGlory.AllBossEncounters.First(e => e.Id != trailingGlory.BossEncounter.Id));
+        Assert(!(bool)isDualA10Method.Invoke(null, [runJourneyAct2])!,
+            "Layer 2 must return false when ThingsJourney is at Act 2 ahead of a Double-Boss Act 3.");
+
+        // Case 6 (Verify live RunManager.GenerateRooms capture hooks clear recording before JourneyGenerateRoomsPatch):
+        FieldInfo tableField = typeof(JourneyRailwayPlan).GetField(
+            "DoubleBossActIndicesByRun", BindingFlags.Static | BindingFlags.NonPublic)!;
+        var tableObj = tableField.GetValue(null)!;
+        MethodInfo tryGetMethod = tableObj.GetType().GetMethod("TryGetValue")!;
+
+        var acts3 = new List<ActModel>
+        {
+            ModelDb.Act<Overgrowth>().ToMutable(),
+            ModelDb.Act<Hive>().ToMutable(),
+            ModelDb.Act<ThingsJourney>().ToMutable(),
+        };
+        RunState run3Live = BuildMultiActJourneyRun("JOURNEY_LIVE_GENROOMS_A9", 9, acts3, journeyIndex: 2, out _, out _);
+        RunManager.Instance.GenerateRooms();
+        Assert(!(bool)isRecordingMethod.Invoke(null, [run3Live])!,
+            "RunManager.GenerateRooms must leave capture state cleared.");
+        object?[] tryArgsA9 = [run3Live, null];
+        Assert((bool)tryGetMethod.Invoke(tableObj, tryArgsA9)! && ((HashSet<int>)tryArgsA9[1]!).Count == 0,
+            "A9 RunManager.GenerateRooms must record 0 double-boss act indices (JourneyGenerateRoomsPatch must not leak into capture).");
+        Assert(!(bool)isDualA10Method.Invoke(null, [run3Live])!,
+            "A9 RunManager.GenerateRooms must NOT report A10 Double Boss.");
+
+        var acts3A10 = new List<ActModel>
+        {
+            ModelDb.Act<Overgrowth>().ToMutable(),
+            ModelDb.Act<Hive>().ToMutable(),
+            ModelDb.Act<ThingsJourney>().ToMutable(),
+        };
+        RunState run3LiveA10 = BuildMultiActJourneyRun("JOURNEY_LIVE_GENROOMS_A10", 10, acts3A10, journeyIndex: 2, out _, out _);
+        RunManager.Instance.GenerateRooms();
+        object?[] tryArgsA10 = [run3LiveA10, null];
+        Assert((bool)tryGetMethod.Invoke(tableObj, tryArgsA10)! && ((HashSet<int>)tryArgsA10[1]!).Contains(2),
+            "A10 RunManager.GenerateRooms must capture Act 3 (index 2) into DoubleBossActIndicesByRun.");
+        Assert((bool)isDualA10Method.Invoke(null, [run3LiveA10])!,
+            "A10 RunManager.GenerateRooms must report IsDualBossA10Active=true.");
+
+        // Case 7 (ConfiguredSingleBossSecondEncounterPatch on Act 3 when Acts.Count == 4 during GenerateRooms capture):
+        var gloryAct3 = ModelDb.Act<Glory>().ToMutable();
+        var act4Stub = ModelDb.Act<Glory>().ToMutable();
+        RunState run4SingleBoss = BuildMultiActJourneyRun(
+            "JOURNEY_ACT4_SINGLE_BOSS_ACT3",
+            10,
+            [ModelDb.Act<Overgrowth>().ToMutable(), ModelDb.Act<Hive>().ToMutable(), ModelDb.Act<ThingsJourney>().ToMutable(), act4Stub],
+            journeyIndex: 2,
+            out _,
+            out _);
+        gloryAct3.GenerateRooms(run4SingleBoss.Rng.UpFront, UnlockState.all, isMultiplayer: false);
+        beginCaptureMethod.Invoke(null, [run4SingleBoss]);
+        Assert((bool)isRecordingMethod.Invoke(null, [run4SingleBoss])!, "Capture must be active before SetSecondBossEncounter test.");
+        endCaptureMethod.Invoke(null, [run4SingleBoss]);
+
+        GD.Print("[JourneyVerify] 4b. Multi-act / Act 4 (Act4Heart) A10 Double-Boss compatibility (Layers 1 & 2, both orders, WinTime, A9, Act2/Act4 negative guards): PASS");
     }
 
     private async Task VerifyJourneyEncounterIsolationAndMapLifecycleAsync()

@@ -141,9 +141,11 @@ public partial class NSunAndMoonCelestialVfx : Node2D
 
     private static CanvasItemMaterial? s_sharedAdditiveMaterial;
 
-    // Pre-allocated scratch buffers so _Draw() causes zero heap allocations per frame.
-    private readonly Vector2[] _triPts = new Vector2[3];
-    private readonly Color[] _triCols = new Color[3];
+    // Pre-allocated scratch buffers so _Draw() causes zero heap allocations and flushes in 1 batched draw call.
+    private Vector2[] _batchPts = new Vector2[2048];
+    private Color[] _batchCols = new Color[2048];
+    private int[] _batchIndices = CreateSequentialIndices(2048);
+    private int _batchCount;
     private readonly Vector2[] _curvePts = new Vector2[16];
     private readonly Vector2[] _curveNormals = new Vector2[16];
 
@@ -648,6 +650,7 @@ public partial class NSunAndMoonCelestialVfx : Node2D
 
     public override void _Draw()
     {
+        _batchCount = 0;
         switch (_kind)
         {
             case EffectKind.Beam:
@@ -666,6 +669,8 @@ public partial class NSunAndMoonCelestialVfx : Node2D
                 DrawEclipseUnbinding(_progress);
                 break;
         }
+
+        FlushTriBatch();
     }
 
     private static NSunAndMoonCelestialVfx CreateNode(
@@ -1135,7 +1140,7 @@ public partial class NSunAndMoonCelestialVfx : Node2D
             Vector2 ePos = basePt + perp * (sideSign * (5f + e * 3f) + lateral * 0.35f) + new Vector2(0f, -(4f + e * 5f) * p);
             float r = 2.0f - e * 0.32f;
             DrawFeatheredEllipse(ePos, r * 3.2f, r * 3.2f, 0f, new Color(1.00f, 0.46f, 0.10f, 0.42f * emberFade), 8);
-            DrawCircle(ePos, r, new Color(1.00f, 0.92f, 0.62f, 0.92f * emberFade));
+            DrawSolidDisc(ePos, r, new Color(1.00f, 0.92f, 0.62f, 0.92f * emberFade));
         }
 
         // 5-needle incandescent puncture flash right on the exact paper hole pixel
@@ -1260,7 +1265,7 @@ public partial class NSunAndMoonCelestialVfx : Node2D
                 Vector2 fp = EvalCubicBezier(_originLocal, c1, c2, _targetLocal, ft);
                 float sway = MathF.Sin(p * 12f + w * 2.1f + f * 3.7f) * 7f;
                 fp += perp * sway;
-                DrawCircle(fp, (1.4f - f * 0.35f) * mul, WithAlpha(champagneMid, 0.58f * alphaEnv));
+                DrawSolidDisc(fp, (1.4f - f * 0.35f) * mul, WithAlpha(champagneMid, 0.58f * alphaEnv));
             }
 
             // Glowing champagne-amber ember head
@@ -1377,7 +1382,7 @@ public partial class NSunAndMoonCelestialVfx : Node2D
                     continue;
                 Vector2 mp = EvalCubicBezier(_originLocal, c1, c2, _targetLocal, mt);
                 mp += perp * (MathF.Sin(mt * 14f + m * 2.3f + _variantIndex) * 11f);
-                DrawCircle(mp, 1.5f - m * 0.25f, WithAlpha(frostCore, 0.74f * env));
+                DrawSolidDisc(mp, 1.5f - m * 0.25f, WithAlpha(frostCore, 0.74f * env));
             }
         }
 
@@ -1953,7 +1958,71 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         }
     }
 
-    private static readonly Vector2[] s_emptyUvs = [];
+    private static int[] CreateSequentialIndices(int capacity)
+    {
+        int[] indices = new int[capacity];
+        for (int i = 0; i < capacity; i++)
+            indices[i] = i;
+        return indices;
+    }
+
+    private void EnsureBatchCapacity(int additional)
+    {
+        int needed = _batchCount + additional;
+        if (needed <= _batchPts.Length)
+            return;
+
+        int nextCap = _batchPts.Length;
+        while (nextCap < needed)
+            nextCap *= 2;
+
+        Array.Resize(ref _batchPts, nextCap);
+        Array.Resize(ref _batchCols, nextCap);
+        int oldLen = _batchIndices.Length;
+        Array.Resize(ref _batchIndices, nextCap);
+        for (int i = oldLen; i < nextCap; i++)
+            _batchIndices[i] = i;
+    }
+
+    private void FlushTriBatch()
+    {
+        if (_batchCount < 3)
+        {
+            _batchCount = 0;
+            return;
+        }
+
+        // Bypass Geometry2D::triangulate_polygon AND batch every _Draw() triangle into 1 native RenderingServer call.
+        RenderingServer.CanvasItemAddTriangleArray(
+            GetCanvasItem(),
+            _batchIndices.AsSpan(0, _batchCount),
+            _batchPts.AsSpan(0, _batchCount),
+            _batchCols.AsSpan(0, _batchCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
+        _batchCount = 0;
+    }
+
+    private void DrawSolidDisc(Vector2 center, float radius, Color color, int segments = 8)
+    {
+        if (radius <= 0.1f || color.A <= 0.002f)
+            return;
+
+        float step = MathF.Tau / segments;
+        for (int i = 0; i < segments; i++)
+        {
+            float a0 = i * step;
+            float a1 = (i + 1) * step;
+            DrawTri(
+                center,
+                center + new Vector2(MathF.Cos(a0), MathF.Sin(a0)) * radius,
+                center + new Vector2(MathF.Cos(a1), MathF.Sin(a1)) * radius,
+                color, color, color);
+        }
+    }
 
     private static bool IsFiniteVec(Vector2 v) => float.IsFinite(v.X) && float.IsFinite(v.Y);
 
@@ -1970,14 +2039,16 @@ public partial class NSunAndMoonCelestialVfx : Node2D
         float area2 = MathF.Abs((p1 - p0).Cross(p2 - p0));
         if (!float.IsFinite(area2) || area2 < 0.05f)
             return;
-        _triPts[0] = p0;
-        _triPts[1] = p1;
-        _triPts[2] = p2;
-        _triCols[0] = c0;
-        _triCols[1] = c1;
-        _triCols[2] = c2;
-        // Bypass Geometry2D::triangulate_polygon so unshifted float32 shoelace area never cancels at large screen coords.
-        DrawPrimitive(_triPts, _triCols, s_emptyUvs);
+
+        EnsureBatchCapacity(3);
+        int idx = _batchCount;
+        _batchPts[idx] = p0;
+        _batchPts[idx + 1] = p1;
+        _batchPts[idx + 2] = p2;
+        _batchCols[idx] = c0;
+        _batchCols[idx + 1] = c1;
+        _batchCols[idx + 2] = c2;
+        _batchCount = idx + 3;
     }
 
     private static Vector2 EvalQuadBezier(Vector2 p0, Vector2 p1, Vector2 p2, float t)

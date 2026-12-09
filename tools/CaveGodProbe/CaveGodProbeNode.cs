@@ -186,6 +186,12 @@ public partial class CaveGodProbeNode : Node
                 GetTree().Quit(0);
                 return;
             }
+            if (OS.GetCmdlineUserArgs().Contains("--imagination-perf-benchmark"))
+            {
+                await RunImaginationPerfBenchmarkAsync();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--imagination-beast-preview"))
             {
                 await RenderImaginationBeastPreview();
@@ -405,6 +411,12 @@ public partial class CaveGodProbeNode : Node
             if (OS.GetCmdlineUserArgs().Contains("--misprint-type-imps-gif"))
             {
                 await RenderMisprintTypeImpsGif();
+                GetTree().Quit(0);
+                return;
+            }
+            if (OS.GetCmdlineUserArgs().Contains("--lagavulin-hatchling-actions"))
+            {
+                await VerifyLagavulinHatchlingActions();
                 GetTree().Quit(0);
                 return;
             }

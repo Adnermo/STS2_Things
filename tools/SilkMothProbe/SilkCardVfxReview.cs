@@ -33,9 +33,15 @@ public partial class SilkMothProbeNode
             var effect=i==0?overlay.GetChildren().OfType<Control>().Single():overlay.GetNode<Control>("SilkEffect");
             effects.Add(effect);
         }
-        foreach(var effect in effects)
+        for(int i=0;i<effects.Count;i++)
         {
-            Assert(effect.GetNode<TextureRect>("card_mask").Get("clip_children").AsInt32()==1,"Queen's native card-shaped clip mask.");
+            var effect=effects[i];
+            if(i==0)
+                Assert(effect.GetNode<TextureRect>("card_mask").Get("clip_children").AsInt32()==1,"Queen's native card-shaped clip mask.");
+            else
+                Assert(effect.GetNode<Control>("card_mask") is Control mask &&
+                       mask.ClipChildren == CanvasItem.ClipChildrenMode.Disabled &&
+                       effect.GetNode<TextureRect>("card_mask/card_vignette").Texture?.ResourcePath?.EndsWith("scribbled_card_vignette_masked.png",StringComparison.Ordinal)==true,"Mod silk overlay uses non-clip_children masked vignette.");
             Assert(effect.GetNode<GpuParticles2D>("card_mask/vfx_common_specks").Emitting,"Native ambient particles emit.");
         }
         var firstMaterial=(ShaderMaterial)effects[1].GetNode<TextureRect>("vfx_container/main").Material;

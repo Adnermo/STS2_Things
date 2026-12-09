@@ -299,6 +299,7 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
     public Control? DefaultFocusedControl => _minigame.IsComplete ? _finishButton : _dropButton;
+    internal bool WasClosedByOverlayStack { get; private set; }
 
     public static NForestPlinkoScreen Create(ForestPlinkoMinigame minigame)
     {
@@ -398,6 +399,8 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
     public override void _UnhandledInput(InputEvent ev)
     {
         if (!Visible || _minigame == null)
+            return;
+        if (ThingsMinigameUiTheme.IsPauseOrEscapeEvent(ev))
             return;
 
         if (ev is InputEventJoypadMotion { Axis: JoyAxis.LeftX } jm)
@@ -575,7 +578,9 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
     public void AfterOverlayClosed()
     {
+        WasClosedByOverlayStack = true;
         UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
         this.QueueFreeSafely();
     }
 
@@ -653,6 +658,8 @@ public partial class NForestPlinkoScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!ThingsEventMinigameSync.IsRunActive)
+            return;
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
             return;
         if (!Visible)

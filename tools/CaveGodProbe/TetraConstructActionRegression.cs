@@ -618,7 +618,7 @@ public partial class CaveGodProbeNode
                 foreach (var (lang, expectedTetra, expectedHexa) in new[]
                 {
                     ("eng", "Failed Subject #C1001: Tetra", "Failed Subject #C1000: Hexa"),
-                    ("zhs", "失败作#C1001 四体", "失败作#C1000 六体"),
+                    ("zhs", "失败作 #C1001 四体", "失败作 #C1000 六体"),
                 })
                 {
                     SaveManager.Instance.SettingsSave.Language = lang;

@@ -35,6 +35,7 @@ uniform sampler2D near_forest_tex : source_color, hint_default_black, repeat_ena
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform vec2 rect_uv_y_range = vec2(0.0, 1.0);
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -209,7 +210,9 @@ vec3 render_spire_twilight_sky(vec2 uv, float travel, float t) {
 		float c2 = fbm3(c2_uv);
 		float c_body = smoothstep(0.50, 0.74, c2) * smoothstep(0.10, 0.36, h_norm) * (1.0 - smoothstep(0.62, 0.78, h_norm));
 		if (c_body > 0.004) {
-			vec2 to_sun = normalize((sun_pos - uv) * aspect + vec2(0.001));
+			vec2 sun_v = (sun_pos - uv) * aspect;
+			float sun_v_len2 = dot(sun_v, sun_v);
+			vec2 to_sun = sun_v_len2 > 1e-8 ? sun_v * inversesqrt(sun_v_len2) : vec2(-0.38, -0.58);
 			float c2_lit = fbm3(c2_uv + to_sun * vec2(0.10, 0.07));
 			float lit_plane = smoothstep(-0.05, 0.09, c2_lit - c2 + 0.038);
 			float gold_rim = exp(-sdist * 1.25) * 0.65;
@@ -299,12 +302,13 @@ vec3 composite_twilight_trackside(vec3 bg_col, vec2 uv, float travel) {
 }
 
 void fragment() {
-	if (UV.y > cutoff_y) {
+	vec2 uv = vec2(UV.x, mix(rect_uv_y_range.x, rect_uv_y_range.y, UV.y));
+	if (uv.y > cutoff_y) {
 		discard;
 	}
 
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
@@ -312,11 +316,11 @@ void fragment() {
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
 	float travel = travel_offset * motion_direction;
 	vec2 aspect = vec2(2.1333, 1.0);
-	float sdist = length((UV - sun_pos) * aspect);
+	float sdist = length((uv - sun_pos) * aspect);
 	float sun_prox = exp(-sdist * 1.15);
 
 	// 1) Mythic Slay the Spire 2 Blight-Dusk & Astral Amethyst Sky + Regent stars + Architect's golden twilight sun
-	vec3 col = render_spire_twilight_sky(UV, travel, t);
+	vec3 col = render_spire_twilight_sky(uv, travel, t);
 
 	// Exact 1:1 isotropic UV scales for 2x ultra-wide non-repeating strips + mutually coprime parallax speeds
 	// (Combined 5-layer alignment cycle exceeds 30+ minutes so scenery NEVER looks repetitive!)
@@ -346,43 +350,46 @@ void fragment() {
 	const float NEAR_SPEED   = 0.379;
 
 	// 2) EPIC FANTASY HORIZON LAYER: Soaring amethyst-snow peaks & mountain-sized fallen bronze titans!
-	float u_epic = UV.x * EPIC_U_SCALE + travel * EPIC_SPEED;
-	vec4 epic_s = sample_layer(epic_vista_tex, u_epic, UV.y, EPIC_Y_TOP, EPIC_Y_BOT, 0.0);
+	float u_epic = uv.x * EPIC_U_SCALE + travel * EPIC_SPEED;
+	vec4 epic_s = sample_layer(epic_vista_tex, u_epic, uv.y, EPIC_Y_TOP, EPIC_Y_BOT, 0.0);
 	if (epic_s.a > 0.004) {
 		vec3 epic_graded = grade_spire_twilight_layer(epic_s.rgb, sun_prox, 1.0);
 		vec3 epic_haze = mix(vec3(0.46, 0.26, 0.48), vec3(0.98, 0.68, 0.46), sun_prox * 0.68);
-		float epic_mist_t = mix(0.16, 0.38, smoothstep(0.08, 0.40, UV.y));
+		float epic_mist_t = mix(0.16, 0.38, smoothstep(0.08, 0.40, uv.y));
 		col = mix(col, mix(epic_graded, epic_haze, epic_mist_t), epic_s.a);
 	}
 
 	// 3) FAR LAYER: Distant misty rose-lavender snow conifer mountain ridges
-	float u_far = UV.x * FAR_U_SCALE + travel * FAR_SPEED;
-	vec4 far_s = sample_layer(far_forest_tex, u_far, UV.y, FAR_Y_TOP, FAR_Y_BOT, 0.0);
+	float u_far = uv.x * FAR_U_SCALE + travel * FAR_SPEED;
+	vec4 far_s = sample_layer(far_forest_tex, u_far, uv.y, FAR_Y_TOP, FAR_Y_BOT, 0.0);
 	if (far_s.a > 0.004) {
 		vec3 far_graded = grade_spire_twilight_layer(far_s.rgb, sun_prox, 0.85);
 		vec3 far_haze = mix(vec3(0.44, 0.26, 0.48), vec3(0.96, 0.66, 0.46), sun_prox * 0.62);
-		float far_mist_t = mix(0.24, 0.42, smoothstep(0.20, 0.46, UV.y));
+		float far_mist_t = mix(0.24, 0.42, smoothstep(0.20, 0.46, uv.y));
 		col = mix(col, mix(far_graded, far_haze, far_mist_t), far_s.a);
 	}
 
 	// 4) BACK-VALLEY ROSE-AMBER TWILIGHT MIST (dramatic aerial separation between distant titans & canyon!)
-	vec2 to_sun_ray = normalize(mix(vec2(-0.38, -0.58), normalize((sun_pos - UV) * vec2(1.0, 1.35)), 0.26));
+	vec2 sv = (sun_pos - uv) * vec2(1.0, 1.35);
+	float sv_len2 = dot(sv, sv);
+	vec2 sun_dir = sv_len2 > 1e-8 ? sv * inversesqrt(sv_len2) : vec2(-0.38, -0.58);
+	vec2 to_sun_ray = normalize(mix(vec2(-0.38, -0.58), sun_dir, 0.26));
 
-	float valley_mist = smoothstep(0.22, 0.47, UV.y) * (0.14 + 0.14 * sun_prox);
+	float valley_mist = smoothstep(0.22, 0.47, uv.y) * (0.14 + 0.14 * sun_prox);
 	vec3 valley_mist_col = mix(vec3(0.56, 0.34, 0.56), vec3(1.00, 0.72, 0.48), sun_prox * 0.72);
 	col = mix(col, valley_mist_col, valley_mist);
 
 	// 5) MID LAYER: Lush layered twilight pines draped in rose-amethyst snow with molten-gold backlit rims
-	float u_mid = UV.x * MID_U_SCALE + travel * MID_SPEED;
-	vec4 mid_s = sample_layer(mid_forest_tex, u_mid, UV.y, MID_Y_TOP, MID_Y_BOT, 0.0);
+	float u_mid = uv.x * MID_U_SCALE + travel * MID_SPEED;
+	vec4 mid_s = sample_layer(mid_forest_tex, u_mid, uv.y, MID_Y_TOP, MID_Y_BOT, 0.0);
 	if (mid_s.a > 0.004) {
-		vec2 rim_p = UV + to_sun_ray * 0.012;
+		vec2 rim_p = uv + to_sun_ray * 0.012;
 		float mid_up_a = sample_layer_alpha_lod(mid_forest_tex, rim_p.x * MID_U_SCALE + travel * MID_SPEED, rim_p.y, MID_Y_TOP, MID_Y_BOT, 0.7);
 		float backlit_rim = clamp(mid_s.a - mid_up_a, 0.0, 1.0) * (0.62 + 0.65 * sun_prox);
 		float mid_luma = dot(mid_s.rgb, vec3(0.299, 0.587, 0.114));
 
 		vec3 mid_col = grade_spire_twilight_layer(mid_s.rgb, sun_prox, 0.55);
-		float base_haze = smoothstep(0.34, 0.48, UV.y) * 0.16;
+		float base_haze = smoothstep(0.34, 0.48, uv.y) * 0.16;
 		mid_col = mix(mid_col, vec3(0.46, 0.30, 0.52), base_haze);
 		mid_col += vec3(1.00, 0.76, 0.40) * backlit_rim * (0.36 + 0.42 * smoothstep(0.32, 0.85, mid_luma));
 		col = mix(col, mid_col, mid_s.a);
@@ -392,20 +399,20 @@ void fragment() {
 	// Blazing honey-amber & rose-gold volumetric shafts pour naturally through stone arches, frozen waterfalls, viaducts & pines!
 	float hero_beam_energy = 0.0;
 	float near_open_broad = 0.5;
-	if (sunbeam_intensity > 0.01 && UV.y > 0.004 && UV.y < 0.52) {
-		vec2 from_sun = UV - sun_pos;
+	if (sunbeam_intensity > 0.01 && uv.y > 0.004 && uv.y < 0.52) {
+		vec2 from_sun = uv - sun_pos;
 		float fan_scale = 0.28 / max(from_sun.y + 0.36, 0.22);
-		float fan_x = mix(sun_pos.x + from_sun.x * fan_scale, UV.x - UV.y * 0.42, 0.42);
+		float fan_x = mix(sun_pos.x + from_sun.x * fan_scale, uv.x - uv.y * 0.42, 0.42);
 
 		float u_bm_mid = fan_x * MID_U_SCALE + travel * MID_SPEED;
 		float mid_open_broad = 1.0 - textureLod(mid_forest_tex, vec2(u_bm_mid, 0.42), 5.6).a;
 		float mid_open_shaft = 1.0 - textureLod(mid_forest_tex, vec2(u_bm_mid, 0.56), 4.6).a;
 
-		float u_bm_arch = (UV.x - UV.y * 0.40) * ARCH_U_SCALE + travel * ARCH_SPEED;
+		float u_bm_arch = (uv.x - uv.y * 0.40) * ARCH_U_SCALE + travel * ARCH_SPEED;
 		float arch_open_broad = 1.0 - textureLod(stone_arch_tex, vec2(u_bm_arch, 0.42), 5.8).a;
 		float arch_open_inner = 1.0 - textureLod(stone_arch_tex, vec2(u_bm_arch, 0.58), 4.6).a;
 
-		float u_bm_near = (UV.x - UV.y * 0.44) * NEAR_U_SCALE + travel * NEAR_SPEED;
+		float u_bm_near = (uv.x - uv.y * 0.44) * NEAR_U_SCALE + travel * NEAR_SPEED;
 		near_open_broad = 1.0 - textureLod(near_forest_tex, vec2(u_bm_near, 0.46), 5.8).a;
 
 		float mid_trans = mid_open_broad * 0.52 + mid_open_shaft * 0.28 + 0.20;
@@ -413,10 +420,10 @@ void fragment() {
 		float near_trans = 0.48 + 0.52 * near_open_broad;
 		float gap_open = clamp(mid_trans * arch_trans * near_trans, 0.0, 1.0);
 
-		float shaft_core = pow(smoothstep(0.12, 0.86, gap_open), 1.28);
+		float shaft_core = pow(max(smoothstep(0.12, 0.86, gap_open), 0.0001), 1.28);
 		float mie_glow = exp(-sdist * 1.12) * 0.58 + exp(-sdist * 2.55) * 0.34;
-		float vert_env = smoothstep(0.0, 0.08, UV.y) * (1.0 - smoothstep(0.42, 0.52, UV.y));
-		float height_att = mix(1.06, 0.62, smoothstep(0.05, 0.46, UV.y));
+		float vert_env = smoothstep(0.0, 0.08, uv.y) * (1.0 - smoothstep(0.42, 0.52, uv.y));
+		float height_att = mix(1.06, 0.62, smoothstep(0.05, 0.46, uv.y));
 
 		hero_beam_energy = (shaft_core * (0.68 + 0.58 * mie_glow) + mie_glow * 0.24) * vert_env * height_att * sunbeam_intensity;
 
@@ -428,26 +435,26 @@ void fragment() {
 	}
 
 	// 7) MONUMENTAL 3-LANDMARK CANYON PLANE: Colossal Natural Stone Arches & Fallen Giant Clockwork Wheel!
-	float u_arch = UV.x * ARCH_U_SCALE + travel * ARCH_SPEED;
-	vec4 arch_s = sample_layer(stone_arch_tex, u_arch, UV.y, ARCH_Y_TOP, ARCH_Y_BOT, 0.0);
+	float u_arch = uv.x * ARCH_U_SCALE + travel * ARCH_SPEED;
+	vec4 arch_s = sample_layer(stone_arch_tex, u_arch, uv.y, ARCH_Y_TOP, ARCH_Y_BOT, 0.0);
 	if (arch_s.a > 0.004) {
-		vec2 arch_rim_p = UV + to_sun_ray * 0.011;
+		vec2 arch_rim_p = uv + to_sun_ray * 0.011;
 		float arch_up_a = sample_layer_alpha_lod(stone_arch_tex, arch_rim_p.x * ARCH_U_SCALE + travel * ARCH_SPEED, arch_rim_p.y, ARCH_Y_TOP, ARCH_Y_BOT, 0.7);
 		float arch_rim = clamp(arch_s.a - arch_up_a, 0.0, 1.0) * (0.66 + 0.58 * sun_prox);
 		float arch_luma = dot(arch_s.rgb, vec3(0.299, 0.587, 0.114));
 
 		vec3 arch_col = grade_spire_twilight_layer(arch_s.rgb, sun_prox, 0.30);
-		float pier_base_mist = smoothstep(0.36, 0.49, UV.y) * 0.14;
+		float pier_base_mist = smoothstep(0.36, 0.49, uv.y) * 0.14;
 		arch_col = mix(arch_col, vec3(0.44, 0.28, 0.48), pier_base_mist);
 		arch_col += vec3(1.00, 0.74, 0.38) * arch_rim * (0.36 + 0.38 * smoothstep(0.30, 0.88, arch_luma));
 		col = mix(col, arch_col, arch_s.a);
 	}
 
 	// 8) NEAR LAYER: Monumental close-up warm-mahogany & rose-amethyst snow-laden pine trunks soaring past top
-	float u_near = UV.x * NEAR_U_SCALE + travel * NEAR_SPEED;
-	vec4 near_s = sample_layer(near_forest_tex, u_near, UV.y, NEAR_Y_TOP, NEAR_Y_BOT, 0.0);
+	float u_near = uv.x * NEAR_U_SCALE + travel * NEAR_SPEED;
+	vec4 near_s = sample_layer(near_forest_tex, u_near, uv.y, NEAR_Y_TOP, NEAR_Y_BOT, 0.0);
 	if (near_s.a > 0.004) {
-		vec2 near_rim_p = UV + to_sun_ray * 0.010;
+		vec2 near_rim_p = uv + to_sun_ray * 0.010;
 		float near_up_a = sample_layer_alpha_lod(near_forest_tex, near_rim_p.x * NEAR_U_SCALE + travel * NEAR_SPEED, near_rim_p.y, NEAR_Y_TOP, NEAR_Y_BOT, 0.6);
 		float near_rim = clamp(near_s.a - near_up_a, 0.0, 1.0) * (0.64 + 0.58 * sun_prox);
 		float near_luma = dot(near_s.rgb, vec3(0.299, 0.587, 0.114));
@@ -468,13 +475,13 @@ void fragment() {
 		col += fg_gold * fg_shoulder * hero_beam_energy * soft_veil * shadow_catch * fg_occ_mod;
 
 		if (snow_glint_intensity > 0.01) {
-			vec2 dust_uv = vec2(UV.x * 28.0 + travel * 4.4, UV.y * 14.0 - t * 0.38);
+			vec2 dust_uv = vec2(uv.x * 28.0 + travel * 4.4, uv.y * 14.0 - t * 0.38);
 			vec2 dust_id = floor(dust_uv);
 			vec2 dust_f = fract(dust_uv) - 0.5;
 			vec2 dust_rnd = hash22(dust_id + vec2(13.7, 29.1));
 			vec2 d_off = dust_f - (dust_rnd - 0.5) * 0.42;
 			float spark = exp(-dot(d_off, d_off) * 42.0);
-			float twinkle = pow(0.5 + 0.5 * sin(t * mix(2.4, 5.2, dust_rnd.x) + dust_rnd.y * 22.0), 2.4);
+			float twinkle = pow(max(0.5 + 0.5 * sin(t * mix(2.4, 5.2, dust_rnd.x) + dust_rnd.y * 22.0), 0.0001), 2.4);
 			float gate = smoothstep(0.62, 0.94, dust_rnd.y);
 			float glint = spark * twinkle * gate * clamp(hero_beam_energy * 1.4, 0.0, 1.2) * snow_glint_intensity;
 			vec3 spark_col = mix(vec3(1.00, 0.86, 0.78), vec3(1.00, 0.88, 0.56), dust_rnd.x);
@@ -483,9 +490,9 @@ void fragment() {
 	}
 
 	// 10) Crisp rose-snow-capped trackside telegraph poles, frosted wires & alpine granite viaduct (Ruined mode)
-	col = composite_twilight_trackside(col, UV, travel);
+	col = composite_twilight_trackside(col, uv, travel);
 
-	float top_shade = smoothstep(0.0, 0.045, UV.y);
+	float top_shade = smoothstep(0.0, 0.045, uv.y);
 	col *= mix(0.92, 1.0, top_shade);
 
 	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
@@ -41,7 +42,9 @@ internal static class BugFixRegressions
         VerifyBossStateDisplayEffectiveZAndPckGuard(host);
         VerifyGenerateRoomsTranspilerFallbacks();
         VerifyPotionAtlasAndSettingsTabLayering(host);
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=11");
+        VerifyTranspilerCoexistenceAndIsolatedPatchAll();
+        VerifyZeroRvaMethodBodies();
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=13");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -634,6 +637,193 @@ internal static class BugFixRegressions
             ResourceLoader.RemoveResourceFormatLoader(atlasLoader);
             atlasLoader.Dispose();
         }
+    }
+
+    private static bool _strictTranspilerSawOriginalBossNextItem;
+
+    private static IEnumerable<CodeInstruction> StrictHiroStyleBossTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        List<CodeInstruction> code = instructions.ToList();
+        int bossNextItemCalls = code.Count(instruction =>
+            instruction.operand is MethodInfo method
+            && method.DeclaringType == typeof(Rng)
+            && method.Name == nameof(Rng.NextItem)
+            && method.IsGenericMethod
+            && method.GetGenericArguments().SequenceEqual([typeof(EncounterModel)]));
+        if (bossNextItemCalls == 0)
+        {
+            throw new InvalidOperationException(
+                "Simulated HiroMod transpiler could not locate Rng.NextItem<EncounterModel> in ActModel.GenerateRooms.");
+        }
+
+        _strictTranspilerSawOriginalBossNextItem = true;
+        return code;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int IsolatedPatchDummyTarget(int value) => value;
+
+    [HarmonyPatch(typeof(BugFixRegressions), nameof(IsolatedPatchDummyTarget))]
+    private static class IsolatedThrowingDummyPatch
+    {
+        private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+        {
+            _ = instructions;
+            throw new InvalidOperationException("Simulated third-party transpiler conflict");
+        }
+    }
+
+    [HarmonyPatch(typeof(BugFixRegressions), nameof(IsolatedPatchDummyTarget))]
+    private static class IsolatedValidDummyPatch
+    {
+        private static void Postfix(ref int __result)
+        {
+            __result += 42;
+        }
+    }
+
+    private static void RequirePriority(MethodInfo method, int expectedPriority, string label)
+    {
+        HarmonyPriority? attr = method.GetCustomAttribute<HarmonyPriority>();
+        Require(attr != null && attr.info.priority == expectedPriority,
+            $"{label} must declare [HarmonyPriority({expectedPriority})], got {attr?.info.priority.ToString() ?? "<none>"}.");
+    }
+
+    private static void VerifyTranspilerCoexistenceAndIsolatedPatchAll()
+    {
+        // Regression (L1 / HiroMod ActModel.GenerateRooms conflict & unisolated PatchAll):
+        // 1) All Things call-replacing transpilers run at Priority.Last so Priority.Normal third-party
+        //    transpilers still see original vanilla IL; AfterBlockBroken guard runs at Priority.First.
+        // 2) STS2_ThingsInit.InstallHarmonyPatchesIsolated isolates per-class failures and continues.
+        Assembly asm = typeof(STS2_ThingsInit).Assembly;
+        Type encounterPatch = asm.GetType("STS2_Things.Hooks.ConfiguredEncounterDrawPatch", throwOnError: true)!;
+        Type eventPatch = asm.GetType("STS2_Things.Hooks.ConfiguredEventShufflePatch", throwOnError: true)!;
+        Type neowPatch = asm.GetType("STS2_Things.Map.CrossroadNeowPatch", throwOnError: true)!;
+        Type poisonPatch = asm.GetType("STS2_Things.Hooks.BorrowedShadowPoisonPatch", throwOnError: true)!;
+        Type blockBrokenGuardPatch = asm.GetType("STS2_Things.Hooks.AfterBlockBrokenNullCombatStateGuardPatch", throwOnError: true)!;
+
+        RequirePriority(encounterPatch.GetMethod("Transpiler", NonPublicStatic)!, Priority.Last, "ConfiguredEncounterDrawPatch.Transpiler");
+        RequirePriority(eventPatch.GetMethod("Transpiler", NonPublicStatic)!, Priority.Last, "ConfiguredEventShufflePatch.Transpiler");
+        RequirePriority(neowPatch.GetMethod("Transpiler", NonPublicStatic)!, Priority.Last, "CrossroadNeowPatch.Transpiler");
+        RequirePriority(poisonPatch.GetMethod("Transpiler", NonPublicStatic)!, Priority.Last, "BorrowedShadowPoisonPatch.Transpiler");
+        RequirePriority(blockBrokenGuardPatch.GetMethod("Prefix", NonPublicStatic)!, Priority.First, "AfterBlockBrokenNullCombatStateGuardPatch.Prefix");
+
+        MethodInfo generateRooms = typeof(ActModel)
+            .GetMethods(BindingFlags.Public | BindingFlags.Instance)
+            .Single(m => m.Name == nameof(ActModel.GenerateRooms)
+                         && m.GetParameters() is { Length: >= 3 } p
+                         && p[0].ParameterType == typeof(Rng));
+        PropertyInfo bossMatchedProp = encounterPatch.GetProperty("IsActGenerateRoomsBossTranspilerMatched", NonPublicStatic)!;
+        PropertyInfo bagsMatchedProp = encounterPatch.GetProperty("IsActGenerateRoomsBagsTranspilerMatched", NonPublicStatic)!;
+
+        const string strictHarmonyId = "ThingsConfigProbe.StrictHiroStyleTranspiler";
+        var strictHarmony = new Harmony(strictHarmonyId);
+        _strictTranspilerSawOriginalBossNextItem = false;
+        try
+        {
+            MethodInfo strictTranspiler = typeof(BugFixRegressions).GetMethod(nameof(StrictHiroStyleBossTranspiler), NonPublicStatic)!;
+            strictHarmony.Patch(generateRooms, transpiler: new HarmonyMethod(strictTranspiler));
+            Require(_strictTranspilerSawOriginalBossNextItem,
+                "Simulated HiroMod Priority.Normal transpiler did not see vanilla Rng.NextItem<EncounterModel> before ConfiguredEncounterDrawPatch ran.");
+            Require((bool)bossMatchedProp.GetValue(null)! && (bool)bagsMatchedProp.GetValue(null)!,
+                "ConfiguredEncounterDrawPatch must remain matched on ActModel.GenerateRooms after a non-destructive Priority.Normal transpiler.");
+
+            var act = (Overgrowth)ModelDb.Act<Overgrowth>().ToMutable();
+            act.GenerateRooms(new Rng(909), UnlockState.all);
+            Require(act.BossEncounter != null,
+                "ActModel.GenerateRooms produced a null BossEncounter with both Priority.Normal and Priority.Last transpilers active.");
+        }
+        finally
+        {
+            strictHarmony.UnpatchAll(strictHarmonyId);
+        }
+        Require((bool)bossMatchedProp.GetValue(null)! && (bool)bagsMatchedProp.GetValue(null)!,
+            "ConfiguredEncounterDrawPatch flags should stay matched after unpatching the temporary Priority.Normal transpiler.");
+
+        MethodInfo? installIsolated = typeof(STS2_ThingsInit).GetMethod(
+            "InstallHarmonyPatchesIsolated",
+            NonPublicStatic,
+            binder: null,
+            types: [typeof(Harmony), typeof(IEnumerable<Type>), typeof(Action<Type, Exception>)],
+            modifiers: null);
+        Require(installIsolated != null,
+            "Missing STS2_ThingsInit.InstallHarmonyPatchesIsolated(Harmony, IEnumerable<Type>, Action<Type, Exception>).");
+
+        const string isolatedHarmonyId = "ThingsConfigProbe.IsolatedPatchAll";
+        var isolatedHarmony = new Harmony(isolatedHarmonyId);
+        var capturedFailures = new List<(Type Type, Exception Exception)>();
+        Action<Type, Exception> onError = (t, ex) => capturedFailures.Add((t, ex));
+        try
+        {
+            int failedCount = (int)installIsolated!.Invoke(null, [
+                isolatedHarmony,
+                new[] { typeof(IsolatedThrowingDummyPatch), typeof(IsolatedValidDummyPatch) },
+                onError,
+            ])!;
+            Require(failedCount == 1 && capturedFailures.Count == 1 && capturedFailures[0].Type == typeof(IsolatedThrowingDummyPatch),
+                $"InstallHarmonyPatchesIsolated should report exactly 1 failure for IsolatedThrowingDummyPatch (failedCount={failedCount}, captured={capturedFailures.Count}).");
+            int patchedValue = IsolatedPatchDummyTarget(10);
+            Require(patchedValue == 52,
+                $"InstallHarmonyPatchesIsolated stopped after a failing patch class instead of installing IsolatedValidDummyPatch (got {patchedValue}, expected 52).");
+        }
+        finally
+        {
+            isolatedHarmony.UnpatchAll(isolatedHarmonyId);
+        }
+        Require(IsolatedPatchDummyTarget(10) == 10,
+            "Unpatching IsolatedValidDummyPatch did not restore IsolatedPatchDummyTarget.");
+    }
+
+    private static void VerifyZeroRvaMethodBodies()
+    {
+        // Regression (L3 / TheArchitect BadImageFormatException: Method has zero rva):
+        // Every concrete IL method in STS2_Things.dll must have a valid readable MethodBody
+        // and zero [UnsafeAccessor] zero-RVA extern stubs.
+        Assembly asm = typeof(STS2_ThingsInit).Assembly;
+        const BindingFlags AllDeclared =
+            BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic |
+            BindingFlags.Instance | BindingFlags.Static;
+
+        int checkedMethods = 0;
+        foreach (Type type in AccessTools.GetTypesFromAssembly(asm))
+        {
+            IEnumerable<MethodBase> members = type.GetMethods(AllDeclared)
+                .Cast<MethodBase>()
+                .Concat(type.GetConstructors(AllDeclared));
+
+            foreach (MethodBase m in members)
+            {
+                Require(!m.IsDefined(typeof(UnsafeAccessorAttribute), inherit: false),
+                    $"Forbidden [UnsafeAccessor] zero-RVA stub found on {type.FullName}.{m.Name}.");
+
+                if (m.IsAbstract ||
+                    (m.MethodImplementationFlags & MethodImplAttributes.CodeTypeMask) != MethodImplAttributes.IL ||
+                    (m.MethodImplementationFlags & MethodImplAttributes.InternalCall) != 0 ||
+                    (m.Attributes & MethodAttributes.PinvokeImpl) != 0)
+                {
+                    continue;
+                }
+
+                MethodBody? body;
+                try
+                {
+                    body = m.GetMethodBody();
+                }
+                catch (BadImageFormatException ex)
+                {
+                    throw new InvalidOperationException(
+                        $"BugFixRegressions: Zero-RVA / unreadable IL body on {type.FullName}.{m.Name}: {ex.Message}",
+                        ex);
+                }
+
+                Require(body != null,
+                    $"Method {type.FullName}.{m.Name} returned null MethodBody (zero RVA).");
+                checkedMethods++;
+            }
+        }
+
+        Require(checkedMethods > 500,
+            $"Zero-RVA PE scan checked unexpectedly few methods ({checkedMethods}).");
     }
 
     private static void Require(bool condition, string message)

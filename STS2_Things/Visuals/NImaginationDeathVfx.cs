@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using STS2_Things.Config;
 
 namespace STS2_Things.Visuals;
 
@@ -320,8 +321,8 @@ internal static class ImaginationDeathVfxAssets
 /// </summary>
 internal sealed class ImaginationDeathDrawScratch
 {
-    private const int MaxBatchVerts = 1024;
-    private const int MaxBatchIndices = 3072;
+    private const int MaxBatchVerts = 6144;
+    private const int MaxBatchIndices = 24576;
     private const int MaxPolylinePts = 96;
     private const int MaxMultilineSegs = 48;
 
@@ -346,6 +347,9 @@ internal sealed class ImaginationDeathDrawScratch
     private int _batchIndexCount;
     private bool _batchActive;
 
+    // Zero-alloc textured quad batcher for soft radial glow quads (Pass 1 of keepsake embers)
+    private readonly NRealismTheatreStage.PuffQuadBatch _glowBatch = new(256);
+
     // Pre-allocated polyline / multiline scratch buffers
     private readonly Vector2[] _polyPts = new Vector2[MaxPolylinePts];
     private readonly Vector2[] _multiPts = new Vector2[MaxMultilineSegs * 2];
@@ -353,6 +357,7 @@ internal sealed class ImaginationDeathDrawScratch
 
     // Cached per-frame texture refs (1 IsInstanceValid check per texture per frame instead of 100+)
     private Rid _frameCanvasRid;
+    private Rid _softGlowRid;
     private ImageTexture? _frameRadialGlowTex;
     private ImageTexture? _frameSoftRingTex;
     private ImageTexture? _frameStarFlareTex;
@@ -366,6 +371,7 @@ internal sealed class ImaginationDeathDrawScratch
     {
         _frameCanvasRid = canvas.GetCanvasItem();
         _frameRadialGlowTex = ImaginationDeathVfxAssets.GetRadialGlowTexture();
+        _softGlowRid = _frameRadialGlowTex.GetRid();
         _frameSoftRingTex = ImaginationDeathVfxAssets.GetSoftRingTexture();
         _frameStarFlareTex = ImaginationDeathVfxAssets.GetStarFlareTexture();
         _frameVignetteTex = includeVignette ? ImaginationDeathVfxAssets.GetVignetteTexture() : null;
@@ -373,9 +379,40 @@ internal sealed class ImaginationDeathDrawScratch
         _batchActive = false;
         _batchVertCount = 0;
         _batchIndexCount = 0;
+        _glowBatch.Clear();
     }
 
     public void RecordIcall(int count = 1) => FrameIcalls += count;
+
+    public void BeginGlowBatch()
+    {
+        _glowBatch.Clear();
+    }
+
+    public void AddGlowQuad(CanvasItem canvas, Vector2 center, float rx, float ry, Color color)
+    {
+        if (color.A <= 0.002f || rx <= 0.5f || ry <= 0.5f)
+            return;
+
+        Rid canvasRid = _frameCanvasRid.IsValid ? _frameCanvasRid : canvas.GetCanvasItem();
+        Rid texRid = _softGlowRid.IsValid
+            ? _softGlowRid
+            : (_frameRadialGlowTex ?? ImaginationDeathVfxAssets.GetRadialGlowTexture()).GetRid();
+        _glowBatch.Add(canvasRid, texRid, center, rx, ry, 0f, color);
+    }
+
+    public void FlushGlowBatch(CanvasItem canvas)
+    {
+        if (!_glowBatch.HasPending)
+            return;
+
+        Rid canvasRid = _frameCanvasRid.IsValid ? _frameCanvasRid : canvas.GetCanvasItem();
+        Rid texRid = _softGlowRid.IsValid
+            ? _softGlowRid
+            : (_frameRadialGlowTex ?? ImaginationDeathVfxAssets.GetRadialGlowTexture()).GetRid();
+        _glowBatch.Flush(canvasRid, texRid);
+        FrameIcalls++;
+    }
 
     public void BeginRibbonBatch()
     {
@@ -861,6 +898,306 @@ internal sealed class ImaginationDeathDrawScratch
         FrameIcalls++;
     }
 
+    public void AddTriangle(CanvasItem canvas, Vector2 p0, Vector2 p1, Vector2 p2, Color c0, Color c1, Color c2)
+    {
+        if (c0.A <= 0.002f && c1.A <= 0.002f && c2.A <= 0.002f)
+            return;
+        if (!float.IsFinite(p0.X) || !float.IsFinite(p0.Y) ||
+            !float.IsFinite(p1.X) || !float.IsFinite(p1.Y) ||
+            !float.IsFinite(p2.X) || !float.IsFinite(p2.Y))
+        {
+            return;
+        }
+        if (MathF.Abs((p1 - p0).Cross(p2 - p0)) < 0.05f)
+            return;
+
+        if (_batchActive)
+            EnsureBatchCapacity(canvas, 3, 3);
+        else
+        {
+            _batchVertCount = 0;
+            _batchIndexCount = 0;
+        }
+
+        int vb = _batchVertCount;
+        _batchPts[vb] = p0;     _batchCols[vb] = c0;
+        _batchPts[vb + 1] = p1; _batchCols[vb + 1] = c1;
+        _batchPts[vb + 2] = p2; _batchCols[vb + 2] = c2;
+        _batchVertCount = vb + 3;
+
+        int ix = _batchIndexCount;
+        _batchIndices[ix++] = vb;
+        _batchIndices[ix++] = vb + 1;
+        _batchIndices[ix++] = vb + 2;
+        _batchIndexCount = ix;
+
+        if (!_batchActive)
+            FlushBatchInternal(canvas);
+    }
+
+    public void AddDisc(CanvasItem canvas, Vector2 center, float radius, Color color, int segments = 12)
+    {
+        if (radius <= 0.20f || color.A <= 0.002f || !float.IsFinite(center.X) || !float.IsFinite(center.Y))
+            return;
+
+        int segs = Math.Clamp(segments, 4, 40);
+        if (_batchActive)
+            EnsureBatchCapacity(canvas, segs + 1, segs * 3);
+        else
+        {
+            _batchVertCount = 0;
+            _batchIndexCount = 0;
+        }
+
+        int vb = _batchVertCount;
+        _batchPts[vb] = center;
+        _batchCols[vb] = color;
+
+        (float stepS, float stepC) = MathF.SinCos(ImaginationDeathVfxAssets.Tau / segs);
+        float rx = radius;
+        float ry = 0f;
+        float cx = center.X;
+        float cy = center.Y;
+        for (int i = 0; i < segs; i++)
+        {
+            _batchPts[vb + 1 + i] = new Vector2(cx + rx, cy + ry);
+            _batchCols[vb + 1 + i] = color;
+            float nx = rx * stepC - ry * stepS;
+            ry = rx * stepS + ry * stepC;
+            rx = nx;
+        }
+        _batchVertCount = vb + segs + 1;
+
+        int ix = _batchIndexCount;
+        for (int i = 0; i < segs; i++)
+        {
+            _batchIndices[ix++] = vb;
+            _batchIndices[ix++] = vb + 1 + i;
+            _batchIndices[ix++] = vb + 1 + (i + 1 < segs ? i + 1 : 0);
+        }
+        _batchIndexCount = ix;
+
+        if (!_batchActive)
+            FlushBatchInternal(canvas);
+    }
+
+    public void AddConvexOctagon(CanvasItem canvas, ReadOnlySpan<Vector2> pts, Color color)
+    {
+        if (pts.Length < 8 || color.A <= 0.002f)
+            return;
+        for (int i = 0; i < 8; i++)
+        {
+            if (!float.IsFinite(pts[i].X) || !float.IsFinite(pts[i].Y))
+                return;
+        }
+
+        if (_batchActive)
+            EnsureBatchCapacity(canvas, 8, 18);
+        else
+        {
+            _batchVertCount = 0;
+            _batchIndexCount = 0;
+        }
+
+        int vb = _batchVertCount;
+        for (int i = 0; i < 8; i++)
+        {
+            _batchPts[vb + i] = pts[i];
+            _batchCols[vb + i] = color;
+        }
+        _batchVertCount = vb + 8;
+
+        int ix = _batchIndexCount;
+        for (int i = 1; i <= 6; i++)
+        {
+            _batchIndices[ix++] = vb;
+            _batchIndices[ix++] = vb + i;
+            _batchIndices[ix++] = vb + i + 1;
+        }
+        _batchIndexCount = ix;
+
+        if (!_batchActive)
+            FlushBatchInternal(canvas);
+    }
+
+    public void AddFeatheredSegment(CanvasItem canvas, Vector2 p0, Vector2 p1, float width, Color color)
+    {
+        if (width <= 0.05f || color.A <= 0.002f ||
+            !float.IsFinite(p0.X) || !float.IsFinite(p0.Y) ||
+            !float.IsFinite(p1.X) || !float.IsFinite(p1.Y))
+        {
+            return;
+        }
+
+        float dx = p1.X - p0.X;
+        float dy = p1.Y - p0.Y;
+        float lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-6f)
+            return;
+
+        float invLen = 1.0f / MathF.Sqrt(lenSq);
+        float nx = -dy * invLen;
+        float ny = dx * invLen;
+
+        const float feather = 0.78f;
+        float coreHalf;
+        float peakA;
+        if (width >= feather)
+        {
+            coreHalf = (width - feather) * 0.5f;
+            peakA = color.A;
+        }
+        else
+        {
+            coreHalf = 0f;
+            peakA = color.A * (width / feather);
+        }
+
+        float outerOff = coreHalf + feather;
+        Color zeroCol = new(color.R, color.G, color.B, 0f);
+        Color coreCol = new(color.R, color.G, color.B, peakA);
+
+        if (_batchActive)
+            EnsureBatchCapacity(canvas, 8, 18);
+        else
+        {
+            _batchVertCount = 0;
+            _batchIndexCount = 0;
+        }
+
+        int vb = _batchVertCount;
+        _batchPts[vb] = new Vector2(p0.X - nx * outerOff, p0.Y - ny * outerOff);
+        _batchPts[vb + 1] = new Vector2(p0.X - nx * coreHalf, p0.Y - ny * coreHalf);
+        _batchPts[vb + 2] = new Vector2(p0.X + nx * coreHalf, p0.Y + ny * coreHalf);
+        _batchPts[vb + 3] = new Vector2(p0.X + nx * outerOff, p0.Y + ny * outerOff);
+        _batchPts[vb + 4] = new Vector2(p1.X - nx * outerOff, p1.Y - ny * outerOff);
+        _batchPts[vb + 5] = new Vector2(p1.X - nx * coreHalf, p1.Y - ny * coreHalf);
+        _batchPts[vb + 6] = new Vector2(p1.X + nx * coreHalf, p1.Y + ny * coreHalf);
+        _batchPts[vb + 7] = new Vector2(p1.X + nx * outerOff, p1.Y + ny * outerOff);
+
+        _batchCols[vb] = zeroCol;
+        _batchCols[vb + 1] = coreCol;
+        _batchCols[vb + 2] = coreCol;
+        _batchCols[vb + 3] = zeroCol;
+        _batchCols[vb + 4] = zeroCol;
+        _batchCols[vb + 5] = coreCol;
+        _batchCols[vb + 6] = coreCol;
+        _batchCols[vb + 7] = zeroCol;
+        _batchVertCount = vb + 8;
+
+        EmitBatchFeatheredQuadBand(vb, vb + 4);
+
+        if (!_batchActive)
+            FlushBatchInternal(canvas);
+    }
+
+    public void AddFeatheredArc(
+        CanvasItem canvas,
+        Vector2 center,
+        float radius,
+        float startAng,
+        float endAng,
+        int segments,
+        Color color,
+        float strokeW)
+    {
+        if (segments < 2 || radius <= 0.5f || strokeW <= 0.05f || color.A <= 0.002f ||
+            !float.IsFinite(center.X) || !float.IsFinite(center.Y))
+        {
+            return;
+        }
+
+        int maxSegs = Math.Min((MaxBatchVerts / 4) - 1, MaxBatchIndices / 18);
+        int segs = Math.Min(segments, maxSegs);
+        int rings = segs + 1;
+
+        if (_batchActive)
+            EnsureBatchCapacity(canvas, rings * 4, segs * 18);
+        else
+        {
+            _batchVertCount = 0;
+            _batchIndexCount = 0;
+        }
+
+        const float feather = 0.78f;
+        float coreHalf;
+        float peakA;
+        if (strokeW >= feather)
+        {
+            coreHalf = (strokeW - feather) * 0.5f;
+            peakA = color.A;
+        }
+        else
+        {
+            coreHalf = 0f;
+            peakA = color.A * (strokeW / feather);
+        }
+
+        float outerOff = coreHalf + feather;
+        Color zeroCol = new(color.R, color.G, color.B, 0f);
+        Color coreCol = new(color.R, color.G, color.B, peakA);
+
+        float cx = center.X;
+        float cy = center.Y;
+        float stepAng = (endAng - startAng) / segs;
+        (float stepS, float stepC) = MathF.SinCos(stepAng);
+        (float sa, float ca) = MathF.SinCos(startAng);
+
+        int vb = _batchVertCount;
+        for (int i = 0; i < rings; i++)
+        {
+            float px = cx + ca * radius;
+            float py = cy + sa * radius;
+
+            int rBase = vb + i * 4;
+            _batchPts[rBase] = new Vector2(px - ca * outerOff, py - sa * outerOff);
+            _batchPts[rBase + 1] = new Vector2(px - ca * coreHalf, py - sa * coreHalf);
+            _batchPts[rBase + 2] = new Vector2(px + ca * coreHalf, py + sa * coreHalf);
+            _batchPts[rBase + 3] = new Vector2(px + ca * outerOff, py + sa * outerOff);
+            _batchCols[rBase] = zeroCol;
+            _batchCols[rBase + 1] = coreCol;
+            _batchCols[rBase + 2] = coreCol;
+            _batchCols[rBase + 3] = zeroCol;
+
+            float nCa = ca * stepC - sa * stepS;
+            sa = ca * stepS + sa * stepC;
+            ca = nCa;
+        }
+        _batchVertCount = vb + rings * 4;
+
+        for (int i = 0; i < segs; i++)
+            EmitBatchFeatheredQuadBand(vb + i * 4, vb + (i + 1) * 4);
+
+        if (!_batchActive)
+            FlushBatchInternal(canvas);
+    }
+
+    private void EmitBatchFeatheredQuadBand(int r0, int r1)
+    {
+        int ix = _batchIndexCount;
+        _batchIndices[ix++] = r0;
+        _batchIndices[ix++] = r0 + 1;
+        _batchIndices[ix++] = r1 + 1;
+        _batchIndices[ix++] = r0;
+        _batchIndices[ix++] = r1 + 1;
+        _batchIndices[ix++] = r1;
+
+        _batchIndices[ix++] = r0 + 1;
+        _batchIndices[ix++] = r0 + 2;
+        _batchIndices[ix++] = r1 + 2;
+        _batchIndices[ix++] = r0 + 1;
+        _batchIndices[ix++] = r1 + 2;
+        _batchIndices[ix++] = r1 + 1;
+
+        _batchIndices[ix++] = r0 + 2;
+        _batchIndices[ix++] = r0 + 3;
+        _batchIndices[ix++] = r1 + 3;
+        _batchIndices[ix++] = r0 + 2;
+        _batchIndices[ix++] = r1 + 3;
+        _batchIndices[ix++] = r1 + 2;
+        _batchIndexCount = ix;
+    }
+
     public void DrawDiamond(CanvasItem canvas, Vector2 center, float rx, float ry, float rot, Color color, Color outlineColor, float outlineWidth = 0f)
     {
         float ca = MathF.Cos(rot);
@@ -870,9 +1207,16 @@ internal sealed class ImaginationDeathDrawScratch
         Vector2 p2 = new(center.X - ca * rx, center.Y - sa * rx);
         Vector2 p3 = new(center.X + sa * ry, center.Y - ca * ry);
         bool hasOutline = outlineWidth > 0.05f && outlineColor.A > 0.004f;
-        if (_batchActive && !hasOutline)
+        if (_batchActive)
         {
             TryEmitSafeQuad(canvas, p0, p1, p2, p3, color, color, color, color);
+            if (hasOutline)
+            {
+                AddFeatheredSegment(canvas, p0, p1, outlineWidth, outlineColor);
+                AddFeatheredSegment(canvas, p1, p2, outlineWidth, outlineColor);
+                AddFeatheredSegment(canvas, p2, p3, outlineWidth, outlineColor);
+                AddFeatheredSegment(canvas, p3, p0, outlineWidth, outlineColor);
+            }
             return;
         }
 
@@ -919,9 +1263,16 @@ internal sealed class ImaginationDeathDrawScratch
         Vector2 p2 = new(center.X + ux + vx, center.Y + uy + vy);
         Vector2 p3 = new(center.X - ux + vx, center.Y - uy + vy);
         bool hasBorder = borderW > 0.05f && border.A > 0.004f;
-        if (_batchActive && !hasBorder)
+        if (_batchActive)
         {
             TryEmitSafeQuad(canvas, p0, p1, p2, p3, fill, fill, fill, fill);
+            if (hasBorder)
+            {
+                AddFeatheredSegment(canvas, p0, p1, borderW, border);
+                AddFeatheredSegment(canvas, p1, p2, borderW, border);
+                AddFeatheredSegment(canvas, p2, p3, borderW, border);
+                AddFeatheredSegment(canvas, p3, p0, borderW, border);
+            }
             return;
         }
 
@@ -961,6 +1312,11 @@ internal sealed class ImaginationDeathDrawScratch
         SetRotPt(5, center, ca, sa, -length * 0.30f, -width * 0.28f);
         SetRotPt(6, center, ca, sa, length * 0.06f, -width * 0.52f);
         SetRotPt(7, center, ca, sa, length * 0.38f, -width * 0.44f);
+        if (_batchActive)
+        {
+            AddConvexOctagon(canvas, OctPts, color);
+            return;
+        }
         for (int i = 0; i < 8; i++)
             OctCols[i] = color;
         canvas.DrawPolygon(OctPts, OctCols);
@@ -984,11 +1340,63 @@ internal sealed class ImaginationDeathDrawScratch
         FrameIcalls++;
     }
 
+    public void AddFormMotifGlow(CanvasItem canvas, int styleIndex, int variant, Vector2 pos, float size, float alpha, Color accentTint)
+    {
+        if (alpha <= 0.004f || size <= 0.5f)
+            return;
+
+        switch (styleIndex)
+        {
+            case ImaginationDeathVfxAssets.StyleStarryNight:
+                if ((variant & 1) == 0)
+                {
+                    Color gold = ImaginationDeathVfxAssets.EightFormHues[0].Lerp(accentTint, 0.25f);
+                    AddGlowQuad(canvas, pos, size * 2.25f, size * 2.25f, ImaginationDeathVfxAssets.WithAlpha(gold, alpha * 0.36f));
+                }
+                break;
+            case ImaginationDeathVfxAssets.StyleInkWash:
+                if (variant % 3 != 0)
+                {
+                    AddGlowQuad(canvas, pos, size * 1.45f, size * 1.45f,
+                        ImaginationDeathVfxAssets.WithAlpha(new Color(0.90f, 0.87f, 0.80f), alpha * 0.20f));
+                }
+                break;
+            case ImaginationDeathVfxAssets.StyleMaximalist:
+                if ((variant & 1) == 0)
+                {
+                    AddGlowQuad(canvas, pos, size * 1.9f, size * 1.9f,
+                        ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.GoldLeaf, alpha * 0.26f));
+                }
+                else
+                {
+                    AddGlowQuad(canvas, pos, size * 2.35f, size * 2.35f,
+                        ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.EightFormHues[5], alpha * 0.38f));
+                }
+                break;
+            case ImaginationDeathVfxAssets.StyleAscii:
+            {
+                Color phosphor = (variant % 5) switch
+                {
+                    0 or 1 => ImaginationDeathVfxAssets.EightFormHues[6],
+                    2 or 3 => ImaginationDeathVfxAssets.AsciiMint,
+                    _ => ImaginationDeathVfxAssets.AsciiMagenta,
+                };
+                AddGlowQuad(canvas, pos, size * 1.95f, size * 1.95f,
+                    ImaginationDeathVfxAssets.WithAlpha(phosphor, alpha * 0.26f));
+                break;
+            }
+            case ImaginationDeathVfxAssets.StyleRealism:
+                AddGlowQuad(canvas, pos, size * 1.65f, size * 1.65f,
+                    ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.RealismSlate, alpha * 0.22f));
+                break;
+        }
+    }
+
     /// <summary>
     /// Draws a crisp bespoke miniature motif representing one of the 8 imagination forms.
     /// Zero font calls, zero heap allocations.
     /// </summary>
-    public void DrawFormMotif(CanvasItem canvas, int styleIndex, int variant, Vector2 pos, float size, float rot, float alpha, Color accentTint)
+    public void DrawFormMotif(CanvasItem canvas, int styleIndex, int variant, Vector2 pos, float size, float rot, float alpha, Color accentTint, bool emitGlow = true)
     {
         if (alpha <= 0.004f || size <= 0.5f)
             return;
@@ -1000,7 +1408,8 @@ internal sealed class ImaginationDeathDrawScratch
                 if ((variant & 1) == 0)
                 {
                     Color gold = ImaginationDeathVfxAssets.EightFormHues[0].Lerp(accentTint, 0.25f);
-                    DrawSoftGlow(canvas, pos, size * 2.25f, size * 2.25f, ImaginationDeathVfxAssets.WithAlpha(gold, alpha * 0.36f));
+                    if (emitGlow)
+                        DrawSoftGlow(canvas, pos, size * 2.25f, size * 2.25f, ImaginationDeathVfxAssets.WithAlpha(gold, alpha * 0.36f));
                     DrawFourPointStar(
                         canvas,
                         pos,
@@ -1048,24 +1457,36 @@ internal sealed class ImaginationDeathDrawScratch
                 float sa = MathF.Sin(rot);
                 float ux = ca * hw, uy = sa * hw;
                 float vx = -sa * hh, vy = ca * hh;
-                TriPts[0] = new Vector2(pos.X + ux - vx, pos.Y + uy - vy);
-                TriPts[1] = new Vector2(pos.X + ux * 0.32f - vx, pos.Y + uy * 0.32f - vy);
-                TriPts[2] = new Vector2(pos.X + ux - vx * 0.22f, pos.Y + uy - vy * 0.22f);
+                Vector2 t0 = new(pos.X + ux - vx, pos.Y + uy - vy);
+                Vector2 t1 = new(pos.X + ux * 0.32f - vx, pos.Y + uy * 0.32f - vy);
+                Vector2 t2 = new(pos.X + ux - vx * 0.22f, pos.Y + uy - vy * 0.22f);
                 Color crim = ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.CollageCrimson, alpha * 0.88f);
-                TriCols[0] = crim;
-                TriCols[1] = crim;
-                TriCols[2] = crim;
-                canvas.DrawPolygon(TriPts, TriCols);
-                FrameIcalls++;
+                if (_batchActive)
+                {
+                    AddTriangle(canvas, t0, t1, t2, crim, crim, crim);
+                }
+                else
+                {
+                    TriPts[0] = t0; TriPts[1] = t1; TriPts[2] = t2;
+                    TriCols[0] = crim; TriCols[1] = crim; TriCols[2] = crim;
+                    canvas.DrawPolygon(TriPts, TriCols);
+                    FrameIcalls++;
+                }
                 // Tiny newsprint ink line
                 if (size >= 5.5f)
                 {
                     Color ink = ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.CharcoalInk, alpha * 0.42f);
-                    canvas.DrawLine(
-                        new Vector2(pos.X - ux * 0.62f + vx * 0.25f, pos.Y - uy * 0.62f + vy * 0.25f),
-                        new Vector2(pos.X + ux * 0.48f + vx * 0.25f, pos.Y + uy * 0.48f + vy * 0.25f),
-                        ink, 1.0f, true);
-                    FrameIcalls++;
+                    Vector2 l0 = new(pos.X - ux * 0.62f + vx * 0.25f, pos.Y - uy * 0.62f + vy * 0.25f);
+                    Vector2 l1 = new(pos.X + ux * 0.48f + vx * 0.25f, pos.Y + uy * 0.48f + vy * 0.25f);
+                    if (_batchActive)
+                    {
+                        AddFeatheredSegment(canvas, l0, l1, 1.0f, ink);
+                    }
+                    else
+                    {
+                        canvas.DrawLine(l0, l1, ink, 1.0f, true);
+                        FrameIcalls++;
+                    }
                 }
                 break;
             }
@@ -1083,24 +1504,33 @@ internal sealed class ImaginationDeathDrawScratch
                 float r0 = size * 1.28f;
                 float r1 = size * 0.94f;
                 float r2 = size * 0.78f;
-                TriPts[0] = new Vector2(pos.X + MathF.Cos(a0) * r0, pos.Y + MathF.Sin(a0) * r0);
-                TriPts[1] = new Vector2(pos.X + MathF.Cos(a1) * r1, pos.Y + MathF.Sin(a1) * r1);
-                TriPts[2] = new Vector2(pos.X + MathF.Cos(a2) * r2, pos.Y + MathF.Sin(a2) * r2);
+                Vector2 p0 = new(pos.X + MathF.Cos(a0) * r0, pos.Y + MathF.Sin(a0) * r0);
+                Vector2 p1 = new(pos.X + MathF.Cos(a1) * r1, pos.Y + MathF.Sin(a1) * r1);
+                Vector2 p2 = new(pos.X + MathF.Cos(a2) * r2, pos.Y + MathF.Sin(a2) * r2);
                 Color cMain = ImaginationDeathVfxAssets.WithAlpha(facet, alpha * 0.94f);
                 Color cLit = ImaginationDeathVfxAssets.WithAlpha(facet.Lerp(ImaginationDeathVfxAssets.PearlIvory, 0.28f), alpha * 0.94f);
-                TriCols[0] = cLit;
-                TriCols[1] = cMain;
-                TriCols[2] = cMain;
-                canvas.DrawPolygon(TriPts, TriCols);
-                FrameIcalls++;
                 Color edge = ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.CharcoalInk, alpha * 0.92f);
                 float ew = MathF.Max(1.1f, size * 0.14f);
-                _polyPts[0] = TriPts[0];
-                _polyPts[1] = TriPts[1];
-                _polyPts[2] = TriPts[2];
-                _polyPts[3] = TriPts[0];
-                canvas.DrawPolyline(_polyPts.AsSpan(0, 4), edge, ew, true);
-                FrameIcalls++;
+                if (_batchActive)
+                {
+                    AddTriangle(canvas, p0, p1, p2, cLit, cMain, cMain);
+                    AddFeatheredSegment(canvas, p0, p1, ew, edge);
+                    AddFeatheredSegment(canvas, p1, p2, ew, edge);
+                    AddFeatheredSegment(canvas, p2, p0, ew, edge);
+                }
+                else
+                {
+                    TriPts[0] = p0; TriPts[1] = p1; TriPts[2] = p2;
+                    TriCols[0] = cLit; TriCols[1] = cMain; TriCols[2] = cMain;
+                    canvas.DrawPolygon(TriPts, TriCols);
+                    FrameIcalls++;
+                    _polyPts[0] = p0;
+                    _polyPts[1] = p1;
+                    _polyPts[2] = p2;
+                    _polyPts[3] = p0;
+                    canvas.DrawPolyline(_polyPts.AsSpan(0, 4), edge, ew, true);
+                    FrameIcalls++;
+                }
                 break;
             }
             case ImaginationDeathVfxAssets.StyleInkWash:
@@ -1114,27 +1544,44 @@ internal sealed class ImaginationDeathDrawScratch
                     DrawRotatedRect(canvas, pos, hs, hs, rot * 0.35f, red, ivory, MathF.Max(0.8f, size * 0.10f));
                     if (size >= 5f)
                     {
-                        canvas.DrawLine(
-                            pos + new Vector2(-hs * 0.42f, 0f),
-                            pos + new Vector2(hs * 0.42f, 0f),
-                            ivory, 1.0f, true);
-                        FrameIcalls++;
+                        Vector2 l0 = pos + new Vector2(-hs * 0.42f, 0f);
+                        Vector2 l1 = pos + new Vector2(hs * 0.42f, 0f);
+                        if (_batchActive)
+                        {
+                            AddFeatheredSegment(canvas, l0, l1, 1.0f, ivory);
+                        }
+                        else
+                        {
+                            canvas.DrawLine(l0, l1, ivory, 1.0f, true);
+                            FrameIcalls++;
+                        }
                     }
                 }
                 else
                 {
                     // Soft Xuan-paper halo behind deep sumi ink teardrop
-                    DrawSoftGlow(canvas, pos, size * 1.45f, size * 1.45f,
-                        ImaginationDeathVfxAssets.WithAlpha(new Color(0.90f, 0.87f, 0.80f), alpha * 0.20f));
+                    if (emitGlow)
+                    {
+                        DrawSoftGlow(canvas, pos, size * 1.45f, size * 1.45f,
+                            ImaginationDeathVfxAssets.WithAlpha(new Color(0.90f, 0.87f, 0.80f), alpha * 0.20f));
+                    }
                     DrawInkTeardrop(canvas, pos, size * 1.65f, size * 0.96f, rot,
                         ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.SumiInk, alpha * 0.90f));
                     if (variant % 4 == 1)
                     {
                         // Tiny paired vermilion fleck beside ink drop
                         Vector2 fleck = pos + new Vector2(MathF.Cos(rot + 1.1f) * size * 0.68f, MathF.Sin(rot + 1.1f) * size * 0.68f);
-                        canvas.DrawCircle(fleck, MathF.Max(1.2f, size * 0.18f),
-                            ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.VermilionSeal, alpha * 0.88f));
-                        FrameIcalls++;
+                        float fleckR = MathF.Max(1.2f, size * 0.18f);
+                        Color fleckCol = ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.VermilionSeal, alpha * 0.88f);
+                        if (_batchActive)
+                        {
+                            AddDisc(canvas, fleck, fleckR, fleckCol, 8);
+                        }
+                        else
+                        {
+                            canvas.DrawCircle(fleck, fleckR, fleckCol);
+                            FrameIcalls++;
+                        }
                     }
                 }
                 break;
@@ -1146,19 +1593,31 @@ internal sealed class ImaginationDeathDrawScratch
                     ? ImaginationDeathVfxAssets.EightFormHues[4]
                     : ImaginationDeathVfxAssets.AeroMint;
                 Color rimB = ImaginationDeathVfxAssets.AeroLavender;
-                // Translucent iridescent glass fill
-                canvas.DrawCircle(pos, r, ImaginationDeathVfxAssets.WithAlpha(rimA.Lerp(Colors.White, 0.35f), alpha * 0.22f));
-                // Dual-hue thin-film bubble rim
-                canvas.DrawArc(pos, r, 0.2f, MathF.PI + 0.35f, 12,
-                    ImaginationDeathVfxAssets.WithAlpha(rimB, alpha * 0.82f), MathF.Max(1.0f, r * 0.15f), true);
-                canvas.DrawArc(pos, r, MathF.PI + 0.15f, ImaginationDeathVfxAssets.Tau + 0.35f, 12,
-                    ImaginationDeathVfxAssets.WithAlpha(rimA, alpha * 0.92f), MathF.Max(1.1f, r * 0.16f), true);
-                // Crisp glossy top-left white crescent highlight
-                canvas.DrawArc(pos, r * 0.66f, MathF.PI * 1.06f, MathF.PI * 1.48f, 6,
-                    ImaginationDeathVfxAssets.WithAlpha(Colors.White, alpha * 0.92f), MathF.Max(1.0f, r * 0.17f), true);
-                canvas.DrawCircle(pos + new Vector2(r * 0.36f, r * 0.34f), MathF.Max(0.8f, r * 0.12f),
-                    ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.AeroMint, alpha * 0.68f));
-                FrameIcalls += 5;
+                Color fillCol = ImaginationDeathVfxAssets.WithAlpha(rimA.Lerp(Colors.White, 0.35f), alpha * 0.22f);
+                Color rimBCol = ImaginationDeathVfxAssets.WithAlpha(rimB, alpha * 0.82f);
+                Color rimACol = ImaginationDeathVfxAssets.WithAlpha(rimA, alpha * 0.92f);
+                Color hiCol = ImaginationDeathVfxAssets.WithAlpha(Colors.White, alpha * 0.92f);
+                Color dotCol = ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.AeroMint, alpha * 0.68f);
+                if (_batchActive)
+                {
+                    AddDisc(canvas, pos, r, fillCol, 12);
+                    AddFeatheredArc(canvas, pos, r, 0.2f, MathF.PI + 0.35f, 12, rimBCol, MathF.Max(1.0f, r * 0.15f));
+                    AddFeatheredArc(canvas, pos, r, MathF.PI + 0.15f, ImaginationDeathVfxAssets.Tau + 0.35f, 12, rimACol, MathF.Max(1.1f, r * 0.16f));
+                    AddFeatheredArc(canvas, pos, r * 0.66f, MathF.PI * 1.06f, MathF.PI * 1.48f, 6, hiCol, MathF.Max(1.0f, r * 0.17f));
+                    AddDisc(canvas, pos + new Vector2(r * 0.36f, r * 0.34f), MathF.Max(0.8f, r * 0.12f), dotCol, 8);
+                }
+                else
+                {
+                    // Translucent iridescent glass fill
+                    canvas.DrawCircle(pos, r, fillCol);
+                    // Dual-hue thin-film bubble rim
+                    canvas.DrawArc(pos, r, 0.2f, MathF.PI + 0.35f, 12, rimBCol, MathF.Max(1.0f, r * 0.15f), true);
+                    canvas.DrawArc(pos, r, MathF.PI + 0.15f, ImaginationDeathVfxAssets.Tau + 0.35f, 12, rimACol, MathF.Max(1.1f, r * 0.16f), true);
+                    // Crisp glossy top-left white crescent highlight
+                    canvas.DrawArc(pos, r * 0.66f, MathF.PI * 1.06f, MathF.PI * 1.48f, 6, hiCol, MathF.Max(1.0f, r * 0.17f), true);
+                    canvas.DrawCircle(pos + new Vector2(r * 0.36f, r * 0.34f), MathF.Max(0.8f, r * 0.12f), dotCol);
+                    FrameIcalls += 5;
+                }
                 break;
             }
             case ImaginationDeathVfxAssets.StyleMaximalist:
@@ -1166,8 +1625,11 @@ internal sealed class ImaginationDeathDrawScratch
                 if ((variant & 1) == 0)
                 {
                     // Gilded gold-leaf diamond petal (#FFEAA0) with dark bronze hairline
-                    DrawSoftGlow(canvas, pos, size * 1.9f, size * 1.9f,
-                        ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.GoldLeaf, alpha * 0.26f));
+                    if (emitGlow)
+                    {
+                        DrawSoftGlow(canvas, pos, size * 1.9f, size * 1.9f,
+                            ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.GoldLeaf, alpha * 0.26f));
+                    }
                     DrawDiamond(
                         canvas,
                         pos,
@@ -1182,8 +1644,11 @@ internal sealed class ImaginationDeathDrawScratch
                 {
                     // Ruby-magenta stained-glass jewel sparkle
                     Color jewel = ImaginationDeathVfxAssets.EightFormHues[5];
-                    DrawSoftGlow(canvas, pos, size * 2.35f, size * 2.35f,
-                        ImaginationDeathVfxAssets.WithAlpha(jewel, alpha * 0.38f));
+                    if (emitGlow)
+                    {
+                        DrawSoftGlow(canvas, pos, size * 2.35f, size * 2.35f,
+                            ImaginationDeathVfxAssets.WithAlpha(jewel, alpha * 0.38f));
+                    }
                     DrawFourPointStar(
                         canvas,
                         pos,
@@ -1203,8 +1668,11 @@ internal sealed class ImaginationDeathDrawScratch
                     2 or 3 => ImaginationDeathVfxAssets.AsciiMint,
                     _ => ImaginationDeathVfxAssets.AsciiMagenta,
                 };
-                DrawSoftGlow(canvas, pos, size * 1.95f, size * 1.95f,
-                    ImaginationDeathVfxAssets.WithAlpha(phosphor, alpha * 0.26f));
+                if (emitGlow)
+                {
+                    DrawSoftGlow(canvas, pos, size * 1.95f, size * 1.95f,
+                        ImaginationDeathVfxAssets.WithAlpha(phosphor, alpha * 0.26f));
+                }
                 DrawVectorAsciiGlyph(canvas, variant % 6, pos, size * 0.86f,
                     ImaginationDeathVfxAssets.WithAlpha(phosphor, alpha * 0.96f),
                     MathF.Max(1.25f, size * 0.17f));
@@ -1215,15 +1683,25 @@ internal sealed class ImaginationDeathDrawScratch
                 // Realism: backlit cool silver North Atlantic rain/mist droplet with bright pearl glint
                 float dropTilt = -0.32f + ((variant % 3) - 1) * 0.08f;
                 Color silver = ImaginationDeathVfxAssets.EightFormHues[7];
-                DrawSoftGlow(canvas, pos, size * 1.65f, size * 1.65f,
-                    ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.RealismSlate, alpha * 0.22f));
+                if (emitGlow)
+                {
+                    DrawSoftGlow(canvas, pos, size * 1.65f, size * 1.65f,
+                        ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.RealismSlate, alpha * 0.22f));
+                }
                 DrawInkTeardrop(canvas, pos, size * 1.48f, size * 0.64f, MathF.PI * 0.5f + dropTilt,
                     ImaginationDeathVfxAssets.WithAlpha(silver, alpha * 0.86f));
-                canvas.DrawCircle(
-                    pos + new Vector2(-size * 0.12f, size * 0.14f),
-                    MathF.Max(1.0f, size * 0.18f),
-                    ImaginationDeathVfxAssets.WithAlpha(Colors.White, alpha * 0.92f));
-                FrameIcalls++;
+                Vector2 glintPos = pos + new Vector2(-size * 0.12f, size * 0.14f);
+                float glintR = MathF.Max(1.0f, size * 0.18f);
+                Color glintCol = ImaginationDeathVfxAssets.WithAlpha(Colors.White, alpha * 0.92f);
+                if (_batchActive)
+                {
+                    AddDisc(canvas, glintPos, glintR, glintCol, 8);
+                }
+                else
+                {
+                    canvas.DrawCircle(glintPos, glintR, glintCol);
+                    FrameIcalls++;
+                }
                 break;
             }
         }
@@ -1231,7 +1709,7 @@ internal sealed class ImaginationDeathDrawScratch
 
     /// <summary>
     /// Draws crisp tiny terminal glyphs (<c>*</c>, <c>+</c>, <c>~</c>, <c>0</c>, <c>1</c>, <c>#</c>)
-    /// purely via batched vector polyline/multiline/rect calls (zero font lookups or string allocations).
+    /// purely via batched vector polyline/multiline/rect calls (or triangle-array feathered segments when batched).
     /// </summary>
     public void DrawVectorAsciiGlyph(CanvasItem canvas, int glyphKind, Vector2 c, float s, Color col, float w)
     {
@@ -1240,61 +1718,126 @@ internal sealed class ImaginationDeathDrawScratch
             case 0: // *
             {
                 float d = s * 0.68f;
-                _multiPts[0] = new Vector2(c.X, c.Y - s);     _multiPts[1] = new Vector2(c.X, c.Y + s);
-                _multiPts[2] = new Vector2(c.X - s, c.Y);     _multiPts[3] = new Vector2(c.X + s, c.Y);
-                _multiPts[4] = new Vector2(c.X - d, c.Y - d); _multiPts[5] = new Vector2(c.X + d, c.Y + d);
-                _multiPts[6] = new Vector2(c.X - d, c.Y + d); _multiPts[7] = new Vector2(c.X + d, c.Y - d);
-                canvas.DrawMultiline(_multiPts.AsSpan(0, 8), col, w, false);
-                FrameIcalls++;
+                if (_batchActive)
+                {
+                    AddFeatheredSegment(canvas, new Vector2(c.X, c.Y - s), new Vector2(c.X, c.Y + s), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - s, c.Y), new Vector2(c.X + s, c.Y), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - d, c.Y - d), new Vector2(c.X + d, c.Y + d), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - d, c.Y + d), new Vector2(c.X + d, c.Y - d), w, col);
+                }
+                else
+                {
+                    _multiPts[0] = new Vector2(c.X, c.Y - s);     _multiPts[1] = new Vector2(c.X, c.Y + s);
+                    _multiPts[2] = new Vector2(c.X - s, c.Y);     _multiPts[3] = new Vector2(c.X + s, c.Y);
+                    _multiPts[4] = new Vector2(c.X - d, c.Y - d); _multiPts[5] = new Vector2(c.X + d, c.Y + d);
+                    _multiPts[6] = new Vector2(c.X - d, c.Y + d); _multiPts[7] = new Vector2(c.X + d, c.Y - d);
+                    canvas.DrawMultiline(_multiPts.AsSpan(0, 8), col, w, false);
+                    FrameIcalls++;
+                }
                 break;
             }
             case 1: // +
             {
-                _multiPts[0] = new Vector2(c.X, c.Y - s); _multiPts[1] = new Vector2(c.X, c.Y + s);
-                _multiPts[2] = new Vector2(c.X - s, c.Y); _multiPts[3] = new Vector2(c.X + s, c.Y);
-                canvas.DrawMultiline(_multiPts.AsSpan(0, 4), col, w, false);
-                FrameIcalls++;
+                if (_batchActive)
+                {
+                    AddFeatheredSegment(canvas, new Vector2(c.X, c.Y - s), new Vector2(c.X, c.Y + s), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - s, c.Y), new Vector2(c.X + s, c.Y), w, col);
+                }
+                else
+                {
+                    _multiPts[0] = new Vector2(c.X, c.Y - s); _multiPts[1] = new Vector2(c.X, c.Y + s);
+                    _multiPts[2] = new Vector2(c.X - s, c.Y); _multiPts[3] = new Vector2(c.X + s, c.Y);
+                    canvas.DrawMultiline(_multiPts.AsSpan(0, 4), col, w, false);
+                    FrameIcalls++;
+                }
                 break;
             }
             case 2: // ~
             {
                 float q = s * 0.42f;
-                _polyPts[0] = new Vector2(c.X - s, c.Y + q * 0.6f);
-                _polyPts[1] = new Vector2(c.X - s * 0.34f, c.Y - q);
-                _polyPts[2] = new Vector2(c.X + s * 0.34f, c.Y + q);
-                _polyPts[3] = new Vector2(c.X + s, c.Y - q * 0.6f);
-                canvas.DrawPolyline(_polyPts.AsSpan(0, 4), col, w, true);
-                FrameIcalls++;
+                Vector2 p0 = new(c.X - s, c.Y + q * 0.6f);
+                Vector2 p1 = new(c.X - s * 0.34f, c.Y - q);
+                Vector2 p2 = new(c.X + s * 0.34f, c.Y + q);
+                Vector2 p3 = new(c.X + s, c.Y - q * 0.6f);
+                if (_batchActive)
+                {
+                    AddFeatheredSegment(canvas, p0, p1, w, col);
+                    AddFeatheredSegment(canvas, p1, p2, w, col);
+                    AddFeatheredSegment(canvas, p2, p3, w, col);
+                }
+                else
+                {
+                    _polyPts[0] = p0;
+                    _polyPts[1] = p1;
+                    _polyPts[2] = p2;
+                    _polyPts[3] = p3;
+                    canvas.DrawPolyline(_polyPts.AsSpan(0, 4), col, w, true);
+                    FrameIcalls++;
+                }
                 break;
             }
             case 3: // 0
             {
                 float hw = s * 0.68f;
                 float hh = s * 0.94f;
-                canvas.DrawRect(new Rect2(c.X - hw, c.Y - hh, hw * 2f, hh * 2f), col, false, w, false);
-                canvas.DrawLine(new Vector2(c.X - hw * 0.65f, c.Y + hh * 0.60f), new Vector2(c.X + hw * 0.65f, c.Y - hh * 0.60f), col, MathF.Max(1f, w * 0.8f), false);
-                FrameIcalls += 2;
+                if (_batchActive)
+                {
+                    Vector2 tl = new(c.X - hw, c.Y - hh);
+                    Vector2 tr = new(c.X + hw, c.Y - hh);
+                    Vector2 br = new(c.X + hw, c.Y + hh);
+                    Vector2 bl = new(c.X - hw, c.Y + hh);
+                    AddFeatheredSegment(canvas, tl, tr, w, col);
+                    AddFeatheredSegment(canvas, tr, br, w, col);
+                    AddFeatheredSegment(canvas, br, bl, w, col);
+                    AddFeatheredSegment(canvas, bl, tl, w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - hw * 0.65f, c.Y + hh * 0.60f), new Vector2(c.X + hw * 0.65f, c.Y - hh * 0.60f), MathF.Max(1f, w * 0.8f), col);
+                }
+                else
+                {
+                    canvas.DrawRect(new Rect2(c.X - hw, c.Y - hh, hw * 2f, hh * 2f), col, false, w, false);
+                    canvas.DrawLine(new Vector2(c.X - hw * 0.65f, c.Y + hh * 0.60f), new Vector2(c.X + hw * 0.65f, c.Y - hh * 0.60f), col, MathF.Max(1f, w * 0.8f), false);
+                    FrameIcalls += 2;
+                }
                 break;
             }
             case 4: // 1
             {
                 float hh = s * 0.96f;
-                _multiPts[0] = new Vector2(c.X, c.Y - hh);                _multiPts[1] = new Vector2(c.X, c.Y + hh);
-                _multiPts[2] = new Vector2(c.X - s * 0.45f, c.Y - hh * 0.52f); _multiPts[3] = new Vector2(c.X, c.Y - hh);
-                _multiPts[4] = new Vector2(c.X - s * 0.52f, c.Y + hh);    _multiPts[5] = new Vector2(c.X + s * 0.52f, c.Y + hh);
-                canvas.DrawMultiline(_multiPts.AsSpan(0, 6), col, w, false);
-                FrameIcalls++;
+                if (_batchActive)
+                {
+                    AddFeatheredSegment(canvas, new Vector2(c.X, c.Y - hh), new Vector2(c.X, c.Y + hh), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - s * 0.45f, c.Y - hh * 0.52f), new Vector2(c.X, c.Y - hh), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - s * 0.52f, c.Y + hh), new Vector2(c.X + s * 0.52f, c.Y + hh), w, col);
+                }
+                else
+                {
+                    _multiPts[0] = new Vector2(c.X, c.Y - hh);                _multiPts[1] = new Vector2(c.X, c.Y + hh);
+                    _multiPts[2] = new Vector2(c.X - s * 0.45f, c.Y - hh * 0.52f); _multiPts[3] = new Vector2(c.X, c.Y - hh);
+                    _multiPts[4] = new Vector2(c.X - s * 0.52f, c.Y + hh);    _multiPts[5] = new Vector2(c.X + s * 0.52f, c.Y + hh);
+                    canvas.DrawMultiline(_multiPts.AsSpan(0, 6), col, w, false);
+                    FrameIcalls++;
+                }
                 break;
             }
             default: // #
             {
                 float o = s * 0.38f;
-                _multiPts[0] = new Vector2(c.X - o, c.Y - s); _multiPts[1] = new Vector2(c.X - o, c.Y + s);
-                _multiPts[2] = new Vector2(c.X + o, c.Y - s); _multiPts[3] = new Vector2(c.X + o, c.Y + s);
-                _multiPts[4] = new Vector2(c.X - s, c.Y - o); _multiPts[5] = new Vector2(c.X + s, c.Y - o);
-                _multiPts[6] = new Vector2(c.X - s, c.Y + o); _multiPts[7] = new Vector2(c.X + s, c.Y + o);
-                canvas.DrawMultiline(_multiPts.AsSpan(0, 8), col, w, false);
-                FrameIcalls++;
+                if (_batchActive)
+                {
+                    AddFeatheredSegment(canvas, new Vector2(c.X - o, c.Y - s), new Vector2(c.X - o, c.Y + s), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X + o, c.Y - s), new Vector2(c.X + o, c.Y + s), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - s, c.Y - o), new Vector2(c.X + s, c.Y - o), w, col);
+                    AddFeatheredSegment(canvas, new Vector2(c.X - s, c.Y + o), new Vector2(c.X + s, c.Y + o), w, col);
+                }
+                else
+                {
+                    _multiPts[0] = new Vector2(c.X - o, c.Y - s); _multiPts[1] = new Vector2(c.X - o, c.Y + s);
+                    _multiPts[2] = new Vector2(c.X + o, c.Y - s); _multiPts[3] = new Vector2(c.X + o, c.Y + s);
+                    _multiPts[4] = new Vector2(c.X - s, c.Y - o); _multiPts[5] = new Vector2(c.X + s, c.Y - o);
+                    _multiPts[6] = new Vector2(c.X - s, c.Y + o); _multiPts[7] = new Vector2(c.X + s, c.Y + o);
+                    canvas.DrawMultiline(_multiPts.AsSpan(0, 8), col, w, false);
+                    FrameIcalls++;
+                }
                 break;
             }
         }
@@ -1318,6 +1861,7 @@ internal sealed class ImaginationDeathDrawScratch
 public sealed partial class NImaginationDeathBackHaloVfx : Node2D
 {
     private const int MaxBeatRecords = 10;
+    private const float LowPerfRedrawIntervalSec = 1f / 30f;
 
     private struct BeatEchoRecord
     {
@@ -1335,6 +1879,10 @@ public sealed partial class NImaginationDeathBackHaloVfx : Node2D
     private ImaginationDeathVfxState _state;
     private Vector2 _whaleCenterLocal;
     private bool _hasState;
+    private float _lastRedrawCanonicalTime = float.NegativeInfinity;
+    private int _lastRedrawBeatIndex = -1;
+    private int _lastRedrawActIndex = -1;
+    private bool _forceNextRedraw = true;
 
     public int LastDrawIcalls { get; private set; }
 
@@ -1344,17 +1892,37 @@ public sealed partial class NImaginationDeathBackHaloVfx : Node2D
         ZIndex = -1;
     }
 
-    public void ApplyState(in ImaginationDeathVfxState state, Vector2 whaleCenterLocal)
+    public void ApplyState(in ImaginationDeathVfxState state, Vector2 whaleCenterLocal, bool forceImmediate = false)
     {
         _state = state;
         _whaleCenterLocal = whaleCenterLocal;
         _hasState = true;
+
+        if (!forceImmediate &&
+            ThingsPerfProfile.IsLowPerfEnabled &&
+            !_forceNextRedraw &&
+            state.BeatIndex == _lastRedrawBeatIndex &&
+            state.ActIndex == _lastRedrawActIndex &&
+            state.CanonicalTimeSec >= _lastRedrawCanonicalTime &&
+            (state.CanonicalTimeSec - _lastRedrawCanonicalTime) < LowPerfRedrawIntervalSec - 0.0005f)
+        {
+            return;
+        }
+
+        _lastRedrawCanonicalTime = state.CanonicalTimeSec;
+        _lastRedrawBeatIndex = state.BeatIndex;
+        _lastRedrawActIndex = state.ActIndex;
+        _forceNextRedraw = false;
         QueueRedraw();
     }
 
     public void ClearBeatRecords()
     {
         Array.Clear(_beatEchoes);
+        _lastRedrawCanonicalTime = float.NegativeInfinity;
+        _lastRedrawBeatIndex = -1;
+        _lastRedrawActIndex = -1;
+        _forceNextRedraw = true;
         QueueRedraw();
     }
 
@@ -1371,6 +1939,7 @@ public sealed partial class NImaginationDeathBackHaloVfx : Node2D
             Glow = glow,
             TriggerTimeSec = canonicalTimeSec,
         };
+        _forceNextRedraw = true;
         QueueRedraw();
     }
 
@@ -1626,15 +2195,16 @@ public sealed partial class NImaginationDeathBackHaloVfx : Node2D
             }
             case ImaginationDeathVfxAssets.StyleMaximalist:
             {
-                // 8-petal Gothic rose-window filigree arcs + golden keystone gems
+                // 8-petal Gothic rose-window filigree arcs + golden keystone gems (batched into 1 AA triangle array!)
                 float rot = t * 0.24f;
                 Color gold = ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.GoldLeaf, alpha * 0.90f);
                 Color ruby = ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.EightFormHues[5], alpha * 0.65f);
                 _scratch.DrawSoftRing(this, center, rOuter * 0.98f, rOuter * 0.98f, ruby * new Color(1, 1, 1, 0.45f));
-                DrawArc(center, rInner, 0f, ImaginationDeathVfxAssets.Tau, 44, gold, 2.0f, true);
-                DrawArc(center, rOuter * 1.04f, 0f, ImaginationDeathVfxAssets.Tau, 48,
-                    ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.GoldLeaf, alpha * 0.52f), 1.3f, true);
-                _scratch.RecordIcall(2);
+
+                _scratch.BeginRibbonBatch();
+                _scratch.AddFeatheredArc(this, center, rInner, 0f, ImaginationDeathVfxAssets.Tau, 44, gold, 2.0f);
+                _scratch.AddFeatheredArc(this, center, rOuter * 1.04f, 0f, ImaginationDeathVfxAssets.Tau, 48,
+                    ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.GoldLeaf, alpha * 0.52f), 1.3f);
 
                 const int petals = 8;
                 float sector = ImaginationDeathVfxAssets.Tau / petals;
@@ -1644,12 +2214,10 @@ public sealed partial class NImaginationDeathBackHaloVfx : Node2D
                 {
                     float a = rot + i * sector;
                     Vector2 lobeC = new(center.X + MathF.Cos(a) * midR, center.Y + MathF.Sin(a) * midR);
-                    DrawArc(lobeC, petalR * 0.72f, a - 1.25f, a + 1.25f, 10, gold, 1.9f, true);
-                    DrawArc(lobeC, petalR * 0.52f, a - 1.05f, a + 1.05f, 8, ruby, 1.4f, true);
+                    _scratch.AddFeatheredArc(this, lobeC, petalR * 0.72f, a - 1.25f, a + 1.25f, 10, gold, 1.9f);
+                    _scratch.AddFeatheredArc(this, lobeC, petalR * 0.52f, a - 1.05f, a + 1.05f, 8, ruby, 1.4f);
                 }
-                _scratch.RecordIcall(petals * 2);
 
-                _scratch.BeginRibbonBatch();
                 for (int i = 0; i < petals; i++)
                 {
                     float a = rot + i * sector;
@@ -1998,6 +2566,31 @@ public sealed partial class NImaginationDeathVfx : Node2D
     private const float DefaultBannerWidth = 196f;
     private const float DefaultBannerHeight = 40f;
     private const int DefaultTitleFontSize = 26;
+    private const float LowPerfRedrawIntervalSec = 1f / 30f;
+
+    private readonly struct KeepsakeDrawItem
+    {
+        public readonly int StyleIndex;
+        public readonly int Variant;
+        public readonly Vector2 Pos;
+        public readonly float Size;
+        public readonly float Rot;
+        public readonly float Alpha;
+        public readonly float U;
+        public readonly Color Accent;
+
+        public KeepsakeDrawItem(int styleIndex, int variant, Vector2 pos, float size, float rot, float alpha, float u, Color accent)
+        {
+            StyleIndex = styleIndex;
+            Variant = variant;
+            Pos = pos;
+            Size = size;
+            Rot = rot;
+            Alpha = alpha;
+            U = u;
+            Accent = accent;
+        }
+    }
 
     private struct BeatBurstRecord
     {
@@ -2097,6 +2690,7 @@ public sealed partial class NImaginationDeathVfx : Node2D
     private static readonly KeepsakeEmber[] SharedKeepsakeEmbers = BuildKeepsakeEmbers();
 
     private readonly BeatBurstRecord[] _beatBursts = new BeatBurstRecord[MaxBeatRecords];
+    private readonly KeepsakeDrawItem[] _keepsakeDrawScratch = new KeepsakeDrawItem[KeepsakeEmberCount];
     private readonly ImaginationDeathDrawScratch _scratch = new();
 
     private ImaginationDeathVfxState _state;
@@ -2104,6 +2698,10 @@ public sealed partial class NImaginationDeathVfx : Node2D
     private Vector2 _initialTitleAnchorGlobal;
     private bool _initialized;
     private bool _hasState;
+    private float _lastRedrawCanonicalTime = float.NegativeInfinity;
+    private int _lastRedrawBeatIndex = -1;
+    private int _lastRedrawActIndex = -1;
+    private bool _forceNextRedraw = true;
 
     // Reusable frameless floating title label created once in Initialize() — zero allocation in _Draw()
     private PanelContainer? _titlePanel;
@@ -2184,7 +2782,7 @@ public sealed partial class NImaginationDeathVfx : Node2D
         ApplyTitleFontOverrides();
     }
 
-    public void ApplyState(in ImaginationDeathVfxState state)
+    public void ApplyState(in ImaginationDeathVfxState state, bool forceImmediate = false)
     {
         _state = state;
         _hasState = true;
@@ -2196,6 +2794,22 @@ public sealed partial class NImaginationDeathVfx : Node2D
             _initialized = true;
         }
 
+        if (!forceImmediate &&
+            ThingsPerfProfile.IsLowPerfEnabled &&
+            !_forceNextRedraw &&
+            state.BeatIndex == _lastRedrawBeatIndex &&
+            state.ActIndex == _lastRedrawActIndex &&
+            state.CanonicalTimeSec >= _lastRedrawCanonicalTime &&
+            (state.CanonicalTimeSec - _lastRedrawCanonicalTime) < LowPerfRedrawIntervalSec - 0.0005f)
+        {
+            return;
+        }
+
+        _lastRedrawCanonicalTime = state.CanonicalTimeSec;
+        _lastRedrawBeatIndex = state.BeatIndex;
+        _lastRedrawActIndex = state.ActIndex;
+        _forceNextRedraw = false;
+
         EnsureTitleBanner();
         UpdateTitleBanner(state);
         QueueRedraw();
@@ -2204,6 +2818,10 @@ public sealed partial class NImaginationDeathVfx : Node2D
     public void ClearBeatRecords()
     {
         Array.Clear(_beatBursts);
+        _lastRedrawCanonicalTime = float.NegativeInfinity;
+        _lastRedrawBeatIndex = -1;
+        _lastRedrawActIndex = -1;
+        _forceNextRedraw = true;
         QueueRedraw();
     }
 
@@ -2220,6 +2838,7 @@ public sealed partial class NImaginationDeathVfx : Node2D
             Glow = glow,
             TriggerTimeSec = canonicalTimeSec,
         };
+        _forceNextRedraw = true;
         QueueRedraw();
     }
 
@@ -3138,6 +3757,7 @@ public sealed partial class NImaginationDeathVfx : Node2D
 
     private void DrawActFourKeepsakeEmbers(Vector2 whaleLocal, float t)
     {
+        int activeCount = 0;
         for (int i = 0; i < KeepsakeEmberCount; i++)
         {
             ref readonly KeepsakeEmber e = ref SharedKeepsakeEmbers[i];
@@ -3166,20 +3786,56 @@ public sealed partial class NImaginationDeathVfx : Node2D
             float rot = e.BaseRot + e.SpinRate * age;
 
             Color accent = ImaginationDeathVfxAssets.EightFormHues[e.StyleIndex];
-            // Soft ambient ember aura so every keepsake silhouette stays luminous even in downscaled GIFs
-            _scratch.DrawSoftGlow(this, pos, size * 1.95f, size * 1.95f,
-                ImaginationDeathVfxAssets.WithAlpha(accent, alpha * 0.24f));
+            _keepsakeDrawScratch[activeCount++] = new KeepsakeDrawItem(
+                e.StyleIndex,
+                e.Variant,
+                pos,
+                size,
+                rot,
+                alpha,
+                u,
+                accent);
+        }
 
-            // Tiny warm-gold detachment sparkle right as the ember lifts off the dissolving silhouette
-            if (u < 0.22f)
+        if (activeCount == 0)
+            return;
+
+        // Pass 1: Collect all soft radial glows (ambient ember aura, lift spark & motif backdrop glow) into 1 PuffQuadBatch!
+        _scratch.BeginGlowBatch();
+        for (int i = 0; i < activeCount; i++)
+        {
+            ref readonly KeepsakeDrawItem item = ref _keepsakeDrawScratch[i];
+            _scratch.AddGlowQuad(this, item.Pos, item.Size * 1.95f, item.Size * 1.95f,
+                ImaginationDeathVfxAssets.WithAlpha(item.Accent, item.Alpha * 0.24f));
+
+            if (item.U < 0.22f)
             {
-                float liftSpark = MathF.Sin((u / 0.22f) * MathF.PI);
-                _scratch.DrawSoftGlow(this, pos, size * 2.5f, size * 2.5f,
+                float liftSpark = MathF.Sin((item.U / 0.22f) * MathF.PI);
+                _scratch.AddGlowQuad(this, item.Pos, item.Size * 2.5f, item.Size * 2.5f,
                     ImaginationDeathVfxAssets.WithAlpha(ImaginationDeathVfxAssets.WarmGold, liftSpark * 0.48f));
             }
 
-            _scratch.DrawFormMotif(this, e.StyleIndex, e.Variant, pos, size, rot, alpha, accent);
+            _scratch.AddFormMotifGlow(this, item.StyleIndex, item.Variant, item.Pos, item.Size, item.Alpha, item.Accent);
         }
+        _scratch.FlushGlowBatch(this);
+
+        // Pass 2: Batch all keepsake motif silhouettes into 1 CanvasItemAddTriangleArray!
+        _scratch.BeginRibbonBatch();
+        for (int i = 0; i < activeCount; i++)
+        {
+            ref readonly KeepsakeDrawItem item = ref _keepsakeDrawScratch[i];
+            _scratch.DrawFormMotif(
+                this,
+                item.StyleIndex,
+                item.Variant,
+                item.Pos,
+                item.Size,
+                item.Rot,
+                item.Alpha,
+                item.Accent,
+                emitGlow: false);
+        }
+        _scratch.FlushRibbonBatch(this);
     }
 
     private static ConvergenceStreak[] BuildConvergenceStreaks()

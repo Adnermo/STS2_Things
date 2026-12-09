@@ -77,6 +77,38 @@ internal static class JourneyBigGameHunterPatch
 }
 
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.GenerateRooms))]
+internal static class JourneyGenerateRoomsDoubleBossCapturePatch
+{
+    [HarmonyPriority(Priority.First)]
+    private static void Prefix(RunManager __instance, out RunState? __state)
+    {
+        __state = __instance.DebugOnlyGetState();
+        JourneyRailwayPlan.BeginGenerateRoomsCapture(__state);
+    }
+
+    [HarmonyPriority(Priority.First)]
+    private static void Postfix(RunState? __state)
+    {
+        JourneyRailwayPlan.EndGenerateRoomsCapture(__state);
+    }
+
+    private static void Finalizer(RunState? __state)
+    {
+        JourneyRailwayPlan.EndGenerateRoomsCapture(__state);
+    }
+}
+
+[HarmonyPatch(typeof(ActModel), nameof(ActModel.SetSecondBossEncounter))]
+internal static class JourneySetSecondBossCapturePatch
+{
+    [HarmonyPriority(Priority.First)]
+    private static void Prefix(ActModel __instance)
+    {
+        JourneyRailwayPlan.RecordGenerateRoomsSecondBossTarget(__instance);
+    }
+}
+
+[HarmonyPatch(typeof(RunManager), nameof(RunManager.GenerateRooms))]
 internal static class JourneyGenerateRoomsPatch
 {
     [HarmonyPriority(Priority.Low)]

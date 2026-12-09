@@ -21,6 +21,10 @@ void vertex() {
 void fragment() {
 	float t = (time_sec >= 0.0 ? time_sec : TIME) + phase_offset;
 	vec2 uv = UV;
+	float card_mask = texture(TEXTURE, uv).a;
+	if (card_mask <= 0.004) {
+		discard;
+	}
 	vec2 asp = vec2(uv.x, uv.y * 1.406);
 
 	vec4 fn1 = texture(frost_tex, asp * 0.78);
@@ -126,5 +130,5 @@ void fragment() {
 		dissolve = smoothstep(cut - 0.16, cut + 0.08, key) * smoothstep(0.0, 0.06, effect_amount);
 	}
 
-	COLOR = vec4(clamp(col * vertex_color.rgb, vec3(0.0), vec3(1.75)), alpha * vertex_color.a * dissolve);
+	COLOR = vec4(clamp(col * vertex_color.rgb, vec3(0.0), vec3(1.75)), alpha * vertex_color.a * dissolve * card_mask);
 }

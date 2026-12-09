@@ -17,6 +17,7 @@ using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens;
 using MegaCrit.Sts2.Core.Rooms;
 using STS2_Things.Cards;
+using STS2_Things.Config;
 using STS2_Things.Powers;
 
 namespace STS2_Things.Visuals;
@@ -40,6 +41,8 @@ public partial class NInkBlackoutCardVeil : Control
 {
     private const string ChildName = "AbyssalInkBlackoutVeil";
     private const string ShaderPath = "res://shaders/cards/abyssal_ink_blackout.gdshader";
+    private const string LowPerfShaderPath = "res://shaders/cards/abyssal_ink_blackout_lowperf.gdshader";
+    private const int SteadyMaterialBuckets = 8;
     private const string FrameTexturePath = "res://images/ui/cards/abyssal_ink_card_frame.png";
     private const string OrbTexturePath = "res://images/ui/cards/abyssal_ink_energy_orb.png";
 
@@ -58,7 +61,9 @@ public partial class NInkBlackoutCardVeil : Control
     private static readonly StringName ParamWashProgress = new("wash_progress");
     private static readonly StringName ParamDrenchProgress = new("drench_progress");
 
-    private static Shader? _cachedShader;
+    private static Shader? _cachedStandardShader;
+    private static Shader? _cachedLowPerfShader;
+    private static readonly ShaderMaterial?[] SteadySharedMaterials = new ShaderMaterial?[SteadyMaterialBuckets];
     private static Texture2D? _cachedFrameTexture;
     private static Texture2D? _cachedOrbTexture;
 
@@ -91,7 +96,9 @@ public partial class NInkBlackoutCardVeil : Control
     private Control? _body;
     private CardModel? _boundModel;
     private TextureRect? _inkFrame;
-    private ShaderMaterial? _inkMaterial;
+    private ShaderMaterial? _transientMaterial;
+    private int _seedBucket;
+    private float _seed;
     private TextureRect? _costOrb;
     private Label? _costLabel;
     private Tween? _washTween;
@@ -99,6 +106,7 @@ public partial class NInkBlackoutCardVeil : Control
     private bool _active;
     private bool _washing;
     private bool _detaching;
+    private bool _perfProfileSubscribed;
     private readonly HashSet<CanvasItem> _maskedBodyChildren = [];
 
     public static void RefreshOnTable(CardModel model) => RefreshAllForModel(model);
@@ -449,6 +457,8 @@ public partial class NInkBlackoutCardVeil : Control
         VeilsByCard.AddOrUpdate(_card, this);
         _card.ModelChanged -= OnCardModelChanged;
         _card.ModelChanged += OnCardModelChanged;
+        SubscribePerfProfile();
+        SyncPerfProfile();
 
         if (_active && !_washing)
         {
@@ -465,6 +475,7 @@ public partial class NInkBlackoutCardVeil : Control
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         if (GodotObject.IsInstanceValid(_card))
             _card.ModelChanged -= OnCardModelChanged;
+        UnsubscribePerfProfile();
         KillTweens();
         RestoreMaskedBodyChildren();
         base._ExitTree();
@@ -475,28 +486,22 @@ public partial class NInkBlackoutCardVeil : Control
         if (_detaching || !GodotObject.IsInstanceValid(_card))
             return;
 
-        if (_cachedShader == null || !GodotObject.IsInstanceValid(_cachedShader))
-            _cachedShader = GD.Load<Shader>(ShaderPath);
+        SetProcess(false);
+
         if (_cachedFrameTexture == null || !GodotObject.IsInstanceValid(_cachedFrameTexture))
             _cachedFrameTexture = GD.Load<Texture2D>(FrameTexturePath);
         if (_cachedOrbTexture == null || !GodotObject.IsInstanceValid(_cachedOrbTexture))
             _cachedOrbTexture = GD.Load<Texture2D>(OrbTexturePath);
 
-        _inkMaterial = new ShaderMaterial
-        {
-            Shader = _cachedShader,
-            ResourceLocalToScene = true,
-        };
-        float seed = ((_boundModel?.GetHashCode() ?? GetHashCode()) & 0xFFFF) / 65535f;
-        _inkMaterial.SetShaderParameter(ParamCardSeed, seed);
-        _inkMaterial.SetShaderParameter(ParamWashProgress, 0f);
-        _inkMaterial.SetShaderParameter(ParamDrenchProgress, 1f);
+        int rawHash = _boundModel?.GetHashCode() ?? GetHashCode();
+        _seedBucket = rawHash & (SteadyMaterialBuckets - 1);
+        _seed = _seedBucket / (float)SteadyMaterialBuckets;
 
         _inkFrame = new TextureRect
         {
             Name = "AbyssalInkFrame",
             Texture = _cachedFrameTexture,
-            Material = _inkMaterial,
+            Material = GetSteadySharedMaterial(_seedBucket),
             ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
             StretchMode = TextureRect.StretchModeEnum.Scale,
             MouseFilter = MouseFilterEnum.Ignore,
@@ -532,8 +537,109 @@ public partial class NInkBlackoutCardVeil : Control
 
         _active = true;
         SyncLayoutAndMask();
+        SubscribePerfProfile();
         DismissStaleHolderHoverTips();
         PlaySubtleDrenchIn();
+    }
+
+    private static Shader? GetActiveInkShader()
+    {
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        if (lowPerf && ResourceLoader.Exists(LowPerfShaderPath))
+        {
+            if (_cachedLowPerfShader == null || !GodotObject.IsInstanceValid(_cachedLowPerfShader))
+                _cachedLowPerfShader = ResourceLoader.Load<Shader>(LowPerfShaderPath);
+            if (_cachedLowPerfShader != null && GodotObject.IsInstanceValid(_cachedLowPerfShader))
+                return _cachedLowPerfShader;
+        }
+
+        if (_cachedStandardShader == null || !GodotObject.IsInstanceValid(_cachedStandardShader))
+            _cachedStandardShader = GD.Load<Shader>(ShaderPath);
+        return _cachedStandardShader;
+    }
+
+    private static ShaderMaterial? GetSteadySharedMaterial(int bucket)
+    {
+        int idx = Math.Clamp(bucket, 0, SteadyMaterialBuckets - 1);
+        ShaderMaterial? existing = SteadySharedMaterials[idx];
+        if (existing != null && GodotObject.IsInstanceValid(existing))
+        {
+            ThingsPerfProfile.SyncMaterialShaderVariant(existing, ShaderPath, LowPerfShaderPath);
+            return existing;
+        }
+
+        Shader? shader = GetActiveInkShader();
+        if (shader == null || !GodotObject.IsInstanceValid(shader))
+            return null;
+
+        var mat = new ShaderMaterial
+        {
+            Shader = shader,
+            ResourceLocalToScene = false,
+        };
+        mat.SetShaderParameter(ParamCardSeed, idx / (float)SteadyMaterialBuckets);
+        mat.SetShaderParameter(ParamWashProgress, 0f);
+        mat.SetShaderParameter(ParamDrenchProgress, 1f);
+        SteadySharedMaterials[idx] = mat;
+        return mat;
+    }
+
+    private ShaderMaterial? EnsureTransientMaterial()
+    {
+        if (_transientMaterial != null && GodotObject.IsInstanceValid(_transientMaterial))
+        {
+            ThingsPerfProfile.SyncMaterialShaderVariant(_transientMaterial, ShaderPath, LowPerfShaderPath);
+            return _transientMaterial;
+        }
+
+        Shader? shader = GetActiveInkShader();
+        if (shader == null || !GodotObject.IsInstanceValid(shader))
+            return null;
+
+        _transientMaterial = new ShaderMaterial
+        {
+            Shader = shader,
+            ResourceLocalToScene = true,
+        };
+        _transientMaterial.SetShaderParameter(ParamCardSeed, _seed);
+        _transientMaterial.SetShaderParameter(ParamWashProgress, 0f);
+        _transientMaterial.SetShaderParameter(ParamDrenchProgress, 1f);
+        return _transientMaterial;
+    }
+
+    private void SubscribePerfProfile()
+    {
+        if (_perfProfileSubscribed)
+            return;
+        _perfProfileSubscribed = true;
+        ThingsPerfProfile.Changed += OnPerfProfileChanged;
+    }
+
+    private void UnsubscribePerfProfile()
+    {
+        if (!_perfProfileSubscribed)
+            return;
+        _perfProfileSubscribed = false;
+        ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        SyncPerfProfile();
+    }
+
+    private void SyncPerfProfile()
+    {
+        for (int i = 0; i < SteadyMaterialBuckets; i++)
+        {
+            if (SteadySharedMaterials[i] is { } shared && GodotObject.IsInstanceValid(shared))
+                ThingsPerfProfile.SyncMaterialShaderVariant(shared, ShaderPath, LowPerfShaderPath);
+        }
+
+        if (_transientMaterial != null && GodotObject.IsInstanceValid(_transientMaterial))
+            ThingsPerfProfile.SyncMaterialShaderVariant(_transientMaterial, ShaderPath, LowPerfShaderPath);
     }
 
     private void ApplyCostLabelTheme(Label label)
@@ -556,21 +662,43 @@ public partial class NInkBlackoutCardVeil : Control
 
     private void PlaySubtleDrenchIn()
     {
-        if (_inkMaterial == null)
+        if (_inkFrame == null || !GodotObject.IsInstanceValid(_inkFrame))
+            return;
+
+        ShaderMaterial? mat = EnsureTransientMaterial();
+        if (mat == null)
             return;
 
         if (_drenchTween != null && GodotObject.IsInstanceValid(_drenchTween))
             _drenchTween.Kill();
 
-        _inkMaterial.SetShaderParameter(ParamDrenchProgress, 0.25f);
+        _inkFrame.Material = mat;
+        mat.SetShaderParameter(ParamWashProgress, 0f);
+        mat.SetShaderParameter(ParamDrenchProgress, 0.25f);
         _drenchTween = CreateTween();
         _drenchTween.TweenMethod(
-                Callable.From<float>(v => _inkMaterial?.SetShaderParameter(ParamDrenchProgress, v)),
+                Callable.From<float>(v =>
+                {
+                    if (GodotObject.IsInstanceValid(mat))
+                        mat.SetShaderParameter(ParamDrenchProgress, v);
+                }),
                 0.25f,
                 1.0f,
                 0.24f)
             .SetTrans(Tween.TransitionType.Quad)
             .SetEase(Tween.EaseType.Out);
+        _drenchTween.TweenCallback(Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(this) &&
+                !IsQueuedForDeletion() &&
+                _active &&
+                !_washing &&
+                _inkFrame != null &&
+                GodotObject.IsInstanceValid(_inkFrame))
+            {
+                _inkFrame.Material = GetSteadySharedMaterial(_seedBucket);
+            }
+        }));
     }
 
     private void SyncLayoutAndMask()
@@ -795,7 +923,8 @@ public partial class NInkBlackoutCardVeil : Control
         if (_detaching || !GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
             return;
 
-        if (_inkMaterial == null || _inkFrame == null)
+        ShaderMaterial? mat = EnsureTransientMaterial();
+        if (mat == null || _inkFrame == null || !GodotObject.IsInstanceValid(_inkFrame))
         {
             DetachAndFree();
             return;
@@ -817,12 +946,17 @@ public partial class NInkBlackoutCardVeil : Control
             _costOrb.Visible = false;
 
         _inkFrame.Visible = true;
-        _inkMaterial.SetShaderParameter(ParamDrenchProgress, 1f);
-        _inkMaterial.SetShaderParameter(ParamWashProgress, 0f);
+        _inkFrame.Material = mat;
+        mat.SetShaderParameter(ParamDrenchProgress, 1f);
+        mat.SetShaderParameter(ParamWashProgress, 0f);
 
         _washTween = CreateTween();
         _washTween.TweenMethod(
-                Callable.From<float>(v => _inkMaterial?.SetShaderParameter(ParamWashProgress, v)),
+                Callable.From<float>(v =>
+                {
+                    if (GodotObject.IsInstanceValid(mat))
+                        mat.SetShaderParameter(ParamWashProgress, v);
+                }),
                 0f,
                 1f,
                 0.62f)
@@ -842,8 +976,8 @@ public partial class NInkBlackoutCardVeil : Control
         // out-of-tree pooled NCard before _Ready() would mask children prematurely during _EnterTree().
         if (IsNodeReady())
             _active = true;
-        _inkMaterial?.SetShaderParameter(ParamWashProgress, 0f);
-        _inkMaterial?.SetShaderParameter(ParamDrenchProgress, 1f);
+        if (_inkFrame != null && GodotObject.IsInstanceValid(_inkFrame))
+            _inkFrame.Material = GetSteadySharedMaterial(_seedBucket);
     }
 
     private void KillTweens()
@@ -931,6 +1065,7 @@ public partial class NInkBlackoutCardVeil : Control
         if (card != null && GodotObject.IsInstanceValid(card))
             card.ModelChanged -= OnCardModelChanged;
 
+        UnsubscribePerfProfile();
         KillTweens();
         _active = false;
         _washing = false;

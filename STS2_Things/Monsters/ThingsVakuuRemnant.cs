@@ -37,10 +37,11 @@ public enum VakuuHandStance
 }
 
 /// <summary>
-/// Act 3 Elite: 「我（瓦库之余孽）」 (Me (Remnant of Vakuu)).
-/// Two-phase player turn: each turn human players play their own real deck first,
-/// then transition into piloting Monster Command cards that compose each Ghost Hand's live intent
-/// and turn plan in real time.
+/// Act 3 Elite: 「我（瓦库之余孽）」 (Me (Remnant of Vakuu)) (Scheme 1A).
+/// Two-phase player turn: each new combat round human players automatically pilot Monster Command cards
+/// in Phase 1 to compose each Ghost Hand's live intent in real time, then exit into Phase 2 to play
+/// their own real deck against the finalized intents. Extra Turns within the same combat round preserve
+/// already-composed intents until the Enemy Turn executes them.
 /// </summary>
 public sealed class ThingsVakuuRemnant : ThingsSpineMonster
 {
@@ -94,12 +95,15 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     private ulong? _boundPlayerNetId;
     private int _boundPlayerIndex;
     private VakuuHandStance _stance = VakuuHandStance.None;
+    private int _lastResetRoundNumber = -1;
 
     private MoveState? _waitingMove;
     private MoveState? _fumbleMove;
 
     private List<(int BaseDamage, int HitCount)> _queuedAttacks = [];
     private int _queuedInstinctBacklash;
+    private int _queuedBacklashAttacks;
+    private int _queuedBacklashEnergy;
     private int _queuedBlock;
     private int _queuedBlur;
     private int _queuedHeal;
@@ -241,10 +245,13 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         _boundPlayerNetId = null;
         _boundPlayerIndex = 0;
         _stance = VakuuHandStance.None;
+        _lastResetRoundNumber = -1;
         _waitingMove = null;
         _fumbleMove = null;
         _queuedAttacks = [];
         _queuedInstinctBacklash = 0;
+        _queuedBacklashAttacks = 0;
+        _queuedBacklashEnergy = 0;
         _queuedBlock = 0;
         _queuedBlur = 0;
         _queuedHeal = 0;
@@ -327,7 +334,12 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     {
         if (side == CombatSide.Player && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            ResetForPlayerTurn();
+            // Preserve already-composed intents across Extra Turns (e.g. Pael's Eye) where RoundNumber is unchanged.
+            if (combatState.RoundNumber != _lastResetRoundNumber)
+            {
+                _lastResetRoundNumber = combatState.RoundNumber;
+                ResetForPlayerTurn();
+            }
         }
 
         return Task.CompletedTask;
@@ -338,12 +350,16 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         CombatSide side,
         IEnumerable<Creature> participants)
     {
-        if (side == CombatSide.Enemy && Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+        if (side == CombatSide.Enemy && !CombatManager.Instance.IsOverOrEnding)
         {
-            ClearQueue();
-            if (_waitingMove != null && MoveStateMachine != null && NextMove.Id != WaitingMoveId && !IsControlSkippedThisTurn)
+            _lastResetRoundNumber = -1;
+            if (Creature.IsAlive)
             {
-                SetMoveImmediate(_waitingMove, forceTransition: true);
+                ClearQueue();
+                if (_waitingMove != null && MoveStateMachine != null && NextMove.Id != WaitingMoveId && !IsControlSkippedThisTurn)
+                {
+                    SetMoveImmediate(_waitingMove, forceTransition: true);
+                }
             }
         }
 
@@ -402,7 +418,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
 
     public int QueuedInstinctBacklash => _queuedInstinctBacklash;
 
-    public void QueueInstinctBacklash(int damage)
+    public void QueueInstinctBacklash(int damage, int countedAttacks = 0, int countedEnergy = 0)
     {
         AssertMutable();
         if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding || IsControlSkippedThisTurn)
@@ -414,6 +430,8 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
 
         // Instinctive Backlash is unpowered and never receives Claw stance or Strength bonuses.
         _queuedInstinctBacklash += adjustedDamage;
+        _queuedBacklashAttacks += Math.Max(0, countedAttacks);
+        _queuedBacklashEnergy += Math.Max(0, countedEnergy);
         RebuildLiveIntent();
     }
 
@@ -655,7 +673,8 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         MoveState waitingMove = _waitingMove ??= new MoveState(WaitingMoveId, FumbleMoveAsync, new UnknownIntent());
         waitingMove.FollowUpState = waitingMove;
 
-        int totalBacklash = _queuedInstinctBacklash + ComputeLivePendingBacklashForThisHand();
+        var pending = ComputeLivePendingBacklashForThisHand();
+        int totalBacklash = _queuedInstinctBacklash + pending.Damage;
         bool hasBurnoutIdleBuff = _queuedBurnoutCount > 0 && _queuedAttacks.Count == 0 && _queuedBurnoutIdleStrGain > 0;
 
         bool hasQueuedAction =
@@ -719,7 +738,16 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
 
         if (totalBacklash > 0)
         {
-            intents.Add(new UnpoweredSingleAttackIntent(totalBacklash));
+            bool isPendingPreview = pending.Damage > 0;
+            int totalAttacks = _queuedBacklashAttacks + pending.CountedAttacks;
+            int totalEnergy = _queuedBacklashEnergy + pending.CountedEnergy;
+            int remainingQuota = isPendingPreview ? pending.RemainingQuota : 0;
+            intents.Add(new InstinctiveBacklashIntent(
+                totalBacklash,
+                isPendingPreview,
+                totalAttacks,
+                totalEnergy,
+                remainingQuota));
         }
 
         if (_queuedBlock > 0)
@@ -744,12 +772,15 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
         SetMoveImmediate(composedMove, forceTransition: true);
     }
 
-    private int ComputeLivePendingBacklashForThisHand()
+    private (int CountedAttacks, int CountedEnergy, int RemainingQuota, int Damage) ComputeLivePendingBacklashForThisHand()
     {
         if (CombatState == null || !Creature.IsAlive || IsControlSkippedThisTurn || CombatManager.Instance.IsOverOrEnding)
-            return 0;
+            return (0, 0, 0, 0);
 
-        int pending = 0;
+        int countedAttacks = 0;
+        int countedEnergy = 0;
+        int remainingQuota = 0;
+        int damage = 0;
         foreach (Player player in CombatState.Players)
         {
             if (player.Creature.IsDead)
@@ -759,16 +790,22 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
             if (proxy.ResolveBacklashTargetHand() != this)
                 continue;
 
-            pending += proxy.ComputePendingBacklashDamage();
+            var breakdown = proxy.ComputePendingBacklashBreakdown(includeEnergyWhileBlocked: false);
+            countedAttacks += breakdown.CountedAttacks;
+            countedEnergy += breakdown.CountedEnergy;
+            remainingQuota += breakdown.RemainingQuota;
+            damage += breakdown.Damage;
         }
 
-        return pending;
+        return (countedAttacks, countedEnergy, remainingQuota, damage);
     }
 
     private void ClearQueue()
     {
         _queuedAttacks.Clear();
         _queuedInstinctBacklash = 0;
+        _queuedBacklashAttacks = 0;
+        _queuedBacklashEnergy = 0;
         _queuedBlock = 0;
         _queuedBlur = 0;
         _queuedHeal = 0;
@@ -1111,18 +1148,64 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     }
 
     /// <summary>
-    /// Single-hit attack intent that previews unscaled Instinctive Backlash damage under
+    /// Distinct Instinctive Backlash attack intent (pending preview during Phase 1 Command Hand,
+    /// committed attack during Phase 2 Real Hand). Evaluates unscaled damage under
     /// <see cref="ValueProp.Move"/> with <see cref="ModifyDamageHookType.Cap"/> only:
     /// ignores Strength, Weak, and Vulnerable while preserving powered-attack interception
     /// semantics (Osty, Thorns, Flame Barrier, etc.) and honoring caps such as Intangible.
     /// </summary>
-    private sealed class UnpoweredSingleAttackIntent : SingleAttackIntent
+    internal sealed class InstinctiveBacklashIntent : SingleAttackIntent
     {
         private readonly int _damage;
 
-        public UnpoweredSingleAttackIntent(int damage) : base(damage)
+        public bool IsPendingPreview { get; }
+        public int CountedAttacks { get; }
+        public int CountedEnergy { get; }
+        public int RemainingQuota { get; }
+
+        public InstinctiveBacklashIntent(
+            int damage,
+            bool isPendingPreview,
+            int countedAttacks = 0,
+            int countedEnergy = 0,
+            int remainingQuota = 0) : base(damage)
         {
             _damage = Math.Max(0, damage);
+            IsPendingPreview = isPendingPreview;
+            CountedAttacks = Math.Max(0, countedAttacks);
+            CountedEnergy = Math.Max(0, countedEnergy);
+            RemainingQuota = Math.Max(0, remainingQuota);
+        }
+
+        protected override string IntentPrefix =>
+            IsPendingPreview ? "THINGS_VAKUU_BACKLASH_PENDING" : "THINGS_VAKUU_BACKLASH";
+
+        protected override LocString IntentLabelFormat
+        {
+            get
+            {
+                string key = IntentPrefix + ".label";
+                if (LocManager.Instance != null && LocString.Exists("intents", key))
+                {
+                    return new LocString("intents", key);
+                }
+
+                return base.IntentLabelFormat;
+            }
+        }
+
+        public override string GetAnimation(IEnumerable<Creature> targets, Creature owner)
+        {
+            int totalDamage = GetTotalDamage(targets, owner);
+            if (totalDamage < 5)
+                return "attack_1";
+            if (totalDamage < 10)
+                return "attack_2";
+            if (totalDamage < 20)
+                return "attack_3";
+            if (totalDamage < 40)
+                return "attack_4";
+            return "attack_5";
         }
 
         public override int GetTotalDamage(IEnumerable<Creature> targets, Creature owner)
@@ -1136,6 +1219,9 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
             ICombatState? combatState = owner.CombatState;
             desc.Add("IsMultiplayer", combatState != null && combatState.RunState.Players.Count > 1);
             desc.Add("Damage", GetUnpoweredSingleDamage(owner));
+            desc.Add("UnplayedAttacks", CountedAttacks);
+            desc.Add("UnspentEnergy", CountedEnergy);
+            desc.Add("RemainingQuota", RemainingQuota);
             desc.Add("Repeat", Repeats);
             return desc;
         }

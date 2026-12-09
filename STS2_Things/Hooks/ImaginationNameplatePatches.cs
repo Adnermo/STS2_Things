@@ -1,4 +1,3 @@
-using System.Reflection;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Creatures;
@@ -17,18 +16,28 @@ namespace STS2_Things.Hooks;
 /// </summary>
 internal static class ImaginationNameplatePatchHelper
 {
-    private static readonly FieldInfo? CreatureField = AccessTools.Field(typeof(NCreatureStateDisplay), "_creature");
-    private static readonly FieldInfo? HealthBarField = AccessTools.Field(typeof(NCreatureStateDisplay), "_healthBar");
+    private static readonly AccessTools.FieldRef<NCreatureStateDisplay, Creature?>? CreatureFieldRef =
+        AccessTools.Field(typeof(NCreatureStateDisplay), "_creature") != null
+            ? AccessTools.FieldRefAccess<NCreatureStateDisplay, Creature?>("_creature")
+            : null;
+
+    private static readonly AccessTools.FieldRef<NCreatureStateDisplay, NHealthBar?>? HealthBarFieldRef =
+        AccessTools.Field(typeof(NCreatureStateDisplay), "_healthBar") != null
+            ? AccessTools.FieldRefAccess<NCreatureStateDisplay, NHealthBar?>("_healthBar")
+            : null;
 
     internal static Creature? GetCreature(NCreatureStateDisplay display) =>
-        CreatureField?.GetValue(display) as Creature;
+        CreatureFieldRef != null && GodotObject.IsInstanceValid(display) ? CreatureFieldRef(display) : null;
 
     internal static bool IsImaginationBeast(NCreatureStateDisplay display) =>
         GetCreature(display)?.Monster is ThingsImaginationBeast;
 
     internal static void RefreshHealthBarOnly(NCreatureStateDisplay display)
     {
-        if (HealthBarField?.GetValue(display) is NHealthBar hpBar && GodotObject.IsInstanceValid(hpBar))
+        if (HealthBarFieldRef != null &&
+            GodotObject.IsInstanceValid(display) &&
+            HealthBarFieldRef(display) is { } hpBar &&
+            GodotObject.IsInstanceValid(hpBar))
         {
             hpBar.RefreshValues();
         }

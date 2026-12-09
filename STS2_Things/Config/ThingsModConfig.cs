@@ -120,6 +120,9 @@ public static class ThingsModConfig
     public const string EncounterBloodwingMothNormalEnabled = "EncounterBloodwingMothNormalEnabled";
     public const string EncounterBloodwingMothNormalWeightPercent = "EncounterBloodwingMothNormalWeightPercent";
     public const string EncounterBloodwingMothNormalStatPercent = "EncounterBloodwingMothNormalStatPercent";
+    public const string EncounterLagavulinHatchlingWeakEnabled = "EncounterLagavulinHatchlingWeakEnabled";
+    public const string EncounterLagavulinHatchlingWeakWeightPercent = "EncounterLagavulinHatchlingWeakWeightPercent";
+    public const string EncounterLagavulinHatchlingWeakStatPercent = "EncounterLagavulinHatchlingWeakStatPercent";
 
     // ---- 遭遇战：深处（普通/弱怪/精英）----
     public const string EncounterLanternFishWeakEnabled = "EncounterLanternFishWeakEnabled";
@@ -523,6 +526,9 @@ public static class ThingsModConfig
         new(EncounterBloodwingMothNormalEnabled, Category.Encounter, Default: true),
         new(EncounterBloodwingMothNormalWeightPercent, Category.Encounter, Default: 100),
         new(EncounterBloodwingMothNormalStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterLagavulinHatchlingWeakEnabled, Category.Encounter, Default: true),
+        new(EncounterLagavulinHatchlingWeakWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterLagavulinHatchlingWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
         new(EncounterLanternFishWeakEnabled, Category.Encounter, Default: true),
         new(EncounterLanternFishWeakWeightPercent, Category.Encounter, Default: 100),
         new(EncounterLanternFishWeakStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
@@ -854,6 +860,21 @@ public static class ThingsModConfig
     private static readonly Entry[] StatPercentEntries =
         Entries.Where(entry => entry.Key.EndsWith("StatPercent", StringComparison.Ordinal)).ToArray();
 
+    private static readonly Entry[] AllContentToggleEntries =
+        Entries.Where(IsAllContentToggleEntry).ToArray();
+
+    private static readonly string[] DisableContentCascadeKeys =
+    [
+        BossOnlyModBosses,
+        FeatureGuaranteedDepthsEnabled,
+        FeatureGuaranteedJourneyEnabled,
+        .. Entries
+            .Where(entry => entry.Key.EndsWith("Forced", StringComparison.Ordinal))
+            .Select(entry => entry.Key),
+    ];
+
+    private static readonly Dictionary<string, string> LegacyAliasToCanonicalKey = BuildLegacyAliasMap();
+
     private static readonly Dictionary<string, object> Values =
         Entries.ToDictionary(entry => entry.Key, entry => entry.Default, StringComparer.Ordinal);
 
@@ -923,6 +944,88 @@ public static class ThingsModConfig
     public static bool IsUsingSession => MultiplayerConfig.IsActive;
 
     public static bool CanEdit(string key) => IsLocalOnly(key) || MultiplayerConfig.CanEdit(key);
+
+    internal static bool CanEditGameplayConfig() =>
+        !MultiplayerConfig.IsActive || (MultiplayerConfig.IsHost && !MultiplayerConfig.IsLocked);
+
+    public static (int EnabledCount, int TotalCount) GetAllModContentToggleState()
+    {
+        int enabledCount = 0;
+        for (int i = 0; i < AllContentToggleEntries.Length; i++)
+        {
+            if (GetBool(AllContentToggleEntries[i].Key))
+                enabledCount++;
+        }
+
+        return (enabledCount, AllContentToggleEntries.Length);
+    }
+
+    public static bool SetAllModContentEnabled(bool enabled)
+    {
+        if (!CanEditGameplayConfig())
+            return false;
+
+        int capacity = enabled
+            ? AllContentToggleEntries.Length
+            : AllContentToggleEntries.Length + DisableContentCascadeKeys.Length;
+        var batch = new Dictionary<string, object?>(capacity, StringComparer.Ordinal);
+        for (int i = 0; i < AllContentToggleEntries.Length; i++)
+            batch[AllContentToggleEntries[i].Key] = enabled;
+
+        if (!enabled)
+        {
+            for (int i = 0; i < DisableContentCascadeKeys.Length; i++)
+                batch[DisableContentCascadeKeys[i]] = false;
+        }
+
+        bool changed = ApplyValues(batch);
+        if (changed)
+            Save();
+        return changed;
+    }
+
+    public static int? GetUniformEncounterStatPercent(out int minPercent, out int maxPercent)
+    {
+        if (StatPercentEntries.Length == 0)
+        {
+            minPercent = 100;
+            maxPercent = 100;
+            return 100;
+        }
+
+        int min = int.MaxValue;
+        int max = int.MinValue;
+        for (int i = 0; i < StatPercentEntries.Length; i++)
+        {
+            int value = GetInt(StatPercentEntries[i].Key);
+            if (value < min)
+                min = value;
+            if (value > max)
+                max = value;
+        }
+
+        minPercent = min;
+        maxPercent = max;
+        return min == max ? min : null;
+    }
+
+    public static bool SetAllEncounterStatPercent(int percent, bool save = true)
+    {
+        if (!CanEditGameplayConfig())
+            return false;
+
+        var batch = new Dictionary<string, object?>(StatPercentEntries.Length, StringComparer.Ordinal);
+        for (int i = 0; i < StatPercentEntries.Length; i++)
+        {
+            Entry entry = StatPercentEntries[i];
+            batch[entry.Key] = Math.Clamp(percent, entry.Min, entry.Max);
+        }
+
+        bool changed = ApplyValues(batch);
+        if (save && changed)
+            Save();
+        return changed;
+    }
 
     internal static void NotifyEffectiveChanged()
     {
@@ -1276,6 +1379,11 @@ public static class ThingsModConfig
 
     public static void SetValues(IDictionary<string, object?> changes)
     {
+        ApplyValues(changes);
+    }
+
+    internal static bool ApplyValues(IDictionary<string, object?> changes)
+    {
         bool changed = false;
         foreach ((string key, object? value) in changes)
         {
@@ -1285,7 +1393,7 @@ public static class ThingsModConfig
             changed = true;
         }
         if (!changed)
-            return;
+            return false;
 
         // Disabling an act clears its Guaranteed toggle unless the same batch also explicitly forced it on.
         if (changes.ContainsKey(ActDepthsEnabled) &&
@@ -1308,6 +1416,7 @@ public static class ThingsModConfig
         RefreshHotCaches();
         Interlocked.Increment(ref _version);
         Changed?.Invoke();
+        return true;
     }
 
     public static void ResetAllToDefaults()
@@ -1378,6 +1487,67 @@ public static class ThingsModConfig
         }
         element = default;
         return false;
+    }
+
+    internal static bool TryResolveSyncedEntry(string key, out Entry entry)
+    {
+        if (EntriesByKey.TryGetValue(key, out Entry? found) && !found.LocalOnly)
+        {
+            entry = found;
+            return true;
+        }
+
+        if (LegacyAliasToCanonicalKey.TryGetValue(key, out string? canonicalKey) &&
+            EntriesByKey.TryGetValue(canonicalKey, out found) &&
+            !found.LocalOnly)
+        {
+            entry = found;
+            return true;
+        }
+
+        entry = null!;
+        return false;
+    }
+
+    internal static bool TryNormalizeForExternal(string key, object? value, out object normalized)
+    {
+        if (!EntriesByKey.TryGetValue(key, out Entry? entry))
+        {
+            normalized = null!;
+            return false;
+        }
+
+        return TryNormalize(entry, value, out normalized);
+    }
+
+    private static bool IsAllContentToggleEntry(Entry entry) =>
+        !entry.LocalOnly &&
+        entry.Default is bool &&
+        entry.Category switch
+        {
+            Category.Act => entry.Key is ActDepthsEnabled or ActJourneyEnabled,
+            Category.Boss => entry.Key.EndsWith("Enabled", StringComparison.Ordinal),
+            Category.Encounter => entry.Key.EndsWith("Enabled", StringComparison.Ordinal),
+            Category.Event => entry.Key.EndsWith("Enabled", StringComparison.Ordinal),
+            Category.Card => true,
+            Category.Potion => true,
+            Category.NeowRelic => entry.Key.EndsWith("Enabled", StringComparison.Ordinal),
+            Category.Feature => true,
+            Category.Audio => entry.Key == FeatureCustomBgmEnabled,
+            Category.Stability => false,
+            _ => false,
+        };
+
+    private static Dictionary<string, string> BuildLegacyAliasMap()
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach ((string canonicalKey, string[] aliases) in LegacyKeyAliases)
+        {
+            foreach (string alias in aliases)
+                map[alias] = canonicalKey;
+        }
+
+        return map;
     }
 
     private static bool TryNormalize(Entry entry, object? value, out object normalized)

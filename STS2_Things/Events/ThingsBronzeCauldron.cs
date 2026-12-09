@@ -187,6 +187,8 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
                 rewards.Add(new GoldReward(goldTotal, goldTotal, player));
 
                 await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
+                if (!ThingsEventMinigameSync.IsRunActive)
+                    return;
             }
 
             Finish("SHARE.description");
@@ -244,8 +246,16 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
                 }
                 finally
                 {
-                    if (screen != null && NOverlayStack.Instance != null)
+                    if (screen != null &&
+                        !screen.WasClosedByOverlayStack &&
+                        Godot.GodotObject.IsInstanceValid(screen) &&
+                        screen.IsInsideTree() &&
+                        !screen.IsQueuedForDeletion() &&
+                        ThingsEventMinigameSync.IsRunActive &&
+                        NOverlayStack.Instance != null)
+                    {
                         NOverlayStack.Instance.Remove(screen);
+                    }
                 }
             }
 
@@ -392,6 +402,9 @@ public sealed class ThingsBronzeCauldron : ThingsEventModel
 
         if (rewards.Count > 0)
             await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
+
+        if (!ThingsEventMinigameSync.IsRunActive)
+            return;
 
         Finish(outcome.HasAnyLoot ? "SCRAMBLE_WIN.description" : "SCRAMBLE_EMPTY.description");
     }

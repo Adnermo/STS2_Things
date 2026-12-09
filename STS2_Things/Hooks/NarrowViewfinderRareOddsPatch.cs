@@ -14,10 +14,24 @@ using STS2_Things.Relics;
 
 namespace STS2_Things.Hooks;
 
+internal readonly struct NarrowViewfinderScopeState(
+    bool pushedRarityScope,
+    bool pushedCountScope,
+    bool previousCountReduced)
+{
+    public bool PushedRarityScope { get; } = pushedRarityScope;
+
+    public bool PushedCountScope { get; } = pushedCountScope;
+
+    public bool PreviousCountReduced { get; } = previousCountReduced;
+}
+
 internal static class NarrowViewfinderRareOddsContext
 {
     private static readonly AsyncLocal<int> ActiveDepth = new();
     private static readonly AsyncLocal<int> SuppressDoubleDepth = new();
+    private static readonly AsyncLocal<int> CountScopeDepth = new();
+    private static readonly AsyncLocal<bool> CountReducedInScope = new();
 
     private static readonly Func<CardRarityOddsType, CardRarity, float> BaseOddsAccessor =
         (Func<CardRarityOddsType, CardRarity, float>)Delegate.CreateDelegate(
@@ -25,33 +39,56 @@ internal static class NarrowViewfinderRareOddsContext
             AccessTools.DeclaredMethod(typeof(CardRarityOdds), "GetBaseOdds")
                 ?? throw new MissingMethodException(typeof(CardRarityOdds).FullName, "GetBaseOdds"));
 
-#if STS2_V113_1
     private static readonly Func<CardRarityOdds, CardRarityOddsType, float, Rng?, CardRarity> RollWithoutChangingDelegate =
-        (Func<CardRarityOdds, CardRarityOddsType, float, Rng?, CardRarity>)Delegate.CreateDelegate(
-            typeof(Func<CardRarityOdds, CardRarityOddsType, float, Rng?, CardRarity>),
-            AccessTools.Method(
-                typeof(CardRarityOdds),
-                nameof(CardRarityOdds.RollWithoutChangingFutureOdds),
-                [typeof(CardRarityOddsType), typeof(float), typeof(Rng)])
+        CreateRollWithoutChangingDelegate();
+
+    private static Func<CardRarityOdds, CardRarityOddsType, float, Rng?, CardRarity> CreateRollWithoutChangingDelegate()
+    {
+        MethodInfo? withRng = AccessTools.Method(
+            typeof(CardRarityOdds),
+            nameof(CardRarityOdds.RollWithoutChangingFutureOdds),
+            [typeof(CardRarityOddsType), typeof(float), typeof(Rng)]);
+        if (withRng != null)
+        {
+            return (Func<CardRarityOdds, CardRarityOddsType, float, Rng?, CardRarity>)Delegate.CreateDelegate(
+                typeof(Func<CardRarityOdds, CardRarityOddsType, float, Rng?, CardRarity>), withRng);
+        }
+
+        MethodInfo legacy = AccessTools.Method(
+            typeof(CardRarityOdds),
+            nameof(CardRarityOdds.RollWithoutChangingFutureOdds),
+            [typeof(CardRarityOddsType), typeof(float)])
             ?? throw new MissingMethodException(typeof(CardRarityOdds).FullName,
-                nameof(CardRarityOdds.RollWithoutChangingFutureOdds)));
-#else
-    private static readonly Func<CardRarityOdds, CardRarityOddsType, float, CardRarity> RollWithoutChangingDelegate =
-        (Func<CardRarityOdds, CardRarityOddsType, float, CardRarity>)Delegate.CreateDelegate(
-            typeof(Func<CardRarityOdds, CardRarityOddsType, float, CardRarity>),
-            AccessTools.Method(
-                typeof(CardRarityOdds),
-                nameof(CardRarityOdds.RollWithoutChangingFutureOdds),
-                [typeof(CardRarityOddsType), typeof(float)])
-            ?? throw new MissingMethodException(typeof(CardRarityOdds).FullName,
-                nameof(CardRarityOdds.RollWithoutChangingFutureOdds)));
-#endif
+                nameof(CardRarityOdds.RollWithoutChangingFutureOdds));
+        var legacyDelegate = (Func<CardRarityOdds, CardRarityOddsType, float, CardRarity>)Delegate.CreateDelegate(
+            typeof(Func<CardRarityOdds, CardRarityOddsType, float, CardRarity>), legacy);
+        return (instance, type, offset, _) => legacyDelegate(instance, type, offset);
+    }
 
     public static bool IsDoublingActive => ActiveDepth.Value > 0 && SuppressDoubleDepth.Value == 0;
+
+    public static bool IsInsideCreateForRewardCountScope => CountScopeDepth.Value > 0;
+
+    public static bool WasCardCountReducedInScope => CountScopeDepth.Value > 0 && CountReducedInScope.Value;
 
     public static void PushScope() => ActiveDepth.Value++;
 
     public static void PopScope() => ActiveDepth.Value = Math.Max(0, ActiveDepth.Value - 1);
+
+    public static bool PushCountScope(bool reduced)
+    {
+        bool previousReduced = CountReducedInScope.Value;
+        CountScopeDepth.Value++;
+        CountReducedInScope.Value = reduced;
+        return previousReduced;
+    }
+
+    public static void PopCountScope(bool previousReduced)
+    {
+        int nextDepth = Math.Max(0, CountScopeDepth.Value - 1);
+        CountScopeDepth.Value = nextDepth;
+        CountReducedInScope.Value = nextDepth > 0 && previousReduced;
+    }
 
     public static float ComputeDoubledOffset(CardRarityOddsType type, float originalOffset)
     {
@@ -67,12 +104,7 @@ internal static class NarrowViewfinderRareOddsContext
         SuppressDoubleDepth.Value++;
         try
         {
-#if STS2_V113_1
             return RollWithoutChangingDelegate(instance, type, doubledOffset, rngOverride);
-#else
-            _ = rngOverride;
-            return RollWithoutChangingDelegate(instance, type, doubledOffset);
-#endif
         }
         finally
         {
@@ -85,37 +117,53 @@ internal static class NarrowViewfinderRareOddsContext
     typeof(Player), typeof(int), typeof(CardCreationOptions))]
 internal static class NarrowViewfinderCreateForRewardScopePatch
 {
-    private static void Prefix(Player? player, CardCreationOptions? options, out bool __state)
+    private static void Prefix(
+        Player? player,
+        ref int cardCount,
+        CardCreationOptions? options,
+        out NarrowViewfinderScopeState __state)
     {
-        __state = false;
-        if (player == null || options == null)
+        __state = default;
+        if (player == null || options == null || !options.Flags.HasFlag(CardCreationFlags.IsCardReward))
             return;
-        if (!options.Flags.HasFlag(CardCreationFlags.IsCardReward)
-            || options.Flags.HasFlag(CardCreationFlags.NoRarityModification)
-            || options.RarityOdds is CardRarityOddsType.Uniform or CardRarityOddsType.BossEncounter)
-        {
-            return;
-        }
-        bool hasViewfinder = false;
+
+        int viewfinderCount = 0;
         IReadOnlyList<RelicModel> relics = player.Relics;
         for (int i = 0; i < relics.Count; i++)
         {
             if (relics[i] is ThingsNarrowViewfinder)
-            {
-                hasViewfinder = true;
-                break;
-            }
+                viewfinderCount++;
         }
-        if (!hasViewfinder)
+        if (viewfinderCount == 0)
             return;
 
-        NarrowViewfinderRareOddsContext.PushScope();
-        __state = true;
+        bool pushRarityScope = !options.Flags.HasFlag(CardCreationFlags.NoRarityModification)
+            && options.RarityOdds is not (CardRarityOddsType.Uniform or CardRarityOddsType.BossEncounter);
+        if (pushRarityScope)
+            NarrowViewfinderRareOddsContext.PushScope();
+
+        bool pushCountScope = !options.Flags.HasFlag(CardCreationFlags.NoCardModelModifications)
+            && !options.Flags.HasFlag(CardCreationFlags.NoModifyHooks);
+        bool previousCountReduced = false;
+        if (pushCountScope)
+        {
+            bool reduced = false;
+            if (cardCount > 1)
+            {
+                cardCount = Math.Max(1, cardCount - viewfinderCount);
+                reduced = true;
+            }
+            previousCountReduced = NarrowViewfinderRareOddsContext.PushCountScope(reduced);
+        }
+
+        __state = new NarrowViewfinderScopeState(pushRarityScope, pushCountScope, previousCountReduced);
     }
 
-    private static void Finalizer(bool __state)
+    private static void Finalizer(NarrowViewfinderScopeState __state)
     {
-        if (__state)
+        if (__state.PushedCountScope)
+            NarrowViewfinderRareOddsContext.PopCountScope(__state.PreviousCountReduced);
+        if (__state.PushedRarityScope)
             NarrowViewfinderRareOddsContext.PopScope();
     }
 }
@@ -124,17 +172,14 @@ internal static class NarrowViewfinderCreateForRewardScopePatch
 internal static class NarrowViewfinderRollWithoutChangingPatch
 {
     private static MethodBase TargetMethod() =>
-#if STS2_V113_1
         AccessTools.Method(
             typeof(CardRarityOdds),
             nameof(CardRarityOdds.RollWithoutChangingFutureOdds),
             [typeof(CardRarityOddsType), typeof(float), typeof(Rng)])
-#else
-        AccessTools.Method(
+        ?? AccessTools.Method(
             typeof(CardRarityOdds),
             nameof(CardRarityOdds.RollWithoutChangingFutureOdds),
             [typeof(CardRarityOddsType), typeof(float)])
-#endif
         ?? throw new MissingMethodException(typeof(CardRarityOdds).FullName,
             nameof(CardRarityOdds.RollWithoutChangingFutureOdds));
 
@@ -147,24 +192,18 @@ internal static class NarrowViewfinderRollWithoutChangingPatch
 }
 
 [HarmonyPatch]
-internal static class NarrowViewfinderRollWithBaseOddsPatch
+internal static class NarrowViewfinderRollWithBaseOddsWithRngPatch
 {
-    private static MethodBase TargetMethod() =>
-#if STS2_V113_1
+    private static MethodInfo? ResolveTarget() =>
         AccessTools.Method(
             typeof(CardRarityOdds),
             nameof(CardRarityOdds.RollWithBaseOdds),
-            [typeof(CardRarityOddsType), typeof(Rng)])
-#else
-        AccessTools.Method(
-            typeof(CardRarityOdds),
-            nameof(CardRarityOdds.RollWithBaseOdds),
-            [typeof(CardRarityOddsType)])
-#endif
-        ?? throw new MissingMethodException(typeof(CardRarityOdds).FullName,
-            nameof(CardRarityOdds.RollWithBaseOdds));
+            [typeof(CardRarityOddsType), typeof(Rng)]);
 
-#if STS2_V113_1
+    private static bool Prepare() => ResolveTarget() != null;
+
+    private static MethodBase TargetMethod() => ResolveTarget()!;
+
     private static bool Prefix(
         CardRarityOdds __instance,
         CardRarityOddsType type,
@@ -177,7 +216,21 @@ internal static class NarrowViewfinderRollWithBaseOddsPatch
         __result = NarrowViewfinderRareOddsContext.RollDoubledWithBaseOdds(__instance, type, rngOverride);
         return false;
     }
-#else
+}
+
+[HarmonyPatch]
+internal static class NarrowViewfinderRollWithBaseOddsLegacyPatch
+{
+    private static MethodInfo? ResolveTarget() =>
+        AccessTools.Method(
+            typeof(CardRarityOdds),
+            nameof(CardRarityOdds.RollWithBaseOdds),
+            [typeof(CardRarityOddsType)]);
+
+    private static bool Prepare() => ResolveTarget() != null;
+
+    private static MethodBase TargetMethod() => ResolveTarget()!;
+
     private static bool Prefix(
         CardRarityOdds __instance,
         CardRarityOddsType type,
@@ -189,5 +242,4 @@ internal static class NarrowViewfinderRollWithBaseOddsPatch
         __result = NarrowViewfinderRareOddsContext.RollDoubledWithBaseOdds(__instance, type, null);
         return false;
     }
-#endif
 }

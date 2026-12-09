@@ -64,7 +64,7 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
     public ImaginationCorridorStyleSpec VisualStyle => CorridorStyle;
 
     public static int AsciiPulseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 10, 9) + (IsDread() ? 1 : 0);
 
     public static int SyntaxCompileBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -72,7 +72,7 @@ public sealed class AsciiImaginationForm : ImaginationBeastFormBase
     public static int SyntaxCompileStrength => 1;
 
     public static int TerminalOverflowDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 18, 16) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 24, 21) + (IsDread() ? 2 : 0);
 
     public static int TerminalOverflowBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);

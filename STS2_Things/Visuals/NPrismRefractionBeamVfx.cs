@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using STS2_Things.Config;
 using STS2_Things.Platform;
 
 namespace STS2_Things.Visuals;
@@ -30,7 +31,9 @@ public partial class NPrismRefractionBeamVfx : Node2D
     private const float TargetBurstDuration = 0.44f;
 
     private const string BeamShaderPath = "res://shaders/vfx/prism_refraction_beam.gdshader";
+    private const string BeamLowPerfShaderPath = "res://shaders/vfx/prism_refraction_beam_lowperf.gdshader";
     private const string BurstShaderPath = "res://shaders/vfx/prism_refraction_burst.gdshader";
+    private const string BurstLowPerfShaderPath = "res://shaders/vfx/prism_refraction_burst_lowperf.gdshader";
 
     private static readonly StringName ParamP0Uv = "p0_uv";
     private static readonly StringName ParamP1Uv = "p1_uv";
@@ -48,9 +51,12 @@ public partial class NPrismRefractionBeamVfx : Node2D
     private static readonly Color CobaltPane = new(0.28f, 0.42f, 0.96f, 1f);
     private static readonly Color VioletPane = new(0.66f, 0.34f, 0.92f, 1f);
     private static readonly Color SpecularIvory = new(1.00f, 0.99f, 0.95f, 1f);
+    private static readonly Color[] ShardPalette = [RubyPane, AmberPane, CyanPane, CobaltPane, VioletPane];
 
     private static Shader? _beamShader;
+    private static Shader? _beamLowPerfShader;
     private static Shader? _burstShader;
+    private static Shader? _burstLowPerfShader;
 
     private readonly struct ShardSpec
     {
@@ -104,6 +110,11 @@ public partial class NPrismRefractionBeamVfx : Node2D
     private ColorRect? _tgtBurstRect;
     private ShaderMaterial? _tgtBurstMat;
     private ShardSpec[] _shards = [];
+    private readonly Vector2[] _cradlePts = new Vector2[15];
+    private readonly Vector2[] _shardLeadPts = new Vector2[4];
+    private readonly Vector2[] _shardPanePts = new Vector2[4];
+    private readonly Vector2[] _shardGlintPts = new Vector2[3];
+    private readonly Vector2[] _sparkPts = new Vector2[8];
 
     /// <summary>When true (preview capture only), automatic _Process is disabled so caller steps exact dt.</summary>
     public bool ManualStepOnly { get; set; }
@@ -213,8 +224,13 @@ public partial class NPrismRefractionBeamVfx : Node2D
 
     private void BuildGpuLayers(Vector2 p0, Vector2 p1, Vector2 p2)
     {
-        Shader? beamShader = EnsureValidShader(ref _beamShader, BeamShaderPath);
-        Shader? burstShader = EnsureValidShader(ref _burstShader, BurstShaderPath);
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
+        Shader? beamShader = lowPerf
+            ? EnsureValidShader(ref _beamLowPerfShader, BeamLowPerfShaderPath) ?? EnsureValidShader(ref _beamShader, BeamShaderPath)
+            : EnsureValidShader(ref _beamShader, BeamShaderPath);
+        Shader? burstShader = lowPerf
+            ? EnsureValidShader(ref _burstLowPerfShader, BurstLowPerfShaderPath) ?? EnsureValidShader(ref _burstShader, BurstShaderPath)
+            : EnsureValidShader(ref _burstShader, BurstShaderPath);
 
         // 1. Continuous GPU chromatic dispersion beam rect framing the quadratic Bezier arc cleanly
         if (beamShader != null)
@@ -299,7 +315,6 @@ public partial class NPrismRefractionBeamVfx : Node2D
     private void BuildDeterministicShards(Vector2 p0, Vector2 p1, Vector2 p2)
     {
         // Deterministic purely visual beveled stained-glass splinters & floating prism motes (zero gameplay RNG!)
-        Color[] palette = [RubyPane, AmberPane, CyanPane, CobaltPane, VioletPane];
         Vector2 launchDir = (p1 - p0).Normalized();
         if (launchDir.LengthSquared() < 0.001f)
             launchDir = Vector2.Right;
@@ -325,7 +340,7 @@ public partial class NPrismRefractionBeamVfx : Node2D
                 size: 8.5f - (i % 2) * 1.8f,
                 baseAngle: spread * 1.3f,
                 spin: (i % 2 == 0 ? 1f : -1f) * (4.2f + i * 0.6f),
-                glassColor: palette[i % palette.Length],
+                glassColor: ShardPalette[i % ShardPalette.Length],
                 isSpark: false);
         }
 
@@ -345,7 +360,7 @@ public partial class NPrismRefractionBeamVfx : Node2D
                 size: 4.8f + (i % 2) * 1.4f,
                 baseAngle: s * 4.0f,
                 spin: side * 3.0f,
-                glassColor: palette[(i + 1) % palette.Length],
+                glassColor: ShardPalette[(i + 1) % ShardPalette.Length],
                 isSpark: true);
         }
 
@@ -366,7 +381,7 @@ public partial class NPrismRefractionBeamVfx : Node2D
                 size: spark ? 5.2f : (10.5f - (i % 3) * 1.9f),
                 baseAngle: ang,
                 spin: (i % 2 == 0 ? 1f : -1f) * (5.4f + (i % 4) * 1.4f),
-                glassColor: palette[(i + 2) % palette.Length],
+                glassColor: ShardPalette[(i + 2) % ShardPalette.Length],
                 isSpark: spark);
         }
 
@@ -415,13 +430,12 @@ public partial class NPrismRefractionBeamVfx : Node2D
             Vector2 p0 = ToLocal(_from);
             Vector2 p2 = ToLocal(_to);
             const int segs = 14;
-            var pts = new Vector2[segs + 1];
             for (int i = 0; i <= segs; i++)
             {
                 float s = (i / (float)segs) * headT;
-                pts[i] = EvalQuad(p0, _mid, p2, s);
+                _cradlePts[i] = EvalQuad(p0, _mid, p2, s);
             }
-            DrawPolyline(pts, WithAlpha(LeadFrame, 0.22f * cradleFade), 26f * (1f - 0.25f * u), antialiased: true);
+            DrawPolyline(_cradlePts, WithAlpha(LeadFrame, 0.22f * cradleFade), 26f * (1f - 0.25f * u), antialiased: true);
         }
 
         // Render hand-faceted leaded stained-glass splinters & glittering prism motes
@@ -467,9 +481,6 @@ public partial class NPrismRefractionBeamVfx : Node2D
             new(-0.22f, -0.62f),
         ];
 
-        var leadPts = new Vector2[4];
-        var panePts = new Vector2[4];
-        var glintPts = new Vector2[3];
         float cs = MathF.Cos(rot);
         float sn = MathF.Sin(rot);
 
@@ -477,29 +488,28 @@ public partial class NPrismRefractionBeamVfx : Node2D
         {
             Vector2 v = unit[i];
             Vector2 r = new(v.X * cs - v.Y * sn, v.X * sn + v.Y * cs);
-            leadPts[i] = center + r * (size + 2.1f);
-            panePts[i] = center + r * size;
+            _shardLeadPts[i] = center + r * (size + 2.1f);
+            _shardPanePts[i] = center + r * size;
         }
         // Bright specular triangle catching the upper-right facet of the spinning glass shard
-        glintPts[0] = center + new Vector2((1.25f * cs), (1.25f * sn)) * size;
-        glintPts[1] = center + new Vector2((0.18f * cs - 0.52f * sn), (0.18f * sn + 0.52f * cs)) * size;
-        glintPts[2] = center;
+        _shardGlintPts[0] = center + new Vector2(1.25f * cs, 1.25f * sn) * size;
+        _shardGlintPts[1] = center + new Vector2(0.18f * cs - 0.52f * sn, 0.18f * sn + 0.52f * cs) * size;
+        _shardGlintPts[2] = center;
 
-        DrawColoredPolygon(leadPts, WithAlpha(LeadFrame, 0.88f * alpha));
-        DrawColoredPolygon(panePts, WithAlpha(glassCol, 0.95f * alpha));
-        DrawColoredPolygon(glintPts, WithAlpha(SpecularIvory, 0.78f * alpha));
+        DrawColoredPolygon(_shardLeadPts, WithAlpha(LeadFrame, 0.88f * alpha));
+        DrawColoredPolygon(_shardPanePts, WithAlpha(glassCol, 0.95f * alpha));
+        DrawColoredPolygon(_shardGlintPts, WithAlpha(SpecularIvory, 0.78f * alpha));
     }
 
     private void DrawSparkCross(Vector2 center, float radius, Color color, float rot)
     {
-        var pts = new Vector2[8];
         for (int i = 0; i < 8; i++)
         {
             float a = rot + i * (Mathf.Pi * 0.25f);
             float r = (i % 2 == 0) ? radius * 1.45f : radius * 0.26f;
-            pts[i] = center + new Vector2(MathF.Cos(a) * r, MathF.Sin(a) * r);
+            _sparkPts[i] = center + new Vector2(MathF.Cos(a) * r, MathF.Sin(a) * r);
         }
-        DrawColoredPolygon(pts, color);
+        DrawColoredPolygon(_sparkPts, color);
     }
 
     private static Vector2 EvalQuad(Vector2 p0, Vector2 p1, Vector2 p2, float t)

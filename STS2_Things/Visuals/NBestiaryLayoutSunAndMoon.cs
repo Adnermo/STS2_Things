@@ -30,7 +30,9 @@ namespace STS2_Things.Visuals;
 public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
 {
     private const string SeaShaderPath = "res://shaders/backgrounds/sun_and_moon_sea_backdrop.gdshader";
+    private const string SeaLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_sea_backdrop_lowperf.gdshader";
     private const string OrbShaderPath = "res://shaders/backgrounds/sun_and_moon_celestial_orb.gdshader";
+    private const string OrbLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_celestial_orb_lowperf.gdshader";
     private const string MoonTexPath = "res://images/rooms/sun_and_moon/moon_surface_equirect.png";
     private const string SunTexPath = "res://images/rooms/sun_and_moon/sun_surface_equirect.png";
 
@@ -78,11 +80,18 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
     private static readonly StringName ParamHurtFlash = "hurt_flash";
     private static readonly StringName ParamMoonHurtFlash = "moon_hurt_flash";
     private static readonly StringName ParamSunHurtFlash = "sun_hurt_flash";
+    private static readonly StringName ParamMobileMode = "mobile_mode";
 
     private sealed class DirtyShaderCache(ShaderMaterial material)
     {
         private readonly Dictionary<StringName, float> _floats = new(36);
         private readonly Dictionary<StringName, Vector2> _vec2s = new(4);
+
+        public void Clear()
+        {
+            _floats.Clear();
+            _vec2s.Clear();
+        }
 
         public void SetFloat(StringName key, float value)
         {
@@ -120,6 +129,7 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
     private ShaderMaterial? _orbMat;
     private DirtyShaderCache? _orbCache;
     private NCreature? _creature;
+    private bool _perfProfileSubscribed;
 
     private PreviewForm _form = PreviewForm.Moon;
     private float _elapsed;
@@ -156,7 +166,44 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
 
     public override void _Ready()
     {
+        if (!_perfProfileSubscribed)
+        {
+            Config.ThingsPerfProfile.Changed += OnPerfProfileChanged;
+            _perfProfileSubscribed = true;
+        }
         EnsureInitialized();
+    }
+
+    public override void _ExitTree()
+    {
+        base._ExitTree();
+        if (_perfProfileSubscribed)
+        {
+            Config.ThingsPerfProfile.Changed -= OnPerfProfileChanged;
+            _perfProfileSubscribed = false;
+        }
+    }
+
+    private void OnPerfProfileChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+
+        ApplyPerfProfile();
+        if (IsInsideTree())
+            ApplyUniforms();
+    }
+
+    private void ApplyPerfProfile()
+    {
+        if (Config.ThingsPerfProfile.SyncMaterialShaderVariant(_oceanMat, SeaShaderPath, SeaLowPerfShaderPath))
+            _oceanCache?.Clear();
+        if (Config.ThingsPerfProfile.SyncMaterialShaderVariant(_orbMat, OrbShaderPath, OrbLowPerfShaderPath))
+            _orbCache?.Clear();
+
+        float mobileMode = (Config.ThingsPerfProfile.IsLowPerfEnabled && Config.ThingsPerfProfile.IsMobileHardware()) ? 1.0f : 0.0f;
+        _oceanCache?.SetFloat(ParamMobileMode, mobileMode);
+        _orbCache?.SetFloat(ParamMobileMode, mobileMode);
     }
 
     public override void Cleanup()
@@ -288,8 +335,10 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
         float stageW = StageOffsetRight - StageOffsetLeft;
         float canvasLeft = (stageW - CanvasWidth) * 0.5f;
 
-        Shader? seaShader = LoadAsset<Shader>(SeaShaderPath);
-        Shader? orbShader = LoadAsset<Shader>(OrbShaderPath);
+        Shader? seaShader = LoadAsset<Shader>(Config.ThingsPerfProfile.IsLowPerfEnabled ? SeaLowPerfShaderPath : SeaShaderPath)
+            ?? LoadAsset<Shader>(SeaShaderPath);
+        Shader? orbShader = LoadAsset<Shader>(Config.ThingsPerfProfile.IsLowPerfEnabled ? OrbLowPerfShaderPath : OrbShaderPath)
+            ?? LoadAsset<Shader>(OrbShaderPath);
         Texture2D? moonTex = LoadAsset<Texture2D>(MoonTexPath);
         Texture2D? sunTex = LoadAsset<Texture2D>(SunTexPath);
 
@@ -335,6 +384,8 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
             };
             _stageClip.AddChild(_orbRect);
         }
+
+        ApplyPerfProfile();
     }
 
     private void ResetToFormIdle()
@@ -403,8 +454,11 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
         float moonLum = 1.0f + _bloodMix * 1.15f + _frostMix * 0.22f + _strikePulse * 0.45f;
         float sunLum = 1.06f + _zenithMix * 1.35f + _scorchMix * 0.26f + _diamondPulse * 1.25f + _strikePulse * 0.45f;
 
+        float mobileMode = (Config.ThingsPerfProfile.IsLowPerfEnabled && Config.ThingsPerfProfile.IsMobileHardware()) ? 1.0f : 0.0f;
+
         if (_oceanCache != null)
         {
+            _oceanCache.SetFloat(ParamMobileMode, mobileMode);
             _oceanCache.SetFloat(ParamTimeSec, _elapsed);
             _oceanCache.SetFloat(ParamTravelOffset, _travel);
             _oceanCache.SetFloat(ParamMoonRiseProgress, _moonRise);
@@ -434,6 +488,7 @@ public sealed partial class NBestiaryLayoutSunAndMoon : NBestiaryLayout
 
         if (_orbCache != null)
         {
+            _orbCache.SetFloat(ParamMobileMode, mobileMode);
             _orbCache.SetFloat(ParamTimeSec, _elapsed);
             _orbCache.SetFloat(ParamTravelOffset, _travel);
             _orbCache.SetFloat(ParamMoonRiseProgress, _moonRise);

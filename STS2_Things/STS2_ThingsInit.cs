@@ -24,7 +24,7 @@ using STS2_Things.Relics;
 public static class STS2_ThingsInit
 {
     public const string HarmonyId = "Adnermo.STS2_Things";
-    public const string ModVersion = "3.0.5";
+    public const string ModVersion = "3.1.0";
     private static bool _initialized;
     private static AbstractModel[]? _quirkyHopperPolicy;
     private static AbstractModel[]? _spentEmberPolicy;
@@ -219,7 +219,13 @@ public static class STS2_ThingsInit
 
             // ---- Harmony Patch Installation & Legacy ID Migration ----
             var harmony = new Harmony(HarmonyId);
-            harmony.PatchAll(assembly);
+            int failedPatchClasses = InstallHarmonyPatchesIsolated(harmony, assembly);
+            if (failedPatchClasses > 0)
+            {
+                Log.Warn(
+                    $"STS2_Things - {failedPatchClasses} Harmony patch class(es) failed to install due to " +
+                    "an external patch conflict; remaining patches and startup hooks continued normally.");
+            }
             DepthsActCatalogPatch.InvalidateActsByIndexCache();
             LegacyIdMigrator.ActivateIfModelDbReady();
 
@@ -232,5 +238,42 @@ public static class STS2_ThingsInit
             Log.Error(e.ToString());
             throw;
         }
+    }
+
+    internal static int InstallHarmonyPatchesIsolated(Harmony harmony, Assembly assembly) =>
+        InstallHarmonyPatchesIsolated(harmony, AccessTools.GetTypesFromAssembly(assembly));
+
+    internal static int InstallHarmonyPatchesIsolated(
+        Harmony harmony,
+        IEnumerable<Type> candidateTypes,
+        Action<Type, Exception>? onError = null)
+    {
+        int failedClasses = 0;
+        foreach (Type type in candidateTypes)
+        {
+            try
+            {
+                if (!type.HasHarmonyAttribute())
+                    continue;
+
+                harmony.CreateClassProcessor(type).Patch();
+            }
+            catch (Exception ex)
+            {
+                failedClasses++;
+                if (onError != null)
+                {
+                    onError(type, ex);
+                }
+                else
+                {
+                    Log.Error(
+                        $"STS2_Things - Harmony patch class '{type.FullName ?? type.Name}' failed to install " +
+                        $"(skipping and continuing with remaining patches): {ex}");
+                }
+            }
+        }
+
+        return failedClasses;
     }
 }

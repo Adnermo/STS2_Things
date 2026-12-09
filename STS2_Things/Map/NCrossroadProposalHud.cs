@@ -27,6 +27,7 @@ public partial class NCrossroadProposalHud : Control
     private const float ToastHoldSeconds = 2.80f;
     private const float ToastFadeOutSeconds = 0.44f;
     private const float ToastTotalSeconds = ToastFadeInSeconds + ToastHoldSeconds + ToastFadeOutSeconds;
+    private const float SessionPollIntervalSeconds = 0.08f;
 
     private static readonly Color SlateBg = new(0.086f, 0.106f, 0.145f, 0.95f);
     private static readonly Color ToastBg = new(0.082f, 0.098f, 0.132f, 0.94f);
@@ -73,9 +74,38 @@ public partial class NCrossroadProposalHud : Control
     private int _lastPipAgreed = -1;
     private bool _previewMode;
     private float _pulseTimer;
+    private bool _pulseNeedsReset;
     private float _toastElapsed = ToastTotalSeconds + 1f;
     private bool _toastActive;
     private bool _uiBuilt;
+    private bool _watchActiveSession;
+    private float _sessionPollAccum;
+    private bool _layoutDirty = true;
+    private Vector2 _lastLayoutViewportSize = new(-1f, -1f);
+    private bool _lastLayoutCardVisible;
+    private bool _lastLayoutToastVisible;
+
+    private bool _hasDiscreteViewSnapshot;
+    private ulong _lastProposerNetId;
+    private string _lastProposerName = string.Empty;
+    private string _lastRoomName = string.Empty;
+    private int _lastPrice;
+    private int _lastExemptCount;
+    private int _lastAgreedCount;
+    private int _lastRequiredCount;
+    private int _lastSecs = -1;
+    private bool _lastUrgent;
+    private bool _lastCommitting;
+    private bool _lastHasAgreed;
+    private bool _lastIsRequiredPayer;
+    private bool _lastShopBusy;
+    private bool _lastCanAfford;
+    private bool _lastIsProposer;
+    private bool _lastCancelPending;
+    private string _lastLocale = string.Empty;
+    private float _lastProgressAnchor = -1f;
+    private bool _lastProgressCommitting;
+    private bool _lastProgressUrgent;
 
     /// <summary>
     /// Creates a standalone preview instance for offscreen UI verification renders
@@ -160,7 +190,30 @@ public partial class NCrossroadProposalHud : Control
         Callable.From(() =>
         {
             if (GodotObject.IsInstanceValid(hud) && !hud.IsQueuedForDeletion())
+            {
                 hud.ApplyProposalView(view);
+                if (view != null)
+                    hud._watchActiveSession = true;
+                hud._sessionPollAccum = SessionPollIntervalSeconds;
+                hud.SyncProcessState();
+            }
+        }).CallDeferred();
+    }
+
+    public static void NotifyActiveSessionWatch()
+    {
+        NCrossroadProposalHud? hud = EnsureMounted();
+        if (hud == null)
+            return;
+
+        Callable.From(() =>
+        {
+            if (GodotObject.IsInstanceValid(hud) && !hud.IsQueuedForDeletion())
+            {
+                hud._watchActiveSession = true;
+                hud._sessionPollAccum = SessionPollIntervalSeconds;
+                hud.SetProcess(true);
+            }
         }).CallDeferred();
     }
 
@@ -173,7 +226,11 @@ public partial class NCrossroadProposalHud : Control
         Callable.From(() =>
         {
             if (GodotObject.IsInstanceValid(hud) && !hud.IsQueuedForDeletion())
+            {
                 hud._pulseTimer = 0.45f;
+                hud._pulseNeedsReset = true;
+                hud.SetProcess(true);
+            }
         }).CallDeferred();
     }
 
@@ -204,17 +261,25 @@ public partial class NCrossroadProposalHud : Control
         if (!_previewMode)
         {
             if (_pendingProposalState != null)
+            {
                 ApplyProposalView(_pendingProposalState);
+                _watchActiveSession = true;
+            }
             if (_pendingToast is { } queued)
             {
                 _pendingToast = null;
                 DisplayToast(queued.Message, queued.Tone);
             }
+            if (CrossroadMultiplayerSync.HasActiveProposal || CrossroadMultiplayerSync.IsLocalShopLocked)
+                _watchActiveSession = true;
         }
+
+        SyncProcessState();
     }
 
     public override void _ExitTree()
     {
+        Resized -= MarkLayoutDirty;
         if (ReferenceEquals(_activeHud, this))
             _activeHud = null;
     }
@@ -239,7 +304,9 @@ public partial class NCrossroadProposalHud : Control
             _toastActive = false;
             _toastPanel.Visible = false;
         }
-        UpdateResponsiveLayout();
+        MarkLayoutDirty();
+        UpdateResponsiveLayoutIfNeeded();
+        SyncProcessState();
     }
 
     public override void _Process(double delta)
@@ -251,9 +318,17 @@ public partial class NCrossroadProposalHud : Control
 
         if (!_previewMode)
         {
-            CrossroadMultiplayerSync.TickActiveSession();
-            CrossroadProposalViewState? live = CrossroadMultiplayerSync.GetActiveViewState();
-            ApplyProposalView(live);
+            _sessionPollAccum += dt;
+            if (_sessionPollAccum >= SessionPollIntervalSeconds)
+            {
+                _sessionPollAccum = 0f;
+                CrossroadMultiplayerSync.TickActiveSession();
+                CrossroadProposalViewState? live = CrossroadMultiplayerSync.GetActiveViewState();
+                ApplyProposalView(live);
+                _watchActiveSession = live != null ||
+                                      CrossroadMultiplayerSync.HasActiveProposal ||
+                                      CrossroadMultiplayerSync.IsLocalShopLocked;
+            }
         }
 
         if (_pulseTimer > 0f && _proposalCard.Visible)
@@ -264,9 +339,17 @@ public partial class NCrossroadProposalHud : Control
             float scaleBoost = 1f + 0.025f * wave * (_pulseTimer / 0.45f);
             _proposalCard.PivotOffset = _proposalCard.Size * 0.5f;
             _proposalCard.Scale = new Vector2(scaleBoost, scaleBoost);
+            _pulseNeedsReset = _pulseTimer > 0f;
+            if (!_pulseNeedsReset)
+            {
+                _proposalCardStyle.BorderColor = GoldBorder;
+                _proposalCard.Scale = Vector2.One;
+            }
         }
-        else if (_proposalCard.Visible)
+        else if (_pulseNeedsReset)
         {
+            _pulseTimer = 0f;
+            _pulseNeedsReset = false;
             _proposalCardStyle.BorderColor = GoldBorder;
             _proposalCard.Scale = Vector2.One;
         }
@@ -278,6 +361,7 @@ public partial class NCrossroadProposalHud : Control
             {
                 _toastActive = false;
                 _toastPanel.Visible = false;
+                MarkLayoutDirty();
             }
             else
             {
@@ -289,11 +373,34 @@ public partial class NCrossroadProposalHud : Control
                 else
                     alpha = 1f - ((_toastElapsed - ToastFadeInSeconds - ToastHoldSeconds) / ToastFadeOutSeconds);
                 _toastPanel.Modulate = new Color(1f, 1f, 1f, Math.Clamp(alpha, 0f, 1f));
-                _toastPanel.Visible = true;
+                if (!_toastPanel.Visible)
+                {
+                    _toastPanel.Visible = true;
+                    MarkLayoutDirty();
+                }
             }
         }
 
-        UpdateResponsiveLayout();
+        UpdateResponsiveLayoutIfNeeded();
+        SyncProcessState();
+    }
+
+    private void SyncProcessState()
+    {
+        bool needProcess = (!_previewMode &&
+                            (_watchActiveSession ||
+                             _toastActive ||
+                             _currentView != null ||
+                             CrossroadMultiplayerSync.HasActiveProposal ||
+                             CrossroadMultiplayerSync.IsLocalShopLocked)) ||
+                           _pulseTimer > 0f ||
+                           _pulseNeedsReset;
+        SetProcess(needProcess);
+    }
+
+    private void MarkLayoutDirty()
+    {
+        _layoutDirty = true;
     }
 
     private void EnsureUiBuilt()
@@ -316,6 +423,7 @@ public partial class NCrossroadProposalHud : Control
 
         BuildProposalCard(titleFont, bodyFont, numberFont);
         BuildToastBanner(bodyFont);
+        Resized += MarkLayoutDirty;
     }
 
     private void BuildProposalCard(Font? titleFont, Font? bodyFont, Font? numberFont)
@@ -658,30 +766,109 @@ public partial class NCrossroadProposalHud : Control
         _currentView = view;
         if (view == null)
         {
-            _proposalCard.Visible = false;
+            if (_proposalCard.Visible)
+            {
+                _proposalCard.Visible = false;
+                MarkLayoutDirty();
+            }
+            _hasDiscreteViewSnapshot = false;
             return;
         }
 
         if (!_previewMode && ShouldHideCardForModalOrCapstone())
         {
-            _proposalCard.Visible = false;
+            if (_proposalCard.Visible)
+            {
+                _proposalCard.Visible = false;
+                MarkLayoutDirty();
+            }
             return;
         }
 
-        _proposalCard.Visible = true;
+        if (!_proposalCard.Visible)
+        {
+            _proposalCard.Visible = true;
+            MarkLayoutDirty();
+        }
+
+        int secs = Math.Max(0, (int)MathF.Ceiling(view.RemainingSeconds));
+        bool urgent = secs <= 6 && !view.IsCommitting;
+        bool canAfford = view.LocalGold >= view.Price;
+        int agreedCount = view.AgreedPayerIds.Length;
+        int requiredCount = view.RequiredPayerIds.Length;
+        string locale = LocManager.Instance?.Language ?? "eng";
+
+        float ratio = view.TotalTimeoutSeconds > 0.01f
+            ? Math.Clamp(view.RemainingSeconds / view.TotalTimeoutSeconds, 0f, 1f)
+            : 0f;
+        float targetAnchor = view.IsCommitting ? 1f : ratio;
+        if (MathF.Abs(targetAnchor - _lastProgressAnchor) > 0.001f ||
+            view.IsCommitting != _lastProgressCommitting ||
+            urgent != _lastProgressUrgent)
+        {
+            _lastProgressAnchor = targetAnchor;
+            _lastProgressCommitting = view.IsCommitting;
+            _lastProgressUrgent = urgent;
+            _progressFill.AnchorRight = targetAnchor;
+            _progressFill.Color = view.IsCommitting
+                ? SuccessGreen
+                : (urgent ? UrgentAmber : GoldBright);
+        }
+
+        string proposerName = view.ProposerName ?? string.Empty;
+        string roomName = view.DestinationRoomName ?? string.Empty;
+        bool discreteChanged = !_hasDiscreteViewSnapshot ||
+                               _lastProposerNetId != view.ProposerNetId ||
+                               !string.Equals(_lastProposerName, proposerName, StringComparison.Ordinal) ||
+                               !string.Equals(_lastRoomName, roomName, StringComparison.Ordinal) ||
+                               _lastPrice != view.Price ||
+                               _lastExemptCount != view.ExemptedDisconnectedCount ||
+                               _lastAgreedCount != agreedCount ||
+                               _lastRequiredCount != requiredCount ||
+                               _lastSecs != secs ||
+                               _lastUrgent != urgent ||
+                               _lastCommitting != view.IsCommitting ||
+                               _lastHasAgreed != view.HasLocalAgreed ||
+                               _lastIsRequiredPayer != view.IsLocalRequiredPayer ||
+                               _lastShopBusy != view.IsLocalShopBusy ||
+                               _lastCanAfford != canAfford ||
+                               _lastIsProposer != view.IsLocalProposer ||
+                               _lastCancelPending != view.IsLocalCancelPending ||
+                               !string.Equals(_lastLocale, locale, StringComparison.Ordinal);
+
+        if (!discreteChanged)
+            return;
+
+        _hasDiscreteViewSnapshot = true;
+        _lastProposerNetId = view.ProposerNetId;
+        _lastProposerName = proposerName;
+        _lastRoomName = roomName;
+        _lastPrice = view.Price;
+        _lastExemptCount = view.ExemptedDisconnectedCount;
+        _lastAgreedCount = agreedCount;
+        _lastRequiredCount = requiredCount;
+        _lastSecs = secs;
+        _lastUrgent = urgent;
+        _lastCommitting = view.IsCommitting;
+        _lastHasAgreed = view.HasLocalAgreed;
+        _lastIsRequiredPayer = view.IsLocalRequiredPayer;
+        _lastShopBusy = view.IsLocalShopBusy;
+        _lastCanAfford = canAfford;
+        _lastIsProposer = view.IsLocalProposer;
+        _lastCancelPending = view.IsLocalCancelPending;
+        _lastLocale = locale;
+        MarkLayoutDirty();
 
         _titleLabel.Text = CrossroadMultiplayerSync.FormatLoc(
             "THINGS_CROSSROAD_HUD_TITLE",
             "横路开通提议");
 
-        int secs = Math.Max(0, (int)MathF.Ceiling(view.RemainingSeconds));
-        bool urgent = secs <= 6 && !view.IsCommitting;
         _timerLabel.Text = $"{secs}s";
         _timerLabel.AddThemeColorOverride("font_color", urgent ? UrgentAmber : CreamText);
         _timerPillStyle.BorderColor = urgent ? UrgentAmber : new Color(GoldBorder, 0.7f);
 
         string safeProposer = EscapeBbCode(string.IsNullOrWhiteSpace(view.ProposerName) ? $"#{view.ProposerNetId}" : view.ProposerName);
-        string safeRoom = EscapeBbCode(view.DestinationRoomName);
+        string safeRoom = EscapeBbCode(view.DestinationRoomName ?? string.Empty);
         _summaryLabel.Text = CrossroadMultiplayerSync.FormatLoc(
             "THINGS_CROSSROAD_HUD_SUMMARY",
             $"[color=#FFD985]{safeProposer}[/color] 提议每人支付 [color=#FFD985]{view.Price}[/color] 金币，开通前往「{safeRoom}」的横路",
@@ -702,8 +889,6 @@ public partial class NCrossroadProposalHud : Control
             _exemptLabel.Visible = false;
         }
 
-        int agreedCount = view.AgreedPayerIds.Length;
-        int requiredCount = view.RequiredPayerIds.Length;
         _progressLabel.Text = CrossroadMultiplayerSync.FormatLoc(
             "THINGS_CROSSROAD_HUD_PROGRESS",
             $"已确认 {agreedCount} / {requiredCount}",
@@ -712,15 +897,6 @@ public partial class NCrossroadProposalHud : Control
 
         RebuildVoterPips(requiredCount, agreedCount);
 
-        float ratio = view.TotalTimeoutSeconds > 0.01f
-            ? Math.Clamp(view.RemainingSeconds / view.TotalTimeoutSeconds, 0f, 1f)
-            : 0f;
-        _progressFill.AnchorRight = view.IsCommitting ? 1f : ratio;
-        _progressFill.Color = view.IsCommitting
-            ? SuccessGreen
-            : (urgent ? UrgentAmber : GoldBright);
-
-        bool canAfford = view.LocalGold >= view.Price;
         if (view.IsCommitting)
         {
             _hintLabel.Text = CrossroadMultiplayerSync.FormatLoc(
@@ -894,6 +1070,29 @@ public partial class NCrossroadProposalHud : Control
         _toastActive = true;
         _toastPanel.Visible = true;
         _toastPanel.Modulate = new Color(1f, 1f, 1f, 0f);
+        MarkLayoutDirty();
+        UpdateResponsiveLayoutIfNeeded();
+        SyncProcessState();
+    }
+
+    private void UpdateResponsiveLayoutIfNeeded()
+    {
+        Vector2 viewportSize = Size;
+        if ((viewportSize.X <= 1f || viewportSize.Y <= 1f) && IsInsideTree())
+            viewportSize = GetViewportRect().Size;
+
+        if (!_layoutDirty &&
+            _proposalCard.Visible == _lastLayoutCardVisible &&
+            _toastPanel.Visible == _lastLayoutToastVisible &&
+            viewportSize.IsEqualApprox(_lastLayoutViewportSize))
+        {
+            return;
+        }
+
+        _lastLayoutCardVisible = _proposalCard.Visible;
+        _lastLayoutToastVisible = _toastPanel.Visible;
+        _lastLayoutViewportSize = viewportSize;
+        _layoutDirty = false;
         UpdateResponsiveLayout();
     }
 

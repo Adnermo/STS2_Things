@@ -10,6 +10,8 @@ uniform sampler2D moon_tex : hint_default_black, repeat_enable, filter_linear_mi
 uniform sampler2D sun_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform float mobile_mode = 0.0;
+uniform vec2 uv_y_range = vec2(0.0, 1.0);
 
 uniform highp float time_sec = -1.0;
 uniform highp float travel_offset = 0.0;
@@ -98,16 +100,21 @@ float pow8(float x) {
 	return x4 * x4;
 }
 
-// Fast Diamond Ring + analytic Baily's Beads + 4-point astronomical diffraction spikes
-vec4 eval_diamond_ring(vec2 p, float rn, float ang, vec2 dir, float intensity, float t) {
+// Fast Diamond Ring + Baily's Beads + 4-point astronomical diffraction spikes
+vec4 eval_diamond_ring(vec2 p, float rn, float ang, vec2 dir, float intensity, float t, float spin_val, bool is_mobile) {
 	if (intensity <= 0.003 || rn > 2.80) {
 		return vec4(0.0);
 	}
 	float arc_dot = dot(p / max(rn, 0.0001), dir);
 	float arc_w = smoothstep(0.58, 0.97, arc_dot);
 
-	// Analytic Baily's Beads crater valleys (0 extra texture taps)
-	float valley = smoothstep(0.32, 0.88, 0.5 + 0.30 * sin(ang * 31.0 + 1.1) + 0.20 * cos(ang * 53.0 - 0.7));
+	float valley;
+	if (is_mobile) {
+		valley = smoothstep(0.32, 0.88, 0.5 + 0.30 * sin(ang * 31.0 + 1.1) + 0.20 * cos(ang * 53.0 - 0.7));
+	} else {
+		float limb_h = textureLod(moon_tex, vec2(fract(ang / TAU_VAL + 0.5 + spin_val), clamp(0.5 + 0.34 * sin(ang), 0.05, 0.95)), 1.0).a;
+		valley = smoothstep(0.46, 0.88, (1.0 - limb_h) * 0.82 + 0.24 * (0.5 + 0.5 * sin(ang * 31.0 + 1.1)));
+	}
 	float beads = exp(-abs(rn - 1.004) * 72.0) * arc_w * valley * (0.90 + 0.24 * sin(t * 7.5 + ang * 19.0));
 	float ring_band = exp(-abs(rn - 1.003) * 64.0) * (arc_w * arc_w);
 
@@ -115,13 +122,20 @@ vec4 eval_diamond_ring(vec2 p, float rn, float ang, vec2 dir, float intensity, f
 	float jd = length(dp);
 	float jewel_core = exp(-jd * 22.0) * 1.68 + exp(-jd * 6.2) * 0.54 + exp(-jd * 2.4) * 0.14;
 
-	// 4-point diffraction spikes tilted 18 deg
+	// 4-point diffraction spikes tilted 18 deg (+ secondary diagonal ticks on Desktop LowPerf)
 	const float cs1 = 0.9510565;
 	const float sn1 = 0.3090170;
 	vec2 dp1 = vec2(dp.x * cs1 - dp.y * sn1, dp.x * sn1 + dp.y * cs1);
 	float spike_h = exp(-abs(dp1.y) * 86.0 - abs(dp1.x) * 1.48);
 	float spike_v = exp(-abs(dp1.x) * 86.0 - abs(dp1.y) * 1.48);
-	float spikes = (spike_h + spike_v) * (1.0 - smoothstep(0.0, 2.45, jd));
+	float spike_d = 0.0;
+	if (!is_mobile) {
+		const float cs2 = 0.7071068;
+		vec2 dp2 = vec2((dp1.x - dp1.y) * cs2, (dp1.x + dp1.y) * cs2);
+		spike_d = (exp(-abs(dp2.y) * 102.0) * exp(-abs(dp2.x) * 3.5)
+			+ exp(-abs(dp2.x) * 102.0) * exp(-abs(dp2.y) * 3.5)) * 0.38;
+	}
+	float spikes = (spike_h + spike_v + spike_d) * (1.0 - smoothstep(0.0, 2.45, jd));
 
 	float raw_e = (jewel_core + spikes * 1.24 + beads * 1.25 + ring_band * 0.58) * intensity;
 	float total_e = raw_e / (1.0 + raw_e * 0.34);
@@ -132,12 +146,12 @@ vec4 eval_diamond_ring(vec2 p, float rn, float ang, vec2 dir, float intensity, f
 }
 
 void fragment() {
-	if (UV.y > 0.54) {
-		discard;
-	}
-	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
-			discard;
+	vec2 full_uv = vec2(UV.x, mix(uv_y_range.x, uv_y_range.y, UV.y));
+	bool is_mobile = (mobile_mode >= 0.5);
+	bool skip_pixel = (full_uv.y > 0.54);
+	if (!skip_pixel && has_sky_occluder_mask > 0.5) {
+		if (textureLod(sky_occluder_mask, full_uv, 2.5).r < 0.002) {
+			skip_pixel = true;
 		}
 	}
 
@@ -169,13 +183,13 @@ void fragment() {
 	highp float we_p1 = mod(travel * 2.4 - t * 1.5, TAU_VAL);
 	highp float we_p2 = mod(-travel * 1.4 - t * 2.2, TAU_VAL);
 	float wave_line = eff_horizon
-		+ sin(UV.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
-		+ sin(UV.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
+		+ sin(full_uv.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
+		+ sin(full_uv.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
 
 	vec2 aspect = vec2(2.133333, 1.0);
 
 	// Moon spherical equirectangular projection & seamless derivatives
-	vec2 rel = (UV - moon_center_uv) * aspect;
+	vec2 rel = (full_uv - moon_center_uv) * aspect;
 	float breathe = 1.0 + 0.007 * sin(tf * 1.15) * (1.0 - ecl * 0.65) - 0.016 * eff_m_hurt * sin(eff_m_hurt * PI_VAL);
 	float eff_radius = max(moon_radius_y * breathe, 0.01);
 	vec2 p = rel / eff_radius;
@@ -183,6 +197,7 @@ void fragment() {
 
 	float pz_raw = 0.0;
 	vec3 n_tilt = vec3(0.0, 0.0, 1.0);
+	float lat = 0.0;
 	float u_wrap = 0.0;
 	float v_coord = 0.5;
 	vec2 grad_x = vec2(0.0);
@@ -197,7 +212,7 @@ void fragment() {
 		n_tilt = normalize(n_tilt);
 
 		float lon = safe_atan(n_tilt.x, n_tilt.z);
-		float lat = asin(clamp(-n_tilt.y, -1.0, 1.0));
+		lat = asin(clamp(-n_tilt.y, -1.0, 1.0));
 		u_wrap = fract(lon / TAU_VAL + 0.5 + moon_spin);
 		v_coord = clamp(0.5 - lat / PI_VAL, 0.008, 0.992);
 
@@ -210,7 +225,7 @@ void fragment() {
 	}
 
 	// Sun spherical equirectangular projection & seamless derivatives
-	vec2 srel = (UV - sun_center_uv) * aspect;
+	vec2 srel = (full_uv - sun_center_uv) * aspect;
 	float sbreathe = 1.0 + 0.008 * sin(tf * 1.45) * (1.0 - ecl * 0.65) + 0.028 * zenith_b - 0.014 * eff_s_hurt * sin(eff_s_hurt * PI_VAL);
 	float seff_radius = max(sun_radius_y * sbreathe, 0.01);
 	vec2 sp = srel / seff_radius;
@@ -244,6 +259,10 @@ void fragment() {
 		sgrad_y = vec2(sdu_dy, dFdy(sv_coord));
 	}
 
+	if (skip_pixel) {
+		discard;
+	}
+
 	// Geometric Moon-over-Sun eclipse overlap
 	vec2 sep_vec = (sun_center_uv - moon_center_uv) * aspect;
 	float sep_dist = length(sep_vec);
@@ -259,7 +278,7 @@ void fragment() {
 
 	vec3 out_rgb = vec3(0.0);
 	float out_alpha = 0.0;
-	float above_water = 1.0 - smoothstep(wave_line - 0.0040, wave_line + 0.0045, UV.y);
+	float above_water = 1.0 - smoothstep(wave_line - 0.0040, wave_line + 0.0045, full_uv.y);
 	bool moon_occludes_sun = (rise > 0.002 && rn < 0.968 && above_water > 0.998);
 
 	// ==================== PASS 1: COLOSSAL 3D SUN + ECLIPSE CORONA ====================
@@ -410,6 +429,7 @@ void fragment() {
 
 			float melt_total = 0.0;
 			float melt_wisps = 0.0;
+			float melt_sparks = 0.0;
 			if (emelt > 0.008 && srn < 2.55) {
 				float m_n = ang_noise(sang + tf * 0.14, 10.5, tf * 0.62 + r_out * 2.2);
 				float m_f = 0.5 + 0.5 * sin(sang * 26.0 - tf * 1.4 + r_out * 8.0);
@@ -417,7 +437,14 @@ void fragment() {
 				float melt_flare = exp(-r_out * mix(5.4, 3.1, m_turb)) * smoothstep(0.975, 1.012, srn) * smoothstep(0.28, 0.84, m_turb) * emelt * 0.88;
 				float ws = smoothstep(0.46, 0.88, m_turb);
 				melt_wisps = (ws * ws) * exp(-r_out * 2.60) * smoothstep(0.985, 1.03, srn) * emelt * 0.84;
-				melt_total = melt_flare * 0.82 + melt_wisps * 0.76;
+				if (!is_mobile) {
+					vec2 spark_p = sp * 13.0 + vec2(sin(tf * 0.8 + sp.y * 2.0) * 0.4, tf * 1.45);
+					float sp_cell = hash21(floor(spark_p));
+					vec2 sp_f = fract(spark_p) - 0.5;
+					float sp_dot = (1.0 - smoothstep(0.0, 0.14, length(sp_f))) * smoothstep(0.86, 0.98, sp_cell);
+					melt_sparks = sp_dot * smoothstep(1.01, 1.08, srn) * exp(-max(srn - 1.05, 0.0) * 2.4) * emelt * 0.95;
+				}
+				melt_total = melt_flare * 0.80 + melt_wisps * 0.74 + melt_sparks * 0.90;
 			}
 
 			float rad_grad = clamp(r_out / max(eq_reach - 0.95, 0.42), 0.0, 1.0);
@@ -433,6 +460,9 @@ void fragment() {
 			}
 			if (melt_total > 0.005) {
 				vec3 melt_c = mix(vec3(0.82, 0.19, 0.07), vec3(1.00, 0.72, 0.26), clamp(melt_wisps * 1.25 + melt_total * 0.40, 0.0, 1.0));
+				if (!is_mobile) {
+					melt_c = mix(melt_c, vec3(1.00, 0.92, 0.58), clamp(melt_sparks * 1.10, 0.0, 1.0));
+				}
 				ecl_col = mix(ecl_col, melt_c, clamp(melt_total * 0.88, 0.0, 1.0));
 			}
 
@@ -447,7 +477,7 @@ void fragment() {
 			out_alpha = clamp(ec_comb, 0.0, 1.0);
 		}
 
-		// 2) Single-tap 3D volumetric Solar Photosphere
+		// 2) 3D volumetric Solar Photosphere (2-tap convective granulation on Desktop LowPerf; 1-tap on Mobile)
 		if (srn < 1.02) {
 			float sdisc_mask = (1.0 - smoothstep(0.976, 1.005, srn)) * above_water;
 			if (sdisc_mask > 0.002) {
@@ -455,6 +485,12 @@ void fragment() {
 				float drift_v = cos(su_wrap * 16.0 - tf * 0.80) * 0.0030;
 				vec4 s_main = textureGrad(sun_tex, vec2(fract(su_wrap + drift_u), clamp(sv_coord + drift_v, 0.008, 0.992)), sgrad_x, sgrad_y);
 				vec3 photosphere = s_main.rgb;
+				float gran = s_main.a;
+				if (!is_mobile) {
+					vec4 s_veil = textureGrad(sun_tex, vec2(fract(su_wrap + 0.37 + tf * 0.010), clamp(1.0 - sv_coord, 0.008, 0.992)), sgrad_x, sgrad_y);
+					photosphere = mix(s_main.rgb, max(s_main.rgb, s_veil.rgb), 0.24);
+					gran = mix(s_main.a, s_veil.a, 0.22);
+				}
 				float mu = clamp(spz_raw, 0.0, 1.0);
 				float sqrt_mu = sqrt(mu);
 
@@ -465,7 +501,7 @@ void fragment() {
 				vec3 limb_tint = mix(vec3(0.96, 0.40, 0.08), vec3(1.04, 1.00, 0.90), sqrt_mu);
 				vec3 sun_face = mix(photosphere, sun_base, 0.52) * limb_tint * (0.56 + 0.62 * sqrt_mu);
 
-				float core_radiance = (mu * mu) * (0.34 + 0.28 * smoothstep(0.45, 0.85, s_main.a));
+				float core_radiance = (mu * mu) * (0.34 + 0.28 * smoothstep(0.45, 0.85, gran));
 				sun_face += vec3(1.00, 0.97, 0.84) * core_radiance * (0.72 + 0.45 * zenith_b);
 
 				float omm = 1.0 - mu;
@@ -511,9 +547,11 @@ void fragment() {
 
 				float semerge = smoothstep(0.02, 0.12, srise) * (1.0 - smoothstep(0.76, 0.96, srise));
 				if (semerge > 0.005) {
-					float dist_water = max(0.0, wave_line - UV.y);
-					float steam = exp(-dist_water * 14.0) * (0.5 + 0.5 * sin(UV.x * 92.0 - tf * 4.4));
-					sun_face += vec3(1.00, 0.97, 0.82) * (exp(-dist_water * 65.0) * 1.05 + steam * 0.48) * semerge;
+					float dist_water = max(0.0, wave_line - full_uv.y);
+					float steam = is_mobile
+						? (exp(-dist_water * 14.0) * (0.5 + 0.5 * sin(full_uv.x * 92.0 - tf * 4.4)) * 0.48)
+						: (exp(-dist_water * 14.0) * smoothstep(0.36, 0.76, vnoise(vec2(full_uv.x * 34.0, full_uv.y * 16.0 - tf * 4.4))) * 0.62);
+					sun_face += vec3(1.00, 0.97, 0.82) * (exp(-dist_water * 65.0) * 1.05 + steam) * semerge;
 				}
 
 				out_rgb = mix(out_rgb, clamp(sun_face, vec3(0.0), vec3(1.0)), sdisc_mask);
@@ -566,7 +604,7 @@ void fragment() {
 			out_alpha = clamp(comb_mh, 0.0, 1.0);
 		}
 
-		// 1-tap Moon sphere (replaces 5-tap finite-difference bump sampling)
+		// 3D Volumetric Moon Sphere (fast 3-tap forward-diff crater relief on Desktop LowPerf; 1-tap height mod on Mobile)
 		if (rn < 1.02) {
 			float disc_mask = (1.0 - smoothstep(0.974, 1.006, rn)) * above_water;
 			if (disc_mask > 0.002) {
@@ -575,13 +613,31 @@ void fragment() {
 				float luma = dot(albedo, vec3(0.299, 0.587, 0.114));
 				float crater_h = m_center.a;
 
+				vec3 N_relief = n_tilt;
+				if (!is_mobile) {
+					float eps_u = 0.0020;
+					float eps_v = 0.0040;
+					float cos_lat = max(0.32, cos(lat));
+					float h_r = textureGrad(moon_tex, vec2(fract(u_wrap + eps_u), v_coord), grad_x, grad_y).a;
+					float h_d = textureGrad(moon_tex, vec2(u_wrap, clamp(v_coord + eps_v, 0.008, 0.992)), grad_x, grad_y).a;
+					vec3 T = normalize(vec3(n_tilt.z, 0.0, -n_tilt.x) + vec3(0.0001, 0.0, 0.0));
+					vec3 B = normalize(cross(n_tilt, T));
+					N_relief = normalize(n_tilt - T * ((h_r - crater_h) * 2.2 * cos_lat) - B * ((h_d - crater_h) * 1.75));
+				}
+
 				vec3 face_col = vec3(0.0);
 				if (backlit < 0.999) {
 					vec3 L = normalize(vec3(-0.44, -0.24, 0.86));
 					float ndotl_macro = clamp(dot(n_tilt, L), 0.0, 1.0);
-					// Height-channel micro-relief approximation (zero extra equirect taps)
-					float relief_mod = mix(0.82, 1.18, crater_h);
-					float ndotl = clamp(ndotl_macro * mix(1.0, relief_mod, 0.65 - 0.25 * ndotl_macro), 0.0, 1.0);
+					float ndotl;
+					if (is_mobile) {
+						float relief_mod = mix(0.82, 1.18, crater_h);
+						ndotl = clamp(ndotl_macro * mix(1.0, relief_mod, 0.65 - 0.25 * ndotl_macro), 0.0, 1.0);
+					} else {
+						float ndotl_relief = clamp(dot(N_relief, L), 0.0, 1.0);
+						float oblique_weight = mix(0.68, 1.0, 1.0 - ndotl_macro * 0.55);
+						ndotl = mix(ndotl_macro, ndotl_relief, oblique_weight);
+					}
 					float regolith_diff = mix(ndotl, sqrt(ndotl), 0.52) * mix(0.86, 1.12, sqrt(max(pz_raw, 0.05)));
 
 					float lit_factor = 0.20 + 0.94 * regolith_diff;
@@ -605,7 +661,8 @@ void fragment() {
 						blood_albedo = mix(blood_albedo, vec3(1.00, 0.440, 0.155), smoothstep(0.54, 0.92, luma));
 						vec3 blood_face = blood_albedo * (0.36 + 0.86 * regolith_diff) + vec3(0.42, 0.045, 0.032) * shadow_mask * 0.62 + vec3(1.00, 0.34, 0.10) * fresnel * 0.58;
 
-						float sweep_coord = (1.0 - ndotl_macro) * 0.72 + (1.0 - pz_raw) * 0.28 + crater_h * 0.22;
+						float sweep_noise = is_mobile ? crater_h * 0.22 : vnoise(vec2(u_wrap * 10.0, v_coord * 8.0)) * 0.24;
+						float sweep_coord = (1.0 - ndotl_macro) * 0.72 + (1.0 - pz_raw) * 0.28 + sweep_noise;
 						float thresh = mix(1.30, -0.30, blood);
 						blood_mask = smoothstep(thresh - 0.16, thresh + 0.16, sweep_coord);
 						float trans_active = smoothstep(0.02, 0.14, blood) * (1.0 - smoothstep(0.86, 0.98, blood));
@@ -616,11 +673,19 @@ void fragment() {
 					float eff_lum = mix(lum, 1.0 + (lum - 1.0) * 0.78, blood_mask) + 0.15 * strike_pulse;
 					vec3 boosted = face_col * eff_lum;
 					face_col = boosted / (vec3(1.0) + max(boosted - vec3(0.76), vec3(0.0)) * 0.72);
+
+					if (!is_mobile) {
+						float cloud_wisp = smoothstep(0.55, 0.83, vnoise(vec2(full_uv.x * 6.5 + travel * 0.20, full_uv.y * 8.0 + 1.2)));
+						vec3 wisp_col = mix(vec3(0.08, 0.14, 0.26), vec3(0.32, 0.05, 0.07), blood_mask);
+						face_col = mix(face_col, wisp_col, cloud_wisp * 0.20 * (1.0 - smoothstep(1.2, 2.2, lum) * 0.6));
+					}
 				}
 
 				float partial_sweep = smoothstep(0.52, 0.90, overlap) * (1.0 - backlit);
 				if (backlit > 0.002 || partial_sweep > 0.002) {
-					float e_relief = mix(0.42, 1.0, crater_h * 0.55 + clamp(pz_raw, 0.0, 1.0) * 0.45);
+					float e_relief = is_mobile
+						? mix(0.42, 1.0, crater_h * 0.55 + clamp(pz_raw, 0.0, 1.0) * 0.45)
+						: ((0.32 + 0.68 * clamp(dot(N_relief, normalize(vec3(0.24, 0.34, 0.91))), 0.0, 1.0)) * mix(0.62, 1.0, sqrt(clamp(pz_raw, 0.0, 1.0))));
 					vec3 earthshine = vec3(0.036, 0.038, 0.068) * (0.28 + 0.90 * luma) * e_relief;
 
 					vec2 sun_dir = sep_dist > 0.0005 ? (sep_vec / sep_dist) : vec2(0.0, -1.0);
@@ -649,9 +714,11 @@ void fragment() {
 
 				float emerge_active = smoothstep(0.02, 0.12, rise) * (1.0 - smoothstep(0.76, 0.96, rise));
 				if (emerge_active > 0.005) {
-					float dist_water = max(0.0, wave_line - UV.y);
-					float wet = exp(-dist_water * 18.0) * (0.5 + 0.5 * sin(UV.x * 110.0 - tf * 5.5));
-					face_col += mix(vec3(0.78, 0.95, 1.00), vec3(0.66, 0.82, 1.00), backlit * 0.65) * (exp(-dist_water * 90.0) * 0.85 + wet * 0.38) * emerge_active;
+					float dist_water = max(0.0, wave_line - full_uv.y);
+					float wet = is_mobile
+						? (exp(-dist_water * 18.0) * (0.5 + 0.5 * sin(full_uv.x * 110.0 - tf * 5.5)) * 0.38)
+						: (exp(-dist_water * 18.0) * smoothstep(0.42, 0.78, vnoise(vec2(full_uv.x * 42.0, full_uv.y * 20.0 - tf * 5.5))) * 0.48);
+					face_col += mix(vec3(0.78, 0.95, 1.00), vec3(0.66, 0.82, 1.00), backlit * 0.65) * (exp(-dist_water * 90.0) * 0.85 + wet) * emerge_active;
 				}
 
 				out_rgb = mix(out_rgb, clamp(face_col, vec3(0.0), vec3(1.0)), disc_mask);
@@ -663,7 +730,7 @@ void fragment() {
 		float auto_dr = smoothstep(0.76, 0.90, overlap) * (1.0 - smoothstep(0.935, 0.992, overlap)) * both_vis;
 		if (auto_dr > 0.004) {
 			vec2 auto_dir = sep_dist > 0.0005 ? (sep_vec / sep_dist) : vec2(0.0, -1.0);
-			vec4 dr_auto = eval_diamond_ring(p, rn, ang, auto_dir, auto_dr * 1.15, tf);
+			vec4 dr_auto = eval_diamond_ring(p, rn, ang, auto_dir, auto_dr * 1.15, tf, moon_spin, is_mobile);
 			float a_dr = dr_auto.a * above_water;
 			if (a_dr > 0.002) {
 				float c_a = a_dr + out_alpha * (1.0 - a_dr);
@@ -674,7 +741,7 @@ void fragment() {
 
 		if (dring > 0.004) {
 			vec2 manual_dir = normalize(vec2(0.72, -0.69));
-			vec4 dr_man = eval_diamond_ring(p, rn, ang, manual_dir, dring * (1.12 + 0.48 * strike_pulse), tf);
+			vec4 dr_man = eval_diamond_ring(p, rn, ang, manual_dir, dring * (1.12 + 0.48 * strike_pulse), tf, moon_spin, is_mobile);
 			float a_man = dr_man.a * above_water;
 			float strike_bloom = strike_pulse > 0.005 ? exp(-length(p - manual_dir * 1.006) * mix(3.2, 1.65, strike_pulse)) * strike_pulse * dring * 0.42 : 0.0;
 			float fx_a = clamp(a_man + strike_bloom * above_water, 0.0, 0.97);
@@ -697,19 +764,19 @@ void fragment() {
 	float sun_behind_pole = srise * (1.0 - smoothstep(0.85, 1.38, srn)) * (1.0 - ecl * 0.65);
 	float ecl_behind_pole = ecl * (1.0 - smoothstep(0.90, 1.68, rn));
 
-	if (viaduct_strength > 0.01 && UV.y > viaduct_y - 0.032) {
-		float vx = UV.x + float(mod(travel * 1.05, 145.0));
+	if (viaduct_strength > 0.01 && full_uv.y > viaduct_y - 0.032) {
+		float vx = full_uv.x + float(mod(travel * 1.05, 145.0));
 		float pillar_phase = fract(vx / 0.145);
 		float is_pillar = 1.0 - smoothstep(0.07, 0.11, abs(pillar_phase - 0.5));
 		float coping_top = viaduct_y - is_pillar * 0.011;
-		float rail_mask = smoothstep(coping_top - 0.005, coping_top + 0.004, UV.y);
+		float rail_mask = smoothstep(coping_top - 0.005, coping_top + 0.004, full_uv.y);
 		if (rail_mask > 0.002) {
 			float arch_x = abs(pillar_phase - 0.5) * 2.0;
 			float arch_open = smoothstep(0.18, 0.28, arch_x)
-				* smoothstep(viaduct_y + 0.012, viaduct_y + 0.022, UV.y)
-				* (1.0 - smoothstep(viaduct_y + 0.055, viaduct_y + 0.068, UV.y));
+				* smoothstep(viaduct_y + 0.012, viaduct_y + 0.022, full_uv.y)
+				* (1.0 - smoothstep(viaduct_y + 0.055, viaduct_y + 0.068, full_uv.y));
 			float solid = rail_mask * (1.0 - arch_open * 0.72) * viaduct_strength * 0.92;
-			float top_edge = exp(-abs(UV.y - coping_top) * 95.0);
+			float top_edge = exp(-abs(full_uv.y - coping_top) * 95.0);
 			vec3 wall_dark = mix(mix(mix(vec3(0.07, 0.10, 0.17), vec3(0.16, 0.04, 0.06), blood), vec3(0.13, 0.09, 0.08), warm_tint), vec3(0.042, 0.038, 0.078), ecl);
 			vec3 wall_rim = mix(mix(vec3(0.32, 0.44, 0.60), vec3(0.72, 0.22, 0.16), blood), vec3(1.00, 0.80, 0.42), warm_tint) * clamp(active_lum * 0.9, 0.7, 1.45);
 			wall_rim = mix(wall_rim, mix(vec3(0.84, 0.78, 0.96), vec3(1.00, 0.88, 0.64), 0.48 + 0.36 * dring) * clamp(0.95 + 0.35 * syz + 0.30 * dring, 0.8, 1.55), ecl);
@@ -719,14 +786,14 @@ void fragment() {
 	}
 
 	if (pole_opacity > 0.01 && pole_spacing > 0.08) {
-		float px_world = UV.x + float(mod(travel * 0.85, pole_spacing * 256.0));
+		float px_world = full_uv.x + float(mod(travel * 0.85, pole_spacing * 256.0));
 		float cell = fract(px_world / pole_spacing);
 		float dist_pole = abs(cell - 0.5) * pole_spacing;
 
 		float wire_span = fract(px_world / pole_spacing + 0.5);
 		float wire_sag = 4.0 * wire_span * (1.0 - wire_span);
-		float w1 = 1.0 - smoothstep(0.0007, 0.0026, abs(UV.y - (0.095 + wire_sag * 0.042)));
-		float w2 = 1.0 - smoothstep(0.0006, 0.0022, abs(UV.y - (0.132 + wire_sag * 0.048)));
+		float w1 = 1.0 - smoothstep(0.0007, 0.0026, abs(full_uv.y - (0.095 + wire_sag * 0.042)));
+		float w2 = 1.0 - smoothstep(0.0006, 0.0022, abs(full_uv.y - (0.132 + wire_sag * 0.048)));
 		float wire_a = max(w1, w2 * 0.82) * pole_opacity * 0.64;
 		if (wire_a > 0.002) {
 			vec3 wire_col = mix(mix(mix(vec3(0.07, 0.10, 0.16), vec3(0.18, 0.05, 0.06), blood), vec3(0.16, 0.10, 0.07), warm_tint), vec3(0.045, 0.040, 0.082), ecl);
@@ -736,15 +803,15 @@ void fragment() {
 			out_alpha = clamp(out_alpha + wire_a * (1.0 - out_alpha), 0.0, 1.0);
 		}
 
-		float pole_half_w = mix(0.0044, 0.0072, smoothstep(0.02, 0.48, UV.y));
-		float mast = (1.0 - smoothstep(pole_half_w - 0.0008, pole_half_w + 0.0016, dist_pole)) * smoothstep(0.015, 0.035, UV.y);
-		float arm1 = (1.0 - smoothstep(0.019, 0.024, dist_pole)) * (1.0 - smoothstep(0.0022, 0.0052, abs(UV.y - 0.095)));
-		float arm2 = (1.0 - smoothstep(0.015, 0.019, dist_pole)) * (1.0 - smoothstep(0.0020, 0.0046, abs(UV.y - 0.132)));
-		float brace = (1.0 - smoothstep(0.012, 0.015, dist_pole)) * (1.0 - smoothstep(0.0011, 0.0030, abs(UV.y - (0.095 + dist_pole * 1.15))));
+		float pole_half_w = mix(0.0044, 0.0072, smoothstep(0.02, 0.48, full_uv.y));
+		float mast = (1.0 - smoothstep(pole_half_w - 0.0008, pole_half_w + 0.0016, dist_pole)) * smoothstep(0.015, 0.035, full_uv.y);
+		float arm1 = (1.0 - smoothstep(0.019, 0.024, dist_pole)) * (1.0 - smoothstep(0.0022, 0.0052, abs(full_uv.y - 0.095)));
+		float arm2 = (1.0 - smoothstep(0.015, 0.019, dist_pole)) * (1.0 - smoothstep(0.0020, 0.0046, abs(full_uv.y - 0.132)));
+		float brace = (1.0 - smoothstep(0.012, 0.015, dist_pole)) * (1.0 - smoothstep(0.0011, 0.0030, abs(full_uv.y - (0.095 + dist_pole * 1.15))));
 		float pole_mask = clamp(max(max(mast, arm1), max(arm2, brace * 0.85)), 0.0, 1.0);
 		if (pole_mask > 0.002) {
 			float signed_d = (cell - 0.5) * pole_spacing;
-			float rim = (1.0 - smoothstep(-pole_half_w, 0.001, signed_d * sign(UV.x - active_center.x + 0.0001))) * 0.62;
+			float rim = (1.0 - smoothstep(-pole_half_w, 0.001, signed_d * sign(full_uv.x - active_center.x + 0.0001))) * 0.62;
 			float edge_wrap = smoothstep(pole_half_w * 0.35, pole_half_w * 1.05, dist_pole) * max(sun_behind_pole, ecl_behind_pole * 0.88);
 			vec3 pole_dark = mix(mix(mix(vec3(0.06, 0.09, 0.14), vec3(0.14, 0.03, 0.04), blood), vec3(0.11, 0.075, 0.06), warm_tint), vec3(0.035, 0.032, 0.068), ecl);
 			vec3 pole_lit = mix(mix(vec3(0.32, 0.44, 0.62), vec3(0.86, 0.24, 0.14), blood), vec3(1.00, 0.84, 0.44), warm_tint) * clamp(active_lum * 0.88, 0.75, 1.45);

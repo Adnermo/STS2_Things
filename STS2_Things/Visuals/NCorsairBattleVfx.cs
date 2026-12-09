@@ -58,6 +58,15 @@ public partial class NCorsairBattleVfx : Node2D
     private static readonly Color BonePale = new("F2EBD9");
     private static readonly Color SteelCyan = new("6FA4B4");
     private static readonly Color DeepTeal = new("2F515E");
+    private static readonly float[] RepairChevronXs = [-68f, -26f, 22f, 66f];
+
+    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _octBuf = new Vector2[8];
+    private readonly Vector2[]?[] _ellipseBufCache = new Vector2[28][];
+    private Vector2[] _arcVerts = new Vector2[64];
+    private Color[] _arcCols = new Color[64];
+    private int[] _arcIndices = new int[32 * 6];
 
     private EffectMode _mode;
     private Vector2 _worldStart;
@@ -526,10 +535,9 @@ public partial class NCorsairBattleVfx : Node2D
 
         // Rising golden rally chevron glints
         float chevEase = 1f - MathF.Pow(1f - u, 1.9f);
-        float[] xs = [-68f, -26f, 22f, 66f];
-        for (int i = 0; i < xs.Length; i++)
+        for (int i = 0; i < RepairChevronXs.Length; i++)
         {
-            Vector2 p = _localStart + new Vector2(xs[i] * (0.7f + 0.5f * chevEase), -18f - chevEase * (56f + (i % 2) * 18f));
+            Vector2 p = _localStart + new Vector2(RepairChevronXs[i] * (0.7f + 0.5f * chevEase), -18f - chevEase * (56f + (i % 2) * 18f));
             DrawDiamond(p, Mathf.Lerp(6.5f, 2.5f, u), WithAlpha(i % 2 == 0 ? BrassBright : BurstCore, 0.88f * baseAlpha));
         }
     }
@@ -628,13 +636,10 @@ public partial class NCorsairBattleVfx : Node2D
 
         Vector2 dir = Vector2.FromAngle(angle);
         Vector2 n = new(-dir.Y, dir.X);
-        Vector2[] poly =
-        [
-            origin + n * halfBaseWidth,
-            origin + dir * length,
-            origin - n * halfBaseWidth,
-        ];
-        DrawSafePolygon(poly, color);
+        _triBuf[0] = origin + n * halfBaseWidth;
+        _triBuf[1] = origin + dir * length;
+        _triBuf[2] = origin - n * halfBaseWidth;
+        DrawColoredPolygon(_triBuf, color);
     }
 
     private void DrawRegularOctagon(Vector2 center, float radius, Color color)
@@ -642,13 +647,12 @@ public partial class NCorsairBattleVfx : Node2D
         if (radius < 2f || color.A <= 0.005f)
             return;
 
-        var pts = new Vector2[8];
         for (int i = 0; i < 8; i++)
         {
             float a = i * (Mathf.Tau / 8f) + Mathf.Pi / 8f;
-            pts[i] = center + Vector2.FromAngle(a) * radius;
+            _octBuf[i] = center + Vector2.FromAngle(a) * radius;
         }
-        DrawSafePolygon(pts, color);
+        DrawColoredPolygon(_octBuf, color);
     }
 
     private void DrawRotatedRect(Vector2 center, float width, float height, float angle, Color color)
@@ -658,14 +662,28 @@ public partial class NCorsairBattleVfx : Node2D
 
         Vector2 d = Vector2.FromAngle(angle) * (width * 0.5f);
         Vector2 n = new Vector2(-MathF.Sin(angle), MathF.Cos(angle)) * (height * 0.5f);
-        Vector2[] poly =
-        [
-            center - d - n,
-            center + d - n,
-            center + d + n,
-            center - d + n,
-        ];
-        DrawSafePolygon(poly, color);
+        _quadBuf[0] = center - d - n;
+        _quadBuf[1] = center + d - n;
+        _quadBuf[2] = center + d + n;
+        _quadBuf[3] = center - d + n;
+        DrawColoredPolygon(_quadBuf, color);
+    }
+
+    private void EnsureArcBuffers(int vertCount, int idxCount)
+    {
+        if (_arcVerts.Length < vertCount)
+            _arcVerts = new Vector2[vertCount];
+        if (_arcCols.Length < vertCount)
+            _arcCols = new Color[vertCount];
+        if (_arcIndices.Length < idxCount)
+            _arcIndices = new int[idxCount];
+    }
+
+    private Vector2[] AcquireEllipseBuffer(int segments)
+    {
+        if (segments < _ellipseBufCache.Length)
+            return _ellipseBufCache[segments] ??= new Vector2[segments];
+        return new Vector2[segments];
     }
 
     private void DrawTaperedArc(
@@ -692,9 +710,13 @@ public partial class NCorsairBattleVfx : Node2D
             endAngle = startAngle + Mathf.Tau - 0.12f;
 
         float maxHalfW = MathF.Min(rx, ry) * 0.62f;
-        var poly = new Vector2[segments * 2];
-        poly[0] = center + new Vector2(MathF.Cos(startAngle) * rx, MathF.Sin(startAngle) * ry);
-        poly[segments] = center + new Vector2(MathF.Cos(endAngle) * rx, MathF.Sin(endAngle) * ry);
+        int vertCount = segments * 2;
+        int idxCount = (segments - 1) * 6;
+        EnsureArcBuffers(vertCount, idxCount);
+
+        _arcVerts[0] = center + new Vector2(MathF.Cos(startAngle) * rx, MathF.Sin(startAngle) * ry);
+        int endIdx = vertCount - 1;
+        _arcVerts[endIdx] = center + new Vector2(MathF.Cos(endAngle) * rx, MathF.Sin(endAngle) * ry);
 
         for (int i = 1; i < segments; i++)
         {
@@ -706,11 +728,48 @@ public partial class NCorsairBattleVfx : Node2D
             float sn = MathF.Sin(ang);
             Vector2 spine = center + new Vector2(cs * rx, sn * ry);
             Vector2 normal = new Vector2(cs / rx, sn / ry).Normalized();
-            poly[i] = spine + normal * halfW;
-            poly[segments * 2 - i] = spine - normal * halfW;
+            int vOut = 1 + (i - 1) * 2;
+            _arcVerts[vOut] = spine + normal * halfW;
+            _arcVerts[vOut + 1] = spine - normal * halfW;
         }
 
-        DrawSafePolygon(poly, color);
+        for (int k = 0; k < vertCount; k++)
+            _arcCols[k] = color;
+
+        int idx = 0;
+        _arcIndices[idx++] = 0;
+        _arcIndices[idx++] = 1;
+        _arcIndices[idx++] = 2;
+
+        for (int i = 1; i < segments - 1; i++)
+        {
+            int o0 = 1 + (i - 1) * 2;
+            int i0 = o0 + 1;
+            int o1 = o0 + 2;
+            int i1 = o0 + 3;
+            _arcIndices[idx++] = o0;
+            _arcIndices[idx++] = o1;
+            _arcIndices[idx++] = i1;
+            _arcIndices[idx++] = o0;
+            _arcIndices[idx++] = i1;
+            _arcIndices[idx++] = i0;
+        }
+
+        int lastO = 1 + (segments - 2) * 2;
+        _arcIndices[idx++] = lastO;
+        _arcIndices[idx++] = endIdx;
+        _arcIndices[idx++] = lastO + 1;
+
+        RenderingServer.CanvasItemAddTriangleArray(
+            GetCanvasItem(),
+            _arcIndices.AsSpan(0, idx),
+            _arcVerts.AsSpan(0, vertCount),
+            _arcCols.AsSpan(0, vertCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
     }
 
     private void DrawTaperedBlade(Vector2 center, Vector2 dir, float halfLen, float halfW, Color color)
@@ -719,14 +778,11 @@ public partial class NCorsairBattleVfx : Node2D
             return;
 
         Vector2 n = new(-dir.Y, dir.X);
-        Vector2[] pts =
-        [
-            center - dir * halfLen,
-            center - dir * (halfLen * 0.18f) + n * halfW,
-            center + dir * halfLen,
-            center + dir * (halfLen * 0.18f) - n * halfW,
-        ];
-        DrawSafePolygon(pts, color);
+        _quadBuf[0] = center - dir * halfLen;
+        _quadBuf[1] = center - dir * (halfLen * 0.18f) + n * halfW;
+        _quadBuf[2] = center + dir * halfLen;
+        _quadBuf[3] = center + dir * (halfLen * 0.18f) - n * halfW;
+        DrawColoredPolygon(_quadBuf, color);
     }
 
     private void DrawEllipsePoly(Vector2 center, float rx, float ry, int segments, Color color)
@@ -734,13 +790,14 @@ public partial class NCorsairBattleVfx : Node2D
         if (segments < 6 || rx < 1f || ry < 1f || color.A <= 0.005f)
             return;
 
-        var pts = new Vector2[segments];
+        Vector2[] pts = AcquireEllipseBuffer(segments);
+        float step = Mathf.Tau / segments;
         for (int i = 0; i < segments; i++)
         {
-            float ang = i * (Mathf.Tau / segments);
+            float ang = i * step;
             pts[i] = center + new Vector2(MathF.Cos(ang) * rx, MathF.Sin(ang) * ry);
         }
-        DrawSafePolygon(pts, color);
+        DrawColoredPolygon(pts, color);
     }
 
     private void DrawDiamond(Vector2 center, float size, Color color)
@@ -748,24 +805,11 @@ public partial class NCorsairBattleVfx : Node2D
         if (size < 0.8f || color.A <= 0.005f)
             return;
 
-        Vector2[] pts =
-        [
-            center + new Vector2(0f, -size * 1.2f),
-            center + new Vector2(size * 0.8f, 0f),
-            center + new Vector2(0f, size * 1.2f),
-            center + new Vector2(-size * 0.8f, 0f),
-        ];
-        DrawSafePolygon(pts, color);
-    }
-
-    private void DrawSafePolygon(Vector2[] poly, Color color)
-    {
-        if (poly.Length < 3 || color.A <= 0.005f)
-            return;
-        if (Geometry2D.TriangulatePolygon(poly).Length < 3)
-            return;
-
-        DrawColoredPolygon(poly, color);
+        _quadBuf[0] = center + new Vector2(0f, -size * 1.2f);
+        _quadBuf[1] = center + new Vector2(size * 0.8f, 0f);
+        _quadBuf[2] = center + new Vector2(0f, size * 1.2f);
+        _quadBuf[3] = center + new Vector2(-size * 0.8f, 0f);
+        DrawColoredPolygon(_quadBuf, color);
     }
 
     private static Vector2 EvalArc(Vector2 start, Vector2 end, float t, float lift)

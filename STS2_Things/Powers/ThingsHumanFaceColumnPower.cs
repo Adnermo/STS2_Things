@@ -154,7 +154,10 @@ public sealed class ThingsHumanFaceColumnPower : ThingsPowerModel
             return;
 
         Creature bottom = redirect.BottomTarget;
-        if (!bottom.IsAlive || bottom == Owner)
+        if (!bottom.IsAlive || bottom == Owner ||
+            bottom.CombatState is not { } bottomCombat ||
+            !bottomCombat.IsLiveCombat() ||
+            !bottomCombat.ContainsCreature(bottom))
             return;
 
         Flash();

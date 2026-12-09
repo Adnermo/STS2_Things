@@ -383,7 +383,17 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
 
                 if (flung.Count > 0)
                 {
-                    await CardCmd.Discard(choiceContext, flung);
+                    if (CombatState?.CurrentSide != CombatSide.Player)
+                    {
+                        await CardPileCmd.Add(flung, PileType.Discard);
+                    }
+                    else
+                    {
+                        PlayerChoiceContext discardContext = choiceContext is ThrowingPlayerChoiceContext
+                            ? new BlockingPlayerChoiceContext()
+                            : choiceContext;
+                        await CardCmd.Discard(discardContext, flung);
+                    }
                 }
             }
         }
@@ -563,9 +573,10 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
             .Execute(null);
 
         // Inertia flings any remaining unplayed/Retained cards still held in living players' Hands into Discard!
+        // Matches vanilla CombatManager.FlushPlayerHand so enemy-turn flush never triggers Sly auto-play
+        // or ThrowingPlayerChoiceContext.SignalPlayerChoiceBegun (F2 8b251f91).
         if (Creature.IsAlive && CombatState != null && !CombatManager.Instance.IsOverOrEnding)
         {
-            var choiceContext = new ThrowingPlayerChoiceContext();
             foreach (Player player in CombatState.Players)
             {
                 if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding)
@@ -576,7 +587,7 @@ public sealed class ThingsBrakeFiend : ThingsSpineMonster
                 List<CardModel> remainingInHand = PileType.Hand.GetPile(player).Cards.ToList();
                 if (remainingInHand.Count > 0)
                 {
-                    await CardCmd.Discard(choiceContext, remainingInHand);
+                    await CardPileCmd.Add(remainingInHand, PileType.Discard);
                 }
             }
         }

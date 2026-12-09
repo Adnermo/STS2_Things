@@ -8,6 +8,7 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
+using MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace STS2_Things.Map;
@@ -35,9 +36,13 @@ public partial class NCrossroadLayer : Node2D
         public Vector2 LastEnd = new(float.NaN, float.NaN);
     }
     private readonly Dictionary<NMapPoint, (NodePath Before, NodePath Road)> _focusLinks = [];
+    private const float OpenPollIntervalSeconds = 0.10f;
     private NGenericPopup? _popup;
     private bool _asking;
     private bool _wasScreenOpen;
+    private bool _signalsHooked;
+    private float _pollAccum;
+    private ActiveScreenContext? _screenContext;
 
     public static void Attach(NMapScreen screen, RunState run, ActMap map)
     {
@@ -138,10 +143,23 @@ public partial class NCrossroadLayer : Node2D
         }
         RefreshInteraction(refreshNavigation: true);
         _wasScreenOpen = _screen.IsOpen;
+        HookSignals();
+        SetProcess(_screen.IsOpen || _screen.Visible);
     }
 
     public override void _Process(double delta)
     {
+        if (!GodotObject.IsInstanceValid(_screen) || (!_screen.IsOpen && !_screen.Visible))
+        {
+            if (_wasScreenOpen)
+            {
+                _wasScreenOpen = false;
+                RefreshInteraction();
+            }
+            SetProcess(false);
+            return;
+        }
+
         if (!_screen.IsOpen)
         {
             if (_wasScreenOpen)
@@ -151,13 +169,108 @@ public partial class NCrossroadLayer : Node2D
             }
             return;
         }
-        _wasScreenOpen = true;
+
+        if (!_wasScreenOpen)
+        {
+            _wasScreenOpen = true;
+            _pollAccum = OpenPollIntervalSeconds;
+        }
+
+        _pollAccum += (float)delta;
+        if (_pollAccum < OpenPollIntervalSeconds)
+            return;
+        _pollAccum = 0f;
+
+        RefreshOpenStateNow();
+    }
+
+    private void RefreshOpenStateNow()
+    {
+        if (!GodotObject.IsInstanceValid(_screen) || !_screen.IsOpen)
+            return;
 
         // NMapScreen sets native map point positions before the Control anchor
         // layout has necessarily settled. Reposition icons and dashed roads when
         // the endpoints move (including viewport resizes or map rebuilds).
-        foreach (var visuals in _roadVisuals) UpdateRoadPlacement(visuals);
+        for (int i = 0; i < _roadVisuals.Count; i++)
+            UpdateRoadPlacement(_roadVisuals[i]);
         RefreshInteraction();
+    }
+
+    private void HookSignals()
+    {
+        if (_signalsHooked || !GodotObject.IsInstanceValid(_screen))
+            return;
+
+        _signalsHooked = true;
+        _screen.Opened += OnScreenOpened;
+        _screen.Closed += OnScreenClosed;
+        _screen.VisibilityChanged += OnScreenVisibilityChanged;
+        _screen.ItemRectChanged += OnScreenItemRectChanged;
+        _screenContext = ActiveScreenContext.Instance;
+        if (_screenContext != null)
+            _screenContext.Updated += OnScreenContextUpdated;
+    }
+
+    private void UnhookSignals()
+    {
+        if (!_signalsHooked)
+            return;
+
+        _signalsHooked = false;
+        if (GodotObject.IsInstanceValid(_screen))
+        {
+            _screen.Opened -= OnScreenOpened;
+            _screen.Closed -= OnScreenClosed;
+            _screen.VisibilityChanged -= OnScreenVisibilityChanged;
+            _screen.ItemRectChanged -= OnScreenItemRectChanged;
+        }
+        if (_screenContext != null)
+        {
+            _screenContext.Updated -= OnScreenContextUpdated;
+            _screenContext = null;
+        }
+    }
+
+    private void OnScreenOpened()
+    {
+        _wasScreenOpen = true;
+        _pollAccum = 0f;
+        SetProcess(true);
+        RefreshOpenStateNow();
+    }
+
+    private void OnScreenClosed()
+    {
+        _wasScreenOpen = false;
+        RefreshInteraction();
+        SetProcess(_screen.Visible);
+    }
+
+    private void OnScreenVisibilityChanged()
+    {
+        bool active = GodotObject.IsInstanceValid(_screen) && (_screen.IsOpen || _screen.Visible);
+        SetProcess(active);
+        if (_screen.IsOpen)
+        {
+            _pollAccum = 0f;
+            RefreshOpenStateNow();
+        }
+    }
+
+    private void OnScreenItemRectChanged()
+    {
+        if (GodotObject.IsInstanceValid(_screen) && _screen.IsOpen)
+            RefreshOpenStateNow();
+    }
+
+    private void OnScreenContextUpdated()
+    {
+        if (GodotObject.IsInstanceValid(_screen) && _screen.IsOpen)
+        {
+            _pollAccum = 0f;
+            RefreshInteraction();
+        }
     }
 
     private void UpdateRoadPlacement(RoadVisual visuals)
@@ -244,9 +357,14 @@ public partial class NCrossroadLayer : Node2D
         }
         if (!refreshNavigation) return;
         RestoreFocusLinks();
-        foreach (var (button, _) in _buttons.Where(entry => entry.Key.IsEnabled))
+        if (_run.CurrentMapPoint is not { } curPoint)
+            return;
+
+        foreach (var (button, _) in _buttons)
         {
-            foreach (MapPoint child in _run.CurrentMapPoint!.Children)
+            if (!button.IsEnabled)
+                continue;
+            foreach (MapPoint child in curPoint.Children)
             {
                 if (!_points.TryGetValue(child.coord, out var node)) continue;
                 NodePath path = button.GetPath();
@@ -266,6 +384,7 @@ public partial class NCrossroadLayer : Node2D
 
     public override void _ExitTree()
     {
+        UnhookSignals();
         Crossroads.Changed -= OnChanged;
         CrossroadMultiplayerSync.DismissLocalConfirmPopupsRequested -= OnDismissPopupRequested;
         RestoreFocusLinks();
@@ -462,6 +581,7 @@ public partial class NCrossroadLayer : Node2D
             if (Crossroads.RequiresMultiplayerShopVote(_run))
             {
                 CrossroadMultiplayerSync.TryStartLocalProposal(act, fingerprint, current, target, price);
+                NCrossroadProposalHud.NotifyActiveSessionWatch();
                 return;
             }
 

@@ -124,7 +124,7 @@ void fragment() {
 	vec4 base = tex * v_modulate;
 
 	if (base.a < 0.004) {
-		COLOR = base;
+		discard;
 	} else {
 		float t = (time_sec >= 0.0 ? time_sec : TIME);
 		float ux = mix(UV.x, 1.0 - UV.x, flip_x);
@@ -182,7 +182,7 @@ void fragment() {
 
 			// Direct window embrasure proximity catches gentle sky bounce even just below window sills
 			float direct_win = sample_soft_mask_5tap(vec2(room_uv.x, min(room_uv.y, 0.43)), 0.020, 0.032, 3.2);
-			float beam = clamp(pow(clamp(shaft * 2.10 + direct_win * 0.22, 0.0, 1.0), 0.78) * cycle_beam_scale, 0.0, 1.0);
+			float beam = clamp(pow(clamp(shaft * 2.10 + direct_win * 0.22, 1e-4, 1.0), 0.78) * cycle_beam_scale, 0.0, 1.0);
 
 			vec2 mood_ray_scaled = vec2(mood_ray.x * 2.1333, mood_ray.y);
 			float mood_ray_len = length(mood_ray_scaled);
@@ -242,7 +242,7 @@ void fragment() {
 			}
 
 			float lantern_mood = wd * 0.10 + wk * 0.48 + wn * 0.90;
-			if (lantern_mood > 0.01) {
+			if (cycle_beam_scale > 0.004 && lantern_mood > 0.01) {
 				float flicker = 0.93 + 0.07 * sin(t * 2.3 + room_uv.x * TAU * 2.0);
 				float l_acc = accumulate_sconces(room_uv, 2.1333, 4.3);
 				if (l_acc > 0.001) {

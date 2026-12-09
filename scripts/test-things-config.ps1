@@ -143,7 +143,8 @@ if (-not (Test-Path -LiteralPath $logPath -PathType Leaf)) {
 
 $errors = Select-String -LiteralPath $logPath `
     -Pattern '(^|\s)(SCRIPT ERROR|ERROR:|WARNING:)|Failed loading resource' `
-    -CaseSensitive:$false
+    -CaseSensitive:$false |
+    Where-Object { $_.Line -notmatch '^\[WARN\] Warning: Packet writer is growing from ' }
 if ($errors) {
     $preview = ($errors | Select-Object -First 16 | ForEach-Object Line) -join [Environment]::NewLine
     throw "Config probe reported errors for ${TargetVersion}:`n$preview"

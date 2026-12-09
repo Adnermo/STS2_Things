@@ -151,7 +151,7 @@ public partial class DepthsProbeNode
             top.Creature.SetMaxHpInternal(40);top.Creature.SetCurrentHpInternal(40);
             await CreatureCmd.GainBlock(bottom.Creature,5,ValueProp.Unpowered,null);
             Assert(bottom.Creature.Block==5,$"Unpowered test block must stay exact across 1P/4P (block={bottom.Creature.Block}).");
-            await CreatureCmd.Damage(Choice,[bottom.Creature,middle.Creature,top.Creature],20,ValueProp.Move,b.Players[0].Creature);
+            await CreatureCmd.Damage(Choice,[top.Creature,middle.Creature,bottom.Creature],20,ValueProp.Move,b.Players[0].Creature);
             alive=Discs(b);
             Assert(bottom.Creature.CombatState==null && !CombatManager.Instance.IsOverOrEnding && alive.Length==3 && alive[0]==middle && alive.All(c=>c.RemainingLayers==5),
                 $"AoE Block-break + lethal redirect onto bottom must not throw NRE in Hook.AfterBlockBroken (combatStateNull={bottom.Creature.CombatState==null}, alive={alive.Length}, layers={alive.FirstOrDefault()?.RemainingLayers}).");

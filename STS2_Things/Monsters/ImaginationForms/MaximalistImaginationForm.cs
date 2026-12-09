@@ -14,6 +14,7 @@ using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Cards;
 using STS2_Things.Platform;
@@ -32,15 +33,17 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     stained-glass panels, and rococo Wunderkammer ornaments) + smooth 60 FPS gilded corridor and kaleidoscope
 ///     rose-window radial morph wave.
 ///   - ZERO player hand-card afflictions; instead embodies visual and mechanical maximalism by granting
-///     <see cref="ThingsMaximalismPower"/> (【极繁主义】) upon entry and piling 7 distinct enemy-safe vanilla
-///     Buffs onto the Boss so every visible power icon on its HP bar directly amplifies its Attack damage
-///     and Move Block! Remains re-enterable (<see cref="CanEnterForm"/> returns <c>true</c>); upon exiting
-///     to another form, <see cref="OnExitFormAsync"/> dissolves transient hoard buffs in one synchronized
-///     beat and distills them into permanent Strength.
+///     <see cref="ThingsMaximalismPower"/> (【极繁主义】) upon entry and piling core enemy-safe hoard Buffs,
+///     guaranteed <see cref="SlipperyPower"/> (3, scaling natively in multiplayer), and 3 mutually-exclusive
+///     deterministic Wunderkammer monster curiosities (vanilla reactive defense, vanilla escalation/guard,
+///     and <c>STS2_Things</c> Act 1–3 cameos) onto the Boss so every visible power icon on its HP bar
+///     directly amplifies its Attack damage and Move Block! Remains re-enterable (<see cref="CanEnterForm"/>
+///     returns <c>true</c>); upon exiting to another form, <see cref="OnExitFormAsync"/> dissolves all
+///     transient hoard and curiosity buffs in one synchronized beat and distills them into permanent Strength.
 ///
 /// Form Cycle (2-move cadence):
-///   1. GILDED_MENAGERIE_MOVE    — 2-hit tail_slam attack + gilded pulse VFX + grants exact-scaled Plating, Thorns, Regen, Artifact plus Blur(1) &amp; Vigor + 1 Sloppy Doodle to Discard
-///   2. KALEIDOSCOPE_FINALE_MOVE — Heavy starry_deluge single hit + Block (supercharged by Maximalism + Vigor) -&gt; switches form AFTER hit (distilling +1 permanent Strength)!
+///   1. GILDED_MENAGERIE_MOVE    — 2-hit tail_slam attack + gilded pulse VFX + grants exact-scaled Plating, Thorns, Regen, Artifact, Blur(1), Vigor, guaranteed Slippery(3, native MP scaling), and 3 mutually-exclusive RNG monster curiosities + 1 Sloppy Doodle to Discard
+///   2. KALEIDOSCOPE_FINALE_MOVE — Heavy starry_deluge single hit + Block (supercharged by Maximalism + Vigor) -&gt; switches form AFTER hit (distilling +1 / A9+: +2 permanent Strength)!
 /// </summary>
 public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
 {
@@ -62,7 +65,7 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Maximalist;
 
     public static int GildedMenagerieDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 6, 5) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 8, 7) + (IsDread() ? 1 : 0);
 
     public static int MenageriePlating => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 4, 3);
@@ -82,6 +85,34 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
 
     public static int MenagerieArtifact => 1;
 
+    public static int MenagerieSlippery => 3;
+
+    public static int CuriosityEnrage => 1;
+
+    public static int CuriosityCurlUp => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 12, 10);
+
+    public static int CuriositySkittish => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 10, 8);
+
+    public static int CuriositySuck => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 2, 1);
+
+    public static int CuriosityTerritorial => 1;
+
+    public static int CuriosityHardToKill => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 20, 22);
+
+    public static int CuriosityBoilingShell => 1;
+
+    public static int CuriosityTotalEclipse => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.ToughEnemies, 4, 3);
+
+    public static int CuriosityInvertedSuspend => 1;
+
+    public static int CuriosityScaleUp => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 15, 10);
+
     public static int WunderkammerHoardBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 16, 14) + (IsDread() ? 3 : 0);
 
@@ -90,15 +121,16 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
     public static int HoardBlur => 1;
 
     public static int HoardVigor => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 4, 3);
+        AscensionLevel.DeadlyEnemies, 5, 3);
 
     public static int KaleidoscopeFinaleDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 17, 14) + (IsDread() ? 2 : 0);
 
     public static int KaleidoscopeFinaleBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 16, 12) + (IsDread() ? 3 : 0);
 
-    public static int HoardDistillStrength => 1;
+    public static int HoardDistillStrength => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 2, 1);
 
     public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
 
@@ -113,6 +145,17 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
         ModelDb.Power<StrengthPower>().ResolvedBigIconPath,
         ModelDb.Power<BlurPower>().ResolvedBigIconPath,
         ModelDb.Power<VigorPower>().ResolvedBigIconPath,
+        ModelDb.Power<SlipperyPower>().ResolvedBigIconPath,
+        ModelDb.Power<EnragePower>().ResolvedBigIconPath,
+        ModelDb.Power<CurlUpPower>().ResolvedBigIconPath,
+        ModelDb.Power<SkittishPower>().ResolvedBigIconPath,
+        ModelDb.Power<SuckPower>().ResolvedBigIconPath,
+        ModelDb.Power<TerritorialPower>().ResolvedBigIconPath,
+        ModelDb.Power<HardToKillPower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsBoilingShellPower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsTotalEclipsePower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsInvertedSuspendPower>().ResolvedBigIconPath,
+        ModelDb.Power<ThingsScaleUpPower>().ResolvedBigIconPath,
     ]);
 
     public override async Task OnEnterFormAsync(ImaginationFormTransitionContext context)
@@ -148,8 +191,8 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
             return;
         }
 
-        // Synchronized single-beat dissolve of all transient Maximalist hoard powers (avoids 8x sequential
-        // PowerCmd.Remove wait pauses that froze combat for ~3.0s mid-morph!).
+        // Synchronized single-beat dissolve of all transient Maximalist hoard & curiosity powers (avoids
+        // sequential PowerCmd.Remove wait pauses that froze combat for ~3.0s mid-morph!).
         List<PowerModel> removed = [];
         TryCollectTransientHoardPower<ThingsMaximalismPower>(creature, removed);
         TryCollectTransientHoardPower<RitualPower>(creature, removed);
@@ -159,6 +202,17 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
         TryCollectTransientHoardPower<ThornsPower>(creature, removed);
         TryCollectTransientHoardPower<RegenPower>(creature, removed);
         TryCollectTransientHoardPower<ArtifactPower>(creature, removed);
+        TryCollectTransientHoardPower<SlipperyPower>(creature, removed);
+        TryCollectTransientHoardPower<EnragePower>(creature, removed);
+        TryCollectTransientHoardPower<CurlUpPower>(creature, removed);
+        TryCollectTransientHoardPower<SkittishPower>(creature, removed);
+        TryCollectTransientHoardPower<SuckPower>(creature, removed);
+        TryCollectTransientHoardPower<TerritorialPower>(creature, removed);
+        TryCollectTransientHoardPower<HardToKillPower>(creature, removed);
+        TryCollectTransientHoardPower<ThingsBoilingShellPower>(creature, removed);
+        TryCollectTransientHoardPower<ThingsTotalEclipsePower>(creature, removed);
+        TryCollectTransientHoardPower<ThingsInvertedSuspendPower>(creature, removed);
+        TryCollectTransientHoardPower<ThingsScaleUpPower>(creature, removed);
 
         if (removed.Count > 0)
         {
@@ -192,9 +246,11 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
     }
 
     /// <summary>
-    /// Applies a vanilla hoard power (<see cref="PlatingPower"/>, <see cref="RegenPower"/>,
+    /// Applies a vanilla core hoard power (<see cref="PlatingPower"/>, <see cref="RegenPower"/>,
     /// <see cref="ArtifactPower"/>) at the exact un-multiplied Act 3 Boss value regardless of player count,
     /// preventing STS2's 4P co-op enemy scaling from inflating Plating 7x / Regen 5.2x / Artifact +3!
+    /// (Monster-unique curiosities such as <see cref="SlipperyPower"/>, <see cref="CurlUpPower"/>, and
+    /// <see cref="SkittishPower"/> intentionally use native <see cref="PowerCmd.Apply{T}"/> multiplayer scaling.)
     /// </summary>
     private static async Task ApplyExactHoardPowerAsync<TPower>(
         PlayerChoiceContext ctx,
@@ -304,6 +360,54 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
             await ApplyExactHoardPowerAsync<ArtifactPower>(ctx, boss.Creature, MenagerieArtifact);
             await PowerCmd.Apply<BlurPower>(ctx, boss.Creature, HoardBlur, boss.Creature, null);
             await PowerCmd.Apply<VigorPower>(ctx, boss.Creature, HoardVigor, boss.Creature, null);
+            await PowerCmd.Apply<SlipperyPower>(ctx, boss.Creature, MenagerieSlippery, boss.Creature, null);
+
+            Rng? rng = boss.RunRng?.MonsterAi;
+            int slot1 = rng != null ? rng.NextInt(3) : (boss.FormSwitchCount % 3);
+            int slot2 = rng != null ? rng.NextInt(3) : (boss.FormSwitchCount % 3);
+            int slot3 = rng != null ? rng.NextInt(4) : (boss.FormSwitchCount % 4);
+
+            switch (slot1)
+            {
+                case 0:
+                    await PowerCmd.Apply<EnragePower>(ctx, boss.Creature, CuriosityEnrage, boss.Creature, null);
+                    break;
+                case 1:
+                    await PowerCmd.Apply<CurlUpPower>(ctx, boss.Creature, CuriosityCurlUp, boss.Creature, null);
+                    break;
+                default:
+                    await PowerCmd.Apply<SkittishPower>(ctx, boss.Creature, CuriositySkittish, boss.Creature, null);
+                    break;
+            }
+
+            switch (slot2)
+            {
+                case 0:
+                    await PowerCmd.Apply<SuckPower>(ctx, boss.Creature, CuriositySuck, boss.Creature, null);
+                    break;
+                case 1:
+                    await PowerCmd.Apply<TerritorialPower>(ctx, boss.Creature, CuriosityTerritorial, boss.Creature, null);
+                    break;
+                default:
+                    await PowerCmd.Apply<HardToKillPower>(ctx, boss.Creature, CuriosityHardToKill, boss.Creature, null);
+                    break;
+            }
+
+            switch (slot3)
+            {
+                case 0:
+                    await PowerCmd.Apply<ThingsBoilingShellPower>(ctx, boss.Creature, CuriosityBoilingShell, boss.Creature, null);
+                    break;
+                case 1:
+                    await PowerCmd.Apply<ThingsTotalEclipsePower>(ctx, boss.Creature, CuriosityTotalEclipse, boss.Creature, null);
+                    break;
+                case 2:
+                    await PowerCmd.Apply<ThingsInvertedSuspendPower>(ctx, boss.Creature, CuriosityInvertedSuspend, boss.Creature, null);
+                    break;
+                default:
+                    await PowerCmd.Apply<ThingsScaleUpPower>(ctx, boss.Creature, CuriosityScaleUp, boss.Creature, null);
+                    break;
+            }
 
             Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();
             if (aliveTargets.Length > 0)

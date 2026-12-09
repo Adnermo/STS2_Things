@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
@@ -19,46 +18,52 @@ using MegaCrit.Sts2.Core.Nodes.HoverTips;
 namespace STS2_Things.Platform;
 
 /// <summary>
-/// Centralized, strongly-typed non-public engine accessors using .NET 9 <see cref="UnsafeAccessorAttribute"/>
-/// and once-cached compiled delegates. Eliminates scattered ad-hoc reflection across gameplay and UI hooks.
+/// Centralized, strongly-typed non-public engine accessors using once-cached compiled delegates
+/// and Harmony field refs (zero-RVA-free for third-party IL inspectors and Mono/CoreCLR compatibility).
+/// Eliminates scattered ad-hoc reflection across gameplay and UI hooks.
 /// </summary>
 public static class EngineAccess
 {
 #if STS2_V111_1
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "RelicOption")]
-    private static extern EventOption CallAncientRelicOptionCore(
-        AncientEventModel instance,
-        RelicModel relic,
-        string pageName,
-        string? customDonePage);
+    private static readonly Func<AncientEventModel, RelicModel, string, string?, EventOption> CallAncientRelicOptionCore =
+        (AccessTools.DeclaredMethod(
+             typeof(AncientEventModel),
+             "RelicOption",
+             [typeof(RelicModel), typeof(string), typeof(string)])
+         ?? throw new MissingMethodException(typeof(AncientEventModel).FullName, "RelicOption(RelicModel, string, string)"))
+        .CreateDelegate<Func<AncientEventModel, RelicModel, string, string?, EventOption>>();
 #else
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "RelicOption")]
-    private static extern EventOption CallAncientRelicOptionCore(
-        AncientEventModel instance,
-        RelicModel relic,
-        string pageName);
+    private static readonly Func<AncientEventModel, RelicModel, string, EventOption> CallAncientRelicOptionCore =
+        (AccessTools.DeclaredMethod(
+             typeof(AncientEventModel),
+             "RelicOption",
+             [typeof(RelicModel), typeof(string)])
+         ?? throw new MissingMethodException(typeof(AncientEventModel).FullName, "RelicOption(RelicModel, string)"))
+        .CreateDelegate<Func<AncientEventModel, RelicModel, string, EventOption>>();
 #endif
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_portrait")]
-    private static extern ref TextureRect? GetCardPortraitRef(NCard card);
+    private static readonly AccessTools.FieldRef<NCard, TextureRect?> GetCardPortraitRef =
+        AccessTools.FieldRefAccess<NCard, TextureRect?>("_portrait");
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_ancientPortrait")]
-    private static extern ref TextureRect? GetCardAncientPortraitRef(NCard card);
+    private static readonly AccessTools.FieldRef<NCard, TextureRect?> GetCardAncientPortraitRef =
+        AccessTools.FieldRefAccess<NCard, TextureRect?>("_ancientPortrait");
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_descriptionLabel")]
-    private static extern ref MegaCrit.Sts2.addons.mega_text.MegaRichTextLabel? GetCardDescriptionLabelRef(NCard card);
+    private static readonly AccessTools.FieldRef<NCard, MegaCrit.Sts2.addons.mega_text.MegaRichTextLabel?> GetCardDescriptionLabelRef =
+        AccessTools.FieldRefAccess<NCard, MegaCrit.Sts2.addons.mega_text.MegaRichTextLabel?>("_descriptionLabel");
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_enchantmentIcon")]
-    private static extern ref TextureRect? GetCardEnchantmentIconRef(NCard card);
+    private static readonly AccessTools.FieldRef<NCard, TextureRect?> GetCardEnchantmentIconRef =
+        AccessTools.FieldRefAccess<NCard, TextureRect?>("_enchantmentIcon");
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_textHoverTipContainer")]
-    private static extern ref VFlowContainer? GetTextHoverTipContainerRef(NHoverTipSet tipSet);
+    private static readonly AccessTools.FieldRef<NHoverTipSet, VFlowContainer?> GetTextHoverTipContainerRef =
+        AccessTools.FieldRefAccess<NHoverTipSet, VFlowContainer?>("_textHoverTipContainer");
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_cardHoverTipContainer")]
-    private static extern ref NHoverTipCardContainer? GetCardHoverTipContainerRef(NHoverTipSet tipSet);
+    private static readonly AccessTools.FieldRef<NHoverTipSet, NHoverTipCardContainer?> GetCardHoverTipContainerRef =
+        AccessTools.FieldRefAccess<NHoverTipSet, NHoverTipCardContainer?>("_cardHoverTipContainer");
 
-    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "Flash")]
-    private static extern void CallPowerFlash(PowerModel instance);
+    private static readonly Action<PowerModel> CallPowerFlash =
+        (AccessTools.DeclaredMethod(typeof(PowerModel), "Flash", Type.EmptyTypes)
+         ?? throw new MissingMethodException(typeof(PowerModel).FullName, "Flash"))
+        .CreateDelegate<Action<PowerModel>>();
 
     private static readonly Action<CardModel, int> SetBaseStarCostDelegate = BuildBaseStarCostSetter();
 

@@ -77,6 +77,8 @@ public partial class NSunAndMoonBossBackground : Node2D
     private const string CelestialOrbLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_celestial_orb_lowperf.gdshader";
     private const string TidalWaveShaderPath = "res://shaders/backgrounds/sun_and_moon_tidal_wave.gdshader";
     private const string TidalWaveLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_tidal_wave_lowperf.gdshader";
+    private const string TrainLightShaderPath = "res://shaders/backgrounds/sun_and_moon_train_lighting.gdshader";
+    private const string TrainLightLowPerfShaderPath = "res://shaders/backgrounds/sun_and_moon_train_lighting_lowperf.gdshader";
     private static float ParticleLowPerfRatio => ThingsPerfProfile.IsMobileHardware() ? 0.45f : 0.60f;
     private const int ParticleMinAmount = 6;
 
@@ -125,6 +127,7 @@ public partial class NSunAndMoonBossBackground : Node2D
     private static readonly StringName ParamDeckHeat = "deck_heat";
     private static readonly StringName ParamEclipseCoronaBoost = "eclipse_corona_boost";
     private static readonly StringName ParamWindowMask = "window_mask";
+    private static readonly StringName ParamMobileMode = "mobile_mode";
 
     private sealed class DirtyShaderCache(ShaderMaterial material)
     {
@@ -238,6 +241,9 @@ public partial class NSunAndMoonBossBackground : Node2D
     private ColorRect? _flashOverlay;
     private float _lastVignetteAlpha = -1f;
     private float _lastFlashAlpha = -1f;
+    private float _lastLeftLampAlpha = -1f;
+    private Vector2 _lastCarriagePos = new(float.NaN, float.NaN);
+    private float _lastCarriageRotDeg = float.NaN;
     private Color _lastSeaSprayColor = new(-1f, -1f, -1f, -1f);
     private Color _lastAmbientMistColor = new(-1f, -1f, -1f, -1f);
     private Color _lastPropTint = new(-1f, -1f, -1f, -1f);
@@ -439,11 +445,15 @@ public partial class NSunAndMoonBossBackground : Node2D
 
     private Vector2 MapOrbUvToGlobal(Vector2 uv)
     {
-        if (_moonOrbLayer == null || !GodotObject.IsInstanceValid(_moonOrbLayer) || !_moonOrbLayer.IsInsideTree())
+        if (!IsInsideTree())
             return GlobalPosition;
 
-        Vector2 localInOrb = new(_moonOrbLayer.Size.X * uv.X, _moonOrbLayer.Size.Y * uv.Y);
-        return _moonOrbLayer.GetGlobalTransform() * localInOrb;
+        // Trimming MoonOrbLayer's Control rect does not alter rig-local nominal coordinates:
+        // shader `full_uv` maps [0..1] onto the full SegmentNominalWidth x SegmentNominalHeight rect centered at (0,0).
+        Vector2 localInRig = new(
+            (uv.X - 0.5f) * SegmentNominalWidth,
+            (uv.Y - 0.5f) * SegmentNominalHeight);
+        return GetGlobalTransform() * localInRig;
     }
 
     internal Vector2 GetCelestialOrbGlobalPosition(bool isSun, bool isEclipse = false)
@@ -661,6 +671,15 @@ public partial class NSunAndMoonBossBackground : Node2D
             _tidalRearCache?.Clear();
         if (ThingsPerfProfile.SyncMaterialShaderVariant(_tidalFrontMat, TidalWaveShaderPath, TidalWaveLowPerfShaderPath))
             _tidalFrontCache?.Clear();
+        if (ThingsPerfProfile.SyncMaterialShaderVariant(_interiorMat, TrainLightShaderPath, TrainLightLowPerfShaderPath))
+            _interiorCache?.Clear();
+
+        float mobileMode = (ThingsPerfProfile.IsLowPerfEnabled && ThingsPerfProfile.IsMobileHardware()) ? 1.0f : 0.0f;
+        _oceanCache?.SetFloat(ParamMobileMode, mobileMode);
+        _moonCache?.SetFloat(ParamMobileMode, mobileMode);
+        _tidalRearCache?.SetFloat(ParamMobileMode, mobileMode);
+        _tidalFrontCache?.SetFloat(ParamMobileMode, mobileMode);
+        _interiorCache?.SetFloat(ParamMobileMode, mobileMode);
 
         ThingsPerfProfile.ApplyParticleScaleRecursive(this, ParticleLowPerfRatio, ParticleMinAmount);
     }
@@ -2461,8 +2480,11 @@ public partial class NSunAndMoonBossBackground : Node2D
         float flareIntensity = Mathf.Clamp(_flareLevel * (1.0f - _flareRecede), 0.0f, 1.0f);
         float eclipseCoronaBoost = Mathf.Clamp(_diamondRingPulse * 0.88f + _syzygyLevel * 0.36f + _strikePulse * 0.45f, 0.0f, 1.0f);
 
+        float mobileMode = (ThingsPerfProfile.IsLowPerfEnabled && ThingsPerfProfile.IsMobileHardware()) ? 1.0f : 0.0f;
+
         if (_oceanCache != null)
         {
+            _oceanCache.SetFloat(ParamMobileMode, mobileMode);
             _oceanCache.SetFloat(ParamTimeSec, t);
             _oceanCache.SetFloat(ParamTravelOffset, travel);
             _oceanCache.SetFloat(ParamMoonRiseProgress, easedMoonRise);
@@ -2492,6 +2514,7 @@ public partial class NSunAndMoonBossBackground : Node2D
 
         if (_moonCache != null)
         {
+            _moonCache.SetFloat(ParamMobileMode, mobileMode);
             _moonCache.SetFloat(ParamTimeSec, t);
             _moonCache.SetFloat(ParamTravelOffset, travel);
             _moonCache.SetFloat(ParamMoonRiseProgress, easedMoonRise);
@@ -2536,6 +2559,7 @@ public partial class NSunAndMoonBossBackground : Node2D
             _tidalWaveRear.Visible = tideVisible;
         if (tideVisible && _tidalRearCache != null)
         {
+            _tidalRearCache.SetFloat(ParamMobileMode, mobileMode);
             _tidalRearCache.SetFloat(ParamTimeSec, t);
             _tidalRearCache.SetFloat(ParamTravelOffset, travel);
             _tidalRearCache.SetFloat(ParamTideFlowTime, _tideFlowTime);
@@ -2551,6 +2575,7 @@ public partial class NSunAndMoonBossBackground : Node2D
             _tidalWaveFront.Visible = tideFrontVisible;
         if (tideFrontVisible && _tidalFrontCache != null)
         {
+            _tidalFrontCache.SetFloat(ParamMobileMode, mobileMode);
             _tidalFrontCache.SetFloat(ParamTimeSec, t);
             _tidalFrontCache.SetFloat(ParamTravelOffset, travel);
             _tidalFrontCache.SetFloat(ParamTideFlowTime, _tideFlowTime);
@@ -2577,6 +2602,7 @@ public partial class NSunAndMoonBossBackground : Node2D
 
         if (_interiorCache != null)
         {
+            _interiorCache.SetFloat(ParamMobileMode, mobileMode);
             _interiorCache.SetFloat(ParamTimeSec, t);
             _interiorCache.SetFloat(ParamTravelOffset, travel);
             _interiorCache.SetFloat(ParamMoonRiseProgress, easedMoonRise);
@@ -2619,8 +2645,16 @@ public partial class NSunAndMoonBossBackground : Node2D
                 offsetX += Mathf.Sin(t * 58.0f) * 8.0f * _cameraShakeIntensity;
                 offsetY += Mathf.Cos(t * 47.0f) * 6.5f * _cameraShakeIntensity;
             }
-            _carriageMotionRoot.Position = new Vector2(offsetX, offsetY);
-            _carriageMotionRoot.RotationDegrees = rotDeg;
+            if (float.IsNaN(_lastCarriagePos.X) || MathF.Abs(offsetX - _lastCarriagePos.X) > 1e-4f || MathF.Abs(offsetY - _lastCarriagePos.Y) > 1e-4f)
+            {
+                _lastCarriagePos = new Vector2(offsetX, offsetY);
+                _carriageMotionRoot.Position = _lastCarriagePos;
+            }
+            if (float.IsNaN(_lastCarriageRotDeg) || MathF.Abs(rotDeg - _lastCarriageRotDeg) > 1e-4f)
+            {
+                _lastCarriageRotDeg = rotDeg;
+                _carriageMotionRoot.RotationDegrees = rotDeg;
+            }
 
             // Compute exact displacement of a boot resting on the train carpet beneath pivot (0, 0)
             // so AllyContainer moves in rigid pixel-for-pixel lockstep with rail-joint sway & impact tremor.
@@ -2655,8 +2689,13 @@ public partial class NSunAndMoonBossBackground : Node2D
             if (deathState.HasValue)
                 dayDim *= deathState.Value.SconceAlphaScale;
             float baseAlpha = 0.44f + _eclipseMix * 0.24f;
-            Color m = _leftLampGlow.Modulate;
-            _leftLampGlow.Modulate = new Color(m.R, m.G, m.B, Mathf.Clamp(baseAlpha * flicker * dayDim, 0.0f, 1.0f));
+            float nextLampAlpha = Mathf.Clamp(baseAlpha * flicker * dayDim, 0.0f, 1.0f);
+            if (MathF.Abs(nextLampAlpha - _lastLeftLampAlpha) > 5e-4f)
+            {
+                _lastLeftLampAlpha = nextLampAlpha;
+                Color m = _leftLampGlow.Modulate;
+                _leftLampGlow.Modulate = new Color(m.R, m.G, m.B, nextLampAlpha);
+            }
         }
 
         // Idle-culled convergence edge vignette & platinum-ivory diamond flash overlays
@@ -2747,7 +2786,8 @@ public partial class NSunAndMoonBossBackground : Node2D
 
             // Couple player party (allies, Osty/pets & HP bars) to the exact train carriage sway & impact shake
             // so boots stay firmly planted on the shaking carpet without interfering with creature animations.
-            if (allyContainer != null &&
+            if ((_currentCarriageMotionRig.LengthSquared() > 1e-6f || _lastAppliedAllyMotionDelta.LengthSquared() > 1e-6f) &&
+                allyContainer != null &&
                 GodotObject.IsInstanceValid(allyContainer) &&
                 allyContainer.GetParent() is CanvasItem allyParent)
             {

@@ -18,6 +18,7 @@ internal static class BorrowedShadowPoisonPatch
     private static MethodBase TargetMethod() => AccessTools.AsyncMoveNext(
         AccessTools.DeclaredMethod(typeof(PoisonPower), nameof(PoisonPower.Trigger)));
 
+    [HarmonyPriority(Priority.Last)]
     private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
     {
         var code = instructions.ToList();

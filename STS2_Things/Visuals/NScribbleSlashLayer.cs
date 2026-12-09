@@ -137,8 +137,7 @@ public partial class NScribbleSlashLayer : Control
     private const float SlashSwipeStagger = 0.08f;
     private const float SlashSwipeDuration = 0.24f;
     private const int BezierSegments = 10;
-    private const float IdleRedrawFpsNormal = 15.0f;
-    private const float IdleRedrawFpsLowPerf = 10.0f;
+    private const int StripVertCount = (BezierSegments + 1) * 2;
     private const int MaxGlyphAdvanceCacheEntries = 2048;
     private const int MaxCapHeightCacheEntries = 512;
 
@@ -147,14 +146,12 @@ public partial class NScribbleSlashLayer : Control
     private static readonly Dictionary<(ulong FontInstanceId, int FontSize), float> CapHeightCache = new();
     private static readonly float[] BezierFracs = BuildBezierFracs();
     private static readonly float[] BezierHalfWidthFactors = BuildBezierHalfWidthFactors();
+    private static readonly int[] StripIndices = BuildStripIndices();
 
     private readonly Dictionary<int, Rect2> _pendingBounds = new();
     private readonly Dictionary<int, Rect2> _activeBounds = new();
-    private readonly Vector2[] _leftEdgeScratch = new Vector2[BezierSegments + 1];
-    private readonly Vector2[] _rightEdgeScratch = new Vector2[BezierSegments + 1];
-    private readonly Color[] _segColorScratch = new Color[BezierSegments + 1];
-    private readonly Vector2[] _quadScratch = new Vector2[4];
-    private readonly Color[] _quadColorsScratch = new Color[4];
+    private readonly Vector2[] _stripVertsScratch = new Vector2[StripVertCount];
+    private readonly Color[] _stripColorsScratch = new Color[StripVertCount];
 
     private MegaRichTextLabel? _label;
     private NCard? _cardNode;
@@ -167,14 +164,35 @@ public partial class NScribbleSlashLayer : Control
     private int _maxRecordedSlot;
     private bool _hasCapturedThisFrame;
     private bool _hasDrawnBounds;
+    private bool _settled;
     private bool _active;
     private bool _visibilityHooked;
+    private MegaRichTextLabel? _installedEffectsLabel;
     private float _elapsed;
-    private float _idleRedrawAccum;
     private float _applyAge = 10f;
     private float? _deterministicTime;
     private float? _deterministicApplyAge;
     private ThingsScribbled? _boundAffliction;
+
+    private static int[] BuildStripIndices()
+    {
+        var indices = new int[BezierSegments * 6];
+        for (int i = 0; i < BezierSegments; i++)
+        {
+            int v0 = i * 2;
+            int v1 = v0 + 1;
+            int v2 = v0 + 2;
+            int v3 = v0 + 3;
+            int k = i * 6;
+            indices[k] = v0;
+            indices[k + 1] = v2;
+            indices[k + 2] = v3;
+            indices[k + 3] = v0;
+            indices[k + 4] = v3;
+            indices[k + 5] = v1;
+        }
+        return indices;
+    }
 
     private static float[] BuildBezierFracs()
     {
@@ -228,7 +246,7 @@ public partial class NScribbleSlashLayer : Control
     {
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
             return;
-        bool shouldProcess = _active && Visible && IsVisibleInTree();
+        bool shouldProcess = _active && !_settled && Visible && IsVisibleInTree();
         SetProcess(shouldProcess);
     }
 
@@ -292,20 +310,30 @@ public partial class NScribbleSlashLayer : Control
             return;
 
         Godot.Collections.Array existing = label.CustomEffects;
+        if (ReferenceEquals(_installedEffectsLabel, label) && existing.Count >= 2)
+            return;
+
         bool hasOld = existing.Contains(OldEffect);
         bool hasNew = existing.Contains(NewEffect);
         if (!hasOld)
             label.InstallEffect(OldEffect);
         if (!hasNew)
             label.InstallEffect(NewEffect);
+        _installedEffectsLabel = label;
     }
 
     public bool AreEffectsInstalled(MegaRichTextLabel label)
     {
         if (!GodotObject.IsInstanceValid(label))
             return false;
+
         Godot.Collections.Array existing = label.CustomEffects;
-        return existing.Contains(OldEffect) && existing.Contains(NewEffect);
+        if (ReferenceEquals(_installedEffectsLabel, label) && existing.Count >= 2)
+            return true;
+
+        bool installed = existing.Contains(OldEffect) && existing.Contains(NewEffect);
+        _installedEffectsLabel = installed ? label : null;
+        return installed;
     }
 
     public void SyncAffliction(ThingsScribbled? affliction)
@@ -319,11 +347,11 @@ public partial class NScribbleSlashLayer : Control
         bool isNewAffliction = !ReferenceEquals(_boundAffliction, affliction);
         _boundAffliction = affliction;
         _active = true;
+        _settled = false;
         Visible = true;
         if (isNewAffliction)
         {
             _applyAge = 0f;
-            _idleRedrawAccum = 0f;
             _hasDrawnBounds = false;
             _maxRecordedSlot = 0;
             _pendingBounds.Clear();
@@ -337,9 +365,9 @@ public partial class NScribbleSlashLayer : Control
     {
         _boundAffliction = null;
         _active = false;
+        _settled = false;
         _captureFrame = ulong.MaxValue;
         _maxRecordedSlot = 0;
-        _idleRedrawAccum = 0f;
         _hasDrawnBounds = false;
         _pendingBounds.Clear();
         _activeBounds.Clear();
@@ -355,6 +383,7 @@ public partial class NScribbleSlashLayer : Control
         _deterministicApplyAge = applyAgeSeconds;
         if (_active)
         {
+            _settled = false;
             SyncProcessState();
             QueueRedraw();
         }
@@ -392,6 +421,12 @@ public partial class NScribbleSlashLayer : Control
             _maxRecordedSlot = 0;
             _capturedFontSize = GetCurrentFontSize();
             _capturedCapHeight = ResolveCachedCapHeight(_capturedFontSize);
+            if (_settled)
+            {
+                _settled = false;
+                if (Visible && IsVisibleInTree())
+                    SetProcess(true);
+            }
         }
 
         if (slot > _maxRecordedSlot)
@@ -552,21 +587,14 @@ public partial class NScribbleSlashLayer : Control
 
         if (boundsChanged || !_hasDrawnBounds || isAnimatingApply)
         {
-            _idleRedrawAccum = 0f;
             QueueRedraw();
             return;
         }
 
-        if (!_deterministicTime.HasValue)
-        {
-            _idleRedrawAccum += dt;
-            float interval = 1.0f / (ThingsPerfProfile.IsLowPerfEnabled ? IdleRedrawFpsLowPerf : IdleRedrawFpsNormal);
-            if (_idleRedrawAccum >= interval)
-            {
-                _idleRedrawAccum %= interval;
-                QueueRedraw();
-            }
-        }
+        // Swipe-in animation & glyph bounds are settled: stop per-frame redraws until text layout
+        // or deterministic time/apply-age changes (RecordGlyph / SetDeterministicTime wake _Process).
+        _settled = true;
+        SetProcess(false);
     }
 
     public override void _Draw()
@@ -677,30 +705,25 @@ public partial class NScribbleSlashLayer : Control
 
             // Painterly tapered bristle profile: crisp decisive entry, rich belly, sharp flicked tip
             float halfW = widthScale * BezierHalfWidthFactors[i];
+            int idx = i * 2;
+            Color segColor = startColor.Lerp(endColor, frac);
 
-            _leftEdgeScratch[i] = pt + normal * halfW;
-            _rightEdgeScratch[i] = pt - normal * halfW;
-            _segColorScratch[i] = startColor.Lerp(endColor, frac);
+            _stripVertsScratch[idx] = pt + normal * halfW;
+            _stripVertsScratch[idx + 1] = pt - normal * halfW;
+            _stripColorsScratch[idx] = segColor;
+            _stripColorsScratch[idx + 1] = segColor;
         }
 
-        // Draw each segment as an explicit convex 4-vertex quad so Godot never fails
-        // concave ear-clipping on thin curved brushstrokes, plus rounded painterly tips!
-        for (int i = 0; i < BezierSegments; i++)
-        {
-            _quadScratch[0] = _leftEdgeScratch[i];
-            _quadScratch[1] = _leftEdgeScratch[i + 1];
-            _quadScratch[2] = _rightEdgeScratch[i + 1];
-            _quadScratch[3] = _rightEdgeScratch[i];
-
-            Color c0 = _segColorScratch[i];
-            Color c1 = _segColorScratch[i + 1];
-            _quadColorsScratch[0] = c0;
-            _quadColorsScratch[1] = c1;
-            _quadColorsScratch[2] = c1;
-            _quadColorsScratch[3] = c0;
-
-            DrawPolygon(_quadScratch, _quadColorsScratch);
-        }
+        RenderingServer.CanvasItemAddTriangleArray(
+            GetCanvasItem(),
+            StripIndices,
+            _stripVertsScratch,
+            _stripColorsScratch,
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
 
         float tipRadius = MathF.Max(0.75f, widthScale * 0.17f);
         DrawCircle(p0, tipRadius, startColor);

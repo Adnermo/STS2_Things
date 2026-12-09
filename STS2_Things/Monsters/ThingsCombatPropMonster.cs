@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Ascension;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Helpers;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
@@ -66,6 +67,24 @@ public sealed class ThingsCombatPropMonster : ThingsMonsterModel
     public override LocString Title => _propSpec != null
         ? new LocString("monsters", _propSpec.LocKey + ".name")
         : new LocString("monsters", "THINGS_COMBAT_PROP.name");
+
+    public IEnumerable<IHoverTip> GetInspectHoverTips()
+    {
+        if (!IsParallelTrainCar || !IsActiveTarget)
+            return Array.Empty<IHoverTip>();
+
+        var tips = new List<IHoverTip>();
+        if (Creature?.CombatState != null && NextMove != null)
+        {
+            foreach (IHoverTip tip in Creature.HoverTips)
+                tips.Add(tip);
+        }
+
+        tips.Add(new HoverTip(
+            new LocString("monsters", "THINGS_PROP_PARALLEL_CAR_TOOLTIP.title"),
+            new LocString("monsters", "THINGS_PROP_PARALLEL_CAR_TOOLTIP.description")));
+        return tips;
+    }
 
     public void ConfigureProp(ThingsJourneyPropSpec spec)
     {

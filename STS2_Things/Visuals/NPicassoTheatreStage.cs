@@ -927,10 +927,9 @@ public partial class NPicassoCubistLightLayer : Control
     private static readonly Color MoonPaleGold = new(0.98f, 0.90f, 0.60f, 1.0f);
     private static readonly Color MoonSlateCyan = new(0.52f, 0.72f, 0.78f, 1.0f);
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(2048, 8192);
     private readonly Vector2[] _facetBuf = new Vector2[4];
     private readonly Vector2[] _poly5Buf = new Vector2[5];
-    private readonly Color[] _prismCols = new Color[4];
-    private readonly Vector2[] _triBuf = new Vector2[3];
     private readonly Vector2[] _octFillBuf = new Vector2[8];
     private readonly Vector2[] _octLineBuf = new Vector2[9];
     private float _qt;
@@ -972,11 +971,14 @@ public partial class NPicassoCubistLightLayer : Control
 
         float w = Size.X;
         float h = Size.Y;
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         if (_isFullWorld)
         {
-            DrawFullWorldMoonlightPrisms(w, h, a);
-            DrawFullWorldCubistDustMotes(w, h, a);
+            DrawFullWorldMoonlightPrisms(canvasRid, w, h, a);
+            DrawFullWorldCubistDustMotes(canvasRid, w, h, a);
+            _triBatch.Flush(canvasRid);
             return;
         }
 
@@ -1003,16 +1005,17 @@ public partial class NPicassoCubistLightLayer : Control
             };
 
             // Outer translucent stained-glass light wedge + crisp inner warm facet + thin Cubist drafting edge
-            _facetBuf[0] = tl; _facetBuf[1] = tr; _facetBuf[2] = br; _facetBuf[3] = bl;
-            DrawColoredPolygon(_facetBuf, new Color(beamCol.R, beamCol.G, beamCol.B, 0.095f * shimmer * a));
+            _triBatch.AddQuad(canvasRid, tl, tr, br, bl, new Color(beamCol.R, beamCol.G, beamCol.B, 0.095f * shimmer * a));
 
-            _facetBuf[0] = tl.Lerp(tr, 0.26f);
-            _facetBuf[1] = tl.Lerp(tr, 0.72f);
-            _facetBuf[2] = bl.Lerp(br, 0.68f);
-            _facetBuf[3] = bl.Lerp(br, 0.30f);
-            DrawColoredPolygon(_facetBuf, new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.068f * shimmer * a));
-            DrawLine(tl, bl, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.16f * shimmer * a), 1.6f, true);
-            DrawLine(tr, br, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.18f * a), 1.4f, true);
+            _triBatch.AddQuad(
+                canvasRid,
+                tl.Lerp(tr, 0.26f),
+                tl.Lerp(tr, 0.72f),
+                bl.Lerp(br, 0.68f),
+                bl.Lerp(br, 0.30f),
+                new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.068f * shimmer * a));
+            _triBatch.AddFeatheredSegment(canvasRid, tl, bl, 1.6f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.16f * shimmer * a));
+            _triBatch.AddFeatheredSegment(canvasRid, tr, br, 1.4f, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.18f * a));
 
             // Geometric stained-glass reflection diamond resting cleanly on the faceted gallery floor
             Vector2 poolCenter = new(ax + slantDx * 0.78f, h * 0.69f);
@@ -1023,17 +1026,22 @@ public partial class NPicassoCubistLightLayer : Control
             floorDiamond[1] = poolCenter + new Vector2(pw * 0.85f, -ph * 0.45f);
             floorDiamond[2] = poolCenter + new Vector2(pw * 0.55f, ph);
             floorDiamond[3] = poolCenter + new Vector2(-pw * 0.90f, ph * 0.40f);
-            DrawColoredPolygon(floorDiamond, new Color(beamCol.R, beamCol.G, beamCol.B, 0.11f * shimmer * a));
+            _triBatch.AddQuad(canvasRid, floorDiamond[0], floorDiamond[1], floorDiamond[2], floorDiamond[3], new Color(beamCol.R, beamCol.G, beamCol.B, 0.11f * shimmer * a));
             _poly5Buf[0] = floorDiamond[0]; _poly5Buf[1] = floorDiamond[1]; _poly5Buf[2] = floorDiamond[2]; _poly5Buf[3] = floorDiamond[3]; _poly5Buf[4] = floorDiamond[0];
-            DrawPolyline(_poly5Buf,
-                new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.16f * shimmer * a), 1.5f, true);
+            _triBatch.AddFeatheredPolyline(
+                canvasRid,
+                _poly5Buf,
+                5,
+                1.5f,
+                new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.16f * shimmer * a),
+                closed: true);
 
             // Museum wire cord suspending the hanging Sun-Moon / Guitar mobile from the Gothic arch apex
             float swing = MathF.Sin(_qt * (1.55f + (i % 2) * 0.25f) + i * 1.42f) * 10f;
             Vector2 anchor = new(ax, h * 0.004f);
             Vector2 hanger = new(ax + swing * 0.35f, h * 0.052f);
-            DrawLine(anchor, hanger, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.78f * a), 2.4f, true);
-            DrawCircle(anchor, 4.0f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.80f * a));
+            _triBatch.AddFeatheredSegment(canvasRid, anchor, hanger, 2.4f, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.78f * a));
+            _triBatch.AddDisc(canvasRid, anchor, 4.0f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.80f * a), 12);
         }
 
         // 2. Six flickering angular octagonal Cubist halos locked dead-center onto all 6 corridor sconces!
@@ -1044,16 +1052,16 @@ public partial class NPicassoCubistLightLayer : Control
             float rOuter = 44f * flicker;
             float rInner = 24f * flicker;
 
-            DrawOctagon(scPos, rOuter, _qt * 0.35f + i * 0.4f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.15f * flicker * a), filled: true);
-            DrawOctagon(scPos, rInner, -_qt * 0.50f + i * 0.4f, new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.22f * flicker * a), filled: true);
-            DrawOctagon(scPos, rOuter * 0.82f, _qt * 0.35f + i * 0.4f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.34f * flicker * a), filled: false);
+            AddOctagonBatched(canvasRid, scPos, rOuter, _qt * 0.35f + i * 0.4f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.15f * flicker * a), filled: true);
+            AddOctagonBatched(canvasRid, scPos, rInner, -_qt * 0.50f + i * 0.4f, new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.22f * flicker * a), filled: true);
+            AddOctagonBatched(canvasRid, scPos, rOuter * 0.82f, _qt * 0.35f + i * 0.4f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.34f * flicker * a), filled: false);
 
             // Crisp 4-axis Cubist lantern catchlight rays
             for (int r = 0; r < 4; r++)
             {
                 float ang = r * (MathF.PI * 0.5f) + 0.38f + MathF.Sin(_qt * 2.2f + i) * 0.08f;
                 Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
-                DrawLine(scPos + dir * 14f, scPos + dir * (34f * flicker), new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.32f * flicker * a), 1.6f, true);
+                _triBatch.AddFeatheredSegment(canvasRid, scPos + dir * 14f, scPos + dir * (34f * flicker), 1.6f, new Color(BeamIvory.R, BeamIvory.G, BeamIvory.B, 0.32f * flicker * a));
             }
         }
 
@@ -1066,14 +1074,24 @@ public partial class NPicassoCubistLightLayer : Control
             float len = 84f + (i % 2) * 18f;
             Vector2 dirA = new(MathF.Cos(rot + 0.55f), MathF.Sin(rot + 0.55f));
             Vector2 dirB = new(MathF.Cos(rot - 0.72f), MathF.Sin(rot - 0.72f));
-            DrawLine(new Vector2(px, py) - dirA * len, new Vector2(px, py) + dirA * len,
-                new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.24f * a), 1.6f, true);
-            DrawLine(new Vector2(px, py) - dirB * (len * 0.75f), new Vector2(px, py) + dirB * (len * 0.75f),
-                new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.30f * a), 1.5f, true);
+            _triBatch.AddFeatheredSegment(
+                canvasRid,
+                new Vector2(px, py) - dirA * len,
+                new Vector2(px, py) + dirA * len,
+                1.6f,
+                new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.24f * a));
+            _triBatch.AddFeatheredSegment(
+                canvasRid,
+                new Vector2(px, py) - dirB * (len * 0.75f),
+                new Vector2(px, py) + dirB * (len * 0.75f),
+                1.5f,
+                new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.30f * a));
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawFullWorldMoonlightPrisms(float w, float h, float a)
+    private void DrawFullWorldMoonlightPrisms(Rid canvasRid, float w, float h, float a)
     {
         // Anchored to painted Cubist crescent moon at (0.399, 0.036); strictly zero heap allocations.
         float moonX = 0.399f * w;
@@ -1086,27 +1104,29 @@ public partial class NPicassoCubistLightLayer : Control
 
         // 1. Warm pale-gold diagonal moonlight prism wedge fanning down-right & fading smoothly to 0 before floor/Boss
         float goldTopA = 0.124f * shimmerA * a;
-        _facetBuf[0] = new Vector2(moonX - 0.017f * w, moonY - 0.004f * h);
-        _facetBuf[1] = new Vector2(moonX + 0.019f * w, moonY - 0.004f * h);
-        _facetBuf[2] = new Vector2(0.562f * w + shiftA, 0.465f * h);
-        _facetBuf[3] = new Vector2(0.452f * w + shiftA, 0.465f * h);
-        _prismCols[0] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, goldTopA);
-        _prismCols[1] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, goldTopA * 0.88f);
-        _prismCols[2] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, 0.0f);
-        _prismCols[3] = new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, 0.0f);
-        DrawPolygon(_facetBuf, _prismCols);
+        _triBatch.AddQuadColors(
+            canvasRid,
+            new Vector2(moonX - 0.017f * w, moonY - 0.004f * h),
+            new Vector2(moonX + 0.019f * w, moonY - 0.004f * h),
+            new Vector2(0.562f * w + shiftA, 0.465f * h),
+            new Vector2(0.452f * w + shiftA, 0.465f * h),
+            new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, goldTopA),
+            new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, goldTopA * 0.88f),
+            new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, 0.0f),
+            new Color(MoonPaleGold.R, MoonPaleGold.G, MoonPaleGold.B, 0.0f));
 
         // 2. Cool slate-cyan diagonal prism wedge sweeping wider across upper sky (fades cleanly above Boss body)
         float cyanTopA = 0.114f * shimmerB * a;
-        _facetBuf[0] = new Vector2(moonX + 0.013f * w, moonY - 0.004f * h);
-        _facetBuf[1] = new Vector2(moonX + 0.050f * w, moonY - 0.004f * h);
-        _facetBuf[2] = new Vector2(0.790f * w + shiftB, 0.395f * h);
-        _facetBuf[3] = new Vector2(0.605f * w + shiftB, 0.395f * h);
-        _prismCols[0] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, cyanTopA);
-        _prismCols[1] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, cyanTopA * 0.84f);
-        _prismCols[2] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, 0.0f);
-        _prismCols[3] = new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, 0.0f);
-        DrawPolygon(_facetBuf, _prismCols);
+        _triBatch.AddQuadColors(
+            canvasRid,
+            new Vector2(moonX + 0.013f * w, moonY - 0.004f * h),
+            new Vector2(moonX + 0.050f * w, moonY - 0.004f * h),
+            new Vector2(0.790f * w + shiftB, 0.395f * h),
+            new Vector2(0.605f * w + shiftB, 0.395f * h),
+            new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, cyanTopA),
+            new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, cyanTopA * 0.84f),
+            new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, 0.0f),
+            new Color(MoonSlateCyan.R, MoonSlateCyan.G, MoonSlateCyan.B, 0.0f));
 
         // 3. Four subtle animated charcoal & antique-gold perspective drafting lines snapping at 9 FPS
         //    strictly across upper angular sky vertices (x = 0.40..0.88, y = 0.04..0.215, above Boss!)
@@ -1117,26 +1137,26 @@ public partial class NPicassoCubistLightLayer : Control
 
         Vector2 v0a = new(0.404f * w, 0.042f * h);
         Vector2 v0b = new((0.585f + j0) * w, (0.195f - j0 * 0.4f) * h);
-        DrawLine(v0a, v0b, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.27f * shimmerA * a), 1.6f, true);
+        _triBatch.AddFeatheredSegment(canvasRid, v0a, v0b, 1.6f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.27f * shimmerA * a));
 
         Vector2 v1a = new((0.535f - j1) * w, 0.040f * h);
         Vector2 v1b = new((0.735f + j1) * w, 0.210f * h);
-        DrawLine(v1a, v1b, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.25f * a), 1.8f, true);
+        _triBatch.AddFeatheredSegment(canvasRid, v1a, v1b, 1.8f, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.25f * a));
 
         Vector2 v2a = new((0.618f + j2) * w, 0.142f * h);
         Vector2 v2b = new(0.865f * w, (0.048f + j2 * 0.6f) * h);
-        DrawLine(v2a, v2b, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.24f * shimmerB * a), 1.5f, true);
+        _triBatch.AddFeatheredSegment(canvasRid, v2a, v2b, 1.5f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.24f * shimmerB * a));
 
         Vector2 v3a = new(0.758f * w, (0.052f - j3 * 0.4f) * h);
         Vector2 v3b = new((0.878f - j3) * w, 0.205f * h);
-        DrawLine(v3a, v3b, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.22f * a), 1.6f, true);
+        _triBatch.AddFeatheredSegment(canvasRid, v3a, v3b, 1.6f, new Color(DraftInk.R, DraftInk.G, DraftInk.B, 0.22f * a));
 
         // Subtle antique-gold drafting vertex pins
-        DrawCircle(v0b, 2.6f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.28f * shimmerA * a));
-        DrawCircle(v2a, 2.4f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.24f * shimmerB * a));
+        _triBatch.AddDisc(canvasRid, v0b, 2.6f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.28f * shimmerA * a), 10);
+        _triBatch.AddDisc(canvasRid, v2a, 2.4f, new Color(BeamGold.R, BeamGold.G, BeamGold.B, 0.24f * shimmerB * a), 10);
     }
 
-    private void DrawFullWorldCubistDustMotes(float w, float h, float a)
+    private void DrawFullWorldCubistDustMotes(Rid canvasRid, float w, float h, float a)
     {
         // 24 crisp 9 FPS floating angular facet shards & dust motes clamped strictly above eff_hor (zero allocations!)
         int moteCount = ThingsPerfProfile.IsLowPerfEnabled ? 15 : 24;
@@ -1185,34 +1205,38 @@ public partial class NPicassoCubistLightLayer : Control
                 // Crisp tilted Cubist diamond facet (r = 5.0..8.75px)
                 float rx = 5.0f + (i % 4) * 1.25f;
                 float ry = rx * 0.62f;
-                _facetBuf[0] = pos + axis * rx;
-                _facetBuf[1] = pos + perp * ry;
-                _facetBuf[2] = pos - axis * rx;
-                _facetBuf[3] = pos - perp * ry;
                 float shardA = (0.33f + ((i / 3) % 3) * 0.06f) * alpha;
-                DrawColoredPolygon(_facetBuf, new Color(baseCol.R, baseCol.G, baseCol.B, shardA));
+                _triBatch.AddQuad(
+                    canvasRid,
+                    pos + axis * rx,
+                    pos + perp * ry,
+                    pos - axis * rx,
+                    pos - perp * ry,
+                    new Color(baseCol.R, baseCol.G, baseCol.B, shardA));
             }
             else if (shape == 1)
             {
                 // Crisp angular triangular shard fleck (r = 4.6..8.65px)
                 float r = 4.6f + (i % 4) * 1.35f;
-                _triBuf[0] = pos + axis * r;
-                _triBuf[1] = pos - axis * (r * 0.55f) + perp * (r * 0.78f);
-                _triBuf[2] = pos - axis * (r * 0.55f) - perp * (r * 0.72f);
                 float shardA = (0.31f + ((i / 3) % 3) * 0.065f) * alpha;
-                DrawColoredPolygon(_triBuf, new Color(baseCol.R, baseCol.G, baseCol.B, shardA));
+                _triBatch.AddTriangle(
+                    canvasRid,
+                    pos + axis * r,
+                    pos - axis * (r * 0.55f) + perp * (r * 0.78f),
+                    pos - axis * (r * 0.55f) - perp * (r * 0.72f),
+                    new Color(baseCol.R, baseCol.G, baseCol.B, shardA));
             }
             else
             {
                 // Soft miniature gallery dust mote
                 float rad = 2.4f + ((i / 3) % 3) * 0.75f;
-                DrawCircle(pos, rad * 1.95f, new Color(baseCol.R, baseCol.G, baseCol.B, 0.12f * alpha));
-                DrawCircle(pos, rad, new Color(baseCol.R, baseCol.G, baseCol.B, 0.38f * alpha));
+                _triBatch.AddDisc(canvasRid, pos, rad * 1.95f, new Color(baseCol.R, baseCol.G, baseCol.B, 0.12f * alpha), 12);
+                _triBatch.AddDisc(canvasRid, pos, rad, new Color(baseCol.R, baseCol.G, baseCol.B, 0.38f * alpha), 10);
             }
         }
     }
 
-    private void DrawOctagon(Vector2 center, float radius, float rotation, Color color, bool filled)
+    private void AddOctagonBatched(Rid canvasRid, Vector2 center, float radius, float rotation, Color color, bool filled)
     {
         if (radius < 1f || color.A <= 0.003f)
             return;
@@ -1227,12 +1251,12 @@ public partial class NPicassoCubistLightLayer : Control
 
         if (filled)
         {
-            DrawColoredPolygon(pts, color);
+            _triBatch.AddPolygonFan(canvasRid, center, pts, sides, color);
         }
         else
         {
             pts[sides] = pts[0];
-            DrawPolyline(pts, color, 1.5f, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, pts, sides + 1, 1.5f, color, closed: true);
         }
     }
 }

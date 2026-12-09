@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
+using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
@@ -73,8 +73,8 @@ public sealed class ThingsCollaged : AfflictionModel
     public const int MaxCollageCostInclusive = 2;
     public const int ScrapKindCount = 24;
 
-    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_localModifiers")]
-    private static extern ref List<LocalCostModifier> GetLocalModifiersRef(CardEnergyCost energyCost);
+    private static readonly AccessTools.FieldRef<CardEnergyCost, List<LocalCostModifier>?> GetLocalModifiersRef =
+        AccessTools.FieldRefAccess<CardEnergyCost, List<LocalCostModifier>?>("_localModifiers");
 
     private CollageScrapKind _scrapKind = CollageScrapKind.Block6;
     private int _visualVariant;

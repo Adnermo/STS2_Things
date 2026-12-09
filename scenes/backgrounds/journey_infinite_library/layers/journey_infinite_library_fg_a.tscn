@@ -12,6 +12,7 @@ shader_parameter/time_sec = -1.0
 shader_parameter/ray_intensity = 0.44
 shader_parameter/front_veil_mode = 1.0
 shader_parameter/ascent_offset = 0.0
+shader_parameter/uv_rect = Vector4(0.02, 0.0, 0.96, 0.9)
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
 blend_mode = 1
@@ -29,15 +30,15 @@ mouse_filter = 2
 
 [node name="ZenithRaysFrontVeil" type="ColorRect" parent="."]
 material = SubResource("ZenithRaysFrontMat")
-offset_left = -1382.4
+offset_left = -1327.104
 offset_top = -648.0
-offset_right = 1382.4
-offset_bottom = 648.0
+offset_right = 1327.104
+offset_bottom = 518.4
 mouse_filter = 2
 
 [node name="BottomShadowLip" type="TextureRect" parent="."]
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = 534.6
 offset_right = 1382.4
 offset_bottom = 648.0
 mouse_filter = 2

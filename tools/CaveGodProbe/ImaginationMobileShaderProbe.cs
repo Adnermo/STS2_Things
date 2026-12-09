@@ -197,6 +197,8 @@ public partial class CaveGodProbeNode
                 bg.SetImaginationStyleProgress(spec, true, 1.0f, surge: 0.25f, instant: true);
                 bg._Process(0.016);
                 await WaitRenderFrames(3);
+                Assert(interiorMat.Shader!.ResourcePath == "res://shaders/backgrounds/journey_corridor_steady_mobile.gdshader",
+                    $"[MobileProbe] Expected SteadyMobile shader for {key}, got {interiorMat.Shader.ResourcePath}");
                 (float mr, float mg, float mb) = await CaptureAndCheckFrame(vp, Path.Combine(outputDir, $"mobile_world_{idx}_{key}.png"), key);
                 means.Add((key, mr, mg, mb));
             }

@@ -59,7 +59,7 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Picasso;
 
     public static int PerspectiveCleaveDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 6, 5) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 7, 6) + (IsDread() ? 1 : 0);
 
     public static int CubistFacetBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -70,7 +70,7 @@ public sealed class PicassoImaginationForm : ImaginationBeastFormBase
         AscensionLevel.DeadlyEnemies, 2, 1);
 
     public static int PrismRefractDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 17, 15) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 23, 20) + (IsDread() ? 2 : 0);
 
     public static int PrismRefractBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);

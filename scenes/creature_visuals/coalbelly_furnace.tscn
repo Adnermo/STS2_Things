@@ -12,28 +12,28 @@ skeleton_data_res = ExtResource("2")
 preview_skin = "default"
 preview_animation = "idle_loop"
 preview_frame = false
-scale = Vector2(1, 1)
+scale = Vector2(0.8, 0.8)
 
 [node name="Bounds" type="Control" parent="."]
 unique_name_in_owner = true
-offset_left = -384.0
-offset_top = -760.0
-offset_right = 156.0
-offset_bottom = 8.0
+offset_left = -310.0
+offset_top = -568.0
+offset_right = 122.0
+offset_bottom = 6.0
 mouse_filter = 2
 
 [node name="CenterPos" type="Marker2D" parent="."]
 unique_name_in_owner = true
-position = Vector2(-280, -338)
+position = Vector2(-224, -270)
 
 [node name="IntentPos" type="Marker2D" parent="."]
 unique_name_in_owner = true
-position = Vector2(-334, -736)
+position = Vector2(-270, -540)
 
 [node name="OrbPos" type="Marker2D" parent="."]
 unique_name_in_owner = true
-position = Vector2(-211, -568)
+position = Vector2(-169, -454)
 
 [node name="TalkPos" type="Marker2D" parent="."]
 unique_name_in_owner = true
-position = Vector2(-430, -490)
+position = Vector2(-344, -392)

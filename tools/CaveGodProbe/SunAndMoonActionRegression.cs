@@ -189,6 +189,7 @@ public partial class CaveGodProbeNode
                 loc.Add("FreezeRemaining", 2);
                 loc.Add("FrozenCount", 2);
                 loc.Add("Ticks", 3);
+                loc.Add("DamagePerStack", 4);
                 loc.Add("BonusDamage", 4);
                 loc.Add("MeltCount", 1);
                 loc.Add("MeltBlock", 4);
@@ -232,43 +233,46 @@ public partial class CaveGodProbeNode
         };
 
         // =========================================================================
-        // 2) PHASE 1 (MOON): 160 HP + Full 5-Turn Deterministic Cycle (A0, 1P)
+        // 2) PHASE 1 (MOON): 200 HP + Full 5-Turn Deterministic Cycle (A0, 1P)
         // =========================================================================
         var (state0, moon0) = SunAndMoonScenario(playerCount: 1, ascension: 0, seed: "sunmoon-a0-3phase");
         Creature hero0 = state0.Players[0].Creature;
         Player player0 = state0.Players[0];
         await moon0.BeforeCombatStart();
 
-        Assert(moon0.Creature.MaxHp == 160, $"A0 Moon HP expected 160, got {moon0.Creature.MaxHp}");
-        Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 1, "Combat start must apply 1 Lunar Tide stack");
+        Assert(moon0.Creature.MaxHp == 200, $"A0 Moon HP expected 200, got {moon0.Creature.MaxHp}");
+        var tide0 = moon0.Creature.GetPower<ThingsLunarTidePower>()!;
+        Assert(tide0 != null && tide0.Amount == 1 && tide0.ActiveDamagePerTideStack == 3
+            && tide0.DynamicVars["DamagePerStack"].IntValue == 3 && tide0.DynamicVars["BonusDamage"].IntValue == 3,
+            "Combat start must apply 1 Lunar Tide stack (A0 +3/stack)");
         Assert(moon0.Creature.HasPower<ThingsCelestialCyclePower>(), "Combat start must apply ThingsCelestialCyclePower");
 
-        // Turn 1: LUNAR_PULL_MOVE (14 dmg + 1 Weak + Tide 1 -> 2)
+        // Turn 1: LUNAR_PULL_MOVE (17 dmg + 1 Weak + Tide 1 -> 2)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.LunarPullMoveId, $"T1 expected LUNAR_PULL_MOVE, got {moon0.NextMove.Id}");
         int hpBeforeT1 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT1 - hero0.CurrentHp == 14, $"T1 LunarPull expected 14 dmg, dealt {hpBeforeT1 - hero0.CurrentHp}");
+        Assert(hpBeforeT1 - hero0.CurrentHp == 17, $"T1 LunarPull expected 17 dmg, dealt {hpBeforeT1 - hero0.CurrentHp}");
         Assert(hero0.GetPowerAmount<WeakPower>() == 1, $"T1 LunarPull expected 1 Weak, got {hero0.GetPowerAmount<WeakPower>()}");
         Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 2, "T1 LunarPull must advance Tide -> 2");
 
-        // Turn 2: TIDAL_SURGE_MOVE (fixed 2x10 rapid multi-hit = 20 dmg + 2x Tidal Drench -> Discard + Tide 2 -> 3)
+        // Turn 2: TIDAL_SURGE_MOVE (fixed 2x11 rapid multi-hit = 22 dmg + 2x Tidal Drench -> Discard + Tide 2 -> 3)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.TidalSurgeMoveId, $"T2 expected TIDAL_SURGE_MOVE, got {moon0.NextMove.Id}");
-        Assert(moon0.TidalSurgeDamage == 2 && moon0.TidalSurgeHitCount == 10,
-            $"A0 TidalSurge expected 2x10, got {moon0.TidalSurgeDamage}x{moon0.TidalSurgeHitCount}");
+        Assert(moon0.TidalSurgeDamage == 2 && moon0.TidalSurgeHitCount == 11,
+            $"A0 TidalSurge expected 2x11, got {moon0.TidalSurgeDamage}x{moon0.TidalSurgeHitCount}");
         int hpBeforeT2 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT2 - hero0.CurrentHp == 20, $"T2 TidalSurge expected 2x10=20 dmg, dealt {hpBeforeT2 - hero0.CurrentHp}");
+        Assert(hpBeforeT2 - hero0.CurrentHp == 22, $"T2 TidalSurge expected 2x11=22 dmg, dealt {hpBeforeT2 - hero0.CurrentHp}");
         Assert(player0.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsTidalDrenchCard) == 2,
             "T2 TidalSurge expected 2 Tidal Drench in Discard");
         Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 3, "T2 TidalSurge must advance Tide -> 3");
 
-        // Turn 3: FROST_MOON_MOVE (16 Block + fixed 1 Strength + Lunar Frost queued)
+        // Turn 3: FROST_MOON_MOVE (18 Block + fixed 1 Strength + Lunar Frost queued)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.FrostMoonMoveId, $"T3 expected FROST_MOON_MOVE, got {moon0.NextMove.Id}");
         await moon0.PerformMove();
-        Assert(moon0.Creature.Block == 16, $"T3 FrostMoon expected 16 Block, got {moon0.Creature.Block}");
+        Assert(moon0.Creature.Block == 18, $"T3 FrostMoon expected 18 Block, got {moon0.Creature.Block}");
         Assert(moon0.Creature.GetPowerAmount<StrengthPower>() == 1, $"T3 FrostMoon expected 1 Strength");
         var frostPower = hero0.GetPower<ThingsLunarFrostPower>()!;
         Assert(frostPower != null && frostPower.Pending, "T3 FrostMoon must queue ThingsLunarFrostPower on player");
@@ -538,24 +542,24 @@ public partial class CaveGodProbeNode
         foreach (var existing in hand.Cards.ToArray())
             await CardPileCmd.Add(existing, PileType.Discard);
 
-        // Turn 4: BLOOD_MOON_MOVE ((6 + 9 + 1) x 2 = 32 dmg; resets Tide -> 1)
+        // Turn 4: BLOOD_MOON_MOVE ((8 + 9 + 1) x 2 = 36 dmg; resets Tide -> 1)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.BloodMoonMoveId, $"T4 expected BLOOD_MOON_MOVE, got {moon0.NextMove.Id}");
         hero0.SetCurrentHpInternal(80);
         int hpBeforeT4 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT4 - hero0.CurrentHp == 32, $"T4 BloodMoon expected 32 dmg, dealt {hpBeforeT4 - hero0.CurrentHp}");
+        Assert(hpBeforeT4 - hero0.CurrentHp == 36, $"T4 BloodMoon expected 36 dmg, dealt {hpBeforeT4 - hero0.CurrentHp}");
         Assert(moon0.Creature.GetPowerAmount<ThingsLunarTidePower>() == 1, "T4 BloodMoon must reset Tide -> 1");
 
-        // Turn 5: WANING_EBB_MOVE (18+1=19 dmg, 12 Block)
+        // Turn 5: WANING_EBB_MOVE (21+1=22 dmg, 14 Block)
         moon0.RollMove(state0.Allies);
         Assert(moon0.NextMove.Id == ThingsMoonCelestial.WaningEbbMoveId, $"T5 expected WANING_EBB_MOVE");
         await CreatureCmd.LoseBlock(new ThrowingPlayerChoiceContext(), moon0.Creature, moon0.Creature.Block, null);
         hero0.SetCurrentHpInternal(80);
         int hpBeforeT5 = hero0.CurrentHp;
         await moon0.PerformMove();
-        Assert(hpBeforeT5 - hero0.CurrentHp == 19, $"T5 WaningEbb expected 19 dmg, dealt {hpBeforeT5 - hero0.CurrentHp}");
-        Assert(moon0.Creature.Block == 12, $"T5 WaningEbb expected 12 Block, got {moon0.Creature.Block}");
+        Assert(hpBeforeT5 - hero0.CurrentHp == 22, $"T5 WaningEbb expected 22 dmg, dealt {hpBeforeT5 - hero0.CurrentHp}");
+        Assert(moon0.Creature.Block == 14, $"T5 WaningEbb expected 14 Block, got {moon0.Creature.Block}");
 
         // =========================================================================
         // 3) 2-BEAT TRANSITION (DEFEAT -> IMMEDIATE MOONSET -> NEXT TURN SUN RISE)
@@ -600,8 +604,11 @@ public partial class CaveGodProbeNode
             "Duplicate DawnRestMove call must remain a strict no-op");
 
         var sun0 = (ThingsSunCelestial)state0.Enemies[0].Monster!;
-        Assert(sun0.Creature.MaxHp == 190 && sun0.Creature.CurrentHp == 190, $"A0 Sun HP expected 190, got {sun0.Creature.MaxHp}");
-        Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 1, "Sun must enter with 1 Solar Corona");
+        Assert(sun0.Creature.MaxHp == 235 && sun0.Creature.CurrentHp == 235, $"A0 Sun HP expected 235, got {sun0.Creature.MaxHp}");
+        var corona0 = sun0.Creature.GetPower<ThingsSolarCoronaPower>()!;
+        Assert(corona0 != null && corona0.Amount == 1 && corona0.ActiveDamagePerCoronaStack == 4
+            && corona0.DynamicVars["DamagePerStack"].IntValue == 4 && corona0.DynamicVars["BonusDamage"].IntValue == 4,
+            "Sun must enter with 1 Solar Corona (A0 +4/stack)");
         Assert(sun0.Creature.HasPower<ThingsCelestialCyclePower>(), "Sun must enter with ThingsCelestialCyclePower for Phase 3 relay!");
 
         // =========================================================================
@@ -611,30 +618,30 @@ public partial class CaveGodProbeNode
         if (hero0.GetPower<FrailPower>() is { } fr) await PowerCmd.Remove(fr);
         if (hero0.GetPower<VulnerablePower>() is { } vu) await PowerCmd.Remove(vu);
 
-        // Sun T1: SOLAR_RAY_MOVE (16 dmg + 1 Vuln + Corona 1->2)
+        // Sun T1: SOLAR_RAY_MOVE (19 dmg + 1 Vuln + Corona 1->2)
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.SolarRayMoveId, $"Sun T1 expected SOLAR_RAY_MOVE");
         hero0.SetCurrentHpInternal(80);
         int sunHpT1 = hero0.CurrentHp;
         await sun0.PerformMove();
-        Assert(sunHpT1 - hero0.CurrentHp == 16, $"Sun T1 SolarRay expected 16 dmg, dealt {sunHpT1 - hero0.CurrentHp}");
+        Assert(sunHpT1 - hero0.CurrentHp == 19, $"Sun T1 SolarRay expected 19 dmg, dealt {sunHpT1 - hero0.CurrentHp}");
         Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 2, "Sun T1 must advance Corona -> 2");
 
-        // Sun T2: SOLAR_PROMINENCE_MOVE (3x5=15 + 2 Sunstroke + Corona 2->3)
+        // Sun T2: SOLAR_PROMINENCE_MOVE (3x6=18 + 2 Sunstroke + Corona 2->3)
         if (hero0.GetPower<VulnerablePower>() is { } svuln) await PowerCmd.Remove(svuln);
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.SolarProminenceMoveId, $"Sun T2 expected SOLAR_PROMINENCE_MOVE");
         hero0.SetCurrentHpInternal(80);
         int sunHpT2 = hero0.CurrentHp;
         await sun0.PerformMove();
-        Assert(sunHpT2 - hero0.CurrentHp == 15, $"Sun T2 SolarProminence expected 15 dmg, dealt {sunHpT2 - hero0.CurrentHp}");
+        Assert(sunHpT2 - hero0.CurrentHp == 18, $"Sun T2 SolarProminence expected 18 dmg, dealt {sunHpT2 - hero0.CurrentHp}");
         Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 3, "Sun T2 must advance Corona -> 3");
 
-        // Sun T3: SCORCHING_HALO_MOVE (22 Block + 1 Str + SolarScorch queued)
+        // Sun T3: SCORCHING_HALO_MOVE (25 Block + 1 Str + SolarScorch queued)
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.ScorchingHaloMoveId, $"Sun T3 expected SCORCHING_HALO_MOVE");
         await sun0.PerformMove();
-        Assert(sun0.Creature.Block == 22, $"Sun T3 ScorchingHalo expected 22 Block, got {sun0.Creature.Block}");
+        Assert(sun0.Creature.Block == 25, $"Sun T3 ScorchingHalo expected 25 Block, got {sun0.Creature.Block}");
         var scorchPower = hero0.GetPower<ThingsSolarScorchPower>()!;
         Assert(scorchPower != null && scorchPower.Pending, "Sun T3 must queue ThingsSolarScorchPower");
 
@@ -839,13 +846,13 @@ public partial class CaveGodProbeNode
         Assert(player0.PlayerCombatState!.AllCards.All(c => c.Affliction == null),
             "All test cards must have zero lingering afflictions before Sun Turn 4");
 
-        // Sun T4: ZENITH_BLAZE_MOVE ((6+12+1)*2 = 38 dmg; resets Corona -> 1)
+        // Sun T4: ZENITH_BLAZE_MOVE ((8+12+1)*2 = 42 dmg; resets Corona -> 1)
         sun0.RollMove(state0.Allies);
         Assert(sun0.NextMove.Id == ThingsSunCelestial.ZenithBlazeMoveId, $"Sun T4 expected ZENITH_BLAZE_MOVE");
         hero0.SetCurrentHpInternal(80);
         int sunHpT4 = hero0.CurrentHp;
         await sun0.PerformMove();
-        Assert(sunHpT4 - hero0.CurrentHp == 38, $"Sun T4 ZenithBlaze expected 38 dmg, dealt {sunHpT4 - hero0.CurrentHp}");
+        Assert(sunHpT4 - hero0.CurrentHp == 42, $"Sun T4 ZenithBlaze expected 42 dmg, dealt {sunHpT4 - hero0.CurrentHp}");
         Assert(sun0.Creature.GetPowerAmount<ThingsSolarCoronaPower>() == 1, "Sun T4 must reset Corona -> 1");
 
         // =========================================================================
@@ -874,14 +881,16 @@ public partial class CaveGodProbeNode
             $"Exactly 1 enemy (ThingsEclipseCelestial) must remain after convergence, got {state0.Enemies.Count}");
 
         var eclipse0 = (ThingsEclipseCelestial)state0.Enemies[0].Monster!;
-        Assert(eclipse0.Creature.MaxHp == 210 && eclipse0.Creature.CurrentHp == 210, $"A0 Eclipse HP expected 210, got {eclipse0.Creature.MaxHp}");
+        Assert(eclipse0.Creature.MaxHp == 265 && eclipse0.Creature.CurrentHp == 265, $"A0 Eclipse HP expected 265, got {eclipse0.Creature.MaxHp}");
         var syzygy0 = eclipse0.Creature.GetPower<ThingsSyzygyCoronaPower>()!;
-        Assert(syzygy0 != null && syzygy0.Amount == 1, "Eclipse must enter combat with 1 ThingsSyzygyCoronaPower stack");
+        Assert(syzygy0 != null && syzygy0.Amount == 1 && syzygy0.ActiveDamagePerCoronaStack == 4
+            && syzygy0.DynamicVars["DamagePerStack"].IntValue == 4 && syzygy0.DynamicVars["BonusDamage"].IntValue == 4,
+            "Eclipse must enter combat with 1 ThingsSyzygyCoronaPower stack (A0 +4/stack)");
 
         // =========================================================================
         // 6) PHASE 3 (TOTAL SOLAR ECLIPSE): 4-Turn Cycle + Hand Melting Warning & Rescue/Exhaust!
         // =========================================================================
-        // Eclipse T1: TOTALITY_DESCENT_MOVE (15 dmg + 1 Weak + 1 TidalDrench + 1 Sunstroke + Syzygy 1 -> 2; no-op 1 Vuln removed)
+        // Eclipse T1: TOTALITY_DESCENT_MOVE (18 dmg + 1 Weak + 1 TidalDrench + 1 Sunstroke + Syzygy 1 -> 2; no-op 1 Vuln removed)
         int drenchBeforeE1 = player0.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsTidalDrenchCard);
         int sunstrokeBeforeE1 = player0.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsSunstrokeCard);
         eclipse0.RollMove(state0.Allies);
@@ -889,7 +898,7 @@ public partial class CaveGodProbeNode
         hero0.SetCurrentHpInternal(80);
         int eHpT1 = hero0.CurrentHp;
         await eclipse0.PerformMove();
-        Assert(eHpT1 - hero0.CurrentHp == 15, $"Eclipse T1 expected 15 dmg, dealt {eHpT1 - hero0.CurrentHp}");
+        Assert(eHpT1 - hero0.CurrentHp == 18, $"Eclipse T1 expected 18 dmg, dealt {eHpT1 - hero0.CurrentHp}");
         Assert(hero0.GetPowerAmount<WeakPower>() >= 1 && hero0.GetPowerAmount<VulnerablePower>() == 0,
             $"Eclipse T1 must apply Weak (no-op Vulnerable removed; got Weak={hero0.GetPowerAmount<WeakPower>()}, Vuln={hero0.GetPowerAmount<VulnerablePower>()})");
         Assert(player0.PlayerCombatState.DiscardPile.Cards.Count(c => c is ThingsTidalDrenchCard) == drenchBeforeE1 + 1
@@ -918,12 +927,12 @@ public partial class CaveGodProbeNode
         Assert(eclipse0.Creature.Block == blockBeforeFlush0 && syzygy0.PendingMeltBlock == 0 && syzygy0.Amount == 2,
             "Rescuing all warned cards must result in 0 melts and 0 empowerment");
 
-        // Eclipse T2: CORONAL_MELT_MOVE (20 Block + 1 Str + queues +1 bonus Melt -> 2 cards warned next turn on A0!)
+        // Eclipse T2: CORONAL_MELT_MOVE (24 Block + 1 Str + queues +1 bonus Melt -> 2 cards warned next turn on A0!)
         await syzygy0.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Enemy, state0.Allies, state0);
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.CoronalMeltMoveId, $"Eclipse T2 expected CORONAL_MELT_MOVE");
         await eclipse0.PerformMove();
-        Assert(eclipse0.Creature.Block == 20, $"Eclipse T2 expected 20 Block, got {eclipse0.Creature.Block}");
+        Assert(eclipse0.Creature.Block == 24, $"Eclipse T2 expected 24 Block, got {eclipse0.Creature.Block}");
         Assert(eclipse0.Creature.GetPowerAmount<StrengthPower>() == 1, $"Eclipse T2 expected 1 Strength");
         Assert(syzygy0.PendingBonusMeltCount == 1, $"A0 Eclipse T2 must queue +1 bonus Melt, got {syzygy0.PendingBonusMeltCount}");
 
@@ -957,25 +966,25 @@ public partial class CaveGodProbeNode
         Assert(eclipse0.Creature.Block == 4 && syzygy0.PendingMeltBlock == 0,
             $"AfterSideTurnStart(Enemy) must grant persisted +4 melt Block after ClearBlock (got blk={eclipse0.Creature.Block}, pending={syzygy0.PendingMeltBlock})");
 
-        // Eclipse T3: CORONAL_MAELSTROM_MOVE (fixed 15 hits: (2 + 1 Str) x 15 = 3x15 = 45 dmg + 1 Drench + 1 Sunstroke)
+        // Eclipse T3: CORONAL_MAELSTROM_MOVE (fixed 16 hits: (2 + 1 Str) x 16 = 3x16 = 48 dmg + 1 Drench + 1 Sunstroke)
         if (hero0.GetPower<VulnerablePower>() is { } evuln) await PowerCmd.Remove(evuln);
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.CoronalMaelstromMoveId, $"Eclipse T3 expected CORONAL_MAELSTROM_MOVE");
-        Assert(eclipse0.CoronalMaelstromDamage == 2 && eclipse0.CoronalMaelstromHitCount == 15,
-            $"A0 CoronalMaelstrom expected base 2x15, got {eclipse0.CoronalMaelstromDamage}x{eclipse0.CoronalMaelstromHitCount}");
+        Assert(eclipse0.CoronalMaelstromDamage == 2 && eclipse0.CoronalMaelstromHitCount == 16,
+            $"A0 CoronalMaelstrom expected base 2x16, got {eclipse0.CoronalMaelstromDamage}x{eclipse0.CoronalMaelstromHitCount}");
         hero0.SetCurrentHpInternal(80);
         int eHpT3 = hero0.CurrentHp;
         await eclipse0.PerformMove();
-        Assert(eHpT3 - hero0.CurrentHp == 45, $"Eclipse T3 CoronalMaelstrom expected (2+1)*15=45 dmg, dealt {eHpT3 - hero0.CurrentHp}");
+        Assert(eHpT3 - hero0.CurrentHp == 48, $"Eclipse T3 CoronalMaelstrom expected (2+1)*16=48 dmg, dealt {eHpT3 - hero0.CurrentHp}");
 
-        // Eclipse T4: DIAMOND_RING_MOVE ((6 + 3*4 + 1 Str) x 2 = 19x2 = 38 dmg; resets Syzygy -> 1; loops to CORONAL_MELT_MOVE!)
+        // Eclipse T4: DIAMOND_RING_MOVE ((8 + 3*4 + 1 Str) x 2 = 21x2 = 42 dmg; resets Syzygy -> 1; loops to CORONAL_MELT_MOVE!)
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.DiamondRingMoveId, $"Eclipse T4 expected DIAMOND_RING_MOVE");
         Assert(eclipse0.IsDiamondRingIntentOrActive, "DiamondRing intent must activate Syzygy Corona bonus damage");
         hero0.SetCurrentHpInternal(80);
         int eHpT4 = hero0.CurrentHp;
         await eclipse0.PerformMove();
-        Assert(eHpT4 - hero0.CurrentHp == 38, $"Eclipse T4 DiamondRing expected (6+12+1)*2=38 dmg, dealt {eHpT4 - hero0.CurrentHp}");
+        Assert(eHpT4 - hero0.CurrentHp == 42, $"Eclipse T4 DiamondRing expected (8+12+1)*2=42 dmg, dealt {eHpT4 - hero0.CurrentHp}");
         Assert(syzygy0.Amount == 1, "DiamondRing must reset Syzygy back to 1");
         eclipse0.RollMove(state0.Allies);
         Assert(eclipse0.NextMove.Id == ThingsEclipseCelestial.CoronalMeltMoveId,
@@ -1116,10 +1125,15 @@ public partial class CaveGodProbeNode
         // =========================================================================
         var (state9, moon9) = SunAndMoonScenario(playerCount: 4, ascension: 9, seed: "sunmoon-a9-4p-3phase");
         await moon9.BeforeCombatStart();
-        Assert(moon9.Creature.MaxHp >= 172 * 4, $"A9 4P Moon HP expected >= {172 * 4}, got {moon9.Creature.MaxHp}");
+        Assert(moon9.Creature.MaxHp >= 216 * 4, $"A9 4P Moon HP expected >= {216 * 4}, got {moon9.Creature.MaxHp}");
         Assert(moon9.FrostMoonStrength == 1, $"A9 Moon FrostMoonStrength must stay fixed at 1, got {moon9.FrostMoonStrength}");
-        Assert(moon9.FrostMoonBlock == 20 && moon9.WaningEbbBlock == 15 && moon9.BloodMoonBaseDamage == 7,
-            $"A9 Moon reduced stats mismatch: FrostBlk={moon9.FrostMoonBlock}, WaningBlk={moon9.WaningEbbBlock}, BloodBase={moon9.BloodMoonBaseDamage}");
+        Assert(moon9.LunarPullDamage == 20 && moon9.FrostMoonBlock == 22 && moon9.WaningEbbDamage == 24 && moon9.WaningEbbBlock == 18 && moon9.BloodMoonBaseDamage == 9,
+            $"A9 Moon stats mismatch: Pull={moon9.LunarPullDamage}, FrostBlk={moon9.FrostMoonBlock}, WaningDmg={moon9.WaningEbbDamage}, WaningBlk={moon9.WaningEbbBlock}, BloodBase={moon9.BloodMoonBaseDamage}");
+        var tide9 = moon9.Creature.GetPower<ThingsLunarTidePower>()!;
+        Assert(tide9 != null && tide9.ActiveDamagePerTideStack == 4 && tide9.CurrentBonusDamage == 4
+            && tide9.DynamicVars["DamagePerStack"].IntValue == 4 && tide9.DynamicVars["BonusDamage"].IntValue == 4
+            && ModelDb.Power<ThingsLunarTidePower>().DynamicVars["DamagePerStack"].IntValue == 3,
+            $"A9 Moon LunarTide M1 mismatch: active={tide9?.ActiveDamagePerTideStack}, perStack={tide9?.DynamicVars["DamagePerStack"].IntValue}, bonus={tide9?.DynamicVars["BonusDamage"].IntValue}");
 
 #if STS2_V113_1
         // Verify reworked Dread Dominion grants exact 1 Artifact + 8 Move Block (MP-scaled) + 0 Strength!
@@ -1148,25 +1162,34 @@ public partial class CaveGodProbeNode
             "A9 4P RollMove during Dawn intermission must stay locked on DAWN_REST_MOVE");
         await moon9.PerformMove(); // DAWN_REST_MOVE -> Sun (single enemy turn!)
         var sun9 = (ThingsSunCelestial)state9.Enemies[0].Monster!;
-        Assert(sun9.Creature.MaxHp >= 204 * 4, $"A9 4P Sun HP expected >= {204 * 4}, got {sun9.Creature.MaxHp}");
-        Assert(sun9.ScorchingHaloBlock == 26 && sun9.SolarDuskBlock == 21 && sun9.ZenithBlazeBaseDamage == 7,
-            $"A9 Sun reduced stats mismatch: HaloBlk={sun9.ScorchingHaloBlock}, DuskBlk={sun9.SolarDuskBlock}, ZenithBase={sun9.ZenithBlazeBaseDamage}");
+        Assert(sun9.Creature.MaxHp >= 254 * 4, $"A9 4P Sun HP expected >= {254 * 4}, got {sun9.Creature.MaxHp}");
+        Assert(sun9.SolarRayDamage == 23 && sun9.SolarProminenceHitCount == 7 && sun9.ScorchingHaloBlock == 30 && sun9.SolarDuskDamage == 27 && sun9.SolarDuskBlock == 24 && sun9.ZenithBlazeBaseDamage == 9,
+            $"A9 Sun stats mismatch: Ray={sun9.SolarRayDamage}, PromHits={sun9.SolarProminenceHitCount}, HaloBlk={sun9.ScorchingHaloBlock}, DuskDmg={sun9.SolarDuskDamage}, DuskBlk={sun9.SolarDuskBlock}, ZenithBase={sun9.ZenithBlazeBaseDamage}");
+        var corona9 = sun9.Creature.GetPower<ThingsSolarCoronaPower>()!;
+        Assert(corona9 != null && corona9.ActiveDamagePerCoronaStack == 5 && corona9.CurrentBonusDamage == 5
+            && corona9.DynamicVars["DamagePerStack"].IntValue == 5 && corona9.DynamicVars["BonusDamage"].IntValue == 5
+            && ModelDb.Power<ThingsSolarCoronaPower>().DynamicVars["DamagePerStack"].IntValue == 4,
+            $"A9 Sun SolarCorona M1 mismatch: active={corona9?.ActiveDamagePerCoronaStack}, perStack={corona9?.DynamicVars["DamagePerStack"].IntValue}, bonus={corona9?.DynamicVars["BonusDamage"].IntValue}");
 
         await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), sun9.Creature, 99999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
         await sun9.PerformMove(); // ECLIPSE_CONVERGENCE_MOVE -> Eclipse
         Assert(state9.Enemies.Count == 1 && state9.Enemies[0].Monster is ThingsEclipseCelestial, "A9 4P Eclipse must spawn cleanly");
         var eclipse9 = (ThingsEclipseCelestial)state9.Enemies[0].Monster!;
-        Assert(eclipse9.Creature.MaxHp >= 224 * 4, $"A9 4P Eclipse HP expected >= {224 * 4}, got {eclipse9.Creature.MaxHp}");
-        Assert(eclipse9.CoronalMeltStrength == 1 && eclipse9.CoronalMeltBlock == 24 && eclipse9.DiamondRingBaseDamage == 7,
-            $"A9 Eclipse reduced stats mismatch: MeltStr={eclipse9.CoronalMeltStrength}, MeltBlk={eclipse9.CoronalMeltBlock}, DiamondBase={eclipse9.DiamondRingBaseDamage}");
-        Assert(moon9.TidalSurgeDamage == 2 && moon9.TidalSurgeHitCount == 10,
-            $"A9 Dread Moon TidalSurge must stay fixed at 2x10, got {moon9.TidalSurgeDamage}x{moon9.TidalSurgeHitCount}");
+        Assert(eclipse9.Creature.MaxHp >= 285 * 4, $"A9 4P Eclipse HP expected >= {285 * 4}, got {eclipse9.Creature.MaxHp}");
+        Assert(eclipse9.TotalityDescentDamage == 21 && eclipse9.CoronalMeltStrength == 1 && eclipse9.CoronalMeltBlock == 28 && eclipse9.DiamondRingBaseDamage == 9,
+            $"A9 Eclipse stats mismatch: Totality={eclipse9.TotalityDescentDamage}, MeltStr={eclipse9.CoronalMeltStrength}, MeltBlk={eclipse9.CoronalMeltBlock}, DiamondBase={eclipse9.DiamondRingBaseDamage}");
+        Assert(moon9.TidalSurgeDamage == 2 && moon9.TidalSurgeHitCount == 11,
+            $"A9 Dread Moon TidalSurge must stay fixed at 2x11, got {moon9.TidalSurgeDamage}x{moon9.TidalSurgeHitCount}");
         Assert(eclipse9.CoronalMeltBonusCards == 2, $"A9 CoronalMeltBonusCards expected 2 (total 3 warned), got {eclipse9.CoronalMeltBonusCards}");
-        Assert(eclipse9.CoronalMaelstromDamage == 2 && eclipse9.CoronalMaelstromHitCount == 15,
-            $"A9 Dread CoronalMaelstrom must stay fixed at base 2x15, got {eclipse9.CoronalMaelstromDamage}x{eclipse9.CoronalMaelstromHitCount}");
+        Assert(eclipse9.CoronalMaelstromDamage == 2 && eclipse9.CoronalMaelstromHitCount == 16,
+            $"A9 Dread CoronalMaelstrom must stay fixed at base 2x16, got {eclipse9.CoronalMaelstromDamage}x{eclipse9.CoronalMaelstromHitCount}");
 
         // Verify shared-turn multiplayer Melting warning gives ALL 4 players the bonus count!
         var syz9 = eclipse9.Creature.GetPower<ThingsSyzygyCoronaPower>()!;
+        Assert(syz9.ActiveDamagePerCoronaStack == 5 && syz9.CurrentBonusDamage == 5
+            && syz9.DynamicVars["DamagePerStack"].IntValue == 5 && syz9.DynamicVars["BonusDamage"].IntValue == 5
+            && ModelDb.Power<ThingsSyzygyCoronaPower>().DynamicVars["DamagePerStack"].IntValue == 4,
+            $"A9 Eclipse SyzygyCorona M1 mismatch: active={syz9.ActiveDamagePerCoronaStack}, perStack={syz9.DynamicVars["DamagePerStack"].IntValue}, bonus={syz9.DynamicVars["BonusDamage"].IntValue}");
         syz9.QueueBonusMelt(eclipse9.CoronalMeltBonusCards);
         await syz9.BeforeSideTurnStart(new ThrowingPlayerChoiceContext(), CombatSide.Player, state9.Allies, state9);
         foreach (Player mp in state9.Players)
@@ -1183,7 +1206,8 @@ public partial class CaveGodProbeNode
         Assert(syz9.MeltEmpowerBlock == 6, $"A9 MeltEmpowerBlock expected 6, got {syz9.MeltEmpowerBlock}");
         foreach (Player mp in state9.Players)
             await syz9.BeforeFlush(new ThrowingPlayerChoiceContext(), mp);
-        Assert(syz9.Amount == 2, $"A9 4P melting 12 cards in 1 round must cap Syzygy gain at +1 (1 -> 2), got {syz9.Amount}");
+        Assert(syz9.Amount == 2 && syz9.CurrentBonusDamage == 10 && syz9.DynamicVars["BonusDamage"].IntValue == 10,
+            $"A9 4P melting 12 cards in 1 round must cap Syzygy gain at +1 (1 -> 2, +10 bonus dmg), got amt={syz9.Amount}, bonus={syz9.CurrentBonusDamage}, var={syz9.DynamicVars["BonusDamage"].IntValue}");
         Assert(syz9.PendingMeltBlock == 12 * 6, $"A9 4P melting 12 cards expected 72 pending Block, got {syz9.PendingMeltBlock}");
         await eclipse9.Creature.AfterTurnStart(CombatSide.Enemy);
         await syz9.AfterSideTurnStart(CombatSide.Enemy, [eclipse9.Creature], state9);
@@ -1491,7 +1515,7 @@ public partial class CaveGodProbeNode
         }
 
         DeactivateSyntheticCombat();
-        GD.Print("SunAndMoon 3-Phase action regression: PASS (Moon 160 -> Dawn -> Sun 190 -> 2-Beat Eclipse Convergence -> Eclipse 210 + TidalDrench/Sunstroke Afflict + Melting Warning/Rescue/Exhaust + Dread Dominion + TokenCardPool + 4P + Banner Loc OK)");
+        GD.Print("SunAndMoon 3-Phase action regression: PASS (Moon 200 -> Dawn -> Sun 235 -> 2-Beat Eclipse Convergence -> Eclipse 265 + TidalDrench/Sunstroke Afflict + Melting Warning/Rescue/Exhaust + Dread Dominion + TokenCardPool + 4P + Banner Loc OK)");
     }
 
     private async Task RenderSunAndMoonPreview()
@@ -1633,7 +1657,7 @@ public partial class CaveGodProbeNode
         Assert(convSpeed < 0.72f, $"EclipseConverging must slow train toward near time-stop, got {convSpeed:F3}");
 
         rig.BeginEclipseMaelstrom(0.75f);
-        rig.PulseEclipseMaelstromHit(0, 15);
+        rig.PulseEclipseMaelstromHit(0, 16);
         Assert(rig.CurrentTidalStage == NSunAndMoonBossBackground.TidalSurgeStage.HoldFlood
             && rig.CurrentSolarFlareStage == NSunAndMoonBossBackground.SolarFlareStage.HoldFlare,
             "Coronal Maelstrom must drive BOTH TidalWave and SolarFlare simultaneously!");

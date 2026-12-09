@@ -35,6 +35,7 @@ shader_parameter/stone_arch_tex = ExtResource("10_stone_arch")
 shader_parameter/near_forest_tex = ExtResource("11_forest_near")
 shader_parameter/sky_occluder_mask = ExtResource("5_window_mask")
 shader_parameter/has_sky_occluder_mask = 1.0
+shader_parameter/rect_uv_y_range = Vector2(0.06, 0.37)
 
 [sub_resource type="ShaderMaterial" id="InteriorLightMat"]
 resource_local_to_scene = true
@@ -72,6 +73,7 @@ shader_parameter/ruined_vista = 0.0
 shader_parameter/forest_theme = 1.0
 shader_parameter/forest_canopy_tex = ExtResource("11_forest_near")
 shader_parameter/stone_arch_tex = ExtResource("10_stone_arch")
+shader_parameter/rect_uv_y_range = Vector2(0.02, 0.87)
 
 [sub_resource type="CanvasItemMaterial" id="AdditiveMat"]
 blend_mode = 1
@@ -87,9 +89,9 @@ metadata/train_backdrop_theme = 1
 [node name="OceanBackdrop" type="ColorRect" parent="."]
 material = SubResource("SnowForestBackdropMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -570.24
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = -168.48
 mouse_filter = 2
 
 [node name="CarriageMotionRoot" type="Control" parent="."]
@@ -146,9 +148,9 @@ texture = ExtResource("7_light")
 [node name="TrainTyndallRaysBack" type="ColorRect" parent="CarriageMotionRoot"]
 material = SubResource("TyndallRaysBackMat")
 offset_left = -1382.4
-offset_top = -648.0
+offset_top = -622.08
 offset_right = 1382.4
-offset_bottom = 648.0
+offset_bottom = 479.52
 mouse_filter = 2
 
 [node name="CoastalDustMotesBack" type="CPUParticles2D" parent="CarriageMotionRoot"]

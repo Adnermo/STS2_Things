@@ -37,6 +37,8 @@ uniform sampler2D coastal_near_tex    : source_color, hint_default_transparent, 
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform vec2 rect_uv_y_range = vec2(0.0, 1.0);
+uniform float mobile_mode : hint_range(0.0, 1.0) = 0.0;
 
 // Must match WATERLINE_V in tools/JourneyTrainBuilder/build_coastal_scenery_assets.py
 const float STRIP_WATERLINE_V = 0.94;
@@ -192,7 +194,7 @@ vec3 composite_solo_monument(
 						refl_rgb *= mix(1.0, 0.68, contact_ao);
 
 						float wave_break = 0.64 + 0.36 * (0.5 + 0.5 * sin(ripple_phase * 1.15 + 0.9));
-						float fade = pow(1.0 - refl_t, 1.42);
+						float fade = pow(max(1.0 - refl_t, 0.0001), 1.42);
 						float r_alpha = rs.a * fade * refl_strength * wave_break * mix(1.0, 1.28, r_glow);
 						col = mix(col, refl_rgb, clamp(r_alpha, 0.0, 0.76));
 					}
@@ -413,7 +415,8 @@ vec3 render_coastal_sky(vec2 uv, float h_norm, float travel, float t) {
 
 	// Subtle ghostly translucent astral ring haloing the pale coastal sun (barely whispered Spire magic!)
 	float ring_r = abs(sdist - 0.135);
-	float astral_ring = exp(-pow(ring_r / 0.0045, 2.0)) * 0.085 * smoothstep(0.02, 0.16, h_norm) * (1.0 - smoothstep(0.78, 0.98, h_norm));
+	float ring_norm = ring_r / 0.0045;
+	float astral_ring = exp(-(ring_norm * ring_norm)) * 0.085 * smoothstep(0.02, 0.16, h_norm) * (1.0 - smoothstep(0.78, 0.98, h_norm));
 	col += vec3(0.76, 0.94, 1.00) * astral_ring;
 
 	float sdisc = (1.0 - smoothstep(0.020, 0.044, sdist));
@@ -432,7 +435,9 @@ vec3 render_coastal_sky(vec2 uv, float h_norm, float travel, float t) {
 	float c2 = fbm3(c2_uv);
 	float c_body = smoothstep(0.47, 0.71, c2) * smoothstep(0.18, 0.48, h_norm) * (1.0 - smoothstep(0.82, 1.0, h_norm));
 	if (c_body > 0.004) {
-		vec2 to_sun = normalize((sun_pos - uv) * aspect + vec2(0.001));
+		vec2 sun_v = (sun_pos - uv) * aspect;
+		float sun_v_len2 = dot(sun_v, sun_v);
+		vec2 to_sun = sun_v_len2 > 1e-8 ? sun_v * inversesqrt(sun_v_len2) : vec2(-0.55, -0.52);
 		float c2_lit = fbm3(c2_uv + to_sun * vec2(0.11, 0.08));
 		float lit_plane = smoothstep(-0.06, 0.09, c2_lit - c2 + 0.036);
 		float silver_rim = smoothstep(0.42, 0.68, c2) * exp(-sdist * 1.4) * 0.30;
@@ -464,7 +469,7 @@ vec3 render_coastal_sky(vec2 uv, float h_norm, float travel, float t) {
 // Sparkling Spire Blue Sea (波光粼粼的尖塔沧海) with deep 2.5D perspective slow-far/calm-near swells & dancing glints
 vec3 render_sparkling_ocean(vec2 uv, float sea_t_raw, float travel, float t) {
 	float sea_t = clamp(sea_t_raw, 0.0, 1.0);
-	float persp = pow(max(sea_t_raw, 0.0), 0.76);
+	float persp = pow(max(sea_t_raw, 0.0001), 0.76);
 	float depth_z = max(0.45, mix(9.2, 1.45, persp));
 	float row_speed = mix(0.08, 0.76, min(persp, 1.35));
 
@@ -508,7 +513,7 @@ vec3 render_sparkling_ocean(vec2 uv, float sea_t_raw, float travel, float t) {
 	float sp1_shape = exp(-abs(sp1_d.x) * 4.4) * exp(-abs(sp1_d.y) * 9.6) * sp1_win;
 	float sp1_twinkle = 0.5 + 0.5 * sin(t * mix(2.0, 3.8, sp1_rnd.x) + sp1_rnd.y * 18.0 + sp1_id.x * 1.7);
 	float sp1_gate = smoothstep(0.32, 0.78, sp1_rnd.x) * smoothstep(0.28, 0.70, swell);
-	float sp1 = sp1_shape * pow(sp1_twinkle, 1.75) * sp1_gate * (0.44 + 1.18 * sun_path);
+	float sp1 = sp1_shape * pow(max(sp1_twinkle, 0.0001), 1.75) * sp1_gate * (0.44 + 1.18 * sun_path);
 
 	float sp2_y = depth_z * 16.0 - t * 0.64;
 	float sp2_row = floor(sp2_y);
@@ -522,7 +527,7 @@ vec3 render_sparkling_ocean(vec2 uv, float sea_t_raw, float travel, float t) {
 	float sp2_bar = exp(-abs(sp2_d.x) * 5.2) * exp(-abs(sp2_d.y) * 11.8);
 	float sp2_cross = exp(-abs(sp2_d.x) * 9.5) * exp(-abs(sp2_d.y) * 6.0) * 0.62;
 	float sp2_star = exp(-length(sp2_d * vec2(1.1, 2.2)) * 9.2);
-	float sp2_twinkle = pow(0.5 + 0.5 * sin(t * mix(2.2, 4.6, sp2_rnd.x) + sp2_rnd.y * 25.0), 2.3);
+	float sp2_twinkle = pow(max(0.5 + 0.5 * sin(t * mix(2.2, 4.6, sp2_rnd.x) + sp2_rnd.y * 25.0), 0.0001), 2.3);
 	float sp2_mask = smoothstep(0.54, 0.90, sp2_rnd.x) * smoothstep(0.34, 0.74, swell);
 	float sp2 = (sp2_bar * 0.85 + sp2_star * 0.92 + sp2_cross) * sp2_win * sp2_twinkle * sp2_mask * (0.48 + 1.30 * sun_path);
 
@@ -614,12 +619,13 @@ vec3 composite_trackside_motion(vec3 bg_col, vec2 uv, float travel) {
 }
 
 void fragment() {
-	if (UV.y > cutoff_y) {
+	vec2 uv = vec2(UV.x, mix(rect_uv_y_range.x, rect_uv_y_range.y, UV.y));
+	if (uv.y > cutoff_y) {
 		discard;
 	}
 
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
@@ -627,31 +633,34 @@ void fragment() {
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
 	float travel = travel_offset * motion_direction;
 	vec2 aspect = vec2(2.1333, 1.0);
-	float sdist = length((UV - sun_pos) * aspect);
+	float sdist = length((uv - sun_pos) * aspect);
 	float sun_prox = exp(-sdist * 1.18);
-	vec2 to_sun_ray = normalize(mix(vec2(-0.55, -0.52), normalize((sun_pos - UV) * vec2(1.0, 1.35)), 0.30));
+	vec2 sv = (sun_pos - uv) * vec2(1.0, 1.35);
+	float sv_len2 = dot(sv, sv);
+	vec2 sun_dir = sv_len2 > 1e-8 ? sv * inversesqrt(sv_len2) : vec2(-0.55, -0.52);
+	vec2 to_sun_ray = normalize(mix(vec2(-0.55, -0.52), sun_dir, 0.30));
 
 	// 1) Base eerie Spire coastal sky & sparkling 2.5D blue sea
 	vec3 col;
-	if (UV.y <= sea_horizon_y) {
-		float h_norm = clamp(UV.y / max(sea_horizon_y, 0.01), 0.0, 1.0);
-		col = render_coastal_sky(UV, h_norm, travel, t);
+	if (uv.y <= sea_horizon_y) {
+		float h_norm = clamp(uv.y / max(sea_horizon_y, 0.01), 0.0, 1.0);
+		col = render_coastal_sky(uv, h_norm, travel, t);
 	} else {
-		float sea_t_raw = max(0.0, UV.y - sea_horizon_y) / max(0.50 - sea_horizon_y, 0.05);
-		col = render_sparkling_ocean(UV, sea_t_raw, travel, t);
+		float sea_t_raw = max(0.0, uv.y - sea_horizon_y) / max(0.50 - sea_horizon_y, 0.05);
+		col = render_sparkling_ocean(uv, sea_t_raw, travel, t);
 	}
 
 	// 2) Single-Slot Rare Voyage Scheduler: strictly AT MOST ONE Slay the Spire 2 wonder on screen at once,
 	//    separated by calm ~20-31s pure sparkling-ocean intervals!
 	if (coastal_scenery_strength > 0.01) {
-		vec3 with_scenery = composite_rare_coastal_wonder(col, UV, travel, t, sun_prox, to_sun_ray);
+		vec3 with_scenery = composite_rare_coastal_wonder(col, uv, travel, t, sun_prox, to_sun_ray);
 		col = mix(col, with_scenery, clamp(coastal_scenery_strength, 0.0, 1.0));
 	}
 
 	// 3) Passing trackside coastal viaduct parapet & slender telegraph poles
-	col = composite_trackside_motion(col, UV, travel);
+	col = composite_trackside_motion(col, uv, travel);
 
-	float top_shade = smoothstep(0.0, 0.06, UV.y);
+	float top_shade = smoothstep(0.0, 0.06, uv.y);
 	col *= mix(0.88, 1.0, top_shade);
 
 	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);

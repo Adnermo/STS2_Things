@@ -94,6 +94,7 @@ public partial class NParallelTurret2D : Node2D
     private const float LightAzimuthRad = -0.56f; // Warm cathedral sunlight from upper-left-front (-32 deg)
 
     private static readonly StringName ParamWrapU = new("wrap_u");
+    private static readonly StringName ParamUOffset = new("u_offset");
     private static readonly StringName ParamTimeSec = new("time_sec");
     private static readonly StringName ParamSunOpen = new("sun_open");
     private static readonly StringName ParamDamageRatio = new("damage_ratio");
@@ -143,9 +144,24 @@ public partial class NParallelTurret2D : Node2D
     private Sprite2D? _muzzleFlash2DCore;
 
     private ShaderMaterial? _wrapMat;
+    private ShaderMaterial? _cheekMat;
     private ShaderMaterial? _partMat;
     private ShaderMaterial? _barrelMat;
     private readonly List<ShaderMaterial> _allMats = new();
+
+    private Godot.Collections.Array? _cheekArrays;
+    private float _lastCheekYawRad = float.NaN;
+    private bool _lastCheekVisible;
+
+    private bool _rigDirty = true;
+    private bool _uniformsDirty = true;
+    private float _lastWrapUOffset = float.NaN;
+    private float _lastSunOpen = float.NaN;
+    private float _lastDamageRatio = float.NaN;
+    private float _lastTargetHighlight = float.NaN;
+    private float _lastHitFlash = float.NaN;
+    private float _lastBarrelHeat = float.NaN;
+    private float _lastTimeSec = float.NaN;
 
     // Reusable buffers for zero-GC per-frame cylindrical strip projection!
     private readonly Vector2[] _cylVerts = new Vector2[(CylStrips + 1) * 6];
@@ -200,6 +216,14 @@ public partial class NParallelTurret2D : Node2D
         EnsureBuilt();
     }
 
+    public override void _ExitTree()
+    {
+        _cheekArrays?.Clear();
+        _cheekArrays?.Dispose();
+        _cheekArrays = null;
+        base._ExitTree();
+    }
+
     public void EnsureBuilt()
     {
         if (_built)
@@ -210,8 +234,13 @@ public partial class NParallelTurret2D : Node2D
         BuildMeshIndexBuffers();
 
         _wrapMat = CreateShaderMaterial(wrapU: true);
+        _cheekMat = CreateShaderMaterial(wrapU: true);
         _partMat = CreateShaderMaterial(wrapU: false);
         _barrelMat = CreateShaderMaterial(wrapU: false);
+
+        _cheekArrays = new Godot.Collections.Array();
+        _cheekArrays.Resize((int)Mesh.ArrayType.Max);
+        _cheekArrays[(int)Mesh.ArrayType.Index] = _cheekIndices;
 
         // All turret children stay at ZAsRelative = true, ZIndex = 0 so the turret remains locked
         // inside _parallelTrainTrackRoot (-12) behind the carriage window mullions & curtains.
@@ -232,8 +261,9 @@ public partial class NParallelTurret2D : Node2D
         };
         AddChild(_baseSprite);
 
-        // Layer 2: Real-time 2D Cylindrical Strip-Mesh Armored Cupola (HumanFaceColumn / HumanFaceTower technique!)
+        // Layer 2: Real-time 2D Cylindrical Strip-Mesh Armored Cupola (built once; yaw rotates via shader u_offset!)
         _cupolaMesh = new ArrayMesh();
+        BuildStaticCupolaCylinderMesh();
         _cupolaMeshNode = new MeshInstance2D
         {
             Name = "CylindricalCupola2D",
@@ -350,7 +380,7 @@ public partial class NParallelTurret2D : Node2D
             Texture = _texCupolaWrap,
             TextureRepeat = TextureRepeatEnum.Enabled,
             TextureFilter = TextureFilterEnum.Linear,
-            Material = _wrapMat,
+            Material = _cheekMat,
             ZAsRelative = true,
             ZIndex = 0,
             Visible = false,
@@ -428,13 +458,23 @@ public partial class NParallelTurret2D : Node2D
             AddChild(_muzzleFlash2DCore);
         }
 
+        _rigDirty = false;
+        _uniformsDirty = false;
         ApplyRigTransforms();
         ApplyShaderUniforms();
     }
 
     public void SetRenderActive(bool active)
     {
+        bool wasVisible = Visible;
         Visible = active;
+        if (active && !wasVisible && _built)
+        {
+            if (_rigDirty)
+                ApplyRigTransforms();
+            if (_uniformsDirty)
+                ApplyShaderUniforms();
+        }
     }
 
     /// <summary>
@@ -500,7 +540,8 @@ public partial class NParallelTurret2D : Node2D
         _hitFlash = Mathf.Clamp(hitFlash, 0.0f, 1.0f);
         _lampAlert = Mathf.Clamp(lampAlert, 0.0f, 1.0f);
         ApplyShaderUniforms();
-        UpdateOpticalLampVisuals();
+        if (Visible)
+            UpdateOpticalLampVisuals();
     }
 
     public void StepKinematics(float dt, bool highTorqueLock)
@@ -532,11 +573,13 @@ public partial class NParallelTurret2D : Node2D
             _recoilNorm = Mathf.Max(0.0f, _recoilNorm - dt * 7.4f);
         if (_muzzleFlashNorm > 0.0f)
             _muzzleFlashNorm = Mathf.Max(0.0f, _muzzleFlashNorm - dt * 9.5f);
+        bool hadHeat = _barrelHeat > 0.001f || (!float.IsNaN(_lastBarrelHeat) && _lastBarrelHeat > 0.001f);
         if (_barrelHeat > 0.0f)
             _barrelHeat = Mathf.Max(0.0f, _barrelHeat - dt * 0.35f);
 
         ApplyRigTransforms();
-        ApplyShaderUniforms();
+        if (hadHeat)
+            ApplyShaderUniforms();
     }
 
     public Vector2 GetProjectedMuzzleOffsetFromRoofAnchor() => _cachedMuzzlePos;
@@ -687,7 +730,7 @@ public partial class NParallelTurret2D : Node2D
         _cupolaOutline.Points = pts.ToArray();
     }
 
-    private void RebuildCupolaCylinderMesh(float yawRad)
+    private void BuildStaticCupolaCylinderMesh()
     {
         if (_cupolaMesh == null)
             return;
@@ -697,8 +740,8 @@ public partial class NParallelTurret2D : Node2D
         {
             float frac = s / (float)CylStrips;
             float theta = -MathF.PI * 0.5f + frac * MathF.PI;
-            // Continuous unwrapped U (wrapped cleanly per-pixel via `fract(UV.x)` in shader -> ZERO seam!)
-            float u = 0.5f + (theta - yawRad) / MathF.Tau;
+            // Base unwrapped U; horizontal turntable yaw scrolls via shader `u_offset = -yawRad / TAU` with ZERO per-frame mesh rebuilds!
+            float u = 0.5f + theta / MathF.Tau;
             float sinT = MathF.Sin(theta);
             float cosT = MathF.Cos(theta);
 
@@ -714,7 +757,7 @@ public partial class NParallelTurret2D : Node2D
         }
 
         _cupolaMesh.ClearSurfaces();
-        var arrays = new Godot.Collections.Array();
+        using var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = _cylVerts;
         arrays[(int)Mesh.ArrayType.TexUV] = _cylUvs;
@@ -723,9 +766,23 @@ public partial class NParallelTurret2D : Node2D
         _cupolaMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
     }
 
+    private Godot.Collections.Array EnsureCheekArrays()
+    {
+        if (_cheekArrays != null)
+            return _cheekArrays;
+        _cheekArrays = new Godot.Collections.Array();
+        _cheekArrays.Resize((int)Mesh.ArrayType.Max);
+        _cheekArrays[(int)Mesh.ArrayType.Index] = _cheekIndices;
+        return _cheekArrays;
+    }
+
     private void RebuildNearMantletCheekMesh(float yawRad)
     {
         if (_nearCheekMesh == null || _nearCheekMeshNode == null)
+            return;
+        Godot.Collections.Array cheekArrays = EnsureCheekArrays();
+
+        if (!float.IsNaN(_lastCheekYawRad) && MathF.Abs(yawRad - _lastCheekYawRad) <= 4e-4f)
             return;
 
         // When aiming sideways or 3/4 (|yaw| > 18° and still on front hemisphere), draw the camera-side
@@ -734,7 +791,12 @@ public partial class NParallelTurret2D : Node2D
         float cosYaw = MathF.Cos(yawRad);
         if (absYawDeg < 18.0f || cosYaw < -0.05f)
         {
-            _nearCheekMeshNode.Visible = false;
+            if (_lastCheekVisible)
+            {
+                _nearCheekMeshNode.Visible = false;
+                _lastCheekVisible = false;
+            }
+            _lastCheekYawRad = yawRad;
             return;
         }
 
@@ -747,7 +809,12 @@ public partial class NParallelTurret2D : Node2D
         float thetaEnd = Mathf.Clamp(WrapRad(yawRad + Mathf.DegToRad(phiEndDeg)), -MathF.PI * 0.495f, MathF.PI * 0.495f);
         if (thetaEnd - thetaStart < 0.03f)
         {
-            _nearCheekMeshNode.Visible = false;
+            if (_lastCheekVisible)
+            {
+                _nearCheekMeshNode.Visible = false;
+                _lastCheekVisible = false;
+            }
+            _lastCheekYawRad = yawRad;
             return;
         }
 
@@ -772,14 +839,46 @@ public partial class NParallelTurret2D : Node2D
         }
 
         _nearCheekMesh.ClearSurfaces();
-        var arrays = new Godot.Collections.Array();
-        arrays.Resize((int)Mesh.ArrayType.Max);
-        arrays[(int)Mesh.ArrayType.Vertex] = _cheekVerts;
-        arrays[(int)Mesh.ArrayType.TexUV] = _cheekUvs;
-        arrays[(int)Mesh.ArrayType.Color] = _cheekCols;
-        arrays[(int)Mesh.ArrayType.Index] = _cheekIndices;
-        _nearCheekMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        _nearCheekMeshNode.Visible = true;
+        cheekArrays[(int)Mesh.ArrayType.Vertex] = _cheekVerts;
+        cheekArrays[(int)Mesh.ArrayType.TexUV] = _cheekUvs;
+        cheekArrays[(int)Mesh.ArrayType.Color] = _cheekCols;
+        _nearCheekMesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, cheekArrays);
+        if (!_lastCheekVisible)
+        {
+            _nearCheekMeshNode.Visible = true;
+            _lastCheekVisible = true;
+        }
+        _lastCheekYawRad = yawRad;
+    }
+
+    private void UpdateProjectedAnchors(float yawRad, float pitchRad)
+    {
+        float cosY = MathF.Cos(yawRad);
+        float sinY = MathF.Sin(yawRad);
+        float cosP = MathF.Cos(pitchRad);
+        float sinP = MathF.Sin(pitchRad);
+
+        _cachedTrunnionPos = ProjectCylinderPoint(WrapRad(yawRad), TrunnionRadius, TrunnionHeight);
+
+        float dirX = cosP * sinY;
+        float dirYDown = sinP;
+        float dirZFront = cosP * cosY;
+
+        Vector2 projVec = new(dirX, dirYDown * CosAlpha + dirZFront * SinAlpha);
+        float projLenNorm = projVec.Length();
+        if (projLenNorm < 0.08f)
+        {
+            projVec = new Vector2(sinY >= 0.0f ? 0.02f : -0.02f, 0.12f);
+            projLenNorm = projVec.Length();
+        }
+        Vector2 dir2D = projVec / projLenNorm;
+        _cachedBarrelDir2D = dir2D;
+
+        float fullLen = MathF.Max(22.0f, RestBarrelLengthPx * projLenNorm * (1.0f + 0.10f * MathF.Max(0.0f, dirZFront)));
+        float recoilShift = _recoilNorm * MaxRecoilPx * projLenNorm;
+        float tipDist = MathF.Max(14.0f, fullLen - recoilShift);
+        _cachedMuzzlePos = _cachedTrunnionPos + dir2D * tipDist;
+        _cachedEjectPos = ProjectCylinderPoint(WrapRad(yawRad + Mathf.DegToRad(EjectAngleOffsetDeg)), EjectRadius, EjectHeight);
     }
 
     private void ApplyRigTransforms()
@@ -791,8 +890,23 @@ public partial class NParallelTurret2D : Node2D
         float visualPitchDeg = _currentPitchDownDeg - _recoilNorm * 2.6f;
         float pitchRad = Mathf.DegToRad(visualPitchDeg);
 
-        // 1) Project 2D domed cylindrical cupola strip mesh + synchronized rotating dome roof cap!
-        RebuildCupolaCylinderMesh(yawRad);
+        if (!Visible)
+        {
+            UpdateProjectedAnchors(yawRad, pitchRad);
+            _rigDirty = true;
+            return;
+        }
+
+        _rigDirty = false;
+
+        // 1) Scroll cylindrical cupola wrap via shader `u_offset` + update mantlet cheek & synchronized roof cap!
+        float uOffset = -yawRad / MathF.Tau;
+        if (_wrapMat != null && GodotObject.IsInstanceValid(_wrapMat) &&
+            (float.IsNaN(_lastWrapUOffset) || MathF.Abs(uOffset - _lastWrapUOffset) > 1e-6f))
+        {
+            _lastWrapUOffset = uOffset;
+            _wrapMat.SetShaderParameter(ParamUOffset, uOffset);
+        }
         RebuildNearMantletCheekMesh(yawRad);
 
         if (_domeCapSprite != null && GodotObject.IsInstanceValid(_domeCapSprite))
@@ -1095,20 +1209,57 @@ public partial class NParallelTurret2D : Node2D
 
     private void ApplyShaderUniforms()
     {
-        for (int i = 0; i < _allMats.Count; i++)
+        if (!_built)
+            return;
+        if (!Visible)
         {
-            ShaderMaterial mat = _allMats[i];
-            if (!GodotObject.IsInstanceValid(mat))
-                continue;
-            mat.SetShaderParameter(ParamTimeSec, _timeSec);
-            mat.SetShaderParameter(ParamSunOpen, _sunOpen);
-            mat.SetShaderParameter(ParamDamageRatio, _damageRatio);
-            mat.SetShaderParameter(ParamTargetHighlight, _targetHighlight);
-            mat.SetShaderParameter(ParamHitFlash, _hitFlash);
+            _uniformsDirty = true;
+            return;
+        }
+
+        _uniformsDirty = false;
+        bool updateSun = float.IsNaN(_lastSunOpen) || MathF.Abs(_sunOpen - _lastSunOpen) > 1e-4f;
+        bool updateDmg = float.IsNaN(_lastDamageRatio) || MathF.Abs(_damageRatio - _lastDamageRatio) > 1e-4f;
+        bool updateHi = float.IsNaN(_lastTargetHighlight) || MathF.Abs(_targetHighlight - _lastTargetHighlight) > 1e-4f;
+        bool updateFlash = float.IsNaN(_lastHitFlash) || MathF.Abs(_hitFlash - _lastHitFlash) > 1e-4f;
+        if (updateSun || updateDmg || updateHi || updateFlash)
+        {
+            for (int i = 0; i < _allMats.Count; i++)
+            {
+                ShaderMaterial mat = _allMats[i];
+                if (!GodotObject.IsInstanceValid(mat))
+                    continue;
+                if (updateSun)
+                    mat.SetShaderParameter(ParamSunOpen, _sunOpen);
+                if (updateDmg)
+                    mat.SetShaderParameter(ParamDamageRatio, _damageRatio);
+                if (updateHi)
+                    mat.SetShaderParameter(ParamTargetHighlight, _targetHighlight);
+                if (updateFlash)
+                    mat.SetShaderParameter(ParamHitFlash, _hitFlash);
+            }
+
+            _lastSunOpen = _sunOpen;
+            _lastDamageRatio = _damageRatio;
+            _lastTargetHighlight = _targetHighlight;
+            _lastHitFlash = _hitFlash;
         }
 
         if (_barrelMat != null && GodotObject.IsInstanceValid(_barrelMat))
-            _barrelMat.SetShaderParameter(ParamBarrelHeat, _barrelHeat);
+        {
+            if (float.IsNaN(_lastBarrelHeat) || MathF.Abs(_barrelHeat - _lastBarrelHeat) > 1e-4f)
+            {
+                _lastBarrelHeat = _barrelHeat;
+                _barrelMat.SetShaderParameter(ParamBarrelHeat, _barrelHeat);
+            }
+
+            if (_barrelHeat > 0.01f &&
+                (float.IsNaN(_lastTimeSec) || MathF.Abs(_timeSec - _lastTimeSec) > 1e-4f))
+            {
+                _lastTimeSec = _timeSec;
+                _barrelMat.SetShaderParameter(ParamTimeSec, _timeSec);
+            }
+        }
     }
 
     private static void LoadSharedResources()

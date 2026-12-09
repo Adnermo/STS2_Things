@@ -21,12 +21,13 @@ using STS2_Things.Enchantments;
 namespace STS2_Things.Events;
 
 /// <summary>
-/// Depths event offering Tezcatara's Ember (0 cost + Eternal + +3 Attack damage) for 8 Max HP + Eternal Burn,
+/// Depths event offering Tezcatara's Ember (0 cost + Eternal + +3 Attack damage) for 8 Max HP + 2 Eternal Burns,
 /// Removal (+ Common Relic if Rare) paired with a Disperse-enchanted Burn, or a 10-HP Heal.
 /// </summary>
 public sealed class ThingsCrackedBrazier : ThingsEventModel
 {
     public const int TemperMaxHpLoss = 8;
+    public const int TemperEternalBurnCount = 2;
     public const int WarmHeal = 10;
     internal const string EternalKeywordSavedPropertyName = "ThingsEternalKeyword";
 
@@ -41,6 +42,7 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
         new MaxHpVar(TemperMaxHpLoss),
+        new IntVar("EternalBurnCount", TemperEternalBurnCount),
         new HealVar("WarmHeal", WarmHeal),
         new LocalizedStringVar("Burn", static _ => new LocString("cards", "BURN.title").GetFormattedText()),
     ];
@@ -183,10 +185,16 @@ public sealed class ThingsCrackedBrazier : ThingsEventModel
 
         CardCmd.Enchant<TezcatarasEmber>(selected, 1m);
         CardCmd.Preview(selected, 1.4f, CardPreviewStyle.EventLayout);
-        CardModel burn = player.RunState.CreateCard<Burn>(player);
-        burn.AddKeyword(CardKeyword.Eternal);
-        CardPileAddResult burnResult = await CardPileCmd.Add(burn, PileType.Deck);
-        CardCmd.PreviewCardPileAdd([burnResult], 2f);
+        CardModel[] burns = new CardModel[TemperEternalBurnCount];
+        for (int i = 0; i < TemperEternalBurnCount; i++)
+        {
+            CardModel burn = player.RunState.CreateCard<Burn>(player);
+            burn.AddKeyword(CardKeyword.Eternal);
+            burns[i] = burn;
+        }
+
+        IReadOnlyList<CardPileAddResult> burnResults = await CardPileCmd.Add(burns, PileType.Deck);
+        CardCmd.PreviewCardPileAdd(burnResults, 2f);
         Finish("TEMPER.description");
     }
 

@@ -27,7 +27,7 @@ uniform float morph_active : hint_range(0.0, 1.0) = 0.0;
 uniform float morph_progress : hint_range(0.0, 1.0) = 1.0;
 uniform vec2 morph_origin = vec2(-67.0, -640.0);
 uniform float morph_max_radius = 960.0;
-uniform sampler2D prev_skin_tex : hint_default_black;
+uniform sampler2D prev_skin_tex : hint_default_black, filter_linear_mipmap;
 uniform float prev_skin_has_tex : hint_range(0.0, 1.0) = 0.0;
 uniform float prev_motion_mode : hint_range(0.0, 8.0) = 0.0;
 // Wave SDF selector: 0.0 = default (target, or prev when returning to Starry Night),
@@ -88,60 +88,24 @@ vec3 apply_yiq_hue(vec3 rgb, float hue_h) {
     return yiq_to_rgb * (rgb_to_yiq * rgb * rot);
 }
 
-vec2 compute_collage_duv(float base_a, float raw_t, float surge, vec2 texel) {
-    return vec2(0.0);
-}
-
 // Pure-value Paper-Theatre Collage Skin Shader (clean crisp hand-painted art, zero wavy sheen bands!)
-vec4 shade_collage_skin(
-    vec4 base,
-    vec4 shifted,
-    vec2 px,
-    float raw_t,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_collage_skin(vec4 base, vec3 tint, float hue_h) {
     vec4 paper = base;
     paper.rgb = apply_yiq_hue(paper.rgb, hue_h);
     paper.rgb = clamp(paper.rgb * tint, vec3(0.0), vec3(1.0));
     return paper;
 }
 
-vec2 compute_picasso_duv(vec4 base, vec2 px, float raw_t, float surge, vec2 texel) {
-    return vec2(0.0);
-}
-
 // Pure-value Synthetic Cubism Skin Shader (clean crisp charcoal contours & matte gouache planes, zero ripple sheen!)
-vec4 shade_picasso_skin(
-    vec4 base,
-    vec4 shifted,
-    vec2 px,
-    float raw_t,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_picasso_skin(vec4 base, vec3 tint, float hue_h) {
     vec4 paint = base;
     paint.rgb = apply_yiq_hue(paint.rgb, hue_h);
     paint.rgb = clamp(paint.rgb * tint, vec3(0.0), vec3(1.0));
     return paint;
 }
 
-vec2 compute_inkwash_duv(vec4 base, vec2 px, float raw_t, float surge, vec2 texel) {
-    return vec2(0.0);
-}
-
 // Pure-value Song-Yuan Splash-Ink & Xuan-Paper Skin Shader (pure crisp artwork, zero wavy sheen stripes!)
-vec4 shade_inkwash_skin(
-    vec4 base,
-    vec4 shifted,
-    vec2 px,
-    float raw_t,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_inkwash_skin(vec4 base, float surge, vec3 tint, float hue_h) {
     vec4 paint = base;
     if (surge > 0.001) {
         float opaque_core = smoothstep(0.90, 0.99, base.a);
@@ -171,21 +135,8 @@ vec3 aero_iridescent_film(float phase) {
     return mix(rose_col, cyan_col, (s - 0.75) * 4.0);
 }
 
-// Pure-value Frutiger Aero Liquid-Glass UV Offset (disabled to preserve crisp painted glass & aquarium fish!)
-vec2 compute_aero_duv(vec4 base, vec2 px, float raw_t, float surge, vec2 texel) {
-    return vec2(0.0);
-}
-
 // Pure-value Frutiger Aero Crystal Liquid-Glass Skin Shader (pure painted glossy art, zero crawling ripple sheen!)
-vec4 shade_aero_skin(
-    vec4 base,
-    vec4 refracted,
-    vec2 px,
-    float raw_t,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_aero_skin(vec4 base, vec3 tint, float hue_h) {
     vec4 paint = base;
     paint.rgb = apply_yiq_hue(paint.rgb, hue_h);
     paint.rgb = clamp(paint.rgb * tint, vec3(0.0), vec3(1.0));
@@ -212,21 +163,8 @@ vec3 maximalist_jewel_prism(float phase) {
     return mix(amethyst_col, ruby_col, s - 4.0);
 }
 
-// Pure-value Maximalist UV Offset (disabled to keep intricate gold filigree & stained glass razor-sharp!)
-vec2 compute_maximalist_duv(vec4 base, vec2 px, float raw_t, float surge, vec2 texel) {
-    return vec2(0.0);
-}
-
 // Pure-value Maximalist Gothic Stained-Glass & Gilded Filigree Skin Shader (pure crisp artwork, zero ripple glaze!)
-vec4 shade_maximalist_skin(
-    vec4 base,
-    vec4 refracted,
-    vec2 px,
-    float raw_t,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_maximalist_skin(vec4 base, vec3 tint, float hue_h) {
     vec4 paint = base;
     paint.rgb = apply_yiq_hue(paint.rgb, hue_h);
     paint.rgb = clamp(paint.rgb * tint, vec3(0.0), vec3(1.0));
@@ -235,16 +173,7 @@ vec4 shade_maximalist_skin(
 
 // Sculpted Multi-Color ANSI BBS Retro Character-Art Whale Skin Shader (style_motion_mode == 6.0):
 // Keeps every baked 10x14px ANSI character razor-crisp with ZERO wavy sheen bands or scanning stripes!
-vec4 shade_ascii_skin(
-    vec4 base,
-    vec2 uv,
-    vec2 px,
-    vec2 lpos,
-    float raw_t,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_ascii_skin(vec4 base, float surge, vec3 tint, float hue_h) {
     vec4 paint = base;
     float rim_edge = smoothstep(0.18, 0.72, base.a) * (1.0 - smoothstep(0.82, 0.98, base.a));
     if (rim_edge > 0.005 || surge > 0.001) {
@@ -264,23 +193,10 @@ vec4 shade_ascii_skin(
     return paint;
 }
 
-// Pure-value 35mm Documentary Realism UV Offset: ZERO UV jelly wobble so whale photography stays 100% razor-clean!
-vec2 compute_realism_duv(vec4 base, vec2 px, float raw_t, float surge, vec2 texel) {
-    return vec2(0.0);
-}
-
 // 35mm Documentary Photographic Whale Skin Shader (style_motion_mode == 7.0):
 // Keeps the exact photographic humpback whale pixels 100% untouched (ZERO ripple sheen, ZERO jelly wobble!),
 // adding only a subtle crisp specular cool rain-glint pulse along wet highlights when `surge > 0.001` on cast!
-vec4 shade_realism_skin(
-    vec4 base,
-    vec4 shifted,
-    vec2 px,
-    float raw_t,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_realism_skin(vec4 base, float surge, vec3 tint, float hue_h) {
     vec4 photo = base;
     if (surge > 0.001) {
         float opaque_core = smoothstep(0.88, 0.99, base.a);
@@ -294,22 +210,9 @@ vec4 shade_realism_skin(
     return photo;
 }
 
-vec2 compute_starry_duv(vec4 base, vec2 px, float t, float starry, float surge, vec2 texel) {
-    return vec2(0.0);
-}
-
 // Pure-value Van Gogh Starry Night / Default Imagination Beast Skin Shader:
 // Preserves the crisp hand-painted artwork cleanly with ZERO wavy ripple sheen stripes or UV wobble!
-vec4 shade_starry_skin(
-    vec4 base,
-    vec4 advected,
-    vec2 px,
-    float t,
-    float starry,
-    float surge,
-    vec3 tint,
-    float hue_h
-) {
+vec4 shade_starry_skin(vec4 base, float surge, vec3 tint, float hue_h) {
     vec4 paint = base;
     if (surge > 0.001) {
         float luma = dot(paint.rgb, vec3(0.299, 0.587, 0.114));
@@ -323,6 +226,25 @@ vec4 shade_starry_skin(
     paint.rgb = apply_yiq_hue(paint.rgb, hue_h);
     paint.rgb = clamp(paint.rgb * tint, vec3(0.0), vec3(1.0));
     return paint;
+}
+
+vec4 eval_whale_skin_shade(vec4 base, float mode, float surge, vec3 tint, float hue_h) {
+    if (mode > 6.5) {
+        return shade_realism_skin(base, surge, tint, hue_h);
+    } else if (mode > 5.5) {
+        return shade_ascii_skin(base, surge, tint, hue_h);
+    } else if (mode > 4.5) {
+        return shade_maximalist_skin(base, tint, hue_h);
+    } else if (mode > 3.5) {
+        return shade_aero_skin(base, tint, hue_h);
+    } else if (mode > 2.5) {
+        return shade_inkwash_skin(base, surge, tint, hue_h);
+    } else if (mode > 1.5) {
+        return shade_picasso_skin(base, tint, hue_h);
+    } else if (mode > 0.5) {
+        return shade_collage_skin(base, tint, hue_h);
+    }
+    return shade_starry_skin(base, surge, tint, hue_h);
 }
 
 // Faceted torn-paper SDF in whale-local space (matches the corridor torn-paper wave craft!)
@@ -575,600 +497,580 @@ void vertex() {
 
 void fragment() {
     float clock_t = (time_sec >= 0.0 ? time_sec : TIME);
-    float raw_t = clock_t * flow_speed;
-    vec2 px = UV / TEXTURE_PIXEL_SIZE;
+    float death_sum = death_dissolve + death_flash + death_chroma + death_prism;
+    bool death_active = death_sum > 0.0005;
 
-    vec4 cur_base = texture(TEXTURE, UV);
-    vec4 next_col;
-    if (style_motion_mode > 6.5) {
-        next_col = shade_realism_skin(cur_base, cur_base, px, raw_t, paint_surge, style_tint, h);
-    } else if (style_motion_mode > 5.5) {
-        next_col = shade_ascii_skin(cur_base, UV, px, local_pos, raw_t, paint_surge, style_tint, h);
-    } else if (style_motion_mode > 4.5) {
-        next_col = shade_maximalist_skin(cur_base, cur_base, px, raw_t, paint_surge, style_tint, h);
-    } else if (style_motion_mode > 3.5) {
-        next_col = shade_aero_skin(cur_base, cur_base, px, raw_t, paint_surge, style_tint, h);
-    } else if (style_motion_mode > 2.5) {
-        next_col = shade_inkwash_skin(cur_base, cur_base, px, raw_t, paint_surge, style_tint, h);
-    } else if (style_motion_mode > 1.5) {
-        next_col = shade_picasso_skin(cur_base, cur_base, px, raw_t, paint_surge, style_tint, h);
-    } else if (style_motion_mode > 0.5) {
-        next_col = shade_collage_skin(cur_base, cur_base, px, raw_t, paint_surge, style_tint, h);
+    // NOTE: Godot 4.5.1 forbids early `return;` inside `fragment()` — keep early-out branches cleanly nested.
+    if (death_active && death_dissolve >= 0.995) {
+        COLOR = vec4(0.0);
     } else {
-        next_col = shade_starry_skin(cur_base, cur_base, px, raw_t, starry_intensity, paint_surge, style_tint, h);
-    }
+        bool is_morphing = (morph_active > 0.005 && prev_skin_has_tex > 0.5);
+        vec4 cur_base = vec4(0.0);
 
-    // Fast path when no inside-out body form morph is active
-    if (morph_active <= 0.005 || prev_skin_has_tex <= 0.5) {
-        COLOR = next_col * modulate_color;
-    } else {
-        float wp = clamp(morph_progress, 0.0, 1.0);
-        vec2 rel = (local_pos - morph_origin) / max(morph_max_radius, 1.0);
-        vec2 shaped = vec2(rel.x * 0.88, rel.y * 1.12);
-        float shaped_len = length(shaped);
-        float ang = (shaped_len > 0.0001) ? atan(shaped.y, shaped.x) : 0.0;
-        float wave_env = smoothstep(0.0, 0.05, wp) * (1.0 - smoothstep(0.92, 1.0, wp)) * morph_active;
-
-        float raw_t_prev = clock_t * prev_flow_speed;
-        vec4 prev_base = texture(prev_skin_tex, UV);
-        vec4 prev_col;
-        if (prev_motion_mode > 6.5) {
-            prev_col = shade_realism_skin(prev_base, prev_base, px, raw_t_prev, paint_surge, prev_style_tint, h);
-        } else if (prev_motion_mode > 5.5) {
-            prev_col = shade_ascii_skin(prev_base, UV, px, local_pos, raw_t_prev, paint_surge, prev_style_tint, h);
-        } else if (prev_motion_mode > 4.5) {
-            prev_col = shade_maximalist_skin(prev_base, prev_base, px, raw_t_prev, paint_surge, prev_style_tint, h);
-        } else if (prev_motion_mode > 3.5) {
-            prev_col = shade_aero_skin(prev_base, prev_base, px, raw_t_prev, paint_surge, prev_style_tint, h);
-        } else if (prev_motion_mode > 2.5) {
-            prev_col = shade_inkwash_skin(prev_base, prev_base, px, raw_t_prev, paint_surge, prev_style_tint, h);
-        } else if (prev_motion_mode > 1.5) {
-            prev_col = shade_picasso_skin(prev_base, prev_base, px, raw_t_prev, paint_surge, prev_style_tint, h);
-        } else if (prev_motion_mode > 0.5) {
-            prev_col = shade_collage_skin(prev_base, prev_base, px, raw_t_prev, paint_surge, prev_style_tint, h);
+        // Fast path when no inside-out body form morph is active
+        if (!is_morphing) {
+            cur_base = texture(TEXTURE, UV);
+            if (cur_base.a <= 0.004) {
+                COLOR = vec4(0.0);
+            } else {
+                vec4 next_col = eval_whale_skin_shade(cur_base, style_motion_mode, paint_surge, style_tint, h);
+                COLOR = next_col * modulate_color;
+            }
         } else {
-            prev_col = shade_starry_skin(prev_base, prev_base, px, raw_t_prev, starry_intensity, paint_surge, prev_style_tint, h);
+            // Pre-shade morph SDF culling: evaluate wave SDF, target_mask & wave_env BEFORE sampling or shading skins!
+            float wp = clamp(morph_progress, 0.0, 1.0);
+            vec2 rel = (local_pos - morph_origin) / max(morph_max_radius, 1.0);
+            vec2 shaped = vec2(rel.x * 0.88, rel.y * 1.12);
+            float shaped_len = length(shaped);
+            float ang = (shaped_len > 0.0001) ? atan(shaped.y, shaped.x) : 0.0;
+            float wave_env = smoothstep(0.0, 0.05, wp) * (1.0 - smoothstep(0.92, 1.0, wp)) * morph_active;
+
+            bool target_is_realism = style_motion_mode > 6.5;
+            bool prev_is_realism = prev_motion_mode > 6.5;
+            bool target_is_ascii = style_motion_mode > 5.5 && style_motion_mode < 6.5;
+            bool prev_is_ascii = prev_motion_mode > 5.5 && prev_motion_mode < 6.5;
+            bool target_is_maximalist = style_motion_mode > 4.5 && style_motion_mode < 5.5;
+            bool prev_is_maximalist = prev_motion_mode > 4.5 && prev_motion_mode < 5.5;
+            bool target_is_aero = style_motion_mode > 3.5 && style_motion_mode < 4.5;
+            bool prev_is_aero = prev_motion_mode > 3.5 && prev_motion_mode < 4.5;
+            bool target_is_ink = style_motion_mode > 2.5 && style_motion_mode < 3.5;
+            bool prev_is_ink = prev_motion_mode > 2.5 && prev_motion_mode < 3.5;
+            bool target_is_picasso = style_motion_mode > 1.5 && style_motion_mode < 2.5;
+            bool prev_is_picasso = prev_motion_mode > 1.5 && prev_motion_mode < 2.5;
+            bool target_is_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
+            bool prev_is_collage = prev_motion_mode > 0.5 && prev_motion_mode < 1.5;
+            bool sdf_use_prev = (style_wave_sdf_mode >= 0.5 && style_wave_sdf_mode < 1.5);
+            bool sdf_force_starry = (style_wave_sdf_mode >= 1.5);
+            bool use_realism_wave = !sdf_force_starry && (sdf_use_prev ? prev_is_realism : (target_is_realism || (style_motion_mode < 0.5 && prev_is_realism)));
+            bool use_ascii_wave = !sdf_force_starry && !use_realism_wave && (sdf_use_prev ? prev_is_ascii : (target_is_ascii || (style_motion_mode < 0.5 && prev_is_ascii)));
+            bool use_maximalist_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && (sdf_use_prev ? prev_is_maximalist : (target_is_maximalist || (style_motion_mode < 0.5 && prev_is_maximalist)));
+            bool use_aero_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && (sdf_use_prev ? prev_is_aero : (target_is_aero || (style_motion_mode < 0.5 && prev_is_aero)));
+            bool use_inkwash_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && (sdf_use_prev ? prev_is_ink : (target_is_ink || (style_motion_mode < 0.5 && prev_is_ink)));
+            bool use_picasso_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && (sdf_use_prev ? prev_is_picasso : (target_is_picasso || (style_motion_mode < 0.5 && prev_is_picasso)));
+            bool use_collage_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && !use_picasso_wave && (sdf_use_prev ? prev_is_collage : (target_is_collage || (style_motion_mode < 0.5 && prev_is_collage)));
+
+            float sd = 0.0;
+            float target_mask = 1.0;
+            float wp_live = wp;
+            float frame_idx = 0.0;
+
+            if (use_realism_wave) {
+                sd = eval_whale_realism_aperture_sd(shaped, wp);
+                target_mask = 1.0 - smoothstep(-0.009, 0.009, sd);
+            } else if (use_ascii_wave) {
+                wp_live = mix(wp, floor(wp * 24.0) / 24.0, 0.34);
+                frame_idx = floor(clock_t * 14.0);
+                sd = eval_whale_ascii_compile_sd(shaped, wp_live);
+                target_mask = 1.0 - smoothstep(-0.0020, 0.0020, sd);
+            } else if (use_maximalist_wave) {
+                sd = eval_whale_maximalist_kaleidoscope_sd(shaped, wp);
+                target_mask = 1.0 - smoothstep(-0.013, 0.013, sd);
+            } else if (use_aero_wave) {
+                sd = eval_whale_aero_bubble_sd(shaped, wp);
+                target_mask = 1.0 - smoothstep(-0.022, 0.022, sd);
+            } else if (use_inkwash_wave) {
+                sd = eval_whale_inkwash_bleed_sd(shaped, wp);
+                target_mask = 1.0 - smoothstep(-0.024, 0.024, sd);
+            } else if (use_picasso_wave) {
+                wp_live = mix(wp, floor(wp * 11.0) / 11.0, 0.34);
+                frame_idx = floor(clock_t * 9.0);
+                sd = eval_whale_picasso_prism_sd(shaped, wp_live);
+                target_mask = 1.0 - smoothstep(-0.006, 0.006, sd);
+            } else if (use_collage_wave) {
+                wp_live = mix(wp, floor(wp * 13.0) / 13.0, 0.30);
+                frame_idx = floor(clock_t * 7.0);
+                sd = eval_whale_tear_sd(shaped, wp_live);
+                target_mask = 1.0 - smoothstep(-0.008, 0.008, sd);
+            } else {
+                float r = shaped_len;
+                float swirl = (vnoise(shaped * 12.0 + vec2(clock_t * 1.4, -clock_t * 0.8)) - 0.5) * 0.14;
+                float front = wp * 1.14;
+                sd = r - (front + swirl);
+                target_mask = 1.0 - smoothstep(-0.035, 0.035, sd);
+            }
+
+            vec4 next_col = vec4(0.0);
+            if (target_mask > 0.002 || death_active) {
+                cur_base = texture(TEXTURE, UV);
+                if (target_mask > 0.002 && cur_base.a > 0.004) {
+                    next_col = eval_whale_skin_shade(cur_base, style_motion_mode, paint_surge, style_tint, h);
+                }
+            }
+
+            vec4 prev_col = vec4(0.0);
+            if (target_mask < 0.998) {
+                vec4 prev_base = texture(prev_skin_tex, UV);
+                if (prev_base.a > 0.004) {
+                    prev_col = eval_whale_skin_shade(prev_base, prev_motion_mode, paint_surge, prev_style_tint, h);
+                }
+            }
+
+            vec4 out_col = (target_mask >= 0.998)
+                ? next_col
+                : ((target_mask <= 0.002) ? prev_col : mix(prev_col, next_col, target_mask));
+
+            if (out_col.a <= 0.004) {
+                COLOR = vec4(0.0);
+            } else {
+                if (use_realism_wave) {
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.095) {
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                        // Subtle +/-2px optical R/B chromatic-aberration micro-split strictly along the thin 0.025-wide shutter rim!
+                        float ca_band = (1.0 - smoothstep(0.0, 0.025, abs(sd))) * wave_env * body_solid;
+                        if (ca_band > 0.01) {
+                            vec2 ca_dir = (shaped_len > 0.0001) ? (shaped / shaped_len) : vec2(1.0, 0.0);
+                            vec2 ca_off = ca_dir * TEXTURE_PIXEL_SIZE * (2.0 * ca_band);
+                            vec2 uv_p = clamp(UV + ca_off, vec2(0.001), vec2(0.999));
+                            vec2 uv_m = clamp(UV - ca_off, vec2(0.001), vec2(0.999));
+                            float r_shift = mix(texture(prev_skin_tex, uv_p).r, texture(TEXTURE, uv_p).r, target_mask);
+                            float b_shift = mix(texture(prev_skin_tex, uv_m).b, texture(TEXTURE, uv_m).b, target_mask);
+                            out_col.r = mix(out_col.r, r_shift, ca_band * 0.78);
+                            out_col.b = mix(out_col.b, b_shift, ca_band * 0.78);
+                        }
+
+                        vec3 optical_white = vec3(0.95, 0.97, 0.99);
+                        vec3 slate_silver = vec3(0.68, 0.75, 0.80);
+                        vec3 iris_dark = vec3(0.10, 0.12, 0.15);
+                        vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.54, vec3(0.22));
+                        float out_luma = dot(out_col.rgb, vec3(0.299, 0.587, 0.114));
+                        vec3 cold_mono = vec3(out_luma) * vec3(0.91, 0.95, 0.99);
+
+                        float rot_ang = ang + wp * 0.56;
+                        float blade_seam = 1.0 - smoothstep(0.015, 0.065, abs(fract((rot_ang + PI) * (6.0 / TAU)) - 0.5));
+
+                        if (target_is_realism) {
+                            // 1. Focus-pull desaturation band directly ahead of the aperture iris, stripping fantasy color into cold silver-slate!
+                            float pre_desat = smoothstep(-0.002, 0.014, sd) * (1.0 - smoothstep(0.026, 0.074, sd)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, cold_mono, pre_desat * 0.86);
+
+                            // 2. Mechanical dark iris bezel shadow just outside the bright optical focus flash
+                            float bezel_u = (sd - 0.014) / 0.008;
+                            float bezel_sh = exp(-(bezel_u * bezel_u)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, iris_dark, bezel_sh * 0.42);
+
+                            // 3. Crisp focus-settled cool silver-slate wake directly inside the 6-blade iris
+                            float wake = smoothstep(-0.046, -0.014, sd) * (1.0 - smoothstep(-0.008, 0.002, sd)) * wave_env * body_solid;
+                            out_col.rgb += slate_silver * shoulder * wake * (0.16 + 0.14 * blade_seam);
+
+                            // 4. Razor-sharp optical focus-flash white-silver shutter rim + 6-blade hinge glints along sd = 0
+                            float rim_u = sd / 0.0105;
+                            float core_u = sd / 0.0042;
+                            float flash_rim = exp(-(rim_u * rim_u)) * wave_env * body_solid;
+                            float flash_core = exp(-(core_u * core_u)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, slate_silver, flash_rim * 0.56);
+                            out_col.rgb = mix(out_col.rgb, optical_white, clamp(flash_core * (0.78 + 0.22 * blade_seam), 0.0, 0.95));
+                        } else {
+                            // Exiting Realism -> Starry Night: cold documentary frame snaps open as vivid paint blooms back inside!
+                            float out_desat = smoothstep(0.004, 0.020, sd) * (1.0 - smoothstep(0.030, 0.072, sd)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, cold_mono, out_desat * 0.72);
+
+                            float oil_crest = smoothstep(-0.068, -0.016, sd) * (1.0 - smoothstep(-0.008, 0.004, sd)) * wave_env * body_solid;
+                            float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
+                            vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
+                            out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.54);
+
+                            float rim_u = sd / 0.0095;
+                            float core_u = sd / 0.0040;
+                            float flash_rim = exp(-(rim_u * rim_u)) * wave_env * body_solid;
+                            float flash_core = exp(-(core_u * core_u)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, optical_white, clamp(flash_rim * 0.45 + flash_core * 0.72, 0.0, 0.92));
+                        }
+                    }
+                } else if (use_ascii_wave) {
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.090) {
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                        vec2 px = UV / TEXTURE_PIXEL_SIZE;
+                        vec2 cell_id = floor(px / vec2(10.0, 14.0));
+                        float cell_rnd = hash21(cell_id + vec2(frame_idx * 0.41, 7.9));
+                        float spark_rnd = hash21(cell_id + vec2(frame_idx * 0.73, 23.7));
+                        float scan_slice = 0.52 + 0.48 * step(0.32, fract(px.y / 14.0));
+                        float scan_line = 0.80 + 0.20 * sin(px.y * 1.45 - clock_t * 18.0);
+                        float out_luma = dot(out_col.rgb, vec3(0.299, 0.587, 0.114));
+                        float glyph_ink = smoothstep(0.08, 0.28, out_luma);
+
+                        vec3 ansi_cyan = vec3(0.086, 0.933, 1.000);    // #16EEFF leading cyan frontier
+                        vec3 ansi_emerald = vec3(0.141, 1.000, 0.620); // #24FF9E mid compile emerald step
+                        vec3 ansi_gold = vec3(1.000, 0.831, 0.278);    // #FFD447 trailing terminal gold step
+                        vec3 ansi_ice = vec3(0.900, 0.996, 1.000);     // Crisp pinpoint spark crest
+                        vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.45, vec3(0.24));
+
+                        float cell_tier = fract(cell_rnd * 3.7 + frame_idx * 0.19);
+                        vec3 spark_col = cell_tier < 0.36 ? ansi_cyan : (cell_tier < 0.72 ? ansi_emerald : ansi_gold);
+
+                        if (target_is_ascii) {
+                            // 1. Crisp pre-compile scanline dim & isolated cursor ticks directly ahead of frontier
+                            float pre_band = step(0.001, sd) * (1.0 - step(0.024, sd)) * wave_env * body_solid;
+                            float pre_tick = step(0.86, spark_rnd) * pre_band * scan_slice;
+                            out_col.rgb *= 1.0 - pre_band * 0.26;
+                            out_col.rgb += ansi_cyan * shoulder * pre_tick * 0.48;
+
+                            // 2. Stepped Cyan -> Emerald -> Gold trailing compile wake strictly energizing glyph ink + pixel-block sparks!
+                            float wake = step(-0.072, sd) * (1.0 - step(-0.010, sd)) * wave_env * body_solid;
+                            float wake_t = clamp((-sd - 0.010) / 0.062, 0.0, 1.0);
+                            vec3 wake_col = wake_t < 0.50
+                                ? mix(ansi_cyan, ansi_emerald, wake_t * 2.0)
+                                : mix(ansi_emerald, ansi_gold, (wake_t - 0.50) * 2.0);
+                            float block_spark = step(0.79, spark_rnd) * scan_slice;
+                            out_col.rgb += wake_col * shoulder * wake * glyph_ink * (0.58 + 0.20 * scan_line);
+                            out_col.rgb += spark_col * shoulder * wake * block_spark * 0.56;
+
+                            // 3. Razor-sharp quantized stepped terminal frontier (ZERO murky fog!)
+                            float lead_step = step(-0.002, sd) * (1.0 - step(0.009, sd)) * wave_env * body_solid;
+                            float core_step = step(-0.010, sd) * (1.0 - step(-0.002, sd)) * wave_env * body_solid;
+                            vec3 front_col = mix(ansi_cyan, ansi_emerald, step(0.45, cell_rnd));
+                            front_col = mix(front_col, ansi_gold, step(0.80, cell_rnd));
+                            out_col.rgb = mix(out_col.rgb, clamp(out_col.rgb + front_col * shoulder * 0.84, vec3(0.0), vec3(1.0)), lead_step * scan_slice * 0.86);
+                            out_col.rgb += mix(front_col, ansi_ice, step(0.70, spark_rnd) * 0.55) * shoulder * core_step * scan_slice * 0.72;
+                        } else {
+                            // Exiting Ascii -> Painterly: crisp cyan -> emerald -> gold stepped compiler cells sweep outward!
+                            float out_wake = step(0.010, sd) * (1.0 - step(0.068, sd)) * wave_env * body_solid;
+                            float out_t = clamp((sd - 0.010) / 0.058, 0.0, 1.0);
+                            vec3 term_col = out_t < 0.50
+                                ? mix(ansi_cyan, ansi_emerald, out_t * 2.0)
+                                : mix(ansi_emerald, ansi_gold, (out_t - 0.50) * 2.0);
+                            float block_spark = step(0.80, spark_rnd) * scan_slice;
+                            out_col.rgb += term_col * shoulder * out_wake * glyph_ink * 0.56;
+                            out_col.rgb += spark_col * shoulder * out_wake * block_spark * 0.50;
+
+                            float oil_crest = smoothstep(-0.062, -0.014, sd) * (1.0 - smoothstep(-0.008, 0.004, sd)) * wave_env * body_solid;
+                            float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
+                            vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
+                            out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.48);
+
+                            float front_step = step(-0.008, sd) * (1.0 - step(0.010, sd)) * wave_env * body_solid;
+                            vec3 front_col = mix(ansi_cyan, ansi_gold, step(0.55, cell_rnd));
+                            out_col.rgb += front_col * shoulder * front_step * scan_slice * 0.76;
+                        }
+                    }
+                } else if (use_maximalist_wave) {
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.110) {
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                        vec3 pale_gold = vec3(1.00, 0.918, 0.627);       // #FFEAA0 slender illuminated-manuscript gold filigree
+                        vec3 ivory_spark = vec3(1.00, 0.98, 0.88);
+                        vec3 antique_brass = vec3(0.84, 0.67, 0.30);
+                        vec3 dark_bronze_came = vec3(0.11, 0.085, 0.095);
+
+                        float spin_ang = ang + wp * 0.58;
+                        float r_loc = shaped_len;
+                        float petal_id = floor((spin_ang + PI) * (16.0 / TAU));
+                        float petal_frac = fract((spin_ang + PI) * (16.0 / TAU));
+                        float spoke_came = 1.0 - smoothstep(0.012, 0.042, min(petal_frac, 1.0 - petal_frac));
+                        vec3 stained_wake_col = maximalist_jewel_prism(petal_id * 0.21 + wp * 0.42);
+                        float filigree_glint = vnoise(vec2(spin_ang * 18.0, r_loc * 30.0 - clock_t * 1.6));
+                        float c_a = abs(vnoise(vec2(spin_ang * 12.0, r_loc * 26.0 - clock_t * 1.1)) - 0.5);
+                        float c_b = abs(vnoise(vec2(spin_ang * 18.0 + 3.1, r_loc * 34.0 + clock_t * 0.8)) - 0.5);
+                        float caustic_lace = 1.0 - smoothstep(0.02, 0.17, min(c_a, c_b));
+                        vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.56, vec3(0.20));
+
+                        if (target_is_maximalist) {
+                            // 1. Subtle beveled dark-bronze shadow edge ahead of the slender gold filigree hairline
+                            float bevel_ahead = smoothstep(-0.002, 0.010, sd) * (1.0 - smoothstep(0.016, 0.048, sd)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, out_col.rgb * vec3(0.76, 0.72, 0.80), bevel_ahead * 0.34);
+
+                            // 2. Ethereal translucent Tiffany stained-glass prism caustics wake (0.18..0.34 blend so whale art breathes!)
+                            float glass_wake = smoothstep(-0.088, -0.058, sd) * (1.0 - smoothstep(-0.012, -0.002, sd)) * wave_env * body_solid;
+                            vec3 glass_glaze = mix(
+                                out_col.rgb * (0.86 + 0.32 * stained_wake_col) + stained_wake_col * shoulder * (0.20 + 0.24 * caustic_lace),
+                                dark_bronze_came,
+                                spoke_came * 0.36
+                            );
+                            float wake_alpha = clamp(0.18 + 0.14 * caustic_lace, 0.18, 0.34) * glass_wake;
+                            out_col.rgb = mix(out_col.rgb, glass_glaze, wake_alpha);
+
+                            // 3. Micro hairline inner antique-brass echo line behind the translucent crystal wake
+                            float echo_u = (sd + 0.068) / 0.0050;
+                            float inner_brass = exp(-(echo_u * echo_u)) * (0.72 + 0.28 * filigree_glint) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, mix(antique_brass, pale_gold, 0.45), inner_brass * 0.62);
+
+                            // 4. Razor-crisp slender molten pale-gold / ivory-gold hairline filigree rim (#FFEAA0, ~40% thinner than V1)
+                            float rim_u = sd / 0.0115;
+                            float rim_core_u = sd / 0.0046;
+                            float gold_rim = exp(-(rim_u * rim_u)) * (0.82 + 0.18 * filigree_glint) * wave_env * body_solid;
+                            float core_glint = exp(-(rim_core_u * rim_core_u)) * wave_env * body_solid;
+                            vec3 rim_rgb = mix(antique_brass, pale_gold, 0.72 + 0.28 * smoothstep(0.42, 0.85, filigree_glint));
+                            out_col.rgb = mix(out_col.rgb, rim_rgb, gold_rim * 0.84);
+                            out_col.rgb = mix(out_col.rgb, ivory_spark, core_glint * (0.48 + 0.38 * smoothstep(0.45, 0.85, filigree_glint)));
+
+                            // 5. Delicate micro pinpoint starlight & gold-leaf sparkles right along the 8 Gothic cusps
+                            float cusp_align = max(0.0, cos(8.0 * spin_ang));
+                            float cusp_pin = cusp_align * cusp_align;
+                            cusp_pin = cusp_pin * cusp_pin;
+                            float cusp_tight = cusp_pin * cusp_pin;
+                            float sp_u = sd / 0.0090;
+                            float sp_halo_u = sd / 0.020;
+                            float sp_twinkle = 0.55 + 0.45 * sin(clock_t * 6.5 + petal_id * 2.1);
+                            float pinpoint = (exp(-(sp_u * sp_u)) * cusp_tight * 1.15 + exp(-(sp_halo_u * sp_halo_u)) * cusp_pin * 0.34)
+                                           * sp_twinkle * wave_env * body_solid;
+                            float fleck_n = vnoise(vec2(spin_ang * 42.0, r_loc * 58.0 - clock_t * 2.2));
+                            float fleck = exp(-(rim_core_u * rim_core_u)) * smoothstep(0.74, 0.94, fleck_n) * wave_env * body_solid;
+                            out_col.rgb += ivory_spark * shoulder * (pinpoint * 0.90 + fleck * 0.52);
+                        } else {
+                            // Exiting Maximalist -> Starry Night: translucent crystal stained-glass veil parts outward as starry impasto blooms!
+                            float out_wake = smoothstep(0.004, 0.018, sd) * (1.0 - smoothstep(0.032, 0.080, sd)) * wave_env * body_solid;
+                            vec3 glass_glaze = mix(
+                                out_col.rgb * (0.88 + 0.28 * stained_wake_col) + stained_wake_col * shoulder * (0.18 + 0.20 * caustic_lace),
+                                dark_bronze_came,
+                                spoke_came * 0.34
+                            );
+                            out_col.rgb = mix(out_col.rgb, glass_glaze, clamp(0.18 + 0.12 * caustic_lace, 0.18, 0.30) * out_wake);
+
+                            float oil_crest = smoothstep(-0.084, -0.020, sd) * (1.0 - smoothstep(-0.012, 0.006, sd)) * wave_env * body_solid;
+                            float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
+                            vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
+                            out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.56);
+
+                            float rim_u = sd / 0.0110;
+                            float rim_core_u = sd / 0.0044;
+                            float gold_rim = exp(-(rim_u * rim_u)) * wave_env * body_solid;
+                            float core_glint = exp(-(rim_core_u * rim_core_u)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, pale_gold, gold_rim * 0.80);
+                            out_col.rgb = mix(out_col.rgb, ivory_spark, core_glint * 0.45);
+                        }
+                    }
+                } else if (use_aero_wave) {
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.135) {
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                        vec3 bubble_white = vec3(0.92, 0.99, 1.00);
+                        vec3 irid_prism = aero_iridescent_film(ang * 0.48 - wp * 1.45 + sd * 6.5);
+                        float caustic_n = vnoise(shaped * 28.0 + vec2(clock_t * 1.4, -clock_t * 0.9));
+                        float glint_n = vnoise(vec2(ang * 18.0 + wp * 5.0, shaped_len * 32.0 - clock_t * 1.8));
+                        vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.52, vec3(0.22));
+
+                        if (target_is_aero) {
+                            // 1. Frosted liquid-glass refraction veil directly ahead of the soap-bubble meniscus
+                            float frost_ahead = smoothstep(-0.006, 0.024, sd) * (1.0 - smoothstep(0.036, 0.112, sd)) * wave_env * body_solid;
+                            vec3 frosted_col = mix(out_col.rgb, vec3(0.76, 0.96, 1.00), 0.36 + 0.18 * caustic_n);
+                            out_col.rgb = mix(out_col.rgb, frosted_col, frost_ahead * 0.62);
+
+                            // 2. Thin-film iridescent rainbow chromatic prism wake trailing inside the bubble membrane
+                            float prism_wake = smoothstep(-0.105, -0.036, sd) * (1.0 - smoothstep(-0.012, 0.012, sd)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, mix(out_col.rgb + irid_prism * shoulder * 0.55, irid_prism, 0.36), prism_wake * 0.85);
+
+                            // 3. Glossy bright white-cyan soap-bubble membrane crest right along sd = 0
+                            float mem_u = sd / 0.024;
+                            float membrane_crest = exp(-(mem_u * mem_u)) * (0.76 + 0.24 * caustic_n) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, bubble_white, membrane_crest * 0.90);
+
+                            // 4. Sparkling micro prism lens glints along the glossy meniscus
+                            float gl_u = (sd + 0.008) / 0.022;
+                            float glints = exp(-(gl_u * gl_u)) * smoothstep(0.60, 0.86, glint_n) * wave_env * body_solid;
+                            out_col.rgb += mix(bubble_white, irid_prism, 0.45) * shoulder * glints * 0.85;
+                        } else {
+                            // Exiting Aero -> Starry Night: iridescent soap-bubble shell pops outward as starry cobalt-gold blooms inside!
+                            float shell_out = smoothstep(0.004, 0.030, sd) * (1.0 - smoothstep(0.044, 0.108, sd)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, mix(irid_prism, bubble_white, 0.35), shell_out * 0.68);
+
+                            float oil_crest = smoothstep(-0.095, -0.024, sd) * (1.0 - smoothstep(-0.014, 0.008, sd)) * wave_env * body_solid;
+                            float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
+                            vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
+                            out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.64);
+
+                            float mem_u = sd / 0.020;
+                            float pop_rim = exp(-(mem_u * mem_u)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, bubble_white, pop_rim * 0.84);
+                        }
+                    }
+                } else if (use_inkwash_wave) {
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.145) {
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                        vec3 sumi_ink = vec3(0.078, 0.090, 0.110);    // #14171C charred ink crest
+                        vec3 feibai_ivory = vec3(0.953, 0.925, 0.867); // #F3ECDD flying-white bristles
+                        vec3 cinnabar = vec3(0.776, 0.180, 0.133);     // #C62E22 vermilion seal embers
+
+                        float cap_grain = vnoise(shaped * 42.0 + vec2(clock_t * 0.4, -clock_t * 0.3));
+                        float bristle_n = vnoise(vec2(ang * 14.0 + wp * 4.0, shaped_len * 30.0 - clock_t * 1.4));
+                        float ember_n = vnoise(shaped * 26.0 + vec2(clock_t * 1.8, -clock_t * 1.2));
+
+                        if (target_is_ink) {
+                            // 1. Soft watery wet-paper translucent soak ring ahead of the ink front
+                            float wet_soak = smoothstep(-0.005, 0.024, sd) * (1.0 - smoothstep(0.036, 0.112, sd)) * wave_env * body_solid;
+                            float wet_luma = dot(out_col.rgb, vec3(0.299, 0.587, 0.114));
+                            vec3 soaked_rgb = mix(out_col.rgb, vec3(wet_luma) * vec3(0.84, 0.83, 0.79), 0.45) * 0.78;
+                            out_col.rgb = mix(out_col.rgb, soaked_rgb, wet_soak * (0.65 + 0.35 * cap_grain));
+
+                            // 2. Rich charred-ink splash crest soaking directly along the organic frontier
+                            float ink_u = (sd + 0.012) / 0.036;
+                            float ink_crest = exp(-(ink_u * ink_u)) * (0.62 + 0.38 * cap_grain) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, sumi_ink, ink_crest * 0.88);
+
+                            // 3. Expressive feibai flying-white bristle streaks right behind the dark ink crest
+                            float feibai_zone = smoothstep(-0.088, -0.044, sd) * (1.0 - smoothstep(-0.022, 0.004, sd)) * wave_env * body_solid;
+                            float feibai_mask = feibai_zone * smoothstep(0.46, 0.78, bristle_n);
+                            out_col.rgb = mix(out_col.rgb, feibai_ivory, feibai_mask * 0.84);
+
+                            // 4. Flickering cinnabar-vermilion seal embers sparking along the wet ink lip
+                            float emb_u = (sd + 0.004) / 0.026;
+                            float ember_band = exp(-(emb_u * emb_u)) * smoothstep(0.62, 0.84, ember_n) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, cinnabar, ember_band * 0.90);
+                        } else {
+                            // Exiting InkWash -> Starry Night: swirling cobalt/gold paint breaks outward from inside the wet ink veil!
+                            float veil_soak = smoothstep(0.002, 0.032, sd) * (1.0 - smoothstep(0.044, 0.112, sd)) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, sumi_ink, veil_soak * 0.72 * (0.65 + 0.35 * cap_grain));
+
+                            float oil_crest = smoothstep(-0.095, -0.024, sd) * (1.0 - smoothstep(-0.014, 0.010, sd)) * wave_env * body_solid;
+                            float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
+                            vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
+                            out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.64);
+
+                            float emb_u = sd / 0.024;
+                            float ember_band = exp(-(emb_u * emb_u)) * smoothstep(0.58, 0.82, ember_n) * wave_env * body_solid;
+                            out_col.rgb = mix(out_col.rgb, cinnabar, ember_band * 0.75);
+                        }
+                    }
+                } else if (use_picasso_wave) {
+                    float pic_sh_band = (shaped_len < 0.15) ? 0.34 : 0.22;
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < pic_sh_band) {
+                        bool entering_picasso = target_is_picasso;
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                        vec3 ink_black = vec3(0.075, 0.082, 0.105);
+
+                        if (entering_picasso) {
+                            // 1. Crisp angular drop shadow cast by advancing Cubist planes onto old skin (analytic radial offset, zero 2nd SDF call)
+                            if (sd >= 0.0) {
+                                float sd_sh = sd + (length(shaped - vec2(0.012, 0.018)) - shaped_len);
+                                float cast_sh = (1.0 - smoothstep(-0.004, 0.058, sd_sh)) * wave_env * body_solid;
+                                out_col.rgb *= 1.0 - cast_sh * 0.58;
+                            }
+                            if (sd > -0.108 && sd < 0.024) {
+                                // 2. Bold Synthetic Cubism geometric color-plane collar directly inside the prism edge (-0.088 .. -0.014)
+                                float in_collar = smoothstep(-0.092, -0.082, sd) * (1.0 - smoothstep(-0.018, -0.010, sd)) * wave_env * body_solid;
+                                if (in_collar > 0.005) {
+                                    vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
+                                    out_col.rgb = mix(out_col.rgb, facet_col, in_collar * 0.94);
+                                }
+
+                                // 3. Razor-crisp bold charcoal-black outline on BOTH edges of the cubist collar!
+                                float outer_ink = (1.0 - smoothstep(0.006, 0.018, abs(sd + 0.004))) * wave_env * body_solid;
+                                float inner_ink = (1.0 - smoothstep(0.004, 0.012, abs(sd + 0.086))) * wave_env * body_solid;
+                                out_col.rgb = mix(out_col.rgb, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
+                            }
+                        } else {
+                            // Exiting Picasso -> Starry Night: geometric facets shatter outward, revealing swirling golden-cobalt impasto!
+                            if (sd <= 0.0) {
+                                float sd_sh = sd + (length(shaped - vec2(0.012, 0.018)) - shaped_len);
+                                float inner_sh = smoothstep(-0.056, 0.004, sd_sh) * wave_env * body_solid;
+                                out_col.rgb *= 1.0 - inner_sh * 0.54;
+                            }
+                            if (sd > -0.095 && sd < 0.092) {
+                                float oil_crest = smoothstep(-0.086, -0.022, sd) * (1.0 - smoothstep(-0.014, 0.002, sd)) * wave_env * body_solid;
+                                float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
+                                vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
+                                out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
+
+                                float out_collar = smoothstep(0.010, 0.018, sd) * (1.0 - smoothstep(0.072, 0.082, sd)) * wave_env * body_solid;
+                                if (out_collar > 0.005) {
+                                    vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
+                                    out_col.rgb = mix(out_col.rgb, facet_col, out_collar * 0.92);
+                                }
+
+                                float fracture_ink = (1.0 - smoothstep(0.005, 0.017, abs(sd - 0.005))) * wave_env * body_solid;
+                                out_col.rgb = mix(out_col.rgb, ink_black, fracture_ink * 0.95);
+                            }
+                        }
+                    }
+                } else if (use_collage_wave) {
+                    float col_sh_band = (shaped_len < 0.15) ? 0.34 : 0.22;
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < col_sh_band) {
+                        bool entering_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+
+                        if (entering_collage) {
+                            // 1. Cast drop shadow thrown by advancing thick cardstock onto outer Starry Night oil skin (analytic radial offset)
+                            if (sd >= 0.0) {
+                                float sd_sh = sd + (length(shaped - vec2(0.011, 0.020)) - shaped_len);
+                                float cast_shadow = (1.0 - smoothstep(-0.006, 0.060, sd_sh)) * wave_env * body_solid;
+                                out_col.rgb *= 1.0 - cast_shadow * 0.62;
+                            }
+                            if (sd > -0.130 && sd < 0.022) {
+                                float pulp_jitter = (vnoise(shaped * 54.0) - 0.5) * 0.014;
+                                float collar_jitter = (vnoise(shaped * 22.0 + vec2(7.3, 4.1)) - 0.5) * 0.026;
+                                float fiber_grain = (hash21(floor(shaped * 360.0) + vec2(frame_idx * 11.3, 3.7)) - 0.5) * 0.06;
+                                vec3 pulp_col = vec3(0.95, 0.90, 0.79) + vec3(fiber_grain);
+
+                                // 2. Stitched 4-material Victorian scrapbook collar glued inside the advancing tear (-0.078 .. -0.016)
+                                float collar_w = 0.072 + collar_jitter;
+                                float in_collar = smoothstep(-collar_w - 0.006, -collar_w + 0.006, sd)
+                                                * (1.0 - smoothstep(-0.018, -0.008, sd)) * wave_env * body_solid;
+                                float collar_inner_sh = smoothstep(-collar_w - 0.032, -collar_w - 0.003, sd)
+                                                      * (1.0 - smoothstep(-collar_w - 0.003, -collar_w + 0.006, sd)) * wave_env * body_solid;
+                                out_col.rgb *= 1.0 - collar_inner_sh * 0.40;
+                                if (in_collar > 0.005) {
+                                    vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd + collar_w, frame_idx);
+                                    float inner_pulp = smoothstep(-collar_w - 0.005, -collar_w + 0.005, sd)
+                                                     * (1.0 - smoothstep(-collar_w + 0.009, -collar_w + 0.018, sd));
+                                    swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
+                                    out_col.rgb = mix(out_col.rgb, swatch, in_collar);
+                                }
+
+                                // 3. Raw exposed cotton-pulp deckle lip right on the jagged tear line (-0.022 .. +0.007)
+                                float deckle_pulp = smoothstep(-0.022 + pulp_jitter, -0.011 + pulp_jitter, sd)
+                                                  * (1.0 - smoothstep(0.002 + pulp_jitter * 0.4, 0.008 + pulp_jitter * 0.4, sd)) * wave_env * body_solid;
+                                out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.96);
+
+                                // 4. Translucent masking-tape tabs bridging across the whale's transforming seam!
+                                float tape_slot = abs(fract((ang + PI) * (7.0 / TAU) + 0.18) - 0.5);
+                                float tape_ang = 1.0 - smoothstep(0.068, 0.092, tape_slot);
+                                float tape_rad = smoothstep(-0.095, -0.080, sd) * (1.0 - smoothstep(-0.008, 0.008, sd));
+                                float tape_mask = tape_ang * tape_rad * wave_env * body_solid;
+                                if (tape_mask > 0.005) {
+                                    vec3 tape_col = vec3(0.88, 0.81, 0.60) + vec3(fiber_grain * 0.7);
+                                    out_col.rgb = mix(out_col.rgb, tape_col, tape_mask * 0.66);
+                                }
+                            }
+                        } else {
+                            // Exiting Collage -> Starry Night: Collage cardstock rips open from inside the whale's chest,
+                            // casting an inward overhang shadow onto the revealed Starry Night impasto oil skin!
+                            if (sd <= 0.0) {
+                                float sd_sh = sd + (length(shaped - vec2(0.011, 0.020)) - shaped_len);
+                                float inner_sh = smoothstep(-0.058, 0.006, sd_sh) * wave_env * body_solid;
+                                out_col.rgb *= 1.0 - inner_sh * 0.56;
+                            }
+                            if (sd > -0.100 && sd < 0.098) {
+                                float pulp_jitter = (vnoise(shaped * 54.0) - 0.5) * 0.014;
+                                float collar_jitter = (vnoise(shaped * 22.0 + vec2(7.3, 4.1)) - 0.5) * 0.026;
+                                float fiber_grain = (hash21(floor(shaped * 360.0) + vec2(frame_idx * 11.3, 3.7)) - 0.5) * 0.06;
+                                vec3 pulp_col = vec3(0.95, 0.90, 0.79) + vec3(fiber_grain);
+
+                                // Luminous golden-cobalt impasto oil surge crest blooming right behind the peeling paper lip!
+                                float oil_crest = smoothstep(-0.088, -0.024, sd) * (1.0 - smoothstep(-0.016, 0.002, sd)) * wave_env * body_solid;
+                                float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
+                                vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
+                                out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
+
+                                // Receding scrapbook backing collar on the curling outer Collage paper (+0.016 .. +0.072)
+                                float collar_w = 0.066 + collar_jitter;
+                                float out_collar = smoothstep(0.010, 0.020, sd)
+                                                 * (1.0 - smoothstep(collar_w - 0.006, collar_w + 0.006, sd)) * wave_env * body_solid;
+                                if (out_collar > 0.005) {
+                                    vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd - 0.016, frame_idx);
+                                    out_col.rgb = mix(out_col.rgb, swatch, out_collar * 0.90);
+                                }
+
+                                // Raw torn cotton-pulp deckle lip on the peeling cardstock edge (-0.005 .. +0.022)
+                                float deckle_pulp = smoothstep(-0.006 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
+                                                  * (1.0 - smoothstep(0.012 + pulp_jitter, 0.023 + pulp_jitter, sd)) * wave_env * body_solid;
+                                out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.95);
+                            }
+                        }
+                    }
+                } else {
+                    // Smooth painterly inside-out brushstroke wave (future painterly forms A <-> B!)
+                    if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.16) {
+                        float body_solid = smoothstep(0.10, 0.55, out_col.a);
+                        float sd_u = sd / 0.048;
+                        float crest = exp(-(sd_u * sd_u)) * wave_env * body_solid;
+                        vec3 crest_rgb = mix(morph_glow_color, morph_crest_color, smoothstep(-0.04, 0.02, sd));
+                        out_col.rgb = mix(out_col.rgb, crest_rgb, crest * 0.65);
+                    }
+                }
+
+                COLOR = out_col * modulate_color;
+            }
         }
 
-        bool target_is_realism = style_motion_mode > 6.5;
-        bool prev_is_realism = prev_motion_mode > 6.5;
-        bool target_is_ascii = style_motion_mode > 5.5 && style_motion_mode < 6.5;
-        bool prev_is_ascii = prev_motion_mode > 5.5 && prev_motion_mode < 6.5;
-        bool target_is_maximalist = style_motion_mode > 4.5 && style_motion_mode < 5.5;
-        bool prev_is_maximalist = prev_motion_mode > 4.5 && prev_motion_mode < 5.5;
-        bool target_is_aero = style_motion_mode > 3.5 && style_motion_mode < 4.5;
-        bool prev_is_aero = prev_motion_mode > 3.5 && prev_motion_mode < 4.5;
-        bool target_is_ink = style_motion_mode > 2.5 && style_motion_mode < 3.5;
-        bool prev_is_ink = prev_motion_mode > 2.5 && prev_motion_mode < 3.5;
-        bool target_is_picasso = style_motion_mode > 1.5 && style_motion_mode < 2.5;
-        bool prev_is_picasso = prev_motion_mode > 1.5 && prev_motion_mode < 2.5;
-        bool target_is_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
-        bool prev_is_collage = prev_motion_mode > 0.5 && prev_motion_mode < 1.5;
-        bool sdf_use_prev = (style_wave_sdf_mode >= 0.5 && style_wave_sdf_mode < 1.5);
-        bool sdf_force_starry = (style_wave_sdf_mode >= 1.5);
-        bool use_realism_wave = !sdf_force_starry && (sdf_use_prev ? prev_is_realism : (target_is_realism || (style_motion_mode < 0.5 && prev_is_realism)));
-        bool use_ascii_wave = !sdf_force_starry && !use_realism_wave && (sdf_use_prev ? prev_is_ascii : (target_is_ascii || (style_motion_mode < 0.5 && prev_is_ascii)));
-        bool use_maximalist_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && (sdf_use_prev ? prev_is_maximalist : (target_is_maximalist || (style_motion_mode < 0.5 && prev_is_maximalist)));
-        bool use_aero_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && (sdf_use_prev ? prev_is_aero : (target_is_aero || (style_motion_mode < 0.5 && prev_is_aero)));
-        bool use_inkwash_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && (sdf_use_prev ? prev_is_ink : (target_is_ink || (style_motion_mode < 0.5 && prev_is_ink)));
-        bool use_picasso_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && (sdf_use_prev ? prev_is_picasso : (target_is_picasso || (style_motion_mode < 0.5 && prev_is_picasso)));
-        bool use_collage_wave = !sdf_force_starry && !use_realism_wave && !use_ascii_wave && !use_maximalist_wave && !use_aero_wave && !use_inkwash_wave && !use_picasso_wave && (sdf_use_prev ? prev_is_collage : (target_is_collage || (style_motion_mode < 0.5 && prev_is_collage)));
-
-        if (use_realism_wave) {
-            float sd = eval_whale_realism_aperture_sd(shaped, wp);
-            float target_mask = 1.0 - smoothstep(-0.009, 0.009, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.095) {
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-                // Subtle +/-2px optical R/B chromatic-aberration micro-split strictly along the thin 0.025-wide shutter rim!
-                float ca_band = (1.0 - smoothstep(0.0, 0.025, abs(sd))) * wave_env * body_solid;
-                if (ca_band > 0.01) {
-                    vec2 ca_dir = (shaped_len > 0.0001) ? (shaped / shaped_len) : vec2(1.0, 0.0);
-                    vec2 ca_off = ca_dir * TEXTURE_PIXEL_SIZE * (2.0 * ca_band);
-                    vec2 uv_p = clamp(UV + ca_off, vec2(0.001), vec2(0.999));
-                    vec2 uv_m = clamp(UV - ca_off, vec2(0.001), vec2(0.999));
-                    float r_shift = mix(texture(prev_skin_tex, uv_p).r, texture(TEXTURE, uv_p).r, target_mask);
-                    float b_shift = mix(texture(prev_skin_tex, uv_m).b, texture(TEXTURE, uv_m).b, target_mask);
-                    out_col.r = mix(out_col.r, r_shift, ca_band * 0.78);
-                    out_col.b = mix(out_col.b, b_shift, ca_band * 0.78);
-                }
-
-                vec3 optical_white = vec3(0.95, 0.97, 0.99);
-                vec3 slate_silver = vec3(0.68, 0.75, 0.80);
-                vec3 iris_dark = vec3(0.10, 0.12, 0.15);
-                vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.54, vec3(0.22));
-                float out_luma = dot(out_col.rgb, vec3(0.299, 0.587, 0.114));
-                vec3 cold_mono = vec3(out_luma) * vec3(0.91, 0.95, 0.99);
-
-                float rot_ang = ang + wp * 0.56;
-                float blade_seam = 1.0 - smoothstep(0.015, 0.065, abs(fract((rot_ang + PI) * (6.0 / TAU)) - 0.5));
-
-                if (target_is_realism) {
-                    // 1. Focus-pull desaturation band directly ahead of the aperture iris, stripping fantasy color into cold silver-slate!
-                    float pre_desat = smoothstep(-0.002, 0.014, sd) * (1.0 - smoothstep(0.026, 0.074, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, cold_mono, pre_desat * 0.86);
-
-                    // 2. Mechanical dark iris bezel shadow just outside the bright optical focus flash
-                    float bezel_u = (sd - 0.014) / 0.008;
-                    float bezel_sh = exp(-(bezel_u * bezel_u)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, iris_dark, bezel_sh * 0.42);
-
-                    // 3. Crisp focus-settled cool silver-slate wake directly inside the 6-blade iris
-                    float wake = smoothstep(-0.046, -0.014, sd) * (1.0 - smoothstep(-0.008, 0.002, sd)) * wave_env * body_solid;
-                    out_col.rgb += slate_silver * shoulder * wake * (0.16 + 0.14 * blade_seam);
-
-                    // 4. Razor-sharp optical focus-flash white-silver shutter rim + 6-blade hinge glints along sd = 0
-                    float rim_u = sd / 0.0105;
-                    float core_u = sd / 0.0042;
-                    float flash_rim = exp(-(rim_u * rim_u)) * wave_env * body_solid;
-                    float flash_core = exp(-(core_u * core_u)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, slate_silver, flash_rim * 0.56);
-                    out_col.rgb = mix(out_col.rgb, optical_white, clamp(flash_core * (0.78 + 0.22 * blade_seam), 0.0, 0.95));
-                } else {
-                    // Exiting Realism -> Starry Night: cold documentary frame snaps open as vivid paint blooms back inside!
-                    float out_desat = smoothstep(0.004, 0.020, sd) * (1.0 - smoothstep(0.030, 0.072, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, cold_mono, out_desat * 0.72);
-
-                    float oil_crest = smoothstep(-0.068, -0.016, sd) * (1.0 - smoothstep(-0.008, 0.004, sd)) * wave_env * body_solid;
-                    float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
-                    vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
-                    out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.54);
-
-                    float rim_u = sd / 0.0095;
-                    float core_u = sd / 0.0040;
-                    float flash_rim = exp(-(rim_u * rim_u)) * wave_env * body_solid;
-                    float flash_core = exp(-(core_u * core_u)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, optical_white, clamp(flash_rim * 0.45 + flash_core * 0.72, 0.0, 0.92));
-                }
-            }
-
-            COLOR = out_col * modulate_color;
-        } else if (use_ascii_wave) {
-            float wp_live = mix(wp, floor(wp * 24.0) / 24.0, 0.34);
-            float frame_idx = floor(clock_t * 14.0);
-            float sd = eval_whale_ascii_compile_sd(shaped, wp_live);
-            float target_mask = 1.0 - smoothstep(-0.0020, 0.0020, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.090) {
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-                vec2 cell_id = floor(px / vec2(10.0, 14.0));
-                float cell_rnd = hash21(cell_id + vec2(frame_idx * 0.41, 7.9));
-                float spark_rnd = hash21(cell_id + vec2(frame_idx * 0.73, 23.7));
-                float scan_slice = 0.52 + 0.48 * step(0.32, fract(px.y / 14.0));
-                float scan_line = 0.80 + 0.20 * sin(px.y * 1.45 - clock_t * 18.0);
-                float out_luma = dot(out_col.rgb, vec3(0.299, 0.587, 0.114));
-                float glyph_ink = smoothstep(0.08, 0.28, out_luma);
-
-                vec3 ansi_cyan = vec3(0.086, 0.933, 1.000);    // #16EEFF leading cyan frontier
-                vec3 ansi_emerald = vec3(0.141, 1.000, 0.620); // #24FF9E mid compile emerald step
-                vec3 ansi_gold = vec3(1.000, 0.831, 0.278);    // #FFD447 trailing terminal gold step
-                vec3 ansi_ice = vec3(0.900, 0.996, 1.000);     // Crisp pinpoint spark crest
-                vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.45, vec3(0.24));
-
-                float cell_tier = fract(cell_rnd * 3.7 + frame_idx * 0.19);
-                vec3 spark_col = cell_tier < 0.36 ? ansi_cyan : (cell_tier < 0.72 ? ansi_emerald : ansi_gold);
-
-                if (target_is_ascii) {
-                    // 1. Crisp pre-compile scanline dim & isolated cursor ticks directly ahead of frontier
-                    float pre_band = step(0.001, sd) * (1.0 - step(0.024, sd)) * wave_env * body_solid;
-                    float pre_tick = step(0.86, spark_rnd) * pre_band * scan_slice;
-                    out_col.rgb *= 1.0 - pre_band * 0.26;
-                    out_col.rgb += ansi_cyan * shoulder * pre_tick * 0.48;
-
-                    // 2. Stepped Cyan -> Emerald -> Gold trailing compile wake strictly energizing glyph ink + pixel-block sparks!
-                    float wake = step(-0.072, sd) * (1.0 - step(-0.010, sd)) * wave_env * body_solid;
-                    float wake_t = clamp((-sd - 0.010) / 0.062, 0.0, 1.0);
-                    vec3 wake_col = wake_t < 0.50
-                        ? mix(ansi_cyan, ansi_emerald, wake_t * 2.0)
-                        : mix(ansi_emerald, ansi_gold, (wake_t - 0.50) * 2.0);
-                    float block_spark = step(0.79, spark_rnd) * scan_slice;
-                    out_col.rgb += wake_col * shoulder * wake * glyph_ink * (0.58 + 0.20 * scan_line);
-                    out_col.rgb += spark_col * shoulder * wake * block_spark * 0.56;
-
-                    // 3. Razor-sharp quantized stepped terminal frontier (ZERO murky fog!)
-                    float lead_step = step(-0.002, sd) * (1.0 - step(0.009, sd)) * wave_env * body_solid;
-                    float core_step = step(-0.010, sd) * (1.0 - step(-0.002, sd)) * wave_env * body_solid;
-                    vec3 front_col = mix(ansi_cyan, ansi_emerald, step(0.45, cell_rnd));
-                    front_col = mix(front_col, ansi_gold, step(0.80, cell_rnd));
-                    out_col.rgb = mix(out_col.rgb, clamp(out_col.rgb + front_col * shoulder * 0.84, vec3(0.0), vec3(1.0)), lead_step * scan_slice * 0.86);
-                    out_col.rgb += mix(front_col, ansi_ice, step(0.70, spark_rnd) * 0.55) * shoulder * core_step * scan_slice * 0.72;
-                } else {
-                    // Exiting Ascii -> Painterly: crisp cyan -> emerald -> gold stepped compiler cells sweep outward!
-                    float out_wake = step(0.010, sd) * (1.0 - step(0.068, sd)) * wave_env * body_solid;
-                    float out_t = clamp((sd - 0.010) / 0.058, 0.0, 1.0);
-                    vec3 term_col = out_t < 0.50
-                        ? mix(ansi_cyan, ansi_emerald, out_t * 2.0)
-                        : mix(ansi_emerald, ansi_gold, (out_t - 0.50) * 2.0);
-                    float block_spark = step(0.80, spark_rnd) * scan_slice;
-                    out_col.rgb += term_col * shoulder * out_wake * glyph_ink * 0.56;
-                    out_col.rgb += spark_col * shoulder * out_wake * block_spark * 0.50;
-
-                    float oil_crest = smoothstep(-0.062, -0.014, sd) * (1.0 - smoothstep(-0.008, 0.004, sd)) * wave_env * body_solid;
-                    float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
-                    vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
-                    out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.48);
-
-                    float front_step = step(-0.008, sd) * (1.0 - step(0.010, sd)) * wave_env * body_solid;
-                    vec3 front_col = mix(ansi_cyan, ansi_gold, step(0.55, cell_rnd));
-                    out_col.rgb += front_col * shoulder * front_step * scan_slice * 0.76;
-                }
-            }
-
-            COLOR = out_col * modulate_color;
-        } else if (use_maximalist_wave) {
-            float sd = eval_whale_maximalist_kaleidoscope_sd(shaped, wp);
-            float target_mask = 1.0 - smoothstep(-0.013, 0.013, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.110) {
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-                vec3 pale_gold = vec3(1.00, 0.918, 0.627);       // #FFEAA0 slender illuminated-manuscript gold filigree
-                vec3 ivory_spark = vec3(1.00, 0.98, 0.88);
-                vec3 antique_brass = vec3(0.84, 0.67, 0.30);
-                vec3 dark_bronze_came = vec3(0.11, 0.085, 0.095);
-
-                float spin_ang = ang + wp * 0.58;
-                float r_loc = length(shaped);
-                float petal_id = floor((spin_ang + PI) * (16.0 / TAU));
-                float petal_frac = fract((spin_ang + PI) * (16.0 / TAU));
-                float spoke_came = 1.0 - smoothstep(0.012, 0.042, min(petal_frac, 1.0 - petal_frac));
-                vec3 stained_wake_col = maximalist_jewel_prism(petal_id * 0.21 + wp * 0.42);
-                float filigree_glint = vnoise(vec2(spin_ang * 18.0, r_loc * 30.0 - clock_t * 1.6));
-                float c_a = abs(vnoise(vec2(spin_ang * 12.0, r_loc * 26.0 - clock_t * 1.1)) - 0.5);
-                float c_b = abs(vnoise(vec2(spin_ang * 18.0 + 3.1, r_loc * 34.0 + clock_t * 0.8)) - 0.5);
-                float caustic_lace = 1.0 - smoothstep(0.02, 0.17, min(c_a, c_b));
-                vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.56, vec3(0.20));
-
-                if (target_is_maximalist) {
-                    // 1. Subtle beveled dark-bronze shadow edge ahead of the slender gold filigree hairline
-                    float bevel_ahead = smoothstep(-0.002, 0.010, sd) * (1.0 - smoothstep(0.016, 0.048, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, out_col.rgb * vec3(0.76, 0.72, 0.80), bevel_ahead * 0.34);
-
-                    // 2. Ethereal translucent Tiffany stained-glass prism caustics wake (0.18..0.34 blend so whale art breathes!)
-                    float glass_wake = smoothstep(-0.088, -0.058, sd) * (1.0 - smoothstep(-0.012, -0.002, sd)) * wave_env * body_solid;
-                    vec3 glass_glaze = mix(
-                        out_col.rgb * (0.86 + 0.32 * stained_wake_col) + stained_wake_col * shoulder * (0.20 + 0.24 * caustic_lace),
-                        dark_bronze_came,
-                        spoke_came * 0.36
-                    );
-                    float wake_alpha = clamp(0.18 + 0.14 * caustic_lace, 0.18, 0.34) * glass_wake;
-                    out_col.rgb = mix(out_col.rgb, glass_glaze, wake_alpha);
-
-                    // 3. Micro hairline inner antique-brass echo line behind the translucent crystal wake
-                    float echo_u = (sd + 0.068) / 0.0050;
-                    float inner_brass = exp(-(echo_u * echo_u)) * (0.72 + 0.28 * filigree_glint) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, mix(antique_brass, pale_gold, 0.45), inner_brass * 0.62);
-
-                    // 4. Razor-crisp slender molten pale-gold / ivory-gold hairline filigree rim (#FFEAA0, ~40% thinner than V1)
-                    float rim_u = sd / 0.0115;
-                    float rim_core_u = sd / 0.0046;
-                    float gold_rim = exp(-(rim_u * rim_u)) * (0.82 + 0.18 * filigree_glint) * wave_env * body_solid;
-                    float core_glint = exp(-(rim_core_u * rim_core_u)) * wave_env * body_solid;
-                    vec3 rim_rgb = mix(antique_brass, pale_gold, 0.72 + 0.28 * smoothstep(0.42, 0.85, filigree_glint));
-                    out_col.rgb = mix(out_col.rgb, rim_rgb, gold_rim * 0.84);
-                    out_col.rgb = mix(out_col.rgb, ivory_spark, core_glint * (0.48 + 0.38 * smoothstep(0.45, 0.85, filigree_glint)));
-
-                    // 5. Delicate micro pinpoint starlight & gold-leaf sparkles right along the 8 Gothic cusps
-                    float cusp_align = max(0.0, cos(8.0 * spin_ang));
-                    float cusp_pin = cusp_align * cusp_align;
-                    cusp_pin = cusp_pin * cusp_pin;
-                    float cusp_tight = cusp_pin * cusp_pin;
-                    float sp_u = sd / 0.0090;
-                    float sp_halo_u = sd / 0.020;
-                    float sp_twinkle = 0.55 + 0.45 * sin(clock_t * 6.5 + petal_id * 2.1);
-                    float pinpoint = (exp(-(sp_u * sp_u)) * cusp_tight * 1.15 + exp(-(sp_halo_u * sp_halo_u)) * cusp_pin * 0.34)
-                                   * sp_twinkle * wave_env * body_solid;
-                    float fleck_n = vnoise(vec2(spin_ang * 42.0, r_loc * 58.0 - clock_t * 2.2));
-                    float fleck = exp(-(rim_core_u * rim_core_u)) * smoothstep(0.74, 0.94, fleck_n) * wave_env * body_solid;
-                    out_col.rgb += ivory_spark * shoulder * (pinpoint * 0.90 + fleck * 0.52);
-                } else {
-                    // Exiting Maximalist -> Starry Night: translucent crystal stained-glass veil parts outward as starry impasto blooms!
-                    float out_wake = smoothstep(0.004, 0.018, sd) * (1.0 - smoothstep(0.032, 0.080, sd)) * wave_env * body_solid;
-                    vec3 glass_glaze = mix(
-                        out_col.rgb * (0.88 + 0.28 * stained_wake_col) + stained_wake_col * shoulder * (0.18 + 0.20 * caustic_lace),
-                        dark_bronze_came,
-                        spoke_came * 0.34
-                    );
-                    out_col.rgb = mix(out_col.rgb, glass_glaze, clamp(0.18 + 0.12 * caustic_lace, 0.18, 0.30) * out_wake);
-
-                    float oil_crest = smoothstep(-0.084, -0.020, sd) * (1.0 - smoothstep(-0.012, 0.006, sd)) * wave_env * body_solid;
-                    float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
-                    vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
-                    out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.56);
-
-                    float rim_u = sd / 0.0110;
-                    float rim_core_u = sd / 0.0044;
-                    float gold_rim = exp(-(rim_u * rim_u)) * wave_env * body_solid;
-                    float core_glint = exp(-(rim_core_u * rim_core_u)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, pale_gold, gold_rim * 0.80);
-                    out_col.rgb = mix(out_col.rgb, ivory_spark, core_glint * 0.45);
-                }
-            }
-
-            COLOR = out_col * modulate_color;
-        } else if (use_aero_wave) {
-            float sd = eval_whale_aero_bubble_sd(shaped, wp);
-            float target_mask = 1.0 - smoothstep(-0.022, 0.022, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.135) {
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-                vec3 bubble_white = vec3(0.92, 0.99, 1.00);
-                vec3 irid_prism = aero_iridescent_film(ang * 0.48 - wp * 1.45 + sd * 6.5);
-                float caustic_n = vnoise(shaped * 28.0 + vec2(clock_t * 1.4, -clock_t * 0.9));
-                float glint_n = vnoise(vec2(ang * 18.0 + wp * 5.0, length(shaped) * 32.0 - clock_t * 1.8));
-                vec3 shoulder = max(vec3(1.0) - out_col.rgb * 0.52, vec3(0.22));
-
-                if (target_is_aero) {
-                    // 1. Frosted liquid-glass refraction veil directly ahead of the soap-bubble meniscus
-                    float frost_ahead = smoothstep(-0.006, 0.024, sd) * (1.0 - smoothstep(0.036, 0.112, sd)) * wave_env * body_solid;
-                    vec3 frosted_col = mix(out_col.rgb, vec3(0.76, 0.96, 1.00), 0.36 + 0.18 * caustic_n);
-                    out_col.rgb = mix(out_col.rgb, frosted_col, frost_ahead * 0.62);
-
-                    // 2. Thin-film iridescent rainbow chromatic prism wake trailing inside the bubble membrane
-                    float prism_wake = smoothstep(-0.105, -0.036, sd) * (1.0 - smoothstep(-0.012, 0.012, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, mix(out_col.rgb + irid_prism * shoulder * 0.55, irid_prism, 0.36), prism_wake * 0.85);
-
-                    // 3. Glossy bright white-cyan soap-bubble membrane crest right along sd = 0
-                    float mem_u = sd / 0.024;
-                    float membrane_crest = exp(-(mem_u * mem_u)) * (0.76 + 0.24 * caustic_n) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, bubble_white, membrane_crest * 0.90);
-
-                    // 4. Sparkling micro prism lens glints along the glossy meniscus
-                    float gl_u = (sd + 0.008) / 0.022;
-                    float glints = exp(-(gl_u * gl_u)) * smoothstep(0.60, 0.86, glint_n) * wave_env * body_solid;
-                    out_col.rgb += mix(bubble_white, irid_prism, 0.45) * shoulder * glints * 0.85;
-                } else {
-                    // Exiting Aero -> Starry Night: iridescent soap-bubble shell pops outward as starry cobalt-gold blooms inside!
-                    float shell_out = smoothstep(0.004, 0.030, sd) * (1.0 - smoothstep(0.044, 0.108, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, mix(irid_prism, bubble_white, 0.35), shell_out * 0.68);
-
-                    float oil_crest = smoothstep(-0.095, -0.024, sd) * (1.0 - smoothstep(-0.014, 0.008, sd)) * wave_env * body_solid;
-                    float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
-                    vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
-                    out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.64);
-
-                    float mem_u = sd / 0.020;
-                    float pop_rim = exp(-(mem_u * mem_u)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, bubble_white, pop_rim * 0.84);
-                }
-            }
-
-            COLOR = out_col * modulate_color;
-        } else if (use_inkwash_wave) {
-            float sd = eval_whale_inkwash_bleed_sd(shaped, wp);
-            float target_mask = 1.0 - smoothstep(-0.024, 0.024, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.145) {
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-                vec3 sumi_ink = vec3(0.078, 0.090, 0.110);    // #14171C charred ink crest
-                vec3 feibai_ivory = vec3(0.953, 0.925, 0.867); // #F3ECDD flying-white bristles
-                vec3 cinnabar = vec3(0.776, 0.180, 0.133);     // #C62E22 vermilion seal embers
-
-                float cap_grain = vnoise(shaped * 42.0 + vec2(clock_t * 0.4, -clock_t * 0.3));
-                float bristle_n = vnoise(vec2(ang * 14.0 + wp * 4.0, length(shaped) * 30.0 - clock_t * 1.4));
-                float ember_n = vnoise(shaped * 26.0 + vec2(clock_t * 1.8, -clock_t * 1.2));
-
-                if (target_is_ink) {
-                    // 1. Soft watery wet-paper translucent soak ring ahead of the ink front
-                    float wet_soak = smoothstep(-0.005, 0.024, sd) * (1.0 - smoothstep(0.036, 0.112, sd)) * wave_env * body_solid;
-                    float wet_luma = dot(out_col.rgb, vec3(0.299, 0.587, 0.114));
-                    vec3 soaked_rgb = mix(out_col.rgb, vec3(wet_luma) * vec3(0.84, 0.83, 0.79), 0.45) * 0.78;
-                    out_col.rgb = mix(out_col.rgb, soaked_rgb, wet_soak * (0.65 + 0.35 * cap_grain));
-
-                    // 2. Rich charred-ink splash crest soaking directly along the organic frontier
-                    float ink_u = (sd + 0.012) / 0.036;
-                    float ink_crest = exp(-(ink_u * ink_u)) * (0.62 + 0.38 * cap_grain) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, sumi_ink, ink_crest * 0.88);
-
-                    // 3. Expressive feibai flying-white bristle streaks right behind the dark ink crest
-                    float feibai_zone = smoothstep(-0.088, -0.044, sd) * (1.0 - smoothstep(-0.022, 0.004, sd)) * wave_env * body_solid;
-                    float feibai_mask = feibai_zone * smoothstep(0.46, 0.78, bristle_n);
-                    out_col.rgb = mix(out_col.rgb, feibai_ivory, feibai_mask * 0.84);
-
-                    // 4. Flickering cinnabar-vermilion seal embers sparking along the wet ink lip
-                    float emb_u = (sd + 0.004) / 0.026;
-                    float ember_band = exp(-(emb_u * emb_u)) * smoothstep(0.62, 0.84, ember_n) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, cinnabar, ember_band * 0.90);
-                } else {
-                    // Exiting InkWash -> Starry Night: swirling cobalt/gold paint breaks outward from inside the wet ink veil!
-                    float veil_soak = smoothstep(0.002, 0.032, sd) * (1.0 - smoothstep(0.044, 0.112, sd)) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, sumi_ink, veil_soak * 0.72 * (0.65 + 0.35 * cap_grain));
-
-                    float oil_crest = smoothstep(-0.095, -0.024, sd) * (1.0 - smoothstep(-0.014, 0.010, sd)) * wave_env * body_solid;
-                    float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.0, 0.0));
-                    vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.74, swirl_n));
-                    out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.64);
-
-                    float emb_u = sd / 0.024;
-                    float ember_band = exp(-(emb_u * emb_u)) * smoothstep(0.58, 0.82, ember_n) * wave_env * body_solid;
-                    out_col.rgb = mix(out_col.rgb, cinnabar, ember_band * 0.75);
-                }
-            }
-
-            COLOR = out_col * modulate_color;
-        } else if (use_picasso_wave) {
-            float wp_live = mix(wp, floor(wp * 11.0) / 11.0, 0.34);
-            float frame_idx = floor(clock_t * 9.0);
-            float sd = eval_whale_picasso_prism_sd(shaped, wp_live);
-            float target_mask = 1.0 - smoothstep(-0.006, 0.006, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            float pic_sh_band = (shaped_len < 0.15) ? 0.34 : 0.22;
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < pic_sh_band) {
-                bool entering_picasso = target_is_picasso;
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-                vec3 ink_black = vec3(0.075, 0.082, 0.105);
-
-                if (entering_picasso) {
-                    // 1. Crisp angular drop shadow cast by advancing Cubist planes onto old skin!
-                    if (sd >= 0.0) {
-                        float sd_sh = eval_whale_picasso_prism_sd(shaped - vec2(0.012, 0.018), wp_live);
-                        float cast_sh = (1.0 - smoothstep(-0.004, 0.058, sd_sh)) * wave_env * body_solid;
-                        out_col.rgb *= 1.0 - cast_sh * 0.58;
-                    }
-                    if (sd > -0.108 && sd < 0.024) {
-                        // 2. Bold Synthetic Cubism geometric color-plane collar directly inside the prism edge (-0.088 .. -0.014)
-                        float in_collar = smoothstep(-0.092, -0.082, sd) * (1.0 - smoothstep(-0.018, -0.010, sd)) * wave_env * body_solid;
-                        if (in_collar > 0.005) {
-                            vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
-                            out_col.rgb = mix(out_col.rgb, facet_col, in_collar * 0.94);
-                        }
-
-                        // 3. Razor-crisp bold charcoal-black outline on BOTH edges of the cubist collar!
-                        float outer_ink = (1.0 - smoothstep(0.006, 0.018, abs(sd + 0.004))) * wave_env * body_solid;
-                        float inner_ink = (1.0 - smoothstep(0.004, 0.012, abs(sd + 0.086))) * wave_env * body_solid;
-                        out_col.rgb = mix(out_col.rgb, ink_black, clamp(outer_ink + inner_ink * 0.85, 0.0, 1.0) * 0.95);
-                    }
-                } else {
-                    // Exiting Picasso -> Starry Night: geometric facets shatter outward, revealing swirling golden-cobalt impasto!
-                    if (sd <= 0.0) {
-                        float sd_sh = eval_whale_picasso_prism_sd(shaped - vec2(0.012, 0.018), wp_live);
-                        float inner_sh = smoothstep(-0.056, 0.004, sd_sh) * wave_env * body_solid;
-                        out_col.rgb *= 1.0 - inner_sh * 0.54;
-                    }
-                    if (sd > -0.095 && sd < 0.092) {
-                        float oil_crest = smoothstep(-0.086, -0.022, sd) * (1.0 - smoothstep(-0.014, 0.002, sd)) * wave_env * body_solid;
-                        float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
-                        vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
-                        out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
-
-                        float out_collar = smoothstep(0.010, 0.018, sd) * (1.0 - smoothstep(0.072, 0.082, sd)) * wave_env * body_solid;
-                        if (out_collar > 0.005) {
-                            vec3 facet_col = sample_whale_picasso_collar(shaped, ang, sd, frame_idx);
-                            out_col.rgb = mix(out_col.rgb, facet_col, out_collar * 0.92);
-                        }
-
-                        float fracture_ink = (1.0 - smoothstep(0.005, 0.017, abs(sd - 0.005))) * wave_env * body_solid;
-                        out_col.rgb = mix(out_col.rgb, ink_black, fracture_ink * 0.95);
-                    }
-                }
-            }
-
-            COLOR = out_col * modulate_color;
-        } else if (use_collage_wave) {
-            float wp_live = mix(wp, floor(wp * 13.0) / 13.0, 0.30);
-            float frame_idx = floor(clock_t * 7.0);
-            float sd = eval_whale_tear_sd(shaped, wp_live);
-            float target_mask = 1.0 - smoothstep(-0.008, 0.008, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            float col_sh_band = (shaped_len < 0.15) ? 0.34 : 0.22;
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < col_sh_band) {
-                bool entering_collage = style_motion_mode > 0.5 && style_motion_mode < 1.5;
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-
-                if (entering_collage) {
-                    // 1. Cast drop shadow thrown by advancing thick cardstock onto outer Starry Night oil skin!
-                    if (sd >= 0.0) {
-                        float sd_sh = eval_whale_tear_sd(shaped - vec2(0.011, 0.020), wp_live);
-                        float cast_shadow = (1.0 - smoothstep(-0.006, 0.060, sd_sh)) * wave_env * body_solid;
-                        out_col.rgb *= 1.0 - cast_shadow * 0.62;
-                    }
-                    if (sd > -0.130 && sd < 0.022) {
-                        float pulp_jitter = (vnoise(shaped * 54.0) - 0.5) * 0.014;
-                        float collar_jitter = (vnoise(shaped * 22.0 + vec2(7.3, 4.1)) - 0.5) * 0.026;
-                        float fiber_grain = (hash21(floor(shaped * 360.0) + vec2(frame_idx * 11.3, 3.7)) - 0.5) * 0.06;
-                        vec3 pulp_col = vec3(0.95, 0.90, 0.79) + vec3(fiber_grain);
-
-                        // 2. Stitched 4-material Victorian scrapbook collar glued inside the advancing tear (-0.078 .. -0.016)
-                        float collar_w = 0.072 + collar_jitter;
-                        float in_collar = smoothstep(-collar_w - 0.006, -collar_w + 0.006, sd)
-                                        * (1.0 - smoothstep(-0.018, -0.008, sd)) * wave_env * body_solid;
-                        float collar_inner_sh = smoothstep(-collar_w - 0.032, -collar_w - 0.003, sd)
-                                              * (1.0 - smoothstep(-collar_w - 0.003, -collar_w + 0.006, sd)) * wave_env * body_solid;
-                        out_col.rgb *= 1.0 - collar_inner_sh * 0.40;
-                        if (in_collar > 0.005) {
-                            vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd + collar_w, frame_idx);
-                            float inner_pulp = smoothstep(-collar_w - 0.005, -collar_w + 0.005, sd)
-                                             * (1.0 - smoothstep(-collar_w + 0.009, -collar_w + 0.018, sd));
-                            swatch = mix(swatch, pulp_col, inner_pulp * 0.88);
-                            out_col.rgb = mix(out_col.rgb, swatch, in_collar);
-                        }
-
-                        // 3. Raw exposed cotton-pulp deckle lip right on the jagged tear line (-0.022 .. +0.007)
-                        float deckle_pulp = smoothstep(-0.022 + pulp_jitter, -0.011 + pulp_jitter, sd)
-                                          * (1.0 - smoothstep(0.002 + pulp_jitter * 0.4, 0.008 + pulp_jitter * 0.4, sd)) * wave_env * body_solid;
-                        out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.96);
-
-                        // 4. Translucent masking-tape tabs bridging across the whale's transforming seam!
-                        float tape_slot = abs(fract((ang + PI) * (7.0 / TAU) + 0.18) - 0.5);
-                        float tape_ang = 1.0 - smoothstep(0.068, 0.092, tape_slot);
-                        float tape_rad = smoothstep(-0.095, -0.080, sd) * (1.0 - smoothstep(-0.008, 0.008, sd));
-                        float tape_mask = tape_ang * tape_rad * wave_env * body_solid;
-                        if (tape_mask > 0.005) {
-                            vec3 tape_col = vec3(0.88, 0.81, 0.60) + vec3(fiber_grain * 0.7);
-                            out_col.rgb = mix(out_col.rgb, tape_col, tape_mask * 0.66);
-                        }
-                    }
-                } else {
-                    // Exiting Collage -> Starry Night: Collage cardstock rips open from inside the whale's chest,
-                    // casting an inward overhang shadow onto the revealed Starry Night impasto oil skin!
-                    if (sd <= 0.0) {
-                        float sd_sh = eval_whale_tear_sd(shaped - vec2(0.011, 0.020), wp_live);
-                        float inner_sh = smoothstep(-0.058, 0.006, sd_sh) * wave_env * body_solid;
-                        out_col.rgb *= 1.0 - inner_sh * 0.56;
-                    }
-                    if (sd > -0.100 && sd < 0.098) {
-                        float pulp_jitter = (vnoise(shaped * 54.0) - 0.5) * 0.014;
-                        float collar_jitter = (vnoise(shaped * 22.0 + vec2(7.3, 4.1)) - 0.5) * 0.026;
-                        float fiber_grain = (hash21(floor(shaped * 360.0) + vec2(frame_idx * 11.3, 3.7)) - 0.5) * 0.06;
-                        vec3 pulp_col = vec3(0.95, 0.90, 0.79) + vec3(fiber_grain);
-
-                        // Luminous golden-cobalt impasto oil surge crest blooming right behind the peeling paper lip!
-                        float oil_crest = smoothstep(-0.088, -0.024, sd) * (1.0 - smoothstep(-0.016, 0.002, sd)) * wave_env * body_solid;
-                        float swirl_n = vnoise(shaped * 20.0 - vec2(clock_t * 3.2, 0.0));
-                        vec3 oil_rim = mix(morph_glow_color, morph_crest_color, smoothstep(0.28, 0.72, swirl_n));
-                        out_col.rgb = mix(out_col.rgb, oil_rim, oil_crest * 0.52);
-
-                        // Receding scrapbook backing collar on the curling outer Collage paper (+0.016 .. +0.072)
-                        float collar_w = 0.066 + collar_jitter;
-                        float out_collar = smoothstep(0.010, 0.020, sd)
-                                         * (1.0 - smoothstep(collar_w - 0.006, collar_w + 0.006, sd)) * wave_env * body_solid;
-                        if (out_collar > 0.005) {
-                            vec3 swatch = sample_whale_scrapbook_collar(shaped, ang, sd - 0.016, frame_idx);
-                            out_col.rgb = mix(out_col.rgb, swatch, out_collar * 0.90);
-                        }
-
-                        // Raw torn cotton-pulp deckle lip on the peeling cardstock edge (-0.005 .. +0.022)
-                        float deckle_pulp = smoothstep(-0.006 + pulp_jitter * 0.4, 0.001 + pulp_jitter * 0.4, sd)
-                                          * (1.0 - smoothstep(0.012 + pulp_jitter, 0.023 + pulp_jitter, sd)) * wave_env * body_solid;
-                        out_col.rgb = mix(out_col.rgb, pulp_col, deckle_pulp * 0.95);
-                    }
-                }
-            }
-
-            COLOR = out_col * modulate_color;
-        } else {
-            // Smooth painterly inside-out brushstroke wave (future painterly forms A <-> B!)
-            float r = length(shaped);
-            float swirl = (vnoise(shaped * 12.0 + vec2(clock_t * 1.4, -clock_t * 0.8)) - 0.5) * 0.14;
-            float front = wp * 1.14;
-            float sd = r - (front + swirl);
-            float target_mask = 1.0 - smoothstep(-0.035, 0.035, sd);
-            vec4 out_col = mix(prev_col, next_col, target_mask);
-
-            if (wave_env > 0.002 && out_col.a > 0.02 && abs(sd) < 0.16) {
-                float body_solid = smoothstep(0.10, 0.55, out_col.a);
-                float sd_u = sd / 0.048;
-                float crest = exp(-(sd_u * sd_u)) * wave_env * body_solid;
-                vec3 crest_rgb = mix(morph_glow_color, morph_crest_color, smoothstep(-0.04, 0.02, sd));
-                out_col.rgb = mix(out_col.rgb, crest_rgb, crest * 0.65);
-            }
-            COLOR = out_col * modulate_color;
-        }
-    }
-
-    // --- 8-form flashback death post-process (early-bypassed completely when alive!) ---
-    if (death_dissolve + death_flash + death_chroma + death_prism > 0.0005 && COLOR.a > 0.0005) {
-        float dd = clamp(death_dissolve, 0.0, 1.0);
-        // NOTE: Godot 4.5.1 forbids early `return;` inside `fragment()` — keep early-out branches cleanly nested.
-        if (dd >= 0.995) {
-            COLOR = vec4(0.0);
-        } else {
+        // --- 8-form flashback death post-process (early-bypassed completely when alive or transparent!) ---
+        if (death_active && COLOR.a > 0.0005) {
+            float dd = clamp(death_dissolve, 0.0, 1.0);
             float dc = clamp(death_chroma, 0.0, 1.0);
             float dp = clamp(death_prism, 0.0, 1.0);
             float df = clamp(death_flash, 0.0, 1.0);

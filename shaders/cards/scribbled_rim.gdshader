@@ -45,45 +45,60 @@ void vertex() {
 }
 
 void fragment() {
-    float t = (time_sec >= 0.0 ? time_sec : TIME) + phase_offset;
-
-    // Continuous analytic perimeter coordinates around the card center (C-infinity periodic, zero top-left texture seam!)
-    vec2 px_aspect = vec2(1.5, 1.0); // 1320 / 880 canvas aspect for isotropic pixel motion
-    vec2 rel = (UV - vec2(0.5)) / vec2(0.33, 0.312);
-    float ang = (dot(rel, rel) > 1e-8) ? atan(rel.y, rel.x) : 0.0; // [-pi .. +pi], increases clockwise in screen Y-down coordinates
-    vec2 out_dir = normalize(rel + vec2(0.0001));
-    vec2 tan_dir = vec2(-out_dir.y, out_dir.x); // globally smooth clockwise tangent
-    float sweep_ang = fract((ang + 2.38761) / 6.2831853); // 0..1 clockwise from top-left energy orb
-
-    // Sample tip_freedom from flow_tex (smooth distance ramp from inner card bevel; no wraparound seam)
-    float tip_free_raw = 0.0;
-    if (has_flow_tex > 0.5) {
-        tip_free_raw = texture(flow_tex, UV).b;
-    }
-    float sway_mask = tip_free_raw * tip_free_raw * (3.0 - 2.0 * tip_free_raw);
-
-    // 1. Cohesive, Jacobian-safe outer brush-tip sway (pure integer harmonics of `ang` -> zero seam, zero shearing!)
-    float w_rad = sin(ang * 2.0 - t * 2.1 + UV.y * 2.2) * 0.62
-                + cos(ang * 3.0 + t * 2.7 - UV.x * 2.4) * 0.38;
-    float w_tan = cos(ang * 2.0 - t * 1.85 + UV.x * 2.0) * 0.65
-                + sin(ang * 3.0 - t * 2.4 + UV.y * 2.0) * 0.35;
-    // Subtle extra lift on the top-right Van Gogh flame-crest while keeping every painted curl unbroken
-    float crest_boost = 1.0 + 0.25 * smoothstep(0.45, 0.88, UV.x) * (1.0 - smoothstep(0.04, 0.32, UV.y));
-
-    vec2 sway_off = (out_dir * (w_rad * 0.82) + tan_dir * (w_tan * 0.48))
-                    * (tip_sway_amp * sway_mask * crest_boost);
-    vec2 uv_swayed = clamp(UV - sway_off * px_aspect, vec2(0.001), vec2(0.999));
-
-    vec4 base_tex = texture(TEXTURE, uv_swayed);
-    if (base_tex.a < 0.004) {
+    vec4 unswayed = texture(TEXTURE, UV);
+    bool in_empty_core = abs(UV.x - 0.5) < 0.27 && abs(UV.y - 0.5) < 0.26;
+    if (unswayed.a < 0.004 && in_empty_core) {
         COLOR = vec4(0.0);
     } else {
+        // Sample tip_freedom from flow_tex (smooth distance ramp from inner card bevel; no wraparound seam)
+        float tip_free_raw = 0.0;
+        if (has_flow_tex > 0.5) {
+            tip_free_raw = texture(flow_tex, UV).b;
+        }
+        float sway_mask = tip_free_raw * tip_free_raw * (3.0 - 2.0 * tip_free_raw);
+
+        if (unswayed.a < 0.004 && (sway_mask < 0.0005 || tip_sway_amp < 0.0001)) {
+            COLOR = vec4(0.0);
+        } else {
+            float t = (time_sec >= 0.0 ? time_sec : TIME) + phase_offset;
+
+            // Continuous analytic perimeter coordinates around the card center (C-infinity periodic, zero top-left texture seam!)
+            vec2 px_aspect = vec2(1.5, 1.0); // 1320 / 880 canvas aspect for isotropic pixel motion
+            vec2 rel = (UV - vec2(0.5)) / vec2(0.33, 0.312);
+            float ang = (dot(rel, rel) > 1e-8) ? atan(rel.y, rel.x) : 0.0; // [-pi .. +pi], increases clockwise in screen Y-down coordinates
+            float rel_len2 = dot(rel, rel);
+            vec2 out_dir = rel_len2 > 1e-8 ? rel * inversesqrt(rel_len2) : vec2(0.0, -1.0);
+            vec2 tan_dir = vec2(-out_dir.y, out_dir.x); // globally smooth clockwise tangent
+            float sweep_ang = fract((ang + 2.38761) / 6.2831853); // 0..1 clockwise from top-left energy orb
+
+            vec2 uv_swayed = UV;
+            vec4 base_tex = unswayed;
+            if (sway_mask >= 0.0005 && tip_sway_amp >= 0.0001) {
+                // 1. Cohesive, Jacobian-safe outer brush-tip sway (pure integer harmonics of `ang` -> zero seam, zero shearing!)
+                float w_rad = sin(ang * 2.0 - t * 2.1 + UV.y * 2.2) * 0.62
+                            + cos(ang * 3.0 + t * 2.7 - UV.x * 2.4) * 0.38;
+                float w_tan = cos(ang * 2.0 - t * 1.85 + UV.x * 2.0) * 0.65
+                            + sin(ang * 3.0 - t * 2.4 + UV.y * 2.0) * 0.35;
+                // Subtle extra lift on the top-right Van Gogh flame-crest while keeping every painted curl unbroken
+                float crest_boost = 1.0 + 0.25 * smoothstep(0.45, 0.88, UV.x) * (1.0 - smoothstep(0.04, 0.32, UV.y));
+
+                vec2 sway_off = (out_dir * (w_rad * 0.82) + tan_dir * (w_tan * 0.48))
+                                * (tip_sway_amp * sway_mask * crest_boost);
+                uv_swayed = clamp(UV - sway_off * px_aspect, vec2(0.001), vec2(0.999));
+                base_tex = texture(TEXTURE, uv_swayed);
+            }
+
+            if (base_tex.a < 0.004) {
+                COLOR = vec4(0.0);
+            } else {
         // Sample flow map at `uv_swayed` so brushstroke tangents stay locked to the swayed geometry
         vec4 fs = vec4(0.5, 0.5, 0.0, 0.5);
         if (has_flow_tex > 0.5) {
             fs = texture(flow_tex, uv_swayed);
         }
-        vec2 flow_dir = normalize((fs.rg * 2.0 - 1.0) + vec2(0.0001));
+        vec2 flow_raw = fs.rg * 2.0 - 1.0;
+        float flow_len2 = dot(flow_raw, flow_raw);
+        vec2 flow_dir = flow_len2 > 1e-8 ? flow_raw * inversesqrt(flow_len2) : vec2(1.0, 0.0);
         float tip_free = fs.b;
 
         // 2. Cohesive Dual-Phase Sliding UV Flow Advection inside painted oil brushwork!
@@ -117,7 +132,7 @@ void fragment() {
 
         // 4. Living Impasto Brushstroke Sheen + Dual Orbiting Starlight Comets (100% periodic, zero seam!)
         float stroke_coord = dot((uv_swayed - vec2(0.5)) * vec2(11.0, 16.5), flow_dir);
-        float sheen_wave = pow(max(0.5 + 0.5 * sin(stroke_coord * 2.2 - t * 3.1 + ang * 2.0), 0.0), 2.4)
+        float sheen_wave = pow(max(0.5 + 0.5 * sin(stroke_coord * 2.2 - t * 3.1 + ang * 2.0), 1e-4), 2.4)
                          * smoothstep(0.16, 0.42, base_luma);
 
         float orbit_a = fract(sweep_ang - t * 0.34);
@@ -181,5 +196,7 @@ void fragment() {
         }
 
         COLOR = vec4(clamp(col, vec3(0.0), vec3(1.65)), base_tex.a * vertex_color.a * dissolve);
+            }
+        }
     }
 }

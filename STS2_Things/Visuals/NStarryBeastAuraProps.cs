@@ -26,12 +26,8 @@ public partial class NStarryBeastAuraProps : Node2D
     private static readonly Color StarIvory = new(1.00f, 0.97f, 0.84f, 1.0f);
     private static readonly Color HurtVermilion = new(0.96f, 0.36f, 0.24f, 1.0f);
 
-    private readonly Vector2[] _ellipse28Buf = new Vector2[28];
-    private readonly Vector2[] _ellipse24Buf = new Vector2[24];
-    private readonly Vector2[] _ellipse20Buf = new Vector2[20];
-    private Vector2[]? _ellipseFallbackBuf;
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(4096, 16384);
     private readonly Vector2[] _dashPtsBuf = new Vector2[10];
-    private readonly Vector2[] _starQuadBuf = new Vector2[4];
 
     private float _elapsed;
     private float _visibilityAlpha;
@@ -342,15 +338,19 @@ public partial class NStarryBeastAuraProps : Node2D
         float rxBase = 232f * scaleKick * breathe;
         float ryBase = 138f * scaleKick * breathe;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         // 1. Soft nocturnal cobalt-indigo luminous aura behind the whale's torso
         Color glowTint = DeepIndigoGlow.Lerp(HurtVermilion, _hurtFlash * 0.45f);
-        DrawEllipseFilled(Vector2.Zero, rxBase * 1.18f, ryBase * 1.18f, new Color(glowTint.R, glowTint.G, glowTint.B, 0.17f * a), 28);
-        DrawEllipseFilled(Vector2.Zero, rxBase * 0.84f, ryBase * 0.84f, new Color(CobaltStroke.R, CobaltStroke.G, CobaltStroke.B, (0.14f + 0.10f * pulse) * a), 24);
-        DrawEllipseFilled(new Vector2(-18f, -12f) * bloom, rxBase * 0.48f, ryBase * 0.48f, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, (0.09f + 0.09f * pulse) * a), 20);
+        _triBatch.AddEllipseFilled(canvasRid, Vector2.Zero, rxBase * 1.18f, ryBase * 1.18f, new Color(glowTint.R, glowTint.G, glowTint.B, 0.17f * a), 28);
+        _triBatch.AddEllipseFilled(canvasRid, Vector2.Zero, rxBase * 0.84f, ryBase * 0.84f, new Color(CobaltStroke.R, CobaltStroke.G, CobaltStroke.B, (0.14f + 0.10f * pulse) * a), 24);
+        _triBatch.AddEllipseFilled(canvasRid, new Vector2(-18f, -12f) * bloom, rxBase * 0.48f, ryBase * 0.48f, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, (0.09f + 0.09f * pulse) * a), 20);
 
         // 2. Three counter-rotating Van Gogh impasto brushstroke vortex rings
         float baseSpin = t * 0.42f + _spinOffset;
-        DrawBrushstrokeVortexRing(
+        AddBrushstrokeVortexRingBatched(
+            canvasRid,
             rx: rxBase * 1.06f,
             ry: ryBase * 1.02f,
             tilt: -0.09f,
@@ -363,7 +363,8 @@ public partial class NStarryBeastAuraProps : Node2D
             time: t,
             wavePhase: 0.0f);
 
-        DrawBrushstrokeVortexRing(
+        AddBrushstrokeVortexRingBatched(
+            canvasRid,
             rx: rxBase * 0.86f,
             ry: ryBase * 0.80f,
             tilt: 0.07f,
@@ -376,7 +377,8 @@ public partial class NStarryBeastAuraProps : Node2D
             time: t,
             wavePhase: 1.7f);
 
-        DrawBrushstrokeVortexRing(
+        AddBrushstrokeVortexRingBatched(
+            canvasRid,
             rx: rxBase * 0.64f,
             ry: ryBase * 0.62f,
             tilt: -0.05f,
@@ -404,9 +406,9 @@ public partial class NStarryBeastAuraProps : Node2D
             float starRadius = (7.0f + (i % 3) * 2.8f) * twinkle * (1.0f + 0.22f * pulse) * bloom;
 
             // Warm Van Gogh concentric ochre aureole ring around each star
-            DrawCircle(pos, starRadius * 2.15f, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, 0.14f * twinkle * a));
-            DrawArc(pos, starRadius * 1.55f, 0f, MathF.Tau, starArcSegs, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, 0.36f * twinkle * a), 1.6f, true);
-            DrawStarBurst(pos, starRadius, t * (i % 2 == 0 ? 0.8f : -0.7f) + fi, StarIvory, CadmiumGold, (0.88f * twinkle) * a);
+            _triBatch.AddDisc(canvasRid, pos, starRadius * 2.15f, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, 0.14f * twinkle * a));
+            _triBatch.AddFeatheredEllipticalArc(canvasRid, pos, starRadius * 1.55f, 1.0f, 0f, MathF.Tau, starArcSegs, new Color(CadmiumGold.R, CadmiumGold.G, CadmiumGold.B, 0.36f * twinkle * a), 1.6f);
+            AddStarBurstBatched(canvasRid, pos, starRadius, t * (i % 2 == 0 ? 0.8f : -0.7f) + fi, StarIvory, CadmiumGold, (0.88f * twinkle) * a);
         }
 
         // 4. Buoyant rising impasto paint motes & drifting stardust wake
@@ -428,44 +430,15 @@ public partial class NStarryBeastAuraProps : Node2D
                 _ => StarIvory,
             };
             float rad = (2.2f + (i % 3) * 1.4f) * (0.65f + 0.35f * fade) * bloom;
-            DrawCircle(mPos, rad * 1.9f, new Color(moteCol.R, moteCol.G, moteCol.B, 0.18f * fade * a));
-            DrawCircle(mPos, rad, new Color(moteCol.R, moteCol.G, moteCol.B, 0.78f * fade * a));
-        }
-    }
-
-    private Vector2[] GetEllipseBuffer(int segments)
-    {
-        switch (segments)
-        {
-            case 28:
-                return _ellipse28Buf;
-            case 24:
-                return _ellipse24Buf;
-            case 20:
-                return _ellipse20Buf;
-            default:
-                if (_ellipseFallbackBuf == null || _ellipseFallbackBuf.Length != segments)
-                    _ellipseFallbackBuf = new Vector2[segments];
-                return _ellipseFallbackBuf;
-        }
-    }
-
-    private void DrawEllipseFilled(Vector2 center, float rx, float ry, Color color, int segments)
-    {
-        if (rx < 1f || ry < 1f || color.A <= 0.002f)
-            return;
-
-        Vector2[] pts = GetEllipseBuffer(segments);
-        for (int i = 0; i < segments; i++)
-        {
-            float ang = i * (MathF.Tau / segments);
-            pts[i] = center + new Vector2(MathF.Cos(ang) * rx, MathF.Sin(ang) * ry);
+            _triBatch.AddDisc(canvasRid, mPos, rad * 1.9f, new Color(moteCol.R, moteCol.G, moteCol.B, 0.18f * fade * a), 10);
+            _triBatch.AddDisc(canvasRid, mPos, rad, new Color(moteCol.R, moteCol.G, moteCol.B, 0.78f * fade * a), 8);
         }
 
-        DrawColoredPolygon(pts, color);
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawBrushstrokeVortexRing(
+    private void AddBrushstrokeVortexRingBatched(
+        Rid canvasRid,
         float rx,
         float ry,
         float tilt,
@@ -503,12 +476,12 @@ public partial class NStarryBeastAuraProps : Node2D
             }
 
             // Outer translucent painterly brush wash + bright inner impasto ridge
-            DrawPolyline(pts, new Color(color.R, color.G, color.B, localAlpha * 0.42f), width * 1.9f, true);
-            DrawPolyline(pts, new Color(color.R, color.G, color.B, localAlpha), width, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, pts, segs + 1, width * 1.9f, new Color(color.R, color.G, color.B, localAlpha * 0.42f));
+            _triBatch.AddFeatheredPolyline(canvasRid, pts, segs + 1, width, new Color(color.R, color.G, color.B, localAlpha));
         }
     }
 
-    private void DrawStarBurst(Vector2 center, float radius, float rotation, Color coreColor, Color glowColor, float alpha)
+    private void AddStarBurstBatched(Rid canvasRid, Vector2 center, float radius, float rotation, Color coreColor, Color glowColor, float alpha)
     {
         if (radius < 1f || alpha <= 0.005f)
             return;
@@ -517,35 +490,16 @@ public partial class NStarryBeastAuraProps : Node2D
         float sinR = MathF.Sin(rotation);
         Vector2 xAxis = new(cosR, sinR);
         Vector2 yAxis = new(-sinR, cosR);
-        Vector2[] q = _starQuadBuf;
 
         Color glow = new(glowColor.R, glowColor.G, glowColor.B, alpha * 0.72f);
         float gw = radius * 0.30f;
-        q[0] = center + xAxis * radius;
-        q[1] = center + yAxis * gw;
-        q[2] = center - xAxis * radius;
-        q[3] = center - yAxis * gw;
-        DrawColoredPolygon(q, glow);
-
-        q[0] = center + yAxis * radius;
-        q[1] = center - xAxis * gw;
-        q[2] = center - yAxis * radius;
-        q[3] = center + xAxis * gw;
-        DrawColoredPolygon(q, glow);
+        _triBatch.AddQuad(canvasRid, center + xAxis * radius, center + yAxis * gw, center - xAxis * radius, center - yAxis * gw, glow);
+        _triBatch.AddQuad(canvasRid, center + yAxis * radius, center - xAxis * gw, center - yAxis * radius, center + xAxis * gw, glow);
 
         Color core = new(coreColor.R, coreColor.G, coreColor.B, alpha);
         float cr = radius * 0.62f;
         float cw = radius * 0.22f;
-        q[0] = center + xAxis * cr;
-        q[1] = center + yAxis * cw;
-        q[2] = center - xAxis * cr;
-        q[3] = center - yAxis * cw;
-        DrawColoredPolygon(q, core);
-
-        q[0] = center + yAxis * cr;
-        q[1] = center - xAxis * cw;
-        q[2] = center - yAxis * cr;
-        q[3] = center + xAxis * cw;
-        DrawColoredPolygon(q, core);
+        _triBatch.AddQuad(canvasRid, center + xAxis * cr, center + yAxis * cw, center - xAxis * cr, center - yAxis * cw, core);
+        _triBatch.AddQuad(canvasRid, center + yAxis * cr, center - xAxis * cw, center - yAxis * cr, center + xAxis * cw, core);
     }
 }

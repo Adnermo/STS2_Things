@@ -1,8 +1,8 @@
-[gd_scene load_steps=34 format=3]
+[gd_scene load_steps=33 format=3]
 
 [ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_mask.png" id="1_mask"]
-[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_vignette.png" id="2_vig"]
-[ext_resource type="Texture2D" path="res://images/vfx/ui/card/silk/native/ui_card_border_glow.png" id="3_glow"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/scribbled/scribbled_card_vignette_masked.png" id="2_vig"]
+[ext_resource type="Texture2D" path="res://images/vfx/ui/card/scribbled/scribbled_card_glow_masked.png" id="3_glow"]
 [ext_resource type="PackedScene" path="res://scenes/vfx/ui/card/silk/native/vfx_common_specks.tscn" id="4_specks"]
 [ext_resource type="Material" path="res://materials/vfx/ui/card/frozen/frozen_rim.tres" id="5_rim_mat"]
 [ext_resource type="Texture2D" path="res://images/vfx/ui/card/frozen/frozen_card_rim.png" id="6_rim_tex"]
@@ -410,8 +410,7 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="card_mask" type="TextureRect" parent="."]
-clip_children = 1
+[node name="card_mask" type="Control" parent="."]
 custom_minimum_size = Vector2(300, 422)
 layout_mode = 1
 anchors_preset = 15
@@ -420,9 +419,6 @@ anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
-texture = ExtResource("1_mask")
-expand_mode = 1
-stretch_mode = 4
 
 [node name="card_vignette" type="TextureRect" parent="card_mask"]
 self_modulate = Color(0.18, 0.56, 0.88, 0.22)
@@ -430,14 +426,12 @@ layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-offset_left = -61.0
-offset_right = 61.0
 grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 texture = ExtResource("2_vig")
-expand_mode = 2
-stretch_mode = 5
+expand_mode = 1
+stretch_mode = 0
 
 [node name="ice_glaze" type="TextureRect" parent="card_mask"]
 material = ExtResource("8_glaze_mat")
@@ -463,6 +457,7 @@ grow_vertical = 2
 mouse_filter = 2
 texture = ExtResource("3_glow")
 expand_mode = 1
+stretch_mode = 0
 
 [node name="vfx_common_specks" parent="card_mask" instance=ExtResource("4_specks")]
 self_modulate = Color(0.82, 0.97, 1.0, 0.84)

@@ -26,6 +26,7 @@ uniform sampler2D near_forest_tex : source_color, hint_default_black, repeat_ena
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform vec2 rect_uv_y_range = vec2(0.0, 1.0);
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(127.1, 311.7));
@@ -225,21 +226,22 @@ vec3 composite_twilight_trackside(vec3 bg_col, vec2 uv, float travel) {
 }
 
 void fragment() {
-	if (UV.y > cutoff_y) {
+	vec2 uv = vec2(UV.x, mix(rect_uv_y_range.x, rect_uv_y_range.y, UV.y));
+	if (uv.y > cutoff_y) {
 		discard;
 	}
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
 
 	float t = (time_sec >= 0.0 ? time_sec : TIME);
 	float travel = travel_offset * motion_direction;
-	float sdist = length((UV - sun_pos) * vec2(2.1333, 1.0));
+	float sdist = length((uv - sun_pos) * vec2(2.1333, 1.0));
 	float sun_prox = exp(-sdist * 1.15);
 
-	vec3 col = render_spire_twilight_sky(UV, travel, t, sdist);
+	vec3 col = render_spire_twilight_sky(uv, travel, t, sdist);
 
 	// All 5 parallax layers preserved with exact isotropic scales & coprime speeds
 	const float EPIC_Y_TOP = -0.005;
@@ -268,30 +270,30 @@ void fragment() {
 	const float NEAR_SPEED = 0.379;
 
 	// Layer 1: Epic fantasy horizon
-	vec4 epic_s = sample_layer_base(epic_vista_tex, UV.x * EPIC_U_SCALE + travel * EPIC_SPEED, UV.y, EPIC_Y_TOP, EPIC_Y_BOT);
+	vec4 epic_s = sample_layer_base(epic_vista_tex, uv.x * EPIC_U_SCALE + travel * EPIC_SPEED, uv.y, EPIC_Y_TOP, EPIC_Y_BOT);
 	if (epic_s.a > 0.004) {
 		vec3 epic_graded = grade_spire_twilight_layer(epic_s.rgb, sun_prox, 1.0);
 		vec3 epic_haze = mix(vec3(0.46, 0.26, 0.48), vec3(0.98, 0.68, 0.46), sun_prox * 0.68);
-		col = mix(col, mix(epic_graded, epic_haze, mix(0.16, 0.38, smoothstep(0.08, 0.40, UV.y))), epic_s.a);
+		col = mix(col, mix(epic_graded, epic_haze, mix(0.16, 0.38, smoothstep(0.08, 0.40, uv.y))), epic_s.a);
 	}
 
 	// Layer 2: Far misty snow conifer ridge
-	vec4 far_s = sample_layer_base(far_forest_tex, UV.x * FAR_U_SCALE + travel * FAR_SPEED, UV.y, FAR_Y_TOP, FAR_Y_BOT);
+	vec4 far_s = sample_layer_base(far_forest_tex, uv.x * FAR_U_SCALE + travel * FAR_SPEED, uv.y, FAR_Y_TOP, FAR_Y_BOT);
 	if (far_s.a > 0.004) {
 		vec3 far_graded = grade_spire_twilight_layer(far_s.rgb, sun_prox, 0.85);
 		vec3 far_haze = mix(vec3(0.44, 0.26, 0.48), vec3(0.96, 0.66, 0.46), sun_prox * 0.62);
-		col = mix(col, mix(far_graded, far_haze, mix(0.24, 0.42, smoothstep(0.20, 0.46, UV.y))), far_s.a);
+		col = mix(col, mix(far_graded, far_haze, mix(0.24, 0.42, smoothstep(0.20, 0.46, uv.y))), far_s.a);
 	}
 
 	// Back-valley twilight mist
-	float valley_mist = smoothstep(0.22, 0.47, UV.y) * (0.14 + 0.14 * sun_prox);
+	float valley_mist = smoothstep(0.22, 0.47, uv.y) * (0.14 + 0.14 * sun_prox);
 	col = mix(col, mix(vec3(0.56, 0.34, 0.56), vec3(1.00, 0.72, 0.48), sun_prox * 0.72), valley_mist);
 
 	// Layer 3: Mid twilight pines (analytic alpha-edge rim instead of extra tap)
-	vec4 mid_s = sample_layer_base(mid_forest_tex, UV.x * MID_U_SCALE + travel * MID_SPEED, UV.y, MID_Y_TOP, MID_Y_BOT);
+	vec4 mid_s = sample_layer_base(mid_forest_tex, uv.x * MID_U_SCALE + travel * MID_SPEED, uv.y, MID_Y_TOP, MID_Y_BOT);
 	if (mid_s.a > 0.004) {
 		float mid_rim = (1.0 - smoothstep(0.25, 0.94, mid_s.a)) * (0.58 + 0.58 * sun_prox);
-		vec3 mid_col = mix(grade_spire_twilight_layer(mid_s.rgb, sun_prox, 0.55), vec3(0.46, 0.30, 0.52), smoothstep(0.34, 0.48, UV.y) * 0.16);
+		vec3 mid_col = mix(grade_spire_twilight_layer(mid_s.rgb, sun_prox, 0.55), vec3(0.46, 0.30, 0.52), smoothstep(0.34, 0.48, uv.y) * 0.16);
 		mid_col += vec3(1.00, 0.76, 0.40) * mid_rim * 0.36;
 		col = mix(col, mid_col, mid_s.a);
 	}
@@ -299,21 +301,21 @@ void fragment() {
 	// 3-tap wide-mip analytic sun-fan crepuscular sunbeams
 	float hero_beam_energy = 0.0;
 	float near_open_broad = 0.5;
-	if (sunbeam_intensity > 0.01 && UV.y > 0.004 && UV.y < 0.52) {
-		vec2 from_sun = UV - sun_pos;
+	if (sunbeam_intensity > 0.01 && uv.y > 0.004 && uv.y < 0.52) {
+		vec2 from_sun = uv - sun_pos;
 		float fan_scale = 0.28 / max(from_sun.y + 0.36, 0.22);
-		float fan_x = mix(sun_pos.x + from_sun.x * fan_scale, UV.x - UV.y * 0.42, 0.42);
+		float fan_x = mix(sun_pos.x + from_sun.x * fan_scale, uv.x - uv.y * 0.42, 0.42);
 
 		float mid_open = 1.0 - textureLod(mid_forest_tex, vec2(fan_x * MID_U_SCALE + travel * MID_SPEED, 0.48), 5.6).a;
-		float arch_open = 1.0 - textureLod(stone_arch_tex, vec2((UV.x - UV.y * 0.40) * ARCH_U_SCALE + travel * ARCH_SPEED, 0.48), 5.6).a;
-		near_open_broad = 1.0 - textureLod(near_forest_tex, vec2((UV.x - UV.y * 0.44) * NEAR_U_SCALE + travel * NEAR_SPEED, 0.46), 5.8).a;
+		float arch_open = 1.0 - textureLod(stone_arch_tex, vec2((uv.x - uv.y * 0.40) * ARCH_U_SCALE + travel * ARCH_SPEED, 0.48), 5.6).a;
+		near_open_broad = 1.0 - textureLod(near_forest_tex, vec2((uv.x - uv.y * 0.44) * NEAR_U_SCALE + travel * NEAR_SPEED, 0.46), 5.8).a;
 
 		float gap_open = clamp((mid_open * 0.80 + 0.20) * (0.30 + 0.70 * arch_open) * (0.48 + 0.52 * near_open_broad), 0.0, 1.0);
 		float sc = smoothstep(0.12, 0.86, gap_open);
 		float shaft_core = sc * mix(1.0, sqrt(max(sc, 0.0)), 0.56);
 		float mie_glow = sun_prox * 0.58 + exp(-sdist * 2.55) * 0.34;
-		float vert_env = smoothstep(0.0, 0.08, UV.y) * (1.0 - smoothstep(0.42, 0.52, UV.y));
-		float height_att = mix(1.06, 0.62, smoothstep(0.05, 0.46, UV.y));
+		float vert_env = smoothstep(0.0, 0.08, uv.y) * (1.0 - smoothstep(0.42, 0.52, uv.y));
+		float height_att = mix(1.06, 0.62, smoothstep(0.05, 0.46, uv.y));
 
 		hero_beam_energy = (shaft_core * (0.68 + 0.58 * mie_glow) + mie_glow * 0.24) * vert_env * height_att * sunbeam_intensity;
 
@@ -324,16 +326,16 @@ void fragment() {
 	}
 
 	// Layer 4: Monumental stone arches & clockwork wheel
-	vec4 arch_s = sample_layer_base(stone_arch_tex, UV.x * ARCH_U_SCALE + travel * ARCH_SPEED, UV.y, ARCH_Y_TOP, ARCH_Y_BOT);
+	vec4 arch_s = sample_layer_base(stone_arch_tex, uv.x * ARCH_U_SCALE + travel * ARCH_SPEED, uv.y, ARCH_Y_TOP, ARCH_Y_BOT);
 	if (arch_s.a > 0.004) {
 		float arch_rim = (1.0 - smoothstep(0.25, 0.94, arch_s.a)) * (0.60 + 0.52 * sun_prox);
-		vec3 arch_col = mix(grade_spire_twilight_layer(arch_s.rgb, sun_prox, 0.30), vec3(0.44, 0.28, 0.48), smoothstep(0.36, 0.49, UV.y) * 0.14);
+		vec3 arch_col = mix(grade_spire_twilight_layer(arch_s.rgb, sun_prox, 0.30), vec3(0.44, 0.28, 0.48), smoothstep(0.36, 0.49, uv.y) * 0.14);
 		arch_col += vec3(1.00, 0.74, 0.38) * arch_rim * 0.34;
 		col = mix(col, arch_col, arch_s.a);
 	}
 
 	// Layer 5: Near snow-laden pine trunks
-	vec4 near_s = sample_layer_base(near_forest_tex, UV.x * NEAR_U_SCALE + travel * NEAR_SPEED, UV.y, NEAR_Y_TOP, NEAR_Y_BOT);
+	vec4 near_s = sample_layer_base(near_forest_tex, uv.x * NEAR_U_SCALE + travel * NEAR_SPEED, uv.y, NEAR_Y_TOP, NEAR_Y_BOT);
 	if (near_s.a > 0.004) {
 		float near_rim = (1.0 - smoothstep(0.25, 0.94, near_s.a)) * (0.58 + 0.52 * sun_prox);
 		vec3 near_col = grade_spire_twilight_layer(near_s.rgb, sun_prox, 0.12) + vec3(1.00, 0.74, 0.36) * near_rim * 0.32;
@@ -349,7 +351,7 @@ void fragment() {
 		col += vec3(1.00, 0.74, 0.40) * max(vec3(1.0) - col * 0.38, vec3(0.22)) * hero_beam_energy * soft_veil * shadow_catch * fg_occ_mod;
 
 		if (snow_glint_intensity > 0.01) {
-			vec2 dust_uv = vec2(UV.x * 24.0 + travel * 4.4, UV.y * 12.0 - t * 0.38);
+			vec2 dust_uv = vec2(uv.x * 24.0 + travel * 4.4, uv.y * 12.0 - t * 0.38);
 			vec2 dust_rnd = hash22(floor(dust_uv) + vec2(13.7, 29.1));
 			if (dust_rnd.y > 0.66) {
 				vec2 d_off = (fract(dust_uv) - 0.5) - (dust_rnd - 0.5) * 0.40;
@@ -361,8 +363,8 @@ void fragment() {
 		}
 	}
 
-	col = composite_twilight_trackside(col, UV, travel);
-	col *= mix(0.92, 1.0, smoothstep(0.0, 0.045, UV.y));
+	col = composite_twilight_trackside(col, uv, travel);
+	col *= mix(0.92, 1.0, smoothstep(0.0, 0.045, uv.y));
 
 	COLOR = vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0);
 }

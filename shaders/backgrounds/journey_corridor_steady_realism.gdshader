@@ -11,7 +11,7 @@ render_mode unshaded;
 //     narrow swash lip/grit/meniscus bands, and lighthouse beam rain_mist cone envelope.
 
 uniform float van_gogh_surge : hint_range(0.0, 1.0) = 0.0;
-uniform sampler2D van_gogh_oil_corridor : hint_default_black, repeat_disable, filter_linear;
+uniform sampler2D van_gogh_oil_corridor : hint_default_black, repeat_disable, filter_linear_mipmap;
 uniform sampler2D van_gogh_corridor_flow : hint_default_black, repeat_disable, filter_linear;
 uniform float van_gogh_has_tex = 0.0;
 uniform sampler2D realism_noise_lut : hint_default_white, repeat_enable, filter_linear;
@@ -27,16 +27,6 @@ float vg_hash21(vec2 p) {
 	return fract(p.x * p.y);
 }
 
-float vg_vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(
-		mix(vg_hash21(i), vg_hash21(i + vec2(1.0, 0.0)), u.x),
-		mix(vg_hash21(i + vec2(0.0, 1.0)), vg_hash21(i + vec2(1.0, 1.0)), u.x),
-		u.y);
-}
-
 float realism_vnoise(vec2 p) {
 	if (realism_has_noise_lut > 0.5) {
 		vec2 i = floor(p);
@@ -44,7 +34,13 @@ float realism_vnoise(vec2 p) {
 		vec2 u = f * f * (3.0 - 2.0 * f);
 		return texture(realism_noise_lut, (i + u + 0.5) * 0.00390625).r;
 	}
-	return vg_vnoise(p);
+	vec2 i = floor(p);
+	vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(
+		mix(vg_hash21(i), vg_hash21(i + vec2(1.0, 0.0)), u.x),
+		mix(vg_hash21(i + vec2(0.0, 1.0)), vg_hash21(i + vec2(1.0, 1.0)), u.x),
+		u.y);
 }
 
 // Asymmetric C1-wrap-safe swash & breaker envelope synchronized to NRealismTheatreStage.cs
@@ -445,8 +441,11 @@ void fragment() {
 
 		vec2 spume_uv = vec2(persp_x * 11.2 + spd_t * 0.72, persp_z * 7.8 + spd_t * 0.38);
 		float web_coarse = realism_spume_web(spume_uv + vec2(warp_hi * 1.45, warp_lo * 0.95));
-		float web_fine = realism_spume_web(spume_uv * 2.15 + vec2(spd_t * 0.45, -spd_t * 0.22));
-		float lacy_web = mix(web_coarse, web_coarse * 0.52 + web_fine * 0.48, aa_fine);
+		float lacy_web = web_coarse;
+		if (aa_fine > 0.01) {
+			float web_fine = realism_spume_web(spume_uv * 2.15 + vec2(spd_t * 0.45, -spd_t * 0.22));
+			lacy_web = mix(web_coarse, web_coarse * 0.52 + web_fine * 0.48, aa_fine);
+		}
 
 		float shallow_bay = clamp((1.0 - smoothstep(0.28, 0.56, uv.x)) * 0.72 + cliff_impact * 0.62, 0.0, 1.0);
 		float surf_shoal = smoothstep(0.50, 0.98, sea_v) * 0.32;
@@ -685,15 +684,17 @@ void fragment() {
 				float rim_edge = shelf_y + rim_sc * 0.0144;
 				float rim_u = (uv.y - (rim_edge - 0.0010)) / 0.0058;
 				float rim_band = exp(-(rim_u * rim_u));
-				float rock_tooth = realism_fbm2(vec2(uv.x * 29.0 + 3.4, uv.y * 82.0 + 1.1));
-				float tooth_mask = smoothstep(0.56, 0.82, rock_tooth) * rim_band;
-				col *= 1.0 - tooth_mask * 0.34 * (1.0 - max(rushA, rushB) * 0.65);
-				float rim_foam_n = realism_spume_web(vec2(uv.x * 72.0 + spd_t * 0.62, uv.y * 150.0));
-				float rim_foam_hi = realism_vnoise(vec2(uv.x * 165.0 - spd_t * 0.38, uv.y * 220.0));
-				float rim_foam = rim_band * (1.0 - tooth_mask * 0.78)
-				               * smoothstep(0.22, 0.72, rim_foam_n * 0.72 + rim_foam_hi * 0.34)
-				               * (0.58 + 0.32 * max(envA, envB));
-				col = mix(col, vec3(0.765, 0.818, 0.838) * style_tint, rim_foam * 0.72);
+				if (rim_band > 0.002) {
+					float rock_tooth = realism_fbm2(vec2(uv.x * 29.0 + 3.4, uv.y * 82.0 + 1.1));
+					float tooth_mask = smoothstep(0.56, 0.82, rock_tooth) * rim_band;
+					col *= 1.0 - tooth_mask * 0.34 * (1.0 - max(rushA, rushB) * 0.65);
+					float rim_foam_n = realism_spume_web(vec2(uv.x * 72.0 + spd_t * 0.62, uv.y * 150.0));
+					float rim_foam_hi = realism_vnoise(vec2(uv.x * 165.0 - spd_t * 0.38, uv.y * 220.0));
+					float rim_foam = rim_band * (1.0 - tooth_mask * 0.78)
+					               * smoothstep(0.22, 0.72, rim_foam_n * 0.72 + rim_foam_hi * 0.34)
+					               * (0.58 + 0.32 * max(envA, envB));
+					col = mix(col, vec3(0.765, 0.818, 0.838) * style_tint, rim_foam * 0.72);
+				}
 			}
 
 			float soak_decA = smoothstep(0.20, 0.34, pA) * (1.0 - smoothstep(0.50, 0.94, pA));
@@ -893,26 +894,28 @@ void fragment() {
 
 		float ripple_zone = smoothstep(0.585, 0.625, uv.y);
 		if (ripple_zone > 0.005) {
-			float sh_z = 1.0 / (shelf_depth + 0.18);
-			float sh_x = (uv.x - 0.5) * 2.133333 * (sh_z * 0.42 + 0.58);
-			float gust_macro = realism_fbm2(vec2(sh_x * 2.6 - spd_t * 0.62, sh_z * 3.1 + spd_t * 0.24));
-			float gust_patch = smoothstep(0.36, 0.78, gust_macro);
 			float pool_mask = smoothstep(0.14, 0.42, luma) * ripple_zone * (1.0 - smoothstep(0.72, 0.99, shelf_depth) * 0.42);
-			float cat_env = gust_patch * pool_mask * hp_bar_calm;
-			if (cat_env > 0.002) {
-				vec2 cat_p = vec2(sh_x * 24.0 + sh_z * 9.5 - spd_t * 3.25, sh_z * 48.0 - sh_x * 6.0 + spd_t * 1.40);
-				float cat_warp = (realism_vnoise(cat_p * 0.28 + vec2(3.7, 8.2)) - 0.5) * 1.85;
-				float oct1 = realism_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65));
-				float oct1_d = realism_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65 + 0.26)) - oct1;
-				vec2 cat_p2 = vec2(sh_x * 46.0 - sh_z * 11.0 - spd_t * 4.40 + 11.4, sh_z * 86.0 + sh_x * 8.0 + spd_t * 1.95);
-				float oct2 = realism_vnoise(cat_p2);
-				float oct2_d = realism_vnoise(cat_p2 + vec2(0.0, 0.30)) - oct2;
-				float cat_slope = oct1_d * 1.55 + oct2_d * 0.92;
-				float cat_hi = smoothstep(0.06, 0.42, -cat_slope) * (0.45 + 0.55 * smoothstep(0.32, 0.78, oct1 * 0.64 + oct2 * 0.36));
-				float cat_lo = smoothstep(0.08, 0.44, cat_slope);
-				col *= 1.0 - cat_lo * cat_env * (0.048 + 0.024 * surge);
-				vec3 cat_sky = mix(vec3(0.74, 0.82, 0.87), vec3(0.80, 0.89, 1.00), lt_flash * 0.65);
-				col += cat_sky * shoulder * cat_hi * cat_env * (0.056 + 0.036 * surge + 0.022 * lt_flash);
+			if (pool_mask > 0.002) {
+				float sh_z = 1.0 / (shelf_depth + 0.18);
+				float sh_x = (uv.x - 0.5) * 2.133333 * (sh_z * 0.42 + 0.58);
+				float gust_macro = realism_fbm2(vec2(sh_x * 2.6 - spd_t * 0.62, sh_z * 3.1 + spd_t * 0.24));
+				float gust_patch = smoothstep(0.36, 0.78, gust_macro);
+				float cat_env = gust_patch * pool_mask * hp_bar_calm;
+				if (cat_env > 0.002) {
+					vec2 cat_p = vec2(sh_x * 24.0 + sh_z * 9.5 - spd_t * 3.25, sh_z * 48.0 - sh_x * 6.0 + spd_t * 1.40);
+					float cat_warp = (realism_vnoise(cat_p * 0.28 + vec2(3.7, 8.2)) - 0.5) * 1.85;
+					float oct1 = realism_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65));
+					float oct1_d = realism_vnoise(cat_p + vec2(cat_warp, cat_warp * 0.65 + 0.26)) - oct1;
+					vec2 cat_p2 = vec2(sh_x * 46.0 - sh_z * 11.0 - spd_t * 4.40 + 11.4, sh_z * 86.0 + sh_x * 8.0 + spd_t * 1.95);
+					float oct2 = realism_vnoise(cat_p2);
+					float oct2_d = realism_vnoise(cat_p2 + vec2(0.0, 0.30)) - oct2;
+					float cat_slope = oct1_d * 1.55 + oct2_d * 0.92;
+					float cat_hi = smoothstep(0.06, 0.42, -cat_slope) * (0.45 + 0.55 * smoothstep(0.32, 0.78, oct1 * 0.64 + oct2 * 0.36));
+					float cat_lo = smoothstep(0.08, 0.44, cat_slope);
+					col *= 1.0 - cat_lo * cat_env * (0.048 + 0.024 * surge);
+					vec3 cat_sky = mix(vec3(0.74, 0.82, 0.87), vec3(0.80, 0.89, 1.00), lt_flash * 0.65);
+					col += cat_sky * shoulder * cat_hi * cat_env * (0.056 + 0.036 * surge + 0.022 * lt_flash);
+				}
 			}
 		}
 	}

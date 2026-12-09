@@ -199,6 +199,11 @@ public partial class BaseLibBridgeProbeNode : Node
             MethodInfo openVisualConfig = bridgeEntryType.GetMethod("OpenVisualConfig", BindingFlags.Public | BindingFlags.Static)!;
 
             Type catalogType = implementation.GetType("STS2_Things.Config.ThingsSettingsCatalog", throwOnError: true)!;
+            object encountersVal = catalogType.GetProperty("Encounters", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                ?? catalogType.GetField("Encounters", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                ?? throw new InvalidOperationException("ThingsSettingsCatalog.Encounters member was not found.");
+            int encounterCount = ((IEnumerable)encountersVal).Cast<object>().Count();
+            Assert(encounterCount >= 44, $"Expected at least 44 cataloged encounters, got {encounterCount}.");
             object potionsVal = catalogType.GetProperty("Potions", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
                 ?? catalogType.GetField("Potions", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
                 ?? throw new InvalidOperationException("ThingsSettingsCatalog.Potions member was not found.");
@@ -207,7 +212,7 @@ public partial class BaseLibBridgeProbeNode : Node
             string summaryText = (string)getSummaryText.Invoke(null, null)!;
             Assert(!string.IsNullOrWhiteSpace(summaryText),
                 "BridgeEntry.GetSummaryText() returned empty text.");
-            foreach (string expectedCount in new[] { "10/10", "44/44", $"{potionCount}/{potionCount}", "3/3", "81/81", "5/5" })
+            foreach (string expectedCount in new[] { "10/10", $"{encounterCount}/{encounterCount}", $"{potionCount}/{potionCount}", "3/3", "81/81", "5/5" })
             {
                 Assert(summaryText.Contains(expectedCount, StringComparison.Ordinal),
                     $"BridgeEntry.GetSummaryText() is missing expected default count '{expectedCount}': {summaryText}");

@@ -54,9 +54,13 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
 
     public const int MaxCoronaStacks = 3;
     public const int ZenithBlazeDamagePerCorona = 4;
+    public const int AscensionZenithBlazeDamagePerCorona = 5;
     public const int ZenithBlazeHitCount = 2;
     public const int SunstrokeCardCount = 2;
     public const int SolarScorchEmberPlays = ThingsSolarScorchPower.DefaultEmberPlays;
+
+    public static int GetZenithBlazeDamagePerCorona() => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionZenithBlazeDamagePerCorona, ZenithBlazeDamagePerCorona);
 
     // All FMOD SFX event paths verified in shipped v114.0 & v111.1 banks!
     public const string SunRiseSfx = "event:/sfx/characters/regent/regent_guiding_star";
@@ -88,36 +92,36 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     public bool IsZenithBlazeIntentOrActive =>
         _isExecutingZenithBlaze || string.Equals(NextMove?.Id, ZenithBlazeMoveId, StringComparison.Ordinal);
 
-    // Phase 2 tri-phase Boss HP budget (190 A0 / 204 A8 Tough / 216 Dread -> 560 / 600 / 635 total across Moon+Sun+Eclipse)
+    // Phase 2 tri-phase Boss HP budget (235 A0 / 254 A8 Tough / 266 Dread -> 700 / 755 / 790 total across Moon+Sun+Eclipse)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 204, 190) + (Sts2VersionSeam.IsDread() ? 12 : 0);
+        AscensionLevel.ToughEnemies, 254, 235) + (Sts2VersionSeam.IsDread() ? 12 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int SolarRayDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 19, 16) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 23, 19) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
-    // Multi-hit fiery solar prominence barrage: 3x5 (15) A0 / 3x6 (18) A9+ / 3x7 (21) Dread
+    // Multi-hit fiery solar prominence barrage: 3x6 (18) A0 / 3x7 (21) A9+ / 3x8 (24) Dread
     public int SolarProminenceDamage => 3;
 
     public int SolarProminenceHitCount => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 6, 5) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int ScorchingHaloBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 26, 22) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 30, 25) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
     public int ScorchingHaloStrength => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 2, 1);
 
-    // Base damage per hit BEFORE ThingsSolarCoronaPower (+4 * Corona). At Corona 3 (+1/+2 Str) -> 19x2 (38) / 21x2 (42) / 22x2 (44) Dread!
+    // Base damage per hit BEFORE ThingsSolarCoronaPower (+4 A0 / +5 A9+ * Corona). At Corona 3 (+1/+2 Str) -> 21x2 (42) A0 / 26x2 (52) A9+ / 27x2 (54) Dread!
     public int ZenithBlazeBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int SolarDuskDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 23, 20) + (Sts2VersionSeam.IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 27, 23) + (Sts2VersionSeam.IsDread() ? 3 : 0);
 
     public int SolarDuskBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 21, 18) + (Sts2VersionSeam.IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 24, 20) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
     protected override string VisualsPath => "res://scenes/creature_visuals/things_sun_celestial.tscn";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;

@@ -376,15 +376,21 @@ internal static class ScribbledDynamicVarToStringPatch
 [HarmonyPatch(typeof(NCard), nameof(NCard.UpdateVisuals), typeof(PileType), typeof(CardPreviewMode))]
 internal static class ScribbledCardVisualsPatch
 {
-    private static readonly FieldInfo? DescriptionLabelField =
-        AccessTools.Field(typeof(NCard), "_descriptionLabel");
+    private static readonly AccessTools.FieldRef<NCard, MegaRichTextLabel?>? DescriptionLabelRef =
+        AccessTools.Field(typeof(NCard), "_descriptionLabel") != null
+            ? AccessTools.FieldRefAccess<NCard, MegaRichTextLabel?>("_descriptionLabel")
+            : null;
     private static readonly ConditionalWeakTable<NCard, object> TouchedCards = new();
     private static readonly object TouchedSentinel = new();
 
     private static MegaRichTextLabel? GetDescriptionLabel(NCard cardNode)
     {
-        if (DescriptionLabelField?.GetValue(cardNode) is MegaRichTextLabel label && GodotObject.IsInstanceValid(label))
-            return label;
+        if (DescriptionLabelRef != null)
+        {
+            MegaRichTextLabel? label = DescriptionLabelRef(cardNode);
+            if (label != null && GodotObject.IsInstanceValid(label))
+                return label;
+        }
         return cardNode.GetNodeOrNull<MegaRichTextLabel>("%DescriptionLabel");
     }
 
@@ -412,10 +418,7 @@ internal static class ScribbledCardVisualsPatch
         {
             if (!TouchedCards.TryGetValue(__instance, out _))
                 TouchedCards.AddOrUpdate(__instance, TouchedSentinel);
-            if (label.CustomEffects.Count > 0)
-            {
-                layer.EnsureEffectsInstalled(label);
-            }
+            layer.EnsureEffectsInstalled(label);
         }
     }
 

@@ -15,6 +15,8 @@ uniform sampler2D moon_tex : hint_default_black, repeat_enable, filter_linear_mi
 uniform sampler2D sun_tex : hint_default_black, repeat_enable, filter_linear_mipmap;
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform float mobile_mode = 0.0;
+uniform vec2 uv_y_range = vec2(0.0, 1.0);
 
 uniform highp float time_sec = -1.0;
 uniform highp float travel_offset = 0.0;
@@ -117,7 +119,7 @@ vec4 eval_diamond_ring(vec2 p, float rn, float ang, vec2 dir, float intensity, f
 	float beads = exp(-abs(rn - 1.004) * 72.0) * arc_w * valley * (0.90 + 0.26 * sin(t * 7.5 + ang * 19.0));
 
 	// Localized incandescent crescent arc hugging ONLY the contact limb (zero jarring 360° wire hoop!)
-	float local_arc = pow(arc_w, 2.2);
+	float local_arc = pow(max(arc_w, 1e-4), 2.2);
 	float ring_band = exp(-abs(rn - 1.003) * 64.0) * local_arc;
 
 	// Pinpoint incandescent white-gold diamond jewel right at the contact limb (tight core + clean soft bloom)
@@ -149,12 +151,11 @@ vec4 eval_diamond_ring(vec2 p, float rn, float ang, vec2 dir, float intensity, f
 }
 
 void fragment() {
-	if (UV.y > 0.54) {
-		discard;
-	}
-	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
-			discard;
+	vec2 full_uv = vec2(UV.x, mix(uv_y_range.x, uv_y_range.y, UV.y));
+	bool skip_pixel = (full_uv.y > 0.54);
+	if (!skip_pixel && has_sky_occluder_mask > 0.5) {
+		if (textureLod(sky_occluder_mask, full_uv, 2.5).r < 0.002) {
+			skip_pixel = true;
 		}
 	}
 
@@ -186,13 +187,13 @@ void fragment() {
 	highp float we_p1 = mod(travel * 2.4 - t * 1.5, TAU_VAL);
 	highp float we_p2 = mod(-travel * 1.4 - t * 2.2, TAU_VAL);
 	float wave_line = eff_horizon
-		+ sin(UV.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
-		+ sin(UV.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
+		+ sin(full_uv.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
+		+ sin(full_uv.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
 
 	vec2 aspect = vec2(2.133333, 1.0);
 
 	// --- Precompute Moon spherical UV derivatives ONLY when Moon is active (uniform branch!) ---
-	vec2 rel = (UV - moon_center_uv) * aspect;
+	vec2 rel = (full_uv - moon_center_uv) * aspect;
 	float breathe = 1.0 + 0.007 * sin(t * 1.15) * (1.0 - ecl * 0.65) - 0.016 * eff_m_hurt * sin(eff_m_hurt * PI_VAL);
 	float eff_radius = max(moon_radius_y * breathe, 0.01);
 	vec2 p = rel / eff_radius;
@@ -228,7 +229,7 @@ void fragment() {
 	}
 
 	// --- Precompute Colossal Sun spherical UV derivatives ONLY when Sun is active (uniform branch!) ---
-	vec2 srel = (UV - sun_center_uv) * aspect;
+	vec2 srel = (full_uv - sun_center_uv) * aspect;
 	float sbreathe = 1.0 + 0.008 * sin(t * 1.45) * (1.0 - ecl * 0.65) + 0.028 * zenith_b - 0.014 * eff_s_hurt * sin(eff_s_hurt * PI_VAL);
 	float seff_radius = max(sun_radius_y * sbreathe, 0.01);
 	vec2 sp = srel / seff_radius;
@@ -262,6 +263,10 @@ void fragment() {
 		sgrad_y = vec2(sdu_dy, dFdy(sv_coord));
 	}
 
+	if (skip_pixel) {
+		discard;
+	}
+
 	// --- Real Geometric Moon-over-Sun Eclipse Overlap ---
 	vec2 sep_vec = (sun_center_uv - moon_center_uv) * aspect;
 	float sep_dist = length(sep_vec);
@@ -282,7 +287,7 @@ void fragment() {
 	vec3 out_rgb = vec3(0.0);
 	float out_alpha = 0.0;
 
-	float above_water = (1.0 - smoothstep(wave_line - 0.0040, wave_line + 0.0045, UV.y));
+	float above_water = (1.0 - smoothstep(wave_line - 0.0040, wave_line + 0.0045, full_uv.y));
 
 	// Opaque Moon interior occlusion check: skip all expensive behind-Moon Sun & corona noise!
 	bool moon_occludes_sun = (rise > 0.002 && rn < 0.968 && above_water > 0.998);
@@ -309,7 +314,7 @@ void fragment() {
 			float cn1 = ang_noise(sang + t * 0.14, 4.2, t * 0.42);
 			float cn2 = ang_noise(sang - t * 0.22 + 1.7, 9.5, -t * 0.65);
 			float corona_wisp = cn1 * 0.62 + cn2 * 0.38;
-			float flame_ext = 1.01 + (0.095 + 0.065 * zenith_b + 0.055 * scorch + 0.16 * flare_i) * pow(corona_wisp, 1.35);
+			float flame_ext = 1.01 + (0.095 + 0.065 * zenith_b + 0.055 * scorch + 0.16 * flare_i) * pow(max(corona_wisp, 1e-4), 1.35);
 			corona_tongues = (1.0 - smoothstep(0.975, flame_ext + 0.075, srn)) * smoothstep(0.92, 1.01, srn) * (0.42 + 0.58 * corona_wisp) * day_corona_keep;
 		}
 
@@ -352,10 +357,10 @@ void fragment() {
 			float hr = mix(1.10, 1.32, smoothstep(0.0, 0.75, scorch));
 			float halo_core = exp(-abs(srn - hr) * 38.0);
 			float halo_outer = exp(-max(srn - hr, 0.0) * 14.0) * smoothstep(hr - 0.03, hr + 0.01, srn) * 0.36;
-			float parhelia_ang = pow(abs(cos(sang)), 14.0);
+			float parhelia_ang = pow(max(abs(cos(sang)), 1e-4), 14.0);
 			float sundogs = exp(-abs(srn - hr) * 20.0) * parhelia_ang * 1.35;
 			float sundog_tail = exp(-abs(srel.y) / (seff_radius * 0.11)) * smoothstep(hr - 0.05, hr + 0.06, srn) * exp(-max(srn - hr, 0.0) * 4.5) * 0.58;
-			float glints = pow(0.5 + 0.5 * cos(sang * 6.0 - t * 0.85), 10.0) * exp(-abs(srn - hr) * 24.0) * 0.55;
+			float glints = pow(max(0.5 + 0.5 * cos(sang * 6.0 - t * 0.85), 1e-4), 10.0) * exp(-abs(srn - hr) * 24.0) * 0.55;
 			scorch_halo = (halo_core * 0.68 + halo_outer + glints) * scorch * (1.0 - ecl);
 			sundog_bright = (sundogs + sundog_tail) * scorch * (1.0 - ecl);
 		}
@@ -368,7 +373,7 @@ void fragment() {
 			float rn2 = ang_noise(sang - t * 0.06, 15.0, 4.7);
 			float rn3 = ang_noise(sang + t * 0.02, 28.0, 9.1);
 			float fine_shafts = smoothstep(0.46, 0.86, rn1 * 0.45 + rn2 * 0.38 + rn3 * 0.17);
-			float needle_shafts = pow(smoothstep(0.52, 0.90, rn2 * 0.55 + rn3 * 0.45), 1.6);
+			float needle_shafts = pow(max(smoothstep(0.52, 0.90, rn2 * 0.55 + rn3 * 0.45), 1e-4), 1.6);
 			float radial_env = exp(-max(srn - 0.96, 0.0) * mix(2.8, 1.35, zenith_b)) * smoothstep(0.90, 1.06, srn);
 			float ray_w = (0.14 + 0.86 * zenith_b) * day_corona_keep;
 			god_rays = (fine_shafts * 0.42 + needle_shafts * 0.68) * radial_env * ray_w * clamp(slum, 0.85, 1.75);
@@ -541,14 +546,16 @@ void fragment() {
 				vec3 sun_base = mix(star_deep, star_gold, smoothstep(0.32, 0.68, p_luma));
 				sun_base = mix(sun_base, star_bright, smoothstep(0.64, 0.94, p_luma));
 
-				float limb_curve = pow(mu, 0.44);
-				vec3 limb_tint = mix(vec3(0.96, 0.40, 0.08), vec3(1.04, 1.00, 0.90), pow(mu, 0.52));
+				float mu_safe = max(mu, 1e-4);
+				float limb_curve = pow(mu_safe, 0.44);
+				vec3 limb_tint = mix(vec3(0.96, 0.40, 0.08), vec3(1.04, 1.00, 0.90), pow(mu_safe, 0.52));
 				vec3 sun_face = mix(photosphere, sun_base, 0.52) * limb_tint * (0.56 + 0.62 * limb_curve);
 
-				float core_radiance = pow(mu, 1.75) * (0.34 + 0.28 * smoothstep(0.45, 0.85, gran));
+				float core_radiance = pow(mu_safe, 1.75) * (0.34 + 0.28 * smoothstep(0.45, 0.85, gran));
 				sun_face += vec3(1.00, 0.97, 0.84) * core_radiance * (0.72 + 0.45 * zenith_b);
 
-				float sfresnel = pow(1.0 - mu, 2.75);
+				float one_minus_mu_safe = max(1.0 - mu, 1e-4);
+				float sfresnel = pow(one_minus_mu_safe, 2.75);
 				vec3 chromo_rim = mix(vec3(1.00, 0.66, 0.18), vec3(1.00, 0.95, 0.72), zenith_b * 0.72);
 				sun_face += chromo_rim * sfresnel * (0.64 + 0.34 * scorch + 0.38 * zenith_b);
 
@@ -564,7 +571,7 @@ void fragment() {
 					vec3 z_mapped = mix(z_dark, z_mid, smoothstep(0.30, 0.66, p_luma));
 					z_mapped = mix(z_mapped, z_peak, smoothstep(0.60, 0.90, p_luma) * (0.50 + 0.50 * mu));
 					z_mapped *= (0.72 + 0.48 * limb_curve);
-					z_mapped += vec3(1.00, 0.98, 0.88) * pow(mu, 1.55) * 0.36;
+					z_mapped += vec3(1.00, 0.98, 0.88) * pow(mu_safe, 1.55) * 0.36;
 					sun_face = mix(sun_face, z_mapped, zenith_b * 0.78);
 				}
 
@@ -575,7 +582,7 @@ void fragment() {
 					vec3 warn_hi   = vec3(0.96, 0.62, 0.24);
 					vec3 warn_face = mix(warn_dark, warn_mid, smoothstep(0.26, 0.66, p_luma));
 					warn_face = mix(warn_face, warn_hi, smoothstep(0.64, 0.94, p_luma)) * (0.58 + 0.52 * limb_curve);
-					float bottom_chill = smoothstep(0.18, 0.95, sp.y) * pow(1.0 - mu, 2.2);
+					float bottom_chill = smoothstep(0.18, 0.95, sp.y) * pow(one_minus_mu_safe, 2.2);
 					warn_face += vec3(0.42, 0.68, 0.98) * bottom_chill * 0.42;
 					sun_face = mix(sun_face, warn_face, ewarn * 0.76);
 				}
@@ -606,9 +613,9 @@ void fragment() {
 
 				float semerge = smoothstep(0.02, 0.12, srise) * (1.0 - smoothstep(0.76, 0.96, srise));
 				if (semerge > 0.005) {
-					float dist_water = max(0.0, wave_line - UV.y);
+					float dist_water = max(0.0, wave_line - full_uv.y);
 					float meniscus = exp(-dist_water * 65.0);
-					float steam_veils = exp(-dist_water * 14.0) * smoothstep(0.36, 0.76, vnoise(vec2(UV.x * 34.0, UV.y * 16.0 - t * 4.4)));
+					float steam_veils = exp(-dist_water * 14.0) * smoothstep(0.36, 0.76, vnoise(vec2(full_uv.x * 34.0, full_uv.y * 16.0 - t * 4.4)));
 					sun_face += vec3(1.00, 0.97, 0.82) * (meniscus * 1.05 + steam_veils * 0.62) * semerge;
 				}
 
@@ -651,16 +658,16 @@ void fragment() {
 			if (frost > 0.01) {
 				float halo_r = mix(1.08, 1.40, smoothstep(0.0, 0.75, frost));
 				float ring_band = exp(-abs(rn - halo_r) * 26.0);
-				float parhelia = pow(abs(cos(ang)), 6.0) * 0.82 + 0.24;
-				float hex_glints = pow(0.5 + 0.5 * cos(ang * 6.0 - t * 0.9), 8.0) * exp(-abs(rn - halo_r) * 18.0);
+				float parhelia = pow(max(abs(cos(ang)), 1e-4), 6.0) * 0.82 + 0.24;
+				float hex_glints = pow(max(0.5 + 0.5 * cos(ang * 6.0 - t * 0.9), 1e-4), 8.0) * exp(-abs(rn - halo_r) * 18.0);
 				ice_ring = (ring_band * parhelia + hex_glints * 0.65) * frost * 0.88;
 			}
 
 			float blood_rays = 0.0;
 			float shock_ring = 0.0;
 			if (blood > 0.01) {
-				float ray_a = pow(0.5 + 0.5 * sin(ang * 10.0 + t * 1.1), 3.0);
-				float ray_b = pow(0.5 + 0.5 * sin(ang * 16.0 - t * 0.75 + 1.4), 4.0);
+				float ray_a = pow(max(0.5 + 0.5 * sin(ang * 10.0 + t * 1.1), 1e-4), 3.0);
+				float ray_b = pow(max(0.5 + 0.5 * sin(ang * 16.0 - t * 0.75 + 1.4), 1e-4), 4.0);
 				blood_rays = (ray_a * 0.65 + ray_b * 0.45) * exp(-max(rn - 0.96, 0.0) * 2.5) * smoothstep(0.88, 1.08, rn) * blood * lum;
 			}
 			if (strike_pulse > 0.005) {
@@ -719,11 +726,11 @@ void fragment() {
 					float ndotl = mix(ndotl_macro, ndotl_relief, oblique_weight);
 
 					float ndotv = clamp(pz_raw, 0.05, 1.0);
-					float regolith_diff = pow(ndotl, 0.74) * mix(0.86, 1.12, pow(ndotv, 0.35));
+					float regolith_diff = pow(max(ndotl, 1e-4), 0.74) * mix(0.86, 1.12, pow(ndotv, 0.35));
 
 					float lit_factor = 0.20 + 0.94 * regolith_diff;
 					float shadow_mask = clamp(1.0 - smoothstep(0.02, 0.56, ndotl_macro), 0.0, 1.0);
-					float fresnel = pow(1.0 - clamp(pz_raw, 0.0, 1.0), 2.65);
+					float fresnel = pow(max(1.0 - clamp(pz_raw, 0.0, 1.0), 1e-4), 2.65);
 					float rim_sun = fresnel * (0.30 + 0.70 * smoothstep(0.05, 0.75, ndotl_macro));
 
 					vec3 silver_earthshine = vec3(0.11, 0.21, 0.42) * shadow_mask * (0.55 + 0.45 * luma);
@@ -763,7 +770,7 @@ void fragment() {
 					vec3 boosted = face_col * eff_lum;
 					face_col = boosted / (vec3(1.0) + max(boosted - vec3(0.76), vec3(0.0)) * 0.72);
 
-					float cloud_wisp = smoothstep(0.55, 0.83, vnoise(vec2(UV.x * 6.5 + travel * 0.20, UV.y * 8.0 + 1.2)));
+					float cloud_wisp = smoothstep(0.55, 0.83, vnoise(vec2(full_uv.x * 6.5 + travel * 0.20, full_uv.y * 8.0 + 1.2)));
 					vec3 wisp_col = mix(vec3(0.08, 0.14, 0.26), vec3(0.32, 0.05, 0.07), blood_mask);
 					face_col = mix(face_col, wisp_col, cloud_wisp * 0.20 * (1.0 - smoothstep(1.2, 2.2, lum) * 0.6));
 				}
@@ -807,9 +814,9 @@ void fragment() {
 
 				float emerge_active = smoothstep(0.02, 0.12, rise) * (1.0 - smoothstep(0.76, 0.96, rise));
 				if (emerge_active > 0.005) {
-					float dist_water = max(0.0, wave_line - UV.y);
+					float dist_water = max(0.0, wave_line - full_uv.y);
 					float meniscus = exp(-dist_water * 90.0);
-					float wet_veils = exp(-dist_water * 18.0) * smoothstep(0.42, 0.78, vnoise(vec2(UV.x * 42.0, UV.y * 20.0 - t * 5.5)));
+					float wet_veils = exp(-dist_water * 18.0) * smoothstep(0.42, 0.78, vnoise(vec2(full_uv.x * 42.0, full_uv.y * 20.0 - t * 5.5)));
 					vec3 emerge_c = mix(vec3(0.78, 0.95, 1.00), vec3(0.66, 0.82, 1.00), backlit * 0.65);
 					face_col += emerge_c * (meniscus * 0.85 + wet_veils * 0.48) * emerge_active;
 				}
@@ -870,19 +877,19 @@ void fragment() {
 	float sun_behind_pole = srise * (1.0 - smoothstep(0.85, 1.38, srn)) * (1.0 - ecl * 0.65);
 	float ecl_behind_pole = ecl * (1.0 - smoothstep(0.90, 1.68, rn));
 
-	if (viaduct_strength > 0.01 && UV.y > viaduct_y - 0.032) {
-		float vx = UV.x + travel * 1.05;
+	if (viaduct_strength > 0.01 && full_uv.y > viaduct_y - 0.032) {
+		float vx = full_uv.x + travel * 1.05;
 		float pillar_phase = fract(vx / 0.145);
 		float is_pillar = (1.0 - smoothstep(0.07, 0.11, abs(pillar_phase - 0.5)));
 		float coping_top = viaduct_y - is_pillar * 0.011;
-		float rail_mask = smoothstep(coping_top - 0.005, coping_top + 0.004, UV.y);
+		float rail_mask = smoothstep(coping_top - 0.005, coping_top + 0.004, full_uv.y);
 		if (rail_mask > 0.002) {
 			float arch_x = abs(pillar_phase - 0.5) * 2.0;
 			float arch_open = smoothstep(0.18, 0.28, arch_x)
-				* smoothstep(viaduct_y + 0.012, viaduct_y + 0.022, UV.y)
-				* (1.0 - smoothstep(viaduct_y + 0.055, viaduct_y + 0.068, UV.y));
+				* smoothstep(viaduct_y + 0.012, viaduct_y + 0.022, full_uv.y)
+				* (1.0 - smoothstep(viaduct_y + 0.055, viaduct_y + 0.068, full_uv.y));
 			float solid = rail_mask * (1.0 - arch_open * 0.72) * viaduct_strength * 0.92;
-			float top_edge = exp(-abs(UV.y - coping_top) * 95.0);
+			float top_edge = exp(-abs(full_uv.y - coping_top) * 95.0);
 			vec3 wall_dark = mix(mix(vec3(0.07, 0.10, 0.17), vec3(0.16, 0.04, 0.06), blood), vec3(0.13, 0.09, 0.08), warm_tint);
 			vec3 wall_rim  = mix(mix(vec3(0.32, 0.44, 0.60), vec3(0.72, 0.22, 0.16), blood), vec3(1.00, 0.80, 0.42), warm_tint) * clamp(active_lum * 0.9, 0.7, 1.45);
 			wall_dark = mix(wall_dark, vec3(0.042, 0.038, 0.078), ecl);
@@ -894,7 +901,7 @@ void fragment() {
 	}
 
 	if (pole_opacity > 0.01 && pole_spacing > 0.08) {
-		float px_world = UV.x + travel * 0.85;
+		float px_world = full_uv.x + travel * 0.85;
 		float cell = fract(px_world / pole_spacing);
 		float dist_pole = abs(cell - 0.5) * pole_spacing;
 
@@ -902,8 +909,8 @@ void fragment() {
 		float wire_sag = 4.0 * wire_span * (1.0 - wire_span);
 		float wire1_y = 0.095 + wire_sag * 0.042;
 		float wire2_y = 0.132 + wire_sag * 0.048;
-		float w1 = (1.0 - smoothstep(0.0007, 0.0026, abs(UV.y - wire1_y)));
-		float w2 = (1.0 - smoothstep(0.0006, 0.0022, abs(UV.y - wire2_y)));
+		float w1 = (1.0 - smoothstep(0.0007, 0.0026, abs(full_uv.y - wire1_y)));
+		float w2 = (1.0 - smoothstep(0.0006, 0.0022, abs(full_uv.y - wire2_y)));
 		float wire_a = max(w1, w2 * 0.82) * pole_opacity * 0.64;
 		if (wire_a > 0.002) {
 			vec3 wire_col = mix(mix(vec3(0.07, 0.10, 0.16), vec3(0.18, 0.05, 0.06), blood), vec3(0.16, 0.10, 0.07), warm_tint);
@@ -914,15 +921,15 @@ void fragment() {
 			out_alpha = clamp(out_alpha + wire_a * (1.0 - out_alpha), 0.0, 1.0);
 		}
 
-		float pole_half_w = mix(0.0044, 0.0072, smoothstep(0.02, 0.48, UV.y));
-		float mast = (1.0 - smoothstep(pole_half_w - 0.0008, pole_half_w + 0.0016, dist_pole)) * smoothstep(0.015, 0.035, UV.y);
-		float arm1 = (1.0 - smoothstep(0.019, 0.024, dist_pole)) * (1.0 - smoothstep(0.0022, 0.0052, abs(UV.y - 0.095)));
-		float arm2 = (1.0 - smoothstep(0.015, 0.019, dist_pole)) * (1.0 - smoothstep(0.0020, 0.0046, abs(UV.y - 0.132)));
-		float brace = (1.0 - smoothstep(0.012, 0.015, dist_pole)) * (1.0 - smoothstep(0.0011, 0.0030, abs(UV.y - (0.095 + dist_pole * 1.15))));
+		float pole_half_w = mix(0.0044, 0.0072, smoothstep(0.02, 0.48, full_uv.y));
+		float mast = (1.0 - smoothstep(pole_half_w - 0.0008, pole_half_w + 0.0016, dist_pole)) * smoothstep(0.015, 0.035, full_uv.y);
+		float arm1 = (1.0 - smoothstep(0.019, 0.024, dist_pole)) * (1.0 - smoothstep(0.0022, 0.0052, abs(full_uv.y - 0.095)));
+		float arm2 = (1.0 - smoothstep(0.015, 0.019, dist_pole)) * (1.0 - smoothstep(0.0020, 0.0046, abs(full_uv.y - 0.132)));
+		float brace = (1.0 - smoothstep(0.012, 0.015, dist_pole)) * (1.0 - smoothstep(0.0011, 0.0030, abs(full_uv.y - (0.095 + dist_pole * 1.15))));
 		float pole_mask = clamp(max(max(mast, arm1), max(arm2, brace * 0.85)), 0.0, 1.0);
 		if (pole_mask > 0.002) {
 			float signed_d = (cell - 0.5) * pole_spacing;
-			float rim = (1.0 - smoothstep(-pole_half_w, 0.001, signed_d * sign(UV.x - active_center.x + 0.0001))) * 0.62;
+			float rim = (1.0 - smoothstep(-pole_half_w, 0.001, signed_d * sign(full_uv.x - active_center.x + 0.0001))) * 0.62;
 			float edge_wrap = smoothstep(pole_half_w * 0.35, pole_half_w * 1.05, dist_pole) * max(sun_behind_pole, ecl_behind_pole * 0.88);
 			vec3 pole_dark = mix(mix(vec3(0.06, 0.09, 0.14), vec3(0.14, 0.03, 0.04), blood), vec3(0.11, 0.075, 0.06), warm_tint);
 			vec3 pole_lit  = mix(mix(vec3(0.32, 0.44, 0.62), vec3(0.86, 0.24, 0.14), blood), vec3(1.00, 0.84, 0.44), warm_tint) * clamp(active_lum * 0.88, 0.75, 1.45);

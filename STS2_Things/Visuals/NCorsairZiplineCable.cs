@@ -112,6 +112,32 @@ public partial class NCorsairZiplineCable : Node2D
     }
 
     private static NCorsairZiplineCable? _active;
+    private const string InteriorLightingLowPerfShaderPath = "res://shaders/backgrounds/train_interior_lighting_lowperf.gdshader";
+    private static Shader? _sharedSillLightShader;
+    private static readonly StringName ParamTimeSec = new("time_sec");
+    private static readonly StringName ParamTravelOffset = new("travel_offset");
+    private static readonly StringName[] StaticSillShaderParams =
+    [
+        new("window_mask"),
+        new("motion_direction"),
+        new("pole_spacing"),
+        new("horizon_y"),
+        new("floor_light_slope_x"),
+        new("floor_light_strength"),
+        new("ruined_vista"),
+        new("sconce_y"),
+        new("sconce_glow_strength"),
+        new("sconce_xs_a"),
+        new("sconce_xs_b"),
+        new("forest_theme"),
+        new("emerald_forest_theme"),
+        new("parallel_train_glow"),
+        new("forest_canopy_tex"),
+        new("stone_arch_tex"),
+        new("plate_uv_y_range"),
+    ];
+    private static readonly float[] FraySpreads = [-0.46f, 0.04f, 0.50f];
+    private static readonly float[] FrayLengths = [11f, 14f, 10f];
 
     private readonly LaneState[] _lanes = [new LaneState(), new LaneState()];
     private readonly List<RiderState> _riders = new(4);
@@ -119,15 +145,43 @@ public partial class NCorsairZiplineCable : Node2D
     private readonly Vector2[] _drawPts = new Vector2[CableSegments + 1];
     private readonly Vector2[] _drawShadowPts = new Vector2[CableSegments + 1];
     private readonly Vector2[] _drawHiPts = new Vector2[CableSegments + 1];
+    private readonly Vector2[]?[] _slicePtsCache = new Vector2[CableSegments + 2][];
+    private readonly Vector2[]?[] _sliceShadowCache = new Vector2[CableSegments + 2][];
+    private readonly Vector2[]?[] _sliceHiCache = new Vector2[CableSegments + 2][];
+    private readonly Vector2[] _sliverQuad = new Vector2[4];
 
     private Creature? _shipCreature;
     private NCreature? _shipNode;
+    private NCreature? _elevatedShipRef;
+    private CanvasItem? _cachedShipHpCanvas;
+    private CanvasItem? _cachedShipIntentCanvas;
     private readonly NCreature?[] _anchorNodes = new NCreature?[LaneCount];
     private NJourneyTrainBackground? _backgroundOverride;
+    private NJourneyTrainBackground? _cachedBg;
     private NJourneyTrainBackground? _depthConfiguredBg;
     private Control? _sillClip;
     private TextureRect? _sillTexRect;
+    private ShaderMaterial? _sillLightMat;
+    private ShaderMaterial? _syncedSillPlateMat;
+    private Shader? _syncedSillPlateShader;
+    private NJourneyTrainBackground.TrainDamagePreset _lastSillPreset = (NJourneyTrainBackground.TrainDamagePreset)(-1);
+    private NJourneyTrainBackground.TrainBackdropTheme _lastSillTheme = (NJourneyTrainBackground.TrainBackdropTheme)(-1);
+    private float _lastSillTimeSec = float.NaN;
+    private float _lastSillTravelOffset = float.NaN;
+    private bool _sillLayoutInitialized;
+    private bool _lastSillVisible;
+    private Texture2D? _lastSillTexture;
+    private float _lastSillEffectiveMaxY = float.NaN;
+    private Vector2 _lastSillPlateSize;
+    private Transform2D _lastSillPlateInContainer;
+    private Color _lastSillModulate;
+    private Color _lastSillSelfModulate;
+    private TextureRect.ExpandModeEnum _lastSillExpandMode;
+    private TextureRect.StretchModeEnum _lastSillStretchMode;
+    private bool _lastSillFlipH;
+    private bool _lastSillFlipV;
     private float _time;
+    private bool _redrawDirty = true;
     private bool _exiting;
 
     /// <summary>When true (preview/GIF capture only), <c>_Process</c> skips auto time advance so caller steps exact dt.</summary>
@@ -223,6 +277,14 @@ public partial class NCorsairZiplineCable : Node2D
         if (_depthConfiguredBg != null && GodotObject.IsInstanceValid(_depthConfiguredBg))
             _depthConfiguredBg.SetCorsairWindowDepthActive(false);
         _depthConfiguredBg = null;
+        _cachedBg = null;
+        _elevatedShipRef = null;
+        _cachedShipHpCanvas = null;
+        _cachedShipIntentCanvas = null;
+        _sillLightMat = null;
+        _syncedSillPlateMat = null;
+        _syncedSillPlateShader = null;
+        _sillLayoutInitialized = false;
         if (_sillClip != null && GodotObject.IsInstanceValid(_sillClip) && !_sillClip.IsQueuedForDeletion())
             _sillClip.QueueFreeSafely();
         _sillClip = null;
@@ -236,16 +298,22 @@ public partial class NCorsairZiplineCable : Node2D
         if (_exiting)
             return;
 
-        if (!ManualStepOnly)
+        if (!ManualStepOnly && delta > 0.0)
         {
             StepTimers((float)delta);
+            _redrawDirty = true;
         }
 
         PruneInvalidRiders();
         RefreshCreatureBindings();
         SyncSillOccluder();
         EnforceCombatZOrder();
-        QueueRedraw();
+
+        if (_redrawDirty && IsVisibleInTree())
+        {
+            QueueRedraw();
+            _redrawDirty = false;
+        }
     }
 
     /// <summary>
@@ -527,19 +595,25 @@ public partial class NCorsairZiplineCable : Node2D
         if (_exiting)
             return;
 
-        ZAsRelative = true;
-        ZIndex = CableZIndex;
+        if (!ZAsRelative)
+            ZAsRelative = true;
+        if (ZIndex != CableZIndex)
+            ZIndex = CableZIndex;
 
         if (_sillClip != null && GodotObject.IsInstanceValid(_sillClip))
         {
-            _sillClip.ZAsRelative = true;
-            _sillClip.ZIndex = SillOccluderZIndex;
+            if (!_sillClip.ZAsRelative)
+                _sillClip.ZAsRelative = true;
+            if (_sillClip.ZIndex != SillOccluderZIndex)
+                _sillClip.ZIndex = SillOccluderZIndex;
         }
 
         if (_shipNode != null && GodotObject.IsInstanceValid(_shipNode))
         {
-            _shipNode.ZAsRelative = true;
-            _shipNode.ZIndex = ShipZIndex;
+            if (!_shipNode.ZAsRelative)
+                _shipNode.ZAsRelative = true;
+            if (_shipNode.ZIndex != ShipZIndex)
+                _shipNode.ZIndex = ShipZIndex;
             ElevateShipUi(_shipNode);
         }
 
@@ -548,8 +622,10 @@ public partial class NCorsairZiplineCable : Node2D
             NCreature? anchor = _anchorNodes[i];
             if (anchor != null && GodotObject.IsInstanceValid(anchor))
             {
-                anchor.ZAsRelative = true;
-                anchor.ZIndex = AnchorZIndex;
+                if (!anchor.ZAsRelative)
+                    anchor.ZAsRelative = true;
+                if (anchor.ZIndex != AnchorZIndex)
+                    anchor.ZIndex = AnchorZIndex;
             }
         }
 
@@ -569,8 +645,11 @@ public partial class NCorsairZiplineCable : Node2D
                 continue;
 
             bool isRiding = IsNodeActiveRider(creatureNode);
-            creatureNode.ZAsRelative = true;
-            creatureNode.ZIndex = isRiding ? SlidingBotZIndex : LandedBotZIndex;
+            int targetBotZ = isRiding ? SlidingBotZIndex : LandedBotZIndex;
+            if (!creatureNode.ZAsRelative)
+                creatureNode.ZAsRelative = true;
+            if (creatureNode.ZIndex != targetBotZ)
+                creatureNode.ZIndex = targetBotZ;
             if (!isRiding)
                 _sortScratch.Add(creatureNode);
         }
@@ -781,15 +860,28 @@ public partial class NCorsairZiplineCable : Node2D
             if (tailDir.LengthSquared() < 0.01f)
                 tailDir = Vector2.Down;
 
-            float[] spreads = [-0.46f, 0.04f, 0.50f];
-            float[] lengths = [11f, 14f, 10f];
-            for (int f = 0; f < spreads.Length; f++)
+            for (int f = 0; f < FraySpreads.Length; f++)
             {
-                Vector2 fd = tailDir.Rotated(spreads[f]);
-                DrawLine(end, end + fd * lengths[f], WithAlpha(CableShadow, 0.72f * alpha), 2.4f, antialiased: true);
-                DrawLine(end, end + fd * lengths[f], WithAlpha(f == 1 ? HempFrayPale : CableHighlight, 0.92f * alpha), 1.6f, antialiased: true);
+                Vector2 fd = tailDir.Rotated(FraySpreads[f]);
+                DrawLine(end, end + fd * FrayLengths[f], WithAlpha(CableShadow, 0.72f * alpha), 2.4f, antialiased: true);
+                DrawLine(end, end + fd * FrayLengths[f], WithAlpha(f == 1 ? HempFrayPale : CableHighlight, 0.92f * alpha), 1.6f, antialiased: true);
             }
         }
+    }
+
+    private static Vector2[] AcquireSliceBuffer(Vector2[] src, Vector2[]?[] cache, int count)
+    {
+        if (count == src.Length)
+            return src;
+
+        Vector2[]? buf = cache[count];
+        if (buf == null)
+        {
+            buf = new Vector2[count];
+            cache[count] = buf;
+        }
+        Array.Copy(src, buf, count);
+        return buf;
     }
 
     private void DrawBraidedHempPolyline(
@@ -802,9 +894,9 @@ public partial class NCorsairZiplineCable : Node2D
         if (count < 2 || alpha <= 0.01f)
             return;
 
-        Vector2[] bodySlice = count == pts.Length ? pts : pts[..count];
-        Vector2[] shadowSlice = count == shadowPts.Length ? shadowPts : shadowPts[..count];
-        Vector2[] hiSlice = count == hiPts.Length ? hiPts : hiPts[..count];
+        Vector2[] bodySlice = AcquireSliceBuffer(pts, _slicePtsCache, count);
+        Vector2[] shadowSlice = AcquireSliceBuffer(shadowPts, _sliceShadowCache, count);
+        Vector2[] hiSlice = AcquireSliceBuffer(hiPts, _sliceHiCache, count);
 
         // 1. Soft local dark-umber shadow underside (ZERO thick #000 comic ink outlines)
         DrawPolyline(shadowSlice, WithAlpha(CableShadow, CableShadow.A * alpha), 6.0f, antialiased: true);
@@ -864,15 +956,11 @@ public partial class NCorsairZiplineCable : Node2D
 
         Vector2 n = new(-dir.Y, dir.X);
         float halfLen = length * 0.5f;
-        Vector2[] poly =
-        [
-            center - dir * halfLen,
-            center + n * halfWidth,
-            center + dir * halfLen,
-            center - n * halfWidth,
-        ];
-        if (Geometry2D.TriangulatePolygon(poly).Length >= 3)
-            DrawColoredPolygon(poly, color);
+        _sliverQuad[0] = center - dir * halfLen;
+        _sliverQuad[1] = center + n * halfWidth;
+        _sliverQuad[2] = center + dir * halfLen;
+        _sliverQuad[3] = center - n * halfWidth;
+        DrawColoredPolygon(_sliverQuad, color);
     }
 
     private void StepTimers(float dt)
@@ -903,32 +991,37 @@ public partial class NCorsairZiplineCable : Node2D
             _shipNode = Sts2VersionSeam.GetCreatureNode(_shipCreature) ?? _shipCreature.GetCreatureNode();
         }
 
-        ICombatState? combatState = _shipCreature?.CombatState ?? _shipNode?.Entity?.CombatState;
-        if (combatState != null)
+        bool needAnchor0 = !_lanes[0].Snapped && (_anchorNodes[0] == null || !GodotObject.IsInstanceValid(_anchorNodes[0]));
+        bool needAnchor1 = !_lanes[1].Snapped && (_anchorNodes[1] == null || !GodotObject.IsInstanceValid(_anchorNodes[1]));
+        if (needAnchor0 || needAnchor1)
         {
-            foreach (Creature enemy in combatState.Enemies)
+            ICombatState? combatState = _shipCreature?.CombatState ?? _shipNode?.Entity?.CombatState;
+            if (combatState != null)
             {
-                if (enemy.Monster is ThingsCorsairZipline anchor)
+                foreach (Creature enemy in combatState.Enemies)
                 {
-                    int lane = anchor.ResolvedLaneIndex;
-                    if ((uint)lane < LaneCount && (_anchorNodes[lane] == null || !GodotObject.IsInstanceValid(_anchorNodes[lane])))
+                    if (enemy.Monster is ThingsCorsairZipline anchor)
                     {
-                        _anchorNodes[lane] = Sts2VersionSeam.GetCreatureNode(enemy) ?? enemy.GetCreatureNode();
+                        int lane = anchor.ResolvedLaneIndex;
+                        if ((uint)lane < LaneCount && (_anchorNodes[lane] == null || !GodotObject.IsInstanceValid(_anchorNodes[lane])))
+                        {
+                            _anchorNodes[lane] = Sts2VersionSeam.GetCreatureNode(enemy) ?? enemy.GetCreatureNode();
+                        }
                     }
                 }
             }
-        }
-        else if (GetParent() is { } parent && GodotObject.IsInstanceValid(parent))
-        {
-            foreach (Node child in parent.GetChildren())
+            else if (GetParent() is { } parent && GodotObject.IsInstanceValid(parent))
             {
-                if (child is not NCreature cn || !GodotObject.IsInstanceValid(cn))
-                    continue;
-                if (cn.Entity?.Monster is ThingsCorsairZipline anchor)
+                foreach (Node child in parent.GetChildren())
                 {
-                    int lane = anchor.ResolvedLaneIndex;
-                    if ((uint)lane < LaneCount)
-                        _anchorNodes[lane] = cn;
+                    if (child is not NCreature cn || !GodotObject.IsInstanceValid(cn))
+                        continue;
+                    if (cn.Entity?.Monster is ThingsCorsairZipline anchor)
+                    {
+                        int lane = anchor.ResolvedLaneIndex;
+                        if ((uint)lane < LaneCount)
+                            _anchorNodes[lane] = cn;
+                    }
                 }
             }
         }
@@ -961,6 +1054,7 @@ public partial class NCorsairZiplineCable : Node2D
                 _sillTexRect = CreateSillTextureRect();
                 _sillClip.AddChild(_sillTexRect);
             }
+            _sillLayoutInitialized = false;
             return;
         }
 
@@ -976,6 +1070,7 @@ public partial class NCorsairZiplineCable : Node2D
         _sillTexRect = CreateSillTextureRect();
         _sillClip.AddChild(_sillTexRect);
         container.AddChild(_sillClip);
+        _sillLayoutInitialized = false;
     }
 
     private static TextureRect CreateSillTextureRect() => new()
@@ -983,6 +1078,78 @@ public partial class NCorsairZiplineCable : Node2D
         Name = "PlateSlice",
         MouseFilter = Control.MouseFilterEnum.Ignore,
     };
+
+    private void SyncSillMaterial(NJourneyTrainBackground bg, Material? plateMaterial)
+    {
+        if (_sillTexRect == null || !GodotObject.IsInstanceValid(_sillTexRect))
+            return;
+
+        if (plateMaterial is ShaderMaterial plateMat)
+        {
+            Shader? plateShader = plateMat.Shader;
+            bool plateUsesLowPerf = plateShader?.ResourcePath?.EndsWith(
+                "train_interior_lighting_lowperf.gdshader",
+                StringComparison.OrdinalIgnoreCase) == true;
+            if (plateUsesLowPerf)
+            {
+                if (_sillTexRect.Material != plateMat)
+                    _sillTexRect.Material = plateMat;
+                _syncedSillPlateMat = plateMat;
+                _syncedSillPlateShader = plateShader;
+                return;
+            }
+
+            if (_sharedSillLightShader == null || !GodotObject.IsInstanceValid(_sharedSillLightShader))
+                _sharedSillLightShader = ResourceLoader.Load<Shader>(InteriorLightingLowPerfShaderPath);
+            if (_sharedSillLightShader != null && GodotObject.IsInstanceValid(_sharedSillLightShader))
+            {
+                if (_sillLightMat == null || !GodotObject.IsInstanceValid(_sillLightMat))
+                    _sillLightMat = new ShaderMaterial { Shader = _sharedSillLightShader };
+                else if (_sillLightMat.Shader != _sharedSillLightShader)
+                    _sillLightMat.Shader = _sharedSillLightShader;
+
+                if (_sillTexRect.Material != _sillLightMat)
+                    _sillTexRect.Material = _sillLightMat;
+
+                if (!ReferenceEquals(_syncedSillPlateMat, plateMat) ||
+                    !ReferenceEquals(_syncedSillPlateShader, plateShader) ||
+                    _lastSillPreset != bg.CurrentPreset ||
+                    _lastSillTheme != bg.CurrentTheme)
+                {
+                    _syncedSillPlateMat = plateMat;
+                    _syncedSillPlateShader = plateShader;
+                    _lastSillPreset = bg.CurrentPreset;
+                    _lastSillTheme = bg.CurrentTheme;
+                    _lastSillTimeSec = float.NaN;
+                    _lastSillTravelOffset = float.NaN;
+
+                    for (int i = 0; i < StaticSillShaderParams.Length; i++)
+                    {
+                        StringName param = StaticSillShaderParams[i];
+                        _sillLightMat.SetShaderParameter(param, plateMat.GetShaderParameter(param));
+                    }
+                }
+
+                float timeSec = plateMat.GetShaderParameter(ParamTimeSec).AsSingle();
+                if (float.IsNaN(_lastSillTimeSec) || MathF.Abs(timeSec - _lastSillTimeSec) > 1e-4f)
+                {
+                    _lastSillTimeSec = timeSec;
+                    _sillLightMat.SetShaderParameter(ParamTimeSec, timeSec);
+                }
+
+                float travelOffset = plateMat.GetShaderParameter(ParamTravelOffset).AsSingle();
+                if (float.IsNaN(_lastSillTravelOffset) || MathF.Abs(travelOffset - _lastSillTravelOffset) > 1e-4f)
+                {
+                    _lastSillTravelOffset = travelOffset;
+                    _sillLightMat.SetShaderParameter(ParamTravelOffset, travelOffset);
+                }
+                return;
+            }
+        }
+
+        if (_sillTexRect.Material != plateMaterial)
+            _sillTexRect.Material = plateMaterial;
+    }
 
     private void SyncSillOccluder()
     {
@@ -994,7 +1161,9 @@ public partial class NCorsairZiplineCable : Node2D
 
         NJourneyTrainBackground? bg = _backgroundOverride != null && GodotObject.IsInstanceValid(_backgroundOverride)
             ? _backgroundOverride
-            : NJourneyTrainBackground.FindActiveBackground();
+            : (_cachedBg != null && GodotObject.IsInstanceValid(_cachedBg) && _cachedBg.IsInsideTree()
+                ? _cachedBg
+                : (_cachedBg = NJourneyTrainBackground.FindActiveBackground()));
         if (!ReferenceEquals(_depthConfiguredBg, bg))
         {
             if (_depthConfiguredBg != null && GodotObject.IsInstanceValid(_depthConfiguredBg))
@@ -1009,7 +1178,9 @@ public partial class NCorsairZiplineCable : Node2D
             plate.Size.X < 4f || plate.Size.Y < 4f ||
             _sillClip.GetParent() is not CanvasItem container)
         {
-            _sillClip.Visible = false;
+            if (_sillClip.Visible)
+                _sillClip.Visible = false;
+            _lastSillVisible = false;
             return;
         }
 
@@ -1017,30 +1188,60 @@ public partial class NCorsairZiplineCable : Node2D
             (_shipNode != null && GodotObject.IsInstanceValid(_shipNode) && _shipNode.Entity is { IsDead: true });
         float effectiveMaxY = shipSinking ? SillCropSinkingMaxY : SillCropMaxY;
 
-        float cropX = plate.Size.X * (SillCropMinX / ReferenceWidth);
-        float cropY = 0f;
-        float cropW = MathF.Max(1f, plate.Size.X - cropX);
-        float cropH = MathF.Max(1f, plate.Size.Y * (effectiveMaxY / ReferenceHeight));
-        Vector2 cropOrigin = new(cropX, cropY);
-
         Transform2D plateInContainer = container.GetGlobalTransform().AffineInverse() * plate.GetGlobalTransform();
-        _sillClip.Position = plateInContainer * cropOrigin;
-        _sillClip.Rotation = plateInContainer.Rotation;
-        _sillClip.Scale = plateInContainer.Scale;
-        _sillClip.Size = new Vector2(cropW, cropH);
-        _sillClip.Visible = plate.Visible;
+        bool layoutDirty = !_sillLayoutInitialized ||
+            _lastSillVisible != plate.Visible ||
+            !ReferenceEquals(_lastSillTexture, plate.Texture) ||
+            MathF.Abs(effectiveMaxY - _lastSillEffectiveMaxY) > 1e-3f ||
+            _lastSillPlateSize != plate.Size ||
+            !_lastSillPlateInContainer.IsEqualApprox(plateInContainer) ||
+            _lastSillModulate != plate.Modulate ||
+            _lastSillSelfModulate != plate.SelfModulate ||
+            _lastSillExpandMode != plate.ExpandMode ||
+            _lastSillStretchMode != plate.StretchMode ||
+            _lastSillFlipH != plate.FlipH ||
+            _lastSillFlipV != plate.FlipV;
 
-        if (_sillTexRect.Texture != plate.Texture)
-            _sillTexRect.Texture = plate.Texture;
-        _sillTexRect.ExpandMode = plate.ExpandMode;
-        _sillTexRect.StretchMode = plate.StretchMode;
-        _sillTexRect.FlipH = plate.FlipH;
-        _sillTexRect.FlipV = plate.FlipV;
-        _sillTexRect.Material = plate.Material;
-        _sillTexRect.Modulate = plate.Modulate;
-        _sillTexRect.SelfModulate = plate.SelfModulate;
-        _sillTexRect.Position = -cropOrigin;
-        _sillTexRect.Size = plate.Size;
+        if (layoutDirty)
+        {
+            float cropX = plate.Size.X * (SillCropMinX / ReferenceWidth);
+            float cropY = 0f;
+            float cropW = MathF.Max(1f, plate.Size.X - cropX);
+            float cropH = MathF.Max(1f, plate.Size.Y * (effectiveMaxY / ReferenceHeight));
+            Vector2 cropOrigin = new(cropX, cropY);
+
+            _sillClip.Position = plateInContainer * cropOrigin;
+            _sillClip.Rotation = plateInContainer.Rotation;
+            _sillClip.Scale = plateInContainer.Scale;
+            _sillClip.Size = new Vector2(cropW, cropH);
+            _sillClip.Visible = plate.Visible;
+
+            if (_sillTexRect.Texture != plate.Texture)
+                _sillTexRect.Texture = plate.Texture;
+            _sillTexRect.ExpandMode = plate.ExpandMode;
+            _sillTexRect.StretchMode = plate.StretchMode;
+            _sillTexRect.FlipH = plate.FlipH;
+            _sillTexRect.FlipV = plate.FlipV;
+            _sillTexRect.Modulate = plate.Modulate;
+            _sillTexRect.SelfModulate = plate.SelfModulate;
+            _sillTexRect.Position = -cropOrigin;
+            _sillTexRect.Size = plate.Size;
+
+            _sillLayoutInitialized = true;
+            _lastSillVisible = plate.Visible;
+            _lastSillTexture = plate.Texture;
+            _lastSillEffectiveMaxY = effectiveMaxY;
+            _lastSillPlateSize = plate.Size;
+            _lastSillPlateInContainer = plateInContainer;
+            _lastSillModulate = plate.Modulate;
+            _lastSillSelfModulate = plate.SelfModulate;
+            _lastSillExpandMode = plate.ExpandMode;
+            _lastSillStretchMode = plate.StretchMode;
+            _lastSillFlipH = plate.FlipH;
+            _lastSillFlipV = plate.FlipV;
+        }
+
+        SyncSillMaterial(bg!, plate.Material);
     }
 
     private Vector2 ResolveShipPulleyGlobal(int lane)
@@ -1131,26 +1332,38 @@ public partial class NCorsairZiplineCable : Node2D
         return loadDip * edgeTaper;
     }
 
-    private static void ElevateShipUi(NCreature shipNode)
+    private void ElevateShipUi(NCreature shipNode)
     {
-        Node? healthBar = shipNode.GetNodeOrNull("%StateDisplay")
-            ?? shipNode.GetNodeOrNull("StateDisplay")
-            ?? shipNode.GetNodeOrNull("%HealthBar")
-            ?? shipNode.GetNodeOrNull("HealthBar");
-        if (healthBar is CanvasItem hpCanvas)
+        if (!ReferenceEquals(_elevatedShipRef, shipNode))
         {
-            hpCanvas.ZAsRelative = true;
-            hpCanvas.ZIndex = ShipUiZIndex;
+            _elevatedShipRef = shipNode;
+            Node? healthBar = shipNode.GetNodeOrNull("%StateDisplay")
+                ?? shipNode.GetNodeOrNull("StateDisplay")
+                ?? shipNode.GetNodeOrNull("%HealthBar")
+                ?? shipNode.GetNodeOrNull("HealthBar");
+            _cachedShipHpCanvas = healthBar as CanvasItem;
+
+            Node? intents = (Node?)shipNode.IntentContainer
+                ?? shipNode.GetNodeOrNull("%Intents")
+                ?? shipNode.GetNodeOrNull("%IntentContainer")
+                ?? shipNode.GetNodeOrNull("Intents");
+            _cachedShipIntentCanvas = intents as CanvasItem;
         }
 
-        Node? intents = (Node?)shipNode.IntentContainer
-            ?? shipNode.GetNodeOrNull("%Intents")
-            ?? shipNode.GetNodeOrNull("%IntentContainer")
-            ?? shipNode.GetNodeOrNull("Intents");
-        if (intents is CanvasItem intentCanvas)
+        if (_cachedShipHpCanvas != null && GodotObject.IsInstanceValid(_cachedShipHpCanvas))
         {
-            intentCanvas.ZAsRelative = true;
-            intentCanvas.ZIndex = ShipUiZIndex;
+            if (!_cachedShipHpCanvas.ZAsRelative)
+                _cachedShipHpCanvas.ZAsRelative = true;
+            if (_cachedShipHpCanvas.ZIndex != ShipUiZIndex)
+                _cachedShipHpCanvas.ZIndex = ShipUiZIndex;
+        }
+
+        if (_cachedShipIntentCanvas != null && GodotObject.IsInstanceValid(_cachedShipIntentCanvas))
+        {
+            if (!_cachedShipIntentCanvas.ZAsRelative)
+                _cachedShipIntentCanvas.ZAsRelative = true;
+            if (_cachedShipIntentCanvas.ZIndex != ShipUiZIndex)
+                _cachedShipIntentCanvas.ZIndex = ShipUiZIndex;
         }
     }
 

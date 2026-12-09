@@ -131,6 +131,7 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
     public Control? DefaultFocusedControl => _minigame.IsComplete ? _primaryActionButton : null;
+    internal bool WasClosedByOverlayStack { get; private set; }
 
     public static NBilgeSweepScreen Create(BilgeSweepMinigame minigame)
     {
@@ -236,6 +237,8 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
     public override void _UnhandledInput(InputEvent ev)
     {
         if (!Visible || _minigame == null)
+            return;
+        if (ThingsMinigameUiTheme.IsPauseOrEscapeEvent(ev))
             return;
 
         if (ev is InputEventJoypadMotion jm && (jm.Axis == JoyAxis.LeftX || jm.Axis == JoyAxis.LeftY))
@@ -593,7 +596,9 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     public void AfterOverlayClosed()
     {
+        WasClosedByOverlayStack = true;
         UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
         this.QueueFreeSafely();
     }
 
@@ -675,6 +680,8 @@ public partial class NBilgeSweepScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!ThingsEventMinigameSync.IsRunActive)
+            return;
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
             return;
         if (!Visible)

@@ -1,0 +1,8 @@
+{
+  "THINGS_VAKUU_BACKLASH_PENDING.title": "Instinctive Backlash (Pending)",
+  "THINGS_VAKUU_BACKLASH_PENDING.label": "[color=#D9A6FF]{Damage}[/color]",
+  "THINGS_VAKUU_BACKLASH_PENDING.description": "If you switch to your hand now, {UnplayedAttacks:choose(0):|[blue]{UnplayedAttacks}[/blue] unplayed Attack {UnplayedAttacks:plural:command|commands} ({RemainingQuota:choose(1):|up to }[blue]{RemainingQuota}[/blue] more needed){UnspentEnergy:choose(0):| and }}{UnspentEnergy:choose(0):|[blue]{UnspentEnergy}[/blue] unspent Monster Energy} will deal [blue]{Damage}[/blue] fixed damage to {IsMultiplayer:all players|you} (can be [gold]Blocked[/gold], unaffected by [gold]Strength[/gold], [gold]Weak[/gold], or [gold]Vulnerable[/gold]). Playing Attack commands lowers this warning.",
+  "THINGS_VAKUU_BACKLASH.title": "Instinctive Backlash",
+  "THINGS_VAKUU_BACKLASH.label": "[color=#FF78B8]{Damage}[/color]",
+  "THINGS_VAKUU_BACKLASH.description": "Locked-in backlash from unplayed Attack commands or unspent Monster Energy. Deals [blue]{Damage}[/blue] fixed damage to {IsMultiplayer:all players|you} (can be [gold]Blocked[/gold], unaffected by [gold]Strength[/gold], [gold]Weak[/gold], or [gold]Vulnerable[/gold])."
+}

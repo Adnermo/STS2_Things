@@ -17803,6 +17803,11 @@
                   "type": "power",
                   "id": "VIGOR_POWER",
                   "value": 3
+                },
+                {
+                  "type": "power",
+                  "id": "SLIPPERY_POWER",
+                  "value": 3
                 }
               ]
             },
@@ -18312,6 +18317,11 @@
                   "type": "power",
                   "id": "VIGOR_POWER",
                   "value": 3
+                },
+                {
+                  "type": "power",
+                  "id": "SLIPPERY_POWER",
+                  "value": 3
                 }
               ]
             },
@@ -18600,7 +18610,7 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 1
+                  "value": 2
                 }
               ]
             },
@@ -18820,7 +18830,12 @@
                 {
                   "type": "power",
                   "id": "VIGOR_POWER",
-                  "value": 4
+                  "value": 5
+                },
+                {
+                  "type": "power",
+                  "id": "SLIPPERY_POWER",
+                  "value": 3
                 }
               ]
             },
@@ -19109,7 +19124,7 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 1
+                  "value": 2
                 }
               ]
             },
@@ -19329,7 +19344,12 @@
                 {
                   "type": "power",
                   "id": "VIGOR_POWER",
-                  "value": 4
+                  "value": 5
+                },
+                {
+                  "type": "power",
+                  "id": "SLIPPERY_POWER",
+                  "value": 3
                 }
               ]
             },
@@ -19575,7 +19595,7 @@
                 {
                   "type": "power",
                   "id": "STRENGTH_POWER",
-                  "value": 1
+                  "value": 2
                 }
               ]
             },
@@ -20270,7 +20290,7 @@
                 {
                   "type": "power",
                   "id": "VIGOR_POWER",
-                  "value": 3
+                  "value": 5
                 }
               ]
             },
@@ -20338,7 +20358,7 @@
                 {
                   "type": "power",
                   "id": "VIGOR_POWER",
-                  "value": 4
+                  "value": 6
                 }
               ]
             },
@@ -20437,6 +20457,11 @@
                   "type": "power",
                   "id": "VIGOR_POWER",
                   "value": 3
+                },
+                {
+                  "type": "power",
+                  "id": "SLIPPERY_POWER",
+                  "value": 3
                 }
               ]
             },
@@ -20519,7 +20544,12 @@
                 {
                   "type": "power",
                   "id": "VIGOR_POWER",
-                  "value": 4
+                  "value": 5
+                },
+                {
+                  "type": "power",
+                  "id": "SLIPPERY_POWER",
+                  "value": 3
                 }
               ]
             },
@@ -28236,6 +28266,134 @@
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/DIG_PREP"
+          }
+        ]
+      }
+    }
+  ],
+  "STS2_Things.Monsters.ThingsLagavulinHatchling": [
+    {
+      "condition": "true",
+      "moveReplacements": {
+        "DROWSY_PINCH_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_JUVENILE_SIPHON_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "SHELL_RETREAT_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_SHELL_MOLTING_POWER",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.85,
+            "text": "things.lagavulin_hatchling.note_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/DROWSY_PINCH_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "ascension >= 8",
+      "moveReplacements": {
+        "DROWSY_PINCH_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_JUVENILE_SIPHON_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "SHELL_RETREAT_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_SHELL_MOLTING_POWER",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.85,
+            "text": "things.lagavulin_hatchling.note_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/DROWSY_PINCH_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "ascension >= 9",
+      "moveReplacements": {
+        "DROWSY_PINCH_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_JUVENILE_SIPHON_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "SHELL_RETREAT_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_SHELL_MOLTING_POWER",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.85,
+            "text": "things.lagavulin_hatchling.note_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/DROWSY_PINCH_MOVE"
           }
         ]
       }

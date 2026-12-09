@@ -504,6 +504,7 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     public NetScreenType ScreenType => NetScreenType.None;
     public bool UseSharedBackstop => true;
     public Control? DefaultFocusedControl => _finishButton;
+    internal bool WasClosedByOverlayStack { get; private set; }
 
     public static NBronzeCauldronScreen Create(BronzeCauldronMinigame minigame)
     {
@@ -645,6 +646,8 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
     {
         if (!Visible || _minigame == null)
             return;
+        if (ThingsMinigameUiTheme.IsPauseOrEscapeEvent(ev))
+            return;
 
         if (ev is InputEventJoypadButton { Pressed: true } ||
             ev is InputEventJoypadMotion { AxisValue: > 0.25f or < -0.25f })
@@ -714,7 +717,9 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     public void AfterOverlayClosed()
     {
+        WasClosedByOverlayStack = true;
         UnsubscribeMinigameEvents();
+        _minigame?.ForceEnd();
         this.QueueFreeSafely();
     }
 
@@ -771,6 +776,8 @@ public partial class NBronzeCauldronScreen : Control, IOverlayScreen
 
     private void OnConfigChanged()
     {
+        if (!ThingsEventMinigameSync.IsRunActive)
+            return;
         if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion() || !IsInsideTree() || _minigame == null)
             return;
         if (!Visible)

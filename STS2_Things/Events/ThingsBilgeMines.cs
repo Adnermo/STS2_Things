@@ -207,8 +207,16 @@ public sealed class ThingsBilgeMines : ThingsEventModel
                 }
                 finally
                 {
-                    if (screen != null && NOverlayStack.Instance != null)
+                    if (screen != null &&
+                        !screen.WasClosedByOverlayStack &&
+                        Godot.GodotObject.IsInstanceValid(screen) &&
+                        screen.IsInsideTree() &&
+                        !screen.IsQueuedForDeletion() &&
+                        ThingsEventMinigameSync.IsRunActive &&
+                        NOverlayStack.Instance != null)
+                    {
                         NOverlayStack.Instance.Remove(screen);
+                    }
                 }
 
                 if (!ThingsEventMinigameSync.IsRunActive)
@@ -264,7 +272,7 @@ public sealed class ThingsBilgeMines : ThingsEventModel
             return buffered;
         }
 
-        var waiter = new TaskCompletionSource<ThingsBilgeSweepOutcome>();
+        var waiter = new TaskCompletionSource<ThingsBilgeSweepOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         _remoteOutcomeWaiter = waiter;
         Action cancel = () =>
         {
@@ -305,6 +313,9 @@ public sealed class ThingsBilgeMines : ThingsEventModel
         List<Reward> rewards = BuildRewards(player, outcome);
         if (rewards.Count > 0)
             await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
+
+        if (!ThingsEventMinigameSync.IsRunActive)
+            return;
 
         if (outcome.HitMine)
             Finish(outcome.HasAnyLoot ? "SWEEP_BURST_LOOT.description" : "SWEEP_BURST_EMPTY.description");

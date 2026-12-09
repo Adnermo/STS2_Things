@@ -274,7 +274,7 @@
   "THINGS_VAKUU_REMNANT.moves.WAITING.title": "Stand By",
   "THINGS_VAKUU_REMNANT.moves.COMPOSED.title": "Play Hand",
   "THINGS_VAKUU_REMNANT.moves.FUMBLE.title": "Fumble",
-  "THINGS_VAKUU_REMNANT.vakuuStartLine": "Play your own hand... and then play mine.",
+  "THINGS_VAKUU_REMNANT.vakuuStartLine": "Play my hand first... then play yours.",
   "THINGS_GREEDY_TOME.name": "Greedy Tome",
   "THINGS_GREEDY_TOME.moves.PAGE_BITE.title": "Bite",
   "THINGS_GREEDY_TOME.moves.SPINE_SLAM.title": "Spine Slam",
@@ -475,6 +475,8 @@
   "THINGS_PROP_PARALLEL_CAR_CARGO.name": "Armed Cargo Car",
   "THINGS_PROP_PARALLEL_CAR_ARMORED.name": "Armed Armored Car",
   "THINGS_PROP_PARALLEL_CAR_LOCOMOTIVE.name": "Armed Steam Locomotive",
+  "THINGS_PROP_PARALLEL_CAR_TOOLTIP.title": "Armed Parallel Train",
+  "THINGS_PROP_PARALLEL_CAR_TOOLTIP.description": "Fires automatically each turn. Can be destroyed with single-target Attack cards to drop Gold.",
   "THINGS_PROP_CORRIDOR_POTION_RACK.name": "Corridor Potion Rack",
   "THINGS_PROP_CORRIDOR_COIN_COFFER.name": "Stone Coffer",
   "THINGS_PROP_CORRIDOR_AETHER_LANTERN.name": "Aether Lantern",
@@ -544,5 +546,11 @@
   "THINGS_GILDED_SCARAB.name": "Gilded Scarab",
   "THINGS_GILDED_SCARAB.moves.DIG_PREP.title": "Dig",
   "THINGS_GILDED_SCARAB.moves.SHAKE_GOLD.title": "Shake Gold",
-  "THINGS_GILDED_SCARAB.moves.BURROW_ESCAPE.title": "Burrow Away"
+  "THINGS_GILDED_SCARAB.moves.BURROW_ESCAPE.title": "Burrow Away",
+  "THINGS_LAGAVULIN_HATCHLING.name": "Lagavulin Hatchling",
+  "THINGS_LAGAVULIN_HATCHLING.moves.SLEEP.title": "Sleep",
+  "THINGS_LAGAVULIN_HATCHLING.moves.DROWSY_PINCH.title": "Drowsy Pinch",
+  "THINGS_LAGAVULIN_HATCHLING.moves.TIMID_SNIP.title": "Timid Snip",
+  "THINGS_LAGAVULIN_HATCHLING.moves.SHELL_RETREAT.title": "Shell Retreat",
+  "THINGS_LAGAVULIN_HATCHLING.moves.FRANTIC_CLAW.title": "Frantic Claw"
 }

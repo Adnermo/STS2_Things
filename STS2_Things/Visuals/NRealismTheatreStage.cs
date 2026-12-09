@@ -286,24 +286,31 @@ public sealed class NRealismTheatreStage
         if (_waveFrontHost != null && GodotObject.IsInstanceValid(_waveFrontHost) && _waveFrontHost.Visible != _waveActive)
             _waveFrontHost.Visible = _waveActive;
 
+        if (!showStage)
+        {
+            if (_atmosphereLayer != null && GodotObject.IsInstanceValid(_atmosphereLayer))
+                _atmosphereLayer.MarkHidden();
+        }
+        if (!_waveActive)
+        {
+            if (_waveFrontLayer != null && GodotObject.IsInstanceValid(_waveFrontLayer))
+                _waveFrontLayer.MarkHidden();
+        }
+        if (!showStage && !_waveActive)
+            return;
+
         bool forceImmediate = _deterministicTime.HasValue;
         float t = _deterministicTime ?? _lastTimeSec;
         Vector2 hostSize = _wallHost!.Size;
 
-        if (_atmosphereLayer != null && GodotObject.IsInstanceValid(_atmosphereLayer))
+        if (showStage && _atmosphereLayer != null && GodotObject.IsInstanceValid(_atmosphereLayer))
         {
-            if (showStage)
-                _atmosphereLayer.SyncState(t, _stageWeight, hostSize, forceImmediate);
-            else
-                _atmosphereLayer.MarkHidden();
+            _atmosphereLayer.SyncState(t, _stageWeight, hostSize, forceImmediate);
         }
 
-        if (_waveFrontLayer != null && GodotObject.IsInstanceValid(_waveFrontLayer))
+        if (_waveActive && _waveFrontLayer != null && GodotObject.IsInstanceValid(_waveFrontLayer))
         {
-            if (_waveActive)
-                _waveFrontLayer.SyncState(t, _waveProgress, _waveOriginUv, _waveEntering, hostSize, forceImmediate);
-            else
-                _waveFrontLayer.MarkHidden();
+            _waveFrontLayer.SyncState(t, _waveProgress, _waveOriginUv, _waveEntering, hostSize, forceImmediate);
         }
     }
 
@@ -777,6 +784,7 @@ public sealed class NRealismTheatreStage
         private readonly Vector2[] _pts;
         private readonly Color[] _cols;
         private readonly int[] _indices;
+        private Vector2[] _normScratch = new Vector2[128];
         private readonly int _maxVerts;
         private readonly int _maxIndices;
         private int _vertCount;
@@ -823,6 +831,28 @@ public sealed class NRealismTheatreStage
             _idxCount = 0;
         }
 
+        public void AddTriangle(Rid canvasRid, Vector2 p0, Vector2 p1, Vector2 p2, Color color)
+        {
+            if (color.A <= 0.002f)
+                return;
+
+            EnsureCapacity(canvasRid, 3, 3);
+            int vb = _vertCount;
+            _pts[vb] = p0;
+            _pts[vb + 1] = p1;
+            _pts[vb + 2] = p2;
+            _cols[vb] = color;
+            _cols[vb + 1] = color;
+            _cols[vb + 2] = color;
+            _vertCount = vb + 3;
+
+            int ib = _idxCount;
+            _indices[ib] = vb;
+            _indices[ib + 1] = vb + 1;
+            _indices[ib + 2] = vb + 2;
+            _idxCount = ib + 3;
+        }
+
         public void AddQuad(Rid canvasRid, Vector2 p0, Vector2 p1, Vector2 p2, Vector2 p3, Color color)
         {
             if (color.A <= 0.002f)
@@ -848,6 +878,136 @@ public sealed class NRealismTheatreStage
             _indices[ib + 4] = vb + 2;
             _indices[ib + 5] = vb + 3;
             _idxCount = ib + 6;
+        }
+
+        public void AddQuadColors(
+            Rid canvasRid,
+            Vector2 p0,
+            Vector2 p1,
+            Vector2 p2,
+            Vector2 p3,
+            Color c0,
+            Color c1,
+            Color c2,
+            Color c3)
+        {
+            if (c0.A <= 0.002f && c1.A <= 0.002f && c2.A <= 0.002f && c3.A <= 0.002f)
+                return;
+
+            EnsureCapacity(canvasRid, 4, 6);
+            int vb = _vertCount;
+            _pts[vb] = p0;
+            _pts[vb + 1] = p1;
+            _pts[vb + 2] = p2;
+            _pts[vb + 3] = p3;
+            _cols[vb] = c0;
+            _cols[vb + 1] = c1;
+            _cols[vb + 2] = c2;
+            _cols[vb + 3] = c3;
+            _vertCount = vb + 4;
+
+            int ib = _idxCount;
+            _indices[ib] = vb;
+            _indices[ib + 1] = vb + 1;
+            _indices[ib + 2] = vb + 2;
+            _indices[ib + 3] = vb;
+            _indices[ib + 4] = vb + 2;
+            _indices[ib + 5] = vb + 3;
+            _idxCount = ib + 6;
+        }
+
+        public void AddPolygon(Rid canvasRid, ReadOnlySpan<Vector2> pts, int count, Color color)
+        {
+            if (count < 3 || color.A <= 0.002f)
+                return;
+
+            int maxVerts = Math.Min(_maxVerts, (_maxIndices / 3) + 2);
+            int n = Math.Min(count, maxVerts);
+            EnsureCapacity(canvasRid, n, (n - 2) * 3);
+            int vb = _vertCount;
+            for (int i = 0; i < n; i++)
+            {
+                _pts[vb + i] = pts[i];
+                _cols[vb + i] = color;
+            }
+            _vertCount = vb + n;
+
+            int ib = _idxCount;
+            for (int i = 1; i < n - 1; i++)
+            {
+                _indices[ib++] = vb;
+                _indices[ib++] = vb + i;
+                _indices[ib++] = vb + i + 1;
+            }
+            _idxCount = ib;
+        }
+
+        public void AddPolygonFan(Rid canvasRid, Vector2 center, ReadOnlySpan<Vector2> ringPts, int uniqueRingCount, Color color)
+        {
+            if (uniqueRingCount < 3 || color.A <= 0.002f)
+                return;
+
+            int maxSegs = Math.Min(_maxVerts - 1, _maxIndices / 3);
+            int segs = Math.Min(uniqueRingCount, maxSegs);
+            EnsureCapacity(canvasRid, segs + 1, segs * 3);
+            int vb = _vertCount;
+            _pts[vb] = center;
+            _cols[vb] = color;
+            for (int i = 0; i < segs; i++)
+            {
+                _pts[vb + 1 + i] = ringPts[i];
+                _cols[vb + 1 + i] = color;
+            }
+            _vertCount = vb + segs + 1;
+
+            int ib = _idxCount;
+            for (int i = 0; i < segs; i++)
+            {
+                _indices[ib++] = vb;
+                _indices[ib++] = vb + 1 + i;
+                _indices[ib++] = vb + 1 + (i + 1 < segs ? i + 1 : 0);
+            }
+            _idxCount = ib;
+        }
+
+        public void AddEllipseFilled(Rid canvasRid, Vector2 center, float rx, float ry, Color color, int segments)
+        {
+            if (rx < 1f || ry < 1f || color.A <= 0.002f)
+                return;
+
+            int maxSegs = Math.Min(_maxVerts - 1, _maxIndices / 3);
+            int segs = Math.Min(segments, maxSegs);
+            if (segs < 4)
+                return;
+
+            EnsureCapacity(canvasRid, segs + 1, segs * 3);
+            int vb = _vertCount;
+            _pts[vb] = center;
+            _cols[vb] = color;
+
+            (float stepS, float stepC) = MathF.SinCos(MathF.Tau / segs);
+            float cosA = 1f;
+            float sinA = 0f;
+            float cx = center.X;
+            float cy = center.Y;
+            for (int i = 0; i < segs; i++)
+            {
+                _pts[vb + 1 + i] = new Vector2(cx + cosA * rx, cy + sinA * ry);
+                _cols[vb + 1 + i] = color;
+                float nCos = cosA * stepC - sinA * stepS;
+                sinA = cosA * stepS + sinA * stepC;
+                cosA = nCos;
+            }
+            _vertCount = vb + segs + 1;
+
+            int ib = _idxCount;
+            for (int i = 0; i < segs; i++)
+            {
+                _indices[ib++] = vb;
+                _indices[ib++] = vb + 1 + i;
+                _indices[ib++] = vb + 1 + (i + 1 < segs ? i + 1 : 0);
+            }
+            _idxCount = ib;
         }
 
         public void AddFourPointStar(Rid canvasRid, Vector2 center, float radius, float rotation, Color color)
@@ -1268,6 +1428,107 @@ public sealed class NRealismTheatreStage
             }
         }
 
+        public static void ComputeMiteredPolylineNormals(ReadOnlySpan<Vector2> pts, Span<Vector2> normals, int count, bool closed = false)
+        {
+            if (count < 2)
+                return;
+
+            bool isClosedLoop = closed && count >= 3 && pts[0].DistanceSquaredTo(pts[count - 1]) < 1e-4f;
+            int limit = isClosedLoop ? count - 1 : count;
+            Vector2 lastNormal = Vector2.Up;
+
+            for (int k = 0; k < limit; k++)
+            {
+                bool hasIn = isClosedLoop || k > 0;
+                bool hasOut = isClosedLoop || k + 1 < limit;
+
+                float nInX = 0f, nInY = 0f;
+                bool validIn = false;
+                if (hasIn)
+                {
+                    int prev = k == 0 ? limit - 1 : k - 1;
+                    float dx = pts[k].X - pts[prev].X;
+                    float dy = pts[k].Y - pts[prev].Y;
+                    float lSq = dx * dx + dy * dy;
+                    if (lSq > 1e-8f)
+                    {
+                        float inv = 1.0f / MathF.Sqrt(lSq);
+                        nInX = -dy * inv;
+                        nInY = dx * inv;
+                        validIn = true;
+                    }
+                }
+
+                float nOutX = 0f, nOutY = 0f;
+                bool validOut = false;
+                if (hasOut)
+                {
+                    int next = k + 1 < limit ? k + 1 : 0;
+                    float dx = pts[next].X - pts[k].X;
+                    float dy = pts[next].Y - pts[k].Y;
+                    float lSq = dx * dx + dy * dy;
+                    if (lSq > 1e-8f)
+                    {
+                        float inv = 1.0f / MathF.Sqrt(lSq);
+                        nOutX = -dy * inv;
+                        nOutY = dx * inv;
+                        validOut = true;
+                    }
+                }
+
+                if (validIn && validOut)
+                {
+                    float ax = nInX + nOutX;
+                    float ay = nInY + nOutY;
+                    float aSq = ax * ax + ay * ay;
+                    if (aSq > 1e-8f)
+                    {
+                        float invA = 1.0f / MathF.Sqrt(aSq);
+                        float nx = ax * invA;
+                        float ny = ay * invA;
+                        float dot = MathF.Max(nx * nInX + ny * nInY, 0.55f);
+                        lastNormal = new Vector2(nx / dot, ny / dot);
+                    }
+                    else
+                    {
+                        lastNormal = new Vector2(nInX, nInY);
+                    }
+                }
+                else if (validIn)
+                {
+                    lastNormal = new Vector2(nInX, nInY);
+                }
+                else if (validOut)
+                {
+                    lastNormal = new Vector2(nOutX, nOutY);
+                }
+
+                normals[k] = lastNormal;
+            }
+
+            if (isClosedLoop)
+                normals[count - 1] = normals[0];
+        }
+
+        public void AddFeatheredPolyline(
+            Rid canvasRid,
+            ReadOnlySpan<Vector2> pts,
+            int count,
+            float width,
+            Color color,
+            bool closed = false)
+        {
+            if (count < 2 || width <= 0.05f || color.A <= 0.002f)
+                return;
+
+            if (_normScratch.Length < count)
+                _normScratch = new Vector2[Math.Max(count, _normScratch.Length * 2)];
+
+            Span<Vector2> normals = _normScratch.AsSpan(0, count);
+            ComputeMiteredPolylineNormals(pts, normals, count, closed);
+            AddFeatheredPolylineUniform(canvasRid, pts, normals, count, width, color);
+        }
+
         public void AddFeatheredPolylineUniform(
             Rid canvasRid,
             ReadOnlySpan<Vector2> pts,
@@ -1280,6 +1541,7 @@ public sealed class NRealismTheatreStage
                 return;
 
             int segs = count - 1;
+            int maxSegs = Math.Min((_maxVerts / 4) - 1, _maxIndices / 18);
             const float feather = 0.78f;
             float coreHalf;
             float peakA;
@@ -1298,26 +1560,35 @@ public sealed class NRealismTheatreStage
             Color zeroCol = new(color.R, color.G, color.B, 0f);
             Color coreCol = new(color.R, color.G, color.B, peakA);
 
-            EnsureCapacity(canvasRid, count * 4, segs * 18);
-            int vb = _vertCount;
-            for (int k = 0; k < count; k++)
+            int start = 0;
+            while (start < segs)
             {
-                Vector2 p = pts[k];
-                Vector2 n = normals[k];
-                int rBase = vb + k * 4;
-                _pts[rBase] = new Vector2(p.X - n.X * outerOff, p.Y - n.Y * outerOff);
-                _pts[rBase + 1] = new Vector2(p.X - n.X * coreHalf, p.Y - n.Y * coreHalf);
-                _pts[rBase + 2] = new Vector2(p.X + n.X * coreHalf, p.Y + n.Y * coreHalf);
-                _pts[rBase + 3] = new Vector2(p.X + n.X * outerOff, p.Y + n.Y * outerOff);
-                _cols[rBase] = zeroCol;
-                _cols[rBase + 1] = coreCol;
-                _cols[rBase + 2] = coreCol;
-                _cols[rBase + 3] = zeroCol;
-            }
-            _vertCount = vb + count * 4;
+                int chunk = Math.Min(segs - start, maxSegs);
+                int rings = chunk + 1;
+                EnsureCapacity(canvasRid, rings * 4, chunk * 18);
+                int vb = _vertCount;
+                for (int i = 0; i < rings; i++)
+                {
+                    int k = start + i;
+                    Vector2 p = pts[k];
+                    Vector2 n = normals[k];
+                    int rBase = vb + i * 4;
+                    _pts[rBase] = new Vector2(p.X - n.X * outerOff, p.Y - n.Y * outerOff);
+                    _pts[rBase + 1] = new Vector2(p.X - n.X * coreHalf, p.Y - n.Y * coreHalf);
+                    _pts[rBase + 2] = new Vector2(p.X + n.X * coreHalf, p.Y + n.Y * coreHalf);
+                    _pts[rBase + 3] = new Vector2(p.X + n.X * outerOff, p.Y + n.Y * outerOff);
+                    _cols[rBase] = zeroCol;
+                    _cols[rBase + 1] = coreCol;
+                    _cols[rBase + 2] = coreCol;
+                    _cols[rBase + 3] = zeroCol;
+                }
+                _vertCount = vb + rings * 4;
 
-            for (int i = 0; i < segs; i++)
-                EmitFeatheredQuadBand(vb + i * 4, vb + (i + 1) * 4);
+                for (int i = 0; i < chunk; i++)
+                    EmitFeatheredQuadBand(vb + i * 4, vb + (i + 1) * 4);
+
+                start += chunk;
+            }
         }
 
         private void EmitFeatheredQuadBand(int r0, int r1)

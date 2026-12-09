@@ -37,11 +37,18 @@ namespace STS2_Things.UI.Config;
 public partial class NThingsSettingsSubmenu : NSubmenu
 {
     private const float ContentWidth = 1120f;
+    private const int GlobalStatMinPercent = 50;
+    private const int GlobalStatMaxPercent = 300;
+    private static readonly int[] GlobalStatPresets = [75, 100, 125, 150, 200];
 
     private static readonly Color MutedText = new(0.60f, 0.62f, 0.66f, 0.88f);
     private static readonly Color DimSubText = new(0.75f, 0.77f, 0.80f, 0.90f);
     private static readonly Color OffPillBg = new(0.32f, 0.12f, 0.14f, 0.94f);
     private static readonly Color OffPillText = new(0.98f, 0.66f, 0.66f, 1.0f);
+    private static readonly Color DisabledButtonModulate = new(0.55f, 0.56f, 0.60f, 0.72f);
+    private static readonly Color SuccessPillText = new(0.64f, 0.96f, 0.78f, 1.0f);
+    private static readonly Color BuffedStatPillText = new(1.0f, 0.66f, 0.54f, 1.0f);
+    private static readonly Color NerfedStatPillText = new(0.54f, 0.96f, 0.76f, 1.0f);
 
     private readonly List<NSettingsTab> _tabs = new();
     private readonly List<VBoxContainer> _tabPanels = new();
@@ -70,6 +77,27 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     private MegaLabel _mpBannerLabel = null!;
     private NButton _resetAllButton = null!;
 
+    private NMegaLineEdit? _shareCodeInput;
+    private NButton? _shareExportButton;
+    private NButton? _shareImportButton;
+    private PanelContainer? _shareStatusPill;
+    private MegaLabel? _shareStatusLabel;
+    private string? _lastExportedShareCode;
+
+    private PanelContainer? _bulkToggleCountPill;
+    private MegaLabel? _bulkToggleCountLabel;
+    private NButton? _enableAllContentButton;
+    private NButton? _disableAllContentButton;
+
+    private PanelContainer? _globalStatValuePill;
+    private MegaLabel? _globalStatValueLabel;
+    private NSlider? _globalStatSlider;
+    private NButton? _globalStatResetButton;
+    private readonly List<(int Percent, NButton Button, Action<bool> SetActive)> _globalStatPresetButtons = new();
+    private bool _suppressGlobalStatSlider;
+    private bool _globalStatMouseDragging;
+    private bool _globalStatDirtySave;
+
     private ShaderMaterial? _dimHsvMat;
     private ShaderMaterial? _eventDimHsvMat;
     private GradientTexture2D? _eventVeilTexture;
@@ -80,6 +108,11 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     private StyleBoxFlat? _mpHostLobbyBannerStyle;
     private StyleBoxFlat? _statBuffedPillStyle;
     private StyleBoxFlat? _statNerfedPillStyle;
+    private StyleBoxFlat? _featureCardStyle;
+    private StyleBoxFlat? _statusSuccessPillStyle;
+    private StyleBoxFlat? _statusGoldPillStyle;
+    private StyleBoxFlat? _statusNeutralPillStyle;
+    private StyleBoxFlat? _statusErrorPillStyle;
 
     private StyleBoxFlat? _bossOnStyle;
     private StyleBoxFlat? _bossOnHoverStyle;
@@ -154,6 +187,44 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             cornerRadius: 6,
             padH: 8,
             padV: 2);
+        _featureCardStyle = ThingsConfigUiHelpers.CreatePanelStyle(
+            new Color(0.088f, 0.112f, 0.148f, 0.94f),
+            new Color(0.79f, 0.65f, 0.33f, 0.56f),
+            borderWidth: 2,
+            cornerRadius: 10,
+            padH: 18,
+            padV: 14,
+            shadowSize: 6,
+            shadowColor: new Color(0f, 0f, 0f, 0.30f),
+            shadowOffset: new Vector2(0f, 3f));
+        _statusSuccessPillStyle = ThingsConfigUiHelpers.CreatePanelStyle(
+            new Color(0.08f, 0.25f, 0.18f, 0.94f),
+            new Color(0.32f, 0.78f, 0.56f, 0.78f),
+            borderWidth: 1,
+            cornerRadius: 6,
+            padH: 10,
+            padV: 3);
+        _statusGoldPillStyle = ThingsConfigUiHelpers.CreatePanelStyle(
+            new Color(0.28f, 0.21f, 0.08f, 0.94f),
+            new Color(0.90f, 0.72f, 0.30f, 0.82f),
+            borderWidth: 1,
+            cornerRadius: 6,
+            padH: 10,
+            padV: 3);
+        _statusNeutralPillStyle = ThingsConfigUiHelpers.CreatePanelStyle(
+            new Color(0.11f, 0.15f, 0.20f, 0.94f),
+            new Color(0.56f, 0.62f, 0.70f, 0.62f),
+            borderWidth: 1,
+            cornerRadius: 6,
+            padH: 10,
+            padV: 3);
+        _statusErrorPillStyle = ThingsConfigUiHelpers.CreatePanelStyle(
+            new Color(0.32f, 0.12f, 0.14f, 0.94f),
+            new Color(0.84f, 0.36f, 0.34f, 0.80f),
+            borderWidth: 1,
+            cornerRadius: 6,
+            padH: 10,
+            padV: 3);
 
         _bossOnStyle = ThingsConfigUiHelpers.CreatePanelStyle(
             ThingsConfigUiHelpers.CardBgOn,
@@ -318,6 +389,10 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     {
         base.OnSubmenuOpened();
         ProcessMode = ProcessModeEnum.Inherit;
+        _globalStatMouseDragging = false;
+        _globalStatDirtySave = false;
+        if (_shareStatusPill != null && GodotObject.IsInstanceValid(_shareStatusPill))
+            _shareStatusPill.Visible = false;
         SubscribeConfig();
         SwitchTab(0, force: true, refreshIfDirty: false);
         RefreshAll();
@@ -341,6 +416,8 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     {
         base.OnSubmenuHidden();
         UnsubscribeConfig();
+        _globalStatMouseDragging = false;
+        FlushGlobalStatDirtySave();
         _tuningPopup?.ClosePopup();
         ClearAllHoverTips();
         ClearAllReticles();
@@ -353,6 +430,8 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     {
         base.OnSubmenuClosed();
         UnsubscribeConfig();
+        _globalStatMouseDragging = false;
+        _globalStatDirtySave = false;
         _tuningPopup?.ClosePopup();
         ClearAllHoverTips();
         ClearAllReticles();
@@ -385,9 +464,22 @@ public partial class NThingsSettingsSubmenu : NSubmenu
     public override void _ExitTree()
     {
         UnsubscribeConfig();
+        _globalStatMouseDragging = false;
+        FlushGlobalStatDirtySave();
         ClearAllHoverTips();
         ReturnAllPooledCards();
         base._ExitTree();
+    }
+
+    private static bool CanEditGameplay()
+        => !MultiplayerConfig.IsActive || (MultiplayerConfig.IsHost && !MultiplayerConfig.IsLocked);
+
+    private void FlushGlobalStatDirtySave()
+    {
+        if (!_globalStatDirtySave)
+            return;
+        _globalStatDirtySave = false;
+        ThingsModConfig.Save();
     }
 
     private void SubscribeConfig()
@@ -437,9 +529,9 @@ public partial class NThingsSettingsSubmenu : NSubmenu
 
         if (_resetAllButton != null)
         {
-            bool canEditGameplay = !MultiplayerConfig.IsActive || (MultiplayerConfig.IsHost && !MultiplayerConfig.IsLocked);
+            bool canEditGameplay = CanEditGameplay();
             _resetAllButton.SetEnabled(canEditGameplay);
-            _resetAllButton.Modulate = canEditGameplay ? Colors.White : new Color(0.55f, 0.56f, 0.60f, 0.72f);
+            _resetAllButton.Modulate = canEditGameplay ? Colors.White : DisabledButtonModulate;
         }
 
         if (_tuningPopup != null && _tuningPopup.IsOpen)
@@ -916,6 +1008,12 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         if (!force && index == _activeTabIndex)
             return;
 
+        if (_activeTabIndex == 1 && index != 1)
+        {
+            _globalStatMouseDragging = false;
+            FlushGlobalStatDirtySave();
+        }
+
         EnsureTabBuilt(index);
         if (refreshIfDirty && _tabDirty[index])
             RefreshTab(index);
@@ -997,6 +1095,8 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                     "Mobile Mode: Tap row text for details, tap the right tickbox to toggle · Long-press cards below to inspect full tooltips"));
             }
         });
+
+        panel.AddChild(BuildQuickActionsAndShareCard());
 
         // System switches section
         panel.AddChild(CreateSectionHeader(
@@ -1251,6 +1351,484 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         _resetAllButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
         resetRow.AddChild(_resetAllButton);
         panel.AddChild(resetRow);
+    }
+
+    private PanelContainer BuildQuickActionsAndShareCard()
+    {
+        var card = new PanelContainer
+        {
+            Name = "QuickActionsAndShareCard",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        if (_featureCardStyle != null)
+            card.AddThemeStyleboxOverride("panel", _featureCardStyle);
+
+        var cardVBox = new VBoxContainer
+        {
+            Name = "QuickActionsContent",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        cardVBox.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 12);
+        card.AddChild(cardVBox);
+
+        // ---- Section A: Config Share Code ----
+        var shareSection = new VBoxContainer
+        {
+            Name = "ConfigShareSection",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        shareSection.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 8);
+        cardVBox.AddChild(shareSection);
+
+        var shareTopRow = new HBoxContainer
+        {
+            Name = "ShareHeaderRow",
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        shareTopRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 10);
+        shareSection.AddChild(shareTopRow);
+
+        MegaLabel shareTitleLabel = ThingsConfigUiHelpers.CreateMegaLabel(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_TITLE", "配置共享码", "Config Share Code"),
+            20,
+            StsColors.gold,
+            bold: true,
+            minFontSize: 16,
+            hAlign: HorizontalAlignment.Left,
+            outline: true,
+            outlineSize: 4);
+        shareTitleLabel.AutoSizeEnabled = false;
+        shareTopRow.AddChild(shareTitleLabel);
+
+        MegaLabel shareSubtitleLabel = ThingsConfigUiHelpers.CreateMegaLabel(
+            ThingsConfigUiHelpers.Loc(
+                "THINGS_CFG_SHARE_SUBTITLE",
+                "仅共享玩法与内容设置，不覆盖手机/低性能模式",
+                "Shares gameplay & content settings only; keeps local Mobile & Low-Perf modes"),
+            15,
+            DimSubText,
+            bold: false,
+            minFontSize: 11,
+            hAlign: HorizontalAlignment.Left,
+            outline: true,
+            outlineSize: 2);
+        shareSubtitleLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        shareSubtitleLabel.CustomMinimumSize = new Vector2(220f, 24f);
+        shareTopRow.AddChild(shareSubtitleLabel);
+
+        _shareStatusPill = ThingsConfigUiHelpers.CreateBadgePill(
+            "",
+            new Color(0.08f, 0.25f, 0.18f, 0.94f),
+            SuccessPillText,
+            13,
+            out _shareStatusLabel);
+        _shareStatusPill.Name = "ShareStatusPill";
+        _shareStatusPill.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _shareStatusPill.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        _shareStatusPill.Visible = false;
+        shareTopRow.AddChild(_shareStatusPill);
+
+        var shareControlRow = new HBoxContainer
+        {
+            Name = "ShareControlRow",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        shareControlRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 12);
+        shareSection.AddChild(shareControlRow);
+
+        _shareCodeInput = ThingsConfigUiHelpers.CreateStyledLineEdit(
+            ThingsConfigUiHelpers.Loc(
+                "THINGS_CFG_SHARE_PLACEHOLDER",
+                "粘贴 THINGS1:... 配置码后点击导入，或点击「生成配置码」导出",
+                "Paste a THINGS1:... code to import, or click Copy Code to export"),
+            minWidth: 300f,
+            height: 46f,
+            out NSelectionReticle? shareInputReticle);
+        _shareCodeInput.Name = "ShareCodeInput";
+        _shareCodeInput.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        RegisterReticle(shareInputReticle);
+        _shareCodeInput.TextSubmitted += _ =>
+        {
+            if (CanEditGameplay())
+                OnShareImportPressed();
+        };
+        shareControlRow.AddChild(_shareCodeInput);
+
+        _shareExportButton = ThingsConfigUiHelpers.CreateVanillaRibbonButton(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_EXPORT", "生成配置码", "Copy Code"),
+            width: 172f,
+            height: 48f,
+            hue: 1.0f,
+            saturation: 0.88f,
+            value: 0.98f,
+            onPressed: OnShareExportPressed);
+        _shareExportButton.Name = "ShareExportButton";
+        RegisterReticle(_shareExportButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle"));
+        shareControlRow.AddChild(_shareExportButton);
+
+        _shareImportButton = ThingsConfigUiHelpers.CreateVanillaRibbonButton(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_IMPORT", "导入配置", "Import"),
+            width: 172f,
+            height: 48f,
+            hue: 0.62f,
+            saturation: 1.05f,
+            value: 1.02f,
+            onPressed: OnShareImportPressed);
+        _shareImportButton.Name = "ShareImportButton";
+        RegisterReticle(_shareImportButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle"));
+        shareControlRow.AddChild(_shareImportButton);
+
+        // ---- Thin feathered divider ----
+        cardVBox.AddChild(ThingsConfigUiHelpers.CreateFeatheredGoldDivider(2f));
+
+        // ---- Section B: One-Click Toggle All Mod Content ----
+        var bulkRow = new HBoxContainer
+        {
+            Name = "BulkToggleRow",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        bulkRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 12);
+        cardVBox.AddChild(bulkRow);
+
+        var bulkLeftCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        bulkLeftCol.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 4);
+        bulkRow.AddChild(bulkLeftCol);
+
+        var bulkTitleRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        bulkTitleRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 10);
+        bulkLeftCol.AddChild(bulkTitleRow);
+
+        MegaLabel bulkTitleLabel = ThingsConfigUiHelpers.CreateMegaLabel(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_BULK_TOGGLE_TITLE", "一键开关全内容", "Toggle All Content"),
+            20,
+            StsColors.gold,
+            bold: true,
+            minFontSize: 16,
+            hAlign: HorizontalAlignment.Left,
+            outline: true,
+            outlineSize: 4);
+        bulkTitleLabel.AutoSizeEnabled = false;
+        bulkTitleRow.AddChild(bulkTitleLabel);
+
+        _bulkToggleCountPill = ThingsConfigUiHelpers.CreateBadgePill(
+            "",
+            new Color(0.08f, 0.25f, 0.18f, 0.94f),
+            SuccessPillText,
+            13,
+            out _bulkToggleCountLabel);
+        _bulkToggleCountPill.Name = "BulkToggleCountPill";
+        bulkTitleRow.AddChild(_bulkToggleCountPill);
+
+        MegaRichTextLabel bulkHintLabel = ThingsConfigUiHelpers.CreateMegaRichText(
+            ThingsConfigUiHelpers.Loc(
+                "THINGS_CFG_BULK_TOGGLE_HINT",
+                "一键开启或关闭全部章节、Boss、遭遇、事件、卡牌、药水、遗物及扩展玩法，保留权重、倍率与本地模式",
+                "Enable or disable all mod acts, bosses, encounters, events, cards, potions, relics, and extra systems while keeping weights, stat scales, and local modes."),
+            15,
+            DimSubText,
+            minFontSize: 12);
+        bulkHintLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        bulkHintLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        bulkLeftCol.AddChild(bulkHintLabel);
+
+        var bulkBtnRow = new HBoxContainer
+        {
+            Name = "BulkToggleButtons",
+            SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        bulkBtnRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 10);
+        bulkRow.AddChild(bulkBtnRow);
+
+        _enableAllContentButton = ThingsConfigUiHelpers.CreateVanillaRibbonButton(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_BULK_ENABLE_ALL", "一键全开", "Enable All"),
+            width: 148f,
+            height: 48f,
+            hue: 0.84f,
+            saturation: 1.15f,
+            value: 0.95f,
+            onPressed: () => OnBulkToggleAllPressed(true));
+        _enableAllContentButton.Name = "EnableAllContentButton";
+        RegisterReticle(_enableAllContentButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle"));
+        bulkBtnRow.AddChild(_enableAllContentButton);
+
+        _disableAllContentButton = ThingsConfigUiHelpers.CreateVanillaRibbonButton(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_BULK_DISABLE_ALL", "一键全关", "Disable All"),
+            width: 148f,
+            height: 48f,
+            hue: 0.44f,
+            saturation: 0.90f,
+            value: 0.96f,
+            onPressed: () => OnBulkToggleAllPressed(false));
+        _disableAllContentButton.Name = "DisableAllContentButton";
+        RegisterReticle(_disableAllContentButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle"));
+        bulkBtnRow.AddChild(_disableAllContentButton);
+
+        _refreshActions.Add(RefreshQuickActionsAndShareCard);
+        return card;
+    }
+
+    private void RefreshQuickActionsAndShareCard()
+    {
+        bool canEdit = CanEditGameplay();
+        bool mobile = ThingsModConfig.IsMobileModeEnabled;
+
+        if (_shareCodeInput != null && GodotObject.IsInstanceValid(_shareCodeInput))
+        {
+            _shareCodeInput.Editable = canEdit;
+            _shareCodeInput.CustomMinimumSize = new Vector2(300f, mobile ? 50f : 46f);
+        }
+
+        if (_shareExportButton != null && GodotObject.IsInstanceValid(_shareExportButton))
+        {
+            _shareExportButton.SetEnabled(true);
+            _shareExportButton.Modulate = Colors.White;
+        }
+
+        if (_shareImportButton != null && GodotObject.IsInstanceValid(_shareImportButton))
+        {
+            _shareImportButton.SetEnabled(canEdit);
+            _shareImportButton.Modulate = canEdit ? Colors.White : DisabledButtonModulate;
+            if (!canEdit)
+                _shareImportButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle")?.OnDeselect();
+        }
+
+        (int enabledCount, int totalCount) = ThingsModConfig.GetAllModContentToggleState();
+
+        if (_bulkToggleCountPill != null && GodotObject.IsInstanceValid(_bulkToggleCountPill) &&
+            _bulkToggleCountLabel != null && GodotObject.IsInstanceValid(_bulkToggleCountLabel))
+        {
+            _bulkToggleCountLabel.Text = ThingsConfigUiHelpers.LocFormatted(
+                "THINGS_CFG_BULK_COUNT",
+                "已开启 {0} / {1}",
+                "{0} / {1} On",
+                enabledCount.ToString(CultureInfo.InvariantCulture),
+                totalCount.ToString(CultureInfo.InvariantCulture));
+
+            StyleBoxFlat? pillStyle;
+            Color textColor;
+            if (totalCount > 0 && enabledCount >= totalCount)
+            {
+                pillStyle = _statusSuccessPillStyle;
+                textColor = SuccessPillText;
+            }
+            else if (enabledCount <= 0)
+            {
+                pillStyle = _statusErrorPillStyle;
+                textColor = OffPillText;
+            }
+            else
+            {
+                pillStyle = _statusGoldPillStyle;
+                textColor = StsColors.gold;
+            }
+
+            if (pillStyle != null)
+                _bulkToggleCountPill.AddThemeStyleboxOverride("panel", pillStyle);
+            _bulkToggleCountLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, textColor);
+        }
+
+        bool canEnableAll = canEdit && enabledCount < totalCount;
+        if (_enableAllContentButton != null && GodotObject.IsInstanceValid(_enableAllContentButton))
+        {
+            _enableAllContentButton.SetEnabled(canEnableAll);
+            _enableAllContentButton.Modulate = canEnableAll ? Colors.White : DisabledButtonModulate;
+            if (!canEnableAll)
+                _enableAllContentButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle")?.OnDeselect();
+        }
+
+        bool canDisableAll = canEdit && enabledCount > 0;
+        if (_disableAllContentButton != null && GodotObject.IsInstanceValid(_disableAllContentButton))
+        {
+            _disableAllContentButton.SetEnabled(canDisableAll);
+            _disableAllContentButton.Modulate = canDisableAll ? Colors.White : DisabledButtonModulate;
+            if (!canDisableAll)
+                _disableAllContentButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle")?.OnDeselect();
+        }
+    }
+
+    private void SetShareStatus(string text, StyleBoxFlat? style, Color textColor)
+    {
+        if (_shareStatusPill == null || !GodotObject.IsInstanceValid(_shareStatusPill) ||
+            _shareStatusLabel == null || !GodotObject.IsInstanceValid(_shareStatusLabel))
+        {
+            return;
+        }
+
+        _shareStatusLabel.Text = text;
+        _shareStatusLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, textColor);
+        if (style != null)
+            _shareStatusPill.AddThemeStyleboxOverride("panel", style);
+        _shareStatusPill.Visible = true;
+    }
+
+    private void OnShareExportPressed()
+    {
+        ThingsConfigUiHelpers.DismissPinnedHoverTip();
+        string code = ThingsConfigShareCode.ExportCurrent();
+        _lastExportedShareCode = code;
+
+        if (_shareCodeInput != null && GodotObject.IsInstanceValid(_shareCodeInput))
+        {
+            _shareCodeInput.Text = code;
+            if (_shareCodeInput.IsInsideTree())
+                _shareCodeInput.SelectAll();
+        }
+
+        bool copied = ThingsConfigUiHelpers.TrySetClipboard(code);
+        ThingsConfigUiHelpers.PlayUiClick();
+
+        if (copied)
+        {
+            SetShareStatus(
+                ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_STATUS_COPIED", "已生成并复制", "Copied to Clipboard"),
+                _statusSuccessPillStyle,
+                SuccessPillText);
+        }
+        else
+        {
+            SetShareStatus(
+                ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_STATUS_GENERATED", "已生成配置码", "Code Generated"),
+                _statusGoldPillStyle,
+                StsColors.gold);
+        }
+    }
+
+    private void OnShareImportPressed()
+    {
+        ThingsConfigUiHelpers.DismissPinnedHoverTip();
+        if (!CanEditGameplay())
+        {
+            SetShareStatus(
+                ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_ERR_MP_LOCKED", "多人联机中不可导入配置", "Cannot import during locked multiplayer"),
+                _statusErrorPillStyle,
+                OffPillText);
+            return;
+        }
+
+        string raw = _shareCodeInput != null && GodotObject.IsInstanceValid(_shareCodeInput)
+            ? (_shareCodeInput.Text ?? string.Empty).Trim()
+            : string.Empty;
+
+        bool shouldTryClipboard = string.IsNullOrEmpty(raw) ||
+            (!string.IsNullOrEmpty(_lastExportedShareCode) &&
+             string.Equals(raw, _lastExportedShareCode, StringComparison.Ordinal));
+
+        if (shouldTryClipboard)
+        {
+            string? clip = ThingsConfigUiHelpers.TryGetClipboard()?.Trim();
+            if (!string.IsNullOrEmpty(clip) &&
+                !string.Equals(clip, _lastExportedShareCode, StringComparison.Ordinal))
+            {
+                raw = clip;
+                _lastExportedShareCode = null;
+                if (_shareCodeInput != null && GodotObject.IsInstanceValid(_shareCodeInput))
+                    _shareCodeInput.Text = clip;
+            }
+            else if (string.IsNullOrEmpty(raw) && !string.IsNullOrEmpty(clip))
+            {
+                raw = clip;
+                if (_shareCodeInput != null && GodotObject.IsInstanceValid(_shareCodeInput))
+                    _shareCodeInput.Text = clip;
+            }
+        }
+
+        ThingsConfigShareCode.ShareCodeImportResult result = ThingsConfigShareCode.TryImport(raw);
+        ThingsConfigUiHelpers.PlayUiClick();
+
+        switch (result.Status)
+        {
+            case ThingsConfigShareCode.ShareCodeImportStatus.Success:
+            {
+                _lastExportedShareCode = null;
+                string appliedStr = result.AppliedOverrideCount.ToString(CultureInfo.InvariantCulture);
+                if (result.SkippedUnknownCount > 0)
+                {
+                    string skippedStr = result.SkippedUnknownCount.ToString(CultureInfo.InvariantCulture);
+                    SetShareStatus(
+                        ThingsConfigUiHelpers.LocFormatted(
+                            "THINGS_CFG_SHARE_STATUS_IMPORTED_SKIPPED",
+                            "已导入 {0} 项自定义（跳过 {1} 项未知）",
+                            "Imported {0} custom ({1} unknown skipped)",
+                            appliedStr,
+                            skippedStr),
+                        _statusGoldPillStyle,
+                        StsColors.gold);
+                }
+                else if (result.AppliedOverrideCount == 0)
+                {
+                    SetShareStatus(
+                        ThingsConfigUiHelpers.Loc(
+                            "THINGS_CFG_SHARE_STATUS_IMPORTED_DEFAULT",
+                            "已导入（全部默认）",
+                            "Imported (All Defaults)"),
+                        _statusSuccessPillStyle,
+                        SuccessPillText);
+                }
+                else
+                {
+                    SetShareStatus(
+                        ThingsConfigUiHelpers.LocFormatted(
+                            "THINGS_CFG_SHARE_STATUS_IMPORTED",
+                            "已导入 {0} 项自定义",
+                            "Imported {0} custom",
+                            appliedStr),
+                        _statusSuccessPillStyle,
+                        SuccessPillText);
+                }
+
+                if (result.AnyValueChanged)
+                    RefreshAll();
+                break;
+            }
+            case ThingsConfigShareCode.ShareCodeImportStatus.EmptyInput:
+                SetShareStatus(
+                    ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_ERR_EMPTY", "请输入或复制配置码", "Enter or copy a share code"),
+                    _statusGoldPillStyle,
+                    StsColors.gold);
+                break;
+            case ThingsConfigShareCode.ShareCodeImportStatus.InvalidFormat:
+                SetShareStatus(
+                    ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_ERR_FORMAT", "配置码格式无效", "Invalid share code format"),
+                    _statusErrorPillStyle,
+                    OffPillText);
+                break;
+            case ThingsConfigShareCode.ShareCodeImportStatus.UnsupportedVersion:
+                SetShareStatus(
+                    ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_ERR_VERSION", "配置码版本不兼容", "Unsupported share code version"),
+                    _statusErrorPillStyle,
+                    OffPillText);
+                break;
+            case ThingsConfigShareCode.ShareCodeImportStatus.CorruptedChecksum:
+                SetShareStatus(
+                    ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_ERR_CHECKSUM", "配置码校验失败", "Share code checksum mismatch"),
+                    _statusErrorPillStyle,
+                    OffPillText);
+                break;
+            case ThingsConfigShareCode.ShareCodeImportStatus.BlockedByMultiplayerLock:
+                SetShareStatus(
+                    ThingsConfigUiHelpers.Loc("THINGS_CFG_SHARE_ERR_MP_LOCKED", "多人联机中不可导入配置", "Cannot import during locked multiplayer"),
+                    _statusErrorPillStyle,
+                    OffPillText);
+                break;
+        }
+    }
+
+    private void OnBulkToggleAllPressed(bool enabled)
+    {
+        if (!CanEditGameplay())
+            return;
+
+        ThingsConfigUiHelpers.DismissPinnedHoverTip();
+        ThingsConfigUiHelpers.PlayUiClick();
+        if (ThingsModConfig.SetAllModContentEnabled(enabled))
+            RefreshAll();
     }
 
     private MarginContainer CreateSystemToggleRow(string configKey, string title, LocString titleLoc, string desc)
@@ -1645,6 +2223,8 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             encountersTopHintLabel.SetTextAutoSize(hintText);
         });
 
+        panel.AddChild(BuildGlobalStatScaleCard());
+
         // Bosses (4 columns — sleek dark slate cards with gold trim + NSelectionReticle)
         panel.AddChild(CreateSectionHeader(
             ThingsConfigUiHelpers.Loc("THINGS_CFG_SEC_BOSSES", "模组 Boss", "Bosses"),
@@ -1735,6 +2315,336 @@ public partial class NThingsSettingsSubmenu : NSubmenu
                 groupCountLabel.SetTextAutoSize($"{on} / {items.Count}");
             });
         }
+    }
+
+    private PanelContainer BuildGlobalStatScaleCard()
+    {
+        var card = new PanelContainer
+        {
+            Name = "GlobalStatScaleCard",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        if (_featureCardStyle != null)
+            card.AddThemeStyleboxOverride("panel", _featureCardStyle);
+
+        var cardVBox = new VBoxContainer
+        {
+            Name = "GlobalStatContent",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        cardVBox.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 10);
+        card.AddChild(cardVBox);
+
+        // Top row: title + live value badge + hint on left, Reset 100% button on right
+        var topRow = new HBoxContainer
+        {
+            Name = "GlobalStatTopRow",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        topRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 12);
+        cardVBox.AddChild(topRow);
+
+        var leftCol = new VBoxContainer
+        {
+            SizeFlagsHorizontal = SizeFlags.ExpandFill,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        leftCol.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 4);
+        topRow.AddChild(leftCol);
+
+        var titleRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Ignore };
+        titleRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 10);
+        leftCol.AddChild(titleRow);
+
+        MegaLabel titleLabel = ThingsConfigUiHelpers.CreateMegaLabel(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_GLOBAL_STAT_TITLE", "全部遭遇总缩放", "Global Encounter Scale"),
+            20,
+            StsColors.gold,
+            bold: true,
+            minFontSize: 16,
+            hAlign: HorizontalAlignment.Left,
+            outline: true,
+            outlineSize: 4);
+        titleLabel.AutoSizeEnabled = false;
+        titleRow.AddChild(titleLabel);
+
+        _globalStatValuePill = ThingsConfigUiHelpers.CreateBadgePill(
+            "100%",
+            new Color(0.11f, 0.15f, 0.20f, 0.94f),
+            StsColors.cream,
+            14,
+            out _globalStatValueLabel);
+        _globalStatValuePill.Name = "GlobalStatValuePill";
+        titleRow.AddChild(_globalStatValuePill);
+
+        MegaRichTextLabel hintLabel = ThingsConfigUiHelpers.CreateMegaRichText(
+            ThingsConfigUiHelpers.Loc(
+                "THINGS_CFG_GLOBAL_STAT_HINT",
+                "拖动滑块或点击预设，一键统一调整全部 10 位 Boss 与 44 组遭遇的血量、攻击和格挡倍率（之后仍可单独微调）",
+                "Drag the slider or pick a preset to scale HP, attack damage, and block across all 10 Bosses and 44 encounters at once (individual tuning remains available)."),
+            15,
+            DimSubText,
+            minFontSize: 12);
+        hintLabel.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        hintLabel.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        leftCol.AddChild(hintLabel);
+
+        _globalStatResetButton = ThingsConfigUiHelpers.CreateVanillaRibbonButton(
+            ThingsConfigUiHelpers.Loc("THINGS_CFG_GLOBAL_STAT_RESET", "恢复 100%", "Reset 100%"),
+            width: 144f,
+            height: 44f,
+            hue: 1.0f,
+            saturation: 0.78f,
+            value: 0.92f,
+            onPressed: () => OnGlobalStatPresetPressed(100));
+        _globalStatResetButton.Name = "GlobalStatResetButton";
+        _globalStatResetButton.SizeFlagsHorizontal = SizeFlags.ShrinkEnd;
+        _globalStatResetButton.SizeFlagsVertical = SizeFlags.ShrinkCenter;
+        RegisterReticle(_globalStatResetButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle"));
+        topRow.AddChild(_globalStatResetButton);
+
+        // Bottom row: slider on left + quick preset pills (75% / 100% / 125% / 150% / 200%) on right
+        var bottomRow = new HBoxContainer
+        {
+            Name = "GlobalStatControlsRow",
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        bottomRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 12);
+        cardVBox.AddChild(bottomRow);
+
+        _globalStatSlider = ThingsConfigUiHelpers.CreateVanillaSlider(
+            maxValue: GlobalStatMaxPercent - GlobalStatMinPercent,
+            step: 5.0,
+            width: 420f,
+            out NSelectionReticle? sliderReticle);
+        _globalStatSlider.Name = "GlobalStatSlider";
+        _globalStatSlider.SizeFlagsHorizontal = SizeFlags.ExpandFill;
+        RegisterReticle(sliderReticle);
+
+        _globalStatSlider.GuiInput += ev =>
+        {
+            if (ev is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right, Pressed: true } &&
+                CanEditGameplay())
+            {
+                _globalStatMouseDragging = true;
+            }
+        };
+        _globalStatSlider.Connect(NSlider.SignalName.MousePressed, Callable.From<InputEvent>(_ =>
+        {
+            if (CanEditGameplay())
+                _globalStatMouseDragging = true;
+        }));
+        _globalStatSlider.Connect(Godot.Range.SignalName.ValueChanged, Callable.From<double>(OnGlobalStatSliderValueChanged));
+        _globalStatSlider.Connect(NSlider.SignalName.MouseReleased, Callable.From<InputEvent>(OnGlobalStatSliderMouseReleased));
+        _globalStatSlider.FocusExited += FlushGlobalStatDirtySave;
+        _globalStatSlider.TreeExiting += () =>
+        {
+            _globalStatMouseDragging = false;
+            FlushGlobalStatDirtySave();
+        };
+        bottomRow.AddChild(_globalStatSlider);
+
+        var presetsRow = new HBoxContainer
+        {
+            Name = "GlobalStatPresetsRow",
+            SizeFlagsHorizontal = SizeFlags.ShrinkEnd,
+            SizeFlagsVertical = SizeFlags.ShrinkCenter,
+            MouseFilter = MouseFilterEnum.Pass,
+        };
+        presetsRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 8);
+        bottomRow.AddChild(presetsRow);
+
+        _globalStatPresetButtons.Clear();
+        foreach (int presetPercent in GlobalStatPresets)
+        {
+            int capturedPreset = presetPercent;
+            NButton presetBtn = ThingsConfigUiHelpers.CreateCompactPresetPill(
+                $"{capturedPreset}%",
+                () => OnGlobalStatPresetPressed(capturedPreset),
+                out Action<bool> setActive,
+                out NSelectionReticle? pillReticle,
+                minWidth: 66f,
+                height: 34f);
+            presetBtn.Name = $"GlobalStatPreset_{capturedPreset}";
+            RegisterReticle(pillReticle);
+            presetsRow.AddChild(presetBtn);
+            _globalStatPresetButtons.Add((capturedPreset, presetBtn, setActive));
+        }
+
+        _refreshActions.Add(RefreshGlobalStatScaleCard);
+        return card;
+    }
+
+    private void RefreshGlobalStatScaleCard()
+    {
+        if (_globalStatSlider == null || !GodotObject.IsInstanceValid(_globalStatSlider))
+            return;
+
+        bool canEdit = CanEditGameplay();
+        bool mobile = ThingsModConfig.IsMobileModeEnabled;
+        int? uniform = ThingsModConfig.GetUniformEncounterStatPercent(out int minPercent, out int maxPercent);
+
+        if (!_globalStatMouseDragging)
+        {
+            UpdateGlobalStatBadgeVisual(uniform, minPercent, maxPercent);
+
+            int sliderDisplayPercent = Math.Clamp(
+                uniform ?? (int)Math.Round((minPercent + maxPercent) * 0.5 / 5.0) * 5,
+                GlobalStatMinPercent,
+                GlobalStatMaxPercent);
+
+            _suppressGlobalStatSlider = true;
+            try
+            {
+                double sliderOffset = sliderDisplayPercent - GlobalStatMinPercent;
+                if (_globalStatSlider.IsNodeReady())
+                    _globalStatSlider.SetValueWithoutAnimation(sliderOffset);
+                else
+                    _globalStatSlider.Value = sliderOffset;
+            }
+            finally
+            {
+                _suppressGlobalStatSlider = false;
+            }
+
+            UpdateGlobalStatPresetHighlight(uniform);
+        }
+
+        _globalStatSlider.CustomMinimumSize = new Vector2(420f, mobile ? 40f : 32f);
+        _globalStatSlider.MouseFilter = canEdit ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
+        _globalStatSlider.FocusMode = canEdit ? FocusModeEnum.All : FocusModeEnum.None;
+        _globalStatSlider.Modulate = canEdit ? Colors.White : new Color(0.50f, 0.52f, 0.56f, 0.68f);
+        if (!canEdit)
+        {
+            _globalStatMouseDragging = false;
+            _globalStatSlider.GetNodeOrNull<NSelectionReticle>("SelectionReticle")?.OnDeselect();
+        }
+
+        bool canReset = canEdit && uniform != 100;
+        if (_globalStatResetButton != null && GodotObject.IsInstanceValid(_globalStatResetButton))
+        {
+            _globalStatResetButton.SetEnabled(canReset);
+            _globalStatResetButton.Modulate = canReset ? Colors.White : DisabledButtonModulate;
+            if (!canReset)
+                _globalStatResetButton.GetNodeOrNull<NSelectionReticle>("SelectionReticle")?.OnDeselect();
+        }
+
+        foreach ((int _, NButton presetBtn, Action<bool> _) in _globalStatPresetButtons)
+        {
+            if (!GodotObject.IsInstanceValid(presetBtn))
+                continue;
+
+            presetBtn.CustomMinimumSize = new Vector2(66f, mobile ? 40f : 34f);
+            presetBtn.SetEnabled(canEdit);
+            presetBtn.FocusMode = canEdit ? FocusModeEnum.All : FocusModeEnum.None;
+            presetBtn.Modulate = canEdit ? Colors.White : DisabledButtonModulate;
+            if (!canEdit)
+                presetBtn.GetNodeOrNull<NSelectionReticle>("SelectionReticle")?.OnDeselect();
+        }
+    }
+
+    private void UpdateGlobalStatBadgeVisual(int? uniformPercent, int minPercent, int maxPercent)
+    {
+        if (_globalStatValuePill == null || !GodotObject.IsInstanceValid(_globalStatValuePill) ||
+            _globalStatValueLabel == null || !GodotObject.IsInstanceValid(_globalStatValueLabel))
+        {
+            return;
+        }
+
+        if (!uniformPercent.HasValue)
+        {
+            _globalStatValueLabel.Text = ThingsConfigUiHelpers.LocFormatted(
+                "THINGS_CFG_GLOBAL_STAT_CUSTOM",
+                "自定义 ({0}%–{1}%)",
+                "Custom ({0}%–{1}%)",
+                minPercent.ToString(CultureInfo.InvariantCulture),
+                maxPercent.ToString(CultureInfo.InvariantCulture));
+            if (_statusGoldPillStyle != null)
+                _globalStatValuePill.AddThemeStyleboxOverride("panel", _statusGoldPillStyle);
+            _globalStatValueLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, StsColors.gold);
+            return;
+        }
+
+        int value = uniformPercent.Value;
+        _globalStatValueLabel.Text = $"{value}%";
+        if (value == 100)
+        {
+            if (_statusNeutralPillStyle != null)
+                _globalStatValuePill.AddThemeStyleboxOverride("panel", _statusNeutralPillStyle);
+            _globalStatValueLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, StsColors.cream);
+        }
+        else if (value > 100)
+        {
+            if (_statBuffedPillStyle != null)
+                _globalStatValuePill.AddThemeStyleboxOverride("panel", _statBuffedPillStyle);
+            _globalStatValueLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, BuffedStatPillText);
+        }
+        else
+        {
+            if (_statNerfedPillStyle != null)
+                _globalStatValuePill.AddThemeStyleboxOverride("panel", _statNerfedPillStyle);
+            _globalStatValueLabel.AddThemeColorOverride(ThemeConstants.Label.FontColor, NerfedStatPillText);
+        }
+    }
+
+    private void UpdateGlobalStatPresetHighlight(int? uniformPercent)
+    {
+        foreach ((int presetPercent, NButton _, Action<bool> setActive) in _globalStatPresetButtons)
+            setActive(uniformPercent.HasValue && uniformPercent.Value == presetPercent);
+    }
+
+    private void OnGlobalStatSliderValueChanged(double rawOffsetValue)
+    {
+        if (_suppressGlobalStatSlider || !CanEditGameplay())
+            return;
+
+        int percent = Math.Clamp(
+            GlobalStatMinPercent + (int)Math.Round(rawOffsetValue),
+            GlobalStatMinPercent,
+            GlobalStatMaxPercent);
+
+        UpdateGlobalStatBadgeVisual(percent, percent, percent);
+        UpdateGlobalStatPresetHighlight(percent);
+
+        if (!_globalStatMouseDragging)
+        {
+            ThingsModConfig.SetAllEncounterStatPercent(percent, save: false);
+            _globalStatDirtySave = true;
+        }
+    }
+
+    private void OnGlobalStatSliderMouseReleased(InputEvent _)
+    {
+        _globalStatMouseDragging = false;
+        if (_suppressGlobalStatSlider || _globalStatSlider == null || !GodotObject.IsInstanceValid(_globalStatSlider) || !CanEditGameplay())
+            return;
+
+        int percent = Math.Clamp(
+            GlobalStatMinPercent + (int)Math.Round(_globalStatSlider.Value),
+            GlobalStatMinPercent,
+            GlobalStatMaxPercent);
+
+        _globalStatDirtySave = false;
+        if (ThingsModConfig.SetAllEncounterStatPercent(percent, save: true))
+            RefreshAll();
+        else
+            RefreshGlobalStatScaleCard();
+    }
+
+    private void OnGlobalStatPresetPressed(int presetPercent)
+    {
+        if (!CanEditGameplay())
+            return;
+
+        ThingsConfigUiHelpers.DismissPinnedHoverTip();
+        ThingsConfigUiHelpers.PlayUiClick();
+        _globalStatMouseDragging = false;
+        _globalStatDirtySave = false;
+        if (ThingsModConfig.SetAllEncounterStatPercent(presetPercent, save: true))
+            RefreshAll();
+        else
+            RefreshGlobalStatScaleCard();
     }
 
     private Control CreateBossCard(BossConfigItem item)

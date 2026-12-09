@@ -43,6 +43,8 @@ uniform float syzygy_level : hint_range(0.0, 1.0) = 0.0;
 
 uniform sampler2D sky_occluder_mask : hint_default_white, repeat_disable, filter_linear_mipmap;
 uniform float has_sky_occluder_mask = 0.0;
+uniform float mobile_mode = 0.0;
+uniform vec2 uv_y_range = vec2(0.0, 1.0);
 
 const float TAU_VAL = 6.28318530718;
 const float NOISE_PERIOD = 256.0;
@@ -942,11 +944,12 @@ vec3 render_celestial_ocean(vec2 uv, float sea_t_raw, float eff_horizon, highp f
 }
 
 void fragment() {
-	if (UV.y > cutoff_y) {
+	vec2 full_uv = vec2(UV.x, mix(uv_y_range.x, uv_y_range.y, UV.y));
+	if (full_uv.y > cutoff_y) {
 		discard;
 	}
 	if (has_sky_occluder_mask > 0.5) {
-		if (textureLod(sky_occluder_mask, UV, 2.5).r < 0.002) {
+		if (textureLod(sky_occluder_mask, full_uv, 2.5).r < 0.002) {
 			discard;
 		}
 	}
@@ -961,23 +964,23 @@ void fragment() {
 	// Exact match to sun_and_moon_celestial_orb.gdshader wave_line (highp wrapped phases!)
 	highp float we_p1 = mod(travel * 2.4 - t * 1.5, TAU_VAL);
 	highp float we_p2 = mod(-travel * 1.4 - t * 2.2, TAU_VAL);
-	float wave_edge = sin(UV.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
-		+ sin(UV.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
+	float wave_edge = sin(full_uv.x * 24.0 + float(we_p1)) * (0.0014 + 0.0036 * surge_p)
+		+ sin(full_uv.x * 13.5 + float(we_p2)) * (0.0042 * surge_p);
 	float split_y = eff_horizon + wave_edge;
 
-	float sea_blend = smoothstep(split_y - 0.0045, split_y + 0.0045, UV.y);
+	float sea_blend = smoothstep(split_y - 0.0045, split_y + 0.0045, full_uv.y);
 	vec3 col;
 	if (sea_blend <= 0.001) {
-		float h_norm = clamp(UV.y / max(split_y, 0.01), 0.0, 1.0);
-		col = render_celestial_sky(UV, h_norm, travel, t);
+		float h_norm = clamp(full_uv.y / max(split_y, 0.01), 0.0, 1.0);
+		col = render_celestial_sky(full_uv, h_norm, travel, t);
 	} else if (sea_blend >= 0.999) {
-		float sea_t_raw = max(0.0, UV.y - split_y) / max(0.50 - split_y, 0.05);
-		col = render_celestial_ocean(UV, sea_t_raw, eff_horizon, travel, t);
+		float sea_t_raw = max(0.0, full_uv.y - split_y) / max(0.50 - split_y, 0.05);
+		col = render_celestial_ocean(full_uv, sea_t_raw, eff_horizon, travel, t);
 	} else {
-		float h_norm = clamp(UV.y / max(split_y, 0.01), 0.0, 1.0);
-		float sea_t_raw = max(0.0, UV.y - split_y) / max(0.50 - split_y, 0.05);
-		vec3 c_sky = render_celestial_sky(UV, h_norm, travel, t);
-		vec3 c_sea = render_celestial_ocean(UV, sea_t_raw, eff_horizon, travel, t);
+		float h_norm = clamp(full_uv.y / max(split_y, 0.01), 0.0, 1.0);
+		float sea_t_raw = max(0.0, full_uv.y - split_y) / max(0.50 - split_y, 0.05);
+		vec3 c_sky = render_celestial_sky(full_uv, h_norm, travel, t);
+		vec3 c_sea = render_celestial_ocean(full_uv, sea_t_raw, eff_horizon, travel, t);
 		col = mix(c_sky, c_sea, sea_blend);
 	}
 

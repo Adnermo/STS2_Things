@@ -125,7 +125,7 @@ public sealed class BronzeCauldronMinigame
     private readonly Dictionary<ulong, CauldronHandState> _hands = [];
     private readonly List<CauldronHandState> _orderedHands = [];
     private readonly Dictionary<ulong, TaskCompletionSource<ThingsBronzeCauldronPlayerOutcome>> _playerOutcomes = [];
-    private readonly TaskCompletionSource<bool> _uiDismissed = new();
+    private readonly TaskCompletionSource<bool> _uiDismissed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public bool IsHostAuthority { get; }
     public ulong LocalPlayerNetId { get; }
@@ -177,7 +177,7 @@ public sealed class BronzeCauldronMinigame
             };
             _hands[p.NetId] = hand;
             _orderedHands.Add(hand);
-            _playerOutcomes[p.NetId] = new TaskCompletionSource<ThingsBronzeCauldronPlayerOutcome>();
+            _playerOutcomes[p.NetId] = new TaskCompletionSource<ThingsBronzeCauldronPlayerOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         }
 
         GenerateCauldronTreasures(players.Count);

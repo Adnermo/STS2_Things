@@ -68,6 +68,7 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
     private const float BeatTitleScrambleEnd = 0.14f;
     private const float BeatTitleRevealEnd = 0.38f;
     private const float UniformEpsilon = 1e-4f;
+    private const float LowPerfFrameIntervalSec = 1f / 30f;
 
     private static readonly Vector2 DefaultChestLocalOrigin = new(-67f, -640f);
     private static readonly Vector2 DefaultWhaleCenterOffset = new(0f, -310f);
@@ -284,6 +285,8 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
 
     private bool _deterministicMode;
     private bool _lowPerfFlashback;
+    private float _lowPerfLastTickActualSec = float.NegativeInfinity;
+    private int _lastEvaluatedActIndex;
     private bool _climaxSfxPlayed;
     private bool _awakeningTriggered;
     private bool _awakeningWaveSfxPlayed;
@@ -502,6 +505,8 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             // Support deterministic backward seeks in visual probes/tests cleanly.
             _triggeredBeatCount = 0;
             _currentBeatIndex = 0;
+            _lastEvaluatedActIndex = 0;
+            _lowPerfLastTickActualSec = float.NegativeInfinity;
             _climaxSfxPlayed = false;
             _awakeningTriggered = false;
             _awakeningWaveSfxPlayed = false;
@@ -735,7 +740,27 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             ? Math.Clamp(_actualElapsedSec * (StandardDurationSec / _actualDurationSec), 0f, StandardDurationSec)
             : StandardDurationSec;
 
-        EvaluateCanonicalTime(canonical, isDeterministicStep: false);
+        int nextAct = canonical < HitstopEndSec
+            ? 1
+            : (canonical < FlashbackEndSec ? 2 : (canonical < ClimaxEndSec ? 3 : 4));
+        int nextBeat = nextAct == 2 ? ResolveBeatIndexAtTime(canonical) : (nextAct >= 3 ? _beatCount : 0);
+        bool beatOrActChanged = nextAct != _lastEvaluatedActIndex
+            || nextBeat != _currentBeatIndex
+            || (nextAct == 2 && nextBeat > _triggeredBeatCount);
+        bool criticalTrigger = (!_climaxSfxPlayed && canonical >= ClimaxSfxTriggerSec)
+            || (!_awakeningTriggered && canonical >= AwakeningTriggerSec)
+            || (!_awakeningWaveSfxPlayed && canonical >= AwakeningWaveSfxTriggerSec)
+            || (_actualElapsedSec >= _actualDurationSec);
+
+        if (!_lowPerfFlashback ||
+            beatOrActChanged ||
+            criticalTrigger ||
+            (_actualElapsedSec - _lowPerfLastTickActualSec) >= LowPerfFrameIntervalSec)
+        {
+            _lowPerfLastTickActualSec = _actualElapsedSec;
+            _lastEvaluatedActIndex = nextAct;
+            EvaluateCanonicalTime(canonical, isDeterministicStep: false, forceVfxImmediate: beatOrActChanged);
+        }
 
         if (_actualElapsedSec >= _actualDurationSec)
         {
@@ -780,6 +805,8 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         _hasCachedGlitchTitle = false;
 
         _lowPerfFlashback = ThingsPerfProfile.IsLowPerfEnabled;
+        _lowPerfLastTickActualSec = float.NegativeInfinity;
+        _lastEvaluatedActIndex = 0;
         bool restrictToVisitedOnly = _lowPerfFlashback && ThingsPerfProfile.IsMobileHardware();
         IReadOnlyList<string> seq = restrictToVisitedOnly
             ? BuildLowPerfFlashbackSequence(lethalFormId, visitedHistory)
@@ -807,7 +834,9 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             cursor += i < _beatDurations.Length ? _beatDurations[i] : 0.28f;
         }
 
-        if (_lowPerfFlashback)
+        // Keep desktop Low-Perf death flashbacks visually complete (mounting any unvisited
+        // world stages too), reserving stage-mount skip strictly for mobile hardware.
+        if (restrictToVisitedOnly)
             _bg?.SetLowPerfDeathFlashbackActive(true);
 
         if (_deterministicMode || NonInteractiveMode.IsActive)
@@ -938,10 +967,12 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
         FireBeatZeroImpact(initialSpec);
 
         SetProcess(!_deterministicMode);
-        EvaluateCanonicalTime(0f, isDeterministicStep: _deterministicMode);
+        EvaluateCanonicalTime(0f, isDeterministicStep: _deterministicMode, forceVfxImmediate: true);
+        _lowPerfLastTickActualSec = 0f;
+        _lastEvaluatedActIndex = 1;
     }
 
-    private void EvaluateCanonicalTime(float t, bool isDeterministicStep)
+    private void EvaluateCanonicalTime(float t, bool isDeterministicStep, bool forceVfxImmediate = false)
     {
         _canonicalTimeSec = t;
 
@@ -1114,6 +1145,24 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
                     SetWhaleFloat(mat, ParamTimeSec, ref _uTimeSec, t);
 
                 _skinTexCache.TryGetValue(previousStyleId, out Texture2D? prevTex);
+                if ((prevTex == null || !GodotObject.IsInstanceValid(prevTex)) &&
+                    _lowPerfFlashback &&
+                    !string.Equals(previousStyleId, activeStyleId, StringComparison.Ordinal))
+                {
+                    ImaginationCorridorStyleSpec prevSpec = GetStyleSpec(previousStyleId);
+                    string? prevPath = prevSpec.SpineSkinTexPath;
+                    if (!string.IsNullOrWhiteSpace(prevPath) &&
+                        ResourceLoader.LoadThreadedGetStatus(prevPath) == ResourceLoader.ThreadLoadStatus.Loaded &&
+                        ResourceLoader.LoadThreadedGet(prevPath) is Texture2D loadedPrev &&
+                        GodotObject.IsInstanceValid(loadedPrev))
+                    {
+                        prevTex = loadedPrev;
+                        _skinTexCache[previousStyleId] = loadedPrev;
+                        _threadedSkinRequests.Remove(prevPath);
+                        _threadedSkinPathToStyleId.Remove(prevPath);
+                    }
+                }
+
                 bool hasDistinctPrev = prevTex != null &&
                     GodotObject.IsInstanceValid(prevTex) &&
                     !string.Equals(previousStyleId, activeStyleId, StringComparison.Ordinal);
@@ -1132,6 +1181,7 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
                     SetWhaleFloat(mat, ParamMorphProgress, ref _uMorphProgress, morphProg);
                     SetWhaleVec2(mat, ParamMorphOrigin, ref _hasUMorphOrigin, ref _uMorphOrigin, chestLocal);
                     SetWhaleFloat(mat, ParamPrevSkinHasTex, ref _uPrevSkinHasTex, 1.0f);
+                    SetWhaleFloat(mat, ParamStyleWaveSdfMode, ref _uStyleWaveSdfMode, ResolveWaveSdfModeForBeat(beatIndex));
                     _morphParamsCleared = false;
                 }
                 else if (hasDistinctPrev && beatLocal01 < BeatGhostEchoEndFraction)
@@ -1451,17 +1501,18 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             FlashAlpha = flashAlpha,
         };
 
+        bool vfxImmediate = isDeterministicStep || forceVfxImmediate;
         if (_backHalo != null && GodotObject.IsInstanceValid(_backHalo))
         {
             Vector2 whaleCenterLocal = _backHalo.IsInsideTree()
                 ? _backHalo.ToLocal(whaleCenterGlobal)
                 : whaleCenterGlobal - _creatureNode.GlobalPosition;
-            _backHalo.ApplyState(in vfxState, whaleCenterLocal);
+            _backHalo.ApplyState(in vfxState, whaleCenterLocal, vfxImmediate);
         }
 
         if (_vfx != null && GodotObject.IsInstanceValid(_vfx))
         {
-            _vfx.ApplyState(in vfxState);
+            _vfx.ApplyState(in vfxState, vfxImmediate);
         }
     }
 
@@ -2244,14 +2295,12 @@ public sealed partial class NImaginationDeathController : Node, IDeathDelayer
             return;
         }
 
-        // Standard mode: only enqueue full sequence once at beat 0 (in playback order so early beats finish first).
-        if (currentBeatIndex > 0)
-            return;
-
-        for (int i = 0; i < _sequence.Length; i++)
+        // Standard mode: stagger live lookahead (preload next 3 upcoming beats at beat 0, then advance rolling window).
+        int maxIdx = Math.Min(_sequence.Length - 1, currentBeatIndex + 3);
+        for (int i = currentBeatIndex; i <= maxIdx; i++)
         {
             ImaginationCorridorStyleSpec spec = GetStyleSpec(_sequence[i]);
-            if (i < _sequence.Length - 1)
+            if (i < _sequence.Length - 1 && i <= currentBeatIndex + 2)
                 RequestThreadedSkinPreload(spec);
             if (i > 0 && _bg != null && GodotObject.IsInstanceValid(_bg))
                 _bg.RequestThreadedPrewarmStyle(spec);

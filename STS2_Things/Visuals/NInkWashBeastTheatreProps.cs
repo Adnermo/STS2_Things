@@ -463,6 +463,8 @@ public partial class NInkWashBeastTheatreProps : Node2D
         FlushInkRibbonOrbitBatch();
 
         // 2. Delicate calligraphic feibai dry-brush ink-arc trails sweeping around the halo
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
         for (int s = 0; s < 5; s++)
         {
             float baseAng = spin * (s % 2 == 0 ? 1.15f : -0.95f) + s * (MathF.Tau / 5f);
@@ -479,7 +481,7 @@ public partial class NInkWashBeastTheatreProps : Node2D
             }
 
             Color trailCol = (s % 3 == 0) ? XuanIvory : (s == 4 ? rimCol : CharredSumi);
-            DrawPolyline(pts, WithAlpha(trailCol, (0.48f + 0.24f * pulse) * a), (2.4f + (s % 2) * 1.2f) * bloom, true);
+            _triBatch.AddFeatheredPolyline(canvasRid, pts, segs + 1, (2.4f + (s % 2) * 1.2f) * bloom, WithAlpha(trailCol, (0.48f + 0.24f * pulse) * a));
         }
 
         // 3. Floating ink-splatter teardrop droplets & glowing vermilion embers
@@ -498,21 +500,23 @@ public partial class NInkWashBeastTheatreProps : Node2D
             if (i % 3 == 0)
             {
                 // Vermilion seal ember diamond (strictly convex 4-vertex quad!)
-                DrawEmberDiamond(this, mPos, sz * 1.15f, t * 1.6f + seed, WithAlpha(CinnabarGlow, (0.74f + 0.22f * pulse) * fade * a));
+                AddEmberDiamondBatched(_triBatch, canvasRid, mPos, sz * 1.15f, t * 1.6f + seed, WithAlpha(CinnabarGlow, (0.74f + 0.22f * pulse) * fade * a));
             }
             else
             {
                 // Calligraphic ink droplet teardrop (strictly convex 4-vertex quad!)
                 Vector2 velDir = new Vector2(0.28f + MathF.Cos(t * 1.45f + seed * 3.1f) * 0.22f, -1.0f).Normalized();
                 Color dropCol = (i % 4 == 1) ? XuanIvory : CharredSumi;
-                DrawInkDroplet(this, mPos, velDir, sz * 1.45f, sz * 0.62f, WithAlpha(dropCol, 0.72f * fade * a));
+                AddInkDropletBatched(_triBatch, canvasRid, mPos, velDir, sz * 1.45f, sz * 0.62f, WithAlpha(dropCol, 0.72f * fade * a));
             }
         }
+        _triBatch.Flush(canvasRid);
     }
 
     private const int OrbitRibbonSteps = 16;
     private const int OrbitRibbonVertsPerRibbon = (OrbitRibbonSteps + 1) * 2;
     private const int OrbitRibbonIndicesPerRibbon = OrbitRibbonSteps * 6;
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
     private readonly Vector2[] _feibaiTrailBuf = new Vector2[13];
     private readonly Vector2[] _orbitBatchVerts = new Vector2[4 * OrbitRibbonVertsPerRibbon];
     private readonly Color[] _orbitBatchCols = new Color[4 * OrbitRibbonVertsPerRibbon];
@@ -661,6 +665,90 @@ public partial class NInkWashBeastTheatreProps : Node2D
             ReadOnlySpan<float>.Empty,
             default,
             -1);
+    }
+
+    internal static void AddInkDropletBatched(
+        NRealismTheatreStage.CanvasTriBatch triBatch,
+        Rid canvasRid,
+        Vector2 center,
+        Vector2 dir,
+        float length,
+        float halfWidth,
+        Color color)
+    {
+        if (length < 1.2f || halfWidth < 0.6f || color.A <= 0.004f)
+            return;
+
+        Vector2 d = dir.LengthSquared() > 0.0001f ? dir.Normalized() : Vector2.Right;
+        Vector2 p = new(-d.Y, d.X);
+        triBatch.AddQuad(
+            canvasRid,
+            center + d * (length * 0.58f),
+            center + d * (length * 0.14f) + p * halfWidth,
+            center - d * (length * 0.78f),
+            center + d * (length * 0.14f) - p * halfWidth,
+            color);
+    }
+
+    internal static void AddEmberDiamondBatched(
+        NRealismTheatreStage.CanvasTriBatch triBatch,
+        Rid canvasRid,
+        Vector2 center,
+        float radius,
+        float rotation,
+        Color color)
+    {
+        if (radius < 1.0f || color.A <= 0.004f)
+            return;
+
+        Vector2 x = new(MathF.Cos(rotation), MathF.Sin(rotation));
+        Vector2 y = new(-x.Y, x.X);
+        float w = radius * 0.68f;
+        triBatch.AddQuad(
+            canvasRid,
+            center + x * radius,
+            center + y * w,
+            center - x * radius,
+            center - y * w,
+            color);
+    }
+
+    internal static void AddConvexAnnularRingBatched(
+        NRealismTheatreStage.CanvasTriBatch triBatch,
+        Rid canvasRid,
+        Vector2 center,
+        float outerRadius,
+        float innerRadius,
+        float startAngle,
+        float endAngle,
+        int segments,
+        Color color,
+        float wobbleAmp = 0f,
+        float wobbleFreq = 5f,
+        float wobblePhase = 0f)
+    {
+        if (color.A <= 0.004f || segments < 3)
+            return;
+
+        float rOutBase = MathF.Max(outerRadius, 7.0f);
+        float rInBase = Mathf.Clamp(innerRadius, 1.5f, rOutBase - 5.0f);
+        int count = segments + 1;
+        Vector2[] outerPts = EnsureScratch(ref _annularOuterBuf, count);
+        Vector2[] innerPts = EnsureScratch(ref _annularInnerBuf, count);
+
+        for (int i = 0; i <= segments; i++)
+        {
+            float u = i / (float)segments;
+            float ang = Mathf.Lerp(startAngle, endAngle, u);
+            float wob = wobbleAmp > 0.001f ? MathF.Sin(ang * wobbleFreq + wobblePhase) * wobbleAmp : 0f;
+            float rOut = MathF.Max(7.0f, rOutBase + wob);
+            float rIn = Mathf.Clamp(rInBase + wob * 0.65f, 1.5f, rOut - 5.0f);
+            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+            outerPts[i] = center + dir * rOut;
+            innerPts[i] = center + dir * rIn;
+        }
+
+        triBatch.AddQuadStrip(canvasRid, outerPts, innerPts, segments, color);
     }
 
     internal static void DrawInkDroplet(CanvasItem item, Vector2 center, Vector2 dir, float length, float halfWidth, Color color)
@@ -847,6 +935,7 @@ public partial class NInkWashBrushSweepVfx : Node2D
 {
     private const float DurationSec = 0.72f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private int _beat;
     private Sprite2D? _slashA;
     private Sprite2D? _slashB;
@@ -856,6 +945,8 @@ public partial class NInkWashBrushSweepVfx : Node2D
     private Vector2[] _wispVels = [];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -968,7 +1059,8 @@ public partial class NInkWashBrushSweepVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -976,7 +1068,8 @@ public partial class NInkWashBrushSweepVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -1102,6 +1195,9 @@ public partial class NInkWashBrushSweepVfx : Node2D
         if (fadeOut <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         bool isHeavyBeat = _beat != 0;
         float headT = Mathf.Clamp(p / 0.34f, 0f, 1f);
         float headEase = 1.0f - MathF.Pow(1.0f - headT, 2.8f);
@@ -1110,25 +1206,25 @@ public partial class NInkWashBrushSweepVfx : Node2D
 
         if (!isHeavyBeat)
         {
-            DrawCalligraphySlashArc(new Vector2(36f, 16f), 174f, -1.68f, 0.92f, tailEase, headEase, 1.0f, fadeOut);
+            AddCalligraphySlashArcBatched(canvasRid, new Vector2(36f, 16f), 174f, -1.68f, 0.92f, tailEase, headEase, 1.0f, fadeOut);
         }
         else
         {
             // Twin intersecting martial calligraphy arcs
-            DrawCalligraphySlashArc(new Vector2(32f, -18f), 204f, 1.56f, -0.96f, tailEase, headEase, 1.22f, fadeOut);
+            AddCalligraphySlashArcBatched(canvasRid, new Vector2(32f, -18f), 204f, 1.56f, -0.96f, tailEase, headEase, 1.22f, fadeOut);
             float headB = Mathf.Clamp((p - 0.08f) / 0.34f, 0f, 1f);
             float tailB = Mathf.Clamp((p - 0.24f) / 0.68f, 0f, 1f);
             if (headB > 0.02f)
             {
-                DrawCalligraphySlashArc(new Vector2(-34f, -12f), 196f, -2.55f, -0.15f, tailB * tailB, 1.0f - MathF.Pow(1.0f - headB, 2.8f), 1.18f, fadeOut);
+                AddCalligraphySlashArcBatched(canvasRid, new Vector2(-34f, -12f), 196f, -2.55f, -0.15f, tailB * tailB, 1.0f - MathF.Pow(1.0f - headB, 2.8f), 1.18f, fadeOut);
             }
 
             // Delicate translucent vermilion wet-ink shock halo echoing the seal stamp!
             float ringEase = 1.0f - MathF.Pow(1.0f - p, 2.3f);
             float rOut = Mathf.Lerp(28f, 176f, ringEase);
             float rIn = MathF.Min(rOut - 5.0f, rOut * 0.86f);
-            NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-                this, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 28,
+            NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+                _triBatch, canvasRid, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 28,
                 NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarRed, 0.24f * fadeOut),
                 wobbleAmp: 5.5f, wobbleFreq: 5f, wobblePhase: p * 4f);
         }
@@ -1146,21 +1242,24 @@ public partial class NInkWashBrushSweepVfx : Node2D
 
             if (i % 4 == 0)
             {
-                NInkWashBeastTheatreProps.DrawEmberDiamond(
-                    this, dPos, (7.5f + (i % 3) * 2.5f) * fadeOut, p * 4.5f + fi,
+                NInkWashBeastTheatreProps.AddEmberDiamondBatched(
+                    _triBatch, canvasRid, dPos, (7.5f + (i % 3) * 2.5f) * fadeOut, p * 4.5f + fi,
                     NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarGlow, 0.92f * fadeOut));
             }
             else
             {
                 Color c = (i % 3 == 1) ? NInkWashBeastTheatreProps.XuanIvory : NInkWashBeastTheatreProps.CharredSumi;
-                NInkWashBeastTheatreProps.DrawInkDroplet(
-                    this, dPos, dir, (16f + (i % 3) * 7f) * fadeOut, (4.2f + (i % 2) * 2.0f) * fadeOut,
+                NInkWashBeastTheatreProps.AddInkDropletBatched(
+                    _triBatch, canvasRid, dPos, dir, (16f + (i % 3) * 7f) * fadeOut, (4.2f + (i % 2) * 2.0f) * fadeOut,
                     NInkWashBeastTheatreProps.WithAlpha(c, 0.90f * fadeOut));
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
-    private void DrawCalligraphySlashArc(
+    private void AddCalligraphySlashArcBatched(
+        Rid canvasRid,
         Vector2 center,
         float radius,
         float startAng,
@@ -1176,18 +1275,18 @@ public partial class NInkWashBrushSweepVfx : Node2D
             return;
 
         // Soft translucent wet-ink wash wake + delicate split-bristle feibai calligraphic brush strokes!
-        DrawTaperedInkRibbon(center, radius, curStart, curEnd, 28f * scaleMul * fadeOut, NInkWashBeastTheatreProps.WetInkWash, 0.24f * fadeOut);
-        DrawTaperedInkRibbon(center, radius + 3f, curStart, curEnd, 14f * scaleMul * fadeOut, NInkWashBeastTheatreProps.XuanIvory, 0.22f * fadeOut);
-        DrawFeibaiArcBristle(center, radius - 3f, curStart, curEnd, 4.2f * scaleMul * fadeOut + 0.8f, NInkWashBeastTheatreProps.CharredSumi, 0.72f * fadeOut, 0.0f);
-        DrawFeibaiArcBristle(center, radius + 6f, curStart, curEnd, 2.2f * scaleMul * fadeOut + 0.6f, NInkWashBeastTheatreProps.XuanIvory, 0.74f * fadeOut, 1.3f);
-        DrawFeibaiArcBristle(center, radius - 9f, curStart, curEnd, 2.2f * scaleMul * fadeOut + 0.6f, NInkWashBeastTheatreProps.CinnabarRed, 0.64f * fadeOut, 2.4f);
+        AddTaperedInkRibbonBatched(canvasRid, center, radius, curStart, curEnd, 28f * scaleMul * fadeOut, NInkWashBeastTheatreProps.WetInkWash, 0.24f * fadeOut);
+        AddTaperedInkRibbonBatched(canvasRid, center, radius + 3f, curStart, curEnd, 14f * scaleMul * fadeOut, NInkWashBeastTheatreProps.XuanIvory, 0.22f * fadeOut);
+        AddFeibaiArcBristleBatched(canvasRid, center, radius - 3f, curStart, curEnd, 4.2f * scaleMul * fadeOut + 0.8f, NInkWashBeastTheatreProps.CharredSumi, 0.72f * fadeOut, 0.0f);
+        AddFeibaiArcBristleBatched(canvasRid, center, radius + 6f, curStart, curEnd, 2.2f * scaleMul * fadeOut + 0.6f, NInkWashBeastTheatreProps.XuanIvory, 0.74f * fadeOut, 1.3f);
+        AddFeibaiArcBristleBatched(canvasRid, center, radius - 9f, curStart, curEnd, 2.2f * scaleMul * fadeOut + 0.6f, NInkWashBeastTheatreProps.CinnabarRed, 0.64f * fadeOut, 2.4f);
     }
 
     private readonly Vector2[] _bristleBuf = new Vector2[21];
     private readonly Vector2[] _ribbonOuterBuf = new Vector2[19];
     private readonly Vector2[] _ribbonInnerBuf = new Vector2[19];
 
-    private void DrawFeibaiArcBristle(Vector2 center, float radius, float a0, float a1, float width, Color color, float alpha, float phaseOff)
+    private void AddFeibaiArcBristleBatched(Rid canvasRid, Vector2 center, float radius, float a0, float a1, float width, Color color, float alpha, float phaseOff)
     {
         if (width < 0.6f || alpha <= 0.005f)
             return;
@@ -1201,10 +1300,10 @@ public partial class NInkWashBrushSweepVfx : Node2D
             float r = MathF.Max(8f, radius + wob);
             pts[i] = center + new Vector2(MathF.Cos(ang) * r, MathF.Sin(ang) * r);
         }
-        DrawPolyline(pts, NInkWashBeastTheatreProps.WithAlpha(color, alpha), width, true);
+        _triBatch.AddFeatheredPolyline(canvasRid, pts, steps + 1, width, NInkWashBeastTheatreProps.WithAlpha(color, alpha));
     }
 
-    private void DrawTaperedInkRibbon(Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
+    private void AddTaperedInkRibbonBatched(Rid canvasRid, Vector2 center, float radius, float a0, float a1, float maxWidth, Color color, float alpha)
     {
         if (maxWidth < 2.0f || alpha <= 0.005f)
             return;
@@ -1228,7 +1327,7 @@ public partial class NInkWashBrushSweepVfx : Node2D
         }
 
         Color fill = NInkWashBeastTheatreProps.WithAlpha(color, alpha);
-        NInkWashBeastTheatreProps.DrawQuadStripBatched(this, outerPts, innerPts, steps, fill);
+        _triBatch.AddQuadStrip(canvasRid, outerPts, innerPts, steps, fill);
     }
 }
 
@@ -1240,11 +1339,14 @@ public partial class NInkWashBlankMistVfx : Node2D
 {
     private const float DurationSec = 0.96f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
     private Sprite2D?[] _motifs = [];
     private Vector2[] _vels = [];
     private bool[] _isCrane = [];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1312,7 +1414,8 @@ public partial class NInkWashBlankMistVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1320,7 +1423,8 @@ public partial class NInkWashBlankMistVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -1359,29 +1463,33 @@ public partial class NInkWashBlankMistVfx : Node2D
             return;
 
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.4f);
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         // 1. Expanding serene Xuan rice-paper blank-mist cloud ring (留白雾环, strictly convex quads!)
         float mistOut = Mathf.Lerp(42f, 296f, ease);
         float mistIn = MathF.Min(mistOut - 5.0f, mistOut * Mathf.Lerp(0.48f, 0.72f, ease));
-        NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, mistOut, mistIn, 0f, MathF.Tau, 32,
+        NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, mistOut, mistIn, 0f, MathF.Tau, 32,
             NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.XuanIvory, 0.46f * a),
             wobbleAmp: 12f * (1.0f - 0.3f * p), wobbleFreq: 5f, wobblePhase: p * 2.8f);
 
         // 2. Delicate charcoal sumi-ink inner horizon ring & cinnabar Zen accent arc
         float inkOut = mistOut * 0.96f;
         float inkIn = MathF.Min(inkOut - 5.0f, inkOut - 10f * a - 5f);
-        NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, inkOut, inkIn, p * 1.4f, p * 1.4f + MathF.Tau * 0.82f, 28,
+        NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, inkOut, inkIn, p * 1.4f, p * 1.4f + MathF.Tau * 0.82f, 28,
             NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CharredSumi, 0.62f * a),
             wobbleAmp: 7f, wobbleFreq: 5f, wobblePhase: p * 2.8f);
 
         float redOut = mistOut * 0.74f;
         float redIn = MathF.Min(redOut - 5.0f, redOut - 6.5f * a - 5f);
-        NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, redOut, redIn, -p * 1.8f + 0.6f, -p * 1.8f + 0.6f + MathF.Tau * 0.62f, 22,
+        NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, redOut, redIn, -p * 1.8f + 0.6f, -p * 1.8f + 0.6f + MathF.Tau * 0.62f, 22,
             NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarRed, 0.56f * a),
             wobbleAmp: 4.5f, wobbleFreq: 3f, wobblePhase: -p * 2.2f);
+
+        _triBatch.Flush(canvasRid);
     }
 }
 
@@ -1397,6 +1505,7 @@ public partial class NInkWashSumiTorrentVfx : Node2D
     private const float DurationSec = 0.94f;
     private const float ArrivalProgress = 0.22f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 4096);
     private Vector2 _from;
     private Vector2 _to;
     private Sprite2D? _ensoImpact;
@@ -1407,6 +1516,8 @@ public partial class NInkWashSumiTorrentVfx : Node2D
     private readonly Sprite2D?[] _streamClouds = new Sprite2D?[6];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1528,7 +1639,8 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1536,7 +1648,8 @@ public partial class NInkWashSumiTorrentVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -1640,6 +1753,9 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         if (fadeOut <= 0.005f)
             return;
 
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
+
         // 1. Sweeping Song-Yuan Splash-Ink Waterfall Dragon Wave arching from Boss jaws -> Player!
         Vector2 mid = (_from + _to) * 0.5f + new Vector2(0f, -148f);
         float headU = Mathf.Clamp(p / ArrivalProgress, 0f, 1f);
@@ -1650,18 +1766,18 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         if (headEase - tailEase > 0.02f)
         {
             // Soft feathered translucent wet-ink & Xuan-mist base wakes (never flat solid stripes!)
-            DrawDragonInkRibbon(_from, mid, _to, tailEase, headEase, 86f * fadeOut, 0f, NInkWashBeastTheatreProps.WetInkWash, 0.24f * fadeOut, p);
-            DrawDragonInkRibbon(_from, mid, _to, tailEase, headEase, 46f * fadeOut, -6f, NInkWashBeastTheatreProps.CharredSumi, 0.34f * fadeOut, p + 0.15f);
-            DrawDragonInkRibbon(_from, mid, _to, tailEase, headEase, 32f * fadeOut, 8f, NInkWashBeastTheatreProps.XuanIvory, 0.26f * fadeOut, p + 0.42f);
+            AddDragonInkRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 86f * fadeOut, 0f, NInkWashBeastTheatreProps.WetInkWash, 0.24f * fadeOut, p);
+            AddDragonInkRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 46f * fadeOut, -6f, NInkWashBeastTheatreProps.CharredSumi, 0.34f * fadeOut, p + 0.15f);
+            AddDragonInkRibbonBatched(canvasRid, _from, mid, _to, tailEase, headEase, 32f * fadeOut, 8f, NInkWashBeastTheatreProps.XuanIvory, 0.26f * fadeOut, p + 0.42f);
 
             // 7 expressive split-bristle feibai calligraphic strands undulating gracefully along the waterfall torrent!
-            DrawDragonBristleStrand(_from, mid, _to, tailEase, headEase, -18f, 6.2f * fadeOut + 1.0f, NInkWashBeastTheatreProps.CharredSumi, 0.82f * fadeOut, p);
-            DrawDragonBristleStrand(_from, mid, _to, tailEase, headEase, -5f, 4.4f * fadeOut + 0.8f, NInkWashBeastTheatreProps.CharredSumi, 0.72f * fadeOut, p + 0.22f);
-            DrawDragonBristleStrand(_from, mid, _to, tailEase, headEase, 14f, 3.6f * fadeOut + 0.8f, NInkWashBeastTheatreProps.CharredSumi, 0.68f * fadeOut, p + 0.48f);
-            DrawDragonBristleStrand(_from, mid, _to, tailEase, headEase, -11f, 3.0f * fadeOut + 0.6f, NInkWashBeastTheatreProps.BrightFeibai, 0.80f * fadeOut, p + 0.35f);
-            DrawDragonBristleStrand(_from, mid, _to, tailEase, headEase, 7f, 2.4f * fadeOut + 0.6f, NInkWashBeastTheatreProps.XuanIvory, 0.74f * fadeOut, p + 0.62f);
-            DrawDragonBristleStrand(_from, mid, _to, tailEase, headEase, 20f, 2.2f * fadeOut + 0.5f, NInkWashBeastTheatreProps.CinnabarRed, 0.70f * fadeOut, p + 0.75f);
-            DrawDragonBristleStrand(_from, mid, _to, tailEase, headEase, -24f, 1.8f * fadeOut + 0.5f, NInkWashBeastTheatreProps.CinnabarGlow, 0.56f * fadeOut, p + 0.90f);
+            AddDragonBristleStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -18f, 6.2f * fadeOut + 1.0f, NInkWashBeastTheatreProps.CharredSumi, 0.82f * fadeOut, p);
+            AddDragonBristleStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -5f, 4.4f * fadeOut + 0.8f, NInkWashBeastTheatreProps.CharredSumi, 0.72f * fadeOut, p + 0.22f);
+            AddDragonBristleStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, 14f, 3.6f * fadeOut + 0.8f, NInkWashBeastTheatreProps.CharredSumi, 0.68f * fadeOut, p + 0.48f);
+            AddDragonBristleStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -11f, 3.0f * fadeOut + 0.6f, NInkWashBeastTheatreProps.BrightFeibai, 0.80f * fadeOut, p + 0.35f);
+            AddDragonBristleStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, 7f, 2.4f * fadeOut + 0.6f, NInkWashBeastTheatreProps.XuanIvory, 0.74f * fadeOut, p + 0.62f);
+            AddDragonBristleStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, 20f, 2.2f * fadeOut + 0.5f, NInkWashBeastTheatreProps.CinnabarRed, 0.70f * fadeOut, p + 0.75f);
+            AddDragonBristleStrandBatched(canvasRid, _from, mid, _to, tailEase, headEase, -24f, 1.8f * fadeOut + 0.5f, NInkWashBeastTheatreProps.CinnabarGlow, 0.56f * fadeOut, p + 0.90f);
         }
 
         // 2. Arrival detonation at _to (p >= ArrivalProgress)
@@ -1676,15 +1792,15 @@ public partial class NInkWashSumiTorrentVfx : Node2D
                 // Soft feathered translucent wet-ink wash + delicate calligraphic feibai impact arcs
                 float outerR = Mathf.Lerp(36f, 250f, iEase);
                 float outerIn = MathF.Min(outerR - 6.0f, outerR * 0.80f);
-                NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-                    this, _to, outerR, outerIn, 0f, MathF.Tau, 32,
+                NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+                    _triBatch, canvasRid, _to, outerR, outerIn, 0f, MathF.Tau, 32,
                     NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.WetInkWash, 0.24f * iFade),
                     wobbleAmp: 11f, wobbleFreq: 5f, wobblePhase: ip * 4.5f);
 
                 float midR = outerR * 0.86f;
                 float midIn = MathF.Min(midR - 5.0f, midR * 0.86f);
-                NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-                    this, _to, midR, midIn, ip * 2.2f, ip * 2.2f + MathF.Tau * 0.82f, 28,
+                NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+                    _triBatch, canvasRid, _to, midR, midIn, ip * 2.2f, ip * 2.2f + MathF.Tau * 0.82f, 28,
                     NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.XuanIvory, 0.26f * iFade),
                     wobbleAmp: 7f, wobbleFreq: 7f, wobblePhase: -ip * 3.8f);
 
@@ -1702,7 +1818,7 @@ public partial class NInkWashSumiTorrentVfx : Node2D
                         aPts[k] = _to + new Vector2(MathF.Cos(ang) * rr, MathF.Sin(ang) * rr);
                     }
                     Color c = b == 0 ? NInkWashBeastTheatreProps.CharredSumi : (b == 1 ? NInkWashBeastTheatreProps.XuanIvory : NInkWashBeastTheatreProps.CinnabarRed);
-                    DrawPolyline(aPts, NInkWashBeastTheatreProps.WithAlpha(c, 0.68f * iFade), (3.4f - b * 0.6f) * iFade + 0.8f, true);
+                    _triBatch.AddFeatheredPolyline(canvasRid, aPts, segs + 1, (3.4f - b * 0.6f) * iFade + 0.8f, NInkWashBeastTheatreProps.WithAlpha(c, 0.68f * iFade));
                 }
 
                 // 20 elongated calligraphic ink droplets & glowing cinnabar seal embers bursting through target
@@ -1716,20 +1832,22 @@ public partial class NInkWashSumiTorrentVfx : Node2D
 
                     if (i % 4 == 0)
                     {
-                        NInkWashBeastTheatreProps.DrawEmberDiamond(
-                            this, dPos, (9.0f + (i % 3) * 3.0f) * iFade, ip * 5.2f + fi,
+                        NInkWashBeastTheatreProps.AddEmberDiamondBatched(
+                            _triBatch, canvasRid, dPos, (9.0f + (i % 3) * 3.0f) * iFade, ip * 5.2f + fi,
                             NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarGlow, 0.94f * iFade));
                     }
                     else
                     {
                         Color col = (i % 3 == 1) ? NInkWashBeastTheatreProps.XuanIvory : NInkWashBeastTheatreProps.CharredSumi;
-                        NInkWashBeastTheatreProps.DrawInkDroplet(
-                            this, dPos, dDir, (18f + (i % 3) * 7f) * iFade, (4.8f + (i % 2) * 2.2f) * iFade,
+                        NInkWashBeastTheatreProps.AddInkDropletBatched(
+                            _triBatch, canvasRid, dPos, dDir, (18f + (i % 3) * 7f) * iFade, (4.8f + (i % 2) * 2.2f) * iFade,
                             NInkWashBeastTheatreProps.WithAlpha(col, 0.92f * iFade));
                     }
                 }
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 
     private readonly Vector2[] _impactArcBuf = new Vector2[25];
@@ -1737,7 +1855,8 @@ public partial class NInkWashSumiTorrentVfx : Node2D
     private readonly Vector2[] _dragonBotBuf = new Vector2[25];
     private readonly Vector2[] _dragonStrandBuf = new Vector2[27];
 
-    private void DrawDragonInkRibbon(
+    private void AddDragonInkRibbonBatched(
+        Rid canvasRid,
         Vector2 p0,
         Vector2 p1,
         Vector2 p2,
@@ -1774,10 +1893,11 @@ public partial class NInkWashSumiTorrentVfx : Node2D
         }
 
         Color fill = NInkWashBeastTheatreProps.WithAlpha(color, alpha);
-        NInkWashBeastTheatreProps.DrawQuadStripBatched(this, topPts, botPts, steps, fill);
+        _triBatch.AddQuadStrip(canvasRid, topPts, botPts, steps, fill);
     }
 
-    private void DrawDragonBristleStrand(
+    private void AddDragonBristleStrandBatched(
+        Rid canvasRid,
         Vector2 p0,
         Vector2 p1,
         Vector2 p2,
@@ -1805,7 +1925,7 @@ public partial class NInkWashSumiTorrentVfx : Node2D
             float env = MathF.Sin(s * MathF.PI);
             pts[i] = pos + norm * (normalBias * (0.35f + 0.65f * env) + wave * (0.45f + 0.55f * env));
         }
-        DrawPolyline(pts, NInkWashBeastTheatreProps.WithAlpha(color, alpha), width, true);
+        _triBatch.AddFeatheredPolyline(canvasRid, pts, steps + 1, width, NInkWashBeastTheatreProps.WithAlpha(color, alpha));
     }
 }
 
@@ -1817,10 +1937,13 @@ public partial class NInkWashHurtSplashVfx : Node2D
 {
     private const float DurationSec = 0.58f;
 
+    private readonly NRealismTheatreStage.CanvasTriBatch _triBatch = new(1024, 3072);
     private readonly Sprite2D?[] _wisps = new Sprite2D?[8];
     private readonly Vector2[] _vels = new Vector2[8];
     private float _elapsed;
     private float _currentP;
+    private float _lowPerfAccum;
+    private bool _lastLowPerf;
     private float? _deterministicProgress;
 
     public void SetDeterministicProgress(float? progress01)
@@ -1883,7 +2006,8 @@ public partial class NInkWashHurtSplashVfx : Node2D
         if (_deterministicProgress.HasValue)
             return;
 
-        _elapsed += (float)delta;
+        float dt = (float)delta;
+        _elapsed += dt;
         float progress = _elapsed / DurationSec;
         if (progress >= 1.0f)
         {
@@ -1891,7 +2015,8 @@ public partial class NInkWashHurtSplashVfx : Node2D
             return;
         }
 
-        Evaluate(progress);
+        if (NStarryBeastVfx.ShouldStepLowPerfRedraw(dt, ref _lowPerfAccum, ref _lastLowPerf))
+            Evaluate(progress);
     }
 
     private void Evaluate(float progress)
@@ -1927,19 +2052,21 @@ public partial class NInkWashHurtSplashVfx : Node2D
             return;
 
         float ease = 1.0f - MathF.Pow(1.0f - p, 2.3f);
+        Rid canvasRid = GetCanvasItem();
+        _triBatch.Clear();
 
         // 1. Snappy wet sumi-ink + cinnabar splatter impact ring (strictly convex quads!)
         float rOut = Mathf.Lerp(22f, 134f, ease);
         float rIn = MathF.Min(rOut - 5.0f, rOut * 0.80f);
-        NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 24,
+        NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, rOut, rIn, 0f, MathF.Tau, 24,
             NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CharredSumi, 0.78f * alpha),
             wobbleAmp: 8.5f, wobbleFreq: 5f, wobblePhase: p * 4.2f);
 
         float redOut = rOut * 0.78f;
         float redIn = MathF.Min(redOut - 5.0f, redOut * 0.84f);
-        NInkWashBeastTheatreProps.DrawConvexAnnularRing(
-            this, Vector2.Zero, redOut, redIn, p * 2.0f, p * 2.0f + MathF.Tau * 0.76f, 20,
+        NInkWashBeastTheatreProps.AddConvexAnnularRingBatched(
+            _triBatch, canvasRid, Vector2.Zero, redOut, redIn, p * 2.0f, p * 2.0f + MathF.Tau * 0.76f, 20,
             NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarRed, 0.72f * alpha),
             wobbleAmp: 4.5f, wobbleFreq: 4f, wobblePhase: -p * 3.0f);
 
@@ -1955,17 +2082,19 @@ public partial class NInkWashHurtSplashVfx : Node2D
 
             if (i % 3 == 0)
             {
-                NInkWashBeastTheatreProps.DrawEmberDiamond(
-                    this, dPos, (7.0f + (i % 3) * 2.2f) * alpha, p * 5.0f + fi,
+                NInkWashBeastTheatreProps.AddEmberDiamondBatched(
+                    _triBatch, canvasRid, dPos, (7.0f + (i % 3) * 2.2f) * alpha, p * 5.0f + fi,
                     NInkWashBeastTheatreProps.WithAlpha(NInkWashBeastTheatreProps.CinnabarGlow, 0.94f * alpha));
             }
             else
             {
                 Color col = (i % 4 == 1) ? NInkWashBeastTheatreProps.XuanIvory : NInkWashBeastTheatreProps.CharredSumi;
-                NInkWashBeastTheatreProps.DrawInkDroplet(
-                    this, dPos, dir, (16f + (i % 3) * 6.5f) * alpha, (4.2f + (i % 2) * 1.8f) * alpha,
+                NInkWashBeastTheatreProps.AddInkDropletBatched(
+                    _triBatch, canvasRid, dPos, dir, (16f + (i % 3) * 6.5f) * alpha, (4.2f + (i % 2) * 1.8f) * alpha,
                     NInkWashBeastTheatreProps.WithAlpha(col, 0.92f * alpha));
             }
         }
+
+        _triBatch.Flush(canvasRid);
     }
 }

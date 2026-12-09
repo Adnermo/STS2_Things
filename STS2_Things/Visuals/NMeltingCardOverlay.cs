@@ -116,11 +116,13 @@ public partial class NMeltingCardOverlay : Control
     private GpuParticles2D? _burnAwayAshBurst;
     private GpuParticles2D? _quenchSmokePuff;
 
+    private const string MetaBaseFixedFps = "things_base_fixed_fps";
     private bool _isReparenting;
     private bool _hadMeltingAfflictionAtAttach;
     private bool _hasExplicitPlacement;
     private bool _hasDeterministicBurnOverride;
     private bool _ashBurstTriggered;
+    private bool _visibilityHooked;
 
     private Vector2 _burnCenterUv = new(0.72f, 0.34f);
     private float _burnSeed = 1.73f;
@@ -151,6 +153,7 @@ public partial class NMeltingCardOverlay : Control
         if (_isReparenting)
             return;
 
+        EnsureVisibilitySubscribed();
         if (_viewportHost != null && GodotObject.IsInstanceValid(_viewportHost))
         {
             if (_cardNode != null && GodotObject.IsInstanceValid(_cardNode))
@@ -159,6 +162,7 @@ public partial class NMeltingCardOverlay : Control
             SyncPerfProfile();
             MarkCardContentDirty(1);
         }
+        SyncProcessState();
     }
 
     public override void _Ready()
@@ -172,8 +176,19 @@ public partial class NMeltingCardOverlay : Control
         if (!_hasExplicitPlacement)
             (_burnCenterUv, _burnSeed) = ComputeBurnPlacement(_cardNode, _cardNode?.Model, GetInstanceId());
 
+        EnsureVisibilitySubscribed();
+
         SyncStateFromAnimDriver();
+        SyncProcessState();
         CallDeferred(nameof(AttachBurnViewport));
+    }
+
+    private void EnsureVisibilitySubscribed()
+    {
+        if (_visibilityHooked)
+            return;
+        _visibilityHooked = true;
+        VisibilityChanged += OnVisibilityChanged;
     }
 
     public override void _ExitTree()
@@ -181,6 +196,11 @@ public partial class NMeltingCardOverlay : Control
         if (_isReparenting)
             return;
 
+        if (_visibilityHooked)
+        {
+            _visibilityHooked = false;
+            VisibilityChanged -= OnVisibilityChanged;
+        }
         UnsubscribePerfProfile();
         UnregisterActiveOverlay();
 
@@ -225,8 +245,14 @@ public partial class NMeltingCardOverlay : Control
             return;
         }
 
-        if (!_deterministicTime.HasValue && !_hasDeterministicBurnOverride && !IsVisibleInTree())
+        bool awaitingViewport = _pendingViewportFrames > 0 ||
+                                (_viewportRenderQueued && !_viewportRenderedOnce);
+
+        if (!_deterministicTime.HasValue && !_hasDeterministicBurnOverride && !IsVisibleInTree() && !awaitingViewport)
+        {
+            SetProcess(false);
             return;
+        }
 
         if (_viewportRenderQueued && !_viewportRenderedOnce && Engine.GetProcessFrames() > _viewportRenderQueuedFrame)
         {
@@ -251,6 +277,23 @@ public partial class NMeltingCardOverlay : Control
         }
 
         ApplyAllVisualParameters();
+        SyncProcessState();
+    }
+
+    private void OnVisibilityChanged()
+    {
+        SyncProcessState();
+    }
+
+    private void SyncProcessState()
+    {
+        bool awaitingViewport = _pendingViewportFrames > 0 ||
+                                (_viewportRenderQueued && !_viewportRenderedOnce);
+        bool liveRunning = !_deterministicTime.HasValue &&
+                           !_hasDeterministicBurnOverride &&
+                           IsInsideTree() &&
+                           IsVisibleInTree();
+        SetProcess(liveRunning || awaitingViewport);
     }
 
     public void MarkCardContentDirty(int frames = 2)
@@ -267,6 +310,7 @@ public partial class NMeltingCardOverlay : Control
         {
             QueueOneShotViewportRender();
         }
+        SetProcess(true);
     }
 
     private void QueueOneShotViewportRender()
@@ -409,6 +453,24 @@ public partial class NMeltingCardOverlay : Control
         ThingsPerfProfile.ApplyParticleScale(_smokeWisps, LiveParticleLowPerfRatio, LiveParticleMinAmount);
         ThingsPerfProfile.ApplyParticleScale(_emberSparks, LiveParticleLowPerfRatio, LiveParticleMinAmount);
         ThingsPerfProfile.ApplyParticleScale(_charAshFlakes, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+        ApplyParticleFixedFps(_smokeWisps);
+        ApplyParticleFixedFps(_emberSparks);
+        ApplyParticleFixedFps(_charAshFlakes);
+        ApplyParticleFixedFps(_burnAwayAshBurst);
+        ApplyParticleFixedFps(_quenchSmokePuff);
+    }
+
+    private static void ApplyParticleFixedFps(GpuParticles2D? gpu)
+    {
+        if (gpu == null || !GodotObject.IsInstanceValid(gpu))
+            return;
+
+        if (!gpu.HasMeta(MetaBaseFixedFps))
+            gpu.SetMeta(MetaBaseFixedFps, gpu.FixedFps);
+        int baseFps = (int)gpu.GetMeta(MetaBaseFixedFps);
+        gpu.FixedFps = ThingsPerfProfile.IsLowPerfEnabled
+            ? (baseFps <= 0 ? 30 : Math.Min(baseFps, 30))
+            : baseFps;
     }
 
     private void ResetUploadedUniformCache()
@@ -435,6 +497,7 @@ public partial class NMeltingCardOverlay : Control
             SyncStateFromAnimDriver();
         MarkCardContentDirty(1);
         ApplyAllVisualParameters();
+        SyncProcessState();
     }
 
     public void SetDeterministicBurn(
@@ -1695,9 +1758,15 @@ public partial class NMeltingCardOverlay : Control
         GpuParticles2D? emberSparks = effect.GetNodeOrNull<GpuParticles2D>("EmberSparks");
         GpuParticles2D? charAshFlakes = effect.GetNodeOrNull<GpuParticles2D>("CharAshFlakes");
         GpuParticles2D? burstAsh = effect.GetNodeOrNull<GpuParticles2D>("BurnAwayAshBurst");
+        GpuParticles2D? quenchPuff = effect.GetNodeOrNull<GpuParticles2D>("QuenchSmokePuff");
         ThingsPerfProfile.ApplyParticleScale(smokeWisps, LiveParticleLowPerfRatio, LiveParticleMinAmount);
         ThingsPerfProfile.ApplyParticleScale(emberSparks, LiveParticleLowPerfRatio, LiveParticleMinAmount);
         ThingsPerfProfile.ApplyParticleScale(charAshFlakes, LiveParticleLowPerfRatio, LiveParticleMinAmount);
+        ApplyParticleFixedFps(smokeWisps);
+        ApplyParticleFixedFps(emberSparks);
+        ApplyParticleFixedFps(charAshFlakes);
+        ApplyParticleFixedFps(burstAsh);
+        ApplyParticleFixedFps(quenchPuff);
 
         UpdateParticleRingRadii(
             smokeWisps,

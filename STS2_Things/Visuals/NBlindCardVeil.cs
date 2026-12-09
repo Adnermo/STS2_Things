@@ -44,6 +44,7 @@ public partial class NBlindCardVeil : Node
     private bool _active;
     private bool _detaching;
     private bool _textSized;
+    private bool _cardVisibilityHooked;
     private double _clock;
     private int _frame = -1;
     private int _scrambleOffset;
@@ -159,7 +160,7 @@ public partial class NBlindCardVeil : Node
 
         veil._boundModel = card.Model;
         veil._previewMode = mode;
-        veil.SetProcess(true);
+        veil.SyncProcessState();
         veil.RefreshVisuals(nativeRefreshed: true);
     }
 
@@ -249,6 +250,8 @@ public partial class NBlindCardVeil : Node
         VeilsByCard.AddOrUpdate(_card, this);
         _card.ModelChanged -= OnCardModelChanged;
         _card.ModelChanged += OnCardModelChanged;
+        HookCardVisibility();
+        SyncProcessState();
     }
 
     public override void _ExitTree()
@@ -259,6 +262,7 @@ public partial class NBlindCardVeil : Node
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         if (GodotObject.IsInstanceValid(_card))
             _card.ModelChanged -= OnCardModelChanged;
+        UnhookCardVisibility();
         base._ExitTree();
     }
 
@@ -285,8 +289,44 @@ public partial class NBlindCardVeil : Node
             rect.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
             _portraits.Add(rect);
         }
+        HookCardVisibility();
         RefreshVisuals(true);
+        SyncProcessState();
         DismissStaleHolderHoverTips();
+    }
+
+    private void HookCardVisibility()
+    {
+        if (_cardVisibilityHooked || !GodotObject.IsInstanceValid(_card))
+            return;
+        _cardVisibilityHooked = true;
+        _card.VisibilityChanged += OnCardVisibilityChanged;
+    }
+
+    private void UnhookCardVisibility()
+    {
+        if (!_cardVisibilityHooked)
+            return;
+        _cardVisibilityHooked = false;
+        if (GodotObject.IsInstanceValid(_card))
+            _card.VisibilityChanged -= OnCardVisibilityChanged;
+    }
+
+    private void OnCardVisibilityChanged()
+    {
+        SyncProcessState();
+        if (!_detaching && _active && GodotObject.IsInstanceValid(_card) && _card.IsVisibleInTree())
+            RefreshVisuals(false);
+    }
+
+    private void SyncProcessState()
+    {
+        bool shouldProcess = !_detaching &&
+                             _active &&
+                             GodotObject.IsInstanceValid(_card) &&
+                             _card.IsInsideTree() &&
+                             _card.IsVisibleInTree();
+        SetProcess(shouldProcess);
     }
 
     private void DismissStaleHolderHoverTips()
@@ -307,6 +347,11 @@ public partial class NBlindCardVeil : Node
 
     public override void _Process(double delta)
     {
+        if (!GodotObject.IsInstanceValid(_card) || !_card.IsVisibleInTree())
+        {
+            SetProcess(false);
+            return;
+        }
         _clock += delta;
         RefreshVisuals(false);
     }
@@ -346,6 +391,7 @@ public partial class NBlindCardVeil : Node
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         if (GodotObject.IsInstanceValid(_card))
             _card.ModelChanged -= OnCardModelChanged;
+        UnhookCardVisibility();
         SetProcess(false);
         _active = false;
         _textSized = false;

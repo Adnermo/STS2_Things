@@ -6,11 +6,14 @@ namespace STS2_Things.Visuals;
 /// <summary>Let the same masked material dissolve after its affliction is cleared.</summary>
 public partial class NSilkUnbindVfx : Control
 {
-    private float _age;
+    private bool _freed;
+
     public override void _Ready()
     {
         MouseFilter = MouseFilterEnum.Ignore;
         ProcessMode = ProcessModeEnum.Always;
+        SetProcess(false);
+
         PackedScene? scene = PreloadManager.Cache.GetScene(NSilkCardOverlay.EffectScenePath);
         if (scene == null || !GodotObject.IsInstanceValid(scene))
         {
@@ -23,6 +26,7 @@ public partial class NSilkUnbindVfx : Control
             QueueFree();
             return;
         }
+
         Node? instantiated = scene.Instantiate();
         if (instantiated is not Control effect)
         {
@@ -31,12 +35,32 @@ public partial class NSilkUnbindVfx : Control
             QueueFree();
             return;
         }
+
         AddChild(effect);
-        effect.GetNodeOrNull<AnimationPlayer>("AnimationPlayer")?.Play("release");
+        NSilkCardOverlay.ApplyPerfToEffect(effect);
+
+        if (effect.GetNodeOrNull<AnimationPlayer>("AnimationPlayer") is { } player &&
+            GodotObject.IsInstanceValid(player))
+        {
+            player.AnimationFinished += OnReleaseFinished;
+            player.Play("release");
+        }
+
+        SceneTreeTimer? safetyTimer = GetTree()?.CreateTimer(0.55f, processAlways: true);
+        if (safetyTimer != null)
+            safetyTimer.Timeout += SafeQueueFree;
+        else
+            SafeQueueFree();
     }
-    public override void _Process(double delta)
+
+    private void OnReleaseFinished(StringName _) => SafeQueueFree();
+
+    private void SafeQueueFree()
     {
-        _age += (float)delta;
-        if (_age > .55f) QueueFree();
+        if (_freed)
+            return;
+        _freed = true;
+        if (GodotObject.IsInstanceValid(this) && !IsQueuedForDeletion())
+            QueueFree();
     }
 }

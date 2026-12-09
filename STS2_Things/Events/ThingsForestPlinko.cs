@@ -218,8 +218,16 @@ public sealed class ThingsForestPlinko : ThingsEventModel
                 }
                 finally
                 {
-                    if (screen != null && NOverlayStack.Instance != null)
+                    if (screen != null &&
+                        !screen.WasClosedByOverlayStack &&
+                        Godot.GodotObject.IsInstanceValid(screen) &&
+                        screen.IsInsideTree() &&
+                        !screen.IsQueuedForDeletion() &&
+                        ThingsEventMinigameSync.IsRunActive &&
+                        NOverlayStack.Instance != null)
+                    {
                         NOverlayStack.Instance.Remove(screen);
+                    }
                 }
 
                 if (!ThingsEventMinigameSync.IsRunActive)
@@ -267,7 +275,7 @@ public sealed class ThingsForestPlinko : ThingsEventModel
             return buffered;
         }
 
-        var waiter = new TaskCompletionSource<ThingsForestPlinkoOutcome>();
+        var waiter = new TaskCompletionSource<ThingsForestPlinkoOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
         _remoteOutcomeWaiter = waiter;
         Action cancel = () =>
         {
@@ -323,6 +331,9 @@ public sealed class ThingsForestPlinko : ThingsEventModel
         List<Reward> rewards = BuildRewards(player, outcome, fallbackGold);
         if (rewards.Count > 0)
             await ThingsEventMinigameSync.TryOfferCustomRewardsAsync(player, rewards);
+
+        if (!ThingsEventMinigameSync.IsRunActive)
+            return;
 
         Finish(outcome.HasAnyLoot ? "PLINKO_HAUL.description" : "PLINKO_EMPTY.description");
     }

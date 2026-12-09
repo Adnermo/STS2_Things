@@ -47,6 +47,24 @@ public partial class NBoilerSteamVfx : Node2D
     private static readonly Color SteamCream = new("EFE6D4");
     private static readonly Color SteamAshGrey = new("B9AFA0");
 
+    private static readonly float[] SlagTriAngles = [-2.72f, -2.30f, -1.86f, -1.38f, -0.96f, -0.52f, -0.06f, 0.44f, 1.02f];
+    private static readonly float[] WhistleYBands = [-44f, -26f, -12f, 0f, 14f, 29f, 46f];
+    private static readonly float[] BlowoutWaveStarts = [-2.85f, -1.20f, 0.38f, 1.88f];
+    private static readonly float[] BlowoutWaveSpans = [1.28f, 1.18f, 1.24f, 1.12f];
+    private static readonly float[] BlowoutPuffAng = [-2.70f, -2.18f, -1.62f, -1.04f, -0.46f, 0.16f, 0.88f, 1.78f, 2.54f];
+    private static readonly float[] BlowoutPuffDist = [96f, 122f, 106f, 114f, 88f, 76f, 82f, 98f, 118f];
+    private static readonly float[] SteamJetX = [-34f, 0f, 34f];
+    private static readonly float[] SteamPuffBaseX = [-54f, -32f, -14f, 4f, 22f, 44f, -20f, 18f];
+    private static readonly float[] SteamPuffDelay = [0.00f, 0.06f, 0.02f, 0.08f, 0.04f, 0.10f, 0.14f, 0.16f];
+
+    private readonly Vector2[] _triBuf = new Vector2[3];
+    private readonly Vector2[] _quadBuf = new Vector2[4];
+    private readonly Vector2[] _hexBuf = new Vector2[6];
+    private readonly Vector2[]?[] _ellipseBufCache = new Vector2[28][];
+    private Vector2[] _arcVerts = new Vector2[64];
+    private Color[] _arcCols = new Color[64];
+    private int[] _arcIndices = new int[32 * 6];
+
     private EffectMode _mode;
     private Vector2 _worldOrigin;
     private Vector2 _localOrigin;
@@ -363,10 +381,9 @@ public partial class NBoilerSteamVfx : Node2D
         DrawTaperedBlade(_localOrigin, searDir, searLen, Mathf.Lerp(3.8f, 1.1f, u), WithAlpha(MoltenAmber, 0.90f * alpha));
 
         // 9 flying angular ash & ember triangles
-        float[] triAngles = [-2.72f, -2.30f, -1.86f, -1.38f, -0.96f, -0.52f, -0.06f, 0.44f, 1.02f];
-        for (int i = 0; i < triAngles.Length; i++)
+        for (int i = 0; i < SlagTriAngles.Length; i++)
         {
-            float ang = triAngles[i];
+            float ang = SlagTriAngles[i];
             Vector2 dir = Vector2.FromAngle(ang);
             float dist = Mathf.Lerp(14f, 68f + (i % 3) * 26f, 1f - MathF.Pow(1f - u, 2.2f));
             Vector2 pos = _localOrigin + dir * dist + Vector2.Down * (26f * u * u);
@@ -420,11 +437,10 @@ public partial class NBoilerSteamVfx : Node2D
         }
 
         // 7 sharp horizontal fiery lance streaks & pressure darts
-        float[] yBands = [-44f, -26f, -12f, 0f, 14f, 29f, 46f];
-        for (int i = 0; i < yBands.Length; i++)
+        for (int i = 0; i < WhistleYBands.Length; i++)
         {
             float shift = Mathf.Lerp(92f, -108f - (i % 3) * 26f, easeOut);
-            Vector2 pos = _localOrigin + new Vector2(shift, yBands[i] * (0.72f + 0.35f * easeOut));
+            Vector2 pos = _localOrigin + new Vector2(shift, WhistleYBands[i] * (0.72f + 0.35f * easeOut));
             float halfLen = (34f + (i % 3) * 14f) * (1f - 0.30f * u);
             float halfW = (4.2f - (i % 2) * 1.2f) * (1f - 0.38f * u);
             Color c = (i % 3) switch
@@ -457,23 +473,19 @@ public partial class NBoilerSteamVfx : Node2D
         }
 
         // 4 broken tapered overpressure wave arcs
-        float[] waveStarts = [-2.85f, -1.20f, 0.38f, 1.88f];
-        float[] waveSpans = [1.28f, 1.18f, 1.24f, 1.12f];
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < BlowoutWaveStarts.Length; i++)
         {
             float r = Mathf.Lerp(26f, 138f + (i % 2) * 18f, easeOut);
             float w = Mathf.Lerp(15f, 2.8f, u);
-            DrawTaperedArc(_localOrigin, r, r * 0.92f, waveStarts[i], waveStarts[i] + waveSpans[i], 18, w + 3.2f, WithAlpha(SootCharcoal, 0.34f * alpha));
-            DrawTaperedArc(_localOrigin, r, r * 0.92f, waveStarts[i], waveStarts[i] + waveSpans[i], 18, w, WithAlpha(i % 2 == 0 ? SteamCream : MoltenAmber, 0.72f * alpha));
+            DrawTaperedArc(_localOrigin, r, r * 0.92f, BlowoutWaveStarts[i], BlowoutWaveStarts[i] + BlowoutWaveSpans[i], 18, w + 3.2f, WithAlpha(SootCharcoal, 0.34f * alpha));
+            DrawTaperedArc(_localOrigin, r, r * 0.92f, BlowoutWaveStarts[i], BlowoutWaveStarts[i] + BlowoutWaveSpans[i], 18, w, WithAlpha(i % 2 == 0 ? SteamCream : MoltenAmber, 0.72f * alpha));
         }
 
         // 9 billowing layered matte-gouache steam puffs expanding outward & slightly upward
-        float[] puffAng = [-2.70f, -2.18f, -1.62f, -1.04f, -0.46f, 0.16f, 0.88f, 1.78f, 2.54f];
-        float[] puffDist = [96f, 122f, 106f, 114f, 88f, 76f, 82f, 98f, 118f];
-        for (int i = 0; i < puffAng.Length; i++)
+        for (int i = 0; i < BlowoutPuffAng.Length; i++)
         {
-            Vector2 dir = Vector2.FromAngle(puffAng[i]);
-            float d = Mathf.Lerp(14f, puffDist[i], easeOut);
+            Vector2 dir = Vector2.FromAngle(BlowoutPuffAng[i]);
+            float d = Mathf.Lerp(14f, BlowoutPuffDist[i], easeOut);
             Vector2 pos = _localOrigin + dir * d + new Vector2(-18f * easeOut, -22f * easeOut);
             float rx = Mathf.Lerp(18f, 42f + (i % 3) * 10f, easeOut);
             float ry = rx * (0.82f + (i % 2) * 0.12f);
@@ -522,12 +534,11 @@ public partial class NBoilerSteamVfx : Node2D
         float easeOut = 1f - MathF.Pow(1f - u, 1.85f);
 
         // 3 vertical tapered steam-jet ribbons curling upward from the relief stack
-        float[] jetX = [-34f, 0f, 34f];
-        for (int j = 0; j < jetX.Length; j++)
+        for (int j = 0; j < SteamJetX.Length; j++)
         {
             float rise = Mathf.Lerp(10f, 118f + (j == 1 ? 26f : 0f), easeOut);
             float sway = MathF.Sin(u * 6.2f + j * 1.9f) * 10f;
-            Vector2 center = _localOrigin + new Vector2(jetX[j] + sway, -rise * 0.52f);
+            Vector2 center = _localOrigin + new Vector2(SteamJetX[j] + sway, -rise * 0.52f);
             Vector2 dir = new Vector2(sway * 0.012f, -1f).Normalized();
             float halfLen = Mathf.Lerp(26f, 64f, easeOut);
             float halfW = Mathf.Lerp(11f, 5.5f, u);
@@ -536,17 +547,15 @@ public partial class NBoilerSteamVfx : Node2D
         }
 
         // 8 rising matte-gouache two-tone steam puffs fanning gently into the carriage roof
-        float[] puffBaseX = [-54f, -32f, -14f, 4f, 22f, 44f, -20f, 18f];
-        float[] puffDelay = [0.00f, 0.06f, 0.02f, 0.08f, 0.04f, 0.10f, 0.14f, 0.16f];
-        for (int i = 0; i < puffBaseX.Length; i++)
+        for (int i = 0; i < SteamPuffBaseX.Length; i++)
         {
-            float p = Mathf.Clamp((u - puffDelay[i]) / MathF.Max(0.25f, 1f - puffDelay[i]), 0f, 1f);
+            float p = Mathf.Clamp((u - SteamPuffDelay[i]) / MathF.Max(0.25f, 1f - SteamPuffDelay[i]), 0f, 1f);
             if (p <= 0.01f)
                 continue;
 
             float puffAlpha = Mathf.SmoothStep(0f, 0.18f, p) * (1f - Mathf.SmoothStep(0.55f, 1f, p)) * alpha;
             float rise = Mathf.Lerp(0f, 146f + (i % 3) * 26f, 1f - MathF.Pow(1f - p, 1.75f));
-            float fanX = puffBaseX[i] * (0.65f + 0.72f * p) + MathF.Sin(p * 5.4f + i) * 7f;
+            float fanX = SteamPuffBaseX[i] * (0.65f + 0.72f * p) + MathF.Sin(p * 5.4f + i) * 7f;
             Vector2 pos = _localOrigin + new Vector2(fanX, -rise);
             float rx = Mathf.Lerp(14f, 36f + (i % 3) * 8f, p);
             float ry = rx * 0.78f;
@@ -589,6 +598,23 @@ public partial class NBoilerSteamVfx : Node2D
         DrawTaperedArc(center, rx, ry, Mathf.Pi * 0.08f, Mathf.Pi * 0.92f, segmentsPerHalf, peakWidth, WithAlpha(color, 0.84f * alpha));
     }
 
+    private void EnsureArcBuffers(int vertCount, int idxCount)
+    {
+        if (_arcVerts.Length < vertCount)
+            _arcVerts = new Vector2[vertCount];
+        if (_arcCols.Length < vertCount)
+            _arcCols = new Color[vertCount];
+        if (_arcIndices.Length < idxCount)
+            _arcIndices = new int[idxCount];
+    }
+
+    private Vector2[] AcquireEllipseBuffer(int segments)
+    {
+        if (segments < _ellipseBufCache.Length)
+            return _ellipseBufCache[segments] ??= new Vector2[segments];
+        return new Vector2[segments];
+    }
+
     private void DrawTaperedArc(
         Vector2 center,
         float rx,
@@ -609,16 +635,18 @@ public partial class NBoilerSteamVfx : Node2D
             span = -span;
         }
 
-        // Prevent closed-loop self-intersection in earcut triangulation
+        // Prevent closed-loop self-intersection
         if (span > Mathf.Tau - 0.12f)
             endAngle = startAngle + Mathf.Tau - 0.12f;
 
         float maxHalfW = MathF.Min(rx, ry) * 0.62f;
-        // Deduplicate start & end tips (2 * segments strictly unique vertices on a simple Jordan curve)
-        var poly = new Vector2[segments * 2];
+        int vertCount = segments * 2;
+        int idxCount = (segments - 1) * 6;
+        EnsureArcBuffers(vertCount, idxCount);
 
-        poly[0] = center + new Vector2(MathF.Cos(startAngle) * rx, MathF.Sin(startAngle) * ry);
-        poly[segments] = center + new Vector2(MathF.Cos(endAngle) * rx, MathF.Sin(endAngle) * ry);
+        _arcVerts[0] = center + new Vector2(MathF.Cos(startAngle) * rx, MathF.Sin(startAngle) * ry);
+        int endIdx = vertCount - 1;
+        _arcVerts[endIdx] = center + new Vector2(MathF.Cos(endAngle) * rx, MathF.Sin(endAngle) * ry);
 
         for (int i = 1; i < segments; i++)
         {
@@ -633,11 +661,48 @@ public partial class NBoilerSteamVfx : Node2D
             Vector2 spine = center + new Vector2(cs * rx, sn * ry);
             Vector2 normal = new Vector2(cs / rx, sn / ry).Normalized();
 
-            poly[i] = spine + normal * halfW;
-            poly[segments * 2 - i] = spine - normal * halfW;
+            int vOut = 1 + (i - 1) * 2;
+            _arcVerts[vOut] = spine + normal * halfW;
+            _arcVerts[vOut + 1] = spine - normal * halfW;
         }
 
-        DrawSafePolygon(poly, color);
+        for (int k = 0; k < vertCount; k++)
+            _arcCols[k] = color;
+
+        int idx = 0;
+        _arcIndices[idx++] = 0;
+        _arcIndices[idx++] = 1;
+        _arcIndices[idx++] = 2;
+
+        for (int i = 1; i < segments - 1; i++)
+        {
+            int o0 = 1 + (i - 1) * 2;
+            int i0 = o0 + 1;
+            int o1 = o0 + 2;
+            int i1 = o0 + 3;
+            _arcIndices[idx++] = o0;
+            _arcIndices[idx++] = o1;
+            _arcIndices[idx++] = i1;
+            _arcIndices[idx++] = o0;
+            _arcIndices[idx++] = i1;
+            _arcIndices[idx++] = i0;
+        }
+
+        int lastO = 1 + (segments - 2) * 2;
+        _arcIndices[idx++] = lastO;
+        _arcIndices[idx++] = endIdx;
+        _arcIndices[idx++] = lastO + 1;
+
+        RenderingServer.CanvasItemAddTriangleArray(
+            GetCanvasItem(),
+            _arcIndices.AsSpan(0, idx),
+            _arcVerts.AsSpan(0, vertCount),
+            _arcCols.AsSpan(0, vertCount),
+            ReadOnlySpan<Vector2>.Empty,
+            ReadOnlySpan<int>.Empty,
+            ReadOnlySpan<float>.Empty,
+            default,
+            -1);
     }
 
     private void DrawCoalChunk(Vector2 center, float radius, float rot, float alpha)
@@ -645,25 +710,20 @@ public partial class NBoilerSteamVfx : Node2D
         if (radius < 1.5f || alpha <= 0.01f)
             return;
 
-        var outer = new Vector2[]
-        {
-            center + Rotate(new Vector2(-radius * 1.08f, -radius * 0.32f), rot),
-            center + Rotate(new Vector2(-radius * 0.25f, -radius * 0.98f), rot),
-            center + Rotate(new Vector2(radius * 0.96f, -radius * 0.56f), rot),
-            center + Rotate(new Vector2(radius * 1.05f, radius * 0.44f), rot),
-            center + Rotate(new Vector2(radius * 0.12f, radius * 0.94f), rot),
-            center + Rotate(new Vector2(-radius * 0.86f, radius * 0.62f), rot),
-        };
-        var emberCore = new Vector2[]
-        {
-            center + Rotate(new Vector2(-radius * 0.56f, -radius * 0.16f), rot),
-            center + Rotate(new Vector2(radius * 0.18f, -radius * 0.52f), rot),
-            center + Rotate(new Vector2(radius * 0.58f, radius * 0.14f), rot),
-            center + Rotate(new Vector2(-radius * 0.18f, radius * 0.48f), rot),
-        };
+        _hexBuf[0] = center + Rotate(new Vector2(-radius * 1.08f, -radius * 0.32f), rot);
+        _hexBuf[1] = center + Rotate(new Vector2(-radius * 0.25f, -radius * 0.98f), rot);
+        _hexBuf[2] = center + Rotate(new Vector2(radius * 0.96f, -radius * 0.56f), rot);
+        _hexBuf[3] = center + Rotate(new Vector2(radius * 1.05f, radius * 0.44f), rot);
+        _hexBuf[4] = center + Rotate(new Vector2(radius * 0.12f, radius * 0.94f), rot);
+        _hexBuf[5] = center + Rotate(new Vector2(-radius * 0.86f, radius * 0.62f), rot);
+        DrawColoredPolygon(_hexBuf, WithAlpha(SootCharcoal, 0.95f * alpha));
 
-        DrawSafePolygon(outer, WithAlpha(SootCharcoal, 0.95f * alpha));
-        DrawSafePolygon(emberCore, WithAlpha(EmberOrange, 0.92f * alpha));
+        _quadBuf[0] = center + Rotate(new Vector2(-radius * 0.56f, -radius * 0.16f), rot);
+        _quadBuf[1] = center + Rotate(new Vector2(radius * 0.18f, -radius * 0.52f), rot);
+        _quadBuf[2] = center + Rotate(new Vector2(radius * 0.58f, radius * 0.14f), rot);
+        _quadBuf[3] = center + Rotate(new Vector2(-radius * 0.18f, radius * 0.48f), rot);
+        DrawColoredPolygon(_quadBuf, WithAlpha(EmberOrange, 0.92f * alpha));
+
         DrawDiamond(center, radius * 0.28f, WithAlpha(MoltenAmber, 0.94f * alpha));
     }
 
@@ -672,13 +732,10 @@ public partial class NBoilerSteamVfx : Node2D
         if (size < 1.0f || color.A <= 0.005f)
             return;
 
-        var pts = new Vector2[]
-        {
-            center + Rotate(new Vector2(size * 1.15f, 0f), rot),
-            center + Rotate(new Vector2(-size * 0.72f, -size * 0.68f), rot),
-            center + Rotate(new Vector2(-size * 0.45f, size * 0.74f), rot),
-        };
-        DrawSafePolygon(pts, color);
+        _triBuf[0] = center + Rotate(new Vector2(size * 1.15f, 0f), rot);
+        _triBuf[1] = center + Rotate(new Vector2(-size * 0.72f, -size * 0.68f), rot);
+        _triBuf[2] = center + Rotate(new Vector2(-size * 0.45f, size * 0.74f), rot);
+        DrawColoredPolygon(_triBuf, color);
     }
 
     private void DrawTaperedBlade(Vector2 center, Vector2 dir, float halfLen, float halfW, Color color)
@@ -687,14 +744,11 @@ public partial class NBoilerSteamVfx : Node2D
             return;
 
         Vector2 n = new(-dir.Y, dir.X);
-        var pts = new Vector2[]
-        {
-            center - dir * halfLen,
-            center - dir * (halfLen * 0.20f) + n * halfW,
-            center + dir * halfLen,
-            center + dir * (halfLen * 0.15f) - n * halfW,
-        };
-        DrawSafePolygon(pts, color);
+        _quadBuf[0] = center - dir * halfLen;
+        _quadBuf[1] = center - dir * (halfLen * 0.20f) + n * halfW;
+        _quadBuf[2] = center + dir * halfLen;
+        _quadBuf[3] = center + dir * (halfLen * 0.15f) - n * halfW;
+        DrawColoredPolygon(_quadBuf, color);
     }
 
     private void DrawSoftEllipse(Vector2 center, float rx, float ry, int segments, Color color)
@@ -702,13 +756,14 @@ public partial class NBoilerSteamVfx : Node2D
         if (segments < 6 || rx < 1.0f || ry < 1.0f || color.A <= 0.005f)
             return;
 
-        var pts = new Vector2[segments];
+        Vector2[] pts = AcquireEllipseBuffer(segments);
+        float step = Mathf.Tau / segments;
         for (int i = 0; i < segments; i++)
         {
-            float ang = i * (Mathf.Tau / segments);
+            float ang = i * step;
             pts[i] = center + new Vector2(MathF.Cos(ang) * rx, MathF.Sin(ang) * ry);
         }
-        DrawSafePolygon(pts, color);
+        DrawColoredPolygon(pts, color);
     }
 
     private void DrawTeardrop(Vector2 center, Vector2 dir, float radius, Color color)
@@ -717,14 +772,11 @@ public partial class NBoilerSteamVfx : Node2D
             return;
 
         Vector2 n = new(-dir.Y, dir.X);
-        var pts = new Vector2[]
-        {
-            center + dir * (radius * 1.45f),
-            center + n * (radius * 0.68f),
-            center - dir * (radius * 0.85f),
-            center - n * (radius * 0.68f),
-        };
-        DrawSafePolygon(pts, color);
+        _quadBuf[0] = center + dir * (radius * 1.45f);
+        _quadBuf[1] = center + n * (radius * 0.68f);
+        _quadBuf[2] = center - dir * (radius * 0.85f);
+        _quadBuf[3] = center - n * (radius * 0.68f);
+        DrawColoredPolygon(_quadBuf, color);
     }
 
     private void DrawDiamond(Vector2 center, float size, Color color)
@@ -732,24 +784,11 @@ public partial class NBoilerSteamVfx : Node2D
         if (size < 0.8f || color.A <= 0.005f)
             return;
 
-        var pts = new Vector2[]
-        {
-            center + new Vector2(0f, -size * 1.25f),
-            center + new Vector2(size * 0.78f, 0f),
-            center + new Vector2(0f, size * 1.25f),
-            center + new Vector2(-size * 0.78f, 0f),
-        };
-        DrawSafePolygon(pts, color);
-    }
-
-    private void DrawSafePolygon(Vector2[] poly, Color color)
-    {
-        if (poly.Length < 3 || color.A <= 0.005f)
-            return;
-        if (Geometry2D.TriangulatePolygon(poly).Length < 3)
-            return;
-
-        DrawColoredPolygon(poly, color);
+        _quadBuf[0] = center + new Vector2(0f, -size * 1.25f);
+        _quadBuf[1] = center + new Vector2(size * 0.78f, 0f);
+        _quadBuf[2] = center + new Vector2(0f, size * 1.25f);
+        _quadBuf[3] = center + new Vector2(-size * 0.78f, 0f);
+        DrawColoredPolygon(_quadBuf, color);
     }
 
     private static Vector2 Rotate(Vector2 v, float angle)
