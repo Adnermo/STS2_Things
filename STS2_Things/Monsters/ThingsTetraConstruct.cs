@@ -33,17 +33,17 @@ namespace STS2_Things.Monsters;
 /// 失败作#C1001 四体 (Failed Subject #C1001: Tetra) -> 失败作#C1000 六体 (Failed Subject #C1000: Hexa).
 /// Act 3 "Journey" (征程) Weak encounter geometric polyhedron construct inspired by STS1 Deca.
 ///
-/// Phase 1 (Tetra, 66 / A8: 72 HP):
-///   - Apex Strike (18 / A9: 21 dmg + 3 / A9: 4 Strength)
-///   - Facet Guard (8 / A8: 10 Block + 3 / A8: 4 Plating)
+/// Phase 1 (Tetra, 74 / A8: 80 HP):
+///   - Apex Strike (22 / A9: 26 dmg + 3 / A9: 4 Strength)
+///   - Facet Guard (10 / A8: 12 Block + 3 / A8: 4 Plating)
 ///
 /// On first defeat:
 ///   - Collapses in place, clears ALL buffs, debuffs, and remaining Block, and queues Refold.
-///   - Next enemy turn extrudes and reforges into Failed Subject #C1000: Hexa (82 / A8: 90 HP).
+///   - Next enemy turn extrudes and reforges into Failed Subject #C1000: Hexa (90 / A8: 98 HP).
 ///
-/// Phase 2 (Hexa, 82 / A8: 90 HP):
-///   - Hexa Crush (22 / A9: 25 dmg + 3 / A9: 4 Strength + 2 Dazed to Draw Pile)
-///   - Hexa Bastion (10 / A8: 12 Block + 3 / A8: 4 Plating + 2 Dazed to Draw Pile)
+/// Phase 2 (Hexa, 90 / A8: 98 HP):
+///   - Hexa Crush (26 / A9: 30 dmg + 3 / A9: 4 Strength + 2 Dazed to Draw Pile)
+///   - Hexa Bastion (12 / A8: 14 Block + 3 / A8: 4 Plating + 2 Dazed to Draw Pile)
 /// </summary>
 public sealed class ThingsTetraConstruct : ThingsSpineMonster
 {
@@ -105,32 +105,32 @@ public sealed class ThingsTetraConstruct : ThingsSpineMonster
             : base.Title;
 
     public int FirstFormHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 72, 66);
+        AscensionLevel.ToughEnemies, 80, 74);
 
     public int SecondFormHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 90, 82);
+        AscensionLevel.ToughEnemies, 98, 90);
 
     public override int MinInitialHp => FirstFormHp;
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int TetraStrikeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 21, 18);
+        AscensionLevel.DeadlyEnemies, 26, 22);
 
     public int StrikeStrengthGain => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 4, 3);
 
     public int TetraFortifyBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 10, 8);
+        AscensionLevel.ToughEnemies, 12, 10);
 
     public int TetraFortifyPlating => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 4, 3);
 
     public int HexaStrikeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 25, 22);
+        AscensionLevel.DeadlyEnemies, 30, 26);
 
     public int HexaFortifyBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 14, 12);
 
     public int HexaFortifyPlating => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 4, 3);

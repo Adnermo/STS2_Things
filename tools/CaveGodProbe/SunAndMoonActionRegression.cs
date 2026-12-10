@@ -25,6 +25,7 @@ using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
+using MegaCrit.Sts2.Core.Nodes.Audio;
 using MegaCrit.Sts2.Core.Nodes.Cards;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
@@ -37,7 +38,9 @@ using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
+using STS2_Things.Audio;
 using STS2_Things.Cards;
+using STS2_Things.Config;
 using STS2_Things.Encounters;
 using STS2_Things.Hooks;
 using STS2_Things.Monsters;
@@ -1514,8 +1517,207 @@ public partial class CaveGodProbeNode
             for (int i = 0; i < 2; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
         }
 
+        // =========================================================================
+        // 10) Regression for F2 e9c7d118: External mod (e.g. HextechRunes) healing/reviving
+        //     dormant Moon, Sun, or teetering Pillar above 0 HP must NOT leave an invisible,
+        //     unhittable zombie enemy in CombatState.Enemies that softlocks Phase 3 victory.
+        // =========================================================================
+        {
+            var (healState, healMoon) = SunAndMoonScenario(playerCount: 4, ascension: 0, seed: "sunmoon-f2-e9c7d118-heal");
+            await healMoon.BeforeCombatStart();
+            healMoon.RollMove(healState.Allies);
+
+            // Phase 1 Moon -> lethal hit -> Dawn intermission
+            var healMoonCycle = healMoon.Creature.GetPower<ThingsCelestialCyclePower>()!;
+            await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), healMoon.Creature, 99999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+            Assert(healMoon.Creature.CurrentHp == 0 && healMoon.IsInDawnIntermission && healMoonCycle.IsTransitioning,
+                "e9c7d118: Moon must enter Dawn intermission on lethal hit");
+
+            // Simulate external mod healing dormant Moon to 225 HP (IsDead becomes false!)
+            await CreatureCmd.Heal(healMoon.Creature, 225m, playAnim: false);
+            Assert(healMoon.Creature.CurrentHp == 225 && !healMoon.Creature.IsDead && !healMoon.Creature.IsHittable,
+                $"e9c7d118: Healed dormant Moon must stay unhittable at 225 HP (hp={healMoon.Creature.CurrentHp}, dead={healMoon.Creature.IsDead}, hittable={healMoon.Creature.IsHittable})");
+            Assert(healMoon.NextMove.Id == ThingsMoonCelestial.DawnRestMoveId,
+                $"e9c7d118: Healed dormant Moon must stay queued on DAWN_REST_MOVE, got {healMoon.NextMove.Id}");
+
+            // Enemy turn runs DAWN_REST_MOVE -> Sun spawns AND healed Moon is completely removed from CombatState!
+            await healMoon.PerformMove();
+            Assert(healMoon.HasSpawnedSun && healMoonCycle.TransitionComplete && !healMoonCycle.ShouldStopCombatFromEnding(),
+                "e9c7d118: DAWN_REST_MOVE must complete transition even when Moon was healed above 0 HP");
+            Assert(!healState.ContainsCreature(healMoon.Creature) &&
+                   healMoon.Creature.CombatState == null &&
+                   healMoon.Creature.Powers.Count == 0 &&
+                   healState.Enemies.All(e => e.Monster is not ThingsMoonCelestial),
+                $"e9c7d118: Healed Moon must be completely removed from CombatState.Enemies (contains={healState.ContainsCreature(healMoon.Creature)}, enemies={healState.Enemies.Count}, powers={healMoon.Creature.Powers.Count})");
+            Assert(healState.Enemies.Count == 1 && healState.Enemies[0].Monster is ThingsSunCelestial,
+                $"e9c7d118: Exactly 1 enemy (ThingsSunCelestial) must remain after Dawn, got {healState.Enemies.Count}");
+
+            // Phase 2 Sun -> lethal hit -> Syzygy intermission -> heal Sun to 250 HP -> Enemy turn
+            var healSun = (ThingsSunCelestial)healState.Enemies[0].Monster!;
+            var healSunCycle = healSun.Creature.GetPower<ThingsCelestialCyclePower>()!;
+            await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), healSun.Creature, 99999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+            Assert(healSun.Creature.CurrentHp == 0 && healSun.IsEclipsePending && healSunCycle.IsTransitioning,
+                "e9c7d118: Sun must enter EclipsePending intermission on lethal hit");
+
+            await CreatureCmd.Heal(healSun.Creature, 250m, playAnim: false);
+            Assert(healSun.Creature.CurrentHp == 250 && !healSun.Creature.IsDead && !healSun.Creature.IsHittable,
+                $"e9c7d118: Healed dormant Sun must stay unhittable at 250 HP (hp={healSun.Creature.CurrentHp}, dead={healSun.Creature.IsDead}, hittable={healSun.Creature.IsHittable})");
+            Assert(healSun.NextMove.Id == ThingsSunCelestial.EclipseConvergenceMoveId,
+                $"e9c7d118: Healed dormant Sun must stay queued on ECLIPSE_CONVERGENCE_MOVE, got {healSun.NextMove.Id}");
+
+            await healSun.PerformMove();
+            Assert(healSun.HasSpawnedEclipse && healSunCycle.TransitionComplete && !healSunCycle.ShouldStopCombatFromEnding(),
+                "e9c7d118: ECLIPSE_CONVERGENCE_MOVE must complete transition even when Sun was healed above 0 HP");
+            Assert(!healState.ContainsCreature(healSun.Creature) &&
+                   healSun.Creature.CombatState == null &&
+                   healSun.Creature.Powers.Count == 0 &&
+                   healState.Enemies.All(e => e.Monster is not ThingsSunCelestial),
+                $"e9c7d118: Healed Sun must be completely removed from CombatState.Enemies (contains={healState.ContainsCreature(healSun.Creature)}, enemies={healState.Enemies.Count}, powers={healSun.Creature.Powers.Count})");
+            Assert(healState.Enemies.Count == 1 && healState.Enemies[0].Monster is ThingsEclipseCelestial,
+                $"e9c7d118: Exactly 1 enemy (ThingsEclipseCelestial) must remain after convergence, got {healState.Enemies.Count}");
+
+            // Phase 3 Eclipse -> kill -> combat MUST end cleanly (IsEnding == true, all enemies dead)!
+            var healEclipse = (ThingsEclipseCelestial)healState.Enemies[0].Monster!;
+            await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), healEclipse.Creature, 99999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+            Assert(healEclipse.Creature.IsDead && healState.Enemies.All(e => e.IsDead),
+                $"e9c7d118: All enemies in CombatState must be dead after Eclipse falls (enemies={healState.Enemies.Count})");
+            Assert(CombatManager.Instance.IsEnding,
+                "e9c7d118: CombatManager.Instance.IsEnding must be true once Phase 3 Eclipse dies");
+
+            // Same unconditional removal guarantee for ThingsCrumblingPillar healed while teetering
+            var healPillar = (ThingsCrumblingPillar)ModelDb.Monster<ThingsCrumblingPillar>().ToMutable();
+            Creature healPillarCreature = healState.CreateCreature(healPillar, CombatSide.Enemy, null);
+            healState.AddCreature(healPillarCreature);
+            await healPillar.AfterAddedToRoom();
+            healPillar.SetUpForCombat();
+            healPillar.RollMove(healState.Allies);
+            await CreatureCmd.Damage(new ThrowingPlayerChoiceContext(), healPillarCreature, 99999m, ValueProp.Unblockable | ValueProp.Unpowered, null, null);
+            Assert(healPillar.IsTeetering && healPillarCreature.IsDead,
+                "e9c7d118: Standalone Pillar must enter teetering state on lethal hit");
+            await CreatureCmd.Heal(healPillarCreature, 30m, playAnim: false);
+            Assert(healPillarCreature.CurrentHp == 30 && !healPillarCreature.IsDead && !healPillarCreature.IsHittable,
+                $"e9c7d118: Healed teetering Pillar must stay unhittable at 30 HP (hp={healPillarCreature.CurrentHp}, hittable={healPillarCreature.IsHittable})");
+            await healPillar.PerformMove();
+            Assert(healPillar.HasCollapsed &&
+                   !healState.ContainsCreature(healPillarCreature) &&
+                   healPillarCreature.CombatState == null &&
+                   healPillarCreature.Powers.Count == 0,
+                $"e9c7d118: Healed teetering Pillar must be removed from CombatState after CollapseCrushMove (contains={healState.ContainsCreature(healPillarCreature)}, powers={healPillarCreature.Powers.Count})");
+            Assert(CombatManager.Instance.IsEnding,
+                "e9c7d118: CombatManager.Instance.IsEnding must remain true after healed Pillar collapses");
+        }
+
+        // =========================================================================
+        // 11) Regression for F2 949745dd: Premature UpdateTrack() / old NCombatRoom._ExitTree()
+        //     during CombatManager.IsStarting == true && IsInProgress == false (while Moon's
+        //     AfterAddedToRoom WaitLiveAsync(1.55f) suspends StartCombatInternal) must preserve
+        //     StartAfterCombatSetup & PendingTrack until combat enters IsInProgress == true.
+        // =========================================================================
+        {
+            Type playPatchType = ImplementationAssembly.GetType("STS2_Things.Audio.CustomMusicPlayPatch")!;
+            Type updatePatchType = ImplementationAssembly.GetType("STS2_Things.Audio.CustomMusicStartAfterCombatSetupPatch")!;
+            Type roomCleanupPatchType = ImplementationAssembly.GetType("STS2_Things.Audio.CombatRoomAudioCleanupPatch")!;
+            string sunAndMoonTheme = (string)playPatchType.GetField("SunAndMoonTheme", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            PropertyInfo startAfterProp = playPatchType.GetProperty("StartAfterCombatSetup", BindingFlags.Static | BindingFlags.NonPublic)!;
+            PropertyInfo pendingTrackProp = playPatchType.GetProperty("PendingTrack", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo isPendingActiveMethod = playPatchType.GetMethod("IsPendingForActiveCombat", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo isPendingStartingOrActiveMethod = playPatchType.GetMethod("IsPendingForStartingOrActiveCombat", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo stopModMusicImmediateMethod = playPatchType.GetMethod("StopModMusicImmediate", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo playPrefixMethod = playPatchType.GetMethod("Prefix", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo updatePrefixMethod = updatePatchType.GetMethod("Prefix", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo updatePostfixMethod = updatePatchType.GetMethod("Postfix", BindingFlags.Static | BindingFlags.NonPublic)!;
+            MethodInfo roomCleanupPostfixMethod = roomCleanupPatchType.GetMethod("Postfix", BindingFlags.Static | BindingFlags.NonPublic)!;
+            FieldInfo customBgmField = typeof(ThingsModConfig).GetField("_customBgmEnabled", BindingFlags.Static | BindingFlags.NonPublic)!;
+            FieldInfo turnStateField = typeof(CombatManager).GetField("_turnState", BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+            bool prevCustomBgmEnabled = (bool)customBgmField.GetValue(null)!;
+            var musicController = new NRunMusicController();
+            try
+            {
+                customBgmField.SetValue(null, true);
+                Assert(ModMusicPolicy.Enabled, "949745dd: ModMusicPolicy.Enabled must be true for custom BGM race regression");
+                stopModMusicImmediateMethod.Invoke(null, [true, false]);
+
+                var (bgmStateA, _) = SunAndMoonScenario(playerCount: 1, ascension: 0, seed: "sunmoon-f2-949745dd-bgm-a");
+                object turnStateA = turnStateField.GetValue(CombatManager.Instance)!;
+                PropertyInfo isInProgressProp = turnStateA.GetType().GetProperty("IsInProgress")!;
+                PropertyInfo isStartingProp = turnStateA.GetType().GetProperty("IsStarting")!;
+
+                // Window 1: CombatManager.StartCombatInternal called PlayCustomMusic(SunAndMoonTheme),
+                // then suspended inside ThingsMoonCelestial.AfterAddedToRoom() -> IsStarting=true, IsInProgress=false.
+                isInProgressProp.SetValue(turnStateA, false);
+                isStartingProp.SetValue(turnStateA, true);
+                Assert(CombatManager.Instance.IsStarting && !CombatManager.Instance.IsInProgress,
+                    "949745dd: Expected synthetic combat in IsStarting=true, IsInProgress=false window");
+
+                bool runOriginal = (bool)playPrefixMethod.Invoke(null, [musicController, sunAndMoonTheme])!;
+                Assert(!runOriginal, "949745dd: CustomMusicPlayPatch.Prefix must intercept SunAndMoonTheme");
+                Assert((bool)startAfterProp.GetValue(null)! &&
+                       string.Equals((string?)pendingTrackProp.GetValue(null), sunAndMoonTheme, StringComparison.Ordinal),
+                    "949745dd: PlayCustomMusic must arm StartAfterCombatSetup & PendingTrack");
+                Assert(!(bool)isPendingActiveMethod.Invoke(null, null)! &&
+                       (bool)isPendingStartingOrActiveMethod.Invoke(null, null)!,
+                    "949745dd: During IsStarting window, IsPendingForActiveCombat=false and IsPendingForStartingOrActiveCombat=true");
+
+                // Premature RunManager.EnterRoomInternal -> NRunMusicController.UpdateTrack() MUST NOT wipe pending track!
+                updatePrefixMethod.Invoke(null, [musicController]);
+                updatePostfixMethod.Invoke(null, [musicController]);
+                Assert((bool)startAfterProp.GetValue(null)! &&
+                       string.Equals((string?)pendingTrackProp.GetValue(null), sunAndMoonTheme, StringComparison.Ordinal),
+                    "949745dd: Premature UpdateTrack() while IsStarting=true must preserve StartAfterCombatSetup & PendingTrack");
+
+                // Deferred previous NCombatRoom._ExitTree() while IsStarting=true MUST NOT wipe pending track!
+                roomCleanupPostfixMethod.Invoke(null, null);
+                Assert((bool)startAfterProp.GetValue(null)! &&
+                       string.Equals((string?)pendingTrackProp.GetValue(null), sunAndMoonTheme, StringComparison.Ordinal),
+                    "949745dd: Old NCombatRoom._ExitTree() while IsStarting=true must preserve StartAfterCombatSetup & PendingTrack");
+
+                // Window 2: StartCombatInternal finishes Moon setup -> sets IsInProgress=true, IsStarting=false -> UpdateTrack()!
+                isInProgressProp.SetValue(turnStateA, true);
+                isStartingProp.SetValue(turnStateA, false);
+                Assert(CombatManager.Instance.IsInProgress && !CombatManager.Instance.IsStarting &&
+                       (bool)isPendingActiveMethod.Invoke(null, null)!,
+                    "949745dd: Once IsInProgress=true, IsPendingForActiveCombat must become true");
+
+                updatePrefixMethod.Invoke(null, [musicController]);
+                updatePostfixMethod.Invoke(null, [musicController]);
+                Assert(!(bool)startAfterProp.GetValue(null)! && pendingTrackProp.GetValue(null) == null,
+                    "949745dd: Post-setup UpdateTrack() with IsInProgress=true must consume pending SunAndMoonTheme");
+
+                // Window 3: Ended combat (IsStarting=false, IsInProgress=false) MUST still clear stale pending state!
+                isInProgressProp.SetValue(turnStateA, false);
+                isStartingProp.SetValue(turnStateA, true);
+                playPrefixMethod.Invoke(null, [musicController, sunAndMoonTheme]);
+                isStartingProp.SetValue(turnStateA, false);
+                updatePostfixMethod.Invoke(null, [musicController]);
+                Assert(!(bool)startAfterProp.GetValue(null)! && pendingTrackProp.GetValue(null) == null,
+                    "949745dd: UpdateTrack() with IsStarting=false & IsInProgress=false must clear stale StartAfterCombatSetup");
+
+                // Window 4: Stale pending state from an older CombatState MUST be cleared when a different combat starts!
+                isInProgressProp.SetValue(turnStateA, false);
+                isStartingProp.SetValue(turnStateA, true);
+                playPrefixMethod.Invoke(null, [musicController, sunAndMoonTheme]);
+                var (bgmStateB, _) = SunAndMoonScenario(playerCount: 1, ascension: 0, seed: "sunmoon-f2-949745dd-bgm-b");
+                Assert(!ReferenceEquals(bgmStateA, bgmStateB), "Expected distinct CombatState instances");
+                object turnStateB = turnStateField.GetValue(CombatManager.Instance)!;
+                isInProgressProp.SetValue(turnStateB, false);
+                isStartingProp.SetValue(turnStateB, true);
+                Assert(!(bool)isPendingStartingOrActiveMethod.Invoke(null, null)!,
+                    "949745dd: Pending state bound to old CombatState must NOT match a different starting CombatState");
+                updatePostfixMethod.Invoke(null, [musicController]);
+                Assert(!(bool)startAfterProp.GetValue(null)! && pendingTrackProp.GetValue(null) == null,
+                    "949745dd: Mismatched CombatState must clear stale StartAfterCombatSetup");
+            }
+            finally
+            {
+                stopModMusicImmediateMethod.Invoke(null, [true, false]);
+                customBgmField.SetValue(null, prevCustomBgmEnabled);
+                musicController.Free();
+            }
+        }
+
         DeactivateSyntheticCombat();
-        GD.Print("SunAndMoon 3-Phase action regression: PASS (Moon 200 -> Dawn -> Sun 235 -> 2-Beat Eclipse Convergence -> Eclipse 265 + TidalDrench/Sunstroke Afflict + Melting Warning/Rescue/Exhaust + Dread Dominion + TokenCardPool + 4P + Banner Loc OK)");
+        GD.Print("SunAndMoon 3-Phase action regression: PASS (Moon 200 -> Dawn -> Sun 235 -> 2-Beat Eclipse Convergence -> Eclipse 265 + TidalDrench/Sunstroke Afflict + Melting Warning/Rescue/Exhaust + Dread Dominion + TokenCardPool + 4P + Banner Loc + F2 e9c7d118 Heal-During-Transition + F2 949745dd BGM-IsStarting Race OK)");
     }
 
     private async Task RenderSunAndMoonPreview()

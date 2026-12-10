@@ -889,6 +889,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             {
                 if (!NonInteractiveMode.IsActive)
                 {
+                    AsciiGlyphAtlas.EnsureBakeStarted(corridorBg, NAsciiTheatreStage.GetMonoFont());
                     if (ThingsPerfProfile.IsLowPerfEnabled)
                     {
                         PreloadDeterministicNextFormMusic();

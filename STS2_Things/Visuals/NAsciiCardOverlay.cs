@@ -106,6 +106,7 @@ public partial class NAsciiCardOverlay : Control
     private string _lastCanonicalBadge = string.Empty;
     private bool _lastCursorOn;
     private float _lastQt = float.NaN;
+    private float _lastTerminalFps;
     private int _lastErrTick = int.MinValue;
     private float _lastErrRatio = float.NaN;
     private float _lastPillWidth = float.NaN;
@@ -201,7 +202,8 @@ public partial class NAsciiCardOverlay : Control
             return;
         NCollagedCardOverlay.SyncCardForegroundHostState(this, _effectRoot, _foregroundHost);
         bool shouldProcess = Visible && !_deterministicTime.HasValue && IsVisibleInTree();
-        SetProcess(shouldProcess);
+        if (IsProcessing() != shouldProcess)
+            SetProcess(shouldProcess);
     }
 
     public override void _Process(double delta)
@@ -509,13 +511,23 @@ public partial class NAsciiCardOverlay : Control
         string canonicalBadge = flashingError ? FormatSyntaxErrorBadge() : _baseBadgeText;
         LastBadgeText = canonicalBadge;
 
-        // Live 2 Hz blinking terminal cursor '_' inside the badge pill (4 Hz urgency on SyntaxError)
+        bool deterministic = _deterministicTime.HasValue;
+        float phaseTerm = deterministic ? 0.0f : _phaseOffset;
+
+        // Live 2 Hz blinking terminal cursor '_' inside the badge pill (4 Hz urgency on SyntaxError),
+        // phase-staggered per card in live combat so 10-card hands don't reshape all Labels on the same frame.
         float cursorPeriod = effectiveState == AsciiOrderVisualState.SyntaxError ? 0.25f : 0.50f;
-        float cursorCycle = ((t + 0.22f) % cursorPeriod + cursorPeriod) % cursorPeriod;
+        float cursorCycle = ((t + phaseTerm + 0.22f) % cursorPeriod + cursorPeriod) % cursorPeriod;
         bool cursorOn = cursorCycle < cursorPeriod * 0.60f;
 
-        float phaseTerm = _deterministicTime.HasValue ? 0.0f : _phaseOffset;
-        float qt = MathF.Floor((t + phaseTerm) * TerminalFps) / TerminalFps;
+        bool lowPerf = _isLowPerf;
+        float terminalFps = (!deterministic && lowPerf)
+            ? (effectiveState == AsciiOrderVisualState.WaitOutOfOrder ? 6.0f : (effectiveState == AsciiOrderVisualState.ReadyOk ? 8.0f : TerminalFps))
+            : TerminalFps;
+        float scanFps = (!deterministic && lowPerf)
+            ? (effectiveState == AsciiOrderVisualState.WaitOutOfOrder ? 6.0f : (effectiveState == AsciiOrderVisualState.ReadyOk ? 8.0f : PillScanFps))
+            : PillScanFps;
+        float qt = MathF.Floor((t + phaseTerm) * terminalFps) / terminalFps;
         int errTick = 0;
         float errRatio = 0f;
         if (effectiveState == AsciiOrderVisualState.SyntaxError)
@@ -535,11 +547,10 @@ public partial class NAsciiCardOverlay : Control
         float pillWidth = _cachedPillWidth;
         bool errChanged = effectiveState == AsciiOrderVisualState.SyntaxError &&
                           (errTick != _lastErrTick || MathF.Abs(errRatio - _lastErrRatio) > 0.02f);
-        bool frameDirty = force || stateChanged || qt != _lastQt || errChanged || pillWidth != _lastPillWidth;
+        bool frameDirty = force || stateChanged || qt != _lastQt || terminalFps != _lastTerminalFps || errChanged || pillWidth != _lastPillWidth;
         bool cursorDirty = force || badgeChanged || cursorOn != _lastCursorOn;
 
-        bool lowPerf = _isLowPerf;
-        int scanTick = (int)MathF.Floor(t * PillScanFps);
+        int scanTick = (int)MathF.Floor((t + phaseTerm) * scanFps);
         bool scanDirty = force || frameDirty || scanTick != _lastScanTick || lowPerf != _lastScanLowPerf;
 
         if (!frameDirty && !cursorDirty && !scanDirty)
@@ -598,8 +609,14 @@ public partial class NAsciiCardOverlay : Control
             if (_badgeStyle != null)
             {
                 Color borderCol = primary.Lerp(secondary, pulse * 0.30f);
-                if (_badgeStyle.BorderColor != borderCol)
+                Color curBorder = _badgeStyle.BorderColor;
+                if (MathF.Abs(curBorder.R - borderCol.R) +
+                    MathF.Abs(curBorder.G - borderCol.G) +
+                    MathF.Abs(curBorder.B - borderCol.B) +
+                    MathF.Abs(curBorder.A - borderCol.A) > 0.004f)
+                {
                     _badgeStyle.BorderColor = borderCol;
+                }
             }
 
             if (_badgePill != null && GodotObject.IsInstanceValid(_badgePill))
@@ -621,8 +638,10 @@ public partial class NAsciiCardOverlay : Control
                     _lastPillSize = pillSize;
                 }
 
-                _badgePill.Position = pillPos;
-                if (_pillScanOverlay != null && GodotObject.IsInstanceValid(_pillScanOverlay))
+                if (_badgePill.Position.DistanceSquaredTo(pillPos) > 0.01f)
+                    _badgePill.Position = pillPos;
+                if (_pillScanOverlay != null && GodotObject.IsInstanceValid(_pillScanOverlay) &&
+                    _pillScanOverlay.Position.DistanceSquaredTo(pillPos) > 0.01f)
                 {
                     _pillScanOverlay.Position = pillPos;
                 }
@@ -644,6 +663,7 @@ public partial class NAsciiCardOverlay : Control
         _lastCanonicalBadge = canonicalBadge;
         _lastCursorOn = cursorOn;
         _lastQt = qt;
+        _lastTerminalFps = terminalFps;
         _lastErrTick = errTick;
         _lastErrRatio = errRatio;
         _lastPillWidth = pillWidth;
@@ -915,6 +935,12 @@ internal sealed partial class NAsciiCardFrameDraw : Control
     private float _errRatio;
     private float _pillWidth = 118f;
 
+    public NAsciiCardFrameDraw()
+    {
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
+        SetProcess(false);
+    }
+
     public void UpdateState(
         AsciiOrderVisualState state,
         Color primary,
@@ -940,7 +966,10 @@ internal sealed partial class NAsciiCardFrameDraw : Control
     {
         float w = Size.X > 10f ? Size.X : 300f;
         float h = Size.Y > 10f ? Size.Y : 422f;
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         Font? font = NAsciiTheatreStage.GetMonoFont();
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, font);
 
         const float pad = 4.5f;
         float left = -pad + _glitchX;
@@ -962,8 +991,9 @@ internal sealed partial class NAsciiCardFrameDraw : Control
         const float arm = 30f;
         const float gap = 4.5f;
 
-        // 1. Sculpted stepped corner reticles (Energy Orb & top-right badge pill cleanly preserved —
-        //    top-right draws ONLY a clean vertical rail leg below the pill so nothing pokes behind it!)
+        // Pass 1 (Untextured lines & rects grouped together so Godot batches all frame geometry before glows & glyphs):
+        // 1a. Sculpted stepped corner reticles (Energy Orb & top-right badge pill cleanly preserved —
+        //     top-right draws ONLY a clean vertical rail leg below the pill so nothing pokes behind it!)
         if (isWait)
         {
             DrawPillClearedTopRightLeg(right, top, arm, outerGlow, outerStroke, innerStroke, doubleLine: false);
@@ -979,35 +1009,14 @@ internal sealed partial class NAsciiCardFrameDraw : Control
             DrawOrbClearedTopLeftCorner(left, top, outerGlow, outerStroke, innerStroke, doubleLine: true);
         }
 
-        // 2. Crisp glowing CP437 corner reticles cleanly aligned outside card art, title banner & pill
-        float cornerAlpha = isErr ? 0.96f : (isOk ? (0.88f + 0.12f * _pulse) : (0.76f + 0.14f * _pulse));
-        char tlChar = isWait ? '┌' : '╔';
-        char trChar = isWait ? '┐' : '╗';
-        char blChar = isWait ? '└' : '╚';
-        char brChar = isWait ? '┘' : '╝';
-
-        if (isOk)
-        {
-            NAsciiTheatreStage.DrawSmoothGlow(this, new Vector2(left + 58f, top - 1f), 14f, _secondary, 0.32f * (0.7f + 0.3f * _pulse));
-            NAsciiTheatreStage.DrawSmoothGlow(this, new Vector2(left - 1f, bottom + 1f), 14f, _primary, 0.30f * (0.7f + 0.3f * _pulse));
-            NAsciiTheatreStage.DrawSmoothGlow(this, new Vector2(right + 1f, bottom + 1f), 14f, _secondary, 0.30f * (0.7f + 0.3f * _pulse));
-        }
-
-        NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, tlChar, new Vector2(left + 58f, top - 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f);
-        // Shifted below top-left title banner wing (y >= top + 84f) so ribbon stays 100% crisp!
-        NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, isWait ? '│' : '║', new Vector2(left - 1f, top + 88f), 0f, 14, _secondary, coreWhite, cornerAlpha * 0.84f, 1.0f, 0.06f);
-        NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, trChar, new Vector2(right + 1f, top + 19f), 0f, 15, _secondary, coreWhite, cornerAlpha * 0.92f, 1.0f, 0.08f);
-        NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, blChar, new Vector2(left - 1f, bottom + 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f);
-        NAsciiBeastTheatreProps.DrawRotatedGlyph(this, font, brChar, new Vector2(right + 1f, bottom + 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f);
-
-        // Soft quantized neon border halo behind OrderBadgePill (replaces per-tick StyleBox shadow mesh rebuilds).
+        // 1b. Soft quantized neon border halo behind OrderBadgePill (replaces per-tick StyleBox shadow mesh rebuilds).
         float bobY = isErr ? 0f : MathF.Sin(_qt * 2.2f) * 1.1f;
         Rect2 pillGlowRect = new(w + 8f - _pillWidth + _glitchX - 2f, -17f + bobY - 2f, _pillWidth + 4f, 33f);
         float haloAlpha = isWait ? (0.15f + _pulse * 0.12f) : (0.26f + _pulse * 0.20f);
         DrawRect(pillGlowRect, new Color(_secondary.R, _secondary.G, _secondary.B, haloAlpha * 0.55f), filled: false, width: 6.0f);
         DrawRect(pillGlowRect, new Color(_secondary.R, _secondary.G, _secondary.B, haloAlpha), filled: false, width: 2.8f);
 
-        // 3. Perimeter rails + animated chasing signal trace & live ● / ○ status pips!
+        // 1c. Perimeter rails + active chasing phosphor trace
         float topSpanStart = left + 74f;
         float topSpanEnd = MathF.Max(topSpanStart + 14f, right - _pillWidth - 8f);
         DrawLine(new Vector2(topSpanStart, top), new Vector2(topSpanEnd, top), railCol, 1.15f, antialiased: false);
@@ -1021,7 +1030,6 @@ internal sealed partial class NAsciiCardFrameDraw : Control
 
         if (isOk)
         {
-            // Active chasing phosphor pulse along bottom & top rails
             float botPulseX = Godot.Mathf.Lerp(botStartX, botEndX, chaseU);
             float segX0 = MathF.Max(botStartX, botPulseX - 24f);
             float segX1 = MathF.Min(botEndX, botPulseX + 14f);
@@ -1032,78 +1040,13 @@ internal sealed partial class NAsciiCardFrameDraw : Control
             float tX0 = MathF.Max(topSpanStart, topPulseX - 18f);
             float tX1 = MathF.Min(topSpanEnd, topPulseX + 10f);
             DrawLine(new Vector2(tX0, top), new Vector2(tX1, top), NAsciiBeastTheatreProps.WithAlpha(_primary, 0.78f), 2.2f, true);
-
-            // Active status pips along bottom rail: · ═ ● ═ ·
-            for (int i = 0; i < OkFracs.Length; i++)
-            {
-                float bx = Godot.Mathf.Lerp(botStartX, botEndX, OkFracs[i]);
-                float distToChase = MathF.Abs(OkFracs[i] - chaseU);
-                bool lit = distToChase < 0.14f || (i == 2 && _pulse > 0.52f);
-                char ch = OkChars[i];
-                Color pipCol = ch == '●' ? _primary : _secondary;
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                    this, font, ch, new Vector2(bx, bottom), 0f, ch == '●' ? 13 : (lit ? 13 : 11),
-                    pipCol, lit ? NAsciiBeastTheatreProps.AnsiWhite : outerStroke,
-                    lit ? 0.98f : 0.72f, 1.0f, ch == '●' ? 0.14f : 0.06f);
-            }
-        }
-        else if (isWait)
-        {
-            // Restrained standby bottom rail: · ○ [spinner] ○ ·
-            int spinIdx = Math.Abs((int)MathF.Floor(MathF.Max(0f, _qt) * 6.0f)) % WaitSpinnerChars.Length;
-            for (int i = 0; i < WaitFracs.Length; i++)
-            {
-                float bx = Godot.Mathf.Lerp(botStartX, botEndX, WaitFracs[i]);
-                char ch = i switch
-                {
-                    1 or 3 => '○',
-                    2 => WaitSpinnerChars[spinIdx],
-                    _ => '·',
-                };
-                Color wCol = i == 2 ? _primary : _secondary;
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                    this, font, ch, new Vector2(bx, bottom), 0f, i == 2 ? 13 : 11,
-                    wCol, i == 2 ? coreWhite : outerStroke,
-                    i == 2 ? 0.88f : 0.62f, 1.0f, 0.04f);
-            }
-        }
-        else
-        {
-            // Error rail ticks
-            for (int i = 0; i < ErrFracs.Length; i++)
-            {
-                float bx = Godot.Mathf.Lerp(botStartX, botEndX, ErrFracs[i]);
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                    this, font, ErrChars[i], new Vector2(bx, bottom), 0f, 13,
-                    _primary, coreWhite, 0.94f, 1.0f, 0.08f);
-            }
         }
 
-        // Right & Left vertical rail ticks (· ─ ·)
-        int sideTick = ((int)MathF.Floor(MathF.Max(0f, _qt) * 6.0f)) % 3;
-        char[] sideChars = isWait ? SideCharsWait : SideCharsActive;
-        for (int i = 0; i < SideFracs.Length; i++)
-        {
-            float ry = Godot.Mathf.Lerp(top + 86f, bottom - arm - 18f, SideFracs[i]);
-            bool lit = isOk && i == sideTick;
-            float baseSideAlpha = isWait ? 0.44f : (lit ? 0.92f : 0.62f);
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                this, font, sideChars[i], new Vector2(right, ry), MathF.PI * 0.5f, lit ? 13 : 11,
-                _secondary, lit ? NAsciiBeastTheatreProps.AnsiWhite : outerStroke,
-                baseSideAlpha, 1.0f, lit ? 0.08f : 0.04f);
-            NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                this, font, sideChars[i], new Vector2(left, ry + 12f), MathF.PI * 0.5f, lit ? 13 : 11,
-                _secondary, lit ? NAsciiBeastTheatreProps.AnsiWhite : outerStroke,
-                baseSideAlpha * 0.92f, 1.0f, lit ? 0.08f : 0.04f);
-        }
-
-        // 4. [SYNTAX ERR] Horizontal RGB Glitch Slice Ribbons & Burst Error Chars along outer margins!
+        // 1d. [SYNTAX ERR] Horizontal RGB Glitch Slice Ribbons along outer margins
+        float errBoost = isErr ? MathF.Max(0.65f, _errRatio) : 0f;
+        int errStep = isErr ? (int)MathF.Floor(MathF.Max(0f, _qt) * 14f) : 0;
         if (isErr)
         {
-            float errBoost = MathF.Max(0.65f, _errRatio);
-            int step = (int)MathF.Floor(MathF.Max(0f, _qt) * 14f);
-
-            // Crisp horizontal RGB-split glitch slice ribbons flashing along outer card margins
             _sliceYsScratch[0] = top + 106f;
             _sliceYsScratch[1] = top + 194f;
             _sliceYsScratch[2] = top + 286f;
@@ -1111,35 +1054,156 @@ internal sealed partial class NAsciiCardFrameDraw : Control
             for (int s = 0; s < _sliceYsScratch.Length; s++)
             {
                 bool onLeft = (s & 1) == 0;
-                float sliceY = _sliceYsScratch[s] + MathF.Sin(step * 4.9f + s * 2.1f) * 3.0f;
-                float sliceW = 24f + ((s + step) % 3) * 9f;
+                float sliceY = _sliceYsScratch[s] + MathF.Sin(errStep * 4.9f + s * 2.1f) * 3.0f;
+                float sliceW = 24f + ((s + errStep) % 3) * 9f;
                 float baseX = onLeft ? (left - sliceW + 8f) : (right - 8f);
                 float shift = 3.8f * errBoost;
                 DrawRect(new Rect2(baseX - shift, sliceY - 1.5f, sliceW, 2.5f), NAsciiBeastTheatreProps.WithAlpha(NAsciiBeastTheatreProps.AnsiCyan, 0.72f * errBoost));
                 DrawRect(new Rect2(baseX + shift, sliceY + 1.5f, sliceW, 2.5f), NAsciiBeastTheatreProps.WithAlpha(_primary, 0.80f * errBoost));
                 DrawRect(new Rect2(baseX, sliceY - 0.5f, sliceW * 0.85f, 1.4f), NAsciiBeastTheatreProps.WithAlpha(NAsciiBeastTheatreProps.AnsiWhite, 0.88f * errBoost));
             }
+        }
 
-            _rimSparksScratch[0] = new(left - 16f, top + 116f);
-            _rimSparksScratch[1] = new(left - 20f, top + 244f);
-            _rimSparksScratch[2] = new(left - 14f, bottom - 42f);
-            _rimSparksScratch[3] = new(right + 16f, top + 84f);
-            _rimSparksScratch[4] = new(right + 20f, top + 206f);
-            _rimSparksScratch[5] = new(right + 16f, bottom - 68f);
-            _rimSparksScratch[6] = new(left + 74f, bottom + 14f);
-            _rimSparksScratch[7] = new(right - 78f, bottom + 14f);
-            _rimSparksScratch[8] = new(left + 118f, top - 14f);
-            _rimSparksScratch[9] = new(right + 16f, top - 16f);
-            for (int i = 0; i < _rimSparksScratch.Length; i++)
+        // Pass 2 & 3 (Unified batched soft glows + unified batched glyph atlas quads -> 2 draw calls total per card!)
+        Rid canvasRid = GetCanvasItem();
+        Rid atlasRid = AsciiGlyphAtlas.AtlasRid;
+        Rid glowTexRid = NAsciiTheatreStage.GetSoftGlowTextureRid();
+        GlyphAtlasBatch glyphBatch = NAsciiTheatreStage.SharedGlyphBatch;
+        NRealismTheatreStage.PuffQuadBatch glowBatch = NAsciiTheatreStage.SharedGlowBatch;
+        glyphBatch.Clear();
+        glowBatch.Clear();
+
+        try
+        {
+            // 2. Crisp glowing CP437 corner reticles cleanly aligned outside card art, title banner & pill
+            float cornerAlpha = isErr ? 0.96f : (isOk ? (0.88f + 0.12f * _pulse) : (0.76f + 0.14f * _pulse));
+            char tlChar = isWait ? '┌' : '╔';
+            char trChar = isWait ? '┐' : '╗';
+            char blChar = isWait ? '└' : '╚';
+            char brChar = isWait ? '┘' : '╝';
+
+            if (isOk)
             {
-                float jitter = MathF.Sin(step * 5.7f + i * 2.9f) * 3.5f;
-                Vector2 sp = _rimSparksScratch[i] + new Vector2(jitter, MathF.Cos(step * 3.1f + i) * 2.0f);
-                char ch = ErrorSparkChars[(i + step) % ErrorSparkChars.Length];
-                Color sc = (i % 2 == 0) ? _primary : _secondary;
-                NAsciiBeastTheatreProps.DrawRotatedGlyph(
-                    this, font, ch, sp, 0f, i % 3 == 0 ? 15 : 13,
-                    sc, sc.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.45f), 0.94f * errBoost, 1.0f, 0.10f);
+                NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, new Vector2(left + 58f, top - 1f), 14f, _secondary, 0.32f * (0.7f + 0.3f * _pulse));
+                NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, new Vector2(left - 1f, bottom + 1f), 14f, _primary, 0.30f * (0.7f + 0.3f * _pulse));
+                NAsciiTheatreStage.AddSmoothGlow(glowBatch, canvasRid, glowTexRid, new Vector2(right + 1f, bottom + 1f), 14f, _secondary, 0.30f * (0.7f + 0.3f * _pulse));
             }
+
+            NAsciiBeastTheatreProps.AddRotatedGlyph(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, this, font, tlChar, new Vector2(left + 58f, top - 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f, simplifyBloom: false, lowPerf: lowPerf);
+            // Shifted below top-left title banner wing (y >= top + 84f) so ribbon stays 100% crisp!
+            NAsciiBeastTheatreProps.AddRotatedGlyph(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, this, font, isWait ? '│' : '║', new Vector2(left - 1f, top + 88f), 0f, 14, _secondary, coreWhite, cornerAlpha * 0.84f, 1.0f, 0.06f, simplifyBloom: false, lowPerf: lowPerf);
+            NAsciiBeastTheatreProps.AddRotatedGlyph(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, this, font, trChar, new Vector2(right + 1f, top + 19f), 0f, 15, _secondary, coreWhite, cornerAlpha * 0.92f, 1.0f, 0.08f, simplifyBloom: false, lowPerf: lowPerf);
+            NAsciiBeastTheatreProps.AddRotatedGlyph(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, this, font, blChar, new Vector2(left - 1f, bottom + 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f, simplifyBloom: false, lowPerf: lowPerf);
+            NAsciiBeastTheatreProps.AddRotatedGlyph(glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid, this, font, brChar, new Vector2(right + 1f, bottom + 1f), 0f, 16, _secondary, coreWhite, cornerAlpha, 1.0f, 0.08f, simplifyBloom: false, lowPerf: lowPerf);
+
+            // 3. Bottom rail status pips
+            if (isOk)
+            {
+                // Active status pips along bottom rail: · ═ ● ═ ·
+                for (int i = 0; i < OkFracs.Length; i++)
+                {
+                    float bx = Godot.Mathf.Lerp(botStartX, botEndX, OkFracs[i]);
+                    float distToChase = MathF.Abs(OkFracs[i] - chaseU);
+                    bool lit = distToChase < 0.14f || (i == 2 && _pulse > 0.52f);
+                    char ch = OkChars[i];
+                    Color pipCol = ch == '●' ? _primary : _secondary;
+                    NAsciiBeastTheatreProps.AddRotatedGlyph(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, ch, new Vector2(bx, bottom), 0f, ch == '●' ? 13 : (lit ? 13 : 11),
+                        pipCol, lit ? NAsciiBeastTheatreProps.AnsiWhite : outerStroke,
+                        lit ? 0.98f : 0.72f, 1.0f, ch == '●' ? 0.14f : 0.06f, simplifyBloom: false, lowPerf: lowPerf);
+                }
+            }
+            else if (isWait)
+            {
+                // Restrained standby bottom rail: · ○ [spinner] ○ ·
+                int spinIdx = Math.Abs((int)MathF.Floor(MathF.Max(0f, _qt) * 6.0f)) % WaitSpinnerChars.Length;
+                for (int i = 0; i < WaitFracs.Length; i++)
+                {
+                    float bx = Godot.Mathf.Lerp(botStartX, botEndX, WaitFracs[i]);
+                    char ch = i switch
+                    {
+                        1 or 3 => '○',
+                        2 => WaitSpinnerChars[spinIdx],
+                        _ => '·',
+                    };
+                    Color wCol = i == 2 ? _primary : _secondary;
+                    NAsciiBeastTheatreProps.AddRotatedGlyph(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, ch, new Vector2(bx, bottom), 0f, i == 2 ? 13 : 11,
+                        wCol, i == 2 ? coreWhite : outerStroke,
+                        i == 2 ? 0.88f : 0.62f, 1.0f, 0.04f, simplifyBloom: false, lowPerf: lowPerf);
+                }
+            }
+            else
+            {
+                // Error rail ticks
+                for (int i = 0; i < ErrFracs.Length; i++)
+                {
+                    float bx = Godot.Mathf.Lerp(botStartX, botEndX, ErrFracs[i]);
+                    NAsciiBeastTheatreProps.AddRotatedGlyph(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, ErrChars[i], new Vector2(bx, bottom), 0f, 13,
+                        _primary, coreWhite, 0.94f, 1.0f, 0.08f, simplifyBloom: false, lowPerf: lowPerf);
+                }
+            }
+
+            // Right & Left vertical rail ticks (· ─ ·)
+            int sideTick = ((int)MathF.Floor(MathF.Max(0f, _qt) * 6.0f)) % 3;
+            char[] sideChars = isWait ? SideCharsWait : SideCharsActive;
+            for (int i = 0; i < SideFracs.Length; i++)
+            {
+                float ry = Godot.Mathf.Lerp(top + 86f, bottom - arm - 18f, SideFracs[i]);
+                bool lit = isOk && i == sideTick;
+                float baseSideAlpha = isWait ? 0.44f : (lit ? 0.92f : 0.62f);
+                NAsciiBeastTheatreProps.AddRotatedGlyph(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                    this, font, sideChars[i], new Vector2(right, ry), MathF.PI * 0.5f, lit ? 13 : 11,
+                    _secondary, lit ? NAsciiBeastTheatreProps.AnsiWhite : outerStroke,
+                    baseSideAlpha, 1.0f, lit ? 0.08f : 0.04f, simplifyBloom: false, lowPerf: lowPerf);
+                NAsciiBeastTheatreProps.AddRotatedGlyph(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                    this, font, sideChars[i], new Vector2(left, ry + 12f), MathF.PI * 0.5f, lit ? 13 : 11,
+                    _secondary, lit ? NAsciiBeastTheatreProps.AnsiWhite : outerStroke,
+                    baseSideAlpha * 0.92f, 1.0f, lit ? 0.08f : 0.04f, simplifyBloom: false, lowPerf: lowPerf);
+            }
+
+            // 4. [SYNTAX ERR] Burst Error Chars along outer margins
+            if (isErr)
+            {
+                _rimSparksScratch[0] = new(left - 16f, top + 116f);
+                _rimSparksScratch[1] = new(left - 20f, top + 244f);
+                _rimSparksScratch[2] = new(left - 14f, bottom - 42f);
+                _rimSparksScratch[3] = new(right + 16f, top + 84f);
+                _rimSparksScratch[4] = new(right + 20f, top + 206f);
+                _rimSparksScratch[5] = new(right + 16f, bottom - 68f);
+                _rimSparksScratch[6] = new(left + 74f, bottom + 14f);
+                _rimSparksScratch[7] = new(right - 78f, bottom + 14f);
+                _rimSparksScratch[8] = new(left + 118f, top - 14f);
+                _rimSparksScratch[9] = new(right + 16f, top - 16f);
+                for (int i = 0; i < _rimSparksScratch.Length; i++)
+                {
+                    float jitter = MathF.Sin(errStep * 5.7f + i * 2.9f) * 3.5f;
+                    Vector2 sp = _rimSparksScratch[i] + new Vector2(jitter, MathF.Cos(errStep * 3.1f + i) * 2.0f);
+                    char ch = ErrorSparkChars[(i + errStep) % ErrorSparkChars.Length];
+                    Color sc = (i % 2 == 0) ? _primary : _secondary;
+                    NAsciiBeastTheatreProps.AddRotatedGlyph(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, ch, sp, 0f, i % 3 == 0 ? 15 : 13,
+                        sc, sc.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.45f), 0.94f * errBoost, 1.0f, 0.10f,
+                        simplifyBloom: false, lowPerf: lowPerf);
+                }
+            }
+
+            if (glowBatch.HasPending)
+                glowBatch.Flush(canvasRid, glowTexRid);
+            if (glyphBatch.HasPending)
+                glyphBatch.Flush(canvasRid, atlasRid);
+        }
+        finally
+        {
+            glowBatch.Clear();
+            glyphBatch.Clear();
         }
     }
 
@@ -1259,6 +1323,11 @@ public sealed partial class NAsciiCardFlashVfx : Control
     private Control? _frameWrap;
     private NAsciiCardFrameDraw? _frameDraw;
     private PanelContainer? _pill;
+
+    public NAsciiCardFlashVfx()
+    {
+        TextureFilter = TextureFilterEnum.LinearWithMipmaps;
+    }
 
     public void SetDeterministicProgress(float? progress01)
     {
@@ -1431,7 +1500,10 @@ public sealed partial class NAsciiCardFlashVfx : Control
         if (alpha <= 0.008f)
             return;
 
+        bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         Font? font = NAsciiTheatreStage.GetMonoFont();
+        if (!AsciiGlyphAtlas.IsReady)
+            AsciiGlyphAtlas.EnsureBakeStarted(this, font);
         float ease = 1.0f - MathF.Pow(1.0f - t, 2.2f);
         Color primary = _syntaxError ? NAsciiCardOverlay.ErrPrimary : NAsciiCardOverlay.OkPrimary;
         Color secondary = _syntaxError ? NAsciiCardOverlay.ErrSecondary : NAsciiCardOverlay.OkSecondary;
@@ -1451,28 +1523,55 @@ public sealed partial class NAsciiCardFlashVfx : Control
             }
         }
 
-        // 16 glowing monospace character sparks bursting cleanly from the card's outer perimeter!
-        const int sparkCount = 16;
-        for (int i = 0; i < sparkCount; i++)
-        {
-            float ang = i * (MathF.Tau / sparkCount) + (_syntaxError ? 0.18f : -0.14f);
-            Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
-            Vector2 start = new(dir.X * (CardWidth * 0.48f), dir.Y * (CardHeight * 0.48f));
-            float travel = (46f + (i % 4) * 26f) * ease;
-            float liftOrDrop = _syntaxError ? (t * t * 34f) : (-ease * 28f);
-            Vector2 pos = start + dir * travel + new Vector2(0f, liftOrDrop);
-            Color sc = (i % 2 == 0) ? primary : secondary;
-            Color core = sc.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.50f);
-            string tok = tokens[i % tokens.Length];
-            int fs = tok.Length > 1 ? 14 : (16 + (i % 3) * 2);
+        // 16 glowing monospace character sparks bursting cleanly from the card's outer perimeter (single batched pass)!
+        Rid canvasRid = GetCanvasItem();
+        Rid atlasRid = AsciiGlyphAtlas.AtlasRid;
+        Rid glowTexRid = NAsciiTheatreStage.GetSoftGlowTextureRid();
+        GlyphAtlasBatch glyphBatch = NAsciiTheatreStage.SharedGlyphBatch;
+        NRealismTheatreStage.PuffQuadBatch glowBatch = NAsciiTheatreStage.SharedGlowBatch;
+        glyphBatch.Clear();
+        glowBatch.Clear();
 
-            if (_syntaxError)
+        try
+        {
+            const int sparkCount = 16;
+            for (int i = 0; i < sparkCount; i++)
             {
-                Vector2 rgb = new(3.2f * (1.0f - t), 0f);
-                NAsciiBeastTheatreProps.DrawGlowingGlyph(this, font, tok, pos - rgb, fs, NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan, 0.42f * alpha);
+                float ang = i * (MathF.Tau / sparkCount) + (_syntaxError ? 0.18f : -0.14f);
+                Vector2 dir = new(MathF.Cos(ang), MathF.Sin(ang));
+                Vector2 start = new(dir.X * (CardWidth * 0.48f), dir.Y * (CardHeight * 0.48f));
+                float travel = (46f + (i % 4) * 26f) * ease;
+                float liftOrDrop = _syntaxError ? (t * t * 34f) : (-ease * 28f);
+                Vector2 pos = start + dir * travel + new Vector2(0f, liftOrDrop);
+                Color sc = (i % 2 == 0) ? primary : secondary;
+                Color core = sc.Lerp(NAsciiBeastTheatreProps.AnsiWhite, 0.50f);
+                string tok = tokens[i % tokens.Length];
+                int fs = tok.Length > 1 ? 14 : (16 + (i % 3) * 2);
+
+                if (_syntaxError)
+                {
+                    Vector2 rgb = new(3.2f * (1.0f - t), 0f);
+                    NAsciiBeastTheatreProps.AddGlowingGlyph(
+                        glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                        this, font, tok, pos - rgb, fs,
+                        NAsciiBeastTheatreProps.AnsiCyan, NAsciiBeastTheatreProps.AnsiCyan,
+                        0.42f * alpha, 1.0f, 0.0f, lowPerf);
+                }
+
+                NAsciiBeastTheatreProps.AddGlowingGlyph(
+                    glyphBatch, glowBatch, canvasRid, atlasRid, glowTexRid,
+                    this, font, tok, pos, fs, sc, core, 0.96f * alpha, 1.0f, 0.0f, lowPerf);
             }
 
-            NAsciiBeastTheatreProps.DrawGlowingGlyph(this, font, tok, pos, fs, sc, core, 0.96f * alpha);
+            if (glowBatch.HasPending)
+                glowBatch.Flush(canvasRid, glowTexRid);
+            if (glyphBatch.HasPending)
+                glyphBatch.Flush(canvasRid, atlasRid);
+        }
+        finally
+        {
+            glowBatch.Clear();
+            glyphBatch.Clear();
         }
     }
 }

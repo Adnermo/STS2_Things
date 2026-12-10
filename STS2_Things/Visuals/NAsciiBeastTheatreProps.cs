@@ -51,6 +51,8 @@ public partial class NAsciiBeastTheatreProps : Node2D
     private static readonly Vector2[] Cp437DiamondBuf = new Vector2[5];
     private static readonly Vector2[] Cp437WaveBuf = new Vector2[4];
 
+    private const float TickPhaseOffset = 0.75f;
+
     private Texture2D? _glyphRamp;
     private readonly Vector2[] _oscPts = new Vector2[23];
     private float _elapsed;
@@ -340,10 +342,22 @@ public partial class NAsciiBeastTheatreProps : Node2D
         if (visChanged)
             Visible = wantVis;
         SyncProcessState();
-        if (wantVis && (changed || visChanged || _deterministicTime.HasValue))
-            MarkDirtyAndRedraw();
-        else if (!wantVis)
+        if (wantVis)
+        {
+            bool immediateRedraw =
+                visChanged ||
+                _deterministicTime.HasValue ||
+                !IsProcessing() ||
+                (changed && (!clamped.HasValue ||
+                             (clamped.Value >= 0.999f && _lastDrawAlpha < 0.999f) ||
+                             MathF.Abs(_visibilityAlpha - _lastDrawAlpha) > 0.22f));
+            if (immediateRedraw)
+                MarkDirtyAndRedraw();
+        }
+        else
+        {
             _lastDrawTick = int.MinValue;
+        }
     }
 
     public void SetDeterministicTime(float? timeSeconds)
@@ -631,17 +645,25 @@ public partial class NAsciiBeastTheatreProps : Node2D
             MathF.Abs(_visibilityAlpha - _asciiWeight) > 0.02f ||
             _morphRevealOverride.HasValue;
         float targetFps = lowPerf
-            ? (highEnergy ? 15f : 10f)
+            ? (highEnergy ? 12f : 10f)
             : (highEnergy ? 24f : 12f);
-        int tick = (int)MathF.Floor(_elapsed * targetFps);
+        int tick = (int)MathF.Floor(_elapsed * targetFps + TickPhaseOffset);
+
+        bool settledBoundary =
+            (_visibilityAlpha >= 0.999f && _lastDrawAlpha < 0.999f) ||
+            (_pulseEnergy <= 0.001f && _lastDrawPulse > 0.001f) ||
+            (_hurtRecoil <= 0.001f && _lastDrawHurt > 0.001f);
+        bool largeEnergyJump =
+            MathF.Abs(_visibilityAlpha - _lastDrawAlpha) > 0.25f ||
+            MathF.Abs(_pulseEnergy - _lastDrawPulse) > 0.35f ||
+            MathF.Abs(_hurtRecoil - _lastDrawHurt) > 0.35f;
 
         bool needsRedraw = becameVisible ||
             tick != _lastDrawTick ||
             targetFps != _lastDrawFps ||
             lowPerf != _lastDrawLowPerf ||
-            MathF.Abs(_visibilityAlpha - _lastDrawAlpha) > 0.025f ||
-            MathF.Abs(_pulseEnergy - _lastDrawPulse) > 0.08f ||
-            MathF.Abs(_hurtRecoil - _lastDrawHurt) > 0.08f;
+            settledBoundary ||
+            largeEnergyJump;
 
         if (needsRedraw)
         {
@@ -817,13 +839,12 @@ public partial class NAsciiBeastTheatreProps : Node2D
                     simplifyBloom: singlePassDot, lowPerf: lowPerf);
             }
 
-            // Flush accumulated radial glows & Dial Rings 1-3 before the oscilloscope polyline
-            if (glowBatch.HasPending)
-                glowBatch.Flush(canvasRid, glowTexRid);
-            if (glyphBatch.HasPending)
-                glyphBatch.Flush(canvasRid, atlasRid);
-
             // 4. Subtle Harmonic Oscilloscope Sine Tick Line undulating behind the dorsal crest
+            //    When AsciiGlyphAtlas is ready, keep all glows & glyphs in a single combined pass and draw the
+            //    oscilloscope carrier line once between the unified glow flush and unified glyph flush (3 draw calls total).
+            Color oscLineCol = hurt > 0.15f ? AnsiMagenta : AnsiCyan.Lerp(AnsiEmerald, 0.40f);
+            Color oscStrokeCol = WithAlpha(oscLineCol, (0.24f + 0.16f * pulse) * a);
+            bool deferOscLine = AsciiGlyphAtlas.IsReady && atlasRid.IsValid && canvasRid.IsValid;
             {
                 const int oscCols = 23;
                 float oscSpan = 198f * scale;
@@ -837,8 +858,14 @@ public partial class NAsciiBeastTheatreProps : Node2D
                     float wave = MathF.Sin(u * MathF.Tau * 2.2f - t * 3.4f) * oscAmp * env;
                     _oscPts[i] = new Vector2(x, oscBaseY + wave);
                 }
-                Color oscLineCol = hurt > 0.15f ? AnsiMagenta : AnsiCyan.Lerp(AnsiEmerald, 0.40f);
-                DrawPolyline(_oscPts, WithAlpha(oscLineCol, (0.24f + 0.16f * pulse) * a), 1.35f, true);
+                if (!deferOscLine)
+                {
+                    if (glowBatch.HasPending)
+                        glowBatch.Flush(canvasRid, glowTexRid);
+                    if (glyphBatch.HasPending)
+                        glyphBatch.Flush(canvasRid, atlasRid);
+                    DrawPolyline(_oscPts, oscStrokeCol, 1.35f, true);
+                }
                 int oscStep = lowPerf ? 4 : 2;
                 for (int i = 0; i < oscCols; i += oscStep)
                 {
@@ -952,6 +979,8 @@ public partial class NAsciiBeastTheatreProps : Node2D
 
             if (glowBatch.HasPending)
                 glowBatch.Flush(canvasRid, glowTexRid);
+            if (deferOscLine)
+                DrawPolyline(_oscPts, oscStrokeCol, 1.35f, true);
             if (glyphBatch.HasPending)
                 glyphBatch.Flush(canvasRid, atlasRid);
         }

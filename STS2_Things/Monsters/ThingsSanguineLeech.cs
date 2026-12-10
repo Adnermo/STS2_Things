@@ -30,10 +30,13 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
     public const int MaxExtendedParasiteFeedsPerRound = 4;
     public const string ReinfestMoveId = "REINFEST_MOVE";
     private int _openingPhase;
+    private MoveState[]? _cycle;
     private MoveState? _reinfest;
     private ConditionalBranchState? _reinfestGate;
     private MonsterState? _resumeState;
     private bool _reinfestPending;
+    private bool _reinfestFollowUpPending;
+    private int _lastPerformedReinfestLogCount = -1;
     private int _parasiteFeedRound = -1;
     private int _parasiteEndTurnTriggersThisRound;
     private HashSet<ulong> _openingParasitePlayers = [];
@@ -65,10 +68,13 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
     {
         base.AfterCloned();
         _openingPhase = 0;
+        _cycle = null;
         _reinfest = null;
         _reinfestGate = null;
         _resumeState = null;
         _reinfestPending = false;
+        _reinfestFollowUpPending = false;
+        _lastPerformedReinfestLogCount = -1;
         _parasiteFeedRound = -1;
         _parasiteEndTurnTriggersThisRound = 0;
         _openingParasitePlayers.Clear();
@@ -108,13 +114,26 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         await CardPileCmd.AddGeneratedCardToCombat(card, PileType.Hand, player);
     }
 
+    private bool IsAwaitingUnperformedReinfest
+        => _reinfest != null
+            && ReferenceEquals(NextMove, _reinfest)
+            && MoveStateMachine is { } stateMachine
+            && stateMachine.StateLog.Count != _lastPerformedReinfestLogCount;
+
+    private bool ShouldTransitionToReinfest()
+        => IsAwaitingUnperformedReinfest ? _reinfestFollowUpPending : _reinfestPending;
+
     public void RequestReinfestation()
     {
         AssertMutable();
         if (!Creature.IsAlive || CombatManager.Instance.IsOverOrEnding) return;
         // Keep the already advertised action. Consume the request only when
-        // preparing a later turn, including when the current move is Infest.
-        _reinfestPending = true;
+        // executing REINFEST_MOVE, and defer clearances arriving while REINFEST_MOVE
+        // is already advertised to the following turn.
+        if (IsAwaitingUnperformedReinfest)
+            _reinfestFollowUpPending = true;
+        else
+            _reinfestPending = true;
     }
 
     public override Task AfterSideTurnEnd(PlayerChoiceContext choiceContext, CombatSide side, IEnumerable<Creature> participants)
@@ -123,11 +142,29 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         return Task.CompletedTask;
     }
 
+    private void UpdateResumeStateFromCurrentCycleMove()
+    {
+        if (_cycle == null || NextMove == null) return;
+        for (int i = 0; i < _cycle.Length; i++)
+        {
+            if (ReferenceEquals(NextMove, _cycle[i]))
+            {
+                _resumeState = _cycle[(i + 1) % _cycle.Length];
+                return;
+            }
+        }
+    }
+
     private void PrepareReinfestation()
     {
-        if (!_reinfestPending || _reinfest == null || _reinfestGate == null || !Creature.IsAlive ||
-            IsPerformingMove || NextMove == null || NextMove.Id == "UNSET_MOVE" ||
-            !NextMove.CanTransitionAway || CombatManager.Instance.IsOverOrEnding) return;
+        if (!Creature.IsAlive || IsPerformingMove || NextMove == null ||
+            NextMove.Id == "UNSET_MOVE" || !NextMove.CanTransitionAway ||
+            CombatManager.Instance.IsOverOrEnding) return;
+
+        if (!SpawnedThisTurn)
+            UpdateResumeStateFromCurrentCycleMove();
+
+        if (!_reinfestPending || _reinfest == null || _reinfestGate == null) return;
         if (MoveStateMachine is not { } stateMachine || stateMachine.States.ContainsKey(NextMove.Id)) return;
 
         // Transient overrides (e.g., native Stun or ThingsSurrender's DEBUFF_WEAK) are not registered
@@ -140,17 +177,8 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
                 : null);
         if (followUp is MoveState resumeMove && resumeMove != _reinfest)
             _resumeState = resumeMove;
+        _reinfestFollowUpPending = false;
         NextMove.FollowUpState = _reinfestGate;
-    }
-
-    private bool TryConsumeReinfestation(MonsterState? nextNormal)
-    {
-        if (nextNormal != null)
-            _resumeState = nextNormal;
-        if (!_reinfestPending)
-            return false;
-        _reinfestPending = false;
-        return true;
     }
 
     protected override void AddExtraAnimationStates(CreatureAnimator animator, AnimState idle)
@@ -166,13 +194,18 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
             new("INFEST_MOVE", Infest, new StatusIntent(1)),
             new("SIP_AGAIN_MOVE", Sip, new SingleAttackIntent(BiteDamage)),
             new("CURL_MOVE", Curl, new DefendIntent())];
+        _cycle = cycle;
         _reinfestPending = false;
-        _resumeState = cycle[_openingPhase];
+        _reinfestFollowUpPending = false;
+        _lastPerformedReinfestLogCount = -1;
+        _resumeState = cycle[(_openingPhase + 1) % cycle.Length];
         // Leave MustPerformOnceBeforeTransitioning false so native overrides (ThingsSurrender, Whistle/Stun)
         // can interrupt REINFEST_MOVE during the player turn and resume it cleanly next turn.
-        _reinfest = new MoveState(ReinfestMoveId, Infest, new StatusIntent(1));
+        _reinfest = new MoveState(ReinfestMoveId, Reinfest, new StatusIntent(1));
         _reinfestGate = new ConditionalBranchState("REINFEST_GATE");
-        _reinfestGate.AddState(_reinfest, () => TryConsumeReinfestation(null));
+        // Predicates MUST stay strictly read-only: client-local preview mods (e.g. intentgraph2,
+        // RandomForeseer, AlphaDefectAdvisor) can call GetNextState() out-of-band on one peer in multiplayer.
+        _reinfestGate.AddState(_reinfest, ShouldTransitionToReinfest);
         foreach (MoveState state in cycle)
         {
             MoveState captured = state;
@@ -186,7 +219,7 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         {
             MoveState nextNormal = cycle[(i + 1) % cycle.Length];
             var branch = new ConditionalBranchState($"AFTER_{cycle[i].Id}");
-            branch.AddState(_reinfest, () => TryConsumeReinfestation(nextNormal));
+            branch.AddState(_reinfest, ShouldTransitionToReinfest);
             branch.AddState(nextNormal, () => true);
             cycle[i].FollowUpState = branch;
             states.Add(branch);
@@ -205,6 +238,7 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
 
     private async Task Sip(IReadOnlyList<Creature> targets)
     {
+        UpdateResumeStateFromCurrentCycleMove();
         var attack = await DamageCmd.Attack(BiteDamage).FromMonster(this).WithNoAttackerAnim()
             .AfterAttackerAnim(() => Begin("Attack", "attack", BiteContact))
             .WithAttackerFx(null, AttackSfx).WithHitFx("vfx/vfx_bite").Execute(null);
@@ -218,8 +252,17 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         }
     }
 
+    private async Task Reinfest(IReadOnlyList<Creature> targets)
+    {
+        _lastPerformedReinfestLogCount = MoveStateMachine?.StateLog.Count ?? -1;
+        _reinfestPending = _reinfestFollowUpPending;
+        _reinfestFollowUpPending = false;
+        await Infest(targets);
+    }
+
     private async Task Infest(IReadOnlyList<Creature> targets)
     {
+        UpdateResumeStateFromCurrentCycleMove();
         SfxCmd.Play(CastSfx);
         await Begin("Cast", "cast", ParasiteRelease);
         HashSet<ulong> deliveredPlayers = [];
@@ -241,6 +284,7 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         if (MultiplayerCompat.IsExtendedParty(CombatState))
         {
             _reinfestPending = false;
+            _reinfestFollowUpPending = false;
             Creature.GetPower<ThingsLeechInfestationPower>()?.ResetExtendedExhaustTracking();
         }
         await WaitForPose("cast", 1.45f, 0);
@@ -248,6 +292,7 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
 
     private async Task Curl(IReadOnlyList<Creature> targets)
     {
+        UpdateResumeStateFromCurrentCycleMove();
         await Begin("Curl", "curl", CurlContact);
         await CreatureCmd.GainBlock(Creature, CurlBlock, ValueProp.Move, null);
         await WaitForPose("curl", 1.1f, 0);

@@ -37,15 +37,15 @@ namespace STS2_Things.Monsters;
 /// A hovering tidally-locked celestial satellite planetoid encased in antique astrolabe orbital rings,
 /// rotating between its scorched Sun-Lit hemisphere (烈日面) and its frozen Moon-Lit hemisphere (静月面):
 /// - Sun-Lit Side (烈日面):
-///     * Heavy intent: 烈日焚斩 (Solar Sear, 18 / A9: 21 dmg), then rotates to Moon-Lit Side.
+///     * Heavy intent: 烈日焚斩 (Solar Sear, 23 / A9: 27 dmg), then rotates to Moon-Lit Side.
 ///     * Passive: First unblocked powered attack HP damage by each player per turn ignites 1 random Hand card (着火).
 /// - Moon-Lit Side (静月面):
-///     * Heavy intent: 静月障幕 (Lunar Veil, 11 / A9: 13 dmg + 15 / A8: 18 Block + 2 Weak), then rotates to Sun-Lit Side.
+///     * Heavy intent: 静月障幕 (Lunar Veil, 14 / A9: 17 dmg + 17 / A8: 20 Block + 2 Weak), then rotates to Sun-Lit Side.
 ///     * Passive: Whenever any player plays a Skill card, gains 3 (A8: 4) Block.
 /// - Forced Flip Counterplay (强行翻面):
 ///     * Dealing 28 (A9: 32, multiplayer-scaled) unblocked HP damage in a single player turn immediately rotates
 ///       the planetoid to the opposite hemisphere (once per player turn), cancelling its heavy intent into a lighter
-///       recovery move (灼光掠影 11/13 dmg or 月影轻掠 9/11 dmg + 8/10 Block) and flipping the corridor sky!
+///       recovery move (灼光掠影 14/17 dmg or 月影轻掠 12/14 dmg + 9/11 Block) and flipping the corridor sky!
 /// </summary>
 public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
 {
@@ -99,7 +99,7 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
     public bool HasForceFlippedThisTurn => _hasForceFlippedThisTurn;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 192, 176);
+        AscensionLevel.ToughEnemies, 210, 192);
 
     public override int MaxInitialHp => MinInitialHp;
 
@@ -107,22 +107,22 @@ public sealed class ThingsTwinAstrolabe : ThingsSpineMonster
         AscensionLevel.DeadlyEnemies, DeadlyFlipThreshold, BaseFlipThreshold);
 
     public int SolarSearDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 21, 18);
+        AscensionLevel.DeadlyEnemies, 27, 23);
 
     public int SunGlanceDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 13, 11);
+        AscensionLevel.DeadlyEnemies, 17, 14);
 
     public int LunarVeilDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 13, 11);
+        AscensionLevel.DeadlyEnemies, 17, 14);
 
     public int LunarVeilBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 18, 15);
+        AscensionLevel.ToughEnemies, 20, 17);
 
     public int MoonGlanceDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 9);
+        AscensionLevel.DeadlyEnemies, 14, 12);
 
     public int MoonGlanceBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 10, 8);
+        AscensionLevel.ToughEnemies, 11, 9);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

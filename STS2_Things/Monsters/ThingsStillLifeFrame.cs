@@ -31,8 +31,8 @@ namespace STS2_Things.Monsters;
 ///   out of its canvas (stripping Intangible and applying 1 Vulnerable).
 /// - Deterministic 3-turn cycle:
 ///   - T1 <c>GILDED_GLAZE</c> (鎏金罩染): 10 (A8+: 13) Block + 1 Strength to Portrait (or self if solo)
-///   - T2 <c>ROTTEN_STILL_LIFE</c> (腐果泼彩): 7 (A9+: 8) dmg + 1 Weak + 1 Frail
-///   - T3 <c>VARNISH_COAT</c> (上光护漆): 7 (A8+: 9) Block to ALL living enemies + 6 (A9+: 8) dmg
+///   - T2 <c>ROTTEN_STILL_LIFE</c> (腐果泼彩): 8 (A9+: 10) dmg + 1 Weak + 1 Frail
+///   - T3 <c>VARNISH_COAT</c> (上光护漆): 7 (A8+: 9) Block to ALL living enemies + 7 (A9+: 9) dmg
 /// </summary>
 public sealed class ThingsStillLifeFrame : ThingsSpineMonster
 {
@@ -58,10 +58,10 @@ public sealed class ThingsStillLifeFrame : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Armor;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 56, 50);
+        AscensionLevel.ToughEnemies, 62, 56);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 60, 54);
+        AscensionLevel.ToughEnemies, 66, 60);
 
     public override float HpBarSizeReduction => 68f;
 
@@ -69,13 +69,13 @@ public sealed class ThingsStillLifeFrame : ThingsSpineMonster
         AscensionLevel.ToughEnemies, 13, 10);
 
     public int RottenStillLifeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7);
+        AscensionLevel.DeadlyEnemies, 10, 8);
 
     public int VarnishCoatBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 9, 7);
 
     public int VarnishCoatDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 6);
+        AscensionLevel.DeadlyEnemies, 9, 7);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

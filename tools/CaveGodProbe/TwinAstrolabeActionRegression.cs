@@ -112,7 +112,11 @@ public partial class CaveGodProbeNode
             astro.Creature.OnSideSwitch();
             astro.RollMove([playerCreature]);
 
-            Assert(astro.Creature.MaxHp == 176, $"Expected A0 HP 176, got {astro.Creature.MaxHp}");
+            Assert(astro.Creature.MaxHp == 192, $"Expected A0 HP 192, got {astro.Creature.MaxHp}");
+            Assert(astro.SolarSearDamage == 23 && astro.SunGlanceDamage == 14 &&
+                   astro.LunarVeilDamage == 14 && astro.LunarVeilBlock == 17 &&
+                   astro.MoonGlanceDamage == 12 && astro.MoonGlanceBlock == 9,
+                $"Expected A0 moves SolarSear=23, SunGlance=14, LunarVeil=14/17, MoonGlance=12/9, got {astro.SolarSearDamage}, {astro.SunGlanceDamage}, {astro.LunarVeilDamage}/{astro.LunarVeilBlock}, {astro.MoonGlanceDamage}/{astro.MoonGlanceBlock}");
             Assert(!astro.IsMoonFace, "Must start on Sun-Lit hemisphere");
             Assert(astro.NextMove.Id == ThingsTwinAstrolabe.SolarSearMoveId, $"Expected SOLAR_SEAR_MOVE, got {astro.NextMove.Id}");
             Assert(astro.Creature.HasPower<ThingsAstrolabeSunFacePower>(), "Must have Sun Face power at start");
@@ -131,14 +135,14 @@ public partial class CaveGodProbeNode
             await CreatureCmd.Damage(Choice, [astro.Creature], 28m, ValueProp.Move, playerCreature, null, null);
             Assert(astro.IsMoonFace, "Second 28 dmg in same turn must NOT force-flip again");
 
-            // Enemy Turn 1: executes interrupted MoonGlanceMove (9 dmg + 8 Block, stays Moon Face for next turn's Lunar Veil!)
+            // Enemy Turn 1: executes interrupted MoonGlanceMove (12 dmg + 9 Block, stays Moon Face for next turn's Lunar Veil!)
             int hpBefore = playerCreature.CurrentHp;
             await astro.Creature.TakeTurn();
-            Assert(hpBefore - playerCreature.CurrentHp == 9, $"Expected MoonGlance 9 dmg, dealt {hpBefore - playerCreature.CurrentHp}");
-            Assert(astro.Creature.Block == 8, $"Expected MoonGlance 8 Block, got {astro.Creature.Block}");
+            Assert(hpBefore - playerCreature.CurrentHp == 12, $"Expected MoonGlance 12 dmg, dealt {hpBefore - playerCreature.CurrentHp}");
+            Assert(astro.Creature.Block == 9, $"Expected MoonGlance 9 Block, got {astro.Creature.Block}");
             Assert(astro.IsMoonFace, "MoonGlance recovery must stay on Moon Face");
 
-            // Turn 2: rolls LunarVeilMove (11 dmg + 15 Block + 2 Weak) and naturally flips Moon -> Sun!
+            // Turn 2: rolls LunarVeilMove (14 dmg + 17 Block + 2 Weak) and naturally flips Moon -> Sun!
             astro.Creature.OnSideSwitch();
             await astro.BeforeSideTurnStart(Choice, CombatSide.Player, state.Players.Select(p => p.Creature).ToList(), state);
             Assert(!astro.HasForceFlippedThisTurn, "Player turn start must unlock forced flip");
@@ -146,7 +150,7 @@ public partial class CaveGodProbeNode
             Assert(astro.NextMove.Id == ThingsTwinAstrolabe.LunarVeilMoveId, $"Expected LUNAR_VEIL_MOVE, got {astro.NextMove.Id}");
             hpBefore = playerCreature.CurrentHp;
             await astro.Creature.TakeTurn();
-            Assert(hpBefore - playerCreature.CurrentHp == 11, $"Expected LunarVeil 11 dmg, dealt {hpBefore - playerCreature.CurrentHp}");
+            Assert(hpBefore - playerCreature.CurrentHp == 14, $"Expected LunarVeil 14 dmg, dealt {hpBefore - playerCreature.CurrentHp}");
             Assert(playerCreature.GetPowerAmount<WeakPower>() == ThingsTwinAstrolabe.LunarVeilWeakAmount, "LunarVeil must apply 2 Weak");
             Assert(!astro.IsMoonFace, "LunarVeil must naturally rotate back to Sun Face");
             Assert(ThingsTotemSkyState.GetMood(state) == JourneySkyMood.Daylight, "Sky mood must return to Daylight");
@@ -250,10 +254,14 @@ public partial class CaveGodProbeNode
         {
             await astroA9.BeforeCombatStart();
             await astroA9.AfterAddedToRoom();
-            Assert(astroA9.MinInitialHp == 192, $"Expected A9 base HP 192, got {astroA9.MinInitialHp}");
+            Assert(astroA9.MinInitialHp == 210, $"Expected A9 base HP 210, got {astroA9.MinInitialHp}");
             Assert(astroA9.FlipThreshold == 32, $"Expected A9 FlipThreshold 32, got {astroA9.FlipThreshold}");
-            Assert(astroA9.SolarSearDamage == 21, $"Expected A9 SolarSear 21, got {astroA9.SolarSearDamage}");
-            Assert(astroA9.LunarVeilDamage == 13 && astroA9.LunarVeilBlock == 18, "Expected A9 LunarVeil 13 dmg / 18 Block");
+            Assert(astroA9.SolarSearDamage == 27, $"Expected A9 SolarSear 27, got {astroA9.SolarSearDamage}");
+            Assert(astroA9.SunGlanceDamage == 17, $"Expected A9 SunGlance 17, got {astroA9.SunGlanceDamage}");
+            Assert(astroA9.LunarVeilDamage == 17 && astroA9.LunarVeilBlock == 20,
+                $"Expected A9 LunarVeil 17 dmg / 20 Block, got {astroA9.LunarVeilDamage} / {astroA9.LunarVeilBlock}");
+            Assert(astroA9.MoonGlanceDamage == 14 && astroA9.MoonGlanceBlock == 11,
+                $"Expected A9 MoonGlance 14 dmg / 11 Block, got {astroA9.MoonGlanceDamage} / {astroA9.MoonGlanceBlock}");
         }
         finally
         {
@@ -263,18 +271,26 @@ public partial class CaveGodProbeNode
         File.WriteAllText(Path.Combine(output, "summary.json"), JsonSerializer.Serialize(new
         {
             pass = true,
-            a0Hp = 176,
-            a9Hp = 192,
+            a0Hp = 192,
+            a9Hp = 210,
             a0FlipThreshold = 28,
             a9FlipThreshold = 32,
-            a0SolarSear = 18,
-            a9SolarSear = 21,
-            a0LunarVeilDmg = 11,
-            a0LunarVeilBlock = 15,
+            a0SolarSear = 23,
+            a9SolarSear = 27,
+            a0SunGlance = 14,
+            a9SunGlance = 17,
+            a0LunarVeilDmg = 14,
+            a9LunarVeilDmg = 17,
+            a0LunarVeilBlock = 17,
+            a9LunarVeilBlock = 20,
+            a0MoonGlanceDmg = 12,
+            a9MoonGlanceDmg = 14,
+            a0MoonGlanceBlock = 9,
+            a9MoonGlanceBlock = 11,
             skyMoodSync = true,
         }, new JsonSerializerOptions { WriteIndented = true }));
 
-        GD.Print("ThingsTwinAstrolabe action regression: PASS (Sun<->Moon flip=28/32, SolarSear=18/21, LunarVeil=11+15+2Weak, SkySync+A9+4P OK)");
+        GD.Print("ThingsTwinAstrolabe action regression: PASS (Sun<->Moon flip=28/32, SolarSear=23/27, LunarVeil=14/17+17/20Blk+2Weak, SkySync+A9+4P OK)");
     }
 
     private async Task RenderTwinAstrolabePreview()

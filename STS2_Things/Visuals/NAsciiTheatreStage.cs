@@ -36,6 +36,7 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
 
     private ColorRect? _rect;
     private ShaderMaterial? _material;
+    private Viewport? _connectedViewport;
     private Vector2 _lastViewportSize = Vector2.Zero;
     private ulong _lastLayoutSyncFrame = ulong.MaxValue;
     private float _elapsed;
@@ -79,6 +80,20 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
         NAsciiCrtLowPerfFrameOverlay.TriggerActiveDegauss(strength);
     }
 
+    public override void _EnterTree()
+    {
+        base._EnterTree();
+        Viewport? vp = GetViewport();
+        if (vp != _connectedViewport)
+        {
+            if (_connectedViewport != null && GodotObject.IsInstanceValid(_connectedViewport))
+                _connectedViewport.SizeChanged -= OnViewportSizeChanged;
+            _connectedViewport = vp;
+            if (_connectedViewport != null && GodotObject.IsInstanceValid(_connectedViewport))
+                _connectedViewport.SizeChanged += OnViewportSizeChanged;
+        }
+    }
+
     public override void _Ready()
     {
         EnsureInitialized();
@@ -92,6 +107,9 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
 
     public override void _ExitTree()
     {
+        if (_connectedViewport != null && GodotObject.IsInstanceValid(_connectedViewport))
+            _connectedViewport.SizeChanged -= OnViewportSizeChanged;
+        _connectedViewport = null;
         CrtIntensity = 0f;
         PowerSurge = 0f;
         _degaussPulse = 0f;
@@ -194,10 +212,30 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
 
     public void SetIntensity(float intensity, float powerSurge = 0f)
     {
-        EnsureInitialized();
-
         float clampedIntensity = Godot.Mathf.Clamp(intensity, 0f, 1f);
         float clampedSurge = Godot.Mathf.Clamp(powerSurge, 0f, 1f);
+        if (!_wasActive && !Visible && clampedIntensity <= 0.01f && clampedSurge <= 0.01f && CopyMode == CopyModeEnum.Disabled)
+        {
+            CrtIntensity = clampedIntensity;
+            PowerSurge = clampedSurge;
+            return;
+        }
+
+        if (_initialized &&
+            _wasActive &&
+            Visible &&
+            (clampedIntensity > 0.01f || clampedSurge > 0.01f) &&
+            MathF.Abs(clampedIntensity - CrtIntensity) <= 1e-4f &&
+            MathF.Abs(clampedSurge - PowerSurge) <= 1e-4f &&
+            _lastViewportSize != Vector2.Zero)
+        {
+            ulong frame = Engine.GetProcessFrames();
+            if (frame >= _lastLayoutSyncFrame && (frame - _lastLayoutSyncFrame) < 30UL)
+                return;
+        }
+
+        EnsureInitialized();
+
         CrtIntensity = clampedIntensity;
         PowerSurge = clampedSurge;
 
@@ -257,14 +295,27 @@ public partial class NAsciiCrtScreenOverlay : BackBufferCopy
             SetProcess(shouldProcess);
     }
 
+    private void OnViewportSizeChanged()
+    {
+        if (!GodotObject.IsInstanceValid(this) || IsQueuedForDeletion())
+            return;
+        if (Visible || _wasActive || CrtIntensity > 0.01f || PowerSurge > 0.01f)
+            SyncViewportLayout(force: true);
+    }
+
     private void SyncViewportLayout(bool force = false)
     {
         if (!IsInsideTree())
             return;
 
         ulong frame = Engine.GetProcessFrames();
-        if (!force && frame == _lastLayoutSyncFrame && _lastViewportSize != Vector2.Zero)
+        if (!force &&
+            _lastViewportSize != Vector2.Zero &&
+            frame >= _lastLayoutSyncFrame &&
+            (frame - _lastLayoutSyncFrame) < 30UL)
+        {
             return;
+        }
         _lastLayoutSyncFrame = frame;
 
         // Live combat mounts NCombatUi at ZIndex = 0 above SceneContainer (-10) and CombatVfxContainer (-9).
@@ -1612,6 +1663,7 @@ internal static class AsciiGlyphAtlas
             return;
 
         _bakeInFlight = true;
+        _ = NAsciiTheatreStage.GetSoftGlowTextureRid();
         var advances = new float[AllGlyphs.Length];
         var baker = new SubViewport
         {
@@ -2199,11 +2251,14 @@ public partial class NAsciiBehindWindowLayer : Control
         ("◈", "*"),
     ];
 
+    private const float TickPhaseOffset = 0.00f;
+
     private Texture2D? _glyphRamp;
     private Font? _resolvedFont;
     private string[]? _sunHaloGlyphs;
     private float _t;
     private float _presence;
+    private float _lastSyncTime = float.NaN;
     private int _lastDrawTick = int.MinValue;
     private float _lastDrawPresence = -1f;
     private bool _lastDrawLowPerf;
@@ -2225,12 +2280,15 @@ public partial class NAsciiBehindWindowLayer : Control
     {
         _lastDrawTick = int.MinValue;
         _lastDrawPresence = -1f;
+        _lastSyncTime = float.NaN;
         if (Visible)
             Visible = false;
     }
 
     public void SyncState(float timeSeconds, float presence, Vector2 hostSize, bool forceRedraw = false)
     {
+        bool timeHeldConstant = !float.IsNaN(_lastSyncTime) && MathF.Abs(timeSeconds - _lastSyncTime) <= 1e-6f;
+        _lastSyncTime = timeSeconds;
         _t = timeSeconds;
         _presence = Godot.Mathf.Clamp(presence, 0f, 1f);
         bool sizeChanged = Size != hostSize;
@@ -2244,6 +2302,7 @@ public partial class NAsciiBehindWindowLayer : Control
         {
             _lastDrawTick = int.MinValue;
             _lastDrawPresence = -1f;
+            _lastSyncTime = float.NaN;
             return;
         }
         if (!forceRedraw && !IsVisibleInTree())
@@ -2253,9 +2312,22 @@ public partial class NAsciiBehindWindowLayer : Control
         if (!AsciiGlyphAtlas.IsReady)
             AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float tickFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
-        int tick = (int)MathF.Floor(_t * tickFps);
-        if (forceRedraw || becameVisible || sizeChanged || lowPerf != _lastDrawLowPerf || tick != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
+        float tickFps = lowPerf ? 12f : 24f;
+        int tick = (int)MathF.Floor(_t * tickFps + TickPhaseOffset);
+        bool presenceBoundary =
+            (_lastDrawPresence < 0f) ||
+            (_presence <= 0.01f) != (_lastDrawPresence <= 0.01f) ||
+            (_presence >= 0.995f && _lastDrawPresence < 0.995f);
+        bool fixedTimePresenceStep = timeHeldConstant && MathF.Abs(_presence - _lastDrawPresence) > 0.005f;
+        bool largePresenceJump = MathF.Abs(_presence - _lastDrawPresence) > 0.18f;
+        if (forceRedraw ||
+            becameVisible ||
+            sizeChanged ||
+            lowPerf != _lastDrawLowPerf ||
+            tick != _lastDrawTick ||
+            presenceBoundary ||
+            fixedTimePresenceStep ||
+            largePresenceJump)
         {
             _lastDrawTick = tick;
             _lastDrawPresence = _presence;
@@ -2271,13 +2343,11 @@ public partial class NAsciiBehindWindowLayer : Control
             return;
 
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        bool isMobile = lowPerf && ThingsPerfProfile.IsMobileHardware();
         float w = Size.X;
         float h = Size.Y;
-        float rainFps = lowPerf ? (isMobile ? 12f : 16f) : 24f;
-        float qt24 = MathF.Floor(_t * rainFps) / rainFps;
         float qt12 = MathF.Floor(_t * 12f) / 12f;
         int tick12 = (int)MathF.Floor(_t * 12f);
+        float qt24 = lowPerf ? qt12 : (MathF.Floor(_t * 24f) / 24f);
 
         Font? font = NAsciiTheatreStage.GetMonoFont();
         if (!ReferenceEquals(_resolvedFont, font) || _sunHaloGlyphs == null)
@@ -2606,6 +2676,8 @@ public partial class NAsciiFrontAmbientLayer : Control
         (":", ":"),
     ];
 
+    private const float TickPhaseOffset = 0.25f;
+
     private Texture2D? _glyphRamp;
     private Font? _resolvedFont;
     private string[]? _floorGlyphs;
@@ -2614,6 +2686,7 @@ public partial class NAsciiFrontAmbientLayer : Control
     private float _t;
     private float _presence;
     private bool _isFullWorld;
+    private float _lastSyncTime = float.NaN;
     private int _lastDrawTick = int.MinValue;
     private float _lastDrawPresence = -1f;
     private bool _lastDrawFullWorld;
@@ -2636,12 +2709,15 @@ public partial class NAsciiFrontAmbientLayer : Control
     {
         _lastDrawTick = int.MinValue;
         _lastDrawPresence = -1f;
+        _lastSyncTime = float.NaN;
         if (Visible)
             Visible = false;
     }
 
     public void SyncState(float timeSeconds, float presence, Vector2 hostSize, bool isFullWorld = false, bool forceRedraw = false)
     {
+        bool timeHeldConstant = !float.IsNaN(_lastSyncTime) && MathF.Abs(timeSeconds - _lastSyncTime) <= 1e-6f;
+        _lastSyncTime = timeSeconds;
         _t = timeSeconds;
         _presence = Godot.Mathf.Clamp(presence, 0f, 1f);
         bool fullWorldChanged = _isFullWorld != isFullWorld || _lastDrawFullWorld != isFullWorld;
@@ -2657,6 +2733,7 @@ public partial class NAsciiFrontAmbientLayer : Control
         {
             _lastDrawTick = int.MinValue;
             _lastDrawPresence = -1f;
+            _lastSyncTime = float.NaN;
             return;
         }
         if (!forceRedraw && !IsVisibleInTree())
@@ -2666,9 +2743,23 @@ public partial class NAsciiFrontAmbientLayer : Control
         if (!AsciiGlyphAtlas.IsReady)
             AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
-        float tickFps = lowPerf ? (ThingsPerfProfile.IsMobileHardware() ? 12f : 16f) : 24f;
-        int tick = (int)MathF.Floor(_t * tickFps);
-        if (forceRedraw || becameVisible || sizeChanged || fullWorldChanged || lowPerf != _lastDrawLowPerf || tick != _lastDrawTick || MathF.Abs(_presence - _lastDrawPresence) > 0.005f)
+        float tickFps = lowPerf ? 12f : 24f;
+        int tick = (int)MathF.Floor(_t * tickFps + TickPhaseOffset);
+        bool presenceBoundary =
+            (_lastDrawPresence < 0f) ||
+            (_presence <= 0.01f) != (_lastDrawPresence <= 0.01f) ||
+            (_presence >= 0.995f && _lastDrawPresence < 0.995f);
+        bool fixedTimePresenceStep = timeHeldConstant && MathF.Abs(_presence - _lastDrawPresence) > 0.005f;
+        bool largePresenceJump = MathF.Abs(_presence - _lastDrawPresence) > 0.18f;
+        if (forceRedraw ||
+            becameVisible ||
+            sizeChanged ||
+            fullWorldChanged ||
+            lowPerf != _lastDrawLowPerf ||
+            tick != _lastDrawTick ||
+            presenceBoundary ||
+            fixedTimePresenceStep ||
+            largePresenceJump)
         {
             _lastDrawTick = tick;
             _lastDrawPresence = _presence;
@@ -2692,8 +2783,7 @@ public partial class NAsciiFrontAmbientLayer : Control
         int step10 = (int)MathF.Floor(_t * 10f);
         float qt12 = MathF.Floor(_t * 12f) / 12f;
         int tick12 = (int)MathF.Floor(_t * 12f);
-        float rainFps = lowPerf ? (isMobile ? 12f : 16f) : 24f;
-        float qt24 = isMobile ? qt12 : (MathF.Floor(_t * rainFps) / rainFps);
+        float qt24 = lowPerf ? qt12 : (MathF.Floor(_t * 24f) / 24f);
 
         Font? font = NAsciiTheatreStage.GetMonoFont();
         if (!ReferenceEquals(_resolvedFont, font) || _floorGlyphs == null || _dustGlyphs == null || _dysonGlyphs == null)
@@ -3374,6 +3464,8 @@ public partial class NAsciiWaveFrontLayer : Control
         ("1", "1"),
     ];
 
+    private const float TickPhaseOffset = 0.50f;
+
     private Texture2D? _glyphRamp;
     private Font? _resolvedFont;
     private string[]? _leadGlyphs;
@@ -3437,7 +3529,7 @@ public partial class NAsciiWaveFrontLayer : Control
             AsciiGlyphAtlas.EnsureBakeStarted(this, NAsciiTheatreStage.GetMonoFont());
         bool lowPerf = ThingsPerfProfile.IsLowPerfEnabled;
         float tickFps = lowPerf ? 12f : 16f;
-        int tick = (int)MathF.Floor(_t * tickFps);
+        int tick = (int)MathF.Floor(_t * tickFps + TickPhaseOffset);
         bool boundaryChanged =
             (_lastDrawProgress < 0f) ||
             (_waveProgress <= 0.01f) != (_lastDrawProgress <= 0.01f) ||

@@ -137,10 +137,10 @@ public partial class CaveGodProbeNode
             pillar.RollMove([player]);
             mason.RollMove([player]);
 
-            Assert(pillar.Creature.MaxHp == 54, $"Expected Pillar A0 HP 54, got {pillar.Creature.MaxHp}");
-            Assert(mason.Creature.MaxHp >= 148 && mason.Creature.MaxHp <= 154, $"Expected Mason A0 HP 148..154, got {mason.Creature.MaxHp}");
-            Assert(mason.ChiselStrikeDamage == 15 && mason.MalletFlurryDamage == 8,
-                $"Expected A0 Mason damages ChiselStrike=15, MalletFlurry=8, got {mason.ChiselStrikeDamage}, {mason.MalletFlurryDamage}");
+            Assert(pillar.Creature.MaxHp == 58, $"Expected Pillar A0 HP 58, got {pillar.Creature.MaxHp}");
+            Assert(mason.Creature.MaxHp >= 160 && mason.Creature.MaxHp <= 166, $"Expected Mason A0 HP 160..166, got {mason.Creature.MaxHp}");
+            Assert(mason.ChiselStrikeDamage == 19 && mason.MalletFlurryDamage == 10 && mason.BolsterStrengthGain == 2,
+                $"Expected A0 Mason stats ChiselStrike=19, MalletFlurry=10, BolsterStrength=2, got {mason.ChiselStrikeDamage}, {mason.MalletFlurryDamage}, {mason.BolsterStrengthGain}");
             Assert(pillar.Creature.HasPower<MinionPower>(), "Pillar must have MinionPower");
             Assert(pillar.Creature.HasPower<ThingsCrumblingPillarPower>(), "Pillar must have ThingsCrumblingPillarPower");
             Assert(pillar.NextMove.Id == ThingsCrumblingPillar.StandGuardMoveId, "Pillar must start on STAND_GUARD_MOVE");
@@ -251,10 +251,12 @@ public partial class CaveGodProbeNode
             await masonA9.BeforeCombatStart();
             await masonA9.AfterAddedToRoom();
             Assert(pillarA9.CollapseDamage == 26, $"Expected A9 CollapseDamage 26, got {pillarA9.CollapseDamage}");
-            Assert(masonA9.ChiselStrikeDamage == 17, $"Expected A9 ChiselStrike 17, got {masonA9.ChiselStrikeDamage}");
-            Assert(masonA9.MalletFlurryDamage == 9, $"Expected A9 MalletFlurry 9, got {masonA9.MalletFlurryDamage}");
-            Assert(pillarA9.MinInitialHp == 60, $"Expected A9 Pillar base HP 60, got {pillarA9.MinInitialHp}");
-            Assert(masonA9.MinInitialHp == 160, $"Expected A9 Mason base HP 160, got {masonA9.MinInitialHp}");
+            Assert(masonA9.ChiselStrikeDamage == 22, $"Expected A9 ChiselStrike 22, got {masonA9.ChiselStrikeDamage}");
+            Assert(masonA9.MalletFlurryDamage == 11, $"Expected A9 MalletFlurry 11, got {masonA9.MalletFlurryDamage}");
+            Assert(masonA9.BolsterStrengthGain == 3, $"Expected A9 BolsterStrengthGain 3, got {masonA9.BolsterStrengthGain}");
+            Assert(pillarA9.MinInitialHp == 64, $"Expected A9 Pillar base HP 64, got {pillarA9.MinInitialHp}");
+            Assert(masonA9.MinInitialHp == 174 && masonA9.MaxInitialHp == 180,
+                $"Expected A9 Mason base HP 174..180, got {masonA9.MinInitialHp}..{masonA9.MaxInitialHp}");
         }
         finally
         {
@@ -328,8 +330,12 @@ public partial class CaveGodProbeNode
         File.WriteAllText(Path.Combine(output, "summary.json"), JsonSerializer.Serialize(new
         {
             pass = true,
-            a0PillarHp = 54,
-            a0MasonHp = 148,
+            a0PillarHp = 58,
+            a9PillarHp = 64,
+            a0MasonHp = 160,
+            a9MasonHp = 174,
+            a0BolsterStrength = 2,
+            a9BolsterStrength = 3,
             a0CollapseDamage = 22,
             a9CollapseDamage = 26,
             rebuildSequenceHp = new[] { 44, 36 },

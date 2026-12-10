@@ -40,10 +40,10 @@ public sealed class ThingsDiningCart : ThingsSpineMonster
     public const int AscensionSelfBlock = 6;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 52, 46);
+        AscensionLevel.ToughEnemies, 58, 52);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 58, 52);
+        AscensionLevel.ToughEnemies, 64, 58);
 
     public int WaiterBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, AscensionWaiterBlock, BaseWaiterBlock);

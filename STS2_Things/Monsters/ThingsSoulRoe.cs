@@ -27,12 +27,11 @@ namespace STS2_Things.Monsters;
 ///     招式循环: Intangible → Beckon → Damage → Intangible → ...
 ///     Phase 0 = Intangible: 珠光点亮鱼籽并给自己一层无实体（power_up）
 ///     Phase 1 = Beckon:     暖金点亮鱼籽并给玩家弃牌堆塞一张 Beckon（cast）
-///     Phase 2 = Damage:     离心加速将周围漂浮微籽甩出造成 6 点伤害（attack）
+///     Phase 2 = Damage:     离心加速将周围漂浮微籽甩出造成 7(A9+:8) 点伤害（attack）
 /// </summary>
 public sealed class ThingsSoulRoe : ThingsSpineMonster
 {
     public const string StunnedMoveId = "STUNNED_MOVE";
-    private const int _damage = 6;
     public const float BiteFlingContact = 0.42f;
     public const float BeckonBrightPeak = 0.50f;
     public const float IntangibleBrightPeak = 0.52f;
@@ -75,10 +74,13 @@ public sealed class ThingsSoulRoe : ThingsSpineMonster
 
     // ========== 血量 ==========
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 5, 3);
+        AscensionLevel.ToughEnemies, 7, 5);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 6, 5);
+        AscensionLevel.ToughEnemies, 8, 7);
+
+    public int BiteDamage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 8, 7);
 
     /// <summary>入场第一回合是否眩晕（死亡生成时设为 true）</summary>
     public bool StartStunned
@@ -95,7 +97,7 @@ public sealed class ThingsSoulRoe : ThingsSpineMonster
     ///     起始招式阶段:
     ///     0 = IntangibleMove（给自己无实体）
     ///     1 = BeckonMove（给玩家 Beckon）
-    ///     2 = DamageMove（造成 6 伤害）
+    ///     2 = DamageMove（造成 7/A9:8 伤害）
     /// </summary>
     public int StartMovePhase
     {
@@ -141,7 +143,7 @@ public sealed class ThingsSoulRoe : ThingsSpineMonster
         var beckonMove = new MoveState(
             "BECKON_MOVE", BeckonMove, new StatusIntent(1));
         var damageMove = new MoveState(
-            "DAMAGE_MOVE", DamageMove, new SingleAttackIntent(_damage));
+            "DAMAGE_MOVE", DamageMove, new SingleAttackIntent(BiteDamage));
 
         // --- 眩晕招式（入场第一回合什么都不做） ---
         // 留空 MustPerformOnceBeforeTransitioning，与 DepthsSoulRoesRegression 的 OnMovePerformed
@@ -203,10 +205,10 @@ public sealed class ThingsSoulRoe : ThingsSpineMonster
         await FinishMotion("cast");
     }
 
-    // ========== Damage: 离心加速甩出漂浮微籽造成 6 点伤害 ==========
+    // ========== Damage: 离心加速甩出漂浮微籽造成 7(A9+:8) 点伤害 ==========
     private async Task DamageMove(IReadOnlyList<Creature> targets)
     {
-        await DamageCmd.Attack(_damage)
+        await DamageCmd.Attack(BiteDamage)
             .FromMonster(this)
             .WithNoAttackerAnim()
             .AfterAttackerAnim(() => BeginMotion("Attack", "attack", BiteFlingContact))

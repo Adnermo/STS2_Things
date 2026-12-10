@@ -358,7 +358,7 @@ public partial class CaveGodProbeNode
             {
                 var (state, snuffer) = SnufferScenario(count, ascension: 0, seed: $"lantern-snuffer-{count}-{mode}");
                 decimal blockFactor = count <= 2 ? count : count * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
-                int expectedHp = (int)Creature.ScaleHpForMultiplayer(184, state.Encounter, count, state.RunState.CurrentActIndex);
+                int expectedHp = (int)Creature.ScaleHpForMultiplayer(200, state.Encounter, count, state.RunState.CurrentActIndex);
                 Assert(snuffer.Creature.MaxHp == expectedHp,
                     $"Initial MaxHp mismatch ({count}P/A0): got {snuffer.Creature.MaxHp}, expected {expectedHp}");
 
@@ -411,7 +411,7 @@ public partial class CaveGodProbeNode
                 Assert(snuffer.NextMove.Id == ThingsLanternSnuffer.SnuffFirstMoveId,
                     $"T1 intent must be SNUFF_FIRST_MOVE, got {snuffer.NextMove.Id}");
 
-                // --- T1 -> T2: SNUFF_FIRST_MOVE (3 -> 2 lanterns, Dusk, 12 dmg, +2 Str, Gloom 1 -> 1 card taxed) ---
+                // --- T1 -> T2: SNUFF_FIRST_MOVE (3 -> 2 lanterns, Dusk, 16 dmg, +2 Str, Gloom 1 -> 1 card taxed) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -426,8 +426,8 @@ public partial class CaveGodProbeNode
                         $"T1 SnuffFirst/{mode}: hit at {SnufferHitClips.FirstOrDefault()}@{SnufferHitTimes.FirstOrDefault():F3}, expected cast@{ThingsLanternSnuffer.CastRelease:F3}");
                     AssertClipCompleted(sprite, "cast", $"T1_SnuffFirst/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 12,
-                            $"T1 SnuffFirst/{count}P: expected 12 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 16,
+                            $"T1 SnuffFirst/{count}P: expected 16 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(nightwatch.LitLanterns == 2 && bg.ActiveMood == JourneySkyMood.Dusk,
                         $"T1 SnuffFirst: expected LitLanterns=2 & Dusk, got lit={nightwatch.LitLanterns}, mood={bg.ActiveMood}");
                     AssertCorridorLanternState(bg, 2, $"T1_After/{count}P/{mode}");
@@ -443,7 +443,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 1, move = "SNUFF_FIRST_MOVE", hits = SnufferHits.ToArray() });
                 }
 
-                // --- T2 -> T3: SNUFF_SECOND_MOVE (2 -> 1 lanterns, Dusk -> StarryNight, 14+2=16 dmg, +2 Str -> 4, Gloom 2 -> 2 cards taxed) ---
+                // --- T2 -> T3: SNUFF_SECOND_MOVE (2 -> 1 lanterns, Dusk -> StarryNight, 18+2=20 dmg, +2 Str -> 4, Gloom 2 -> 2 cards taxed) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -458,8 +458,8 @@ public partial class CaveGodProbeNode
                         $"T2 SnuffSecond/{mode}: hit at {SnufferHitClips.FirstOrDefault()}@{SnufferHitTimes.FirstOrDefault():F3}");
                     AssertClipCompleted(sprite, "cast", $"T2_SnuffSecond/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 16,
-                            $"T2 SnuffSecond/{count}P: expected 14+2=16 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 20,
+                            $"T2 SnuffSecond/{count}P: expected 18+2=20 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(nightwatch.LitLanterns == 1 && bg.ActiveMood == JourneySkyMood.StarryNight,
                         $"T2 SnuffSecond: expected LitLanterns=1 & StarryNight, got lit={nightwatch.LitLanterns}, mood={bg.ActiveMood}");
                     AssertCorridorLanternState(bg, 1, $"T2_After/{count}P/{mode}");
@@ -475,7 +475,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 2, move = "SNUFF_SECOND_MOVE", hits = SnufferHits.ToArray() });
                 }
 
-                // --- T3 -> T4: SNUFF_FINAL_MOVE (1 -> 0 lanterns, Blackout, 11+4=15 dmg, 10 Block, +2 Str -> 6, Gloom 3 -> 3 cards taxed) ---
+                // --- T3 -> T4: SNUFF_FINAL_MOVE (1 -> 0 lanterns, Blackout, 15+4=19 dmg, 12 Block, +2 Str -> 6, Gloom 3 -> 3 cards taxed) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -490,13 +490,13 @@ public partial class CaveGodProbeNode
                         $"T3 SnuffFinal/{mode}: hit at {SnufferHitClips.FirstOrDefault()}@{SnufferHitTimes.FirstOrDefault():F3}");
                     AssertClipCompleted(sprite, "cast", $"T3_SnuffFinal/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 15,
-                            $"T3 SnuffFinal/{count}P: expected 11+4=15 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 19,
+                            $"T3 SnuffFinal/{count}P: expected 15+4=19 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(nightwatch.LitLanterns == 0 && bg.ActiveMood == JourneySkyMood.StarryNight,
                         $"T3 SnuffFinal: expected LitLanterns=0 & StarryNight, got lit={nightwatch.LitLanterns}, mood={bg.ActiveMood}");
                     AssertCorridorLanternState(bg, 0, $"T3_After/{count}P/{mode}");
-                    Assert(snuffer.Creature.Block == (int)(10 * blockFactor),
-                        $"T3 SnuffFinal/{count}P: expected Block {(int)(10 * blockFactor)}, got {snuffer.Creature.Block}");
+                    Assert(snuffer.Creature.Block == (int)(12 * blockFactor),
+                        $"T3 SnuffFinal/{count}P: expected Block {(int)(12 * blockFactor)}, got {snuffer.Creature.Block}");
                     Assert(snuffer.Creature.GetPowerAmount<StrengthPower>() == 6 && nightwatch.NightBonusStrength == 6,
                         $"T3 SnuffFinal: expected Str=6 & NightBonus=6, got Str={snuffer.Creature.GetPowerAmount<StrengthPower>()}, Night={nightwatch.NightBonusStrength}");
                     foreach (Player p in state.Players)
@@ -509,7 +509,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 3, move = "SNUFF_FINAL_MOVE", hits = SnufferHits.ToArray() });
                 }
 
-                // --- T4 -> T5: BLACKOUT_THRASH_MOVE (2 x (7+6) = 26 dmg) -> FIRST SUNRISE STUN! ---
+                // --- T4 -> T5: BLACKOUT_THRASH_MOVE (2 x (9+6) = 30 dmg) -> FIRST SUNRISE STUN! ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -529,8 +529,8 @@ public partial class CaveGodProbeNode
                     }
                     AssertClipCompleted(sprite, "dark_swipe", $"T4_BlackoutThrash/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 26,
-                            $"T4 BlackoutThrash/{count}P: expected 2*(7+6)=26 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 30,
+                            $"T4 BlackoutThrash/{count}P: expected 2*(9+6)=30 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(nightwatch.PendingSunrise, "T4 BlackoutThrash must queue PendingSunrise");
 
                     // Player Turn 5 start: SUNRISE BREAKS!
@@ -570,7 +570,7 @@ public partial class CaveGodProbeNode
                         $"T6 intent must be DAYLIGHT_DEFEND_MOVE, got {snuffer.NextMove.Id}");
                 }
 
-                // --- T6 -> T7: DAYLIGHT_DEFEND_MOVE (Daylight, 10 Block, Weak-reduced floor(12*0.75)=9 dmg) ---
+                // --- T6 -> T7: DAYLIGHT_DEFEND_MOVE (Daylight, 12 Block, Weak-reduced floor(16*0.75)=12 dmg) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -582,15 +582,15 @@ public partial class CaveGodProbeNode
 
                     Assert(bg.ActiveMood == JourneySkyMood.Daylight && nightwatch.IsDaylight,
                         "T6 DaylightDefend must stay in Daylight");
-                    Assert(snuffer.Creature.Block == (int)(10 * blockFactor),
-                        $"T6 DaylightDefend/{count}P: expected Block {(int)(10 * blockFactor)}, got {snuffer.Creature.Block}");
+                    Assert(snuffer.Creature.Block == (int)(12 * blockFactor),
+                        $"T6 DaylightDefend/{count}P: expected Block {(int)(12 * blockFactor)}, got {snuffer.Creature.Block}");
                     Assert(SnufferAttackCommands == 1 && SnufferHitTimes.Count == 1 &&
                            SnufferHitClips[0] == "attack" && Math.Abs(SnufferHitTimes[0] - ThingsLanternSnuffer.AttackContact) < 0.025,
                         $"T6 DaylightDefend/{mode}: hit at {SnufferHitClips.FirstOrDefault()}@{SnufferHitTimes.FirstOrDefault():F3}, expected attack@{ThingsLanternSnuffer.AttackContact:F3}");
                     AssertClipCompleted(sprite, "attack", $"T6_DaylightDefend/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 9,
-                            $"T6 DaylightDefend/{count}P: expected Weak-reduced floor(12*0.75)=9 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 12,
+                            $"T6 DaylightDefend/{count}P: expected Weak-reduced floor(16*0.75)=12 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(snuffer.Creature.GetPowerAmount<VulnerablePower>() == 0 && snuffer.Creature.GetPowerAmount<WeakPower>() == 0,
                         "After T6 enemy turn end, 2-turn Vuln/Weak must expire cleanly");
 
@@ -600,7 +600,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 6, move = "DAYLIGHT_DEFEND_MOVE", hits = SnufferHits.ToArray() });
                 }
 
-                // --- T7 -> T8: NIGHT_FALL_DARK_MOVE (No-Lantern Night returns: StarryNight, LitLanterns STILL 0, 12 dmg, +4 Str, Gloom 3 -> 3 cards taxed) ---
+                // --- T7 -> T8: NIGHT_FALL_DARK_MOVE (No-Lantern Night returns: StarryNight, LitLanterns STILL 0, 16 dmg, +4 Str, Gloom 3 -> 3 cards taxed) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -619,8 +619,8 @@ public partial class CaveGodProbeNode
                     Assert(nightwatch.LitLanterns == 0, "T7 NightFallDark: LitLanterns must remain permanently 0");
                     AssertCorridorLanternState(bg, 0, $"T7_After/{count}P/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 12,
-                            $"T7 NightFallDark/{count}P: expected 12 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 16,
+                            $"T7 NightFallDark/{count}P: expected 16 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     Assert(snuffer.Creature.GetPowerAmount<StrengthPower>() == 4 && nightwatch.NightBonusStrength == 4,
                         $"T7 NightFallDark: expected Str=4 & NightBonus=4, got Str={snuffer.Creature.GetPowerAmount<StrengthPower>()}, Night={nightwatch.NightBonusStrength}");
                     foreach (Player p in state.Players)
@@ -633,7 +633,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), turn = 7, move = "NIGHT_FALL_DARK_MOVE", hits = SnufferHits.ToArray() });
                 }
 
-                // --- T8 -> T9: BLACKOUT_THRASH_MOVE (2 x (7+4) = 22 dmg) -> SECOND SUNRISE STUN (also verifies purging active Gloom!) ---
+                // --- T8 -> T9: BLACKOUT_THRASH_MOVE (2 x (9+4) = 26 dmg) -> SECOND SUNRISE STUN (also verifies purging active Gloom!) ---
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -645,8 +645,8 @@ public partial class CaveGodProbeNode
 
                     AssertClipCompleted(sprite, "dark_swipe", $"T8_BlackoutThrash/{mode}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 22,
-                            $"T8 BlackoutThrash/{count}P: expected 2*(7+4)=22 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 26,
+                            $"T8 BlackoutThrash/{count}P: expected 2*(9+4)=26 dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
 
                     // Inject active ThingsGloomPower(2) on Player 0 before Sunrise to prove Sunrise purges Gloom BEFORE draw!
                     await PowerCmd.Apply<ThingsGloomPower>(Choice, state.Players[0].Creature, 2m, snuffer.Creature, null, silent: true);
@@ -706,37 +706,37 @@ public partial class CaveGodProbeNode
                 await snufferA9.AfterAddedToRoom();
                 await snufferA9.BeforeCombatStart();
                 var nwA9 = snufferA9.Creature.GetPower<ThingsNightwatchPower>()!;
-                Assert(snufferA9.Creature.MaxHp == 198, $"A9 MaxHp expected 198, got {snufferA9.Creature.MaxHp}");
+                Assert(snufferA9.Creature.MaxHp == 216, $"A9 MaxHp expected 216, got {snufferA9.Creature.MaxHp}");
 
                 // Grant +3 external Strength NOT tracked by Nightwatch -> Sunrise must preserve it while stripping exact Night Strength!
                 await PowerCmd.Apply<StrengthPower>(Choice, snufferA9.Creature, 3m, stateA9.Players[0].Creature, null, silent: true);
 
-                // T1: 14 + 3(ext) = 17 dmg, +3 Night Str -> total 6 (Night=3)
+                // T1: 19 + 3(ext) = 22 dmg, +3 Night Str -> total 6 (Night=3)
                 int hp = stateA9.Players[0].Creature.CurrentHp;
                 await RunSnufferEnemyTurnAsync(stateA9, snufferA9);
-                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 17, $"A9 T1 dmg expected 17, got {hp - stateA9.Players[0].Creature.CurrentHp}");
+                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 22, $"A9 T1 dmg expected 22, got {hp - stateA9.Players[0].Creature.CurrentHp}");
                 Assert(snufferA9.Creature.GetPowerAmount<StrengthPower>() == 6 && nwA9.NightBonusStrength == 3, "A9 T1 Str mismatch");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 1, "A9_T2");
 
-                // T2: 16 + 6 = 22 dmg, +3 Night Str -> total 9 (Night=6)
+                // T2: 21 + 6 = 27 dmg, +3 Night Str -> total 9 (Night=6)
                 hp = stateA9.Players[0].Creature.CurrentHp;
                 await RunSnufferEnemyTurnAsync(stateA9, snufferA9);
-                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 22, $"A9 T2 dmg expected 22, got {hp - stateA9.Players[0].Creature.CurrentHp}");
+                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 27, $"A9 T2 dmg expected 27, got {hp - stateA9.Players[0].Creature.CurrentHp}");
                 Assert(snufferA9.Creature.GetPowerAmount<StrengthPower>() == 9 && nwA9.NightBonusStrength == 6, "A9 T2 Str mismatch");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 2, "A9_T3");
 
-                // T3: 13 + 9 = 22 dmg, 12 Block, +3 Night Str -> total 12 (Night=9)
+                // T3: 17 + 9 = 26 dmg, 15 Block, +3 Night Str -> total 12 (Night=9)
                 hp = stateA9.Players[0].Creature.CurrentHp;
                 await RunSnufferEnemyTurnAsync(stateA9, snufferA9);
-                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 22, $"A9 T3 dmg expected 22, got {hp - stateA9.Players[0].Creature.CurrentHp}");
-                Assert(snufferA9.Creature.Block == 12, $"A9 T3 Block expected 12, got {snufferA9.Creature.Block}");
+                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 26, $"A9 T3 dmg expected 26, got {hp - stateA9.Players[0].Creature.CurrentHp}");
+                Assert(snufferA9.Creature.Block == 15, $"A9 T3 Block expected 15, got {snufferA9.Creature.Block}");
                 Assert(snufferA9.Creature.GetPowerAmount<StrengthPower>() == 12 && nwA9.NightBonusStrength == 9, "A9 T3 Str mismatch");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 3, "A9_T4");
 
-                // T4: (8 + 12) * 2 = 40 dmg -> Sunrise strips exact 9 Night Str, preserving +3 external Strength!
+                // T4: (10 + 12) * 2 = 44 dmg -> Sunrise strips exact 9 Night Str, preserving +3 external Strength!
                 hp = stateA9.Players[0].Creature.CurrentHp;
                 await RunSnufferEnemyTurnAsync(stateA9, snufferA9);
-                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 40, $"A9 T4 dmg expected 40, got {hp - stateA9.Players[0].Creature.CurrentHp}");
+                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 44, $"A9 T4 dmg expected 44, got {hp - stateA9.Players[0].Creature.CurrentHp}");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 0, "A9_T5_Sunrise");
                 Assert(snufferA9.Creature.GetPowerAmount<StrengthPower>() == 3 && nwA9.NightBonusStrength == 0,
                     $"A9 Sunrise must strip exact 9 Night Str and preserve +3 external Str (got Str={snufferA9.Creature.GetPowerAmount<StrengthPower>()}, Night={nwA9.NightBonusStrength})");
@@ -747,24 +747,24 @@ public partial class CaveGodProbeNode
                 Assert(stateA9.Players[0].Creature.CurrentHp == hp, "A9 T5 DawnStun must deal 0 dmg");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 0, "A9_T6");
 
-                // T6: 12 Block, Weak-reduced floor((14 + 3) * 0.75) = floor(12.75) = 12 dmg
+                // T6: 15 Block, Weak-reduced floor((19 + 3) * 0.75) = floor(16.5) = 16 dmg
                 hp = stateA9.Players[0].Creature.CurrentHp;
                 await RunSnufferEnemyTurnAsync(stateA9, snufferA9);
-                Assert(snufferA9.Creature.Block == 12, $"A9 T6 Block expected 12, got {snufferA9.Creature.Block}");
-                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 12, $"A9 T6 Weak dmg expected 12, got {hp - stateA9.Players[0].Creature.CurrentHp}");
+                Assert(snufferA9.Creature.Block == 15, $"A9 T6 Block expected 15, got {snufferA9.Creature.Block}");
+                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 16, $"A9 T6 Weak dmg expected 16, got {hp - stateA9.Players[0].Creature.CurrentHp}");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 0, "A9_T7");
 
-                // T7: 14 + 3 = 17 dmg, +5 Night Str -> total 8 (Night=5)
+                // T7: 19 + 3 = 22 dmg, +5 Night Str -> total 8 (Night=5)
                 hp = stateA9.Players[0].Creature.CurrentHp;
                 await RunSnufferEnemyTurnAsync(stateA9, snufferA9);
-                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 17, $"A9 T7 dmg expected 17, got {hp - stateA9.Players[0].Creature.CurrentHp}");
+                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 22, $"A9 T7 dmg expected 22, got {hp - stateA9.Players[0].Creature.CurrentHp}");
                 Assert(snufferA9.Creature.GetPowerAmount<StrengthPower>() == 8 && nwA9.NightBonusStrength == 5, "A9 T7 Str mismatch");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 3, "A9_T8");
 
-                // T8: (8 + 8) * 2 = 32 dmg -> Second Sunrise strips exact 5 Night Str -> Str back to 3!
+                // T8: (10 + 8) * 2 = 36 dmg -> Second Sunrise strips exact 5 Night Str -> Str back to 3!
                 hp = stateA9.Players[0].Creature.CurrentHp;
                 await RunSnufferEnemyTurnAsync(stateA9, snufferA9);
-                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 32, $"A9 T8 dmg expected 32, got {hp - stateA9.Players[0].Creature.CurrentHp}");
+                Assert(hp - stateA9.Players[0].Creature.CurrentHp == 36, $"A9 T8 dmg expected 36, got {hp - stateA9.Players[0].Creature.CurrentHp}");
                 await AdvanceToPlayerTurnAndVerifyGloomAsync(stateA9, snufferA9, 0, "A9_T9_Sunrise");
                 Assert(snufferA9.Creature.GetPowerAmount<StrengthPower>() == 3 && nwA9.NightBonusStrength == 0,
                     $"A9 T9 Sunrise Str mismatch: Str={snufferA9.Creature.GetPowerAmount<StrengthPower>()}, Night={nwA9.NightBonusStrength}");

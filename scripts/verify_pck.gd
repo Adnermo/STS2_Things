@@ -610,8 +610,8 @@ func _verify_event_localization(language: String) -> void:
 		required_fragments = {
 			"THINGS_ROBBERY_FAKE_MERCHANT.pages.INITIAL.description": "如假包换！",
 			"THINGS_ROBBERY_FAKE_MERCHANT.pages.TAKEGOLDS.description": "货真价实的[gold]金币[/gold]",
-			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "这地方正在记住你……",
-			"THINGS_MEDUSA.pages.GREET.description": "实心[aqua]石头[/aqua]",
+			"THINGS_BACKROOMS.pages.SEARCH_FAIL.description": "这个地方正在记住你……",
+			"THINGS_MEDUSA.pages.GREET.description": "实心的[aqua]石头[/aqua]",
 		}
 	for key in required_fragments:
 		if not table.has(key) or not str(table[key]).contains(required_fragments[key]):

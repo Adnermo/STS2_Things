@@ -32,10 +32,10 @@ namespace STS2_Things.Monsters;
 /// <summary>
 /// 纵火者 (Arsonist) — Act 3 Normal Enemy for the "Journey" (征程) corridor.
 /// Deterministic 4-turn cycle:
-///   Ignite Hand (12/14 dmg + Ember Countdown 3 ticks for next turn) ->
-///   Flame Sweep (16/18 dmg + 2/3 Burns to Discard) ->
-///   Pressurize (12/15 Block + 2/3 Strength + 1 Burn to Discard) ->
-///   Twin Flameburst (8x2 / 9x2 dmg + 2 Burns to Discard) -> repeat.
+///   Ignite Hand (15/18 dmg + Ember Countdown 3 ticks for next turn) ->
+///   Flame Sweep (20/23 dmg + 2/3 Burns to Discard) ->
+///   Pressurize (14/18 Block + 2/3 Strength + 1 Burn to Discard) ->
+///   Twin Flameburst (10x2 / 11x2 dmg + 2 Burns to Discard) -> repeat.
 /// </summary>
 public sealed class ThingsArsonist : ThingsSpineMonster
 {
@@ -66,27 +66,27 @@ public sealed class ThingsArsonist : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Armor;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 195, 180);
+        AscensionLevel.ToughEnemies, 212, 196);
 
     public override int MaxInitialHp => MinInitialHp;
 
     private int IgniteHandDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12);
+        AscensionLevel.DeadlyEnemies, 18, 15);
 
     private int FlameSweepDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 18, 16);
+        AscensionLevel.DeadlyEnemies, 23, 20);
 
     private int FlameSweepBurnCount => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     private int PressurizeBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 15, 12);
+        AscensionLevel.ToughEnemies, 18, 14);
 
     private int PressurizeStrength => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     private int FlameBurstDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 9, 8);
+        AscensionLevel.DeadlyEnemies, 11, 10);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

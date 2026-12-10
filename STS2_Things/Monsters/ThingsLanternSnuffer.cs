@@ -30,14 +30,14 @@ namespace STS2_Things.Monsters;
 /// 巡夜熄灯吏 (Lantern Snuffer) — Act 3 Normal Enemy for the "Journey" (征程) arched corridor.
 /// Permanently extinguishes the corridor's 3 wall-lantern alcove pairs (3 -&gt; 2 -&gt; 1 -&gt; 0, never relit),
 /// escalating Night Strength &amp; <see cref="ThingsGloomPower"/> (1 / 2 / 3), then unleashing
-/// <c>BLACKOUT_THRASH_MOVE</c> (7x2 / 8x2) before Sunrise breaks:
-///   T1 SNUFF_FIRST_MOVE  (Dusk, 3-&gt;2 lanterns, 12/14 dmg, +2/3 Str, 1 Gloom)
-///   T2 SNUFF_SECOND_MOVE (Dusk-&gt;StarryNight, 2-&gt;1 lanterns, 14/16 dmg, +2/3 Str, 2 Gloom)
-///   T3 SNUFF_FINAL_MOVE  (Blackout 1-&gt;0 lanterns, 11/13 dmg, 10/12 Block, +2/3 Str, 3 Gloom)
-///   T4 BLACKOUT_THRASH_MOVE (7x2 / 8x2 dmg [26/34 with Night Str 6/9], queues Sunrise)
+/// <c>BLACKOUT_THRASH_MOVE</c> (9x2 / 10x2) before Sunrise breaks:
+///   T1 SNUFF_FIRST_MOVE  (Dusk, 3-&gt;2 lanterns, 16/19 dmg, +2/3 Str, 1 Gloom)
+///   T2 SNUFF_SECOND_MOVE (Dusk-&gt;StarryNight, 2-&gt;1 lanterns, 18/21 dmg, +2/3 Str, 2 Gloom)
+///   T3 SNUFF_FINAL_MOVE  (Blackout 1-&gt;0 lanterns, 15/17 dmg, 12/15 Block, +2/3 Str, 3 Gloom)
+///   T4 BLACKOUT_THRASH_MOVE (9x2 / 10x2 dmg [30/38 with Night Str 6/9], queues Sunrise)
 ///   T5 DAWN_STUN_MOVE    (Sunrise breaks at Player T5 start: Daylight + 0 lanterns + purge Gloom + strip Night Str + 2 Vuln + 2 Weak + Stun)
-///   T6 DAYLIGHT_DEFEND_MOVE (Daylight, 10/12 Block + 12/14 dmg)
-///   T7 NIGHT_FALL_DARK_MOVE (StarryNight, 0 lanterns, 12/14 dmg, +4/5 Str, 3 Gloom) -&gt; loops to T4 BLACKOUT_THRASH_MOVE!
+///   T6 DAYLIGHT_DEFEND_MOVE (Daylight, 12/15 Block + 16/19 dmg)
+///   T7 NIGHT_FALL_DARK_MOVE (StarryNight, 0 lanterns, 16/19 dmg, +4/5 Str, 3 Gloom) -&gt; loops to T4 BLACKOUT_THRASH_MOVE!
 /// </summary>
 public sealed class ThingsLanternSnuffer : ThingsSpineMonster
 {
@@ -80,27 +80,27 @@ public sealed class ThingsLanternSnuffer : ThingsSpineMonster
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Armor;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 198, 184);
+        AscensionLevel.ToughEnemies, 216, 200);
 
     public override int MaxInitialHp => MinInitialHp;
 
     private int SnuffFirstDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12);
+        AscensionLevel.DeadlyEnemies, 19, 16);
 
     private int SnuffSecondDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 16, 14);
+        AscensionLevel.DeadlyEnemies, 21, 18);
 
     private int SnuffFinalDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 13, 11);
+        AscensionLevel.DeadlyEnemies, 17, 15);
 
     private int BlackoutThrashDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 8, 7);
+        AscensionLevel.DeadlyEnemies, 10, 9);
 
     private int DaylightDefendDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12);
+        AscensionLevel.DeadlyEnemies, 19, 16);
 
     private int NightFallDarkDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 14, 12);
+        AscensionLevel.DeadlyEnemies, 19, 16);
 
     private int SnuffFirstStr => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 3, 2);
@@ -115,10 +115,10 @@ public sealed class ThingsLanternSnuffer : ThingsSpineMonster
         AscensionLevel.DeadlyEnemies, 5, 4);
 
     private int SnuffFinalBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 15, 12);
 
     private int DaylightDefendBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10);
+        AscensionLevel.ToughEnemies, 15, 12);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

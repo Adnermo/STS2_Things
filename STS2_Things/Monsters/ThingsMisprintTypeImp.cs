@@ -32,9 +32,9 @@ namespace STS2_Things.Monsters;
 /// - <see cref="ThingsBladeTypeStampPower"/> (刃字印 / Blade Glyph): taking powered Attack damage grants temporary Strength.
 /// - <see cref="ThingsShieldTypeStampPower"/> (盾字印 / Shield Glyph): playing a Skill grants unpowered Block.
 /// Deterministic 3-turn cycle (staggered between front phase 0 and rear phase 1):
-///   - Type Slam   (铅字撞印): Single Attack 11 (A9+: 13)
-///   - Proof Press (错版校对): Single Attack 6 (A9+: 7) + 6 (A8+: 8) Block
-///   - Ink Roller  (墨辊连拍): Multi Attack 4x2 (A9+: 5x2)
+///   - Type Slam   (铅字撞印): Single Attack 13 (A9+: 16)
+///   - Proof Press (错版校对): Single Attack 8 (A9+: 9) + 6 (A8+: 8) Block
+///   - Ink Roller  (墨辊连拍): Multi Attack 5x2 (A9+: 6x2)
 /// </summary>
 public sealed class ThingsMisprintTypeImp : ThingsSpineMonster
 {
@@ -88,21 +88,21 @@ public sealed class ThingsMisprintTypeImp : ThingsSpineMonster
     }
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 60, 54);
+        AscensionLevel.ToughEnemies, 64, 58);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 64, 58);
+        AscensionLevel.ToughEnemies, 68, 62);
 
     public override float HpBarSizeReduction => 75f;
 
     public int TypeSlamDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 13, 11);
+        AscensionLevel.DeadlyEnemies, 16, 13);
 
     public int InkRollerDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 5, 4);
+        AscensionLevel.DeadlyEnemies, 6, 5);
 
     public int ProofPressDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6);
+        AscensionLevel.DeadlyEnemies, 9, 8);
 
     public int ProofPressBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 8, 6);

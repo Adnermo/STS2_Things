@@ -510,14 +510,14 @@ public partial class CaveGodProbeNode
             {
                 foreach (int ascension in new[] { 0, 9 })
                 {
-                    int expectedMinHp = ascension >= 9 ? 60 : 54;
-                    int expectedMaxHp = ascension >= 9 ? 64 : 58;
+                    int expectedMinHp = ascension >= 9 ? 64 : 58;
+                    int expectedMaxHp = ascension >= 9 ? 68 : 62;
                     int expectedBladeStr = 2;
                     int expectedShieldBlk = ascension >= 9 ? 4 : 3;
-                    int expectedTypeSlam = ascension >= 9 ? 13 : 11;
-                    int expectedProofDmg = ascension >= 9 ? 7 : 6;
+                    int expectedTypeSlam = ascension >= 9 ? 16 : 13;
+                    int expectedProofDmg = ascension >= 9 ? 9 : 8;
                     int expectedProofBlk = ascension >= 9 ? 8 : 6;
-                    int expectedInkRollerDmg = ascension >= 9 ? 5 : 4;
+                    int expectedInkRollerDmg = ascension >= 9 ? 6 : 5;
 
                     var (state, front, rear) = BuildMisprintTypeImpsScenario(
                         playerCount: 1,
@@ -858,11 +858,11 @@ public partial class CaveGodProbeNode
 
                         int[] hpBefore = state.PlayerCreatures.Select(c => c.CurrentHp).ToArray();
                         await StepMisprintEnemyTurnAsync(state, [front, rear]);
-                        // Every living player took front capped boosted TYPE_SLAM (11+6=17) + rear PROOF_PRESS (6) = 23
+                        // Every living player took front capped boosted TYPE_SLAM (13+6=19) + rear PROOF_PRESS (8) = 27
                         for (int i = 0; i < state.PlayerCreatures.Count; i++)
                         {
                             int lost = hpBefore[i] - state.PlayerCreatures[i].CurrentHp;
-                            Check(lost == 23, $"Suite 2B: 4P player[{i}] took 23 dmg (17+6), got {lost}");
+                            Check(lost == 27, $"Suite 2B: 4P player[{i}] took 27 dmg (19+8), got {lost}");
                         }
 
                         decimal blockFactor = 4m * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);

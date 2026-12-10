@@ -71,7 +71,7 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
         !_hasCollapsed && !_allMasonsDefeated && (HasLivingMason() || !_hadMasonPartner);
 
     public override int MinInitialHp => _customInitialHp ?? AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 60, 54);
+        AscensionLevel.ToughEnemies, 64, 58);
 
     public override int MaxInitialHp => MinInitialHp;
 
@@ -361,11 +361,22 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
 
         await WaitForCombatBeatAsync(CollapseDuration - CollapseContact);
 
-        // 3. Mark collapsed & remove visual node; MonsterModel.PerformMove cleanly strips Creature from CombatState.Enemies
-        //    and removes remaining powers immediately after this method returns, freeing the "pillar" slot!
+        await Sts2VersionSeam.DislodgeAndCleanupImpaledArrowsAsync(Creature, removeStragglerPowers: true);
+
+        ICombatState? combatState = CombatState;
+
+        // 3. Mark collapsed, strip remaining powers, remove visual node, and unconditionally detach Creature from
+        //    both CombatManager and CombatState (do not rely on MonsterModel.PerformMove's `if (Creature.IsDead)`
+        //    cleanup in case an external mod healed/revived the teetering pillar above 0 HP), freeing the "pillar" slot!
         _hasCollapsed = true;
         _isTeetering = false;
         Creature.GetPower<ThingsCrumblingPillarPower>()?.MarkCollapsed();
+
+        List<PowerModel> removedPowers = Creature.RemoveAllPowersInternalExcept().ToList();
+        foreach (PowerModel removedPower in removedPowers)
+        {
+            await removedPower.AfterRemoved(Creature);
+        }
 
         NCreature? node = GetCreatureNode(Creature);
         if (node != null && GodotObject.IsInstanceValid(node))
@@ -385,9 +396,13 @@ public sealed class ThingsCrumblingPillar : ThingsSpineMonster
             }
         }
 
-        if (CombatState != null && CombatState.ContainsCreature(Creature))
+        if (combatState != null && combatState.ContainsCreature(Creature))
         {
             CombatManager.Instance.RemoveCreature(Creature);
+            if (combatState.ContainsCreature(Creature))
+            {
+                combatState.RemoveCreature(Creature);
+            }
         }
     }
 

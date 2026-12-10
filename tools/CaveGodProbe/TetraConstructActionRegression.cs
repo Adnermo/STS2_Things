@@ -315,13 +315,13 @@ public partial class CaveGodProbeNode
                 Assert(construct.Title.GetFormattedText() == "Failed Subject #C1001: Tetra",
                     $"Phase 1 Title mismatch: {construct.Title.GetFormattedText()}");
 
-                int expectedP1Hp = (int)Creature.ScaleHpForMultiplayer(66, state.Encounter, count, state.RunState.CurrentActIndex);
+                int expectedP1Hp = (int)Creature.ScaleHpForMultiplayer(74, state.Encounter, count, state.RunState.CurrentActIndex);
                 Assert(construct.Creature.MaxHp == expectedP1Hp && construct.Creature.CurrentHp == expectedP1Hp,
                     $"Phase 1 HP ({count}P): expected {expectedP1Hp}, got {construct.Creature.CurrentHp}/{construct.Creature.MaxHp}");
 
                 Player p1 = state.Players[0];
 
-                // 3a. Phase 1 Move 1: TETRA_STRIKE_MOVE (attack @ 0.54s, 18 dmg, +3 Strength, 0 Dazed).
+                // 3a. Phase 1 Move 1: TETRA_STRIKE_MOVE (attack @ 0.54s, 22 dmg, +3 Strength, 0 Dazed).
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -338,8 +338,8 @@ public partial class CaveGodProbeNode
                     Assert(TetraHitTimes.Count == 1 && TetraHitClips[0] == "attack" && Math.Abs(TetraHitTimes[0] - ThingsTetraConstruct.TetraStrikeContact) < 0.025,
                         $"TetraStrikeMove/{mode}: hit at {TetraHitClips.FirstOrDefault()}@{TetraHitTimes.FirstOrDefault():F3}; expected attack@{ThingsTetraConstruct.TetraStrikeContact:F3}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 18,
-                            $"TetraStrikeMove/{count}P: expected 18 dmg");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 22,
+                            $"TetraStrikeMove/{count}P: expected 22 dmg");
                     Assert(construct.Creature.GetPowerAmount<StrengthPower>() == 3,
                         $"TetraStrikeMove/{count}P: expected +3 Strength, got {construct.Creature.GetPowerAmount<StrengthPower>()}");
                     for (int i = 0; i < state.Players.Count; i++)
@@ -349,7 +349,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "TetraStrikeMove", hits = TetraHits.ToArray() });
                 }
 
-                // 3b. Phase 1 Move 2: TETRA_FORTIFY_MOVE (cast @ 0.58s, scaled 8 Block, +3 calibrated Plating, 0 Dazed).
+                // 3b. Phase 1 Move 2: TETRA_FORTIFY_MOVE (cast @ 0.58s, scaled 10 Block, +3 calibrated Plating, 0 Dazed).
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -365,8 +365,8 @@ public partial class CaveGodProbeNode
                     Assert(blockRelease.clip == "cast" && Math.Abs(blockRelease.time - ThingsTetraConstruct.TetraFortifyRelease) < 0.025,
                         $"TetraFortifyMove/{mode}: block release at {blockRelease.clip}@{blockRelease.time:F3}; expected cast@{ThingsTetraConstruct.TetraFortifyRelease:F3}");
                     decimal factor = count <= 2 ? count : count * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
-                    Assert(TetraBlockInput == 8 && construct.Creature.Block == (int)(8 * factor),
-                        $"TetraFortifyMove/{count}P: expected block input 8 -> {(int)(8 * factor)}, got {TetraBlockInput} -> {construct.Creature.Block}");
+                    Assert(TetraBlockInput == 10 && construct.Creature.Block == (int)(10 * factor),
+                        $"TetraFortifyMove/{count}P: expected block input 10 -> {(int)(10 * factor)}, got {TetraBlockInput} -> {construct.Creature.Block}");
                     int expectedTetraPlating = ExpectedPlatingAmount(state, construct.Creature, 3);
                     Assert(construct.Creature.GetPowerAmount<PlatingPower>() == expectedTetraPlating,
                         $"TetraFortifyMove/{count}P: expected +{expectedTetraPlating} Plating, got {construct.Creature.GetPowerAmount<PlatingPower>()}");
@@ -414,7 +414,7 @@ public partial class CaveGodProbeNode
                 }
 
                 // 3d. REFOLD_MOVE: triggers 'Refold' -> 'revive' clip, snaps @ 1.12s -> IsHexaForm=true,
-                //     Title becomes 'Failed Subject #C1000: Hexa', heals to scaled 82 HP, removes ThingsTetraRefoldPower, 0 powers.
+                //     Title becomes 'Failed Subject #C1000: Hexa', heals to scaled 90 HP, removes ThingsTetraRefoldPower, 0 powers.
                 {
                     ActionClock = 0;
                     TetraReleases.Clear();
@@ -431,7 +431,7 @@ public partial class CaveGodProbeNode
                         $"Phase 2 Title mismatch: {construct.Title.GetFormattedText()}");
                     Assert(construct.Creature.IsAlive && Hook.ShouldAllowHitting(state, construct.Creature),
                         "Hexa must be alive and hittable after RefoldMove");
-                    int expectedP2Hp = (int)Creature.ScaleHpForMultiplayer(82, state.Encounter, count, state.RunState.CurrentActIndex);
+                    int expectedP2Hp = (int)Creature.ScaleHpForMultiplayer(90, state.Encounter, count, state.RunState.CurrentActIndex);
                     Assert(construct.Creature.MaxHp == expectedP2Hp && construct.Creature.CurrentHp == expectedP2Hp,
                         $"Phase 2 HP ({count}P): expected {expectedP2Hp}, got {construct.Creature.CurrentHp}/{construct.Creature.MaxHp}");
                     Assert(construct.Creature.Powers.Count == 0 && construct.Creature.Block == 0,
@@ -440,7 +440,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "RefoldMove", snap = new { healRelease.clip, healRelease.time }, hp = construct.Creature.MaxHp });
                 }
 
-                // 3e. Phase 2 Move 1: HEXA_STRIKE_MOVE (attack_hexa @ 0.56s, 22 dmg, +3 Strength, +2 Dazed into every player's Draw Pile).
+                // 3e. Phase 2 Move 1: HEXA_STRIKE_MOVE (attack_hexa @ 0.56s, 26 dmg, +3 Strength, +2 Dazed into every player's Draw Pile).
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -456,8 +456,8 @@ public partial class CaveGodProbeNode
                     Assert(TetraHitTimes.Count == 1 && TetraHitClips[0] == "attack_hexa" && Math.Abs(TetraHitTimes[0] - ThingsTetraConstruct.HexaStrikeContact) < 0.025,
                         $"HexaStrikeMove/{mode}: hit at {TetraHitClips.FirstOrDefault()}@{TetraHitTimes.FirstOrDefault():F3}; expected attack_hexa@{ThingsTetraConstruct.HexaStrikeContact:F3}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 22,
-                            $"HexaStrikeMove/{count}P: expected 22 dmg");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 26,
+                            $"HexaStrikeMove/{count}P: expected 26 dmg");
                     Assert(construct.Creature.GetPowerAmount<StrengthPower>() == 3,
                         $"HexaStrikeMove/{count}P: expected +3 Strength, got {construct.Creature.GetPowerAmount<StrengthPower>()}");
                     for (int i = 0; i < state.Players.Count; i++)
@@ -470,7 +470,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "HexaStrikeMove", hits = TetraHits.ToArray() });
                 }
 
-                // 3f. Phase 2 Move 2: HEXA_FORTIFY_MOVE (cast_hexa @ 0.62s, scaled 10 Block, +3 calibrated Plating, +2 Dazed into every player's Draw Pile).
+                // 3f. Phase 2 Move 2: HEXA_FORTIFY_MOVE (cast_hexa @ 0.62s, scaled 12 Block, +3 calibrated Plating, +2 Dazed into every player's Draw Pile).
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -486,8 +486,8 @@ public partial class CaveGodProbeNode
                     Assert(blockRelease.clip == "cast_hexa" && Math.Abs(blockRelease.time - ThingsTetraConstruct.HexaFortifyRelease) < 0.025,
                         $"HexaFortifyMove/{mode}: block release at {blockRelease.clip}@{blockRelease.time:F3}; expected cast_hexa@{ThingsTetraConstruct.HexaFortifyRelease:F3}");
                     decimal factor = count <= 2 ? count : count * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
-                    Assert(TetraBlockInput == 10 && construct.Creature.Block == (int)(10 * factor),
-                        $"HexaFortifyMove/{count}P: expected block input 10 -> {(int)(10 * factor)}, got {TetraBlockInput} -> {construct.Creature.Block}");
+                    Assert(TetraBlockInput == 12 && construct.Creature.Block == (int)(12 * factor),
+                        $"HexaFortifyMove/{count}P: expected block input 12 -> {(int)(12 * factor)}, got {TetraBlockInput} -> {construct.Creature.Block}");
                     int expectedHexaPlating = ExpectedPlatingAmount(state, construct.Creature, 3);
                     Assert(construct.Creature.GetPowerAmount<PlatingPower>() == expectedHexaPlating,
                         $"HexaFortifyMove/{count}P: expected +{expectedHexaPlating} Plating, got {construct.Creature.GetPowerAmount<PlatingPower>()}");
@@ -534,11 +534,11 @@ public partial class CaveGodProbeNode
                 var (state, construct) = TetraConstructScenario(count: 1, ascension: 9);
                 await construct.BeforeCombatStart();
 
-                Assert(construct.FirstFormHp == 72 && construct.SecondFormHp == 90,
+                Assert(construct.FirstFormHp == 80 && construct.SecondFormHp == 98,
                     $"A9 HP mismatch: P1={construct.FirstFormHp}, P2={construct.SecondFormHp}");
-                Assert(construct.TetraStrikeDamage == 21 && construct.StrikeStrengthGain == 4 &&
-                       construct.TetraFortifyBlock == 10 && construct.TetraFortifyPlating == 4 &&
-                       construct.HexaStrikeDamage == 25 && construct.HexaFortifyBlock == 12 &&
+                Assert(construct.TetraStrikeDamage == 26 && construct.StrikeStrengthGain == 4 &&
+                       construct.TetraFortifyBlock == 12 && construct.TetraFortifyPlating == 4 &&
+                       construct.HexaStrikeDamage == 30 && construct.HexaFortifyBlock == 14 &&
                        construct.HexaFortifyPlating == 4,
                     "A9 move stat scaling mismatch");
 
@@ -571,8 +571,8 @@ public partial class CaveGodProbeNode
 
                 // Execute RefoldMove via PerformMove and verify Phase 2 cycle!
                 await construct.PerformMove();
-                Assert(construct.IsHexaForm && construct.Creature.CurrentHp == 90 && construct.Creature.MaxHp == 90,
-                    $"A9 RefoldMove failed to enter 90 HP Hexa form: IsHexa={construct.IsHexaForm}, HP={construct.Creature.CurrentHp}/{construct.Creature.MaxHp}");
+                Assert(construct.IsHexaForm && construct.Creature.CurrentHp == 98 && construct.Creature.MaxHp == 98,
+                    $"A9 RefoldMove failed to enter 98 HP Hexa form: IsHexa={construct.IsHexaForm}, HP={construct.Creature.CurrentHp}/{construct.Creature.MaxHp}");
 
                 string[] expectedP2Cycle =
                 [

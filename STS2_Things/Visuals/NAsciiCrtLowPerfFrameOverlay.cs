@@ -185,9 +185,28 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
 
     public void SetIntensity(float intensity)
     {
+        float clamped = Math.Clamp(intensity, 0f, 1f);
+        if (!_wasVisible && !Visible && clamped <= 0.001f && !_degaussActive)
+        {
+            Intensity = 0f;
+            return;
+        }
+
+        if (_initialized &&
+            _wasVisible &&
+            Visible &&
+            clamped > 0.001f &&
+            MathF.Abs(clamped - Intensity) <= 1e-4f &&
+            _lastViewportSize != Vector2.Zero)
+        {
+            ulong frame = Engine.GetProcessFrames();
+            if (frame >= _lastLayoutSyncFrame && (frame - _lastLayoutSyncFrame) < 30UL)
+                return;
+        }
+
         EnsureInitialized();
 
-        Intensity = Math.Clamp(intensity, 0f, 1f);
+        Intensity = clamped;
         bool hasShader = _cachedShader != null && GodotObject.IsInstanceValid(_cachedShader);
         bool active = hasShader && Intensity > 0.001f;
         bool wasVisible = _wasVisible;
@@ -275,8 +294,13 @@ public sealed partial class NAsciiCrtLowPerfFrameOverlay : Control
             return;
 
         ulong frame = Engine.GetProcessFrames();
-        if (!force && frame == _lastLayoutSyncFrame && _lastViewportSize != Vector2.Zero)
+        if (!force &&
+            _lastViewportSize != Vector2.Zero &&
+            frame >= _lastLayoutSyncFrame &&
+            (frame - _lastLayoutSyncFrame) < 30UL)
+        {
             return;
+        }
         _lastLayoutSyncFrame = frame;
 
         NCombatRoom? room = NCombatRoom.Instance;

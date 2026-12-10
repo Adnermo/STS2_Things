@@ -27904,6 +27904,48 @@
           }
         ]
       }
+    },
+    {
+      "condition": "ascension >= 9",
+      "moveReplacements": {
+        "CHISEL_STRIKE_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "BOLSTER_ARCH_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 3
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 5.75,
+            "text": "things.corridor_mason.note_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/CHISEL_STRIKE_MOVE"
+          }
+        ]
+      }
     }
   ],
   "STS2_Things.Monsters.ThingsCrumblingPillar": [

@@ -73,8 +73,10 @@ public sealed class ThingsCelestialCyclePower : ThingsPowerModel
     }
 
     private bool CanTransition() =>
-        IsMutable && Owner?.Monster is ThingsMoonCelestial { EnableSunPhaseTransition: true }
-            or ThingsSunCelestial { EnableEclipsePhaseTransition: true };
+        IsMutable &&
+        Owner?.CombatState != null &&
+        Owner.Monster is ThingsMoonCelestial { EnableSunPhaseTransition: true, HasSpawnedSun: false }
+            or ThingsSunCelestial { EnableEclipsePhaseTransition: true, HasSpawnedEclipse: false };
 
     protected override async Task OnCreatureDeathAsync(
         PlayerChoiceContext choiceContext,

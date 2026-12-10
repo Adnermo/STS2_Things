@@ -74,6 +74,7 @@ public partial class SanguineLeechProbeNode : Node
             await VerifyMoves();
             await VerifyHandOverflow();
             await VerifyOwnerBoundReinfestation();
+            await VerifyBranchPredicatePurity();
             if (OS.GetCmdlineUserArgs().Contains("--visual")) await RenderProbe();
             DeactivateSyntheticCombat();
             GD.Print($"Sanguine Leech probe: PASS ({_checks} assertions)");
@@ -385,6 +386,130 @@ public partial class SanguineLeechProbeNode : Node
         Assert((bool)reinfestFlag.GetValue(mp.Leeches[0])!, "2/4 (half of living party) exhausted parasites in 4P queues REINFEST_MOVE.");
 
         GD.Print("PASS 3-leech owner-bound reinfestation isolation, 4P majority reinfest threshold, dead-owner no-op, and unbound no-op.");
+    }
+
+    private static async Task VerifyBranchPredicatePurity()
+    {
+        var afterSideTurnEnd = typeof(Hook).GetMethod("AfterSideTurnEnd", BindingFlags.Public | BindingFlags.Static)
+            ?? typeof(Hook).GetMethod("AfterTurnEnd", BindingFlags.Public | BindingFlags.Static)!;
+        var pendingField = typeof(ThingsSanguineLeech).GetField("_reinfestPending", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var followUpField = typeof(ThingsSanguineLeech).GetField("_reinfestFollowUpPending", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var resumeField = typeof(ThingsSanguineLeech).GetField("_resumeState", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        async Task<string[]> RunTwoPlayerSession(bool simulateHostPreviewMods)
+        {
+            var s = Scenario(weak: true, players: 2);
+            foreach (var p in s.Players)
+            {
+                p.Creature.SetMaxHpInternal(200);
+                p.Creature.SetCurrentHpInternal(200);
+            }
+            await Hook.BeforeCombatStart(s.Run, s.Room.CombatState);
+            var targets = s.Players.Select(p => p.Creature).ToArray();
+            foreach (var l in s.Leeches) l.RollMove(targets);
+            foreach (var p in s.Players) await Hook.BeforeHandDraw(s.Room.CombatState, p, Choice);
+
+            var leech0 = s.Leeches[0]; // phase 0: SIP_MOVE -> INFEST_MOVE -> SIP_AGAIN_MOVE -> CURL_MOVE
+            var leech1 = s.Leeches[1]; // phase 3: CURL_MOVE -> SIP_MOVE -> INFEST_MOVE -> SIP_AGAIN_MOVE
+            var allBranches1 = leech1.MoveStateMachine!.States.Values.OfType<ConditionalBranchState>().ToArray();
+            Assert(allBranches1.Length == 5, "Leech state machine exposes all 4 AFTER_* branches plus REINFEST_GATE.");
+
+            void HammerPreviewAndAssertInvariant(ThingsSanguineLeech leech, string expectedGateTarget, string phaseLabel)
+            {
+                if (!simulateHostPreviewMods) return;
+                bool pendingBefore = (bool)pendingField.GetValue(leech)!;
+                bool followUpBefore = (bool)followUpField.GetValue(leech)!;
+                object? resumeBefore = resumeField.GetValue(leech);
+                var branches = leech.MoveStateMachine!.States.Values.OfType<ConditionalBranchState>().ToArray();
+                for (int i = 0; i < 10; i++)
+                {
+                    foreach (var branch in branches)
+                    {
+                        string next = branch.GetNextState(leech.Creature, s.Run.Rng.MonsterAi);
+                        if (branch.Id == "REINFEST_GATE")
+                            Assert(next == expectedGateTarget, $"Preview REINFEST_GATE during {phaseLabel} must predict {expectedGateTarget}, got {next}.");
+                        Assert((bool)pendingField.GetValue(leech)! == pendingBefore, $"Preview {branch.Id}.GetNextState during {phaseLabel} must not mutate _reinfestPending.");
+                        Assert((bool)followUpField.GetValue(leech)! == followUpBefore, $"Preview {branch.Id}.GetNextState during {phaseLabel} must not mutate _reinfestFollowUpPending.");
+                        Assert(ReferenceEquals(resumeField.GetValue(leech), resumeBefore), $"Preview {branch.Id}.GetNextState during {phaseLabel} must not mutate _resumeState.");
+                    }
+                }
+            }
+
+            async Task AdvanceEnemyTurn()
+            {
+                s.Room.CombatState.CurrentSide = CombatSide.Enemy;
+                foreach (var l in s.Leeches) await l.PerformMove();
+                await (Task)afterSideTurnEnd.Invoke(null, [s.Room.CombatState, CombatSide.Enemy, s.Leeches.Select(l => l.Creature).ToArray()])!;
+                s.Room.CombatState.CurrentSide = CombatSide.Player;
+                foreach (var l in s.Leeches) l.RollMove(targets);
+            }
+
+            async Task ExhaustBoundOnAllPlayers(ThingsSanguineLeech owner)
+            {
+                foreach (var p in s.Players)
+                {
+                    var card = p.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>()
+                        .FirstOrDefault(c => c.OwnerLeech == owner.Creature);
+                    if (card == null)
+                    {
+                        card = Parasite(s, p);
+                        card.BindOwnerLeech(owner.Creature);
+                    }
+                    await CardCmd.Exhaust(Choice, card, skipVisuals: true);
+                }
+            }
+
+            List<string> trace = [$"{leech0.NextMove.Id}|{leech1.NextMove.Id}"];
+
+            // Turn 1: Both players exhaust Leech #1's parasite while Leech #1 intends CURL_MOVE (next normal = SIP_MOVE).
+            // Simulates report 02272dd9 where single-sided preview mods evaluate ConditionalBranchState.GetNextState on Host only.
+            await ExhaustBoundOnAllPlayers(leech1);
+            Assert((bool)pendingField.GetValue(leech1)!, "2/2 players exhausting Leech #1 parasite arms _reinfestPending.");
+            HammerPreviewAndAssertInvariant(leech1, ThingsSanguineLeech.ReinfestMoveId, "Turn1-Armed");
+            HammerPreviewAndAssertInvariant(leech0, "INFEST_MOVE", "Turn1-Unarmed");
+            await AdvanceEnemyTurn();
+            trace.Add($"{leech0.NextMove.Id}|{leech1.NextMove.Id}");
+            Assert(leech1.NextMove.Id == ThingsSanguineLeech.ReinfestMoveId && leech0.NextMove.Id == "INFEST_MOVE",
+                $"Turn 2 must roll REINFEST_MOVE on Leech #1 (not SIP_MOVE) even after repeated preview calls, got {leech0.NextMove.Id}|{leech1.NextMove.Id}.");
+
+            // Turn 2: Leech #1 advertises REINFEST_MOVE, no new exhaust -> preview predicts SIP_MOVE and stays pure.
+            HammerPreviewAndAssertInvariant(leech1, "SIP_MOVE", "Turn2-ActiveReinfest");
+            await AdvanceEnemyTurn();
+            trace.Add($"{leech0.NextMove.Id}|{leech1.NextMove.Id}");
+            Assert(leech1.NextMove.Id == "SIP_MOVE" && leech0.NextMove.Id == "SIP_AGAIN_MOVE",
+                $"Turn 3 must resume SIP_MOVE on Leech #1 after REINFEST_MOVE completes, got {leech0.NextMove.Id}|{leech1.NextMove.Id}.");
+
+            // Turn 3: Exhaust Leech #1's parasite again on SIP_MOVE (next normal = INFEST_MOVE), hammer preview.
+            await ExhaustBoundOnAllPlayers(leech1);
+            HammerPreviewAndAssertInvariant(leech1, ThingsSanguineLeech.ReinfestMoveId, "Turn3-Armed");
+            await AdvanceEnemyTurn();
+            trace.Add($"{leech0.NextMove.Id}|{leech1.NextMove.Id}");
+            Assert(leech1.NextMove.Id == ThingsSanguineLeech.ReinfestMoveId,
+                $"Turn 4 must roll REINFEST_MOVE on Leech #1, got {leech1.NextMove.Id}.");
+
+            // Turn 4: Exhaust Leech #1's parasite AGAIN while REINFEST_MOVE is already advertised -> chained reinfest.
+            await ExhaustBoundOnAllPlayers(leech1);
+            HammerPreviewAndAssertInvariant(leech1, ThingsSanguineLeech.ReinfestMoveId, "Turn4-ChainedReinfest");
+            await AdvanceEnemyTurn();
+            trace.Add($"{leech0.NextMove.Id}|{leech1.NextMove.Id}");
+            Assert(leech1.NextMove.Id == ThingsSanguineLeech.ReinfestMoveId,
+                $"Turn 5 must roll chained REINFEST_MOVE on Leech #1, got {leech1.NextMove.Id}.");
+
+            // Turn 5: No new exhaust -> preview predicts INFEST_MOVE, and Turn 6 resumes INFEST_MOVE.
+            HammerPreviewAndAssertInvariant(leech1, "INFEST_MOVE", "Turn5-FinalReinfest");
+            await AdvanceEnemyTurn();
+            trace.Add($"{leech0.NextMove.Id}|{leech1.NextMove.Id}");
+            Assert(leech1.NextMove.Id == "INFEST_MOVE",
+                $"Turn 6 must resume INFEST_MOVE after chained REINFEST_MOVE, got {leech1.NextMove.Id}.");
+
+            return trace.ToArray();
+        }
+
+        string[] hostWithPreview = await RunTwoPlayerSession(simulateHostPreviewMods: true);
+        string[] clientWithoutPreview = await RunTwoPlayerSession(simulateHostPreviewMods: false);
+        Assert(hostWithPreview.SequenceEqual(clientWithoutPreview),
+            $"Single-sided preview calls caused multiplayer move divergence: host=[{string.Join(",", hostWithPreview)}] vs client=[{string.Join(",", clientWithoutPreview)}].");
+        GD.Print("PASS branch predicate purity and 2P host-preview vs client lockstep determinism.");
     }
 
     private static void Assert(bool condition,string message) { if(!condition)throw new Exception(message);_checks++; }

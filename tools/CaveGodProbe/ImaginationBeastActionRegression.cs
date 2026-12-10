@@ -1001,40 +1001,123 @@ public partial class CaveGodProbeNode
                     scribbles = beast.Creature.GetPower<ThingsFlowingScribblesPower>()!;
                 }
 
-                // Test ThingsDoodleCard unplayed turn-end spread + whimsical play upside!
+                // Test ThingsDoodleCard pre-rolled fixed effect display, clone preservation, HoverTips, unplayed turn-end spread, and exact execution!
                 scribbles.SetOpeningFormStyle(StarryNightImaginationForm.StarryNightFormId, ImaginationCorridorStyleSpec.StarryNight);
                 Player p1 = state.Players[0];
+
+                // Canonical prototype stays Unrolled and shows full overview without stale VigorPower tip
+                var canonicalDoodle = ModelDb.Card<ThingsDoodleCard>();
+                Assert(canonicalDoodle.RolledOutcome == ThingsDoodleCard.DoodleOutcome.Unrolled,
+                    $"Canonical ThingsDoodleCard must stay Unrolled, got {canonicalDoodle.RolledOutcome}");
+                LocManager.Instance.SetLanguage("zhs");
+                string canonicalZhs = canonicalDoodle.GetDescriptionForPile(PileType.None);
+                Assert(canonicalZhs.Contains("随机获得") && !canonicalZhs.Contains("{") && !canonicalZhs.Contains("}"),
+                    $"Canonical ZHS doodle description must show full overview cleanly, got: {canonicalZhs}");
+                LocManager.Instance.SetLanguage("eng");
+                string canonicalEng = canonicalDoodle.GetDescriptionForPile(PileType.None);
+                Assert(canonicalEng.Contains("Randomly gain") && !canonicalEng.Contains("{") && !canonicalEng.Contains("}"),
+                    $"Canonical ENG doodle description must show full overview cleanly, got: {canonicalEng}");
+                LocManager.Instance.SetLanguage("zhs");
+                Assert(!canonicalDoodle.HoverTips.Any(t => t.Id == ModelDb.Power<VigorPower>().Id.ToString()),
+                    "Canonical ThingsDoodleCard must NOT include stale VigorPower HoverTip!");
+
                 await CardPileCmd.AddToCombatAndPreview<ThingsDoodleCard>([p1.Creature], PileType.Hand, 1, null);
                 var doodle = p1.PlayerCombatState!.Hand.Cards.OfType<ThingsDoodleCard>().First();
+                Assert(doodle.RolledOutcome != ThingsDoodleCard.DoodleOutcome.Unrolled,
+                    "Combat ThingsDoodleCard must pre-roll its fixed outcome immediately on creation/entry!");
+                var clonedDoodle = (ThingsDoodleCard)state.CloneCard(doodle);
+                Assert(clonedDoodle.RolledOutcome == doodle.RolledOutcome,
+                    $"Cloned ThingsDoodleCard must preserve RolledOutcome ({doodle.RolledOutcome}), got {clonedDoodle.RolledOutcome}");
+
                 int pendingBefore = scribbles.GetPendingScribbles(p1);
                 await (Task)typeof(ThingsDoodleCard).GetMethod("OnTurnEndInHand", BindingFlags.Instance | BindingFlags.NonPublic)!
                     .Invoke(doodle, [Choice])!;
                 Assert(scribbles.GetPendingScribbles(p1) == pendingBefore + 1,
                     "Leaving Sloppy Doodle in Hand at Turn End must queue +1 extra Scribbled card next turn!");
 
-                int pBlock0 = p1.Creature.Block;
-                int pHand0 = p1.PlayerCombatState.Hand.Cards.Count;
-                int bHp0 = beast.Creature.CurrentHp;
-                int bBlk0 = beast.Creature.Block;
-                var playArgs = new CardPlay
+                // Verify all 3 pre-rolled outcomes display their exact fixed card-face text, clean HoverTips, and execute identically!
+                var verifiedOutcomes = new HashSet<ThingsDoodleCard.DoodleOutcome>();
+                for (int sampleIdx = 0; sampleIdx < 36 && verifiedOutcomes.Count < 3; sampleIdx++)
                 {
-                    Card = doodle,
-                    Player = p1,
-                    Target = null,
-                    ResultPile = PileType.Exhaust,
-                    Resources = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
-                    IsAutoPlay = false,
-                    PlayIndex = 0,
-                    PlayCount = 1,
-                };
-                await (Task)typeof(ThingsDoodleCard).GetMethod("OnPlay", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(doodle, [Choice, playArgs])!;
-                bool anyWhimsicalEffect =
-                    p1.Creature.Block > pBlock0 ||
-                    p1.PlayerCombatState.Hand.Cards.Count > pHand0 ||
-                    beast.Creature.CurrentHp < bHp0 ||
-                    beast.Creature.Block < bBlk0;
-                Assert(anyWhimsicalEffect, "Playing ThingsDoodleCard must trigger one of its 3 whimsical outcomes (Block / Draw / Damage)!");
+                    ThingsDoodleCard sampleCard = sampleIdx == 0
+                        ? doodle
+                        : state.CreateCard<ThingsDoodleCard>(p1);
+                    if (sampleIdx > 0)
+                        await CardPileCmd.Add(sampleCard, PileType.Hand, CardPilePosition.Bottom, null, skipVisuals: true);
+
+                    var outcome = sampleCard.RolledOutcome;
+                    Assert(outcome != ThingsDoodleCard.DoodleOutcome.Unrolled,
+                        $"Sample ThingsDoodleCard #{sampleIdx} must be pre-rolled before display!");
+
+                    if (!verifiedOutcomes.Add(outcome))
+                    {
+                        await CardPileCmd.Add(sampleCard, PileType.Exhaust, CardPilePosition.Bottom, null, skipVisuals: true);
+                        continue;
+                    }
+
+                    LocManager.Instance.SetLanguage("zhs");
+                    string zhsDesc = sampleCard.GetDescriptionForPile(PileType.Hand);
+                    LocManager.Instance.SetLanguage("eng");
+                    string engDesc = sampleCard.GetDescriptionForPile(PileType.Hand);
+                    LocManager.Instance.SetLanguage("zhs");
+                    Assert(!zhsDesc.Contains("{") && !zhsDesc.Contains("}") && !zhsDesc.Contains("随机获得"),
+                        $"Pre-rolled ZHS doodle ({outcome}) must show fixed text only, got: {zhsDesc}");
+                    Assert(!engDesc.Contains("{") && !engDesc.Contains("}") && !engDesc.Contains("Randomly gain"),
+                        $"Pre-rolled ENG doodle ({outcome}) must show fixed text only, got: {engDesc}");
+                    Assert(!sampleCard.HoverTips.Any(t => t.Id == ModelDb.Power<VigorPower>().Id.ToString()),
+                        $"Pre-rolled ThingsDoodleCard ({outcome}) must NOT show VigorPower HoverTip!");
+
+                    // Ensure draw pile has a card so DrawCards outcome is directly observable
+                    if (p1.PlayerCombatState.DrawPile.Cards.Count == 0)
+                        await CardPileCmd.Add(state.CreateCard<StrikeIronclad>(p1), PileType.Draw, CardPilePosition.Top, null, skipVisuals: true);
+
+                    int pBlock0 = p1.Creature.Block;
+                    int pHand0 = p1.PlayerCombatState.Hand.Cards.Count;
+                    int bHp0 = beast.Creature.CurrentHp;
+                    int bBlk0 = beast.Creature.Block;
+                    var playArgs = new CardPlay
+                    {
+                        Card = sampleCard,
+                        Player = p1,
+                        Target = null,
+                        ResultPile = PileType.Exhaust,
+                        Resources = new ResourceInfo { EnergySpent = 1, EnergyValue = 1, StarsSpent = 0, StarValue = 0 },
+                        IsAutoPlay = false,
+                        PlayIndex = 0,
+                        PlayCount = 1,
+                    };
+                    await (Task)typeof(ThingsDoodleCard).GetMethod("OnPlay", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .Invoke(sampleCard, [Choice, playArgs])!;
+
+                    switch (outcome)
+                    {
+                        case ThingsDoodleCard.DoodleOutcome.GainBlock:
+                            Assert(zhsDesc.Contains("获得7点[gold]格挡[/gold]。") && engDesc.Contains("Gain 7 [gold]Block[/gold]."),
+                                $"GainBlock doodle text mismatch: zhs={zhsDesc} | eng={engDesc}");
+                            Assert(p1.Creature.Block == pBlock0 + ThingsDoodleCard.DoodleBlockAmount,
+                                $"GainBlock doodle must grant +{ThingsDoodleCard.DoodleBlockAmount} Block, got +{p1.Creature.Block - pBlock0}");
+                            break;
+
+                        case ThingsDoodleCard.DoodleOutcome.DrawCards:
+                            Assert(zhsDesc.Contains("抽1张牌。") && engDesc.Contains("Draw 1 card."),
+                                $"DrawCards doodle text mismatch: zhs={zhsDesc} | eng={engDesc}");
+                            Assert(p1.PlayerCombatState.Hand.Cards.Count == pHand0 + ThingsDoodleCard.DoodleDrawAmount,
+                                $"DrawCards doodle must draw +{ThingsDoodleCard.DoodleDrawAmount} card, got +{p1.PlayerCombatState.Hand.Cards.Count - pHand0}");
+                            break;
+
+                        case ThingsDoodleCard.DoodleOutcome.RandomDamage:
+                            Assert(zhsDesc.Contains("对一名随机敌人造成7点伤害。") && engDesc.Contains("Deal 7 damage to a random enemy."),
+                                $"RandomDamage doodle text mismatch: zhs={zhsDesc} | eng={engDesc}");
+                            int dmgDealt = (bHp0 + bBlk0) - (beast.Creature.CurrentHp + beast.Creature.Block);
+                            Assert(dmgDealt == ThingsDoodleCard.DoodleDamageAmount,
+                                $"RandomDamage doodle must deal {ThingsDoodleCard.DoodleDamageAmount} damage, got {dmgDealt}");
+                            break;
+                    }
+
+                    await CardPileCmd.Add(sampleCard, PileType.Exhaust, CardPilePosition.Bottom, null, skipVisuals: true);
+                }
+                Assert(verifiedOutcomes.Count == 3,
+                    $"Expected all 3 ThingsDoodleCard pre-rolled outcomes across samples, verified {verifiedOutcomes.Count}");
 
                 DeactivateSyntheticCombat();
             }

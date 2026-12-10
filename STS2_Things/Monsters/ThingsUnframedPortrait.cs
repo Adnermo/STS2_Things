@@ -37,11 +37,11 @@ namespace STS2_Things.Monsters;
 /// - Destroying the last <see cref="ThingsStillLifeFrame"/> permanently strips Canvas Retreat, immediately
 ///   wrenches a hidden Portrait out of its painting, strips <see cref="IntangiblePower"/>, and applies 1 Vulnerable!
 /// - Move cycle:
-///   - T1 <c>PALETTE_CLEAVE</c> (调色刀横劈): 13 (A9+: 15) dmg + 1 Weak
-///   - T2 <c>PIGMENT_DRIP</c> (流彩双斩): 6x2 (A9+: 7x2) dmg + 7 (A8+: 9) Block
-///   - T3 (Still-Life alive) <c>CANVAS_WITHDRAW</c> (敛影入画): 9 (A9+: 11) dmg + retreat into canvas (Intangible 2 -> 1 across next Player Turn)
-///   - T3 (Still-Life dead)  <c>UNBOUND_FRENZY</c> (脱框狂挥): 9x2 (A9+: 10x2) dmg + 2 Strength
-///   - Whenever inside frame: <c>FRAME_BREACH</c> (破框挥刀): 19 (A9+: 22) dmg, bursts out &amp; immediately strips Intangible
+///   - T1 <c>PALETTE_CLEAVE</c> (调色刀横劈): 15 (A9+: 18) dmg + 1 Weak
+///   - T2 <c>PIGMENT_DRIP</c> (流彩双斩): 7x2 (A9+: 8x2) dmg + 7 (A8+: 9) Block
+///   - T3 (Still-Life alive) <c>CANVAS_WITHDRAW</c> (敛影入画): 11 (A9+: 13) dmg + retreat into canvas (Intangible 2 -> 1 across next Player Turn)
+///   - T3 (Still-Life dead)  <c>UNBOUND_FRENZY</c> (脱框狂挥): 10x2 (A9+: 12x2) dmg + 2 Strength
+///   - Whenever inside frame: <c>FRAME_BREACH</c> (破框挥刀): 22 (A9+: 26) dmg, bursts out &amp; immediately strips Intangible
 /// </summary>
 public sealed class ThingsUnframedPortrait : ThingsSpineMonster
 {
@@ -102,30 +102,30 @@ public sealed class ThingsUnframedPortrait : ThingsSpineMonster
     public bool IsInsideFrame => _isInsideFrame;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 170, 156);
+        AscensionLevel.ToughEnemies, 182, 166);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 178, 164);
+        AscensionLevel.ToughEnemies, 190, 174);
 
     public override float HpBarSizeReduction => 36f;
 
     public int PaletteCleaveDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 15, 13);
+        AscensionLevel.DeadlyEnemies, 18, 15);
 
     public int PigmentDripDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 7, 6);
+        AscensionLevel.DeadlyEnemies, 8, 7);
 
     public int PigmentDripBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 9, 7);
 
     public int CanvasWithdrawDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 9);
+        AscensionLevel.DeadlyEnemies, 13, 11);
 
     public int UnboundFrenzyDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 9);
+        AscensionLevel.DeadlyEnemies, 12, 10);
 
     public int FrameBreachDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 22, 19);
+        AscensionLevel.DeadlyEnemies, 26, 22);
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
     [

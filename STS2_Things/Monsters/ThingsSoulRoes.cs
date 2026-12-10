@@ -31,8 +31,8 @@ namespace STS2_Things.Monsters;
 ///     灵魂鱼子精英 — 4回合循环 + 死亡爆6只小 SoulRoe（原生 Spine 4.2 十二籽母体骨骼）
 ///     招式循环:
 ///     回合1: BeckonStrength         → 十二籽暖金点亮 + 给玩家 2 张 Beckon + 自身 +1 力量
-///     回合2: MultiAttack6           → 离心加速依次甩出 6 颗外围鱼籽造成 1 点伤害 × 6 次
-///     回合3: MultiAttack4Intangible → 依次甩出 4 颗外围鱼籽造成 1 点伤害 × 4 次 + 全簇珠光点亮获无实体
+///     回合2: MultiAttack6           → 离心加速依次甩出 6 颗外围鱼籽造成 2 点基础伤害 × 6 次
+///     回合3: MultiAttack4Intangible → 依次甩出 4 颗外围鱼籽造成 2(A9+:3) 点基础伤害 × 4 次 + 全簇珠光点亮获无实体
 ///     回合4: SpawnSoulRoe           → 有丝分裂萌出 2 只 SoulRoe（phase 1 beckon / phase 2 damage）
 ///     死亡机制:
 ///     AfterAddedToRoom 给自己挂 SoulRoesPower
@@ -70,12 +70,17 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
             .Append(ModelDb.Power<StrengthPower>().ResolvedBigIconPath)
             .Distinct();
 
-    // ========== 血量：普通进阶 66~72，高进阶 74~80 ==========
+    // ========== 血量：普通进阶 76~82，高进阶 86~92 ==========
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 74, 66);
+        AscensionLevel.ToughEnemies, 86, 76);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 80, 72);
+        AscensionLevel.ToughEnemies, 92, 82);
+
+    public int MultiAttack6Damage => 2;
+
+    public int MultiAttack4Damage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 3, 2);
 
     /// <summary>
     ///     为目标玩家弃牌堆生成带「虚无 + 消耗」词条的呼唤（Beckon）并触发原生加牌预览。
@@ -168,11 +173,11 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
 
         var multi6Move = new MoveState(
             "MULTI6_MOVE", MultiAttack6Move,
-            new MultiAttackIntent(1, 6));
+            new MultiAttackIntent(MultiAttack6Damage, 6));
 
         var multi4IntMove = new MoveState(
             "MULTI4_INT_MOVE", MultiAttack4IntangibleMove,
-            new MultiAttackIntent(1, 4), new BuffIntent());
+            new MultiAttackIntent(MultiAttack4Damage, 4), new BuffIntent());
 
         var spawnMove = new MoveState(
             "SPAWN_MOVE", SpawnSoulRoeMove,
@@ -204,14 +209,14 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
         await FinishMotion("cast");
     }
 
-    // ========== 回合2: 离心加速依次甩出 6 颗外围鱼籽（1 点伤害 × 6 次） ==========
+    // ========== 回合2: 离心加速依次甩出 6 颗外围鱼籽（2 点基础伤害 × 6 次） ==========
     private async Task MultiAttack6Move(IReadOnlyList<Creature> targets)
     {
         int strike = 0;
         var motion = Creature.GetCreatureNode()?.Visuals?.GetNodeOrNull<NThingsSoulRoesMotion>("Visuals/MotionTiming");
         try
         {
-            await DamageCmd.Attack(1)
+            await DamageCmd.Attack(MultiAttack6Damage)
                 .FromMonster(this)
                 .WithHitCount(6)
                 .WithNoAttackerAnim()
@@ -243,14 +248,14 @@ public sealed class ThingsSoulRoes : ThingsSpineMonster
         await FinishMotion("multi_bite_6");
     }
 
-    // ========== 回合3: 依次甩出 4 颗鱼籽（1 点伤害 × 4 次）+ 珠光点亮获无实体 ==========
+    // ========== 回合3: 依次甩出 4 颗鱼籽（2/A9:3 点基础伤害 × 4 次）+ 珠光点亮获无实体 ==========
     private async Task MultiAttack4IntangibleMove(IReadOnlyList<Creature> targets)
     {
         int strike = 0;
         var motion = Creature.GetCreatureNode()?.Visuals?.GetNodeOrNull<NThingsSoulRoesMotion>("Visuals/MotionTiming");
         try
         {
-            await DamageCmd.Attack(1)
+            await DamageCmd.Attack(MultiAttack4Damage)
                 .FromMonster(this)
                 .WithHitCount(4)
                 .WithNoAttackerAnim()

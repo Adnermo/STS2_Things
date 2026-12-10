@@ -34,10 +34,10 @@ internal static class CombatRoomAudioCleanupPatch
     [HarmonyPostfix]
     private static void Postfix()
     {
-        if (!CustomMusicPlayPatch.IsPendingForActiveCombat())
+        if (!CustomMusicPlayPatch.IsPendingForStartingOrActiveCombat())
             CustomMusicPlayPatch.StartAfterCombatSetup = false;
         NativeSfxPlayer.StopSequentialLoop();
-        if (!CombatManager.Instance.IsInProgress)
+        if (!CombatManager.Instance.IsInProgress && !CombatManager.Instance.IsStarting)
         {
             NativeSfxPlayer.StopMusic();
             SunAndMoonBossMusicController.StopImmediate();

@@ -256,7 +256,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
 
     public override Task AfterCurrentHpChanged(Creature creature, decimal delta)
     {
-        if (creature == Creature && delta < 0m && Creature.IsAlive)
+        if (creature == Creature && !_eclipsePending && !_eclipseSpawned && delta < 0m && Creature.IsAlive)
         {
             NSunAndMoonBossBackground.Current?.PlaySunHurt();
         }
@@ -269,7 +269,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
         IReadOnlyList<Creature> participants,
         ICombatState combatState)
     {
-        if (side == CombatSide.Player && Creature.IsAlive && !_eclipsePending && NSunAndMoonBossBackground.Current is { } bg)
+        if (side == CombatSide.Player && Creature.IsAlive && !_eclipsePending && !_eclipseSpawned && NSunAndMoonBossBackground.Current is { } bg)
         {
             if (string.Equals(NextMove?.Id, ZenithBlazeMoveId, StringComparison.Ordinal))
             {
@@ -442,7 +442,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     /// </summary>
     private async Task EclipseConvergenceMove(IReadOnlyList<Creature> _)
     {
-        if (_eclipseSpawned || CombatState == null)
+        if (_eclipseSpawned || CombatState is not { } combatState)
             return;
         _eclipseSpawned = true;
 
@@ -461,7 +461,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
             bg.BeginEclipseConvergence(durationSec: 3.6f);
         }
 
-        if (TestMode.IsOff && CombatState.IsLiveCombat())
+        if (TestMode.IsOff && combatState.IsLiveCombat())
             SfxCmd.Play(ThingsEclipseCelestial.EclipseConvergeSfx);
 
         SunAndMoonBossMusicController.RequestPhase(
@@ -472,12 +472,12 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
 
         await WaitLiveAsync(2.30f);
 
-        if (TestMode.IsOff && CombatState.IsLiveCombat())
+        if (TestMode.IsOff && combatState.IsLiveCombat())
             NSunAndMoonBossBackground.Current?.TriggerConvergenceAudioDuck(0.26f);
 
         await WaitLiveAsync(0.25f);
 
-        if (TestMode.IsOff && CombatState.IsLiveCombat())
+        if (TestMode.IsOff && combatState.IsLiveCombat())
         {
             NSunAndMoonBossBackground.Current?.TriggerDiamondFlash(0.60f, 0.38f);
             SfxCmd.Play(ThingsEclipseCelestial.EclipseTotalitySfx);
@@ -490,28 +490,44 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
 
         await WaitLiveAsync(0.95f);
 
-        string? eclipseSlot = CombatState.Encounter?.Slots.Contains(ThingsSunAndMoonBossEncounter.EclipseBossSlot) == true
-            && CombatState.Enemies.All(e => !string.Equals(e.SlotName, ThingsSunAndMoonBossEncounter.EclipseBossSlot, StringComparison.Ordinal))
+        string? eclipseSlot = combatState.Encounter?.Slots.Contains(ThingsSunAndMoonBossEncounter.EclipseBossSlot) == true
+            && combatState.Enemies.All(e => !string.Equals(e.SlotName, ThingsSunAndMoonBossEncounter.EclipseBossSlot, StringComparison.Ordinal))
             ? ThingsSunAndMoonBossEncounter.EclipseBossSlot
             : null;
 
         var eclipseModel = (ThingsEclipseCelestial)ModelDb.Monster<ThingsEclipseCelestial>().ToMutable();
         eclipseModel.MarkConvergenceAlreadyTriggered();
-        await CreatureCmd.Add(eclipseModel, CombatState, Creature.Side, eclipseSlot);
+        await CreatureCmd.Add(eclipseModel, combatState, Creature.Side, eclipseSlot);
 
-        // Release Sun's combat-end hold now that Total Solar Eclipse is live in CombatState.Enemies!
+        // Release Sun's combat-end hold now that Total Solar Eclipse is live in CombatState.Enemies, strip all remaining
+        // powers, and unconditionally detach Sun from both CombatManager and CombatState even if an external mod healed
+        // dormant Sun above 0 HP (preventing MonsterModel.PerformMove's `if (Creature.IsDead)` cleanup from running).
         (_cyclePower ?? Creature.GetPower<ThingsCelestialCyclePower>())?.CompleteTransition();
 
-        if (sunNode != null && Godot.GodotObject.IsInstanceValid(sunNode))
+        List<PowerModel> removedPowers = Creature.RemoveAllPowersInternalExcept().ToList();
+        foreach (PowerModel removedPower in removedPowers)
         {
-            NCombatRoom.Instance?.RemoveCreatureNode(sunNode);
-            sunNode.Visible = false;
-            sunNode.QueueFreeSafely();
+            await removedPower.AfterRemoved(Creature);
         }
 
-        if (CombatState.ContainsCreature(Creature))
+        NCreature? node = sunNode != null && Godot.GodotObject.IsInstanceValid(sunNode)
+            ? sunNode
+            : Sts2VersionSeam.GetCreatureNode(Creature);
+        if (node != null && Godot.GodotObject.IsInstanceValid(node))
+        {
+            node.AnimHideIntent();
+            NCombatRoom.Instance?.RemoveCreatureNode(node);
+            node.Visible = false;
+            node.QueueFreeSafely();
+        }
+
+        if (combatState.ContainsCreature(Creature))
         {
             CombatManager.Instance.RemoveCreature(Creature);
+            if (combatState.ContainsCreature(Creature))
+            {
+                combatState.RemoveCreature(Creature);
+            }
         }
 
         NSunAndMoonBossBackground.Current?.AlignStageAndPlayers();

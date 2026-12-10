@@ -53,18 +53,18 @@ public sealed class ThingsCorridorMason : ThingsSpineMonster
     public int RebuildCount => _rebuildCount;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 160, 148);
+        AscensionLevel.ToughEnemies, 174, 160);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 166, 154);
+        AscensionLevel.ToughEnemies, 180, 166);
 
     public int ChiselStrikeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 17, 15);
+        AscensionLevel.DeadlyEnemies, 22, 19);
 
     public const int ChiselWeakStacks = 1;
 
     public int MalletFlurryDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 9, 8);
+        AscensionLevel.DeadlyEnemies, 11, 10);
 
     public const int MalletFlurryHits = 2;
 
@@ -74,7 +74,8 @@ public sealed class ThingsCorridorMason : ThingsSpineMonster
     public int BolsterSelfBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 10, 8);
 
-    public const int BolsterStrengthGain = 2;
+    public int BolsterStrengthGain => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 3, 2);
 
     public int RebuildSelfBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 10, 8);

@@ -278,7 +278,7 @@ public partial class CaveGodProbeNode
 
                 Player p1 = state.Players[0];
 
-                // 3a. IgniteHandMove: cast @ 0.64s, 12 dmg, applies ThingsArsonistEmberPower (Pending=true, DisplayAmount=3)
+                // 3a. IgniteHandMove: cast @ 0.64s, 15 dmg, applies ThingsArsonistEmberPower (Pending=true, DisplayAmount=3)
                 //     to every living player EVEN WITH ArtifactPower (Artifact charges untouched!).
                 {
                     await PowerCmd.Apply<ArtifactPower>(Choice, p1.Creature, 2m, p1.Creature, null, silent: true);
@@ -298,8 +298,8 @@ public partial class CaveGodProbeNode
                     Assert(ArsonistHitTimes.Count == 1 && ArsonistHitClips[0] == "cast" && Math.Abs(ArsonistHitTimes[0] - ThingsArsonist.IgniteHandRelease) < 0.025,
                         $"IgniteHandMove/{mode}: hit at {ArsonistHitClips.FirstOrDefault()}@{ArsonistHitTimes.FirstOrDefault():F3}; expected cast@{ThingsArsonist.IgniteHandRelease:F3}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 12,
-                            $"IgniteHandMove/{count}P: expected 12 dmg");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 15,
+                            $"IgniteHandMove/{count}P: expected 15 dmg");
                     foreach (Player p in state.Players)
                     {
                         var ember = p.Creature.GetPower<ThingsArsonistEmberPower>();
@@ -314,7 +314,7 @@ public partial class CaveGodProbeNode
                     await PowerCmd.Remove<ArtifactPower>(p1.Creature);
                 }
 
-                // 3b. FlameSweepMove: attack @ 0.56s, 16 dmg, adds 2 Burn cards to every player's Discard.
+                // 3b. FlameSweepMove: attack @ 0.56s, 20 dmg, adds 2 Burn cards to every player's Discard.
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -330,8 +330,8 @@ public partial class CaveGodProbeNode
                     Assert(ArsonistHitTimes.Count == 1 && ArsonistHitClips[0] == "attack" && Math.Abs(ArsonistHitTimes[0] - ThingsArsonist.FlameSweepContact) < 0.025,
                         $"FlameSweepMove/{mode}: hit at {ArsonistHitClips.FirstOrDefault()}@{ArsonistHitTimes.FirstOrDefault():F3}; expected attack@{ThingsArsonist.FlameSweepContact:F3}");
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 16,
-                            $"FlameSweepMove/{count}P: expected 16 dmg");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 20,
+                            $"FlameSweepMove/{count}P: expected 20 dmg");
                     for (int i = 0; i < state.Players.Count; i++)
                     {
                         int burnsNow = state.Players[i].PlayerCombatState!.DiscardPile.Cards.Count(c => c is Burn);
@@ -342,7 +342,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "FlameSweepMove", hits = ArsonistHits.ToArray() });
                 }
 
-                // 3c. PressurizeMove: power_up @ 0.66s, scaled 12 Block, +2 Strength, +1 Burn to every player's Discard.
+                // 3c. PressurizeMove: power_up @ 0.66s, scaled 14 Block, +2 Strength, +1 Burn to every player's Discard.
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -361,8 +361,8 @@ public partial class CaveGodProbeNode
                     Assert(strRelease.clip == "power_up" && strRelease.time >= blockRelease.time - 0.005f && strRelease.time <= 1.40f,
                         $"PressurizeMove/{mode}: Strength release at {strRelease.clip}@{strRelease.time:F3}; expected inside power_up after block ({blockRelease.time:F3})");
                     decimal factor = count <= 2 ? count : count * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
-                    Assert(ArsonistBlockInput == 12 && arsonist.Creature.Block == (int)(12 * factor),
-                        $"PressurizeMove/{count}P: expected block input 12 -> {(int)(12 * factor)}, got {ArsonistBlockInput} -> {arsonist.Creature.Block}");
+                    Assert(ArsonistBlockInput == 14 && arsonist.Creature.Block == (int)(14 * factor),
+                        $"PressurizeMove/{count}P: expected block input 14 -> {(int)(14 * factor)}, got {ArsonistBlockInput} -> {arsonist.Creature.Block}");
                     Assert(arsonist.Creature.GetPowerAmount<StrengthPower>() == 2,
                         $"PressurizeMove/{count}P: expected +2 Strength, got {arsonist.Creature.GetPowerAmount<StrengthPower>()}");
                     for (int i = 0; i < state.Players.Count; i++)
@@ -375,7 +375,7 @@ public partial class CaveGodProbeNode
                     results.Add(new { count, mode = mode.ToString(), move = "PressurizeMove", release = new { blockRelease.clip, blockRelease.time }, block = arsonist.Creature.Block });
                 }
 
-                // 3d. FlameBurstMove: 1 native attack command, 2 hits @ [0.46, 0.94], (8+2)*2 = 20 dmg, +2 Burns to Discard.
+                // 3d. FlameBurstMove: 1 native attack command, 2 hits @ [0.46, 0.94], (10+2)*2 = 24 dmg, +2 Burns to Discard.
                 {
                     animator.SetTrigger("Idle");
                     AdvanceAction(.3);
@@ -396,8 +396,8 @@ public partial class CaveGodProbeNode
                             $"FlameBurstMove/{mode}: hit {i} at {ArsonistHitClips[i]}@{ArsonistHitTimes[i]:F3}; expected flame_burst@{ThingsArsonist.FlameBurstContacts[i]:F3}");
                     }
                     for (int i = 0; i < hpBefore.Length; i++)
-                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 20,
-                            $"FlameBurstMove/{count}P: expected (8+2)*2=20 total dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
+                        Assert(hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp == 24,
+                            $"FlameBurstMove/{count}P: expected (10+2)*2=24 total dmg, got {hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp}");
                     for (int i = 0; i < state.Players.Count; i++)
                     {
                         int burnsNow = state.Players[i].PlayerCombatState!.DiscardPile.Cards.Count(c => c is Burn);

@@ -633,22 +633,22 @@ public partial class CaveGodProbeNode
                     bool tough = ascension >= 7;
                     bool deadly = ascension >= 9;
 
-                    int pMinHp = tough ? 170 : 156;
-                    int pMaxHp = tough ? 178 : 164;
-                    int sMinHp = tough ? 56 : 50;
-                    int sMaxHp = tough ? 60 : 54;
+                    int pMinHp = tough ? 182 : 166;
+                    int pMaxHp = tough ? 190 : 174;
+                    int sMinHp = tough ? 62 : 56;
+                    int sMaxHp = tough ? 66 : 60;
 
-                    int expectedCleaveDmg = deadly ? 15 : 13;
-                    int expectedDripDmg = deadly ? 7 : 6;
+                    int expectedCleaveDmg = deadly ? 18 : 15;
+                    int expectedDripDmg = deadly ? 8 : 7;
                     int expectedDripBlk = tough ? 9 : 7;
-                    int expectedWithdrawDmg = deadly ? 11 : 9;
-                    int expectedFrenzyDmg = deadly ? 10 : 9;
-                    int expectedBreachDmg = deadly ? 22 : 19;
+                    int expectedWithdrawDmg = deadly ? 13 : 11;
+                    int expectedFrenzyDmg = deadly ? 12 : 10;
+                    int expectedBreachDmg = deadly ? 26 : 22;
 
                     int expectedGlazeBlk = tough ? 13 : 10;
-                    int expectedRottenDmg = deadly ? 8 : 7;
+                    int expectedRottenDmg = deadly ? 10 : 8;
                     int expectedVarnishBlk = tough ? 9 : 7;
-                    int expectedVarnishDmg = deadly ? 8 : 6;
+                    int expectedVarnishDmg = deadly ? 9 : 7;
 
                     // -------------------------------------------------------------
                     // Path A — Reactive Threshold Retreat during Player Turn
@@ -763,7 +763,7 @@ public partial class CaveGodProbeNode
                             Player player = state.Players[0];
                             CardModel strike = player.PlayerCombatState!.AllCards.OfType<StrikeIronclad>().First();
 
-                            // Enemy T1: Still-Life GILDED_GLAZE (10/13 Block + 1 Str to Portrait) -> Portrait PALETTE_CLEAVE (13/15 + 1 Str, +1 Weak)
+                            // Enemy T1: Still-Life GILDED_GLAZE (10/13 Block + 1 Str to Portrait) -> Portrait PALETTE_CLEAVE (15/18 + 1 Str, +1 Weak)
                             int hpStartT1 = player.Creature.CurrentHp;
                             int stillT1Dmg = 0;
                             int portT1Dmg = 0;
@@ -791,7 +791,7 @@ public partial class CaveGodProbeNode
                                   portrait.NextMove?.Id == ThingsUnframedPortrait.PigmentDripMoveId,
                                 $"Suite 1B (A{ascension}): T2 intents (stillLife={stillLife.NextMove?.Id}, portrait={portrait.NextMove?.Id})");
 
-                            // Enemy T2: Still-Life ROTTEN_STILL_LIFE (7/8 + 1 Weak + 1 Frail) -> Portrait PIGMENT_DRIP ((6/7 + 1 Str)x2 + 7/9 Block)
+                            // Enemy T2: Still-Life ROTTEN_STILL_LIFE (8/10 + 1 Weak + 1 Frail) -> Portrait PIGMENT_DRIP ((7/8 + 1 Str)x2 + 7/9 Block)
                             int hpStartT2 = player.Creature.CurrentHp;
                             int stillT2Dmg = 0;
                             int portT2Dmg = 0;
@@ -834,7 +834,7 @@ public partial class CaveGodProbeNode
                                   portrait.NextMove?.Id == ThingsUnframedPortrait.CanvasWithdrawMoveId,
                                 $"Suite 1B (A{ascension}): T3 intents (stillLife={stillLife.NextMove?.Id}, portrait={portrait.NextMove?.Id})");
 
-                            // Enemy T3: Still-Life VARNISH_COAT (6/8 dmg + 7/9 Block all) -> Portrait CANVAS_WITHDRAW (9/11 + 1 Str + retreat with Intangible 2 -> ticks to 1)
+                            // Enemy T3: Still-Life VARNISH_COAT (7/9 dmg + 7/9 Block all) -> Portrait CANVAS_WITHDRAW (11/13 + 1 Str + retreat with Intangible 2 -> ticks to 1)
                             int hpStartT3 = player.Creature.CurrentHp;
                             int stillT3Dmg = 0;
                             int portT3Dmg = 0;
@@ -1166,13 +1166,13 @@ public partial class CaveGodProbeNode
                     Check(hpBeforeP4 - portrait.Creature.CurrentHp == 1,
                         $"Suite 2: 4P P4 40-dmg attack capped to {hpBeforeP4 - portrait.Creature.CurrentHp} (expected 1)");
 
-                    // Step 4P Enemy Turn 1: all 4 players take FRAME_BREACH (19 + 1 Str = 20), Block scales, Intangible removed, counter resets to expectedThreshold4P
+                    // Step 4P Enemy Turn 1: all 4 players take FRAME_BREACH (22 + 1 Str = 23), Block scales, Intangible removed, counter resets to expectedThreshold4P
                     int[] playerHpsBefore = state.PlayerCreatures.Select(c => c.CurrentHp).ToArray();
                     await StepUnframedPortraitEnemyTurnAsync(state, [stillLife, portrait]);
                     for (int i = 0; i < state.PlayerCreatures.Count; i++)
                     {
                         int lost = playerHpsBefore[i] - state.PlayerCreatures[i].CurrentHp;
-                        Check(lost == 20, $"Suite 2: 4P player[{i}] took 20 dmg (19 + 1 Str), got {lost}");
+                        Check(lost == 23, $"Suite 2: 4P player[{i}] took 23 dmg (22 + 1 Str), got {lost}");
                     }
                     decimal blockFactor = 4m * ProbeRuntimeApi.MultiplayerScaling(state.Encounter, state.RunState.CurrentActIndex);
                     int expectedGlazeBlock4P = (int)(stillLife.GildedGlazeBlock * blockFactor);
@@ -2064,7 +2064,7 @@ public partial class CaveGodProbeNode
                 addImmediately: true,
                 manualStepOnly: true);
             await StepSecAsync(0.10f);
-            stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 13));
+            stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 15));
             if (stage.HeroRigs.Count > 0)
                 UnframedPortraitLiveStage.TryPlayFirstAvailableClip(stage.HeroRigs[0], ["hurt", "hit"], loop: false, chainLoop: "idle_loop", mix: 0.04f);
             await StepSecAsync(0.06f); // exact 0.48s on both attack & cast
@@ -2104,7 +2104,7 @@ public partial class CaveGodProbeNode
                 manualStepOnly: true);
             await StepSecAsync(0.06f);
             if (stage.State.Players.Count > 1)
-                stage.State.Players[1].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[1].Creature.CurrentHp - 6));
+                stage.State.Players[1].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[1].Creature.CurrentHp - 8));
             if (stage.HeroRigs.Count > 1)
                 UnframedPortraitLiveStage.TryPlayFirstAvailableClip(stage.HeroRigs[1], ["hurt", "hit"], loop: false, chainLoop: "idle_loop", mix: 0.04f);
             await StepSecAsync(0.06f); // exact 0.46s on Still-Life attack
@@ -2130,7 +2130,7 @@ public partial class CaveGodProbeNode
                 addImmediately: true,
                 manualStepOnly: true);
             await StepSecAsync(0.10f);
-            stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 19));
+            stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 22));
             if (stage.HeroRigs.Count > 0)
                 UnframedPortraitLiveStage.TryPlayFirstAvailableClip(stage.HeroRigs[0], ["hurt", "hit"], loop: false, chainLoop: "idle_loop", mix: 0.04f);
             await StepSecAsync(0.06f); // exact 0.50s on emerge_attack
@@ -2267,7 +2267,7 @@ public partial class CaveGodProbeNode
                         modeIndex: 1, // CanvasBreach vermilion slash
                         addImmediately: true,
                         manualStepOnly: true);
-                    stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 13));
+                    stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 15));
                     if (stage.HeroRigs.Count > 0)
                         UnframedPortraitLiveStage.TryPlayFirstAvailableClip(stage.HeroRigs[0], ["hurt", "hit"], loop: false, chainLoop: "idle_loop", mix: 0.05f);
                 }
@@ -2340,7 +2340,7 @@ public partial class CaveGodProbeNode
                             modeIndex: 3, // PigmentSplash burst
                             addImmediately: true,
                             manualStepOnly: true);
-                        stage.State.Players[1].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[1].Creature.CurrentHp - 6));
+                        stage.State.Players[1].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[1].Creature.CurrentHp - 8));
                     }
                     if (stage.HeroRigs.Count > 1)
                         UnframedPortraitLiveStage.TryPlayFirstAvailableClip(stage.HeroRigs[1], ["hurt", "hit"], loop: false, chainLoop: "idle_loop", mix: 0.05f);
@@ -2382,7 +2382,7 @@ public partial class CaveGodProbeNode
                         modeIndex: 1, // Big vermilion impasto slash
                         addImmediately: true,
                         manualStepOnly: true);
-                    stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 19));
+                    stage.State.Players[0].Creature.SetCurrentHpInternal(Math.Max(1, stage.State.Players[0].Creature.CurrentHp - 22));
                     if (stage.HeroRigs.Count > 0)
                         UnframedPortraitLiveStage.TryPlayFirstAvailableClip(stage.HeroRigs[0], ["hurt", "hit"], loop: false, chainLoop: "idle_loop", mix: 0.05f);
                 }

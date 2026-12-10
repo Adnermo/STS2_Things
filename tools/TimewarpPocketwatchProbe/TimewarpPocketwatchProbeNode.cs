@@ -364,12 +364,12 @@ public partial class TimewarpPocketwatchProbeNode : Node
     {
         bool deadly = ascension >= 4;
         bool tough = ascension >= 7;
-        int expectedHp = tough ? 234 : 216;
+        int expectedHp = tough ? 252 : 232;
         int expectedStr = deadly ? 5 : 4;
         int expectedMidnightBlock = tough ? 34 : 26;
-        int expectedReverbDmg = deadly ? 6 : 5;
-        int expectedRippleBlock = tough ? 18 : 15;
-        int expectedSlamDmg = deadly ? 23 : 19;
+        int expectedReverbDmg = deadly ? 7 : 6;
+        int expectedRippleBlock = tough ? 21 : 17;
+        int expectedSlamDmg = deadly ? 26 : 22;
 
         var (state, pocketwatch) = CreateScenario(playerCount, ascension, seed: $"timewarp-a{ascension}-{playerCount}p");
         try
@@ -469,7 +469,7 @@ public partial class TimewarpPocketwatchProbeNode : Node
                 $"A{ascension} card 25: player must be able to keep playing immediately (-> 01:00), got {clock.CustomBadgeText}");
 
             // --- Full 3-Turn Moveset Verification (with Day 1 Strength active!) ---
-            // Turn 1: REVERBERATE_MOVE ((5/6 + Str) x 3)
+            // Turn 1: REVERBERATE_MOVE ((6/7 + Str) x 3)
             {
                 p0.Creature.LoseBlockInternal(p0.Creature.Block);
                 int hpBefore = p0.Creature.CurrentHp;
@@ -482,7 +482,7 @@ public partial class TimewarpPocketwatchProbeNode : Node
                     $"A{ascension} T2 move expected TIME_RIPPLE_MOVE, got {pocketwatch.NextMove.Id}");
             }
 
-            // Turn 2: TIME_RIPPLE_MOVE (15/18 Block + 1 Weak + 1 Vuln [+ 1 Frail on A9+])
+            // Turn 2: TIME_RIPPLE_MOVE (17/21 Block + 1 Weak + 1 Vuln [+ 1 Frail on A9+])
             {
                 await RunEnemyTurnAsync(state, pocketwatch);
                 Assert(pocketwatch.Creature.Block == expectedRippleBlock,
@@ -499,7 +499,7 @@ public partial class TimewarpPocketwatchProbeNode : Node
                     $"A{ascension} T3 move expected PENDULUM_SLAM_MOVE, got {pocketwatch.NextMove.Id}");
             }
 
-            // Turn 3: PENDULUM_SLAM_MOVE ((19/23 + Str) with Vulnerable 1.5x -> floor((base+Str)*1.5) + 1 Dazed!)
+            // Turn 3: PENDULUM_SLAM_MOVE ((22/26 + Str) with Vulnerable 1.5x -> floor((base+Str)*1.5) + 1 Dazed!)
             {
                 // Clear Vulnerable on player first so we check exact clean damage math!
                 if (p0.Creature.GetPower<VulnerablePower>() is { } vuln)

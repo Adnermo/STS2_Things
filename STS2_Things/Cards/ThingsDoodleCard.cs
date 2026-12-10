@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -6,10 +7,11 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Localization.DynamicVars;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.CardPools;
-using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
@@ -19,23 +21,53 @@ namespace STS2_Things.Cards;
 
 /// <summary>
 /// 【潦草涂鸦】 (Sloppy Doodle) — Whimsical Status card created by 想象之兽 (Beast of Imagination).
-/// Costs 1 Energy to Exhaust and triggers a deterministic whimsical random outcome:
-///   0 -> Gain 7 Block
-///   1 -> Draw 1 card
-///   2 -> Deal 7 damage to a random enemy
+/// Costs 1 Energy to Exhaust. Deterministically pre-rolls one of three fixed outcomes as soon as
+/// the card is created in combat so the card face directly displays its resolved effect:
+///   GainBlock    -> Gain 7 Block
+///   DrawCards    -> Draw 1 card
+///   RandomDamage -> Deal 7 damage to a random enemy
 /// If left unplayed in Hand at Turn End while Beast of Imagination is alive, queues +1 extra
 /// active-style card affliction (Scribbled / Collaged / Deconstructed / Blank Space / Encoded)
 /// or Boss self-empowerment (Aero / Maximalist) for this player's next turn!
 /// </summary>
 public sealed class ThingsDoodleCard : ThingsCardModel
 {
+    public enum DoodleOutcome
+    {
+        Unrolled = 0,
+        GainBlock = 1,
+        DrawCards = 2,
+        RandomDamage = 3,
+    }
+
     public const int DoodleBlockAmount = 7;
     public const int DoodleDrawAmount = 1;
     public const int DoodleDamageAmount = 7;
 
+    private int _rolledOutcomeRaw = (int)DoodleOutcome.Unrolled;
+
     public ThingsDoodleCard()
         : base(1, CardType.Status, CardRarity.Status, TargetType.None)
     {
+    }
+
+    [SavedProperty(SerializationCondition.SaveIfNotTypeDefault)]
+    public int RolledOutcomeRaw
+    {
+        get => _rolledOutcomeRaw;
+        set
+        {
+            AssertMutable();
+            _rolledOutcomeRaw = value;
+        }
+    }
+
+    public DoodleOutcome RolledOutcome
+    {
+        get => Enum.IsDefined(typeof(DoodleOutcome), _rolledOutcomeRaw)
+            ? (DoodleOutcome)_rolledOutcomeRaw
+            : DoodleOutcome.Unrolled;
+        private set => RolledOutcomeRaw = (int)value;
     }
 
     public override int MaxUpgradeLevel => 0;
@@ -54,28 +86,75 @@ public sealed class ThingsDoodleCard : ThingsCardModel
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-    [
-        HoverTipFactory.Static(StaticHoverTip.Block),
-        HoverTipFactory.FromPower<VigorPower>(),
-    ];
+        RolledOutcome is DoodleOutcome.Unrolled or DoodleOutcome.GainBlock
+            ? [HoverTipFactory.Static(StaticHoverTip.Block)]
+            : [];
+
+    public override void AfterCreated()
+    {
+        base.AfterCreated();
+        if (IsMutable && RolledOutcome == DoodleOutcome.Unrolled && Owner?.Creature.CombatState != null)
+        {
+            RollOutcomeIfNeeded();
+        }
+    }
+
+    public override Task AfterCardEnteredCombat(CardModel card)
+    {
+        if (card == this && IsMutable && RolledOutcome == DoodleOutcome.Unrolled)
+        {
+            RollOutcomeIfNeeded();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    protected override void AddExtraArgsToDescription(LocString description)
+    {
+        string effectKey = RolledOutcome switch
+        {
+            DoodleOutcome.GainBlock => "Block",
+            DoodleOutcome.DrawCards => "Draw",
+            DoodleOutcome.RandomDamage => "Damage",
+            _ => "Unrolled",
+        };
+        description.Add("DoodleEffect", effectKey);
+    }
+
+    private DoodleOutcome RollOutcomeIfNeeded()
+    {
+        if (RolledOutcome != DoodleOutcome.Unrolled)
+            return RolledOutcome;
+
+        if (!IsMutable || Owner?.RunState == null)
+            return DoodleOutcome.Unrolled;
+
+        RolledOutcome = Owner.RunState.Rng.CombatCardSelection.NextInt(3) switch
+        {
+            0 => DoodleOutcome.GainBlock,
+            1 => DoodleOutcome.DrawCards,
+            _ => DoodleOutcome.RandomDamage,
+        };
+        return RolledOutcome;
+    }
 
     protected override async Task OnPlay(PlayerChoiceContext choiceContext, CardPlay cardPlay)
     {
         if (CombatState == null || Owner.Creature.IsDead)
             return;
 
-        int outcome = Owner.RunState.Rng.CombatCardSelection.NextInt(3);
+        DoodleOutcome outcome = RollOutcomeIfNeeded();
         switch (outcome)
         {
-            case 0:
+            case DoodleOutcome.GainBlock:
                 await CreatureCmd.GainBlock(Owner.Creature, DynamicVars.Block.BaseValue, ValueProp.Unpowered, cardPlay);
                 break;
 
-            case 1:
+            case DoodleOutcome.DrawCards:
                 await CardPileCmd.Draw(choiceContext, DynamicVars.Cards.BaseValue, Owner);
                 break;
 
-            default:
+            case DoodleOutcome.RandomDamage:
             {
                 List<Creature> livingEnemies = CombatState.HittableEnemies.ToList();
                 if (livingEnemies.Count > 0)
@@ -87,10 +166,6 @@ public sealed class ThingsDoodleCard : ThingsCardModel
                         .Unpowered()
                         .WithHitFx("vfx/vfx_attack_blunt")
                         .Execute(choiceContext);
-                }
-                else
-                {
-                    await CreatureCmd.GainBlock(Owner.Creature, DynamicVars.Block.BaseValue, ValueProp.Unpowered, cardPlay);
                 }
                 break;
             }

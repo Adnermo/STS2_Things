@@ -28,21 +28,21 @@ namespace STS2_Things.Monsters;
 /// Stands behind a destructible <see cref="ThingsDiningCart"/> (特快餐车) that shields Waiter and
 /// supplies two distinct one-cost Coastal-Express Dish cards into every living player's Hand each turn
 /// while tracking <see cref="ThingsTableMannersPower"/> (餐桌礼仪):
-/// - Turn 1 (<c>OPENING_SERVICE_MOVE</c>): 12/14 dmg + 9/12 Block + serves 2 distinct Dishes ->
+/// - Turn 1 (<c>OPENING_SERVICE_MOVE</c>): 15/18 dmg + 9/12 Block + serves 2 distinct Dishes ->
 ///   rolls <c>SCALDING_OUTRAGE_MOVE</c> for Turn 2 so the outrage threat is 100% telegraphed upfront.
-/// - Turn 2+ Default (<c>SCALDING_OUTRAGE_MOVE</c>): 20/24 dmg + 2 Weak + +2 Strength + 2 fresh Dishes.
+/// - Turn 2+ Default (<c>SCALDING_OUTRAGE_MOVE</c>): 24/28 dmg + 2 Weak + +2 Strength + 2 fresh Dishes.
 /// - Live Etiquette Downgrade: Playing at least <c>ceil(livingPlayers / 2)</c> Dish cards during your turn
 ///   immediately calms Waiter (bows and swaps intent live to polite <c>SERVE_NEXT_COURSE_MOVE</c>
-///   12/14 + 8/10 Block on even cycles, or <c>TEA_REFILL_MOVE</c> 9x2 / 10x2 on odd cycles).
+///   15/18 + 8/10 Block on even cycles, or <c>TEA_REFILL_MOVE</c> 11x2 / 12x2 on odd cycles).
 /// - Bill Threshold (<c>PRESENT_THE_BILL_MOVE</c>): Finishing the dining tab
 ///   (<c>calm * 3 + 1</c> where <c>calm = ceil(livingPlayers / 2)</c>: 1P/2P: 4, 3P/4P: 7, 5P/6P: 10, 7P/8P: 13)
-///   snaps intent immediately to 24/28 dmg + 12/15 Block, resetting the tab.
+///   snaps intent immediately to 28/33 dmg + 12/15 Block, resetting the tab.
 /// - Cart Destroyed: The instant the front-line <see cref="ThingsDiningCart"/> is destroyed, Waiter
 ///   permanently loses its serving ability and <see cref="ThingsTableMannersPower"/>, self-applies
 ///   2 <see cref="VulnerablePower"/> (with <c>SkipNextDurationTick</c> if triggered during enemy turn),
-///   snaps once into <c>CART_SHATTERED_MOVE</c> (20/24 dmg + 2 Weak + +1 Str, 0 dishes), and then alternates
-///   cleanly between <c>CARTLESS_TEA_WHIP_MOVE</c> (9x2 / 10x2) and <c>CARTLESS_PLATTER_SLAM_MOVE</c>
-///   (16/18 dmg + 8/10 Block) with zero dishes served.
+///   snaps once into <c>CART_SHATTERED_MOVE</c> (23/27 dmg + 2 Weak + +1 Str, 0 dishes), and then alternates
+///   cleanly between <c>CARTLESS_TEA_WHIP_MOVE</c> (11x2 / 12x2) and <c>CARTLESS_PLATTER_SLAM_MOVE</c>
+///   (19/22 dmg + 8/10 Block) with zero dishes served.
 /// </summary>
 public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 {
@@ -62,29 +62,31 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 
     public const int BaseTabThreshold = 4;
     public const int ServedDishCount = 2;
-    public const int BaseOpeningDamage = 12;
-    public const int AscensionOpeningDamage = 14;
+    public const int BaseOpeningDamage = 15;
+    public const int AscensionOpeningDamage = 18;
     public const int BaseOpeningBlock = 9;
     public const int AscensionOpeningBlock = 12;
-    public const int BaseOutrageDamage = 20;
-    public const int AscensionOutrageDamage = 24;
+    public const int BaseOutrageDamage = 24;
+    public const int AscensionOutrageDamage = 28;
     public const int OutrageWeakStacks = 2;
     public const int OutrageStrengthGain = 2;
+    public const int BaseCartShatteredDamage = 23;
+    public const int AscensionCartShatteredDamage = 27;
     public const int CartShatteredStrengthGain = 1;
     public const int CartDestroyedVulnerableStacks = 2;
-    public const int BaseNextCourseDamage = 12;
-    public const int AscensionNextCourseDamage = 14;
+    public const int BaseNextCourseDamage = 15;
+    public const int AscensionNextCourseDamage = 18;
     public const int BaseNextCourseBlock = 8;
     public const int AscensionNextCourseBlock = 10;
-    public const int BaseTeaRefillDamage = 9;
-    public const int AscensionTeaRefillDamage = 10;
+    public const int BaseTeaRefillDamage = 11;
+    public const int AscensionTeaRefillDamage = 12;
     public const int TeaRefillHits = 2;
-    public const int BaseBillDamage = 24;
-    public const int AscensionBillDamage = 28;
+    public const int BaseBillDamage = 28;
+    public const int AscensionBillDamage = 33;
     public const int BaseBillBlock = 12;
     public const int AscensionBillBlock = 15;
-    public const int BaseCartlessSlamDamage = 16;
-    public const int AscensionCartlessSlamDamage = 18;
+    public const int BaseCartlessSlamDamage = 19;
+    public const int AscensionCartlessSlamDamage = 22;
     public const int BaseCartlessSlamBlock = 8;
     public const int AscensionCartlessSlamBlock = 10;
 
@@ -117,10 +119,10 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
     public int PoliteCycleCount => _politeCycleCount;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 180, 166);
+        AscensionLevel.ToughEnemies, 196, 180);
 
     public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 190, 176);
+        AscensionLevel.ToughEnemies, 206, 190);
 
     public int OpeningDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionOpeningDamage, BaseOpeningDamage);
@@ -130,6 +132,9 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 
     public int OutrageDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionOutrageDamage, BaseOutrageDamage);
+
+    public int CartShatteredDamage => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, AscensionCartShatteredDamage, BaseCartShatteredDamage);
 
     public int NextCourseDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, AscensionNextCourseDamage, BaseNextCourseDamage);
@@ -445,7 +450,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
         var cartShattered = new MoveState(
             CartShatteredMoveId,
             CartShatteredMove,
-            new SingleAttackIntent(OutrageDamage),
+            new SingleAttackIntent(CartShatteredDamage),
             new DebuffIntent(),
             new BuffIntent());
 
@@ -667,7 +672,7 @@ public sealed class ThingsDiningCarWaiter : ThingsSpineMonster
 
         _performedCartShattered = true;
         _hasAlertedOutrage = false;
-        await DamageCmd.Attack(OutrageDamage)
+        await DamageCmd.Attack(CartShatteredDamage)
             .FromMonster(this)
             .WithAttackerAnim(CreatureAnimator.castTrigger, 0.58f)
             .WithAttackerFx(null, TeaSplashSfx)

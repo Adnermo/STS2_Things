@@ -105,16 +105,30 @@ internal static class CustomMusicPlayPatch
         }
     }
 
-    internal static bool IsPendingForActiveCombat()
+    private static bool MatchesPendingCombatState()
     {
-        if (!_startAfterCombatSetup || string.IsNullOrEmpty(_pendingTrack) || !CombatManager.Instance.IsInProgress)
-            return false;
         if (_pendingCombatState == null)
             return true;
         CombatState? active = CombatManager.Instance.DebugOnlyGetState();
         return active != null &&
                _pendingCombatState.TryGetTarget(out CombatState? expected) &&
                ReferenceEquals(expected, active);
+    }
+
+    internal static bool IsPendingForActiveCombat()
+    {
+        if (!_startAfterCombatSetup || string.IsNullOrEmpty(_pendingTrack) || !CombatManager.Instance.IsInProgress)
+            return false;
+        return MatchesPendingCombatState();
+    }
+
+    internal static bool IsPendingForStartingOrActiveCombat()
+    {
+        if (!_startAfterCombatSetup || string.IsNullOrEmpty(_pendingTrack))
+            return false;
+        if (!CombatManager.Instance.IsInProgress && !CombatManager.Instance.IsStarting)
+            return false;
+        return MatchesPendingCombatState();
     }
 
     internal static bool ConsumeResumeSunAndMoonLivePhase()
@@ -250,10 +264,13 @@ internal static class CustomMusicStartAfterCombatSetupPatch
 
             if (!CustomMusicPlayPatch.IsPendingForActiveCombat())
             {
-                if (CustomMusicPlayPatch.StartAfterCombatSetup && !CombatManager.Instance.IsInProgress)
+                if (CustomMusicPlayPatch.StartAfterCombatSetup &&
+                    !CustomMusicPlayPatch.IsPendingForStartingOrActiveCombat())
+                {
                     CustomMusicPlayPatch.StartAfterCombatSetup = false;
+                }
 
-                if (!CombatManager.Instance.IsInProgress)
+                if (!CombatManager.Instance.IsInProgress && !CombatManager.Instance.IsStarting)
                 {
                     if (CustomMusicPlayPatch.IsModMusicTrack(NativeSfxPlayer.ActiveMusicPath))
                     {

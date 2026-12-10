@@ -2250,13 +2250,13 @@ public partial class DepthsProbeNode : Node
 
     private async Task VerifyTwinAstrolabeEncounterAsync()
     {
-        // 1. 1P combat start: Sun-Lit Side, Daylight sky, 176 HP, threshold 28, SOLAR_SEAR_MOVE (18 dmg)
+        // 1. 1P combat start: Sun-Lit Side, Daylight sky, 192 HP, threshold 28, SOLAR_SEAR_MOVE (23 dmg)
         RunState run = SetupTestRun("twin-astrolabe-1p");
         var (combat, _, p, enemy, astro) = StartTwinAstrolabeCombat(run);
         await astro.BeforeCombatStart();
         astro.RollMove([]);
 
-        Assert(enemy.MaxHp == 176 && enemy.CurrentHp == 176, $"TwinAstrolabe starts at 176 HP (got {enemy.MaxHp})");
+        Assert(enemy.MaxHp == 192 && enemy.CurrentHp == 192, $"TwinAstrolabe starts at 192 HP (got {enemy.MaxHp})");
         Assert(!astro.IsMoonFace && !astro.HasForceFlippedThisTurn, "TwinAstrolabe starts on Sun-Lit Side unlocked");
         Assert(ThingsTotemSkyState.GetMood(combat) == JourneySkyMood.Daylight, "Corridor sky starts in Daylight");
         ThingsAstrolabeSunFacePower? sunPow = enemy.GetPower<ThingsAstrolabeSunFacePower>();
@@ -2338,21 +2338,22 @@ public partial class DepthsProbeNode : Node
         Assert(ignitedCard.Pile?.Type == PileType.Exhaust && ignitedCard.Affliction == null,
             "Aflame card still Exhausted cleanly after 3 other in-Hand plays even after mid-turn flip!");
 
-        // 5. Moon-Lit Side passive: playing Skill grants +4 Block; Attack grants 0 Block!
+        // 5. Moon-Lit Side passive: playing Skill grants +3 Block; Attack grants 0 Block!
         int blkBefore = enemy.Block;
         await moonPow.AfterCardPlayed(ctx, MakePlay(c1, enemy)); // Strike (Attack)
         Assert(enemy.Block == blkBefore, $"Attack card grants 0 Block on Moon-Lit Side (got +{enemy.Block - blkBefore})");
         await moonPow.AfterCardPlayed(ctx, MakePlay(c3, null)); // Defend (Skill)
         Assert(enemy.Block == blkBefore + ThingsAstrolabeMoonFacePower.BaseSkillBlock,
-            $"Skill card grants +4 Block on Moon-Lit Side (got +{enemy.Block - blkBefore})");
+            $"Skill card grants +{ThingsAstrolabeMoonFacePower.BaseSkillBlock} Block on Moon-Lit Side (got +{enemy.Block - blkBefore})");
 
-        // 6. Execute interrupted MOON_GLANCE_MOVE -> deals 9 dmg + gains 8 Block, NO Weak, stays Moon, next move LUNAR_VEIL_MOVE
+        // 6. Execute interrupted MOON_GLANCE_MOVE -> deals 12 dmg + gains 9 Block, NO Weak, stays Moon, next move LUNAR_VEIL_MOVE
         enemy.LoseBlockInternal(enemy.Block);
         int pHpBeforeGlance = p.Creature.CurrentHp;
         await astro.PerformMove();
-        Assert(pHpBeforeGlance - p.Creature.CurrentHp == astro.MoonGlanceDamage,
-            $"MoonGlanceMove dealt 9 dmg (got {pHpBeforeGlance - p.Creature.CurrentHp})");
-        Assert(enemy.Block == astro.MoonGlanceBlock, $"MoonGlanceMove gained 8 Block (got {enemy.Block})");
+        Assert(pHpBeforeGlance - p.Creature.CurrentHp == astro.MoonGlanceDamage && astro.MoonGlanceDamage == 12,
+            $"MoonGlanceMove dealt 12 dmg (got {pHpBeforeGlance - p.Creature.CurrentHp})");
+        Assert(enemy.Block == astro.MoonGlanceBlock && astro.MoonGlanceBlock == 9,
+            $"MoonGlanceMove gained 9 Block (got {enemy.Block})");
         Assert(!p.Creature.HasPower<WeakPower>(), "MoonGlanceMove does NOT apply Weak");
         Assert(astro.IsMoonFace, "MoonGlanceMove stays on Moon-Lit Side");
         astro.RollMove([]);
@@ -2373,21 +2374,21 @@ public partial class DepthsProbeNode : Node
         Assert(astro.NextMove.Id == ThingsTwinAstrolabe.SunGlanceMoveId,
             $"LUNAR_VEIL_MOVE interrupted into SUN_GLANCE_MOVE (got {astro.NextMove.Id})");
 
-        // Execute SUN_GLANCE_MOVE -> deals 11 dmg, stays Sun, next move SOLAR_SEAR_MOVE
+        // Execute SUN_GLANCE_MOVE -> deals 14 dmg, stays Sun, next move SOLAR_SEAR_MOVE
         int pHpBeforeSunGlance = p.Creature.CurrentHp;
         await astro.PerformMove();
-        Assert(pHpBeforeSunGlance - p.Creature.CurrentHp == astro.SunGlanceDamage,
-            $"SunGlanceMove dealt 11 dmg (got {pHpBeforeSunGlance - p.Creature.CurrentHp})");
+        Assert(pHpBeforeSunGlance - p.Creature.CurrentHp == astro.SunGlanceDamage && astro.SunGlanceDamage == 14,
+            $"SunGlanceMove dealt 14 dmg (got {pHpBeforeSunGlance - p.Creature.CurrentHp})");
         Assert(!astro.IsMoonFace, "SunGlanceMove stays on Sun-Lit Side");
         astro.RollMove([]);
         Assert(astro.NextMove.Id == ThingsTwinAstrolabe.SolarSearMoveId,
             $"Follow-up after SunGlance is SOLAR_SEAR_MOVE (got {astro.NextMove.Id})");
 
-        // 8. Natural end-of-move rotations: SOLAR_SEAR_MOVE -> auto-flips to Moon; LUNAR_VEIL_MOVE -> Weak 2 + 18 Block + auto-flips to Sun!
+        // 8. Natural end-of-move rotations: SOLAR_SEAR_MOVE -> auto-flips to Moon; LUNAR_VEIL_MOVE -> Weak 2 + 17 Block + auto-flips to Sun!
         int pHpBeforeSear = p.Creature.CurrentHp;
         await astro.PerformMove();
-        Assert(pHpBeforeSear - p.Creature.CurrentHp == astro.SolarSearDamage,
-            $"SolarSearMove dealt 21 dmg (got {pHpBeforeSear - p.Creature.CurrentHp})");
+        Assert(pHpBeforeSear - p.Creature.CurrentHp == astro.SolarSearDamage && astro.SolarSearDamage == 23,
+            $"SolarSearMove dealt 23 dmg (got {pHpBeforeSear - p.Creature.CurrentHp})");
         Assert(astro.IsMoonFace && enemy.HasPower<ThingsAstrolabeMoonFacePower>() && ThingsTotemSkyState.GetMood(combat) == JourneySkyMood.StarryNight,
             "SolarSearMove naturally rotated to Moon-Lit Side & StarryNight");
         astro.RollMove([]);
@@ -2396,9 +2397,10 @@ public partial class DepthsProbeNode : Node
         enemy.LoseBlockInternal(enemy.Block);
         int pHpBeforeVeil = p.Creature.CurrentHp;
         await astro.PerformMove();
-        Assert(pHpBeforeVeil - p.Creature.CurrentHp == astro.LunarVeilDamage,
-            $"LunarVeilMove dealt 12 dmg (got {pHpBeforeVeil - p.Creature.CurrentHp})");
-        Assert(enemy.Block == astro.LunarVeilBlock, $"LunarVeilMove gained 18 Block (got {enemy.Block})");
+        Assert(pHpBeforeVeil - p.Creature.CurrentHp == astro.LunarVeilDamage && astro.LunarVeilDamage == 14,
+            $"LunarVeilMove dealt 14 dmg (got {pHpBeforeVeil - p.Creature.CurrentHp})");
+        Assert(enemy.Block == astro.LunarVeilBlock && astro.LunarVeilBlock == 17,
+            $"LunarVeilMove gained 17 Block (got {enemy.Block})");
         Assert(p.Creature.GetPowerAmount<WeakPower>() == ThingsTwinAstrolabe.LunarVeilWeakAmount,
             $"LunarVeilMove applied 2 Weak (got {p.Creature.GetPowerAmount<WeakPower>()})");
         Assert(!astro.IsMoonFace && enemy.HasPower<ThingsAstrolabeSunFacePower>() && ThingsTotemSkyState.GetMood(combat) == JourneySkyMood.Daylight,

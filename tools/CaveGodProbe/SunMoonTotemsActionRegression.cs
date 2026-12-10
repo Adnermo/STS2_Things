@@ -352,8 +352,8 @@ public partial class CaveGodProbeNode
 
                 Player p1 = state.Players[0];
 
-                // 3. Turn 1: Sun casts SOLAR_DAWN_MOVE (no direct dmg, sky -> Daylight, +2 Str, 6 Block, pending Ember limit=2);
-                //            Moon casts STARLIGHT_WARD_MOVE (6 Block to BOTH totems).
+                // 3. Turn 1: Sun casts SOLAR_DAWN_MOVE (no direct dmg, sky -> Daylight, +2 Str, 7 Block, pending Ember limit=2);
+                //            Moon casts STARLIGHT_WARD_MOVE (7 Block to BOTH totems).
                 {
                     await PowerCmd.Apply<ArtifactPower>(Choice, p1.Creature, 2m, p1.Creature, null, silent: true);
                     sunAnimator.SetTrigger("Idle");
@@ -379,8 +379,8 @@ public partial class CaveGodProbeNode
                         "Daylight must activate SolarDominion (+3) and deactivate LunarDominion (+0)");
                     Assert(sun.Creature.GetPowerAmount<StrengthPower>() == 2,
                         $"SolarDawnMove must grant +2 Strength, got {sun.Creature.GetPowerAmount<StrengthPower>()}");
-                    Assert(sun.Creature.Block == (int)(6 * blockFactor),
-                        $"SolarDawnMove/{count}P block mismatch: got {sun.Creature.Block}, expected {(int)(6 * blockFactor)}");
+                    Assert(sun.Creature.Block == (int)(7 * blockFactor),
+                        $"SolarDawnMove/{count}P block mismatch: got {sun.Creature.Block}, expected {(int)(7 * blockFactor)}");
                     foreach (Player p in state.Players)
                     {
                         var ember = p.Creature.GetPower<ThingsArsonistEmberPower>();
@@ -408,7 +408,7 @@ public partial class CaveGodProbeNode
                     Assert(moonWardRel.clip == "defend" && (validFirst || validSecond),
                         $"StarlightWardMove/{mode}: release at {moonWardRel.clip}@{moonWardRel.time:F3}; expected defend@{ThingsMoonTotem.DefendRelease:F3}");
                     AssertClipCompleted(moonSprite, "defend", $"StarlightWardMove/{mode}");
-                    int expectedWard = (int)(6 * blockFactor);
+                    int expectedWard = (int)(7 * blockFactor);
                     Assert(sun.Creature.Block == sunBlockBeforeWard + expectedWard &&
                            moon.Creature.Block == moonBlockBeforeWard + expectedWard,
                         $"StarlightWardMove/{count}P must shield BOTH totems by {expectedWard} (sun={sun.Creature.Block - sunBlockBeforeWard}, moon={moon.Creature.Block - moonBlockBeforeWard})");
@@ -521,7 +521,7 @@ public partial class CaveGodProbeNode
                         "ThingsArsonistEmberPower must be removed once all Aflame cards in cycle are cleared");
                 }
 
-                // 5. Turn 2: Sun attacks with SOLAR_FLARE_MOVE -> exact 19 base + 3 SolarDominion + 2 Strength = 24 dmg!
+                // 5. Turn 2: Sun attacks with SOLAR_FLARE_MOVE -> exact 25 base + 3 SolarDominion + 2 Strength = 30 dmg!
                 {
                     foreach (var pc in state.PlayerCreatures)
                         pc.LoseBlockInternal(pc.Block);
@@ -541,13 +541,13 @@ public partial class CaveGodProbeNode
                     for (int i = 0; i < hpBefore.Length; i++)
                     {
                         int dealt = hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp;
-                        Assert(dealt == 24,
-                            $"SolarFlareMove/{count}P: expected 19+3(SolarDominion)+2(Strength)=24 dmg, got {dealt}");
+                        Assert(dealt == 30,
+                            $"SolarFlareMove/{count}P: expected 25+3(SolarDominion)+2(Strength)=30 dmg, got {dealt}");
                     }
                     results.Add(new { count, mode = mode.ToString(), move = "SolarFlareMove", hits = TotemHits.ToArray() });
                 }
 
-                // 6. Turn 3: Moon casts LUNAR_NIGHTFALL_MOVE (no direct dmg, sky -> StarryNight, +2 Str, 6 Block, pending FrostBind);
+                // 6. Turn 3: Moon casts LUNAR_NIGHTFALL_MOVE (no direct dmg, sky -> StarryNight, +2 Str, 7 Block, pending FrostBind);
                 //            also verify Sun EmberRecedeMove & Moon LunarGatherMove defend timing.
                 {
                     await PowerCmd.Apply<ArtifactPower>(Choice, p1.Creature, 2m, p1.Creature, null, silent: true);
@@ -574,8 +574,8 @@ public partial class CaveGodProbeNode
                         "StarryNight must activate LunarDominion (+3) and deactivate SolarDominion (+0)");
                     Assert(moon.Creature.GetPowerAmount<StrengthPower>() == 2,
                         $"LunarNightfallMove must grant +2 Strength, got {moon.Creature.GetPowerAmount<StrengthPower>()}");
-                    Assert(moon.Creature.Block == (int)(6 * blockFactor),
-                        $"LunarNightfallMove/{count}P block mismatch: got {moon.Creature.Block}, expected {(int)(6 * blockFactor)}");
+                    Assert(moon.Creature.Block == (int)(7 * blockFactor),
+                        $"LunarNightfallMove/{count}P block mismatch: got {moon.Creature.Block}, expected {(int)(7 * blockFactor)}");
                     foreach (Player p in state.Players)
                     {
                         var fb = p.Creature.GetPower<ThingsFrostBindPower>();
@@ -590,19 +590,19 @@ public partial class CaveGodProbeNode
                     int sunBlkBefore = sun.Creature.Block;
                     await (Task)typeof(ThingsSunTotem).GetMethod("EmberRecedeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(sun, [state.PlayerCreatures.ToArray()])!;
-                    Assert(sun.Creature.Block == sunBlkBefore + (int)(6 * blockFactor), "EmberRecedeMove block mismatch");
+                    Assert(sun.Creature.Block == sunBlkBefore + (int)(7 * blockFactor), "EmberRecedeMove block mismatch");
                     AssertClipCompleted(sunSprite, "defend", $"EmberRecedeMove/{mode}");
 
                     int sunBlkBeforeCharge = sun.Creature.Block;
                     await (Task)typeof(ThingsSunTotem).GetMethod("SolarChargeMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(sun, [state.PlayerCreatures.ToArray()])!;
-                    Assert(sun.Creature.Block == sunBlkBeforeCharge + (int)(5 * blockFactor), "SolarChargeMove block mismatch");
+                    Assert(sun.Creature.Block == sunBlkBeforeCharge + (int)(6 * blockFactor), "SolarChargeMove block mismatch");
                     AssertClipCompleted(sunSprite, "defend", $"SolarChargeMove/{mode}");
 
                     int moonBlkBeforeGather = moon.Creature.Block;
                     await (Task)typeof(ThingsMoonTotem).GetMethod("LunarGatherMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(moon, [state.PlayerCreatures.ToArray()])!;
-                    Assert(moon.Creature.Block == moonBlkBeforeGather + (int)(6 * blockFactor), "LunarGatherMove block mismatch");
+                    Assert(moon.Creature.Block == moonBlkBeforeGather + (int)(7 * blockFactor), "LunarGatherMove block mismatch");
                     AssertClipCompleted(moonSprite, "defend", $"LunarGatherMove/{mode}");
                 }
 
@@ -693,7 +693,7 @@ public partial class CaveGodProbeNode
                         "ThingsFrostBindPower must be removed after all frozen cards thaw");
                 }
 
-                // 8. Turn 4: Moon attacks with LUNAR_CLEAVE_MOVE -> exact 19 base + 3 LunarDominion + 2 Strength = 24 dmg + 1 Weak!
+                // 8. Turn 4: Moon attacks with LUNAR_CLEAVE_MOVE -> exact 25 base + 3 LunarDominion + 2 Strength = 30 dmg + 1 Weak!
                 {
                     foreach (var pc in state.PlayerCreatures)
                         pc.LoseBlockInternal(pc.Block);
@@ -714,8 +714,8 @@ public partial class CaveGodProbeNode
                     for (int i = 0; i < hpBefore.Length; i++)
                     {
                         int dealt = hpBefore[i] - state.PlayerCreatures.ElementAt(i).CurrentHp;
-                        Assert(dealt == 24,
-                            $"LunarCleaveMove/{count}P: expected 19+3(LunarDominion)+2(Strength)=24 dmg, got {dealt}");
+                        Assert(dealt == 30,
+                            $"LunarCleaveMove/{count}P: expected 25+3(LunarDominion)+2(Strength)=30 dmg, got {dealt}");
                         int weakGained = state.PlayerCreatures.ElementAt(i).GetPowerAmount<WeakPower>() - weakBefore[i];
                         Assert(weakGained == 1,
                             $"LunarCleaveMove/{count}P: expected +1 WeakPower, got +{weakGained}");
@@ -788,7 +788,7 @@ public partial class CaveGodProbeNode
             foreach (int count in new[] { 1, 2, 4 })
             foreach (int ascension in new[] { 0, 9 })
             {
-                int expectedBaseHp = ascension >= 7 ? 96 : 88;
+                int expectedBaseHp = ascension >= 7 ? 104 : 96;
                 int expectedStr = ascension >= 9 ? 3 : 2;
                 int expectedBaseBlk = ascension >= 7 ? 12 : 10;
 

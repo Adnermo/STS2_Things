@@ -241,10 +241,20 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
 
     public override Task AfterCurrentHpChanged(Creature creature, decimal delta)
     {
-        if (creature == Creature && delta < 0m && Creature.IsAlive)
+        if (creature == Creature)
         {
-            float hitScale = Math.Clamp(0.76f + MathF.Sqrt((float)Math.Abs(delta)) * 0.10f, 0.80f, 1.35f);
-            NSunAndMoonBossBackground.Current?.PlayMoonHurt(hitScale);
+            if (_inDawnIntermission || _sunSpawned)
+            {
+                if (delta > 0m)
+                    Sts2VersionSeam.SetCreatureNodeVisible(Creature, visible: false);
+                return Task.CompletedTask;
+            }
+
+            if (delta < 0m && Creature.IsAlive)
+            {
+                float hitScale = Math.Clamp(0.76f + MathF.Sqrt((float)Math.Abs(delta)) * 0.10f, 0.80f, 1.35f);
+                NSunAndMoonBossBackground.Current?.PlayMoonHurt(hitScale);
+            }
         }
         return Task.CompletedTask;
     }
@@ -265,6 +275,9 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
                 bg.AdvanceDawnGlow(durationSec: 1.8f);
                 return Task.CompletedTask;
             }
+
+            if (_sunSpawned)
+                return Task.CompletedTask;
 
             if (Creature.IsAlive)
             {
@@ -482,7 +495,7 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     /// </summary>
     private async Task DawnRestMove(IReadOnlyList<Creature> _)
     {
-        if (_sunSpawned || CombatState == null)
+        if (_sunSpawned || CombatState is not { } combatState)
             return;
         _sunSpawned = true;
 
@@ -498,7 +511,7 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
 
         if (NSunAndMoonBossBackground.Current is { } bg)
         {
-            if (TestMode.IsOff && CombatState.IsLiveCombat() && bg.MoonRiseProgress > 0.02f)
+            if (TestMode.IsOff && combatState.IsLiveCombat() && bg.MoonRiseProgress > 0.02f)
             {
                 float sinkWait = bg.AccelerateMoonSetToHorizon(maxDurationSec: 1.05f);
                 await WaitLiveAsync(sinkWait + 0.12f);
@@ -506,7 +519,7 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
             bg.BeginSunRise(durationSec: 2.8f);
         }
 
-        if (TestMode.IsOff && CombatState.IsLiveCombat())
+        if (TestMode.IsOff && combatState.IsLiveCombat())
         {
             NSunAndMoonArchiveBanner.ShowSunReveal();
             SfxCmd.Play(ThingsSunCelestial.SunRiseSfx);
@@ -520,20 +533,28 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
 
         await WaitLiveAsync(1.85f);
 
-        string? sunSlot = CombatState.Encounter?.Slots.Contains(ThingsSunAndMoonBossEncounter.SunBossSlot) == true
-            && CombatState.Enemies.All(e => !string.Equals(e.SlotName, ThingsSunAndMoonBossEncounter.SunBossSlot, StringComparison.Ordinal))
+        string? sunSlot = combatState.Encounter?.Slots.Contains(ThingsSunAndMoonBossEncounter.SunBossSlot) == true
+            && combatState.Enemies.All(e => !string.Equals(e.SlotName, ThingsSunAndMoonBossEncounter.SunBossSlot, StringComparison.Ordinal))
             ? ThingsSunAndMoonBossEncounter.SunBossSlot
             : null;
 
         var sunModel = (ThingsSunCelestial)ModelDb.Monster<ThingsSunCelestial>().ToMutable();
         sunModel.MarkRiseAlreadyTriggered();
-        await CreatureCmd.Add(sunModel, CombatState, Creature.Side, sunSlot);
+        await CreatureCmd.Add(sunModel, combatState, Creature.Side, sunSlot);
 
-        // Release Moon's combat-end hold now that Sun is live in CombatState.Enemies!
+        // Release Moon's combat-end hold now that Sun is live in CombatState.Enemies, strip all remaining powers,
+        // and unconditionally detach Moon from both CombatManager and CombatState even if an external mod healed
+        // dormant Moon above 0 HP (preventing MonsterModel.PerformMove's `if (Creature.IsDead)` cleanup from running).
         (_cyclePower ?? Creature.GetPower<ThingsCelestialCyclePower>())?.CompleteTransition();
 
+        List<PowerModel> removedPowers = Creature.RemoveAllPowersInternalExcept().ToList();
+        foreach (PowerModel removedPower in removedPowers)
+        {
+            await removedPower.AfterRemoved(Creature);
+        }
+
         NCreature? node = Sts2VersionSeam.GetCreatureNode(Creature);
-        if (node != null)
+        if (node != null && Godot.GodotObject.IsInstanceValid(node))
         {
             node.AnimHideIntent();
             NCombatRoom.Instance?.RemoveCreatureNode(node);
@@ -541,9 +562,13 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
             node.QueueFreeSafely();
         }
 
-        if (CombatState.ContainsCreature(Creature))
+        if (combatState.ContainsCreature(Creature))
         {
             CombatManager.Instance.RemoveCreature(Creature);
+            if (combatState.ContainsCreature(Creature))
+            {
+                combatState.RemoveCreature(Creature);
+            }
         }
 
         NSunAndMoonBossBackground.Current?.AlignStageAndPlayers();
