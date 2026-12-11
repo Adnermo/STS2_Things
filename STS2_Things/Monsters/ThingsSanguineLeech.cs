@@ -79,10 +79,10 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         _parasiteEndTurnTriggersThisRound = 0;
         _openingParasitePlayers.Clear();
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 39, 35);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 43, 39);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 38, 34);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 42, 38);
     public override float HpBarSizeReduction => 130f;
-    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
+    private int BiteDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 10);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
     protected override string CastSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_devour";
     public override string DeathSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_die";
@@ -122,6 +122,22 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
 
     private bool ShouldTransitionToReinfest()
         => IsAwaitingUnperformedReinfest ? _reinfestFollowUpPending : _reinfestPending;
+
+    private MonsterState? NextCycleState(MonsterState? state)
+    {
+        if (_cycle == null || _cycle.Length == 0) return null;
+        for (int i = 0; i < _cycle.Length; i++)
+        {
+            if (ReferenceEquals(state, _cycle[i]))
+                return _cycle[(i + 1) % _cycle.Length];
+        }
+        return _cycle[(_openingPhase + 1) % _cycle.Length];
+    }
+
+    // Phase-preserving preview: while REINFEST_MOVE is advertised but not yet performed,
+    // it consumes _resumeState's cycle slot so the following turn resumes the next beat.
+    private MonsterState? EffectiveResumeState
+        => IsAwaitingUnperformedReinfest ? NextCycleState(_resumeState) : _resumeState;
 
     public void RequestReinfestation()
     {
@@ -209,7 +225,7 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         foreach (MoveState state in cycle)
         {
             MoveState captured = state;
-            _reinfestGate.AddState(captured, () => ReferenceEquals(_resumeState, captured));
+            _reinfestGate.AddState(captured, () => ReferenceEquals(EffectiveResumeState, captured));
         }
         _reinfestGate.AddState(cycle[_openingPhase], () => true);
         _reinfest.FollowUpState = _reinfestGate;
@@ -257,6 +273,7 @@ public sealed class ThingsSanguineLeech : ThingsSpineMonster
         _lastPerformedReinfestLogCount = MoveStateMachine?.StateLog.Count ?? -1;
         _reinfestPending = _reinfestFollowUpPending;
         _reinfestFollowUpPending = false;
+        _resumeState = NextCycleState(_resumeState);
         await Infest(targets);
     }
 

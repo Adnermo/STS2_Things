@@ -9,17 +9,17 @@ public sealed class ThingsMycorrhizalVanguard : MycorrhizalTwin
 
     private async Task WarSpores(bool furious)
     {
-        await Strike(furious ? Damage(11, 12) : Damage(7, 9));
+        await Strike(furious ? Damage(10, 11) : Damage(6, 8));
         await Strengthen(solo: furious);
     }
 
     protected override MonsterMoveStateMachine GenerateMoveStateMachine()
     {
-        var lash = new MoveState("LASH_MOVE", _ => Strike(Damage(14, 16)), new SingleAttackIntent(Damage(14, 16)));
-        var doubleHit = new MoveState("DOUBLE_MOVE", _ => Strike(Damage(7, 8), 2), new MultiAttackIntent(Damage(7, 8), 2));
-        var spores = new MoveState("WAR_SPORES_MOVE", _ => WarSpores(false), new SingleAttackIntent(Damage(7, 9)), new BuffIntent());
-        var fury = new MoveState("FURY_LASH_MOVE", _ => Strike(Damage(7, 8), 2), new MultiAttackIntent(Damage(7, 8), 2));
-        var rageSpores = new MoveState("RAGE_SPORES_MOVE", _ => WarSpores(true), new SingleAttackIntent(Damage(11, 12)), new BuffIntent());
+        var lash = new MoveState("LASH_MOVE", _ => Strike(Damage(13, 15)), new SingleAttackIntent(Damage(13, 15)));
+        var doubleHit = new MoveState("DOUBLE_MOVE", _ => Strike(Damage(6, 7), 2), new MultiAttackIntent(Damage(6, 7), 2));
+        var spores = new MoveState("WAR_SPORES_MOVE", _ => WarSpores(false), new SingleAttackIntent(Damage(6, 8)), new BuffIntent());
+        var fury = new MoveState("FURY_LASH_MOVE", _ => Strike(Damage(6, 7), 2), new MultiAttackIntent(Damage(6, 7), 2));
+        var rageSpores = new MoveState("RAGE_SPORES_MOVE", _ => WarSpores(true), new SingleAttackIntent(Damage(10, 11)), new BuffIntent());
         fury.FollowUpState = rageSpores;
         rageSpores.FollowUpState = fury;
         var a = After("AFTER_LASH", doubleHit, fury, () => IsFurious);

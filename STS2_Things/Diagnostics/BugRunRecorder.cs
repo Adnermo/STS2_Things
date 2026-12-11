@@ -72,11 +72,14 @@ internal static class ThingsFeedbackSelectionPatch
         return raw is Node node ? node.GetNodeOrNull<TextEdit>("TextEdit") : null;
     }
 
+    internal const string RetryPlaceholderText = "Retry pending Things reports";
+
     private static void Postfix(NFeedbackCategoryDropdown __instance) => ApplySelection(__instance);
 
     internal static void ApplySelection(NFeedbackCategoryDropdown dropdown)
     {
         bool ours = ThingsFeedbackCategoryPatch.Entries.Contains(dropdown.CurrentCategory);
+        bool isRetry = dropdown.CurrentCategory == "things_bug_retry";
         for (Node? parent = dropdown.GetParent(); parent is not null; parent = parent.GetParent())
         {
             if (parent is NSendFeedbackScreen screen)
@@ -89,6 +92,20 @@ internal static class ThingsFeedbackSelectionPatch
                             ? "随便说说哪里不对劲就行。\n游戏画面、脱敏异常、模组补丁信息与房间前存档会自动附上。"
                             : "Just tell us what went wrong.\nA game screenshot, scrubbed faults, mod patches and an anonymous pre-room save are attached automatically."
                         : original.Text;
+
+                    if (isRetry)
+                    {
+                        if (string.IsNullOrWhiteSpace(input.Text))
+                        {
+                            input.Text = RetryPlaceholderText;
+                            input.EmitSignal(TextEdit.SignalName.TextChanged);
+                        }
+                    }
+                    else if (string.Equals(input.Text.Trim(), RetryPlaceholderText, StringComparison.Ordinal))
+                    {
+                        input.Text = string.Empty;
+                        input.EmitSignal(TextEdit.SignalName.TextChanged);
+                    }
                 }
                 break;
             }
@@ -97,22 +114,6 @@ internal static class ThingsFeedbackSelectionPatch
         if (!ours) return;
         var label = CurrentOptionLabelField?.GetValue(dropdown) as MegaCrit.Sts2.addons.mega_text.MegaLabel;
         label?.SetTextAutoSize(ThingsFeedbackCategoryPatch.Title(dropdown.CurrentCategory));
-
-        if (dropdown.CurrentCategory == "things_bug_retry")
-        {
-            for (Node? parent = dropdown.GetParent(); parent is not null; parent = parent.GetParent())
-            {
-                if (parent is NSendFeedbackScreen screen)
-                {
-                    if (TryGetDescriptionInput(screen) is { } input && string.IsNullOrWhiteSpace(input.Text))
-                    {
-                        input.Text = "Retry pending Things reports";
-                        input.EmitSignal(TextEdit.SignalName.TextChanged);
-                    }
-                    break;
-                }
-            }
-        }
     }
 }
 

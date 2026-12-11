@@ -405,7 +405,7 @@ public partial class DepthsProbeNode
             int expectedBlockPerPlayer = ascension == 0 ? 10 : 14;
             int expectedGrowth = ascension == 0 ? 2 : 3;
             int expectedDisplayAmount = players > 1 ? 1 : expectedGrowth;
-            Assert(salamander.MinInitialHp == (ascension == 0 ? 150 : 166), "Salamander HP is 150 (A0) / 166 (A8+).");
+            Assert(salamander.MinInitialHp == (ascension == 0 ? 142 : 156), "Salamander HP is 142 (A0) / 156 (A8+).");
             Assert(salamander.GrowthAmount == expectedGrowth, "Salamander GrowthAmount is 2 (A0) / 3 (A9+).");
             Assert(salamander.UnplayedRecallBlock == expectedBlockPerPlayer, "Salamander UnplayedRecallBlock is 10 (A0) / 14 (A8+).");
             var playerCreatures = b.Players.Select(p => p.Creature).ToArray();

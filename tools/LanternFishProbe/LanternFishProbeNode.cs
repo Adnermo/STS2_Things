@@ -118,7 +118,7 @@ public partial class LanternFishProbeNode : Node
         Assert(!s.Encounter.IsWeak, "Three fish belong to the strong hallway pool.");
         var fish = s.Encounter.MonstersWithSlots.Select(x => (ThingsLanternFish)x.Item1).ToArray();
         Assert(fish.Length == 3 && fish.Select(f => f.OpeningPhase).SequenceEqual([0,1,3]), "Three staggered fish.");
-        Assert(fish.All(f => f.MinInitialHp == 35 && f.MaxInitialHp == 39), "A0 HP (35..39).");
+        Assert(fish.All(f => f.MinInitialHp == 34 && f.MaxInitialHp == 38), "A0 HP (34..38).");
         string[] cycle = ["BITE_MOVE", "FLASH_MOVE", "TAIL_MOVE", "GUARD_MOVE"];
         for (int turn = 0; turn < 8; turn++)
         {
@@ -135,7 +135,7 @@ public partial class LanternFishProbeNode : Node
         GD.Print($"Encounter ID: {s.Encounter.Id.Entry}; monster ID: {fish[0].Id.Entry}; power ID: {ModelDb.Power<ThingsLanternBlindnessPower>().Id.Entry}");
         DeactivateSyntheticCombat();
         var high = Scenario(ascension: 20);
-        Assert(high.Encounter.MonstersWithSlots.All(x => x.Item1.MinInitialHp == 39 && x.Item1.MaxInitialHp == 43), "High ascension HP (39..43).");
+        Assert(high.Encounter.MonstersWithSlots.All(x => x.Item1.MinInitialHp == 38 && x.Item1.MaxInitialHp == 42), "High ascension HP (38..42).");
         DeactivateSyntheticCombat();
     }
 
@@ -318,13 +318,13 @@ public partial class LanternFishProbeNode : Node
             Assert(fish.Creature.Block == (ascension == 0 ? 8 : 10), "Native guard grants 8 (A0) / 10 (A8+) block.");
             int hp = s.Player.Creature.CurrentHp;
             await ((MoveState)moves["BITE_MOVE"]).PerformMove([s.Player.Creature]);
-            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 14 : 16), "Native bite damage (14 A0 / 16 A9+).");
+            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 13 : 15), "Native bite damage (13 A0 / 15 A9+).");
             hp = s.Player.Creature.CurrentHp;
             await ((MoveState)moves["TAIL_MOVE"]).PerformMove([s.Player.Creature]);
-            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 12 : 15), "Native tail damage (6x2 A0 / 5x3 A9+).");
+            Assert(s.Player.Creature.CurrentHp == hp - (ascension == 0 ? 10 : 12), "Native tail damage (5x2 A0 / 4x3 A9+).");
             DeactivateSyntheticCombat();
         }
-        GD.Print("PASS native flash, guard (8/10), bite (14/16) and tail swipe (6x2/5x3) commands.");
+        GD.Print("PASS native flash, guard (8/10), bite (13/15) and tail swipe (5x2/4x3) commands.");
     }
 
     private static void Assert(bool ok, string message) { if (!ok) throw new Exception(message); _assertions++; }

@@ -31,13 +31,13 @@ public sealed class ThingsScalePeeler : ThingsSpineMonster
     private const float SiphonPeakMoment = 0.72f;
     private const string StoneImpactSfx = "event:/sfx/enemy/enemy_impact_enemy_size/enemy_impact_stone";
 
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 68, 62);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 72, 66);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 64, 58);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 68, 62);
 
     public int OpeningBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
-    private int ChiselDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
+    private int ChiselDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 12, 10);
     private int ChiselBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
-    private int SlamBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 10, 9);
+    private int SlamBaseDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 9, 8);
     public int SlamBlockLossDivisor => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 3, 2);
 
     private decimal PlatedSlamDivisor
@@ -62,7 +62,7 @@ public sealed class ThingsScalePeeler : ThingsSpineMonster
 
     public int PlatedSlamDamage => SlamBaseDamage + PlatedSlamBonus;
 
-    private int ScrapeDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 6, 5);
+    private int ScrapeDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 5, 4);
     private int ScrapeHits => 2;
     private int ScrapeBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
 

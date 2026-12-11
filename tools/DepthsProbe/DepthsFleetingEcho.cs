@@ -67,7 +67,7 @@ public partial class DepthsProbeNode
             b = await StrongBattle(ModelDb.Encounter<ThingsFleetingEchoWeak>(), count, asc, "echo-timer-"+count+"-"+asc);
             echo = b.Monster<ThingsFleetingEcho>();target = echo.Creature;
             foreach (var p in b.Players) { p.Creature.SetMaxHpInternal(10000); p.Creature.SetCurrentHpInternal(10000); }
-            int[] expected = asc == 0 ? [18,21,24,27,30] : [24,27,31,34,38];
+            int[] expected = asc == 0 ? [16,19,22,25,28] : [21,24,27,30,34];
             for (int phase = 0; phase < 5; phase++)
             {
                 int hp = b.Players[0].Creature.CurrentHp;

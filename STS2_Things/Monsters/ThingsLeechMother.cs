@@ -44,13 +44,13 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
         _isAwake = false;
         _hasSummonedBrood = false;
     }
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 72, 65);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 68, 62);
     public override int MaxInitialHp => MinInitialHp;
     public override float HpBarSizeReduction => 80;
     private int Plating => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 12, 8);
     private int SlumberTurns => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 2, 3);
-    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12);
-    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 18, 16);
+    private int SipDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 13, 11);
+    private int CrushDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 17, 15);
     private int CrushBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 7, 6);
     private int RestBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 8);
     protected override string AttackSfx => "event:/sfx/enemy/enemy_attacks/gravetide_slug/gravetide_slug_attack_light";
@@ -214,7 +214,7 @@ public sealed class ThingsLeechMother : ThingsSpineMonster
             string? validSlot = encounterHasSlot && sceneHasSlot ? slot : null;
             if (validSlot != null && CombatState.Enemies.Any(c => c.IsAlive && c.SlotName == validSlot)) continue;
             var leech = (ThingsSanguineLeech)ModelDb.Monster<ThingsSanguineLeech>().ToMutable();
-            leech.SetOpeningPhase(i == 0 ? 0 : 2);
+            leech.SetOpeningPhase(i == 0 ? 0 : 3);
             leech.SuppressOpeningParasites(CombatState.Players);
             await CreatureCmd.Add(leech, CombatState, CombatSide.Enemy, validSlot);
             spawnedLeeches.Add(leech.Creature);

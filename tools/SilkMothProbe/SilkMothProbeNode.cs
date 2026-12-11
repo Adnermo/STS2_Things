@@ -134,21 +134,21 @@ public partial class SilkMothProbeNode : Node
             var s=await Scenario(players:players);
             Assert(s.Encounter.MonstersWithSlots.Count==3,"One moth, one rock snail and one slime snail.");
             Assert(!s.Encounter.IsWeak,"Native regular pool category.");
-            Assert(s.Moth.MinInitialHp==35 && s.Moth.MaxInitialHp==39,"Base HP range (35..39).");
+            Assert(s.Moth.MinInitialHp==33 && s.Moth.MaxInitialHp==37,"Base HP range (33..37).");
             Assert(s.Encounter.MonstersWithSlots.All(e=>s.Encounter.Slots.Contains(e.Item2!)),"All slots exist.");
-            Assert(s.Moth.NextMove.Id=="WEAVE_MOVE" && s.Moth.NextMove.Intents.Single() is CardDebuffIntent,"Queen's native card-debuff intention.");
+            Assert(s.Moth.NextMove.Id=="FLUTTER_MOVE" && s.Moth.NextMove.Intents.Single() is MultiAttackIntent,"SilkSnail moth opens staggered on Flutter (phase 2).");
+            int hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();Assert(s.Player.Creature.CurrentHp==hp-10,"Two flutter hits (5x2=10 A0).");
+            s.Moth.RollMove(s.Players.Select(p=>p.Creature));
+            Assert(s.Moth.NextMove.Id=="WEAVE_MOVE" && s.Moth.NextMove.Intents.Single() is CardDebuffIntent,"Weave follows flutter.");
             await s.Moth.PerformMove();
             Assert(s.Players.All(p=>p.Creature.GetPower<ThingsSilkThreadPower>() is { IsPending:true,Type:PowerType.Buff }),"Weave grants pending player Buff to every player.");
             s.Moth.RollMove(s.Players.Select(p=>p.Creature));
             Assert(s.Moth.NextMove.Id=="SWOOP_MOVE" && s.Moth.NextMove.Intents.Single() is SingleAttackIntent,"Swoop follows weave.");
-            int hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();
-            Assert(s.Player.Creature.CurrentHp==hp-12,"Swoop native damage (12 A0).");
-            s.Moth.RollMove(s.Players.Select(p=>p.Creature));
-            Assert(s.Moth.NextMove.Id=="FLUTTER_MOVE" && s.Moth.NextMove.Intents.Single() is MultiAttackIntent,"Native multi-hit intent.");
-            hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();Assert(s.Player.Creature.CurrentHp==hp-10,"Two flutter hits (5x2=10 A0).");
-            s.Moth.RollMove(s.Players.Select(p=>p.Creature));Assert(s.Moth.NextMove.Id=="WEAVE_MOVE","Repeating cycle.");
+            hp=s.Player.Creature.CurrentHp;await s.Moth.PerformMove();
+            Assert(s.Player.Creature.CurrentHp==hp-10,"Swoop native damage (10 A0).");
+            s.Moth.RollMove(s.Players.Select(p=>p.Creature));Assert(s.Moth.NextMove.Id=="FLUTTER_MOVE","Repeating cycle.");
         }
-        var tough=await Scenario(ascension:20);Assert(tough.Moth.MinInitialHp==39 && tough.Moth.MaxInitialHp==43,"Ascension HP (39..43).");
+        var tough=await Scenario(ascension:20);Assert(tough.Moth.MinInitialHp==37 && tough.Moth.MaxInitialHp==41,"Ascension HP (37..41).");
         GD.Print("PASS strong moth pools, multiplayer targets, native intents, damage and cycle.");
     }
 

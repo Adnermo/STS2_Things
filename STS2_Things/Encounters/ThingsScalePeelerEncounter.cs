@@ -15,8 +15,12 @@ public sealed class ThingsScalePeelerEncounter : EncounterModel
     public override IReadOnlyList<string> Slots => ["peeler", "rock", "slime"];
     public override IEnumerable<MonsterModel> AllPossibleMonsters =>
         [ModelDb.Monster<ThingsScalePeeler>(), ModelDb.Monster<ThingsRockSnail>(), ModelDb.Monster<ThingsSlimeSnail>()];
-    protected override IReadOnlyList<(MonsterModel, string?)> GenerateMonsters() =>
-        [(ModelDb.Monster<ThingsScalePeeler>().ToMutable(), "peeler"),
-         (ModelDb.Monster<ThingsRockSnail>().ToMutable(), "rock"),
-         (ModelDb.Monster<ThingsSlimeSnail>().ToMutable(), "slime")];
+    protected override IReadOnlyList<(MonsterModel, string?)> GenerateMonsters()
+    {
+        var rock = (ThingsRockSnail)ModelDb.Monster<ThingsRockSnail>().ToMutable();
+        rock.SetOpeningCrawls(2);
+        return [(ModelDb.Monster<ThingsScalePeeler>().ToMutable(), "peeler"),
+            (rock, "rock"),
+            (ModelDb.Monster<ThingsSlimeSnail>().ToMutable(), "slime")];
+    }
 }

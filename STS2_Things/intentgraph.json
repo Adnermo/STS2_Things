@@ -6306,7 +6306,7 @@
       }
     },
     {
-      "condition": "ascension >= 8 || m.MaxInitialHp >= 35",
+      "condition": "ascension >= 8 || m.MaxInitialHp >= 33",
       "stateMachine": [
         {
           "name": "CRAWL_2_MOVE",
@@ -6433,6 +6433,69 @@
             "align": "left",
             "fontSize": 13,
             "relativeTo": "/CRAWL_2_MOVE"
+          }
+        ],
+        "expand": true
+      }
+    },
+    {
+      "condition": "ascension >= 9 && mm.startsWith_CRAWL_2_MOVE",
+      "stateMachine": [
+        {
+          "name": "CRAWL_2_MOVE",
+          "isInitialState": true,
+          "followUpState": "CRAWL_1_MOVE"
+        },
+        {
+          "name": "CRAWL_1_MOVE",
+          "followUpState": "CRUSH_MOVE"
+        },
+        {
+          "name": "CRUSH_MOVE",
+          "followUpState": "CRAWL_2_MOVE"
+        },
+        {
+          "name": "RECOIL_MOVE",
+          "isInitialState": true,
+          "initialStatePriority": 1,
+          "followUpState": "CRAWL_2_MOVE"
+        }
+      ],
+      "moveReplacements": {
+        "CRAWL_2_MOVE": [
+          {
+            "valueText": "2",
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_SNAIL_SHELL_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "CRAWL_1_MOVE": [
+          {
+            "valueText": "1",
+            "details": [
+              {
+                "type": "power",
+                "id": "THINGS_SNAIL_SHELL_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "labels": [
+          {
+            "x": 1.25,
+            "y": 0.35,
+            "text": "things.rock_snail.recoil_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/RECOIL_MOVE"
           }
         ],
         "expand": true

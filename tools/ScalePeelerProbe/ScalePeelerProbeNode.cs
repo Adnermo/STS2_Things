@@ -181,7 +181,7 @@ public partial class ScalePeelerProbeNode : Node
     private static async Task VerifyOpeningAndMoveCycle()
     {
         var a0 = await Scenario(weak: true, ascension: 0);
-        Assert(a0.Peeler.MinInitialHp == 62 && a0.Peeler.MaxInitialHp == 66, "A0 HP range is 62..66.");
+        Assert(a0.Peeler.MinInitialHp == 58 && a0.Peeler.MaxInitialHp == 62, "A0 HP range is 58..62.");
         Assert(a0.Peeler.OpeningBlock == 7 && a0.Peeler.Creature.Block == 7, "A0 opening Block is 7.");
         Assert(a0.Peeler.Creature.HasPower<ThingsArmorSiphonPower>(), "Wyrm starts combat with Armor Siphon.");
 
@@ -207,10 +207,15 @@ public partial class ScalePeelerProbeNode : Node
             "Strong encounter places Slime Snail in slime slot.");
 
         var a20 = await Scenario(weak: true, ascension: 20);
-        Assert(a20.Peeler.MinInitialHp == 68 && a20.Peeler.MaxInitialHp == 72, "A20 HP range is 68..72.");
+        Assert(a20.Peeler.MinInitialHp == 64 && a20.Peeler.MaxInitialHp == 68, "A20 HP range is 64..68.");
         Assert(a20.Peeler.OpeningBlock == 9 && a20.Peeler.Creature.Block == 9, "A20 opening Block is 9.");
         Assert(a20.Peeler.SlamBlockLossDivisor == 3, "A8+ Plated Slam loses only 1/3 Block.");
-        GD.Print("PASS A0/A20 opening HP/Block, innate power, trio composition, and 3-move cycle.");
+
+        var strongA20 = await Scenario(weak: false, ascension: 20);
+        var strongRock = strongA20.Encounter.MonstersWithSlots.Select(m => m.Item1).OfType<ThingsRockSnail>().Single();
+        Assert(strongRock.CrawlsRemaining == 2 && strongRock.NextMove.Id == "CRAWL_2_MOVE",
+            $"A20 ScalePeelerEncounter staggers Rock Snail onto CRAWL_2_MOVE to prevent T2 Slam+Crush spike (got {strongRock.NextMove.Id}, crawls={strongRock.CrawlsRemaining}).");
+        GD.Print("PASS A0/A20 opening HP/Block, innate power, trio composition, A20 rock stagger, and 3-move cycle.");
     }
 
     private static async Task InvokeEnemySideTurnEnd(Fixture s)
@@ -230,28 +235,28 @@ public partial class ScalePeelerProbeNode : Node
         await CreatureCmd.GainBlock(player, 20, ValueProp.Move, null);
         Assert(player.Block == 20 && wyrm.Block == 7, "Setup Block before enemy turn.");
 
-        // 1) Chisel Bite hits BEFORE siphon, so player's 20 Block absorbs the 11 damage leaving 9 Block.
+        // 1) Chisel Bite hits BEFORE siphon, so player's 20 Block absorbs the 10 damage leaving 10 Block.
         s.Room.CombatState.CurrentSide = CombatSide.Enemy;
         Assert(s.Peeler.NextMove.Id == "CHISEL_BITE_MOVE", "Turn 1 move is CHISEL_BITE_MOVE.");
         await s.Peeler.PerformMove();
-        Assert(player.CurrentHp == player.MaxHp && player.Block == 9,
-            "Player Block absorbs Chisel Bite (11) first, leaving 9 Block.");
+        Assert(player.CurrentHp == player.MaxHp && player.Block == 10,
+            "Player Block absorbs Chisel Bite (10) first, leaving 10 Block.");
         Assert(wyrm.Block == 14, "Chisel Bite grants Wyrm +7 Block (7 -> 14).");
 
-        // 2) Enemy turn end siphons all 9 remaining player Block and grants it to Wyrm.
+        // 2) Enemy turn end siphons all 10 remaining player Block and grants it to Wyrm.
         await InvokeEnemySideTurnEnd(s);
         Assert(player.Block == 0, "Remaining player Block is stolen at end of enemy turn.");
-        Assert(wyrm.Block == 23, "Wyrm gains total stolen Block (14 + 9 = 23).");
+        Assert(wyrm.Block == 24, "Wyrm gains total stolen Block (14 + 10 = 24).");
 
         // 3) Next enemy turn start: ClearBlock keeps Wyrm Block intact via ShouldClearBlock.
         await wyrm.AfterTurnStart(CombatSide.Enemy);
-        Assert(wyrm.Block == 23, "Wyrm retains its Block when ClearBlock fires on enemy turn start.");
+        Assert(wyrm.Block == 24, "Wyrm retains its Block when ClearBlock fires on enemy turn start.");
 
         // 4) Even if the player has Barricade, Armor Siphon still steals their remaining Block.
         await PowerCmd.Apply<BarricadePower>(Choice, player, 1, player, null);
         await CreatureCmd.GainBlock(player, 15, ValueProp.Move, null);
         await InvokeEnemySideTurnEnd(s);
-        Assert(player.Block == 0 && wyrm.Block == 38,
+        Assert(player.Block == 0 && wyrm.Block == 39,
             "Armor Siphon steals remaining Block even from a Barricade player.");
 
         // 5) Once dead in a multi-enemy combat, Wyrm stops siphoning player Block.
@@ -272,11 +277,11 @@ public partial class ScalePeelerProbeNode : Node
         var player = s.Player.Creature;
 
         await CreatureCmd.GainBlock(wyrm, 15, ValueProp.Unpowered, null); // 7 + 15 = 22
-        Assert(wyrm.Block == 22 && s.Peeler.PlatedSlamDamage == 31,
-            "Plated Slam scales 9 + 22 = 31 in 1P.");
+        Assert(wyrm.Block == 22 && s.Peeler.PlatedSlamDamage == 30,
+            "Plated Slam scales 8 + 22 = 30 in 1P.");
         int startHp = player.CurrentHp;
         await ((MoveState)s.Peeler.MoveStateMachine!.States["PLATED_SLAM_MOVE"]).PerformMove([player]);
-        Assert(player.CurrentHp == startHp - 31, "Plated Slam deals full scaled damage.");
+        Assert(player.CurrentHp == startHp - 30, "Plated Slam deals full scaled damage.");
         Assert(wyrm.Block == 11, "Plated Slam recoil halves 22 Block -> 11 remaining.");
 
         // Odd Block rounding: 7 Block -> lose 3 (7/2), retain 4.
@@ -284,14 +289,14 @@ public partial class ScalePeelerProbeNode : Node
         Assert(wyrm.Block == 7, "Setup odd 7 Block.");
         startHp = player.CurrentHp;
         await ((MoveState)s.Peeler.MoveStateMachine.States["PLATED_SLAM_MOVE"]).PerformMove([player]);
-        Assert(player.CurrentHp == startHp - 16 && wyrm.Block == 4,
-            "Odd Block (7): deals 16 and loses Floor(7/2)=3 leaving 4 Block.");
+        Assert(player.CurrentHp == startHp - 15 && wyrm.Block == 4,
+            "Odd Block (7): deals 15 and loses Floor(7/2)=3 leaving 4 Block.");
 
         // Burrow Scrape 2-hit + Defend.
         startHp = player.CurrentHp;
         await ((MoveState)s.Peeler.MoveStateMachine.States["BURROW_SCRAPE_MOVE"]).PerformMove([player]);
-        Assert(player.CurrentHp == startHp - 10 && wyrm.Block == 11,
-            "Burrow Scrape deals 5x2=10 damage and grants +7 Block (4 -> 11).");
+        Assert(player.CurrentHp == startHp - 8 && wyrm.Block == 11,
+            "Burrow Scrape deals 4x2=8 damage and grants +7 Block (4 -> 11).");
 
         // Co-op 2-player scaling and multi-target siphon (both v111.1 and v113.1 scale <=2 players natively via Hook.ModifyBlock).
         var coop = await Scenario(weak: true, players: 2, ascension: 0);
@@ -309,27 +314,27 @@ public partial class ScalePeelerProbeNode : Node
 
         await Sts2VersionSeam.LoseBlock(Choice, coop.Peeler.Creature, 11, coop.Peeler.Creature);
         int expectedPostLose = expectedAfterSiphon - 11;
-        int expectedSlam = 9 + (int)Math.Ceiling((decimal)expectedPostLose / 2m);
+        int expectedSlam = 8 + (int)Math.Ceiling((decimal)expectedPostLose / 2m);
         Assert(coop.Peeler.Creature.Block == expectedPostLose && coop.Peeler.PlatedSlamDamage == expectedSlam,
-            $"2P co-op scales Plated Slam as 9 + Ceil({expectedPostLose}/2) = {expectedSlam}.");
+            $"2P co-op scales Plated Slam as 8 + Ceil({expectedPostLose}/2) = {expectedSlam}.");
 
         // A20 Burrow Scrape + Plated Slam 1/3 recoil numbers.
         var a20 = await Scenario(weak: true, players: 1, ascension: 20);
         startHp = a20.Player.Creature.CurrentHp;
         await ((MoveState)a20.Peeler.MoveStateMachine!.States["BURROW_SCRAPE_MOVE"]).PerformMove([a20.Player.Creature]);
-        Assert(a20.Player.Creature.CurrentHp == startHp - 12 && a20.Peeler.Creature.Block == 18,
-            "A20 Burrow Scrape deals 6x2=12 and grants +9 Block (9 -> 18).");
+        Assert(a20.Player.Creature.CurrentHp == startHp - 10 && a20.Peeler.Creature.Block == 18,
+            "A20 Burrow Scrape deals 5x2=10 and grants +9 Block (9 -> 18).");
         startHp = a20.Player.Creature.CurrentHp;
         await ((MoveState)a20.Peeler.MoveStateMachine.States["PLATED_SLAM_MOVE"]).PerformMove([a20.Player.Creature]);
-        Assert(a20.Player.Creature.CurrentHp == startHp - 28 && a20.Peeler.Creature.Block == 12,
-            "A20 Plated Slam deals 10+18=28 and loses Floor(18/3)=6 leaving 12 Block.");
+        Assert(a20.Player.Creature.CurrentHp == startHp - 27 && a20.Peeler.Creature.Block == 12,
+            "A20 Plated Slam deals 9+18=27 and loses Floor(18/3)=6 leaving 12 Block.");
 
         // 4P A20 self-block scaling: Opening(9) + Scrape(9) scaled by 4.8x = 43 + 43 = 86; divided by 4.8 -> Ceil(17.92) = 18 (exact 1P parity, no +4 drift!).
         var coop4 = await Scenario(weak: true, players: 4, ascension: 20);
         Assert(coop4.Peeler.Creature.Block == 43, $"4P A20 OpeningBlock expected 43 (9 * 4.8), got {coop4.Peeler.Creature.Block}.");
         await ((MoveState)coop4.Peeler.MoveStateMachine!.States["BURROW_SCRAPE_MOVE"]).PerformMove(coop4.Players.Select(p => p.Creature));
-        Assert(coop4.Peeler.Creature.Block == 86 && coop4.Peeler.PlatedSlamBonus == 18 && coop4.Peeler.PlatedSlamDamage == 28,
-            $"4P A20 self-block Plated Slam must match 1P (10 + 18 = 28, got bonus={coop4.Peeler.PlatedSlamBonus}, block={coop4.Peeler.Creature.Block}).");
+        Assert(coop4.Peeler.Creature.Block == 86 && coop4.Peeler.PlatedSlamBonus == 18 && coop4.Peeler.PlatedSlamDamage == 27,
+            $"4P A20 self-block Plated Slam must match 1P (9 + 18 = 27, got bonus={coop4.Peeler.PlatedSlamBonus}, block={coop4.Peeler.Creature.Block}).");
 
         GD.Print("PASS Plated Slam 1P/2P/4P scaling, odd/even Block recoil (1/2 A0 / 1/3 A8+), Burrow Scrape A0/A20, and co-op siphon.");
     }

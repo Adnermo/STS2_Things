@@ -23,7 +23,7 @@ public partial class SilkMothProbeNode
             var moths=s.Room.CombatState.Enemies.Select(c=>c.Monster).OfType<ThingsSilkMoth>().ToArray();
             Assert(moths.Length==3 && moths[1] is ThingsGreatSilkMoth,"Small / great / small production roster.");
             Assert(moths.Select(m=>m.OpeningPhase).SequenceEqual(new[]{1,0,2}),"Three distinct opening phases.");
-            Assert(moths[1].MinInitialHp==(asc==0?48:54) && moths[1].MaxInitialHp==(asc==0?54:60),"Great moth's deliberate endurance (48..54 A0 / 54..60 A8+).");
+            Assert(moths[1].MinInitialHp==(asc==0?46:52) && moths[1].MaxInitialHp==(asc==0?52:58),"Great moth's deliberate endurance (46..52 A0 / 52..58 A8+).");
             foreach(var p in s.Players){p.Creature.SetMaxHpInternal(10000);p.Creature.SetCurrentHpInternal(10000);}
             for(int round=0;round<9;round++)
             {

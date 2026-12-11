@@ -110,7 +110,7 @@ public partial class LeechMotherProbeNode : Node
     private static async Task AwakenedCombat(int players)
     {
         var f = await Scenario(players, ascension:20);
-        Assert(f.Mother.MinInitialHp == 72, "High ascension reference HP (72).");
+        Assert(f.Mother.MinInitialHp == 68, "High ascension reference HP (68).");
         Assert(f.Mother.Creature.GetPower<ThingsLeechMotherSlumberPower>()?.Amount == 2, "High ascension (A8+) starts with 2 Slumber turns.");
         int platingAmount = f.Mother.Creature.GetPower<PlatingPower>()?.Amount ?? 0;
         int expectedPlating = players == 1
@@ -140,6 +140,8 @@ public partial class LeechMotherProbeNode : Node
         foreach (var p in f.Players) await Hook.BeforeHandDraw(f.State, p, Choice);
         Assert(f.Players.All(p => p.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().Count() == 2), "Summoned leeches do not add a second opening delivery");
         foreach (var l in brood) l.RollMove(f.Players.Select(p => p.Creature));
+        Assert(brood[0].NextMove.Id == "SIP_MOVE" && brood[1].NextMove.Id == "CURL_MOVE",
+            $"Brood opening phases stagger brood_front (SIP_MOVE) and brood_rear (CURL_MOVE), got {brood[0].NextMove.Id}/{brood[1].NextMove.Id}.");
         int requiredExhausts = players > 1 ? Math.Max(2, (players + 1) / 2) : 1;
         for (int i = 0; i < requiredExhausts; i++)
         {
@@ -151,8 +153,8 @@ public partial class LeechMotherProbeNode : Node
         foreach (var l in brood) await l.PerformMove();
         await EnemyEnd(f);
         foreach (var l in brood) l.RollMove(f.Players.Select(p => p.Creature));
-        Assert(brood[0].NextMove.Id == ThingsSanguineLeech.ReinfestMoveId && brood[1].NextMove.Id == "CURL_MOVE",
-            $"Exhausting brood[0]'s parasite for {requiredExhausts}/{players} players queues reinfestation ONLY on brood[0], keeping brood[1]'s normal cycle");
+        Assert(brood[0].NextMove.Id == ThingsSanguineLeech.ReinfestMoveId && brood[1].NextMove.Id == "SIP_MOVE",
+            $"Exhausting brood[0]'s parasite for {requiredExhausts}/{players} players queues reinfestation ONLY on brood[0], keeping brood[1]'s staggered cycle (CURL -> SIP)");
         foreach (var p in f.Players)
             foreach (var status in p.PlayerCombatState!.Hand.Cards.ToArray()) await CardCmd.Discard(Choice, status);
         string[] cycle = ["SIP_MOVE", "CRUSH_MOVE", "REST_MOVE", "SIP_MOVE"];
@@ -232,8 +234,8 @@ public partial class LeechMotherProbeNode : Node
         Assert(brood[0].NextMove.Id == "UNSET_MOVE" && brood[0].NextMove.FollowUpState == null,
             "EnemyEnd with pending reinfest must not throw or mutate UNSET_MOVE on newly brooded leech");
         foreach (var l in brood) l.RollMove(f.Players.Select(p => p.Creature));
-        Assert(brood[0].NextMove.Id == "SIP_MOVE" && brood[1].NextMove.Id == "SIP_AGAIN_MOVE",
-            "Brooded leeches roll their normal opening phases cleanly");
+        Assert(brood[0].NextMove.Id == "SIP_MOVE" && brood[1].NextMove.Id == "CURL_MOVE",
+            "Brooded leeches roll their staggered opening phases cleanly (SIP_MOVE / CURL_MOVE)");
         // Stun brood[1] and exhaust its parasite while stunned; must transition cleanly to REINFEST_MOVE.
         await CreatureCmd.Stun(brood[1].Creature);
         await CardCmd.Exhaust(Choice, parasites[1], skipVisuals: true);

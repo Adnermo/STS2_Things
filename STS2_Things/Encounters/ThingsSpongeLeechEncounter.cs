@@ -21,7 +21,7 @@ public sealed class ThingsSpongeLeechEncounter : EncounterModel
         var first = (ThingsSanguineLeech)ModelDb.Monster<ThingsSanguineLeech>().ToMutable();
         var second = (ThingsSanguineLeech)ModelDb.Monster<ThingsSanguineLeech>().ToMutable();
         first.SetOpeningPhase(0);
-        second.SetOpeningPhase(2);
+        second.SetOpeningPhase(3);
         return [(ModelDb.Monster<ThingsWaterSponge>().ToMutable(), "sponge"), (first, "leech_1"), (second, "leech_2")];
     }
 }

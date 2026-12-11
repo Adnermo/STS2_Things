@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Threading.Tasks;
+using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
@@ -13,9 +14,12 @@ using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.Factories;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Nodes.Cards;
+using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -207,16 +211,101 @@ internal static class ThingsEventHelpers
         }
     }
 
+    private static void HidePreviewContainer(object? containerObj)
+    {
+        if (containerObj is Control container && GodotObject.IsInstanceValid(container))
+        {
+            container.Visible = false;
+            container.MouseFilter = Control.MouseFilterEnum.Ignore;
+        }
+    }
+
+    private static void DisableButton(object? buttonObj)
+    {
+        if (buttonObj is NClickableControl button && GodotObject.IsInstanceValid(button))
+            button.Disable();
+    }
+
+    private static void EnableButton(object? buttonObj)
+    {
+        if (buttonObj is NClickableControl button && GodotObject.IsInstanceValid(button))
+            button.Enable();
+    }
+
+    private static void ClearPreviewChildren(object? containerObj)
+    {
+        if (containerObj is Node container && GodotObject.IsInstanceValid(container))
+        {
+            for (int i = 0; i < container.GetChildCount(); i++)
+                container.GetChild(i).QueueFreeSafely();
+        }
+    }
+
+    private static void RestoreGridAndCloseButton(object? gridObj, object? closeButtonObj, CardSelectorPrefs prefs)
+    {
+        if (gridObj is NCardGrid grid && GodotObject.IsInstanceValid(grid))
+        {
+            grid.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Inherited;
+            grid.SetCanScroll(true);
+        }
+
+        if (prefs.Cancelable)
+            EnableButton(closeButtonObj);
+    }
+
     /// <summary>
-    /// Vanilla <see cref="NDeckCardSelectScreen"/> clears <c>_selectedCards</c> on preview cancel without
-    /// refreshing <c>_confirmButton</c>. For variable-count selections (e.g. 1..2 upgrades), refresh the
-    /// confirm button so cancelling preview cannot leave Confirm enabled with 0 selected cards.
+    /// Vanilla <see cref="NDeckCardSelectScreen"/> calls <c>_selectedCards.Last()</c> in <c>CancelSelection</c>
+    /// without guarding for an empty selection (which throws <see cref="InvalidOperationException"/> on
+    /// <c>MinSelect == 0</c> preview cancel or duplicate cancel presses), and clears <c>_selectedCards</c>
+    /// without refreshing <c>_confirmButton</c>.
     /// </summary>
     [HarmonyPatch(typeof(NDeckCardSelectScreen), "CancelSelection")]
     private static class DeckCardSelectCancelRefreshPatch
     {
+        private static readonly FieldInfo? SelectedCardsField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_selectedCards");
+
+        private static readonly FieldInfo? PrefsField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_prefs");
+
+        private static readonly FieldInfo? GridField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_grid");
+
+        private static readonly FieldInfo? CloseButtonField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_closeButton");
+
+        private static readonly FieldInfo? PreviewContainerField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_previewContainer");
+
+        private static readonly FieldInfo? PreviewCancelButtonField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_previewCancelButton");
+
+        private static readonly FieldInfo? PreviewConfirmButtonField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_previewConfirmButton");
+
+        private static readonly FieldInfo? PreviewCardsField =
+            AccessTools.Field(typeof(NDeckCardSelectScreen), "_previewCards");
+
         private static readonly MethodInfo? RefreshConfirmMethod =
             AccessTools.Method(typeof(NDeckCardSelectScreen), "RefreshConfirmButtonVisibility");
+
+        [HarmonyPrefix]
+        private static bool Prefix(NDeckCardSelectScreen __instance)
+        {
+            if (SelectedCardsField?.GetValue(__instance) is not IReadOnlyCollection<CardModel> selectedCards
+                || selectedCards.Count > 0)
+            {
+                return true;
+            }
+
+            HidePreviewContainer(PreviewContainerField?.GetValue(__instance));
+            DisableButton(PreviewCancelButtonField?.GetValue(__instance));
+            DisableButton(PreviewConfirmButtonField?.GetValue(__instance));
+            ClearPreviewChildren(PreviewCardsField?.GetValue(__instance));
+            if (PrefsField?.GetValue(__instance) is CardSelectorPrefs prefs)
+                RestoreGridAndCloseButton(GridField?.GetValue(__instance), CloseButtonField?.GetValue(__instance), prefs);
+            return false;
+        }
 
         [HarmonyPostfix]
         private static void Postfix(NDeckCardSelectScreen __instance)
@@ -226,15 +315,79 @@ internal static class ThingsEventHelpers
     }
 
     /// <summary>
-    /// Vanilla <see cref="NDeckEnchantSelectScreen"/> clears <c>_selectedCards</c> on preview cancel without
-    /// refreshing <c>_confirmButton</c>. Refresh visibility after cancel so Confirm cannot stay enabled with
-    /// fewer than <c>_prefs.MinSelect</c> cards selected.
+    /// Vanilla <see cref="NDeckEnchantSelectScreen"/> calls <c>_selectedCards.Last()</c> in <c>CancelSelection</c>
+    /// without guarding for an empty selection (which throws <see cref="InvalidOperationException"/> on duplicate
+    /// cancel or empty preview cancel), and clears <c>_selectedCards</c> without refreshing <c>_confirmButton</c>.
     /// </summary>
     [HarmonyPatch(typeof(NDeckEnchantSelectScreen), "CancelSelection")]
     private static class DeckEnchantSelectCancelRefreshPatch
     {
+        private static readonly FieldInfo? SelectedCardsField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_selectedCards");
+
+        private static readonly FieldInfo? PrefsField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_prefs");
+
+        private static readonly FieldInfo? GridField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_grid");
+
+        private static readonly FieldInfo? CloseButtonField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_closeButton");
+
+        private static readonly PropertyInfo? UseSingleSelectionProp =
+            AccessTools.Property(typeof(NDeckEnchantSelectScreen), "UseSingleSelection");
+
+        private static readonly FieldInfo? SinglePreviewContainerField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_enchantSinglePreviewContainer");
+
+        private static readonly FieldInfo? SinglePreviewCancelButtonField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_singlePreviewCancelButton");
+
+        private static readonly FieldInfo? SinglePreviewConfirmButtonField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_singlePreviewConfirmButton");
+
+        private static readonly FieldInfo? MultiPreviewContainerField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_enchantMultiPreviewContainer");
+
+        private static readonly FieldInfo? MultiPreviewField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_multiPreview");
+
+        private static readonly FieldInfo? MultiPreviewCancelButtonField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_multiPreviewCancelButton");
+
+        private static readonly FieldInfo? MultiPreviewConfirmButtonField =
+            AccessTools.Field(typeof(NDeckEnchantSelectScreen), "_multiPreviewConfirmButton");
+
         private static readonly MethodInfo? RefreshConfirmMethod =
             AccessTools.Method(typeof(NDeckEnchantSelectScreen), "RefreshConfirmButtonVisibility");
+
+        [HarmonyPrefix]
+        private static bool Prefix(NDeckEnchantSelectScreen __instance)
+        {
+            if (SelectedCardsField?.GetValue(__instance) is not IReadOnlyCollection<CardModel> selectedCards
+                || selectedCards.Count > 0)
+            {
+                return true;
+            }
+
+            if (UseSingleSelectionProp?.GetValue(__instance) as bool? ?? false)
+            {
+                DisableButton(SinglePreviewCancelButtonField?.GetValue(__instance));
+                DisableButton(SinglePreviewConfirmButtonField?.GetValue(__instance));
+                HidePreviewContainer(SinglePreviewContainerField?.GetValue(__instance));
+            }
+            else
+            {
+                DisableButton(MultiPreviewCancelButtonField?.GetValue(__instance));
+                DisableButton(MultiPreviewConfirmButtonField?.GetValue(__instance));
+                HidePreviewContainer(MultiPreviewContainerField?.GetValue(__instance));
+                ClearPreviewChildren(MultiPreviewField?.GetValue(__instance));
+            }
+
+            if (PrefsField?.GetValue(__instance) is CardSelectorPrefs prefs)
+                RestoreGridAndCloseButton(GridField?.GetValue(__instance), CloseButtonField?.GetValue(__instance), prefs);
+            return false;
+        }
 
         [HarmonyPostfix]
         private static void Postfix(NDeckEnchantSelectScreen __instance)
@@ -246,7 +399,7 @@ internal static class ThingsEventHelpers
     /// <summary>
     /// Defensive guard on parameterless <see cref="NDeckEnchantSelectScreen"/>.<c>PreviewSelection()</c>
     /// (called directly and by <c>PreviewSelection(NButton)</c>) so an empty/under-selected preview can never
-    /// open and subsequently throw <see cref="InvalidOperationException"/> in <c>CancelSelection</c>.
+    /// open and subsequently throw <see cref="InvalidOperationException"/> in single-preview init or <c>CancelSelection</c>.
     /// </summary>
     [HarmonyPatch(typeof(NDeckEnchantSelectScreen), "PreviewSelection", new Type[0])]
     private static class DeckEnchantSelectPreviewGuardPatch
@@ -265,7 +418,7 @@ internal static class ThingsEventHelpers
         {
             if (SelectedCardsField?.GetValue(__instance) is IReadOnlyCollection<CardModel> selectedCards
                 && PrefsField?.GetValue(__instance) is CardSelectorPrefs prefs
-                && selectedCards.Count < prefs.MinSelect)
+                && (selectedCards.Count == 0 || selectedCards.Count < prefs.MinSelect))
             {
                 RefreshConfirmMethod?.Invoke(__instance, null);
                 return false;
@@ -276,19 +429,144 @@ internal static class ThingsEventHelpers
     }
 
     /// <summary>
-    /// Vanilla <see cref="NDeckTransformSelectScreen"/> clears <c>_selectedCards</c> on preview cancel without
-    /// refreshing <c>_confirmButton</c>. Refresh visibility after cancel so Confirm cannot stay falsely enabled.
+    /// Vanilla <see cref="NDeckTransformSelectScreen"/> calls <c>_selectedCards.Last()</c> in <c>CancelSelection</c>
+    /// without guarding for an empty selection and clears <c>_selectedCards</c> without refreshing <c>_confirmButton</c>.
     /// </summary>
     [HarmonyPatch(typeof(NDeckTransformSelectScreen), "CancelSelection")]
     private static class DeckTransformSelectCancelRefreshPatch
     {
+        private static readonly FieldInfo? SelectedCardsField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_selectedCards");
+
+        private static readonly FieldInfo? PrefsField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_prefs");
+
+        private static readonly FieldInfo? GridField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_grid");
+
+        private static readonly FieldInfo? CloseButtonField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_closeButton");
+
+        private static readonly FieldInfo? PreviewContainerField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_previewContainer");
+
+        private static readonly FieldInfo? TransformPreviewField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_transformPreview");
+
+        private static readonly MethodInfo? TransformPreviewUninitializeMethod =
+            TransformPreviewField != null
+                ? AccessTools.Method(TransformPreviewField.FieldType, "Uninitialize")
+                : null;
+
+        private static readonly FieldInfo? PreviewCancelButtonField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_previewCancelButton");
+
+        private static readonly FieldInfo? PreviewConfirmButtonField =
+            AccessTools.Field(typeof(NDeckTransformSelectScreen), "_previewConfirmButton");
+
         private static readonly MethodInfo? RefreshConfirmMethod =
             AccessTools.Method(typeof(NDeckTransformSelectScreen), "RefreshConfirmButtonVisibility");
+
+        [HarmonyPrefix]
+        private static bool Prefix(NDeckTransformSelectScreen __instance)
+        {
+            if (SelectedCardsField?.GetValue(__instance) is not IReadOnlyCollection<CardModel> selectedCards
+                || selectedCards.Count > 0)
+            {
+                return true;
+            }
+
+            HidePreviewContainer(PreviewContainerField?.GetValue(__instance));
+            if (TransformPreviewField?.GetValue(__instance) is GodotObject transformPreview
+                && GodotObject.IsInstanceValid(transformPreview))
+            {
+                TransformPreviewUninitializeMethod?.Invoke(transformPreview, null);
+            }
+
+            DisableButton(PreviewCancelButtonField?.GetValue(__instance));
+            DisableButton(PreviewConfirmButtonField?.GetValue(__instance));
+            if (PrefsField?.GetValue(__instance) is CardSelectorPrefs prefs)
+                RestoreGridAndCloseButton(GridField?.GetValue(__instance), CloseButtonField?.GetValue(__instance), prefs);
+            return false;
+        }
 
         [HarmonyPostfix]
         private static void Postfix(NDeckTransformSelectScreen __instance)
         {
             RefreshConfirmMethod?.Invoke(__instance, null);
+        }
+    }
+
+    /// <summary>
+    /// Vanilla <see cref="NDeckUpgradeSelectScreen"/> calls <c>_selectedCards.Last()</c> in <c>CancelSelection</c>
+    /// without guarding for an empty selection (which throws <see cref="InvalidOperationException"/> on duplicate
+    /// cancel presses).
+    /// </summary>
+    [HarmonyPatch(typeof(NDeckUpgradeSelectScreen), "CancelSelection")]
+    private static class DeckUpgradeSelectCancelGuardPatch
+    {
+        private static readonly FieldInfo? SelectedCardsField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_selectedCards");
+
+        private static readonly FieldInfo? PrefsField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_prefs");
+
+        private static readonly FieldInfo? GridField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_grid");
+
+        private static readonly FieldInfo? CloseButtonField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_closeButton");
+
+        private static readonly PropertyInfo? UseSingleSelectionProp =
+            AccessTools.Property(typeof(NDeckUpgradeSelectScreen), "UseSingleSelection");
+
+        private static readonly FieldInfo? SinglePreviewContainerField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_upgradeSinglePreviewContainer");
+
+        private static readonly FieldInfo? SinglePreviewCancelButtonField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_singlePreviewCancelButton");
+
+        private static readonly FieldInfo? SinglePreviewConfirmButtonField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_singlePreviewConfirmButton");
+
+        private static readonly FieldInfo? MultiPreviewContainerField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_upgradeMultiPreviewContainer");
+
+        private static readonly FieldInfo? MultiPreviewField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_multiPreview");
+
+        private static readonly FieldInfo? MultiPreviewCancelButtonField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_multiPreviewCancelButton");
+
+        private static readonly FieldInfo? MultiPreviewConfirmButtonField =
+            AccessTools.Field(typeof(NDeckUpgradeSelectScreen), "_multiPreviewConfirmButton");
+
+        [HarmonyPrefix]
+        private static bool Prefix(NDeckUpgradeSelectScreen __instance)
+        {
+            if (SelectedCardsField?.GetValue(__instance) is not IReadOnlyCollection<CardModel> selectedCards
+                || selectedCards.Count > 0)
+            {
+                return true;
+            }
+
+            if (UseSingleSelectionProp?.GetValue(__instance) as bool? ?? false)
+            {
+                HidePreviewContainer(SinglePreviewContainerField?.GetValue(__instance));
+                DisableButton(SinglePreviewCancelButtonField?.GetValue(__instance));
+                DisableButton(SinglePreviewConfirmButtonField?.GetValue(__instance));
+            }
+            else
+            {
+                HidePreviewContainer(MultiPreviewContainerField?.GetValue(__instance));
+                ClearPreviewChildren(MultiPreviewField?.GetValue(__instance));
+                DisableButton(MultiPreviewCancelButtonField?.GetValue(__instance));
+                DisableButton(MultiPreviewConfirmButtonField?.GetValue(__instance));
+            }
+
+            if (PrefsField?.GetValue(__instance) is CardSelectorPrefs prefs)
+                RestoreGridAndCloseButton(GridField?.GetValue(__instance), CloseButtonField?.GetValue(__instance), prefs);
+            return false;
         }
     }
 }

@@ -39,11 +39,11 @@ public sealed class ThingsWaterSponge : ThingsSpineMonster
     public int DamagePerWater => TryGetCreature() is { } c ? Math.Max(1, (int)Math.Ceiling(c.MaxHp * .10m)) : Math.Max(1, (int)Math.Ceiling(MaxInitialHp * .10m));
     public int StoredDamage => TryGetCreature()?.GetPower<ThingsSpongeDamageProgressPower>()?.Damage ?? 0;
     public float VisibleWater => Math.Min(WaterCapacity, Water + StoredDamage / (float)DamagePerWater);
-    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 44, 40);
-    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 48, 44);
+    public override int MinInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 42, 38);
+    public override int MaxInitialHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 46, 42);
     public override float HpBarSizeReduction => 130f;
-    private int AttackDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 15, 13);
-    private int SprayDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 22, 18);
+    private int AttackDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 14, 12);
+    private int SprayDamage => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 20, 16);
     private int SprayHealing => TryGetCreature() is { } c ? Math.Max(1, (int)Math.Ceiling(c.MaxHp * .10m)) : Math.Max(1, (int)Math.Ceiling(MaxInitialHp * .10m));
     private int SoakBlock => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 9, 7);
     private int SoakWaterGain => AscensionHelper.GetValueIfAscension(AscensionLevel.DeadlyEnemies, 2, 1);

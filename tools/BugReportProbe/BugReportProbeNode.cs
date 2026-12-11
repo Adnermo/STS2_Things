@@ -403,6 +403,28 @@ public partial class BugReportProbeNode : Node
                 Check(innerTextEdit.Text == "Retry pending Things reports" && textChangedEmitted,
                     "selecting things_bug_retry populates text and emits TextChanged on inner TextEdit");
 
+                textChangedEmitted = false;
+                currentIdxField.SetValue(dropdown, 1); // switch back to things_bug
+                postfix.Invoke(null, [dropdown]);
+                Check(innerTextEdit.Text == string.Empty && textChangedEmitted,
+                    "switching from things_bug_retry back to things_bug clears auto-filled retry text");
+
+                currentIdxField.SetValue(dropdown, 2); // things_bug_retry again
+                postfix.Invoke(null, [dropdown]);
+                textChangedEmitted = false;
+                currentIdxField.SetValue(dropdown, 0); // switch to vanilla bug
+                postfix.Invoke(null, [dropdown]);
+                Check(innerTextEdit.Text == string.Empty && textChangedEmitted,
+                    "switching from things_bug_retry to vanilla category clears auto-filled retry text");
+
+                innerTextEdit.Text = "user typed description";
+                currentIdxField.SetValue(dropdown, 2); // things_bug_retry with user text
+                postfix.Invoke(null, [dropdown]);
+                currentIdxField.SetValue(dropdown, 1); // switch back to things_bug
+                postfix.Invoke(null, [dropdown]);
+                Check(innerTextEdit.Text == "user typed description",
+                    "switching away from things_bug_retry preserves user-typed description text");
+
                 screen.Free();
             }
             Invoke("DetachExecutor");

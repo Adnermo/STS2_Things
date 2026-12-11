@@ -135,7 +135,7 @@ public partial class WaterSpongeProbeNode : Node
             Assert(s.Sponge.Creature.GetPower<ThingsAbsorbentSpongePower>() != null && s.Sponge.Water == 0, "Empty reservoir and passive at combat start.");
             Assert(s.Leeches.All(leech => leech.Creature.GetPower<ThingsLeechInfestationPower>() is { IsVisible: false, ShouldPlayVfx: false }),
                 "Leech exhaust hooks use a native hidden power without a HUD icon or application effect.");
-            Assert(s.Sponge.MinInitialHp == 40 && s.Sponge.MaxInitialHp == 44, "A0 sponge HP (40..44).");
+            Assert(s.Sponge.MinInitialHp == 38 && s.Sponge.MaxInitialHp == 42, "A0 sponge HP (38..42).");
             foreach (var player in s.Players)
             {
                 var opening = player.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().ToArray();
@@ -156,7 +156,7 @@ public partial class WaterSpongeProbeNode : Node
             Assert(lantern.Sponge.Creature.GetPower<ThingsAbsorbentSpongePower>() != null && lantern.Sponge.Water == 0, "Lantern-sponge starts with empty reservoir and passive.");
         }
         var high = await Scenario(ascension: 20);
-        Assert(high.Sponge.MinInitialHp == 44 && high.Sponge.MaxInitialHp == 48, "Tough-enemy sponge HP (44..48).");
+        Assert(high.Sponge.MinInitialHp == 42 && high.Sponge.MaxInitialHp == 46, "Tough-enemy sponge HP (42..46).");
         await high.Sponge.PerformMove(); // SOAK_MOVE at A9+: +9 Block and +2 Water!
         Assert(high.Sponge.Creature.Block == 9 && high.Sponge.Water == 2, "A9+ Soak grants 9 Block and 2 Stored Water.");
         GD.Print("PASS regular sponge pools, lantern-sponge roster, opening parasites, multiplayer ownership and HP.");
@@ -203,7 +203,7 @@ public partial class WaterSpongeProbeNode : Node
         s.Sponge.RollMove(s.Players.Select(p => p.Creature));
         Assert(s.Sponge.NextMove.Id == "SLAP_MOVE", "Unfilled Soak follows with Slap.");
         int hp = s.Player.Creature.CurrentHp; await s.Sponge.PerformMove();
-        Assert(s.Player.Creature.CurrentHp == hp - 13, "Slap uses native thirteen damage.");
+        Assert(s.Player.Creature.CurrentHp == hp - 12, "Slap uses native twelve damage.");
         s.Sponge.RollMove(s.Players.Select(p => p.Creature));
         Assert(s.Sponge.NextMove.Id == "SOAK_MOVE", "Normal cycle returns to Soak.");
 
@@ -272,7 +272,7 @@ public partial class WaterSpongeProbeNode : Node
             for (int index = 0; index < s.Players.Count; index++)
             {
                 var player = s.Players[index];
-                Assert(player.Creature.CurrentHp == hp[index] - (ascension == 0 ? 18 : 22), "Spray damage (18 A0 / 22 A9+) and ascension apply to each player.");
+                Assert(player.Creature.CurrentHp == hp[index] - (ascension == 0 ? 16 : 20), "Spray damage (16 A0 / 20 A9+) and ascension apply to each player.");
                 Assert(player.Creature.GetPower<ThingsSpongeRinsePower>()?.Amount == 1, "Each player gains one independent Rinsed charge.");
                 var normal = await AddToDraw<StrikeIronclad>(s, player);
                 await CardPileCmd.Draw(Choice, 1, player);
@@ -300,7 +300,7 @@ public partial class WaterSpongeProbeNode : Node
         await PowerCmd.Apply<StrengthPower>(Choice, owner, 2, owner, null);
         await PowerCmd.Apply<ThingsSpongeReservoirPower>(Choice, cleansed.Sponge.Creature, 3, cleansed.Sponge.Creature, null);
         int before = owner.CurrentHp; await cleansed.Sponge.PerformMove();
-        Assert(before-owner.CurrentHp == 27, "Vulnerable affects the spray (floor(18 * 1.5) = 27) before being washed down.");
+        Assert(before-owner.CurrentHp == 24, "Vulnerable affects the spray (floor(16 * 1.5) = 24) before being washed down.");
         Assert(owner.GetPower<WeakPower>()?.Amount == 1 && owner.GetPower<VulnerablePower>()?.Amount == 1 && owner.GetPower<FrailPower>()?.Amount == 1 && owner.GetPower<ThingsLanternBlindnessPower>()?.Amount == 1, "Only one layer of each supported debuff is washed away.");
         Assert(owner.GetPower<StrengthPower>()?.Amount == 2, "Positive powers are preserved.");
         await PowerCmd.Apply<ThingsSpongeRinsePower>(Choice, owner, 9, owner, null);
@@ -385,7 +385,7 @@ public partial class WaterSpongeProbeNode : Node
                 int hp = s.Player.Creature.CurrentHp;
                 int hand = s.Player.PlayerCombatState.Hand.Cards.OfType<ThingsLeechParasite>().Count();
                 await leech.PerformMove();
-                Assert(move is "SIP_MOVE" or "SIP_AGAIN_MOVE" ? s.Player.Creature.CurrentHp == hp - 11 :
+                Assert(move is "SIP_MOVE" or "SIP_AGAIN_MOVE" ? s.Player.Creature.CurrentHp == hp - 10 :
                     move == "CURL_MOVE" ? leech.Creature.Block == ThingsSanguineLeech.CurlBlock :
                     s.Player.PlayerCombatState.Hand.Cards.OfType<ThingsLeechParasite>().Count() == hand + 1,
                     "The original action really executes before any queued refill.");
@@ -403,8 +403,8 @@ public partial class WaterSpongeProbeNode : Node
                 await leech.PerformMove();
             await EndEnemySide(s, s.Leeches.Select(leech => leech.Creature).ToArray());
             s.Leeches[0].RollMove(s.Players.Select(p => p.Creature));
-            Assert(s.Leeches[0].NextMove.Id == cycle[(phase + 1) % cycle.Length],
-                "Insertion resumes Leech #0's saved next action without resetting its cycle.");
+            Assert(s.Leeches[0].NextMove.Id == cycle[(phase + 2) % cycle.Length],
+                "Phase-preserving Reinfest replaces slot (phase+1) and resumes slot (phase+2) cleanly.");
             s.Leeches[1].RollMove(s.Players.Select(p => p.Creature));
             Assert(s.Leeches[1].NextMove.Id == cycle[(phase + 3) % cycle.Length],
                 "Uninvolved Leech #1 continues its normal cycle undisturbed.");
@@ -436,11 +436,11 @@ public partial class WaterSpongeProbeNode : Node
         await CardCmd.Exhaust(Choice, removed, skipVisuals: true);
         await CardCmd.Exhaust(Choice, unbound, skipVisuals: true);
         await deadLeech.AfterCardExhausted(Choice, removed, false);
-        Assert(deadLeech.NextMove.Id == deadMove && dead.Leeches[1].NextMove.Id == "SIP_AGAIN_MOVE", "Death and exhaust preserve the survivor's current action.");
+        Assert(deadLeech.NextMove.Id == deadMove && dead.Leeches[1].NextMove.Id == "CURL_MOVE", "Death and exhaust preserve the survivor's staggered opening action (CURL_MOVE).");
         await dead.Leeches[1].PerformMove();
         await EndEnemySide(dead, dead.Leeches.Select(leech => leech.Creature).ToArray());
         dead.Leeches[1].RollMove(dead.Players.Select(p => p.Creature));
-        Assert(deadLeech.NextMove.Id == deadMove && dead.Leeches[1].NextMove.Id == "CURL_MOVE",
+        Assert(deadLeech.NextMove.Id == deadMove && dead.Leeches[1].NextMove.Id == "SIP_MOVE",
             "Exhausting a dead leech's parasite or an unbound parasite triggers NO reinfestation on surviving leeches.");
         await CardCmd.Exhaust(Choice, await AddParasiteToDraw(dead, dead.Player, dead.Leeches[1].Creature), skipVisuals: true);
         await dead.Leeches[1].PerformMove();
@@ -482,15 +482,14 @@ public partial class WaterSpongeProbeNode : Node
         await waiting.PerformMove();
         await EndEnemySide(stunned, waiting.Creature);
         waiting.RollMove(stunned.Players.Select(p => p.Creature));
-        Assert(waiting.NextMove.Id == "SIP_MOVE", "Repeated insertions after a stun preserve the stun's original resume action.");
+        Assert(waiting.NextMove.Id == "CURL_MOVE", "Three phase-preserving reinfests after a SIP_MOVE stun consume slots 0/1/2 and resume slot 3 (CURL_MOVE).");
 
-        // Repeated player clears must still let the complete base cycle advance;
-        // the previous implementation kept jumping back to SIP_AGAIN_MOVE.
+        // Repeated player clears stay locked on original 4-beat parity without phase drift.
         var repeated = await Scenario();
         var alternating = repeated.Leeches[0];
         for (int turn = 0; turn < 8; turn++)
         {
-            Assert(alternating.NextMove.Id == cycle[turn % cycle.Length], "Repeated inserts preserve two complete normal cycles.");
+            Assert(alternating.NextMove.Id == cycle[(turn * 2) % cycle.Length], "Repeated phase-preserving reinfests keep original 4-beat cadence.");
             await CardCmd.Exhaust(Choice, await AddParasiteToDraw(repeated, repeated.Player, alternating.Creature), skipVisuals: true);
             await alternating.PerformMove();
             await EndEnemySide(repeated, alternating.Creature);

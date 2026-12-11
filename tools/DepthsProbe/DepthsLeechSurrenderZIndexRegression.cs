@@ -266,7 +266,6 @@ public partial class DepthsProbeNode
             ThingsSanguineLeech leech = (ThingsSanguineLeech)b.Enemies[0].Monster!;
             string[] cycle = ["SIP_MOVE", "INFEST_MOVE", "SIP_AGAIN_MOVE", "CURL_MOVE"];
             string openingMove = cycle[leech.OpeningPhase];
-            string nextNormalMove = cycle[(leech.OpeningPhase + 1) % cycle.Length];
             Assert(leech.NextMove.Id == openingMove, $"Expected opening move {openingMove}, got {leech.NextMove.Id}.");
 
             // Turn 1: Play a parasite bound to leech[0].
@@ -343,11 +342,12 @@ public partial class DepthsProbeNode
             Assert(player.PlayerCombatState.Hand.Cards.OfType<ThingsLeechParasite>().Count() == parasitesBeforeInfest + 1,
                 "Resumed REINFEST_MOVE on Turn 4 must generate a bound parasite.");
 
-            // Turn 5: Must resume the saved normal cycle move (no infinite REINFEST_MOVE loop).
+            // Turn 5: Phase-preserving REINFEST_MOVE consumed slot (OpeningPhase+1), so Turn 5 resumes slot (OpeningPhase+2) (no infinite REINFEST_MOVE loop).
+            string phasePreservedResume = cycle[(leech.OpeningPhase + 2) % cycle.Length];
             b.State.CurrentSide = CombatSide.Player;
             leech.RollMove(b.Players.Select(p => p.Creature));
-            Assert(leech.NextMove.Id == nextNormalMove,
-                $"Turn 5 RollMove after resumed REINFEST_MOVE must return to saved normal move {nextNormalMove}, got {leech.NextMove.Id}.");
+            Assert(leech.NextMove.Id == phasePreservedResume,
+                $"Turn 5 RollMove after resumed REINFEST_MOVE must return to phase-preserving move {phasePreservedResume}, got {leech.NextMove.Id}.");
         });
 
         // 4c) Reverse order (ThingsSurrender BEFORE parasite on Turn 1) + native Stun (Whistle) on REINFEST_MOVE:
@@ -404,11 +404,13 @@ public partial class DepthsProbeNode
             await leech.PerformMove();
             await SideEnded(b, CombatSide.Enemy, b.Enemies);
 
-            // Turn 4: Resumes Turn 1's postponed opening move!
+            // Turn 4: Phase-preserving REINFEST_MOVE on Turn 3 consumed the postponed openingMove slot, advancing cleanly to next cycle beat!
+            string[] cycle = ["SIP_MOVE", "INFEST_MOVE", "SIP_AGAIN_MOVE", "CURL_MOVE"];
+            string expectedResume = cycle[(leech.OpeningPhase + 1) % cycle.Length];
             b.State.CurrentSide = CombatSide.Player;
             leech.RollMove(b.Players.Select(p => p.Creature));
-            Assert(leech.NextMove.Id == openingMove,
-                $"Turn 4 after Turn 1 Surrender -> Turn 2 Stun -> Turn 3 Reinfest must resume {openingMove}, got {leech.NextMove.Id}.");
+            Assert(leech.NextMove.Id == expectedResume,
+                $"Turn 4 after Turn 1 Surrender -> Turn 2 Stun -> Turn 3 phase-preserving Reinfest must resume {expectedResume}, got {leech.NextMove.Id}.");
         });
 
         // 5) Report 9cb59828: BossStateDisplayLayerPatch clamps mid-combat summon (ThingsOriginEyeWithTeeth) against third-party Z overrides & resets %Intents on combat end.

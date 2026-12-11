@@ -75,6 +75,7 @@ public partial class SanguineLeechProbeNode : Node
             await VerifyHandOverflow();
             await VerifyOwnerBoundReinfestation();
             await VerifyBranchPredicatePurity();
+            await VerifyPhasePreservingNoTripleBite();
             if (OS.GetCmdlineUserArgs().Contains("--visual")) await RenderProbe();
             DeactivateSyntheticCombat();
             GD.Print($"Sanguine Leech probe: PASS ({_checks} assertions)");
@@ -121,7 +122,7 @@ public partial class SanguineLeechProbeNode : Node
             string[] cycle=["SIP_MOVE","INFEST_MOVE","SIP_AGAIN_MOVE","CURL_MOVE"];
             foreach (var l in s.Leeches)
             {
-                Assert(l.MinInitialHp==35 && l.MaxInitialHp==39,"A0 HP range (35..39).");
+                Assert(l.MinInitialHp==34 && l.MaxInitialHp==38,"A0 HP range (34..38).");
                 for(int turn=0;turn<8;turn++)
                 {
                     var move=l.MoveStateMachine!.RollMove([s.Player.Creature],l.Creature,s.Run.Rng.MonsterAi);
@@ -131,7 +132,7 @@ public partial class SanguineLeechProbeNode : Node
             }
         }
         var high=Scenario(ascension:20);
-        Assert(high.Leeches.All(l=>l.MinInitialHp==39 && l.MaxInitialHp==43),"Tough-enemy HP range (39..43).");
+        Assert(high.Leeches.All(l=>l.MinInitialHp==38 && l.MaxInitialHp==42),"Tough-enemy HP range (38..42).");
         GD.Print("PASS pools, counts, HP and staggered move state machines.");
     }
 
@@ -234,8 +235,8 @@ public partial class SanguineLeechProbeNode : Node
                 int p0HpBefore = s.Players[0].Creature.CurrentHp;
                 int p1HpBefore = s.Players[1].Creature.CurrentHp;
                 await ((MoveState)s.Leeches[0].MoveStateMachine!.States["SIP_MOVE"]).PerformMove(s.Players.Select(p=>p.Creature));
-                Assert(p0HpBefore - s.Players[0].Creature.CurrentHp == 11 + 6 &&
-                       p1HpBefore - s.Players[1].Creature.CurrentHp == 11,
+                Assert(p0HpBefore - s.Players[0].Creature.CurrentHp == 10 + 6 &&
+                       p1HpBefore - s.Players[1].Creature.CurrentHp == 10,
                     $"Blood Taint (+6) must amplify Sip ONLY on tainted holder (p0 loss={p0HpBefore-s.Players[0].Creature.CurrentHp}, p1 loss={p1HpBefore-s.Players[1].Creature.CurrentHp}).");
             }
         }
@@ -294,8 +295,8 @@ public partial class SanguineLeechProbeNode : Node
             var s=Scenario(ascension:ascension);var l=s.Leeches[0];var enemy=l.Creature;
             enemy.SetCurrentHpInternal(enemy.MaxHp-15);int playerHp=s.Player.Creature.CurrentHp;
             await ((MoveState)l.MoveStateMachine!.States["SIP_MOVE"]).PerformMove([s.Player.Creature]);
-            int damage=ascension==0?11:13;
-            Assert(s.Player.Creature.CurrentHp==playerHp-damage,"Native siphon damage and ascension (11 A0 / 13 A9+).");
+            int damage=ascension==0?10:12;
+            Assert(s.Player.Creature.CurrentHp==playerHp-damage,"Native siphon damage and ascension (10 A0 / 12 A9+).");
             Assert(enemy.CurrentHp==enemy.MaxHp-15+damage,"Siphon heals actual life damage.");
             await CreatureCmd.GainBlock(s.Player.Creature,50,ValueProp.Unpowered,null);
             int hp=enemy.CurrentHp;playerHp=s.Player.Creature.CurrentHp;
@@ -473,14 +474,14 @@ public partial class SanguineLeechProbeNode : Node
             Assert(leech1.NextMove.Id == ThingsSanguineLeech.ReinfestMoveId && leech0.NextMove.Id == "INFEST_MOVE",
                 $"Turn 2 must roll REINFEST_MOVE on Leech #1 (not SIP_MOVE) even after repeated preview calls, got {leech0.NextMove.Id}|{leech1.NextMove.Id}.");
 
-            // Turn 2: Leech #1 advertises REINFEST_MOVE, no new exhaust -> preview predicts SIP_MOVE and stays pure.
-            HammerPreviewAndAssertInvariant(leech1, "SIP_MOVE", "Turn2-ActiveReinfest");
+            // Turn 2: Leech #1 advertises REINFEST_MOVE (replacing SIP_MOVE), no new exhaust -> preview predicts INFEST_MOVE and stays pure.
+            HammerPreviewAndAssertInvariant(leech1, "INFEST_MOVE", "Turn2-ActiveReinfest");
             await AdvanceEnemyTurn();
             trace.Add($"{leech0.NextMove.Id}|{leech1.NextMove.Id}");
-            Assert(leech1.NextMove.Id == "SIP_MOVE" && leech0.NextMove.Id == "SIP_AGAIN_MOVE",
-                $"Turn 3 must resume SIP_MOVE on Leech #1 after REINFEST_MOVE completes, got {leech0.NextMove.Id}|{leech1.NextMove.Id}.");
+            Assert(leech1.NextMove.Id == "INFEST_MOVE" && leech0.NextMove.Id == "SIP_AGAIN_MOVE",
+                $"Turn 3 must resume INFEST_MOVE (phase-preserving) on Leech #1 after REINFEST_MOVE replaces SIP_MOVE, got {leech0.NextMove.Id}|{leech1.NextMove.Id}.");
 
-            // Turn 3: Exhaust Leech #1's parasite again on SIP_MOVE (next normal = INFEST_MOVE), hammer preview.
+            // Turn 3: Exhaust Leech #1's parasite again on INFEST_MOVE (next normal = SIP_AGAIN_MOVE), hammer preview.
             await ExhaustBoundOnAllPlayers(leech1);
             HammerPreviewAndAssertInvariant(leech1, ThingsSanguineLeech.ReinfestMoveId, "Turn3-Armed");
             await AdvanceEnemyTurn();
@@ -496,12 +497,12 @@ public partial class SanguineLeechProbeNode : Node
             Assert(leech1.NextMove.Id == ThingsSanguineLeech.ReinfestMoveId,
                 $"Turn 5 must roll chained REINFEST_MOVE on Leech #1, got {leech1.NextMove.Id}.");
 
-            // Turn 5: No new exhaust -> preview predicts INFEST_MOVE, and Turn 6 resumes INFEST_MOVE.
-            HammerPreviewAndAssertInvariant(leech1, "INFEST_MOVE", "Turn5-FinalReinfest");
+            // Turn 5: No new exhaust -> REINFEST_MOVE replaced SIP_AGAIN_MOVE (T4) and CURL_MOVE (T5), so preview predicts SIP_MOVE and Turn 6 resumes SIP_MOVE.
+            HammerPreviewAndAssertInvariant(leech1, "SIP_MOVE", "Turn5-FinalReinfest");
             await AdvanceEnemyTurn();
             trace.Add($"{leech0.NextMove.Id}|{leech1.NextMove.Id}");
-            Assert(leech1.NextMove.Id == "INFEST_MOVE",
-                $"Turn 6 must resume INFEST_MOVE after chained REINFEST_MOVE, got {leech1.NextMove.Id}.");
+            Assert(leech1.NextMove.Id == "SIP_MOVE",
+                $"Turn 6 must resume SIP_MOVE (phase-preserving) after chained REINFEST_MOVE, got {leech1.NextMove.Id}.");
 
             return trace.ToArray();
         }
@@ -511,6 +512,52 @@ public partial class SanguineLeechProbeNode : Node
         Assert(hostWithPreview.SequenceEqual(clientWithoutPreview),
             $"Single-sided preview calls caused multiplayer move divergence: host=[{string.Join(",", hostWithPreview)}] vs client=[{string.Join(",", clientWithoutPreview)}].");
         GD.Print("PASS branch predicate purity and 2P host-preview vs client lockstep determinism.");
+    }
+
+    private static async Task VerifyPhasePreservingNoTripleBite()
+    {
+        var afterSideTurnEnd = typeof(Hook).GetMethod("AfterSideTurnEnd", BindingFlags.Public | BindingFlags.Static)
+            ?? typeof(Hook).GetMethod("AfterTurnEnd", BindingFlags.Public | BindingFlags.Static)!;
+        // Exhaust every possible subset (0..7) of the 3 opening parasites on Turn 1 and verify across 6 full turns
+        // that phase-preserving REINFEST_MOVE NEVER allows 3 leeches to attack on the same turn (max 2 bites).
+        for (int clearMask = 0; clearMask < 8; clearMask++)
+        {
+            var s = Scenario(weak: false, players: 1, ascension: 20);
+            s.Player.Creature.SetMaxHpInternal(10000);
+            s.Player.Creature.SetCurrentHpInternal(10000);
+            await Hook.BeforeCombatStart(s.Run, s.Room.CombatState);
+            var targets = new[] { s.Player.Creature };
+            foreach (var l in s.Leeches) l.RollMove(targets);
+            await Hook.BeforeHandDraw(s.Room.CombatState, s.Player, Choice);
+            var opening = s.Player.PlayerCombatState!.Hand.Cards.OfType<ThingsLeechParasite>().ToArray();
+            for (int i = 0; i < 3; i++)
+            {
+                if (((clearMask >> i) & 1) != 0)
+                    await CardCmd.Exhaust(Choice, opening[i], skipVisuals: true);
+                else
+                    await CardCmd.Discard(Choice, opening[i]);
+            }
+            for (int turn = 1; turn <= 6; turn++)
+            {
+                int attackers = s.Leeches.Count(l => l.NextMove.Id is "SIP_MOVE" or "SIP_AGAIN_MOVE");
+                Assert(attackers <= 2,
+                    $"clearMask={clearMask} turn={turn}: phase-preserving REINFEST must never allow 3 simultaneous bites (got {attackers}: {string.Join(",", s.Leeches.Select(l => l.NextMove.Id))}).");
+                if (clearMask == 0b010 && turn == 2)
+                {
+                    // Clearing Leech #1's parasite on Turn 1 turns Turn 2 into 1 bite + 2 stuff (INFEST + REINFEST + SIP).
+                    Assert(attackers == 1 && s.Leeches.Count(l => l.NextMove.Id is "INFEST_MOVE" or ThingsSanguineLeech.ReinfestMoveId) == 2,
+                        $"Clearing Leech #1 on Turn 1 must make Turn 2 '1 bite + 2 stuff', got {string.Join(",", s.Leeches.Select(l => l.NextMove.Id))}.");
+                }
+                s.Room.CombatState.CurrentSide = CombatSide.Enemy;
+                foreach (var l in s.Leeches) await l.PerformMove();
+                await (Task)afterSideTurnEnd.Invoke(null, [s.Room.CombatState, CombatSide.Enemy, s.Leeches.Select(l => l.Creature).ToArray()])!;
+                s.Room.CombatState.CurrentSide = CombatSide.Player;
+                foreach (var c in s.Player.PlayerCombatState!.Hand.Cards.ToArray())
+                    await CardCmd.Discard(Choice, c);
+                foreach (var l in s.Leeches) l.RollMove(targets);
+            }
+        }
+        GD.Print("PASS 3-leech all-8-mask phase-preserving verification (0% triple-bite across 6 turns + Turn 2 1-bite/2-stuff).");
     }
 
     private static void Assert(bool condition,string message) { if(!condition)throw new Exception(message);_checks++; }

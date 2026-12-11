@@ -45,7 +45,8 @@ internal static class BugFixRegressions
         VerifyTranspilerCoexistenceAndIsolatedPatchAll();
         VerifyZeroRvaMethodBodies();
         VerifyConfigGalleryWrappingBounds(host);
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=14");
+        VerifyDeckSelectionEmptyCancelAndPreviewGuards(host);
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=15");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -920,6 +921,301 @@ internal static class BugFixRegressions
         finally
         {
             submenu.Free();
+            if (syntheticGame != null)
+            {
+                typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                    .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.Instance))!
+                    .SetValue(null, null);
+                syntheticHotkey?.Free();
+                syntheticController?.Free();
+                syntheticInput?.Free();
+                syntheticGame.Free();
+            }
+        }
+    }
+
+    private static void VerifyDeckSelectionEmptyCancelAndPreviewGuards(Node host)
+    {
+        // Regression (v3.2.2, F2 27d74fbb):
+        // Vanilla NDeck{Card,Enchant,Transform,Upgrade}SelectScreen.CancelSelection calls _selectedCards.Last()
+        // without checking Count > 0, throwing InvalidOperationException on empty preview cancel or duplicate cancel.
+        // Also NDeckEnchantSelectScreen.PreviewSelection() must block 0-card previews even when MinSelect == 0.
+        MegaCrit.Sts2.Core.Nodes.NGame? syntheticGame = null;
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager? syntheticInput = null;
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NControllerManager? syntheticController = null;
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NHotkeyManager? syntheticHotkey = null;
+        var root = new Node { Name = "DeckSelectGuardProbeRoot" };
+        host.AddChild(root);
+
+        static void SetField(object target, string fieldName, object? value)
+        {
+            FieldInfo field = AccessTools.Field(target.GetType(), fieldName)
+                ?? throw new InvalidOperationException($"Missing field {target.GetType().Name}.{fieldName}");
+            field.SetValue(target, value);
+        }
+
+        static bool IsButtonEnabled(MegaCrit.Sts2.Core.Nodes.GodotExtensions.NClickableControl btn) =>
+            (bool)(AccessTools.Field(typeof(MegaCrit.Sts2.Core.Nodes.GodotExtensions.NClickableControl), "_isEnabled")!
+                .GetValue(btn)!);
+
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NBackButton MakeBack(bool startEnabled)
+        {
+            var btn = new MegaCrit.Sts2.Core.Nodes.CommonUi.NBackButton();
+            btn.AddChild(new Control { Name = "Outline" });
+            btn.AddChild(new Control { Name = "Image" });
+            root.AddChild(btn);
+            if (startEnabled) btn.Enable(); else btn.Disable();
+            return btn;
+        }
+
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NConfirmButton MakeConfirm(bool startEnabled)
+        {
+            var btn = new MegaCrit.Sts2.Core.Nodes.CommonUi.NConfirmButton();
+            btn.AddChild(new Control { Name = "Outline" });
+            btn.AddChild(new Control { Name = "Image" });
+            root.AddChild(btn);
+            if (startEnabled) btn.Enable(); else btn.Disable();
+            return btn;
+        }
+
+        var detachedNodes = new List<Node>();
+
+        MegaCrit.Sts2.Core.Nodes.Cards.NCardGrid MakeGrid()
+        {
+            var grid = new MegaCrit.Sts2.Core.Nodes.Cards.NCardGrid
+            {
+                FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled
+            };
+            grid.SetCanScroll(false);
+            detachedNodes.Add(grid);
+            return grid;
+        }
+
+        try
+        {
+            if (MegaCrit.Sts2.Core.Nodes.NGame.Instance is null)
+            {
+                syntheticGame = new MegaCrit.Sts2.Core.Nodes.NGame();
+                syntheticInput = new MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager();
+                syntheticController = new MegaCrit.Sts2.Core.Nodes.CommonUi.NControllerManager();
+                syntheticHotkey = new MegaCrit.Sts2.Core.Nodes.CommonUi.NHotkeyManager();
+                typeof(MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager)
+                    .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager.ControllerManager))!
+                    .SetValue(syntheticInput, syntheticController);
+                typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                    .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.InputManager))!
+                    .SetValue(syntheticGame, syntheticInput);
+                typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                    .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.HotkeyManager))!
+                    .SetValue(syntheticGame, syntheticHotkey);
+                typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                    .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.Instance))!
+                    .SetValue(null, syntheticGame);
+            }
+
+            // 1) NDeckEnchantSelectScreen: empty preview blocked (even when MinSelect == 0) + single/multi empty cancel safe.
+            {
+                var screen = new MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckEnchantSelectScreen();
+                var grid = MakeGrid();
+                var singleContainer = new Control { Visible = true, MouseFilter = Control.MouseFilterEnum.Stop };
+                var multiContainer = new Control { Visible = true, MouseFilter = Control.MouseFilterEnum.Stop };
+                var multiPreview = new Control();
+                var dummyPreviewChild = new Control();
+                multiPreview.AddChild(dummyPreviewChild);
+                root.AddChild(singleContainer);
+                root.AddChild(multiContainer);
+                root.AddChild(multiPreview);
+                var singleCancel = MakeBack(true);
+                var singleConfirm = MakeConfirm(true);
+                var multiCancel = MakeBack(true);
+                var multiConfirm = MakeConfirm(true);
+                var mainConfirm = MakeConfirm(true);
+                var closeBtn = MakeBack(false);
+
+                SetField(screen, "_grid", grid);
+                SetField(screen, "_selectedCards", new HashSet<CardModel>());
+                SetField(screen, "_enchantSinglePreviewContainer", singleContainer);
+                SetField(screen, "_singlePreviewCancelButton", singleCancel);
+                SetField(screen, "_singlePreviewConfirmButton", singleConfirm);
+                SetField(screen, "_enchantMultiPreviewContainer", multiContainer);
+                SetField(screen, "_multiPreview", multiPreview);
+                SetField(screen, "_multiPreviewCancelButton", multiCancel);
+                SetField(screen, "_multiPreviewConfirmButton", multiConfirm);
+                SetField(screen, "_confirmButton", mainConfirm);
+                SetField(screen, "_closeButton", closeBtn);
+
+                // 1a) Single-selection empty CancelSelection + MinSelect == 0 PreviewSelection block
+                var singlePrefs = new MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs(
+                    new MegaCrit.Sts2.Core.Localization.LocString("card_selection", "ENCHANT"), 0, 1) { Cancelable = true };
+                SetField(screen, "_prefs", singlePrefs);
+
+                MethodInfo cancelMethod = AccessTools.Method(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckEnchantSelectScreen), "CancelSelection")!;
+                cancelMethod.Invoke(screen, [null]);
+                Require(!singleContainer.Visible && singleContainer.MouseFilter == Control.MouseFilterEnum.Ignore,
+                    "NDeckEnchantSelectScreen empty single cancel did not hide single preview container.");
+                Require(!IsButtonEnabled(singleCancel) && !IsButtonEnabled(singleConfirm),
+                    "NDeckEnchantSelectScreen empty single cancel did not disable single preview buttons.");
+                Require(IsButtonEnabled(closeBtn),
+                    "NDeckEnchantSelectScreen empty single cancel did not re-enable close button.");
+                Require(grid.FocusBehaviorRecursive == Control.FocusBehaviorRecursiveEnum.Inherited,
+                    "NDeckEnchantSelectScreen empty single cancel did not restore grid focus.");
+
+                MethodInfo previewMethod = AccessTools.Method(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckEnchantSelectScreen), "PreviewSelection", Type.EmptyTypes)!;
+                previewMethod.Invoke(screen, null);
+                Require(!singleContainer.Visible,
+                    "NDeckEnchantSelectScreen.PreviewSelection() must block 0-card preview even when MinSelect == 0.");
+
+                // 1b) Multi-selection empty CancelSelection
+                grid.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled;
+                closeBtn.Disable();
+                var multiPrefs = new MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs(
+                    new MegaCrit.Sts2.Core.Localization.LocString("card_selection", "ENCHANT"), 1, 2) { Cancelable = true };
+                SetField(screen, "_prefs", multiPrefs);
+                cancelMethod.Invoke(screen, [null]);
+                Require(!multiContainer.Visible && multiContainer.MouseFilter == Control.MouseFilterEnum.Ignore,
+                    "NDeckEnchantSelectScreen empty multi cancel did not hide multi preview container.");
+                Require(dummyPreviewChild.IsQueuedForDeletion(),
+                    "NDeckEnchantSelectScreen empty multi cancel did not queue-free multi preview children.");
+                Require(!IsButtonEnabled(multiCancel) && !IsButtonEnabled(multiConfirm) && !IsButtonEnabled(mainConfirm),
+                    "NDeckEnchantSelectScreen empty multi cancel did not disable preview and confirm buttons.");
+                Require(IsButtonEnabled(closeBtn),
+                    "NDeckEnchantSelectScreen empty multi cancel did not re-enable close button.");
+                screen.Free();
+            }
+
+            // 2) NDeckCardSelectScreen empty CancelSelection (e.g. MinSelect == 0 preview cancel or double cancel)
+            {
+                var screen = new MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckCardSelectScreen();
+                var grid = MakeGrid();
+                var previewContainer = new Control { Visible = true, MouseFilter = Control.MouseFilterEnum.Stop };
+                var previewCards = new Control();
+                var dummyChild = new Control();
+                previewCards.AddChild(dummyChild);
+                root.AddChild(previewContainer);
+                root.AddChild(previewCards);
+                var cancelBtn = MakeBack(true);
+                var confirmBtn = MakeConfirm(true);
+                var mainConfirm = MakeConfirm(false);
+                var closeBtn = MakeBack(false);
+
+                SetField(screen, "_grid", grid);
+                SetField(screen, "_selectedCards", new HashSet<CardModel>());
+                SetField(screen, "_previewContainer", previewContainer);
+                SetField(screen, "_previewCards", previewCards);
+                SetField(screen, "_previewCancelButton", cancelBtn);
+                SetField(screen, "_previewConfirmButton", confirmBtn);
+                SetField(screen, "_confirmButton", mainConfirm);
+                SetField(screen, "_closeButton", closeBtn);
+                SetField(screen, "_prefs", new MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs(
+                    new MegaCrit.Sts2.Core.Localization.LocString("card_selection", "CHOOSE_CARD"), 0, 2) { Cancelable = true });
+
+                AccessTools.Method(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckCardSelectScreen), "CancelSelection")!
+                    .Invoke(screen, [null]);
+                Require(!previewContainer.Visible && previewContainer.MouseFilter == Control.MouseFilterEnum.Ignore,
+                    "NDeckCardSelectScreen empty cancel did not hide preview container.");
+                Require(dummyChild.IsQueuedForDeletion(),
+                    "NDeckCardSelectScreen empty cancel did not queue-free preview cards.");
+                Require(!IsButtonEnabled(cancelBtn) && !IsButtonEnabled(confirmBtn) && IsButtonEnabled(closeBtn),
+                    "NDeckCardSelectScreen empty cancel left buttons in wrong enabled state.");
+                Require(grid.FocusBehaviorRecursive == Control.FocusBehaviorRecursiveEnum.Inherited,
+                    "NDeckCardSelectScreen empty cancel did not restore grid focus.");
+                screen.Free();
+            }
+
+            // 3) NDeckTransformSelectScreen empty CancelSelection
+            {
+                var screen = new MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckTransformSelectScreen();
+                var grid = MakeGrid();
+                var previewContainer = new Control { Visible = true, MouseFilter = Control.MouseFilterEnum.Stop };
+                var transformPreview = new MegaCrit.Sts2.Core.Nodes.Cards.NTransformPreview();
+                detachedNodes.Add(transformPreview);
+                var cts = new System.Threading.CancellationTokenSource();
+                SetField(transformPreview, "_cancelTokenSource", cts);
+                root.AddChild(previewContainer);
+                var cancelBtn = MakeBack(true);
+                var confirmBtn = MakeConfirm(true);
+                var mainConfirm = MakeConfirm(true);
+                var closeBtn = MakeBack(false);
+
+                SetField(screen, "_grid", grid);
+                SetField(screen, "_selectedCards", new HashSet<CardModel>());
+                SetField(screen, "_previewContainer", previewContainer);
+                SetField(screen, "_transformPreview", transformPreview);
+                SetField(screen, "_previewCancelButton", cancelBtn);
+                SetField(screen, "_previewConfirmButton", confirmBtn);
+                SetField(screen, "_confirmButton", mainConfirm);
+                SetField(screen, "_closeButton", closeBtn);
+                SetField(screen, "_prefs", new MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs(
+                    new MegaCrit.Sts2.Core.Localization.LocString("card_selection", "TRANSFORM"), 1, 2) { Cancelable = true });
+
+                AccessTools.Method(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckTransformSelectScreen), "CancelSelection")!
+                    .Invoke(screen, [null]);
+                Require(!previewContainer.Visible && previewContainer.MouseFilter == Control.MouseFilterEnum.Ignore,
+                    "NDeckTransformSelectScreen empty cancel did not hide preview container.");
+                Require(cts.IsCancellationRequested,
+                    "NDeckTransformSelectScreen empty cancel did not uninitialize transform preview.");
+                Require(!IsButtonEnabled(cancelBtn) && !IsButtonEnabled(confirmBtn) && !IsButtonEnabled(mainConfirm) && IsButtonEnabled(closeBtn),
+                    "NDeckTransformSelectScreen empty cancel left buttons in wrong enabled state.");
+                SetField(transformPreview, "_cancelTokenSource", null);
+                cts.Dispose();
+                screen.Free();
+            }
+
+            // 4) NDeckUpgradeSelectScreen empty CancelSelection (single & multi)
+            {
+                var screen = new MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckUpgradeSelectScreen();
+                var grid = MakeGrid();
+                var singleContainer = new Control { Visible = true, MouseFilter = Control.MouseFilterEnum.Stop };
+                var multiContainer = new Control { Visible = true, MouseFilter = Control.MouseFilterEnum.Stop };
+                var multiPreview = new Control();
+                var dummyChild = new Control();
+                multiPreview.AddChild(dummyChild);
+                root.AddChild(singleContainer);
+                root.AddChild(multiContainer);
+                root.AddChild(multiPreview);
+                var singleCancel = MakeBack(true);
+                var singleConfirm = MakeConfirm(true);
+                var multiCancel = MakeBack(true);
+                var multiConfirm = MakeConfirm(true);
+                var closeBtn = MakeBack(false);
+
+                SetField(screen, "_grid", grid);
+                SetField(screen, "_selectedCards", new HashSet<CardModel>());
+                SetField(screen, "_upgradeSinglePreviewContainer", singleContainer);
+                SetField(screen, "_singlePreviewCancelButton", singleCancel);
+                SetField(screen, "_singlePreviewConfirmButton", singleConfirm);
+                SetField(screen, "_upgradeMultiPreviewContainer", multiContainer);
+                SetField(screen, "_multiPreview", multiPreview);
+                SetField(screen, "_multiPreviewCancelButton", multiCancel);
+                SetField(screen, "_multiPreviewConfirmButton", multiConfirm);
+                SetField(screen, "_closeButton", closeBtn);
+
+                MethodInfo cancelMethod = AccessTools.Method(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CardSelection.NDeckUpgradeSelectScreen), "CancelSelection")!;
+
+                SetField(screen, "_prefs", new MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs(
+                    new MegaCrit.Sts2.Core.Localization.LocString("card_selection", "UPGRADE"), 1, 1) { Cancelable = true });
+                cancelMethod.Invoke(screen, [null]);
+                Require(!singleContainer.Visible && !IsButtonEnabled(singleCancel) && !IsButtonEnabled(singleConfirm) && IsButtonEnabled(closeBtn),
+                    "NDeckUpgradeSelectScreen empty single cancel did not cleanly reset state.");
+
+                grid.FocusBehaviorRecursive = Control.FocusBehaviorRecursiveEnum.Disabled;
+                closeBtn.Disable();
+                SetField(screen, "_prefs", new MegaCrit.Sts2.Core.CardSelection.CardSelectorPrefs(
+                    new MegaCrit.Sts2.Core.Localization.LocString("card_selection", "UPGRADE"), 1, 2) { Cancelable = true });
+                cancelMethod.Invoke(screen, [null]);
+                Require(!multiContainer.Visible && dummyChild.IsQueuedForDeletion() && !IsButtonEnabled(multiCancel) && !IsButtonEnabled(multiConfirm) && IsButtonEnabled(closeBtn),
+                    "NDeckUpgradeSelectScreen empty multi cancel did not cleanly reset state.");
+                screen.Free();
+            }
+        }
+        finally
+        {
+            foreach (Node detached in detachedNodes)
+            {
+                if (GodotObject.IsInstanceValid(detached))
+                    detached.Free();
+            }
+            root.Free();
             if (syntheticGame != null)
             {
                 typeof(MegaCrit.Sts2.Core.Nodes.NGame)
