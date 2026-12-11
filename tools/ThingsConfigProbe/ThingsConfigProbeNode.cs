@@ -173,6 +173,7 @@ public partial class ThingsConfigProbeNode : Node
             MultiplayerConfigChecks.Run();
             VerifyConfigBulkActionsAndShareCode();
             BugFixRegressions.Run(this);
+            await BugFixRegressions.RunAsync(ActivateSyntheticCombatForPotion, DeactivateSyntheticCombatForPotion);
             await VerifyMinigameCleanupAndCardForegroundHostRegressionsAsync();
 
             GD.Print("Things config probe: PASS");

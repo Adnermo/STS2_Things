@@ -85,6 +85,9 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
 
     public override Task OnEnterFormAsync(ImaginationFormTransitionContext context)
     {
+        context.Boss.RecordAeroFormEntryPurity(
+            context.Boss.TryGetCreature()?.HasPower<ThingsPurityPower>() == true);
+
         NCreature? bossNode = ResolveBossNode(context.Boss);
         if (bossNode != null)
         {
@@ -92,6 +95,18 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
             NAeroBeastTheatreProps.Find(bossNode)?.PlayAuroraBloomVfx();
         }
 
+        return Task.CompletedTask;
+    }
+
+    public override void OnEnterFormSync(ThingsImaginationBeast boss, ThingsFlowingScribblesPower? scribblesPower)
+    {
+        boss.RecordAeroFormEntryPurity(
+            boss.TryGetCreature()?.HasPower<ThingsPurityPower>() == true);
+    }
+
+    public override Task OnExitFormAsync(ImaginationFormTransitionContext context)
+    {
+        context.Boss.ClearAeroFormEntryPurity();
         return Task.CompletedTask;
     }
 

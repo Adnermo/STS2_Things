@@ -39,5 +39,7 @@ internal static class KnownModAdapters
             PortraitCacheGuard.Install(assembly, "cae_13a927d9decf", harmony)),
         new("MomoLib", "MomoLib", MomoLibCompatibility.Install),
         new("ActLikeIt2", "ActLikeIt2", ActLikeIt2Compatibility.Install),
+        new("IntentGraph2", "intentgraph2core", IntentGraph2Compatibility.Install),
+        new("IntentGraph2Legacy", "intentgraph2core-lt-0.113.0", IntentGraph2Compatibility.Install),
     ];
 }

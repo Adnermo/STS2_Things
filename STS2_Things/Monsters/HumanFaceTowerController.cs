@@ -61,7 +61,20 @@ public sealed class HumanFaceTowerController
 
     public int CycleActiveTurns { get; private set; }
 
-    public int LivingCount => _faces.Count(f => f.IsRegisteredInCombat ? f.Creature.IsAlive : !_shatteredSlots.Contains(f.FaceSlotIndex));
+    public int LivingCount => _faces.Count(IsFaceLiveInCombat);
+
+    internal bool HasLiveActiveFace => IsFaceLiveInCombat(ActiveFace);
+
+    internal bool IsFaceLiveInCombat(ThingsHumanFaceTowerFace? face)
+    {
+        if (face == null)
+            return false;
+        if (!face.IsRegisteredInCombat)
+            return !_shatteredSlots.Contains(face.FaceSlotIndex);
+        if (!face.Creature.IsAlive)
+            return false;
+        return face.Creature.CombatState == null || face.Creature.CombatState.ContainsCreature(face.Creature);
+    }
 
     public int TurnsUntilRotation => LivingCount <= 1 ? 0 : Math.Max(1, 2 - StayTurnIndex);
 
@@ -146,8 +159,8 @@ public sealed class HumanFaceTowerController
         SyncPivotDisplays();
     }
 
-    private ThingsHumanFaceTowerFace? PrimaryLivingFace =>
-        _faces.FirstOrDefault(f => f.IsRegisteredInCombat && f.Creature.IsAlive);
+    internal ThingsHumanFaceTowerFace? PrimaryLivingFace =>
+        _faces.FirstOrDefault(f => f.IsRegisteredInCombat && IsFaceLiveInCombat(f));
 
     public static IReadOnlyList<(MonsterModel Monster, string? Slot)> CreateInitial()
     {
@@ -191,7 +204,13 @@ public sealed class HumanFaceTowerController
     public ThingsHumanFaceTowerFace? PeekNextLivingFace(ThingsHumanFaceTowerFace? from = null)
     {
         ThingsHumanFaceTowerFace? anchor = from ?? ActiveFace;
-        if (anchor == null || _faces.Count <= 1)
+        if (_faces.Count == 0)
+            return null;
+
+        if (anchor == null)
+            return _faces.FirstOrDefault(IsFaceLiveInCombat);
+
+        if (_faces.Count <= 1)
             return null;
 
         int startIdx = _faces.IndexOf(anchor);
@@ -201,10 +220,7 @@ public sealed class HumanFaceTowerController
         for (int step = 1; step < _faces.Count; step++)
         {
             ThingsHumanFaceTowerFace candidate = _faces[(startIdx + step) % _faces.Count];
-            bool alive = candidate.IsRegisteredInCombat
-                ? candidate.Creature.IsAlive
-                : !_shatteredSlots.Contains(candidate.FaceSlotIndex);
-            if (alive && candidate != anchor)
+            if (IsFaceLiveInCombat(candidate) && candidate != anchor)
                 return candidate;
         }
 
@@ -276,11 +292,29 @@ public sealed class HumanFaceTowerController
         return Task.CompletedTask;
     }
 
-    public async Task OnEnemySideTurnEndedAsync(ThingsHumanFaceTowerFace caller, PlayerChoiceContext choiceContext)
+    public async Task OnSideTurnStartAsync(ThingsHumanFaceTowerFace caller, PlayerChoiceContext choiceContext)
     {
         _ = choiceContext;
-        if (caller != PrimaryLivingFace || ActiveFace == null || LivingCount <= 0)
+        if (caller != PrimaryLivingFace || LivingCount <= 0 || CombatManager.Instance.IsOverOrEnding)
             return;
+
+        if (!HasLiveActiveFace)
+        {
+            await RecoverOrphanActiveFaceAsync(waitAnimation: true);
+        }
+    }
+
+    public async Task OnEnemySideTurnEndedAsync(ThingsHumanFaceTowerFace caller, PlayerChoiceContext choiceContext)
+    {
+        if (caller != PrimaryLivingFace || LivingCount <= 0)
+            return;
+
+        if (!HasLiveActiveFace)
+        {
+            await RecoverOrphanActiveFaceAsync(waitAnimation: true);
+            SyncPivotDisplays();
+            return;
+        }
 
         if (_stunnedTurnJustPerformed)
         {
@@ -307,7 +341,7 @@ public sealed class HumanFaceTowerController
             if (StayTurnIndex >= 2)
             {
                 StayTurnIndex = 0;
-                if (ActiveFace.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
+                if (ActiveFace != null && ActiveFace.Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
                 {
                     await ApplyStrengthToAllLivingFacesAsync(choiceContext, FinalStandStrengthGain, ActiveFace.Creature);
                 }
@@ -413,6 +447,9 @@ public sealed class HumanFaceTowerController
 
     public async Task HandleFaceDeathAsync(ThingsHumanFaceTowerFace deadFace, PlayerChoiceContext choiceContext)
     {
+        if (!deadFace.TryBeginDeathHandling())
+            return;
+
         _shatteredSlots.Add(deadFace.FaceSlotIndex);
         await Sts2VersionSeam.DislodgeImpaledArrowsAsync(deadFace.Creature, choiceContext);
         Sts2VersionSeam.SetTowerFaceNodeActive(deadFace.Creature, false);
@@ -425,6 +462,12 @@ public sealed class HumanFaceTowerController
         {
             ActiveFace = null;
             await Cmd.Wait(Math.Min(shatterDuration, 0.65f), ignoreCombatEnd: true);
+            // If an external revive/heal restored a face during the shatter wait, immediately restore center control.
+            if (!CombatManager.Instance.IsOverOrEnding && !HasLiveActiveFace && LivingCount > 0)
+            {
+                await RecoverOrphanActiveFaceAsync(waitAnimation: false);
+                SyncPivotDisplays();
+            }
             return;
         }
 
@@ -432,12 +475,27 @@ public sealed class HumanFaceTowerController
         if (CombatManager.Instance.IsOverOrEnding)
             return;
 
+        // Re-resolve after await in case another face died or revived during the shatter wait.
+        next = PeekNextLivingFace(deadFace) ?? PrimaryLivingFace;
+        if (next == null || LivingCount <= 0)
+        {
+            ActiveFace = null;
+            return;
+        }
+
         // Shatter Enrage: every shattered visage empowers all remaining living stone faces permanently.
         await ApplyStrengthToAllLivingFacesAsync(choiceContext, ShatterStrengthGain, next.Creature);
         if (CombatManager.Instance.IsOverOrEnding)
             return;
 
-        if (ActiveFace == deadFace || ActiveFace == null || !ActiveFace.Creature.IsAlive)
+        next = PeekNextLivingFace(deadFace) ?? PrimaryLivingFace;
+        if (next == null || LivingCount <= 0)
+        {
+            ActiveFace = null;
+            return;
+        }
+
+        if (ActiveFace == deadFace || !HasLiveActiveFace)
         {
             StayTurnIndex = 0;
             bool diedOnPlayerTurn = deadFace.CombatState?.CurrentSide == CombatSide.Player;
@@ -467,6 +525,56 @@ public sealed class HumanFaceTowerController
         SyncPivotDisplays();
     }
 
+    internal async Task RecoverOrphanActiveFaceAsync(bool waitAnimation)
+    {
+        if (HasLiveActiveFace || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        ThingsHumanFaceTowerFace? survivor = PeekNextLivingFace(ActiveFace) ?? PrimaryLivingFace;
+        if (survivor == null || !IsFaceLiveInCombat(survivor))
+            return;
+
+        StayTurnIndex = 0;
+        _rotatedDuringMovesThisRound = false;
+        _emergencyStunPending = false;
+        await RotateToFaceAsync(survivor, comboWhip: true, waitAnimation: waitAnimation);
+        survivor.ForceRerollActiveMoveIfHidden();
+        SyncPivotDisplays();
+    }
+
+    internal void RecoverOrphanActiveFaceImmediateIfNoLiveActive()
+    {
+        if (HasLiveActiveFace || CombatManager.Instance.IsOverOrEnding)
+            return;
+
+        ThingsHumanFaceTowerFace? survivor = PeekNextLivingFace(ActiveFace) ?? PrimaryLivingFace;
+        if (survivor == null || !IsFaceLiveInCombat(survivor))
+            return;
+
+        ThingsHumanFaceTowerFace? previous = ActiveFace;
+        int fromSlot = previous?.FaceSlotIndex ?? survivor.FaceSlotIndex;
+        if (previous != null && previous != survivor && previous.IsRegisteredInCombat)
+        {
+            Sts2VersionSeam.SetTowerFaceNodeActive(previous.Creature, false);
+        }
+
+        _shatteredSlots.Remove(survivor.FaceSlotIndex);
+        survivor.ResetDeathHandledForRevivedFace();
+        StayTurnIndex = 0;
+        ActiveFace = survivor;
+        if (survivor.IsRegisteredInCombat && survivor.Creature.IsAlive)
+        {
+            Sts2VersionSeam.SetTowerFaceNodeActive(survivor.Creature, true);
+        }
+
+        NHumanFaceTowerBossBackground.Current?.PlayRotation(
+            fromSlot,
+            survivor.FaceSlotIndex,
+            comboWhip: true,
+            survivor.IdleAnimationName);
+        SyncPivotDisplays();
+    }
+
     public async Task ForceRotateToForTestAsync(ThingsHumanFaceTowerFace targetFace, bool comboWhip = false)
     {
         StayTurnIndex = 0;
@@ -491,6 +599,8 @@ public sealed class HumanFaceTowerController
             Sts2VersionSeam.SetTowerFaceNodeActive(previous.Creature, false);
         }
 
+        _shatteredSlots.Remove(nextFace.FaceSlotIndex);
+        nextFace.ResetDeathHandledForRevivedFace();
         ActiveFace = nextFace;
         if (nextFace.IsRegisteredInCombat && nextFace.Creature.IsAlive)
         {

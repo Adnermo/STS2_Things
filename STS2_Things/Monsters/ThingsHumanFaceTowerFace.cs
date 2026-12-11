@@ -83,6 +83,34 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         _moveRouter = null;
     }
 
+    internal bool TryBeginDeathHandling()
+    {
+        if (_deathHandled)
+            return false;
+        _deathHandled = true;
+        return true;
+    }
+
+    internal void ResetDeathHandledForRevivedFace()
+    {
+        if (IsRegisteredInCombat && Creature.IsAlive)
+            _deathHandled = false;
+    }
+
+    internal void ForceRerollActiveMoveIfHidden()
+    {
+        if (!IsRegisteredInCombat || MoveStateMachine == null || !IsActiveFace || !Creature.IsAlive)
+            return;
+
+        if (_hiddenMove != null && NextMove == _hiddenMove && _moveRouter != null)
+        {
+            MoveStateMachine.ForceCurrentState(_moveRouter);
+            IReadOnlyList<Creature> targets = Creature.CombatState?.PlayerCreatures ?? Array.Empty<Creature>();
+            RollMove(targets);
+            Sts2VersionSeam.RefreshMonsterIntentsUi(Creature);
+        }
+    }
+
     internal void ResetStateMachineToHiddenAfterRotation()
     {
         if (!IsRegisteredInCombat || MoveStateMachine == null)
@@ -165,13 +193,23 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         float deathAnimLength)
     {
         await BaseAfterDeathAsync(choiceContext, creature, source, wasRemovalPrevented, deathAnimLength);
-        if (creature != Creature || wasRemovalPrevented || creature.IsAlive || _deathHandled)
+        if (wasRemovalPrevented || creature.IsAlive || Controller == null)
             return;
 
-        _deathHandled = true;
-        if (Controller != null)
+        if (creature == Creature)
         {
             await Controller.HandleFaceDeathAsync(this, choiceContext);
+            return;
+        }
+
+        // Fallback when another face dies and its own AfterDeath listener was bypassed or removed early
+        // (e.g., third-party CombatState.IterateHookListeners / death-lifecycle mods): the primary living
+        // face still ensures the dead sibling shatters and rotates center control onto a living face.
+        if (creature.Monster is ThingsHumanFaceTowerFace deadSibling &&
+            ReferenceEquals(deadSibling.Controller, Controller) &&
+            Controller.PrimaryLivingFace == this)
+        {
+            await Controller.HandleFaceDeathAsync(deadSibling, choiceContext);
         }
     }
 
@@ -219,7 +257,11 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         var router = new ConditionalBranchState(MoveRouterId);
         _hiddenMove = hiddenMove;
         _moveRouter = router;
-        router.AddState(hiddenMove, () => !IsActiveFace);
+        router.AddState(hiddenMove, () =>
+        {
+            Controller?.RecoverOrphanActiveFaceImmediateIfNoLiveActive();
+            return !IsActiveFace;
+        });
         router.AddState(emergencyStunMove, () => Controller?.ConsumeEmergencyStunForMoveRoll(this) == true);
         router.AddState(turn1Move, () => (Controller?.StayTurnIndex ?? 0) == 0);
         router.AddState(climaxMove, () => Controller?.IsUpcomingFullCycleClimaxTurn == true);

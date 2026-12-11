@@ -166,12 +166,15 @@ public partial class NHumanFaceTowerBossBackground : Node2D
     {
         int clampedFrom = Math.Clamp(fromSlot, 0, 3);
         int clampedTo = Math.Clamp(toSlot, 0, 3);
+        bool revivedTarget = _shatteredSlots.Remove(clampedTo);
         _activeSlotIndex = clampedTo;
         _currentIdleAnim = nextIdleAnim;
 
         int steps = ((clampedTo - clampedFrom) % 4 + 4) % 4;
         if (steps == 0)
         {
+            if (revivedTarget && _spineReady && _spineController?.TryGetAnimationState() is { } reviveState)
+                reviveState.AddEmptyAnimation(ShatterTrackBase + clampedTo);
             SetFaceIdle(nextIdleAnim, 0.12f);
             return 0.1f;
         }
@@ -185,6 +188,9 @@ public partial class NHumanFaceTowerBossBackground : Node2D
             _pendingRotation = (clampedFrom, clampedTo, comboWhip);
             return fallbackDuration;
         }
+
+        if (revivedTarget)
+            state.AddEmptyAnimation(ShatterTrackBase + clampedTo);
 
         string turnClip = comboWhip
             ? $"combo_turn_{clampedFrom}_to_{clampedTo}"

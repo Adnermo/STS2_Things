@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>尖塔：琐事 · 怪物意图状态机审核台</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">IG</div>
+        <div>
+          <div class="brand-title">尖塔：琐事 · 意图状态机审核台</div>
+          <div class="brand-meta" id="brandMeta">Loading...</div>
+        </div>
+      </div>
+
+      <div class="segmented" id="viewSwitcher" role="tablist" aria-label="视图模式">
+        <button type="button" data-view="focus" class="active" title="单怪精审 (V)">单怪精审</button>
+        <button type="button" data-view="diff" title="难度/双语/变体对比 (V)">对比视图</button>
+        <button type="button" data-view="gallery" title="全部怪物缩略墙 (V)">91 怪全览</button>
+      </div>
+
+      <div class="segmented" id="modeSwitcher" role="group" aria-label="难度档位">
+        <button type="button" data-mode="a0" class="active" title="基础难度 (快捷键 1)">A0</button>
+        <button type="button" data-mode="a8" title="进阶 8 强韧敌人 (快捷键 2)">A8</button>
+        <button type="button" data-mode="a9" title="进阶 9 致命敌人 (快捷键 3)">A9</button>
+        <button type="button" data-mode="dread" title="恐惧领域 A9+ (快捷键 4)">恐惧</button>
+      </div>
+
+      <div class="segmented" id="langSwitcher" role="group" aria-label="显示语言">
+        <button type="button" data-lang="zhs" class="active" title="简体中文 (快捷键 L)">中文</button>
+        <button type="button" data-lang="eng" title="English (快捷键 L)">EN</button>
+      </div>
+
+      <div class="topbar-spacer"></div>
+
+      <div class="progress-pill" id="progressPill" title="本地浏览器自动保存的审核进度">
+        <div class="progress-bar-track">
+          <div class="progress-bar-pass" id="progBarPass" style="width:0%"></div>
+          <div class="progress-bar-fix" id="progBarFix" style="width:0%"></div>
+        </div>
+        <div class="progress-stats" id="progStats">0/91</div>
+      </div>
+
+      <button type="button" class="primary" id="btnOpenExport" title="导出待改进清单 Markdown">导出改进清单</button>
+      <button type="button" id="btnOpenBackup" title="备份或恢复审核记录 (JSON)">备份</button>
+      <button type="button" id="btnToggleInspector" title="展开/收起右侧审核面板">审核栏</button>
+    </header>
+
+    <!-- Main 3-Column Workspace -->
+    <div class="workspace">
+      <!-- Left Filterable Monster List -->
+      <aside class="sidebar">
+        <div class="sidebar-controls">
+          <div class="search-wrap">
+            <input type="text" id="searchInput" class="search-input" placeholder="搜索怪物名 / 类名 / 招式 / 能力 / 词条... (/)" autocomplete="off" />
+            <button type="button" id="btnClearSearch" class="search-clear hidden" title="清除搜索">×</button>
+          </div>
+
+          <div class="filter-pills" id="actPills"></div>
+
+          <div class="filter-select-row">
+            <select id="roomFilter" class="filter-select" aria-label="房间类型筛选">
+              <option value="all">全部类型</option>
+              <option value="Boss">Boss</option>
+              <option value="Elite">精英</option>
+              <option value="Normal">常规</option>
+              <option value="Weak">弱怪</option>
+              <option value="Special">事件 / 道具</option>
+            </select>
+            <select id="reviewFilter" class="filter-select" aria-label="审核与审计筛选">
+              <option value="all">全部状态</option>
+              <option value="audit">仅看自动告警</option>
+              <option value="fix">需改进 ⚠</option>
+              <option value="pending">待审核</option>
+              <option value="pass">已通过 ✓</option>
+              <option value="noted">有批注 / 标签</option>
+              <option value="variants">含多阶段 / 变体</option>
+              <option value="diff_a8">含 A8 差异</option>
+              <option value="diff_a9">含 A9 差异</option>
+              <option value="diff_dread">含恐惧差异</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="sidebar-count-bar">
+          <span id="sidebarCount">显示 0 / 0</span>
+          <div>
+            <button type="button" id="btnPrevMonster" style="padding:1px 6px;font-size:11px;" title="上一个怪物 (K / ↑)">↑</button>
+            <button type="button" id="btnNextMonster" style="padding:1px 6px;font-size:11px;" title="下一个怪物 (J / ↓)">↓</button>
+          </div>
+        </div>
+
+        <div class="monster-list" id="monsterList"></div>
+      </aside>
+
+      <!-- Center Main Stage -->
+      <main class="main-area">
+        <!-- 1) Focus View -->
+        <section id="viewFocus" style="display:flex;flex-direction:column;flex:1;min-height:0;">
+          <div class="focus-header">
+            <div class="focus-title-row">
+              <span class="focus-monster-name" id="focusName">—</span>
+              <span class="focus-monster-alt" id="focusAltName"></span>
+              <span id="focusRoomBadge"></span>
+              <span class="focus-hp-tag" id="focusHp"></span>
+              <span class="focus-class-tag" id="focusClassTag" title="点击复制 intentgraph.json 行号位置"></span>
+              <span id="focusActTag" class="badge badge-normal"></span>
+              <button type="button" id="btnFocusAllForms" class="hidden" style="padding:2px 9px;font-size:11.5px;border-color:rgba(103,184,255,0.55);color:#bae6fd;" title="在 2 列网格中同时对比当前 Boss 全部形态状态机">全形态 10 格总览</button>
+            </div>
+            <div class="focus-controls-row" id="variantRow">
+              <div class="variant-tabs" id="variantTabs"></div>
+            </div>
+          </div>
+
+          <div class="stage-toolbar">
+            <button type="button" id="btnFit" title="适应画布 (快捷键 0)">适应</button>
+            <button type="button" id="btnZoom100" title="100% 原始像素尺寸">100%</button>
+            <button type="button" id="btnZoomOut" title="缩小">−</button>
+            <span id="zoomLabel" style="font-family:var(--font-mono);min-width:44px;text-align:center;color:var(--text-secondary);">100%</span>
+            <button type="button" id="btnZoomIn" title="放大">+</button>
+
+            <button type="button" id="btnToggleGrid" title="显示 80px 坐标网格与招式/标签碰撞框 (快捷键 G)">网格与框线 [G]</button>
+            <button type="button" id="btnToggleAuditBoxes" class="active" title="在画布上高亮自动检出的遮挡或告警区域">告警高亮</button>
+            <button type="button" id="btnExportSvg" title="下载当前状态机 SVG 矢量图">导出 SVG</button>
+
+            <span class="coord-readout" id="coordReadout">Grid: —</span>
+            <div class="topbar-spacer"></div>
+            <span class="cond-pill" id="condPill" title="当前命中的 intentgraph.json 规则条件"></span>
+          </div>
+
+          <div class="canvas-viewport" id="canvasViewport">
+            <div class="canvas-transform-layer" id="canvasTransform">
+              <div class="graph-frame" id="graphFrame"></div>
+            </div>
+            <div class="canvas-legend">
+              <span>滚轮缩放 · 拖拽平移</span>
+              <span><kbd>J</kbd>/<kbd>K</kbd> 切怪</span>
+              <span><kbd>1</kbd>-<kbd>4</kbd> 难度</span>
+              <span><kbd>L</kbd> 中英</span>
+              <span><kbd>G</kbd> 网格</span>
+              <span><kbd>P</kbd> 通过</span>
+              <span><kbd>F</kbd> 需改</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 2) Diff View -->
+        <section id="viewDiff" class="diff-container hidden">
+          <div class="diff-toolbar">
+            <strong id="diffMonsterTitle" style="font-size:15px;">对比视图</strong>
+            <div class="segmented" id="diffSubMode">
+              <button type="button" data-diff="difficulty" class="active">难度对比 (A0/A8/A9/恐惧)</button>
+              <button type="button" data-diff="language">双语对比 (中/英)</button>
+              <button type="button" data-diff="variants">全变体对比</button>
+            </div>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);cursor:pointer;" id="diffOnlyChangedWrap">
+              <input type="checkbox" id="chkDiffOnlyChanged" />
+              折叠无变化档位
+            </label>
+            <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-secondary);cursor:pointer;" id="diffIncludeOverviewWrap" class="hidden">
+              <input type="checkbox" id="chkDiffIncludeOverview" />
+              包含 9 行总览合图
+            </label>
+            <div class="topbar-spacer"></div>
+            <button type="button" id="btnDiffBackFocus">返回单怪精审</button>
+          </div>
+          <div class="diff-grid" id="diffGrid"></div>
+        </section>
+
+        <!-- 3) Gallery Wall -->
+        <section id="viewGallery" class="gallery-container hidden">
+          <div class="gallery-toolbar">
+            <label>
+              <input type="checkbox" id="chkGallerySplitForms" checked />
+              拆分多形态 Boss 卡片（想象之兽 10 形态独立展示）
+            </label>
+            <span id="gallerySummary" style="font-family:var(--font-mono);font-size:11.5px;color:var(--text-muted);"></span>
+          </div>
+          <div class="gallery-grid" id="galleryGrid"></div>
+        </section>
+      </main>
+
+      <!-- Right Developer & Review Inspector -->
+      <aside class="inspector" id="inspector">
+        <div class="inspector-tabs">
+          <button type="button" class="inspector-tab active" data-tab="review">审核与诊断</button>
+          <button type="button" class="inspector-tab" data-tab="json">JSON 源码</button>
+          <button type="button" class="inspector-tab" data-tab="loc">双语词条</button>
+        </div>
+        <div class="inspector-body" id="inspectorBody"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Rich Hover Tooltip -->
+  <div class="floating-tooltip" id="floatingTooltip"></div>
+
+  <!-- Export Markdown Todo Modal -->
+  <div class="modal-backdrop" id="exportModal">
+    <div class="modal-dialog">
+      <div class="modal-head">
+        <span class="modal-title">导出状态机改进清单 (Markdown)</span>
+        <button type="button" id="btnCloseExport">关闭</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-options">
+          <label><input type="checkbox" id="expIncFix" checked /> 包含「需改进」怪物</label>
+          <label><input type="checkbox" id="expIncNoted" checked /> 包含带批注/标签的怪物</label>
+          <label><input type="checkbox" id="expIncAudit" checked /> 附带自动检出告警/错误</label>
+          <label><input type="checkbox" id="expIncSummary" checked /> 包含审核总览统计</label>
+        </div>
+        <textarea id="exportTextarea" class="export-textarea" readonly></textarea>
+      </div>
+      <div class="modal-foot">
+        <span style="font-size:11.5px;color:var(--text-muted);">可直接复制粘贴给 AI / 提交工单执行修改</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="btnDownloadMd">下载 .md</button>
+          <button type="button" class="primary" id="btnCopyMd">一键复制 Markdown</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Backup / Restore Modal -->
+  <div class="modal-backdrop" id="backupModal">
+    <div class="modal-dialog" style="width:min(620px,92vw);">
+      <div class="modal-head">
+        <span class="modal-title">审核批注备份与恢复 (JSON)</span>
+        <button type="button" id="btnCloseBackup">关闭</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin:0;color:var(--text-secondary);font-size:12px;">
+          所有审核状态、标签和批注默认保存在当前浏览器 <code>localStorage</code> 中。你可以在这里导出 JSON 备份文件，或将备份内容粘贴到下方恢复。
+        </p>
+        <textarea id="backupTextarea" class="export-textarea" style="min-height:240px;"></textarea>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="btnClearAllReviews" style="border-color:rgba(248,113,113,0.5);color:#fca5a5;">清空全部审核记录</button>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="btnDownloadBackup">下载备份 .json</button>
+          <button type="button" class="primary" id="btnApplyBackup">从文本导入恢复</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- Classic script loading guarantees 100% zero-CORS file:// compatibility -->
+  <script src="data.js"></script>
+  <script src="renderer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

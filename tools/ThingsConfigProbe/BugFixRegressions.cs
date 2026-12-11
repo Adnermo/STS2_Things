@@ -4,15 +4,24 @@ using System.Runtime.CompilerServices;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Assets;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
+using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Modifiers;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
+using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things;
 using STS2_Things.Acts;
 using STS2_Things.Audio;
@@ -46,7 +55,19 @@ internal static class BugFixRegressions
         VerifyZeroRvaMethodBodies();
         VerifyConfigGalleryWrappingBounds(host);
         VerifyDeckSelectionEmptyCancelAndPreviewGuards(host);
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=15");
+        VerifyPorcelainSealTranspilerCoexistenceAndFallback();
+        VerifyAtlasFallbackReentrancyGuard();
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=17");
+    }
+
+    public static async Task RunAsync(
+        Action<CombatState, Player> activateSyntheticCombat,
+        Action deactivateSyntheticCombat)
+    {
+        await VerifyHumanFaceTowerOrphanActiveFaceRecoveryAsync(
+            activateSyntheticCombat,
+            deactivateSyntheticCombat);
+        GD.Print("BUGFIX_REGRESSIONS_ASYNC_PASS groups=1");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -1226,6 +1247,247 @@ internal static class BugFixRegressions
                 syntheticInput?.Free();
                 syntheticGame.Free();
             }
+        }
+    }
+
+    private static Task SimulatedSayaAfterModifyingDamageWrapper(
+        IRunState runState,
+        ICombatState? combatState,
+        CardModel? cardSource,
+        IEnumerable<AbstractModel> modifiers)
+        => Hook.AfterModifyingDamageAmount(runState, combatState, cardSource, modifiers);
+
+    private static Task SimulatedTotalRewriteBeforeDamageReceivedWrapper(
+        PlayerChoiceContext choiceContext,
+        IRunState runState,
+        ICombatState? combatState,
+        Creature target,
+        decimal amount,
+        ValueProp props,
+        Creature? dealer,
+        CardModel? cardSource)
+        => Hook.BeforeDamageReceived(choiceContext, runState, combatState, target, amount, props, dealer, cardSource);
+
+    private static IEnumerable<CodeInstruction> SimulatedSayaDamageTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo vanillaAfterModify = AccessTools.Method(
+            typeof(Hook),
+            nameof(Hook.AfterModifyingDamageAmount),
+            [typeof(IRunState), typeof(ICombatState), typeof(CardModel), typeof(IEnumerable<AbstractModel>)])!;
+        MethodInfo wrapper = typeof(BugFixRegressions).GetMethod(nameof(SimulatedSayaAfterModifyingDamageWrapper), NonPublicStatic)!;
+        foreach (CodeInstruction ci in instructions)
+        {
+            if ((ci.opcode == OpCodes.Call || ci.opcode == OpCodes.Callvirt) &&
+                ci.operand is MethodInfo called && called == vanillaAfterModify)
+            {
+                yield return new CodeInstruction(OpCodes.Call, wrapper).MoveLabelsFrom(ci).MoveBlocksFrom(ci);
+                continue;
+            }
+            yield return ci;
+        }
+    }
+
+    private static IEnumerable<CodeInstruction> SimulatedBothHooksReplacedDamageTranspiler(IEnumerable<CodeInstruction> instructions)
+    {
+        MethodInfo vanillaBeforeDamage = AccessTools.Method(
+            typeof(Hook),
+            nameof(Hook.BeforeDamageReceived),
+            [
+                typeof(PlayerChoiceContext), typeof(IRunState), typeof(ICombatState),
+                typeof(Creature), typeof(decimal), typeof(ValueProp), typeof(Creature), typeof(CardModel),
+            ])!;
+        MethodInfo wrapper = typeof(BugFixRegressions).GetMethod(nameof(SimulatedTotalRewriteBeforeDamageReceivedWrapper), NonPublicStatic)!;
+        foreach (CodeInstruction ci in SimulatedSayaDamageTranspiler(instructions))
+        {
+            if ((ci.opcode == OpCodes.Call || ci.opcode == OpCodes.Callvirt) &&
+                ci.operand is MethodInfo called && called == vanillaBeforeDamage)
+            {
+                yield return new CodeInstruction(OpCodes.Call, wrapper).MoveLabelsFrom(ci).MoveBlocksFrom(ci);
+                continue;
+            }
+            yield return ci;
+        }
+    }
+
+    private static void VerifyPorcelainSealTranspilerCoexistenceAndFallback()
+    {
+        // Regression (8c8d6d2a / figure_Saya transpiler conflict on CreatureCmd.<Damage>d__*.MoveNext):
+        // 1) On clean vanilla IL, PorcelainSealCreatureCmdDamageMoveNextPatch matches Hook.AfterModifyingDamageAmount.
+        // 2) When a Priority.Normal third-party transpiler replaces Hook.AfterModifyingDamageAmount,
+        //    PorcelainSealCreatureCmdDamageMoveNextPatch falls back cleanly to Hook.BeforeDamageReceived without throwing.
+        // 3) When BOTH anchors are replaced, transpiler skips cleanly without throwing and
+        //    PorcelainSealBeforeDamageReceivedFallbackPatch Postfix remains registered on Hook.BeforeDamageReceived.
+        Assembly asm = typeof(STS2_ThingsInit).Assembly;
+        Type patchType = asm.GetType("STS2_Things.Hooks.PorcelainSealCreatureCmdDamageMoveNextPatch", throwOnError: true)!;
+        Type fallbackPatchType = asm.GetType("STS2_Things.Hooks.PorcelainSealBeforeDamageReceivedFallbackPatch", throwOnError: true)!;
+        PropertyInfo installedProp = patchType.GetProperty("IsTranspilerInstalled", NonPublicStatic)!;
+        PropertyInfo anchorProp = patchType.GetProperty("MatchedAnchorName", NonPublicStatic)!;
+        MethodInfo targetMethodResolver = patchType.GetMethod("TargetMethod", NonPublicStatic)!;
+        MethodBase moveNext = (MethodBase)targetMethodResolver.Invoke(null, null)!;
+
+        Require((bool)installedProp.GetValue(null)! && (string)anchorProp.GetValue(null)! == nameof(Hook.AfterModifyingDamageAmount),
+            $"Expected PorcelainSeal transpiler matched on AfterModifyingDamageAmount initially, got installed={installedProp.GetValue(null)}, anchor={anchorProp.GetValue(null)}.");
+
+        MethodInfo hookBeforeDamage = AccessTools.Method(typeof(Hook), nameof(Hook.BeforeDamageReceived))!;
+        Patches? hookPatches = Harmony.GetPatchInfo(hookBeforeDamage);
+        Require(hookPatches != null && hookPatches.Postfixes.Any(p => p.PatchMethod.DeclaringType == fallbackPatchType),
+            "PorcelainSealBeforeDamageReceivedFallbackPatch Postfix must be registered on Hook.BeforeDamageReceived.");
+
+        const string sayaSimId = "ThingsConfigProbe.SimulatedSayaDamageTranspiler";
+        var simHarmony = new Harmony(sayaSimId);
+        try
+        {
+            MethodInfo sayaTranspiler = typeof(BugFixRegressions).GetMethod(nameof(SimulatedSayaDamageTranspiler), NonPublicStatic)!;
+            simHarmony.Patch(moveNext, transpiler: new HarmonyMethod(sayaTranspiler));
+            Require((bool)installedProp.GetValue(null)! && (string)anchorProp.GetValue(null)! == nameof(Hook.BeforeDamageReceived),
+                $"Expected secondary BeforeDamageReceived anchor under simulated figure_Saya transpiler, got installed={installedProp.GetValue(null)}, anchor={anchorProp.GetValue(null)}.");
+
+            simHarmony.UnpatchAll(sayaSimId);
+            MethodInfo bothTranspiler = typeof(BugFixRegressions).GetMethod(nameof(SimulatedBothHooksReplacedDamageTranspiler), NonPublicStatic)!;
+            simHarmony.Patch(moveNext, transpiler: new HarmonyMethod(bothTranspiler));
+            Require(!(bool)installedProp.GetValue(null)! && (string)anchorProp.GetValue(null)! == "none",
+                $"Expected non-throwing fallback mode when both anchors are replaced, got installed={installedProp.GetValue(null)}, anchor={anchorProp.GetValue(null)}.");
+        }
+        finally
+        {
+            simHarmony.UnpatchAll(sayaSimId);
+        }
+
+        Require((bool)installedProp.GetValue(null)! && (string)anchorProp.GetValue(null)! == nameof(Hook.AfterModifyingDamageAmount),
+            $"Expected PorcelainSeal transpiler to restore AfterModifyingDamageAmount after unpatching, got installed={installedProp.GetValue(null)}, anchor={anchorProp.GetValue(null)}.");
+    }
+
+    private static void VerifyAtlasFallbackReentrancyGuard()
+    {
+        // Regression (Android STS2Mobile AtlasResourceLoader.LoadFallback infinite recursion):
+        // Depth-capped guard short-circuits recursive LoadFallback loops cleanly to null while preserving normal loads.
+        Assembly asm = typeof(STS2_ThingsInit).Assembly;
+        Type guardType = asm.GetType("STS2_Things.Hooks.AtlasFallbackReentrancyGuardPatch", throwOnError: true)!;
+        FieldInfo depthField = guardType.GetField("_depth", NonPublicStatic)!;
+        MethodInfo loadFallback = AccessTools.Method(typeof(AtlasResourceLoader), "LoadFallback", [typeof(string), typeof(string)])!;
+
+        int savedDepth = (int)depthField.GetValue(null)!;
+        try
+        {
+            depthField.SetValue(null, 4);
+            object? blocked = loadFallback.Invoke(null, ["potion_atlas", "things_porcelain_seal"]);
+            Require(blocked == null,
+                $"AtlasFallbackReentrancyGuardPatch must short-circuit recursive LoadFallback to null at depth>=4, got {blocked?.GetType().FullName}.");
+            Require((int)depthField.GetValue(null)! == 4,
+                $"AtlasFallbackReentrancyGuardPatch must not corrupt depth on short-circuit, got {depthField.GetValue(null)}.");
+
+            depthField.SetValue(null, 0);
+            object? loaded = loadFallback.Invoke(null, ["potion_atlas", "things_porcelain_seal"]);
+            Require(loaded is Texture2D,
+                $"AtlasFallbackReentrancyGuardPatch must still allow normal LoadFallback texture loading, got {loaded?.GetType().FullName ?? "<null>"}.");
+            Require((int)depthField.GetValue(null)! == 0,
+                $"AtlasFallbackReentrancyGuardPatch must unwind depth back to 0 after normal LoadFallback, got {depthField.GetValue(null)}.");
+        }
+        finally
+        {
+            depthField.SetValue(null, savedDepth);
+        }
+    }
+
+    private static async Task VerifyHumanFaceTowerOrphanActiveFaceRecoveryAsync(
+        Action<CombatState, Player> activateSyntheticCombat,
+        Action deactivateSyntheticCombat)
+    {
+        // Regression (b318ff59 / Human Face Tower boss softlock):
+        // When Wrath, Lament, and Mockery are dead while Bastion remains alive in HIDDEN_MOVE and ActiveFace is
+        // null or stuck pointing at dead Mockery, turn start, enemy turn end, move-router roll, and sibling death
+        // fallback must all recover ActiveFace -> Bastion so Bastion becomes hittable and rolls an active move.
+        Player player = Player.CreateForNewRun<Ironclad>(UnlockState.all, 9101UL);
+        RunState runState = RunState.CreateForTest([player], seed: "TOWER_ORPHAN_RECOVERY");
+        var encounter = (ThingsHumanFaceTowerBossEncounter)ModelDb.Encounter<ThingsHumanFaceTowerBossEncounter>().ToMutable();
+        var room = new CombatRoom(encounter, runState);
+        runState.PushRoom(room);
+        player.ResetCombatState();
+        room.CombatState.AddPlayer(player);
+
+        IReadOnlyList<(MonsterModel Monster, string? Slot)> initial = HumanFaceTowerController.CreateInitial();
+        var faces = new List<ThingsHumanFaceTowerFace>(4);
+        foreach ((MonsterModel monster, string? slot) in initial)
+        {
+            Creature creature = room.CombatState.CreateCreature(monster, CombatSide.Enemy, slot);
+            room.CombatState.AddCreature(creature);
+            faces.Add((ThingsHumanFaceTowerFace)monster);
+        }
+
+        ThingsHumanFaceTowerFace wrath = faces[0];
+        ThingsHumanFaceTowerFace lament = faces[1];
+        ThingsHumanFaceTowerFace bastion = faces[2];
+        ThingsHumanFaceTowerFace mockery = faces[3];
+        HumanFaceTowerController ctrl = bastion.Controller
+            ?? throw new InvalidOperationException("HumanFaceTower faces missing shared controller.");
+
+        activateSyntheticCombat(room.CombatState, player);
+        try
+        {
+            foreach (ThingsHumanFaceTowerFace face in faces)
+            {
+                face.SetUpForCombat();
+                face.RollMove([player.Creature]);
+                await face.AfterAddedToRoom();
+            }
+
+            // Kill Wrath, Lament, and Mockery directly to leave only Bastion alive & hidden, simulating b318ff59.
+            wrath.Creature.SetCurrentHpInternal(0m);
+            lament.Creature.SetCurrentHpInternal(0m);
+            mockery.Creature.SetCurrentHpInternal(0m);
+            room.CombatState.RemoveCreature(wrath.Creature);
+            room.CombatState.RemoveCreature(lament.Creature);
+            room.CombatState.RemoveCreature(mockery.Creature);
+
+            // Case 1: ActiveFace == null, Bastion hidden -> OnSideTurnStartAsync recovers Bastion & exits HIDDEN_MOVE.
+            PropertyInfo activeFaceProp = typeof(HumanFaceTowerController).GetProperty(nameof(HumanFaceTowerController.ActiveFace))!;
+            MethodInfo resetToHidden = typeof(ThingsHumanFaceTowerFace).GetMethod(
+                "ResetStateMachineToHiddenAfterRotation",
+                BindingFlags.Instance | BindingFlags.NonPublic)!;
+            activeFaceProp.SetValue(ctrl, null);
+            resetToHidden.Invoke(bastion, null);
+            Require(!bastion.IsActiveFace && !bastion.ShouldAllowHitting(bastion.Creature) && bastion.NextMove?.StateId == "HIDDEN_MOVE",
+                "Precondition failed: Bastion should start hidden and unhittable when ActiveFace is null.");
+
+            var choiceContext = new BlockingPlayerChoiceContext();
+            await ctrl.OnSideTurnStartAsync(bastion, choiceContext);
+            Require(ReferenceEquals(ctrl.ActiveFace, bastion) && bastion.IsActiveFace,
+                "OnSideTurnStartAsync failed to recover orphan Bastion into ActiveFace.");
+            Require(bastion.ShouldAllowHitting(bastion.Creature) && bastion.ShouldAllowTargeting(bastion.Creature),
+                "Recovered Bastion must immediately become hittable and targetable.");
+            Require(bastion.NextMove != null && bastion.NextMove.StateId != "HIDDEN_MOVE",
+                $"Recovered Bastion must roll an active move instead of HIDDEN_MOVE, got {bastion.NextMove?.StateId ?? "<null>"}.");
+
+            // Case 2: ActiveFace stuck on dead Mockery -> OnEnemySideTurnEndedAsync recovers Bastion.
+            activeFaceProp.SetValue(ctrl, mockery);
+            resetToHidden.Invoke(bastion, null);
+            await ctrl.OnEnemySideTurnEndedAsync(bastion, choiceContext);
+            Require(ReferenceEquals(ctrl.ActiveFace, bastion) && bastion.IsActiveFace && bastion.NextMove?.StateId != "HIDDEN_MOVE",
+                "OnEnemySideTurnEndedAsync failed to recover Bastion when ActiveFace pointed to dead Mockery.");
+
+            // Case 3: ActiveFace stuck on dead Mockery -> MoveRouter RollMove immediately recovers Bastion.
+            activeFaceProp.SetValue(ctrl, mockery);
+            resetToHidden.Invoke(bastion, null);
+            bastion.RollMove([player.Creature]);
+            Require(ReferenceEquals(ctrl.ActiveFace, bastion) && bastion.IsActiveFace && bastion.NextMove?.StateId != "HIDDEN_MOVE",
+                $"MoveRouter RollMove failed to self-heal orphan Bastion, active={ctrl.ActiveFace?.Id.Entry ?? "<null>"}, move={bastion.NextMove?.StateId ?? "<null>"}.");
+
+            // Case 4: Sibling AfterDeath fallback promotes Bastion even if dead Mockery's own AfterDeath never ran.
+            activeFaceProp.SetValue(ctrl, mockery);
+            resetToHidden.Invoke(bastion, null);
+            FieldInfo deathHandledField = typeof(ThingsHumanFaceTowerFace).GetField("_deathHandled", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            deathHandledField.SetValue(mockery, false);
+#if STS2_V113_1
+            await bastion.AfterDeath(choiceContext, mockery.Creature, null, wasRemovalPrevented: false, deathAnimLength: 0f);
+#else
+            await bastion.AfterDeath(choiceContext, mockery.Creature, wasRemovalPrevented: false, deathAnimLength: 0f);
+#endif
+            Require(ReferenceEquals(ctrl.ActiveFace, bastion) && bastion.IsActiveFace && bastion.ShouldAllowHitting(bastion.Creature),
+                "Sibling AfterDeath fallback failed to promote Bastion when Mockery died.");
+        }
+        finally
+        {
+            deactivateSyntheticCombat();
         }
     }
 

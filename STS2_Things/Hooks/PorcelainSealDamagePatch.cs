@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Logging;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
@@ -163,6 +164,22 @@ internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
             ])
         ?? throw new MissingMethodException(typeof(Hook).FullName, nameof(Hook.AfterModifyingDamageAmount));
 
+    private static readonly MethodInfo BeforeDamageReceivedMethod =
+        AccessTools.Method(
+            typeof(Hook),
+            nameof(Hook.BeforeDamageReceived),
+            [
+                typeof(PlayerChoiceContext),
+                typeof(IRunState),
+                typeof(ICombatState),
+                typeof(Creature),
+                typeof(decimal),
+                typeof(ValueProp),
+                typeof(Creature),
+                typeof(CardModel),
+            ])
+        ?? throw new MissingMethodException(typeof(Hook).FullName, nameof(Hook.BeforeDamageReceived));
+
     private static readonly MethodInfo CoordinatorHookMethod =
         AccessTools.Method(
             typeof(PorcelainSealDamageCoordinator),
@@ -170,6 +187,9 @@ internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
         ?? throw new MissingMethodException(
             typeof(PorcelainSealDamageCoordinator).FullName,
             nameof(PorcelainSealDamageCoordinator.AfterModifyingDamageInLiveCommandAsync));
+
+    internal static bool IsTranspilerInstalled { get; private set; }
+    internal static string MatchedAnchorName { get; private set; } = "none";
 
     private static MethodInfo ResolveCoreDamageMethod()
     {
@@ -224,6 +244,10 @@ internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
         IEnumerable<CodeInstruction> instructions,
         MethodBase original)
     {
+        IsTranspilerInstalled = false;
+        MatchedAnchorName = "none";
+
+        List<CodeInstruction> input = instructions.ToList();
         Type stateMachineType = original.DeclaringType
             ?? throw new InvalidOperationException("CreatureCmd.Damage MoveNext has no declaring type.");
 
@@ -263,7 +287,7 @@ internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
             "cardSource",
             typeof(CardModel));
 
-        // On both v114.0 (<Damage>d__13) and v111.1 (<Damage>d__12), MoveNext copies this.props into
+        // On both v114.0/v115.0 (<Damage>d__13) and v111.1 (<Damage>d__12), MoveNext copies this.props into
         // <>8__1.props at entry and reads <>8__1.props at Hook.ModifyDamage / GetDamageResults /
         // DamageBlockInternal. Prefer the exact same <>8__1.props closure slot, with direct this.props fallback.
         FieldInfo? displayClassField = fields.FirstOrDefault(static f =>
@@ -276,20 +300,41 @@ internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
             ? RequireNamedField(stateMachineType, "props", typeof(ValueProp))
             : null;
 
-        var output = new List<CodeInstruction>();
-        int matchCount = 0;
+        // Primary anchor: Hook.AfterModifyingDamageAmount (keeps exact pre-VFX timing on vanilla IL).
+        // Secondary anchor: Hook.BeforeDamageReceived (still pre-GetDamageResults/ApplyDamageResults on v115.0
+        // and pre-DamageBlockInternal on v111.1) when an earlier Priority.Normal transpiler (such as figure_Saya)
+        // replaced Hook.AfterModifyingDamageAmount before our Priority.Last pass ran.
+        MethodInfo? anchorMethod = null;
+        string anchorName = "none";
+        if (CountCalls(input, AfterModifyingDamageAmountMethod) == 1)
+        {
+            anchorMethod = AfterModifyingDamageAmountMethod;
+            anchorName = nameof(Hook.AfterModifyingDamageAmount);
+        }
+        else if (CountCalls(input, BeforeDamageReceivedMethod) == 1)
+        {
+            anchorMethod = BeforeDamageReceivedMethod;
+            anchorName = nameof(Hook.BeforeDamageReceived);
+        }
+        else
+        {
+            Log.Warn(
+                $"PorcelainSealCreatureCmdDamageMoveNextPatch found neither unique Hook.AfterModifyingDamageAmount " +
+                $"nor Hook.BeforeDamageReceived call in {stateMachineType.FullName}.MoveNext; falling back to " +
+                $"Hook.BeforeDamageReceived postfix.");
+            return input;
+        }
 
-        foreach (CodeInstruction instruction in instructions)
+        var output = new List<CodeInstruction>(input.Count + 16);
+        foreach (CodeInstruction instruction in input)
         {
             output.Add(instruction);
 
             if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
                 instruction.operand is MethodInfo called &&
-                called == AfterModifyingDamageAmountMethod)
+                called == anchorMethod)
             {
-                matchCount++;
-
-                // Task returned by Hook.AfterModifyingDamageAmount is already on top of the evaluation stack.
+                // Task returned by the anchor Hook method is already on top of the evaluation stack.
                 output.Add(new CodeInstruction(OpCodes.Ldarg_0));
                 output.Add(new CodeInstruction(OpCodes.Ldfld, runStateField));
 
@@ -327,14 +372,25 @@ internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
             }
         }
 
-        if (matchCount != 1)
-        {
-            throw new InvalidOperationException(
-                $"PorcelainSealCreatureCmdDamageMoveNextPatch expected exactly 1 call to " +
-                $"Hook.AfterModifyingDamageAmount in {stateMachineType.FullName}.MoveNext, found {matchCount}.");
-        }
-
+        IsTranspilerInstalled = true;
+        MatchedAnchorName = anchorName;
         return output;
+    }
+
+    private static int CountCalls(List<CodeInstruction> instructions, MethodInfo target)
+    {
+        int count = 0;
+        for (int i = 0; i < instructions.Count; i++)
+        {
+            CodeInstruction instruction = instructions[i];
+            if ((instruction.opcode == OpCodes.Call || instruction.opcode == OpCodes.Callvirt) &&
+                instruction.operand is MethodInfo called &&
+                called == target)
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static FieldInfo RequireSingleField(
@@ -363,5 +419,42 @@ internal static class PorcelainSealCreatureCmdDamageMoveNextPatch
         }
 
         return field;
+    }
+}
+
+/// <summary>
+/// Tertiary fallback for <see cref="PorcelainSealCreatureCmdDamageMoveNextPatch"/> when an external mod
+/// completely replaces both <c>Hook.AfterModifyingDamageAmount</c> and <c>Hook.BeforeDamageReceived</c> inside
+/// <c>CreatureCmd.&lt;Damage&gt;d__*.MoveNext</c>. Acts as an O(1) no-op whenever the transpiler is installed.
+/// </summary>
+[HarmonyPatch(typeof(Hook), nameof(Hook.BeforeDamageReceived))]
+internal static class PorcelainSealBeforeDamageReceivedFallbackPatch
+{
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    private static void Postfix(
+        PlayerChoiceContext choiceContext,
+        IRunState runState,
+        ICombatState? combatState,
+        Creature target,
+        decimal amount,
+        ValueProp props,
+        Creature? dealer,
+        CardModel? cardSource,
+        ref Task __result)
+    {
+        if (PorcelainSealCreatureCmdDamageMoveNextPatch.IsTranspilerInstalled)
+            return;
+
+        __result = PorcelainSealDamageCoordinator.AfterModifyingDamageInLiveCommandAsync(
+            __result,
+            runState,
+            combatState,
+            choiceContext,
+            target,
+            dealer,
+            amount,
+            props,
+            cardSource);
     }
 }

@@ -29,6 +29,7 @@ using STS2_Things.Afflictions;
 using STS2_Things.Audio;
 using STS2_Things.Cards;
 using STS2_Things.Compatibility;
+using STS2_Things.Compatibility.Mods;
 using STS2_Things.Config;
 using STS2_Things.Hooks;
 using STS2_Things.Monsters.ImaginationForms;
@@ -116,7 +117,11 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     private string? _forcedOpeningFormIdForTest;
     private bool _realismTriggered;
     private bool _pendingRealismSwitch;
+    public const int BestiaryFormPageCount = 10;
+
     private List<string> _visitedFormIds = new();
+    private int _igBestiaryFormPage = -1;
+    private bool? _aeroEnteredWithPurity;
     private const ulong HurtVfxCooldownMsec = 90;
 
     private bool _deathFlashbackStarted;
@@ -129,11 +134,36 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     public string ActiveFormId => string.IsNullOrWhiteSpace(_formBag.ActiveFormId) ? _openingFormId : _formBag.ActiveFormId;
     public IImaginationBeastForm ActiveForm => ResolveForm(ActiveFormId);
 
-    // Safe read-only expression helper for intentgraph2 live form filtering (int/bool only; 0 = Starry opening, 1..8 = forms).
+    // Safe read-only expression helpers for intentgraph2 live & Bestiary per-form state machines
+    // (0 = Starry opening, 1 = Starry revisit, 2 = Collage, 3 = Cubism, 4 = InkWash, 5 = Aero, 6 = Maximalist, 7 = ASCII, 8 = Realism).
+    internal int IgBestiaryFormPage => _igBestiaryFormPage;
+
+    internal bool IgAeroShowRevisit => _igBestiaryFormPage >= 0
+        ? _igBestiaryFormPage == 6
+        : (_aeroEnteredWithPurity ?? (TryGetCreature()?.HasPower<ThingsPurityPower>() == true));
+
     internal int IgActiveFormState
     {
         get
         {
+            if (_igBestiaryFormPage >= 0)
+            {
+                return _igBestiaryFormPage switch
+                {
+                    0 => 0,
+                    1 => 1,
+                    2 => 2,
+                    3 => 3,
+                    4 => 4,
+                    5 => 5,
+                    6 => 5,
+                    7 => 6,
+                    8 => 7,
+                    9 => 8,
+                    _ => 0,
+                };
+            }
+
             string formId = ActiveFormId;
             if (string.Equals(formId, StarryNightImaginationForm.StarryNightFormId, StringComparison.Ordinal))
             {
@@ -152,6 +182,30 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                 _ => _phase == ImaginationBeastPhase.OpeningPaintOver && _formSwitchCount == 0 ? 0 : 1,
             };
         }
+    }
+
+    /// <summary>
+    /// Configures a mutable Bestiary/exporter preview instance to resolve one of the 10 split
+    /// per-form IntentGraph pages (0 = Opening, 1 = Starry Revisit, 2 = Collage, 3 = Cubism,
+    /// 4 = InkWash, 5 = Aero First, 6 = Aero Revisit +Purity, 7 = Maximalist, 8 = ASCII, 9 = Realism).
+    /// Survives <see cref="MonsterModel.SetUpForCombat"/> without mutating combat RNG or state.
+    /// </summary>
+    internal void ConfigureIntentGraphPreviewState(int pageIndex)
+    {
+        AssertMutable();
+        _igBestiaryFormPage = Math.Clamp(pageIndex, 0, BestiaryFormPageCount - 1);
+    }
+
+    internal void RecordAeroFormEntryPurity(bool hadPurity)
+    {
+        AssertMutable();
+        _aeroEnteredWithPurity = hadPurity;
+    }
+
+    internal void ClearAeroFormEntryPurity()
+    {
+        AssertMutable();
+        _aeroEnteredWithPurity = null;
     }
     public IReadOnlyList<IImaginationBeastForm> RegisteredForms => _registeredForms;
     public int FormSwitchCount => _formSwitchCount;
@@ -391,6 +445,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _orderedFormIds = _orderedFormIds.ToArray();
         _formBag = _formBag.Clone();
         _visitedFormIds = new List<string>(_visitedFormIds);
+        _igBestiaryFormPage = -1;
+        _aeroEnteredWithPurity = null;
         _deathFlashbackStarted = false;
         _defeatStingerPrewarmed = false;
         _perfProfileSubscribed = false;
@@ -415,6 +471,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         _realismTriggered = false;
         _pendingRealismSwitch = false;
         _visitedFormIds = new List<string>();
+        _igBestiaryFormPage = -1;
+        _aeroEnteredWithPurity = null;
         _deathFlashbackStarted = false;
         _defeatStingerPrewarmed = false;
         _perfProfileSubscribed = false;
@@ -578,6 +636,10 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
                  !ExternalCombatSimulationGuard.IsActive(Creature))
         {
             PreloadDeterministicNextFormMusic();
+            if (side == CombatSide.Player)
+            {
+                IntentGraph2Compatibility.NotifyImaginationBeastFormChanged(this);
+            }
         }
     }
 
@@ -1189,6 +1251,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             };
             await activeForm.OnEnterFormAsync(enterCtx);
             NImaginationNameplateController.NotifyBossFormChanged(Creature, activeForm.FormId);
+            IntentGraph2Compatibility.NotifyImaginationBeastFormChanged(this);
         }
 
         if (requestedStage >= ThingsFlowingScribblesPower.MaxPaintStage)
@@ -1284,6 +1347,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             WaveOriginCorridorUv = waveOrigin,
             FormSwitchCount = _formSwitchCount,
         });
+
+        IntentGraph2Compatibility.NotifyImaginationBeastFormChanged(this);
 
         return _moveSetsByFormId[targetForm.FormId].FirstCycleMove.Id;
     }
@@ -1450,6 +1515,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         {
             SetMoveImmediate(moveSet.FirstCycleMove, forceTransition: true);
         }
+
+        IntentGraph2Compatibility.NotifyImaginationBeastFormChanged(this);
     }
 
     private IImaginationBeastForm ResolveForm(string formId)
@@ -1616,7 +1683,6 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
 
         if (Creature.IsAlive && !CombatManager.Instance.IsOverOrEnding)
         {
-            _phase = ImaginationBeastPhase.FormCycle;
             await CreatureCmd.GainBlock(Creature, StarTailSlamBlock, ValueProp.Move, null);
             await PowerCmd.Apply<StrengthPower>(new ThrowingPlayerChoiceContext(), Creature, RewriteStrength, Creature, null);
             Creature[] aliveTargets = targets.Where(static c => c.IsAlive).ToArray();

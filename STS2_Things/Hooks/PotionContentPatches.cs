@@ -266,3 +266,41 @@ internal static class PotionAtlasFallbackPatch
             __result = resolvedPath;
     }
 }
+
+/// <summary>
+/// Guards <see cref="AtlasResourceLoader.LoadFallback"/> against unbounded re-entrancy when a third-party
+/// loader/mobile runtime redirects a fallback texture load back into <see cref="AtlasResourceLoader._Load"/>.
+/// Normal loads have depth 0→1 with zero allocations; only genuine recursive loops short-circuit to <c>null</c>
+/// so <see cref="AtlasResourceLoader._Load"/> falls back cleanly instead of overflowing the native stack.
+/// </summary>
+[HarmonyPatch(typeof(AtlasResourceLoader), "LoadFallback", typeof(string), typeof(string))]
+internal static class AtlasFallbackReentrancyGuardPatch
+{
+    private const int MaxDepth = 4;
+
+    [ThreadStatic]
+    private static int _depth;
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    private static bool Prefix(ref Texture2D? __result, out bool __state)
+    {
+        if (_depth >= MaxDepth)
+        {
+            __result = null;
+            __state = false;
+            return false;
+        }
+
+        _depth++;
+        __state = true;
+        return true;
+    }
+
+    [HarmonyFinalizer]
+    private static void Finalizer(bool __state)
+    {
+        if (__state && _depth > 0)
+            _depth--;
+    }
+}

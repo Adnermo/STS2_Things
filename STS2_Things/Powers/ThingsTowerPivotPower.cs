@@ -93,6 +93,21 @@ public sealed class ThingsTowerPivotPower : ThingsPowerModel
         Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
         => target == Owner && !IsOwnerActive ? 0m : amount;
 
+    public override async Task BeforeSideTurnStart(
+        PlayerChoiceContext choiceContext,
+        CombatSide side,
+        IReadOnlyList<Creature> participants,
+        ICombatState combatState)
+    {
+        _ = side;
+        _ = participants;
+        _ = combatState;
+        if (OwnerFace is not { Controller: { } ctrl } face)
+            return;
+
+        await ctrl.OnSideTurnStartAsync(face, choiceContext);
+    }
+
     public override async Task AfterSideTurnEnd(
         PlayerChoiceContext choiceContext, CombatSide side, IEnumerable<Creature> participants)
     {
