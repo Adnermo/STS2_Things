@@ -44,7 +44,8 @@ internal static class BugFixRegressions
         VerifyPotionAtlasAndSettingsTabLayering(host);
         VerifyTranspilerCoexistenceAndIsolatedPatchAll();
         VerifyZeroRvaMethodBodies();
-        GD.Print("BUGFIX_REGRESSIONS_PASS groups=13");
+        VerifyConfigGalleryWrappingBounds(host);
+        GD.Print("BUGFIX_REGRESSIONS_PASS groups=14");
     }
 
     private static void VerifyGravetideLoopAndVolume()
@@ -824,6 +825,112 @@ internal static class BugFixRegressions
 
         Require(checkedMethods > 500,
             $"Zero-RVA PE scan checked unexpectedly few methods ({checkedMethods}).");
+    }
+
+    private static void VerifyConfigGalleryWrappingBounds(Node host)
+    {
+        // Regression (F2 dc0b9655 / v3.2.0):
+        // Adding cards/relics into a single non-wrapping HBoxContainer pushed TabPanel0 / TabPanel2
+        // far wider than ContentWidth (1120px), shoving switches and buttons off the right screen edge.
+        Type submenuType = typeof(STS2_Things.UI.Config.NThingsSettingsSubmenu);
+        float contentWidth = (float)submenuType.GetField("ContentWidth", NonPublicStatic)!.GetRawConstantValue()!;
+        int cardsPerRow = (int)submenuType.GetField("CardsPerRow", NonPublicStatic)!.GetRawConstantValue()!;
+        int relicsPerRow = (int)submenuType.GetField("RelicsPerRow", NonPublicStatic)!.GetRawConstantValue()!;
+        Require(Math.Abs(contentWidth - 1120f) < 0.1f && cardsPerRow == 5 && relicsPerRow == 4,
+            $"Unexpected NThingsSettingsSubmenu layout constants: ContentWidth={contentWidth}, CardsPerRow={cardsPerRow}, RelicsPerRow={relicsPerRow}.");
+
+        var submenu = new STS2_Things.UI.Config.NThingsSettingsSubmenu
+        {
+            Visible = false,
+            Size = new Vector2(1920f, 1080f),
+        };
+        MegaCrit.Sts2.Core.Nodes.NGame? syntheticGame = null;
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager? syntheticInput = null;
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NControllerManager? syntheticController = null;
+        MegaCrit.Sts2.Core.Nodes.CommonUi.NHotkeyManager? syntheticHotkey = null;
+        if (MegaCrit.Sts2.Core.Nodes.NGame.Instance is null)
+        {
+            syntheticGame = new MegaCrit.Sts2.Core.Nodes.NGame();
+            syntheticInput = new MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager();
+            syntheticController = new MegaCrit.Sts2.Core.Nodes.CommonUi.NControllerManager();
+            syntheticHotkey = new MegaCrit.Sts2.Core.Nodes.CommonUi.NHotkeyManager();
+            typeof(MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager)
+                .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.CommonUi.NInputManager.ControllerManager))!
+                .SetValue(syntheticInput, syntheticController);
+            typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.InputManager))!
+                .SetValue(syntheticGame, syntheticInput);
+            typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.HotkeyManager))!
+                .SetValue(syntheticGame, syntheticHotkey);
+            typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.Instance))!
+                .SetValue(null, syntheticGame);
+        }
+
+        host.AddChild(submenu);
+        try
+        {
+            MethodInfo ensureTabBuilt = submenuType.GetMethod("EnsureTabBuilt", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            for (int tab = 0; tab < 4; tab++)
+                ensureTabBuilt.Invoke(submenu, [tab]);
+
+            var tabPanels = (List<VBoxContainer>)submenuType
+                .GetField("_tabPanels", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(submenu)!;
+            Require(tabPanels.Count == 4, $"Expected 4 config tab panels, got {tabPanels.Count}.");
+
+            for (int tab = 0; tab < tabPanels.Count; tab++)
+            {
+                float minWidth = tabPanels[tab].GetCombinedMinimumSize().X;
+                Require(minWidth <= contentWidth + 1f,
+                    $"Config TabPanel{tab} minimum width {minWidth:F1}px exceeded ContentWidth {contentWidth:F1}px.");
+            }
+
+            var cardsRows = tabPanels[0].FindChild("CardsRows", recursive: true, owned: false) as VBoxContainer;
+            Require(cardsRows != null, "TabPanel0 is missing wrapped CardsRows container.");
+            int expectedCardRows = (ThingsSettingsCatalog.Cards.Count + cardsPerRow - 1) / cardsPerRow;
+            Require(cardsRows!.GetChildCount() == expectedCardRows,
+                $"Expected {expectedCardRows} card rows for {ThingsSettingsCatalog.Cards.Count} cards, got {cardsRows.GetChildCount()}.");
+            int totalCardTiles = 0;
+            foreach (Node child in cardsRows.GetChildren())
+            {
+                Require(child is HBoxContainer row && row.GetChildCount() > 0 && row.GetChildCount() <= cardsPerRow,
+                    $"Invalid wrapped card row '{child.Name}' ({child.GetType().Name}, children={child.GetChildCount()}).");
+                totalCardTiles += child.GetChildCount();
+            }
+            Require(totalCardTiles == ThingsSettingsCatalog.Cards.Count,
+                $"Expected {ThingsSettingsCatalog.Cards.Count} card tiles across CardsRows, got {totalCardTiles}.");
+
+            var relicsRows = tabPanels[2].FindChild("RelicsGalleryRows", recursive: true, owned: false) as VBoxContainer;
+            Require(relicsRows != null, "TabPanel2 is missing wrapped RelicsGalleryRows container.");
+            int expectedRelicRows = (ThingsSettingsCatalog.Relics.Count + relicsPerRow - 1) / relicsPerRow;
+            Require(relicsRows!.GetChildCount() == expectedRelicRows,
+                $"Expected {expectedRelicRows} relic rows for {ThingsSettingsCatalog.Relics.Count} relics, got {relicsRows.GetChildCount()}.");
+            int totalRelicTiles = 0;
+            foreach (Node child in relicsRows.GetChildren())
+            {
+                Require(child is HBoxContainer row && row.GetChildCount() > 0 && row.GetChildCount() <= relicsPerRow,
+                    $"Invalid wrapped relic row '{child.Name}' ({child.GetType().Name}, children={child.GetChildCount()}).");
+                totalRelicTiles += child.GetChildCount();
+            }
+            Require(totalRelicTiles == ThingsSettingsCatalog.Relics.Count,
+                $"Expected {ThingsSettingsCatalog.Relics.Count} relic tiles across RelicsGalleryRows, got {totalRelicTiles}.");
+        }
+        finally
+        {
+            submenu.Free();
+            if (syntheticGame != null)
+            {
+                typeof(MegaCrit.Sts2.Core.Nodes.NGame)
+                    .GetProperty(nameof(MegaCrit.Sts2.Core.Nodes.NGame.Instance))!
+                    .SetValue(null, null);
+                syntheticHotkey?.Free();
+                syntheticController?.Free();
+                syntheticInput?.Free();
+                syntheticGame.Free();
+            }
+        }
     }
 
     private static void Require(bool condition, string message)

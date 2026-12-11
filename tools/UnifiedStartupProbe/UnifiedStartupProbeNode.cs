@@ -69,8 +69,8 @@ public partial class UnifiedStartupProbeNode : Node
             Type[] modTypes = ReflectionHelper.ModTypes;
             Require(modTypes.Any(t => t.FullName == "STS2_Things.Acts.ThingsDepths"), "ThingsDepths was not discovered.");
             Type initType = modTypes.Single(t => t.FullName == "STS2_ThingsInit");
-            Require((string?)initType.GetField("ModVersion")?.GetValue(null) == "3.2.0",
-                "STS2_ThingsInit.ModVersion is not 3.2.0.");
+            Require((string?)initType.GetField("ModVersion")?.GetValue(null) == "3.2.1",
+                "STS2_ThingsInit.ModVersion is not 3.2.1.");
             Type? assemblyInfo = typeof(ModelDb).Assembly.GetType("MegaCrit.Sts2.Core.Modding.AssemblyInfo");
             assemblyInfo?.GetMethod("Init")?.Invoke(null, null);
             MethodInfo init = typeof(ModelDb).GetMethods().Single(m => m.Name == "Init");
@@ -399,6 +399,11 @@ public partial class UnifiedStartupProbeNode : Node
                         Require(panels[p].Visible == (p == targetTab),
                             $"Panel {p} visibility mismatch after switching to Tab {targetTab}.");
                     }
+
+                    float panelWidth = panels[targetTab].Size.X;
+                    float panelMinWidth = panels[targetTab].GetCombinedMinimumSize().X;
+                    Require(panelWidth <= 1121f && panelMinWidth <= 1121f,
+                        $"Tab {targetTab} overflowed horizontal ContentWidth (size={panelWidth:F1}, min={panelMinWidth:F1}, limit=1120).");
                 }
 
                 var builtAfterClicks = (bool[])tabBuiltField.GetValue(submenu)!;

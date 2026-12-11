@@ -35,14 +35,18 @@ public partial class NThingsSpineCreatureVisuals : NCreatureVisuals
             return;
         }
 
+        if (!SpineBody.HasAnimation("idle_loop"))
+            GD.PushWarning($"{Name}: native Spine skeleton is missing 'idle_loop'.");
+
+        int presentStandardAnimations = 0;
         foreach (string animation in _requiredAnimations)
         {
-            if (!SpineBody.HasAnimation(animation))
-                GD.PushWarning($"{Name}: native Spine skeleton is missing '{animation}'.");
+            if (SpineBody.HasAnimation(animation))
+                presentStandardAnimations++;
         }
 
         Log.Info($"[ThingsSpine] {Name}: native SpineSprite ready; " +
-                 $"animations={_requiredAnimations.Length}; canvasItem=single");
+                 $"standardAnimations={presentStandardAnimations}/{_requiredAnimations.Length}; canvasItem=single");
     }
 
     public override void _ExitTree()

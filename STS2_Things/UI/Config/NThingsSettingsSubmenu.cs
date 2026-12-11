@@ -37,6 +37,8 @@ namespace STS2_Things.UI.Config;
 public partial class NThingsSettingsSubmenu : NSubmenu
 {
     private const float ContentWidth = 1120f;
+    private const int CardsPerRow = 5;
+    private const int RelicsPerRow = 4;
     private const int GlobalStatMinPercent = 50;
     private const int GlobalStatMaxPercent = 300;
     private static readonly int[] GlobalStatPresets = [75, 100, 125, 150, 200];
@@ -1233,7 +1235,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             systemRowsBox.AddChild(CreateSystemToggleRow(def.Key, title, titleLoc, desc));
         }
 
-        // Cards section with master tickbox + 5 frameless NCardLibrary-style cards
+        // Cards section with master tickbox + wrapped frameless NCardLibrary-style cards
         var cardsHeaderRow = new HBoxContainer { MouseFilter = MouseFilterEnum.Pass };
         cardsHeaderRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 12);
 
@@ -1300,17 +1302,31 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         cardsRowMargin.AddThemeConstantOverride(ThemeConstants.MarginContainer.MarginBottom, 2);
         panel.AddChild(cardsRowMargin);
 
-        var cardsRow = new HBoxContainer
+        var cardsRows = new VBoxContainer
         {
-            Name = "CardsRow",
-            Alignment = BoxContainer.AlignmentMode.Center,
+            Name = "CardsRows",
             MouseFilter = MouseFilterEnum.Pass,
         };
-        cardsRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 22);
-        cardsRowMargin.AddChild(cardsRow);
+        cardsRows.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 20);
+        cardsRowMargin.AddChild(cardsRows);
 
-        foreach (CardConfigItem cardItem in ThingsSettingsCatalog.Cards)
-            cardsRow.AddChild(CreateCardTile(cardItem));
+        int cardRowIndex = 0;
+        foreach (CardConfigItem[] chunk in ThingsSettingsCatalog.Cards.Chunk(CardsPerRow))
+        {
+            var cardsRow = new HBoxContainer
+            {
+                Name = cardRowIndex == 0 ? "CardsRow" : $"CardsRow{cardRowIndex}",
+                Alignment = BoxContainer.AlignmentMode.Center,
+                MouseFilter = MouseFilterEnum.Pass,
+            };
+            cardsRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 22);
+            cardsRows.AddChild(cardsRow);
+
+            foreach (CardConfigItem cardItem in chunk)
+                cardsRow.AddChild(CreateCardTile(cardItem));
+
+            cardRowIndex++;
+        }
 
         _refreshActions.Add(() =>
         {
@@ -3297,7 +3313,7 @@ public partial class NThingsSettingsSubmenu : NSubmenu
             itemsHintLabel.SetTextAutoSize(hintText);
         });
 
-        // Relics section (3 Neow starting relics — open frameless NRelicCollection gallery)
+        // Relics section (wrapped open frameless NRelicCollection gallery)
         panel.AddChild(CreateSectionHeader(
             ThingsConfigUiHelpers.Loc("THINGS_CFG_SEC_RELICS", "涅奥起始遗物", "Neow Starting Relics"),
             out MegaLabel relicsCountLabel));
@@ -3307,17 +3323,31 @@ public partial class NThingsSettingsSubmenu : NSubmenu
         relicsMargin.AddThemeConstantOverride(ThemeConstants.MarginContainer.MarginBottom, 6);
         panel.AddChild(relicsMargin);
 
-        var relicsRow = new HBoxContainer
+        var relicsRows = new VBoxContainer
         {
-            Name = "RelicsGalleryRow",
-            Alignment = BoxContainer.AlignmentMode.Center,
+            Name = "RelicsGalleryRows",
             MouseFilter = MouseFilterEnum.Pass,
         };
-        relicsRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 56);
-        relicsMargin.AddChild(relicsRow);
+        relicsRows.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 18);
+        relicsMargin.AddChild(relicsRows);
 
-        foreach (RelicConfigItem relic in ThingsSettingsCatalog.Relics)
-            relicsRow.AddChild(CreateRelicTile(relic));
+        int relicRowIndex = 0;
+        foreach (RelicConfigItem[] chunk in ThingsSettingsCatalog.Relics.Chunk(RelicsPerRow))
+        {
+            var relicsRow = new HBoxContainer
+            {
+                Name = relicRowIndex == 0 ? "RelicsGalleryRow" : $"RelicsGalleryRow{relicRowIndex}",
+                Alignment = BoxContainer.AlignmentMode.Center,
+                MouseFilter = MouseFilterEnum.Pass,
+            };
+            relicsRow.AddThemeConstantOverride(ThemeConstants.BoxContainer.Separation, 32);
+            relicsRows.AddChild(relicsRow);
+
+            foreach (RelicConfigItem relic in chunk)
+                relicsRow.AddChild(CreateRelicTile(relic));
+
+            relicRowIndex++;
+        }
 
         _refreshActions.Add(() =>
         {
