@@ -209,10 +209,15 @@ public partial class BaseLibBridgeProbeNode : Node
                 ?? throw new InvalidOperationException("ThingsSettingsCatalog.Potions member was not found.");
             int potionCount = ((IEnumerable)potionsVal).Cast<object>().Count();
             Assert(potionCount >= 15, $"Expected at least 15 cataloged potions, got {potionCount}.");
+            object cardsVal = catalogType.GetProperty("Cards", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                ?? catalogType.GetField("Cards", BindingFlags.Public | BindingFlags.Static)?.GetValue(null)
+                ?? throw new InvalidOperationException("ThingsSettingsCatalog.Cards member was not found.");
+            int cardCount = ((IEnumerable)cardsVal).Cast<object>().Count();
+            Assert(cardCount >= 5, $"Expected at least 5 cataloged cards, got {cardCount}.");
             string summaryText = (string)getSummaryText.Invoke(null, null)!;
             Assert(!string.IsNullOrWhiteSpace(summaryText),
                 "BridgeEntry.GetSummaryText() returned empty text.");
-            foreach (string expectedCount in new[] { "10/10", $"{encounterCount}/{encounterCount}", $"{potionCount}/{potionCount}", "3/3", "81/81", "5/5" })
+            foreach (string expectedCount in new[] { "10/10", $"{encounterCount}/{encounterCount}", $"{potionCount}/{potionCount}", "3/3", "81/81", $"{cardCount}/{cardCount}" })
             {
                 Assert(summaryText.Contains(expectedCount, StringComparison.Ordinal),
                     $"BridgeEntry.GetSummaryText() is missing expected default count '{expectedCount}': {summaryText}");

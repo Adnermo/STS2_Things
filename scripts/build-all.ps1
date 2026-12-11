@@ -9,11 +9,11 @@ param(
 
     [string]$DataDirV1111 = $env:STS2_DATA_DIR_V111_1,
 
-    [string]$DataDirV1140 = $env:STS2_DATA_DIR_V114_0,
+    [string]$DataDirV1150 = $env:STS2_DATA_DIR_V115_0,
 
     [string]$SourceRootV1111 = $env:STS2_SOURCE_ROOT_V111_1,
 
-    [string]$SourceRootV1140 = $env:STS2_SOURCE_ROOT_V114_0,
+    [string]$SourceRootV1150 = $env:STS2_SOURCE_ROOT_V115_0,
 
     [string]$BaseLibRef = $env:STS2_BASELIB_REF,
 
@@ -80,7 +80,7 @@ function Invoke-VersionBuild(
             $DataDir
         }
         else {
-            $DataDirV1140
+            $DataDirV1150
         }
 
         $probeScript = Join-Path $PSScriptRoot 'test-quirky-hopper.ps1'
@@ -175,7 +175,7 @@ function Invoke-VersionBuild(
             throw "$TargetVersion Gravetide Slug probe failed with exit code $LASTEXITCODE"
         }
 
-        if ($TargetVersion -in @('v111.1', 'v114.0')) {
+        if ($TargetVersion -in @('v111.1', 'v115.0')) {
             $merchantProbeScript = Join-Path $PSScriptRoot 'test-merchant-bargain.ps1'
             $merchantProbeArguments = @{
                 TargetVersion = $TargetVersion
@@ -193,7 +193,7 @@ function Invoke-VersionBuild(
         }
     }
 
-    if ($TargetVersion -eq 'v114.0' -and -not $SkipVisualProbe) {
+    if ($TargetVersion -eq 'v115.0' -and -not $SkipVisualProbe) {
         $visualProbeScript = Join-Path $PSScriptRoot 'test-quirky-hopper-visual.ps1'
         $visualProbeArguments = @{}
         if (-not [string]::IsNullOrWhiteSpace($PythonExe)) {
@@ -223,13 +223,13 @@ if ([string]::IsNullOrWhiteSpace($DataDirV1111)) {
     throw 'V111.1 reference directory is required. Pass -DataDirV1111 or set STS2_DATA_DIR_V111_1.'
 }
 
-if ([string]::IsNullOrWhiteSpace($DataDirV1140)) {
-    $candidateDataV1140 = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v114\0e151996c7aa\game\data_sts2_windows_x86_64'
-    if (Test-Path -LiteralPath $candidateDataV1140 -PathType Container) {
-        $DataDirV1140 = $candidateDataV1140
+if ([string]::IsNullOrWhiteSpace($DataDirV1150)) {
+    $candidateDataV1150 = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v115\00ba6d0a8508\game\data_sts2_windows_x86_64'
+    if (Test-Path -LiteralPath $candidateDataV1150 -PathType Container) {
+        $DataDirV1150 = $candidateDataV1150
     }
     else {
-        $DataDirV1140 = Join-Path $GameDir 'data_sts2_windows_x86_64'
+        $DataDirV1150 = Join-Path $GameDir 'data_sts2_windows_x86_64'
     }
 }
 
@@ -240,20 +240,20 @@ if ([string]::IsNullOrWhiteSpace($SourceRootV1111)) {
     }
 }
 
-if ([string]::IsNullOrWhiteSpace($SourceRootV1140)) {
-    $candidateSrcV1140 = Join-Path $WorkspaceParent 'STS2-V114.0'
-    if (Test-Path -LiteralPath $candidateSrcV1140 -PathType Container) {
-        $SourceRootV1140 = $candidateSrcV1140
+if ([string]::IsNullOrWhiteSpace($SourceRootV1150)) {
+    $candidateSrcV1150 = Join-Path $WorkspaceParent 'STS2-V115.0'
+    if (Test-Path -LiteralPath $candidateSrcV1150 -PathType Container) {
+        $SourceRootV1150 = $candidateSrcV1150
     }
 }
 
 if ($SkipPck) {
     Invoke-VersionBuild 'v111.1' $DataDirV1111 $SourceRootV1111 $true ''
-    Invoke-VersionBuild 'v114.0' $DataDirV1140 $SourceRootV1140 $true ''
+    Invoke-VersionBuild 'v115.0' $DataDirV1150 $SourceRootV1150 $true ''
 }
 else {
-    Invoke-VersionBuild 'v114.0' $DataDirV1140 $SourceRootV1140 $false ''
-    $sharedPck = Join-Path $Root 'build\v114.0\STS2_Things.pck'
+    Invoke-VersionBuild 'v115.0' $DataDirV1150 $SourceRootV1150 $false ''
+    $sharedPck = Join-Path $Root 'build\v115.0\STS2_Things.pck'
     Invoke-VersionBuild 'v111.1' $DataDirV1111 $SourceRootV1111 $false $sharedPck
 
     $unifiedBuild = Join-Path $PSScriptRoot 'build-unified.ps1'
@@ -261,7 +261,7 @@ else {
         Configuration = $Configuration
         GameDir = $GameDir
         DataDirV1111 = $DataDirV1111
-        DataDirV1140 = $DataDirV1140
+        DataDirV1150 = $DataDirV1150
         Install = $Install
     }
     if (-not [string]::IsNullOrWhiteSpace($PythonExe)) {
@@ -278,14 +278,14 @@ else {
         if ([string]::IsNullOrWhiteSpace($baseLibDll)) {
             $baseLibDll = 'D:\Steam\steamapps\workshop\content\2868840\3737335127\BaseLib\BaseLib.dll'
         }
-        $bridgeDll = Join-Path $Root 'build\v114.0\STS2_Things.BaseLibBridge.dll'
+        $bridgeDll = Join-Path $Root 'build\v115.0\STS2_Things.BaseLibBridge.dll'
         if ((Test-Path -LiteralPath $baseLibDll -PathType Leaf) -and
             (Test-Path -LiteralPath $bridgeDll -PathType Leaf)) {
             Write-Host 'Running the BaseLib config bridge probe...'
             & (Join-Path $PSScriptRoot 'test-baselib-bridge.ps1') `
-                -DataDir $DataDirV1140 `
-                -ImplementationDll (Join-Path $Root 'build\v114.0\STS2_Things.dll') `
-                -RuntimeDependencyDir $DataDirV1140 `
+                -DataDir $DataDirV1150 `
+                -ImplementationDll (Join-Path $Root 'build\v115.0\STS2_Things.dll') `
+                -RuntimeDependencyDir $DataDirV1150 `
                 -BaseLibDll $baseLibDll `
                 -BridgeDll $bridgeDll
             if ($LASTEXITCODE -ne 0) {
@@ -306,9 +306,9 @@ else {
         if (Test-Path -LiteralPath $ritsuLibDll -PathType Leaf) {
             Write-Host 'Running the RitsuLib interop probe...'
             & (Join-Path $PSScriptRoot 'test-ritsulib-interop.ps1') `
-                -DataDir $DataDirV1140 `
-                -ImplementationDll (Join-Path $Root 'build\v114.0\STS2_Things.dll') `
-                -RuntimeDependencyDir $DataDirV1140 `
+                -DataDir $DataDirV1150 `
+                -ImplementationDll (Join-Path $Root 'build\v115.0\STS2_Things.dll') `
+                -RuntimeDependencyDir $DataDirV1150 `
                 -RitsuLibDll $ritsuLibDll
             if ($LASTEXITCODE -ne 0) {
                 throw "RitsuLib interop probe failed with exit code $LASTEXITCODE"
@@ -321,7 +321,7 @@ else {
 }
 
 if ($SkipPck) {
-    Write-Host 'Version-specific implementation artifacts are under build\v111.1 and build\v114.0.'
+    Write-Host 'Version-specific implementation artifacts are under build\v111.1 and build\v115.0.'
 }
 else {
     Write-Host 'Unified subscription artifacts are under build\unified.'

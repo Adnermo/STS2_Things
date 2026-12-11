@@ -11,9 +11,9 @@ public static class UnifiedBootstrap
 {
     private const string ModId = "STS2_Things";
     private const string V1111Target = "v111.1";
-    private const string V1140Target = "v114.0";
+    private const string V1150Target = "v115.0";
     private const string V1111Resource = "STS2_Things.Implementations.v111.1.dll";
-    private const string V1140Resource = "STS2_Things.Implementations.v114.0.dll";
+    private const string V1150Resource = "STS2_Things.Implementations.v115.0.dll";
     private const string ImplementationAssemblyName = "STS2_Things";
 
     private static readonly object InitLock = new();
@@ -51,7 +51,7 @@ public static class UnifiedBootstrap
         return DetectTarget(gameAssembly) switch
         {
             V1111Target => V1111Resource,
-            V1140Target => V1140Resource,
+            V1150Target => V1150Resource,
             _ => throw new InvalidOperationException("Unsupported STS2 target.")
         };
     }
@@ -101,6 +101,28 @@ public static class UnifiedBootstrap
         bool hasDestroyAfterImpaled = arrowSlot?.GetProperty(
             "DestroyAfterImpaled",
             BindingFlags.Instance | BindingFlags.Public) is not null;
+        var damagePreviewTiming = gameAssembly.GetType(
+            "MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming");
+        bool hasV115DamagePreviewTiming = damagePreviewTiming is not null &&
+            abstractModel
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                .Any(method =>
+                    method.Name == "ModifyHpLostAfterOsty" &&
+                    method.GetParameters() is { Length: 6 } parameters &&
+                    parameters[5].ParameterType == damagePreviewTiming);
+        var merchantSynchronizer = gameAssembly.GetType(
+            "MegaCrit.Sts2.Core.Multiplayer.Game.MerchantSynchronizer");
+        bool hasV115MerchantSynchronizerCtor = merchantSynchronizer?
+            .GetConstructors(BindingFlags.Instance | BindingFlags.Public)
+            .Any(ctor => ctor.GetParameters().Length == 5) ?? false;
+        var eventSynchronizer = gameAssembly.GetType(
+            "MegaCrit.Sts2.Core.Multiplayer.Game.EventSynchronizer");
+        var eventSynchronizerEventsType = eventSynchronizer?.GetProperty(
+            "Events",
+            BindingFlags.Instance | BindingFlags.Public)?.PropertyType;
+        bool hasV115EventSynchronizerEvents = eventSynchronizerEventsType is not null &&
+            eventSynchronizerEventsType.IsGenericType &&
+            eventSynchronizerEventsType.GetGenericTypeDefinition() == typeof(IEnumerable<>);
 
         if (parameterCounts.SequenceEqual([6]) &&
             hasCombatId &&
@@ -114,9 +136,12 @@ public static class UnifiedBootstrap
                 hasCompendiumAnimHook &&
                 hasBeforeActEntered &&
                 hasV114UpgradeSig &&
-                !hasDestroyAfterImpaled)
+                !hasDestroyAfterImpaled &&
+                hasV115DamagePreviewTiming &&
+                hasV115MerchantSynchronizerCtor &&
+                hasV115EventSynchronizerEvents)
             {
-                return V1140Target;
+                return V1150Target;
             }
 
             if (deathParameters.Length == 4 &&
@@ -136,10 +161,13 @@ public static class UnifiedBootstrap
             $"BeforeAnimPlayedInCompendium={hasCompendiumAnimHook}, " +
             $"BeforeActEntered={hasBeforeActEntered}, " +
             $"UpgradeInternalBool={hasV114UpgradeSig}, " +
-            $"ArrowDestroyAfterImpaled={hasDestroyAfterImpaled}). " +
-            "Supported targets: v0.111.0, v0.111.1, and v0.114.0. " +
-            "Outdated v0.113.x beta builds are ABI-incompatible with both v0.114.0 and v0.111.1; " +
-            "please update Slay the Spire 2 to v0.114.0 (beta) or switch to v0.111.1 (main).");
+            $"ArrowDestroyAfterImpaled={hasDestroyAfterImpaled}, " +
+            $"ModifyHpLostAfterOstyDamagePreviewTiming={hasV115DamagePreviewTiming}, " +
+            $"MerchantSynchronizerCtor5={hasV115MerchantSynchronizerCtor}, " +
+            $"EventSynchronizerEventsEnumerable={hasV115EventSynchronizerEvents}). " +
+            "Supported targets: v0.111.0, v0.111.1, and v0.115.0. " +
+            "Outdated v0.113.x/v0.114.x beta builds are ABI-incompatible with both v0.115.0 and v0.111.1; " +
+            "please update Slay the Spire 2 to v0.115.0 (beta) or switch to v0.111.1 (main).");
     }
 
     private static Assembly LoadImplementation(string target)
@@ -147,7 +175,7 @@ public static class UnifiedBootstrap
         var resourceName = target switch
         {
             V1111Target => V1111Resource,
-            V1140Target => V1140Resource,
+            V1150Target => V1150Resource,
             _ => throw new InvalidOperationException($"Unsupported STS2 target '{target}'.")
         };
         var bootstrapAssembly = typeof(UnifiedBootstrap).Assembly;

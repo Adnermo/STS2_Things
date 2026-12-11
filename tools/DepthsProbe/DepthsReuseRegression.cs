@@ -270,53 +270,83 @@ public partial class DepthsProbeNode
             DeactivateSyntheticCombat();
         }
 
-        // 4) Reworked ThingsSoulfyshDisease: 2-cost (1 upgraded) Rare Sly Skill, grants 1 IntangiblePower
-        //    and adds 1 plain Beckon (no Disperse) into Hand; repeatable via normal play or Sly discard.
+        // 4) Reworked ThingsSoulfyshDisease: 3-cost (stays 3 upgraded) Rare Skill with Sly + Exhaust (upgraded removes Exhaust),
+        //    grants 1 IntangiblePower and adds 2 plain Beckons into Hand; base exhausts on normal play & Sly discard, upgraded stays repeatable.
         {
             var b = await StrongBattle(ModelDb.Encounter<ThingsSanguineLeechWeak>(), players: 1, ascension: 0, seed: "soulfysh-disease-rework");
             Player player = b.Players[0];
-            player.PlayerCombatState!.Energy = 5;
+            player.PlayerCombatState!.Energy = 10;
             CardPile hand = PileType.Hand.GetPile(player);
             CardPile discard = PileType.Discard.GetPile(player);
             CardPile exhaust = PileType.Exhaust.GetPile(player);
 
-            var disease = (ThingsSoulfyshDisease)b.State.CreateCard<ThingsSoulfyshDisease>(player);
-            Assert(disease.EnergyCost.Canonical == 2
-                && disease.Type == CardType.Skill
-                && disease.Rarity == CardRarity.Rare
-                && disease.CanonicalKeywords.SequenceEqual([CardKeyword.Sly]),
-                "Reworked ThingsSoulfyshDisease must be a 2-cost Rare Sly-only Skill.");
-            Assert(disease.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("INTANGIBLE", StringComparison.OrdinalIgnoreCase))
-                && disease.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Beckon),
+            var diseaseBasePlay = (ThingsSoulfyshDisease)b.State.CreateCard<ThingsSoulfyshDisease>(player);
+            Assert(diseaseBasePlay.EnergyCost.Canonical == 3
+                && diseaseBasePlay.Type == CardType.Skill
+                && diseaseBasePlay.Rarity == CardRarity.Rare
+                && diseaseBasePlay.CanonicalKeywords.SequenceEqual([CardKeyword.Sly, CardKeyword.Exhaust]),
+                "Reworked ThingsSoulfyshDisease must be a 3-cost Rare Sly+Exhaust Skill.");
+            Assert(diseaseBasePlay.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("INTANGIBLE", StringComparison.OrdinalIgnoreCase))
+                && diseaseBasePlay.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Beckon),
                 "ThingsSoulfyshDisease must expose Intangible and Beckon hover tips.");
 
-            // Normal play -> +1 Intangible, +1 plain Beckon in Hand, moves to Discard (not Exhaust).
-            await CardPileCmd.Add(disease, hand, skipVisuals: true);
-            await CardCmd.AutoPlay(Choice, disease, null, skipCardPileVisuals: true);
+            // Base normal play -> +1 Intangible, +2 plain Beckons in Hand, moves to Exhaust Pile.
+            await CardPileCmd.Add(diseaseBasePlay, hand, skipVisuals: true);
+            await CardCmd.AutoPlay(Choice, diseaseBasePlay, null, skipCardPileVisuals: true);
 
             Assert(player.Creature.GetPower<IntangiblePower>()?.Amount == 1,
-                "Playing ThingsSoulfyshDisease must immediately grant 1 Intangible.");
+                "Playing base ThingsSoulfyshDisease must immediately grant 1 Intangible.");
             Beckon[] handBeckons = hand.Cards.OfType<Beckon>().ToArray();
-            Assert(handBeckons.Length == 1 && handBeckons[0].Enchantment == null,
-                "Playing ThingsSoulfyshDisease must add 1 plain Beckon (no Disperse enchantment) into Hand.");
-            Assert(discard.Cards.Contains(disease) && !exhaust.Cards.Contains(disease),
-                "ThingsSoulfyshDisease must go to Discard Pile (not Exhaust).");
+            Assert(handBeckons.Length == 2 && handBeckons.All(c => c.Enchantment == null),
+                $"Playing base ThingsSoulfyshDisease must add 2 plain Beckons into Hand (got {handBeckons.Length}).");
+            Assert(exhaust.Cards.Contains(diseaseBasePlay) && !discard.Cards.Contains(diseaseBasePlay),
+                "Base ThingsSoulfyshDisease must Exhaust after play.");
 
-            // Upgrade reduces cost 2 -> 1.
-            CardCmd.Upgrade(disease);
-            Assert(disease.EnergyCost.GetAmountToSpend() == 1,
-                "Upgraded ThingsSoulfyshDisease+ must cost 1 Energy.");
-
-            // Sly discard auto-play -> grants another +1 Intangible, adds another plain Beckon to Hand, still returns to Discard.
-            await CardPileCmd.Add(disease, hand, skipVisuals: true);
-            await CardCmd.Discard(Choice, disease);
+            // Base Sly discard auto-play -> +1 Intangible (stacked to 2), +2 more plain Beckons (4 total), moves to Exhaust Pile.
+            var diseaseBaseSly = (ThingsSoulfyshDisease)b.State.CreateCard<ThingsSoulfyshDisease>(player);
+            await CardPileCmd.Add(diseaseBaseSly, hand, skipVisuals: true);
+            await CardCmd.Discard(Choice, diseaseBaseSly);
 
             Assert(player.Creature.GetPower<IntangiblePower>()?.Amount == 2,
-                $"Discarding Sly ThingsSoulfyshDisease must auto-play and stack Intangible to 2 (got {player.Creature.GetPower<IntangiblePower>()?.Amount ?? 0}).");
+                $"Discarding base Sly ThingsSoulfyshDisease must auto-play and stack Intangible to 2 (got {player.Creature.GetPower<IntangiblePower>()?.Amount ?? 0}).");
+            Assert(hand.Cards.OfType<Beckon>().Count() == 4 && hand.Cards.OfType<Beckon>().All(c => c.Enchantment == null),
+                $"Base Sly ThingsSoulfyshDisease must add 2 more plain Beckons into Hand (got {hand.Cards.OfType<Beckon>().Count()}).");
+            Assert(exhaust.Cards.Contains(diseaseBaseSly) && !discard.Cards.Contains(diseaseBaseSly),
+                "Base Sly-triggered ThingsSoulfyshDisease must Exhaust.");
+
+            // Clear hand Beckons so upgraded tests have plenty of hand room.
+            foreach (CardModel c in hand.Cards.ToArray())
+                await CardPileCmd.Add(c, discard, skipVisuals: true);
+
+            // Upgrade keeps 3 Energy and removes Exhaust (retains Sly).
+            var diseaseUpgraded = (ThingsSoulfyshDisease)b.State.CreateCard<ThingsSoulfyshDisease>(player);
+            CardCmd.Upgrade(diseaseUpgraded);
+            Assert(diseaseUpgraded.EnergyCost.GetAmountToSpend() == 3
+                && diseaseUpgraded.Keywords.Contains(CardKeyword.Sly)
+                && !diseaseUpgraded.Keywords.Contains(CardKeyword.Exhaust),
+                "Upgraded ThingsSoulfyshDisease+ must stay 3 Energy, keep Sly, and remove Exhaust.");
+
+            // Upgraded normal play -> +1 Intangible (3), +2 plain Beckons, moves to Discard Pile (not Exhaust).
+            await CardPileCmd.Add(diseaseUpgraded, hand, skipVisuals: true);
+            await CardCmd.AutoPlay(Choice, diseaseUpgraded, null, skipCardPileVisuals: true);
+
+            Assert(player.Creature.GetPower<IntangiblePower>()?.Amount == 3,
+                $"Playing upgraded ThingsSoulfyshDisease+ must grant +1 Intangible (got {player.Creature.GetPower<IntangiblePower>()?.Amount ?? 0}).");
             Assert(hand.Cards.OfType<Beckon>().Count() == 2 && hand.Cards.OfType<Beckon>().All(c => c.Enchantment == null),
-                "Sly-triggered ThingsSoulfyshDisease must add a second plain Beckon into Hand.");
-            Assert(discard.Cards.Contains(disease) && !exhaust.Cards.Contains(disease),
-                "Sly-triggered ThingsSoulfyshDisease must remain repeatable in Discard Pile.");
+                $"Playing upgraded ThingsSoulfyshDisease+ must add 2 plain Beckons into Hand (got {hand.Cards.OfType<Beckon>().Count()}).");
+            Assert(discard.Cards.Contains(diseaseUpgraded) && !exhaust.Cards.Contains(diseaseUpgraded),
+                "Upgraded ThingsSoulfyshDisease+ must go to Discard Pile (not Exhaust).");
+
+            // Upgraded Sly discard auto-play -> +1 Intangible (4), +2 more plain Beckons (4), returns to Discard Pile (repeatable).
+            await CardPileCmd.Add(diseaseUpgraded, hand, skipVisuals: true);
+            await CardCmd.Discard(Choice, diseaseUpgraded);
+
+            Assert(player.Creature.GetPower<IntangiblePower>()?.Amount == 4,
+                $"Discarding upgraded Sly ThingsSoulfyshDisease+ must auto-play and stack Intangible to 4 (got {player.Creature.GetPower<IntangiblePower>()?.Amount ?? 0}).");
+            Assert(hand.Cards.OfType<Beckon>().Count() == 4 && hand.Cards.OfType<Beckon>().All(c => c.Enchantment == null),
+                $"Upgraded Sly ThingsSoulfyshDisease+ must add 2 more plain Beckons into Hand (got {hand.Cards.OfType<Beckon>().Count()}).");
+            Assert(discard.Cards.Contains(diseaseUpgraded) && !exhaust.Cards.Contains(diseaseUpgraded),
+                "Upgraded Sly-triggered ThingsSoulfyshDisease+ must remain repeatable in Discard Pile.");
 
             DeactivateSyntheticCombat();
         }
@@ -465,6 +495,112 @@ public partial class DepthsProbeNode
         }
         finally
         {
+            TestMode.IsOn = prevTestMode;
+            RemoveChild(viewport);
+            viewport.QueueFree();
+            if (atlasLoader != null)
+                ResourceLoader.RemoveResourceFormatLoader(atlasLoader);
+        }
+    }
+
+    private async Task RenderSoulfyshDiseasePreviewAsync()
+    {
+        string outDir = Path.Combine(_output, "soulfysh_disease_cards");
+        Directory.CreateDirectory(outDir);
+
+        Type? atlasLoaderType = typeof(ModelDb).Assembly.GetType("MegaCrit.Sts2.Core.Assets.AtlasResourceLoader");
+        ResourceFormatLoader? atlasLoader = atlasLoaderType == null
+            ? null
+            : (ResourceFormatLoader)Activator.CreateInstance(atlasLoaderType)!;
+        if (atlasLoader != null)
+            ResourceLoader.AddResourceFormatLoader(atlasLoader, atFront: false);
+
+        try { ScriptManagerBridge.LookupScriptsInAssembly(typeof(ModelDb).Assembly); } catch { }
+        try { ScriptManagerBridge.LookupScriptsInAssembly(typeof(ThingsSoulfyshDisease).Assembly); } catch { }
+
+        var silent = Player.CreateForNewRun<Silent>(UnlockState.all, 2UL);
+        var run = NativeRun(
+            [silent],
+            [ModelDb.Act<Overgrowth>().ToMutable(), ModelDb.Act<ThingsDepths>().ToMutable(), ModelDb.Act<Glory>().ToMutable()],
+            GameMode.Standard,
+            0,
+            "soulfysh-disease-render");
+
+        var viewport = new SubViewport
+        {
+            Size = new Vector2I(540, 720),
+            Disable3D = true,
+            TransparentBg = false,
+            RenderTargetUpdateMode = SubViewport.UpdateMode.Always,
+        };
+        AddChild(viewport);
+        GetTree().Root.Size = viewport.Size;
+
+        var backdrop = new ColorRect
+        {
+            Color = new Color(0.075f, 0.088f, 0.122f, 1.0f),
+            Size = new Vector2(540, 720),
+        };
+        viewport.AddChild(backdrop);
+
+        var cardScene = GD.Load<PackedScene>("res://scenes/cards/card.tscn");
+        Assert(cardScene != null, "Loaded res://scenes/cards/card.tscn for Soulfysh Disease card preview rendering.");
+
+        bool prevTestMode = TestMode.IsOn;
+        string prevLang = LocManager.Instance.Language;
+        TestMode.IsOn = false;
+        try
+        {
+            foreach (string lang in new[] { "zhs", "eng" })
+            {
+                LocManager.Instance.SetLanguage(lang);
+                var baseCard = run.CreateCard<ThingsSoulfyshDisease>(silent);
+                var upgradedCard = run.CloneCard(baseCard);
+                upgradedCard.UpgradeInternal();
+                upgradedCard.FinalizeUpgradeInternal();
+                upgradedCard.UpgradePreviewType = CardUpgradePreviewType.Deck;
+
+                foreach (var (fileName, cardModel, isUpgrade) in new[]
+                {
+                    ($"things_soulfysh_disease_{lang}_base.png", (CardModel)baseCard, false),
+                    ($"things_soulfysh_disease_{lang}_upgraded.png", upgradedCard, true),
+                })
+                {
+                    NCard nCard = cardScene!.Instantiate<NCard>();
+                    nCard.Model = cardModel;
+                    nCard.Position = new Vector2(276f, 368f);
+                    nCard.Scale = new Vector2(1.44f, 1.44f);
+                    viewport.AddChild(nCard);
+
+                    for (int f = 0; f < 3; f++)
+                        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+
+                    if (isUpgrade)
+                        nCard.ShowUpgradePreview();
+                    else
+                        nCard.UpdateVisuals(PileType.Deck, CardPreviewMode.Normal);
+
+                    for (int f = 0; f < 4; f++)
+                        await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                    RenderingServer.ForceDraw(false);
+                    await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+
+                    Assert(cardModel.Portrait != null, $"Native NCard loaded portrait for {fileName}");
+                    using Image img = viewport.GetTexture().GetImage();
+                    string dst = Path.Combine(outDir, fileName);
+                    Error err = img.SavePng(dst);
+                    Assert(err == Error.Ok, $"Saved card preview PNG {dst} ({err}).");
+                    GD.Print($"[RenderSoulfyshDisease] Saved {fileName}");
+
+                    viewport.RemoveChild(nCard);
+                    nCard.QueueFree();
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+            }
+        }
+        finally
+        {
+            LocManager.Instance.SetLanguage(prevLang);
             TestMode.IsOn = prevTestMode;
             RemoveChild(viewport);
             viewport.QueueFree();

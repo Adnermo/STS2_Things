@@ -226,6 +226,9 @@ public static class ThingsModConfig
     public const string EncounterTeapotCrabSeagullEnabled = "EncounterTeapotCrabSeagullEnabled";
     public const string EncounterTeapotCrabSeagullWeightPercent = "EncounterTeapotCrabSeagullWeightPercent";
     public const string EncounterTeapotCrabSeagullStatPercent = "EncounterTeapotCrabSeagullStatPercent";
+    public const string EncounterFoghornSignalmanEnabled = "EncounterFoghornSignalmanEnabled";
+    public const string EncounterFoghornSignalmanWeightPercent = "EncounterFoghornSignalmanWeightPercent";
+    public const string EncounterFoghornSignalmanStatPercent = "EncounterFoghornSignalmanStatPercent";
     public const string EncounterBrakeFiendEnabled = "EncounterBrakeFiendEnabled";
     public const string EncounterBrakeFiendWeightPercent = "EncounterBrakeFiendWeightPercent";
     public const string EncounterBrakeFiendStatPercent = "EncounterBrakeFiendStatPercent";
@@ -416,6 +419,10 @@ public static class ThingsModConfig
     public const string CardSoulfyshDiseaseEnabled = "CardSoulfyshDiseaseEnabled";
     public const string CardPackUpEnabled = "CardPackUpEnabled";
     public const string CardDestroyEvidenceEnabled = "CardDestroyEvidenceEnabled";
+    public const string CardGeneReprogrammingEnabled = "CardGeneReprogrammingEnabled";
+    public const string CardComputeReallocationEnabled = "CardComputeReallocationEnabled";
+    public const string CardPamperEnabled = "CardPamperEnabled";
+    public const string CardSoulPlunderEnabled = "CardSoulPlunderEnabled";
 
     // ---- 药水 ----
     public const string PotionsEnabled = "PotionsEnabled";
@@ -628,6 +635,9 @@ public static class ThingsModConfig
         new(EncounterTeapotCrabSeagullEnabled, Category.Encounter, Default: true),
         new(EncounterTeapotCrabSeagullWeightPercent, Category.Encounter, Default: 100),
         new(EncounterTeapotCrabSeagullStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
+        new(EncounterFoghornSignalmanEnabled, Category.Encounter, Default: true),
+        new(EncounterFoghornSignalmanWeightPercent, Category.Encounter, Default: 100),
+        new(EncounterFoghornSignalmanStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
         new(EncounterBrakeFiendEnabled, Category.Encounter, Default: true),
         new(EncounterBrakeFiendWeightPercent, Category.Encounter, Default: 100),
         new(EncounterBrakeFiendStatPercent, Category.Encounter, Default: 100, Min: 50, Max: 300),
@@ -814,6 +824,10 @@ public static class ThingsModConfig
         new(CardSoulfyshDiseaseEnabled, Category.Card, Default: true),
         new(CardPackUpEnabled, Category.Card, Default: true),
         new(CardDestroyEvidenceEnabled, Category.Card, Default: true),
+        new(CardGeneReprogrammingEnabled, Category.Card, Default: true),
+        new(CardComputeReallocationEnabled, Category.Card, Default: true),
+        new(CardPamperEnabled, Category.Card, Default: true),
+        new(CardSoulPlunderEnabled, Category.Card, Default: true),
         new(PotionsEnabled, Category.Potion, Default: true),
         new(PotionSealingWaxEnabled, Category.Potion, Default: true),
         new(PotionPorcelainSealEnabled, Category.Potion, Default: true),
@@ -1048,7 +1062,11 @@ public static class ThingsModConfig
             or CardReuseEnabled
             or CardSoulfyshDiseaseEnabled
             or CardPackUpEnabled
-            or CardDestroyEvidenceEnabled;
+            or CardDestroyEvidenceEnabled
+            or CardGeneReprogrammingEnabled
+            or CardComputeReallocationEnabled
+            or CardPamperEnabled
+            or CardSoulPlunderEnabled;
 
     public static bool IsCustomCardEnabled(string key) =>
         _cardsEnabled && GetBool(key);
@@ -1150,7 +1168,11 @@ public static class ThingsModConfig
             && GetBoolCore(CardReuseEnabled)
             && GetBoolCore(CardSoulfyshDiseaseEnabled)
             && GetBoolCore(CardPackUpEnabled)
-            && GetBoolCore(CardDestroyEvidenceEnabled);
+            && GetBoolCore(CardDestroyEvidenceEnabled)
+            && GetBoolCore(CardGeneReprogrammingEnabled)
+            && GetBoolCore(CardComputeReallocationEnabled)
+            && GetBoolCore(CardPamperEnabled)
+            && GetBoolCore(CardSoulPlunderEnabled);
         bool potionsEnabled = GetBoolCore(PotionsEnabled);
         _potionsEnabled = potionsEnabled;
         _allCustomPotionsEnabled = potionsEnabled

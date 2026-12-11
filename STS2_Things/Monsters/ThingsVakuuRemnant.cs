@@ -124,7 +124,7 @@ public sealed class ThingsVakuuRemnant : ThingsSpineMonster
     private int _queuedDazed;
     private bool _wasSabotageTouched;
 
-    public static int BaseSoloHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 300, 280);
+    public static int BaseSoloHp => AscensionHelper.GetValueIfAscension(AscensionLevel.ToughEnemies, 280, 260);
 
     public int PartyCountForHpSplit
     {

@@ -116,7 +116,15 @@ public static class MerchantV113Regression
             var buffer = new RunLocationTargetedMessageBuffer(service);
             using var reward = new RewardSynchronizer(buffer, service, run, players[local].NetId);
             typeof(RunManager).GetProperty(nameof(RunManager.RewardSynchronizer))!.SetValue(RunManager.Instance, reward);
+#if STS2_V115_0
+            var actionQueues = new MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSet(run.Players);
+            var actionSync = new MegaCrit.Sts2.Core.GameActions.Multiplayer.ActionQueueSynchronizer(run, actionQueues, buffer, service);
+            var mapSelection = new MapSelectionSynchronizer(service, actionSync, run);
+            typeof(RunManager).GetProperty(nameof(RunManager.MapSelectionSynchronizer))!.SetValue(RunManager.Instance, mapSelection);
+            using var sync = new MerchantSynchronizer(service, run, buffer, mapSelection, null);
+#else
             using var sync = new MerchantSynchronizer(service, run, buffer);
+#endif
             sync.OnMerchantEntered(inventories);
             typeof(RunManager).GetProperty(nameof(RunManager.MerchantSynchronizer))!.SetValue(RunManager.Instance, sync);
             _room?.Inventory?.Free(); _room?.Free(); _room = new NStandardMerchantRoom();
@@ -137,6 +145,9 @@ public static class MerchantV113Regression
             Require(entries[local].Cost == 120, "Temporary negotiated price is cleared after purchase.");
             for (int other = local + 1; other < count; other++)
                 Require(players[other].Gold == 110 && entries[other].IsStocked, "Other inventories remain untouched.");
+#if STS2_V115_0
+            actionSync.Dispose();
+#endif
         }
     }
 

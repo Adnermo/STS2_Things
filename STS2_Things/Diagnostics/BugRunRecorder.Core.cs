@@ -395,7 +395,7 @@ internal static class BugRunRecorder
         metadata["things_config"] = configObj;
         metadata["config"] = configObj.DeepClone();
 
-        var run = activeRun ?? RunManager.Instance.DebugOnlyGetState();
+        var run = activeRun ?? RunManager.Instance?.DebugOnlyGetState();
         if (run is not null)
         {
             metadata["game_mode"] = run.GameMode.ToString();
@@ -404,14 +404,15 @@ internal static class BugRunRecorder
             metadata["run_models"] = new JsonArray(
                 Sts2VersionSeam.GetRunModelIds(run).Take(64).Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
             metadata["modifiers"] = new JsonArray(
-                run.Modifiers.Take(200).Select(m => (JsonNode?)JsonValue.Create(m.Id.ToString())).ToArray());
+                (run.Modifiers?.Take(200).Select(m => (JsonNode?)JsonValue.Create(m?.Id.ToString())) ?? Array.Empty<JsonNode?>()).ToArray());
+            var netService = RunManager.Instance?.NetService;
             metadata["network"] = BugSnapshot.Object(new
             {
-                type = RunManager.Instance.NetService.Type.ToString(),
-                connected = RunManager.Instance.NetService.IsConnected,
-                loading = RunManager.Instance.NetService.IsGameLoading,
-                platform = RunManager.Instance.NetService.Platform.ToString(),
-                player_count = run.Players.Count,
+                type = netService?.Type.ToString() ?? "Unknown",
+                connected = netService?.IsConnected ?? false,
+                loading = netService?.IsGameLoading ?? false,
+                platform = netService?.Platform.ToString() ?? "Unknown",
+                player_count = run.Players?.Count ?? 0,
             });
         }
 

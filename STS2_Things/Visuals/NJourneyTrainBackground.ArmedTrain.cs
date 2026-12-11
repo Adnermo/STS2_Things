@@ -158,7 +158,7 @@ public partial class NJourneyTrainBackground
 
     private void EnsureParallelTrainArmedVisuals()
     {
-        if (_parallelTrainTrackRoot == null || !GodotObject.IsInstanceValid(_parallelTrainTrackRoot))
+        if (SuppressArmedParallelTurrets || _parallelTrainTrackRoot == null || !GodotObject.IsInstanceValid(_parallelTrainTrackRoot))
             return;
 
         _parallelTurretIntactTex ??= LoadTextureIfExists(ParallelTurretIntactPath);
@@ -402,7 +402,7 @@ public partial class NJourneyTrainBackground
 
     private void StepArmedParallelTrain(float dt)
     {
-        if (_currentTheme != TrainBackdropTheme.ParallelForestTrain)
+        if (_currentTheme != TrainBackdropTheme.ParallelForestTrain || SuppressParallelConsist || SuppressArmedParallelTurrets)
             return;
 
         if (!_parallelBindAttempted &&

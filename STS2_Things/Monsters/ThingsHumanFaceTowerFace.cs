@@ -121,7 +121,7 @@ public abstract class ThingsHumanFaceTowerFace : ThingsMonsterModel
         Creature? target, ValueProp props, Creature? dealer, CardModel? cardSource, CardPlay? cardPlay)
         => target == Creature && !IsActiveFace ? 0m : decimal.MaxValue;
 
-    public override decimal ModifyHpLostAfterOsty(
+    protected override decimal OnModifyHpLostAfterOsty(
         Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
         => target == Creature && !IsActiveFace ? 0m : amount;
 

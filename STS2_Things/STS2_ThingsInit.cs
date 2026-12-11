@@ -24,7 +24,7 @@ using STS2_Things.Relics;
 public static class STS2_ThingsInit
 {
     public const string HarmonyId = "Adnermo.STS2_Things";
-    public const string ModVersion = "3.1.1";
+    public const string ModVersion = "3.2.0";
     private static bool _initialized;
     private static AbstractModel[]? _quirkyHopperPolicy;
     private static AbstractModel[]? _spentEmberPolicy;
@@ -55,6 +55,8 @@ public static class STS2_ThingsInit
             // ---- Card & Relic Pool Registration ----
             ModHelper.AddModelToPool<IroncladCardPool, ThingsCollision>();
             ModHelper.AddModelToPool<DefectCardPool, ThingsReuse>();
+            ModHelper.AddModelToPool<DefectCardPool, ThingsGeneReprogramming>();
+            ModHelper.AddModelToPool<DefectCardPool, ThingsComputeReallocation>();
             ModHelper.AddModelToPool<EventCardPool, ThingsSurrender>();
             ModHelper.AddModelToPool<EventCardPool, ThingsDaylight>();
             ModHelper.AddModelToPool<EventCardPool, ThingsNightfall>();
@@ -63,6 +65,8 @@ public static class STS2_ThingsInit
             ModHelper.AddModelToPool<SilentCardPool, ThingsSoulfyshDisease>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsPackUp>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsDestroyEvidence>();
+            ModHelper.AddModelToPool<NecrobinderCardPool, ThingsPamper>();
+            ModHelper.AddModelToPool<NecrobinderCardPool, ThingsSoulPlunder>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsLeechParasite>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsSnailCrystalChip>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsCaveGodBrokenBladeTrial>();

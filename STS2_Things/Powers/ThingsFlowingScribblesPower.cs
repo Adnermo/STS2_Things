@@ -27,6 +27,7 @@ using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
 using STS2_Things.Audio;
+using STS2_Things.Config;
 using STS2_Things.Core.Models;
 using STS2_Things.Monsters;
 using STS2_Things.Monsters.ImaginationForms;
@@ -389,24 +390,42 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
         }
         UpdateDynamicVars();
 
-        if (NCombatRoom.Instance?.Background is NJourneyCorridorBackground bg &&
-            GodotObject.IsInstanceValid(bg))
+        NJourneyCorridorBackground? bg =
+            NCombatRoom.Instance?.Background is NJourneyCorridorBackground corridorBg &&
+            GodotObject.IsInstanceValid(corridorBg)
+                ? corridorBg
+                : null;
+        bool useLowPerfLightweightTransition = ThingsPerfProfile.IsLowPerfEnabled &&
+            !NonInteractiveMode.IsActive &&
+            !instant &&
+            (bg == null || !bg.IsDeterministicTimeActive);
+
+        if (bg != null)
         {
             if (triggerRadialWave)
             {
-                Vector2 resolvedOrigin = originCorridorUv
-                    ?? bg.ResolveCreatureCorridorUv(NCombatRoom.Instance?.GetCreatureNode(Owner));
+                Vector2? resolvedOrigin = useLowPerfLightweightTransition
+                    ? originCorridorUv
+                    : (originCorridorUv ?? bg.ResolveCreatureCorridorUv(NCombatRoom.Instance?.GetCreatureNode(Owner)));
                 bg.TriggerImaginationStyleWave(
                     targetStyle,
                     resolvedOrigin,
                     durationSeconds: waveDurationSeconds,
                     surge: surge,
-                    instant: instant);
+                    instant: instant,
+                    surgeDecaySeconds: useLowPerfLightweightTransition ? 1.4f : 1.6f);
             }
             else
             {
-                bg.SetMoodWeights(targetStyle.FullMoodWeights, targetStyle.FullLogicalMood, instant, fadeSeconds: 0.45f);
-                bg.SetImaginationStyleProgress(targetStyle, active: true, progress: 1.0f, surge: surge, instant: instant, fadeSeconds: 0.45f);
+                bg.SetMoodWeights(targetStyle.FullMoodWeights, targetStyle.FullLogicalMood, instant, fadeSeconds: 0.45f, apply: false);
+                bg.SetImaginationStyleProgress(
+                    targetStyle,
+                    active: true,
+                    progress: 1.0f,
+                    surge: surge,
+                    instant: instant,
+                    fadeSeconds: 0.45f,
+                    surgeDecaySeconds: useLowPerfLightweightTransition ? 1.4f : 1.6f);
             }
         }
 
@@ -419,7 +438,7 @@ public sealed class ThingsFlowingScribblesPower : ThingsPowerModel
             triggerRadialMorph: triggerRadialWave && !instant,
             morphWaveDurationSeconds: waveDurationSeconds,
             instant: instant,
-            surgeDecaySeconds: 1.6f);
+            surgeDecaySeconds: useLowPerfLightweightTransition ? 1.4f : 1.6f);
 
         if (!instant)
         {

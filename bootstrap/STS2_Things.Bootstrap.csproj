@@ -4,7 +4,7 @@
     <LangVersion>13.0</LangVersion>
     <AssemblyName>STS2_Things.Bootstrap</AssemblyName>
     <RootNamespace>STS2_Things.Bootstrap</RootNamespace>
-    <Version>3.1.1</Version>
+    <Version>3.2.0</Version>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -12,8 +12,8 @@
     <Deterministic>true</Deterministic>
     <ImplementationV1111 Condition="'$(ImplementationV1111)' == '' and Exists('..\build\v111.1\STS2_Things.dll')">..\build\v111.1\STS2_Things.dll</ImplementationV1111>
     <ImplementationV1111 Condition="'$(ImplementationV1111)' == ''">..\..\build\v111.1\STS2_Things.dll</ImplementationV1111>
-    <ImplementationV1140 Condition="'$(ImplementationV1140)' == '' and Exists('..\build\v114.0\STS2_Things.dll')">..\build\v114.0\STS2_Things.dll</ImplementationV1140>
-    <ImplementationV1140 Condition="'$(ImplementationV1140)' == ''">..\..\build\v114.0\STS2_Things.dll</ImplementationV1140>
+    <ImplementationV1150 Condition="'$(ImplementationV1150)' == '' and Exists('..\build\v115.0\STS2_Things.dll')">..\build\v115.0\STS2_Things.dll</ImplementationV1150>
+    <ImplementationV1150 Condition="'$(ImplementationV1150)' == ''">..\..\build\v115.0\STS2_Things.dll</ImplementationV1150>
   </PropertyGroup>
 
   <ItemGroup>
@@ -28,8 +28,8 @@
 
     <EmbeddedResource Include="$(ImplementationV1111)"
                       LogicalName="STS2_Things.Implementations.v111.1.dll" />
-    <EmbeddedResource Include="$(ImplementationV1140)"
-                      LogicalName="STS2_Things.Implementations.v114.0.dll" />
+    <EmbeddedResource Include="$(ImplementationV1150)"
+                      LogicalName="STS2_Things.Implementations.v115.0.dll" />
   </ItemGroup>
 
   <Target Name="ValidateBootstrapInputs" BeforeTargets="PrepareForBuild;ResolveReferences">
@@ -39,7 +39,7 @@
            Text="Harmony was not found at '$(Sts2DataDir)\0Harmony.dll'." />
     <Error Condition="!Exists('$(ImplementationV1111)')"
            Text="V111.1 implementation was not found at '$(ImplementationV1111)'." />
-    <Error Condition="!Exists('$(ImplementationV1140)')"
-           Text="V114.0 implementation was not found at '$(ImplementationV1140)'." />
+    <Error Condition="!Exists('$(ImplementationV1150)')"
+           Text="V115.0 implementation was not found at '$(ImplementationV1150)'." />
   </Target>
 </Project>

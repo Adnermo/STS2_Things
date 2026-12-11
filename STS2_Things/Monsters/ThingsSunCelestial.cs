@@ -92,14 +92,14 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
     public bool IsZenithBlazeIntentOrActive =>
         _isExecutingZenithBlaze || string.Equals(NextMove?.Id, ZenithBlazeMoveId, StringComparison.Ordinal);
 
-    // Phase 2 tri-phase Boss HP budget (235 A0 / 254 A8 Tough / 266 Dread -> 700 / 755 / 790 total across Moon+Sun+Eclipse)
+    // Phase 2 tri-phase Boss HP budget (250 A0 / 270 A8 Tough / 282 Dread -> 750 / 810 / 845 total across Moon+Sun+Eclipse)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 254, 235) + (Sts2VersionSeam.IsDread() ? 12 : 0);
+        AscensionLevel.ToughEnemies, 270, 250) + (Sts2VersionSeam.IsDread() ? 12 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int SolarRayDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 23, 19) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 26, 22) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     // Multi-hit fiery solar prominence barrage: 3x6 (18) A0 / 3x7 (21) A9+ / 3x8 (24) Dread
     public int SolarProminenceDamage => 3;
@@ -118,7 +118,7 @@ public sealed class ThingsSunCelestial : ThingsMonsterModel
         AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int SolarDuskDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 27, 23) + (Sts2VersionSeam.IsDread() ? 3 : 0);
+        AscensionLevel.DeadlyEnemies, 31, 26) + (Sts2VersionSeam.IsDread() ? 3 : 0);
 
     public int SolarDuskBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 24, 20) + (Sts2VersionSeam.IsDread() ? 4 : 0);

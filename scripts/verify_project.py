@@ -1146,7 +1146,7 @@ def main() -> int:
     root_manifest = json.loads((ROOT / "STS2_Things.json").read_text(encoding="utf-8"))
     target_manifest_paths = {
         "v111.1": ROOT / "manifests" / "v111.1" / "STS2_Things.json",
-        "v114.0": ROOT / "manifests" / "v114.0" / "STS2_Things.json",
+        "v115.0": ROOT / "manifests" / "v115.0" / "STS2_Things.json",
     }
     target_manifests: dict[str, dict] = {}
     for target, path in target_manifest_paths.items():
@@ -1165,7 +1165,7 @@ def main() -> int:
     if not isinstance(release_version, str) or not re.fullmatch(r"\d+\.\d+\.\d+", release_version):
         fail(errors, "unified manifest version must be a three-part semantic version")
         release_version = ""
-    expected_min_versions = {"v111.1": "v0.111.0", "v114.0": "v0.114.0"}
+    expected_min_versions = {"v111.1": "v0.111.0", "v115.0": "v0.115.0"}
     if project_value("Version") != release_version:
         fail(errors, f"implementation version must be {release_version}")
     for target, manifest in target_manifests.items():
@@ -1199,6 +1199,7 @@ def main() -> int:
         "STS2_V111_1",
         "STS2_V113_1",
         "STS2_V114_0",
+        "STS2_V115_0",
         "<AssemblyName>STS2_Things</AssemblyName>",
         "Unsupported Sts2TargetVersion",
         '<Compile Remove="tools\\**\\*.cs" />',
@@ -1288,9 +1289,9 @@ def main() -> int:
         bootstrap_project_text = bootstrap_project_path.read_text(encoding="utf-8")
         for required in (
             "STS2_Things.Implementations.v111.1.dll",
-            "STS2_Things.Implementations.v114.0.dll",
+            "STS2_Things.Implementations.v115.0.dll",
             "ImplementationV1111",
-            "ImplementationV1140",
+            "ImplementationV1150",
         ):
             if required not in bootstrap_project_text:
                 fail(errors, f"bootstrap embedding contract missing {required!r}")
@@ -1303,7 +1304,7 @@ def main() -> int:
             "STS2_Things.Implementations.",
             "AssociateAssemblyWithMod",
             "v111.1",
-            "v114.0",
+            "v115.0",
         ):
             if required not in bootstrap_text:
                 fail(errors, f"bootstrap runtime contract missing {required!r}")
@@ -1312,7 +1313,7 @@ def main() -> int:
     for snippet in (
         "TargetTag",
         "v111.1",
-        "v114.0",
+        "v115.0",
     ):
         if snippet not in seam_text:
             fail(errors, f"dual-version compatibility seam missing {snippet!r}")
@@ -1366,7 +1367,7 @@ def main() -> int:
         "build-unified.ps1",
         "build\\unified",
         "DataDirV1111",
-        "DataDirV1140",
+        "DataDirV1150",
         "test-gravetide-slug.ps1",
         "test-merchant-bargain.ps1",
         "test-quirky-hopper.ps1",
@@ -1381,9 +1382,9 @@ def main() -> int:
         "STS2_Things.Bootstrap.csproj",
         "verify-unified-package.ps1",
         "DataDirV1111",
-        "DataDirV1140",
+        "DataDirV1150",
         "build\\v111.1\\STS2_Things.dll",
-        "build\\v114.0\\STS2_Things.dll",
+        "build\\v115.0\\STS2_Things.dll",
         "build\\unified",
     ):
         if required not in unified_build_text:
@@ -1418,11 +1419,103 @@ def main() -> int:
         "Things Collision gameplay and dual-version contract",
     )
 
+    require_snippets(
+        "Cards/ThingsGeneReprogramming.cs",
+        [
+            "public sealed class ThingsGeneReprogramming : ThingsCardModel",
+            "CardRarity.Rare",
+            "StaticHoverTip.Transform",
+            "HoverTipFactory.FromKeyword(CardKeyword.Exhaust)",
+            "Owner.Character.CardPool",
+            "CardRarity.Common",
+            "CardFactory.GetForCombat(",
+            "replacement.SetToFreeThisCombat();",
+            "CardCmd.ApplyKeyword(replacement, CardKeyword.Exhaust);",
+            "CardCmd.Transform(",
+        ],
+        "Things Gene Reprogramming gameplay and dual-version contract",
+    )
+
+    require_snippets(
+        "Cards/ThingsComputeReallocation.cs",
+        [
+            "public sealed class ThingsComputeReallocation : ThingsCardModel",
+            "public override bool GainsBlock => true;",
+            "new BlockVar(7m, ValueProp.Move)",
+            "new PowerVar<FocusPower>(1m)",
+            "HoverTipFactory.FromPower<FocusPower>()",
+            "base(1, CardType.Skill, CardRarity.Common, TargetType.Self)",
+            "CreatureCmd.GainBlock(Owner.Creature, DynamicVars.Block, cardPlay)",
+            "PowerCmd.Apply<ThingsComputeReallocationPower>(",
+            "DynamicVars.Block.UpgradeValueBy(1m);",
+            "DynamicVars[\"FocusPower\"].UpgradeValueBy(1m);",
+        ],
+        "Things Compute Reallocation gameplay and dual-version contract",
+    )
+
+    require_snippets(
+        "Powers/ThingsComputeReallocationPower.cs",
+        [
+            "public sealed class ThingsComputeReallocationPower : TemporaryFocusPower",
+            "public override AbstractModel OriginModel => ModelDb.Card<ThingsComputeReallocation>();",
+        ],
+        "Things Compute Reallocation temporary focus power contract",
+    )
+
+    require_snippets(
+        "Cards/ThingsPamper.cs",
+        [
+            "public sealed class ThingsPamper : ThingsCardModel",
+            "new PowerVar<DoomPower>(2m)",
+            "new SummonVar(7m)",
+            "HoverTipFactory.FromPower<DoomPower>()",
+            "HoverTipFactory.Static(StaticHoverTip.SummonDynamic, DynamicVars.Summon)",
+            "base(1, CardType.Skill, CardRarity.Common, TargetType.Self)",
+            "PowerCmd.Apply<DoomPower>(",
+            "OstyCmd.Summon(choiceContext, Owner, DynamicVars.Summon.BaseValue, this);",
+            "DynamicVars.Summon.UpgradeValueBy(1m);",
+        ],
+        "Things Pamper gameplay and dual-version contract",
+    )
+
+    require_snippets(
+        "Cards/ThingsSoulPlunder.cs",
+        [
+            "public sealed class ThingsSoulPlunder : ThingsCardModel",
+            "new DamageVar(8m, ValueProp.Move)",
+            "HoverTipFactory.Static(StaticHoverTip.SummonStatic)",
+            "base(2, CardType.Attack, CardRarity.Uncommon, TargetType.AnyEnemy)",
+            "DamageCmd.Attack(DynamicVars.Damage.BaseValue)",
+            "r.TotalDamage + r.OverkillDamage",
+            "OstyCmd.Summon(choiceContext, Owner, summonAmount, this);",
+            "DynamicVars.Damage.UpgradeValueBy(3m);",
+        ],
+        "Things Soul Plunder gameplay and dual-version contract",
+    )
+
+    require_snippets(
+        "Cards/ThingsSoulfyshDisease.cs",
+        [
+            "public sealed class ThingsSoulfyshDisease : ThingsCardModel",
+            "[CardKeyword.Sly, CardKeyword.Exhaust]",
+            "new PowerVar<IntangiblePower>(1m)",
+            "new CardsVar(2)",
+            "base(3, CardType.Skill, CardRarity.Rare, TargetType.Self)",
+            "CardPileCmd.AddGeneratedCardsToCombat(beckons, PileType.Hand, Owner);",
+            "RemoveKeyword(CardKeyword.Exhaust);",
+        ],
+        "Things Soulfysh Disease gameplay and dual-version contract",
+    )
+
     card_portraits = {
         "ThingsReuse": ROOT / "images/packed/card_portraits/defect/things_reuse.png",
+        "ThingsGeneReprogramming": ROOT / "images/packed/card_portraits/defect/things_gene_reprogramming.png",
+        "ThingsComputeReallocation": ROOT / "images/packed/card_portraits/defect/things_compute_reallocation.png",
         "Things Collision": ROOT / "images/packed/card_portraits/ironclad/things_collision.png",
         "ThingsPackUp": ROOT / "images/packed/card_portraits/silent/things_pack_up.png",
         "ThingsDestroyEvidence": ROOT / "images/packed/card_portraits/silent/things_destroy_evidence.png",
+        "ThingsPamper": ROOT / "images/packed/card_portraits/necrobinder/things_pamper.png",
+        "ThingsSoulPlunder": ROOT / "images/packed/card_portraits/necrobinder/things_soul_plunder.png",
         "Soulfysh Disease": ROOT / "images/packed/card_portraits/silent/things_soulfysh_disease.png",
     }
     for card_name, portrait_path in card_portraits.items():
@@ -1436,28 +1529,48 @@ def main() -> int:
                     f"{card_name} portrait must be RGB/RGBA 1000x760, "
                     f"got {image.mode} {image.size}",
                 )
+    if "ModHelper.AddModelToPool<DefectCardPool, ThingsGeneReprogramming>();" not in source_text(
+        "STS2_ThingsInit.cs"
+    ):
+        fail(errors, "ThingsGeneReprogramming is not registered in the Defect card pool")
+    if "ModHelper.AddModelToPool<DefectCardPool, ThingsComputeReallocation>();" not in source_text(
+        "STS2_ThingsInit.cs"
+    ):
+        fail(errors, "ThingsComputeReallocation is not registered in the Defect card pool")
     if "ModHelper.AddModelToPool<SilentCardPool, ThingsDestroyEvidence>();" not in source_text(
         "STS2_ThingsInit.cs"
     ):
         fail(errors, "ThingsDestroyEvidence is not registered in the Silent card pool")
-    for suffix, size in (("", (256, 256)), ("_packed", (64, 64))):
-        icon = ROOT / "images" / "powers" / f"things_destroy_evidence_power{suffix}.png"
-        if not icon.is_file():
-            fail(errors, f"Destroy Evidence missing power icon {icon.relative_to(ROOT)}")
-        else:
-            with Image.open(icon) as image:
-                if image.mode != "RGBA" or image.size != size:
-                    fail(
-                        errors,
-                        f"Destroy Evidence {icon.relative_to(ROOT)} must be RGBA {size}, got {image.mode} {image.size}",
-                    )
-    destroy_power_atlas = ROOT / "images/atlases/power_atlas.sprites/things_destroy_evidence_power.tres"
-    if (
-        not destroy_power_atlas.is_file()
-        or "res://images/powers/things_destroy_evidence_power_packed.png"
-        not in destroy_power_atlas.read_text(encoding="utf-8")
+    if "ModHelper.AddModelToPool<NecrobinderCardPool, ThingsPamper>();" not in source_text(
+        "STS2_ThingsInit.cs"
     ):
-        fail(errors, "Destroy Evidence power atlas entry missing or not pointing at packed icon")
+        fail(errors, "ThingsPamper is not registered in the Necrobinder card pool")
+    if "ModHelper.AddModelToPool<NecrobinderCardPool, ThingsSoulPlunder>();" not in source_text(
+        "STS2_ThingsInit.cs"
+    ):
+        fail(errors, "ThingsSoulPlunder is not registered in the Necrobinder card pool")
+    for power_label, power_slug in (
+        ("Destroy Evidence", "things_destroy_evidence_power"),
+        ("Compute Reallocation", "things_compute_reallocation_power"),
+    ):
+        for suffix, size in (("", (256, 256)), ("_packed", (64, 64))):
+            icon = ROOT / "images" / "powers" / f"{power_slug}{suffix}.png"
+            if not icon.is_file():
+                fail(errors, f"{power_label} missing power icon {icon.relative_to(ROOT)}")
+            else:
+                with Image.open(icon) as image:
+                    if image.mode != "RGBA" or image.size != size:
+                        fail(
+                            errors,
+                            f"{power_label} {icon.relative_to(ROOT)} must be RGBA {size}, got {image.mode} {image.size}",
+                        )
+        power_atlas = ROOT / "images/atlases/power_atlas.sprites" / f"{power_slug}.tres"
+        if (
+            not power_atlas.is_file()
+            or f"res://images/powers/{power_slug}_packed.png"
+            not in power_atlas.read_text(encoding="utf-8")
+        ):
+            fail(errors, f"{power_label} power atlas entry missing or not pointing at packed icon")
     for language in ("eng", "zhs"):
         cards_table = json.loads(
             (localization / language / "cards.json").read_text(encoding="utf-8")
@@ -1465,8 +1578,18 @@ def main() -> int:
         for key in (
             "THINGS_COLLISION.title",
             "THINGS_COLLISION.description",
+            "THINGS_GENE_REPROGRAMMING.title",
+            "THINGS_GENE_REPROGRAMMING.description",
+            "THINGS_COMPUTE_REALLOCATION.title",
+            "THINGS_COMPUTE_REALLOCATION.description",
             "THINGS_DESTROY_EVIDENCE.title",
             "THINGS_DESTROY_EVIDENCE.description",
+            "THINGS_PAMPER.title",
+            "THINGS_PAMPER.description",
+            "THINGS_SOUL_PLUNDER.title",
+            "THINGS_SOUL_PLUNDER.description",
+            "THINGS_SOULFYSH_DISEASE.title",
+            "THINGS_SOULFYSH_DISEASE.description",
         ):
             if not cards_table.get(key):
                 fail(errors, f"{language}/cards.json missing {key}")
@@ -3412,11 +3535,18 @@ def main() -> int:
                     f"got {image.mode} {image.size}",
                 )
     gravetide_power = ROOT / "images/powers/things_gravetide_digestion_power.png"
-    vanilla_source_root = ROOT.parent / "STS2-V113.1"
-    if not vanilla_source_root.exists():
-        vanilla_source_root = ROOT.parent / "STS2-V113"
+    vanilla_source_root = next(
+        (
+            ROOT.parent / name
+            for name in ("STS2-V115.0", "STS2-V113.1", "STS2-V113")
+            if (ROOT.parent / name).exists()
+        ),
+        ROOT.parent / "STS2-V115.0",
+    )
     vanilla_power = vanilla_source_root / "images/powers/ravenous_power.png"
     for candidate_power in (
+        ROOT.parent / "STS2-V115.0/images/powers/ravenous_power.png",
+        ROOT.parent / "STS2-V113.1/images/powers/ravenous_power.png",
         ROOT.parent / "STS2-V113/images/powers/ravenous_power.png",
         ROOT.parent / "STS2-V111/images/powers/ravenous_power.png",
     ):

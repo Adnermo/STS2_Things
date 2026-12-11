@@ -6,8 +6,8 @@
 
 原创第二幕「深处」＆ 第三幕「征程」 · 10 位专属 Boss（全配战曲） · 38 瓶药水 · 81 个奇遇事件 · 单包双版本零依赖运行
 
-[![Version](https://img.shields.io/badge/Version-v3.1.1-2e7d32?style=flat-square)](https://github.com/Adnermo/STS2_Things/releases)
-[![STS2 Support](https://img.shields.io/badge/STS2-v0.111.0%20%7C%20v0.111.1%20%7C%20v0.114.0%20Beta-1565c0?style=flat-square)](docs/DUAL_VERSION_SUPPORT.md)
+[![Version](https://img.shields.io/badge/Version-v3.2.0-2e7d32?style=flat-square)](https://github.com/Adnermo/STS2_Things/releases)
+[![STS2 Support](https://img.shields.io/badge/STS2-v0.111.0%20%7C%20v0.111.1%20%7C%20v0.115.0%20Beta-1565c0?style=flat-square)](docs/DUAL_VERSION_SUPPORT.md)
 [![Steam Workshop](https://img.shields.io/badge/Steam-Workshop-1b2838?style=flat-square&logo=steam)](https://steamcommunity.com/sharedfiles/filedetails/?id=3747607944)
 [![Direct Mirror](https://img.shields.io/badge/国内直链-网盘下载-00838f?style=flat-square)](https://pan.adnermo.online/STS2_Things/latest)
 [![Source Audit](https://github.com/adnermo/STS2_Things/actions/workflows/source-audit.yml/badge.svg)](https://github.com/adnermo/STS2_Things/actions/workflows/source-audit.yml)
@@ -23,8 +23,8 @@
 
 **尖塔：琐事（`STS2_Things`）** 是一款面向《杀戮尖塔 2》（Slay the Spire 2）的原生内容扩展模组。工程完全基于游戏原生 API、Godot 4.5.1 Mono 与 Harmony 构建，**无需安装任何前置依赖库**。
 
-- **双版本统一发行**：所有玩家共用同一套 4 文件统一包，运行时依据客户端真实程序集自动加载 **`v0.111.0 / v0.111.1`（正式版）** 或 **`v0.114.0`（public-beta）** 对应实现。
-- **全模式深度适配**：完整支持 `v0.114.0` **恐惧模式（Dread）**（全部 8 位模组 Boss 均配有专属章节支配 `Dominion` 与恐惧强化）与 **急速模式（Blitz）**。
+- **双版本统一发行**：所有玩家共用同一套 4 文件统一包，运行时依据客户端真实程序集自动加载 **`v0.111.0 / v0.111.1`（正式版）** 或 **`v0.115.0`（public-beta）** 对应实现。
+- **全模式深度适配**：完整支持 `v0.115.0` **恐惧模式（Dread）**（全部 8 位模组 Boss 均配有专属章节支配 `Dominion` 与恐惧强化）与 **急速模式（Blitz）**。
 - **确定性多人联机与双语支持**：完整适配 1–4 人合作联机与房主配置同步，提供全套**简体中文（`zhs`）**与**英文（`eng`）**原版风格文案，并内置旧版 `1.x` 存档无损迁移（`LegacyIdMigrator`）。
 
 ---
@@ -65,7 +65,7 @@ mods/
 ```
 
 > **提示**
-> - 正式版 `v0.111.0 / v0.111.1` 与测试版 `v0.114.0` 下载完全相同的统一包，无需手动区分版本。
+> - 正式版 `v0.111.0 / v0.111.1` 与测试版 `v0.115.0` 下载完全相同的统一包，无需手动区分版本。
 > - 多人联机时，房间内所有玩家需保持相同的游戏版本与模组版本。
 
 ---
@@ -147,7 +147,7 @@ mods/
 | **Godot Engine** | `4.5.1 Mono` |
 | **.NET SDK** | `.NET 9.0`（C# `13`） |
 | **Python** | `3.12+`（需安装 `Pillow`，用于源码/资源审计） |
-| **游戏程序集基线** | `v0.111.1`（正式版，`cc1f9462`） / `v0.113.1`（Beta，`d09d48e5`） |
+| **游戏程序集基线** | `v0.111.1`（正式版，`cc1f9462`） / `v0.115.0`（Beta，`5b7e59a8`） |
 
 ### 常用构建与验证命令
 
@@ -155,10 +155,10 @@ mods/
 # 1. 构建双版本实现、导出共用 PCK、生成四文件统一包并运行校验探针（追加 -Install 可安装至游戏目录）
 .\scripts\build-all.ps1 `
   -DataDirV1111 "D:\path\to\v0.111.1\data_sts2_windows_x86_64" `
-  -DataDirV1131 "D:\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64"
+  -DataDirV1150 "D:\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64"
 
-# 2. 单目标诊断构建（v113.1 / v111.1）
-.\scripts\build.ps1 -TargetVersion v113.1
+# 2. 单目标诊断构建（v115.0 / v111.1）
+.\scripts\build.ps1 -TargetVersion v115.0
 .\scripts\build.ps1 -TargetVersion v111.1 -DataDir "D:\path\to\v0.111.1\data_sts2_windows_x86_64"
 
 # 3. 运行源码、本地化与确定性静态审计（与 GitHub Actions CI 一致；FMOD 审计由 build.ps1 自动执行）
@@ -171,7 +171,7 @@ python .\scripts\verify_project.py
 
 构建产物默认输出至：
 - **统一发布包**：`build/unified/`（`STS2_Things.json`、`STS2_Things.dll`、`STS2_Things.pck`、`STS2_Things.BaseLibBridge.dll`）
-- **单版本诊断构件**：`build/v111.1/` 与 `build/v113.1/`
+- **单版本诊断构件**：`build/v111.1/` 与 `build/v115.0/`
 
 ---
 
@@ -199,7 +199,7 @@ STS2_Things/
 | --- | --- |
 | [文档总览 (`docs/README.md`)](docs/README.md) | 全部核心指南、版本迁移、发布记录与历史归档目录 |
 | [配置说明 (`docs/CONFIGURATION.md`)](docs/CONFIGURATION.md) | 全量配置键、权重/强制规则与三套配置入口 |
-| [双版本合同 (`docs/DUAL_VERSION_SUPPORT.md`)](docs/DUAL_VERSION_SUPPORT.md) | `v0.111.1` 与 `v0.113.1` API 差异与双版本发布规范 |
+| [双版本合同 (`docs/DUAL_VERSION_SUPPORT.md`)](docs/DUAL_VERSION_SUPPORT.md) | `v0.111.1` 与 `v0.115.0` API 差异与双版本发布规范 |
 | [统一订阅包 (`docs/UNIFIED_PACKAGE.md`)](docs/UNIFIED_PACKAGE.md) | 4 文件统一引导架构、校验门禁与探针流程 |
 | [目录与清理约定 (`docs/WORKSPACE_LAYOUT.md`)](docs/WORKSPACE_LAYOUT.md) | 仓库目录职责、编辑源规则与安全清理说明 |
 | [F2 诊断上报系统 (`docs/bug-reporting-system.md`)](docs/bug-reporting-system.md) | 内置反馈收集、脱敏快照与离线重试架构 |

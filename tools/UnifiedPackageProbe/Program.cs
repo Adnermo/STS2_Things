@@ -10,7 +10,7 @@ if (args.Length is < 4 or > 5)
 {
     Console.Error.WriteLine(
         "Usage: UnifiedPackageProbe <sts2-data-dir> <bootstrap-dll> " +
-        "<v111.1|v114.0> <expected-implementation-dll> [dependency-data-dir]");
+        "<v111.1|v115.0> <expected-implementation-dll> [dependency-data-dir]");
     return 2;
 }
 
@@ -36,12 +36,12 @@ if (!File.Exists(gamePath) ||
     return 2;
 }
 
-if (expectedTarget is not ("v111.1" or "v114.0"))
-    throw new ArgumentOutOfRangeException(nameof(expectedTarget), expectedTarget, "Expected 'v111.1' or 'v114.0'.");
+if (expectedTarget is not ("v111.1" or "v115.0"))
+    throw new ArgumentOutOfRangeException(nameof(expectedTarget), expectedTarget, "Expected 'v111.1' or 'v115.0'.");
 var expectedResource = expectedTarget switch
 {
     "v111.1" => "STS2_Things.Implementations.v111.1.dll",
-    "v114.0" => "STS2_Things.Implementations.v114.0.dll",
+    "v115.0" => "STS2_Things.Implementations.v115.0.dll",
     _ => throw new ArgumentOutOfRangeException(nameof(expectedTarget), expectedTarget, null)
 };
 const string expectedAssemblyName = "STS2_Things";
@@ -112,7 +112,7 @@ try
     var expectedResources = new[]
     {
         "STS2_Things.Implementations.v111.1.dll",
-        "STS2_Things.Implementations.v114.0.dll"
+        "STS2_Things.Implementations.v115.0.dll"
     };
     if (!resources.SequenceEqual(expectedResources, StringComparer.Ordinal))
     {
@@ -141,9 +141,9 @@ try
     }
     if (implementationAssembly.GetName().Version != bootstrapAssembly.GetName().Version)
         throw new InvalidOperationException("Bootstrap and implementation versions differ.");
-    if (implementationAssembly.GetName().Version != new Version(3, 1, 1, 0))
+    if (implementationAssembly.GetName().Version != new Version(3, 2, 0, 0))
         throw new InvalidOperationException(
-            $"Expected STS2_Things assembly version 3.1.1.0, got {implementationAssembly.GetName().Version}.");
+            $"Expected STS2_Things assembly version 3.2.0.0, got {implementationAssembly.GetName().Version}.");
 
     var implementationTypes = GetLoadableTypes(implementationAssembly);
     var initializer = implementationAssembly.GetType(
@@ -195,22 +195,22 @@ try
     }
 
     var v1111Models = embeddedModelNames["STS2_Things.Implementations.v111.1.dll"];
-    var v1140Models = embeddedModelNames["STS2_Things.Implementations.v114.0.dll"];
-    var v1140SharedModels = v1140Models
+    var v1150Models = embeddedModelNames["STS2_Things.Implementations.v115.0.dll"];
+    var v1150SharedModels = v1150Models
         .Where(name => !(name.StartsWith("STS2_Things.Platform.Dread.", StringComparison.Ordinal)
             && name.EndsWith("Dominion", StringComparison.Ordinal)))
         .ToHashSet(StringComparer.Ordinal);
-    if (!v1111Models.SetEquals(v1140SharedModels))
+    if (!v1111Models.SetEquals(v1150SharedModels))
     {
         throw new InvalidOperationException(
-            "V111.1 and V114.0 shared implementation model sets differ: " +
-            DescribeSetDifference(v1111Models, v1140SharedModels));
+            "V111.1 and V115.0 shared implementation model sets differ: " +
+            DescribeSetDifference(v1111Models, v1150SharedModels));
     }
-    var v1140Dominions = v1140Models.Except(v1140SharedModels, StringComparer.Ordinal).ToArray();
-    if (v1140Dominions.Length < 7)
+    var v1150Dominions = v1150Models.Except(v1150SharedModels, StringComparer.Ordinal).ToArray();
+    if (v1150Dominions.Length < 7)
     {
         throw new InvalidOperationException(
-            $"Expected at least 7 v114.0 Dread DominionModel subclasses, found {v1140Dominions.Length}.");
+            $"Expected at least 7 v115.0 Dread DominionModel subclasses, found {v1150Dominions.Length}.");
     }
 
     VerifyCurrentModAssociation(gameAssembly, implementationAssembly);
@@ -328,6 +328,7 @@ static bool IsKnownModelBase(MetadataReader metadata, TypeReferenceHandle handle
         "PowerModel" or
         "RelicModel" or
         "TemporaryDexterityPower" or
+        "TemporaryFocusPower" or
         "TemporaryStrengthPower";
 }
 

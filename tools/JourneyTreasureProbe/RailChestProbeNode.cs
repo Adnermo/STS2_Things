@@ -61,7 +61,7 @@ public partial class RailChestProbeNode : Control
     {
         try
         {
-            string pckPath = GetArg("--pck", @"d:\Things\Things-Workspace\STS2_Things\build\v114.0\STS2_Things.pck");
+            string pckPath = GetArg("--pck", @"d:\Things\Things-Workspace\STS2_Things\build\v115.0\STS2_Things.pck");
             string outDir = GetArg("--out", @"d:\Things\Things-Workspace\STS2_Things\tmp\rail_chest_probe");
             bool renderAnim = GetArg("--anim", "1") == "1";
 

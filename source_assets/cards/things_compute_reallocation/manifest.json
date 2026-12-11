@@ -1,0 +1,14 @@
+{
+  "card_id": "CARD.THINGS_COMPUTE_REALLOCATION",
+  "title_zhs": "算力重分配",
+  "title_eng": "Compute Reallocation",
+  "selected_candidate": "D2 (cr_d2_cpu)",
+  "pipeline": "Colab T4 ComfyUI Anima v1.0 + sts2_cardart_anima_v2.safetensors (LoRA=0.94, seed=97202, steps=40, cfg=4.0, euler/simple, 4x_foolhardy_Remacri -> 1000x760 RGBA)",
+  "power_icon_source": "Reused official vanilla STS2 focus_power.png (256x256 + 64x64 packed RGBA) for ThingsComputeReallocationPower : TemporaryFocusPower",
+  "installed_portrait": "images/packed/card_portraits/defect/things_compute_reallocation.png",
+  "installed_power_icons": [
+    "images/powers/things_compute_reallocation_power.png",
+    "images/powers/things_compute_reallocation_power_packed.png",
+    "images/atlases/power_atlas.sprites/things_compute_reallocation_power.tres"
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "card_id": "CARD.THINGS_SOUL_PLUNDER",
+  "title_zhs": "灵魂掠夺",
+  "title_eng": "Soul Plunder",
+  "selected_candidate": "A4 (sp_a4_s2_bold)",
+  "pipeline": "Official ref_necrobinder_board.png S2 anchor -> Colab T4 ComfyUI Anima v1.0 + sts2_cardart_anima_v2.safetensors img2img (LoRA=0.88, denoise=0.50, seed=94404, steps=40, cfg=4.0, euler/simple, 4x_foolhardy_Remacri -> 1000x760 RGBA)",
+  "installed_portrait": "images/packed/card_portraits/necrobinder/things_soul_plunder.png"
+}

@@ -97,7 +97,10 @@ public partial class DepthsProbeNode
     {
         var method = typeof(Hook).GetMethod("BeforeSideTurnEnd", BindingFlags.Public | BindingFlags.Static)
             ?? typeof(Hook).GetMethod("BeforeTurnEnd", BindingFlags.Public | BindingFlags.Static)!;
-        return (Task)method.Invoke(null, [battle.State, side, participants])!;
+        object?[] args = method.GetParameters().Length == 4
+            ? [battle.State, side, participants, null]
+            : [battle.State, side, participants];
+        return (Task)method.Invoke(null, args)!;
     }
 
     private static async Task EndPlayer(Battle battle, Player player)

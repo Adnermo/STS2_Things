@@ -149,6 +149,7 @@ public sealed class ThingsJourney : ActModel
             ModelDb.Encounter<ThingsTicketInspectorEncounter>(),
             ModelDb.Encounter<ThingsDiningCarWaiterEncounter>(),
             ModelDb.Encounter<ThingsTeapotCrabSeagullEncounter>(),
+            ModelDb.Encounter<ThingsFoghornSignalmanEncounter>(),
         ];
 
     public static IReadOnlyList<EncounterModel> AllCorridorEliteEncounters =>
@@ -439,7 +440,7 @@ public sealed class ThingsJourney : ActModel
     /// <summary>
     /// Yields Journey's encounter catalog:
     /// - Under <see cref="MonsterEncounterCatalog.IsUnfilteredCatalogScope"/> (Bestiary, Progress, Run History):
-    ///   yields ALL 21 Journey encounters including Train-exclusive regular/elite encounters so every enemy is cataloged.
+    ///   yields ALL 22 Journey encounters including Train-exclusive regular/elite encounters so every enemy is cataloged.
     /// - During normal gameplay <see cref="ActModel.GenerateRooms"/> (<c>!IsUnfilteredCatalogScope</c>):
     ///   excludes Train-exclusive weak/regular/elite encounters so Corridor <see cref="RoomSet"/> rooms never roll
     ///   Train-exclusive encounters (which are drawn strictly by <c>JourneyEncounterRouter</c> on railway nodes),
@@ -472,7 +473,7 @@ public sealed class ThingsJourney : ActModel
         foreach (EncounterModel encounter in YieldBucket(AllCorridorRegularEncounters, unfiltered))
             yield return encounter;
 
-        // Train-exclusive Regular encounters (3): included ONLY in unfiltered catalog scopes so
+        // Train-exclusive Regular encounters (4): included ONLY in unfiltered catalog scopes so
         // Corridor RoomSet.normalEncounters never accidentally rolls railway-only enemies.
         if (unfiltered)
         {

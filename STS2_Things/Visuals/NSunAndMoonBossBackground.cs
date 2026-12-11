@@ -398,6 +398,8 @@ public partial class NSunAndMoonBossBackground : Node2D
     private float _eclipseDeathElapsed;
     private float _eclipseDeathDuration = 4.2f;
     private bool _eclipseDeathSplitFxTriggered;
+    private bool _combatEndedDuringEclipseDeath;
+    private bool _eclipseDeathDawnSettled;
     private float? _detEclipseDeathProgress;
 
     private readonly record struct EclipseDeathFrameState(
@@ -642,6 +644,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         }
         CombatManager.Instance.CombatEnded -= OnCombatEnded;
         _presentationEnded = true;
+        ResetEclipseDeathState();
         RestoreAllyAmbientTint();
         RestoreAllyMotionOffset();
         RestoreDuckedAudioBusImmediate();
@@ -945,11 +948,13 @@ public partial class NSunAndMoonBossBackground : Node2D
             }
         }
 
-        // Live 5-beat Eclipse death finale choreography ("日月解离 · 归序黎明"): holds serene Beat 5 dawn once p >= 1.0
+        // Live 5-beat Eclipse death finale choreography ("日月解离 · 归序黎明"):
+        // runs smoothly through Beats 1–4 into serene Beat 5 morning dawn even after CombatEnded fires,
+        // then settles cleanly into the permanent Beat 5 dawn cruise once deathP >= 1.0f.
         if (_eclipseDeathActive && !_detEclipseDeathProgress.HasValue)
         {
             float duration = MathF.Max(0.4f, _eclipseDeathDuration);
-            _eclipseDeathElapsed = MathF.Min(_eclipseDeathElapsed + dt, duration * 2.0f);
+            _eclipseDeathElapsed = MathF.Min(_eclipseDeathElapsed + dt, duration);
             float deathP = _eclipseDeathElapsed / duration;
             EclipseDeathFrameState deathState = EvaluateEclipseDeathState(deathP);
             ApplyEclipseDeathToFields(in deathState, applyShake: true);
@@ -961,6 +966,11 @@ public partial class NSunAndMoonBossBackground : Node2D
                 NSunAndMoonCelestialVfx.SpawnEclipseUnbindingFinale(
                     this,
                     durationSec: MathF.Max(2.2f, _eclipseDeathDuration * 0.72f));
+            }
+
+            if (_combatEndedDuringEclipseDeath && deathP >= 1.0f)
+            {
+                SettleEclipseDeathAfterCombatEnd();
             }
             return;
         }
@@ -1049,7 +1059,7 @@ public partial class NSunAndMoonBossBackground : Node2D
 
     public void TriggerConvergenceAudioDuck(float duckSeconds = 0.24f)
     {
-        if (TestMode.IsOn || _presentationEnded || !GodotObject.IsInstanceValid(this) || !IsInsideTree())
+        if (TestMode.IsOn || _presentationEnded || _combatEndedDuringEclipseDeath || !GodotObject.IsInstanceValid(this) || !IsInsideTree())
             return;
 
         int busIdx = ResolveDuckAudioBusIndex();
@@ -1825,6 +1835,8 @@ public partial class NSunAndMoonBossBackground : Node2D
         _eclipseDeathActive = false;
         _eclipseDeathElapsed = 0f;
         _eclipseDeathSplitFxTriggered = false;
+        _combatEndedDuringEclipseDeath = false;
+        _eclipseDeathDawnSettled = false;
         _detEclipseDeathProgress = null;
     }
 
@@ -2069,6 +2081,8 @@ public partial class NSunAndMoonBossBackground : Node2D
         _eclipseDeathElapsed = 0f;
         _eclipseDeathDuration = MathF.Max(1.0f, durationSec);
         _eclipseDeathSplitFxTriggered = false;
+        _combatEndedDuringEclipseDeath = false;
+        _eclipseDeathDawnSettled = false;
         _detEclipseDeathProgress = null;
         _isDeathRecovering = true;
         _phase = CelestialPhase.Eclipse;
@@ -2166,6 +2180,8 @@ public partial class NSunAndMoonBossBackground : Node2D
         _detEclipseDeathProgress = eclipseDeathProgress.HasValue
             ? Mathf.Clamp(eclipseDeathProgress.Value, 0.0f, 1.2f)
             : null;
+        if (!_detEclipseDeathProgress.HasValue)
+            _eclipseDeathDawnSettled = false;
         if (cameraShake.HasValue)
             _cameraShakeIntensity = Mathf.Clamp(cameraShake.Value, 0.0f, 1.5f);
 
@@ -2631,7 +2647,7 @@ public partial class NSunAndMoonBossBackground : Node2D
             float offsetY = 0.0f;
             float offsetX = 0.0f;
             float rotDeg = 0.0f;
-            if (EnableCarriageSway && speedFactor > 0.01f)
+            if (EnableCarriageSway && speedFactor > 0.01f && !_combatEndedDuringEclipseDeath)
             {
                 float jointPhase = travel * 1.42f;
                 float f = jointPhase - Mathf.Floor(jointPhase);
@@ -2688,6 +2704,8 @@ public partial class NSunAndMoonBossBackground : Node2D
                 dayDim = MathF.Max(dayDim, Mathf.SmoothStep(0.90f, 0.97f, conv) * 1.05f);
             if (deathState.HasValue)
                 dayDim *= deathState.Value.SconceAlphaScale;
+            else if (_eclipseDeathDawnSettled)
+                dayDim *= 0.32f;
             float baseAlpha = 0.44f + _eclipseMix * 0.24f;
             float nextLampAlpha = Mathf.Clamp(baseAlpha * flicker * dayDim, 0.0f, 1.0f);
             if (MathF.Abs(nextLampAlpha - _lastLeftLampAlpha) > 5e-4f)
@@ -2736,7 +2754,7 @@ public partial class NSunAndMoonBossBackground : Node2D
         }
 
         // Hero atmospheric ambient tint (strictly NCreature.Visuals.Modulate only — keeps HP bars/intents crisp white!)
-        if (!_presentationEnded)
+        if (!_presentationEnded && !_combatEndedDuringEclipseDeath)
         {
             Color allyTint;
             if (deathState.HasValue)
@@ -3023,7 +3041,7 @@ public partial class NSunAndMoonBossBackground : Node2D
                 Vector2 desiredAllyBasePos = new(floorInParent.X, floorInParent.Y - NativeAllyLocalY * allyContainer.Scale.Y);
                 _baseAllyContainerPos = desiredAllyBasePos;
                 _hasBaseAllyContainerPos = true;
-                Vector2 desiredAllyPos = _presentationEnded
+                Vector2 desiredAllyPos = (_presentationEnded || _combatEndedDuringEclipseDeath)
                     ? desiredAllyBasePos
                     : desiredAllyBasePos + _lastAppliedAllyMotionDelta;
                 if (allyContainer.Position.DistanceSquaredTo(desiredAllyPos) > 0.0025f)
@@ -3292,12 +3310,8 @@ public partial class NSunAndMoonBossBackground : Node2D
         FinishDuckedAudioBus();
     }
 
-    private void OnCombatEnded(CombatRoom room)
+    private void CleanupCombatOnlyEffects()
     {
-        if (room.Encounter is not ThingsSunAndMoonBossEncounter)
-            return;
-        _presentationEnded = true;
-        ResetEclipseDeathState();
         _tidalStage = TidalSurgeStage.Idle;
         _tideFloodLevel = 0.0f;
         _tideRecede = 0.0f;
@@ -3306,25 +3320,11 @@ public partial class NSunAndMoonBossBackground : Node2D
         _flareLevel = 0.0f;
         _flareRecede = 0.0f;
         _flareHitPulse = 0.0f;
-        _cinematicZoom = 1.0f;
-        _cinematicFlashMix = 0.0f;
-        _cinematicVignetteMix = 0.0f;
-        _cameraShakeIntensity = 0.0f;
+        _hurtFlash = 0.0f;
+        _moonHurtFlash = 0.0f;
+        _sunHurtFlash = 0.0f;
+        _strikePulse = 0.0f;
         ResetMoonHurtRecoil();
-        _detFlashMix = null;
-        _detVignetteMix = null;
-        _detZoomScale = null;
-        _lastVignetteAlpha = 0.0f;
-        _lastFlashAlpha = 0.0f;
-        if (_carriageMotionRoot != null && GodotObject.IsInstanceValid(_carriageMotionRoot))
-        {
-            _carriageMotionRoot.Position = Vector2.Zero;
-            _carriageMotionRoot.RotationDegrees = 0.0f;
-        }
-        if (_vignetteOverlay != null && GodotObject.IsInstanceValid(_vignetteOverlay))
-            _vignetteOverlay.Visible = false;
-        if (_flashOverlay != null && GodotObject.IsInstanceValid(_flashOverlay))
-            _flashOverlay.Visible = false;
         RestoreAllyAmbientTint();
         RestoreAllyMotionOffset();
         RestoreDuckedAudioBusImmediate();
@@ -3333,6 +3333,93 @@ public partial class NSunAndMoonBossBackground : Node2D
         SetParticlesEmitting(_solarEmberParticles, false);
         SetParticlesEmitting(_bloodEmberParticles, false);
         SetParticlesEmitting(_eclipseCoronaParticles, false);
+    }
+
+    private void SettleEclipseDeathAfterCombatEnd()
+    {
+        EclipseDeathFrameState finalDawn = EvaluateEclipseDeathState(1.0f);
+        ApplyEclipseDeathToFields(in finalDawn, applyShake: true);
+        _eclipseDeathActive = false;
+        _eclipseDeathDawnSettled = true;
+        _cinematicZoom = 1.0f;
+        _cinematicFlashMix = 0.0f;
+        _cinematicVignetteMix = 0.0f;
+        _cameraShakeIntensity = 0.0f;
+        _detFlashMix = null;
+        _detVignetteMix = null;
+        _detZoomScale = null;
+        _lastVignetteAlpha = 0.0f;
+        _lastFlashAlpha = 0.0f;
+        if (_carriageMotionRoot != null && GodotObject.IsInstanceValid(_carriageMotionRoot))
+        {
+            _lastCarriagePos = Vector2.Zero;
+            _lastCarriageRotDeg = 0.0f;
+            _carriageMotionRoot.Position = Vector2.Zero;
+            _carriageMotionRoot.RotationDegrees = 0.0f;
+        }
+        if (_vignetteOverlay != null && GodotObject.IsInstanceValid(_vignetteOverlay))
+            _vignetteOverlay.Visible = false;
+        if (_flashOverlay != null && GodotObject.IsInstanceValid(_flashOverlay))
+            _flashOverlay.Visible = false;
+        CleanupCombatOnlyEffects();
+        if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+            SyncChamberTransform();
+    }
+
+    private void OnCombatEnded(CombatRoom room)
+    {
+        if (room.Encounter is not ThingsSunAndMoonBossEncounter)
+            return;
+
+        // Keep the 5-beat Phase 3 Eclipse death finale ("日月解离 · 归序黎明") running through
+        // Beat 5 morning dawn instead of aborting/freezing at frame 0 when CombatEnded fires.
+        if (_eclipseDeathActive && !_detEclipseDeathProgress.HasValue)
+        {
+            _combatEndedDuringEclipseDeath = true;
+            CleanupCombatOnlyEffects();
+            if (EclipseDeathProgress >= 1.0f)
+            {
+                SettleEclipseDeathAfterCombatEnd();
+                if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+                    ApplyFrameUniforms();
+            }
+            else if (GodotObject.IsInstanceValid(this) && IsInsideTree())
+            {
+                SyncChamberTransform();
+                ApplyFrameUniforms();
+            }
+            return;
+        }
+
+        if (_eclipseDeathDawnSettled)
+        {
+            CleanupCombatOnlyEffects();
+            return;
+        }
+
+        _presentationEnded = true;
+        ResetEclipseDeathState();
+        CleanupCombatOnlyEffects();
+        _cinematicZoom = 1.0f;
+        _cinematicFlashMix = 0.0f;
+        _cinematicVignetteMix = 0.0f;
+        _cameraShakeIntensity = 0.0f;
+        _detFlashMix = null;
+        _detVignetteMix = null;
+        _detZoomScale = null;
+        _lastVignetteAlpha = 0.0f;
+        _lastFlashAlpha = 0.0f;
+        if (_carriageMotionRoot != null && GodotObject.IsInstanceValid(_carriageMotionRoot))
+        {
+            _lastCarriagePos = Vector2.Zero;
+            _lastCarriageRotDeg = 0.0f;
+            _carriageMotionRoot.Position = Vector2.Zero;
+            _carriageMotionRoot.RotationDegrees = 0.0f;
+        }
+        if (_vignetteOverlay != null && GodotObject.IsInstanceValid(_vignetteOverlay))
+            _vignetteOverlay.Visible = false;
+        if (_flashOverlay != null && GodotObject.IsInstanceValid(_flashOverlay))
+            _flashOverlay.Visible = false;
         if (GodotObject.IsInstanceValid(this) && IsInsideTree())
             SyncChamberTransform();
     }

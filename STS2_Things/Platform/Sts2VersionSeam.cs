@@ -55,7 +55,7 @@ using STS2_Things.Monsters;
 namespace STS2_Things.Platform;
 
 /// <summary>
-/// Single authoritative compatibility seam between STS2 v0.111.1 (main) and v0.114.0 (beta).
+/// Single authoritative compatibility seam between STS2 v0.111.1 (main) and v0.115.0 (beta).
 /// Content models (Cards, Events, Monsters, Powers, Relics, Enchantments, Acts) call through
 /// this seam or <c>STS2_Things.Core.Models</c> base classes and never embed <c>#if</c> directives.
 /// </summary>
@@ -86,7 +86,9 @@ public static class Sts2VersionSeam
     ];
 
     public static string TargetTag =>
-#if STS2_V114_0
+#if STS2_V115_0
+        "v115.0";
+#elif STS2_V114_0
         "v114.0";
 #else
         "v111.1";
@@ -149,12 +151,25 @@ public static class Sts2VersionSeam
         Creature? dealer,
         CardModel? cardSource)
     {
-#if STS2_V114_0
+#if STS2_V115_0 || STS2_V114_0
         if (combatState != null)
         {
             Creature? preBlockTarget = Hook.ModifyPreBlockDamageTarget(combatState, target, modifiedAmount, props, dealer);
             if (preBlockTarget != null)
             {
+#if STS2_V115_0
+                decimal wuppyDamage = Hook.ModifyHpLost(
+                    runState,
+                    combatState,
+                    target,
+                    modifiedAmount,
+                    props,
+                    dealer,
+                    cardSource,
+                    DamagePreviewTiming.None,
+                    HpLossHookPhase.BeforeWuppy,
+                    out _);
+#elif STS2_V114_0
                 decimal wuppyDamage = Hook.ModifyHpLost(
                     runState,
                     combatState,
@@ -165,6 +180,7 @@ public static class Sts2VersionSeam
                     cardSource,
                     HpLossHookPhase.BeforeWuppy,
                     out _);
+#endif
                 return preBlockTarget.LoseHpInternal(wuppyDamage, dryRun: true).overkillAmount;
             }
         }

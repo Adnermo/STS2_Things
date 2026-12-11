@@ -18,14 +18,30 @@ public sealed class ThingsWhiteFlag : ThingsRelicModel
 
     public override bool HasUponPickupEffect => true;
 
-    protected override IEnumerable<IHoverTip> ExtraHoverTips =>
-        HoverTipFactory.FromCardWithCardHoverTips<ThingsSurrender>()
-            .Concat(HoverTipFactory.FromCardWithCardHoverTips<Shame>());
+    private static CardModel CreateEternalShamePreview()
+    {
+        CardModel preview = ModelDb.Card<Shame>().ToMutable();
+        preview.AddKeyword(CardKeyword.Eternal);
+        return preview;
+    }
+
+    protected override IEnumerable<IHoverTip> ExtraHoverTips
+    {
+        get
+        {
+            CardModel previewShame = CreateEternalShamePreview();
+            return IHoverTip.RemoveDupes(
+                HoverTipFactory.FromCardWithCardHoverTips<ThingsSurrender>()
+                    .Append(HoverTipFactory.FromCard(previewShame))
+                    .Concat(previewShame.HoverTips));
+        }
+    }
 
     public override async Task AfterObtained()
     {
         CardModel surrender = Owner.RunState.CreateCard<ThingsSurrender>(Owner);
         CardModel shame = Owner.RunState.CreateCard<Shame>(Owner);
+        shame.AddKeyword(CardKeyword.Eternal);
 
         var surrenderResult = await CardPileCmd.Add(surrender, PileType.Deck);
         var shameResult = await CardPileCmd.Add(shame, PileType.Deck);

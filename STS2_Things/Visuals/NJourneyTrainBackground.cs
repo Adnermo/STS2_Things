@@ -329,6 +329,34 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
     [Export]
     public bool ParallelAutoChoreography { get; set; } = true;
 
+    [Export]
+    public bool SuppressParallelConsist { get; set; }
+
+    [Export]
+    public bool SuppressArmedParallelTurrets { get; set; }
+
+    [Export]
+    public int ParallelEmptyCarSlotIndex { get; set; } = -1;
+
+    [Export]
+    public float ParallelEmptySlotShrinkPx { get; set; }
+
+    [Export]
+    public float ParallelLockedCarPos { get; set; } = -1.0f;
+
+    [Export(PropertyHint.Range, "-1.0,0.60,0.001")]
+    public float ParallelRailUvYOverride { get; set; } = -1.0f;
+
+    private float EffectiveParallelRailUvY =>
+        ParallelRailUvYOverride >= 0.38f && ParallelRailUvYOverride <= 0.60f
+            ? ParallelRailUvYOverride
+            : 0.557f;
+
+    private float EffectiveParallelRailTopY =>
+        ParallelRailUvYOverride >= 0.38f && ParallelRailUvYOverride <= 0.60f
+            ? (ParallelRailUvYOverride - 0.5f) * 1296.0f
+            : ParallelRailTopY;
+
     private Control? _layer00;
     private Control? _foreground;
     private Control? _bgRoot;
@@ -1161,11 +1189,12 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         if (_deterministicTravelOffset == null)
             _travelOffset += dt * BaseTravelUnitsPerSecond * Mathf.Max(0.0f, ScrollSpeed);
 
-        if (_currentTheme == TrainBackdropTheme.ParallelForestTrain)
+        if (_currentTheme == TrainBackdropTheme.ParallelForestTrain && !SuppressParallelConsist)
         {
-            if (_deterministicParallelState == null && _deterministicParallelCarPos == null)
+            if (_deterministicParallelState == null && _deterministicParallelCarPos == null && ParallelLockedCarPos < 0.0f)
                 StepParallelTrainPhysics(dt);
-            StepArmedParallelTrain(dt);
+            if (!SuppressArmedParallelTurrets)
+                StepArmedParallelTrain(dt);
         }
 
         if (EnableActorLightIntegration)
@@ -1456,7 +1485,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             {
                 oceanCache.SetVec2(ParamSunPos, new Vector2(0.24f, 0.085f));
                 oceanCache.SetFloat(ParamPoleOpacity, 0.30f);
-                oceanCache.SetFloat(ParamRailY, 0.557f);
+                oceanCache.SetFloat(ParamRailY, EffectiveParallelRailUvY);
                 oceanCache.SetFloat(ParamRailStrength, 1.0f);
                 oceanCache.SetFloat(ParamSunbeamIntensity, isOpenAir ? 1.18f : 1.28f);
                 oceanCache.SetFloat(ParamSporeGlintIntensity, 1.0f);
@@ -1506,10 +1535,11 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         }
 
         // Mount & toggle the articulated 6-car Parallel Industrial Container Train right between OceanBackdrop & CarriageMotionRoot!
-        if (isParallelForest)
+        bool showParallelConsist = isParallelForest && !SuppressParallelConsist;
+        if (showParallelConsist)
             EnsureParallelTrainNodes();
         if (_parallelTrainTrackRoot != null && GodotObject.IsInstanceValid(_parallelTrainTrackRoot))
-            _parallelTrainTrackRoot.Visible = isParallelForest;
+            _parallelTrainTrackRoot.Visible = showParallelConsist;
 
         if (_interiorMat != null)
         {
@@ -1523,7 +1553,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             interiorCache.SetFloat(ParamRuinedVista, ruinedVal);
             interiorCache.SetFloat(ParamForestTheme, forestVal);
             interiorCache.SetFloat(ParamEmeraldForestTheme, emeraldVal);
-            interiorCache.SetFloat(ParamParallelTrainGlow, isParallelForest ? 0.65f : 0.0f);
+            interiorCache.SetFloat(ParamParallelTrainGlow, showParallelConsist ? 0.65f : 0.0f);
             if (isParallelForest && _parallelForestNearTex != null)
                 interiorCache.SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
             else if (isSnowForest && _snowForestNearTex != null)
@@ -1679,7 +1709,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
         }
         else if (_carriageMotionRoot != null && GodotObject.IsInstanceValid(_carriageMotionRoot))
         {
-            JourneyPropSceneKind propKind = isParallelForest
+            JourneyPropSceneKind propKind = (isParallelForest && !SuppressArmedParallelTurrets)
                 ? JourneyPropSceneKind.TrainParallelForest
                 : (isOpenAir ? JourneyPropSceneKind.TrainRuined : JourneyPropSceneKind.TrainIntact);
             int insertIndex = _tyndallBack != null && _tyndallBack.GetParent() == _carriageMotionRoot
@@ -1883,7 +1913,8 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
                 if (i < _parallelCarCaches.Count && _parallelForestNearTex != null)
                     _parallelCarCaches[i].SetTexture(ParamForestCanopyTex, _parallelForestNearTex);
             }
-            EnsureParallelTrainArmedVisuals();
+            if (!SuppressArmedParallelTurrets)
+                EnsureParallelTrainArmedVisuals();
             return;
         }
 
@@ -2221,13 +2252,13 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
     private void UpdateParallelTrainVisuals(float t, float travel, float dir)
     {
-        if (_currentTheme != TrainBackdropTheme.ParallelForestTrain)
+        if (_currentTheme != TrainBackdropTheme.ParallelForestTrain || SuppressParallelConsist)
             return;
         if (_parallelTrainTrackRoot == null || !GodotObject.IsInstanceValid(_parallelTrainTrackRoot))
             return;
 
         ParallelTrainMotionState activeState = _deterministicParallelState ?? _parallelState;
-        float activePos = _deterministicParallelCarPos ?? _parallelCarPos;
+        float activePos = _deterministicParallelCarPos ?? (ParallelLockedCarPos >= 0.0f ? ParallelLockedCarPos : _parallelCarPos);
 
         float accelFx;
         float brakeFx;
@@ -2245,9 +2276,13 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
 
         // Gentle speed-governor breathing (+/- 11px) during Matching so parallel cruising feels organic & alive!
         float matchingWeight = Mathf.Clamp(1.0f - MathF.Max(accelFx, brakeFx), 0.0f, 1.0f);
-        float breatheX = (Mathf.Sin(t * 0.72f) * 9.5f + Mathf.Sin(t * 1.65f + 1.1f) * 3.5f) * matchingWeight;
+        float breatheX = ParallelLockedCarPos >= 0.0f
+            ? 0.0f
+            : (Mathf.Sin(t * 0.72f) * 9.5f + Mathf.Sin(t * 1.65f + 1.1f) * 3.5f) * matchingWeight;
 
-        float carBaseTopY = ParallelRailTopY - ParallelCarHeight * ParallelCarWheelUvY;
+        float railTopY = EffectiveParallelRailTopY;
+        float railDeltaY = railTopY - ParallelRailTopY;
+        float carBaseTopY = railTopY - ParallelCarHeight * ParallelCarWheelUvY;
         float stateTiltDeg = accelFx * -0.18f + brakeFx * 0.22f;
         float railSpeedScale = Mathf.Clamp(ScrollSpeed + accelFx * 0.55f - brakeFx * 0.35f, 0.25f, 2.5f);
 
@@ -2272,7 +2307,16 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             if (!GodotObject.IsInstanceValid(carNode))
                 continue;
 
-            float centerX = (i - activePos) * ParallelCarPitch + breatheX;
+            if (i == ParallelEmptyCarSlotIndex)
+            {
+                carNode.Visible = false;
+                continue;
+            }
+
+            float shrinkOff = ParallelEmptyCarSlotIndex >= 0 && ParallelEmptySlotShrinkPx > 0.0f
+                ? (i < ParallelEmptyCarSlotIndex ? ParallelEmptySlotShrinkPx : -ParallelEmptySlotShrinkPx)
+                : 0.0f;
+            float centerX = (i - activePos) * ParallelCarPitch + breatheX + shrinkOff;
             bool carOnScreen = MathF.Abs(centerX) < 2200.0f;
             bool wasVisible = carNode.Visible;
             carNode.Visible = carOnScreen;
@@ -2318,13 +2362,25 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             Control coupler = _parallelCouplerNodes[c];
             if (!GodotObject.IsInstanceValid(coupler))
                 continue;
-            float midX = ((c + 0.5f) - activePos) * ParallelCarPitch + breatheX;
+            float cShrinkOff = 0.0f;
+            if (ParallelEmptyCarSlotIndex >= 0 && ParallelEmptySlotShrinkPx > 0.0f)
+            {
+                if (c < ParallelEmptyCarSlotIndex - 1)
+                    cShrinkOff = ParallelEmptySlotShrinkPx;
+                else if (c == ParallelEmptyCarSlotIndex - 1)
+                    cShrinkOff = ParallelEmptySlotShrinkPx * 0.85f;
+                else if (c == ParallelEmptyCarSlotIndex)
+                    cShrinkOff = -ParallelEmptySlotShrinkPx * 0.85f;
+                else
+                    cShrinkOff = -ParallelEmptySlotShrinkPx;
+            }
+            float midX = ((c + 0.5f) - activePos) * ParallelCarPitch + breatheX + cShrinkOff;
             bool couplerOnScreen = MathF.Abs(midX) < 1600.0f;
             coupler.Visible = couplerOnScreen;
             if (!couplerOnScreen)
                 continue;
             float midSwayY = Mathf.Sin(t * 1.9f + (c + 0.5f) * 1.35f) * 0.70f;
-            coupler.Position = new Vector2(midX, midSwayY);
+            coupler.Position = new Vector2(midX, midSwayY + railDeltaY);
         }
 
         // Keep grounded contact shadow aligned under the entire 6-car consist
@@ -2333,7 +2389,7 @@ public partial class NJourneyTrainBackground : NThingsCombatBackground
             float consistCenterX = ((ParallelConsist.Length - 1) * 0.5f - activePos) * ParallelCarPitch + breatheX;
             _parallelRailShadow.Position = new Vector2(
                 consistCenterX - _parallelRailShadow.Size.X * 0.5f,
-                ParallelRailTopY - 8.0f);
+                railTopY - 8.0f);
         }
 
         // Locomotive Throttle VFX: billowing white steam + fierce golden furnace cinders + bright headlamp!

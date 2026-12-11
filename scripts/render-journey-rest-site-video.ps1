@@ -29,8 +29,8 @@ param(
 
     [string]$StillsDir = '',
 
-    [ValidateSet('v111.1', 'v114.0')]
-    [string]$TargetVersion = 'v114.0',
+    [ValidateSet('v111.1', 'v115.0')]
+    [string]$TargetVersion = 'v115.0',
 
     [string]$GameDir = $env:STS2_GAME_DIR,
 
@@ -74,7 +74,7 @@ if ([string]::IsNullOrWhiteSpace($GameDir)) {
     $GameDir = if ($TargetVersion -eq 'v111.1') {
         Join-Path $TaskRoot 'STS2-MCP\.state\runtimes\v111.1\b0460083b012\game'
     } else {
-        Join-Path $TaskRoot 'STS2-MCP\.state\runtimes\v114\0e151996c7aa\game'
+        Join-Path $TaskRoot 'STS2-MCP\.state\runtimes\v115\00ba6d0a8508\game'
     }
 }
 if ([string]::IsNullOrWhiteSpace($DataDir)) {

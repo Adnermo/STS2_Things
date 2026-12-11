@@ -291,7 +291,7 @@ public sealed class ThingsCaveGodBody : ThingsMonsterModel
         return new MonsterMoveStateMachine(allStates, grab);
     }
 
-    public override decimal ModifyHpLostAfterOstyLate(
+    protected override decimal OnModifyHpLostAfterOstyLate(
         Creature target,
         decimal amount,
         ValueProp props,

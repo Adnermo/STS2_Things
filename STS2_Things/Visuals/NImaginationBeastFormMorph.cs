@@ -1,5 +1,6 @@
 using System;
 using Godot;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
 using STS2_Things.Config;
 
@@ -70,6 +71,7 @@ public partial class NImaginationBeastFormMorph : Node
     private float _morphUpdateAccum;
     private bool _hasCachedMorphOrigin;
     private Vector2 _cachedMorphOrigin;
+    private bool _isDeterministicTimeActive;
 
     public override void _Ready()
     {
@@ -119,13 +121,28 @@ public partial class NImaginationBeastFormMorph : Node
         _prevStyle = prevStyle;
         _targetStyle = targetStyle;
 
+        bool isSameStyle = string.Equals(prevStyle.StyleId, targetStyle.StyleId, StringComparison.Ordinal);
+        if (instant || waveDurationSeconds <= 0.001f || isSameStyle)
+        {
+            CompleteImmediately();
+            return;
+        }
+
+        // Under live LowPerf mode (never in deterministic probes/previews), skip synchronous
+        // LoadTex(prevStyle.SpineSkinTexPath), dual-skin radial morph shader pass, and simultaneous
+        // exiting+entering theatre prop mounting; swap cleanly to the target style & props while
+        // still firing the lightweight procedural ignition burst VFX.
+        if (ThingsPerfProfile.IsLowPerfEnabled && !NonInteractiveMode.IsActive && !_isDeterministicTimeActive)
+        {
+            CompleteImmediately();
+            NStarryBeastVfx.PlayMorphIgniteBurstVfx(creatureNode, targetStyle);
+            return;
+        }
+
         Texture2D? prevTex = LoadTex(prevStyle.SpineSkinTexPath);
         _prevSkinTexture = prevTex;
 
-        if (instant ||
-            waveDurationSeconds <= 0.001f ||
-            prevTex == null ||
-            string.Equals(prevStyle.StyleId, targetStyle.StyleId, StringComparison.Ordinal))
+        if (prevTex == null)
         {
             CompleteImmediately();
             return;
@@ -248,6 +265,7 @@ public partial class NImaginationBeastFormMorph : Node
 
     public void SetDeterministicTime(float? timeSeconds)
     {
+        _isDeterministicTimeActive = timeSeconds.HasValue;
         if (ResolveWhaleMaterial() is { } mat)
         {
             mat.SetShaderParameter(ParamTimeSec, timeSeconds ?? -1.0f);

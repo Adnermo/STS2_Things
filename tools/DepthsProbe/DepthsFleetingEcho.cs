@@ -164,9 +164,10 @@ public partial class DepthsProbeNode
         await CreatureCmd.Damage(Choice, echo, 4, ValueProp.Unpowered, lightningOwner);
         hp = bystander.CurrentHp;
         await CreatureCmd.Damage(Choice, bystander, 6, ValueProp.Move, echo);
-#if STS2_V114_0
-        // v0.114.0 precomputes GetDamageResults before BeforeDamageReceived, so Thorns' Borrowed Shadow
-        // Block (+4) is still granted natively and persists after the triggering 6-damage hit.
+#if STS2_V114_0 && !STS2_V115_0
+        // v0.114.0 precomputes GetDamageResults before BeforeDamageReceived without recomputing,
+        // so Thorns' Borrowed Shadow Block (+4) is still granted natively and persists after the triggering 6-damage hit.
+        // v0.115.0 recomputes GetDamageResults after BeforeDamageReceived, restoring v0.111.1's block-absorbs-hit ordering.
         Assert(bystander.CurrentHp == hp - 6 && bystander.Block == 4 && lightningOwner.Block == 11,
             "Player Thorns gain Block via Borrowed Shadow under v0.114.0 GetDamageResults ordering.");
 #else

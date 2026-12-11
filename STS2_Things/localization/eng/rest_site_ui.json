@@ -2,9 +2,10 @@
   "OPTION_THINGS_SPENT_EMBER.name": "Spent Embers",
   "OPTION_THINGS_SPENT_EMBER.description": "This Rest Site has already been spent.",
   "OPTION_THINGS_FORGE_STAR.name": "Forge Star",
-  "OPTION_THINGS_FORGE_STAR.description": "Forge [gold]Unquenched Star-Blank[/gold] into [blue]1[/blue] of [blue]3[/blue] Star-Forged Relics.",
+  "OPTION_THINGS_FORGE_STAR.description": "Randomly forge [gold]Unquenched Star-Blank[/gold] into [blue]1[/blue] of [blue]3[/blue] Star-Forged Relics.",
   "OPTION_THINGS_WIND_FINCH.name": "Wind Up",
-  "OPTION_THINGS_WIND_FINCH.description": "Wind up [gold]Stalled Clockwork Finch[/gold] to obtain [gold]Clockwork Rail-Finch[/gold].",
+  "OPTION_THINGS_WIND_FINCH.description": "Wind up [gold]Stalled Clockwork Finch[/gold] to obtain [gold]Clockwork Rail-Finch[/gold] (end-of-turn random damage).",
   "OPTION_THINGS_OVERCLOCK_FINCH.name": "Overclock",
-  "OPTION_THINGS_OVERCLOCK_FINCH.description": "Upgrade [gold]Clockwork Rail-Finch[/gold] into [gold]Overclocked Rail-Finch[/gold]."
+  "OPTION_THINGS_OVERCLOCK_FINCH.descriptionStage2": "Reinforce [gold]Clockwork Rail-Finch[/gold]: gain [blue]{Block}[/blue] [gold]Block[/gold] at the end of your turn.",
+  "OPTION_THINGS_OVERCLOCK_FINCH.description": "Overclock [gold]Clockwork Rail-Finch[/gold] into [gold]Overclocked Rail-Finch[/gold], boosting damage and Block and unlocking Turn 1 card draw."
 }

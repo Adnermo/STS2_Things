@@ -209,7 +209,7 @@ public partial class DepthsProbeNode : Node
 #if STS2_V111_1
                         "v111.1",
 #else
-                        "v114.0",
+                        "v115.0",
 #endif
                     vanillaPckLoaded = _hasVanillaPck,
                     events = new[]
@@ -1127,6 +1127,39 @@ public partial class DepthsProbeNode : Node
                 AssertTextClean(new LocString("rest_site_ui", $"{optKey}.description").GetFormattedText(), $"rest_site_ui {optKey}.description ({lang})");
             }
 
+            // Verify Clockwork Finch Stage 1 & Stage 2 dynamic descriptions and Stage-aware Overclock RestSite descriptions in both languages
+            var finchLoc = (ThingsClockworkFinch)ModelDb.Relic<ThingsClockworkFinch>().ToMutable();
+            string finchStage1Desc = finchLoc.DynamicDescription.GetFormattedText();
+            AssertTextClean(finchStage1Desc, $"ThingsClockworkFinch stage1 desc ({lang})");
+            Assert(finchStage1Desc.Contains(ThingsClockworkFinch.EndTurnDamage.ToString(), StringComparison.Ordinal),
+                $"ThingsClockworkFinch stage1 desc contains {ThingsClockworkFinch.EndTurnDamage} ({lang}): {finchStage1Desc}");
+            finchLoc.UpgradeStage = ThingsClockworkFinch.StageDefense;
+            string finchStage2Desc = finchLoc.DynamicDescription.GetFormattedText();
+            AssertTextClean(finchStage2Desc, $"ThingsClockworkFinch stage2 desc ({lang})");
+            Assert(finchStage2Desc.Contains(ThingsClockworkFinch.EndTurnDamage.ToString(), StringComparison.Ordinal)
+                && finchStage2Desc.Contains(ThingsClockworkFinch.EndTurnBlock.ToString(), StringComparison.Ordinal),
+                $"ThingsClockworkFinch stage2 desc contains {ThingsClockworkFinch.EndTurnDamage} and {ThingsClockworkFinch.EndTurnBlock} ({lang}): {finchStage2Desc}");
+            Assert(!string.Equals(finchStage1Desc, finchStage2Desc, StringComparison.Ordinal),
+                $"ThingsClockworkFinch stage1 and stage2 descriptions differ ({lang})");
+
+            var finchStage2OptLoc = new LocString("rest_site_ui", "OPTION_THINGS_OVERCLOCK_FINCH.descriptionStage2");
+            finchStage2OptLoc.Add("Block", ThingsClockworkFinch.EndTurnBlock);
+            AssertTextClean(finchStage2OptLoc.GetFormattedText(), $"rest_site_ui OPTION_THINGS_OVERCLOCK_FINCH.descriptionStage2 ({lang})");
+
+            Player finchOptPlayer = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 99);
+            var finchForOpt = (ThingsClockworkFinch)ModelDb.Relic<ThingsClockworkFinch>().ToMutable();
+            finchOptPlayer.AddRelicInternal(finchForOpt, silent: true);
+            var overclockOptLoc = new ThingsOverclockFinchRestSiteOption(finchOptPlayer);
+            string overclockStage1To2Desc = overclockOptLoc.Description.GetFormattedText();
+            AssertTextClean(overclockStage1To2Desc, $"OPTION_THINGS_OVERCLOCK_FINCH stage1->2 desc ({lang})");
+            Assert(overclockStage1To2Desc.Contains(ThingsClockworkFinch.EndTurnBlock.ToString(), StringComparison.Ordinal),
+                $"OPTION_THINGS_OVERCLOCK_FINCH stage1->2 desc contains Block={ThingsClockworkFinch.EndTurnBlock} ({lang}): {overclockStage1To2Desc}");
+            finchForOpt.UpgradeStage = ThingsClockworkFinch.StageDefense;
+            string overclockStage2To3Desc = overclockOptLoc.Description.GetFormattedText();
+            AssertTextClean(overclockStage2To3Desc, $"OPTION_THINGS_OVERCLOCK_FINCH stage2->3 desc ({lang})");
+            Assert(!string.Equals(overclockStage1To2Desc, overclockStage2To3Desc, StringComparison.Ordinal),
+                $"OPTION_THINGS_OVERCLOCK_FINCH stage1->2 and stage2->3 descriptions differ ({lang})");
+
             // Verify all 5 long-arc Quest events (all initial options & outcome pages) in both languages
             var bountyEv = BeginEventForPlayer<ThingsBountyPoster>(np, newLocRun);
             var mailEv = BeginEventForPlayer<ThingsRegisteredMail>(np, newLocRun);
@@ -1144,6 +1177,35 @@ public partial class DepthsProbeNode : Node
                     AssertTextClean(opt.Title.GetFormattedText(), $"{qev.Id.Entry} {opt.TextKey} title ({lang})");
                     AssertTextClean(opt.Description.GetFormattedText(), $"{qev.Id.Entry} {opt.TextKey} desc ({lang})");
                 }
+            }
+
+            // Verify Star Blank copy reflects random forging (随机 / random) rather than 3选1
+            string starQuestDesc = questCardsLoc[2].GetDescriptionForPile(PileType.Deck);
+            string forgeOptDesc = questRestOpts[0].Description.GetFormattedText();
+            string starTakeOptDesc = starEv.CurrentOptions[0].Description.GetFormattedText();
+            if (lang == "zhs")
+            {
+                Assert(starQuestDesc.Contains("随机", StringComparison.Ordinal)
+                    && !starQuestDesc.Contains("3选1", StringComparison.Ordinal)
+                    && !starQuestDesc.Contains("三选一", StringComparison.Ordinal),
+                    $"ThingsStarBlankQuest zhs desc uses 随机 (not 3选1): {starQuestDesc}");
+                Assert(forgeOptDesc.Contains("随机", StringComparison.Ordinal)
+                    && !forgeOptDesc.Contains("3选1", StringComparison.Ordinal)
+                    && !forgeOptDesc.Contains("三选一", StringComparison.Ordinal),
+                    $"OPTION_THINGS_FORGE_STAR zhs desc uses 随机 (not 3选1): {forgeOptDesc}");
+                Assert(starTakeOptDesc.Contains("随机", StringComparison.Ordinal)
+                    && !starTakeOptDesc.Contains("3选1", StringComparison.Ordinal)
+                    && !starTakeOptDesc.Contains("三选一", StringComparison.Ordinal),
+                    $"ThingsStarBlank TAKE_BLANK zhs desc uses 随机 (not 3选1): {starTakeOptDesc}");
+            }
+            else
+            {
+                Assert(starQuestDesc.Contains("random", StringComparison.OrdinalIgnoreCase),
+                    $"ThingsStarBlankQuest eng desc mentions random: {starQuestDesc}");
+                Assert(forgeOptDesc.Contains("random", StringComparison.OrdinalIgnoreCase),
+                    $"OPTION_THINGS_FORGE_STAR eng desc mentions random: {forgeOptDesc}");
+                Assert(starTakeOptDesc.Contains("random", StringComparison.OrdinalIgnoreCase),
+                    $"ThingsStarBlank TAKE_BLANK eng desc mentions random: {starTakeOptDesc}");
             }
 
             AssertEventLoc(bountyEv, "pages.TEAR_POSTER.description");
@@ -3508,7 +3570,9 @@ public partial class DepthsProbeNode : Node
         Assert(ev2.IsFinished && p2.Gold == gold2Before + ThingsStarBlank.FallbackGold,
             $"SHATTER_SCRAP_GOLD gained exact +{ThingsStarBlank.FallbackGold} Gold");
 
-        // 3. Option 1 (TAKE_BLANK) adds ThingsStarBlankQuest & adds ThingsForgeStarBlankRestSiteOption at RestSite
+        // 3. Option 1 (TAKE_BLANK) adds ThingsStarBlankQuest & random ThingsForgeStarBlankRestSiteOption at RestSite
+        static bool IsStarRelic(RelicModel r) => r is ThingsStarBlade or ThingsStarAegis or ThingsStarMirror;
+
         RunState run3 = SetupTestRun("star-take", withAct3Map: true);
         Player p3 = run3.Players[0];
         var ev3 = BeginEventForPlayer<ThingsStarBlank>(p3, run3);
@@ -3516,8 +3580,116 @@ public partial class DepthsProbeNode : Node
         Assert(ev3.IsFinished && p3.Deck.Cards.OfType<ThingsStarBlankQuest>().Count() == 1,
             "TAKE_BLANK added ThingsStarBlankQuest to Deck");
         List<RestSiteOption> starRestOpts = RestSiteOption.Generate(p3);
-        Assert(starRestOpts.OfType<ThingsForgeStarBlankRestSiteOption>().Count() == 1,
+        ThingsForgeStarBlankRestSiteOption? forgeOpt = starRestOpts.OfType<ThingsForgeStarBlankRestSiteOption>().SingleOrDefault();
+        Assert(forgeOpt != null,
             "RestSiteOption.Generate includes ThingsForgeStarBlankRestSiteOption when owning ThingsStarBlankQuest");
+
+        // 3a. Direct OnSelect consumes quest and grants exactly 1 of the 3 Star relics; repeat call without quest returns false
+        int relicsBeforeForge = p3.Relics.Count;
+        bool forged = await forgeOpt!.OnSelect();
+        Assert(forged, "ThingsForgeStarBlankRestSiteOption.OnSelect succeeded");
+        Assert(!p3.Deck.Cards.OfType<ThingsStarBlankQuest>().Any(),
+            "ThingsForgeStarBlankRestSiteOption removed ThingsStarBlankQuest from Deck");
+        RelicModel[] forgedStarRelics = p3.Relics.Where(IsStarRelic).ToArray();
+        Assert(forgedStarRelics.Length == 1 && p3.Relics.Count == relicsBeforeForge + 1,
+            $"ThingsForgeStarBlankRestSiteOption obtained exactly 1 Star relic (got {string.Join(",", forgedStarRelics.Select(r => r.Id.Entry))})");
+
+        int relicsAfterForge = p3.Relics.Count;
+        bool forgedAgain = await forgeOpt.OnSelect();
+        Assert(!forgedAgain && p3.Relics.Count == relicsAfterForge,
+            "ThingsForgeStarBlankRestSiteOption.OnSelect without quest returns false and adds no relic");
+
+        // 3b. Determinism (same seed -> same relic) and multi-seed sweep covering Blade, Aegis, Mirror
+        async Task<ModelId> ForgeStarForSeedAsync(string seed)
+        {
+            RunState r = SetupTestRun(seed, withAct3Map: true);
+            Player pl = r.Players[0];
+            await CardPileCmd.Add(r.CreateCard<ThingsStarBlankQuest>(pl), PileType.Deck);
+            ThingsForgeStarBlankRestSiteOption opt = RestSiteOption.Generate(pl)
+                .OfType<ThingsForgeStarBlankRestSiteOption>().Single();
+            bool ok = await opt.OnSelect();
+            Assert(ok && !pl.Deck.Cards.OfType<ThingsStarBlankQuest>().Any(),
+                $"Forge Star succeeded and removed quest for seed {seed}");
+            return pl.Relics.Where(IsStarRelic).Single().Id;
+        }
+
+        ModelId detA = await ForgeStarForSeedAsync("star-forge-det-seed");
+        ModelId detB = await ForgeStarForSeedAsync("star-forge-det-seed");
+        Assert(detA == detB, $"Forge Star is deterministic for identical seed ({detA.Entry} vs {detB.Entry})");
+
+        HashSet<ModelId> seenStarIds = [];
+        for (int i = 0; i < 60 && seenStarIds.Count < 3; i++)
+        {
+            seenStarIds.Add(await ForgeStarForSeedAsync($"star-forge-sweep-{i}"));
+        }
+        Assert(seenStarIds.Contains(ModelDb.Relic<ThingsStarBlade>().Id)
+            && seenStarIds.Contains(ModelDb.Relic<ThingsStarAegis>().Id)
+            && seenStarIds.Contains(ModelDb.Relic<ThingsStarMirror>().Id),
+            $"Forge Star seed sweep produced all 3 Star relics (saw: {string.Join(", ", seenStarIds.Select(id => id.Entry))})");
+
+        // 3c. Duplicate avoidance (pre-owning 2 of 3 guarantees rolling the 3rd) + safe fallback when owning all 3
+        (ModelId OwnedA, ModelId OwnedB, ModelId ExpectedMissing)[] dupAvoidCases =
+        [
+            (ModelDb.Relic<ThingsStarBlade>().Id, ModelDb.Relic<ThingsStarAegis>().Id, ModelDb.Relic<ThingsStarMirror>().Id),
+            (ModelDb.Relic<ThingsStarBlade>().Id, ModelDb.Relic<ThingsStarMirror>().Id, ModelDb.Relic<ThingsStarAegis>().Id),
+            (ModelDb.Relic<ThingsStarAegis>().Id, ModelDb.Relic<ThingsStarMirror>().Id, ModelDb.Relic<ThingsStarBlade>().Id),
+        ];
+        foreach (var (ownedA, ownedB, expectedMissing) in dupAvoidCases)
+        {
+            RunState dupRun = SetupTestRun($"star-forge-dup-{expectedMissing.Entry}", withAct3Map: true);
+            Player dupPlayer = dupRun.Players[0];
+            await RelicCmd.Obtain(ModelDb.GetById<RelicModel>(ownedA).ToMutable(), dupPlayer);
+            await RelicCmd.Obtain(ModelDb.GetById<RelicModel>(ownedB).ToMutable(), dupPlayer);
+            await CardPileCmd.Add(dupRun.CreateCard<ThingsStarBlankQuest>(dupPlayer), PileType.Deck);
+            ThingsForgeStarBlankRestSiteOption dupOpt = RestSiteOption.Generate(dupPlayer)
+                .OfType<ThingsForgeStarBlankRestSiteOption>().Single();
+            bool dupOk = await dupOpt.OnSelect();
+            Assert(dupOk && !dupPlayer.Deck.Cards.OfType<ThingsStarBlankQuest>().Any(),
+                $"Duplicate-avoiding Forge Star succeeded for missing {expectedMissing.Entry}");
+            Assert(dupPlayer.GetRelicById(expectedMissing) != null,
+                $"Pre-owning 2 Star relics guarantees rolling the 3rd unowned relic ({expectedMissing.Entry})");
+        }
+
+        RunState all3Run = SetupTestRun("star-forge-all3-fallback", withAct3Map: true);
+        Player all3Player = all3Run.Players[0];
+        await RelicCmd.Obtain<ThingsStarBlade>(all3Player);
+        await RelicCmd.Obtain<ThingsStarAegis>(all3Player);
+        await RelicCmd.Obtain<ThingsStarMirror>(all3Player);
+        await CardPileCmd.Add(all3Run.CreateCard<ThingsStarBlankQuest>(all3Player), PileType.Deck);
+        int all3RelicsBefore = all3Player.Relics.Count;
+        ThingsForgeStarBlankRestSiteOption all3Opt = RestSiteOption.Generate(all3Player)
+            .OfType<ThingsForgeStarBlankRestSiteOption>().Single();
+        bool all3Ok = await all3Opt.OnSelect();
+        Assert(all3Ok && !all3Player.Deck.Cards.OfType<ThingsStarBlankQuest>().Any()
+            && all3Player.Relics.Count == all3RelicsBefore + 1,
+            $"Forge Star fallback when pre-owning all 3 Star relics succeeds safely without throwing (relics={all3Player.Relics.Count})");
+
+        // 3d. 2P multiplayer click-order independence: (P1, P2) vs (P2, P1) on identical seed
+        RunState mpRunA = SetupTestRun("star-forge-mp-order", playerCount: 2, withAct3Map: true);
+        await CardPileCmd.Add(mpRunA.CreateCard<ThingsStarBlankQuest>(mpRunA.Players[0]), PileType.Deck);
+        await CardPileCmd.Add(mpRunA.CreateCard<ThingsStarBlankQuest>(mpRunA.Players[1]), PileType.Deck);
+        ThingsForgeStarBlankRestSiteOption mpOptA0 = RestSiteOption.Generate(mpRunA.Players[0])
+            .OfType<ThingsForgeStarBlankRestSiteOption>().Single();
+        ThingsForgeStarBlankRestSiteOption mpOptA1 = RestSiteOption.Generate(mpRunA.Players[1])
+            .OfType<ThingsForgeStarBlankRestSiteOption>().Single();
+        Assert(await mpOptA0.OnSelect() && await mpOptA1.OnSelect(),
+            "2P Forge Star succeeded in (P1, P2) click order");
+        ModelId mpA0Relic = mpRunA.Players[0].Relics.Where(IsStarRelic).Single().Id;
+        ModelId mpA1Relic = mpRunA.Players[1].Relics.Where(IsStarRelic).Single().Id;
+
+        RunState mpRunB = SetupTestRun("star-forge-mp-order", playerCount: 2, withAct3Map: true);
+        await CardPileCmd.Add(mpRunB.CreateCard<ThingsStarBlankQuest>(mpRunB.Players[0]), PileType.Deck);
+        await CardPileCmd.Add(mpRunB.CreateCard<ThingsStarBlankQuest>(mpRunB.Players[1]), PileType.Deck);
+        ThingsForgeStarBlankRestSiteOption mpOptB0 = RestSiteOption.Generate(mpRunB.Players[0])
+            .OfType<ThingsForgeStarBlankRestSiteOption>().Single();
+        ThingsForgeStarBlankRestSiteOption mpOptB1 = RestSiteOption.Generate(mpRunB.Players[1])
+            .OfType<ThingsForgeStarBlankRestSiteOption>().Single();
+        Assert(await mpOptB1.OnSelect() && await mpOptB0.OnSelect(),
+            "2P Forge Star succeeded in (P2, P1) click order");
+        ModelId mpB0Relic = mpRunB.Players[0].Relics.Where(IsStarRelic).Single().Id;
+        ModelId mpB1Relic = mpRunB.Players[1].Relics.Where(IsStarRelic).Single().Id;
+        Assert(mpA0Relic == mpB0Relic && mpA1Relic == mpB1Relic,
+            $"2P Forge Star must be click-order independent (A=({mpA0Relic.Entry},{mpA1Relic.Entry}) vs B=({mpB0Relic.Entry},{mpB1Relic.Entry}))");
 
         // 4. Live combat verification: ThingsStarBlade (+6 dmg on 1st Attack/turn, +0 on 2nd, resets next turn)
         RunState runBlade = SetupTestRun("star-blade");
@@ -3670,15 +3842,30 @@ public partial class DepthsProbeNode : Node
         ThingsWindFinchRestSiteOption? windOpt = rest1.OfType<ThingsWindFinchRestSiteOption>().FirstOrDefault();
         Assert(windOpt != null, "RestSiteOption.Generate includes ThingsWindFinchRestSiteOption");
 
-        // 3. Selecting ThingsWindFinchRestSiteOption removes Quest card and obtains ThingsClockworkFinch
+        // 3. Stage 1 (Card -> Relic): ThingsWindFinchRestSiteOption removes Quest card and obtains Stage 1 ThingsClockworkFinch
         bool windOk = await windOpt!.OnSelect();
         Assert(windOk, "ThingsWindFinchRestSiteOption.OnSelect succeeded");
         Assert(!p1.Deck.Cards.OfType<ThingsBrokenFinchQuest>().Any(),
             "ThingsWindFinchRestSiteOption removed ThingsBrokenFinchQuest from Deck");
-        Assert(p1.GetRelic<ThingsClockworkFinch>() != null,
-            "ThingsWindFinchRestSiteOption obtained ThingsClockworkFinch");
+        ThingsClockworkFinch? finch = p1.GetRelic<ThingsClockworkFinch>();
+        Assert(finch != null, "ThingsWindFinchRestSiteOption obtained ThingsClockworkFinch");
+        Assert(finch!.UpgradeStage == ThingsClockworkFinch.StageAttack
+            && finch.ShowCounter
+            && finch.DisplayAmount == ThingsClockworkFinch.StageAttack,
+            $"Stage 1 ThingsClockworkFinch initializes at UpgradeStage=1 with ShowCounter=true & DisplayAmount=1 (stage={finch.UpgradeStage}, show={finch.ShowCounter}, display={finch.DisplayAmount})");
+        Assert(ThingsClockworkFinch.EndTurnDamage == 8 && ThingsClockworkFinch.EndTurnBlock == 6,
+            $"ThingsClockworkFinch constants match 8 dmg / 6 Block (got {ThingsClockworkFinch.EndTurnDamage}/{ThingsClockworkFinch.EndTurnBlock})");
 
-        // 4. Combat check for Stage 1 ThingsClockworkFinch (6 Unpowered dmg + 4 Unpowered Block at end of turn)
+        List<RestSiteOption> restStage2 = RestSiteOption.Generate(p1);
+        ThingsOverclockFinchRestSiteOption? overOptStage2 = restStage2.OfType<ThingsOverclockFinchRestSiteOption>().SingleOrDefault();
+        Assert(overOptStage2 != null,
+            "RestSiteOption.Generate includes ThingsOverclockFinchRestSiteOption at Stage 1");
+        string overStage2Desc = overOptStage2!.Description.GetFormattedText();
+        AssertTextClean(overStage2Desc, "ThingsOverclockFinchRestSiteOption Stage 1->2 desc");
+        Assert(overStage2Desc.Contains(ThingsClockworkFinch.EndTurnBlock.ToString(), StringComparison.Ordinal),
+            $"Stage 1->2 Overclock RestSite description mentions Block={ThingsClockworkFinch.EndTurnBlock}: {overStage2Desc}");
+
+        // 4. Combat check for Stage 1 ThingsClockworkFinch (8 Unpowered dmg + 0 Block at end of turn)
         var (combat1, _, cp1) = StartSimpleCombat(run1);
         foreach (Creature e in combat1.Enemies)
         {
@@ -3688,42 +3875,107 @@ public partial class DepthsProbeNode : Node
         int enemyHpSum1 = combat1.Enemies.Sum(e => e.CurrentHp);
         await Hook.BeforeSideTurnEnd(combat1, CombatSide.Player, [cp1.Creature]);
         Assert(combat1.Enemies.Sum(e => e.CurrentHp) == enemyHpSum1 - ThingsClockworkFinch.EndTurnDamage,
-            $"ThingsClockworkFinch dealt {ThingsClockworkFinch.EndTurnDamage} Unpowered damage at turn end");
-        Assert(cp1.Creature.Block == ThingsClockworkFinch.EndTurnBlock,
-            $"ThingsClockworkFinch granted {ThingsClockworkFinch.EndTurnBlock} Unpowered Block at turn end");
+            $"Stage 1 ThingsClockworkFinch dealt {ThingsClockworkFinch.EndTurnDamage} Unpowered damage at turn end");
+        Assert(cp1.Creature.Block == 0,
+            $"Stage 1 ThingsClockworkFinch grants 0 Block at turn end (got {cp1.Creature.Block})");
         DeactivateSyntheticCombat();
 
-        // 5. Stage 2 Rest Site: Overclock replaces ThingsClockworkFinch with ThingsClockworkFinchOverclocked
-        List<RestSiteOption> rest2 = RestSiteOption.Generate(p1);
-        ThingsOverclockFinchRestSiteOption? overOpt = rest2.OfType<ThingsOverclockFinchRestSiteOption>().FirstOrDefault();
-        Assert(overOpt != null, "RestSiteOption.Generate includes ThingsOverclockFinchRestSiteOption");
-        bool overOk = await overOpt!.OnSelect();
-        Assert(overOk, "ThingsOverclockFinchRestSiteOption.OnSelect succeeded");
-        Assert(p1.GetRelic<ThingsClockworkFinch>() == null && p1.GetRelic<ThingsClockworkFinchOverclocked>() != null,
-            "ThingsOverclockFinchRestSiteOption replaced ThingsClockworkFinch with ThingsClockworkFinchOverclocked");
+        // 5. Stage 2 (In-place upgrade): ThingsOverclockFinchRestSiteOption upgrades UpgradeStage 1 -> 2 on existing ThingsClockworkFinch
+        int finchStage2Flashes = 0;
+        finch.Flashed += (_, _) => finchStage2Flashes++;
+        bool stage2Ok = await overOptStage2.OnSelect();
+        Assert(stage2Ok, "Stage 1->2 ThingsOverclockFinchRestSiteOption.OnSelect succeeded");
+        Assert(ReferenceEquals(p1.GetRelic<ThingsClockworkFinch>(), finch)
+            && p1.GetRelic<ThingsClockworkFinchOverclocked>() == null,
+            "Stage 1->2 upgrade keeps ThingsClockworkFinch in place without replacing with Overclocked yet");
+        Assert(finch.UpgradeStage == ThingsClockworkFinch.StageDefense
+            && finch.DisplayAmount == ThingsClockworkFinch.StageDefense
+            && finchStage2Flashes == 1,
+            $"Stage 2 ThingsClockworkFinch has UpgradeStage=2, DisplayAmount=2, Flashed once (stage={finch.UpgradeStage}, display={finch.DisplayAmount}, flashes={finchStage2Flashes})");
 
-        // 6. Combat check for Stage 2 ThingsClockworkFinchOverclocked (+1 draw R1, +0 R2; 12 dmg + 8 Block end of turn)
-        var (combat2, _, cp2) = StartSimpleCombat(run1);
-        SetTurnNumber(combat2, cp2, 1);
-        decimal drawR1 = Hook.ModifyHandDraw(combat2, cp2, 5m, out _);
-        Assert(drawR1 == 5m + ThingsClockworkFinchOverclocked.FirstTurnDraw,
-            $"ThingsClockworkFinchOverclocked grants +{ThingsClockworkFinchOverclocked.FirstTurnDraw} draw on Round 1 (got {drawR1})");
-        SetTurnNumber(combat2, cp2, 2);
-        decimal drawR2 = Hook.ModifyHandDraw(combat2, cp2, 5m, out _);
-        Assert(drawR2 == 5m, $"ThingsClockworkFinchOverclocked grants +0 draw on Round 2 (got {drawR2})");
+        // MutableClone isolation & SerializableRelic round-trip (Stage 2 + legacy Props=null -> Stage 1)
+        var finchClone = (ThingsClockworkFinch)finch.MutableClone();
+        Assert(finchClone.UpgradeStage == ThingsClockworkFinch.StageDefense,
+            "ThingsClockworkFinch.MutableClone preserves UpgradeStage=2");
+        finchClone.UpgradeStage = ThingsClockworkFinch.StageAttack;
+        Assert(finch.UpgradeStage == ThingsClockworkFinch.StageDefense,
+            "Mutating cloned ThingsClockworkFinch does not mutate original UpgradeStage");
 
-        foreach (Creature e in combat2.Enemies)
+        SerializableRelic savedFinch = finch.ToSerializable();
+        var restoredFinch = (ThingsClockworkFinch)RelicModel.FromSerializable(savedFinch);
+        Assert(restoredFinch.UpgradeStage == ThingsClockworkFinch.StageDefense
+            && restoredFinch.DisplayAmount == ThingsClockworkFinch.StageDefense,
+            $"Stage 2 ThingsClockworkFinch persists through Save/Load (stage={restoredFinch.UpgradeStage}, display={restoredFinch.DisplayAmount})");
+        AssertTextClean(restoredFinch.DynamicDescription.GetFormattedText(), "Restored Stage 2 ThingsClockworkFinch desc");
+
+        var legacyFinchSave = new SerializableRelic
+        {
+            Id = ModelDb.Relic<ThingsClockworkFinch>().Id,
+            Props = null,
+        };
+        var legacyFinch = (ThingsClockworkFinch)RelicModel.FromSerializable(legacyFinchSave);
+        Assert(legacyFinch.UpgradeStage == ThingsClockworkFinch.StageAttack
+            && legacyFinch.DisplayAmount == ThingsClockworkFinch.StageAttack,
+            $"Legacy ThingsClockworkFinch save (Props=null) loads cleanly at Stage 1 (stage={legacyFinch.UpgradeStage}, display={legacyFinch.DisplayAmount})");
+        AssertTextClean(legacyFinch.DynamicDescription.GetFormattedText(), "Legacy Stage 1 ThingsClockworkFinch desc");
+
+        // 6. Combat check for Stage 2 ThingsClockworkFinch (8 Unpowered dmg + 6 Unpowered Block at end of turn)
+        var (combatStage2, _, cpStage2) = StartSimpleCombat(run1);
+        foreach (Creature e in combatStage2.Enemies)
         {
             e.SetMaxHpInternal(50);
             e.SetCurrentHpInternal(50);
         }
-        int blockBefore2 = cp2.Creature.Block;
-        int enemyHpSum2 = combat2.Enemies.Sum(e => e.CurrentHp);
-        await Hook.BeforeSideTurnEnd(combat2, CombatSide.Player, [cp2.Creature]);
-        Assert(combat2.Enemies.Sum(e => e.CurrentHp) == enemyHpSum2 - ThingsClockworkFinchOverclocked.EndTurnDamage,
+        int blockBeforeStage2 = cpStage2.Creature.Block;
+        int enemyHpSumStage2 = combatStage2.Enemies.Sum(e => e.CurrentHp);
+        await Hook.BeforeSideTurnEnd(combatStage2, CombatSide.Player, [cpStage2.Creature]);
+        Assert(combatStage2.Enemies.Sum(e => e.CurrentHp) == enemyHpSumStage2 - ThingsClockworkFinch.EndTurnDamage,
+            $"Stage 2 ThingsClockworkFinch dealt {ThingsClockworkFinch.EndTurnDamage} Unpowered damage at turn end");
+        Assert(cpStage2.Creature.Block == blockBeforeStage2 + ThingsClockworkFinch.EndTurnBlock,
+            $"Stage 2 ThingsClockworkFinch granted {ThingsClockworkFinch.EndTurnBlock} Unpowered Block at turn end (got +{cpStage2.Creature.Block - blockBeforeStage2})");
+        DeactivateSyntheticCombat();
+
+        // 7. Stage 3 Rest Site: Overclock still injected at Stage 2 with Stage 3 description, and replaces with ThingsClockworkFinchOverclocked
+        List<RestSiteOption> restStage3 = RestSiteOption.Generate(p1);
+        ThingsOverclockFinchRestSiteOption? overOptStage3 = restStage3.OfType<ThingsOverclockFinchRestSiteOption>().SingleOrDefault();
+        Assert(overOptStage3 != null,
+            "RestSiteOption.Generate still includes ThingsOverclockFinchRestSiteOption at Stage 2");
+        string overStage3Desc = overOptStage3!.Description.GetFormattedText();
+        AssertTextClean(overStage3Desc, "ThingsOverclockFinchRestSiteOption Stage 2->3 desc");
+        Assert(!string.Equals(overStage2Desc, overStage3Desc, StringComparison.Ordinal),
+            "ThingsOverclockFinchRestSiteOption description switches for Stage 2->3 Overclock");
+
+        bool overOk = await overOptStage3.OnSelect();
+        Assert(overOk, "Stage 2->3 ThingsOverclockFinchRestSiteOption.OnSelect succeeded");
+        Assert(p1.GetRelic<ThingsClockworkFinch>() == null && p1.GetRelic<ThingsClockworkFinchOverclocked>() != null,
+            "Stage 2->3 ThingsOverclockFinchRestSiteOption replaced ThingsClockworkFinch with ThingsClockworkFinchOverclocked");
+        List<RestSiteOption> restAfterStage3 = RestSiteOption.Generate(p1);
+        Assert(!restAfterStage3.OfType<ThingsOverclockFinchRestSiteOption>().Any()
+            && !restAfterStage3.OfType<ThingsWindFinchRestSiteOption>().Any(),
+            "No further Finch RestSite option is injected after reaching Stage 3 Overclocked");
+
+        // 8. Combat check for Stage 3 ThingsClockworkFinchOverclocked (+1 draw R1, +0 R2; 12 dmg + 8 Block end of turn)
+        var (combat3, _, cp3) = StartSimpleCombat(run1);
+        SetTurnNumber(combat3, cp3, 1);
+        decimal drawR1 = Hook.ModifyHandDraw(combat3, cp3, 5m, out _);
+        Assert(drawR1 == 5m + ThingsClockworkFinchOverclocked.FirstTurnDraw,
+            $"ThingsClockworkFinchOverclocked grants +{ThingsClockworkFinchOverclocked.FirstTurnDraw} draw on Round 1 (got {drawR1})");
+        SetTurnNumber(combat3, cp3, 2);
+        decimal drawR2 = Hook.ModifyHandDraw(combat3, cp3, 5m, out _);
+        Assert(drawR2 == 5m, $"ThingsClockworkFinchOverclocked grants +0 draw on Round 2 (got {drawR2})");
+
+        foreach (Creature e in combat3.Enemies)
+        {
+            e.SetMaxHpInternal(50);
+            e.SetCurrentHpInternal(50);
+        }
+        int blockBefore3 = cp3.Creature.Block;
+        int enemyHpSum3 = combat3.Enemies.Sum(e => e.CurrentHp);
+        await Hook.BeforeSideTurnEnd(combat3, CombatSide.Player, [cp3.Creature]);
+        Assert(combat3.Enemies.Sum(e => e.CurrentHp) == enemyHpSum3 - ThingsClockworkFinchOverclocked.EndTurnDamage,
             $"ThingsClockworkFinchOverclocked dealt {ThingsClockworkFinchOverclocked.EndTurnDamage} damage at turn end");
-        Assert(cp2.Creature.Block == blockBefore2 + ThingsClockworkFinchOverclocked.EndTurnBlock,
-            $"ThingsClockworkFinchOverclocked granted {ThingsClockworkFinchOverclocked.EndTurnBlock} Block at turn end (got +{cp2.Creature.Block - blockBefore2})");
+        Assert(cp3.Creature.Block == blockBefore3 + ThingsClockworkFinchOverclocked.EndTurnBlock,
+            $"ThingsClockworkFinchOverclocked granted {ThingsClockworkFinchOverclocked.EndTurnBlock} Block at turn end (got +{cp3.Creature.Block - blockBefore3})");
         DeactivateSyntheticCombat();
     }
 
@@ -6744,7 +6996,7 @@ public partial class DepthsProbeNode : Node
                 board.AddChild(new ColorRect { Size = starView.Size, Color = new Color("#161b24") });
                 board.AddChild(new ColorRect { Position = Vector2.Zero, Size = new Vector2(1200, 52), Color = new Color("#10141c") });
                 board.AddChild(new ColorRect { Position = new Vector2(0, 52), Size = new Vector2(1200, 2), Color = new Color("#3c4659") });
-                AddLabel(board, "未冷的星坯 · 休息处「铸星」三选一星坯遗物", new Vector2(28, 12), 23, new Color("#f2cf66"));
+                AddLabel(board, "未冷的星坯 · 休息处「铸星」随机星坯遗物", new Vector2(28, 12), 23, new Color("#f2cf66"));
                 AddLabel(board, "原生 NRelic 大图 + 遗物栏图标实机渲染", new Vector2(820, 16), 16, new Color("#98a8bd"),
                     new Vector2(352, 24), HorizontalAlignment.Right);
 

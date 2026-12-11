@@ -57,7 +57,7 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
     public override ImaginationCorridorStyleSpec CorridorStyle => ImaginationCorridorStyleSpec.Collage;
 
     public static int ScissorSnipDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 10, 9) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
 
     public static int ScrapPatchworkBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -65,10 +65,10 @@ public sealed class CollageImaginationForm : ImaginationBeastFormBase
     public static int ScrapPatchworkStrength => 1;
 
     public static int CutoutRebindDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 24, 20) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 26, 22) + (IsDread() ? 2 : 0);
 
     public static int CutoutRebindBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 30, 26) + (IsDread() ? 4 : 0);
 
     public override IEnumerable<string> GetAssetPaths() => base.GetAssetPaths().Concat(
     [

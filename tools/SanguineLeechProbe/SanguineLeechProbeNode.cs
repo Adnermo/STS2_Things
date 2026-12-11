@@ -271,7 +271,8 @@ public partial class SanguineLeechProbeNode : Node
             foreach(var names in new[]{new[]{"BeforeSideTurnEnd","BeforeTurnEnd"},new[]{"AfterSideTurnEnd","AfterTurnEnd"}})
             {
                 var hook=names.Select(name=>typeof(Hook).GetMethod(name,BindingFlags.Public|BindingFlags.Static)).First(m=>m!=null)!;
-                await (Task)hook.Invoke(null,[state,CombatSide.Enemy,new[]{living}])!;
+                object?[] hookArgs=hook.GetParameters().Length==4?[state,CombatSide.Enemy,new[]{living},null]:[state,CombatSide.Enemy,new[]{living}];
+                await (Task)hook.Invoke(null,hookArgs)!;
             }
             Assert(living.CurrentHp==living.MaxHp-8 && living.GetPower<RegenPower>()?.Amount==1,"Native Regen heals and decrements at enemy turn end.");
             // Killing a non-final leech keeps Blood Taint; killing the last living leech clears it even while other enemies remain.

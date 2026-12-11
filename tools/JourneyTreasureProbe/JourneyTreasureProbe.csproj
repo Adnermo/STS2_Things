@@ -6,8 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <Sts2TargetVersion Condition="'$(Sts2TargetVersion)' == ''">v114.0</Sts2TargetVersion>
-    <Sts2DataDir Condition="'$(Sts2DataDir)' == ''">D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v114\0e151996c7aa\game\data_sts2_windows_x86_64</Sts2DataDir>
+    <Sts2TargetVersion Condition="'$(Sts2TargetVersion)' == ''">v115.0</Sts2TargetVersion>
+    <Sts2DataDir Condition="'$(Sts2DataDir)' == ''">D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v115\00ba6d0a8508\game\data_sts2_windows_x86_64</Sts2DataDir>
     <ImplementationDll Condition="'$(ImplementationDll)' == ''">$(MSBuildProjectDirectory)\..\..\build\$(Sts2TargetVersion)\STS2_Things.dll</ImplementationDll>
   </PropertyGroup>
 

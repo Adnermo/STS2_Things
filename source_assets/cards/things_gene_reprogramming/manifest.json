@@ -1,0 +1,14 @@
+{
+  "slug": "things_gene_reprogramming",
+  "title": "基因重编程 (Gene Reprogramming)",
+  "category": "Defect Rare Skill",
+  "selected_candidate": "H4",
+  "pipeline": "Canonical ref_defect_board.png anatomy anchor (G3 -> 1024x768) -> Colab T4 ComfyUI img2img circlestone-labs/Anima (anima-base-v1.0) + sts2_cardart_anima_v2.safetensors (denoise 0.58, LoRA 0.88, seed 84004, euler 40 steps, CFG 4.0) + 4x_foolhardy_Remacri -> 1000x760 LANCZOS",
+  "target": "images/packed/card_portraits/defect/things_gene_reprogramming.png",
+  "sha256": "7b292b9f37b8e1a3c7d469d197ad70ab67a0c4152f75ad14f08ddabde3350d00",
+  "size": [
+    1000,
+    760
+  ],
+  "mode": "RGBA"
+}

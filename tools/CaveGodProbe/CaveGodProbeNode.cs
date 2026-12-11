@@ -420,6 +420,12 @@ public partial class CaveGodProbeNode : Node
                 GetTree().Quit(0);
                 return;
             }
+            if (OS.GetCmdlineUserArgs().Contains("--foghorn-signalman-actions"))
+            {
+                await VerifyFoghornSignalmanActions();
+                GetTree().Quit(0);
+                return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--unframed-portrait-actions"))
             {
                 await VerifyUnframedPortraitActions();

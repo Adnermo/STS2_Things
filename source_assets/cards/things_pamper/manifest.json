@@ -1,0 +1,8 @@
+{
+  "card_id": "CARD.THINGS_PAMPER",
+  "title_zhs": "呵护",
+  "title_eng": "Pamper",
+  "selected_candidate": "E3 (pamper_e3_p1a)",
+  "pipeline": "Official 4-panel Necrobinder exact-bone anchor V2-P1a -> Colab T4 ComfyUI Anima v1.0 + sts2_cardart_anima_v2.safetensors img2img (LoRA=0.86, denoise=0.46, seed=91303, steps=40, cfg=4.0, euler/simple, 4x_foolhardy_Remacri -> 1000x760 RGBA)",
+  "installed_portrait": "images/packed/card_portraits/necrobinder/things_pamper.png"
+}

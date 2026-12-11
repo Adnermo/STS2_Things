@@ -20,7 +20,7 @@ namespace STS2_Things.Core.Models;
 
 /// <summary>
 /// Shared v2.0 base class for all <c>STS2_Things</c> monsters.
-/// Unifies <c>AfterDeath</c>, <c>ModifyDamage*</c>, <c>IsInteractable</c>/<c>IsHealthBarVisible</c>,
+/// Unifies <c>AfterDeath</c>, <c>ModifyDamage*</c>, <c>ModifyHpLost*</c>, <c>IsInteractable</c>/<c>IsHealthBarVisible</c>,
 /// <c>creature_visuals</c> slug resolution, deterministic combat beat waits, and safe debuff clearing.
 /// </summary>
 public abstract class ThingsMonsterModel : MonsterModel
@@ -141,6 +141,56 @@ public abstract class ThingsMonsterModel : MonsterModel
     protected virtual decimal OnModifyDamageCap(
         Creature? target, ValueProp props, Creature? dealer, CardModel? cardSource, CardPlay? cardPlay)
         => decimal.MaxValue;
+
+#if STS2_V115_0
+    public sealed override decimal ModifyHpLostBeforeOsty(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource, DamagePreviewTiming timing)
+        => OnModifyHpLostBeforeOsty(target, amount, props, dealer, cardSource);
+
+    public sealed override decimal ModifyHpLostBeforeOstyLate(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource, DamagePreviewTiming timing)
+        => OnModifyHpLostBeforeOstyLate(target, amount, props, dealer, cardSource);
+
+    public sealed override decimal ModifyHpLostAfterOsty(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource, DamagePreviewTiming timing)
+        => OnModifyHpLostAfterOsty(target, amount, props, dealer, cardSource);
+
+    public sealed override decimal ModifyHpLostAfterOstyLate(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource, DamagePreviewTiming timing)
+        => OnModifyHpLostAfterOstyLate(target, amount, props, dealer, cardSource);
+#else
+    public sealed override decimal ModifyHpLostBeforeOsty(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => OnModifyHpLostBeforeOsty(target, amount, props, dealer, cardSource);
+
+    public sealed override decimal ModifyHpLostBeforeOstyLate(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => OnModifyHpLostBeforeOstyLate(target, amount, props, dealer, cardSource);
+
+    public sealed override decimal ModifyHpLostAfterOsty(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => OnModifyHpLostAfterOsty(target, amount, props, dealer, cardSource);
+
+    public sealed override decimal ModifyHpLostAfterOstyLate(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => OnModifyHpLostAfterOstyLate(target, amount, props, dealer, cardSource);
+#endif
+
+    protected virtual decimal OnModifyHpLostBeforeOsty(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => amount;
+
+    protected virtual decimal OnModifyHpLostBeforeOstyLate(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => amount;
+
+    protected virtual decimal OnModifyHpLostAfterOsty(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => amount;
+
+    protected virtual decimal OnModifyHpLostAfterOstyLate(
+        Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
+        => amount;
 
     protected static Task WaitForCombatBeatAsync(float fixedSeconds, bool ignoreCombatEnd = false)
         => Cmd.Wait(Math.Max(0f, fixedSeconds), ignoreCombatEnd);

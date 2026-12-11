@@ -18,7 +18,7 @@ public sealed class ThingsSurrender : ThingsCardModel
 {
     public const string SurrenderMoveId = "DEBUFF_WEAK";
 
-    public ThingsSurrender() : base(0, CardType.Skill, CardRarity.Ancient, TargetType.AnyEnemy)
+    public ThingsSurrender() : base(1, CardType.Skill, CardRarity.Ancient, TargetType.AnyEnemy)
     {
     }
 

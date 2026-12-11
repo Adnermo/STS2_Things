@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('v111.1', 'v114.0')][string]$TargetVersion = 'v114.0',
+    [ValidateSet('v111.1', 'v115.0')][string]$TargetVersion = 'v115.0',
     [string]$OutputDir = 'build\imagination-beast-videos\raw_loops',
     [string]$Only = '',
     [double]$Seconds = 33.0,
@@ -21,7 +21,7 @@ $taskOutput = if ([IO.Path]::IsPathRooted($OutputDir)) {
 }
 New-Item -ItemType Directory -Path $taskOutput -Force | Out-Null
 
-$DataDir = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v114\0e151996c7aa\game\data_sts2_windows_x86_64'
+$DataDir = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v115\00ba6d0a8508\game\data_sts2_windows_x86_64'
 if (-not (Test-Path -LiteralPath $DataDir -PathType Container)) {
     $DataDir = 'D:\Steam\steamapps\common\Slay the Spire 2\data_sts2_windows_x86_64'
 }

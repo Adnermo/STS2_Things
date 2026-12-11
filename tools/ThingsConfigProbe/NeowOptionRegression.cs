@@ -1,14 +1,21 @@
 using System.Reflection;
 using Godot;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Events;
 using MegaCrit.Sts2.Core.Models.Modifiers;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
 using MegaCrit.Sts2.Core.Unlocks;
+using STS2_Things.Cards;
+using STS2_Things.Enchantments;
 using STS2_Things.Map;
 using STS2_Things.Modifiers;
 using STS2_Things.Config;
@@ -107,7 +114,106 @@ internal static class NeowOptionRegression
         {
             foreach (string key in configKeys) ThingsModConfig.SetValue(key, true);
         }
-        GD.Print($"NEOW_REGRESSION_PASS cases={checkedChoices}; native choices, 1/4 players, 8 relic-switch combinations, custom rules, restored ledger");
+
+        // Verify Neow pool placement & live pickup/persistence contracts for Yellow Talisman and White Flag.
+        {
+            var poolRun = CreateRun(1, "neow-pool-split-check");
+            Neow poolNeow = await Start(poolRun.Players[0]);
+            PropertyInfo posProp = typeof(Neow).GetProperty("PositiveOptions", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("Neow.PositiveOptions property not found.");
+            PropertyInfo curseProp = typeof(Neow).GetProperty("CurseOptions", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?? throw new InvalidOperationException("Neow.CurseOptions property not found.");
+            Type?[] posRelics = ((IEnumerable<EventOption>)posProp.GetValue(poolNeow)!).Select(o => o.Relic?.GetType()).ToArray();
+            Type?[] curseRelics = ((IEnumerable<EventOption>)curseProp.GetValue(poolNeow)!).Select(o => o.Relic?.GetType()).ToArray();
+            Require(posRelics.Contains(typeof(ThingsCurseRemover)) && !curseRelics.Contains(typeof(ThingsCurseRemover)),
+                "Yellow Talisman (ThingsCurseRemover) must be in Neow.PositiveOptions and NOT in Neow.CurseOptions.");
+            Require(curseRelics.Contains(typeof(ThingsWhiteFlag)) && !posRelics.Contains(typeof(ThingsWhiteFlag)),
+                "White Flag (ThingsWhiteFlag) must stay in Neow.CurseOptions and NOT in Neow.PositiveOptions.");
+            Require(curseRelics.Contains(typeof(ThingsMagicGlove)) && !posRelics.Contains(typeof(ThingsMagicGlove)),
+                "Severed Sleeve (ThingsMagicGlove) must stay in Neow.CurseOptions and NOT in Neow.PositiveOptions.");
+
+            // Yellow Talisman: passive (no pickup HP or Max HP loss), enchants first 2 obtained Curses with ThingsDisperse.
+            Player talismanOwner = CreateRun(1, "neow-curse-remover-pickup").Players[0];
+            int hpBefore = talismanOwner.Creature.CurrentHp;
+            int maxHpBefore = talismanOwner.Creature.MaxHp;
+            ThingsCurseRemover talisman = (ThingsCurseRemover)ModelDb.Relic<ThingsCurseRemover>().ToMutable();
+            Require(!talisman.HasUponPickupEffect, "Yellow Talisman must have HasUponPickupEffect = false.");
+            await RelicCmd.Obtain(talisman, talismanOwner);
+            Require(talismanOwner.Creature.CurrentHp == hpBefore && talismanOwner.Creature.MaxHp == maxHpBefore,
+                $"Yellow Talisman pickup must not deduct HP or Max HP (expected {hpBefore}/{maxHpBefore}, got {talismanOwner.Creature.CurrentHp}/{talismanOwner.Creature.MaxHp}).");
+            CardModel curse1 = talismanOwner.RunState.CreateCard<Shame>(talismanOwner);
+            CardModel curse2 = talismanOwner.RunState.CreateCard<Regret>(talismanOwner);
+            CardModel curse3 = talismanOwner.RunState.CreateCard<Doubt>(talismanOwner);
+            await CardPileCmd.Add(curse1, PileType.Deck);
+            await CardPileCmd.Add(curse2, PileType.Deck);
+            await CardPileCmd.Add(curse3, PileType.Deck);
+            Require(curse1.Enchantment is ThingsDisperse && curse2.Enchantment is ThingsDisperse && curse3.Enchantment is null && talisman.IsUsedUp,
+                "Yellow Talisman must enchant exactly the first 2 non-Ethereal Curses with ThingsDisperse and then mark IsUsedUp.");
+
+            // White Flag: adds Surrender + Eternal Shame (!IsRemovable), Eternal preview/hover tip, and save/load persistence.
+            Player flagOwner = CreateRun(1, "neow-white-flag-pickup").Players[0];
+            ThingsWhiteFlag whiteFlag = (ThingsWhiteFlag)ModelDb.Relic<ThingsWhiteFlag>().ToMutable();
+            Require(whiteFlag.HasUponPickupEffect, "White Flag must keep HasUponPickupEffect = true.");
+            IHoverTip[] flagTips = whiteFlag.HoverTips.ToArray();
+            Require(flagTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Shame && t.Card.Keywords.Contains(CardKeyword.Eternal))
+                && flagTips.OfType<HoverTip>().Any(t => t.Id.Contains("ETERNAL", StringComparison.OrdinalIgnoreCase)),
+                "White Flag hover tips must show Eternal Shame and the Eternal keyword tip.");
+            await RelicCmd.Obtain(whiteFlag, flagOwner);
+            CardModel? addedSurrender = flagOwner.Deck.Cards.FirstOrDefault(c => c is ThingsSurrender);
+            CardModel? addedShame = flagOwner.Deck.Cards.FirstOrDefault(c => c is Shame);
+            Require(addedSurrender != null && addedShame != null,
+                "White Flag pickup must add both ThingsSurrender and Shame to the player's Deck.");
+            Require(addedSurrender!.EnergyCost.Canonical == 1
+                && addedSurrender.EnergyCost.GetWithModifiers(CostModifiers.None) == 1
+                && !addedSurrender.Keywords.Contains(CardKeyword.Retain),
+                $"Base ThingsSurrender must cost 1 Energy without Retain (got canonical={addedSurrender.EnergyCost.Canonical}, base={addedSurrender.EnergyCost.GetWithModifiers(CostModifiers.None)}).");
+            CardModel upgradedSurrender = ModelDb.Card<ThingsSurrender>().ToMutable();
+            upgradedSurrender.UpgradeInternal();
+            upgradedSurrender.FinalizeUpgradeInternal();
+            Require(upgradedSurrender.EnergyCost.Canonical == 1
+                && upgradedSurrender.EnergyCost.GetWithModifiers(CostModifiers.None) == 1
+                && upgradedSurrender.Keywords.Contains(CardKeyword.Retain),
+                $"Upgraded ThingsSurrender must keep 1 Energy cost and gain Retain (got canonical={upgradedSurrender.EnergyCost.Canonical}, base={upgradedSurrender.EnergyCost.GetWithModifiers(CostModifiers.None)}, retain={upgradedSurrender.Keywords.Contains(CardKeyword.Retain)}).");
+            Require(addedShame!.Keywords.Contains(CardKeyword.Eternal) && !addedShame.IsRemovable,
+                "Shame granted by White Flag must have CardKeyword.Eternal and IsRemovable == false.");
+            CardModel restoredShame = CardModel.FromSerializable(addedShame.ToSerializable());
+            Require(restoredShame.Keywords.Contains(CardKeyword.Eternal) && !restoredShame.IsRemovable,
+                "Eternal keyword on White Flag's Shame must survive ToSerializable -> FromSerializable round-trip.");
+
+            // Bilingual (zhs + eng) formatted relic descriptions & event descriptions.
+            string prevLang = SaveManager.Instance.SettingsSave.Language ?? "eng";
+            try
+            {
+                foreach (string lang in new[] { "zhs", "eng" })
+                {
+                    SaveManager.Instance.SettingsSave.Language = lang;
+                    LocManager.Initialize();
+                    var cr = ModelDb.Relic<ThingsCurseRemover>();
+                    var wf = ModelDb.Relic<ThingsWhiteFlag>();
+                    string crDesc = cr.DynamicDescription.GetFormattedText();
+                    string crEvt = cr.DynamicEventDescription.GetFormattedText();
+                    string wfDesc = wf.DynamicDescription.GetFormattedText();
+                    string wfEvt = wf.DynamicEventDescription.GetFormattedText();
+                    Require(!crDesc.Contains('{') && !crEvt.Contains('{') && !wfDesc.Contains('{') && !wfEvt.Contains('{'),
+                        $"Unresolved SmartFormat placeholder in relic descriptions ({lang}).");
+                    Require(crDesc.Contains('2') && crEvt.Contains('2')
+                        && !crDesc.Contains("失去", StringComparison.Ordinal) && !crDesc.Contains("Lose", StringComparison.OrdinalIgnoreCase)
+                        && !crEvt.Contains("失去", StringComparison.Ordinal) && !crEvt.Contains("Lose", StringComparison.OrdinalIgnoreCase),
+                        $"Yellow Talisman description must remove HP loss and preserve 2 curses ({lang}): desc='{crDesc}', evt='{crEvt}'.");
+                    string eternalWord = lang == "zhs" ? "永恒" : "Eternal";
+                    Require(wfDesc.Contains(eternalWord, StringComparison.Ordinal) && wfEvt.Contains(eternalWord, StringComparison.Ordinal),
+                        $"White Flag description must mention {eternalWord} ({lang}): desc='{wfDesc}', evt='{wfEvt}'.");
+                }
+            }
+            finally
+            {
+                SaveManager.Instance.SettingsSave.Language = prevLang;
+                LocManager.Initialize();
+            }
+            checkedChoices += 5;
+        }
+
+        GD.Print($"NEOW_REGRESSION_PASS cases={checkedChoices}; native choices, 1/4 players, 8 relic-switch combinations, custom rules, restored ledger, curse-remover passive/positive-pool, white-flag eternal-shame");
     }
 
     private static RunState CreateRun(int players, string seed, params ModifierModel[] modifiers) =>

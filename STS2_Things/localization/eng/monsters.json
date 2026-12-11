@@ -552,5 +552,9 @@
   "THINGS_LAGAVULIN_HATCHLING.moves.DROWSY_PINCH.title": "Drowsy Pinch",
   "THINGS_LAGAVULIN_HATCHLING.moves.TIMID_SNIP.title": "Timid Snip",
   "THINGS_LAGAVULIN_HATCHLING.moves.SHELL_RETREAT.title": "Shell Retreat",
-  "THINGS_LAGAVULIN_HATCHLING.moves.FRANTIC_CLAW.title": "Frantic Claw"
+  "THINGS_LAGAVULIN_HATCHLING.moves.FRANTIC_CLAW.title": "Frantic Claw",
+  "THINGS_FOGHORN_SIGNALMAN.name": "Signalman",
+  "THINGS_FOGHORN_SIGNALMAN.moves.STALL_RAM.title": "Ram",
+  "THINGS_FOGHORN_SIGNALMAN.moves.CLEAR_WHISTLE.title": "Clear Whistle",
+  "THINGS_FOGHORN_SIGNALMAN.moves.RED_HORN.title": "Red Horn"
 }

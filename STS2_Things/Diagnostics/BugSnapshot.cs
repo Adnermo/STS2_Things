@@ -171,6 +171,7 @@ internal static class BugSnapshot
 
         int[] selectedPlayerIndices = SelectSnapshotPlayerIndices(run.Players.Count, rawLocalPlayerIndex, out int emittedLocalPlayerIndex);
         bool playersTruncated = run.Players.Count > MaxWireSnapshotPlayers;
+        var netService = RunManager.Instance?.NetService;
 
         var result = Object(new
         {
@@ -183,15 +184,15 @@ internal static class BugSnapshot
             ascension = run.AscensionLevel,
             current_act_index = run.CurrentActIndex,
             current_act = run.Act.Id.ToString(),
-            network_type = RunManager.Instance.NetService.Type.ToString(),
+            network_type = netService?.Type.ToString() ?? "Unknown",
             local_player_index = emittedLocalPlayerIndex,
             total_player_count = run.Players.Count,
             players_truncated = playersTruncated,
             network = new
             {
-                connected = RunManager.Instance.NetService.IsConnected,
-                loading = RunManager.Instance.NetService.IsGameLoading,
-                platform = RunManager.Instance.NetService.Platform.ToString(),
+                connected = netService?.IsConnected ?? false,
+                loading = netService?.IsGameLoading ?? false,
+                platform = netService?.Platform.ToString() ?? "Unknown",
                 player_count = run.Players.Count,
             },
             rng = JsonSerializer.SerializeToNode(run.Rng.ToSerializable(), JsonSerializationUtility.GetTypeInfo<MegaCrit.Sts2.Core.Saves.Runs.SerializableRunRngSet>()),
@@ -223,7 +224,21 @@ internal static class BugSnapshot
                         stars = pc.Stars,
                         turn = pc.TurnNumber,
                         phase = pc.Phase.ToString(),
-                        orbs = pc.OrbQueue.Orbs.Take(50).Select(o => new { id = o.Id.ToString(), passive = o.PassiveVal, evoke = o.EvokeVal }).ToArray(),
+                        orbs = pc.OrbQueue.Orbs.Take(50).Select(o =>
+                        {
+                            // Orb PassiveVal/EvokeVal invoke Hook.ModifyOrbValue(Owner.Creature.CombatState, ...),
+                            // which throws NRE in vanilla when CombatState is already torn down right after combat ends.
+                            bool canEvalOrbHooks = manager.IsInProgress &&
+                                combat is not null &&
+                                p.Creature.CombatState is not null &&
+                                o.Owner?.Creature?.CombatState is not null;
+                            return new
+                            {
+                                id = o.Id.ToString(),
+                                passive = canEvalOrbHooks ? (decimal?)o.PassiveVal : null,
+                                evoke = canEvalOrbHooks ? (decimal?)o.EvokeVal : null,
+                            };
+                        }).ToArray(),
                         hand = pc.Hand.Cards.Take(200).Select(Card).ToArray(),
                         draw_pile = pc.DrawPile.Cards.Take(1200).Select(Card).ToArray(),
                         discard_pile = pc.DiscardPile.Cards.Take(1200).Select(Card).ToArray(),

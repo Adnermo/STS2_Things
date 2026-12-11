@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('v111.1', 'v114.0')][string]$TargetVersion = 'v114.0',
+    [ValidateSet('v111.1', 'v115.0')][string]$TargetVersion = 'v115.0',
     [string]$OutputDir = 'build/journey-monsters-gif-20261128',
     [ValidateSet('all', 'totems', 'arsonist', 'snuffer', 'eclipse', 'pocketwatch', 'vakuu_library')][string]$Only = 'all'
 )
@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 $taskRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $py = 'C:\Users\adner\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe'
 
-$DataDir = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v114\0e151996c7aa\game\data_sts2_windows_x86_64'
+$DataDir = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v115\00ba6d0a8508\game\data_sts2_windows_x86_64'
 if ($TargetVersion -eq 'v111.1') {
     $DataDir = 'D:\Things\Things-Workspace\STS2-MCP\.state\runtimes\v111.1\b0460083b012\game\data_sts2_windows_x86_64'
 }

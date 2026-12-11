@@ -34,12 +34,13 @@ func _initialize() -> void:
 	_verify_texture("res://images/powers/things_quirk_power_packed.png", Vector2i(64, 64))
 	_verify_texture("res://images/powers/things_quirky_flutter_power.png", Vector2i(256, 256))
 	_verify_texture("res://images/powers/things_quirky_flutter_power_packed.png", Vector2i(64, 64))
-	for power in ["things_absorbent_sponge_power", "things_sponge_reservoir_power", "things_sponge_rinse_power", "things_lantern_blindness_power", "things_leech_infestation_power", "things_quicksilver_drop_power", "things_shared_kettle_power", "things_destroy_evidence_power"]:
+	for power in ["things_absorbent_sponge_power", "things_sponge_reservoir_power", "things_sponge_rinse_power", "things_lantern_blindness_power", "things_leech_infestation_power", "things_quicksilver_drop_power", "things_shared_kettle_power", "things_destroy_evidence_power", "things_compute_reallocation_power"]:
 		_verify_texture("res://images/powers/%s.png" % power, Vector2i(256, 256))
 		_verify_texture("res://images/powers/%s_packed.png" % power, Vector2i(64, 64))
 	_verify_texture("res://images/atlases/power_atlas.sprites/things_quicksilver_drop_power.tres", Vector2i(64, 64))
 	_verify_texture("res://images/atlases/power_atlas.sprites/things_shared_kettle_power.tres", Vector2i(64, 64))
 	_verify_texture("res://images/atlases/power_atlas.sprites/things_destroy_evidence_power.tres", Vector2i(64, 64))
+	_verify_texture("res://images/atlases/power_atlas.sprites/things_compute_reallocation_power.tres", Vector2i(64, 64))
 	_verify_absent("res://images/powers/sponge_rinse_intent.png")
 	_verify_absent("res://STS2_Things/Monsters/SpongeRinseIntent.cs")
 	_verify_absent("res://STS2_Things/Compatibility/SpongeIntentRegistration.cs")
@@ -58,10 +59,14 @@ func _initialize() -> void:
 	_verify_absent("res://images/atlases/power_atlas.sprites/things_soulfysh_disease_power.tres")
 	var card_portraits := [
 		"res://images/packed/card_portraits/defect/things_reuse.png",
+		"res://images/packed/card_portraits/defect/things_gene_reprogramming.png",
+		"res://images/packed/card_portraits/defect/things_compute_reallocation.png",
 		"res://images/packed/card_portraits/ironclad/things_collision.png",
 		"res://images/packed/card_portraits/silent/things_pack_up.png",
 		"res://images/packed/card_portraits/silent/things_destroy_evidence.png",
 		"res://images/packed/card_portraits/silent/things_soulfysh_disease.png",
+		"res://images/packed/card_portraits/necrobinder/things_pamper.png",
+		"res://images/packed/card_portraits/necrobinder/things_soul_plunder.png",
 	]
 	for portrait_path in card_portraits:
 		_verify_texture(portrait_path, Vector2i(1000, 760))

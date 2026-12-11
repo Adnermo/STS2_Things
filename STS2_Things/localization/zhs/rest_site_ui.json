@@ -2,9 +2,10 @@
   "OPTION_THINGS_SPENT_EMBER.name": "余烬已尽",
   "OPTION_THINGS_SPENT_EMBER.description": "这处休息处的机会已经提前用掉了。",
   "OPTION_THINGS_FORGE_STAR.name": "铸星",
-  "OPTION_THINGS_FORGE_STAR.description": "将[gold]未冷的星坯[/gold]铸造为[blue]3[/blue]件星坯遗物中的[blue]1[/blue]件。",
+  "OPTION_THINGS_FORGE_STAR.description": "将[gold]未冷的星坯[/gold]随机铸造为[blue]3[/blue]件星坯遗物中的[blue]1[/blue]件。",
   "OPTION_THINGS_WIND_FINCH.name": "上弦",
-  "OPTION_THINGS_WIND_FINCH.description": "为[gold]停摆的机械雀[/gold]上紧发条，获得[gold]发条机械雀[/gold]。",
+  "OPTION_THINGS_WIND_FINCH.description": "为[gold]停摆的机械雀[/gold]上紧发条，获得[gold]发条机械雀[/gold]（回合末随机造成伤害）。",
   "OPTION_THINGS_OVERCLOCK_FINCH.name": "超频",
-  "OPTION_THINGS_OVERCLOCK_FINCH.description": "将[gold]发条机械雀[/gold]改装升级为[gold]超频机械雀[/gold]。"
+  "OPTION_THINGS_OVERCLOCK_FINCH.descriptionStage2": "强化[gold]发条机械雀[/gold]：回合结束时额外获得[blue]{Block}[/blue]点[gold]格挡[/gold]。",
+  "OPTION_THINGS_OVERCLOCK_FINCH.description": "将[gold]发条机械雀[/gold]超频升级为[gold]超频机械雀[/gold]，强化攻防并解锁首回合额外抽牌。"
 }

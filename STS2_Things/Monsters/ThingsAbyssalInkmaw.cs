@@ -364,7 +364,7 @@ public sealed class ThingsAbyssalInkmaw : ThingsMonsterModel
         return Task.CompletedTask;
     }
 
-    public override decimal ModifyHpLostAfterOstyLate(
+    protected override decimal OnModifyHpLostAfterOstyLate(
         Creature target,
         decimal amount,
         ValueProp props,

@@ -112,5 +112,7 @@
   "THINGS_GILDED_SCARAB_ENCOUNTER.title": "Fleeing Gilded Scarab",
   "THINGS_GILDED_SCARAB_ENCOUNTER.loss": "{character} somehow fell while chasing [gold]{encounter}[/gold].",
   "THINGS_LAGAVULIN_HATCHLING_WEAK.title": "Lagavulin Hatchling",
-  "THINGS_LAGAVULIN_HATCHLING_WEAK.loss": "{character} woke a [gold]{encounter}[/gold] and fell to its frantic pincers."
+  "THINGS_LAGAVULIN_HATCHLING_WEAK.loss": "{character} woke a [gold]{encounter}[/gold] and fell to its frantic pincers.",
+  "THINGS_FOGHORN_SIGNALMAN_ENCOUNTER.title": "Signalman",
+  "THINGS_FOGHORN_SIGNALMAN_ENCOUNTER.loss": "{character} ignored the signals and fell to the [gold]{encounter}[/gold]."
 }

@@ -98,32 +98,33 @@ public sealed class ThingsMoonCelestial : ThingsMonsterModel
     public bool IsBloodMoonIntentOrActive =>
         _isExecutingBloodMoon || string.Equals(NextMove?.Id, BloodMoonMoveId, StringComparison.Ordinal);
 
-    // Phase 1 tri-phase Boss HP budget (200 A0 / 216 A8 Tough / 226 Dread -> 700 / 755 / 790 total across Moon+Sun+Eclipse)
+    // Phase 1 tri-phase Boss HP budget (220 A0 / 238 A8 Tough / 248 Dread -> 750 / 810 / 845 total across Moon+Sun+Eclipse)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 216, 200) + (Sts2VersionSeam.IsDread() ? 10 : 0);
+        AscensionLevel.ToughEnemies, 238, 220) + (Sts2VersionSeam.IsDread() ? 10 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int LunarPullDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 20, 17) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 24, 20) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
-    // Relentless multi-hit crashing wave barrage: fixed 11 hits — starts at 2x11 (22), scales via Frost Moon Strength!
+    // Relentless multi-hit crashing wave barrage: 12 hits A0 / 13 hits A9+ — starts at 2x12 (24) / 2x13 (26), scales via Frost Moon Strength!
     public int TidalSurgeDamage => 2;
 
-    public int TidalSurgeHitCount => 11;
+    public int TidalSurgeHitCount => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 13, 12);
 
     public int FrostMoonBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 22, 18) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
-    // Fixed +1 Strength across all difficulties so fixed 2x11 Tidal Surge scales smoothly (T6 -> 3x11=33).
+    // Fixed +1 Strength across all difficulties so 2x12 / 2x13 Tidal Surge scales smoothly (T6 -> 3x12=36 A0 / 3x13=39 A9+).
     public int FrostMoonStrength => 1;
 
-    // Base damage per hit BEFORE ThingsLunarTidePower (+3 A0 / +4 A9+ * Tide stacks). At Tide 3 + 1 Str -> 18x2 (36) A0 / 22x2 (44) A9+ / 23x2 (46) Dread!
+    // Base damage per hit BEFORE ThingsLunarTidePower (+3 A0 / +4 A9+ * Tide stacks). At Tide 3 + 1 Str -> 19x2 (38) A0 / 23x2 (46) A9+ / 24x2 (48) Dread!
     public int BloodMoonBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 10, 9) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     public int WaningEbbDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 24, 21) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 28, 24) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public int WaningEbbBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 18, 14) + (Sts2VersionSeam.IsDread() ? 4 : 0);

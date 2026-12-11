@@ -455,7 +455,7 @@ public static class ThingsSettingsCatalog
             ThingsModConfig.EncounterUnframedPortraitStatPercent,
             static () => ModelDb.Encounter<ThingsUnframedPortraitEncounter>()),
 
-        // Journey railway train regular encounters (3) + elite (3)
+        // Journey railway train regular encounters (4) + elite (3)
         new(
             "ticket_inspector",
             "THINGS_CFG_SEC_JOURNEY_TRAIN",
@@ -480,6 +480,14 @@ public static class ThingsSettingsCatalog
             ThingsModConfig.EncounterTeapotCrabSeagullWeightPercent,
             ThingsModConfig.EncounterTeapotCrabSeagullStatPercent,
             static () => ModelDb.Encounter<ThingsTeapotCrabSeagullEncounter>()),
+        new(
+            "foghorn_signalman",
+            "THINGS_CFG_SEC_JOURNEY_TRAIN",
+            "THINGS_CFG_ROLE_REGULAR",
+            ThingsModConfig.EncounterFoghornSignalmanEnabled,
+            ThingsModConfig.EncounterFoghornSignalmanWeightPercent,
+            ThingsModConfig.EncounterFoghornSignalmanStatPercent,
+            static () => ModelDb.Encounter<ThingsFoghornSignalmanEncounter>()),
         new(
             "brake_fiend",
             "THINGS_CFG_SEC_JOURNEY_TRAIN",
@@ -575,9 +583,13 @@ public static class ThingsSettingsCatalog
     [
         new("collision", ThingsModConfig.CardCollisionEnabled, static () => ModelDb.Card<ThingsCollision>()),
         new("reuse", ThingsModConfig.CardReuseEnabled, static () => ModelDb.Card<ThingsReuse>()),
+        new("gene_reprogramming", ThingsModConfig.CardGeneReprogrammingEnabled, static () => ModelDb.Card<ThingsGeneReprogramming>()),
+        new("compute_reallocation", ThingsModConfig.CardComputeReallocationEnabled, static () => ModelDb.Card<ThingsComputeReallocation>()),
         new("soulfysh_disease", ThingsModConfig.CardSoulfyshDiseaseEnabled, static () => ModelDb.Card<ThingsSoulfyshDisease>()),
         new("pack_up", ThingsModConfig.CardPackUpEnabled, static () => ModelDb.Card<ThingsPackUp>()),
         new("destroy_evidence", ThingsModConfig.CardDestroyEvidenceEnabled, static () => ModelDb.Card<ThingsDestroyEvidence>()),
+        new("pamper", ThingsModConfig.CardPamperEnabled, static () => ModelDb.Card<ThingsPamper>()),
+        new("soul_plunder", ThingsModConfig.CardSoulPlunderEnabled, static () => ModelDb.Card<ThingsSoulPlunder>()),
     ];
 
     public static readonly IReadOnlyList<EventConfigItem> Events =

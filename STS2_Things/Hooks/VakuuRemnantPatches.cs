@@ -446,8 +446,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(NEndTurnButton), "OnRelease")]
     private static class EndTurnButtonReleaseBlockPatch
     {
-        private static bool Prefix(NEndTurnButton __instance)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(NEndTurnButton __instance, bool __runOriginal)
         {
+            if (!__runOriginal)
+                return false;
+
             if (ThingsModConfig.IsMobileModeEnabled && GodotObject.IsInstanceValid(__instance))
             {
                 NHoverTipSet.Remove(__instance);
@@ -467,8 +471,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(NEndTurnButton), nameof(NEndTurnButton.CallReleaseLogic))]
     private static class EndTurnButtonCallReleaseBlockPatch
     {
-        private static bool Prefix(NEndTurnButton __instance)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(NEndTurnButton __instance, bool __runOriginal)
         {
+            if (!__runOriginal)
+                return false;
+
             if (ThingsModConfig.IsMobileModeEnabled && GodotObject.IsInstanceValid(__instance))
             {
                 NHoverTipSet.Remove(__instance);
@@ -488,8 +496,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(EndPlayerTurnAction), "ExecuteAction")]
     private static class EndPlayerTurnActionGuardPatch
     {
-        private static bool Prefix(EndPlayerTurnAction __instance, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(EndPlayerTurnAction __instance, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (EndTurnActionPlayerField?.GetValue(__instance) is not Player player)
                 return true;
 
@@ -522,8 +534,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(ConfusedPower), nameof(ConfusedPower.AfterCardDrawn))]
     private static class ConfusedPowerExemptCommandCardsPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -537,8 +553,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(VelvetChoker), nameof(VelvetChoker.ShouldPlay))]
     private static class VelvetChokerExemptCommandCardsShouldPlayPatch
     {
-        private static bool Prefix(CardModel card, ref bool __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref bool __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = true;
@@ -553,8 +573,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(VelvetChoker), "GetCardsPlayedThisTurn")]
     private static class VelvetChokerExemptCommandCardsCountPatch
     {
-        private static bool Prefix(VelvetChoker __instance, ref int __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(VelvetChoker __instance, bool __runOriginal, ref int __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (!ThingsVakuuProxyPower.IsVakuuRemnantCombatActive())
                 return true;
 
@@ -575,8 +599,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(VelvetChoker), nameof(VelvetChoker.AfterCardPlayed))]
     private static class VelvetChokerExemptCommandCardsAfterPlayPatch
     {
-        private static bool Prefix(CardPlay cardPlay, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardPlay cardPlay, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (cardPlay.Card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -591,8 +619,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(CorruptionPower), nameof(CorruptionPower.TryModifyEnergyCostInCombatLate))]
     private static class CorruptionExemptCommandCardCostPatch
     {
-        private static bool Prefix(CardModel card, decimal originalCost, ref decimal modifiedCost, ref bool __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, decimal originalCost, ref decimal modifiedCost, bool __runOriginal, ref bool __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 modifiedCost = originalCost;
@@ -607,8 +639,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(CorruptionPower), nameof(CorruptionPower.ModifyCardPlayResultLocation))]
     private static class CorruptionExemptCommandCardExhaustPatch
     {
-        private static bool Prefix(CardModel card, CardLocation location, ref CardLocation __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, CardLocation location, bool __runOriginal, ref CardLocation __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = location;
@@ -674,8 +710,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(BurningSticks), nameof(BurningSticks.AfterCardExhausted))]
     private static class BurningSticksExemptCommandCardsPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -689,8 +729,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardPlayed))]
     private static class IsolateCommandCardsBeforeCardPlayedPatch
     {
-        private static bool Prefix(CardPlay cardPlay, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardPlay cardPlay, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (cardPlay.Card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -704,8 +748,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardPlayed))]
     private static class IsolateCommandCardsAfterCardPlayedPatch
     {
-        private static bool Prefix(CardPlay cardPlay, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardPlay cardPlay, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (cardPlay.Card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -719,8 +767,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardExhausted))]
     private static class IsolateCommandCardsAfterCardExhaustedPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -734,8 +786,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardDrawn))]
     private static class IsolateCommandCardsAfterCardDrawnPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -749,12 +805,17 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyCardPlayCount))]
     private static class IsolateCommandCardsModifyCardPlayCountPatch
     {
+        [HarmonyPriority(Priority.Last)]
         private static bool Prefix(
             CardModel card,
             int playCount,
             ref List<AbstractModel> modifyingModels,
+            bool __runOriginal,
             ref int __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 modifyingModels = new List<AbstractModel>();
@@ -770,8 +831,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterEnergySpent))]
     private static class IsolateCommandCardsAfterEnergySpentPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard || ThingsVakuuProxyPower.IsPlayerInMonsterPhase(card?.Owner))
             {
                 __result = Task.CompletedTask;
@@ -786,8 +851,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyEnergyCostInCombat))]
     private static class IsolateCommandCardsModifyEnergyCostPatch
     {
-        private static bool Prefix(CardModel card, decimal originalCost, ref decimal __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, decimal originalCost, bool __runOriginal, ref decimal __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = originalCost;
@@ -802,8 +871,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(CardCostHelper), "TryModifyEnergyCostWithHooks")]
     private static class IsolateCommandCardsEnergyCostColorPatch
     {
-        private static bool Prefix(CardModel card, ref decimal hookModifiedCost, ref bool __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, ref decimal hookModifiedCost, bool __runOriginal, ref bool __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 hookModifiedCost = card.EnergyCost.GetWithModifiers(CostModifiers.None);
@@ -818,8 +891,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(CardCostHelper), "TryModifyStarCostWithHooks")]
     private static class IsolateCommandCardsStarCostColorPatch
     {
-        private static bool Prefix(CardModel card, ref decimal hookModifiedCost, ref bool __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, ref decimal hookModifiedCost, bool __runOriginal, ref bool __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 hookModifiedCost = card.BaseStarCost;
@@ -835,8 +912,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ShouldPlay))]
     private static class IsolateCommandCardsShouldPlayPatch
     {
-        private static bool Prefix(CardModel card, ref AbstractModel? preventer, ref bool __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, ref AbstractModel? preventer, bool __runOriginal, ref bool __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 preventer = null;
@@ -852,12 +933,17 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyEnergyGain))]
     private static class IsolateCommandEnergyGainModifyPatch
     {
+        [HarmonyPriority(Priority.Last)]
         private static bool Prefix(
             Player player,
             decimal originalAmount,
             ref IEnumerable<AbstractModel> modifiers,
+            bool __runOriginal,
             ref decimal __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (ThingsVakuuProxyPower.IsInCommandEnergyGainScope(player))
             {
                 modifiers = Array.Empty<AbstractModel>();
@@ -873,8 +959,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(PlayerCmd), nameof(PlayerCmd.GainEnergy))]
     private static class RedirectExternalEnergyGainInMonsterPhasePatch
     {
-        private static bool Prefix(decimal amount, Player player, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(decimal amount, Player player, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (player == null ||
                 !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player) ||
                 ThingsVakuuProxyPower.IsInCommandEnergyGainScope(player))
@@ -923,8 +1013,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(GremlinHorn), nameof(GremlinHorn.AfterDeath))]
     private static class GremlinHornExemptMonsterPhasePatch
     {
-        private static bool Prefix(GremlinHorn __instance, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(GremlinHorn __instance, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(__instance.Owner))
             {
                 __result = Task.CompletedTask;
@@ -939,12 +1033,17 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyCardPlayResultLocation))]
     private static class IsolateCommandCardsModifyResultLocationPatch
     {
+        [HarmonyPriority(Priority.Last)]
         private static bool Prefix(
             CardModel card,
             CardLocation cardLocation,
             ref IEnumerable<AbstractModel> modifiers,
+            bool __runOriginal,
             ref CardLocation __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 modifiers = Array.Empty<AbstractModel>();
@@ -960,8 +1059,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterShuffle))]
     private static class IsolateMonsterPhaseAfterShufflePatch
     {
-        private static bool Prefix(Player shuffler, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(Player shuffler, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(shuffler))
             {
                 __result = Task.CompletedTask;
@@ -975,8 +1078,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterHandEmptied))]
     private static class IsolateMonsterPhaseAfterHandEmptiedPatch
     {
-        private static bool Prefix(Player player, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(Player player, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player))
             {
                 __result = Task.CompletedTask;
@@ -990,8 +1097,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardDiscarded))]
     private static class IsolateCommandCardsAfterCardDiscardedPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -1006,65 +1117,117 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardPlayStarted))]
     private static class IsolateHistoryCardPlayStartedPatch
     {
-        private static bool Prefix(CardPlay cardPlay) =>
-            cardPlay.Card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardPlay cardPlay, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return cardPlay.Card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardPlayFinished))]
     private static class IsolateHistoryCardPlayFinishedPatch
     {
-        private static bool Prefix(CardPlay cardPlay) =>
-            cardPlay.Card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardPlay cardPlay, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return cardPlay.Card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardDrawn))]
     private static class IsolateHistoryCardDrawnPatch
     {
-        private static bool Prefix(CardModel card) =>
-            card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardDiscarded))]
     private static class IsolateHistoryCardDiscardedPatch
     {
-        private static bool Prefix(CardModel card) =>
-            card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardExhausted))]
     private static class IsolateHistoryCardExhaustedPatch
     {
-        private static bool Prefix(CardModel card) =>
-            card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardGenerated))]
     private static class IsolateHistoryCardGeneratedPatch
     {
-        private static bool Prefix(CardModel card) =>
-            card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.CardAfflicted))]
     private static class IsolateHistoryCardAfflictedPatch
     {
-        private static bool Prefix(CardModel card) =>
-            card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(CombatHistory), nameof(CombatHistory.EnergySpent))]
     private static class IsolateHistoryEnergySpentPatch
     {
-        private static bool Prefix(Player player) =>
-            !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player);
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(Player player, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player);
+        }
     }
 
     // P2: Defense-in-depth Hook isolation for command cards and Monster Phase deck/resource queries.
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardChangedPiles))]
     private static class IsolateCommandCardsAfterCardChangedPilesPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -1078,8 +1241,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardEnteredCombat))]
     private static class IsolateCommandCardsAfterCardEnteredCombatPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -1093,8 +1260,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardGeneratedForCombat))]
     private static class IsolateCommandCardsAfterCardGeneratedForCombatPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -1108,8 +1279,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardAutoPlayed))]
     private static class IsolateCommandCardsBeforeCardAutoPlayedPatch
     {
-        private static bool Prefix(CardModel card, ref Task __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref Task __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = Task.CompletedTask;
@@ -1123,8 +1298,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ShouldAfflict))]
     private static class IsolateCommandCardsShouldAfflictPatch
     {
-        private static bool Prefix(CardModel card, ref bool __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal, ref bool __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = false;
@@ -1138,15 +1317,25 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyKeywordsInCombat))]
     private static class IsolateCommandCardsModifyKeywordsInCombatPatch
     {
-        private static bool Prefix(CardModel card) =>
-            card is not ThingsVakuuCommandCard;
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return card is not ThingsVakuuCommandCard;
+        }
     }
 
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyStarCost))]
     private static class IsolateCommandCardsModifyStarCostPatch
     {
-        private static bool Prefix(CardModel card, decimal originalCost, ref decimal __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, decimal originalCost, bool __runOriginal, ref decimal __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = originalCost;
@@ -1160,8 +1349,12 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ShouldPayExcessEnergyCostWithStars))]
     private static class IsolateMonsterPhasePayExcessEnergyWithStarsPatch
     {
-        private static bool Prefix(Player player, ref bool __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(Player player, bool __runOriginal, ref bool __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player))
             {
                 __result = false;
@@ -1175,15 +1368,25 @@ internal static class VakuuRemnantPatches
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyShuffleOrder))]
     private static class IsolateMonsterPhaseModifyShuffleOrderPatch
     {
-        private static bool Prefix(Player player) =>
-            !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player);
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(Player player, bool __runOriginal)
+        {
+            if (!__runOriginal)
+                return false;
+
+            return !ThingsVakuuProxyPower.IsPlayerInMonsterPhase(player);
+        }
     }
 
     [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyXValue))]
     private static class IsolateCommandCardsModifyXValuePatch
     {
-        private static bool Prefix(CardModel card, int originalValue, ref int __result)
+        [HarmonyPriority(Priority.Last)]
+        private static bool Prefix(CardModel card, int originalValue, bool __runOriginal, ref int __result)
         {
+            if (!__runOriginal)
+                return false;
+
             if (card is ThingsVakuuCommandCard)
             {
                 __result = originalValue;

@@ -28440,5 +28440,151 @@
         ]
       }
     }
+  ],
+  "STS2_Things.Monsters.ThingsFoghornSignalman": [
+    {
+      "condition": "true",
+      "secondaryInitialStates": [
+        "CLEAR_WHISTLE_MOVE"
+      ],
+      "moveReplacements": {
+        "STALL_RAM_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "RED_HORN_MOVE": [
+          {
+            "valueText": "16+"
+          },
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.65,
+            "text": "things.foghorn_signalman.note_a0",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STALL_RAM_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "ascension >= 8",
+      "secondaryInitialStates": [
+        "CLEAR_WHISTLE_MOVE"
+      ],
+      "moveReplacements": {
+        "STALL_RAM_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "RED_HORN_MOVE": [
+          {
+            "valueText": "16+"
+          },
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.65,
+            "text": "things.foghorn_signalman.note_a8",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STALL_RAM_MOVE"
+          }
+        ]
+      }
+    },
+    {
+      "condition": "ascension >= 9",
+      "secondaryInitialStates": [
+        "CLEAR_WHISTLE_MOVE"
+      ],
+      "moveReplacements": {
+        "STALL_RAM_MOVE": [
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "WEAK_POWER",
+                "value": 1
+              }
+            ]
+          }
+        ],
+        "RED_HORN_MOVE": [
+          {
+            "valueText": "19+"
+          },
+          null,
+          {
+            "details": [
+              {
+                "type": "power",
+                "id": "STRENGTH_POWER",
+                "value": 2
+              }
+            ]
+          }
+        ]
+      },
+      "graphPatch": {
+        "expand": true,
+        "labels": [
+          {
+            "x": 0.0,
+            "y": 1.65,
+            "text": "things.foghorn_signalman.note_a9",
+            "align": "left",
+            "fontSize": 13,
+            "relativeTo": "/STALL_RAM_MOVE"
+          }
+        ]
+      }
+    }
   ]
 }

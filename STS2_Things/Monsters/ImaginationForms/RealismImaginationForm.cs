@@ -37,8 +37,8 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///     upon exiting to another form so every original stack resumes immediately.
 ///
 /// Form Cycle (2-move bare-numbers physical cadence):
-///   1. COLD_TIDE_MOVE      — Twin-cleave 2-hit attack (13/15 ×2 +1 Dread/hit) + Defend (10/12 +2 Dread) + 1 Sloppy Doodle to Discard
-///   2. ABYSSAL_BREACH_MOVE — Heavy starry_deluge breach hit (26/30 +2 Dread) + Defend (16/20 +3 Dread) -&gt; switches form AFTER hit!
+///   1. COLD_TIDE_MOVE      — Twin-cleave 2-hit attack (13/15 ×2 +1 Dread/hit) + Defend (11/13 +2 Dread) + 1 Sloppy Doodle to Discard
+///   2. ABYSSAL_BREACH_MOVE — Heavy starry_deluge breach hit (26/30 +2 Dread) + Defend (18/22 +3 Dread) -&gt; switches form AFTER hit!
 /// </summary>
 public sealed class RealismImaginationForm : ImaginationBeastFormBase
 {
@@ -71,13 +71,13 @@ public sealed class RealismImaginationForm : ImaginationBeastFormBase
         AscensionLevel.DeadlyEnemies, 15, 13) + (IsDread() ? 1 : 0);
 
     public static int ColdTideBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 12, 10) + (IsDread() ? 2 : 0);
+        AscensionLevel.ToughEnemies, 13, 11) + (IsDread() ? 2 : 0);
 
     public static int AbyssalBreachDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 30, 26) + (IsDread() ? 2 : 0);
 
     public static int AbyssalBreachBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 22, 18) + (IsDread() ? 3 : 0);
 
     /// <summary>
     /// Deferred until the ≤50% HP climax trigger (or Round-1 fallback when no other form remains in the bag);

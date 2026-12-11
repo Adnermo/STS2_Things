@@ -17,11 +17,12 @@ namespace STS2_Things.Cards;
 public sealed class ThingsSoulfyshDisease : ThingsCardModel
 {
     public override IEnumerable<CardKeyword> CanonicalKeywords =>
-        [CardKeyword.Sly];
+        [CardKeyword.Sly, CardKeyword.Exhaust];
 
     protected override IEnumerable<DynamicVar> CanonicalVars =>
     [
-        new PowerVar<IntangiblePower>(1m)
+        new PowerVar<IntangiblePower>(1m),
+        new CardsVar(2)
     ];
 
     protected override IEnumerable<IHoverTip> ExtraHoverTips =>
@@ -31,7 +32,7 @@ public sealed class ThingsSoulfyshDisease : ThingsCardModel
     ];
 
     public ThingsSoulfyshDisease()
-        : base(2, CardType.Skill, CardRarity.Rare, TargetType.Self)
+        : base(3, CardType.Skill, CardRarity.Rare, TargetType.Self)
     {
     }
 
@@ -47,12 +48,17 @@ public sealed class ThingsSoulfyshDisease : ThingsCardModel
 
         ICombatState combatState = CombatState
             ?? throw new InvalidOperationException("Soulfysh Disease was played outside combat.");
-        CardModel beckon = combatState.CreateCard<Beckon>(Owner);
-        await CardPileCmd.AddGeneratedCardToCombat(beckon, PileType.Hand, Owner);
+        int beckonCount = DynamicVars.Cards.IntValue;
+        List<CardModel> beckons = new(beckonCount);
+        for (int i = 0; i < beckonCount; i++)
+        {
+            beckons.Add(combatState.CreateCard<Beckon>(Owner));
+        }
+        await CardPileCmd.AddGeneratedCardsToCombat(beckons, PileType.Hand, Owner);
     }
 
     protected override void OnUpgrade()
     {
-        EnergyCost.UpgradeBy(-1);
+        RemoveKeyword(CardKeyword.Exhaust);
     }
 }

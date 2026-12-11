@@ -579,6 +579,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private readonly HashSet<string> _threadedStyleTexRequests = new(StringComparer.Ordinal);
     private readonly HashSet<string> _threadedLowPerfKeepPaths = new(StringComparer.Ordinal);
     private ImaginationCorridorStyleSpec _activeImaginationStyle = ImaginationCorridorStyleSpec.StarryNight;
+    private ImaginationCorridorStyleSpec _boundActiveStyle = ImaginationCorridorStyleSpec.StarryNight;
     private ImaginationCorridorStyleSpec _previousImaginationStyle = ImaginationCorridorStyleSpec.StarryNight;
     private Texture2D? _vanGoghPanoramaTex;
     private Texture2D? _vanGoghFlowTex;
@@ -662,6 +663,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     public float VanGoghSkyCurrentProgress => _currentVanGoghProgress;
     public float VanGoghSkySurge => _currentVanGoghSurge;
     public ImaginationCorridorStyleSpec ActiveImaginationStyle => _activeImaginationStyle;
+    internal bool IsDeterministicTimeActive => _deterministicTimeOverride.HasValue;
     public string ActiveImaginationStyleId => _activeImaginationStyle.StyleId;
     public string PreviousImaginationStyleId => _previousImaginationStyle.StyleId;
     public bool StyleWaveActive => _styleWaveActive;
@@ -773,6 +775,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         _inLowPerfDeathFlashback = false;
         _inLiveDeathFlashback = false;
         _everBoundVanGoghTextures = false;
+        _boundActiveStyle = ImaginationCorridorStyleSpec.StarryNight;
         _threadedLowPerfKeepPaths.Clear();
         DrainLoadedThreadedStyleTextures(cacheCompleted: false);
         _threadedStyleTexRequests.Clear();
@@ -1394,8 +1397,17 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         ArgumentNullException.ThrowIfNull(targetStyle);
         ClearCelestialTargetLock();
 
+        // Under live LowPerf mode (never in deterministic probes/previews), avoid activating the heavy
+        // dual-style radial wave (_styleWaveActive -> WaveTransition monolithic shader + FullSky +
+        // 8-texture dual-style evaluation); switch cleanly into the target style's preloaded Steady*
+        // shader with a smooth mood crossfade + decaying paint-surge glow pulse!
+        bool useLightweightLowPerfTransition = !instant &&
+            ThingsPerfProfile.IsLowPerfEnabled &&
+            !_deterministicTimeOverride.HasValue &&
+            !NonInteractiveMode.IsActive;
+
         ImaginationCorridorStyleSpec previous = _activeImaginationStyle;
-        _previousImaginationStyle = previous;
+        _previousImaginationStyle = useLightweightLowPerfTransition ? targetStyle : previous;
         _activeImaginationStyle = targetStyle;
         _vanGoghTexturesBound = false;
         _prevStyleTexturesBound = false;
@@ -1414,19 +1426,25 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         _vanGoghFadeDuration = 0f;
         _vanGoghFadeElapsed = 0f;
 
+        float moodFadeSec = useLightweightLowPerfTransition
+            ? 0.45f
+            : MathF.Max(durationSeconds * 0.85f, 0.25f);
         SetMoodWeights(
             targetStyle.FullMoodWeights,
             targetStyle.FullLogicalMood,
             instant: instant,
-            fadeSeconds: MathF.Max(durationSeconds * 0.85f, 0.25f),
+            fadeSeconds: moodFadeSec,
             apply: false);
 
         float clampedSurge = Math.Clamp(surge, 0f, 1f);
+        float effectiveSurgeDecay = useLightweightLowPerfTransition
+            ? MathF.Min(surgeDecaySeconds, 1.4f)
+            : surgeDecaySeconds;
         _currentVanGoghSurge = clampedSurge;
         _vanGoghSurgeStart = clampedSurge;
-        if (clampedSurge > 0.001f && !instant && surgeDecaySeconds > 0.001f)
+        if (clampedSurge > 0.001f && !instant && effectiveSurgeDecay > 0.001f)
         {
-            _vanGoghSurgeDecayDuration = surgeDecaySeconds;
+            _vanGoghSurgeDecayDuration = effectiveSurgeDecay;
             _vanGoghSurgeDecayElapsed = 0f;
         }
         else
@@ -1435,7 +1453,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             _vanGoghSurgeDecayElapsed = 0f;
         }
 
-        if (instant || durationSeconds <= 0.001f)
+        if (instant || durationSeconds <= 0.001f || useLightweightLowPerfTransition)
         {
             _styleWaveActive = false;
             _styleWaveProgress = 1.0f;
@@ -2250,6 +2268,12 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         return _realismNoiseLutTex;
     }
 
+    private bool ShouldAvoidMonolithicUberShaders(bool useMobile) =>
+        !useMobile &&
+        ThingsPerfProfile.IsLowPerfEnabled &&
+        !NonInteractiveMode.IsActive &&
+        !_deterministicTimeOverride.HasValue;
+
     private CorridorShaderBucket ResolveDesiredCorridorShaderBucket(
         bool useMobile,
         float vgActiveProg,
@@ -2257,12 +2281,15 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         bool prevTexturesLoaded,
         bool waveActive,
         float styleMotionModeF,
-        float stylePrevMotionModeF)
+        float stylePrevMotionModeF,
+        bool activeIsFullWorld,
+        bool prevIsFullWorld,
+        bool avoidMonolithicUberShaders)
     {
         if (useMobile)
         {
             if (!waveActive &&
-                _activeImaginationStyle.IsFullWorld &&
+                activeIsFullWorld &&
                 vgActiveProg >= 0.995f &&
                 vgTexturesLoaded)
             {
@@ -2271,13 +2298,13 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             return CorridorShaderBucket.Mobile;
         }
 
-        if (waveActive)
+        if (waveActive && !avoidMonolithicUberShaders)
         {
             if (vgActiveProg >= 0.995f &&
                 vgTexturesLoaded &&
                 prevTexturesLoaded &&
-                _activeImaginationStyle.IsFullWorld &&
-                _previousImaginationStyle.IsFullWorld &&
+                activeIsFullWorld &&
+                prevIsFullWorld &&
                 !ImaginationCorridorStyleSpec.IsRealismMotionMode(styleMotionModeF) &&
                 !ImaginationCorridorStyleSpec.IsRealismMotionMode(stylePrevMotionModeF))
             {
@@ -2286,7 +2313,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             return CorridorShaderBucket.WaveTransition;
         }
 
-        if (_activeImaginationStyle.IsFullWorld)
+        if (activeIsFullWorld)
         {
             if (vgActiveProg >= 0.995f && vgTexturesLoaded)
             {
@@ -2295,10 +2322,27 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 if (styleMotionModeF > 0.5f)
                     return CorridorShaderBucket.SteadyArt;
             }
+            // Before any full-world paint has started (progress == 0), serve the base stone corridor via SteadyStarry
+            // instead of compiling the monolithic 3,441-line WaveTransition uber-shader.
+            if (vgActiveProg <= 0.001f)
+                return CorridorShaderBucket.SteadyStarry;
+            // Under live Desktop LowPerf, never fall back to the 3,441-line WaveTransition uber-shader during
+            // async texture load (e.g. T1 death flashback before Starry Night was ever bound) or partial fade.
+            if (avoidMonolithicUberShaders)
+            {
+                if (vgTexturesLoaded && vgActiveProg >= 0.5f)
+                {
+                    if (ImaginationCorridorStyleSpec.IsRealismMotionMode(styleMotionModeF))
+                        return CorridorShaderBucket.SteadyRealism;
+                    if (styleMotionModeF > 0.5f)
+                        return CorridorShaderBucket.SteadyArt;
+                }
+                return CorridorShaderBucket.SteadyStarry;
+            }
             return CorridorShaderBucket.WaveTransition;
         }
 
-        if (styleMotionModeF <= 0.5f)
+        if (styleMotionModeF <= 0.5f || avoidMonolithicUberShaders)
             return CorridorShaderBucket.SteadyStarry;
         return CorridorShaderBucket.WaveTransition;
     }
@@ -2380,18 +2424,32 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private SkyShaderBucket ResolveDesiredSkyShaderBucket(
         bool useMobile,
         bool waveActive,
-        float styleMotionModeF)
+        float styleMotionModeF,
+        bool activeIsFullWorld,
+        float vgActiveProg,
+        bool vgTexturesLoaded,
+        bool avoidMonolithicUberShaders)
     {
         if (useMobile)
             return SkyShaderBucket.Mobile;
 
-        if (!waveActive &&
-            styleMotionModeF <= 0.5f &&
-            !_activeImaginationStyle.IsFullWorld &&
-            !SolarEclipseActive &&
-            _currentEclipseProgress <= 0.001f)
+        if (!SolarEclipseActive && _currentEclipseProgress <= 0.001f)
         {
-            return SkyShaderBucket.SteadyStarry;
+            // Under live Desktop LowPerf, never fall through to the 2,002-line FullSky uber-shader
+            // while textures are loading asynchronously or during partial style transitions.
+            if (avoidMonolithicUberShaders)
+                return SkyShaderBucket.SteadyStarry;
+
+            if (!waveActive)
+            {
+                if (styleMotionModeF <= 0.5f && !activeIsFullWorld)
+                    return SkyShaderBucket.SteadyStarry;
+
+                // When a steady full-bleed art/realism world completely occludes SkyBackdrop (Visible = false),
+                // keep SteadyStarry bound instead of swapping to the 2,002-line FullSky uber-shader on a hidden node.
+                if (activeIsFullWorld && vgActiveProg >= 0.995f && vgTexturesLoaded)
+                    return SkyShaderBucket.SteadyStarry;
+            }
         }
 
         return SkyShaderBucket.FullSky;
@@ -2462,15 +2520,20 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
     private void EnsureImaginationShadersUpgraded()
     {
         bool useMobile = IsMobileRuntime();
+        bool avoidMonolithicUberShaders = ShouldAvoidMonolithicUberShaders(useMobile);
         if (!useMobile)
         {
             // Preload desktop corridor & sky shaders + optional 256x256 Realism noise LUT to prevent mid-combat hitches.
-            EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath);
+            // Under live Desktop LowPerf, skip eagerly loading all 3 monolithic uber-shaders (WaveTransition, WaveArt, FullSky).
+            if (!avoidMonolithicUberShaders)
+            {
+                EnsureValidShader(ref _fullCorridorLightingShader, FullCorridorLightingShaderPath);
+                EnsureValidShader(ref _fullSkyBackdropShader, FullSkyBackdropShaderPath);
+                EnsureValidShader(ref _waveArtCorridorShader, WaveArtCorridorShaderPath);
+            }
             EnsureValidShader(ref _steadyStarryCorridorShader, SteadyStarryCorridorShaderPath);
             EnsureValidShader(ref _steadyArtCorridorShader, SteadyArtCorridorShaderPath);
             EnsureValidShader(ref _steadyRealismCorridorShader, SteadyRealismCorridorShaderPath);
-            EnsureValidShader(ref _waveArtCorridorShader, WaveArtCorridorShaderPath);
-            EnsureValidShader(ref _fullSkyBackdropShader, FullSkyBackdropShaderPath);
             EnsureValidShader(ref _steadyStarrySkyBackdropShader, SteadyStarrySkyBackdropShaderPath);
             EnsureRealismNoiseLutLoaded();
         }
@@ -2483,7 +2546,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
         bool vgEffNow = VanGoghSkyActive || _currentVanGoghProgress > 0.001f;
         float vgProgNow = vgEffNow ? _currentVanGoghProgress : 0.0f;
-        bool activeIsFull = _activeImaginationStyle.IsFullWorld;
+        ImaginationCorridorStyleSpec effectiveActiveNow = (!_vanGoghTexturesBound && _everBoundVanGoghTextures)
+            ? _boundActiveStyle
+            : _activeImaginationStyle;
+        bool activeIsFull = effectiveActiveNow.IsFullWorld;
         bool prevIsFull = _previousImaginationStyle.IsFullWorld;
         bool vgReadyNow = IsValidObject(_vanGoghPanoramaTex) &&
             (activeIsFull || IsValidObject(_vanGoghFlowTex)) &&
@@ -2493,7 +2559,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             (prevIsFull || IsValidObject(_prevStyleFlowTex)) &&
             IsValidObject(_prevStyleCorridorTex) &&
             IsValidObject(_prevStyleCorridorFlowTex);
-        float styleMotionModeF = Math.Clamp(_activeImaginationStyle.MotionMode, 0.0f, 8.0f);
+        float styleMotionModeF = Math.Clamp(effectiveActiveNow.MotionMode, 0.0f, 8.0f);
         float stylePrevMotionModeF = Math.Clamp(_previousImaginationStyle.MotionMode, 0.0f, 8.0f);
         bool effectiveWaveNow = _styleWaveActive && vgEffNow;
 
@@ -2504,7 +2570,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             prevReadyNow,
             effectiveWaveNow,
             styleMotionModeF,
-            stylePrevMotionModeF);
+            stylePrevMotionModeF,
+            activeIsFull,
+            prevIsFull,
+            avoidMonolithicUberShaders);
 
         _corridorShaderBucket = CorridorShaderBucket.BaseOrUnset;
         bool upgradedAny = SyncCorridorShaderBucket(desiredBucket);
@@ -2512,7 +2581,11 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         SkyShaderBucket desiredSkyBucket = ResolveDesiredSkyShaderBucket(
             useMobile,
             effectiveWaveNow,
-            styleMotionModeF);
+            styleMotionModeF,
+            activeIsFull,
+            vgProgNow,
+            vgReadyNow,
+            avoidMonolithicUberShaders);
         _skyShaderBucket = SkyShaderBucket.BaseOrUnset;
         if (SyncSkyShaderBucket(desiredSkyBucket))
             upgradedAny = true;
@@ -2945,6 +3018,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             if (status == ResourceLoader.ThreadLoadStatus.Loaded)
             {
                 _threadedStyleTexRequests.Remove(path);
+                _threadedLowPerfKeepPaths.Remove(path);
                 if (ResourceLoader.LoadThreadedGet(path) is Texture2D threadedTex && IsValidObject(threadedTex))
                     return threadedTex;
                 return null;
@@ -2958,10 +3032,12 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
             // Failed or InvalidResource: drop stale tracking so callers fall back cleanly.
             _threadedStyleTexRequests.Remove(path);
+            _threadedLowPerfKeepPaths.Remove(path);
         }
         catch (Exception ex)
         {
             _threadedStyleTexRequests.Remove(path);
+            _threadedLowPerfKeepPaths.Remove(path);
             Log.Warn($"[NJourneyCorridorBackground] Threaded texture collect failed for {path}: {ex.Message}");
         }
 
@@ -3190,6 +3266,13 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             return cached;
 
         bool inProgress = false;
+        if (allowDeferIfInProgress && !_threadedStyleTexRequests.Contains(path))
+        {
+            RequestThreadedTexturePath(path);
+            if (ThingsPerfProfile.IsLowPerfEnabled && _threadedStyleTexRequests.Contains(path))
+                _threadedLowPerfKeepPaths.Add(path);
+        }
+
         if (_threadedStyleTexRequests.Contains(path))
         {
             Texture2D? threaded = TryConsumeLoadedThreadedTexture(path, out inProgress);
@@ -3340,6 +3423,9 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         {
             EnsureImaginationStyleRuntimeReady();
         }
+        bool isLiveLowPerfStreaming = ThingsPerfProfile.IsLowPerfEnabled &&
+            !_deterministicTimeOverride.HasValue &&
+            !NonInteractiveMode.IsActive;
         bool activeIsFullWorld = _activeImaginationStyle.IsFullWorld;
         bool prevIsFullWorld = _previousImaginationStyle.IsFullWorld;
         if (_vanGoghTexturesBound &&
@@ -3351,19 +3437,28 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             _vanGoghTexturesBound = false;
         }
         bool activeReuseCorridorAsPano = ShouldReuseCorridorAsPanorama(_activeImaginationStyle);
-        bool allowDeferActive = !_deterministicTimeOverride.HasValue &&
-            _inLiveDeathFlashback &&
-            activeIsFullWorld &&
-            _everBoundVanGoghTextures &&
+        bool canHoldBoundActive = _everBoundVanGoghTextures &&
             IsValidObject(_vanGoghOilCorridorTex) &&
             IsValidObject(_vanGoghPanoramaTex) &&
-            IsValidObject(_vanGoghCorridorFlowTex);
+            IsValidObject(_vanGoghCorridorFlowTex) &&
+            (_boundActiveStyle.IsFullWorld || IsValidObject(_vanGoghFlowTex));
+        bool allowDeferActive = !_deterministicTimeOverride.HasValue &&
+            (_inLiveDeathFlashback || isLiveLowPerfStreaming) &&
+            canHoldBoundActive;
         bool activeDeferred = false;
         if (needVgTex && !_vanGoghTexturesBound)
         {
             Texture2D? corridorTex = TryLoadStyleTextureCached(_activeImaginationStyle.CorridorTexPath, allowDeferActive, out bool corridorDeferred);
             Texture2D? corridorFlowTex = TryLoadStyleTextureCached(_activeImaginationStyle.CorridorFlowTexPath, allowDeferActive, out bool corridorFlowDeferred);
-            if (corridorDeferred || corridorFlowDeferred)
+            bool skyPanoDeferred = false;
+            Texture2D? skyPanoTex = activeReuseCorridorAsPano
+                ? null
+                : TryLoadStyleTextureCached(_activeImaginationStyle.SkyPanoramaTexPath, allowDeferActive, out skyPanoDeferred);
+            bool skyFlowDeferred = false;
+            Texture2D? skyFlowTex = activeIsFullWorld
+                ? null
+                : TryLoadStyleTextureCached(_activeImaginationStyle.SkyFlowTexPath, allowDeferActive, out skyFlowDeferred);
+            if (corridorDeferred || corridorFlowDeferred || skyPanoDeferred || skyFlowDeferred)
             {
                 activeDeferred = true;
             }
@@ -3372,17 +3467,18 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 _vanGoghOilCorridorTex = corridorTex ?? LoadStyleTextureCached(VanGoghOilCorridorTexPath);
                 _vanGoghPanoramaTex = activeReuseCorridorAsPano
                     ? _vanGoghOilCorridorTex
-                    : (LoadStyleTextureCached(_activeImaginationStyle.SkyPanoramaTexPath)
-                        ?? LoadStyleTextureCached(VanGoghPanoramaTexPath));
+                    : (skyPanoTex ?? LoadStyleTextureCached(VanGoghPanoramaTexPath));
                 _vanGoghFlowTex = activeIsFullWorld
                     ? null
-                    : (LoadStyleTextureCached(_activeImaginationStyle.SkyFlowTexPath)
-                        ?? LoadStyleTextureCached(VanGoghFlowTexPath));
+                    : (skyFlowTex ?? LoadStyleTextureCached(VanGoghFlowTexPath));
                 _vanGoghCorridorFlowTex = corridorFlowTex ?? LoadStyleTextureCached(VanGoghCorridorFlowTexPath);
+                _boundActiveStyle = _activeImaginationStyle;
             }
         }
+        ImaginationCorridorStyleSpec renderActiveStyle = activeDeferred ? _boundActiveStyle : _activeImaginationStyle;
+        bool renderActiveIsFullWorld = renderActiveStyle.IsFullWorld;
         bool vgTexturesLoaded = IsValidObject(_vanGoghPanoramaTex) &&
-            (activeIsFullWorld || IsValidObject(_vanGoghFlowTex)) &&
+            (renderActiveIsFullWorld || IsValidObject(_vanGoghFlowTex)) &&
             IsValidObject(_vanGoghOilCorridorTex) &&
             IsValidObject(_vanGoghCorridorFlowTex);
 
@@ -3395,13 +3491,22 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             _prevStyleTexturesBound = false;
         }
         bool prevReuseCorridorAsPano = ShouldReuseCorridorAsPanorama(_previousImaginationStyle);
-        bool allowDeferPrev = !_deterministicTimeOverride.HasValue && _inLiveDeathFlashback && prevIsFullWorld;
+        bool allowDeferPrev = !_deterministicTimeOverride.HasValue &&
+            (_inLiveDeathFlashback || isLiveLowPerfStreaming);
         bool prevDeferred = false;
         if (needVgTex && _styleWaveActive && !_prevStyleTexturesBound)
         {
             Texture2D? prevCorridor = TryLoadStyleTextureCached(_previousImaginationStyle.CorridorTexPath, allowDeferPrev, out bool prevCorridorDeferred);
             Texture2D? prevCorridorFlow = TryLoadStyleTextureCached(_previousImaginationStyle.CorridorFlowTexPath, allowDeferPrev, out bool prevFlowDeferred);
-            if (prevCorridorDeferred || prevFlowDeferred)
+            bool prevSkyPanoDeferred = false;
+            Texture2D? prevSkyPano = prevReuseCorridorAsPano
+                ? null
+                : TryLoadStyleTextureCached(_previousImaginationStyle.SkyPanoramaTexPath, allowDeferPrev, out prevSkyPanoDeferred);
+            bool prevSkyFlowDeferred = false;
+            Texture2D? prevSkyFlow = prevIsFullWorld
+                ? null
+                : TryLoadStyleTextureCached(_previousImaginationStyle.SkyFlowTexPath, allowDeferPrev, out prevSkyFlowDeferred);
+            if (prevCorridorDeferred || prevFlowDeferred || prevSkyPanoDeferred || prevSkyFlowDeferred)
             {
                 prevDeferred = true;
             }
@@ -3411,12 +3516,10 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                     ?? (IsValidObject(_vanGoghOilCorridorTex) ? _vanGoghOilCorridorTex : null);
                 _prevStylePanoramaTex = prevReuseCorridorAsPano
                     ? _prevStyleCorridorTex
-                    : (LoadStyleTextureCached(_previousImaginationStyle.SkyPanoramaTexPath)
-                        ?? (IsValidObject(_vanGoghPanoramaTex) ? _vanGoghPanoramaTex : null));
+                    : (prevSkyPano ?? (IsValidObject(_vanGoghPanoramaTex) ? _vanGoghPanoramaTex : null));
                 _prevStyleFlowTex = prevIsFullWorld
                     ? null
-                    : (LoadStyleTextureCached(_previousImaginationStyle.SkyFlowTexPath)
-                        ?? (IsValidObject(_vanGoghFlowTex) ? _vanGoghFlowTex : LoadStyleTextureCached(VanGoghFlowTexPath)));
+                    : (prevSkyFlow ?? (IsValidObject(_vanGoghFlowTex) ? _vanGoghFlowTex : LoadStyleTextureCached(VanGoghFlowTexPath)));
                 _prevStyleCorridorFlowTex = prevCorridorFlow
                     ?? (IsValidObject(_vanGoghCorridorFlowTex) ? _vanGoghCorridorFlowTex : null);
             }
@@ -3428,8 +3531,9 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             IsValidObject(_prevStyleCorridorFlowTex);
 
         bool useMobileRuntime = IsMobileRuntime();
+        bool avoidMonolithicUberShaders = ShouldAvoidMonolithicUberShaders(useMobileRuntime);
         bool effectiveWaveActiveNow = _styleWaveActive && vgEffectiveActive;
-        float styleMotionModeF = Math.Clamp(_activeImaginationStyle.MotionMode, 0.0f, 8.0f);
+        float styleMotionModeF = Math.Clamp(renderActiveStyle.MotionMode, 0.0f, 8.0f);
         float stylePrevMotionModeF = Math.Clamp(_previousImaginationStyle.MotionMode, 0.0f, 8.0f);
         if (_imaginationStyleRuntimeReady)
         {
@@ -3440,13 +3544,20 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 prevTexturesLoaded,
                 effectiveWaveActiveNow,
                 styleMotionModeF,
-                stylePrevMotionModeF);
+                stylePrevMotionModeF,
+                renderActiveIsFullWorld,
+                prevIsFullWorld,
+                avoidMonolithicUberShaders);
             SyncCorridorShaderBucket(desiredBucket);
 
             SkyShaderBucket desiredSkyBucket = ResolveDesiredSkyShaderBucket(
                 useMobileRuntime,
                 effectiveWaveActiveNow,
-                styleMotionModeF);
+                styleMotionModeF,
+                renderActiveIsFullWorld,
+                vgActiveProg,
+                vgTexturesLoaded,
+                avoidMonolithicUberShaders);
             SyncSkyShaderBucket(desiredSkyBucket);
         }
 
@@ -3510,13 +3621,13 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         float styleWaveSdfModeF = _styleWaveActive ? _styleWaveSdfMode : 0.0f;
         float styleBlendT = _styleWaveActive ? Smoothstep(0.10f, 0.85f, styleWaveProgF) : 1.0f;
 
-        Vector3 styleCorridorTargetTint = ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.CorridorTint);
+        Vector3 styleCorridorTargetTint = ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.CorridorTint);
         Vector3 styleCorridorPrevTint = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.CorridorTint);
-        Vector3 styleSkyTargetTint = ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.SkyTint);
+        Vector3 styleSkyTargetTint = ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.SkyTint);
         Vector3 styleSkyPrevTint = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.SkyTint);
-        float styleFlowSpeedF = Math.Clamp(_activeImaginationStyle.FlowSpeedScale, 0.05f, 4.0f);
+        float styleFlowSpeedF = Math.Clamp(renderActiveStyle.FlowSpeedScale, 0.05f, 4.0f);
         float stylePrevFlowSpeedF = Math.Clamp(_previousImaginationStyle.FlowSpeedScale, 0.05f, 4.0f);
-        float styleFullWorldF = activeIsFullWorld ? 1.0f : 0.0f;
+        float styleFullWorldF = renderActiveIsFullWorld ? 1.0f : 0.0f;
         float stylePrevFullWorldF = prevIsFullWorld ? 1.0f : 0.0f;
         float blendedFullWorld = _styleWaveActive
             ? Mathf.Lerp(stylePrevFullWorldF, styleFullWorldF, styleBlendT)
@@ -3528,7 +3639,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
         bool skyFullyOccluded = vgEffectiveActive &&
             vgHasTexFlag > 0.5f &&
-            activeIsFullWorld &&
+            renderActiveIsFullWorld &&
             vgActiveProg >= 0.995f &&
             (!effectiveWaveActiveNow || (prevIsFullWorld && prevHasTexFlag > 0.5f));
         bool wantSkyVisible = !skyFullyOccluded;
@@ -3548,21 +3659,21 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
                 tyndallNode.Visible = wantTyndallVisible;
         }
 
-        Vector3 styleWaveCrestVec = ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.WaveCrestColor);
-        Vector3 styleWaveGlowVec = ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.WaveGlowColor);
+        Vector3 styleWaveCrestVec = ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.WaveCrestColor);
+        Vector3 styleWaveGlowVec = ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.WaveGlowColor);
         Vector3 styleBeamAVec = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.BeamTintA)
-            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.BeamTintA), styleBlendT);
+            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.BeamTintA), styleBlendT);
         Vector3 styleBeamBVec = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.BeamTintB)
-            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.BeamTintB), styleBlendT);
+            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.BeamTintB), styleBlendT);
         Vector3 styleActorShadowVec = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.ActorShadowTint)
-            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.ActorShadowTint), styleBlendT);
+            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.ActorShadowTint), styleBlendT);
         Vector3 styleActorKeyVec = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.ActorKeyTint)
-            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.ActorKeyTint), styleBlendT);
+            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.ActorKeyTint), styleBlendT);
         Vector3 styleActorRimVec = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.ActorRimTint)
-            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.ActorRimTint), styleBlendT);
+            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.ActorRimTint), styleBlendT);
         Vector3 styleFloorShadowVec = ImaginationCorridorStyleSpec.ColorToVec3(_previousImaginationStyle.FloorShadowTint)
-            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(_activeImaginationStyle.FloorShadowTint), styleBlendT);
-        Color styleMoteCol = _previousImaginationStyle.MoteTint.Lerp(_activeImaginationStyle.MoteTint, styleBlendT);
+            .Lerp(ImaginationCorridorStyleSpec.ColorToVec3(renderActiveStyle.FloorShadowTint), styleBlendT);
+        Color styleMoteCol = _previousImaginationStyle.MoteTint.Lerp(renderActiveStyle.MoteTint, styleBlendT);
 
         bool stainedActive = StainedGlassWindowsActive;
         float stainedStrength = stainedActive ? Math.Clamp(_stainedGlassStrength, 0f, 1f) : 0f;
@@ -3737,7 +3848,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
 
         // Fade standard sky particle clouds cleanly out as painted sky / full-bleed world takes over;
         // preserve subtle twinkling stars behind Starry Night arched windows once painted (~0.35 weight).
-        bool targetIsStarryNight = vgEffectiveActive && styleMotionModeF < 0.5f && !_activeImaginationStyle.IsFullWorld;
+        bool targetIsStarryNight = vgEffectiveActive && styleMotionModeF < 0.5f && !renderActiveIsFullWorld;
         float vgCloudSuppress = 1.0f - Smoothstep(0.10f, 0.50f, vgActiveProg);
         float starryNightStarWeight = targetIsStarryNight
             ? wn * Mathf.Lerp(1.0f, 0.35f, Smoothstep(0.10f, 0.50f, vgActiveProg)) * (1.0f - fullWorldCoverage)
@@ -3749,7 +3860,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
         // Harmonize additive hallway lantern glow sprites with Starry Night corridor, and fade cleanly to 0 for full-bleed worlds!
         float vgLanternHarmony = Mathf.Lerp(1.0f, 0.44f, Smoothstep(0.15f, 0.72f, vgActiveProg)) * (1.0f - fullWorldCoverage);
         float lanternStrength = (wd * 0.26f + wk * 0.64f + wn * 0.92f) * vgLanternHarmony;
-        bool hasCorridorImagination = !_activeImaginationStyle.IsFullWorld || (_styleWaveActive && !_previousImaginationStyle.IsFullWorld);
+        bool hasCorridorImagination = !renderActiveIsFullWorld || (_styleWaveActive && !_previousImaginationStyle.IsFullWorld);
         float oilFlickerBlend = (vgEffectiveActive && vgActiveProg > 0.01f && hasCorridorImagination && fullWorldCoverage < 0.99f)
             ? Smoothstep(0.01f, 0.22f, vgActiveProg) * (1.0f - fullWorldCoverage)
             : 0f;
@@ -3834,7 +3945,7 @@ public partial class NJourneyCorridorBackground : NThingsCombatBackground
             // CpuParticles2D produces muddy pale dots on bright Xuan paper, and Realism uses grounded documentary rain!).
             bool targetSuppressMotes = (ImaginationCorridorStyleSpec.IsInkWashMotionMode(styleMotionModeF) ||
                                         ImaginationCorridorStyleSpec.IsRealismMotionMode(styleMotionModeF)) &&
-                                       _activeImaginationStyle.IsFullWorld;
+                                       renderActiveIsFullWorld;
             bool prevSuppressMotes = (ImaginationCorridorStyleSpec.IsInkWashMotionMode(stylePrevMotionModeF) ||
                                       ImaginationCorridorStyleSpec.IsRealismMotionMode(stylePrevMotionModeF)) &&
                                      _previousImaginationStyle.IsFullWorld;

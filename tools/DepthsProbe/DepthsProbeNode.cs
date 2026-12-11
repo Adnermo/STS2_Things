@@ -217,6 +217,51 @@ public partial class DepthsProbeNode : Node
                 await RenderDestroyEvidencePreviewAsync();await ReleaseProbeResources();
                 GD.Print($"Depths Destroy Evidence render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
             }
+            if(OS.GetCmdlineUserArgs().Contains("--gene-reprogramming-only"))
+            {
+                await VerifyGeneReprogrammingRegressions();await ReleaseProbeResources();
+                GD.Print($"Depths Gene Reprogramming card probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--render-gene-reprogramming"))
+            {
+                await RenderGeneReprogrammingPreviewAsync();await ReleaseProbeResources();
+                GD.Print($"Depths Gene Reprogramming render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--compute-reallocation-only"))
+            {
+                await VerifyComputeReallocationRegressions();await ReleaseProbeResources();
+                GD.Print($"Depths Compute Reallocation card probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--render-compute-reallocation"))
+            {
+                await RenderComputeReallocationPreviewAsync();await ReleaseProbeResources();
+                GD.Print($"Depths Compute Reallocation render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--pamper-only"))
+            {
+                await VerifyPamperRegressions();await ReleaseProbeResources();
+                GD.Print($"Depths Pamper card probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--render-pamper"))
+            {
+                await RenderPamperPreviewAsync();await ReleaseProbeResources();
+                GD.Print($"Depths Pamper render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--soul-plunder-only"))
+            {
+                await VerifySoulPlunderRegressions();await ReleaseProbeResources();
+                GD.Print($"Depths Soul Plunder card probe: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--render-soul-plunder"))
+            {
+                await RenderSoulPlunderPreviewAsync();await ReleaseProbeResources();
+                GD.Print($"Depths Soul Plunder render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
+            if(OS.GetCmdlineUserArgs().Contains("--render-soulfysh-disease"))
+            {
+                await RenderSoulfyshDiseasePreviewAsync();await ReleaseProbeResources();
+                GD.Print($"Depths Soulfysh Disease render: PASS ({_checks} assertions)");GetTree().Quit(0);return;
+            }
             if(OS.GetCmdlineUserArgs().Contains("--render-reworked-cards"))
             {
                 await RenderReworkedCardsPreviewAsync();await ReleaseProbeResources();
@@ -313,7 +358,7 @@ public partial class DepthsProbeNode : Node
             var a=ActModel.GetRandomList(new RunRngSet($"depths-{seed}").UpFront,UnlockState.all,true).ToArray();
             var b=ActModel.GetRandomList(new RunRngSet($"depths-{seed}").UpFront,UnlockState.all,true).ToArray();
             Assert(a.Select(x=>x.Id).SequenceEqual(b.Select(x=>x.Id)),"Seeded chapter list is deterministic.");
-            Assert(a.Length==3 && a[0] is Overgrowth or Underdocks && a[1] is Hive or ThingsDepths && a[2] is Glory,"Depths never replaces act 1 or 3.");
+            Assert(a.Length==3 && a[0] is Overgrowth or Underdocks && a[1] is Hive or ThingsDepths && a[2] is Glory or ThingsJourney,"Depths never replaces act 1 or 3.");
             rolled.Add(a[1].GetType());
         }
         Assert(rolled.SetEquals([typeof(Hive),typeof(ThingsDepths)]),"Both second acts roll organically.");

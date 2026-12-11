@@ -125,8 +125,13 @@ internal static class MerchantBargainSync
     }
 }
 
+#if STS2_V115_0
+[HarmonyPatch(typeof(MerchantSynchronizer), MethodType.Constructor,
+    [typeof(INetGameService), typeof(IRunState), typeof(RunLocationTargetedMessageBuffer), typeof(MapSelectionSynchronizer), typeof(MegaCrit.Sts2.Core.Multiplayer.Game.Lobby.RunLobby)])]
+#else
 [HarmonyPatch(typeof(MerchantSynchronizer), MethodType.Constructor,
     [typeof(INetGameService), typeof(IRunState), typeof(RunLocationTargetedMessageBuffer)])]
+#endif
 internal static class MerchantBargainSyncBindPatch
 {
     private static void Postfix(MerchantSynchronizer __instance, INetGameService netService,

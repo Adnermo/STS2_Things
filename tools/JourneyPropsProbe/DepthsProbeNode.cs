@@ -74,7 +74,7 @@ public partial class DepthsProbeNode : Node
         {
             string root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
             string modPck = System.Environment.GetEnvironmentVariable("THINGS_PROBE_PCK")
-                ?? Path.Combine(root, "build", "v114.0", "STS2_Things.pck");
+                ?? Path.Combine(root, "build", "v115.0", "STS2_Things.pck");
             string outputDir = System.Environment.GetEnvironmentVariable("THINGS_PROBE_OUTPUT")
                 ?? Path.Combine(root, "build", "journey-props-probe");
             Directory.CreateDirectory(outputDir);

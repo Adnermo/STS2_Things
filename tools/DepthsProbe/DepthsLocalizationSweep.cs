@@ -51,16 +51,21 @@ public partial class DepthsProbeNode
 
                 // Spot-check key card vanilla alignments & hover tips.
                 var disease = ModelDb.Card<ThingsSoulfyshDisease>();
-                Assert(disease.EnergyCost.Canonical == 2
+                Assert(disease.EnergyCost.Canonical == 3
                     && disease.Type == CardType.Skill
                     && disease.Rarity == CardRarity.Rare
-                    && disease.CanonicalKeywords.SequenceEqual([CardKeyword.Sly]),
-                    $"Soulfysh Disease must be a 2-cost Rare Sly Skill ({lang}).");
+                    && disease.CanonicalKeywords.SequenceEqual([CardKeyword.Sly, CardKeyword.Exhaust]),
+                    $"Soulfysh Disease must be a 3-cost Rare Sly+Exhaust Skill ({lang}).");
+                string diseaseDesc = disease.GetDescriptionForPile(PileType.Hand, null);
+                Assert(diseaseDesc.Contains("2"),
+                    $"Soulfysh Disease description must mention 2 Beckons ({lang}): {diseaseDesc}");
                 var diseaseUpgraded = (CardModel)disease.MutableClone();
                 diseaseUpgraded.UpgradeInternal();
                 diseaseUpgraded.FinalizeUpgradeInternal();
-                Assert(diseaseUpgraded.EnergyCost.Canonical == 1,
-                    $"Soulfysh Disease+ must cost 1 Energy ({lang}).");
+                Assert(diseaseUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 3
+                    && diseaseUpgraded.Keywords.Contains(CardKeyword.Sly)
+                    && !diseaseUpgraded.Keywords.Contains(CardKeyword.Exhaust),
+                    $"Soulfysh Disease+ must stay 3 Energy, keep Sly, and remove Exhaust ({lang}).");
                 Assert(disease.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("INTANGIBLE", StringComparison.OrdinalIgnoreCase))
                     && disease.HoverTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Beckon),
                     $"Soulfysh Disease must expose Intangible and Beckon hover tips ({lang}).");
@@ -97,6 +102,78 @@ public partial class DepthsProbeNode
                 destroyEvidenceUpgraded.FinalizeUpgradeInternal();
                 Assert(destroyEvidenceUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 0,
                     $"Destroy Evidence+ must cost 0 Energy ({lang}).");
+
+                var geneReprog = ModelDb.Card<ThingsGeneReprogramming>();
+                Assert(geneReprog.EnergyCost.Canonical == 2
+                    && geneReprog.Type == CardType.Skill
+                    && geneReprog.Rarity == CardRarity.Rare
+                    && !geneReprog.CanonicalKeywords.Contains(CardKeyword.Exhaust),
+                    $"Gene Reprogramming must be a 2-cost Rare non-Exhaust Skill ({lang}).");
+                Assert(geneReprog.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("TRANSFORM", StringComparison.OrdinalIgnoreCase))
+                    && geneReprog.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("EXHAUST", StringComparison.OrdinalIgnoreCase)),
+                    $"Gene Reprogramming must expose Transform and Exhaust hover tips ({lang}).");
+                var geneReprogUpgraded = (CardModel)geneReprog.MutableClone();
+                geneReprogUpgraded.UpgradeInternal();
+                geneReprogUpgraded.FinalizeUpgradeInternal();
+                geneReprogUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, geneReprog.DynamicVars);
+                string geneReprogPreview = geneReprogUpgraded.GetDescriptionForUpgradePreview();
+                Assert(geneReprogUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 2
+                    && (geneReprogPreview.Contains("[green]已升级的") || geneReprogPreview.Contains("[green]Upgraded [/green]")),
+                    $"Gene Reprogramming+ must stay 2-cost and highlight upgraded branch in preview ({lang}): {geneReprogPreview}");
+
+                var computeRealloc = ModelDb.Card<ThingsComputeReallocation>();
+                Assert(computeRealloc.EnergyCost.Canonical == 1
+                    && computeRealloc.Type == CardType.Skill
+                    && computeRealloc.Rarity == CardRarity.Common
+                    && computeRealloc.GainsBlock,
+                    $"Compute Reallocation must be a 1-cost Common Block Skill ({lang}).");
+                Assert(computeRealloc.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("FOCUS", StringComparison.OrdinalIgnoreCase)),
+                    $"Compute Reallocation must expose Focus hover tip ({lang}).");
+                var computeReallocUpgraded = (CardModel)computeRealloc.MutableClone();
+                computeReallocUpgraded.UpgradeInternal();
+                computeReallocUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, computeRealloc.DynamicVars);
+                string computeReallocPreview = computeReallocUpgraded.GetDescriptionForUpgradePreview();
+                computeReallocUpgraded.FinalizeUpgradeInternal();
+                Assert(computeReallocUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 1
+                    && computeReallocPreview.Contains("[green]8[/green]")
+                    && computeReallocPreview.Contains("[green]2[/green]"),
+                    $"Compute Reallocation+ must stay 1-cost and highlight 8 Block / 2 Focus in preview ({lang}): {computeReallocPreview}");
+
+                var pamper = ModelDb.Card<ThingsPamper>();
+                Assert(pamper.EnergyCost.Canonical == 1
+                    && pamper.Type == CardType.Skill
+                    && pamper.Rarity == CardRarity.Common,
+                    $"Pamper must be a 1-cost Common Skill ({lang}).");
+                Assert(pamper.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("DOOM", StringComparison.OrdinalIgnoreCase))
+                    && pamper.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("SUMMON", StringComparison.OrdinalIgnoreCase)),
+                    $"Pamper must expose Doom and Summon hover tips ({lang}).");
+                var pamperUpgraded = (CardModel)pamper.MutableClone();
+                pamperUpgraded.UpgradeInternal();
+                pamperUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, pamper.DynamicVars);
+                string pamperPreview = pamperUpgraded.GetDescriptionForUpgradePreview();
+                pamperUpgraded.FinalizeUpgradeInternal();
+                Assert(pamperUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 1
+                    && !pamperPreview.Contains("[green]1[/green]")
+                    && !pamperPreview.Contains("[green]2[/green]")
+                    && pamperPreview.Contains("2")
+                    && pamperPreview.Contains("[green]8[/green]"),
+                    $"Pamper+ must stay 1-cost, keep 2 Doom unhighlighted, and highlight 8 Summon in preview ({lang}): {pamperPreview}");
+
+                var soulPlunder = ModelDb.Card<ThingsSoulPlunder>();
+                Assert(soulPlunder.EnergyCost.Canonical == 2
+                    && soulPlunder.Type == CardType.Attack
+                    && soulPlunder.Rarity == CardRarity.Uncommon,
+                    $"Soul Plunder must be a 2-cost Uncommon Attack ({lang}).");
+                Assert(soulPlunder.HoverTips.OfType<HoverTip>().Any(t => t.Id.Contains("SUMMON", StringComparison.OrdinalIgnoreCase)),
+                    $"Soul Plunder must expose Summon hover tip ({lang}).");
+                var soulPlunderUpgraded = (CardModel)soulPlunder.MutableClone();
+                soulPlunderUpgraded.UpgradeInternal();
+                soulPlunderUpgraded.UpdateDynamicVarPreview(CardPreviewMode.Upgrade, null, soulPlunder.DynamicVars);
+                string soulPlunderPreview = soulPlunderUpgraded.GetDescriptionForUpgradePreview();
+                soulPlunderUpgraded.FinalizeUpgradeInternal();
+                Assert(soulPlunderUpgraded.EnergyCost.GetWithModifiers(CostModifiers.None) == 2
+                    && soulPlunderPreview.Contains("[green]11[/green]"),
+                    $"Soul Plunder+ must stay 2-cost and highlight 11 damage in preview ({lang}): {soulPlunderPreview}");
 
                 var afflictions = ModelDb.AllAbstractModelSubtypes
                     .Where(t => t.Assembly == modAsm && typeof(AfflictionModel).IsAssignableFrom(t) && !t.IsAbstract)
@@ -154,8 +231,13 @@ public partial class DepthsProbeNode
                     && medusaTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is GiantRock && t.Card.IsUpgraded)
                     && medusaTips.OfType<HoverTip>().Any(t => t.Id.Contains("EXHAUST", StringComparison.OrdinalIgnoreCase)),
                     $"Medusa's Hair must expose upgraded StoneArmor+, GiantRock+, and Exhaust hover tips ({lang}).");
-                Assert(ModelDb.Relic<ThingsWhiteFlag>().HasUponPickupEffect && ModelDb.Relic<ThingsCurseRemover>().HasUponPickupEffect,
-                    $"White Flag and Curse Remover must set HasUponPickupEffect = true ({lang}).");
+                var whiteFlagTips = ModelDb.Relic<ThingsWhiteFlag>().HoverTips.ToArray();
+                Assert(whiteFlagTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is ThingsSurrender)
+                    && whiteFlagTips.OfType<CardHoverTip>().Any(t => t.Card.CanonicalInstance is Shame && t.Card.Keywords.Contains(CardKeyword.Eternal))
+                    && whiteFlagTips.OfType<HoverTip>().Any(t => t.Id.Contains("ETERNAL", StringComparison.OrdinalIgnoreCase)),
+                    $"White Flag must expose Surrender, Eternal Shame, and Eternal keyword hover tips ({lang}).");
+                Assert(ModelDb.Relic<ThingsWhiteFlag>().HasUponPickupEffect && !ModelDb.Relic<ThingsCurseRemover>().HasUponPickupEffect,
+                    $"White Flag must keep HasUponPickupEffect = true while Yellow Talisman must be passive (HasUponPickupEffect = false) ({lang}).");
 
                 var powers = ModelDb.AllAbstractModelSubtypes
                     .Where(t => t.Assembly == modAsm && typeof(PowerModel).IsAssignableFrom(t) && !t.IsAbstract)

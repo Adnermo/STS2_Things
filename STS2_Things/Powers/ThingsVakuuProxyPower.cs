@@ -42,10 +42,10 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
     public const int BaseMonsterEnergy = 3;
     public const int MonsterDrawCount = 5;
     public const int BacklashAttackQuota = 2;
-    public const int BaseUnplayedAttackBacklash = 10;
-    public const int AscensionUnplayedAttackBacklash = 12;
-    public const int BaseUnspentEnergyBacklash = 6;
-    public const int AscensionUnspentEnergyBacklash = 7;
+    public const int BaseUnplayedAttackBacklash = 8;
+    public const int AscensionUnplayedAttackBacklash = 10;
+    public const int BaseUnspentEnergyBacklash = 5;
+    public const int AscensionUnspentEnergyBacklash = 6;
 
     private sealed class PileSnapshot
     {
@@ -316,7 +316,7 @@ public sealed class ThingsVakuuProxyPower : ThingsPowerModel
     /// <summary>
     /// Scales solo Instinctive Backlash per unit across effective party size:
     /// 1P returns solo, 2P-4P uses 1/N rounded away from zero (min 1), and 5P+ uses integer floor (min 1)
-    /// so high-player lobbies (e.g. 8P: 12/8 = 1, total 8) do not suffer rounding inflation.
+    /// so high-player lobbies (e.g. 8P: 10/8 = 1, total 8) do not suffer rounding inflation.
     /// </summary>
     public static int ScaleBacklashForPlayers(int soloValue, int effectivePlayerCount)
     {

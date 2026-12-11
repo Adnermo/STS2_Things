@@ -126,14 +126,14 @@ public partial class ThingsConfigProbeNode : Node
 
             if (OS.GetCmdlineUserArgs().Contains("--cards-only"))
             {
-                Assert(ThingsSettingsCatalog.Cards.Count == 5,
-                    $"Expected 5 cataloged custom cards, got {ThingsSettingsCatalog.Cards.Count}.");
+                Assert(ThingsSettingsCatalog.Cards.Count == 9,
+                    $"Expected 9 cataloged custom cards, got {ThingsSettingsCatalog.Cards.Count}.");
                 Assert(ThingsModConfig.Entries.Count(entry =>
                            entry.Category == ThingsModConfig.Category.Card &&
-                           entry.Default is true) == 6,
-                    "Expected 6 default-enabled entries in Category.Card.");
-                Assert(ThingsModConfig.Entries.Count(entry => ThingsModConfig.IsIndividualCardKey(entry.Key)) == 5,
-                    "Expected 5 individual card keys in ThingsModConfig.Entries.");
+                           entry.Default is true) == 10,
+                    "Expected 10 default-enabled entries in Category.Card.");
+                Assert(ThingsModConfig.Entries.Count(entry => ThingsModConfig.IsIndividualCardKey(entry.Key)) == 9,
+                    "Expected 9 individual card keys in ThingsModConfig.Entries.");
                 Assert(ThingsModConfig.Entries.All(entry => entry.Key != "CardRecallEnabled"),
                     "Retired CardRecallEnabled must not appear in ThingsModConfig.Entries.");
                 VerifyCardPoolGating();
@@ -219,8 +219,8 @@ public partial class ThingsConfigProbeNode : Node
             "IsLowPerfModeEnabled hot cache must default to true.");
         Assert(ThingsModConfig.Entries.Count(entry =>
                    entry.Category == ThingsModConfig.Category.Card &&
-                   entry.Default is true) == 6,
-            "Expected 6 default-enabled entries in Category.Card.");
+                   entry.Default is true) == 10,
+            "Expected 10 default-enabled entries in Category.Card.");
         int potionCount = ThingsSettingsCatalog.Potions.Count;
         Assert(potionCount >= 15,
             $"Expected at least 15 cataloged mod potions, got {potionCount}.");
@@ -1551,25 +1551,33 @@ public partial class ThingsConfigProbeNode : Node
         CardPoolModel ironclad = ModelDb.CardPool<IroncladCardPool>();
         CardPoolModel defect = ModelDb.CardPool<DefectCardPool>();
         CardPoolModel silent = ModelDb.CardPool<SilentCardPool>();
+        CardPoolModel necrobinder = ModelDb.CardPool<NecrobinderCardPool>();
         CardPoolModel eventPool = ModelDb.CardPool<EventCardPool>();
         CardPoolModel tokenPool = ModelDb.CardPool<TokenCardPool>();
 
         ModelId collisionId = ModelDb.Card<ThingsCollision>().Id;
         ModelId reuseId = ModelDb.Card<ThingsReuse>().Id;
+        ModelId geneReprogrammingId = ModelDb.Card<ThingsGeneReprogramming>().Id;
+        ModelId computeReallocationId = ModelDb.Card<ThingsComputeReallocation>().Id;
         ModelId soulfyshId = ModelDb.Card<ThingsSoulfyshDisease>().Id;
         ModelId packUpId = ModelDb.Card<ThingsPackUp>().Id;
         ModelId destroyEvidenceId = ModelDb.Card<ThingsDestroyEvidence>().Id;
+        ModelId pamperId = ModelDb.Card<ThingsPamper>().Id;
+        ModelId soulPlunderId = ModelDb.Card<ThingsSoulPlunder>().Id;
         ModelId surrenderId = ModelDb.Card<ThingsSurrender>().Id;
         ModelId leechParasiteId = ModelDb.Card<ThingsLeechParasite>().Id;
 
         static bool HasCard(CardPoolModel pool, ModelId id) =>
             pool.GetUnlockedCards(UnlockState.all, CardMultiplayerConstraint.None).Any(card => card.Id == id);
 
-        // 1) 默认状态：5 张自制职业牌均在各自卡池中。
+        // 1) 默认状态：9 张自制职业牌均在各自卡池中。
         Assert(HasCard(ironclad, collisionId), "ThingsCollision missing from default IroncladCardPool.");
-        Assert(HasCard(defect, reuseId), "ThingsReuse missing from default DefectCardPool.");
+        Assert(HasCard(defect, reuseId) && HasCard(defect, geneReprogrammingId) && HasCard(defect, computeReallocationId),
+            "Defect custom cards missing from default DefectCardPool.");
         Assert(HasCard(silent, soulfyshId) && HasCard(silent, packUpId) && HasCard(silent, destroyEvidenceId),
             "Silent custom cards missing from default SilentCardPool.");
+        Assert(HasCard(necrobinder, pamperId) && HasCard(necrobinder, soulPlunderId),
+            "Necrobinder custom cards missing from default NecrobinderCardPool.");
         Assert(HasCard(eventPool, surrenderId), "ThingsSurrender missing from EventCardPool.");
         Assert(HasCard(tokenPool, leechParasiteId), "ThingsLeechParasite missing from TokenCardPool.");
 
@@ -1578,7 +1586,7 @@ public partial class ThingsConfigProbeNode : Node
         Assert(!HasCard(silent, soulfyshId), "Disabled ThingsSoulfyshDisease still appeared in SilentCardPool.");
         Assert(HasCard(silent, packUpId) && HasCard(silent, destroyEvidenceId),
             "Disabling ThingsSoulfyshDisease removed other Silent custom cards.");
-        Assert(HasCard(ironclad, collisionId) && HasCard(defect, reuseId),
+        Assert(HasCard(ironclad, collisionId) && HasCard(defect, reuseId) && HasCard(defect, geneReprogrammingId) && HasCard(defect, computeReallocationId) && HasCard(necrobinder, pamperId) && HasCard(necrobinder, soulPlunderId),
             "Disabling ThingsSoulfyshDisease affected other character pools.");
         Assert(silent.AllCards.Any(card => card.Id == soulfyshId) &&
                ModelDb.AllCards.Any(card => card.Id == soulfyshId),
@@ -1591,13 +1599,47 @@ public partial class ThingsConfigProbeNode : Node
         ThingsModConfig.SetValue(ThingsModConfig.CardDestroyEvidenceEnabled, true);
         Assert(HasCard(silent, destroyEvidenceId), "Re-enabling ThingsDestroyEvidence did not restore it to SilentCardPool.");
 
-        // 3) 总开关关闭：移除全部 5 张自制职业牌，但不影响事件牌/衍生牌及卡牌图鉴。
+        // 2c) 基因重编程单卡禁用隔离验证。
+        ThingsModConfig.SetValue(ThingsModConfig.CardGeneReprogrammingEnabled, false);
+        Assert(!HasCard(defect, geneReprogrammingId), "Disabled ThingsGeneReprogramming still appeared in DefectCardPool.");
+        Assert(HasCard(defect, reuseId) && HasCard(defect, computeReallocationId), "Disabling ThingsGeneReprogramming removed other Defect custom cards.");
+        ThingsModConfig.SetValue(ThingsModConfig.CardGeneReprogrammingEnabled, true);
+        Assert(HasCard(defect, geneReprogrammingId), "Re-enabling ThingsGeneReprogramming did not restore it to DefectCardPool.");
+
+        // 2d) 算力重分配单卡禁用隔离验证。
+        ThingsModConfig.SetValue(ThingsModConfig.CardComputeReallocationEnabled, false);
+        Assert(!HasCard(defect, computeReallocationId), "Disabled ThingsComputeReallocation still appeared in DefectCardPool.");
+        Assert(HasCard(defect, reuseId) && HasCard(defect, geneReprogrammingId), "Disabling ThingsComputeReallocation removed other Defect custom cards.");
+        ThingsModConfig.SetValue(ThingsModConfig.CardComputeReallocationEnabled, true);
+        Assert(HasCard(defect, computeReallocationId), "Re-enabling ThingsComputeReallocation did not restore it to DefectCardPool.");
+
+        // 2e) 呵护（亡灵契约师）单卡禁用隔离验证。
+        ThingsModConfig.SetValue(ThingsModConfig.CardPamperEnabled, false);
+        Assert(!HasCard(necrobinder, pamperId), "Disabled ThingsPamper still appeared in NecrobinderCardPool.");
+        Assert(HasCard(necrobinder, soulPlunderId) && HasCard(defect, computeReallocationId) && HasCard(silent, packUpId),
+            "Disabling ThingsPamper affected other cards.");
+        ThingsModConfig.SetValue(ThingsModConfig.CardPamperEnabled, true);
+        Assert(HasCard(necrobinder, pamperId), "Re-enabling ThingsPamper did not restore it to NecrobinderCardPool.");
+
+        // 2f) 灵魂掠夺（亡灵契约师）单卡禁用隔离验证。
+        ThingsModConfig.SetValue(ThingsModConfig.CardSoulPlunderEnabled, false);
+        Assert(!HasCard(necrobinder, soulPlunderId), "Disabled ThingsSoulPlunder still appeared in NecrobinderCardPool.");
+        Assert(HasCard(necrobinder, pamperId) && HasCard(defect, computeReallocationId) && HasCard(silent, packUpId),
+            "Disabling ThingsSoulPlunder affected other cards.");
+        ThingsModConfig.SetValue(ThingsModConfig.CardSoulPlunderEnabled, true);
+        Assert(HasCard(necrobinder, soulPlunderId), "Re-enabling ThingsSoulPlunder did not restore it to NecrobinderCardPool.");
+
+        // 3) 总开关关闭：移除全部 9 张自制职业牌，但不影响事件牌/衍生牌及卡牌图鉴。
         ThingsModConfig.SetValue(ThingsModConfig.CardsEnabled, false);
         Assert(!HasCard(ironclad, collisionId) &&
                !HasCard(defect, reuseId) &&
+               !HasCard(defect, geneReprogrammingId) &&
+               !HasCard(defect, computeReallocationId) &&
                !HasCard(silent, soulfyshId) &&
                !HasCard(silent, packUpId) &&
-               !HasCard(silent, destroyEvidenceId),
+               !HasCard(silent, destroyEvidenceId) &&
+               !HasCard(necrobinder, pamperId) &&
+               !HasCard(necrobinder, soulPlunderId),
             "Disabling CardsEnabled left custom class cards in unlocked pools.");
         Assert(HasCard(eventPool, surrenderId),
             "Disabling CardsEnabled unexpectedly affected EventCardPool (ThingsSurrender).");
@@ -1605,8 +1647,12 @@ public partial class ThingsConfigProbeNode : Node
             "Disabling CardsEnabled unexpectedly affected TokenCardPool (ThingsLeechParasite).");
         Assert(ironclad.AllCards.Any(card => card.Id == collisionId) &&
                defect.AllCards.Any(card => card.Id == reuseId) &&
+               defect.AllCards.Any(card => card.Id == geneReprogrammingId) &&
+               defect.AllCards.Any(card => card.Id == computeReallocationId) &&
                silent.AllCards.Any(card => card.Id == packUpId) &&
-               silent.AllCards.Any(card => card.Id == destroyEvidenceId),
+               silent.AllCards.Any(card => card.Id == destroyEvidenceId) &&
+               necrobinder.AllCards.Any(card => card.Id == pamperId) &&
+               necrobinder.AllCards.Any(card => card.Id == soulPlunderId),
             "Disabling CardsEnabled must not mutate CardPoolModel.AllCards.");
 
         // 4) 卡牌图鉴豁免：NCardLibraryGrid.RefreshVisibility 期间保持已解锁，退出后恢复过滤。
@@ -1625,7 +1671,7 @@ public partial class ThingsConfigProbeNode : Node
                 HashSet<CardModel> cards => cards.Select(card => card.Id).ToHashSet(),
                 _ => throw new InvalidOperationException($"Unexpected _unlockedCards type: {unlockedObj.GetType().FullName}"),
             };
-            foreach (ModelId id in new[] { collisionId, reuseId, soulfyshId, packUpId, destroyEvidenceId })
+            foreach (ModelId id in new[] { collisionId, reuseId, geneReprogrammingId, computeReallocationId, soulfyshId, packUpId, destroyEvidenceId, pamperId, soulPlunderId })
             {
                 Assert(libraryUnlockedIds.Contains(id),
                     $"Card Library hid or locked disabled custom card {id}.");
@@ -1635,15 +1681,19 @@ public partial class ThingsConfigProbeNode : Node
         {
             libraryGrid.Free();
         }
-        Assert(!HasCard(ironclad, collisionId),
+        Assert(!HasCard(ironclad, collisionId) && !HasCard(necrobinder, pamperId) && !HasCard(necrobinder, soulPlunderId),
             "Card Library unfiltered scope leaked after RefreshVisibility completed.");
 
         // 5) 重新开启总开关后，单卡偏好仍保留（仅异鱼症保持禁用）。
         ThingsModConfig.SetValue(ThingsModConfig.CardsEnabled, true);
         Assert(HasCard(ironclad, collisionId) &&
                HasCard(defect, reuseId) &&
+               HasCard(defect, geneReprogrammingId) &&
+               HasCard(defect, computeReallocationId) &&
                HasCard(silent, packUpId) &&
                HasCard(silent, destroyEvidenceId) &&
+               HasCard(necrobinder, pamperId) &&
+               HasCard(necrobinder, soulPlunderId) &&
                !HasCard(silent, soulfyshId),
             "Re-enabling CardsEnabled did not preserve individual card toggle state.");
 

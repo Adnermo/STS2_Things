@@ -571,8 +571,8 @@ public partial class CaveGodProbeNode
                     Assert(ImaginationHitTimes.Count == 2, $"StarTailSlam/{count}P expected 2 hits, got {ImaginationHitTimes.Count}");
                     Assert(scribbles!.PaintStage == 3 && scribbles.IsStarryMaelstrom && beast.Phase == ImaginationBeastPhase.FormCycle,
                         $"StarTailSlam/{count}P expected stage 3 (100% Starry Maelstrom) & FormCycle, got stage={scribbles.PaintStage}, phase={beast.Phase}");
-                    Assert(beast.Creature.Block > blkBeforeSlam && (count > 1 || beast.Creature.Block - blkBeforeSlam == 16),
-                        $"StarTailSlam/{count}P expected +16 A0 Block (scaled in 4P), got +{beast.Creature.Block - blkBeforeSlam}");
+                    Assert(beast.Creature.Block > blkBeforeSlam && (count > 1 || beast.Creature.Block - blkBeforeSlam == 18),
+                        $"StarTailSlam/{count}P expected +18 A0 Block (scaled in 4P), got +{beast.Creature.Block - blkBeforeSlam}");
                     Assert(beast.Creature.GetPowerAmount<StrengthPower>() == strBeforeSlam + 1,
                         $"StarTailSlam/{count}P expected +1 RewriteStrength, got +{beast.Creature.GetPowerAmount<StrengthPower>() - strBeforeSlam}");
                     for (int pi = 0; pi < state.Players.Count; pi++)
@@ -603,8 +603,8 @@ public partial class CaveGodProbeNode
                         .Invoke(beast, [state.PlayerCreatures.ToArray()])!;
                     Assert(ImaginationHitTimes.Count == 3 && ImaginationHitClips.All(c => c == "impasto_tide"),
                         $"ImpastoTide/{count}P expected 3 impasto_tide hits, got {ImaginationHitTimes.Count}");
-                    Assert(beast.Creature.Block > blkBeforeImpasto && (count > 1 || beast.Creature.Block - blkBeforeImpasto == 24),
-                        $"ImpastoTide/{count}P expected +24 A0 Block (scaled in 4P), got +{beast.Creature.Block - blkBeforeImpasto}");
+                    Assert(beast.Creature.Block > blkBeforeImpasto && (count > 1 || beast.Creature.Block - blkBeforeImpasto == 26),
+                        $"ImpastoTide/{count}P expected +26 A0 Block (scaled in 4P), got +{beast.Creature.Block - blkBeforeImpasto}");
                     for (int pi = 0; pi < state.Players.Count; pi++)
                     {
                         int afterDraw = state.Players[pi].PlayerCombatState!.DrawPile.Cards.Count(c => c is ThingsDoodleCard);
@@ -666,30 +666,40 @@ public partial class CaveGodProbeNode
 
                 var (state0, beast0) = ImaginationBeastScenario(count: 1, ascension: 0, seed: "imagination-a0-hp");
                 await beast0.BeforeCombatStart();
-                Assert(beast0.Creature.MaxHp == 565, $"A0 HP must be 565, got {beast0.Creature.MaxHp}");
-                Assert(ReadBeastInternalInt(beast0, "BrushSweepDamage") == 16 &&
-                       ReadBeastInternalInt(beast0, "StarTailSlamDamage") == 10 &&
+                Assert(beast0.Creature.MaxHp == 600, $"A0 HP must be 600, got {beast0.Creature.MaxHp}");
+                Assert(ReadBeastInternalInt(beast0, "BrushSweepDamage") == 17 &&
+                       ReadBeastInternalInt(beast0, "StarTailSlamDamage") == 11 &&
+                       ReadBeastInternalInt(beast0, "StarTailSlamBlock") == 18 &&
                        ReadBeastInternalInt(beast0, "RewriteStrength") == 1 &&
                        ReadBeastInternalInt(beast0, "ImpastoTideDamage") == 6 &&
-                       ReadBeastInternalInt(beast0, "StarryDelugeDamage") == 21,
-                    $"A0 StarryNight stats mismatch: Brush={ReadBeastInternalInt(beast0, "BrushSweepDamage")}, Tail={ReadBeastInternalInt(beast0, "StarTailSlamDamage")}, RewriteStr={ReadBeastInternalInt(beast0, "RewriteStrength")}, Impasto={ReadBeastInternalInt(beast0, "ImpastoTideDamage")}, Deluge={ReadBeastInternalInt(beast0, "StarryDelugeDamage")}");
-                Assert(CollageImaginationForm.ScissorSnipDamage == 9 &&
-                       CollageImaginationForm.CutoutRebindDamage == 20 &&
+                       ReadBeastInternalInt(beast0, "ImpastoTideBlock") == 26 &&
+                       ReadBeastInternalInt(beast0, "StarryDelugeDamage") == 23,
+                    $"A0 StarryNight stats mismatch: Brush={ReadBeastInternalInt(beast0, "BrushSweepDamage")}, Tail={ReadBeastInternalInt(beast0, "StarTailSlamDamage")}, TailBlk={ReadBeastInternalInt(beast0, "StarTailSlamBlock")}, RewriteStr={ReadBeastInternalInt(beast0, "RewriteStrength")}, Impasto={ReadBeastInternalInt(beast0, "ImpastoTideDamage")}, ImpastoBlk={ReadBeastInternalInt(beast0, "ImpastoTideBlock")}, Deluge={ReadBeastInternalInt(beast0, "StarryDelugeDamage")}");
+                Assert(CollageImaginationForm.ScissorSnipDamage == 10 &&
+                       CollageImaginationForm.CutoutRebindDamage == 22 &&
+                       CollageImaginationForm.CutoutRebindBlock == 26 &&
                        PicassoImaginationForm.PerspectiveCleaveDamage == 6 &&
-                       PicassoImaginationForm.PrismRefractDamage == 20 &&
-                       InkWashImaginationForm.InkCalligraphyDamage == 19 &&
-                       InkWashImaginationForm.WaterfallInkDamage == 22 &&
+                       PicassoImaginationForm.PrismRefractDamage == 22 &&
+                       PicassoImaginationForm.PrismRefractBlock == 26 &&
+                       InkWashImaginationForm.InkCalligraphyDamage == 21 &&
+                       InkWashImaginationForm.WaterfallInkDamage == 24 &&
+                       InkWashImaginationForm.WaterfallInkBlock == 26 &&
                        AeroImaginationForm.AquaRippleDamage == 6 &&
                        AeroImaginationForm.AquaRippleRevisitVigor == 2 &&
-                       AeroImaginationForm.BubbleCascadeDamage == 20 &&
+                       AeroImaginationForm.BubbleCascadeDamage == 22 &&
+                       AeroImaginationForm.BubbleCascadeBlock == 28 &&
                        MaximalistImaginationForm.GildedMenagerieDamage == 7 &&
                        MaximalistImaginationForm.HoardVigor == 3 &&
                        MaximalistImaginationForm.KaleidoscopeFinaleDamage == 14 &&
+                       MaximalistImaginationForm.KaleidoscopeFinaleBlock == 14 &&
                        MaximalistImaginationForm.HoardDistillStrength == 1 &&
-                       AsciiImaginationForm.AsciiPulseDamage == 9 &&
-                       AsciiImaginationForm.TerminalOverflowDamage == 21 &&
+                       AsciiImaginationForm.AsciiPulseDamage == 10 &&
+                       AsciiImaginationForm.TerminalOverflowDamage == 23 &&
+                       AsciiImaginationForm.TerminalOverflowBlock == 26 &&
                        RealismImaginationForm.ColdTideDamage == 13 &&
+                       RealismImaginationForm.ColdTideBlock == 11 &&
                        RealismImaginationForm.AbyssalBreachDamage == 26 &&
+                       RealismImaginationForm.AbyssalBreachBlock == 18 &&
                        RealismImaginationForm.RealityCrushDamage == 18,
                     $"A0 multi-form stats/I1/I2 mismatch (AeroRevisitVigor={AeroImaginationForm.AquaRippleRevisitVigor}, HoardVigor={MaximalistImaginationForm.HoardVigor}, HoardDistillStr={MaximalistImaginationForm.HoardDistillStrength})");
                 DeactivateSyntheticCombat();
@@ -704,8 +714,8 @@ public partial class CaveGodProbeNode
                     ];
                     foreach (var (asc, expectedHp, expectedAeroRevisitVigor, expectedRewriteStr, expectedHoardVigor, expectedHoardDistillStr) in new[]
                     {
-                        (0, 590, 3, 1, 3, 1),
-                        (9, 630, 6, 2, 5, 2),
+                        (0, 625, 3, 1, 3, 1),
+                        (9, 670, 6, 2, 5, 2),
                     })
                     {
                         var dPlayers = new List<Player> { Player.CreateForNewRun<Ironclad>(UnlockState.all, 1) };
@@ -731,11 +741,16 @@ public partial class CaveGodProbeNode
                                MaximalistImaginationForm.HoardVigor == expectedHoardVigor &&
                                MaximalistImaginationForm.HoardDistillStrength == expectedHoardDistillStr,
                             $"Dread A{asc} I1 mismatch: RewriteStr={ReadBeastInternalInt(dBeast, "RewriteStrength")}/{expectedRewriteStr}, HoardVigor={MaximalistImaginationForm.HoardVigor}/{expectedHoardVigor}, HoardDistillStr={MaximalistImaginationForm.HoardDistillStrength}/{expectedHoardDistillStr}");
-                        Assert(ReadBeastInternalInt(dBeast, "BrushSweepDamage") == (asc >= 9 ? 21 : 18) &&
+                        Assert(ReadBeastInternalInt(dBeast, "BrushSweepDamage") == (asc >= 9 ? 23 : 19) &&
                                MaximalistImaginationForm.KaleidoscopeFinaleDamage == (asc >= 9 ? 19 : 16) &&
                                RealismImaginationForm.ColdTideDamage == (asc >= 9 ? 16 : 14) &&
-                               RealismImaginationForm.AbyssalBreachDamage == (asc >= 9 ? 32 : 28),
-                            $"Dread A{asc} damage bonus mismatch: Brush={ReadBeastInternalInt(dBeast, "BrushSweepDamage")}, Finale={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, ColdTide={RealismImaginationForm.ColdTideDamage}, Breach={RealismImaginationForm.AbyssalBreachDamage}");
+                               RealismImaginationForm.AbyssalBreachDamage == (asc >= 9 ? 32 : 28) &&
+                               ReadBeastInternalInt(dBeast, "StarTailSlamBlock") == (asc >= 9 ? 25 : 21) &&
+                               ReadBeastInternalInt(dBeast, "ImpastoTideBlock") == (asc >= 9 ? 34 : 30) &&
+                               MaximalistImaginationForm.KaleidoscopeFinaleBlock == (asc >= 9 ? 21 : 17) &&
+                               RealismImaginationForm.ColdTideBlock == (asc >= 9 ? 15 : 13) &&
+                               RealismImaginationForm.AbyssalBreachBlock == (asc >= 9 ? 25 : 21),
+                            $"Dread A{asc} damage/block bonus mismatch: Brush={ReadBeastInternalInt(dBeast, "BrushSweepDamage")}, Finale={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, ColdTide={RealismImaginationForm.ColdTideDamage}, Breach={RealismImaginationForm.AbyssalBreachDamage}, TailBlk={ReadBeastInternalInt(dBeast, "StarTailSlamBlock")}, ImpastoBlk={ReadBeastInternalInt(dBeast, "ImpastoTideBlock")}, FinaleBlk={MaximalistImaginationForm.KaleidoscopeFinaleBlock}, ColdTideBlk={RealismImaginationForm.ColdTideBlock}, BreachBlk={RealismImaginationForm.AbyssalBreachBlock}");
                         DeactivateSyntheticCombat();
                     }
                 }
@@ -743,30 +758,40 @@ public partial class CaveGodProbeNode
 
                 var (state, beast) = ImaginationBeastScenario(count: 1, ascension: 9, seed: "imagination-a9-seq");
                 await beast.BeforeCombatStart();
-                Assert(beast.Creature.MaxHp == 605, $"A8+/A9 HP must be 605, got {beast.Creature.MaxHp}");
-                Assert(ReadBeastInternalInt(beast, "BrushSweepDamage") == 19 &&
-                       ReadBeastInternalInt(beast, "StarTailSlamDamage") == 11 &&
+                Assert(beast.Creature.MaxHp == 645, $"A8+/A9 HP must be 645, got {beast.Creature.MaxHp}");
+                Assert(ReadBeastInternalInt(beast, "BrushSweepDamage") == 21 &&
+                       ReadBeastInternalInt(beast, "StarTailSlamDamage") == 12 &&
+                       ReadBeastInternalInt(beast, "StarTailSlamBlock") == 22 &&
                        ReadBeastInternalInt(beast, "RewriteStrength") == 2 &&
                        ReadBeastInternalInt(beast, "ImpastoTideDamage") == 7 &&
-                       ReadBeastInternalInt(beast, "StarryDelugeDamage") == 25,
-                    $"A9 StarryNight stats mismatch: Brush={ReadBeastInternalInt(beast, "BrushSweepDamage")}, Tail={ReadBeastInternalInt(beast, "StarTailSlamDamage")}, RewriteStr={ReadBeastInternalInt(beast, "RewriteStrength")}, Impasto={ReadBeastInternalInt(beast, "ImpastoTideDamage")}, Deluge={ReadBeastInternalInt(beast, "StarryDelugeDamage")}");
-                Assert(CollageImaginationForm.ScissorSnipDamage == 10 &&
-                       CollageImaginationForm.CutoutRebindDamage == 24 &&
+                       ReadBeastInternalInt(beast, "ImpastoTideBlock") == 30 &&
+                       ReadBeastInternalInt(beast, "StarryDelugeDamage") == 27,
+                    $"A9 StarryNight stats mismatch: Brush={ReadBeastInternalInt(beast, "BrushSweepDamage")}, Tail={ReadBeastInternalInt(beast, "StarTailSlamDamage")}, TailBlk={ReadBeastInternalInt(beast, "StarTailSlamBlock")}, RewriteStr={ReadBeastInternalInt(beast, "RewriteStrength")}, Impasto={ReadBeastInternalInt(beast, "ImpastoTideDamage")}, ImpastoBlk={ReadBeastInternalInt(beast, "ImpastoTideBlock")}, Deluge={ReadBeastInternalInt(beast, "StarryDelugeDamage")}");
+                Assert(CollageImaginationForm.ScissorSnipDamage == 11 &&
+                       CollageImaginationForm.CutoutRebindDamage == 26 &&
+                       CollageImaginationForm.CutoutRebindBlock == 30 &&
                        PicassoImaginationForm.PerspectiveCleaveDamage == 7 &&
-                       PicassoImaginationForm.PrismRefractDamage == 23 &&
-                       InkWashImaginationForm.InkCalligraphyDamage == 22 &&
-                       InkWashImaginationForm.WaterfallInkDamage == 26 &&
+                       PicassoImaginationForm.PrismRefractDamage == 25 &&
+                       PicassoImaginationForm.PrismRefractBlock == 30 &&
+                       InkWashImaginationForm.InkCalligraphyDamage == 24 &&
+                       InkWashImaginationForm.WaterfallInkDamage == 28 &&
+                       InkWashImaginationForm.WaterfallInkBlock == 30 &&
                        AeroImaginationForm.AquaRippleDamage == 7 &&
                        AeroImaginationForm.AquaRippleRevisitVigor == 5 &&
-                       AeroImaginationForm.BubbleCascadeDamage == 23 &&
+                       AeroImaginationForm.BubbleCascadeDamage == 25 &&
+                       AeroImaginationForm.BubbleCascadeBlock == 32 &&
                        MaximalistImaginationForm.GildedMenagerieDamage == 8 &&
                        MaximalistImaginationForm.HoardVigor == 5 &&
                        MaximalistImaginationForm.KaleidoscopeFinaleDamage == 17 &&
+                       MaximalistImaginationForm.KaleidoscopeFinaleBlock == 18 &&
                        MaximalistImaginationForm.HoardDistillStrength == 2 &&
-                       AsciiImaginationForm.AsciiPulseDamage == 10 &&
-                       AsciiImaginationForm.TerminalOverflowDamage == 24 &&
+                       AsciiImaginationForm.AsciiPulseDamage == 11 &&
+                       AsciiImaginationForm.TerminalOverflowDamage == 26 &&
+                       AsciiImaginationForm.TerminalOverflowBlock == 30 &&
                        RealismImaginationForm.ColdTideDamage == 15 &&
+                       RealismImaginationForm.ColdTideBlock == 13 &&
                        RealismImaginationForm.AbyssalBreachDamage == 30 &&
+                       RealismImaginationForm.AbyssalBreachBlock == 22 &&
                        RealismImaginationForm.RealityCrushDamage == 20,
                     $"A9 multi-form stats/I1/I2 mismatch (AeroRevisitVigor={AeroImaginationForm.AquaRippleRevisitVigor}, HoardVigor={MaximalistImaginationForm.HoardVigor}, HoardDistillStr={MaximalistImaginationForm.HoardDistillStrength})");
 
@@ -797,10 +822,10 @@ public partial class CaveGodProbeNode
                     ActionClock = 0;
                     await (Task)typeof(ThingsImaginationBeast).GetMethod("StarTailSlamMove", BindingFlags.Instance | BindingFlags.NonPublic)!
                         .Invoke(a9Beast, [a9State.PlayerCreatures.ToArray()])!;
-                    Assert(hpBeforeA9Slam - a9Target.CurrentHp == 22 &&
-                           a9Beast.Creature.Block == 20 &&
+                    Assert(hpBeforeA9Slam - a9Target.CurrentHp == 24 &&
+                           a9Beast.Creature.Block == 22 &&
                            a9Beast.Creature.GetPowerAmount<StrengthPower>() == strBeforeA9Slam + 2,
-                        $"A9 StarTailSlam expected 22 dmg (11x2), 20 Block & +2 RewriteStrength (I1), got dmg={hpBeforeA9Slam - a9Target.CurrentHp}, blk={a9Beast.Creature.Block}, str=+{a9Beast.Creature.GetPowerAmount<StrengthPower>() - strBeforeA9Slam}");
+                        $"A9 StarTailSlam expected 24 dmg (12x2), 22 Block & +2 RewriteStrength (I1), got dmg={hpBeforeA9Slam - a9Target.CurrentHp}, blk={a9Beast.Creature.Block}, str=+{a9Beast.Creature.GetPowerAmount<StrengthPower>() - strBeforeA9Slam}");
 
                     await a9Beast.SwitchToFormAsync(
                         AeroImaginationForm.AeroFormId,
@@ -2835,21 +2860,19 @@ public partial class CaveGodProbeNode
                         : creature.HasPower<CurlUpPower>() ? "CurlUp"
                         : "Skittish";
 
+                    Assert(!creature.HasPower<HardToKillPower>(),
+                        $"{context}: HardToKillPower was removed from Maximalist Slot 2 and must NEVER be granted!");
+
                     int suck = creature.GetPowerAmount<SuckPower>();
                     int territorial = creature.GetPowerAmount<TerritorialPower>();
-                    int hardToKill = creature.GetPowerAmount<HardToKillPower>();
                     int s2Present = (creature.HasPower<SuckPower>() ? 1 : 0)
-                        + (creature.HasPower<TerritorialPower>() ? 1 : 0)
-                        + (creature.HasPower<HardToKillPower>() ? 1 : 0);
+                        + (creature.HasPower<TerritorialPower>() ? 1 : 0);
                     int s2Exact = (suck == MaximalistImaginationForm.CuriositySuck ? 1 : 0)
-                        + (territorial == MaximalistImaginationForm.CuriosityTerritorial ? 1 : 0)
-                        + (hardToKill == MaximalistImaginationForm.CuriosityHardToKill ? 1 : 0);
+                        + (territorial == MaximalistImaginationForm.CuriosityTerritorial ? 1 : 0);
                     Assert(s2Present == 1 && s2Exact == 1,
                         $"{context}: Slot 2 must grant exactly 1 curiosity at exact stacks " +
-                        $"(Suck={suck}/{MaximalistImaginationForm.CuriositySuck}, Territorial={territorial}/{MaximalistImaginationForm.CuriosityTerritorial}, HardToKill={hardToKill}/{MaximalistImaginationForm.CuriosityHardToKill})!");
-                    string slot2Name = creature.HasPower<SuckPower>() ? "Suck"
-                        : creature.HasPower<TerritorialPower>() ? "Territorial"
-                        : "HardToKill";
+                        $"(Suck={suck}/{MaximalistImaginationForm.CuriositySuck}, Territorial={territorial}/{MaximalistImaginationForm.CuriosityTerritorial})!");
+                    string slot2Name = creature.HasPower<SuckPower>() ? "Suck" : "Territorial";
 
                     int boilingShell = creature.GetPowerAmount<ThingsBoilingShellPower>();
                     int totalEclipse = creature.GetPowerAmount<ThingsTotalEclipsePower>();
@@ -2890,13 +2913,12 @@ public partial class CaveGodProbeNode
                         !creature.HasPower<SkittishPower>() &&
                         !creature.HasPower<SuckPower>() &&
                         !creature.HasPower<TerritorialPower>() &&
-                        !creature.HasPower<HardToKillPower>() &&
                         !creature.HasPower<ThingsBoilingShellPower>() &&
                         !creature.HasPower<ThingsTotalEclipsePower>() &&
                         !creature.HasPower<ThingsInvertedSuspendPower>() &&
                         !creature.HasPower<ThingsScaleUpPower>();
-                    Assert(allCleared,
-                        $"{context}: Exiting Maximalist must dissolve ALL 19 transient hoard & curiosity powers! Remaining=[{string.Join(", ", creature.Powers.Select(p => $"{p.GetType().Name}({p.Amount})"))}]");
+                    Assert(allCleared && !creature.HasPower<HardToKillPower>(),
+                        $"{context}: Exiting Maximalist must dissolve ALL 18 transient hoard & curiosity powers! Remaining=[{string.Join(", ", creature.Powers.Select(p => $"{p.GetType().Name}({p.Amount})"))}]");
                 }
 
                 // Move 1: GILDED_MENAGERIE -> ThingsMaximalismPower already granted on entry so M1 deals Maximalism-amplified 2-hit attack + Plating/Thorns/Regen/Artifact/Blur/Vigor + guaranteed Slippery(3) + 3 deterministic monster-unique curiosities + 1 Doodle (NO HoardStrength, NO dead RitualPower)!
@@ -2904,9 +2926,9 @@ public partial class CaveGodProbeNode
                        MaximalistImaginationForm.GildedMenagerieDamage == 7 &&
                        MaximalistImaginationForm.HoardVigor == 3 &&
                        MaximalistImaginationForm.KaleidoscopeFinaleDamage == 14 &&
-                       MaximalistImaginationForm.KaleidoscopeFinaleBlock == 12 &&
+                       MaximalistImaginationForm.KaleidoscopeFinaleBlock == 14 &&
                        MaximalistImaginationForm.HoardDistillStrength == 1,
-                    $"Expected A0 Maximalist baseline Slippery=3, MenagerieDmg=7, HoardVigor=3, FinaleDmg=14, FinaleBlk=12, DistillStr=1, got Slippery={MaximalistImaginationForm.MenagerieSlippery}, MenagerieDmg={MaximalistImaginationForm.GildedMenagerieDamage}, HoardVigor={MaximalistImaginationForm.HoardVigor}, FinaleDmg={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, FinaleBlk={MaximalistImaginationForm.KaleidoscopeFinaleBlock}, DistillStr={MaximalistImaginationForm.HoardDistillStrength}");
+                    $"Expected A0 Maximalist baseline Slippery=3, MenagerieDmg=7, HoardVigor=3, FinaleDmg=14, FinaleBlk=14, DistillStr=1, got Slippery={MaximalistImaginationForm.MenagerieSlippery}, MenagerieDmg={MaximalistImaginationForm.GildedMenagerieDamage}, HoardVigor={MaximalistImaginationForm.HoardVigor}, FinaleDmg={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, FinaleBlk={MaximalistImaginationForm.KaleidoscopeFinaleBlock}, DistillStr={MaximalistImaginationForm.HoardDistillStrength}");
                 var maxPower = mBeast.Creature.GetPower<ThingsMaximalismPower>();
                 Assert(maxPower != null && maxPower.Amount == 1,
                     $"Entering Maximalist form must immediately grant ThingsMaximalismPower(1), got {maxPower?.Amount}");
@@ -3038,7 +3060,7 @@ public partial class CaveGodProbeNode
                 Assert(gainedBlk2 == expectedBlk2,
                     $"KALEIDOSCOPE_FINALE expected Maximalism-scaled Move Block {expectedBlk2} (trackedPre={trackedPreExit}, trackedForBlk={trackedForFinaleBlock}, suckStr={expectedSuckStr}), gained {gainedBlk2}");
 
-                // Bounded Hoard Distill check: exiting Maximalist must clear all 19 transient hoard & curiosity powers & distill permanent +HoardDistillStrength (+1 A0 / +2 A9+ net, preserving earned Strength & ThingsPurityPower)!
+                // Bounded Hoard Distill check: exiting Maximalist must clear all 18 transient hoard & curiosity powers & distill permanent +HoardDistillStrength (+1 A0 / +2 A9+ net, preserving earned Strength & ThingsPurityPower)!
                 AssertNoTransientMaximalistHoardPowers(mBeast.Creature, "Section12-M2-ExitDistill");
                 Assert(mBeast.Creature.GetPowerAmount<StrengthPower>() == expectedFinalStr,
                     $"Exiting Maximalist must distill +{MaximalistImaginationForm.HoardDistillStrength} permanent Strength on top of earned Strength (pre={strPreExit}, suck={expectedSuckStr}), expected {expectedFinalStr}, got {mBeast.Creature.GetPowerAmount<StrengthPower>()}");
@@ -3155,9 +3177,9 @@ public partial class CaveGodProbeNode
                     Assert(MaximalistImaginationForm.GildedMenagerieDamage == 8 &&
                            MaximalistImaginationForm.HoardVigor == 5 &&
                            MaximalistImaginationForm.KaleidoscopeFinaleDamage == 17 &&
-                           MaximalistImaginationForm.KaleidoscopeFinaleBlock == 16 &&
+                           MaximalistImaginationForm.KaleidoscopeFinaleBlock == 18 &&
                            MaximalistImaginationForm.HoardDistillStrength == 2,
-                        $"Expected A9 Maximalist MenagerieDmg=8, HoardVigor=5, FinaleDmg=17, FinaleBlk=16, DistillStr=2, got menagerie={MaximalistImaginationForm.GildedMenagerieDamage}, vig={MaximalistImaginationForm.HoardVigor}, dmg={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, blk={MaximalistImaginationForm.KaleidoscopeFinaleBlock}, distill={MaximalistImaginationForm.HoardDistillStrength}");
+                        $"Expected A9 Maximalist MenagerieDmg=8, HoardVigor=5, FinaleDmg=17, FinaleBlk=18, DistillStr=2, got menagerie={MaximalistImaginationForm.GildedMenagerieDamage}, vig={MaximalistImaginationForm.HoardVigor}, dmg={MaximalistImaginationForm.KaleidoscopeFinaleDamage}, blk={MaximalistImaginationForm.KaleidoscopeFinaleBlock}, distill={MaximalistImaginationForm.HoardDistillStrength}");
                     await coopBeast.BeforeCombatStart();
                     await coopBeast.SwitchToFormAsync(
                         MaximalistImaginationForm.MaximalistFormId,
@@ -3237,12 +3259,12 @@ public partial class CaveGodProbeNode
                             $"Seed {sIdx} exit distill must grant exact +{MaximalistImaginationForm.HoardDistillStrength} Strength, got {poolBeast.Creature.GetPowerAmount<StrengthPower>()}!");
                         DeactivateSyntheticCombat();
 
-                        if (sIdx >= 23 && seenSlot1.Count == 3 && seenSlot2.Count == 3 && seenSlot3.Count == 4)
+                        if (sIdx >= 23 && seenSlot1.Count == 3 && seenSlot2.Count == 2 && seenSlot3.Count == 4)
                             break;
                     }
 
-                    Assert(seenSlot1.Count == 3 && seenSlot2.Count == 3 && seenSlot3.Count == 4,
-                        $"Wunderkammer curiosity pool must cover all 3+3+4=10 distinct curiosities across deterministic 4P seeds (including native-scaled CurlUp & Skittish)! " +
+                    Assert(seenSlot1.Count == 3 && seenSlot2.Count == 2 && seenSlot3.Count == 4,
+                        $"Wunderkammer curiosity pool must cover all 3+2+4=9 distinct curiosities across deterministic 4P seeds (including native-scaled CurlUp & Skittish, without HardToKillPower)! " +
                         $"Slot1=[{string.Join(", ", seenSlot1)}], Slot2=[{string.Join(", ", seenSlot2)}], Slot3=[{string.Join(", ", seenSlot3)}]");
                     seenCuriositiesTotal = seenSlot1.Count + seenSlot2.Count + seenSlot3.Count;
 
@@ -3831,7 +3853,7 @@ public partial class CaveGodProbeNode
                     $"After resolve must hold target '字符之兽', got phase={nameCtrl.CurrentPhase}, target='{nameCtrl.TargetName}'");
                 nameCtrl.QueueFree();
 
-                // 13e. Move 2: TERMINAL_OVERFLOW_MOVE -> 21 dmg + 24 Block + 1 Strength (A0) + reverse inside-out morph cleanly turns CRT+Fisheye OFF!
+                // 13e. Move 2: TERMINAL_OVERFLOW_MOVE -> 23 dmg + 26 Block + 1 Strength (A0) + reverse inside-out morph cleanly turns CRT+Fisheye OFF!
                 if (aBeast.Creature.Block > 0)
                     await CreatureCmd.LoseBlock(Choice, aBeast.Creature, aBeast.Creature.Block, null);
                 int hpBeforeA2 = p1.Creature.CurrentHp;
@@ -4001,11 +4023,13 @@ public partial class CaveGodProbeNode
                 Assert(p1.Creature.GetPowerAmount<VigorPower>() == 6,
                     $"Vigor must remain unconsumed (6) while Disenchanted, got {p1.Creature.GetPowerAmount<VigorPower>()}");
 
-                // Verify rebalanced A0 Realism base damages (13 / 26; retired RealityCrush remains 18) and execute both moves (M1 COLD_TIDE -> M2 ABYSSAL_BREACH -> switches out!)
+                // Verify rebalanced A0 Realism base damages (13 / 26; retired RealityCrush remains 18) and Blocks (11 / 18) and execute both moves (M1 COLD_TIDE -> M2 ABYSSAL_BREACH -> switches out!)
                 Assert(RealismImaginationForm.RealityCrushDamage == 18 &&
                        RealismImaginationForm.ColdTideDamage == 13 &&
-                       RealismImaginationForm.AbyssalBreachDamage == 26,
-                    $"A0 Realism base damages expected 18/13/26, got {RealismImaginationForm.RealityCrushDamage}/{RealismImaginationForm.ColdTideDamage}/{RealismImaginationForm.AbyssalBreachDamage}");
+                       RealismImaginationForm.AbyssalBreachDamage == 26 &&
+                       RealismImaginationForm.ColdTideBlock == 11 &&
+                       RealismImaginationForm.AbyssalBreachBlock == 18,
+                    $"A0 Realism base stats expected dmg 18/13/26 & blk 11/18, got dmg={RealismImaginationForm.RealityCrushDamage}/{RealismImaginationForm.ColdTideDamage}/{RealismImaginationForm.AbyssalBreachDamage}, blk={RealismImaginationForm.ColdTideBlock}/{RealismImaginationForm.AbyssalBreachBlock}");
                 ActionClock = 0;
                 int hpBeforeR1 = p1.Creature.CurrentHp;
                 int doodlesBefore = p1.PlayerCombatState!.DiscardPile.Cards.Count(c => c is ThingsDoodleCard);
@@ -4539,7 +4563,7 @@ public partial class CaveGodProbeNode
             Vector2 beastJawLocal = node.Position + new Vector2(-175f, -315f);
 
             // 1. Stage 0 Idle (Daylight 0%)
-            await CaptureSegment("stage0_idle", "想象之兽 · 0% 征程白昼初临 (565 HP)", "idle_loop", 1.25f, loop: true, saveCloseup: false);
+            await CaptureSegment("stage0_idle", "想象之兽 · 0% 征程白昼初临 (600 HP)", "idle_loop", 1.25f, loop: true, saveCloseup: false);
 
             // 2. T1 Brush Sweep (0% -> 33%: Starry windows + Van Gogh impasto calligraphy slash!)
             bool didStage1 = false;

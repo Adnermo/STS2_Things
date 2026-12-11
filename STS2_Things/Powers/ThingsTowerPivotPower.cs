@@ -89,7 +89,7 @@ public sealed class ThingsTowerPivotPower : ThingsPowerModel
         Creature? target, ValueProp props, Creature? dealer, CardModel? cardSource, CardPlay? cardPlay)
         => target == Owner && !IsOwnerActive ? 0m : decimal.MaxValue;
 
-    public override decimal ModifyHpLostAfterOsty(
+    protected override decimal OnModifyHpLostAfterOsty(
         Creature target, decimal amount, ValueProp props, Creature? dealer, CardModel? cardSource)
         => target == Owner && !IsOwnerActive ? 0m : amount;
 

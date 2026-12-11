@@ -786,6 +786,9 @@ public static class ThingsJourneyPropRegistry
         string scenePath,
         string primaryLayerPath)
     {
+        if (scenePath.Contains("things_foghorn_signalman_encounter", StringComparison.OrdinalIgnoreCase))
+            return JourneyPropSceneKind.TrainRuined;
+
         if (ResourceLoader.Exists(primaryLayerPath))
         {
             try
@@ -922,6 +925,7 @@ public static class ThingsJourneyPropRegistry
         }
 
         if (normalized.Contains("things_corsair_galleon_encounter", StringComparison.Ordinal) ||
+            normalized.Contains("things_foghorn_signalman_encounter", StringComparison.Ordinal) ||
             normalized.Contains("journey_train_ruined", StringComparison.Ordinal) ||
             normalized.Contains("journey_train_snow_forest_ruined", StringComparison.Ordinal))
         {

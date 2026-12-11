@@ -65,10 +65,14 @@ public partial class DepthsProbeNode : Node
             Assert(ProjectSettings.LoadResourcePack(System.Environment.GetEnvironmentVariable("THINGS_PROBE_PCK")!), "Final mod PCK");
             ModHelper.AddModelToPool<IroncladCardPool, ThingsCollision>();
             ModHelper.AddModelToPool<DefectCardPool, ThingsReuse>();
+            ModHelper.AddModelToPool<DefectCardPool, ThingsGeneReprogramming>();
+            ModHelper.AddModelToPool<DefectCardPool, ThingsComputeReallocation>();
             ModHelper.AddModelToPool<EventCardPool, ThingsSurrender>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsSoulfyshDisease>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsPackUp>();
             ModHelper.AddModelToPool<SilentCardPool, ThingsDestroyEvidence>();
+            ModHelper.AddModelToPool<NecrobinderCardPool, ThingsPamper>();
+            ModHelper.AddModelToPool<NecrobinderCardPool, ThingsSoulPlunder>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsLeechParasite>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsSnailCrystalChip>();
             ModHelper.AddModelToPool<TokenCardPool, ThingsCaveGodBrokenBladeTrial>();

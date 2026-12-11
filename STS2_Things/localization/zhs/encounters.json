@@ -112,5 +112,7 @@
   "THINGS_GILDED_SCARAB_ENCOUNTER.title": "逃跑的黄金甲虫",
   "THINGS_GILDED_SCARAB_ENCOUNTER.loss": "{character}在追逐[gold]{encounter}[/gold]时意外倒下。",
   "THINGS_LAGAVULIN_HATCHLING_WEAK.title": "乐加维林幼体",
-  "THINGS_LAGAVULIN_HATCHLING_WEAK.loss": "{character}吵醒了[gold]{encounter}[/gold]，被一对惊慌的幼螯夹倒在地。"
+  "THINGS_LAGAVULIN_HATCHLING_WEAK.loss": "{character}吵醒了[gold]{encounter}[/gold]，被一对惊慌的幼螯夹倒在地。",
+  "THINGS_FOGHORN_SIGNALMAN_ENCOUNTER.title": "信号灯守",
+  "THINGS_FOGHORN_SIGNALMAN_ENCOUNTER.loss": "{character}无视信号，在刺耳警笛中败给了[gold]{encounter}[/gold]。"
 }

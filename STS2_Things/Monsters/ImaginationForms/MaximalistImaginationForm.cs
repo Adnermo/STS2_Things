@@ -35,7 +35,7 @@ namespace STS2_Things.Monsters.ImaginationForms;
 ///   - ZERO player hand-card afflictions; instead embodies visual and mechanical maximalism by granting
 ///     <see cref="ThingsMaximalismPower"/> (【极繁主义】) upon entry and piling core enemy-safe hoard Buffs,
 ///     guaranteed <see cref="SlipperyPower"/> (3, scaling natively in multiplayer), and 3 mutually-exclusive
-///     deterministic Wunderkammer monster curiosities (vanilla reactive defense, vanilla escalation/guard,
+///     deterministic Wunderkammer monster curiosities (vanilla reactive defense, vanilla escalation,
 ///     and <c>STS2_Things</c> Act 1–3 cameos) onto the Boss so every visible power icon on its HP bar
 ///     directly amplifies its Attack damage and Move Block! Remains re-enterable (<see cref="CanEnterForm"/>
 ///     returns <c>true</c>); upon exiting to another form, <see cref="OnExitFormAsync"/> dissolves all
@@ -100,9 +100,6 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
 
     public static int CuriosityTerritorial => 1;
 
-    public static int CuriosityHardToKill => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 22);
-
     public static int CuriosityBoilingShell => 1;
 
     public static int CuriosityTotalEclipse => AscensionHelper.GetValueIfAscension(
@@ -127,7 +124,7 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
         AscensionLevel.DeadlyEnemies, 17, 14) + (IsDread() ? 2 : 0);
 
     public static int KaleidoscopeFinaleBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 16, 12) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 18, 14) + (IsDread() ? 3 : 0);
 
     public static int HoardDistillStrength => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 2, 1);
@@ -151,7 +148,6 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
         ModelDb.Power<SkittishPower>().ResolvedBigIconPath,
         ModelDb.Power<SuckPower>().ResolvedBigIconPath,
         ModelDb.Power<TerritorialPower>().ResolvedBigIconPath,
-        ModelDb.Power<HardToKillPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsBoilingShellPower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsTotalEclipsePower>().ResolvedBigIconPath,
         ModelDb.Power<ThingsInvertedSuspendPower>().ResolvedBigIconPath,
@@ -208,7 +204,6 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
         TryCollectTransientHoardPower<SkittishPower>(creature, removed);
         TryCollectTransientHoardPower<SuckPower>(creature, removed);
         TryCollectTransientHoardPower<TerritorialPower>(creature, removed);
-        TryCollectTransientHoardPower<HardToKillPower>(creature, removed);
         TryCollectTransientHoardPower<ThingsBoilingShellPower>(creature, removed);
         TryCollectTransientHoardPower<ThingsTotalEclipsePower>(creature, removed);
         TryCollectTransientHoardPower<ThingsInvertedSuspendPower>(creature, removed);
@@ -364,7 +359,7 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
 
             Rng? rng = boss.RunRng?.MonsterAi;
             int slot1 = rng != null ? rng.NextInt(3) : (boss.FormSwitchCount % 3);
-            int slot2 = rng != null ? rng.NextInt(3) : (boss.FormSwitchCount % 3);
+            int slot2 = rng != null ? rng.NextInt(2) : (boss.FormSwitchCount % 2);
             int slot3 = rng != null ? rng.NextInt(4) : (boss.FormSwitchCount % 4);
 
             switch (slot1)
@@ -385,11 +380,8 @@ public sealed class MaximalistImaginationForm : ImaginationBeastFormBase
                 case 0:
                     await PowerCmd.Apply<SuckPower>(ctx, boss.Creature, CuriositySuck, boss.Creature, null);
                     break;
-                case 1:
-                    await PowerCmd.Apply<TerritorialPower>(ctx, boss.Creature, CuriosityTerritorial, boss.Creature, null);
-                    break;
                 default:
-                    await PowerCmd.Apply<HardToKillPower>(ctx, boss.Creature, CuriosityHardToKill, boss.Creature, null);
+                    await PowerCmd.Apply<TerritorialPower>(ctx, boss.Creature, CuriosityTerritorial, boss.Creature, null);
                     break;
             }
 

@@ -218,8 +218,13 @@
   "STS2_THINGS-CARDS_ENABLED.hover.desc": "Disable to exclude all custom class cards from this mod out of rewards, shops, transforms, and random card generation. Card Library and existing saves remain unaffected.",
   "STS2_THINGS-CARD_COLLISION_ENABLED.title": "Collision (Ironclad) — enabled",
   "STS2_THINGS-CARD_REUSE_ENABLED.title": "Reuse (Defect) — enabled",
+  "STS2_THINGS-CARD_GENE_REPROGRAMMING_ENABLED.title": "Gene Reprogramming (Defect) — enabled",
+  "STS2_THINGS-CARD_COMPUTE_REALLOCATION_ENABLED.title": "Compute Reallocation (Defect) — enabled",
   "STS2_THINGS-CARD_SOULFYSH_DISEASE_ENABLED.title": "Soulfysh Disease (Silent) — enabled",
   "STS2_THINGS-CARD_PACK_UP_ENABLED.title": "Pack Up (Silent) — enabled",
+  "STS2_THINGS-CARD_DESTROY_EVIDENCE_ENABLED.title": "Destroy Evidence (Silent) — enabled",
+  "STS2_THINGS-CARD_PAMPER_ENABLED.title": "Pamper (Necrobinder) — enabled",
+  "STS2_THINGS-CARD_SOUL_PLUNDER_ENABLED.title": "Soul Plunder (Necrobinder) — enabled",
   "STS2_THINGS-POTIONS.title": "Potions",
   "STS2_THINGS-POTIONS_ENABLED.title": "Mod custom potions",
   "STS2_THINGS-POTIONS_ENABLED.hover.desc": "Disable to exclude all custom potions from this mod out of rewards, shops, events, and random potion generation. Potion Lab and existing saves remain unaffected.",
@@ -337,7 +342,7 @@
   "THINGS_CFG_BULK_ENABLE_ALL": "Enable All",
   "THINGS_CFG_BULK_DISABLE_ALL": "Disable All",
   "THINGS_CFG_GLOBAL_STAT_TITLE": "Global Encounter Scale",
-  "THINGS_CFG_GLOBAL_STAT_HINT": "Drag the slider or pick a preset to scale HP, attack damage, and block across all 10 Bosses and 44 encounters at once (individual tuning remains available).",
+  "THINGS_CFG_GLOBAL_STAT_HINT": "Drag the slider or pick a preset to scale HP, attack damage, and block across all 10 Bosses and 45 encounters at once (individual tuning remains available).",
   "THINGS_CFG_GLOBAL_STAT_RESET": "Reset 100%",
   "THINGS_CFG_GLOBAL_STAT_CUSTOM": "Custom ({0}%–{1}%)"
 }

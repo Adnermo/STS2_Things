@@ -44,11 +44,17 @@ internal static class TurnEndExhaustCardPatch
         Task waitTask)
     {
         await waitTask;
+#if STS2_V115_0
+        if (card.HasBeenRemovedFromState)
+            return null;
+
+        await CardPileCmd.Add(card, PileType.Play);
+#endif
         await card.OnTurnEndInHandWrapper(choiceContext);
 
         // CardCmd.Exhaust (invoked inside OnTurnEndInHand with skipVisuals: false) has already moved
         // the card into PileType.Exhaust and awaited its transition tween. Returning null causes
-        // TweenTurnEndCardToResultPile to skip the follow-up tween cleanly in both v0.114.0 and v0.111.1.
+        // TweenTurnEndCardToResultPile to skip the follow-up tween cleanly in both v0.115.0 and v0.111.1.
         if (card.HasBeenRemovedFromState || card.Pile?.Type == PileType.Exhaust)
             return null;
 

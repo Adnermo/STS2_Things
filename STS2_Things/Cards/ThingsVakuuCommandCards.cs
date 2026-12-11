@@ -226,13 +226,13 @@ public sealed class ThingsVakuuCardFlurry : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>3. 护身打击 / Guarded Strike — 2 Energy Attack: prepare 15 (A9: 18) damage + 12 (A8: 14) Block.</summary>
+/// <summary>3. 护身打击 / Guarded Strike — 2 Energy Attack: prepare 14 (A9: 16) damage + 10 (A8: 12) Block.</summary>
 public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 15;
-    public const int AscensionPrepareDamage = 18;
-    public const int BasePrepareBlock = 12;
-    public const int AscensionPrepareBlock = 14;
+    public const int BasePrepareDamage = 14;
+    public const int AscensionPrepareDamage = 16;
+    public const int BasePrepareBlock = 10;
+    public const int AscensionPrepareBlock = 12;
 
     public ThingsVakuuGuardedStrike() : base(2, CardType.Attack) { }
 
@@ -269,11 +269,11 @@ public sealed class ThingsVakuuGuardedStrike : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>4. 猛拍 / Deck Slam — 2 Energy Attack: prepare 22 (A9: 26) damage to ALL players.</summary>
+/// <summary>4. 猛拍 / Deck Slam — 2 Energy Attack: prepare 20 (A9: 24) damage to ALL players.</summary>
 public sealed class ThingsVakuuDeckSlam : ThingsVakuuCommandCard
 {
-    public const int BasePrepareDamage = 22;
-    public const int AscensionPrepareDamage = 26;
+    public const int BasePrepareDamage = 20;
+    public const int AscensionPrepareDamage = 24;
 
     public ThingsVakuuDeckSlam() : base(2, CardType.Attack) { }
 
@@ -296,11 +296,11 @@ public sealed class ThingsVakuuDeckSlam : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>5. 牌墙 / Card Wall — 1 Energy Skill: prepare 12 (A8: 14) Block for the Hand.</summary>
+/// <summary>5. 牌墙 / Card Wall — 1 Energy Skill: prepare 10 (A8: 12) Block for the Hand.</summary>
 public sealed class ThingsVakuuStackedWall : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 12;
-    public const int AscensionPrepareBlock = 14;
+    public const int BasePrepareBlock = 10;
+    public const int AscensionPrepareBlock = 12;
 
     public ThingsVakuuStackedWall() : base(1, CardType.Skill) { }
 
@@ -451,11 +451,11 @@ public sealed class ThingsVakuuCardStorm : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>10. 愈合 / Mend — 2 Energy Exhaust Skill: prepare 22 (A8: 26) HP heal for the Hand.</summary>
+/// <summary>10. 愈合 / Mend — 2 Energy Exhaust Skill: prepare 18 (A8: 22) HP heal for the Hand.</summary>
 public sealed class ThingsVakuuSiphonVitality : ThingsVakuuCommandCard
 {
-    public const int BasePrepareHeal = 22;
-    public const int AscensionPrepareHeal = 26;
+    public const int BasePrepareHeal = 18;
+    public const int AscensionPrepareHeal = 22;
 
     public ThingsVakuuSiphonVitality() : base(2, CardType.Skill) { }
 
@@ -510,11 +510,11 @@ public sealed class ThingsVakuuThornedDeck : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>12. 护身符 / Ward — 1 Energy Skill: prepare 8 (A8: 10) Block and 1 Artifact for the Hand.</summary>
+/// <summary>12. 护身符 / Ward — 1 Energy Skill: prepare 7 (A8: 9) Block and 1 Artifact for the Hand.</summary>
 public sealed class ThingsVakuuSealedWard : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 8;
-    public const int AscensionPrepareBlock = 10;
+    public const int BasePrepareBlock = 7;
+    public const int AscensionPrepareBlock = 9;
     public const int BaseArtifactAmount = 1;
 
     public ThingsVakuuSealedWard() : base(1, CardType.Skill) { }
@@ -656,12 +656,12 @@ public sealed class ThingsVakuuInkMire : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>16. 震慑打击 / Dazing Strike — 1 Energy Attack: prepare 9 (A9: 11) damage and shuffle 2 Dazed into ALL players' real Draw Piles.</summary>
+/// <summary>16. 震慑打击 / Dazing Strike — 1 Energy Attack: prepare 9 (A9: 11) damage and shuffle 1 Dazed into ALL players' real Draw Piles.</summary>
 public sealed class ThingsVakuuDazeCascade : ThingsVakuuCommandCard
 {
     public const int BasePrepareDamage = 9;
     public const int AscensionPrepareDamage = 11;
-    public const int BaseDazedCount = 2;
+    public const int BaseDazedCount = 1;
 
     public ThingsVakuuDazeCascade() : base(1, CardType.Attack) { }
 
@@ -885,11 +885,11 @@ public sealed class ThingsVakuuFeedVakuu : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>21. 残影盾 / Blur Guard — 1 Energy Skill: prepare 10 (A8: 12) Block and 1 Blur for the Hand.</summary>
+/// <summary>21. 残影盾 / Blur Guard — 1 Energy Skill: prepare 9 (A8: 11) Block and 1 Blur for the Hand.</summary>
 public sealed class ThingsVakuuFoldedBulwark : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 10;
-    public const int AscensionPrepareBlock = 12;
+    public const int BasePrepareBlock = 9;
+    public const int AscensionPrepareBlock = 11;
     public const int BaseBlurAmount = 1;
 
     public ThingsVakuuFoldedBulwark() : base(1, CardType.Skill) { }
@@ -928,11 +928,11 @@ public sealed class ThingsVakuuFoldedBulwark : ThingsVakuuCommandCard
     }
 }
 
-/// <summary>22. 铁壁 / Iron Wall — 2 Energy Skill: prepare 22 (A8: 26) Block for the Hand.</summary>
+/// <summary>22. 铁壁 / Iron Wall — 2 Energy Skill: prepare 18 (A8: 22) Block for the Hand.</summary>
 public sealed class ThingsVakuuIronboundStack : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 22;
-    public const int AscensionPrepareBlock = 26;
+    public const int BasePrepareBlock = 18;
+    public const int AscensionPrepareBlock = 22;
 
     public ThingsVakuuIronboundStack() : base(2, CardType.Skill) { }
 
@@ -1017,12 +1017,12 @@ public sealed class ThingsVakuuScorchedSurge : ThingsVakuuCommandCard
 
 /// <summary>
 /// 24. 死守 / Last Stand — 2 Energy Skill (Short-term buff / Long-term nerf):
-/// Prepare 20 (A8: 24) Block for the Hand; Hand immediately gains 1 Vulnerable.
+/// Prepare 17 (A8: 20) Block for the Hand; Hand immediately gains 1 Vulnerable.
 /// </summary>
 public sealed class ThingsVakuuBrittleBastion : ThingsVakuuCommandCard
 {
-    public const int BasePrepareBlock = 20;
-    public const int AscensionPrepareBlock = 24;
+    public const int BasePrepareBlock = 17;
+    public const int AscensionPrepareBlock = 20;
     public const int BaseVulnerable = 1;
 
     public ThingsVakuuBrittleBastion() : base(2, CardType.Skill) { }

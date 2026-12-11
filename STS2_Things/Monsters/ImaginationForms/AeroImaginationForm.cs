@@ -70,10 +70,10 @@ public sealed class AeroImaginationForm : ImaginationBeastFormBase
     public static int GlassAuroraStrength => 1;
 
     public static int BubbleCascadeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 23, 20) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 25, 22) + (IsDread() ? 2 : 0);
 
     public static int BubbleCascadeBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 30, 26) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 32, 28) + (IsDread() ? 4 : 0);
 
     public override bool CanEnterForm(ThingsImaginationBeast boss) => true;
 

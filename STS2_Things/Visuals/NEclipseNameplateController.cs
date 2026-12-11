@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 using STS2_Things.Monsters;
 using STS2_Things.Platform;
 
@@ -271,6 +272,19 @@ public partial class NEclipseNameplateController : Node
             return null;
 
         NCreature? node = Sts2VersionSeam.GetCreatureNode(creature) ?? creature.GetCreatureNode();
+        if ((node == null || !GodotObject.IsInstanceValid(node)) &&
+            NCombatRoom.Instance is { } room &&
+            GodotObject.IsInstanceValid(room))
+        {
+            foreach (NCreature removing in room.RemovingCreatureNodes)
+            {
+                if (GodotObject.IsInstanceValid(removing) && removing.Entity == creature)
+                {
+                    node = removing;
+                    break;
+                }
+            }
+        }
         if (node == null || !GodotObject.IsInstanceValid(node))
             return null;
 
@@ -546,7 +560,9 @@ public partial class NEclipseNameplateController : Node
             }
         }
 
-        if (_powerContainer != null && GodotObject.IsInstanceValid(_powerContainer))
+        if (_phase != EclipseNameplatePhase.DeathDissolve &&
+            _powerContainer != null &&
+            GodotObject.IsInstanceValid(_powerContainer))
         {
             Color pm = _powerContainer.Modulate;
             if (pm.A < 0.99f)
@@ -667,7 +683,7 @@ public partial class NEclipseNameplateController : Node
         }
     }
 
-    private void BeginDeathDissolve()
+    internal void BeginDeathDissolve()
     {
         if (_phase == EclipseNameplatePhase.DeathDissolve)
             return;

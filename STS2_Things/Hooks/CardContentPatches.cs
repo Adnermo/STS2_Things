@@ -33,9 +33,13 @@ public static class CustomCardPoolPolicy
         {
             [typeof(ThingsCollision)] = ThingsModConfig.CardCollisionEnabled,
             [typeof(ThingsReuse)] = ThingsModConfig.CardReuseEnabled,
+            [typeof(ThingsGeneReprogramming)] = ThingsModConfig.CardGeneReprogrammingEnabled,
+            [typeof(ThingsComputeReallocation)] = ThingsModConfig.CardComputeReallocationEnabled,
             [typeof(ThingsSoulfyshDisease)] = ThingsModConfig.CardSoulfyshDiseaseEnabled,
             [typeof(ThingsPackUp)] = ThingsModConfig.CardPackUpEnabled,
             [typeof(ThingsDestroyEvidence)] = ThingsModConfig.CardDestroyEvidenceEnabled,
+            [typeof(ThingsPamper)] = ThingsModConfig.CardPamperEnabled,
+            [typeof(ThingsSoulPlunder)] = ThingsModConfig.CardSoulPlunderEnabled,
         };
 
     internal static bool IsUnfilteredCatalogScope => _unfilteredCatalogDepth > 0;
@@ -77,7 +81,7 @@ internal static class CardPoolUnlockedCardsPatch
     [HarmonyPriority(Priority.Last)]
     private static void Postfix(CardPoolModel __instance, ref IEnumerable<CardModel> __result)
     {
-        if (__instance is not (IroncladCardPool or DefectCardPool or SilentCardPool))
+        if (__instance is not (IroncladCardPool or DefectCardPool or SilentCardPool or NecrobinderCardPool))
             return;
         if (ThingsModConfig.AllCustomCardsEnabled || CustomCardPoolPolicy.IsUnfilteredCatalogScope)
             return;

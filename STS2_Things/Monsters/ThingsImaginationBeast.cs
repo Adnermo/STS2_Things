@@ -225,12 +225,12 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
     public override bool ShouldDisappearFromDoom => false;
 
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 605, 565) + (IsDread() ? 25 : 0);
+        AscensionLevel.ToughEnemies, 645, 600) + (IsDread() ? 25 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     internal int BrushSweepDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 19, 16) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 21, 17) + (IsDread() ? 2 : 0);
 
     internal int RewriteBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -242,19 +242,19 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         AscensionLevel.DeadlyEnemies, 3, 2);
 
     internal int StarTailSlamDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 11, 10) + (IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 12, 11) + (IsDread() ? 1 : 0);
 
     internal int StarTailSlamBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 20, 16) + (IsDread() ? 3 : 0);
+        AscensionLevel.ToughEnemies, 22, 18) + (IsDread() ? 3 : 0);
 
     internal int StarryDelugeDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 25, 21) + (IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 27, 23) + (IsDread() ? 2 : 0);
 
     internal int ImpastoTideDamage => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 7, 6) + (IsDread() ? 1 : 0);
 
     internal int ImpastoTideBlock => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
+        AscensionLevel.ToughEnemies, 30, 26) + (IsDread() ? 4 : 0);
 
     internal int ManicDraftBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (IsDread() ? 4 : 0);
@@ -487,8 +487,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             _formsById.ContainsKey(RealismImaginationForm.RealismFormId))
         {
             _pendingRealismSwitch = true;
-            // Preload Realism BGM immediately (a full turn before the shutter morph) without touching RNG.
-            ImaginationBeastBossMusicController.PreloadForm(RealismImaginationForm.RealismFormId);
+            // Preload Realism BGM + LowPerf threaded lookahead textures immediately (a full turn before the shutter morph) without touching RNG.
+            PreloadDeterministicNextFormMusic();
         }
 
         if (!_defeatStingerPrewarmed &&
@@ -634,12 +634,30 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         }
 
         IReadOnlyList<string> remaining = _formBag.RemainingBag;
-        if (remaining.Count > 0)
-            return FindSoleNextCandidate(remaining, activeId);
+        string? soleCandidate = remaining.Count > 0
+            ? FindSoleNextCandidate(remaining, activeId)
+            : FindSoleNextCandidate(_orderedFormIds, activeId);
+        if (soleCandidate != null)
+            return soleCandidate;
 
-        // When the bag is empty, DrawNextForm refills deterministically from _orderedFormIds excluding activeId;
-        // if only a single eligible target exists (e.g., 2-form catalog), that target is already known.
-        return FindSoleNextCandidate(_orderedFormIds, activeId);
+        // Pure read-only lookahead: snapshot RunRng.MonsterAi via ToSerializable() into a throwaway Rng
+        // and simulate DrawNextForm on a cloned rotation bag so live LowPerf combat can thread-preload
+        // the exact Turn 2+ target form's 2048x960 textures & BGM a full turn early.
+        // Strictly presentation-only: NEVER mutates RunRng, _formBag, or any combat state.
+        if (!NonInteractiveMode.IsActive && RunRng?.MonsterAi is { } monsterAi)
+        {
+            var peekRng = new Rng(monsterAi.ToSerializable());
+            ImaginationFormRotationBag peekBag = _formBag.Clone();
+            string peeked = peekBag.DrawNextForm(_orderedFormIds, peekRng, id => ResolveForm(id).CanEnterForm(this));
+            if (!string.IsNullOrWhiteSpace(peeked) &&
+                !string.Equals(peeked, activeId, StringComparison.Ordinal) &&
+                _formsById.ContainsKey(peeked))
+            {
+                return peeked;
+            }
+        }
+
+        return null;
     }
 
     private string? FindSoleNextCandidate(IReadOnlyList<string> candidates, string activeId)
@@ -1235,6 +1253,14 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
         {
             scribbles.ClearStyleAfflictionsSyncOnFallback(targetForm.FormId);
         }
+        NJourneyCorridorBackground? lowPerfCorridorBg =
+            ThingsPerfProfile.IsLowPerfEnabled &&
+            !NonInteractiveMode.IsActive &&
+            NCombatRoom.Instance?.Background is NJourneyCorridorBackground fallbackBg &&
+            GodotObject.IsInstanceValid(fallbackBg)
+                ? fallbackBg
+                : null;
+        lowPerfCorridorBg?.SetLowPerfThreadedLookaheadStyles(targetForm.CorridorStyle.StyleId);
         scribbles?.TransitionToFormStyle(
             targetForm.FormId,
             targetForm.CorridorStyle,
@@ -1243,6 +1269,7 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             waveDurationSeconds: DefaultStyleWaveDuration,
             surge: 0.95f,
             instant: false);
+        lowPerfCorridorBg?.EvictLowPerfStyleTexturesExcept(targetForm.CorridorStyle.StyleId);
         targetForm.OnEnterFormSync(this, scribbles);
         NImaginationNameplateController.NotifyBossFormChanged(Creature, targetForm.FormId);
 
@@ -1385,6 +1412,18 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             await scribbles.HandoffCardAfflictionsOnFormSwitchAsync(targetForm.FormId);
         }
 
+        NJourneyCorridorBackground? lowPerfCorridorBg =
+            ThingsPerfProfile.IsLowPerfEnabled &&
+            !NonInteractiveMode.IsActive &&
+            NCombatRoom.Instance?.Background is NJourneyCorridorBackground corridorBg &&
+            GodotObject.IsInstanceValid(corridorBg)
+                ? corridorBg
+                : null;
+
+        // Register & kick off worker-thread loads for targetForm BEFORE TransitionToFormStyle so
+        // NJourneyCorridorBackground.ApplyAllParameters can consume preloaded textures or defer non-blockingly.
+        lowPerfCorridorBg?.SetLowPerfThreadedLookaheadStyles(targetForm.CorridorStyle.StyleId);
+
         scribbles?.TransitionToFormStyle(
             targetForm.FormId,
             targetForm.CorridorStyle,
@@ -1394,13 +1433,8 @@ public sealed class ThingsImaginationBeast : ThingsSpineMonster
             surge: 0.95f,
             instant: waveDurationSeconds <= 0.001f);
 
-        if (ThingsPerfProfile.IsLowPerfEnabled &&
-            !NonInteractiveMode.IsActive &&
-            NCombatRoom.Instance?.Background is NJourneyCorridorBackground corridorBg &&
-            GodotObject.IsInstanceValid(corridorBg))
-        {
-            corridorBg.SetLowPerfThreadedLookaheadStyles(targetForm.CorridorStyle.StyleId);
-        }
+        // Once settled into targetForm, drop stale style cache entries so LowPerf VRAM stays bounded.
+        lowPerfCorridorBg?.EvictLowPerfStyleTexturesExcept(targetForm.CorridorStyle.StyleId);
 
         await targetForm.OnEnterFormAsync(ctx);
         NImaginationNameplateController.NotifyBossFormChanged(Creature, targetForm.FormId);

@@ -218,8 +218,13 @@
   "STS2_THINGS-CARDS_ENABLED.hover.desc": "关闭后，所有本模组自制职业牌不再出现在奖励、商店、变化或随机生成池中；图鉴与已有存档不受影响。",
   "STS2_THINGS-CARD_COLLISION_ENABLED.title": "对撞（铁甲战士） — 启用",
   "STS2_THINGS-CARD_REUSE_ENABLED.title": "再利用（故障机器人） — 启用",
+  "STS2_THINGS-CARD_GENE_REPROGRAMMING_ENABLED.title": "基因重编程（故障机器人） — 启用",
+  "STS2_THINGS-CARD_COMPUTE_REALLOCATION_ENABLED.title": "算力重分配（故障机器人） — 启用",
   "STS2_THINGS-CARD_SOULFYSH_DISEASE_ENABLED.title": "异鱼症（静默猎手） — 启用",
   "STS2_THINGS-CARD_PACK_UP_ENABLED.title": "整顿（静默猎手） — 启用",
+  "STS2_THINGS-CARD_DESTROY_EVIDENCE_ENABLED.title": "销毁证据（静默猎手） — 启用",
+  "STS2_THINGS-CARD_PAMPER_ENABLED.title": "呵护（亡灵契约师） — 启用",
+  "STS2_THINGS-CARD_SOUL_PLUNDER_ENABLED.title": "灵魂掠夺（亡灵契约师） — 启用",
   "STS2_THINGS-POTIONS.title": "药水",
   "STS2_THINGS-POTIONS_ENABLED.title": "启用模组自制药水",
   "STS2_THINGS-POTIONS_ENABLED.hover.desc": "关闭后，所有本模组自制药水不再出现在奖励、商店、事件或随机生成池中；药水研究所与已有存档不受影响。",
@@ -337,7 +342,7 @@
   "THINGS_CFG_BULK_ENABLE_ALL": "一键全开",
   "THINGS_CFG_BULK_DISABLE_ALL": "一键全关",
   "THINGS_CFG_GLOBAL_STAT_TITLE": "全部遭遇总缩放",
-  "THINGS_CFG_GLOBAL_STAT_HINT": "拖动滑块或点击预设，一键统一调整全部 10 位 Boss 与 44 组遭遇的血量、攻击和格挡倍率（之后仍可单独微调）",
+  "THINGS_CFG_GLOBAL_STAT_HINT": "拖动滑块或点击预设，一键统一调整全部 10 位 Boss 与 45 组遭遇的血量、攻击和格挡倍率（之后仍可单独微调）",
   "THINGS_CFG_GLOBAL_STAT_RESET": "恢复 100%",
   "THINGS_CFG_GLOBAL_STAT_CUSTOM": "自定义 ({0}%–{1}%)"
 }

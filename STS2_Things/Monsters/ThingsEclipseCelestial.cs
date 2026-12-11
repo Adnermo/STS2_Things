@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using Godot;
 using MegaCrit.Sts2.Core.Audio;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
@@ -14,6 +15,8 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.MonsterMoves.MonsterMoveStateMachine;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Settings;
 using MegaCrit.Sts2.Core.TestSupport;
 using MegaCrit.Sts2.Core.ValueProps;
 using STS2_Things.Afflictions;
@@ -36,10 +39,10 @@ namespace STS2_Things.Monsters;
 ///     unplayed warned cards melt and Exhaust at turn end, empowering the Eclipse (+1 Syzygy stack at most once/round &amp; +4/6 deferred Block each).
 ///
 /// Deterministic 4-Move Climactic Eclipse Cycle:
-///   T1 TOTALITY_DESCENT_MOVE   (【蚀暗初临】): 18/21 (+2D) dmg + 1 Weak + 1 Tidal Drench + 1 Sunstroke -> Discard + Syzygy 1->2
+///   T1 TOTALITY_DESCENT_MOVE   (【蚀暗初临】): 23/27 (+2D) dmg + 1 Weak + 1 Tidal Drench + 1 Sunstroke -> Discard + Syzygy 1->2
 ///   T2 CORONAL_MELT_MOVE       (【日冕熔蚀】): 24/28 (+4D) Block + +1 Strength + queues +1 (A0) / +2 (A9+) extra Melting warnings next turn!
-///   T3 CORONAL_MAELSTROM_MOVE  (【日冕海啸】): Dual-shader Obsidian Tide + Eclipse Sun-Lance barrage: fixed 2x16 base (T3 after T2 +1 Str -> 3x16=48) + 1 Tidal Drench + 1 Sunstroke + Syzygy 2->3
-///   T4 DIAMOND_RING_MOVE       (【钻石环蚀】): (8 + 4*Syzygy)x2 A0 / (9 + 5*Syzygy)x2 A9+ (+1D/hit) -> 21x2 (42) / 25x2 (50) (+1 Str) at Syzygy 3; resets Syzygy -> 1 -> loops to T2!
+///   T3 CORONAL_MAELSTROM_MOVE  (【日冕海啸】): Dual-shader Obsidian Tide + Eclipse Sun-Lance barrage: 2x16 A0 / 2x17 A9+ base (T3 after T2 +1 Str -> 3x16=48 A0 / 3x17=51 A9+) + 1 Tidal Drench + 1 Sunstroke + Syzygy 2->3
+///   T4 DIAMOND_RING_MOVE       (【钻石环蚀】): (10 + 4*Syzygy)x2 A0 / (11 + 5*Syzygy)x2 A9+ (+1D/hit) -> 23x2 (46) / 27x2 (54) (+1 Str) at Syzygy 3; resets Syzygy -> 1 -> loops to T2!
 /// </summary>
 public sealed class ThingsEclipseCelestial : ThingsMonsterModel
 {
@@ -72,34 +75,35 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public bool IsDiamondRingIntentOrActive =>
         _isExecutingDiamondRing || string.Equals(NextMove?.Id, DiamondRingMoveId, StringComparison.Ordinal);
 
-    // Phase 3 Boss HP budget (3-Phase total: 200 + 235 + 265 = 700 A0 / 216 + 254 + 285 = 755 A8 / 790 Dread)
+    // Phase 3 Boss HP budget (3-Phase total: 220 + 250 + 280 = 750 A0 / 238 + 270 + 302 = 810 A8 / 845 Dread)
     public override int MinInitialHp => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.ToughEnemies, 285, 265) + (Sts2VersionSeam.IsDread() ? 13 : 0);
+        AscensionLevel.ToughEnemies, 302, 280) + (Sts2VersionSeam.IsDread() ? 13 : 0);
 
     public override int MaxInitialHp => MinInitialHp;
 
     public int TotalityDescentDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 21, 18) + (Sts2VersionSeam.IsDread() ? 2 : 0);
+        AscensionLevel.DeadlyEnemies, 27, 23) + (Sts2VersionSeam.IsDread() ? 2 : 0);
 
     public int CoronalMeltBlock => AscensionHelper.GetValueIfAscension(
         AscensionLevel.ToughEnemies, 28, 24) + (Sts2VersionSeam.IsDread() ? 4 : 0);
 
-    // Fixed +1 Strength across all difficulties (matching Moon FrostMoonStrength = 1) so fixed 2x16 Coronal Maelstrom
-    // scales smoothly (T3 -> 3x16=48, T6 -> 4x16=64) instead of spiking to 6x16=96 on A9+.
+    // Fixed +1 Strength across all difficulties (matching Moon FrostMoonStrength = 1) so 2x16 / 2x17 Coronal Maelstrom
+    // scales smoothly (T3 -> 3x16=48 A0 / 3x17=51 A9+, T6 -> 4x16=64 A0 / 4x17=68 A9+) instead of spiking on A9+.
     public int CoronalMeltStrength => 1;
 
     // Bonus melting warnings on top of the constant 1/turn passive (total: 2 on A0, 3 on A9+!)
     public int CoronalMeltBonusCards => AscensionHelper.GetValueIfAscension(
         AscensionLevel.DeadlyEnemies, 2, 1);
 
-    // Dual-element eclipse maelstrom: fixed 16 hits, base 2 dmg (first cast T3 follows T2 +1 Str -> 3x16=48, T6 -> 4x16=64)
+    // Dual-element eclipse maelstrom: 16 hits A0 / 17 hits A9+, base 2 dmg (first cast T3 follows T2 +1 Str -> 3x16=48 A0 / 3x17=51 A9+)
     public int CoronalMaelstromDamage => 2;
 
-    public int CoronalMaelstromHitCount => 16;
+    public int CoronalMaelstromHitCount => AscensionHelper.GetValueIfAscension(
+        AscensionLevel.DeadlyEnemies, 17, 16);
 
-    // Base per-hit BEFORE ThingsSyzygyCoronaPower (+4 A0 / +5 A9+ * Syzygy). At Syzygy 3 + 1 Str -> 21x2 (42) A0 / 25x2 (50) A9+ / 26x2 (52) Dread!
+    // Base per-hit BEFORE ThingsSyzygyCoronaPower (+4 A0 / +5 A9+ * Syzygy). At Syzygy 3 + 1 Str -> 23x2 (46) A0 / 27x2 (54) A9+ / 28x2 (56) Dread!
     public int DiamondRingBaseDamage => AscensionHelper.GetValueIfAscension(
-        AscensionLevel.DeadlyEnemies, 9, 8) + (Sts2VersionSeam.IsDread() ? 1 : 0);
+        AscensionLevel.DeadlyEnemies, 11, 10) + (Sts2VersionSeam.IsDread() ? 1 : 0);
 
     protected override string VisualsPath => "res://scenes/creature_visuals/things_eclipse_celestial.tscn";
     public override DamageSfxType TakeDamageSfxType => DamageSfxType.Stone;
@@ -108,7 +112,10 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
     public override bool CanChangeScale => false;
     public override bool ShouldFadeAfterDeath => false;
     public override bool ShouldDisappearFromDoom => true;
-    public override float DeathAnimLengthOverride => 4.35f;
+    // Keep the proxy NCreature alive past NEclipseNameplateController.DeathDissolveDuration (1.65s)
+    // while removing it from NCombatRoom.RemovingCreatureNodes before OnCreatureDeathAsync finishes
+    // at 3.85s, so NCombatUi.ShowRewards sees num = 0f instead of double-waiting another full override.
+    public override float DeathAnimLengthOverride => 1.85f;
     public override float HpBarSizeReduction => 90f;
 
     public override IEnumerable<string> AssetPaths => base.AssetPaths.Concat(
@@ -286,30 +293,49 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
         NEclipseNameplateController.NotifyBossDying(Creature);
         ModMusicPolicy.UpdateParameter(SunAndMoonBossMusicController.ProgressParameter, 5f);
 
-        if (NSunAndMoonBossBackground.Current is { } bg)
+        bool isLive = TestMode.IsOff && CombatState != null && CombatState.IsLiveCombat();
+        bool skipChoreographyWaits = !isLive
+            || NonInteractiveMode.IsActive
+            || SaveManager.Instance?.PrefsSave?.FastMode == FastModeType.Instant;
+
+        if (NSunAndMoonBossBackground.Current is { } bg && GodotObject.IsInstanceValid(bg))
         {
             // Beat 1 (0.00s): Begin 4.2s death finale shudder & resonant crack.
             bg.BeginEclipseDeathBurst(durationSec: 4.2f);
-            if (TestMode.IsOff && CombatState.IsLiveCombat())
-                SfxCmd.Play(TotalityDescentSfx);
 
-            await WaitLiveAsync(0.55f);
-
-            // Beat 2 (0.55s): Unbinding tear — blazing beam burst + celestial chime.
-            if (TestMode.IsOff && CombatState.IsLiveCombat())
+            if (skipChoreographyWaits)
             {
-                SfxCmd.Play(EclipseTotalitySfx);
-                SfxCmd.Play(EclipseConvergeSfx);
+                // Instant / non-interactive mode: skip waits cleanly without stacking all 4 beat SFX on frame 0.
+                if (isLive)
+                    SfxCmd.Play(DeathSfx);
+                return;
             }
 
-            await WaitLiveAsync(1.75f);
+            SfxCmd.Play(TotalityDescentSfx);
+
+            // CombatManager.Instance.IsEnding is already true when the final living boss dies, so death
+            // choreography waits must pass ignoreCombatEnd: true (while still respecting Instant/TestMode).
+            await WaitLiveAsync(0.55f, ignoreCombatEnd: true);
+            if (!GodotObject.IsInstanceValid(bg) || !bg.IsInsideTree())
+                return;
+
+            // Beat 2 (0.55s): Unbinding tear — blazing beam burst + celestial chime.
+            SfxCmd.Play(EclipseTotalitySfx);
+            SfxCmd.Play(EclipseConvergeSfx);
+
+            await WaitLiveAsync(1.75f, ignoreCombatEnd: true);
+            if (!GodotObject.IsInstanceValid(bg) || !bg.IsInsideTree())
+                return;
 
             // Beat 4 (2.30s): Serene twin sinking into the ocean — deep descending release.
-            if (TestMode.IsOff && CombatState.IsLiveCombat())
-                SfxCmd.Play(DeathSfx);
+            SfxCmd.Play(DeathSfx);
 
             // Hand off into Victory/Rewards at 3.85s as the sky resolves into Beat 5 morning dawn.
-            await WaitLiveAsync(1.55f);
+            await WaitLiveAsync(1.55f, ignoreCombatEnd: true);
+        }
+        else if (isLive)
+        {
+            SfxCmd.Play(DeathSfx);
         }
     }
 
@@ -552,10 +578,10 @@ public sealed class ThingsEclipseCelestial : ThingsMonsterModel
         }
     }
 
-    private async Task WaitLiveAsync(float seconds)
+    private async Task WaitLiveAsync(float seconds, bool ignoreCombatEnd = false)
     {
-        if (TestMode.IsOn || !CombatState.IsLiveCombat() || seconds <= 0f)
+        if (TestMode.IsOn || CombatState == null || !CombatState.IsLiveCombat() || seconds <= 0f)
             return;
-        await Cmd.Wait(seconds);
+        await Cmd.Wait(seconds, ignoreCombatEnd);
     }
 }

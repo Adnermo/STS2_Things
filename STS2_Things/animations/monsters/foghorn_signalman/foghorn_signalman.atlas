@@ -1,0 +1,236 @@
+foghorn_signalman.png
+size: 2048,1024
+format: RGBA8888
+filter: Linear,Linear
+repeat: none
+carriage_body
+  rotate: false
+  xy: 2, 2
+  size: 926, 419
+  orig: 926, 419
+  offset: 0, 0
+  index: -1
+traffic_light_head
+  rotate: false
+  xy: 932, 2
+  size: 237, 393
+  orig: 237, 393
+  offset: 0, 0
+  index: -1
+flare_red
+  rotate: false
+  xy: 1173, 2
+  size: 497, 271
+  orig: 497, 271
+  offset: 0, 0
+  index: -1
+flare_green
+  rotate: false
+  xy: 2, 425
+  size: 497, 271
+  orig: 497, 271
+  offset: 0, 0
+  index: -1
+beam_green
+  rotate: false
+  xy: 503, 425
+  size: 408, 213
+  orig: 408, 213
+  offset: 0, 0
+  index: -1
+beam_red
+  rotate: false
+  xy: 915, 425
+  size: 408, 213
+  orig: 408, 213
+  offset: 0, 0
+  index: -1
+horn_wave_r2
+  rotate: false
+  xy: 1327, 425
+  size: 79, 192
+  orig: 79, 192
+  offset: 0, 0
+  index: -1
+lens_green_glow
+  rotate: false
+  xy: 1410, 425
+  size: 171, 185
+  orig: 171, 185
+  offset: 0, 0
+  index: -1
+lens_red_glow
+  rotate: false
+  xy: 1585, 425
+  size: 171, 185
+  orig: 171, 185
+  offset: 0, 0
+  index: -1
+horn_wave_g2
+  rotate: false
+  xy: 1760, 425
+  size: 74, 182
+  orig: 74, 182
+  offset: 0, 0
+  index: -1
+wheel_l
+  rotate: false
+  xy: 1838, 425
+  size: 169, 175
+  orig: 169, 175
+  offset: 0, 0
+  index: -1
+wheel_r
+  rotate: false
+  xy: 2, 700
+  size: 169, 175
+  orig: 169, 175
+  offset: 0, 0
+  index: -1
+smoke_burnout
+  rotate: false
+  xy: 175, 700
+  size: 160, 171
+  orig: 160, 171
+  offset: 0, 0
+  index: -1
+horn_wave_r1
+  rotate: false
+  xy: 339, 700
+  size: 71, 162
+  orig: 71, 162
+  offset: 0, 0
+  index: -1
+far_wheel_l
+  rotate: false
+  xy: 414, 700
+  size: 155, 159
+  orig: 155, 159
+  offset: 0, 0
+  index: -1
+far_wheel_r
+  rotate: false
+  xy: 573, 700
+  size: 155, 159
+  orig: 155, 159
+  offset: 0, 0
+  index: -1
+horn_wave_g1
+  rotate: false
+  xy: 732, 700
+  size: 68, 154
+  orig: 68, 154
+  offset: 0, 0
+  index: -1
+signal_post
+  rotate: false
+  xy: 804, 700
+  size: 105, 143
+  orig: 105, 143
+  offset: 0, 0
+  index: -1
+horn_barrel
+  rotate: false
+  xy: 913, 700
+  size: 231, 133
+  orig: 231, 133
+  offset: 0, 0
+  index: -1
+lantern_warm_glow
+  rotate: false
+  xy: 1148, 700
+  size: 113, 131
+  orig: 113, 131
+  offset: 0, 0
+  index: -1
+dim_red_lens
+  rotate: false
+  xy: 1265, 700
+  size: 107, 123
+  orig: 107, 123
+  offset: 0, 0
+  index: -1
+dim_green_lens
+  rotate: false
+  xy: 1376, 700
+  size: 107, 123
+  orig: 107, 123
+  offset: 0, 0
+  index: -1
+horn_mist_green
+  rotate: false
+  xy: 1487, 700
+  size: 196, 112
+  orig: 196, 112
+  offset: 0, 0
+  index: -1
+horn_mist_red
+  rotate: false
+  xy: 1687, 700
+  size: 196, 112
+  orig: 196, 112
+  offset: 0, 0
+  index: -1
+deck_lantern
+  rotate: false
+  xy: 1887, 700
+  size: 53, 102
+  orig: 53, 102
+  offset: 0, 0
+  index: -1
+axle_box_l
+  rotate: false
+  xy: 2, 879
+  size: 157, 99
+  orig: 157, 99
+  offset: 0, 0
+  index: -1
+axle_box_r
+  rotate: false
+  xy: 163, 879
+  size: 159, 99
+  orig: 159, 99
+  offset: 0, 0
+  index: -1
+horn_mount
+  rotate: false
+  xy: 326, 879
+  size: 81, 66
+  orig: 81, 66
+  offset: 0, 0
+  index: -1
+rail_sparks_l
+  rotate: false
+  xy: 411, 879
+  size: 188, 61
+  orig: 188, 61
+  offset: 0, 0
+  index: -1
+rail_sparks_r
+  rotate: false
+  xy: 603, 879
+  size: 188, 61
+  orig: 188, 61
+  offset: 0, 0
+  index: -1
+arc_b
+  rotate: false
+  xy: 795, 879
+  size: 110, 49
+  orig: 110, 49
+  offset: 0, 0
+  index: -1
+arc_a
+  rotate: false
+  xy: 909, 879
+  size: 110, 48
+  orig: 110, 48
+  offset: 0, 0
+  index: -1
+gauge_needle
+  rotate: false
+  xy: 1023, 879
+  size: 22, 36
+  orig: 22, 36
+  offset: 0, 0
+  index: -1

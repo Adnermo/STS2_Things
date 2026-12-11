@@ -12,7 +12,7 @@ using STS2_Things.Relics;
 namespace STS2_Things.Hooks;
 
 /// <summary>
-/// Appends enabled <c>STS2_Things</c> starter curse-tier relics to <see cref="Neow"/>'s
+/// Appends enabled <c>STS2_Things</c> starter drawback-tier relics to <see cref="Neow"/>'s
 /// <c>CurseOptions</c> using the native <see cref="AncientEventModel"/> relic-option factory.
 /// </summary>
 [HarmonyPatch]
@@ -29,8 +29,6 @@ public static class NeowCurseOptionsPatch
     private static void Postfix(Neow __instance, ref IEnumerable<EventOption> __result)
     {
         var list = __result.ToList();
-        if (ThingsModConfig.IsEnabled(ThingsModConfig.NeowRelicCurseRemoverEnabled))
-            AddRelicToList<ThingsCurseRemover>(__instance, list);
         if (ThingsModConfig.IsEnabled(ThingsModConfig.NeowRelicWhiteFlagEnabled))
             AddRelicToList<ThingsWhiteFlag>(__instance, list);
         if (ThingsModConfig.IsEnabled(ThingsModConfig.NeowRelicMagicGloveEnabled))
@@ -46,7 +44,7 @@ public static class NeowCurseOptionsPatch
         __result = list;
     }
 
-    private static void AddRelicToList<T>(Neow neow, List<EventOption> list) where T : RelicModel
+    internal static void AddRelicToList<T>(Neow neow, List<EventOption> list) where T : RelicModel
     {
         var relic = ModelDb.Relic<T>().ToMutable();
         if (neow.Owner is { } owner)
@@ -57,5 +55,31 @@ public static class NeowCurseOptionsPatch
         }
 
         list.Add(EngineAccess.CreateAncientRelicOption(neow, relic));
+    }
+}
+
+/// <summary>
+/// Appends enabled pure-upside <c>STS2_Things</c> starter relics (such as <see cref="ThingsCurseRemover"/>)
+/// to <see cref="Neow"/>'s <c>PositiveOptions</c> pool.
+/// </summary>
+[HarmonyPatch]
+public static class NeowPositiveOptionsPatch
+{
+    [HarmonyTargetMethod]
+    public static MethodBase Target(HarmonyPatchType p, Harmony instance)
+    {
+        _ = p;
+        _ = instance;
+        return AccessTools.PropertyGetter(typeof(Neow), "PositiveOptions")!;
+    }
+
+    private static void Postfix(Neow __instance, ref IEnumerable<EventOption> __result)
+    {
+        if (!ThingsModConfig.IsEnabled(ThingsModConfig.NeowRelicCurseRemoverEnabled))
+            return;
+
+        var list = __result.ToList();
+        NeowCurseOptionsPatch.AddRelicToList<ThingsCurseRemover>(__instance, list);
+        __result = list;
     }
 }

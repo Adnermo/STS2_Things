@@ -1,6 +1,6 @@
 ﻿[CmdletBinding()]
 param(
-    [ValidateSet('v111.1', 'v114.0')][string]$TargetVersion = 'v114.0',
+    [ValidateSet('v111.1', 'v115.0')][string]$TargetVersion = 'v115.0',
     [string]$PackagePck = '',
     [string]$OutputDir = '',
     [string]$GodotExe = ''

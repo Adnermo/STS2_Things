@@ -48,7 +48,7 @@ public partial class ChromaticSlimeProbeNode : Node
         {
             _root = Path.GetFullPath(Path.Combine(ProjectSettings.GlobalizePath("res://"), "../.."));
             TestMode.TurnOnInternal();
-            string mcpPck = Path.GetFullPath(Path.Combine(_root, "../STS2-MCP/.state/runtimes/v113.1/76cc75b6f097/game/SlayTheSpire2.pck"));
+            string mcpPck = Path.GetFullPath(Path.Combine(_root, "../STS2-MCP/.state/runtimes/v115/00ba6d0a8508/game/SlayTheSpire2.pck"));
             string vanillaPck = File.Exists(mcpPck)
                 ? mcpPck
                 : "D:/Steam/steamapps/common/Slay the Spire 2/SlayTheSpire2.pck";
@@ -56,12 +56,11 @@ public partial class ChromaticSlimeProbeNode : Node
             string pack = System.Environment.GetEnvironmentVariable("THINGS_PROBE_PCK")
                 ?? new[]
                 {
-                    Path.Combine(_root, "build/v114.0/STS2_Things.pck"),
-                    Path.Combine(_root, "build/v113.1/STS2_Things.pck"),
+                    Path.Combine(_root, "build/v115.0/STS2_Things.pck"),
                     Path.Combine(_root, "build/v111.1/STS2_Things.pck"),
                     Path.Combine(_root, "build/unified/STS2_Things.pck"),
                 }.FirstOrDefault(File.Exists)
-                ?? Path.Combine(_root, "build/v114.0/STS2_Things.pck");
+                ?? Path.Combine(_root, "build/v115.0/STS2_Things.pck");
             Assert(File.Exists(pack), $"Shipping mod PCK exists at {pack}.");
             Assert(ProjectSettings.LoadResourcePack(pack), "Shipping mod PCK mounts cleanly.");
 

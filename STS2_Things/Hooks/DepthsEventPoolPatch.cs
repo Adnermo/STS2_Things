@@ -19,7 +19,8 @@ namespace STS2_Things.Hooks;
 [HarmonyPatch(typeof(ActModel), nameof(ActModel.GenerateRooms),
     [typeof(Rng), typeof(UnlockState), typeof(bool), typeof(bool)])]
 #else
-[HarmonyPatch(typeof(ActModel), nameof(ActModel.GenerateRooms))]
+[HarmonyPatch(typeof(ActModel), nameof(ActModel.GenerateRooms),
+    [typeof(Rng), typeof(UnlockState), typeof(bool)])]
 #endif
 internal static class DepthsGeneratedEventsPatch
 {
